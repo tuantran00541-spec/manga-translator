@@ -5,7 +5,7 @@ import copy
 import hashlib
 import json
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from PIL import Image
@@ -191,6 +191,8 @@ class GlobalRaster:
     issues: tuple
     skipped: tuple
     accepted: frozenset
+    resolved_fonts: dict = field(default_factory=dict)
+    source_colors: dict = field(default_factory=dict)
 
     def slice(self,index):
         x1,y1,x2,y2 = dict(self.ranges)[index]
@@ -200,14 +202,27 @@ class GlobalRaster:
         return Image.frombytes("RGB",(width,y2-y1),self.pixels[y1*width*3:y2*width*3])
 
 
-def render_global_once(key,group,open_image,render):
+def _copy_colors(colors):
+    return {str(collection): dict(profiles) for collection, profiles in (colors or {}).items()
+            if isinstance(profiles, dict)}
+
+
+def render_global_once(key,group,open_image,render,metadata_sink=None):
     global _cached
     with _cache_lock:
         if _cached is not None and _cached[0] == key:
-            return _cached[1]
+            raster = _cached[1]
+            if metadata_sink is not None:
+                # A cache hit skips the render callback; refill the sink from the
+                # raster so font and colour metadata still reach the commit.
+                metadata_sink["resolved_fonts"] = dict(raster.resolved_fonts)
+                metadata_sink["source_colors"] = _copy_colors(raster.source_colors)
+            return raster
         clean,raw,synthetic,ranges,aliases = build_global_inputs(group,open_image)
         issues,skipped,accepted = render(clean,raw,synthetic)
         result = GlobalRaster(clean.size,clean.tobytes(),tuple(ranges.items()),
-                              tuple(aliases.items()),tuple(issues.items()),tuple(skipped),frozenset(accepted))
+                              tuple(aliases.items()),tuple(issues.items()),tuple(skipped),frozenset(accepted),
+                              dict((metadata_sink or {}).get("resolved_fonts") or {}),
+                              _copy_colors((metadata_sink or {}).get("source_colors")))
         _cached = (key,result)
         return result

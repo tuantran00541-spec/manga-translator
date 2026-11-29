@@ -44,6 +44,25 @@ def test_bad_physical_core_offset_rejected():
         build_global_inputs(group,open_image)
 
 
+def test_font_and_colour_metadata_survive_a_cache_hit():
+    group,open_image=fixture_group()
+    sink,calls={},[]
+    def render(clean,raw,synthetic):
+        calls.append(1)
+        sink["resolved_fonts"]={"0:owner":{"font":"f","font_selection_mode":"auto","font_match":{}}}
+        sink["source_colors"]={"boxes":{"0:b1":{"fill":[1,2,3]}}}
+        return {},[],{"0:owner"}
+    key="test-global-seam-metadata-sink"
+    first=render_global_once(key,group,open_image,render,metadata_sink=sink)
+    assert first.resolved_fonts["0:owner"]["font"]=="f"
+    sink.clear()
+    second=render_global_once(key,group,open_image,render,metadata_sink=sink)
+    assert calls==[1],"the raster must be reused"
+    assert sink["resolved_fonts"]["0:owner"]["font"]=="f"
+    assert sink["source_colors"]["boxes"]["0:b1"]["fill"]==[1,2,3]
+    assert second.resolved_fonts==first.resolved_fonts
+
+
 def test_group_key_changes_when_owner_is_edited():
     from app.render.global_seam import group_key,group_indices
     group,_ = fixture_group()
