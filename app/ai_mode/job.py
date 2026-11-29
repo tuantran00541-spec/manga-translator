@@ -32,7 +32,7 @@ STAGES: tuple[tuple[str, str], ...] = (
     ("scan", "Bước 1: Lọc trang giới thiệu, trang trống và giữ biểu trưng"),
     ("clean", "Bước 2: Tẩy nền và làm sạch ảnh"),
     ("review", "Bước 3: Đối chiếu ảnh gốc và nền sạch"),
-    ("translate", "Bước 4: Dịch thuật và chọn phông chữ"),
+    ("translate", "Bước 4: Dịch thuật và chọn phong chữ"),
     ("polish", "Nâng cao: Hiệu đính câu dịch"),
     ("render", "Kết xuất ảnh"),
     ("finish", "Hoàn tất"),
@@ -170,6 +170,7 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         self.provider = provider
         self.api_key = api_key
         self._cost_lock = threading.Lock()
+        self._reserved_usd = 0.0
         self.settings = job.settings
         self.report = job.report
         self.report.update({
@@ -222,12 +223,39 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
             elif self.job.cost_usd is not None:
                 self.job.cost_usd += float(cost)
 
+    def _reserve_budget(self, cap: float | None) -> float | None:
+        """Atomically reserve budget before a paid request is sent.
+
+        Checking the remaining budget and adding the cost afterwards let two
+        concurrent requests both see the same remainder and spend it twice.
+        A reservation makes the window safe: the amount is deducted from the
+        visible remainder while the request is in flight.
+        """
+        with self._cost_lock:
+            if not self.provider.tracks_cost:
+                return cap
+            if self.job.cost_usd is None:
+                return None
+            remaining = self.settings.budget_usd - self.job.cost_usd - self._reserved_usd
+            if remaining < 0.001:
+                return None
+            amount = min(float(cap), remaining)
+            self._reserved_usd += amount
+            return amount
+
+    def _settle_reservation(self, reserved: float | None) -> None:
+        if reserved is None:
+            return
+        with self._cost_lock:
+            self._reserved_usd = max(0.0, self._reserved_usd - reserved)
+
     def _remaining_budget(self) -> float | None:
         if not self.provider.tracks_cost:
             return None
-        if self.job.cost_usd is None:
-            return 0.0
-        return max(0.0, self.settings.budget_usd - self.job.cost_usd)
+        with self._cost_lock:
+            if self.job.cost_usd is None:
+                return 0.0
+            return max(0.0, self.settings.budget_usd - self.job.cost_usd - self._reserved_usd)
 
     def _manifest(self) -> dict:
         with get_manifest_lock(self.job.chapter_id):
@@ -719,15 +747,16 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
             async with gate:
                 if self.job.cancel_requested or out_of_budget:
                     return
-                remaining = self._remaining_budget()
-                if remaining is not None and remaining < 0.001:
+                reservation = self._reserve_budget(0.25)
+                if reservation is None:
                     out_of_budget = True
                     return
+                run = None
                 try:
                     data = await translate_page_in_context(TranslateVisionPageRequest(
                         chapter_id=self.job.chapter_id, page_index=page_index,
                         source_lang=source_lang, target_lang=self.settings.target_lang,
-                        budget_usd=0.25 if remaining is None else max(0.001, min(0.25, remaining)),
+                        budget_usd=max(0.001, reservation),
                         provider=self.provider.id, model=self.settings.model,
                         translate_provider=self.settings.translate_provider,
                         translate_model=self.settings.translate_model,
@@ -735,7 +764,8 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                     run = data.get("translation_run") or {}
                 except HTTPException as exc:
                     _append(self.report["translate_errors"], f"Lát {page_index + 1}: {_detail(exc)[:200]}")
-                    run = None
+                finally:
+                    self._settle_reservation(reservation)
                 if run is not None:
                     await self._keep_art(page_index, run)
                     self.report["translated"] += int(run.get("translated") or 0)
@@ -803,29 +833,32 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                 async with gate:
                     if self.job.cancel_requested or out_of_budget:
                         return
-                    remaining = self._remaining_budget()
-                    if remaining is not None and remaining < 0.001:
+                    reservation = self._reserve_budget(0.25 * len(batch))
+                    if reservation is None:
                         out_of_budget = True
                         return
-                    reqs = [
-                        TranslateVisionPageRequest(
-                            chapter_id=self.job.chapter_id, page_index=pidx,
-                            source_lang=source_lang, target_lang=self.settings.target_lang,
-                            budget_usd=0.25 if remaining is None else max(0.001, min(0.25, remaining)),
-                            provider=self.provider.id, model=self.settings.model,
-                            translate_provider=self.settings.translate_provider,
-                            translate_model=self.settings.translate_model,
-                        )
-                        for pidx in batch
-                    ]
                     try:
-                        results_map = await translate_pages_batch_in_context(
-                            reqs, memory=memory, slice_total=slice_total, skip_seam_mirrors=True,
-                        )
-                    except HTTPException as exc:
-                        for pidx in batch:
-                            _append(self.report["translate_errors"], f"Lát {pidx + 1}: {_detail(exc)[:200]}")
-                        results_map = {}
+                        reqs = [
+                            TranslateVisionPageRequest(
+                                chapter_id=self.job.chapter_id, page_index=pidx,
+                                source_lang=source_lang, target_lang=self.settings.target_lang,
+                                budget_usd=max(0.001, min(0.25, reservation)),
+                                provider=self.provider.id, model=self.settings.model,
+                                translate_provider=self.settings.translate_provider,
+                                translate_model=self.settings.translate_model,
+                            )
+                            for pidx in batch
+                        ]
+                        try:
+                            results_map = await translate_pages_batch_in_context(
+                                reqs, memory=memory, slice_total=slice_total, skip_seam_mirrors=True,
+                            )
+                        except HTTPException as exc:
+                            for pidx in batch:
+                                _append(self.report["translate_errors"], f"Lát {pidx + 1}: {_detail(exc)[:200]}")
+                            results_map = {}
+                    finally:
+                        self._settle_reservation(reservation)
                     for pidx in batch:
                         data = results_map.get(pidx) or {}
                         run = data.get("translation_run")
