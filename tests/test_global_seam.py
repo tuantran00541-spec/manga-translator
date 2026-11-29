@@ -70,3 +70,19 @@ def test_group_key_changes_when_owner_is_edited():
     before = group_key(group)
     group[0][1]["text_objects"][0]["translation"]="Đợi ở đây."
     assert group_key(group)!=before
+
+
+def test_group_publication_rolls_back_all_slices_on_manifest_failure(tmp_path):
+    import pytest
+    from app.manifest_utils import publish_group_then_commit
+    pairs = []
+    for i in range(3):
+        old, new = tmp_path / f"old-{i}", tmp_path / f"new-{i}"
+        old.write_bytes(f"previous {i}".encode())
+        new.write_bytes(f"new {i}".encode())
+        pairs.append((new, old))
+    def fail():
+        raise RuntimeError("manifest write failed")
+    with pytest.raises(RuntimeError):
+        publish_group_then_commit(pairs, fail)
+    assert [old.read_bytes() for _, old in pairs] == [f"previous {i}".encode() for i in range(3)]

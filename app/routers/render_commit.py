@@ -14,7 +14,7 @@ from app.config import OUTPUT_DIR
 from app.logging_config import logger
 from app.manifest_utils import (
     bump_page_revision, get_manifest_lock, load_manifest_raw,
-    publish_then_commit, save_manifest_raw,
+    publish_then_commit, publish_group_then_commit, save_manifest_raw,
 )
 from app.ocr.visual_metadata import refresh_page_source_colors, set_source_color
 from app.render.identity import render_input_signature, stamp_render_artifact
@@ -372,6 +372,7 @@ def _load_render_snapshot(req: RenderRequest) -> tuple[dict, dict, str, dict]:
                     if font is not None:
                         obj["font_selection_mode"] = "auto" if str(font).lower()=="auto" else "user"
             page["_global_group"] = [(i,projected[i]) for i in group]
+            page["_global_snapshot_key"] = group_key([(i, pages[i]) for i in group], original_bands)
         size_bands = chapter_size_bands(projected)
     return page, drafts, signature, size_bands
 
@@ -427,6 +428,84 @@ def _commit_render(
             save_manifest_raw(req.chapter_id, manifest)
         publish_then_commit(tmp_path, final_path, commit_manifest)
         return True, target_render_revision
+
+
+def _global_page_result(raster, index):
+    issues = dict(raster.issues)
+    conflicts, skipped, issue_types = [], [], {}
+    count = 0
+    for (page_index, oid), canonical in raster.aliases:
+        if page_index != index:
+            continue
+        if canonical in issues:
+            conflicts.append(oid)
+            issue_types[oid] = issues[canonical]
+        if canonical in raster.skipped:
+            skipped.append(oid)
+        if canonical in raster.accepted:
+            count += 1
+    return count, skipped, conflicts, issue_types
+
+
+def _commit_global_render(req, raster, metadata, group, snapshot_signature, snapshot_group_key):
+    indices = tuple(index for index, _ in group)
+    output_dir = OUTPUT_DIR / req.chapter_id
+    output_dir.mkdir(parents=True, exist_ok=True)
+    generation = uuid.uuid4().hex
+    pairs = [(output_dir / f"page_{index:03d}.rendering.{generation}.tmp",
+              output_dir / f"page_{index:03d}.png") for index in indices]
+    try:
+        # No manifest mutation or publication until every slice was staged.
+        for index, (temp_path, _) in zip(indices, pairs):
+            raster.slice(index).save(temp_path, format="PNG")
+        with get_manifest_lock(req.chapter_id):
+            manifest = load_manifest_raw(req.chapter_id)
+            pages = manifest.get("pages", [])
+            try:
+                if (render_input_signature(manifest, req.page_index) != snapshot_signature
+                        or group_key([(index, pages[index]) for index in indices],
+                                     chapter_size_bands(pages)) != snapshot_group_key):
+                    return False, None
+            except (IndexError, OSError, ValueError):
+                return False, None
+            # Apply the renderer's metadata for every slice before computing
+            # any signature. The sibling cannot invalidate an earlier commit.
+            for index in indices:
+                page = pages[index]
+                local_req = req if index == req.page_index else RenderRequest(
+                    chapter_id=req.chapter_id, page_index=index, translations={})
+                styles = _request_style_maps(local_req)
+                styles["global_render"] = True
+                _attach_global_metadata(styles, metadata, index, raster.aliases)
+                for collection, profiles in (styles.get("source_colors") or {}).items():
+                    for record in page.get(collection) or []:
+                        if isinstance(record, dict) and (profile := profiles.get(str(record.get("id")))) is not None:
+                            set_source_color(record, profile)
+                _persist_text_object_state(page, local_req, styles)
+                _, skipped, conflicts, issue_types = _global_page_result(raster, index)
+                for key, value in (("render_skipped_objects", skipped),
+                                   ("render_layout_conflicts", conflicts),
+                                   ("render_layout_issue_types", issue_types)):
+                    if value:
+                        page[key] = value
+                    else:
+                        page.pop(key, None)
+                page["render_global_generation"] = generation
+            bands = chapter_size_bands(pages)
+            signatures = {index: render_input_signature(manifest, index, size_bands=bands) for index in indices}
+
+            def commit_manifest():
+                for index, (_, final_path) in zip(indices, pairs):
+                    page = pages[index]
+                    bump_page_revision(page, "render_revision")
+                    stamp_render_artifact(page, input_signature=signatures[index], output_path=final_path)
+                save_manifest_raw(req.chapter_id, manifest)
+
+            publish_group_then_commit(pairs, commit_manifest)
+            return True, pages[req.page_index]["render_revision"]
+    finally:
+        for temp_path, _ in pairs:
+            cleanup_tmp(temp_path)
 
 
 def _drop_stale_render_output(chapter_id: str, page_index: int, final_path: Path) -> None:
@@ -514,23 +593,26 @@ def render_page(req: RenderRequest) -> dict:
         try:
             raster = render_global_once(group_key(group,size_bands),group,open_slice,draw_global,
                                         metadata_sink=global_metadata)
-            image = raster.slice(req.page_index)
         except (KeyError,TypeError,ValueError,OSError) as exc:
             raise HTTPException(409,f"Global seam render unavailable: {exc}") from exc
-        _attach_global_metadata(styles, global_metadata, req.page_index, raster.aliases)
-        issues = dict(raster.issues)
-        skipped_objects = []
-        rendered_count = 0
-        for (index,oid),canonical in raster.aliases:
-            if index != req.page_index:
-                continue
-            if canonical in issues:
-                layout_conflicts.append(oid)
-                layout_issue_types[oid] = issues[canonical]
-            if canonical in raster.skipped:
-                skipped_objects.append(oid)
-            if canonical in raster.accepted:
-                rendered_count += 1
+        rendered_count, skipped_objects, layout_conflicts, layout_issue_types = _global_page_result(raster, req.page_index)
+        try:
+            committed, render_revision = _commit_global_render(
+                req, raster, global_metadata, group, snapshot_signature, page["_global_snapshot_key"])
+        except (OSError, ValueError, RuntimeError) as exc:
+            logger.opt(exception=True).error("Global render group commit failed: {}", exc)
+            raise HTTPException(500, "Cannot save global seam render generation") from exc
+        if not committed:
+            raise HTTPException(409, "Dữ liệu nhóm ảnh đã thay đổi trong lúc kết xuất. Vui lòng kết xuất lại.")
+        result = {
+            "output": f"/api/image/{req.chapter_id}/{req.page_index}/rendered",
+            "committed": True, "render_revision": render_revision,
+            "skipped_objects": skipped_objects, "layout_conflicts": layout_conflicts,
+            "layout_issue_types": layout_issue_types,
+        }
+        if layout_conflicts:
+            result["warning"] = f"Còn {len(layout_conflicts)} vùng chữ cần xem lại bố cục hoặc ảnh gốc."
+        return result
     else:
         rendered_count, skipped_objects = _render_snapshot(
             image, req, page, drafts, styles, size_bands=size_bands,

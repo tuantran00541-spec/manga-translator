@@ -106,6 +106,46 @@ def publish_then_commit(src: Path | str, dst: Path | str, commit_callback) -> No
             rollback.unlink(missing_ok=True)
 
 
+def publish_group_then_commit(pairs: list[tuple[Path, Path]], commit_callback) -> None:
+    """Publish a source-page generation; rollback every replaced file on failure.
+
+    The caller holds the manifest lock, stages all PNGs before entering, and
+    commits all artifact identities in one atomic manifest save. A hard crash
+    before the manifest save cannot make a partial generation current because
+    output revisions are checked against the old manifest.
+    """
+    backups: dict[Path, Path | None] = {}
+    published: list[Path] = []
+    committed = False
+    try:
+        for src, dst in pairs:
+            if dst in backups or dst.is_symlink():
+                raise ValueError(f"Invalid group publication target: {dst}")
+            backup = None
+            if dst.is_file():
+                backup = dst.with_name(f".{dst.name}.{uuid.uuid4().hex}.publish-rollback")
+                _copy_rollback_snapshot(dst, backup)
+            backups[dst] = backup
+            atomic_replace(src, dst)
+            published.append(dst)
+        commit_callback()
+        committed = True
+    except Exception:
+        for dst in reversed(published):
+            backup = backups[dst]
+            if backup is not None and backup.is_file():
+                atomic_replace(backup, dst)
+                backups[dst] = None
+            else:
+                dst.unlink(missing_ok=True)
+        raise
+    finally:
+        if committed:
+            for backup in backups.values():
+                if backup is not None:
+                    backup.unlink(missing_ok=True)
+
+
 def _artifact_path_under(root: Path, value: str | Path) -> Path:
     root = root.resolve()
     raw_path = Path(value)
