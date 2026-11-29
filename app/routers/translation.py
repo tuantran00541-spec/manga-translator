@@ -1008,7 +1008,7 @@ async def translate_pages_batch_in_context(
                 "blank_ids": blank_ids,
                 "story_blank_ids": story_blank_ids,
                 "art_regions": art_regions,
-                "unboxed": [],
+                "unboxed": [list(box) for box in getattr(translated, "unboxed", ())],
                 "remaining": 0,
             }
         }

@@ -45,7 +45,7 @@ _TRANSLATIONS_SCHEMA = {
             "required": ["name"],
         }},
         "unboxed": {"type": "array", "items": {"type": "object", "properties": {
-            k: {"type": "number"} for k in ("x1", "y1", "x2", "y2")}}},
+            k: {"type": "number"} for k in ("slice", "x1", "y1", "x2", "y2")}}},
         "address": {"type": "array", "items": {
             "type": "object",
             "properties": {k: {"type": "string"} for k in ("from", "to", "self", "other")},
@@ -932,8 +932,8 @@ class VisionPageTranslator:
             if memory is not None and memory.settled() else ""
         )
         where = (
-            f"SLICES {', '.join(map(str, slice_nums))} of {slice_total} (each image above is labelled with its slice number). "
-            if slice_total else f"SLICES {', '.join(map(str, slice_nums))} (each image above is labelled with its slice number). "
+            f"SLICES {', '.join(map(str, slice_nums))} of {slice_total} (each supplied image is labelled with its slice number). "
+            if slice_total else f"SLICES {', '.join(map(str, slice_nums))} (each supplied image is labelled with its slice number). "
         )
         prompt = (
             settled_block
@@ -998,12 +998,10 @@ class VisionPageTranslator:
             for aid in answered
         }
         if memory is not None:
-            memory.update(
-                slice_nums[-1],
-                data,
-                {key: collapse_repeated_lines(value) for key, value in result.translations.items()},
-                list(ids),
-            )
+            for spec in pages_spec:
+                pidx = int(spec["page_index"])
+                ordered_aliases = [alias for alias, (pi, _) in real_map.items() if pi == pidx]
+                memory.update(pidx + 1, data, result.translations, ordered_aliases)
 
         per_page_cost = (
             round(result.estimated_cost_usd / max(1, len(pages_spec)), 6)
@@ -1027,7 +1025,11 @@ class VisionPageTranslator:
                 enlarge_ids=frozenset(oid for a, oid in page_aliases.items() if a in enlarge),
                 sources={oid: sources[a] for a, oid in page_aliases.items() if a in sources},
                 speakers={oid: speakers[a] for a, oid in page_aliases.items() if a in speakers},
-                unboxed=(),
+                unboxed=tuple(
+                    box for raw in (data.get("unboxed") or [])
+                    if isinstance(raw, dict) and raw.get("slice") == pidx + 1
+                    if (box := _safe_unboxed_box(raw, *slice_dims[str(pidx + 1)])) is not None
+                )[:MAX_UNBOXED],
             )
         return out
 
@@ -1057,7 +1059,7 @@ class VisionPageTranslator:
             raise ValueError("Provider does not have chat completions")
         if not self.provider.builtin:
             validate_url(url)
-        user_content: list[dict] = []
+        user_content: list[dict] = [{"type": "text", "text": prompt}]
         if isinstance(marked, list):
             for label, b64 in marked:
                 user_content.append({"type": "text", "text": label})
@@ -1065,7 +1067,6 @@ class VisionPageTranslator:
         else:
             user_content.append({"type": "text", "text": "RAW SLICE WITH TEXT BOXES"})
             user_content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{marked}"}})
-        user_content.append({"type": "text", "text": prompt})
         payload = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_content}],

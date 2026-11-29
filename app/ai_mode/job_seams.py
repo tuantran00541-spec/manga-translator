@@ -328,7 +328,7 @@ class AIModeSeamsMixin:
             source = str(obj.get("source_read") or obj.get("ocr_text") or "")
             if drawn_in_art(source):
                 return True
-            return str(obj.get("container") or "").strip().lower() == "free"
+            return False  # Free lettering alone is not evidence of drawn art.
 
         art_regions = list(run.get("art_regions") or [])
         regions = list(art_regions)
@@ -505,7 +505,8 @@ class AIModeSeamsMixin:
                             or str(obj.get("translation") or "").strip() or text_object_in_preserve_region(page, obj)):
                         continue
                     if obj.get("translation_attempted"):
-                        obj["editorial_disposition"], obj["editorial_reviewed"] = "non_story", True
+                        obj["editorial_disposition"] = UNTRANSLATED_DISPOSITION
+                        obj["needs_review"] = True
                     elif not has_evidence(obj):
                         obj["editorial_disposition"], obj["editorial_reviewed"] = "non_story", True
                     else:

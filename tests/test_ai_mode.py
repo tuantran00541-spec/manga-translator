@@ -572,7 +572,7 @@ def test_keep_art_retries_an_uncorroborated_blank_instead_of_restoring_it(monkey
     assert runner.report["review_list"] == []
 
 
-def test_keep_art_restores_a_free_container_blank_without_cjk_source(monkeypatch):
+def test_keep_art_retries_a_free_container_blank_without_corroboration(monkeypatch):
     from app.dependencies import pipeline
 
     region = {"x1": 10, "y1": 10, "x2": 60, "y2": 40}
@@ -585,9 +585,9 @@ def test_keep_art_restores_a_free_container_blank_without_cjk_source(monkeypatch
     runner = _runner(monkeypatch, "translate", manifest)
     run = {"art_regions": [], "blank_ids": ["sfx"]}
     asyncio.run(runner._keep_art(0, run))
-    assert preserved == [(0, [region])]
-    assert run.get("story_blank_ids", []) == []
-    assert [item["id"] for item in runner.report["review_list"]] == ["sfx"]
+    assert preserved == []
+    assert run["story_blank_ids"] == ["sfx"]
+    assert runner.report["review_list"] == []
 
 
 def test_retry_uses_small_batches_and_restores_what_never_translates(monkeypatch):
@@ -821,7 +821,7 @@ def test_translate_stage_keeps_a_few_slices_in_flight_and_reports_failures(monke
     assert len(memories) == 1 and None not in memories, "one chapter memory shared by every slice"
     assert runner.report["characters"] == [] and runner.report["address"] == []
 
-    assert 1 < active["peak"] <= ai_job.TRANSLATE_CONCURRENCY
+    assert active["peak"] == 1, "shared chapter memory must complete in reading order"
     assert runner.report["translated"] == 18
     assert runner.report["translate_errors"] == ["Lát 4: provider down"]
     assert job.stages["translate"]["done"] == 10
@@ -1031,7 +1031,7 @@ def test_objects_left_blank_on_purpose_do_not_block_export(monkeypatch):
     runner = _runner(monkeypatch, "render", manifest)
     assert runner._settle_blanks() == 3 and saved == [CHAPTER]
     objects = manifest["pages"][0]["text_objects"]
-    assert objects[1]["editorial_disposition"] == "non_story" and objects[1]["editorial_reviewed"] is True
+    assert objects[1]["editorial_disposition"] == "untranslated" and objects[1]["needs_review"] is True
     assert objects[3]["editorial_disposition"] == "untranslated" and not objects[3].get("editorial_reviewed")
     assert objects[4]["editorial_disposition"] == "non_story" and objects[4]["editorial_reviewed"] is True
     assert "editorial_disposition" not in objects[5]

@@ -44,7 +44,7 @@ CREDIT_MAX_SHARE = 0.25
 CREDIT_MAX_ABSOLUTE = 3
 TEXTLESS_MAX_SHARE = 0.5
 REVIEW_CONCURRENCY = 3
-TRANSLATE_CONCURRENCY = 2
+TRANSLATE_CONCURRENCY = 1  # Shared chapter memory must advance in reading order.
 TRANSLATE_BATCH_MAX_PAGES = 3
 TRANSLATE_BATCH_MAX_BOXES = 8
 RETRY_BATCH = 4
@@ -518,7 +518,8 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
 
         async def read(batch: list[int]) -> dict:
             async with gate:
-                if self.job.cancel_requested:
+                remaining = self._remaining_budget()
+                if self.job.cancel_requested or (remaining is not None and remaining < 0.001):
                     return {}
                 try:
                     data, cost = await _ai_call(read_batch, batch)
@@ -848,6 +849,8 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                             self._add_cost(run.get("estimated_cost_usd") if self.provider.tracks_cost else None)
                             if run.get("render_error"):
                                 _append(self.report["render_errors"], f"Lát {pidx + 1}: {run['render_error']}")
+                        if run is not None and run.get("unboxed"):
+                            await self._add_unboxed(pidx, run["unboxed"], source_lang)
                         if run is None or run.get("remaining") or run.get("missing_ids") or run.get("story_blank_ids") or run.get("stale"):
                             only = None if run is None or run.get("remaining") or run.get("stale") else (
                                 set(run.get("missing_ids") or []) | set(run.get("story_blank_ids") or []))
