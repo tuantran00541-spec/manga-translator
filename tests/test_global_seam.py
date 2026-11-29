@@ -1,0 +1,44 @@
+import numpy as np
+import pytest
+from PIL import Image
+
+from app.render.global_seam import build_global_inputs, render_global_once
+from app.render.layout_plan import LayoutPlan, RasterLayer
+
+
+def fixture_group():
+    def page(offset,lo,hi,physical_end,index,objects):
+        return {"original":f"raw{index}","clean":f"clean{index}","slice_index":index,"source_page":0,
+                "stitch_core":{"source_y1":offset,"source_y2":physical_end,
+                               "core_source_y1":lo,"core_source_y2":hi,"source_height":100,
+                               "core_y1":lo-offset,"core_y2":hi-offset},
+                "text_objects":objects,"boxes":[]}
+    owner={"id":"owner","translation":"Xin chào","region":{"x1":10,"y1":30,"x2":40,"y2":70}}
+    mirror={"id":"mirror","translation":"Xin chào","seam_owner":{"page":0,"id":"owner"},
+            "region":{"x1":10,"y1":-10,"x2":40,"y2":30}}
+    group=[(0,page(0,0,50,60,0,[owner])),(1,page(40,50,100,100,1,[mirror]))]
+    def open_image(value,raw):
+        return Image.new("RGB",(60,60),"white")
+    return group,open_image
+
+
+def test_owner_is_rasterized_once_and_overlap_is_identical():
+    group,open_image=fixture_group()
+    calls=[]
+    def render(clean,raw,synthetic):
+        calls.append(len(synthetic["text_objects"]))
+        assert synthetic["text_objects"][0]["id"]=="0:owner"
+        layer=RasterLayer.from_alpha("glyph",(10,42),np.full((20,20),255,np.uint8),(0,0,0))
+        LayoutPlan("font",20,((10,42,"Xin chào"),),(10,30,40,70),(layer,)).paint(clean)
+        return {},[],{"0:owner"}
+    first=render_global_once("test-global-seam-pixel-identity",group,open_image,render).slice(0)
+    second=render_global_once("test-global-seam-pixel-identity",group,open_image,render).slice(1)
+    assert calls==[1]
+    assert np.array_equal(np.asarray(first)[40:60],np.asarray(second)[:20])
+
+
+def test_bad_physical_core_offset_rejected():
+    group,open_image=fixture_group()
+    group[1][1]["stitch_core"]["core_y1"]=11
+    with pytest.raises(ValueError,match="offset"):
+        build_global_inputs(group,open_image)

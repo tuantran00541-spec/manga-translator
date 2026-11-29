@@ -18,6 +18,7 @@ from app.manifest_utils import (
 )
 from app.ocr.visual_metadata import refresh_page_source_colors, set_source_color
 from app.render.identity import render_input_signature, stamp_render_artifact
+from app.render.global_seam import group_indices, group_key, render_global_once
 from app.render.font_selection import resolve_object_font
 from app.render.page_renderer import cleanup_tmp, render_boxes_legacy, render_text_objects, style_get
 from app.render.size_bands import chapter_size_bands
@@ -97,11 +98,15 @@ def _render_snapshot(
     size_bands: dict | None = None,
     layout_conflicts: list[str] | None = None,
     layout_issue_types: dict[str, str] | None = None,
+    source_override=None,
+    all_verdicts: list | None = None,
 ) -> tuple[int, list[str]]:
     verdicts: list[dict] = []
 
     @lru_cache(maxsize=1)
     def load_source_image():
+        if source_override is not None:
+            return source_override
         if not page.get("original"):
             return None
         try:
@@ -201,6 +206,8 @@ def _render_snapshot(
         layout_conflicts.extend(issues)
     if layout_issue_types is not None:
         layout_issue_types.update(issues)
+    if all_verdicts is not None:
+        all_verdicts.extend(verdicts)
     return rendered_count, skipped
 
 
@@ -236,6 +243,8 @@ def _persist_text_object_state(page: dict, req: RenderRequest, styles: dict[str,
         _set_style_value(style, "cornerRadius", style_get(styles["corner_radii"], oid), stringify=True)
         _set_style_value(style, "horizontalAlign", style_get(styles["horizontal_aligns"], oid))
         _set_style_value(style, "verticalAlign", style_get(styles["vertical_aligns"], oid))
+        if styles.get("global_render") and style_get(styles.get("fonts",{}),oid) is not None and not obj.get("seam_owner"):
+            obj["font_selection_mode"] = "auto" if str(style["font"]).lower()=="auto" else "user"
         resolved = (styles.get("resolved_fonts") or {}).get(str(oid))
         if resolved:
             style["font"] = resolved["font"]
@@ -285,6 +294,21 @@ def _load_render_snapshot(req: RenderRequest) -> tuple[dict, dict, str, dict]:
             raise HTTPException(404, "Base image not found. Hãy chạy xử lý trang trước khi kết xuất.") from exc
         projected = copy.deepcopy(pages)
         _persist_text_object_state(projected[req.page_index], req, _request_style_maps(req))
+        group = group_indices(projected,req.page_index)
+        if group:
+            original_objects = {str(obj.get("id")):obj for obj in page.get("text_objects") or [] if isinstance(obj,dict)}
+            for obj in projected[req.page_index].get("text_objects") or []:
+                if not isinstance(obj,dict):
+                    continue
+                if obj.get("seam_owner"):
+                    prior = original_objects.get(str(obj.get("id")), {})
+                    if str(obj.get("translation") or "") != str(prior.get("translation") or ""):
+                        raise HTTPException(409,"Edit the seam owner instead of its mirror")
+                else:
+                    font = style_get(req.fonts,str(obj.get("id")))
+                    if font is not None:
+                        obj["font_selection_mode"] = "auto" if str(font).lower()=="auto" else "user"
+            page["_global_group"] = [(i,projected[i]) for i in group]
         size_bands = chapter_size_bands(projected)
     return page, drafts, signature, size_bands
 
@@ -398,9 +422,44 @@ def render_page(req: RenderRequest) -> dict:
     styles = _request_style_maps(req)
     layout_conflicts: list[str] = []
     layout_issue_types: dict[str, str] = {}
-    rendered_count, skipped_objects = _render_snapshot(
-        image, req, page, drafts, styles, size_bands=size_bands,
-        layout_conflicts=layout_conflicts, layout_issue_types=layout_issue_types)
+    group = page.get("_global_group")
+    if group:
+        styles["global_render"] = True
+        def open_slice(value, raw):
+            root = _app_config.RAW_DIR if raw else _app_config.PROCESSED_DIR
+            path = validate_managed_path(value, root / req.chapter_id)
+            with Image.open(path) as source:
+                return source.convert("RGB")
+        def draw_global(clean, raw, synthetic):
+            global_req = RenderRequest(chapter_id=req.chapter_id,page_index=0,translations={})
+            issues, conflicts, verdicts = {}, [], []
+            _, skipped = _render_snapshot(clean,global_req,synthetic,{},_request_style_maps(global_req),
+                                           size_bands=size_bands,layout_conflicts=conflicts,
+                                           layout_issue_types=issues,source_override=raw,all_verdicts=verdicts)
+            accepted = {str(v["id"]) for v in verdicts if not v.get("review")}
+            return issues,skipped,accepted
+        try:
+            raster = render_global_once(group_key(group,size_bands),group,open_slice,draw_global)
+            image = raster.slice(req.page_index)
+        except (KeyError,TypeError,ValueError,OSError) as exc:
+            raise HTTPException(409,f"Global seam render unavailable: {exc}") from exc
+        issues = dict(raster.issues)
+        skipped_objects = []
+        rendered_count = 0
+        for (index,oid),canonical in raster.aliases:
+            if index != req.page_index:
+                continue
+            if canonical in issues:
+                layout_conflicts.append(oid)
+                layout_issue_types[oid] = issues[canonical]
+            if canonical in raster.skipped:
+                skipped_objects.append(oid)
+            if canonical in raster.accepted:
+                rendered_count += 1
+    else:
+        rendered_count, skipped_objects = _render_snapshot(
+            image, req, page, drafts, styles, size_bands=size_bands,
+            layout_conflicts=layout_conflicts, layout_issue_types=layout_issue_types)
 
     out_dir = OUTPUT_DIR / req.chapter_id
     out_dir.mkdir(parents=True, exist_ok=True)

@@ -7,10 +7,11 @@ from pathlib import Path
 
 from app.region_policy import page_preserve_regions
 from app.render.size_bands import chapter_size_bands, uses_dialogue_size
+from app.render.global_seam import group_indices, group_key
 from app.text_objects import source_box_ids
 
 
-RENDER_IDENTITY_VERSION = "phase45-v12-raster-invariants"
+RENDER_IDENTITY_VERSION = "phase45-v13-global-layout"
 
 
 def file_revision(path: Path) -> tuple[int, int, int]:
@@ -176,6 +177,10 @@ def render_input_signature(manifest: dict, page_index: int, *, size_bands=None) 
         ],
         "content": render_content,
     }
+    group = group_indices(pages,page_index)
+    if group:
+        payload["global_seam_dependency"] = group_key([(i,pages[i]) for i in group],
+                                                      size_bands if size_bands is not None else chapter_size_bands(pages))
     encoded = json.dumps(
         payload,
         ensure_ascii=False,
