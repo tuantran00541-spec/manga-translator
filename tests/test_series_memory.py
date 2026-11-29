@@ -9,11 +9,56 @@ from app.translation.context import ChapterMemory
 
 def test_chapters_of_one_series_share_a_key_and_a_bare_chapter_url_has_none():
     key = series_memory.series_key("https://asurascans.com/comics/solo-swordmaster-3ec3b16f/chapter/12#resume")
-    assert key == "asurascans-solo-swordmaster"
+    assert key == "asurascans-com-solo-swordmaster"
     assert series_memory.series_key("https://asurascans.com/comics/solo-swordmaster-99aa11bb/chapter/1") == key
-    assert series_memory.series_key("https://example.com/manga/one-piece/chapter-1100") == "example-one-piece"
+    assert series_memory.series_key("https://example.com/manga/one-piece/chapter-1100") == "example-com-one-piece"
     assert series_memory.series_key("https://mangadex.org/chapter/0f3a") is None
     assert series_memory.series_key("not a url") is None
+
+
+def test_two_sites_sharing_a_first_domain_label_do_not_share_a_memory():
+    # foo.com and foo.bar.com used to collapse onto the same "foo-<slug>" key and
+    # silently pool two series' characters, terms and address forms.
+    a = series_memory.series_key("https://foo.com/solo-leveling/chapter-1")
+    b = series_memory.series_key("https://foo.bar.com/solo-leveling/chapter-1")
+    assert a == "foo-com-solo-leveling"
+    assert b == "foo-bar-com-solo-leveling"
+    assert a != b
+
+
+def test_overlong_slugs_do_not_collide_by_truncation():
+    base = "-".join(["very", "long"] * 60)
+    a = series_memory.series_key(f"https://example.com/{base}-a/chapter/1")
+    b = series_memory.series_key(f"https://example.com/{base}-b/chapter/1")
+    assert a and b and a != b and len(a) <= 100
+
+
+def test_a_later_chapter_correction_wins_over_a_stale_earlier_entry():
+    series = {"names": [{"source": "Raon", "target": "Rayn", "note": "misread in chapter 1"}]}
+    chapter = {"names": [{"source": "Raon", "target": "Raon"}]}
+    learned = series_memory.learn(series, chapter, [], [], "https://foo.com/a/chapter/2")
+    assert [entry["target"] for entry in learned["names"]] == ["Raon"]
+
+
+def test_a_finished_chapter_with_editorial_blockers_does_not_teach_the_series(monkeypatch):
+    url = "https://asurascans.com/comics/solo-swordmaster-3ec3b16f/chapter/1"
+    key = series_memory.series_key(url)
+    job = ai_job.AIModeJob(job_id="j", settings=AIModeSettings(url=url, provider="openai", model="m"), chapter_id="c1",
+                           stage="finish", stages={"finish": {"done": 0, "total": 0, "detail": ""}})
+    runner = AIModeRunner(job, PROVIDERS["openai"], "key")
+    runner._series = series_memory.load(key)
+    runner._memory = ChapterMemory("", {})
+    runner._memory.update(1, {"characters": [{"name": "Terna", "note": "goddess"}]}, {}, [])
+    runner.report["glossary"] = {"terms": [{"source": "Avatar", "target": "Hóa Thân"}]}
+    monkeypatch.setattr("app.routers.export._preflight_copy", lambda manifest, **_: {"blocker_count": 2, "blockers": []})
+    monkeypatch.setattr(ai_job, "load_manifest_raw", lambda chapter_id: {})
+    monkeypatch.setattr(ai_job, "save_manifest_raw", lambda chapter_id, manifest: None)
+    monkeypatch.setattr(ai_job, "OUTPUT_DIR", series_memory.SERIES_DIR / "out")
+    asyncio.run(runner.finish())
+
+    saved = series_memory.load(key)
+    assert saved["terms"] == [] and saved["characters"] == [] and saved["chapters"] == []
+    assert "Chưa học bộ nhớ truyện" in runner.report["series_memory_deferred"]
 
 
 def test_what_the_series_settled_wins_and_the_chapter_adds_what_is_new():

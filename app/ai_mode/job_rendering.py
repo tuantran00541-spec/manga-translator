@@ -202,7 +202,15 @@ class AIModeRenderingMixin:
             for item in (preflight.get("blockers") or [])[:10]
         ]
         key = series_memory.series_key(self.settings.url)
-        if key and self._memory is not None:
+        # A chapter that failed the editorial preflight must not teach the series:
+        # its translations can be blank, dropped or still unresolved, and memory
+        # learned from an unapproved chapter propagates to every later chapter.
+        if self.report.get("editorial_blockers"):
+            self.report["series_memory_deferred"] = (
+                f"Chưa học bộ nhớ truyện: {int(self.report['editorial_blockers'])} blocker "
+                "editorial chưa được giải quyết."
+            )
+        elif key and self._memory is not None:
             snapshot = self._memory.snapshot(settled=False)
             glossary = self.report.get("glossary") or {}
 

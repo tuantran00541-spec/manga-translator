@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -44,9 +45,29 @@ def series_key(url: str) -> str | None:
     if not parsed.hostname or not parts or (len(parts) >= 2 and parts[-2].lower() in {"chapter", "chapters", "episode"}):
         return None
     slug = re.sub(r"-[0-9a-f]{6,}$", "", parts[-1].lower())
-    host = parsed.hostname.removeprefix("www.").split(".")[0]
-    key = _KEY.sub("-", f"{host}-{slug}").strip("-")
-    return key[:100] or None
+    # The full hostname must take part in the key: two different sites can share
+    # a first domain label (foo.com vs foo.bar.com) and would silently pool two
+    # series' characters, terms and address forms into one memory.
+    host = parsed.hostname.removeprefix("www.").lower()
+    identity = f"{host}-{slug}"
+    key = _KEY.sub("-", identity).strip("-")
+    if not key:
+        return None
+    if len(key) > 100:
+        # A blind 100-char cut can collide on long slugs; keep a digest instead.
+        digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
+        key = f"{key[:87]}-{digest}"
+    legacy = _KEY.sub("-", f"{host.split('.')[0]}-{slug}").strip("-")[:100]
+    if legacy and legacy != key and _legacy_file_exists(legacy) and not _path(key).exists():
+        # Keep reading an existing memory instead of orphaning it on upgrade.
+        return legacy
+    return key
+
+
+def _legacy_file_exists(legacy: str) -> bool:
+    if not re.fullmatch(r"[a-z0-9-]{1,100}", legacy or ""):
+        return False
+    return (SERIES_DIR / f"{legacy}.json").exists()
 
 
 def _path(key: str) -> Path:
@@ -178,11 +199,14 @@ def learn(series: dict, chapter_glossary: dict, characters: list[dict], address:
         ("from", "to", "self", "other"),
     )
     safe_chars = _filter_learned(list(characters or []), ("name", "note"))
+    # Newest chapter data first: clean() keeps the first record per key, so a
+    # correction learned in a later chapter must outrank the stale entry that
+    # chapter one stored, instead of being silently discarded by the dedup.
     merged = {
-        "names": (series.get("names") or []) + safe_names,
-        "terms": (series.get("terms") or []) + safe_terms,
-        "address": (series.get("address") or []) + safe_addr,
-        "characters": (series.get("characters") or []) + safe_chars,
+        "names": safe_names + (series.get("names") or []),
+        "terms": safe_terms + (series.get("terms") or []),
+        "address": safe_addr + (series.get("address") or []),
+        "characters": safe_chars + (series.get("characters") or []),
         "notes": series.get("notes") or ("" if contains_secret_token(str(notes or "")) else notes),
         "chapters": [c for c in (series.get("chapters") or []) if c != url] + ([url] if url else []),
     }
