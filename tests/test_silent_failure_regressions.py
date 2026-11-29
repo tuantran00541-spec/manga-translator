@@ -163,3 +163,30 @@ def test_parallel_budget_reservations_cannot_both_spend_the_same_remainder():
     assert settled == pytest.approx(0.03)
     runner._settle_reservation(settled)
     assert runner._remaining_budget() == pytest.approx(0.03)
+
+
+def test_budget_waits_for_inflight_reservation_and_settles_atomically():
+    import asyncio
+    from types import SimpleNamespace
+    from app.ai_mode.job import AIModeRunner
+    import threading
+
+    runner = AIModeRunner.__new__(AIModeRunner)
+    runner._cost_lock = threading.Lock()
+    runner._reserved_usd = 0.0
+    runner.provider = SimpleNamespace(tracks_cost=True)
+    runner.settings = SimpleNamespace(budget_usd=0.2)
+    runner.job = SimpleNamespace(cost_usd=0.0, cancel_requested=False)
+
+    async def scenario():
+        first = await runner._wait_for_budget(0.25)
+        waiter = asyncio.create_task(runner._wait_for_budget(0.25))
+        await asyncio.sleep(0)
+        assert not waiter.done()
+        runner._settle_paid_request(first, [0.02])
+        second = await asyncio.wait_for(waiter, timeout=1)
+        assert second == pytest.approx(0.18)
+        runner._settle_paid_request(second, [0.03])
+        assert runner._remaining_budget() == pytest.approx(0.15)
+
+    asyncio.run(scenario())

@@ -249,6 +249,30 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         with self._cost_lock:
             self._reserved_usd = max(0.0, self._reserved_usd - reserved)
 
+    async def _wait_for_budget(self, cap: float) -> float | None:
+        """A fully reserved budget is not an exhausted budget."""
+        while True:
+            self._check_cancel()
+            amount = self._reserve_budget(cap)
+            if amount is not None:
+                return amount
+            with self._cost_lock:
+                pending = self._reserved_usd > 0 and self.job.cost_usd is not None
+            if not pending:
+                return None
+            await asyncio.sleep(0.05)
+
+    def _settle_paid_request(self, reserved: float, costs: list[float | None]) -> None:
+        """Release the reservation and account for the entire response atomically."""
+        if not self.provider.tracks_cost:
+            return
+        with self._cost_lock:
+            if any(cost is None for cost in costs):
+                self.job.cost_usd = None
+            elif self.job.cost_usd is not None:
+                self.job.cost_usd += sum(float(cost) for cost in costs)
+            self._reserved_usd = max(0.0, self._reserved_usd - reserved)
+
     def _remaining_budget(self) -> float | None:
         if not self.provider.tracks_cost:
             return None
@@ -747,7 +771,7 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
             async with gate:
                 if self.job.cancel_requested or out_of_budget:
                     return
-                reservation = self._reserve_budget(0.25)
+                reservation = await self._wait_for_budget(0.25)
                 if reservation is None:
                     out_of_budget = True
                     return
@@ -765,14 +789,13 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                 except HTTPException as exc:
                     _append(self.report["translate_errors"], f"Lát {page_index + 1}: {_detail(exc)[:200]}")
                 finally:
-                    self._settle_reservation(reservation)
+                    self._settle_paid_request(reservation, [run.get("estimated_cost_usd")] if run is not None else [])
                 if run is not None:
                     await self._keep_art(page_index, run)
                     self.report["translated"] += int(run.get("translated") or 0)
                     self.report["unreadable"] += max(
                         0, int(run.get("unreadable") or 0) - len(run.get("blank_ids") or []))
                     self.report["review_flags"] += int(run.get("review") or 0)
-                    self._add_cost(run.get("estimated_cost_usd") if self.provider.tracks_cost else None)
                     if run.get("render_error"):
                         _append(self.report["render_errors"], f"Lát {page_index + 1}: {run['render_error']}")
                 if run is not None and run.get("unboxed"):
@@ -833,10 +856,12 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                 async with gate:
                     if self.job.cancel_requested or out_of_budget:
                         return
-                    reservation = self._reserve_budget(0.25 * len(batch))
+                    # The batch router enforces a single shared request budget.
+                    reservation = await self._wait_for_budget(0.25)
                     if reservation is None:
                         out_of_budget = True
                         return
+                    results_map = {}
                     try:
                         reqs = [
                             TranslateVisionPageRequest(
@@ -858,7 +883,9 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                                 _append(self.report["translate_errors"], f"Lát {pidx + 1}: {_detail(exc)[:200]}")
                             results_map = {}
                     finally:
-                        self._settle_reservation(reservation)
+                        costs = [(data.get("translation_run") or {}).get("estimated_cost_usd")
+                                 for data in results_map.values() if data.get("translation_run") is not None]
+                        self._settle_paid_request(reservation, costs)
                     for pidx in batch:
                         data = results_map.get(pidx) or {}
                         run = data.get("translation_run")
@@ -868,9 +895,10 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                             self.report["unreadable"] += max(
                                 0, int(run.get("unreadable") or 0) - len(run.get("blank_ids") or []))
                             self.report["review_flags"] += int(run.get("review") or 0)
-                            self._add_cost(run.get("estimated_cost_usd") if self.provider.tracks_cost else None)
                             if run.get("render_error"):
                                 _append(self.report["render_errors"], f"Lát {pidx + 1}: {run['render_error']}")
+                        if run is not None and run.get("unboxed"):
+                            await self._add_unboxed(pidx, run["unboxed"], source_lang)
                         if run is None or run.get("remaining") or run.get("missing_ids") or run.get("story_blank_ids") or run.get("stale"):
                             only = None if run is None or run.get("remaining") or run.get("stale") else (
                                 set(run.get("missing_ids") or []) | set(run.get("story_blank_ids") or []))

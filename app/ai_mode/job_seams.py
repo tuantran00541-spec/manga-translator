@@ -308,14 +308,16 @@ class AIModeSeamsMixin:
     async def _translate_retry(self, page_index: int, source_lang: str, object_ids: list[str] | None) -> dict:
         from app.routers.translation import TranslateVisionPageRequest, translate_page_in_context
 
-        remaining = self._remaining_budget()
-        if remaining is not None and remaining < 0.001:
+        reservation = await self._wait_for_budget(0.25)
+        if reservation is None:
             raise HTTPException(409, "Translation budget exhausted")
-        data = await translate_page_in_context(
-            TranslateVisionPageRequest(
+        run = None
+        try:
+            data = await translate_page_in_context(
+                TranslateVisionPageRequest(
                 chapter_id=self.job.chapter_id, page_index=page_index,
                 source_lang=source_lang, target_lang=self.settings.target_lang,
-                budget_usd=0.25 if remaining is None else max(0.001, min(0.25, remaining)),
+                budget_usd=max(0.001, reservation),
                 provider=self.provider.id, model=self.settings.model,
                 translate_provider=self.settings.translate_provider,
                 translate_model=self.settings.translate_model,
@@ -323,9 +325,10 @@ class AIModeSeamsMixin:
             ),
             memory=self._memory, slice_total=self._slice_total, skip_seam_mirrors=True,
         )
-        run = data.get("translation_run") or {}
+            run = data.get("translation_run") or {}
+        finally:
+            self._settle_paid_request(reservation, [run.get("estimated_cost_usd")] if run is not None else [])
         self.report["translated"] += int(run.get("translated") or 0)
-        self._add_cost(run.get("estimated_cost_usd") if self.provider.tracks_cost else None)
         await self._keep_art(page_index, run)
         return run
 
@@ -463,8 +466,7 @@ class AIModeSeamsMixin:
         retry_batch = _j("RETRY_BATCH", 4)
         while fruitless < retry_rounds and not self.job.cancel_requested:
             targets = self._untranslated(page_index, only, blank)
-            remaining = self._remaining_budget()
-            if not targets or (remaining is not None and remaining < 0.001):
+            if not targets:
                 break
             batch = [str(obj["id"]) for obj in targets[:retry_batch]]
             try:
