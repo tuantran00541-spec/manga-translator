@@ -283,7 +283,15 @@ def main():
                     sd = load_file(bin_path)
                 else:
                     sd = torch.load(bin_path, map_location="cpu")
-                inst.load_state_dict(sd)
+                # The checkpoint keys are wrapped: everything is prefixed
+                # with "diff_model." (training-wrapper naming). Strip it.
+                sd = {k.removeprefix("diff_model."): v for k, v in sd.items()}
+                missing, unexpected = inst.load_state_dict(sd, strict=False)
+                log(f"manual load: missing={len(missing)} unexpected={len(unexpected)}")
+                if missing:
+                    log(f"  missing sample: {missing[:5]}")
+                if unexpected:
+                    log(f"  unexpected sample: {unexpected[:5]}")
                 return inst.to(dtype)
 
             def _unet_priority(item):
