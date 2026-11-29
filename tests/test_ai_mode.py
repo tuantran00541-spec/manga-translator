@@ -1093,3 +1093,33 @@ def test_scan_stops_after_unknown_cost_and_preserves_unjudged_pages(monkeypatch)
     assert len(calls) == 1
     assert runner._remaining_budget() == 0
     assert any(item['error'] == 'Scan budget exhausted' for item in runner.report['scan_errors'])
+
+
+def test_batch_runner_recovers_unboxed_on_the_correct_page(monkeypatch):
+    manifest = {"setting": "modern", "source_lang": "en", "pages": [
+        {"text_objects": [{"id": "a"}]}, {"text_objects": [{"id": "b"}]},
+    ]}
+    runner = _runner(monkeypatch, "translate", manifest)
+    monkeypatch.setattr(runner, "_create_seam_mirrors", lambda: asyncio.sleep(0))
+    monkeypatch.setattr(ai_job.series_memory, "load", lambda key: ai_job.series_memory.empty())
+    async def single(*args, **kwargs):
+        raise AssertionError("expected one batched translation")
+    single.__module__ = "app.routers.translation"
+    monkeypatch.setattr(translation_router, "translate_page_in_context", single)
+    calls, unboxed = [], []
+    async def batch(reqs, **kwargs):
+        calls.append([req.page_index for req in reqs])
+        return {req.page_index: {"translation_run": {
+            "translated": 1, "estimated_cost_usd": None,
+            "unboxed": [[10, 20, 50, 60]] if req.page_index == 1 else [],
+        }} for req in reqs}
+    async def recover(page, boxes, lang):
+        unboxed.append((page, boxes, lang))
+    async def keep_art(*args):
+        pass
+    monkeypatch.setattr(translation_router, "translate_pages_batch_in_context", batch)
+    monkeypatch.setattr(runner, "_add_unboxed", recover)
+    monkeypatch.setattr(runner, "_keep_art", keep_art)
+    asyncio.run(runner.translate())
+    assert calls == [[0, 1]]
+    assert unboxed == [(1, [[10, 20, 50, 60]], "en")]
