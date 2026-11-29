@@ -243,6 +243,45 @@ def main():
                 spec.loader.exec_module(mod)
                 return getattr(mod, cls_name)
 
+            def _load_unet_manual(cls, unet_dir):
+                # Moebius snapshot ships no config.json, so from_pretrained
+                # cannot work: build the UNet from the upstream yaml config
+                # (model_type must match the class) and load the state dict.
+                import yaml
+
+                cfg = None
+                for yf in ("config/model_cfg/moebius.yaml",
+                           "config/model_cfg/pixelhacker.yaml"):
+                    yp = os.path.join(args.upstream, yf)
+                    if not os.path.exists(yp):
+                        continue
+                    with open(yp) as f:
+                        y = yaml.safe_load(f) or {}
+                    m = y.get("model") or {}
+                    if m.get("model_type") == cls.__name__:
+                        cfg = {k: v for k, v in m.items() if k != "model_type"}
+                        break
+                if cfg is None:
+                    raise RuntimeError(
+                        f"no yaml config with model_type={cls.__name__} found")
+                bin_path = next(
+                    (os.path.join(unet_dir, fn) for fn in
+                     ("diffusion_pytorch_model.bin",
+                      "diffusion_pytorch_model.safetensors")
+                     if os.path.exists(os.path.join(unet_dir, fn))),
+                    None,
+                )
+                if bin_path is None:
+                    raise RuntimeError("no diffusion_pytorch_model.* in " + unet_dir)
+                inst = cls(**cfg)
+                if bin_path.endswith(".safetensors"):
+                    from safetensors.torch import load_file
+                    sd = load_file(bin_path)
+                else:
+                    sd = torch.load(bin_path, map_location="cpu")
+                inst.load_state_dict(sd)
+                return inst.to(dtype)
+
             def _unet_priority(item):
                 name = item[0].lower()
                 if "lambda" in name:
@@ -263,7 +302,14 @@ def main():
                     log(f"Trying UNet class {rel}.{cls_name} ...")
                     # Try from_pretrained if it is a diffusers ModelMixin, else manual.
                     if hasattr(cls, "from_pretrained"):
-                        unet = cls.from_pretrained(unet_dir, torch_dtype=dtype)
+                        try:
+                            unet = cls.from_pretrained(unet_dir, torch_dtype=dtype)
+                        except Exception as e:
+                            # Moebius snapshot ships no config.json, so
+                            # from_pretrained cannot work: build from the
+                            # upstream yaml config and load the state dict.
+                            log(f"  from_pretrained failed ({e}); trying manual load ...")
+                            unet = _load_unet_manual(cls, unet_dir)
                     else:
                         raise RuntimeError("no from_pretrained; manual load not attempted for this class")
                     log(f"UNet loaded via {rel}.{cls_name}")

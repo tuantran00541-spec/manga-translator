@@ -35,13 +35,11 @@ jobs:
       - name: Install deps
         run: |
           python -m pip install -U pip
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install "diffusers==0.38.0" transformers accelerate safetensors Pillow pyyaml huggingface_hub einops
-          # timm WITHOUT deps: its torchvision dep (0.29.2, latest on PyPI)
-          # is broken against torch 2.15.0+cpu (torchvision::nms op missing)
-          # and breaks the diffusers import. timm/__init__ only needs
-          # .layers/.models, which are pure torch.
-          pip install --no-deps timm
+          # torch 2.15.0+cpu + torchvision 0.29.2 is a broken pair
+          # (torchvision::nms op missing, breaks the diffusers import);
+          # pin torch 2.14.1, which torchvision 0.29.2 is built for.
+          pip install "torch==2.14.1+cpu" torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install "diffusers==0.38.0" transformers accelerate safetensors Pillow pyyaml huggingface_hub einops timm
           # flash-linear-attention is only needed by the GLA fallback UNet
           # class; best-effort so a failed FLA install cannot kill the run.
           pip install "flash-linear-attention" triton || echo "FLA install failed (GLA fallback unavailable), continuing"
