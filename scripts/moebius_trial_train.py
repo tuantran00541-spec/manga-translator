@@ -193,7 +193,10 @@ def main():
         phase3["class_candidates"] = [c for c, _ in candidates[:20]]
 
         # VAE (Moebius uses scaling 0.13025, not SD's 0.18215).
-        vae = AutoencoderKL.from_pretrained(vae_dir, torch_dtype=dtype)
+        # FP32, not BF16: the VAE is frozen and only encodes (the official
+        # mixed-precision setup keeps it FP32); BF16 VAE encode on this CPU
+        # runner never returned in 90 min (run 8). UNet stays BF16.
+        vae = AutoencoderKL.from_pretrained(vae_dir, torch_dtype=torch.float32)
         vae.config.scaling_factor = 0.13025
         vae.eval()
         for p in vae.parameters():
@@ -363,9 +366,15 @@ def main():
             m = torch.stack(batch_masks)
             t1 = time.time()
             with torch.no_grad():
-                lat = vae.encode(x.to(dtype)).latent_dist.sample() * 0.13025
+                t_enc = time.time()
+                lat = vae.encode(x).latent_dist.sample() * 0.13025
+                log(f"step {step + 1}: vae.encode#1 {round(time.time() - t_enc, 3)}s")
+                lat = lat.to(dtype)
                 masked = x * (1 - m[:, None])
-                masked_lat = vae.encode(masked.to(dtype)).latent_dist.sample() * 0.13025
+                t_enc = time.time()
+                masked_lat = vae.encode(masked).latent_dist.sample() * 0.13025
+                log(f"step {step + 1}: vae.encode#2 {round(time.time() - t_enc, 3)}s")
+                masked_lat = masked_lat.to(dtype)
                 m_small = torch.nn.functional.interpolate(m[:, None], size=(64, 64), mode="nearest")
             ts["vae_encode"] = round(time.time() - t1, 3)
             log(f"step {step + 1}: vae_encode {ts['vae_encode']}s")
