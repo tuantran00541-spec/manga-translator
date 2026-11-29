@@ -534,7 +534,7 @@ def test_keep_art_restores_a_blank_by_choice_object_once(monkeypatch):
     ]}]}
     preserved = []
     monkeypatch.setattr(pipeline, "preserve_and_reinpaint",
-                        lambda chapter, index, regions: preserved.append((index, list(regions))), raising=False)
+                        lambda chapter, index, regions, **_kwargs: preserved.append((index, list(regions))), raising=False)
     runner = _runner(monkeypatch, "translate", manifest)
 
     async def scenario():
@@ -563,7 +563,7 @@ def test_keep_art_retries_an_uncorroborated_blank_instead_of_restoring_it(monkey
     ]}]}
     preserved = []
     monkeypatch.setattr(pipeline, "preserve_and_reinpaint",
-                        lambda chapter, index, regions: preserved.append((index, list(regions))), raising=False)
+                        lambda chapter, index, regions, **_kwargs: preserved.append((index, list(regions))), raising=False)
     runner = _runner(monkeypatch, "translate", manifest)
     run = {"art_regions": [], "blank_ids": ["latin"]}
     asyncio.run(runner._keep_art(0, run))
@@ -581,7 +581,7 @@ def test_keep_art_retries_a_free_container_blank_without_art_evidence(monkeypatc
     ]}]}
     preserved = []
     monkeypatch.setattr(pipeline, "preserve_and_reinpaint",
-                        lambda chapter, index, regions: preserved.append((index, list(regions))), raising=False)
+                        lambda chapter, index, regions, **_kwargs: preserved.append((index, list(regions))), raising=False)
     runner = _runner(monkeypatch, "translate", manifest)
     run = {"art_regions": [], "blank_ids": ["sfx"]}
     asyncio.run(runner._keep_art(0, run))
@@ -602,7 +602,7 @@ def test_retry_uses_small_batches_and_restores_what_never_translates(monkeypatch
     ]}
     preserved, retries = [], []
     monkeypatch.setattr(pipeline, "preserve_and_reinpaint",
-                        lambda chapter, index, regions: preserved.append((index, regions)), raising=False)
+                        lambda chapter, index, regions, **_kwargs: preserved.append((index, regions)), raising=False)
     runner = _runner(monkeypatch, "translate", manifest)
     monkeypatch.setattr(runner, "_ensure_objects", lambda index: None)
 
@@ -635,7 +635,7 @@ def test_a_story_blank_that_never_translates_is_restored_with_a_review_entry(mon
     ]}
     preserved, retries = [], []
     monkeypatch.setattr(pipeline, "preserve_and_reinpaint",
-                        lambda chapter, index, regions: preserved.append((index, regions)), raising=False)
+                        lambda chapter, index, regions, **_kwargs: preserved.append((index, regions)), raising=False)
     runner = _runner(monkeypatch, "translate", manifest)
     monkeypatch.setattr(runner, "_ensure_objects", lambda index: None)
 
@@ -674,7 +674,7 @@ def test_render_stage_gives_an_unletterable_object_its_original_pixels(monkeypat
     monkeypatch.setattr(export_router, "_render_request_from_page", lambda chapter_id, index, page: index)
     monkeypatch.setattr(image_router, "_current_rendered_path", lambda chapter_id, index, manifest: None)
     monkeypatch.setattr(pipeline, "preserve_and_reinpaint",
-                        lambda chapter_id, index, regions: preserved.append((index, regions)), raising=False)
+                        lambda chapter_id, index, regions, **_kwargs: preserved.append((index, regions)), raising=False)
 
     job = ai_job.AIModeJob(job_id="j", settings=SETTINGS, chapter_id=CHAPTER, stage="render",
                            stages={"render": {"done": 0, "total": 0, "detail": ""}})
@@ -712,7 +712,7 @@ def test_render_stage_restores_a_floor_skipped_object_without_raising(monkeypatc
     monkeypatch.setattr(export_router, "_render_request_from_page", lambda chapter_id, index, page: index)
     monkeypatch.setattr(image_router, "_current_rendered_path", lambda chapter_id, index, manifest: None)
     monkeypatch.setattr(pipeline, "preserve_and_reinpaint",
-                        lambda chapter_id, index, regions: preserved.append((index, regions)), raising=False)
+                        lambda chapter_id, index, regions, **_kwargs: preserved.append((index, regions)), raising=False)
 
     job = ai_job.AIModeJob(job_id="j", settings=SETTINGS, chapter_id=CHAPTER, stage="render",
                            stages={"render": {"done": 0, "total": 0, "detail": ""}})
@@ -750,7 +750,7 @@ def test_render_stage_restores_again_when_the_rerender_skips_too(monkeypatch):
     monkeypatch.setattr(export_router, "_render_request_from_page", lambda chapter_id, index, page: index)
     monkeypatch.setattr(image_router, "_current_rendered_path", lambda chapter_id, index, manifest: None)
     monkeypatch.setattr(pipeline, "preserve_and_reinpaint",
-                        lambda chapter_id, index, regions: preserved.append((index, regions)), raising=False)
+                        lambda chapter_id, index, regions, **_kwargs: preserved.append((index, regions)), raising=False)
 
     job = ai_job.AIModeJob(job_id="j", settings=SETTINGS, chapter_id=CHAPTER, stage="render",
                            stages={"render": {"done": 0, "total": 0, "detail": ""}})

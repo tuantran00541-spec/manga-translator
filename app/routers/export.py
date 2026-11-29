@@ -454,7 +454,7 @@ def _restore_skipped_and_rerender(
         if not regions:
             return total_restored, [], None
         try:
-            pipeline.preserve_and_reinpaint(chapter_id, page_index, regions)
+            pipeline.preserve_and_reinpaint(chapter_id, page_index, regions, review_reason="render_failure")
         except (ValueError, RuntimeError, OSError) as exc:
             return total_restored, pending, str(exc)[:150]
         total_restored += len(regions)
@@ -535,6 +535,7 @@ def render_chapter(chapter_id: str, force: bool = False) -> dict:
     latest = load_manifest_raw(chapter_id)
     layout_reviews = layout_conflict_reviews(latest)
     review_list.extend(layout_reviews)
+    preflight = _preflight_copy(latest, require_final_approval=False)
     result = urlify_manifest(latest)
     result["chapter_render"] = {
         "rendered": rendered,

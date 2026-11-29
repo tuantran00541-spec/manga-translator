@@ -168,7 +168,7 @@ def test_render_stage_leaves_a_slice_rendered_before_the_chapter_finishes_alone(
     assert dots_ink() == small, "the dots must render identically"
 
 
-def test_render_stage_restores_an_unletterable_object_and_the_slice_exports(tmp_path: Path, monkeypatch):
+def test_render_stage_restores_an_unletterable_object_and_requires_export_review(tmp_path: Path, monkeypatch):
     import app.config as config
     import app.dependencies as deps
     import app.manifest_utils as manifests
@@ -218,7 +218,12 @@ def test_render_stage_restores_an_unletterable_object_and_the_slice_exports(tmp_
     manifest = manifests.load_manifest_raw(chapter)
     assert runner.report["restored_regions"] == 1, runner.report["render_errors"]
     assert image_router._current_rendered_path(chapter, 0, manifest) is not None, "the slice must be rendered"
-    snapshot = export_router._snapshot_export_inputs(chapter)
+    import pytest
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as blocked:
+        export_router._snapshot_export_inputs(chapter)
+    assert blocked.value.status_code == 409
+    snapshot = export_router._snapshot_export_inputs(chapter, force=True)
     assert [item["page_index"] for item in snapshot] == [0]
 
 
@@ -305,4 +310,3 @@ def test_render_stage_restores_skipped_object_even_after_translate_auto_rendered
     with Image.open(output / chapter / "page_000.png") as image:
         crop = np.asarray(image.convert("L").crop((10, 10, 30, 20)))
     assert float(crop.mean()) < 100
-

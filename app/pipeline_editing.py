@@ -22,7 +22,7 @@ from app.manifest_utils import (
     save_manifest_raw,
 )
 from app.pipeline_masks import PipelineMasksMixin
-from app.region_policy import overlap_share, seam_preserve_plan, subtract_regions_from_mask
+from app.region_policy import geometry_in_preserve_regions, overlap_share, seam_preserve_plan, subtract_regions_from_mask
 from app.security import validate_managed_path
 
 STROKE_BOX_MAX_SHARE = 0.4
@@ -316,7 +316,7 @@ class PipelineEditingMixin(PipelineMasksMixin):
                     self._sync_output_dir(chapter_id, manifest, [page_index])
             return manifest
 
-    def preserve_and_reinpaint(self, chapter_id: str, page_index: int, regions: list[dict]) -> dict:
+    def preserve_and_reinpaint(self, chapter_id: str, page_index: int, regions: list[dict], *, review_reason: str | None = None) -> dict:
         added = [
             {key: int(region[key]) for key in ("x1", "y1", "x2", "y2")}
             for region in regions
@@ -333,10 +333,11 @@ class PipelineEditingMixin(PipelineMasksMixin):
         if not plan:
             return manifest
         for idx, regs in plan.items():
-            manifest = self._preserve_one_page(chapter_id, idx, regs)
+            manifest = (self._preserve_one_page(chapter_id, idx, regs, review_reason=review_reason)
+                        if review_reason else self._preserve_one_page(chapter_id, idx, regs))
         return manifest
 
-    def _preserve_one_page(self, chapter_id: str, page_index: int, regions: list[dict]) -> dict:
+    def _preserve_one_page(self, chapter_id: str, page_index: int, regions: list[dict], *, review_reason: str | None = None) -> dict:
         processed_dir = PROCESSED_DIR / chapter_id
         added = [
             {key: int(region[key]) for key in ("x1", "y1", "x2", "y2")}
@@ -378,6 +379,15 @@ class PipelineEditingMixin(PipelineMasksMixin):
                     target_page = manifest["pages"][page_index]
                     target_page["preserve_regions"] = preserve_regions
                     target_page["clean"] = clean_path_posix
+                    if review_reason:
+                        reviews = target_page.setdefault("auto_restore_reviews", [])
+                        for region in added:
+                            ids = sorted(str(obj["id"]) for obj in target_page.get("text_objects") or []
+                                         if isinstance(obj, dict) and obj.get("id")
+                                         and geometry_in_preserve_regions({"preserve_regions": [region]}, obj.get("region")))
+                            record = {"region": region, "object_ids": ids, "reason": review_reason}
+                            if record not in reviews:
+                                reviews.append(record)
                     ensure_page_text_objects(target_page)
                     if bump_page_revision(target_page, "clean_revision") != target_clean_revision:
                         raise RuntimeError("Page clean revision changed while preserving regions")

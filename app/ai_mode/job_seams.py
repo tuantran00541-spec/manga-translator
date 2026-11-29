@@ -484,7 +484,8 @@ class AIModeSeamsMixin:
         regions = [dict(obj["region"]) for obj in unresolved]
         restored = True
         try:
-            await asyncio.to_thread(pipeline.preserve_and_reinpaint, self.job.chapter_id, page_index, regions)
+            await asyncio.to_thread(pipeline.preserve_and_reinpaint, self.job.chapter_id, page_index, regions,
+                                    review_reason="translation_failure")
             self.report["restored_regions"] += len(regions)
         except (ValueError, RuntimeError, OSError) as exc:
             restored = False

@@ -83,7 +83,7 @@ def test_render_one_restores_on_final_attempt_and_keeps_translation(monkeypatch)
     monkeypatch.setattr(
         pipeline,
         "preserve_and_reinpaint",
-        lambda chapter_id, index, regions: preserved.append((index, regions)),
+        lambda chapter_id, index, regions, **_kwargs: preserved.append((index, regions)),
         raising=False,
     )
 
@@ -139,7 +139,7 @@ def test_export_restore_skipped_and_rerender_loops_and_keeps_translation(monkeyp
     monkeypatch.setattr(
         deps.pipeline,
         "preserve_and_reinpaint",
-        lambda cid, idx, regs: preserved.append((idx, regs)),
+        lambda cid, idx, regs, **_kwargs: preserved.append((idx, regs)),
         raising=False,
     )
 
@@ -628,7 +628,7 @@ def test_ai_render_restores_overset_machine_translation_but_keeps_user_edit(monk
     monkeypatch.setattr(render_commit, "render_page", render)
     monkeypatch.setattr(export, "_render_request_from_page", lambda *_: None)
     monkeypatch.setattr(pipeline, "preserve_and_reinpaint",
-                        lambda _chapter, _index, regions: preserved.extend(regions))
+                        lambda _chapter, _index, regions, **_kwargs: preserved.extend(regions))
     job = AIModeJob(job_id="j", settings=AIModeSettings(url="https://x", provider="openai", model="m"),
                     chapter_id="a1b2c3d6", stage="render",
                     stages={"render": {"done": 0, "total": 0, "detail": ""}})

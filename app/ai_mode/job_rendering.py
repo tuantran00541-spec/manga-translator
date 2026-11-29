@@ -85,7 +85,7 @@ class AIModeRenderingMixin:
             if not regions:
                 return True, []
             try:
-                await asyncio.to_thread(pipeline.preserve_and_reinpaint, chapter_id, page_index, regions)
+                await asyncio.to_thread(pipeline.preserve_and_reinpaint, chapter_id, page_index, regions, review_reason="render_failure")
             except (ValueError, RuntimeError, OSError) as exc:
                 append_fn(self.report["render_errors"], f"Lát {page_index + 1}: khôi phục thất bại: {detail_fn(exc)[:150]}")
                 return False, objs
@@ -173,7 +173,7 @@ class AIModeRenderingMixin:
                 if obj is None or attempt == restore_attempts:
                     return
             try:
-                await asyncio.to_thread(pipeline.preserve_and_reinpaint, chapter_id, page_index, [dict(obj["region"])])
+                await asyncio.to_thread(pipeline.preserve_and_reinpaint, chapter_id, page_index, [dict(obj["region"])], review_reason="render_failure")
             except (ValueError, RuntimeError, OSError) as exc:
                 append_fn(self.report["render_errors"], f"Lát {page_index + 1}: khôi phục thất bại: {detail_fn(exc)[:150]}")
                 return
