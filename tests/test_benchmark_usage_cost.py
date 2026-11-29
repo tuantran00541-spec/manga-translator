@@ -121,12 +121,24 @@ def test_runner_settle_with_unknown_cost_keeps_known_total():
     assert job.cost_usd == pytest.approx(0.003)
 
 
-def test_runner_add_unknown_cost_still_marks_total_unknown():
+def test_runner_add_unknown_cost_keeps_known_total():
     job, runner = _runner()
     runner._add_cost(0.001)
     assert job.cost_usd == pytest.approx(0.001)
     runner._add_cost(None)
+    assert job.cost_usd == pytest.approx(0.001)
+    runner._add_cost(0.002)
+    assert job.cost_usd == pytest.approx(0.003)
+
+
+def test_runner_reserve_budget_proceeds_when_cost_unknown():
+    job, runner = _runner()
+    job.cost_usd = None
+    assert runner._reserve_budget(0.10) == pytest.approx(0.10)
+    runner._settle_paid_request(0.10, [None])
     assert job.cost_usd is None
+    assert runner._reserved_usd == pytest.approx(0.0)
+    assert runner._reserve_budget(0.10) == pytest.approx(0.10)
 
 
 def test_harness_usage_totals_and_latency():

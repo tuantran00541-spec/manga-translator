@@ -1090,16 +1090,24 @@ def test_unconfirmed_box_stays_covered_but_out_of_repaint(monkeypatch):
     assert runner._page_boxes(0, for_repaint=True) == []
 
 
-def test_scan_stops_after_unknown_cost_and_preserves_unjudged_pages(monkeypatch):
+def test_scan_continues_after_unknown_cost_and_keeps_known_total(monkeypatch):
+    # Stage 2.6: an unknown scan cost is a metering gap, not budget
+    # exhaustion. The old fail-closed behaviour (poison the total to None,
+    # stop the scan, leave pages unjudged) is the probe-3 failure class:
+    # scan is a pre-translate path, and stopping it degrades scan quality
+    # without bounding total spend, since translation proceeds on unknown
+    # cost by design (see _reserve_budget). So the scan runs every batch
+    # and the known total is preserved.
     runner, _, _ = _scan_stage(monkeypatch, [])
     runner.job.cost_usd = 0.0
     calls = []
     monkeypatch.setattr(ai_job, 'scan_slices', lambda provider, model, key, images: (
         calls.append([index for index, _ in images]) or [], None, []))
     asyncio.run(runner.scan())
-    assert len(calls) == 1
-    assert runner._remaining_budget() == 0
-    assert any(item['error'] == 'Scan budget exhausted' for item in runner.report['scan_errors'])
+    assert len(calls) == 2
+    assert runner.job.cost_usd == pytest.approx(0.0)
+    assert runner._remaining_budget() == pytest.approx(0.30)
+    assert not any(item['error'] == 'Scan budget exhausted' for item in runner.report['scan_errors'])
 
 
 def test_batch_runner_recovers_unboxed_on_the_correct_page(monkeypatch):

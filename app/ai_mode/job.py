@@ -262,10 +262,13 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         self.job.updated_at = time.time()
 
     def _add_cost(self, cost: float | None) -> None:
+        # An unknown cost adds nothing and preserves the known total: it is a
+        # metering gap, not budget exhaustion. Marking the total unknown here
+        # used to poison every downstream budget gate (probe-3: 0 translated).
+        if cost is None:
+            return
         with self._cost_lock:
-            if cost is None:
-                self.job.cost_usd = None
-            elif self.job.cost_usd is not None:
+            if self.job.cost_usd is not None:
                 self.job.cost_usd += float(cost)
 
     def _record_usage_call(self, stage: str, *, usage, cost_usd, elapsed_s,
@@ -288,7 +291,11 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
             if not self.provider.tracks_cost:
                 return cap
             if self.job.cost_usd is None:
-                return None
+                # Unknown total is a metering gap, not an exhausted budget:
+                # proceed at the cap instead of blocking all translation.
+                # No reservation is recorded against an unknown total; the
+                # matching settle clamps the reserved balance at zero.
+                return cap
             remaining = self.settings.budget_usd - self.job.cost_usd - self._reserved_usd
             if remaining < 0.001:
                 return None
