@@ -58,19 +58,28 @@ def resolve_groups(objects, resolved, raw, clean=None):
         pa, pb = ink_profile(source_ink(raw, a)), ink_profile(source_ink(raw, b))
         if not similar_profiles(pa, pb):
             continue
-        matches = [resolved[str(obj['id'])] for obj in (a, b)]
-        if (all(item['font_match'].get('reason') == 'source_glyph_match' for item in matches)
-                and matches[0]['font'] != matches[1]['font']):
+        ra, rb = resolved.get(str(a['id'])), resolved.get(str(b['id']))
+        if not isinstance(ra, dict) or not isinstance(rb, dict):
+            continue
+        if (ra.get('font_match', {}).get('reason') == 'source_glyph_match'
+                and rb.get('font_match', {}).get('reason') == 'source_glyph_match'
+                and ra.get('font') != rb.get('font')):
             continue
         # Prefer a visual match; otherwise keep the first chamber's automatic font.
         members = sorted((a, b), key=lambda obj: (obj['region']['y1'], obj['region']['x1'], str(obj['id'])))
-        leader = next((obj for obj in members if resolved[str(obj['id'])]['font_match'].get('reason') == 'source_glyph_match'), members[0])
-        font = resolved[str(leader['id'])]['font']
+        leader = next((obj for obj in members
+                       if (resolved.get(str(obj['id'])) or {}).get('font_match', {}).get('reason') == 'source_glyph_match'),
+                      members[0])
+        font = (resolved.get(str(leader['id'])) or {}).get('font')
+        if not font:
+            continue
         group = 'balloon:' + ':'.join(str(int(v)) for v in am['bbox'])
         grouped.update(str(obj['id']) for obj in members)
         for obj in members:
-            item = resolved[str(obj['id'])]
-            previous = item['font']
+            item = resolved.get(str(obj['id']))
+            if not isinstance(item, dict):
+                continue
+            previous = item.get('font')
             item['font'] = font
-            item['font_match'] = {**item['font_match'], 'typography_group': group,
+            item['font_match'] = {**(item.get('font_match') or {}), 'typography_group': group,
                                   'group_font': font, 'pre_group_font': previous}

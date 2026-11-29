@@ -597,11 +597,20 @@ def write_chapter_archive(chapter_id: str, force: bool = False, options: ExportO
                     f"page_{output_index:03d}.export.{uuid.uuid4().hex[:12]}.png"
                 )
                 try:
-                    _stitch_png_to_file(
-                        [item["path"] for item in items],
-                        page_tmp,
-                        [item["core_range"] for item in items],
-                    )
+                    try:
+                        _stitch_png_to_file(
+                            [item["path"] for item in items],
+                            page_tmp,
+                            [item["core_range"] for item in items],
+                        )
+                    except ValueError as exc:
+                        # Physical cores are validated against the real image here, after
+                        # _validate_stitch_group checked manifest self-consistency; a
+                        # mismatch means stale geometry and must surface as a clean 409.
+                        raise HTTPException(
+                            409,
+                            f"Source page {source_page + 1} could not be stitched: {exc}",
+                        ) from exc
                     if options.default:
                         archive.write(page_tmp, arcname=f"page_{output_index:03d}.png")
                     else:

@@ -7,7 +7,6 @@ Pillow's native shaping path (including RTL where RAQM is available).
 from __future__ import annotations
 
 import math
-from functools import lru_cache
 
 import regex
 from PIL import Image, ImageDraw, ImageFont
@@ -29,14 +28,22 @@ def choose_faces(text, paths, covers):
 
 
 class CascadeFont(ImageFont.FreeTypeFont):
+    # Per-instance bounded memo. A class-level lru_cache keys on ``self`` and
+    # pins CascadeFont instances (and every face they loaded) in a shared cache
+    # long after get_font_object() has evicted them.
+    RUNS_CACHE_MAX = 256
+
     def __init__(self, paths, size, loader, covers):
         super().__init__(paths[0], size)
         self.paths = paths
         self._faces = tuple(loader(path,size) for path in paths)
         self._covers = covers
+        self._runs_cache = {}
 
-    @lru_cache(maxsize=128)
     def _runs(self, text):
+        cached = self._runs_cache.get(text)
+        if cached is not None:
+            return cached
         runs = []
         for cluster in graphemes(text):
             index = next((i for i,p in enumerate(self.paths) if self._covers(p,cluster)), None)
@@ -46,7 +53,11 @@ class CascadeFont(ImageFont.FreeTypeFont):
                 runs[-1] = (index, runs[-1][1]+cluster)
             else:
                 runs.append((index,cluster))
-        return tuple(runs)
+        result = tuple(runs)
+        if len(self._runs_cache) >= self.RUNS_CACHE_MAX:
+            self._runs_cache.clear()
+        self._runs_cache[text] = result
+        return result
 
     def getmetrics(self):
         metrics = [face.getmetrics() for face in self._faces]
