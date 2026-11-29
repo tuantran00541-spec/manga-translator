@@ -32,7 +32,7 @@ STAGES: tuple[tuple[str, str], ...] = (
     ("scan", "Bước 1: Lọc trang giới thiệu, trang trống và giữ biểu trưng"),
     ("clean", "Bước 2: Tẩy nền và làm sạch ảnh"),
     ("review", "Bước 3: Đối chiếu ảnh gốc và nền sạch"),
-    ("translate", "Bước 4: Dịch thuật và chọn phong chữ"),
+    ("translate", "Bước 4: Dịch thuật và chọn phông chữ"),
     ("polish", "Nâng cao: Hiệu đính câu dịch"),
     ("render", "Kết xuất ảnh"),
     ("finish", "Hoàn tất"),
