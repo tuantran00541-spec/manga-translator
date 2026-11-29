@@ -174,7 +174,6 @@ def machine_cache_valid(
         return False
     if cached_file_revision != tuple(original_revision):
         return False
-
     try:
         cached_geometry = tuple(int(value) for value in box.get("ocr_geometry", ()))
     except (TypeError, ValueError):
