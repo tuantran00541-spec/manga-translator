@@ -629,6 +629,15 @@ def editorial_preflight(
             oid = str(obj.get("id") or "")
             if oid and oid in checked_objects:
                 continue
+            # A non-empty string is not proof that the requested language was produced.
+            if obj.get("translation_language_issue") and not script_review_is_current(obj):
+                from app.translation.vision import _filter_foreign_lines
+                value = str(obj.get("translation") or "").strip()
+                source = str(obj.get("source_read") or obj.get("ocr_text") or "")
+                if value and _filter_foreign_lines(value, source).strip() != value:
+                    _append_blocker(blockers, blocker_keys,
+                                    _blocker("translation_language_unreviewed", page_index, obj=obj,
+                                             reason="translation failed target-language validation"))
             if not _object_is_story_like(obj, candidate_ids):
                 continue
             if oid:

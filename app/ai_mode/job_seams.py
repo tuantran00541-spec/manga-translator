@@ -7,7 +7,7 @@ from fastapi import HTTPException
 
 from app.ai_mode.clean_review import _covered
 from app.ai_mode.job_compat import _j
-from app.text_objects import clear_resolved_untranslated
+from app.text_objects import clear_resolved_untranslated, language_retry_required
 from app.manifest_utils import (
     get_manifest_lock,
     invalidate_page_render,
@@ -450,7 +450,7 @@ class AIModeSeamsMixin:
             obj for obj in page.get("text_objects") or []
             if isinstance(obj, dict) and obj.get("id") and not obj.get("source_missing")
             and not obj.get("overlap_dropped") and not obj.get("joined_into")
-            and not str(obj.get("translation") or "").strip()
+            and (not str(obj.get("translation") or "").strip() or language_retry_required(obj))
             and (only is None or str(obj["id"]) in only) and str(obj["id"]) not in blank
             and isinstance(obj.get("region"), dict) and not text_object_in_preserve_region(page, obj)
         ]
@@ -481,19 +481,22 @@ class AIModeSeamsMixin:
         unresolved = self._untranslated(page_index, only, blank)
         if not unresolved:
             return
-        regions = [dict(obj["region"]) for obj in unresolved]
+        # Keep a flagged non-empty candidate for editing; only restore truly blank regions.
+        regions = [dict(obj["region"]) for obj in unresolved if not str(obj.get("translation") or "").strip()]
         restored = True
         try:
-            await asyncio.to_thread(pipeline.preserve_and_reinpaint, self.job.chapter_id, page_index, regions,
-                                    review_reason="translation_failure")
-            self.report["restored_regions"] += len(regions)
+            if regions:
+                await asyncio.to_thread(pipeline.preserve_and_reinpaint, self.job.chapter_id, page_index, regions,
+                                        review_reason="translation_failure")
+                self.report["restored_regions"] += len(regions)
         except (ValueError, RuntimeError, OSError) as exc:
             restored = False
             _j("_append")(self.report["translate_errors"], f"Lát {page_index + 1}: khôi phục thất bại: {_j('_detail')(exc)[:150]}")
         for obj in unresolved:
             self._append_page_capped(self.report["review_list"], {
                 "page": page_index + 1, "id": obj["id"],
-                "reason": ("AI không dịch được sau khi thử lại; đã giữ ảnh gốc" if restored
+                "reason": ("Bản dịch chưa đạt kiểm tra ngôn ngữ; cần chỉnh sửa" if str(obj.get("translation") or "").strip()
+                           else "AI không dịch được sau khi thử lại; đã giữ ảnh gốc" if restored
                            else "AI không dịch được sau khi thử lại; giữ ảnh gốc thất bại — vùng này vẫn trống"),
             })
 

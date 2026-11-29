@@ -8,6 +8,15 @@ from app.region_policy import geometry_in_preserve_regions, overlap_share, page_
 UNTRANSLATED_DISPOSITION = "untranslated"
 
 
+def language_retry_required(obj: dict) -> bool:
+    """Retry only machine text that failed language validation, not user edits."""
+    value = str(obj.get("translation") or "").strip()
+    return bool(value and obj.get("translation_language_issue") == value
+                and value == str(obj.get("auto_translation") or "").strip()
+                and not obj.get("script_reviewed") and not obj.get("manual")
+                and obj.get("origin") != "manual")
+
+
 def clear_resolved_untranslated(obj: dict) -> bool:
     if (str(obj.get("editorial_disposition") or "").strip().lower() != UNTRANSLATED_DISPOSITION
             or not str(obj.get("translation") or "").strip()):

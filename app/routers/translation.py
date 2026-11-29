@@ -34,10 +34,10 @@ from app.secret_store import (
 from app.security import validate_chapter_id, validate_url, validate_managed_path
 from app.schemas import RenderRequest
 from app.routers.render_commit import render_page
-from app.text_objects import auto_object_id, clear_resolved_untranslated, ensure_page_text_objects
+from app.text_objects import auto_object_id, clear_resolved_untranslated, ensure_page_text_objects, language_retry_required
 from app.region_policy import text_object_in_preserve_region
 from app.translation.cost import preflight_cost_usd
-from app.translation.vision import VisionPageTranslator, collapse_repeated_lines, drawn_in_art
+from app.translation.vision import VisionPageTranslator, _filter_foreign_lines, collapse_repeated_lines, drawn_in_art
 from app.translation.context import ChapterMemory, DeferredChapterMemory
 
 
@@ -172,6 +172,18 @@ def _resolve_text_provider(provider_id: str):
     return provider
 
 
+def _record_language_validation(obj: dict, value: str, source: str, target_lang: str) -> bool:
+    obj["translation_target_lang"] = target_lang
+    failed = (target_lang.lower() in {"vi", "vie", "vietnamese"}
+              and _filter_foreign_lines(value, source).strip() != value.strip())
+    if failed:
+        obj["translation_language_issue"] = value.strip()
+        obj["needs_review"] = True
+    else:
+        obj.pop("translation_language_issue", None)
+    return failed
+
+
 def _vision_candidates(page: dict, *, force: bool) -> list[dict]:
     from app.ocr.visual_metadata import has_raw_color_profile
 
@@ -186,7 +198,7 @@ def _vision_candidates(page: dict, *, force: bool) -> list[dict]:
         if obj_id in seen:
             raise ValueError(f"Duplicate text-object ID: {obj_id}")
         seen.add(obj_id)
-        if not force and str(obj.get("translation") or "").strip():
+        if not force and str(obj.get("translation") or "").strip() and not language_retry_required(obj):
             continue
         region = obj.get("region")
         if not isinstance(region, dict):
@@ -546,6 +558,7 @@ async def translate_page_in_context(
 
     committed = stale = unreadable = review = 0
     accepted_ids: set[str] = set()
+    language_issue_ids: list[str] = []
     blank_ids: list[str] = []
     story_blank_ids: list[str] = []
     art_regions: list[dict] = []
@@ -619,6 +632,8 @@ async def translate_page_in_context(
                 if speaker:
                     obj["speaker"] = speaker
                 obj["auto_translation"] = value
+                if _record_language_validation(obj, value, source, req.target_lang):
+                    language_issue_ids.append(candidate["id"])
                 if role:
                     obj["typography_role"] = role
                 container = getattr(translated, "containers", {}).get(candidate["id"])
@@ -711,6 +726,7 @@ async def translate_page_in_context(
         "missing_ids": sorted(getattr(translated, "missing_ids", ())),
         "blank_ids": blank_ids,
         "story_blank_ids": story_blank_ids,
+        "language_issue_ids": language_issue_ids,
         "art_regions": art_regions,
         "unboxed": [list(box) for box in getattr(translated, "unboxed", ())],
         "remaining": max(0, total_candidates - len(candidates)),
@@ -902,6 +918,7 @@ async def translate_pages_batch_in_context(
 
         committed = stale = unreadable = review = 0
         accepted_ids = accepted_by_slice.setdefault(pidx + 1, set())
+        language_issue_ids: list[str] = []
         blank_ids: list[str] = []
         story_blank_ids: list[str] = []
         art_regions: list[dict] = []
@@ -976,6 +993,8 @@ async def translate_pages_batch_in_context(
                         if speaker:
                             obj["speaker"] = speaker
                         obj["auto_translation"] = value
+                        if _record_language_validation(obj, value, source, r.target_lang):
+                            language_issue_ids.append(candidate["id"])
                         if role:
                             obj["typography_role"] = role
                         container = getattr(translated, "containers", {}).get(candidate["id"])
@@ -1031,6 +1050,7 @@ async def translate_pages_batch_in_context(
                 "missing_ids": sorted(getattr(translated, "missing_ids", ())),
                 "blank_ids": blank_ids,
                 "story_blank_ids": story_blank_ids,
+                "language_issue_ids": language_issue_ids,
                 "art_regions": art_regions,
                 "unboxed": [list(box) for box in getattr(translated, "unboxed", ())],
                 "remaining": 0,

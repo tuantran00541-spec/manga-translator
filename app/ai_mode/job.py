@@ -800,9 +800,9 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                         _append(self.report["render_errors"], f"Lát {page_index + 1}: {run['render_error']}")
                 if run is not None and run.get("unboxed"):
                     await self._add_unboxed(page_index, run["unboxed"], source_lang)
-                if run is None or run.get("remaining") or run.get("missing_ids") or run.get("story_blank_ids") or run.get("stale"):
+                if run is None or run.get("remaining") or run.get("missing_ids") or run.get("story_blank_ids") or run.get("language_issue_ids") or run.get("stale"):
                     only = None if run is None or run.get("remaining") or run.get("stale") else (
-                        set(run.get("missing_ids") or []) | set(run.get("story_blank_ids") or []))
+                        set(run.get("missing_ids") or []) | set(run.get("story_blank_ids") or []) | set(run.get("language_issue_ids") or []))
                     await self._retry_untranslated(page_index, source_lang, only)
                 finished += 1
                 self._progress(finished, len(indices))
@@ -899,9 +899,9 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                                 _append(self.report["render_errors"], f"Lát {pidx + 1}: {run['render_error']}")
                         if run is not None and run.get("unboxed"):
                             await self._add_unboxed(pidx, run["unboxed"], source_lang)
-                        if run is None or run.get("remaining") or run.get("missing_ids") or run.get("story_blank_ids") or run.get("stale"):
+                        if run is None or run.get("remaining") or run.get("missing_ids") or run.get("story_blank_ids") or run.get("language_issue_ids") or run.get("stale"):
                             only = None if run is None or run.get("remaining") or run.get("stale") else (
-                                set(run.get("missing_ids") or []) | set(run.get("story_blank_ids") or []))
+                                set(run.get("missing_ids") or []) | set(run.get("story_blank_ids") or []) | set(run.get("language_issue_ids") or []))
                             await self._retry_untranslated(pidx, source_lang, only)
                         finished += 1
                         self._progress(finished, len(indices))

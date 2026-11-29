@@ -233,3 +233,18 @@ def test_chapter_memory_orders_by_slice_not_completion():
     memory.update(4, {}, {"a": "Later"}, ["a"])
     memory.update(1, {}, {"b": "Earlier"}, ["b"])
     assert [line["slice"] for line in memory.snapshot()["recent_lines"]] == [1, 4]
+
+
+def test_flagged_nonempty_machine_translation_is_retryable_and_blocks_export():
+    from app.routers.translation import _record_language_validation, _vision_candidates
+    from app.editorial_gate import editorial_preflight, apply_script_review
+    rect = {"x1": 0, "y1": 0, "x2": 100, "y2": 100}
+    obj = {"id": "a", "region": rect, "translation": "나는 간다", "auto_translation": "나는 간다",
+           "ocr_text": "나는 간다"}
+    assert _record_language_validation(obj, obj["translation"], obj["ocr_text"], "vi")
+    page = {"text_objects": [obj]}
+    assert [c["id"] for c in _vision_candidates(page, force=False)] == ["a"]
+    assert "translation_language_unreviewed" in {b["kind"] for b in editorial_preflight({"pages": [page]})["blockers"]}
+    apply_script_review(page, "a", reviewed=True)
+    assert not _vision_candidates(page, force=False)
+    assert editorial_preflight({"pages": [page]})["ok"]
