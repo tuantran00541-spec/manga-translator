@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy
 
-from app.region_policy import geometry_center_in_regions, overlap_share, page_preserve_regions
+from app.region_policy import geometry_in_preserve_regions, overlap_share, page_preserve_regions
 
 
 UNTRANSLATED_DISPOSITION = "untranslated"
@@ -377,7 +377,7 @@ def ensure_page_text_objects(page: dict, *, regroup_machine: bool = False) -> tu
         region = _region_from_box(box)
         if region is None:
             continue
-        if geometry_center_in_regions(region, preserve_regions):
+        if geometry_in_preserve_regions(page, region):
             preserved_box_ids.add(box_id)
             continue
         active_box_ids.add(box_id)

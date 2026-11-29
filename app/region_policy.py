@@ -25,6 +25,9 @@ def overlap_share(a, b) -> float:
     return ix * iy / max(1.0, min((ax2 - ax1) * (ay2 - ay1), (bx2 - bx1) * (by2 - by1)))
 
 
+_PRESERVE_MIN_SHARE = 0.5
+
+
 def geometry_center_in_regions(geometry: dict | None, regions) -> bool:
     if not isinstance(geometry, dict) or not regions:
         return False
@@ -48,7 +51,36 @@ def geometry_center_in_regions(geometry: dict | None, regions) -> bool:
 
 
 def geometry_in_preserve_regions(page: dict, geometry: dict | None) -> bool:
-    return geometry_center_in_regions(geometry, page_preserve_regions(page))
+    """A geometry is preserved only when one region holds the majority of its area.
+
+    The previous centre-point test let a small preserve region swallow long,
+    slanted or multi-line objects whose lettering was mostly outside the region,
+    silently skipping translation, rendering and editorial checks for them.
+    """
+    regions = page_preserve_regions(page)
+    if not isinstance(geometry, dict) or not regions:
+        return False
+    try:
+        gx1, gy1, gx2, gy2 = (float(geometry[k]) for k in ("x1", "y1", "x2", "y2"))
+    except (KeyError, TypeError, ValueError):
+        return False
+    if gx2 <= gx1 or gy2 <= gy1:
+        return False
+    area = (gx2 - gx1) * (gy2 - gy1)
+    for region in regions:
+        if not isinstance(region, dict):
+            continue
+        try:
+            rx1, ry1, rx2, ry2 = (float(region[k]) for k in ("x1", "y1", "x2", "y2"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if rx2 <= rx1 or ry2 <= ry1:
+            continue
+        ix = min(gx2, rx2) - max(gx1, rx1)
+        iy = min(gy2, ry2) - max(gy1, ry1)
+        if ix > 0 and iy > 0 and (ix * iy) / area >= _PRESERVE_MIN_SHARE:
+            return True
+    return False
 
 
 def text_object_in_preserve_region(page: dict, obj: dict) -> bool:
