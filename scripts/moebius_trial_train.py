@@ -288,6 +288,9 @@ def main():
                     sd = torch.load(bin_path, map_location="cpu")
                 # The checkpoint keys are wrapped: everything is prefixed
                 # with "diff_model." (training-wrapper naming). Strip it.
+                # "embedding_layer.weight" has no such prefix: it is the
+                # RemovalModel wrapper's nn.Embedding(20, 3072) — the
+                # source of encoder_hidden_states (see removal_model.py).
                 sd = {k.removeprefix("diff_model."): v for k, v in sd.items()}
                 missing, unexpected = inst.load_state_dict(sd, strict=False)
                 log(f"manual load: missing={len(missing)} unexpected={len(unexpected)}")
@@ -295,6 +298,15 @@ def main():
                     log(f"  missing sample: {missing[:5]}")
                 if unexpected:
                     log(f"  unexpected sample: {unexpected[:5]}")
+                emb = None
+                if "embedding_layer.weight" in sd:
+                    n_emb = int(getattr(inst.config, "num_embeddings", 20))
+                    e_dim = int(getattr(inst.config, "encoder_hid_dim", 3072))
+                    emb = torch.nn.Embedding(n_emb, e_dim)
+                    emb.load_state_dict({"weight": sd["embedding_layer.weight"]})
+                    emb = emb.to(dtype)
+                    log(f"embedding layer loaded: {tuple(emb.weight.shape)}")
+                inst._trial_embedding = emb
                 return inst.to(dtype)
 
             def _unet_priority(item):
@@ -383,7 +395,17 @@ def main():
             timesteps = torch.randint(0, 1000, (args.batch,))
             noisy = sched.add_noise(lat, noise, timesteps)
             model_in = torch.cat([noisy, m_small.to(dtype), masked_lat], dim=1)
-            pred = unet(model_in, timesteps).sample
+            # Official conditioning (removal_model.py + dataset.py): the
+            # RemovalModel wrapper embeds input_ids range(num_embeddings//2)
+            # (background task) into encoder_hidden_states (batch, 10, 3072);
+            # the UNet forward REQUIRES it (cross-attention conditioning).
+            emb = getattr(unet, "_trial_embedding", None)
+            if emb is not None:
+                ids = torch.arange(emb.num_embeddings // 2, dtype=torch.long)
+                ehs = emb(ids).unsqueeze(0).expand(args.batch, -1, -1).to(dtype)
+            else:
+                ehs = torch.zeros(args.batch, 10, 3072, dtype=dtype)
+            pred = unet(model_in, timesteps, encoder_hidden_states=ehs).sample
             loss = torch.nn.functional.mse_loss(pred.float(), noise.float())
             ts["unet_forward"] = round(time.time() - t1, 3)
             log(f"step {step + 1}: unet_forward {ts['unet_forward']}s")
