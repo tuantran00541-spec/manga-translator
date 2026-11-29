@@ -229,3 +229,38 @@ class ChapterMemory:
                         **({"source": _clean(sources[item_id], MAX_LINE_CHARS)} if sources.get(item_id) else {}),
                         "text": _clean(text, MAX_LINE_CHARS),
                     })
+
+
+class DeferredChapterMemory:
+    """Buffer chapter-memory updates until the translations they describe are committed.
+
+    The vision translator used to write into the shared ChapterMemory as soon
+    as the model answered, while the manifest commit happened later and could
+    still be rejected (stale objects, preserved regions). The next request then
+    received context for translations that were never accepted.
+    """
+
+    def __init__(self, memory: ChapterMemory):
+        self._memory = memory
+        self._pending: list[tuple] = []
+        self._lock = threading.Lock()
+
+    def settled(self) -> dict:
+        return self._memory.settled()
+
+    def snapshot(self, settled: bool = True) -> dict:
+        return self._memory.snapshot(settled)
+
+    def update(self, slice_number: int, data: dict, translations: dict[str, str], order: list[str]) -> None:
+        with self._lock:
+            self._pending.append((slice_number, data, dict(translations or {}), list(order or [])))
+
+    def commit(self) -> None:
+        with self._lock:
+            pending, self._pending = self._pending, []
+        for args in pending:
+            self._memory.update(*args)
+
+    def rollback(self) -> None:
+        with self._lock:
+            self._pending.clear()

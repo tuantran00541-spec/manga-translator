@@ -38,7 +38,7 @@ from app.text_objects import auto_object_id, clear_resolved_untranslated, ensure
 from app.region_policy import text_object_in_preserve_region
 from app.translation.cost import preflight_cost_usd
 from app.translation.vision import VisionPageTranslator, collapse_repeated_lines, drawn_in_art
-from app.translation.context import ChapterMemory
+from app.translation.context import ChapterMemory, DeferredChapterMemory
 
 
 def validate_lang_code(value: str) -> str:
@@ -365,7 +365,10 @@ def _committed_duplicate(page: dict, candidate: dict, value: str, source: str) -
                 or obj.get("source_missing") or obj.get("joined_into") or obj.get("overlap_dropped")
                 or text_object_in_preserve_region(page, obj)):
             continue
-        if obj.get("verified_balloon") and _independent_balloons(candidate.get("balloon_sources"), obj.get("source_boxes")):
+        if _independent_balloons(candidate.get("balloon_sources"), obj.get("source_boxes")):
+            # Two balloons on disjoint source boxes are independent objects:
+            # identical wording (repeated shouts) is not evidence that one of
+            # them has no content, so both must survive the duplicate check.
             continue
         other_value = str(obj.get("translation") or "")
         if not other_value.strip():
@@ -526,11 +529,14 @@ async def translate_page_in_context(
         provider, model, translate_provider=translate_provider,
         translate_model=translate_model, translate_api_key=translate_api_key,
     )
+    # Buffer memory updates: they may only enter chapter memory after the
+    # commit below accepted the translations they describe.
+    deferred_memory = DeferredChapterMemory(memory) if memory is not None else None
     try:
         translated = await run_in_threadpool(
             translator.translate_page, original_path, clean_path, candidates,
             api_key=api_key, source_lang=req.source_lang, target_lang=req.target_lang,
-            memory=memory, slice_number=req.page_index + 1, slice_total=slice_total, elsewhere=elsewhere,
+            memory=deferred_memory, slice_number=req.page_index + 1, slice_total=slice_total, elsewhere=elsewhere,
             setting=manifest.get("setting"),
         )
     except ValueError as exc:
@@ -650,6 +656,14 @@ async def translate_page_in_context(
         return changed, latest
 
     changed, latest = await run_in_threadpool(commit_snapshot)
+
+    if deferred_memory is not None:
+        # Rejected or fully stale answers must not colour the context of the
+        # next request: only committed translations enter chapter memory.
+        if committed:
+            deferred_memory.commit()
+        else:
+            deferred_memory.rollback()
 
     if changed:
         from app.dependencies import pipeline
@@ -844,6 +858,9 @@ async def translate_pages_batch_in_context(
         await run_in_threadpool(_add_fit_budgets, item["original_path"], item["candidates"])
 
     translator = VisionPageTranslator(provider, model)
+    # Batch memory updates are buffered too: they only enter chapter memory
+    # after at least one page of the batch survived its commit.
+    deferred_memory = DeferredChapterMemory(memory) if memory is not None else None
     pages_spec = [
         {
             "page_index": item["page_index"],
@@ -861,7 +878,7 @@ async def translate_pages_batch_in_context(
             api_key=api_key,
             source_lang=first.source_lang,
             target_lang=first.target_lang,
-            memory=memory,
+            memory=deferred_memory,
             slice_total=slice_total,
             setting=setting,
         )
@@ -1010,8 +1027,13 @@ async def translate_pages_batch_in_context(
                 "blank_ids": blank_ids,
                 "story_blank_ids": story_blank_ids,
                 "art_regions": art_regions,
-                "unboxed": [],
+                "unboxed": [list(box) for box in getattr(translated, "unboxed", ())],
                 "remaining": 0,
             }
         }
+    if deferred_memory is not None:
+        if any((data.get("translation_run") or {}).get("translated") for data in out.values()):
+            deferred_memory.commit()
+        else:
+            deferred_memory.rollback()
     return out
