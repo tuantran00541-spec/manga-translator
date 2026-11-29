@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import contextvars
 import functools
 import re
 import threading
@@ -13,6 +14,7 @@ from dataclasses import dataclass, field
 from fastapi import HTTPException
 
 from app.ai_mode import decider
+from app.ai_mode.request_budget import ACTIVE_LEDGER, RequestLedger
 from app.ai_mode.clean_review import _covered
 from app.ai_mode.job_rendering import AIModeRenderingMixin
 from app.ai_mode.job_seams import AIModeSeamsMixin
@@ -125,6 +127,7 @@ class AIModeJob:
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     task: asyncio.Task | None = field(default=None, repr=False)
+    request_ledger: RequestLedger | None = field(default=None, repr=False)
 
 
 def _detail(exc: Exception) -> str:
@@ -135,7 +138,8 @@ def _detail(exc: Exception) -> str:
 
 
 async def _ai_call(fn, *args):
-    return await asyncio.get_running_loop().run_in_executor(_AI_CALLS, functools.partial(fn, *args))
+    context = contextvars.copy_context()
+    return await asyncio.get_running_loop().run_in_executor(_AI_CALLS, context.run, functools.partial(fn, *args))
 
 
 async def _cancel_and_wait(task: asyncio.Task | None) -> None:
@@ -180,6 +184,7 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         self.provider = provider
         self.api_key = api_key
         self._cost_lock = threading.Lock()
+        self.job.request_ledger = RequestLedger(job.settings.budget_usd, enforce=provider.tracks_cost)
         self.settings = job.settings
         self.report = job.report
         self.report.update({
@@ -233,11 +238,13 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                 self.job.cost_usd += float(cost)
 
     def _remaining_budget(self) -> float | None:
+        ledger = self.job.request_ledger
         if not self.provider.tracks_cost:
             return None
         if self.job.cost_usd is None:
             return 0.0
-        return max(0.0, self.settings.budget_usd - self.job.cost_usd)
+        legacy = max(0.0, self.settings.budget_usd - self.job.cost_usd)
+        return min(legacy, ledger.remaining()) if ledger is not None else legacy
 
     def _manifest(self) -> dict:
         with get_manifest_lock(self.job.chapter_id):
@@ -432,7 +439,9 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
             self._scan_logos[scan.page_index] = list(scan.logos)
             logos += len(scan.logos)
         self.report["logo_regions"] = logos
-        self._transcripts = {scan.page_index: scan.lines for scan in scans if scan.page_index not in credits}
+        missing = {page for error in self.report["scan_errors"] if "missing scan entry" in str(error.get("error")) for page in error.get("pages", [])}
+        self._transcripts = {scan.page_index: scan.lines for scan in scans
+                             if scan.page_index not in credits and scan.page_index + 1 not in missing}
         self._progress(len(active), len(active),
                        f"{len(credits)} trang giới thiệu, {len(textless)} lát không chữ, {logos} biểu trưng")
 
@@ -492,7 +501,11 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         lock = threading.Lock()
 
         def counted(image, boxes) -> set[int]:
-            art = screen(image, boxes)
+            token = ACTIVE_LEDGER.set(self.job.request_ledger)
+            try:
+                art = screen(image, boxes)
+            finally:
+                ACTIVE_LEDGER.reset(token)
             with lock:
                 self.report["art_kept"] += len(art)
             return art
@@ -679,7 +692,8 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         source_lang = manifest.get("source_lang") or site_language_hint(manifest.get("source_url")) or "auto"
         self.report["source_lang"] = source_lang
         indices = self._active_pages()
-        if indices and not manifest.get("setting"):
+        remaining = self._remaining_budget()
+        if indices and not manifest.get("setting") and (remaining is None or remaining >= 0.001):
             try:
                 from app.translation.vision import VisionPageTranslator
                 pages = manifest.get("pages") or []
@@ -894,6 +908,7 @@ class AIModeJobManager:
 
     async def _run(self, job: AIModeJob, runner, on_finish=None) -> None:
         job.status = "running"
+        token = ACTIVE_LEDGER.set(job.request_ledger)
         try:
             for key, _label in STAGES:
                 if job.cancel_requested:
@@ -909,6 +924,7 @@ class AIModeJobManager:
             report = runner.__dict__.get("report") or {}
             job.status = ("completed_with_blockers"
                           if report.get("editorial_blockers") or report.get("translate_out_of_budget")
+                          or (job.request_ledger is not None and job.request_ledger.snapshot()["denied"])
                           else "completed")
         except (AIModeCancelled, asyncio.CancelledError) as exc:
             job.cancel_requested = True
@@ -924,6 +940,9 @@ class AIModeJobManager:
             if job.stage:
                 job.stages[job.stage]["status"] = "failed"
         finally:
+            ACTIVE_LEDGER.reset(token)
+            if job.request_ledger is not None:
+                job.report["api_accounting"] = job.request_ledger.snapshot()
             job.updated_at = time.time()
             if on_finish is not None:
                 try:
@@ -953,7 +972,7 @@ class AIModeJobManager:
             "budget_usd": job.settings.budget_usd,
             "cancel_requested": job.cancel_requested,
             "error": job.error,
-            "report": copy.deepcopy(job.report),
+            "report": {**copy.deepcopy(job.report), **({"api_accounting": job.request_ledger.snapshot()} if job.request_ledger is not None else {})},
             "created_at": job.created_at,
             "updated_at": job.updated_at,
         }

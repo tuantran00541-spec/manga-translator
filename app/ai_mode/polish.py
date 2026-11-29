@@ -102,6 +102,7 @@ class Line:
     max_chars: int | None = None
     speaker: str = ""
     scores: dict[str, float] = field(default_factory=dict)
+    original_text: str | None = None
 
 
 def collect_lines(pages: list[dict], indices: list[int]) -> list[Line]:
@@ -126,7 +127,9 @@ def collect_lines(pages: list[dict], indices: list[int]) -> list[Line]:
             or not str(obj_id).strip()
             or (obj.get("typography_role") or "dialogue") not in JUDGED_ROLES
             or not source
-            or len(text.split()) < MIN_WORDS
+            or (len(text.split()) < MIN_WORDS and not obj.get("needs_review"))
+            or (obj.get("auto_translation") is not None and text != str(obj.get("auto_translation")).strip())
+            or obj.get("origin") == "manual"
         ):
             continue
         mc = obj.get("max_chars")
@@ -136,6 +139,7 @@ def collect_lines(pages: list[dict], indices: list[int]) -> list[Line]:
             before=ordered[n - 1][2] if n else "", after=ordered[n + 1][2] if n + 1 < len(ordered) else "",
             max_chars=valid_mc,
             speaker=str(obj.get("speaker") or "").strip(),
+            original_text=text,
         ))
     return lines
 

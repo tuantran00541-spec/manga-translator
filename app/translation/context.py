@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import threading
+import re
+import unicodedata
 from collections import deque
 
 
@@ -195,6 +197,41 @@ class ChapterMemory:
                 "address": [{"from": a, "to": b, **terms} for (a, b), terms in self.address.items()],
                 "recent_lines": list(self.recent),
             }
+
+    def for_items(self, texts: list[str]) -> tuple[dict, dict]:
+        """Retrieve lexical and recent-scene context without mutating the canonical memory.
+        Keep full context for missing OCR and small memories; retain a fallback of early canonical entries.
+        """
+        snapshot = self.snapshot(settled=False)
+        settled = self.settled()
+        if not texts or any(not str(text or "").strip() for text in texts):
+            return settled, snapshot
+        def norm(value):
+            return unicodedata.normalize("NFKC", str(value or "")).casefold()
+        recent = snapshot["recent_lines"]
+        haystack = norm(" ".join([*map(str, texts), *(str(line.get(k, "")) for line in recent for k in ("speaker", "source", "text"))]))
+        def matched(value, hay=haystack):
+            needle = norm(value).strip()
+            if not needle:
+                return False
+            if any("\u3400" <= ch <= "\u9fff" or "\u3040" <= ch <= "\u30ff" or "\uac00" <= ch <= "\ud7af" for ch in needle):
+                return needle in hay
+            return re.search(r"(?<!\w)" + re.escape(needle) + r"(?!\w)", hay) is not None
+        def select(entries, keys, keep):
+            if len(entries) <= keep:
+                return entries
+            return [entry for i, entry in enumerate(entries)
+                    if i < keep or any(matched(entry.get(key)) for key in keys)]
+        glossary = settled.get("glossary")
+        if isinstance(glossary, dict):
+            selected = dict(glossary)
+            for key, fields, keep in (("names", ("source", "target"), 24), ("terms", ("source", "target"), 24), ("address", ("from", "to"), 16)):
+                if isinstance(glossary.get(key), list):
+                    selected[key] = select(glossary[key], fields, keep)
+            settled = {**settled, "glossary": selected}
+        snapshot["characters"] = select(snapshot["characters"], ("name",), 16)
+        snapshot["address"] = select(snapshot["address"], ("from", "to"), 16)
+        return settled, snapshot
 
     def update(self, slice_number: int, data: dict, translations: dict[str, str], order: list[str]) -> None:
         speakers = data.get("speakers") if isinstance(data.get("speakers"), dict) else {}

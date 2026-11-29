@@ -1121,7 +1121,9 @@ def proxy_post(
             }
             if current_stream:
                 post_kwargs["stream"] = True
-            response = sender(current_url, **post_kwargs)
+            from app.ai_mode.request_budget import budgeted_send
+
+            response = budgeted_send(sender, current_url, post_kwargs, provider_id, model_name, caller, current_stream)
         except requests.RequestException as exc:
             detail = f"{provider_label} {type(exc).__name__}: {redact_secret(str(exc), api_key)[:180]}"
             errors_seen.append({"attempt": attempt, "status": 0, "category": "network_error", "detail": detail})

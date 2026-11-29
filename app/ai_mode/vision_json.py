@@ -12,7 +12,7 @@ from app import api_proxy
 from app.ai_providers import CLOUD_PROVIDER_ID, PROVIDERS, AIProvider, auth_headers, is_deepseek_v41_model
 from app.parameters import TRANSLATION_CONNECT_TIMEOUT_SECONDS, TRANSLATION_READ_TIMEOUT_SECONDS
 from app.security import validate_url
-from app.translation.cost import usage_cost_usd
+from app.translation.cost import response_cost_usd
 from app.visual_qc.deepseek_region_client import _extract_output_text, _safe_error_detail
 from app.visual_qc.gemini import encode_image_strips
 from app.visual_qc.gemini_interactions import (
@@ -105,7 +105,7 @@ def _merge_vision_results(parts: list[VisionJSONResult]) -> VisionJSONResult:
     return VisionJSONResult(
         _merge_json_dicts([part.data for part in parts]),
         usage,
-        round(sum(costs), 6) if costs else None,
+        round(sum(costs), 6) if costs and len(costs) == len(parts) else None,
     )
 
 
@@ -249,7 +249,7 @@ def _openai(provider, model, api_key, prompt, encoded, *, max_tokens, reasoning_
         except (TypeError, KeyError, ValueError) as exc:
             raise RuntimeError(f"{provider.label} returned no text") from exc
         usage = body.get("usage") if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}
-        cost = usage_cost_usd(usage) if provider.tracks_cost else None
+        cost = response_cost_usd(usage, provider.id, model, getattr(response, "headers", None))
         return VisionJSONResult(parse_json_object(answer), usage, cost)
     finally:
         if response is not None and hasattr(response, "close"):
@@ -305,7 +305,7 @@ def _gemini(model, api_key, prompt, encoded, *, schema, max_tokens) -> VisionJSO
         except (TypeError, KeyError, ValueError) as exc:
             raise RuntimeError("Gemini returned no text") from exc
         usage = body.get("usage") if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}
-        return VisionJSONResult(parse_json_object(answer), usage, None)
+        return VisionJSONResult(parse_json_object(answer), usage, response_cost_usd(usage, "gemini", model, getattr(response, "headers", None)))
     finally:
         if response is not None and hasattr(response, "close"):
             response.close()

@@ -66,6 +66,7 @@ def test_art_boxes_still_defers_non_bubble_on_none_reply(monkeypatch):
 def test_translate_pages_batch_combines_two_slices_into_separate_full_res_images(tmp_path, monkeypatch):
     from app.ai_providers import PROVIDERS
     from app.translation.vision import VisionPageTranslator, VisionTranslationResult
+    from app.translation.context import ChapterMemory
 
     seen_calls = []
 
@@ -73,12 +74,13 @@ def test_translate_pages_batch_combines_two_slices_into_separate_full_res_images
         seen_calls.append({"system": system, "prompt": prompt, "marked": marked, "ids": ids})
         return (
             VisionTranslationResult(
-                translations={"1": "Xin chao", "2": "Tam biet"},
+                translations={"1": "Xin chào", "2": "Tạm biệt"},
                 model=self.model,
                 usage={"total_tokens": 100},
                 estimated_cost_usd=0.002,
             ),
-            {"translations": [{"id": "1", "translated_text": "Xin chao"}, {"id": "2", "translated_text": "Tam biet"}]},
+            {"translations": [{"id": "1", "translated_text": "Xin chào"}, {"id": "2", "translated_text": "Tạm biệt"}],
+             "unboxed": [{"slice": 2, "x1": 600, "y1": 600, "x2": 800, "y2": 800}]},
         )
 
     monkeypatch.setattr(VisionPageTranslator, "_openai", fake_openai)
@@ -103,13 +105,16 @@ def test_translate_pages_batch_combines_two_slices_into_separate_full_res_images
             "items": [{"id": "text_2", "text": "Bye", "region": (10, 10, 100, 60)}],
         },
     ]
-    out = tr.translate_pages_batch(pages_spec, api_key="test-key", source_lang="en", target_lang="vi")
+    memory = ChapterMemory()
+    out = tr.translate_pages_batch(pages_spec, api_key="test-key", source_lang="en", target_lang="vi", memory=memory)
 
     assert len(seen_calls) == 1
     assert isinstance(seen_calls[0]["marked"], list)
     assert len(seen_calls[0]["marked"]) == 2
-    assert out[0].translations == {"text_1": "Xin chao"}
-    assert out[1].translations == {"text_2": "Tam biet"}
+    assert out[0].translations == {"text_1": "Xin chào"}
+    assert out[1].translations == {"text_2": "Tạm biệt"}
+    assert not out[0].unboxed and len(out[1].unboxed) == 1
+    assert [(line["slice"], line["text"]) for line in memory.snapshot()["recent_lines"]] == [(1, "Xin chào"), (2, "Tạm biệt")]
 
 
 def test_isolated_paper_ink_rejects_white_text_on_colored_system_panel():

@@ -81,7 +81,7 @@ def test_vision_client_sends_original_and_clean_with_short_ids(tmp_path, monkeyp
     assert len(images) == 1, "only the raw slice with its boxes drawn on"
     assert content[0]["text"] == "RAW SLICE WITH TEXT BOXES"
     assert all(item["image_url"]["url"].startswith("data:image/jpeg;base64,") for item in images)
-    prompt = content[-1]["text"]
+    prompt = next(part["text"] for part in content if part.get("type") == "text" and "objects" in part["text"])
     assert '"id":"1"' in prompt and "text_1" not in prompt
     assert '"bbox_xyxy":[10,20,50,40]' in prompt
     assert "fontSize" not in prompt and "strokeColor" not in prompt
@@ -225,7 +225,7 @@ def test_chapter_memory_carries_characters_address_and_recent_lines_to_the_next_
             return {"choices": [{"message": {"content": self.content}}], "usage": {}}
 
     def post(url, **kwargs):
-        prompts.append(kwargs["json"]["messages"][1]["content"][-1]["text"])
+        prompts.append(next(part["text"] for part in kwargs["json"]["messages"][1]["content"] if part.get("type") == "text" and "objects" in part["text"]))
         systems.append(kwargs["json"]["messages"][0]["content"])
         return Response(next(answers))
 
@@ -831,7 +831,7 @@ def test_text_lettered_by_the_next_slice_is_shown_but_kept_out_of_every_translat
     parts = sent[0]["messages"][1]["content"]
     prompt = next(part["text"] for part in parts if part["type"] == "text" and "objects" in part["text"])
     assert '"lettered_elsewhere":[[20,400,380,560]]' in prompt and "never fold its words" in prompt
-    marked = cv2.imdecode(np.frombuffer(base64.b64decode(parts[-2]["image_url"]["url"].split(",", 1)[1]), np.uint8),
+    marked = cv2.imdecode(np.frombuffer(base64.b64decode(next(part["image_url"]["url"] for part in parts if part.get("type") == "image_url").split(",", 1)[1]), np.uint8),
                           cv2.IMREAD_COLOR)
     assert np.abs(marked[480, 16].astype(int) - ELSEWHERE_COLOR).max() < 40, "the grey box is drawn on the slice"
     assert marked[480, 22].min() > 200, "outlined just outside the box, never over its letters"

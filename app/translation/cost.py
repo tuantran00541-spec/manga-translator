@@ -35,7 +35,9 @@ def language_name(code: str) -> str:
 
 
 def usage_cost_usd(usage: dict, provider_id: str = "deepseek") -> float | None:
-    if provider_id != "deepseek":
+    if provider_id != "deepseek" or not isinstance(usage, dict) or not any(
+        key in usage for key in ("prompt_tokens", "completion_tokens", "prompt_cache_miss_tokens", "prompt_cache_hit_tokens")
+    ):
         return None
     prompt = max(0, int(usage.get("prompt_tokens") or 0))
     hit = max(0, int(usage.get("prompt_cache_hit_tokens") or 0))
@@ -57,7 +59,7 @@ def _settled_cost(value) -> float | None:
     return cost if math.isfinite(cost) and cost >= 0 else None
 
 
-def _configured_price_usd(usage: dict, model: str) -> float | None:
+def configured_rates(model: str) -> tuple[float, float] | None:
     try:
         table = json.loads(os.getenv("MANGA_MODEL_PRICES_JSON") or "{}")
     except ValueError:
@@ -69,15 +71,23 @@ def _configured_price_usd(usage: dict, model: str) -> float | None:
     out_rate = _settled_cost(entry.get("output"))
     if in_rate is None or out_rate is None:
         return None
-    prompt = max(0, int(usage.get("prompt_tokens") or 0))
-    completion = max(0, int(usage.get("completion_tokens") or 0))
-    return (prompt * in_rate + completion * out_rate) / 1_000_000.0
+    return in_rate, out_rate
+
+
+def model_rates(provider_id: str, model: str) -> tuple[float, float] | None:
+    return configured_rates(model) or ((INPUT_CACHE_MISS_USD_PER_M, OUTPUT_USD_PER_M) if provider_id == "deepseek" else None)
+
+
+def _configured_price_usd(usage: dict, model: str) -> float | None:
+    rates = configured_rates(model)
+    if rates is None or not any(k in usage for k in ("prompt_tokens", "completion_tokens", "total_input_tokens", "total_output_tokens", "input_tokens", "output_tokens")):
+        return None
+    prompt = max(0, int(usage.get("prompt_tokens", usage.get("total_input_tokens", usage.get("input_tokens", 0))) or 0))
+    completion = max(0, int(usage.get("completion_tokens", usage.get("total_output_tokens", usage.get("output_tokens", 0))) or 0))
+    return (prompt * rates[0] + completion * rates[1]) / 1_000_000.0
 
 
 def response_cost_usd(usage: dict, provider_id: str, model: str, headers) -> float | None:
-    cost = usage_cost_usd(usage, provider_id)
-    if cost is not None:
-        return cost
     if headers is not None:
         cost = _settled_cost(headers.get("x-minirouter-cost-usd"))
         if cost is not None:
@@ -85,7 +95,7 @@ def response_cost_usd(usage: dict, provider_id: str, model: str, headers) -> flo
     cost = _settled_cost((usage or {}).get("cost"))
     if cost is not None:
         return cost
-    return _configured_price_usd(usage or {}, model)
+    return _configured_price_usd(usage or {}, model) if configured_rates(model) is not None else usage_cost_usd(usage or {}, provider_id)
 
 
 def preflight_cost_usd(items: list[dict]) -> float:
@@ -102,3 +112,10 @@ def preflight_cost_usd(items: list[dict]) -> float:
         estimated_input_tokens * INPUT_CACHE_MISS_USD_PER_M
         + estimated_output_tokens * OUTPUT_USD_PER_M
     ) / 1_000_000.0
+
+
+
+def translation_output_cap(items: list[dict]) -> int:
+    """Generous adaptive ceiling; OCR may be empty even when the image contains text."""
+    chars = sum(len(str(item.get("text") or item.get("source") or item.get("source_text") or "").encode("utf-8")) for item in items)
+    return min(65536, max(4096, 2048 + 768 * len(items) + 4 * chars))

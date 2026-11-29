@@ -158,14 +158,20 @@ class AIModeSeamsMixin:
                 )
                 if obj is None:
                     continue
+                current = str(obj.get("translation") or "").strip()
+                if (line.original_text is not None and current != line.original_text) or (
+                    obj.get("auto_translation") is not None and current != str(obj.get("auto_translation")).strip()
+                ) or obj.get("origin") == "manual":
+                    continue
                 text = collapse_repeated_lines(line.text).strip()
                 probe = VisionTranslationResult(
                     translations={line.id: text}, model="",
                     usage={}, estimated_cost_usd=None,
                 )
-                probe, _ = _drop_foreign_script(
-                    probe, {"translations": [{"id": line.id, "source": line.source}]}
-                )
+                if str(self.settings.target_lang or "").lower() in {"vi", "vie", "vietnamese"}:
+                    probe, _ = _drop_foreign_script(
+                        probe, {"translations": [{"id": line.id, "source": line.source}]}
+                    )
                 filtered = (probe.translations.get(line.id) or "").strip()
                 if not filtered:
                     line.text = str(obj.get("translation") or "")
@@ -182,6 +188,7 @@ class AIModeSeamsMixin:
                 line.text = filtered
                 obj.setdefault("polished_from", obj.get("translation"))
                 obj["translation"] = obj["auto_translation"] = filtered
+                line.original_text = filtered
                 invalidate_page_render(manifest, line.page_index)
                 touched.add(line.page_index)
                 committed.add(line.id)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import contextvars
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
@@ -106,8 +107,9 @@ def art_boxes(provider, model, api_key, image, boxes, *, add_cost=None, can_call
             return _classify(provider, model, api_key, crop, LETTERING, "review", add_cost)
 
     art = set()
+    context = contextvars.copy_context()
     with ThreadPoolExecutor(WORKERS) as pool:
-        for index, kind in enumerate(pool.map(classify, boxes)):
+        for index, kind in enumerate(pool.map(lambda box: context.copy().run(classify, box), boxes)):
             if kind == "art":
                 art.add(index)
             elif kind != "text":
@@ -140,6 +142,7 @@ def storyless_slices(provider, api_key, indices, load, model, add_cost=None, can
             logger.warning("Slice {} could not be judged for story text: {}", index, exc)
             return None
 
+    context = contextvars.copy_context()
     with ThreadPoolExecutor(1 if can_call is not None else WORKERS) as pool:
-        chances = dict(zip(indices, pool.map(judge, indices)))
+        chances = dict(zip(indices, pool.map(lambda index: context.copy().run(judge, index), indices)))
     return sorted(index for index, chance in chances.items() if chance == 0.0), chances
