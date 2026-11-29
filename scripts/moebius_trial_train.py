@@ -368,6 +368,7 @@ def main():
                 masked_lat = vae.encode(masked.to(dtype)).latent_dist.sample() * 0.13025
                 m_small = torch.nn.functional.interpolate(m[:, None], size=(64, 64), mode="nearest")
             ts["vae_encode"] = round(time.time() - t1, 3)
+            log(f"step {step + 1}: vae_encode {ts['vae_encode']}s")
             t1 = time.time()
             noise = torch.randn_like(lat)
             timesteps = torch.randint(0, 1000, (args.batch,))
@@ -376,10 +377,12 @@ def main():
             pred = unet(model_in, timesteps).sample
             loss = torch.nn.functional.mse_loss(pred.float(), noise.float())
             ts["unet_forward"] = round(time.time() - t1, 3)
+            log(f"step {step + 1}: unet_forward {ts['unet_forward']}s")
             t1 = time.time()
             opt.zero_grad()
             loss.backward()
             ts["backward"] = round(time.time() - t1, 3)
+            log(f"step {step + 1}: backward {ts['backward']}s")
             t1 = time.time()
             opt.step()
             ts["optimizer"] = round(time.time() - t1, 3)
@@ -389,6 +392,12 @@ def main():
             phase3["per_step"].append(ts)
             phase3["steps_done"] += 1
             log(f"step {step + 1}/{args.steps}: " + json.dumps(ts))
+            # Incremental write: a timeout kill must not lose the steps
+            # already measured. Overwritten again at the end.
+            timings["phases"]["minimal_loop"] = phase3
+            timings["total_seconds"] = round(time.time() - t_all, 2)
+            with open(os.path.join(args.out, "timings.json"), "w") as f:
+                json.dump(timings, f, indent=2)
     except Exception:
         phase3["error"] = traceback.format_exc()
         log("Minimal loop FAILED:\n" + traceback.format_exc())
