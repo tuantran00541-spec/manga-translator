@@ -27,6 +27,8 @@ Phases:
 """
 import argparse
 import glob
+import importlib
+import importlib.util
 import json
 import os
 import re
@@ -34,6 +36,7 @@ import resource
 import sys
 import time
 import traceback
+import types
 
 import numpy as np
 
@@ -211,13 +214,52 @@ def main():
         last_err = None
         if unet_dir:
             # Try the repo's own model class (import by discovered module).
-            for cls_name, mod_path in candidates:
-                if "unet" not in cls_name.lower() and "moebius" not in cls_name.lower():
-                    continue
+            # Run 46252708767: plain __import__ of the dotted path failed with
+            # KeyError: 'model_lib' on the second candidate even though the
+            # first one resolved the parent fine, so the loader now (a)
+            # imports the parent packages explicitly first, and (b) falls back
+            # to loading the file directly with the parent packages
+            # synthesized in sys.modules. The lambda class is tried first
+            # (its only blocker in run 46252708767 was missing einops).
+            def _load_unet_class(rel, mod_path, cls_name):
+                parts = rel.split(".")
+                try:
+                    for i in range(1, len(parts)):
+                        importlib.import_module(".".join(parts[:i]))
+                    return getattr(importlib.import_module(rel), cls_name)
+                except Exception:
+                    pass
+                cur = args.upstream
+                for i, part in enumerate(parts[:-1]):
+                    cur = os.path.join(cur, part)
+                    pkg = ".".join(parts[: i + 1])
+                    if pkg not in sys.modules:
+                        m = types.ModuleType(pkg)
+                        m.__path__ = [cur]
+                        sys.modules[pkg] = m
+                spec = importlib.util.spec_from_file_location(rel, mod_path)
+                mod = importlib.util.module_from_spec(spec)
+                sys.modules[rel] = mod
+                spec.loader.exec_module(mod)
+                return getattr(mod, cls_name)
+
+            def _unet_priority(item):
+                name = item[0].lower()
+                if "lambda" in name:
+                    return 0
+                if "gla" in name:
+                    return 1
+                return 2
+
+            unet_cands = sorted(
+                [c for c in candidates
+                 if "unet" in c[0].lower() or "moebius" in c[0].lower()],
+                key=_unet_priority,
+            )
+            for cls_name, mod_path in unet_cands:
                 try:
                     rel = os.path.relpath(mod_path, args.upstream).replace("/", ".").removesuffix(".py")
-                    mod = __import__(rel, fromlist=[cls_name])
-                    cls = getattr(mod, cls_name)
+                    cls = _load_unet_class(rel, mod_path, cls_name)
                     log(f"Trying UNet class {rel}.{cls_name} ...")
                     # Try from_pretrained if it is a diffusers ModelMixin, else manual.
                     if hasattr(cls, "from_pretrained"):

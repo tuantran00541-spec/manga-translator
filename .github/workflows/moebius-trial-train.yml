@@ -36,7 +36,7 @@ jobs:
         run: |
           python -m pip install -U pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install "diffusers==0.38.0" transformers accelerate safetensors Pillow pyyaml huggingface_hub
+          pip install "diffusers==0.38.0" transformers accelerate safetensors Pillow pyyaml huggingface_hub einops
           python -c "import torch, diffusers; print('torch', torch.__version__, 'diffusers', diffusers.__version__)"
 
       - name: Clone Moebius upstream (runner-side only, never vendored)
