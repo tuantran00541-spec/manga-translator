@@ -620,7 +620,7 @@ def _fits(
         return False, lines
     total_h = _actual_block_height(draw, lines, font, line_height, stroke_w=stroke_w, bold_extra=bold_extra)
     widths = [_measured_width(draw, line, font, stroke_w=stroke_w, bold_extra=bold_extra) for line in lines]
-    whole = [word for line in lines for word in line.split()] == text.split()
+    whole = "".join("".join(line.split()) for line in lines) == "".join(text.split())
     fits = whole and total_h <= box_h and max(widths) <= box_w
     if fits:
         if bands is not None:

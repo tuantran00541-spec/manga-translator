@@ -35,6 +35,9 @@ _LAYOUT_REASONS = {
     "placement_ambiguous": "Nhiều bản dịch cùng trỏ vào một vùng chữ gốc.",
     "placement_outside_bounds": "Nét chữ vượt vùng đã xác nhận, cần chỉnh bố cục.",
     "placement_overset": "Bản dịch dài hơn vùng chữ gốc có thể dàn ở cỡ đọc được.",
+    "no_visible_ink": "Không có nét chữ hiển thị, cần kiểm tra màu, font hoặc vị trí.",
+    "invalid_geometry": "Vùng chữ không hợp lệ.",
+    "screen_sliver_skipped": "Phần chữ ở đường nối lát chưa được kết xuất.",
 }
 
 
@@ -130,6 +133,11 @@ def _render_snapshot(
         sy1 = int(core.get("source_y1") or 0)
         core_y1 = int(core["core_source_y1"]) - sy1 if "core_source_y1" in core else 0
         core_y2 = int(core["core_source_y2"]) - sy1 if "core_source_y2" in core else image.height
+        if not (0 <= core_y1 < core_y2 <= image.height) or any(
+            key in core and int(core[key]) != expected
+            for key, expected in (("core_y1", core_y1), ("core_y2", core_y2))
+        ):
+            raise HTTPException(409, "Inconsistent stitch core geometry")
 
         has_clean = bool(page.get("clean"))
         source_boxes = (
@@ -212,7 +220,7 @@ def _persist_text_object_state(page: dict, req: RenderRequest, styles: dict[str,
         if not oid:
             continue
         translation = style_get(req.translations, oid)
-        if translation is not None and str(translation).strip():
+        if translation is not None:
             obj["translation"] = str(translation).strip()
 
         style = obj.setdefault("style", {})
@@ -236,7 +244,7 @@ def _persist_text_object_state(page: dict, req: RenderRequest, styles: dict[str,
 def _persist_legacy_drafts(manifest: dict, req: RenderRequest, styles: dict[str, dict]) -> None:
     drafts = manifest.setdefault("drafts", {})
     for box_key, translation in req.translations.items():
-        if not (translation or "").strip():
+        if translation is None:
             continue
         draft = drafts.setdefault(f"{req.page_index}_{box_key}", {})
         draft["text"] = translation.strip()
@@ -268,11 +276,14 @@ def _load_render_snapshot(req: RenderRequest) -> tuple[dict, dict, str, dict]:
         if page.get("process_required"):
             raise HTTPException(409, "Cannot render this page before processing")
         drafts = copy.deepcopy(manifest.get("drafts", {}))
-        size_bands = chapter_size_bands(pages)
+        original_bands = chapter_size_bands(pages)
         try:
-            signature = render_input_signature(manifest, req.page_index, size_bands=size_bands)
+            signature = render_input_signature(manifest, req.page_index, size_bands=original_bands)
         except FileNotFoundError as exc:
             raise HTTPException(404, "Base image not found. Hãy chạy xử lý trang trước khi kết xuất.") from exc
+        projected = copy.deepcopy(pages)
+        _persist_text_object_state(projected[req.page_index], req, _request_style_maps(req))
+        size_bands = chapter_size_bands(projected)
     return page, drafts, signature, size_bands
 
 
@@ -336,6 +347,7 @@ def _drop_stale_render_output(chapter_id: str, page_index: int, final_path: Path
             pages = manifest.get("pages", [])
             if 0 <= page_index < len(pages) and pages[page_index].get("rendered"):
                 return
+            final_path.unlink(missing_ok=True)
     except Exception as exc:
         logger.warning(
             "Chapter {} page {} could not verify render state; keeping output {}: {}",
@@ -345,10 +357,6 @@ def _drop_stale_render_output(chapter_id: str, page_index: int, final_path: Path
             exc,
         )
         return
-    try:
-        final_path.unlink(missing_ok=True)
-    except OSError as exc:
-        logger.warning("Could not remove stale output {}: {}", final_path, exc)
 
 
 @router.post(

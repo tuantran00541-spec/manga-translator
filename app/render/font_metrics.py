@@ -12,12 +12,17 @@ from app.parameters import (
     RENDER_AUTO_TEXT_DARK_BG_THRESHOLD,
     RENDER_LINE_HEIGHT_FACTOR,
 )
-from app.render.font_catalog import list_font_records, resolve_font_id
+from app.render.font_catalog import list_font_records, resolve_font_id, load_font_catalog
+
+
+MAX_RASTER_FONT_PX = 2048
 
 
 @lru_cache(maxsize=FONT_CACHE_SIZE)
 def get_font_object(font_path_str: str, size: int) -> ImageFont.FreeTypeFont:
     size = max(1, int(size))
+    if size > MAX_RASTER_FONT_PX:
+        raise ValueError("minimum readable layout: font allocation exceeds safe raster limit")
     try:
         return ImageFont.truetype(font_path_str, size)
     except OSError as e:
@@ -65,7 +70,13 @@ def drawable(font_path, text: str) -> tuple[Path, str]:
         return font_path, plain
     if font_draws_text(DEFAULT_FONT, text):
         return DEFAULT_FONT, text
-    return font_path, text
+    for record in load_font_catalog().records:
+        try:
+            if record.path.is_file() and font_draws_text(record.path, text):
+                return record.path, text
+        except OSError:
+            continue
+    raise ValueError("minimum readable layout: no installed font covers all glyphs")
 
 
 def font_draws_text(font_path, text: str) -> bool:

@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from app.detector.bubble_mask import mask_inscribed_rect
-from app.render.composition import compose_text
+from app.render.composition import compose_text, _interior
 from app.parameters import (
     MAX_FONT_SIZE,
     MIN_FONT_SIZE,
@@ -20,6 +20,7 @@ from app.parameters import (
 )
 from app.render.font_metrics import (
     LOW_CONTRAST_RATIO,
+    MAX_RASTER_FONT_PX,
     LOW_CONTRAST_STROKE_WIDTH,
     _calc_line_height,
     _contrast,
@@ -519,10 +520,12 @@ def render_text_in_box(
     draw = ImageDraw.Draw(image)
 
     target_size = None
-    if isinstance(font_size, (int, float)) and font_size > 0:
+    if isinstance(font_size, (int, float)) and math.isfinite(font_size) and 0 < font_size <= MAX_RASTER_FONT_PX:
         target_size = int(font_size)
-    elif isinstance(font_size, str) and font_size.isdigit() and int(font_size) > 0:
-        target_size = int(font_size)
+    elif isinstance(font_size, str) and len(font_size) <= 10 and font_size.isdigit():
+        parsed = int(font_size)
+        if 0 < parsed <= MAX_RASTER_FONT_PX:
+            target_size = parsed
 
     font_path_str = str(font_path)
 
@@ -590,7 +593,7 @@ def render_text_in_box(
             stroke_w=stroke_w, bold_extra=int(is_bold),
         )
         _bold_extra = 1 if is_bold else 0
-        _whole_words = [w for ln in _fixed_lines for w in ln.split()] == text.split()
+        _whole_words = "".join("".join(ln.split()) for ln in _fixed_lines) == "".join(text.split())
         _fixed_lh = _calc_line_height(draw, _fixed_font, stroke_w=stroke_w)
         _max_line_w = max(
             (measure_line_ink(draw, line, _fixed_font, stroke_w=stroke_w, bold=is_bold)[4] for line in _fixed_lines),
@@ -806,7 +809,7 @@ def render_text_in_box(
             elif ix2 > x2:
                 nudge_x = x2 - ix2
         else:
-            nudge_x = round(((x1 + x2) - (ix1 + ix2)) / 2.0)
+            raise ValueError("minimum readable layout: glyph block wider than frame")
         nudge_y = 0
         if iy2 - iy1 <= (y2 - y1):
             if iy1 < y1:
@@ -814,7 +817,7 @@ def render_text_in_box(
             elif iy2 > y2:
                 nudge_y = y2 - iy2
         else:
-            nudge_y = round(((y1 + y2) - (iy1 + iy2)) / 2.0)
+            raise ValueError("minimum readable layout: glyph block taller than frame")
         if nudge_x or nudge_y:
             line_layouts = [(sx + nudge_x, sy + nudge_y, ln) for sx, sy, ln in line_layouts]
             glyph_layouts = [(sx + nudge_x, sy + nudge_y, ln) for sx, sy, ln in glyph_layouts]
@@ -874,6 +877,49 @@ def render_text_in_box(
                 and all((_local_contrast(rgb, backgrounds) >= threshold).all() for rgb in adjusted)):
             stroke_w = 0
 
+    # Validate the actual raster footprint, not just a colour difference.
+    # The mask is local to the ink bounds, so this does not allocate a full-page layer.
+    if ink_box is None:
+        raise ValueError("minimum readable layout: no drawable glyphs")
+    gx0, gy0, gx1, gy1 = ink_box
+    extra = max(0, stroke_w) + (max(4, 3 * profile_glow_radius + stroke_w + 2) if profile_glow_radius else 0) + 2
+    footprint_box = (gx0 - extra, gy0 - extra, gx1 + extra, gy1 + extra)
+    fx0, fy0, fx1, fy1 = footprint_box
+    alpha = Image.new("L", (fx1 - fx0, fy1 - fy0), 0)
+    alpha_draw = ImageDraw.Draw(alpha)
+    for sx, sy, line in line_layouts:
+        for dx, dy in offsets:
+            alpha_draw.text((sx - fx0 + dx, sy - fy0 + dy), line, font=font,
+                            fill=255, stroke_width=stroke_w, stroke_fill=255)
+    glyph = np.asarray(alpha) > 0
+    if not glyph.any():
+        raise ValueError("minimum readable layout: no drawable glyphs")
+    inside = _interior(footprint_box, None, False).astype(bool)
+    inside[:] = False
+    left, top, right, bottom = max(x1, fx0), max(y1, fy0), min(x2, fx1), min(y2, fy1)
+    if left < right and top < bottom:
+        inside[top-fy0:bottom-fy0, left-fx0:right-fx0] = True
+    if verified_balloon and _mask is not None and _mask.get("kind") == "bubble":
+        inside &= _interior(footprint_box, _mask, False).astype(bool)
+    for bx1, by1, bx2, by2 in reserved_boxes:
+        a, b = max(0, bx1-fx0), min(fx1-fx0, bx2-fx0)
+        c, d = max(0, by1-fy0), min(fy1-fy0, by2-fy0)
+        if a < b and c < d:
+            inside[c:d, a:b] = False
+    if np.any(glyph & ~inside):
+        raise ValueError("minimum readable layout: raster glyph outside safe frame")
+    if profile_glow_radius:
+        radius = max(2, min(12, int(profile_glow_radius)))
+        effect = np.asarray(alpha.filter(ImageFilter.GaussianBlur(radius=radius))) > 0
+        if np.any(effect & ~inside):
+            profile_glow_radius = 0
+            if stats is not None:
+                stats["glow_omitted_for_containment"] = True
+    # Use the same footprint to verify actual visible lettering after rasterisation.
+    # Caption background alone must not count as successful lettering.
+    visible_box = (max(0, fx0), max(0, fy0), min(image.width, fx1), min(image.height, fy1))
+    vx0, vy0, vx1, vy1 = visible_box
+    before_ink = np.asarray(image.crop(visible_box)).copy() if vx0 < vx1 and vy0 < vy1 else None
     draw_box = ink_box
     if profile_glow_rgb is not None and profile_glow_radius > 0 and ink_box is not None:
         draw_box = _draw_outer_glow(
@@ -928,6 +974,12 @@ def render_text_in_box(
                     stroke_fill=stroke_c,
                 )
     if stats is not None:
+        if before_ink is not None:
+            after_ink = np.asarray(image.crop(visible_box))
+            visible = np.any(before_ink != after_ink, axis=2)
+            stats["visible_glyph"] = bool(np.any(visible & glyph[vy0-fy0:vy1-fy0, vx0-fx0:vx1-fx0]))
+        else:
+            stats["visible_glyph"] = False
         if ink_box is not None:
             stats["ink_box"] = ink_box
         if bg_bbox is not None:
@@ -968,7 +1020,7 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
 
     scale = max(1.0, image_size[0] / REFERENCE_PAGE_WIDTH)
     readable = int(RENDER_MIN_READABLE_FONT_SIZE * scale)
-    maximum_size = int(MAX_FONT_SIZE * scale)
+    maximum_size = min(MAX_RASTER_FONT_PX, int(MAX_FONT_SIZE * scale))
     enlarged_min = int(ENLARGED_MIN_FONT_SIZE * scale)
 
     source_match = None
@@ -1061,7 +1113,7 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
             preferred = round(preferred * 1.25)
         image_w, image_h = image_size
         inner_frame = (max(0, x1), max(0, y1), min(image_w, x2), min(image_h, y2))
-        options = dict(preferred=min(preferred, maximum_size * 2), floor=floor, stroke=stroke_w,
+        options = dict(preferred=min(preferred, maximum_size * 2, MAX_RASTER_FONT_PX), floor=floor, stroke=stroke_w,
                        bold=bold, mask=mask if use_mask else None, ellipse=curved and not use_mask,
                        anchor=source_letter_box, reserved_boxes=reserved_boxes,
                        preserve_paragraph_shape=verified_balloon and container == "box" and typography_role == "title",

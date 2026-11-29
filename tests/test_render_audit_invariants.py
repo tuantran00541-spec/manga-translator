@@ -1,0 +1,68 @@
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from PIL import Image, ImageDraw
+
+from app.config import DEFAULT_FONT
+from app.render.font_metrics import get_font_object, MAX_RASTER_FONT_PX
+from app.render.page_renderer import _rank_renders, _ink_inside_placement, _object_translation
+from app.render.text_fitting import _fits
+from app.render.text_renderer import render_text_in_box
+from app.routers.export import _normalized_core_range, _validate_stitch_group
+from app.render.identity import render_input_signature
+from fastapi import HTTPException
+
+
+def test_rank_preserves_uncorrected_alternative():
+    a = (1, 0, None, {"attempt_box": (0, 0, 10, 10), "fit_box": (0, 0, 10, 10)})
+    b = (1, 1, None, {"attempt_box": (0, 0, 10, 10), "fit_box": (0, 0, 20, 10)})
+    assert _rank_renders([a, b]) == [b, a]
+
+
+def test_empty_diff_is_not_contained_ink():
+    assert not _ink_inside_placement(np.zeros((10, 10), dtype=bool), None, (0, 0, 10, 10), None)
+
+
+def test_white_on_white_is_not_visible_glyph():
+    image = Image.new("RGB", (300, 150), "white")
+    stats = {}
+    render_text_in_box(image, "Hello", (10, 10, 290, 140), font_path=DEFAULT_FONT,
+                       font_size=24, fill="white", stroke_width=0, adapt_contrast=False, stats=stats)
+    assert stats["visible_glyph"] is False
+
+
+def test_font_allocation_has_hard_limit():
+    with pytest.raises(ValueError, match="raster limit"):
+        get_font_object(str(DEFAULT_FONT), MAX_RASTER_FONT_PX + 1)
+
+
+def test_long_token_can_wrap_without_losing_characters():
+    draw = ImageDraw.Draw(Image.new("RGB", (300, 300)))
+    source = "INTERNATIONALORGANIZATION"
+    fits, lines = _fits(draw, source, 110, 260, str(DEFAULT_FONT), 20, 0)
+    assert fits and len(lines) > 1
+    assert "".join(lines) == source
+
+
+def test_explicit_empty_translation_overrides_old_text():
+    assert _object_translation(SimpleNamespace(translations={"a": ""}), {"id": "a", "translation": "Old"}) == ""
+
+
+def test_stitch_offset_must_match_even_when_lengths_match():
+    item = {"slice_index": 0, "page_index": 0, "source_height": 100, "source_core_range": (0, 100),
+            "source_y1": 0, "core_range": (1, 101)}
+    with pytest.raises(HTTPException, match=""):
+        _validate_stitch_group(0, [item])
+    with pytest.raises(ValueError, match="outside"):
+        _normalized_core_range(100, (0, 101))
+
+
+def test_physical_core_invalidates_cache(tmp_path):
+    base = tmp_path / "base.png"
+    Image.new("RGB", (10, 20)).save(base)
+    page = {"original": str(base), "stitch_core": {"source_y1": 0, "core_y1": 0, "core_y2": 20}}
+    manifest = {"pages": [page]}
+    signature = render_input_signature(manifest, 0)
+    page["stitch_core"]["core_y1"] = 1
+    assert render_input_signature(manifest, 0) != signature

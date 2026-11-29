@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import statistics
+import math
 
 BANDED_ROLES = frozenset({"dialogue", "narration", "thought"})
 BAND_LO_FACTOR = 0.65
@@ -30,7 +31,7 @@ def chapter_size_bands(pages) -> dict[str, tuple[float, float]]:
             continue
         for balloon in page.get("balloons") or []:
             cap = balloon.get("source_cap_px")
-            if balloon.get("plain_outline") and isinstance(cap, (int, float)) and cap > 0:
+            if balloon.get("plain_outline") and isinstance(cap, (int, float)) and math.isfinite(cap) and cap > 0:
                 dialogue_caps.append(float(cap))
         for obj in page.get("text_objects") or []:
             if not isinstance(obj, dict) or obj.get("source_missing"):
@@ -38,7 +39,7 @@ def chapter_size_bands(pages) -> dict[str, tuple[float, float]]:
             if not str(obj.get("translation") or "").strip():
                 continue
             cap = obj.get("source_cap_px")
-            if not isinstance(cap, (int, float)) or cap <= 0:
+            if not isinstance(cap, (int, float)) or not math.isfinite(cap) or cap <= 0:
                 continue
             role = _role_of(obj)
             if role not in BANDED_ROLES:

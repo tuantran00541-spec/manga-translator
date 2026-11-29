@@ -81,20 +81,11 @@ def _rank_renders(rendered: list) -> list:
         return (stats_of(item).get("fit_box") != stats_of(item).get("attempt_box")
                 and stats_of(item).get("fit_box") is not None)
 
-    corrected = [item for item in rendered if is_corrected(item)]
-    pool = corrected if corrected else rendered
-    if corrected and all(stats_of(item).get("below_share")
-                         or stats_of(item).get("spills_letter_box")
-                         for item in corrected):
-        pool = pool + [item for item in rendered
-                       if not is_corrected(item)
-                       and not stats_of(item).get("below_share")
-                       and not stats_of(item).get("spills_letter_box")]
-    pool.sort(key=lambda item: (bool(stats_of(item).get("spills_letter_box")),
-                                bool(stats_of(item).get("below_share")),
-                                stats_of(item).get("layout_score", float("inf")), item[0],
-                                -(stats_of(item).get("size") or 0), item[1]))
-    return pool
+    # Prefer corrected geometry, but never discard an alternative before validation.
+    return sorted(rendered, key=lambda item: (
+        bool(stats_of(item).get("spills_letter_box")), bool(stats_of(item).get("below_share")),
+        not is_corrected(item), stats_of(item).get("layout_score", float("inf")),
+        item[0], -(stats_of(item).get("size") or 0), item[1]))
 
 
 def _ink_mask(base: Image.Image, candidate: Image.Image):
@@ -173,7 +164,7 @@ def _placement_outline(clean, anchors, mask, source_loader, verified, search_reg
 
 def _ink_inside_placement(changed, box, bounds, outline):
     if box is None:
-        return True
+        return False
     x1, y1, x2, y2 = box
     left, top, right, bottom = bounds
     if x1 < left or y1 < top or x2 > right or y2 > bottom:
@@ -348,7 +339,7 @@ def _reflow_dialogue(text: str) -> str:
 
 
 def _object_translation(req, obj):
-    return style_get(req.translations, obj.get("id")) or obj.get("translation", "")
+    return style_get(req.translations, obj.get("id"), obj.get("translation", ""))
 
 
 def _default_color(obj: dict, profile: dict):
@@ -538,6 +529,8 @@ def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, i
     width, height = image.size
     x1, x2 = max(0, box[0]), min(width, box[2])
     top, bottom = max(0, -box[1]), max(0, box[3] - height)
+    if top + bottom > height:
+        raise ValueError("minimum readable layout: seam padding exceeds slice height")
     if not (top or bottom):
         return render_text_in_box(image, text, (x1, box[1], x2, box[3]), **style)
     pixels = np.asarray(image)
@@ -655,7 +648,7 @@ def render_boxes_legacy(
         draft_item = drafts.get(draft_key, {})
 
         translation = style_get(req.translations, box_idx)
-        if translation is None or translation == "":
+        if translation is None:
             translation = draft_item.get("text", "")
         translation = collapse_repeated_lines(translation)
         if not (translation or "").strip():
@@ -737,7 +730,7 @@ def render_boxes_legacy(
                 else None
             )
             candidate = render_text_in_box(
-                image.copy() if locked or protected else image,
+                image.copy(),
                 translation.strip(),
                 coords,
                 fill=box_color,
@@ -757,17 +750,20 @@ def render_boxes_legacy(
                 if verdicts is not None:
                     verdicts.append({"id": str(box_idx), "guard": "skipped_collision", "review": True})
                 continue
+            changed, ink = _render_diff(image, candidate, stats)
+            if ink is None:
+                if verdicts is not None:
+                    verdicts.append({"id": str(box_idx), "guard": "no_visible_ink", "review": True})
+                continue
             if locked:
-                changed, ink = _render_diff(image, candidate, stats)
                 if not _ink_inside_placement(changed, ink, coords, None):
                     if verdicts is not None:
                         verdicts.append({"id": str(box_idx), "guard": "placement_outside_bounds", "review": True})
                     continue
-            if locked or protected:
-                image.paste(candidate)
+            image.paste(candidate)
             rendered_count += 1
         except Exception as e:
-            if locked and isinstance(e, ValueError) and "minimum readable" in str(e):
+            if isinstance(e, ValueError) and "minimum readable" in str(e):
                 if verdicts is not None:
                     verdicts.append({"id": str(box_idx), "guard": "placement_overset", "review": True})
                 continue
@@ -887,6 +883,8 @@ def render_text_objects(
                 "Chapter {} page {} object {} has malformed region, skipping",
                 req.chapter_id, req.page_index, oid,
             )
+            if verdicts is not None:
+                verdicts.append({"id": oid, "guard": "invalid_geometry", "review": True})
             continue
 
         x1 = max(0, min(img_w, coords_raw[0]))
@@ -899,6 +897,8 @@ def render_text_objects(
                 req.chapter_id, req.page_index, oid,
                 x1, y1, x2, y2, img_w, img_h,
             )
+            if verdicts is not None:
+                verdicts.append({"id": oid, "guard": "invalid_geometry", "review": True})
             continue
         dup_key = (coords_raw, translation.strip())
         if dup_key in seen_keys:
@@ -919,7 +919,7 @@ def render_text_objects(
             clipped_y2 = min(coords_raw[3], core_y2)
             if clipped_y2 - clipped_y1 < 0.5 * (coords_raw[3] - coords_raw[1]):
                 if verdicts is not None:
-                    verdicts.append({"id": oid, "guard": "screen_sliver_skipped"})
+                    verdicts.append({"id": oid, "guard": "screen_sliver_skipped", "review": True})
                 continue
             coords = (x1, clipped_y1, x2, clipped_y2)
 
@@ -1075,7 +1075,7 @@ def render_text_objects(
         if moved_by_user:
             style.update(bubble_mask=None, container=None, source_letter_box=None,
                          letters=None, letters_box=None)
-        if oid in chambers:
+        if oid in chambers and not moved_by_user:
             style.update(bubble_mask=chambers[oid], letters=None, letters_box=None)
         mask = style["bubble_mask"]
         outline_box = _bubble_outline(mask, coords_raw)
@@ -1227,6 +1227,9 @@ def render_text_objects(
                     candidate = item[2]
                     item_stats = item[3] if len(item) > 3 and isinstance(item[3], dict) else {}
                     mask, box = _render_diff(render_base, candidate, item_stats)
+                    if box is None or item_stats.get("visible_glyph") is False:
+                        verdict.update(guard="no_visible_ink", review=True)
+                        continue
                     if authorized is not None and not _ink_inside_placement(mask, box, authorized, style["bubble_mask"]):
                         verdict.update(guard="placement_outside_bounds", review=True)
                         continue
@@ -1370,10 +1373,15 @@ def render_text_objects(
                     verdict["stale_outline"] = True
                 if oid in chambers:
                     verdict["owned_chamber"] = True
+                if not painted:
+                    seen_keys.discard(dup_key)
                 if not painted and pair:
                     seen_keys.discard(dup_key)
                     pending.appendleft(original)
                     continue
+                if not painted and verdict.get("guard") not in ("dedup_frame",):
+                    verdict.setdefault("guard", "no_visible_ink")
+                    verdict["review"] = True
                 if verdicts is not None:
                     verdicts.append(verdict)
                 if painted:

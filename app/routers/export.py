@@ -162,8 +162,9 @@ def _normalized_core_range(height: int, core: tuple[int, int] | None) -> tuple[i
     if core is None:
         return 0, height
     y1, y2 = core
-    y1 = max(0, min(int(y1), height))
-    y2 = max(y1, min(int(y2), height))
+    y1, y2 = int(y1), int(y2)
+    if not 0 <= y1 < y2 <= height:
+        raise ValueError("Physical stitch core is outside the image")
     return y1, y2
 
 
@@ -340,6 +341,9 @@ def _validate_stitch_group(source_page: int, items: list[dict]) -> None:
                 f"Source page {source_page + 1} has inconsistent physical/source core lengths "
                 f"(slice {int(item['page_index']) + 1}).",
             )
+        offset = item.get("source_y1")
+        if offset is not None and (core_y1, core_y2) != (source_y1 - offset, source_y2 - offset):
+            raise HTTPException(409, f"Source page {source_page + 1} has inconsistent stitch core offsets")
         expected_source_y = source_y2
 
     if expected_source_y != source_height:
@@ -359,6 +363,9 @@ def _snapshot_export_inputs(chapter_id: str, force: bool = False) -> list[dict]:
                 continue
             ensure_page_text_objects(page)
         _editorial_gate_or_409(manifest, require_final_approval=True, force=force)
+        conflicts = layout_conflict_reviews(manifest)
+        if conflicts and not force:
+            raise HTTPException(409, {"code": "render_incomplete", "blocker_count": len(conflicts), "reviews": conflicts[:20]})
         snapshot: list[dict] = []
         for page_index, page in enumerate(manifest.get("pages", [])):
             path = _export_path_for_page(chapter_id, page_index, page, manifest)
@@ -380,6 +387,7 @@ def _snapshot_export_inputs(chapter_id: str, force: bool = False) -> list[dict]:
                     "revision": revision,
                     "core_range": _core_range(page),
                     "source_core_range": source_core_range,
+                    "source_y1": _safe_int((page.get("stitch_core") or {}).get("source_y1"), 0) if isinstance(page.get("stitch_core"), dict) and "source_y1" in page["stitch_core"] else None,
                     "source_height": source_height,
                     "stitch_malformed": ("stitch_core" in page
                                          and source_core_range is None and source_height is None),
@@ -404,6 +412,7 @@ def _export_snapshot_is_current(chapter_id: str, snapshot: list[dict]) -> bool:
             or _safe_int(page.get("slice_index"), 0) != int(item["slice_index"])
             or _core_range(page) != item["core_range"]
             or source_core_range != item["source_core_range"]
+            or (_safe_int((page.get("stitch_core") or {}).get("source_y1"), 0) if isinstance(page.get("stitch_core"), dict) and "source_y1" in page["stitch_core"] else None) != item.get("source_y1")
             or source_height != item["source_height"]
         ):
             return False

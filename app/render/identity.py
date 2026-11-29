@@ -10,7 +10,7 @@ from app.render.size_bands import chapter_size_bands, uses_dialogue_size
 from app.text_objects import source_box_ids
 
 
-RENDER_IDENTITY_VERSION = "phase45-v11-source-color"
+RENDER_IDENTITY_VERSION = "phase45-v12-raster-invariants"
 
 
 def file_revision(path: Path) -> tuple[int, int, int]:
@@ -168,7 +168,7 @@ def render_input_signature(manifest: dict, page_index: int, *, size_bands=None) 
         "clean_revision": int(page.get("clean_revision") or 0),
         "skipped": bool(page.get("skipped", False)),
         "process_required": bool(page.get("process_required", False)),
-        "stitch_core": {key: core.get(key) for key in ("source_y1", "core_source_y1", "core_source_y2")}
+        "stitch_core": {key: core.get(key) for key in ("source_y1", "source_y2", "core_y1", "core_y2", "core_source_y1", "core_source_y2", "source_height")}
         if isinstance(core, dict) else None,
         "preserve_regions": [
             {k: int(region.get(k, 0)) for k in ("x1", "y1", "x2", "y2")}
