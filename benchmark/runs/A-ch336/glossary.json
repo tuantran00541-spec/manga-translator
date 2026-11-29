@@ -1,0 +1,76 @@
+{
+ "names": [
+  {
+   "source": "Demon God",
+   "target": "Ma Thần",
+   "note": "title/entity; addressed as white-haired man in black suit"
+  },
+  {
+   "source": "Time Jet",
+   "target": "Cỗ Máy Thời Gian",
+   "note": "time-travel vehicle/item"
+  }
+ ],
+ "terms": [
+  {
+   "source": "system",
+   "target": "hệ thống"
+  },
+  {
+   "source": "main system",
+   "target": "hệ thống chính"
+  },
+  {
+   "source": "center control panel",
+   "target": "bảng điều khiển trung tâm"
+  },
+  {
+   "source": "control panel",
+   "target": "bảng điều khiển"
+  },
+  {
+   "source": "emergency",
+   "target": "khẩn cấp"
+  },
+  {
+   "source": "error",
+   "target": "lỗi"
+  },
+  {
+   "source": "immortality",
+   "target": "bất tử"
+  }
+ ],
+ "address": [
+  {
+   "from": "white-haired man in black suit",
+   "to": "blonde man",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "blonde man",
+   "to": "white-haired man in black suit",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "dark-haired man",
+   "to": "white-haired man in black suit",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "man in black coat",
+   "to": "young man with brown hair",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "young man with brown hair",
+   "to": "man in black coat",
+   "self": "ta",
+   "other": "ngươi"
+  }
+ ]
+}

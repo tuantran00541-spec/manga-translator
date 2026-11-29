@@ -1,0 +1,10 @@
+{
+ "manifest.json": true,
+ "detected_slices": 59,
+ "masks": 0,
+ "cleaned": 79,
+ "ocr": 0,
+ "rendered": 59,
+ "ai_mode_report.json": true,
+ "secret_scan_hits": []
+}

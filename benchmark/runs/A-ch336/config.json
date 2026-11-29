@@ -1,0 +1,20 @@
+{
+ "config": "A",
+ "label": "Baseline: legacy prompt, no retrieval",
+ "env": {
+  "MANGA_TRANSLATION_ADAPTIVE_BUDGET": "0",
+  "MANGA_TRANSLATION_LEGACY_PROMPT": "1",
+  "MANGA_TRANSLATION_NO_RETRIEVAL": "1",
+  "MANGA_TRANSLATION_STABLE_PREFIX": "0"
+ },
+ "chapter": "336",
+ "chapter_url": "https://asurascans.com/comics/nano-machine-7ba78ec7/chapter/336",
+ "series_key": "asurascans-com-nano-machine",
+ "model": "deepseek/deepseek-v4.1-flash-1017",
+ "translate_provider": "minirouter",
+ "translate_model": "deepseek/deepseek-v4.1-flash-1017",
+ "budget_usd": 0.5,
+ "raw_pages": 16,
+ "job_id": "a8809cea81594079854fdd3026809da4",
+ "chapter_id": "ef092f9a"
+}

@@ -1,0 +1,171 @@
+{
+ "names": [
+  {
+   "source": "Time Jet",
+   "target": "Cỗ Máy Thời Gian",
+   "note": "time-travel vehicle"
+  },
+  {
+   "source": "Demon God",
+   "target": "Ma Thần",
+   "note": "antagonist; immortal being on par with the Supreme Saber God"
+  },
+  {
+   "source": "Combat Divine",
+   "target": "Chiến Thần",
+   "note": "martial deity; user of Mind Fist"
+  },
+  {
+   "source": "Supreme Saber God",
+   "target": "Chí Tôn Đao Thần",
+   "note": "the liege; saber deity pursuing the Demon God"
+  },
+  {
+   "source": "Time Patrol",
+   "target": "Đội Tuần Tra Thời Gian",
+   "note": "organization operating the Time Jet"
+  },
+  {
+   "source": "Demonic Cult",
+   "target": "Ma Giáo",
+   "note": "organization the liege plans to eliminate"
+  },
+  {
+   "source": "Mind Fist",
+   "target": "Tâm Quyền",
+   "note": "Combat Divine's technique"
+  },
+  {
+   "source": "Dark Energy",
+   "target": "Hắc Ám Năng Lượng",
+   "note": "Demon God's energy/technique"
+  },
+  {
+   "source": "Void Capture",
+   "target": "Hư Không Bắt Giữ",
+   "note": "Demon God's technique restraining the Time Jet"
+  }
+ ],
+ "terms": [
+  {
+   "source": "realm",
+   "target": "cảnh giới"
+  },
+  {
+   "source": "nature realm",
+   "target": "Thiên Nhiên Cảnh"
+  },
+  {
+   "source": "immortal being",
+   "target": "bậc bất tử"
+  },
+  {
+   "source": "saber",
+   "target": "đao"
+  },
+  {
+   "source": "time travel",
+   "target": "du hành thời gian"
+  },
+  {
+   "source": "liege",
+   "target": "chủ thượng"
+  },
+  {
+   "source": "system alert",
+   "target": "cảnh báo hệ thống"
+  },
+  {
+   "source": "system message",
+   "target": "thông báo hệ thống"
+  },
+  {
+   "source": "emergency",
+   "target": "KHẨN CẤP"
+  },
+  {
+   "source": "center control panel",
+   "target": "Bảng Điều Khiển Trung Tâm"
+  },
+  {
+   "source": "main system",
+   "target": "Hệ Thống Chính"
+  },
+  {
+   "source": "control",
+   "target": "Điều khiển"
+  },
+  {
+   "source": "error",
+   "target": "Lỗi"
+  },
+  {
+   "source": "severely damaged",
+   "target": "hư hỏng nghiêm trọng"
+  },
+  {
+   "source": "immortality",
+   "target": "sự bất tử"
+  },
+  {
+   "source": "mutual destruction",
+   "target": "lưỡng bại câu thương"
+  }
+ ],
+ "address": [
+  {
+   "from": "subordinates",
+   "to": "Supreme Saber God",
+   "self": "thuộc hạ",
+   "other": "chủ thượng"
+  },
+  {
+   "from": "Supreme Saber God",
+   "to": "subordinates",
+   "self": "bổn tọa",
+   "other": "ngươi"
+  },
+  {
+   "from": "Demon God",
+   "to": "Supreme Saber God",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "Supreme Saber God",
+   "to": "Demon God",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "white-haired man in black suit",
+   "to": "blonde man",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "blonde man",
+   "to": "white-haired man in black suit",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "black-haired man",
+   "to": "white-haired man in black suit",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "giant monstrous face",
+   "to": "black-haired man in dark armour",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "black-haired man in dark armour",
+   "to": "giant monstrous face",
+   "self": "ta",
+   "other": "ngươi"
+  }
+ ]
+}

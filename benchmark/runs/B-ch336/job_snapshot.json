@@ -1,0 +1,1907 @@
+{
+ "job_id": "ca01a312a0f14bac9a77429d1e7b8742",
+ "status": "completed_with_blockers",
+ "stage": "finish",
+ "stages": [
+  {
+   "key": "download",
+   "label": "Tải chương",
+   "status": "done",
+   "done": 1,
+   "total": 1,
+   "detail": "59 lát",
+   "elapsed_s": 0.0
+  },
+  {
+   "key": "scan",
+   "label": "Bước 1: Lọc trang giới thiệu, trang trống và giữ biểu trưng",
+   "status": "done",
+   "done": 59,
+   "total": 59,
+   "detail": "1 trang giới thiệu, 0 lát không chữ, 2 biểu trưng",
+   "elapsed_s": 287.6
+  },
+  {
+   "key": "clean",
+   "label": "Bước 2: Tẩy nền và làm sạch ảnh",
+   "status": "done",
+   "done": 58,
+   "total": 58,
+   "detail": "",
+   "elapsed_s": 392.3
+  },
+  {
+   "key": "review",
+   "label": "Bước 3: Đối chiếu ảnh gốc và nền sạch",
+   "status": "done",
+   "done": 58,
+   "total": 58,
+   "detail": "6 bảng đối chiếu, đã vá nền 0 vùng",
+   "elapsed_s": 57.7
+  },
+  {
+   "key": "translate",
+   "label": "Bước 4: Dịch thuật và chọn phông chữ",
+   "status": "done",
+   "done": 58,
+   "total": 58,
+   "detail": "Dịch 122 vùng",
+   "elapsed_s": 788.8
+  },
+  {
+   "key": "polish",
+   "label": "Nâng cao: Hiệu đính câu dịch",
+   "status": "done",
+   "done": 0,
+   "total": 0,
+   "detail": "Tắt",
+   "elapsed_s": 0.0
+  },
+  {
+   "key": "render",
+   "label": "Kết xuất ảnh",
+   "status": "done",
+   "done": 58,
+   "total": 58,
+   "detail": "",
+   "elapsed_s": 64.9
+  },
+  {
+   "key": "finish",
+   "label": "Hoàn tất",
+   "status": "done",
+   "done": 1,
+   "total": 1,
+   "detail": "Xong",
+   "elapsed_s": 2.0
+  }
+ ],
+ "chapter_id": "2a545fa8",
+ "url": "",
+ "provider": "minirouter",
+ "model": "deepseek/deepseek-v4.1-flash-1017",
+ "target_lang": "vi",
+ "cost_usd": 0.200445,
+ "budget_usd": 0.5,
+ "usage_calls": [
+  {
+   "stage": "translate_discover",
+   "slice": 42,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 1050,
+   "completion_tokens": 1186,
+   "reasoning_tokens": 1134,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 2236,
+   "cost_usd": 0.000853007,
+   "elapsed_s": 7.721,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate_retry",
+   "slice": 42,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 8375,
+   "completion_tokens": 423,
+   "reasoning_tokens": 163,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 8798,
+   "cost_usd": 0.001447,
+   "elapsed_s": 8.775,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate_discover",
+   "slice": 46,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 1142,
+   "completion_tokens": 1196,
+   "reasoning_tokens": 1148,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 2338,
+   "cost_usd": 0.001012095,
+   "elapsed_s": 8.628,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate_retry",
+   "slice": 46,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 5021,
+   "completion_tokens": 406,
+   "reasoning_tokens": 266,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 5427,
+   "cost_usd": null,
+   "elapsed_s": 9.941,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 2,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 9187,
+   "completion_tokens": 157,
+   "reasoning_tokens": 35,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 9344,
+   "cost_usd": 0.000716,
+   "elapsed_s": 11.522,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 3,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 9768,
+   "completion_tokens": 325,
+   "reasoning_tokens": 109,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 10093,
+   "cost_usd": 0.000834,
+   "elapsed_s": 14.039,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 4,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 8499,
+   "completion_tokens": 711,
+   "reasoning_tokens": 482,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 9210,
+   "cost_usd": 0.001075,
+   "elapsed_s": 13.7,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 5,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 9417,
+   "completion_tokens": 218,
+   "reasoning_tokens": 97,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 9635,
+   "cost_usd": 0.00077,
+   "elapsed_s": 13.386,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 6,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 8770,
+   "completion_tokens": 1368,
+   "reasoning_tokens": 786,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 10138,
+   "cost_usd": 0.001512,
+   "elapsed_s": 21.847,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 7,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 8858,
+   "completion_tokens": 1013,
+   "reasoning_tokens": 296,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 9871,
+   "cost_usd": 0.001282,
+   "elapsed_s": 21.977,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 9,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 11044,
+   "completion_tokens": 791,
+   "reasoning_tokens": 237,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 11835,
+   "cost_usd": 0.001724,
+   "elapsed_s": 15.133,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 8,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 9827,
+   "completion_tokens": 1904,
+   "reasoning_tokens": 767,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 11731,
+   "cost_usd": 0.001956,
+   "elapsed_s": 25.81,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 11,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 9774,
+   "completion_tokens": 449,
+   "reasoning_tokens": 223,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 10223,
+   "cost_usd": 0.001249,
+   "elapsed_s": 10.115,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 12,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10085,
+   "completion_tokens": 807,
+   "reasoning_tokens": 266,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 10892,
+   "cost_usd": 0.001504,
+   "elapsed_s": 17.384,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 10,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10287,
+   "completion_tokens": 3932,
+   "reasoning_tokens": 2451,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 14219,
+   "cost_usd": 0.003465,
+   "elapsed_s": 36.882,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate_retry",
+   "slice": 10,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 9859,
+   "completion_tokens": 332,
+   "reasoning_tokens": 84,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 10191,
+   "cost_usd": 0.001149,
+   "elapsed_s": 9.652,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 14,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10769,
+   "completion_tokens": 644,
+   "reasoning_tokens": 361,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 11413,
+   "cost_usd": 0.001489,
+   "elapsed_s": 11.452,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 13,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 11319,
+   "completion_tokens": 2860,
+   "reasoning_tokens": 1484,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 14179,
+   "cost_usd": 0.003051,
+   "elapsed_s": 31.028,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 15,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 11775,
+   "completion_tokens": 1782,
+   "reasoning_tokens": 1278,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 13557,
+   "cost_usd": 0.002463,
+   "elapsed_s": 21.216,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 17,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 11932,
+   "completion_tokens": 1669,
+   "reasoning_tokens": 1072,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 13601,
+   "cost_usd": 0.002397,
+   "elapsed_s": 18.373,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 18,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10476,
+   "completion_tokens": 489,
+   "reasoning_tokens": 268,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 10965,
+   "cost_usd": 0.001444,
+   "elapsed_s": 10.136,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 19,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10322,
+   "completion_tokens": 544,
+   "reasoning_tokens": 208,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 10866,
+   "cost_usd": 0.001415,
+   "elapsed_s": 11.428,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 21,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10102,
+   "completion_tokens": 559,
+   "reasoning_tokens": 176,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 10661,
+   "cost_usd": 0.00131,
+   "elapsed_s": 12.867,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 20,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 11134,
+   "completion_tokens": 1538,
+   "reasoning_tokens": 519,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 12672,
+   "cost_usd": 0.002169,
+   "elapsed_s": 24.745,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 22,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10672,
+   "completion_tokens": 650,
+   "reasoning_tokens": 112,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 11322,
+   "cost_usd": 0.001556,
+   "elapsed_s": 11.579,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 23,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 11491,
+   "completion_tokens": 2823,
+   "reasoning_tokens": 2052,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 14314,
+   "cost_usd": 0.003015,
+   "elapsed_s": 26.142,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 24,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 11893,
+   "completion_tokens": 3909,
+   "reasoning_tokens": 3678,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 15802,
+   "cost_usd": 0.003802,
+   "elapsed_s": 33.597,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 25,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 12366,
+   "completion_tokens": 2001,
+   "reasoning_tokens": 1044,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 14367,
+   "cost_usd": 0.002516,
+   "elapsed_s": 22.011,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 27,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10935,
+   "completion_tokens": 341,
+   "reasoning_tokens": 205,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 11276,
+   "cost_usd": 0.001364,
+   "elapsed_s": 11.445,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 26,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 11701,
+   "completion_tokens": 999,
+   "reasoning_tokens": 736,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 12700,
+   "cost_usd": 0.00178,
+   "elapsed_s": 16.241,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 28,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 12619,
+   "completion_tokens": 1047,
+   "reasoning_tokens": 401,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 13666,
+   "cost_usd": 0.002074,
+   "elapsed_s": 20.9,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 29,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 11989,
+   "completion_tokens": 1119,
+   "reasoning_tokens": 451,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 13108,
+   "cost_usd": 0.00202,
+   "elapsed_s": 21.105,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 30,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10923,
+   "completion_tokens": 716,
+   "reasoning_tokens": 311,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 11639,
+   "cost_usd": 0.001618,
+   "elapsed_s": 14.289,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate_retry",
+   "slice": 30,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 6177,
+   "completion_tokens": 356,
+   "reasoning_tokens": 254,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 6533,
+   "cost_usd": null,
+   "elapsed_s": 5.976,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate_retry",
+   "slice": 30,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 6177,
+   "completion_tokens": 532,
+   "reasoning_tokens": 364,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 6709,
+   "cost_usd": null,
+   "elapsed_s": 7.647,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 31,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 12287,
+   "completion_tokens": 3349,
+   "reasoning_tokens": 2727,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 15636,
+   "cost_usd": 0.003452,
+   "elapsed_s": 32.02,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate_retry",
+   "slice": 30,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 6177,
+   "completion_tokens": 615,
+   "reasoning_tokens": 467,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 6792,
+   "cost_usd": null,
+   "elapsed_s": 9.315,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 32,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 11989,
+   "completion_tokens": 784,
+   "reasoning_tokens": 615,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 12773,
+   "cost_usd": 0.001789,
+   "elapsed_s": 14.999,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 33,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10997,
+   "completion_tokens": 1275,
+   "reasoning_tokens": 604,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 12272,
+   "cost_usd": 0.001942,
+   "elapsed_s": 15.295,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate_retry",
+   "slice": 32,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 7245,
+   "completion_tokens": 599,
+   "reasoning_tokens": 523,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 7844,
+   "cost_usd": null,
+   "elapsed_s": 13.73,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 34,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 12453,
+   "completion_tokens": 1681,
+   "reasoning_tokens": 1338,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 14134,
+   "cost_usd": 0.002348,
+   "elapsed_s": 23.405,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 35,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 12403,
+   "completion_tokens": 950,
+   "reasoning_tokens": 254,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 13353,
+   "cost_usd": 0.001959,
+   "elapsed_s": 20.27,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 37,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 12667,
+   "completion_tokens": 2627,
+   "reasoning_tokens": 2023,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 15294,
+   "cost_usd": 0.003057,
+   "elapsed_s": 26.102,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 38,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 12557,
+   "completion_tokens": 1106,
+   "reasoning_tokens": 415,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 13663,
+   "cost_usd": 0.002081,
+   "elapsed_s": 20.726,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 36,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 12937,
+   "completion_tokens": 7322,
+   "reasoning_tokens": 6075,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 20259,
+   "cost_usd": 0.005958,
+   "elapsed_s": 51.676,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 39,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 11238,
+   "completion_tokens": 1019,
+   "reasoning_tokens": 517,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 12257,
+   "cost_usd": 0.001819,
+   "elapsed_s": 17.018,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate_retry",
+   "slice": 39,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 6325,
+   "completion_tokens": 755,
+   "reasoning_tokens": 516,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 7080,
+   "cost_usd": null,
+   "elapsed_s": 8.37,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate_retry",
+   "slice": 39,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 6325,
+   "completion_tokens": 941,
+   "reasoning_tokens": 758,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 7266,
+   "cost_usd": null,
+   "elapsed_s": 9.864,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 40,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 12557,
+   "completion_tokens": 4978,
+   "reasoning_tokens": 4205,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 17535,
+   "cost_usd": 0.004521,
+   "elapsed_s": 40.128,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate_retry",
+   "slice": 39,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 6325,
+   "completion_tokens": 1446,
+   "reasoning_tokens": 1222,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 7771,
+   "cost_usd": null,
+   "elapsed_s": 16.487,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 43,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 11048,
+   "completion_tokens": 1603,
+   "reasoning_tokens": 1078,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 12651,
+   "cost_usd": 0.002157,
+   "elapsed_s": 17.184,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 44,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 12081,
+   "completion_tokens": 622,
+   "reasoning_tokens": 147,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 12703,
+   "cost_usd": 0.001701,
+   "elapsed_s": 14.132,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 41,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 11668,
+   "completion_tokens": 4435,
+   "reasoning_tokens": 2075,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 16103,
+   "cost_usd": 0.003959,
+   "elapsed_s": 39.314,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 47,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10513,
+   "completion_tokens": 310,
+   "reasoning_tokens": 205,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 10823,
+   "cost_usd": 0.001337,
+   "elapsed_s": 12.554,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 45,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10520,
+   "completion_tokens": 1532,
+   "reasoning_tokens": 833,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 12052,
+   "cost_usd": 0.002029,
+   "elapsed_s": 23.299,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 48,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10629,
+   "completion_tokens": 3409,
+   "reasoning_tokens": 2783,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 14038,
+   "cost_usd": 0.003228,
+   "elapsed_s": 31.941,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 49,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 12032,
+   "completion_tokens": 3451,
+   "reasoning_tokens": 3056,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 15483,
+   "cost_usd": 0.003417,
+   "elapsed_s": 33.879,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 50,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10541,
+   "completion_tokens": 1828,
+   "reasoning_tokens": 974,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 12369,
+   "cost_usd": 0.002219,
+   "elapsed_s": 21.088,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 51,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10476,
+   "completion_tokens": 2606,
+   "reasoning_tokens": 2199,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 13082,
+   "cost_usd": 0.002639,
+   "elapsed_s": 24.943,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 52,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 12311,
+   "completion_tokens": 1010,
+   "reasoning_tokens": 282,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 13321,
+   "cost_usd": 0.001982,
+   "elapsed_s": 16.407,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 53,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10610,
+   "completion_tokens": 808,
+   "reasoning_tokens": 545,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 11418,
+   "cost_usd": 0.001587,
+   "elapsed_s": 13.383,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate_retry",
+   "slice": 53,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 6043,
+   "completion_tokens": 736,
+   "reasoning_tokens": 517,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 6779,
+   "cost_usd": null,
+   "elapsed_s": 8.182,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate_retry",
+   "slice": 53,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10533,
+   "completion_tokens": 1143,
+   "reasoning_tokens": 806,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 11676,
+   "cost_usd": 0.000976,
+   "elapsed_s": 12.031,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate_retry",
+   "slice": 51,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10453,
+   "completion_tokens": 6070,
+   "reasoning_tokens": 5762,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 16523,
+   "cost_usd": 0.004818,
+   "elapsed_s": 46.629,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 55,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10582,
+   "completion_tokens": 335,
+   "reasoning_tokens": 219,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 10917,
+   "cost_usd": 0.001284,
+   "elapsed_s": 11.628,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 54,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10521,
+   "completion_tokens": 866,
+   "reasoning_tokens": 344,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 11387,
+   "cost_usd": 0.00155,
+   "elapsed_s": 17.134,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 56,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10787,
+   "completion_tokens": 1772,
+   "reasoning_tokens": 994,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 12559,
+   "cost_usd": 0.002222,
+   "elapsed_s": 20.31,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 57,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 10687,
+   "completion_tokens": 2324,
+   "reasoning_tokens": 1609,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 13011,
+   "cost_usd": 0.002475,
+   "elapsed_s": 20.471,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 58,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 11749,
+   "completion_tokens": 4412,
+   "reasoning_tokens": 4246,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 16161,
+   "cost_usd": 0.004037,
+   "elapsed_s": 36.34,
+   "attempts": 1,
+   "batch_size": 1
+  },
+  {
+   "stage": "translate",
+   "slice": 59,
+   "provider": "minirouter",
+   "model": "deepseek/deepseek-v4.1-flash-1017",
+   "prompt_tokens": 13743,
+   "completion_tokens": 7770,
+   "reasoning_tokens": 4703,
+   "cache_hit_tokens": null,
+   "cache_miss_tokens": null,
+   "total_tokens": 21513,
+   "cost_usd": 0.006466,
+   "elapsed_s": 53.978,
+   "attempts": 1,
+   "batch_size": 1
+  }
+ ],
+ "cancel_requested": false,
+ "error": null,
+ "report": {
+  "page_numbering": "1-based",
+  "credit_pages": [
+   1
+  ],
+  "credit_rejected": [],
+  "logo_regions": 2,
+  "scan_errors": [],
+  "repainted_regions": 0,
+  "repaint_pages": [],
+  "qc_flagged": 0,
+  "qc_errors": [
+   "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+   "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+   "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+   "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+   "Bảng ảnh đối chiếu: MiniRouter finish_reason=length"
+  ],
+  "translated": 122,
+  "unreadable": 0,
+  "review_flags": 6,
+  "translate_errors": [
+   "Lát 16: tìm chữ sót: MiniRouter finish_reason=length"
+  ],
+  "render_errors": [],
+  "editorial_blockers": 8,
+  "blocker_samples": [
+   {
+    "kind": "unaccounted_story_candidate",
+    "page": 5,
+    "reason": "detector story candidate has no live object or reviewed disposition"
+   },
+   {
+    "kind": "unresolved_cleanup_review",
+    "page": 5,
+    "reason": "review-only story text requires explicit cleanup disposition"
+   },
+   {
+    "kind": "unaccounted_story_candidate",
+    "page": 6,
+    "reason": "detector story candidate has no live object or reviewed disposition"
+   },
+   {
+    "kind": "auto_restore_unreviewed",
+    "page": 30,
+    "reason": "automatic raw restoration requires correction or explicit human preservation"
+   },
+   {
+    "kind": "auto_restore_unreviewed",
+    "page": 30,
+    "reason": "automatic raw restoration requires correction or explicit human preservation"
+   },
+   {
+    "kind": "unresolved_cleanup_review",
+    "page": 32,
+    "reason": "review-only story text requires explicit cleanup disposition"
+   },
+   {
+    "kind": "unresolved_cleanup_review",
+    "page": 46,
+    "reason": "review-only story text requires explicit cleanup disposition"
+   },
+   {
+    "kind": "unresolved_cleanup_review",
+    "page": 46,
+    "reason": "review-only story text requires explicit cleanup disposition"
+   }
+  ],
+  "source_lang": "auto",
+  "textless_pages": [],
+  "textless_rejected": [],
+  "kept_regions": 0,
+  "missed_added": 4,
+  "retried_pages": [
+   42,
+   46,
+   7,
+   8,
+   10,
+   13,
+   24,
+   30,
+   31,
+   32,
+   33,
+   37,
+   36,
+   39,
+   40,
+   41,
+   45,
+   48,
+   51,
+   53
+  ],
+  "restored_regions": 2,
+  "sfx_kept": 21,
+  "review_list": [
+   {
+    "page": 42,
+    "id": "text_64f251926e234aab",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 42,
+    "id": "text_a327f6b9136f4a99",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 7,
+    "id": "text_8a3382c1d61d4852",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 8,
+    "id": "text_af888bbac0ad49ca",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 13,
+    "id": "text_01f392d86e004194",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 13,
+    "id": "text_a05a164452634a4e",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 24,
+    "id": "text_2a5111ee55124866",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 31,
+    "id": "text_c139d93596ff450d",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 31,
+    "id": "text_8e1de18c9b964609",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 30,
+    "id": "text_37f279ebee6f49ee",
+    "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+   },
+   {
+    "page": 30,
+    "id": "text_369b9e33c206477b",
+    "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+   },
+   {
+    "page": 33,
+    "id": "text_4129f9a7c3574181",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 33,
+    "id": "text_857055966cd949f5",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 37,
+    "id": "text_9431f696fab94670",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 36,
+    "id": "text_af1b70f5d43b448e",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 40,
+    "id": "text_f62542cf878248dd",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 41,
+    "id": "text_af3ddf970ec94fba",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 45,
+    "id": "text_8efc425fb0704cc5",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 48,
+    "id": "text_f4517f1d5a064113",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 48,
+    "id": "text_d80cb98dfe0442c0",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 51,
+    "id": "text_863ab126f9a14482",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 51,
+    "id": "text_f66ec2cd4f024bb5",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 53,
+    "id": "text_e84ce7d3fd584927",
+    "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+   },
+   {
+    "page": 10,
+    "id": "text_22ba473500b140c1",
+    "reason": "Chưa tìm thấy vị trí chữ có bằng chứng trên ảnh gốc."
+   },
+   {
+    "page": 32,
+    "id": "text_fcd5a38264584e7c",
+    "reason": "Chưa tìm thấy vị trí chữ có bằng chứng trên ảnh gốc."
+   },
+   {
+    "page": 45,
+    "id": "text_b59518ee78554fb8",
+    "reason": "Chưa tìm thấy vị trí chữ có bằng chứng trên ảnh gốc."
+   },
+   {
+    "page": 46,
+    "id": "text_340661a0f2c74833",
+    "reason": "Chưa tìm thấy vị trí chữ có bằng chứng trên ảnh gốc."
+   },
+   {
+    "page": 46,
+    "id": "text_e6d14b7abdc649ba",
+    "reason": "Chưa tìm thấy vị trí chữ có bằng chứng trên ảnh gốc."
+   }
+  ],
+  "unboxed_pages": [
+   42,
+   46
+  ],
+  "repaint_retried": 0,
+  "residue_left": [],
+  "art_kept": 13,
+  "skip_kept": [],
+  "skip_unjudged": [],
+  "skip_vetoed": [],
+  "judge": {
+   "available": true,
+   "provider": "api.minirouter.sh",
+   "reason": null,
+   "single_judge_skips": [],
+   "single_judge_candidates": []
+  },
+  "single_judge_skips": [],
+  "polish": {
+   "judged": 0,
+   "flagged": 0,
+   "rewritten": 0,
+   "still_flagged": 0,
+   "gate_dropped": 0,
+   "errors": [],
+   "samples": []
+  },
+  "single_judge_candidates": [],
+  "glossary_text_slices": 58,
+  "glossary_image_slices": 0,
+  "glossary": {
+   "names": [
+    {
+     "source": "Demon God",
+     "target": "Ma Thần",
+     "note": "main antagonist, immortal-level being, peer of the liege"
+    },
+    {
+     "source": "Time Jet",
+     "target": "Thời Gian Phi Cơ",
+     "note": "time-travelling craft piloted by the liege"
+    },
+    {
+     "source": "Combat Divine",
+     "target": "Chiến Thần",
+     "note": "legendary martial artist whose technique wounded the liege"
+    },
+    {
+     "source": "Supreme Saber God",
+     "target": "Chí Tôn Đao Thần",
+     "note": "the liege; white/blond-haired man in black robe, time-travel"
+    },
+    {
+     "source": "Demon God's Dark Energy",
+     "target": "Ma Thần Hắc Ám Năng Lượng",
+     "note": "the Demon God's technique/energy that disturbed the liege"
+    },
+    {
+     "source": "Combat Divine's Mind Fist",
+     "target": "Chiến Thần Tâm Quyền",
+     "note": "the Combat Divine's fist technique"
+    },
+    {
+     "source": "Demon God's Void Capture",
+     "target": "Ma Thần Hư Không Bắt Giữ",
+     "note": "the Demon God's binding technique that overpowers the Time J"
+    },
+    {
+     "source": "Time Patrol",
+     "target": "Đội Tuần Tra Thời Gian",
+     "note": "organisation policing time travel; crew speak to the liege"
+    },
+    {
+     "source": "Demonic Cult",
+     "target": "Ma Giáo",
+     "note": "organisation the liege plans to wipe out in the past"
+    },
+    {
+     "source": "Nature Realm",
+     "target": "Tự Nhiên Cảnh",
+     "note": "cultivation realm the Demon God has reached"
+    },
+    {
+     "source": "Day of the Future",
+     "target": "Ngày Của Tương Lai",
+     "note": "title of the final chapter"
+    },
+    {
+     "source": "CENTER CONTROL PANEL",
+     "target": "Bảng Điều Khiển Trung Tâm",
+     "note": "damaged control interface"
+    },
+    {
+     "source": "MAIN SYSTEM",
+     "target": "Hệ Thống Chính",
+     "note": "system core"
+    }
+   ],
+   "terms": [
+    {
+     "source": "final chapter",
+     "target": "chương cuối"
+    },
+    {
+     "source": "my liege",
+     "target": "chủ thượng"
+    },
+    {
+     "source": "immortal being",
+     "target": "kẻ bất tử"
+    },
+    {
+     "source": "realm",
+     "target": "cảnh giới"
+    },
+    {
+     "source": "energy",
+     "target": "năng lượng"
+    },
+    {
+     "source": "saber",
+     "target": "đao"
+    },
+    {
+     "source": "fist",
+     "target": "quyền"
+    },
+    {
+     "source": "coordinates",
+     "target": "tọa độ"
+    },
+    {
+     "source": "engine",
+     "target": "động cơ"
+    },
+    {
+     "source": "emergency hatch",
+     "target": "cửa khoang khẩn cấp"
+    },
+    {
+     "source": "time travel",
+     "target": "du hành thời gian"
+    },
+    {
+     "source": "superspeed travel",
+     "target": "du hành siêu tốc"
+    },
+    {
+     "source": "stratosphere",
+     "target": "tầng bình lưu"
+    },
+    {
+     "source": "warning",
+     "target": "cảnh báo"
+    },
+    {
+     "source": "unpermitted entry",
+     "target": "xâm nhập trái phép"
+    },
+    {
+     "source": "access denied",
+     "target": "từ chối truy cập"
+    },
+    {
+     "source": "emergency",
+     "target": "KHẨN CẤP"
+    },
+    {
+     "source": "immortality",
+     "target": "bất tử"
+    },
+    {
+     "source": "mutually destroying each other",
+     "target": "lưỡng bại câu thương"
+    },
+    {
+     "source": "control error",
+     "target": "lỗi điều khiển"
+    },
+    {
+     "source": "day of future",
+     "target": "Ngày Của Tương Lai"
+    }
+   ],
+   "address": [
+    {
+     "from": "subordinates (bandaged man, cloaked figures, Time Jet crew)",
+     "to": "liege (Supreme Saber God)",
+     "self": "thuộc hạ",
+     "other": "chủ thượng"
+    },
+    {
+     "from": "liege (Supreme Saber God)",
+     "to": "subordinates",
+     "self": "bổn tọa",
+     "other": "ngươi"
+    },
+    {
+     "from": "Supreme Saber God",
+     "to": "Demon God",
+     "self": "ta",
+     "other": "ngươi"
+    },
+    {
+     "from": "Demon God",
+     "to": "Supreme Saber God",
+     "self": "bổn tọa",
+     "other": "ngươi"
+    },
+    {
+     "from": "pale man in black suit with topknot (Demon God)",
+     "to": "black-haired man in dark armour",
+     "self": "ta",
+     "other": "ngươi"
+    },
+    {
+     "from": "black-haired man in dark armour",
+     "to": "pale man in black suit with topknot (Demon God)",
+     "self": "ta",
+     "other": "ngươi"
+    },
+    {
+     "from": "blond man in a dark suit",
+     "to": "pale man in black suit with topknot (Demon God)",
+     "self": "ta",
+     "other": "ngươi"
+    },
+    {
+     "from": "giant demon face (Demon God)",
+     "to": "young man in dark armour",
+     "self": "ta",
+     "other": "ngươi"
+    },
+    {
+     "from": "man in suit",
+     "to": "unseen speaker",
+     "self": "tao",
+     "other": "mày"
+    },
+    {
+     "from": "unseen speaker",
+     "to": "man in suit",
+     "self": "tao",
+     "other": "mày"
+    }
+   ]
+  },
+  "review_sheets": 6,
+  "review_crops": 76,
+  "setting": "murim",
+  "series": {
+   "key": "asurascans-com-nano-machine",
+   "names": 17,
+   "terms": 4,
+   "address": 21,
+   "characters": 28,
+   "chapters": 1
+  },
+  "lines_joined": 0,
+  "overlaps_dropped": 0,
+  "seam_copies": 0,
+  "characters": [
+   {
+    "name": "helmeted character",
+    "note": "listener, wears dark mask/helmet"
+   },
+   {
+    "name": "Nhân vật tóc trắng",
+    "note": "rival, white hair, shocked adversary"
+   },
+   {
+    "name": "kiếm sĩ tóc đen dài",
+    "note": "speaker, long black hair, confident, speaks in murim register"
+   },
+   {
+    "name": "đối thủ cánh tay lớn",
+    "note": "right figure, large dark arm/fist, imposing opponent"
+   },
+   {
+    "name": "nhân vật bị tấn công",
+    "note": "victim, panicked, facing the darkness slash"
+   },
+   {
+    "name": "Chủ nhân bước đi",
+    "note": "murim rival who owns the footwork, self ta / other ngươi"
+   },
+   {
+    "name": "Đối thủ",
+    "note": "rival commenting on attitude, self ta / other ngươi"
+   },
+   {
+    "name": "Nhân vật mặc áo đen",
+    "note": "rival, dark outfit with hat/headband, observes and questions"
+   },
+   {
+    "name": "Nhân vật tóc vàng",
+    "note": "rival, blonde hair, mocking, demonstrates sword forms"
+   },
+   {
+    "name": "nhân vật tóc dựng ngược",
+    "note": "speaker, angry, shouting in murim register"
+   },
+   {
+    "name": "Nhân vật giận dữ",
+    "note": "rival, angry face close-up, orders the Supreme Saber God to vanish"
+   },
+   {
+    "name": "Nhân vật tóc đen",
+    "note": "speaker, intense expression, speaking to an unseen listener"
+   },
+   {
+    "name": "Nhân vật cười khẽ",
+    "note": "speaker of box 3, smirking"
+   },
+   {
+    "name": "Thần Đao Tối Cao",
+    "note": "speaker declaring identity"
+   },
+   {
+    "name": "Tối Cao Đao Thần",
+    "note": "Supreme Saber God, long black hair, defiant, chooses his own death"
+   },
+   {
+    "name": "character in bottom right",
+    "note": "speaker reacting to the Demon God, addresses him as master"
+   },
+   {
+    "name": "Nhân vật tự nhủ",
+    "note": "same viewpoint character reacting internally"
+   },
+   {
+    "name": "Người nói",
+    "note": "speaker of both lines, likely the one using ice"
+   },
+   {
+    "name": "Nano",
+    "note": "ship AI/system reporting status"
+   },
+   {
+    "name": "Nhân vật tóc đen dài",
+    "note": "speaker, long black hair, visible in panel"
+   },
+   {
+    "name": "long-haired armored character",
+    "note": "speaker reaching toward panel, confident"
+   },
+   {
+    "name": "Phụ nữ tóc đen",
+    "note": "speaker, young woman with dark hair, looking up at man"
+   },
+   {
+    "name": "nhân vật áo xanh",
+    "note": "speaker, defensive, wearing blue robes"
+   },
+   {
+    "name": "nhân vật đứng trái",
+    "note": "speaker, teasing, standing with arms out"
+   },
+   {
+    "name": "Nam người cười",
+    "note": "the 'him', older man smiling down from above"
+   },
+   {
+    "name": "Người đối diện",
+    "note": "listener/speaker off-panel"
+   },
+   {
+    "name": "Nhân vật cười",
+    "note": "speaker, nam nhân cười rộn rã với khăn đeci,ối bối võ lâm"
+   },
+   {
+    "name": "người áo đen",
+    "note": "người chỉ lộ phần lưng và vai áo đen, hỏi Mun Gyu có gì không"
+   },
+   {
+    "name": "Gã tóc vàng mặt máu",
+    "note": "kẻ điên cuồng, mặt đầy máu, cười ngoác miệng, tay cầm vũ khí, đối thủ nguy hiểm"
+   },
+   {
+    "name": "người đàn ông băng bó",
+    "note": "thuộc hạ của Đao Thần Tối Cao, mặt quấn băng, tóc đen buộc, vẻ mặt căng thẳng"
+   },
+   {
+    "name": "nhân vật áo choàng (chủ thượng)",
+    "note": "nhân vật mặc áo choàng đen, đeo mặt nạ, đang thở dốc ở phía xa; được thuộc hạ gọi là chủ thượng"
+   },
+   {
+    "name": "nhân vật tóc vàng cận cảnh",
+    "note": "thuộc hạ tóc vàng, mặt lấm mồ hôi, lo lắng cho chủ thượng, tự xưng thuộc hạ"
+   },
+   {
+    "name": "nhân vật tóc trắng",
+    "note": "kẻ truy lùng, tóc trắng mặc âu phục tối màu, ánh mắt sắc lạnh, tự xưng ta, gọi đối thủ là ngươi"
+   },
+   {
+    "name": "nhân vật áo choàng tóc trắng",
+    "note": "kẻ truy lùng Ma Thần, áo choàng tối màu, tóc trắng; quan sát Tàu Thời Gian bị giữ và nhận ra Ma Thần đã ngang tầm mình"
+   },
+   {
+    "name": "nhân vật tóc hồng",
+    "note": "nhân vật tóc hồng mặc giáp đỏ, đang nhìn bướm phát sáng; nói qua liên lạc với đồng đội ngoài khung hình"
+   },
+   {
+    "name": "Ma Thần",
+    "note": "người đàn ông da nhợt, tóc trắng buộc búi, âu phục đen, tự xưng ta"
+   }
+  ],
+  "address": [
+   {
+    "from": "nhân vật tóc vàng cận cảnh",
+    "to": "nhân vật áo choàng (chủ thượng)",
+    "self": "thuộc hạ",
+    "other": "chủ thượng"
+   },
+   {
+    "from": "Ma Thần",
+    "to": "người đàn ông băng bó",
+    "self": "ta",
+    "other": "ngươi"
+   },
+   {
+    "from": "người đàn ông băng bó",
+    "to": "Ma Thần",
+    "self": "thuộc hạ",
+    "other": "chủ thượng"
+   },
+   {
+    "from": "nhân vật tóc trắng",
+    "to": "Ma Thần",
+    "self": "ta",
+    "other": "ngươi"
+   },
+   {
+    "from": "nhân vật áo choàng tóc trắng",
+    "to": "Ma Thần",
+    "self": "ta",
+    "other": "ngươi"
+   },
+   {
+    "from": "nhân vật tóc hồng",
+    "to": "đồng đội ngoài khung hình",
+    "self": "tôi",
+    "other": "cậu"
+   },
+   {
+    "from": "Ma Thần",
+    "to": "Tàu Thời Gian (hệ thống)",
+    "self": "ta",
+    "other": "ngươi"
+   }
+  ],
+  "blanks_settled": 0,
+  "render_layout_blockers": 5,
+  "series_memory_deferred": "Chưa học bộ nhớ truyện: 8 blocker editorial và 5 lỗi layout chưa được giải quyết.",
+  "manifest": "data/processed/2a545fa8/manifest.json"
+ },
+ "created_at": 1795966407.9678547,
+ "updated_at": 1795968001.290966
+}

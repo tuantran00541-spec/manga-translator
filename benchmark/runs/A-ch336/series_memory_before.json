@@ -1,0 +1,353 @@
+{
+ "names": [
+  {
+   "source": "DEMON GOD",
+   "target": "Ma Thần",
+   "note": "title/being"
+  },
+  {
+   "source": "HANJOONG WOLYA",
+   "target": "HANJOONG WOLYA",
+   "note": "person (original creator)"
+  },
+  {
+   "source": "HYUN JEOLMU",
+   "target": "HYUN JEOLMU",
+   "note": "person (adapter)"
+  },
+  {
+   "source": "INDESTRUCTIBLE ORIGINAL",
+   "target": "Nguyên Bản Bất Diệt",
+   "note": "organisation / original title"
+  },
+  {
+   "source": "SUPREME SABER DIVINE MARTIAL ARTS FIRST FORM",
+   "target": "Đạo Thuật Cực Tích Kiểu Nhất",
+   "note": "technique"
+  },
+  {
+   "source": "ULTIMATE SWORD MASTERY",
+   "target": "Kiếm Thuật Cực Tích",
+   "note": "technique"
+  },
+  {
+   "source": "ULTIMATE SWORD NET",
+   "target": "Kiếm Lưới Cực Tích",
+   "note": "technique"
+  },
+  {
+   "source": "TIME JET BREAKING",
+   "target": "Phá Thời Gian Súc Gió",
+   "note": "technique"
+  },
+  {
+   "source": "VOID OF DEATH",
+   "target": "Vùng Tử Vong",
+   "note": "place / concept"
+  },
+  {
+   "source": "MUN GYU",
+   "target": "Mun Gyu",
+   "note": "person"
+  },
+  {
+   "source": "NANO",
+   "target": "Nano",
+   "note": "system/AI name"
+  },
+  {
+   "source": "TRANSIENT HEAVENLY DEMON SWORD",
+   "target": "Hư Thiên Ma Kiếm",
+   "note": "technique"
+  },
+  {
+   "source": "BODY-BLADE UNITY",
+   "target": "Thân Đao Nhất Thể",
+   "note": "technique"
+  },
+  {
+   "source": "SUPREME SABER GOD",
+   "target": "Tối Cao Đao Thần",
+   "note": "title"
+  },
+  {
+   "source": "TIME JET",
+   "target": "Tàu Thời Gian",
+   "note": "ship/item"
+  },
+  {
+   "source": "WORMHOLE",
+   "target": "Kẽm Giun",
+   "note": "space phenomenon"
+  },
+  {
+   "source": "FIVE SACRED BEINGS",
+   "target": "Ngũ Thánh Thể",
+   "note": "group of beings"
+  }
+ ],
+ "terms": [
+  {
+   "source": "nature realm",
+   "target": "Tự Nhiên Giới"
+  },
+  {
+   "source": "realm",
+   "target": "Giới"
+  },
+  {
+   "source": "immortal",
+   "target": "Tiên"
+  },
+  {
+   "source": "god",
+   "target": "Thần"
+  }
+ ],
+ "address": [
+  {
+   "from": "young man with brown hair",
+   "to": "unseen speaker",
+   "self": "tôi",
+   "other": "bạn"
+  },
+  {
+   "from": "dark-haired man with sword",
+   "to": "smiling man",
+   "self": "tao",
+   "other": "mày"
+  },
+  {
+   "from": "smiling man",
+   "to": "dark-haired man with sword",
+   "self": "tao",
+   "other": "mày"
+  },
+  {
+   "from": "black-haired man",
+   "to": "blonde man",
+   "self": "tao",
+   "other": "mày"
+  },
+  {
+   "from": "blonde man",
+   "to": "black-haired man",
+   "self": "tao",
+   "other": "mày"
+  },
+  {
+   "from": "man in black suit kneeling",
+   "to": "blonde man in black suit",
+   "self": "tại hạ",
+   "other": "ông"
+  },
+  {
+   "from": "shouting blonde man",
+   "to": "attacker in black",
+   "self": "tao",
+   "other": "mày"
+  },
+  {
+   "from": "young man with dark hair",
+   "to": "black-clad swordsman with white hair",
+   "self": "tao",
+   "other": "mày"
+  },
+  {
+   "from": "black-clad swordsman with white hair",
+   "to": "young man with dark hair",
+   "self": "tao",
+   "other": "mày"
+  },
+  {
+   "from": "young man with dark hair",
+   "to": "injured man (Supreme Saber God)",
+   "self": "tao",
+   "other": "mày"
+  },
+  {
+   "from": "injured man (Supreme Saber God)",
+   "to": "young man with dark hair",
+   "self": "bổn tọa",
+   "other": "mày"
+  },
+  {
+   "from": "character in bottom right",
+   "to": "Demon God",
+   "self": "con",
+   "other": "sư phụ"
+  },
+  {
+   "from": "armored man with long black hair",
+   "to": "Nano",
+   "self": "tôi",
+   "other": "Nano"
+  },
+  {
+   "from": "young man with long black hair",
+   "to": "Nano",
+   "self": "tôi",
+   "other": "Nano"
+  },
+  {
+   "from": "armored figure with purple glowing accents",
+   "to": "Nano",
+   "self": "tôi",
+   "other": "Nano"
+  },
+  {
+   "from": "long haired man in dark armor",
+   "to": "Nano",
+   "self": "tôi",
+   "other": "Nano"
+  },
+  {
+   "from": "silhouette character",
+   "to": "Nano",
+   "self": "chúng ta",
+   "other": "Nano"
+  },
+  {
+   "from": "young woman in blue robes",
+   "to": "Mun Gyu",
+   "self": "em",
+   "other": "anh"
+  },
+  {
+   "from": "young man with dark hair (voiceover)",
+   "to": "Mun Gyu",
+   "self": "tôi",
+   "other": "anh"
+  },
+  {
+   "from": "man in brown robes",
+   "to": "young woman with dark hair",
+   "self": "anh",
+   "other": "em"
+  },
+  {
+   "from": "woman in blue robes",
+   "to": "man in brown robes",
+   "self": "em",
+   "other": "anh"
+  }
+ ],
+ "characters": [
+  {
+   "name": "helmeted character",
+   "note": "listener, wears dark mask/helmet"
+  },
+  {
+   "name": "Nhân vật tóc trắng",
+   "note": "rival, white hair, shocked adversary"
+  },
+  {
+   "name": "kiếm sĩ tóc đen dài",
+   "note": "speaker, long black hair, confident, speaks in murim register"
+  },
+  {
+   "name": "đối thủ cánh tay lớn",
+   "note": "right figure, large dark arm/fist, imposing opponent"
+  },
+  {
+   "name": "nhân vật bị tấn công",
+   "note": "victim, panicked, facing the darkness slash"
+  },
+  {
+   "name": "Chủ nhân bước đi",
+   "note": "murim rival who owns the footwork, self ta / other ngươi"
+  },
+  {
+   "name": "Đối thủ",
+   "note": "rival commenting on attitude, self ta / other ngươi"
+  },
+  {
+   "name": "Nhân vật mặc áo đen",
+   "note": "rival, dark outfit with hat/headband, observes and questions"
+  },
+  {
+   "name": "Nhân vật tóc vàng",
+   "note": "rival, blonde hair, mocking, demonstrates sword forms"
+  },
+  {
+   "name": "nhân vật tóc dựng ngược",
+   "note": "speaker, angry, shouting in murim register"
+  },
+  {
+   "name": "Nhân vật giận dữ",
+   "note": "rival, angry face close-up, orders the Supreme Saber God to vanish"
+  },
+  {
+   "name": "Nhân vật tóc đen",
+   "note": "speaker, intense expression, speaking to an unseen listener"
+  },
+  {
+   "name": "Nhân vật cười khẽ",
+   "note": "speaker of box 3, smirking"
+  },
+  {
+   "name": "Thần Đao Tối Cao",
+   "note": "speaker declaring identity"
+  },
+  {
+   "name": "Tối Cao Đao Thần",
+   "note": "Supreme Saber God, long black hair, defiant, chooses his own death"
+  },
+  {
+   "name": "character in bottom right",
+   "note": "speaker reacting to the Demon God, addresses him as master"
+  },
+  {
+   "name": "Nhân vật tự nhủ",
+   "note": "same viewpoint character reacting internally"
+  },
+  {
+   "name": "Người nói",
+   "note": "speaker of both lines, likely the one using ice"
+  },
+  {
+   "name": "Nano",
+   "note": "ship AI/system reporting status"
+  },
+  {
+   "name": "Nhân vật tóc đen dài",
+   "note": "speaker, long black hair, visible in panel"
+  },
+  {
+   "name": "long-haired armored character",
+   "note": "speaker reaching toward panel, confident"
+  },
+  {
+   "name": "Phụ nữ tóc đen",
+   "note": "speaker, young woman with dark hair, looking up at man"
+  },
+  {
+   "name": "nhân vật áo xanh",
+   "note": "speaker, defensive, wearing blue robes"
+  },
+  {
+   "name": "nhân vật đứng trái",
+   "note": "speaker, teasing, standing with arms out"
+  },
+  {
+   "name": "Nam người cười",
+   "note": "the 'him', older man smiling down from above"
+  },
+  {
+   "name": "Người đối diện",
+   "note": "listener/speaker off-panel"
+  },
+  {
+   "name": "Nhân vật cười",
+   "note": "speaker, nam nhân cười rộn rã với khăn đeci,ối bối võ lâm"
+  },
+  {
+   "name": "người áo đen",
+   "note": "người chỉ lộ phần lưng và vai áo đen, hỏi Mun Gyu có gì không"
+  }
+ ],
+ "notes": "",
+ "chapters": [
+  "https://asurascans.com/comics/nano-machine-7ba78ec7/chapter/337"
+ ]
+}

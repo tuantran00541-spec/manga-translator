@@ -1,0 +1,217 @@
+{
+ "names": [
+  {
+   "source": "Demon God",
+   "target": "Ma Thần",
+   "note": "main antagonist, immortal-level being, peer of the liege"
+  },
+  {
+   "source": "Time Jet",
+   "target": "Thời Gian Phi Cơ",
+   "note": "time-travelling craft piloted by the liege"
+  },
+  {
+   "source": "Combat Divine",
+   "target": "Chiến Thần",
+   "note": "legendary martial artist whose technique wounded the liege"
+  },
+  {
+   "source": "Supreme Saber God",
+   "target": "Chí Tôn Đao Thần",
+   "note": "the liege; white/blond-haired man in black robe, time-travel"
+  },
+  {
+   "source": "Demon God's Dark Energy",
+   "target": "Ma Thần Hắc Ám Năng Lượng",
+   "note": "the Demon God's technique/energy that disturbed the liege"
+  },
+  {
+   "source": "Combat Divine's Mind Fist",
+   "target": "Chiến Thần Tâm Quyền",
+   "note": "the Combat Divine's fist technique"
+  },
+  {
+   "source": "Demon God's Void Capture",
+   "target": "Ma Thần Hư Không Bắt Giữ",
+   "note": "the Demon God's binding technique that overpowers the Time J"
+  },
+  {
+   "source": "Time Patrol",
+   "target": "Đội Tuần Tra Thời Gian",
+   "note": "organisation policing time travel; crew speak to the liege"
+  },
+  {
+   "source": "Demonic Cult",
+   "target": "Ma Giáo",
+   "note": "organisation the liege plans to wipe out in the past"
+  },
+  {
+   "source": "Nature Realm",
+   "target": "Tự Nhiên Cảnh",
+   "note": "cultivation realm the Demon God has reached"
+  },
+  {
+   "source": "Day of the Future",
+   "target": "Ngày Của Tương Lai",
+   "note": "title of the final chapter"
+  },
+  {
+   "source": "CENTER CONTROL PANEL",
+   "target": "Bảng Điều Khiển Trung Tâm",
+   "note": "damaged control interface"
+  },
+  {
+   "source": "MAIN SYSTEM",
+   "target": "Hệ Thống Chính",
+   "note": "system core"
+  }
+ ],
+ "terms": [
+  {
+   "source": "final chapter",
+   "target": "chương cuối"
+  },
+  {
+   "source": "my liege",
+   "target": "chủ thượng"
+  },
+  {
+   "source": "immortal being",
+   "target": "kẻ bất tử"
+  },
+  {
+   "source": "realm",
+   "target": "cảnh giới"
+  },
+  {
+   "source": "energy",
+   "target": "năng lượng"
+  },
+  {
+   "source": "saber",
+   "target": "đao"
+  },
+  {
+   "source": "fist",
+   "target": "quyền"
+  },
+  {
+   "source": "coordinates",
+   "target": "tọa độ"
+  },
+  {
+   "source": "engine",
+   "target": "động cơ"
+  },
+  {
+   "source": "emergency hatch",
+   "target": "cửa khoang khẩn cấp"
+  },
+  {
+   "source": "time travel",
+   "target": "du hành thời gian"
+  },
+  {
+   "source": "superspeed travel",
+   "target": "du hành siêu tốc"
+  },
+  {
+   "source": "stratosphere",
+   "target": "tầng bình lưu"
+  },
+  {
+   "source": "warning",
+   "target": "cảnh báo"
+  },
+  {
+   "source": "unpermitted entry",
+   "target": "xâm nhập trái phép"
+  },
+  {
+   "source": "access denied",
+   "target": "từ chối truy cập"
+  },
+  {
+   "source": "emergency",
+   "target": "KHẨN CẤP"
+  },
+  {
+   "source": "immortality",
+   "target": "bất tử"
+  },
+  {
+   "source": "mutually destroying each other",
+   "target": "lưỡng bại câu thương"
+  },
+  {
+   "source": "control error",
+   "target": "lỗi điều khiển"
+  },
+  {
+   "source": "day of future",
+   "target": "Ngày Của Tương Lai"
+  }
+ ],
+ "address": [
+  {
+   "from": "subordinates (bandaged man, cloaked figures, Time Jet crew)",
+   "to": "liege (Supreme Saber God)",
+   "self": "thuộc hạ",
+   "other": "chủ thượng"
+  },
+  {
+   "from": "liege (Supreme Saber God)",
+   "to": "subordinates",
+   "self": "bổn tọa",
+   "other": "ngươi"
+  },
+  {
+   "from": "Supreme Saber God",
+   "to": "Demon God",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "Demon God",
+   "to": "Supreme Saber God",
+   "self": "bổn tọa",
+   "other": "ngươi"
+  },
+  {
+   "from": "pale man in black suit with topknot (Demon God)",
+   "to": "black-haired man in dark armour",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "black-haired man in dark armour",
+   "to": "pale man in black suit with topknot (Demon God)",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "blond man in a dark suit",
+   "to": "pale man in black suit with topknot (Demon God)",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "giant demon face (Demon God)",
+   "to": "young man in dark armour",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "man in suit",
+   "to": "unseen speaker",
+   "self": "tao",
+   "other": "mày"
+  },
+  {
+   "from": "unseen speaker",
+   "to": "man in suit",
+   "self": "tao",
+   "other": "mày"
+  }
+ ]
+}
