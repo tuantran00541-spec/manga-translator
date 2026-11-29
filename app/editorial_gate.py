@@ -4,7 +4,7 @@ import hashlib
 
 from app.parameters import EDITORIAL_STORY_CANDIDATE_CONFIDENCE
 from app.region_policy import (
-    geometry_center_in_regions,
+    geometry_in_preserve_regions,
     overlap_share,
     page_preserve_regions,
     text_object_in_preserve_region,
@@ -326,6 +326,91 @@ def apply_review_disposition(
     return changed
 
 
+def _rect_or_none(region) -> list[int] | None:
+    if not isinstance(region, dict):
+        return None
+    try:
+        return [int(region[k]) for k in ("x1", "y1", "x2", "y2")]
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _rect_covers(inside: list[int], covering: list[int], min_share: float) -> bool:
+    ix = min(inside[2], covering[2]) - max(inside[0], covering[0])
+    iy = min(inside[3], covering[3]) - max(inside[1], covering[1])
+    if ix <= 0 or iy <= 0:
+        return False
+    own = max(1, (inside[2] - inside[0]) * (inside[3] - inside[1]))
+    return (ix * iy) / own >= min_share
+
+
+def _join_accounted_for(objects: list[dict], obj: dict) -> str | None:
+    """Verify a joined object's content is actually carried by its join target.
+
+    The target merely existing is not proof: the merge that set ``joined_into``
+    must have moved both the source boxes and the geometry into the target,
+    otherwise the joined line's text silently disappears from the chapter.
+    """
+    target = next(
+        (other for other in objects if str(other.get("id")) == str(obj.get("joined_into"))),
+        None,
+    )
+    if target is None:
+        return "join target is missing"
+    if target.get("source_missing") or target.get("overlap_dropped") or target.get("seam_owner"):
+        return "join target is itself inactive"
+    refs = source_box_ids(obj)
+    if refs and not refs.issubset(source_box_ids(target)):
+        return "join target does not carry the joined object's source boxes"
+    if not str(target.get("translation") or "").strip() and not str(target.get("ocr_text") or "").strip():
+        return "join target has neither translation nor source text"
+    return None
+
+
+def _seam_mirror_accounted_for(pages: list, obj: dict) -> str | None:
+    """A seam mirror is only accounted for by an independent, live canonical owner."""
+    owner_ref = obj.get("seam_owner")
+    if not isinstance(owner_ref, dict):
+        return "seam mirror has no owner reference"
+    owner_page = owner_ref.get("page")
+    owner_id = str(owner_ref.get("id") or "")
+    if not isinstance(owner_page, int) or not 0 <= owner_page < len(pages) or not owner_id:
+        return "seam mirror owner reference is out of range"
+    owner_page_dict = pages[owner_page]
+    if not isinstance(owner_page_dict, dict):
+        return "seam mirror owner page is invalid"
+    owner = next(
+        (other for other in (owner_page_dict.get("text_objects") or [])
+         if isinstance(other, dict) and str(other.get("id")) == owner_id),
+        None,
+    )
+    if owner is None:
+        return "seam mirror owner is missing"
+    if owner.get("seam_owner") or owner.get("source_missing") or owner.get("overlap_dropped") or owner.get("joined_into"):
+        return "seam mirror owner is itself inactive"
+    return None
+
+
+def _overlap_drop_accounted_for(objects: list[dict], obj: dict) -> str | None:
+    """A dropped duplicate must keep a surviving keeper covering its region."""
+    own_rect = _rect_or_none(obj.get("region"))
+    own_text = _norm(obj.get("auto_translation") or obj.get("ocr_text"))
+    for other in objects:
+        if (not isinstance(other, dict) or other is obj
+                or str(other.get("id")) == str(obj.get("id"))
+                or other.get("source_missing") or other.get("joined_into")
+                or other.get("overlap_dropped") or other.get("seam_owner")):
+            continue
+        if not str(other.get("translation") or "").strip():
+            continue
+        other_rect = _rect_or_none(other.get("region"))
+        if own_rect is not None and other_rect is not None and _rect_covers(own_rect, other_rect, 0.4):
+            return None
+        if own_text and _norm(other.get("translation")) == own_text:
+            return None
+    return "dropped duplicate has no surviving keeper that accounts for its content"
+
+
 def editorial_preflight(
     manifest: dict,
     *,
@@ -339,7 +424,8 @@ def editorial_preflight(
     script_review_required = bool(manifest.get("script_review_required"))
     final_review_required = bool(manifest.get("final_review_required"))
 
-    for page_index, page in enumerate(manifest.get("pages") or []):
+    pages = manifest.get("pages") or []
+    for page_index, page in enumerate(pages):
         if not isinstance(page, dict) or page.get("skipped"):
             continue
 
@@ -368,7 +454,7 @@ def editorial_preflight(
             box_id = str(box.get("id") or "")
             refs = refs_by_box.get(box_id, [])
             live_refs = [obj for obj in refs if not obj.get("source_missing")]
-            in_preserve = geometry_center_in_regions(box, page_preserve_regions(page))
+            in_preserve = geometry_in_preserve_regions(page, box)
             disposition = _reviewed_disposition(box, refs)
 
             accounted = bool(
@@ -457,10 +543,54 @@ def editorial_preflight(
             if obj.get("source_missing") or text_object_in_preserve_region(page, obj):
                 continue
             if str(obj.get("joined_into") or "") in live_ids:
+                # The target existing proves nothing about the joined content:
+                # verify the join actually carried the source boxes and text.
+                unaccounted = _join_accounted_for(objects, obj)
+                if unaccounted is None:
+                    continue
+                _append_blocker(
+                    blockers,
+                    blocker_keys,
+                    _blocker(
+                        "join_content_unaccounted",
+                        page_index,
+                        obj=obj,
+                        reason=f"skipped joined object is not traceable: {unaccounted}",
+                    ),
+                )
                 continue
             if obj.get("seam_owner"):
+                # A mirror is only safe while its canonical owner is live and independent.
+                unaccounted = _seam_mirror_accounted_for(pages, obj)
+                if unaccounted is None:
+                    continue
+                _append_blocker(
+                    blockers,
+                    blocker_keys,
+                    _blocker(
+                        "seam_mirror_unaccounted",
+                        page_index,
+                        obj=obj,
+                        reason=f"skipped seam mirror is not traceable: {unaccounted}",
+                    ),
+                )
                 continue
             if obj.get("overlap_dropped"):
+                # The duplicate was dropped in favour of a keeper: the keeper must
+                # still exist and cover the dropped content.
+                unaccounted = _overlap_drop_accounted_for(objects, obj)
+                if unaccounted is None:
+                    continue
+                _append_blocker(
+                    blockers,
+                    blocker_keys,
+                    _blocker(
+                        "overlap_drop_unaccounted",
+                        page_index,
+                        obj=obj,
+                        reason=f"skipped duplicate is not traceable: {unaccounted}",
+                    ),
+                )
                 continue
             oid = str(obj.get("id") or "")
             if oid and oid in checked_objects:

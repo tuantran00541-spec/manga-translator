@@ -1,5 +1,4 @@
 from __future__ import annotations
-
 import copy
 import re
 import unicodedata
@@ -461,7 +460,6 @@ def seam_mirror_ids(manifest: dict, page_index: int) -> set[str]:
 
 def sync_seam_mirrors(manifest: dict) -> list[int]:
     from app.detector.bubble_mask import shift_bubble_mask
-    from app.translation.vision import VisionTranslationResult, _drop_foreign_script
 
     pages = manifest.get("pages") or []
     changed: list[int] = []
@@ -478,20 +476,11 @@ def sync_seam_mirrors(manifest: dict) -> list[int]:
             owner_page, owner = found
             shift = _core(pages[owner_page])[0] - core[0]
             region = _shifted(owner["region"], shift)
+            # Mirror the owner's lettering verbatim. A synchronisation pass must
+            # not re-filter content: the translation stage already gated the
+            # owner's text, and rewriting it here can drop names, terms or
+            # manually edited lines without any language gate applying.
             update = {key: copy.deepcopy(owner[key]) for key in LETTERING_KEYS if key in owner}
-            owner_id = str(owner.get("id"))
-            probe = VisionTranslationResult(
-                {owner_id: str(owner.get("translation") or "")}, "", {}, None)
-            probe_data = {"translations": [{"id": owner_id,
-                                            "source": str(owner.get("source_read") or owner.get("ocr_text") or ""),
-                                            "translated_text": str(owner.get("translation") or "")}]}
-            gated = _drop_foreign_script(probe, probe_data)[0].translations.get(owner_id, "")
-            if not gated.strip():
-                continue
-            if gated != str(owner.get("translation") or ""):
-                update["translation"] = gated
-                if "auto_translation" in update:
-                    update["auto_translation"] = gated
             if isinstance(owner.get("letter_bounds"), dict):
                 try:
                     update["letter_bounds"] = _shifted(owner["letter_bounds"], shift)
@@ -540,16 +529,6 @@ def _fold_words(text: str) -> list[str]:
     return folded.split()
 
 
-def _lcs_len(a: list[str], b: list[str]) -> int:
-    previous = [0] * (len(b) + 1)
-    for word in a:
-        current = [0] * (len(b) + 1)
-        for j, other in enumerate(b, 1):
-            current[j] = previous[j - 1] + 1 if word == other else max(previous[j], current[j - 1])
-        previous = current
-    return previous[-1]
-
-
 def _translations_duplicate(a: str, b: str) -> bool:
     words_a, words_b = _fold_words(a), _fold_words(b)
     if not words_a or not words_b:
@@ -558,10 +537,12 @@ def _translations_duplicate(a: str, b: str) -> bool:
     n = len(short)
     if short == long:
         return n >= 3
-    if long[:n] == short:
-        return n >= 4
-    shared = _lcs_len(short, long)
-    return shared >= 5 and shared / n >= 0.8
+    # Only a contiguous containment proves a repeated line. A subsequence match
+    # can drop a negation ("sẽ không tha" vs "sẽ tha") and delete a sentence
+    # whose meaning is the opposite of the keeper's.
+    if n >= 4 and any(long[i:i + n] == short for i in range(len(long) - n + 1)):
+        return True
+    return False
 
 
 def _union_rect(a: dict | None, b: dict | None) -> dict | None:

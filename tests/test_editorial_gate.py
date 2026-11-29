@@ -170,9 +170,84 @@ def test_overlap_dropped_duplicate_does_not_block_final_export_preflight():
         needs_review=False,
         deferred_reason=None,
     )
-    obj = _object(translation="", overlap_dropped=True)
+    keeper = _object(translation="Ta sẽ không tha cho ngươi.")
+    dropped = _object(
+        id="text_dropped",
+        translation="",
+        overlap_dropped=True,
+        auto_translation="Ta sẽ không tha cho ngươi.",
+    )
 
-    preflight = editorial_preflight(_manifest(box, [obj]))
+    preflight = editorial_preflight(_manifest(box, [keeper, dropped]))
+
+    assert preflight["status"] == "PASS"
+    assert preflight["blocker_count"] == 0
+
+
+def test_an_overlap_drop_without_a_surviving_keeper_blocks_the_preflight():
+    box = _root_box(
+        safe_to_inpaint=True,
+        needs_review=False,
+        deferred_reason=None,
+    )
+    dropped = _object(translation="", overlap_dropped=True)
+
+    preflight = editorial_preflight(_manifest(box, [dropped]))
+
+    assert "overlap_drop_unaccounted" in _kinds(preflight)
+
+
+def test_a_joined_object_whose_target_lost_its_content_blocks_the_preflight():
+    box = _root_box(
+        safe_to_inpaint=True,
+        needs_review=False,
+        deferred_reason=None,
+    )
+    keeper = _object(translation="Chào mừng trở lại.")
+    joined = _object(
+        id="text_joined",
+        joined_into="text_5232e98aed3a4e1b",
+        source_boxes=["box_joined_source"],
+        ocr_text="half a line",
+        translation="",
+    )
+
+    preflight = editorial_preflight(_manifest(box, [keeper, joined]))
+
+    assert "join_content_unaccounted" in _kinds(preflight)
+
+
+def test_a_seam_mirror_without_a_live_owner_blocks_the_preflight():
+    box = _root_box(
+        safe_to_inpaint=True,
+        needs_review=False,
+        deferred_reason=None,
+    )
+    mirror = _object(
+        id="text_mirror",
+        seam_owner={"page": 0, "id": "text_gone"},
+        translation="",
+    )
+
+    preflight = editorial_preflight(_manifest(box, [mirror]))
+
+    assert "seam_mirror_unaccounted" in _kinds(preflight)
+
+
+def test_a_seam_mirror_with_a_live_independent_owner_passes_the_preflight():
+    box = _root_box(
+        safe_to_inpaint=True,
+        needs_review=False,
+        deferred_reason=None,
+    )
+    owner = _object(id="text_owner", translation="Xin chào")
+    mirror = _object(
+        id="text_mirror",
+        seam_owner={"page": 0, "id": "text_owner"},
+        translation="Xin chào",
+    )
+
+    preflight = editorial_preflight(_manifest(box, [owner, mirror]))
 
     assert preflight["status"] == "PASS"
     assert preflight["blocker_count"] == 0

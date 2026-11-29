@@ -79,18 +79,14 @@ def test_a_seam_owner_is_never_dropped_as_a_duplicate():
     assert drop_overlapping_letters(manifest) == []
 
 
-def test_sync_seam_mirrors_does_not_copy_an_untranslated_owner():
-    manifest = _chapter()
-    manifest["pages"][1]["text_objects"][0]["translation"] = "SENIOR BROTHER!"
-    assert sync_seam_mirrors(manifest) == []
-    assert manifest["pages"][0]["text_objects"][0]["translation"] == ""
-
-
-def test_sync_seam_mirrors_copies_the_gate_filtered_owner_text():
+def test_sync_seam_mirrors_copies_the_owner_text_verbatim_and_never_rewrites_it():
     manifest = _chapter()
     manifest["pages"][1]["text_objects"][0]["translation"] = "Đi thôi\nSENIOR BROTHER!"
+    manifest["pages"][1]["text_objects"][0]["needs_review"] = True
     assert sync_seam_mirrors(manifest) == [0]
-    assert manifest["pages"][0]["text_objects"][0]["translation"] == "Đi thôi"
+    mirror = manifest["pages"][0]["text_objects"][0]
+    assert mirror["translation"] == "Đi thôi\nSENIOR BROTHER!"
+    assert mirror["needs_review"] is True, "the review flag travels with the mirrored text"
 
 
 def test_of_two_letterings_on_the_same_text_only_the_larger_stays():
@@ -135,11 +131,25 @@ def test_overlapping_cloud_against_its_oval_both_stay():
     assert texts["cloud"] == "Hê..."
 
 
-def test_a_reworded_duplicate_still_drops():
+def test_a_reworded_duplicate_no_longer_drops_because_a_subsequence_matches():
     from app.ai_mode.seams import drop_overlapping_letters
 
+    # "có gì không ổn" vs "có vấn đề gì không" is a subsequence match, not a
+    # repeated line: dropping one of them deletes content whose wording — and
+    # potentially meaning — differs from the keeper's.
     manifest = {"pages": [{"text_objects": [_obj("small", 120, 160, "Chuyện đó có gì không ổn?"),
                                             _obj("big", 100, 300, "Chuyện đó có vấn đề gì không?")]}]}
+    assert drop_overlapping_letters(manifest) == []
+    texts = {obj["id"]: obj["translation"] for obj in manifest["pages"][0]["text_objects"]}
+    assert texts["small"] == "Chuyện đó có gì không ổn?"
+    assert texts["big"] == "Chuyện đó có vấn đề gì không?"
+
+
+def test_a_contained_repetition_still_drops():
+    from app.ai_mode.seams import drop_overlapping_letters
+
+    manifest = {"pages": [{"text_objects": [_obj("small", 120, 160, "Có khi cậu phải giết chúng"),
+                                            _obj("big", 100, 300, "Có khi cậu phải giết chúng đấy, nhóc.")]}]}
     assert drop_overlapping_letters(manifest) == [(0, "small")]
     texts = {obj["id"]: obj["translation"] for obj in manifest["pages"][0]["text_objects"]}
     assert texts["small"] == ""
@@ -318,10 +328,18 @@ def test_a_line_joined_into_another_does_not_block_export():
 
     joined = {"id": "ob", "source_boxes": ["b"], "region": {"x1": 0, "y1": 55, "x2": 100, "y2": 105},
               "ocr_text": "", "translation": "", "joined_into": "oa"}
+    # join_stacked_lines merges every member's source boxes into the keeper, so
+    # the keeper carries the joined line's source and the gate can verify it.
     page = {"boxes": [box("a", 0), box("b", 55)], "text_objects": [
-        {"id": "oa", "source_boxes": ["a"], "region": {"x1": 0, "y1": 0, "x2": 100, "y2": 105},
+        {"id": "oa", "source_boxes": ["a", "b"], "region": {"x1": 0, "y1": 0, "x2": 100, "y2": 105},
          "ocr_text": "", "translation": "Bởi Chú thuật Ác Mộng", "joined_lines": ["ob"]}, joined]}
     assert editorial_preflight({"pages": [page]})["blocker_count"] == 0
+
+    orphan_boxes = {"boxes": [box("a", 0)], "text_objects": [
+        {"id": "oa", "source_boxes": ["a"], "region": {"x1": 0, "y1": 0, "x2": 100, "y2": 105},
+         "ocr_text": "", "translation": "Bởi Chú thuật Ác Mộng", "joined_lines": ["ob"]}, joined]}
+    kinds = {item["kind"] for item in editorial_preflight({"pages": [orphan_boxes]})["blockers"]}
+    assert "join_content_unaccounted" in kinds, "a join that lost the source box must surface"
     joined["joined_into"] = "gone"
     assert editorial_preflight({"pages": [page]})["blocker_count"] == 1, "a join to nothing is still a blank line"
 
