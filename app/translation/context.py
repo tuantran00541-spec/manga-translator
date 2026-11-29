@@ -1,18 +1,36 @@
 from __future__ import annotations
 
-from app.translation.prompts import (CONTAINERS, TYPOGRAPHY_ROLES, SETTING_REGISTERS, SETTING_DESCRIPTIONS,
-    _GENERAL_REGISTER, _TASK, _TEXT_TASK, _OUTPUT, _TEXT_OUTPUT,
-    _VIETNAMESE, _VIETNAMESE_CORE, _VIETNAMESE_VISION_ADDON,
-    parse_setting, setting_register, setting_question, system_prompt, text_system_prompt)
+from app.translation import prompts as _prompts
+
+CONTAINERS = _prompts.CONTAINERS
+TYPOGRAPHY_ROLES = _prompts.TYPOGRAPHY_ROLES
+SETTING_REGISTERS = _prompts.SETTING_REGISTERS
+SETTING_DESCRIPTIONS = _prompts.SETTING_DESCRIPTIONS
+_GENERAL_REGISTER = _prompts._GENERAL_REGISTER
+_TASK = _prompts._TASK
+_TEXT_TASK = _prompts._TEXT_TASK
+_OUTPUT = _prompts._OUTPUT
+_TEXT_OUTPUT = _prompts._TEXT_OUTPUT
+_VIETNAMESE = _prompts._VIETNAMESE
+_VIETNAMESE_CORE = _prompts._VIETNAMESE_CORE
+_VIETNAMESE_VISION_ADDON = _prompts._VIETNAMESE_VISION_ADDON
+parse_setting = _prompts.parse_setting
+setting_register = _prompts.setting_register
+setting_question = _prompts.setting_question
+system_prompt = _prompts.system_prompt
+text_system_prompt = _prompts.text_system_prompt
 
 import threading
 from collections import deque
+
+from app.translation.retrieval import select_context
 
 
 MAX_NOTES_CHARS = 1500
 MAX_CHARACTERS = 40
 MAX_ADDRESS_PAIRS = 80
 RECENT_LINES = 12
+HISTORY_SLICES = 64
 MAX_FIELD_CHARS = 80
 MAX_LINE_CHARS = 160
 
@@ -23,13 +41,18 @@ def _clean(value, limit: int = MAX_FIELD_CHARS) -> str:
 
 
 class ChapterMemory:
-    def __init__(self, notes: str = "", glossary: dict | None = None):
+    def __init__(self, notes: str = "", glossary: dict | None = None, *,
+                 protected_sources: dict[str, set[str]] | None = None):
         self.notes = _clean(notes, MAX_NOTES_CHARS)
         self.glossary = glossary or {}
         self.characters: dict[str, str] = {}
         self.address: dict[tuple[str, str], dict[str, str]] = {}
         self.recent: deque[dict] = deque(maxlen=RECENT_LINES)
         self._lock = threading.Lock()
+        self._protected_sources = protected_sources or {}
+        self._line_history: dict[int, dict[str, dict]] = {}
+        self._character_history: dict[str, dict[int, str]] = {}
+        self._address_history: dict[tuple[str, str], dict[int, dict]] = {}
 
     def settled(self) -> dict:
         return {**({"glossary": self.glossary} if self.glossary else {}), **({"story_notes": self.notes} if self.notes else {})}
@@ -43,6 +66,40 @@ class ChapterMemory:
                 "recent_lines": list(self.recent),
             }
 
+    def snapshot_for(self, slice_number: int | None, objects: list[dict], *, full: bool = False):
+        """Atomic scene snapshot. Dynamic observations must predate the current slice."""
+        with self._lock:
+            if slice_number is None or slice_number <= 0:
+                # Unknown ordering: keep canonical context, omit potentially future dialogue.
+                limit = 0
+            else:
+                limit = slice_number
+            characters = []
+            for name, note in self.characters.items():
+                history = self._character_history.get(name)
+                if history is not None:
+                    eligible = [idx for idx in history if idx < limit or idx == -1]
+                    if not eligible:
+                        continue
+                    note = history[max(eligible)]
+                characters.append({"name": name, "note": note})
+            address = []
+            for pair, forms in self.address.items():
+                history = self._address_history.get(pair)
+                if history is not None:
+                    eligible = [idx for idx in history if idx < limit or idx == -1]
+                    if not eligible:
+                        continue
+                    forms = {}
+                    for idx in sorted(eligible):
+                        forms.update(history[idx])
+                address.append({"from": pair[0], "to": pair[1], **forms})
+            lines = [line for idx in sorted(self._line_history) if 0 < idx < limit
+                     for line in self._line_history[idx].values()][-RECENT_LINES:]
+            recent = {"characters": characters, "address": address, "recent_lines": lines}
+            settled = self.settled()
+        return select_context(settled, recent, objects, protected=self._protected_sources, full=full)
+
     def update(self, slice_number: int, data: dict, translations: dict[str, str], order: list[str]) -> None:
         speakers = data.get("speakers") if isinstance(data.get("speakers"), dict) else {}
         sources = {str(entry.get("id")): entry.get("source") for entry in data.get("translations") or []
@@ -55,7 +112,11 @@ class ChapterMemory:
                 if not name or (name not in self.characters and len(self.characters) >= MAX_CHARACTERS):
                     continue
                 note = _clean(entry.get("note"), MAX_LINE_CHARS)
-                self.characters[name] = note or self.characters.get(name, "")
+                history = self._character_history.setdefault(name, {-1: self.characters[name]} if name in self.characters else {})
+                if note or slice_number not in history:
+                    earlier = [idx for idx in history if idx < slice_number]
+                    history[slice_number] = note or (history[max(earlier)] if earlier else "")
+                self.characters[name] = history[max(history)]
             for entry in data.get("address") or []:
                 if not isinstance(entry, dict):
                     continue
@@ -64,17 +125,26 @@ class ChapterMemory:
                     continue
                 terms = {key: _clean(entry.get(key)) for key in ("self", "other") if _clean(entry.get(key))}
                 if terms:
-                    self.address[pair] = {**self.address.get(pair, {}), **terms}
+                    history = self._address_history.setdefault(pair, {-1: dict(self.address[pair])} if pair in self.address else {})
+                    history[slice_number] = {**history.get(slice_number, {}), **terms}
+                    merged = {}
+                    for idx in sorted(history):
+                        merged.update(history[idx])
+                    self.address[pair] = merged
             recent = list(self.recent)
             for item_id in order:
                 text = translations.get(item_id)
                 if text:
-                    recent.append({
+                    line = {
                         "slice": slice_number,
                         "speaker": _clean(speakers.get(item_id)) or "?",
                         **({"source": _clean(sources[item_id], MAX_LINE_CHARS)} if sources.get(item_id) else {}),
                         "text": _clean(text, MAX_LINE_CHARS),
-                    })
+                    }
+                    recent.append(line)
+                    self._line_history.setdefault(slice_number, {})[item_id] = line
+            for idx in sorted(self._line_history)[:-HISTORY_SLICES]:
+                del self._line_history[idx]
             # Retain the latest narrative slices, not the latest completed requests.
             self.recent = deque(sorted(recent, key=lambda line: line["slice"])[-RECENT_LINES:],
                                 maxlen=RECENT_LINES)
@@ -89,8 +159,9 @@ class DeferredChapterMemory:
     received context for translations that were never accepted.
     """
 
-    def __init__(self, memory: ChapterMemory):
+    def __init__(self, memory: ChapterMemory, *, full_context: bool = False):
         self._memory = memory
+        self._full_context = full_context
         self._pending: list[tuple] = []
         self._lock = threading.Lock()
 
@@ -99,6 +170,9 @@ class DeferredChapterMemory:
 
     def snapshot(self, settled: bool = True) -> dict:
         return self._memory.snapshot(settled)
+
+    def snapshot_for(self, slice_number: int | None, objects: list[dict], *, full: bool = False):
+        return self._memory.snapshot_for(slice_number, objects, full=full or self._full_context)
 
     def update(self, slice_number: int, data: dict, translations: dict[str, str], order: list[str]) -> None:
         with self._lock:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.translation.prompts import vision_user_prompt, text_user_prompt, OVERLAPPING_STRIPS, BATCH_OVERLAPPING_STRIPS
+from app.translation.prompts import vision_user_prompt, text_user_prompt, memory_context, OVERLAPPING_STRIPS, BATCH_OVERLAPPING_STRIPS
 
 import json
 import re
@@ -20,7 +20,7 @@ from app.logging_config import logger
 from app.parameters import TRANSLATION_CONNECT_TIMEOUT_SECONDS, TRANSLATION_READ_TIMEOUT_SECONDS
 from app.security import contains_secret_token, validate_url
 from app.render.font_guide import DEFAULT_LETTERING_FONT, font_for
-from app.translation.context import CONTAINERS, TYPOGRAPHY_ROLES, ChapterMemory, system_prompt, text_system_prompt, setting_question, parse_setting
+from app.translation.context import CONTAINERS, TYPOGRAPHY_ROLES, ChapterMemory, system_prompt, setting_question, parse_setting
 from app.translation.cost import language_name, response_cost_usd
 from app.visual_qc.deepseek_region_client import _extract_output_text, _safe_error_detail
 from app.visual_qc.gemini import _read_image, encode_image_strips
@@ -754,13 +754,17 @@ class VisionPageTranslator:
                 }
                 for item in items
             }
+            # Use the corrected visual reading and speaker hints for retrieval;
+            # do not expose dialogue from later slices to the text model.
+            context_objects = [{"source": source, **item_meta.get(oid, {})} for oid, source in pairs]
+            settled_context, recent_context = memory_context(memory, slice_number, context_objects)
             retold, retold_cost, retold_usage = {}, None, {}
             try:
                 retold, retold_cost, retold_usage = retranslate_text(
                     self.translate_provider, self.translate_model, self.translate_api_key or "",
                     pairs, source_lang=source_lang, target_lang=target_lang,
-                    memory_snapshot=memory.snapshot(settled=False) if memory is not None else None,
-                    settled=memory.settled() if memory is not None else None,
+                    memory_snapshot=recent_context,
+                    settled=settled_context,
                     setting=setting,
                     item_meta=item_meta,
                 )

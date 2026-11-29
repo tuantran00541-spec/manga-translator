@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 from app.ai_mode.vision_json import request_vision_json
-from app.box_format import BOX_KEYS, BOX_RULE, scaled_box
+from app.box_format import BOX_KEYS, scaled_box
 
 CREDIT_MIN_CONFIDENCE = 0.75
 TEXTLESS_MIN_CONFIDENCE = 0.85

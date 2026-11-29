@@ -810,8 +810,12 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                     else:
                         page.pop("typography_prior", None)
                 save_manifest_raw(self.job.chapter_id, stored)
+        from app.translation.retrieval import protected_glossary_sources
+
+        protected = protected_glossary_sources(glossary or {}, series.get("manual_keys"))
         glossary = series_memory.settled_glossary(series, glossary or {})
-        memory = self._memory = ChapterMemory(self.settings.story_notes or series["notes"], glossary)
+        memory = self._memory = ChapterMemory(self.settings.story_notes or series["notes"], glossary,
+                                             protected_sources=protected)
         for character in series["characters"]:
             memory.characters[character["name"]] = character["note"]
         self.report["series"] = {"key": key, **{k: len(series[k]) for k in ("names", "terms", "address", "characters", "chapters")}}

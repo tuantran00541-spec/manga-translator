@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from app.translation.prompts import GLOSSARY_PROMPT, _IMAGES, _TRANSCRIPT, glossary_prompt as _prompt, _GLOSSARY_VIETNAMESE as _VIETNAMESE
+from app.translation import prompts as _prompts
+from app.translation.prompts import _IMAGES, _TRANSCRIPT, glossary_prompt as _prompt
+
+GLOSSARY_PROMPT = _prompts.GLOSSARY_PROMPT
+_VIETNAMESE = _prompts._GLOSSARY_VIETNAMESE
 
 import difflib
 from collections import Counter

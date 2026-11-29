@@ -540,7 +540,7 @@ async def translate_page_in_context(
     )
     # Buffer memory updates: they may only enter chapter memory after the
     # commit below accepted the translations they describe.
-    deferred_memory = DeferredChapterMemory(memory) if memory is not None else None
+    deferred_memory = DeferredChapterMemory(memory, full_context=bool(req.object_ids or req.max_objects or req.force)) if memory is not None else None
     try:
         translated = await run_in_threadpool(
             translator.translate_page, original_path, clean_path, candidates,
@@ -875,7 +875,7 @@ async def translate_pages_batch_in_context(
     translator = VisionPageTranslator(provider, model)
     # Batch memory updates are buffered too: they only enter chapter memory
     # after at least one page of the batch survived its commit.
-    deferred_memory = DeferredChapterMemory(memory) if memory is not None else None
+    deferred_memory = DeferredChapterMemory(memory, full_context=any(r.object_ids or r.max_objects or r.force for r in reqs)) if memory is not None else None
     pages_spec = [
         {
             "page_index": item["page_index"],
