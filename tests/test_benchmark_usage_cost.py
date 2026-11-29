@@ -111,9 +111,21 @@ def test_runner_settles_cost_when_provider_tracks_cost():
     assert job.cost_usd == pytest.approx(0.003)
 
 
-def test_runner_settle_with_unknown_cost_poison_semantics_kept():
+def test_runner_settle_with_unknown_cost_keeps_known_total():
     job, runner = _runner()
+    runner._settle_paid_request(0.25, [0.001])
+    assert job.cost_usd == pytest.approx(0.001)
     runner._settle_paid_request(0.25, [None])
+    assert job.cost_usd == pytest.approx(0.001)
+    runner._settle_paid_request(0.25, [0.002, None])
+    assert job.cost_usd == pytest.approx(0.003)
+
+
+def test_runner_add_unknown_cost_still_marks_total_unknown():
+    job, runner = _runner()
+    runner._add_cost(0.001)
+    assert job.cost_usd == pytest.approx(0.001)
+    runner._add_cost(None)
     assert job.cost_usd is None
 
 

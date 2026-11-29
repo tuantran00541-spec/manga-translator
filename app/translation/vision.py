@@ -654,9 +654,9 @@ class VisionPageTranslator:
                 result = request_vision_json(self.provider, self.model, api_key, setting_question(),
                                              images, max_tokens=budget, reasoning_effort="low",
                                              stage="setting")
-            except RuntimeError:
+            except RuntimeError as exc:
                 if on_cost is not None:
-                    on_cost(None)
+                    on_cost(exc.cost if isinstance(exc, OutputTruncated) else None)
                 continue
             if on_cost is not None:
                 on_cost(result.estimated_cost_usd)

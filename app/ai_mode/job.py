@@ -26,6 +26,7 @@ from app.logging_config import logger
 from app.manifest_utils import get_manifest_lock, load_manifest_raw, save_manifest_raw
 from app.parameters import PIPELINE_DEFAULT_WORKERS
 from app.security import validate_managed_path
+from app.translation.token_budget import OutputTruncated
 __all__ = ["OUTPUT_DIR"]
 
 
@@ -319,10 +320,8 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         if not self.provider.tracks_cost:
             return
         with self._cost_lock:
-            if any(cost is None for cost in costs):
-                self.job.cost_usd = None
-            elif self.job.cost_usd is not None:
-                self.job.cost_usd += sum(float(cost) for cost in costs)
+            if self.job.cost_usd is not None:
+                self.job.cost_usd += sum(float(cost) for cost in costs if cost is not None)
             self._reserved_usd = max(0.0, self._reserved_usd - reserved)
 
     def _remaining_budget(self) -> float | None:
@@ -630,6 +629,8 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                     data, cost = await _ai_call(read_batch, batch)
                     return data
                 except (RuntimeError, ValueError, OSError) as exc:
+                    if isinstance(exc, OutputTruncated):
+                        cost = exc.cost
                     _append(self.report["translate_errors"], f"Bảng thuật ngữ lát {batch[0] + 1}: {_detail(exc)[:150]}")
                     return {}
                 finally:
@@ -714,6 +715,8 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                                                  self.api_key, sheet, placed)
                     return found
                 except (RuntimeError, ValueError, OSError) as exc:
+                    if isinstance(exc, OutputTruncated):
+                        cost = exc.cost
                     _append(self.report["qc_errors"], f"Bảng ảnh đối chiếu: {_detail(exc)[:200]}")
                     return []
                 finally:
