@@ -99,6 +99,7 @@ def test_renderer_uses_ocr_visual_defaults_until_user_overrides_geometry(monkeyp
 
     def fake_render(image, text, box, **kwargs):
         calls.append({"text": text, "box": box, **kwargs})
+        image.putpixel((box[0] + 1, box[1] + 1), (0, 0, 0))
         return image
 
     monkeypatch.setattr(page_renderer, "render_text_in_box", fake_render)

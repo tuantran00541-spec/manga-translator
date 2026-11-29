@@ -51,6 +51,7 @@ from app.render.text_fitting import (
     _derived_mask,
     _fit_text,
     _fits,
+    _preserves_wrapped_text,
     _lines_fit_ellipse,
     _lines_fit_spans,
     _mask_bands,
@@ -594,7 +595,7 @@ def render_text_in_box(
             stroke_w=stroke_w, bold_extra=int(is_bold),
         )
         _bold_extra = 1 if is_bold else 0
-        _whole_words = "".join("".join(ln.split()) for ln in _fixed_lines) == "".join(text.split())
+        _whole_words = _preserves_wrapped_text(text, _fixed_lines, split_tokens=False)
         _fixed_lh = _calc_line_height(draw, _fixed_font, stroke_w=stroke_w)
         _max_line_w = max(
             (measure_line_ink(draw, line, _fixed_font, stroke_w=stroke_w, bold=is_bold)[4] for line in _fixed_lines),
@@ -661,7 +662,7 @@ def render_text_in_box(
         positioned = fit_stats.get("composition")
         if fit_stats.get("omit_glow"):
             profile_glow_radius = 0
-        lines = fitted_lines if positioned or spans_holder or (centred and curved) else _wrap_text(
+        lines = fitted_lines if fitted_lines else _wrap_text(
             draw, text, font, box_w, balance=True, keep_compounds=keep_compounds,
             stroke_w=stroke_w, bold_extra=int(is_bold))
         lines_source = "fitted" if lines is fitted_lines else "balanced"

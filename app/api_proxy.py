@@ -665,11 +665,6 @@ def _shrink_b64_image_with_mime(raw_b64: str, max_side: int, quality: int) -> tu
         return None
 
 
-def _shrink_b64_image(raw_b64: str, max_side: int, quality: int) -> str | None:
-    result = _shrink_b64_image_with_mime(raw_b64, max_side, quality)
-    return result[0] if result else None
-
-
 def _image_parts(payload: dict, is_gemini: bool):
     if is_gemini:
         return [part for part in payload.get("input") or []
