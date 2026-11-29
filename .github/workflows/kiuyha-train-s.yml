@@ -20,6 +20,10 @@ env:
 
 jobs:
   tune:
+    # Temporarily gated during the kiuyha-label-eval-fix chain: a push touching
+    # .github/kiuyha/** would otherwise fire a full 5h S retrain on the OLD
+    # pinned data. Re-enable when an S retrain is ordered.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 345
     strategy:

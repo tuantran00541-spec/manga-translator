@@ -20,12 +20,13 @@ TILE = 1024
 # eye-verified miss-hunt boxes are emitted OVERLAY_DUP times (original + copies)
 # so the retrain trains on the text the base model missed instead of drowning
 # those 214 boxes in tens of thousands of easy dialogue boxes.
-# Measured shares (stage-1b verification, 3807 tiles total): x5 puts blind-spot
-# tiles at 14.2% of tile-instances overall (610/4295) and 6.2% of the train
-# split — but 76.5% of the realval split, because the heldout chapter was
-# hunted exhaustively (75/190 tiles) while train chapters had 3 pages each.
-# The factor stays 5 per the user direction; the realval skew is flagged for
-# the coordinator (see stage1b/NOTES.md), not silently adjusted here.
+# TRAIN TILES ONLY: validation must stay natural — never oversample the
+# validation split, or best-checkpoint selection would be picked on a val set
+# dominated by blind-spot tiles. Realval keeps all 190 heldout tiles exactly
+# once (75/190 = 39.5% of them carry blind-spot boxes — that IS the chapter's
+# natural composition, not a skew); the heldout synth copies are not duplicated
+# either. Measured shares (stage-1b verification, 3807 tiles total): x5 puts
+# blind-spot tiles at 6.2% of the train split (235/3805 tile-instances).
 OVERLAY_DUP = 5
 
 
@@ -143,17 +144,17 @@ def chapters(model, root, plan, stats):
                 # Held-out chapter goes to "realval": eye-verified real labels.
                 # Train chapters unchanged ("train"); synth split stays "synth".
                 real, synth_split = ("train", "train") if split == "train" else ("realval", "synth")
-                # Blind-spot oversampling: overlay tiles are emitted OVERLAY_DUP
-                # times (same image + same labels) in BOTH splits; the synth
-                # image is drawn once and reused so the copies are identical.
-                names = overlay_copies(name, bool(extra))
+                # Blind-spot oversampling, TRAIN tiles only (see OVERLAY_DUP
+                # comment): validation tiles are emitted exactly once.
+                names = overlay_copies(name, bool(extra) and split == "train")
+                if extra:
+                    stats["overlay_copies_total"] = stats.get("overlay_copies_total", 0) + len(names)
                 drawn, synth_added = synth.draw_blocks(crop, boxes, random.randint(1, 4))
                 for inst in names:
                     save(root, real, inst, crop, boxes)
                     save(root, synth_split, f"{inst}-s", drawn, boxes + synth_added)
                     stats[real] = stats.get(real, 0) + 1
                     stats[synth_split] = stats.get(synth_split, 0) + 1
-    stats["overlay_copies_total"] = stats.get("overlay_tiles", 0) * OVERLAY_DUP
 
 
 def webtoon(model, root, shard, split, limit, stats):
