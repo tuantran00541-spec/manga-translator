@@ -115,8 +115,8 @@ def tiles(image):
 
 
 def chapters(model, root, plan, stats):
-    from app.processing_pipeline_factory import build_processing_pipeline
-    pipeline = build_processing_pipeline()
+    from app.optimized_pipeline import OptimizedChapterPipeline
+    pipeline = OptimizedChapterPipeline()
     overlay, overlay_types = load_miss_hunt()
     for n, (url, split) in enumerate(plan):
         try:
