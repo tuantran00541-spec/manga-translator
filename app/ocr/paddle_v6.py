@@ -11,6 +11,7 @@ import numpy as np
 
 from app.env_utils import env_enabled
 from app.ocr.quality import classify_ocr_quality
+from app.ocr.identity import _weights_tag
 from app.ocr.reading_order import reconstruct_reading_order, select_centered_target
 from app.parameters import (
     OCR_COMPLETENESS_EDGE_MARGIN,
@@ -166,6 +167,7 @@ class PaddleV6OCR:
         }
         self._creation_lock = threading.RLock()
         self._recognizers: dict[str, Any] = {}
+        self._loaded_weight_tags: dict[str, str] = {}
 
     @property
     def unified_model_name(self) -> str:
@@ -477,12 +479,10 @@ class PaddleV6OCR:
         )
 
     def _get_recognizer(self, key: str) -> Any:
-        existing = self._recognizers.get(key)
-        if existing is not None:
-            return existing
+        revision = _weights_tag(self.unified_model_name)
         with self._creation_lock:
             existing = self._recognizers.get(key)
-            if existing is not None:
+            if existing is not None and self._loaded_weight_tags.get(key) == revision:
                 return existing
             from paddleocr import TextRecognition
             recognizer = TextRecognition(
@@ -490,24 +490,18 @@ class PaddleV6OCR:
                 device="cpu",
             )
             self._recognizers[key] = recognizer
+            self._loaded_weight_tags[key] = _weights_tag(self.unified_model_name)
             return recognizer
 
     def _get_pipeline(self, key: str) -> Any:
-        existing = self._pipelines.get(key)
-        if existing is not None:
-            return existing
+        recognition_model = self.unified_model_name if key == "unified" else self.korean_model_name()
+        revision = _weights_tag(self.detection_model_name, recognition_model)
         with self._creation_lock:
             existing = self._pipelines.get(key)
-            if existing is not None:
+            if existing is not None and self._loaded_weight_tags.get(key) == revision:
                 return existing
 
             from paddleocr import PaddleOCR
-
-            recognition_model = (
-                self.unified_model_name
-                if key == "unified"
-                else self.korean_model_name()
-            )
             pipeline = PaddleOCR(
                 text_detection_model_name=self.detection_model_name,
                 text_recognition_model_name=recognition_model,
@@ -517,4 +511,5 @@ class PaddleV6OCR:
                 device=self.device,
             )
             self._pipelines[key] = pipeline
+            self._loaded_weight_tags[key] = _weights_tag(self.detection_model_name, recognition_model)
             return pipeline

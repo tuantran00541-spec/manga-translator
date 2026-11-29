@@ -4,6 +4,7 @@ import numpy as np
 
 from app.env_utils import env_choice
 from app.ocr.paddle_v6 import OCRReadResult, PaddleV6OCR
+from app.ocr.identity import engine_identity
 from app.parameters import OCR_CENTERED_SINGLE_LINE_ASPECT
 
 
@@ -15,6 +16,11 @@ class MultiLangOCR:
             default="all",
             allowed={"all", "centered"},
         )
+
+    def engine_identity(self, lang: str) -> str:
+        return engine_identity(lang, tier=self._paddle.tier,
+                               orientation_enabled=self._paddle.textline_orientation,
+                               target_mode=self._paddle_target_mode)
 
     def read_probe(self, image: np.ndarray, lang: str) -> OCRReadResult:
         if (lang or "").strip().lower() in {"ja", "japan"}:

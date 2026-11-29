@@ -93,6 +93,10 @@ class OCRService:
         self._image_cache_lock = threading.RLock()
         self._result_local = threading.local()
 
+    def _engine_identity(self, lang: str) -> str:
+        identity = getattr(self.ocr, "engine_identity", None)
+        return identity(lang) if callable(identity) else engine_identity(lang)
+
     def plan_chapter(self, chapter_id: str) -> list[tuple[int, str]]:
         validate_chapter_id(chapter_id)
         with get_manifest_lock(chapter_id):
@@ -164,7 +168,7 @@ class OCRService:
         self._result_local.metadata = None
         try:
             validate_chapter_id(chapter_id)
-            engine = engine_identity(lang)
+            engine = self._engine_identity(lang)
             box_snapshot, original_value, source_revision = self._snapshot_box(
                 chapter_id, page_index, box_id
             )
@@ -689,7 +693,7 @@ class OCRService:
         lang: str,
     ) -> dict:
         validate_chapter_id(chapter_id)
-        engine = engine_identity(lang)
+        engine = self._engine_identity(lang)
         snapshot = self._snapshot_group(chapter_id, page_index, text_object_id)
         original_path, original_revision = self._source_identity(snapshot["original_value"])
 

@@ -10,7 +10,7 @@ from typing import Any
 
 from app.env_utils import env_choice, env_enabled
 
-OCR_PIPELINE_VERSION = "phase45-v7-weights-revision"
+OCR_PIPELINE_VERSION = "phase45-v8-live-weights"
 OCR_CACHE_FIELDS = (
     "ocr_text",
     "ocr_lang",
@@ -78,7 +78,6 @@ def _package_version(package_name: str) -> str:
         return "unknown"
 
 
-@lru_cache(maxsize=16)
 def _model_weights_revision(*model_names: str) -> tuple:
     """Identity of the model weight files actually on disk.
 
@@ -87,17 +86,21 @@ def _model_weights_revision(*model_names: str) -> tuple:
     name and package version left every cached OCR result valid.
     """
     home = Path(os.environ.get("USERPROFILE") or os.environ.get("HOME") or str(Path.home()))
-    roots = (home / ".paddlex" / "official_models", home / ".paddleocr")
+    custom = os.environ.get("PADDLE_PDX_CACHE_HOME")
+    roots = tuple(dict.fromkeys((
+        *((Path(custom) / "official_models",) if custom else ()),
+        home / ".paddlex" / "official_models", home / ".paddleocr",
+    )))
     revisions: list[tuple] = []
     for name in model_names:
         for root in roots:
             directory = root / name
             if not directory.is_dir():
                 continue
-            for child in sorted(directory.iterdir()):
+            for child in sorted(directory.rglob("*")):
                 if child.is_file():
                     try:
-                        revisions.append((name, child.name, *file_revision(child)))
+                        revisions.append((name, str(child.resolve()), *file_revision(child)))
                     except OSError:
                         continue
             break
@@ -112,18 +115,18 @@ def _weights_tag(*model_names: str) -> str:
     return hashlib.sha256(encoded).hexdigest()[:12]
 
 
-@lru_cache(maxsize=16)
-def engine_identity(lang: str) -> str:
+def engine_identity(lang: str, *, tier: str | None = None, orientation_enabled: bool | None = None,
+                    target_mode: str | None = None) -> str:
     normalized = (lang or "").strip().lower()
-    tier = os.getenv("MANGA_PPOCRV6_TIER", "small").strip().lower()
+    tier = (tier or os.getenv("MANGA_PPOCRV6_TIER", "small")).strip().lower()
     if tier not in {"small", "medium"}:
         tier = "small"
 
     paddle_version = _package_version("paddleocr")
-    orientation = "ori-on" if env_enabled(
+    orientation = "ori-on" if (orientation_enabled if orientation_enabled is not None else env_enabled(
         "MANGA_PPOCRV6_TEXTLINE_ORIENTATION", False
-    ) else "ori-off"
-    target_mode = env_choice(
+    )) else "ori-off"
+    target_mode = target_mode or env_choice(
         "MANGA_OCR_TARGET_SELECTION",
         default="all",
         allowed={"all", "centered"},

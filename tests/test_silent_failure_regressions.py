@@ -262,3 +262,15 @@ def test_replacing_font_at_same_path_invalidates_loaded_font(tmp_path):
     shutil.copyfile(fonts[-1], path)
     second = get_font_object(str(path), 28)
     assert first is not second
+
+
+def test_ocr_identity_observes_weight_changes_without_restart(tmp_path, monkeypatch):
+    from app.ocr.identity import engine_identity
+    monkeypatch.setenv("PADDLE_PDX_CACHE_HOME", str(tmp_path))
+    directory = tmp_path / "official_models" / "PP-OCRv6_small_rec"
+    directory.mkdir(parents=True)
+    weights = directory / "inference.pdiparams"
+    weights.write_bytes(b"original")
+    before = engine_identity("ja", tier="small")
+    weights.write_bytes(b"replacement weights")
+    assert before != engine_identity("ja", tier="small")
