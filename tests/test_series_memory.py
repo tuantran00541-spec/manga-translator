@@ -168,3 +168,20 @@ def test_manual_series_editor_entries_cannot_be_replaced_by_machine_learning():
                                   [], [], "https://foo.com/a/chapter-2")
     assert learned["names"] == [{"source": "Raon", "target": "Raon"}]
     assert learned["manual_keys"]["names"] == ["raon"]
+
+
+def test_typography_learns_consensus_but_not_its_own_previous_guesses():
+    def obj(i, font="emphasis.anton", reason="source_glyph_match"):
+        return {"id": str(i), "translation": "Chào", "font_selection_mode": "auto",
+                "region": {"x1": 0, "y1": i*50, "x2": 100, "y2": i*50+40},
+                "style": {"font": font}, "font_match": {
+                    "reason": reason, "source_profile": [.6, .4, .06, 1.5, .01],
+                    "actual_fonts": [font]}}
+    def learn(series, objects):
+        return series_memory.learn_typography(series, [{"rendered": True, "text_objects": objects}], "vi")
+    assert "typography" not in learn({}, [obj(0), obj(1)])
+    series = learn({}, [obj(i) for i in range(3)])
+    assert series["typography"]["vi:dialogue:bubble"]["font"] == "emphasis.anton"
+    assert series_memory.from_text("", series)["typography"] == series["typography"]
+    assert "typography" not in learn({}, [obj(i, reason="series_typography_prior") for i in range(3)])
+    assert "typography" not in learn(series, [obj(i, font="dialogue.mac-dinh-3") for i in range(3)])

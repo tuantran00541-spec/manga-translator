@@ -128,3 +128,19 @@ def test_non_latin_source_uses_style_match_when_no_exact_glyph_match(monkeypatch
     monkeypatch.setattr(matcher, "_style_match", lambda profile, obj, text: ("dialogue.mac-dinh-3", {"reason": "source_style_match"}))
     obj = {"ocr_text": "안녕하세요", "region": {"x1": 0, "y1": 0, "x2": 100, "y2": 100}}
     assert matcher.match_font(raw, obj, "Chào bạn")[1]["reason"] == "source_style_match"
+
+
+def test_series_prior_requires_matching_local_style_and_target_glyphs(monkeypatch):
+    from app.render import visual_font_matcher as matcher
+    profile = (.6, .4, .06, 1.5, .01)
+    prior = {"vi:dialogue:bubble": {"font": "emphasis.anton", "profile": list(profile), "samples": 4}}
+    monkeypatch.setattr(matcher, "source_ink", lambda *_: None)
+    monkeypatch.setattr(matcher, "ink_profile", lambda _: profile)
+    monkeypatch.setattr(matcher, "font_draws_text", lambda *_: True)
+    assert matcher.match_series_prior(None, {}, "Chào", prior)[0] == "emphasis.anton"
+    assert matcher.match_series_prior(None, {"typography_role": "shout"}, "Chào", prior) is None
+    monkeypatch.setattr(matcher, "ink_profile", lambda _: (.9, .4, .06, 1.5, .01))
+    assert matcher.match_series_prior(None, {}, "Chào", prior) is None
+    monkeypatch.setattr(matcher, "ink_profile", lambda _: profile)
+    monkeypatch.setattr(matcher, "font_draws_text", lambda *_: False)
+    assert matcher.match_series_prior(None, {}, "Chào", prior) is None
