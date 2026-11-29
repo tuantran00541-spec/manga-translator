@@ -401,7 +401,15 @@ def _seam_mirror_accounted_for(pages: list, obj: dict) -> str | None:
         return "seam mirror owner is itself inactive"
     value = str(owner.get("translation") or "").strip()
     mirror_value = str(obj.get("translation") or "").strip()
-    if not value or (mirror_value and value != mirror_value):
+    if not value:
+        # A story owner already has its own mandatory untranslated blocker;
+        # do not count the same unresolved content twice.
+        candidate_ids = {str(box.get("id")) for box in owner_page_dict.get("boxes") or []
+                         if isinstance(box, dict) and box.get("id") and is_story_candidate(box)}
+        if _object_is_story_like(owner, candidate_ids):
+            return None
+        return "seam mirror owner has no translation"
+    if mirror_value and value != mirror_value:
         return "seam mirror conflicts with the current owner translation"
     # A blank automatic mirror is valid: the global renderer paints its owner
     # exactly once in source coordinates and distributes the pixels to both slices.
