@@ -25,7 +25,7 @@ def choose_faces(text, paths, covers):
             return None
         if face not in chosen:
             chosen.append(face)
-    return tuple(chosen)
+    return tuple(path for path in paths if path in chosen)
 
 
 class CascadeFont(ImageFont.FreeTypeFont):

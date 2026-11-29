@@ -29,7 +29,24 @@ def group_indices(pages, index):
                   and isinstance(p.get("stitch_core"), dict))
     if len(group) < 2 or any(not isinstance(pages[i].get("text_objects"), list) for i in group):
         return ()
-    return group
+    # Isolated slices do not need to allocate a whole source page.
+    for i in group:
+        p = pages[i]
+        c = p["stitch_core"]
+        for obj in p.get("text_objects") or []:
+            if not isinstance(obj,dict):
+                continue
+            if obj.get("seam_owner"):
+                return group
+            if str(obj.get("translation") or "").strip():
+                try:
+                    region = obj["region"]
+                    offset = int(c["source_y1"])
+                    if int(region["y1"])+offset < int(c["core_source_y1"]) or int(region["y2"])+offset > int(c["core_source_y2"]):
+                        return group
+                except (KeyError,TypeError,ValueError):
+                    continue
+    return ()
 
 
 def _file_key(value):
@@ -52,6 +69,10 @@ def _normalized_object(obj):
     out["style"] = style
     out.pop("font_match", None)
     return out
+
+
+def mirror_style_changed(before,after):
+    return _normalized_object(before)["style"] != _normalized_object(after)["style"]
 
 
 def group_key(group, size_bands=None):

@@ -252,12 +252,21 @@ def test_single_line_and_differing_lines_stand():
     _render_free_text(image, "NGUYÊN TỐ\nKHÁC")
     assert len(_ink_bands(base, image)) == 2, "differing lines must still letter as two lines"
 
-def test_manual_repeated_lettering_is_not_collapsed():
+def test_manual_repeated_lettering_is_not_collapsed(monkeypatch):
+    from app.render import page_renderer
+    original = page_renderer.render_text_in_box
+    plans = []
+    def capture(*args,**kwargs):
+        result = original(*args,**kwargs)
+        if kwargs.get("stats",{}).get("layout_plan"):
+            plans.append(kwargs["stats"]["layout_plan"])
+        return result
+    monkeypatch.setattr(page_renderer,"render_text_in_box",capture)
     image = Image.new("RGB",(400,400),"white")
-    base = image.copy()
     text = "NGUYÊN TỐ\nNGUYÊN TỐ"
     obj = {"id":"t","translation":text,"origin":"manual",
            "region":{"x1":50,"y1":100,"x2":350,"y2":260},"container":"free"}
     req = RenderRequest(chapter_id="c",page_index=0,translations={"t":text})
-    render_text_objects(image,req,[obj],{},{"t":"default"},*({} for _ in range(8)))
-    assert len(_ink_bands(base,image)) == 2
+    assert render_text_objects(image,req,[obj],{},{"t":"default"},*({} for _ in range(8))) == 1
+    assert plans and all("".join("".join(line.split()) for _,_,line in plan.lines) == "".join(text.split()) for plan in plans)
+    assert image.getextrema()[0][0] < 255

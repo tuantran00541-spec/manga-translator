@@ -46,7 +46,7 @@ def test_vietnamese_flag_matches_each_fonts_character_map():
     assert errors == []
 
 
-def test_text_the_font_cannot_draw_falls_back_to_the_default_font():
+def test_missing_graphemes_use_fallback_without_changing_the_primary_face():
     from PIL import Image
 
     from app.config import DEFAULT_FONT
@@ -59,12 +59,18 @@ def test_text_the_font_cannot_draw_falls_back_to_the_default_font():
     assert font_draws_text(DEFAULT_FONT, text)
 
     box = (0, 0, 320, 120)
-    drawn = render_text_in_box(Image.new("RGB", (320, 120), "white"), text, box, font_path=display)
-    expected = render_text_in_box(Image.new("RGB", (320, 120), "white"), text, box, font_path=DEFAULT_FONT)
-    assert drawn.tobytes() == expected.tobytes()
+    stats = {}
+    drawn = render_text_in_box(Image.new("RGB", (320, 120), "white"), text, box, font_path=display, stats=stats)
+    plan = stats["layout_plan"]
+    assert plan.font.startswith("@font-cascade:")
+    from app.render.font_metrics import get_font_object
+    assert get_font_object(plan.font,plan.size).paths[0] == str(display)
+    assert font_draws_text(plan.font,text)
+    assert "".join("".join(line.split()) for _,_,line in plan.lines) == "".join(text.split())
+    assert stats["visible_glyph"] and drawn.getextrema()[0][0] < 255
 
 
-def test_punctuation_the_font_lacks_is_drawn_in_plain_form_in_the_same_font():
+def test_missing_punctuation_uses_exact_grapheme_when_available():
     from PIL import Image
 
     from app.render.text_renderer import font_draws_text, get_font_path, render_text_in_box
@@ -73,15 +79,23 @@ def test_punctuation_the_font_lacks_is_drawn_in_plain_form_in_the_same_font():
     text = "tạo ra cả một thế giới —"
     assert not font_draws_text(narration, text), "this UTM font draws a notice banner for a missing em dash"
     box = (0, 0, 420, 90)
-    drawn = render_text_in_box(Image.new("RGB", (420, 90), "white"), text, box, font_path=narration)
-    plain = render_text_in_box(Image.new("RGB", (420, 90), "white"), "tạo ra cả một thế giới -", box, font_path=narration)
-    assert drawn.tobytes() == plain.tobytes()
+    stats = {}
+    render_text_in_box(Image.new("RGB", (420, 90), "white"), text, box, font_path=narration, stats=stats)
+    plan = stats["layout_plan"]
+    from app.render.font_metrics import get_font_object
+    assert get_font_object(plan.font,plan.size).paths[0] == str(narration)
+    assert font_draws_text(plan.font,text)
+    assert any("—" in line for _,_,line in plan.lines) and stats["visible_glyph"]
 
 
-def test_name_brackets_the_comic_font_lacks_become_plain_angle_brackets():
+def test_name_brackets_use_fallback_without_losing_original_punctuation():
     from app.render.text_renderer import drawable, font_draws_text, get_font_path
 
     dialogue = get_font_path("dialogue.mac-dinh-3")
     text = "Nhà cậu là ⟨Ảo Thụ⟩."
     assert not font_draws_text(dialogue, text)
-    assert drawable(dialogue, text) == (dialogue, "Nhà cậu là <Ảo Thụ>.")
+    face, content = drawable(dialogue,text)
+    assert content == text
+    from app.render.font_metrics import get_font_object
+    assert get_font_object(str(face),20).paths[0] == str(dialogue)
+    assert font_draws_text(face,text)

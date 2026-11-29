@@ -121,7 +121,8 @@ def _render_diff(base, candidate, stats):
 
 def _candidate_footprint(base, candidate, stats):
     changed, box = _render_diff(base, candidate, stats)
-    footprint = stats.get("raster_footprint")
+    plan = stats.get("layout_plan")
+    footprint = plan.footprint(background=True) if plan is not None else stats.get("raster_footprint")
     if footprint is not None:
         (x1, y1, x2, y2), alpha = footprint
         a, b, c, d = max(0, x1), max(0, y1), min(base.width, x2), min(base.height, y2)
@@ -926,7 +927,8 @@ def render_text_objects(
             translation = obj["translation"]
         else:
             translation = _object_translation(req, obj)
-        auto_text = bool(obj.get("auto_translation") and translation == obj["auto_translation"])
+        auto_text = bool(obj.get("auto_translation") and translation == obj["auto_translation"]
+                         and not obj.get("manual") and obj.get("origin") != "manual")
         if auto_text:
             translation = collapse_repeated_lines(translation)
         if not (translation or "").strip() or str(translation).strip().lower() in PLACEHOLDER_TRANSLATIONS:

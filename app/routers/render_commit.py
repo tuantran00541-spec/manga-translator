@@ -18,7 +18,7 @@ from app.manifest_utils import (
 )
 from app.ocr.visual_metadata import refresh_page_source_colors, set_source_color
 from app.render.identity import render_input_signature, stamp_render_artifact
-from app.render.global_seam import group_indices, group_key, render_global_once
+from app.render.global_seam import group_indices, group_key, mirror_style_changed, render_global_once
 from app.render.font_selection import resolve_object_font
 from app.render.page_renderer import cleanup_tmp, render_boxes_legacy, render_text_objects, style_get
 from app.render.size_bands import chapter_size_bands
@@ -302,7 +302,8 @@ def _load_render_snapshot(req: RenderRequest) -> tuple[dict, dict, str, dict]:
                     continue
                 if obj.get("seam_owner"):
                     prior = original_objects.get(str(obj.get("id")), {})
-                    if str(obj.get("translation") or "") != str(prior.get("translation") or ""):
+                    if (str(obj.get("translation") or "") != str(prior.get("translation") or "")
+                            or mirror_style_changed(prior,obj)):
                         raise HTTPException(409,"Edit the seam owner instead of its mirror")
                 else:
                     font = style_get(req.fonts,str(obj.get("id")))

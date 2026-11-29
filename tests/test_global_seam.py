@@ -42,3 +42,12 @@ def test_bad_physical_core_offset_rejected():
     group[1][1]["stitch_core"]["core_y1"]=11
     with pytest.raises(ValueError,match="offset"):
         build_global_inputs(group,open_image)
+
+
+def test_group_key_changes_when_owner_is_edited():
+    from app.render.global_seam import group_key,group_indices
+    group,_ = fixture_group()
+    assert group_indices([p for _,p in group],1)==(0,1)
+    before = group_key(group)
+    group[0][1]["text_objects"][0]["translation"]="Đợi ở đây."
+    assert group_key(group)!=before

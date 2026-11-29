@@ -17,6 +17,8 @@ class RasterLayer:
     rgba: bytes
 
     def __post_init__(self):
+        object.__setattr__(self,"box",tuple(map(int,self.box)))
+        object.__setattr__(self,"rgba",bytes(self.rgba))
         x1, y1, x2, y2 = self.box
         if x2 <= x1 or y2 <= y1 or len(self.rgba) != 4 * (x2-x1) * (y2-y1):
             raise ValueError("Invalid raster layer dimensions")
@@ -62,6 +64,9 @@ class LayoutPlan:
     layers: tuple[RasterLayer, ...]
 
     def __post_init__(self):
+        object.__setattr__(self,"frame",tuple(map(int,self.frame)))
+        object.__setattr__(self,"lines",tuple((int(x),int(y),str(t)) for x,y,t in self.lines))
+        object.__setattr__(self,"layers",tuple(self.layers))
         if self.size <= 0 or any(layer.kind not in ("background","effect","stroke","glyph") for layer in self.layers):
             raise ValueError("Invalid lettering plan")
 

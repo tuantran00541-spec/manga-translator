@@ -27,6 +27,7 @@ def get_font_object(font_path_str: str, size: int) -> ImageFont.FreeTypeFont:
     size = max(1, int(size))
     if size > MAX_RASTER_FONT_PX:
         raise ValueError("minimum readable layout: font allocation exceeds safe raster limit")
+    font_path_str = str(font_path_str)
     if font_path_str.startswith(_CASCADE_PREFIX):
         paths = tuple(json.loads(font_path_str[len(_CASCADE_PREFIX):]))
         return CascadeFont(paths, size, get_font_object, _covers_grapheme)
@@ -81,7 +82,11 @@ def _covers_grapheme(font_path_str: str, cluster: str) -> bool:
 
 
 def font_draws_text(font_path, text: str) -> bool:
-    return all(_covers_grapheme(str(font_path), cluster) for cluster in graphemes(str(text or "")))
+    path = str(font_path)
+    if path.startswith(_CASCADE_PREFIX):
+        candidates = tuple(json.loads(path[len(_CASCADE_PREFIX):]))
+        return choose_faces(str(text or ""), candidates, _covers_grapheme) is not None
+    return all(_covers_grapheme(path, cluster) for cluster in graphemes(str(text or "")))
 
 
 def drawable(font_path, text: str) -> tuple[Path | str, str]:
