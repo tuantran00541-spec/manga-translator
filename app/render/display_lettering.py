@@ -235,7 +235,8 @@ def render_source_sfx(raw: Image.Image, clean: Image.Image, letters: np.ndarray,
     radius = _stroke_radius(original, cleared, frame.ink, outline)
     if measured and outline is not None and not radius:
         return None
-    contrast = None if radius else cv2.absdiff(background, (*map(float, fill), 0.0)).max(axis=2)
+    contrast = cv2.absdiff(background, (*map(float, fill), 0.0)).max(axis=2)
+    outline_contrast = cv2.absdiff(background, (*map(float, outline), 0.0)).max(axis=2) if radius and outline is not None else None
     for plane in (surface, None) if surface is not None else (None,):
         layers = _project_glyphs(path, text, bold, frame, plane, (w, h), radius)
         if layers is None:
@@ -246,8 +247,14 @@ def render_source_sfx(raw: Image.Image, clean: Image.Image, letters: np.ndarray,
                 or np.any(active & blocked)):
             continue
         solid = alpha >= 128
-        if not solid.any() or (contrast is not None and np.mean(contrast[solid] >= 80) < .80):
+        if not solid.any():
             continue
+        if np.mean(contrast[solid] >= 80) < .80:
+            ring = (stroke >= 128) & (alpha < 128)
+            if (outline_contrast is None or not ring.any()
+                    or np.mean(outline_contrast[ring] >= 80) < .80
+                    or max(abs(int(a) - int(b)) for a, b in zip(fill, outline)) < 60):
+                continue
         output = clean.copy()
         if radius:
             output.paste(outline, (0, 0, w, h), Image.fromarray(stroke))

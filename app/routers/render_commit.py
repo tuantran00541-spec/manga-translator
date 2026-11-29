@@ -38,6 +38,8 @@ _LAYOUT_REASONS = {
     "no_visible_ink": "Không có nét chữ hiển thị, cần kiểm tra màu, font hoặc vị trí.",
     "invalid_geometry": "Vùng chữ không hợp lệ.",
     "screen_sliver_skipped": "Phần chữ ở đường nối lát chưa được kết xuất.",
+    "below_readable_floor": "Không thể kết xuất chữ ở kích thước đọc được.",
+    "below_source_floor": "Không thể kết xuất chữ ở kích thước phù hợp với nguồn.",
 }
 
 

@@ -300,8 +300,6 @@ def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bol
         ink_height = max(1, desc - asc + int(bold))
         step = max(round(size * 1.02), ink_height + max(2, round(size * 0.12)))
         max_lines = min(len(words), 1 + (maximum_height - ink_height) // step)
-        if one_line:
-            max_lines = min(max_lines, 1)
         if paragraph_count > max_lines:
             continue
         window_widths = np.lib.stride_tricks.sliding_window_view(row_widths, ink_height).min(axis=1)

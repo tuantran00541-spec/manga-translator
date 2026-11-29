@@ -5,6 +5,7 @@ import hashlib
 import math
 import re
 import threading
+import unicodedata
 from collections import OrderedDict
 from collections.abc import Sequence
 from functools import lru_cache
@@ -854,7 +855,14 @@ def _wrap_text(
                 if current:
                     all_wrapped.append(current)
                     current = ""
+                clusters: list[str] = []
                 for char in word:
+                    # Keep combining accents, variation selectors and ZWJ sequences together.
+                    if clusters and (unicodedata.category(char).startswith("M") or char == "\u200d" or clusters[-1].endswith("\u200d")):
+                        clusters[-1] += char
+                    else:
+                        clusters.append(char)
+                for char in clusters:
                     candidate = f"{current}{char}"
                     if _measured_width(draw, candidate, font, stroke_w=stroke_w, bold_extra=bold_extra) <= box_w or not current:
                         current = candidate

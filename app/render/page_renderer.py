@@ -151,15 +151,14 @@ def _placement_outline(clean, anchors, mask, source_loader, verified, search_reg
     bounds = _bubble_outline(outline, anchor)
     if bounds is None or not (core[0] <= bounds[1] < bounds[3] <= core[1]):
         return None
-    if verified:
-        return outline
     chambers = balloon_chambers(outline)
     if not chambers:
         return outline
     owner = owning_chamber(chambers, anchor)
     if owner is not None and all(anchor_coverage(chambers[owner], spot) >= .72 for spot in anchors):
         return chambers[owner]
-    return None
+    # A verified outline is not evidence that a single chamber owns every fragment.
+    return outline if verified and len(anchors) > 1 and all(anchor_coverage(outline, spot) >= .72 for spot in anchors) else None
 
 
 def _ink_inside_placement(changed, box, bounds, outline):
@@ -188,7 +187,7 @@ def _fit_around_ink(base, text, box, style, placed_boxes, placed_mask):
     except ValueError:
         return None
     mask, ink = _render_diff(base, candidate, stats)
-    if ink is None or np.any(mask & placed_mask):
+    if ink is None or stats.get("visible_glyph") is False or np.any(mask & placed_mask):
         return None
     return candidate, mask, ink, stats
 
@@ -261,7 +260,7 @@ def _rerender_non_colliding(
     except ValueError:
         return None
     smask, sbox_ink = _render_diff(image, scandidate, sstats)
-    if sbox_ink is None or int((smask & placed_mask).sum()) != 0:
+    if sbox_ink is None or sstats.get("visible_glyph") is False or int((smask & placed_mask).sum()) != 0:
         return None
     if frame_bound is not None and not (
         frame_bound[0] <= sbox_ink[0]
@@ -751,7 +750,7 @@ def render_boxes_legacy(
                     verdicts.append({"id": str(box_idx), "guard": "skipped_collision", "review": True})
                 continue
             changed, ink = _render_diff(image, candidate, stats)
-            if ink is None:
+            if ink is None or stats.get("visible_glyph") is False:
                 if verdicts is not None:
                     verdicts.append({"id": str(box_idx), "guard": "no_visible_ink", "review": True})
                 continue

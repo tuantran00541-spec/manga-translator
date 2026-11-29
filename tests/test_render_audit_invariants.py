@@ -28,7 +28,7 @@ def test_white_on_white_is_not_visible_glyph():
     image = Image.new("RGB", (300, 150), "white")
     stats = {}
     render_text_in_box(image, "Hello", (10, 10, 290, 140), font_path=DEFAULT_FONT,
-                       font_size=24, fill="white", stroke_width=0, adapt_contrast=False, stats=stats)
+                       font_size=24, fill="#ffffff", stroke_width=0, adapt_contrast=False, stats=stats)
     assert stats["visible_glyph"] is False
 
 
@@ -66,3 +66,10 @@ def test_physical_core_invalidates_cache(tmp_path):
     signature = render_input_signature(manifest, 0)
     page["stitch_core"]["core_y1"] = 1
     assert render_input_signature(manifest, 0) != signature
+
+
+def test_tiny_mask_overlap_is_not_a_valid_frame():
+    from app.render.text_renderer import _mask_frame_coherent
+    mask = {"kind": "bubble", "bbox": [0, 0, 100, 100]}
+    assert _mask_frame_coherent(mask, (99, 99, 199, 199), (200, 200)) is None
+    assert _mask_frame_coherent(mask, (20, 20, 80, 80), (200, 200)) == (0, 0, 100, 100)

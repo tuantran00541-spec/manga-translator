@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from app.detector.bubble_mask import mask_inscribed_rect
-from app.render.composition import compose_text, _interior
+from app.render.composition import compose_text, _interior, _exclude_art
 from app.parameters import (
     MAX_FONT_SIZE,
     MIN_FONT_SIZE,
@@ -364,8 +364,9 @@ def _mask_frame_coherent(
     if mx2 - mx1 < 16 or my2 - my1 < 16:
         return None
     bx1, by1, bx2, by2 = box
-    # Reject only if the box and mask are completely disjoint (stale mask).
-    if min(mx2, bx2) <= max(mx1, bx1) or min(my2, by2) <= max(my1, by1):
+    overlap = max(0, min(mx2, bx2) - max(mx1, bx1)) * max(0, min(my2, by2) - max(my1, by1))
+    smaller = min((mx2 - mx1) * (my2 - my1), max(0, bx2 - bx1) * max(0, by2 - by1))
+    if not smaller or overlap < .35 * smaller:
         return None
     return (mx1, my1, mx2, my2)
 
@@ -660,10 +661,10 @@ def render_text_in_box(
         positioned = fit_stats.get("composition")
         if fit_stats.get("omit_glow"):
             profile_glow_radius = 0
-        lines = fitted_lines if positioned else _wrap_text(
+        lines = fitted_lines if positioned or spans_holder or (centred and curved) else _wrap_text(
             draw, text, font, box_w, balance=True, keep_compounds=keep_compounds,
             stroke_w=stroke_w, bold_extra=int(is_bold))
-        lines_source = "balanced"
+        lines_source = "fitted" if lines is fitted_lines else "balanced"
         draw_spans = spans_holder if spans_holder else None
         _lh_check = _calc_line_height(draw, font, stroke_w=stroke_w)
         _bold_extra = 1 if is_bold else 0
@@ -894,13 +895,22 @@ def render_text_in_box(
     glyph = np.asarray(alpha) > 0
     if not glyph.any():
         raise ValueError("minimum readable layout: no drawable glyphs")
-    inside = _interior(footprint_box, None, False).astype(bool)
-    inside[:] = False
+    inside = np.zeros(glyph.shape, dtype=bool)
     left, top, right, bottom = max(x1, fx0), max(y1, fy0), min(x2, fx1), min(y2, fy1)
     if left < right and top < bottom:
         inside[top-fy0:bottom-fy0, left-fx0:right-fx0] = True
     if verified_balloon and _mask is not None and _mask.get("kind") == "bubble":
         inside &= _interior(footprint_box, _mask, False).astype(bool)
+    if compose_layout and not positioned and _mask is not None and _mask.get("kind") == "bubble" and bg_bbox is None:
+        # Reuse the composition artwork exclusion on the same frame. A fallback
+        # can change the layout search, not the protected artwork.
+        frame = (x1, y1, x2, y2)
+        art_inside = _interior(frame, _mask, False)
+        if np.count_nonzero(art_inside) >= .1 * art_inside.size:
+            art_safe = art_inside.astype(bool)
+            if _exclude_art(art_safe, art_inside, image, frame, 0):
+                if left < right and top < bottom:
+                    inside[top-fy0:bottom-fy0, left-fx0:right-fx0] &= art_safe[top-y1:bottom-y1, left-x1:right-x1]
     for bx1, by1, bx2, by2 in reserved_boxes:
         a, b = max(0, bx1-fx0), min(fx1-fx0, bx2-fx0)
         c, d = max(0, by1-fy0), min(fy1-fy0, by2-fy0)

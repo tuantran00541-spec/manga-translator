@@ -628,7 +628,11 @@ def write_chapter_archive(chapter_id: str, force: bool = False, options: ExportO
                     409,
                     "Chapter changed while export was running. Export again to include the latest edits.",
                 )
-            _editorial_gate_or_409(load_manifest_raw(chapter_id), require_final_approval=True, force=force)
+            current_manifest = load_manifest_raw(chapter_id)
+            _editorial_gate_or_409(current_manifest, require_final_approval=True, force=force)
+            conflicts = layout_conflict_reviews(current_manifest)
+            if conflicts and not force:
+                raise HTTPException(409, {"code": "render_incomplete", "blocker_count": len(conflicts), "reviews": conflicts[:20]})
             atomic_replace(tmp_archive, final_archive)
     finally:
         if tmp_archive.exists():

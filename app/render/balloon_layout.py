@@ -139,7 +139,7 @@ def balloon_chambers(mask):
 
 def owning_chamber(chambers, anchor):
     shares = sorted(((anchor_coverage(mask, anchor), i) for i, mask in enumerate(chambers)), reverse=True)
-    if shares and shares[0][0] >= 0.64:
+    if shares and shares[0][0] >= 0.64 and (len(shares) == 1 or shares[0][0] - shares[1][0] >= .15):
         return shares[0][1]
     return None
 
