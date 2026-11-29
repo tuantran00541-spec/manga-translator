@@ -15,7 +15,7 @@ env:
   OUT: audit-results/kiuyha-train/run-${{ github.run_id }}
   PYTHONPATH: "."
   PYTHONUNBUFFERED: "1"
-  DATA_RUN: "38535523379"
+  DATA_RUN: "46258666933"
 
 jobs:
   data:
@@ -53,9 +53,7 @@ jobs:
           retention-days: 7
 
   tune:
-    # TEMPORARILY gated until the new data run id is pinned in DATA_RUN:
-    # a tune on the old pinned data would waste a ~5h run.
-    if: false
+    # Ungated 2026-11-29: DATA_RUN pinned to the miss-hunt data build 46258666933.
     runs-on: ubuntu-latest
     timeout-minutes: 345
     strategy:
