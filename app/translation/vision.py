@@ -552,6 +552,14 @@ def mark_objects(image, objects: list[dict], elsewhere: list | tuple = ()):
     return marked
 
 
+def needs_text_retranslation(value: str, source: str, target_lang: str, flagged: bool = False) -> bool:
+    if flagged or not str(value or "").strip():
+        return True
+    if str(target_lang or "").lower() in {"vi", "vie", "vietnamese"}:
+        return _filter_foreign_lines(value, source) != value
+    return False
+
+
 def retranslate_text(
     provider: AIProvider, model: str, api_key: str, pairs: list[tuple[str, str]],
     *, source_lang: str, target_lang: str, memory_snapshot: dict | None = None,
@@ -607,10 +615,14 @@ def retranslate_text(
 
 class VisionPageTranslator:
     def __init__(self, provider: AIProvider, model: str, *, translate_provider: AIProvider | None = None,
-                 translate_model: str | None = None, translate_api_key: str | None = None):
+                 translate_model: str | None = None, translate_api_key: str | None = None,
+                 retranslate_mode: str = "all"):
         if not provider.supports_visual_qc:
             raise ValueError(f"{provider.label} cannot receive image inputs")
         self.provider, self.model = provider, model
+        if retranslate_mode not in ("all", "selective"):
+            raise ValueError("Invalid retranslate mode")
+        self.retranslate_mode = retranslate_mode
         self.translate_provider, self.translate_model, self.translate_api_key = (
             translate_provider, translate_model, translate_api_key,
         )
@@ -761,6 +773,11 @@ class VisionPageTranslator:
                 for e in (data.get("translations") or [])
                 if isinstance(e, dict) and str(e.get("role") or "").strip()
             }
+            if self.retranslate_mode == "selective":
+                flagged = {str(entry.get("id")) for entry in data.get("translations") or []
+                           if isinstance(entry, dict) and entry.get("review") is True}
+                pairs = [(oid, source) for oid, source in pairs if source and raw_roles.get(oid) != "sfx"
+                         and needs_text_retranslation(result.translations.get(oid, ""), source, target_lang, oid in flagged)]
             item_meta = {
                 str(item["id"]): {
                     **({"speaker": str(raw_speakers.get(str(item["id"])) or "").strip()}
@@ -773,14 +790,15 @@ class VisionPageTranslator:
             retold, retold_cost, retold_usage = {}, None, {}
             try:
                 text_settled, text_scene = memory.for_items([source for _, source in pairs]) if memory is not None else ({}, {})
-                retold, retold_cost, retold_usage = retranslate_text(
-                    self.translate_provider, self.translate_model, self.translate_api_key or "",
-                    pairs, source_lang=source_lang, target_lang=target_lang,
-                    memory_snapshot=text_scene,
-                    settled=text_settled,
-                    setting=setting,
-                    item_meta=item_meta,
-                )
+                if pairs:
+                    retold, retold_cost, retold_usage = retranslate_text(
+                        self.translate_provider, self.translate_model, self.translate_api_key or "",
+                        pairs, source_lang=source_lang, target_lang=target_lang,
+                        memory_snapshot=text_scene,
+                        settled=text_settled,
+                        setting=setting,
+                        item_meta=item_meta,
+                    )
             except (RuntimeError, ValueError, OSError) as exc:
                 logger.warning("Re-translate failed for slice {}: {}; keeping the vision wording",
                                slice_number, str(exc)[:150])
@@ -1189,9 +1207,10 @@ class VisionPageTranslator:
             except (TypeError, KeyError, ValueError) as exc:
                 raise RuntimeError("Gemini returned no translation text") from exc
             translations, font_choices, data = self._parse_with_repair(answer, ids)
+            usage = body.get("usage", {}) if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}
             return VisionTranslationResult(
-                translations, self.model,
-                body.get("usage", {}) if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}, None,
+                translations, self.model, usage,
+                response_cost_usd(usage, "gemini", self.model, getattr(response, "headers", None)),
                 font_choices,
             ), data
         finally:

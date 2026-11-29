@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import difflib
+from typing import Literal
 
 from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
@@ -120,6 +121,7 @@ class TranslateVisionPageRequest(TranslateChapterRequest):
     object_ids: list[str] | None = Field(default=None, max_length=100)
     translate_provider: str | None = None
     translate_model: str | None = None
+    retranslate_mode: Literal["all", "selective"] = "all"
 
     @field_validator("translate_provider")
     @classmethod
@@ -525,6 +527,7 @@ async def translate_page_in_context(
     translator = VisionPageTranslator(
         provider, model, translate_provider=translate_provider,
         translate_model=translate_model, translate_api_key=translate_api_key,
+        retranslate_mode=req.retranslate_mode,
     )
     try:
         translated = await run_in_threadpool(

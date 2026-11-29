@@ -221,7 +221,7 @@ class ChapterMemory:
             if len(entries) <= keep:
                 return entries
             return [entry for i, entry in enumerate(entries)
-                    if i < keep or any(matched(entry.get(key)) for key in keys)]
+                    if i < keep or (isinstance(entry, dict) and any(matched(entry.get(key)) for key in keys))]
         glossary = settled.get("glossary")
         if isinstance(glossary, dict):
             selected = dict(glossary)

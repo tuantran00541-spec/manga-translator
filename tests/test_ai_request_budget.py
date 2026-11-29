@@ -53,3 +53,11 @@ def test_context_retrieval_keeps_relevant_late_names_and_full_memory_for_missing
     assert glossary["names"][-1] in selected["glossary"]["names"]
     assert memory.for_items([""])[0]["glossary"] == glossary
     assert len(memory.settled()["glossary"]["names"]) == 100
+
+
+
+def test_selective_second_pass_keeps_good_lines_and_retries_uncertain_ones():
+    from app.translation.vision import needs_text_retranslation
+    assert not needs_text_retranslation("Ta sẽ trở về.", "I will return.", "vi")
+    assert needs_text_retranslation("", "I will return.", "vi")
+    assert needs_text_retranslation("Ta sẽ trở về.", "I will return.", "vi", True)

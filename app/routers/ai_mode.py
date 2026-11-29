@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
@@ -35,6 +36,7 @@ class _AIModeBaseRequest(BaseModel):
     images_per_request: int = Field(default=2, ge=1, le=8)
     translate_provider: str | None = None
     translate_model: str | None = None
+    retranslate_mode: Literal["all", "selective"] = "all"
 
     @field_validator("translate_provider")
     @classmethod
@@ -212,6 +214,7 @@ def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIM
         images_per_request=req.images_per_request,
         translate_provider=translate_provider_id,
         translate_model=translate_model_name,
+        retranslate_mode=req.retranslate_mode,
     )
     return provider, api_key, settings
 
@@ -237,6 +240,7 @@ async def _start_cloud_job(
         images_per_request=2,
         translate_provider=translate_provider_id,
         translate_model=translate_model_name,
+        retranslate_mode=req.retranslate_mode,
     )
     job_token = str(reservation["job_token"])
     bound = bind_cloud_job(provider, job_token)
@@ -281,6 +285,7 @@ async def start_ai_mode(req: AIModeStartRequest) -> dict:
             images_per_request=base_settings.images_per_request,
             translate_provider=base_settings.translate_provider,
             translate_model=base_settings.translate_model,
+            retranslate_mode=base_settings.retranslate_mode,
         )
         try:
             return ai_mode_jobs.start(settings, provider=provider, api_key=api_key)
@@ -316,6 +321,7 @@ async def start_ai_mode_queue(req: AIModeQueueStartRequest) -> dict:
                 images_per_request=2,
                 translate_provider=translate_provider_id,
                 translate_model=translate_model_name,
+                retranslate_mode=req.retranslate_mode,
             )
 
             async def starter(item_settings: AIModeSettings) -> dict:

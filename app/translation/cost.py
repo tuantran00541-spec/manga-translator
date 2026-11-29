@@ -54,7 +54,7 @@ def usage_cost_usd(usage: dict, provider_id: str = "deepseek") -> float | None:
 def _settled_cost(value) -> float | None:
     try:
         cost = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return cost if math.isfinite(cost) and cost >= 0 else None
 

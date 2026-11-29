@@ -109,6 +109,7 @@ class AIModeSettings:
     images_per_request: int = 2
     translate_provider: str | None = None
     translate_model: str | None = None
+    retranslate_mode: str = "all"
     chapter_id: str | None = None
 
 
@@ -756,6 +757,7 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                         provider=self.provider.id, model=self.settings.model,
                         translate_provider=self.settings.translate_provider,
                         translate_model=self.settings.translate_model,
+                        retranslate_mode=self.settings.retranslate_mode,
                     ), memory=memory, slice_total=slice_total, skip_seam_mirrors=True)
                     run = data.get("translation_run") or {}
                 except HTTPException as exc:
@@ -840,6 +842,7 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                             provider=self.provider.id, model=self.settings.model,
                             translate_provider=self.settings.translate_provider,
                             translate_model=self.settings.translate_model,
+                            retranslate_mode=self.settings.retranslate_mode,
                         )
                         for pidx in batch
                     ]
@@ -958,6 +961,13 @@ class AIModeJobManager:
 
     def snapshot(self, job_id: str) -> dict:
         job = self._get(job_id)
+        accounting = job.request_ledger.snapshot() if job.request_ledger is not None else None
+        cost = job.cost_usd
+        if accounting and accounting["stages"]:
+            if any(row["unknown"] for row in accounting["stages"].values()):
+                cost = None
+            else:
+                cost = max(cost or 0.0, accounting["known_cost_usd"])
         return {
             "job_id": job.job_id,
             "status": job.status,
@@ -968,11 +978,11 @@ class AIModeJobManager:
             "provider": job.settings.provider,
             "model": job.settings.model,
             "target_lang": job.settings.target_lang,
-            "cost_usd": None if job.cost_usd is None else round(job.cost_usd, 6),
+            "cost_usd": None if cost is None else round(cost, 6),
             "budget_usd": job.settings.budget_usd,
             "cancel_requested": job.cancel_requested,
             "error": job.error,
-            "report": {**copy.deepcopy(job.report), **({"api_accounting": job.request_ledger.snapshot()} if job.request_ledger is not None else {})},
+            "report": {**copy.deepcopy(job.report), **({"api_accounting": accounting} if accounting is not None else {})},
             "created_at": job.created_at,
             "updated_at": job.updated_at,
         }

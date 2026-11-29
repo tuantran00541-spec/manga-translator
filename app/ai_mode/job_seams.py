@@ -316,6 +316,7 @@ class AIModeSeamsMixin:
                 provider=self.provider.id, model=self.settings.model,
                 translate_provider=self.settings.translate_provider,
                 translate_model=self.settings.translate_model,
+                retranslate_mode=self.settings.retranslate_mode,
                 max_objects=_j("RETRY_BATCH", 4), object_ids=object_ids,
             ),
             memory=self._memory, slice_total=self._slice_total, skip_seam_mirrors=True,

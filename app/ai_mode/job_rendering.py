@@ -237,6 +237,8 @@ class AIModeRenderingMixin:
             series_memory.update(key, learn_current)
         output_dir = _j("OUTPUT_DIR", OUTPUT_DIR)
         report_path = output_dir / chapter_id / "ai_mode_report.json"
+        if self.job.request_ledger is not None:
+            self.report["api_accounting"] = self.job.request_ledger.snapshot()
         self.report["manifest"] = f"data/processed/{chapter_id}/manifest.json"
         report_path.parent.mkdir(parents=True, exist_ok=True)
         report_path.write_text(json.dumps(self.report, ensure_ascii=False, indent=1), encoding="utf-8")

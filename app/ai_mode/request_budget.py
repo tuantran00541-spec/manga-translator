@@ -70,7 +70,8 @@ class RequestLedger:
                 raise RuntimeError("AI request budget exhausted or request cost cannot be bounded")
             self._reserved += estimate or 0.0
             row = self._stages.setdefault(stage, {"requests": 0, "known_cost_usd": 0.0, "unknown": 0,
-                                                  "failed": 0, "input_tokens": 0, "output_tokens": 0})
+                                                  "failed": 0, "input_tokens": 0, "output_tokens": 0,
+                                                  "cached_tokens": 0, "reasoning_tokens": 0})
             row["requests"] += 1
 
     def settle(self, stage: str, estimate: float | None, cost: float | None, usage: dict, *, failed: bool) -> None:
@@ -87,6 +88,12 @@ class RequestLedger:
             for field, keys in (("input_tokens", ("prompt_tokens", "total_input_tokens", "input_tokens")),
                                 ("output_tokens", ("completion_tokens", "total_output_tokens", "output_tokens"))):
                 value = next((usage[key] for key in keys if key in usage), 0)
+                if isinstance(value, (int, float)) and math.isfinite(value) and value >= 0:
+                    row[field] += int(value)
+            for field, details_key, usage_key, subkey in (("cached_tokens", "prompt_tokens_details", "prompt_cache_hit_tokens", "cached_tokens"),
+                                                          ("reasoning_tokens", "completion_tokens_details", "reasoning_tokens", "reasoning_tokens")):
+                details = usage.get(details_key)
+                value = usage.get(usage_key, details.get(subkey, 0) if isinstance(details, dict) else 0)
                 if isinstance(value, (int, float)) and math.isfinite(value) and value >= 0:
                     row[field] += int(value)
 
@@ -106,7 +113,8 @@ def budgeted_send(sender, url, kwargs, provider, model, caller, stream):
         return sender(url, **kwargs)
     # Do not double-account or retain response payloads/secrets in the ledger.
     estimate = estimate_payload(kwargs["json"], provider, model)
-    stage = caller + ":" + model
+    headers = kwargs.get("headers") or {}
+    stage = (str(headers.get("X-MT-Stage") or headers.get("x-mt-stage") or caller) + ":" + model)
     ledger.reserve(stage, estimate)
     cost = None
     usage = {}
