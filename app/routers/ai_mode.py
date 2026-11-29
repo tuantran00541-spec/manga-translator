@@ -414,7 +414,7 @@ def save_series_memory(req: SeriesMemoryRequest) -> dict:
         data = series_memory.from_text(req.text if req.text is not None else series_memory.to_text(current), current)
         if req.notes is not None:
             data["notes"] = req.notes
-        return data
+        return series_memory.lock_manual_entries(data) if req.text is not None else data
 
     data = series_memory.update(key, edit)
     return {"key": key, "text": series_memory.to_text(data), "notes": data["notes"], "chapters": len(data["chapters"])}

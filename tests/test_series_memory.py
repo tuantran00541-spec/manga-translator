@@ -144,3 +144,27 @@ def test_the_user_reads_and_edits_a_series_memory_by_its_chapter_url():
     assert read_series_memory(SeriesMemoryRequest(url=url.replace("/1", "/2")))["text"] == saved["text"]
     with pytest.raises(HTTPException):
         read_series_memory(SeriesMemoryRequest(url="https://mangadex.org/chapter/0f3a"))
+
+
+def test_legacy_series_migration_does_not_share_conflicting_identity(tmp_path, monkeypatch):
+    monkeypatch.setattr(series_memory, "SERIES_DIR", tmp_path)
+    url_a = "https://foo.com/solo/chapter-1"
+    url_b = "https://foo.bar.com/solo/chapter-1"
+    series_memory.save("foo-solo", {"chapters": [url_a, url_b],
+                                    "names": [{"source": "A", "target": "Wrong"}]})
+    a, b = series_memory.series_key(url_a), series_memory.series_key(url_b)
+    assert a != b and a != "foo-solo" and b != "foo-solo"
+    assert series_memory.load(a)["names"] == series_memory.load(b)["names"] == []
+    assert series_memory.load("foo-solo")["names"]
+    series_memory.save("foo-solo", {"chapters": [url_a], "names": [{"source": "A", "target": "Correct"}]})
+    assert series_memory.series_key(url_a) == a
+    assert series_memory.load(a)["names"][0]["target"] == "Correct"
+    assert series_memory.load(b)["names"] == []
+
+
+def test_manual_series_editor_entries_cannot_be_replaced_by_machine_learning():
+    series = series_memory.lock_manual_entries({"names": [{"source": "Raon", "target": "Raon"}]})
+    learned = series_memory.learn(series, {"names": [{"source": "raon", "target": "Wrong"}]},
+                                  [], [], "https://foo.com/a/chapter-2")
+    assert learned["names"] == [{"source": "Raon", "target": "Raon"}]
+    assert learned["manual_keys"]["names"] == ["raon"]

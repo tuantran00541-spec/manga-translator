@@ -37,13 +37,13 @@ def _is_unsafe_learned(*values: object) -> bool:
     return contains_secret_token(combined) or bool(_INJECTION_LIKE.search(combined))
 
 
-def series_key(url: str) -> str | None:
+def _series_identity(url: str) -> tuple[str | None, str | None]:
     parsed = urlparse(str(url or "").strip())
     parts = [part for part in parsed.path.split("/") if part]
     while parts and (_CHAPTER_PART.match(parts[-1]) or parts[-1].lower() in {"chapter", "chapters", "episode"}):
         parts.pop()
     if not parsed.hostname or not parts or (len(parts) >= 2 and parts[-2].lower() in {"chapter", "chapters", "episode"}):
-        return None
+        return None, None
     slug = re.sub(r"-[0-9a-f]{6,}$", "", parts[-1].lower())
     # The full hostname must take part in the key: two different sites can share
     # a first domain label (foo.com vs foo.bar.com) and would silently pool two
@@ -52,22 +52,29 @@ def series_key(url: str) -> str | None:
     identity = f"{host}-{slug}"
     key = _KEY.sub("-", identity).strip("-")
     if not key:
-        return None
+        return None, None
     if len(key) > 100:
         # A blind 100-char cut can collide on long slugs; keep a digest instead.
         digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
         key = f"{key[:87]}-{digest}"
     legacy = _KEY.sub("-", f"{host.split('.')[0]}-{slug}").strip("-")[:100]
-    if legacy and legacy != key and _legacy_file_exists(legacy) and not _path(key).exists():
-        # Keep reading an existing memory instead of orphaning it on upgrade.
-        return legacy
+    return key, legacy
+
+
+def series_key(url: str) -> str | None:
+    key, legacy = _series_identity(url)
+    if key and legacy and legacy != key and _path(legacy).is_file() and not _path(key).exists():
+        # Only migrate when every recorded chapter proves the same canonical
+        # identity. Keep the original file intact; ambiguous legacy data is
+        # quarantined rather than shared between unrelated series.
+        with FileLock(str(_path(legacy)) + ".lock"):
+            old = load(legacy)
+        chapters = old.get("chapters") or []
+        if chapters and all(_series_identity(chapter)[0] == key for chapter in chapters):
+            with FileLock(str(_path(key)) + ".lock"):
+                if not _path(key).exists():
+                    _write(key, old)
     return key
-
-
-def _legacy_file_exists(legacy: str) -> bool:
-    if not re.fullmatch(r"[a-z0-9-]{1,100}", legacy or ""):
-        return False
-    return (SERIES_DIR / f"{legacy}.json").exists()
 
 
 def _path(key: str) -> Path:
@@ -126,6 +133,21 @@ def list_series() -> list[dict]:
     return rows
 
 
+def _entry_key(kind: str, entry: dict) -> str:
+    if kind == "address":
+        return json.dumps([_field(entry.get("from")).lower(), _field(entry.get("to")).lower()],
+                          ensure_ascii=False, separators=(",", ":"))
+    return _field(entry.get("name" if kind == "characters" else "source")).lower()
+
+
+def lock_manual_entries(data: dict) -> dict:
+    """Mark entries explicitly saved in the user-facing series editor."""
+    data = clean(data)
+    data["manual_keys"] = {kind: [_entry_key(kind, entry) for entry in data.get(kind) or []]
+                           for kind in ("names", "terms", "characters", "address")}
+    return data
+
+
 def clean(data: dict) -> dict:
     data = data if isinstance(data, dict) else {}
     out = empty()
@@ -170,6 +192,16 @@ def clean(data: dict) -> dict:
     out["chapters"] = [_field(url, 300) for url in (data.get("chapters") or []) if _field(url, 300)][-200:]
     out["names"], out["terms"] = out["names"][:MAX_NAMES], out["terms"][:MAX_TERMS]
     out["address"], out["characters"] = out["address"][:MAX_ADDRESS], out["characters"][:MAX_CHARACTERS]
+    locks = data.get("manual_keys")
+    if isinstance(locks, dict):
+        valid_locks = {}
+        for kind in ("names", "terms", "characters", "address"):
+            values = locks.get(kind)
+            if isinstance(values, list):
+                available = {_entry_key(kind, entry) for entry in out[kind]}
+                valid_locks[kind] = sorted({value for value in values if isinstance(value, str) and value in available})
+        if any(valid_locks.values()):
+            out["manual_keys"] = valid_locks
     return out
 
 
@@ -199,14 +231,19 @@ def learn(series: dict, chapter_glossary: dict, characters: list[dict], address:
         ("from", "to", "self", "other"),
     )
     safe_chars = _filter_learned(list(characters or []), ("name", "note"))
-    # Newest chapter data first: clean() keeps the first record per key, so a
-    # correction learned in a later chapter must outrank the stale entry that
-    # chapter one stored, instead of being silently discarded by the dedup.
+    # Human-confirmed entries outrank machine guesses, regardless of chapter age.
+    series = clean(series)
+    locks = series.get("manual_keys") or {}
+    def ordered(kind, learned):
+        previous = series.get(kind) or []
+        confirmed = [entry for entry in previous if _entry_key(kind, entry) in locks.get(kind, ())]
+        return confirmed + learned + previous
     merged = {
-        "names": safe_names + (series.get("names") or []),
-        "terms": safe_terms + (series.get("terms") or []),
-        "address": safe_addr + (series.get("address") or []),
-        "characters": safe_chars + (series.get("characters") or []),
+        "manual_keys": locks,
+        "names": ordered("names", safe_names),
+        "terms": ordered("terms", safe_terms),
+        "address": ordered("address", safe_addr),
+        "characters": ordered("characters", safe_chars),
         "notes": series.get("notes") or ("" if contains_secret_token(str(notes or "")) else notes),
         "chapters": [c for c in (series.get("chapters") or []) if c != url] + ([url] if url else []),
     }
@@ -222,7 +259,8 @@ def to_text(data: dict) -> str:
 
 
 def from_text(text: str, keep: dict) -> dict:
-    data = {**empty(), "notes": keep.get("notes", ""), "chapters": keep.get("chapters", [])}
+    data = {**empty(), "notes": keep.get("notes", ""), "chapters": keep.get("chapters", []),
+            "manual_keys": keep.get("manual_keys", {})}
     for raw in str(text or "").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):

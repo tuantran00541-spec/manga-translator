@@ -343,7 +343,7 @@ def _rect_covers(inside: list[int], covering: list[int], min_share: float) -> bo
     return (ix * iy) / own >= min_share
 
 
-def _join_accounted_for(objects: list[dict], obj: dict) -> str | None:
+def _join_accounted_for(objects: list[dict], obj: dict, page: dict) -> str | None:
     """Verify a joined object's content is actually carried by its join target.
 
     The target merely existing is not proof: the merge that set ``joined_into``
@@ -357,7 +357,9 @@ def _join_accounted_for(objects: list[dict], obj: dict) -> str | None:
     if target is None:
         return "join target is missing"
     if (target is obj or target.get("source_missing") or target.get("overlap_dropped")
-            or target.get("seam_owner") or target.get("joined_into")):
+            or target.get("seam_owner") or target.get("joined_into")
+            or text_object_in_preserve_region(page, target)
+            or _reviewed_disposition({}, [target]) in EDITORIAL_DROP_DISPOSITIONS):
         return "join target is itself inactive"
     refs = source_box_ids(obj)
     if refs and not refs.issubset(source_box_ids(target)):
@@ -398,8 +400,11 @@ def _seam_mirror_accounted_for(pages: list, obj: dict) -> str | None:
             or _reviewed_disposition({}, [owner]) in EDITORIAL_DROP_DISPOSITIONS):
         return "seam mirror owner is itself inactive"
     value = str(owner.get("translation") or "").strip()
-    if not value or value != str(obj.get("translation") or "").strip():
-        return "seam mirror does not carry the current owner translation"
+    mirror_value = str(obj.get("translation") or "").strip()
+    if not value or (mirror_value and value != mirror_value):
+        return "seam mirror conflicts with the current owner translation"
+    # A blank automatic mirror is valid: the global renderer paints its owner
+    # exactly once in source coordinates and distributes the pixels to both slices.
     return None
 
 
@@ -579,7 +584,7 @@ def editorial_preflight(
             if obj.get("joined_into"):
                 # The target existing proves nothing about the joined content:
                 # verify the join actually carried the source boxes and text.
-                unaccounted = _join_accounted_for(objects, obj)
+                unaccounted = _join_accounted_for(objects, obj, page)
                 if unaccounted is None:
                     continue
                 _append_blocker(
