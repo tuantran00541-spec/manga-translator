@@ -1,4 +1,5 @@
 import re
+import time
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from app.render.layout_plan import LayoutPlan
@@ -28,6 +29,12 @@ from app.region_policy import page_preserve_regions
 from app.schemas import RenderRequest
 from app.text_objects import source_box_ids
 from app.translation.vision import PLACEHOLDER_TRANSLATIONS, collapse_repeated_lines
+
+
+# Wall-clock budget for the collision-retry optimization at the bottom of
+# render_text_objects: a first pass that already spent this much time must not
+# trigger up to four additional full-page re-renders of the same objects.
+_RETRY_TIME_BUDGET_S = 12.0
 
 
 def style_get(d: dict, idx: int, default=None):
@@ -344,7 +351,7 @@ def _stats_verdict_fields(stats: dict, frame, attempt: int) -> dict:
     if "sfx_angle" in stats:
         fields.update(sfx_angle=stats["sfx_angle"], sfx_tapered=stats["sfx_tapered"], sfx_font=stats["sfx_font"])
     if "sfx_depth_ratio" in stats:
-        fields["sfx_depth_ratio"] = stats["sfx_depth_ratio"]
+        fields.update(sfx_depth_ratio=stats["sfx_depth_ratio"])
     return fields
 
 
@@ -868,6 +875,7 @@ def render_text_objects(
     local_verdicts = verdicts if verdicts is not None else []
     verdicts = local_verdicts
     verdict_start = len(verdicts)
+    started = time.monotonic()
     rendered_count = 0
     img_w, img_h = image.size
     seen_keys = set()
@@ -1492,7 +1500,10 @@ def render_text_objects(
             raise HTTPException(500, f"Chèn chữ thất bại (vùng {oid})") from e
 
     # Try several priority orders without displacing already rendered objects.
-    if not _priority and 2 <= len(text_objects) <= 40:
+    # The optimization is bounded by a wall-clock budget: a first pass that already
+    # consumed the budget must not trigger up to four more full-page renders.
+    if (not _priority and 2 <= len(text_objects) <= 40
+            and time.monotonic() - started < _RETRY_TIME_BUDGET_S):
         new_verdicts = verdicts[verdict_start:]
         failed = {v["id"] for v in new_verdicts if v.get("guard") == "skipped_collision"}
         regions = {obj["id"]: box_bounds(_render_region_for_text_object(obj)) for obj in text_objects if obj.get("id")}
@@ -1518,6 +1529,8 @@ def render_text_objects(
                     break
             passed = {v["id"] for v in new_verdicts if not v.get("review")}
             for priority in priorities:
+                if time.monotonic() - started > _RETRY_TIME_BUDGET_S:
+                    break
                 alternative = clean.copy()
                 alternate_verdicts = []
                 alternate_count = render_text_objects(
