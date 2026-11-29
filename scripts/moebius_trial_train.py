@@ -264,6 +264,10 @@ def main():
                 if cfg is None:
                     raise RuntimeError(
                         f"no yaml config with model_type={cls.__name__} found")
+                # The yaml does not set sample_size, but the lambda
+                # cross-attention needs n=sample_size (latent 64x64 for a
+                # 512x512 input); without it the lambda module asserts.
+                cfg.setdefault("sample_size", 64)
                 bin_path = next(
                     (os.path.join(unet_dir, fn) for fn in
                      ("diffusion_pytorch_model.bin",
