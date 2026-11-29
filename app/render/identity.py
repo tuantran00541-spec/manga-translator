@@ -11,12 +11,36 @@ from app.render.global_seam import group_indices, group_key
 from app.text_objects import source_box_ids
 
 
-RENDER_IDENTITY_VERSION = "phase45-v13-global-layout"
+RENDER_IDENTITY_VERSION = "phase45-v14-fonts-revision"
 
 
 def file_revision(path: Path) -> tuple[int, int, int]:
     st = path.stat()
     return (int(st.st_size), int(st.st_mtime_ns), int(st.st_ctime_ns))
+
+
+def _font_files_revision() -> list[list[int]]:
+    """Identity of every font file the renderer can select.
+
+    The render payload pinned font ids only: replacing a font file on disk
+    while its catalog id stays the same would keep a cached render looking
+    current even though the lettering bytes changed.
+    """
+    from app.config import DEFAULT_FONT
+    from app.render.font_catalog import load_font_catalog
+
+    revisions: list[list[int]] = []
+    try:
+        paths = [Path(str(DEFAULT_FONT))]
+        paths.extend(record.path for record in load_font_catalog().records)
+    except Exception:
+        return revisions
+    for path in sorted(set(paths)):
+        try:
+            revisions.append(list(file_revision(path)))
+        except OSError:
+            continue
+    return revisions
 
 
 def _normalized_box(box: dict) -> dict:
@@ -176,6 +200,7 @@ def render_input_signature(manifest: dict, page_index: int, *, size_bands=None) 
             {k: int(region.get(k, 0)) for k in ("x1", "y1", "x2", "y2")}
             for region in page_preserve_regions(page) if isinstance(region, dict)
         ],
+        "fonts_revision": _font_files_revision(),
         "content": render_content,
     }
     group = group_indices(pages,page_index)

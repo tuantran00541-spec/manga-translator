@@ -10,7 +10,7 @@ from typing import Any
 
 from app.env_utils import env_choice, env_enabled
 
-OCR_PIPELINE_VERSION = "phase45-v6-edge-recrop"
+OCR_PIPELINE_VERSION = "phase45-v7-weights-revision"
 OCR_CACHE_FIELDS = (
     "ocr_text",
     "ocr_lang",
@@ -79,6 +79,40 @@ def _package_version(package_name: str) -> str:
 
 
 @lru_cache(maxsize=16)
+def _model_weights_revision(*model_names: str) -> tuple:
+    """Identity of the model weight files actually on disk.
+
+    The engine string only pinned the package version, the tier name and the
+    environment flags: replacing a model's weights while keeping the same
+    name and package version left every cached OCR result valid.
+    """
+    home = Path(os.environ.get("USERPROFILE") or os.environ.get("HOME") or str(Path.home()))
+    roots = (home / ".paddlex" / "official_models", home / ".paddleocr")
+    revisions: list[tuple] = []
+    for name in model_names:
+        for root in roots:
+            directory = root / name
+            if not directory.is_dir():
+                continue
+            for child in sorted(directory.iterdir()):
+                if child.is_file():
+                    try:
+                        revisions.append((name, child.name, *file_revision(child)))
+                    except OSError:
+                        continue
+            break
+    return tuple(revisions)
+
+
+def _weights_tag(*model_names: str) -> str:
+    weights = _model_weights_revision(*model_names)
+    if not weights:
+        return "no-local-weights"
+    encoded = json.dumps([list(item) for item in weights]).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()[:12]
+
+
+@lru_cache(maxsize=16)
 def engine_identity(lang: str) -> str:
     normalized = (lang or "").strip().lower()
     tier = os.getenv("MANGA_PPOCRV6_TIER", "small").strip().lower()
@@ -95,17 +129,20 @@ def engine_identity(lang: str) -> str:
         allowed={"all", "centered"},
     )
     if normalized in {"ko", "korean"}:
+        recognition_name = "korean_PP-OCRv5_mobile_rec"
         backend = (
             f"paddleocr:{paddle_version}:ppocrv6-{tier}-det:"
             f"korean-ppocrv5-mobile-rec:{orientation}:target-{target_mode}:"
             "complete-v2:retry-selective"
         )
     else:
+        recognition_name = f"PP-OCRv6_{tier}_rec"
         backend = (
             f"paddleocr:{paddle_version}:ppocrv6-{tier}:"
             f"{orientation}:target-{target_mode}:complete-v2:retry-selective"
         )
-    return f"{OCR_PIPELINE_VERSION}:{backend}"
+    weights = _weights_tag(f"PP-OCRv6_{tier}_det", recognition_name)
+    return f"{OCR_PIPELINE_VERSION}:{backend}:weights-{weights}"
 
 
 def clear_ocr_cache(record: dict) -> None:
@@ -137,6 +174,7 @@ def machine_cache_valid(
         return False
     if cached_file_revision != tuple(original_revision):
         return False
+
     try:
         cached_geometry = tuple(int(value) for value in box.get("ocr_geometry", ()))
     except (TypeError, ValueError):
