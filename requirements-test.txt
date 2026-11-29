@@ -3,6 +3,7 @@
 pytest==8.3.5
 numpy==1.26.4
 Pillow==10.4.0
+regex==2024.11.6
 opencv-contrib-python-headless==4.10.0.84
 onnxruntime==1.21.0
 psutil==6.1.1

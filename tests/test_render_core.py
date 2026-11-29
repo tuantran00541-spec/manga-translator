@@ -89,8 +89,8 @@ def test_floor_is_six_tenths_of_what_the_box_holds():
 
 
 def test_graceful_degradation_draws_at_the_floor_in_the_inscribed_rectangle():
-    rows = ([[(110, 290)] for _ in range(9)] + [[(190, 210)] for _ in range(6)]
-            + [[(110, 290)] for _ in range(9)])
+    rows = ([[(10, 190)] for _ in range(9)] + [[(90, 110)] for _ in range(6)]
+            + [[(10, 190)] for _ in range(9)])
     mask = {"bbox": [100, 100, 300, 300], "cx": 200, "cy": 200,
             "rows": rows, "kind": "bubble"}
     image = Image.new("RGB", (500, 400), "white")

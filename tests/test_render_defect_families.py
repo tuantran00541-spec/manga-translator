@@ -227,7 +227,7 @@ def _ink_bands(base, image):
 
 
 def _render_free_text(image, text):
-    obj = {"id": "t", "translation": text,
+    obj = {"id": "t", "translation": text, "auto_translation": text,
            "region": {"x1": 50, "y1": 100, "x2": 350, "y2": 260},
            "role": "free_text", "container": "free", "font_selection_mode": "auto"}
     req = RenderRequest(chapter_id="c", page_index=0, translations={"t": text})
@@ -251,3 +251,13 @@ def test_single_line_and_differing_lines_stand():
     base = image.copy()
     _render_free_text(image, "NGUYÊN TỐ\nKHÁC")
     assert len(_ink_bands(base, image)) == 2, "differing lines must still letter as two lines"
+
+def test_manual_repeated_lettering_is_not_collapsed():
+    image = Image.new("RGB",(400,400),"white")
+    base = image.copy()
+    text = "NGUYÊN TỐ\nNGUYÊN TỐ"
+    obj = {"id":"t","translation":text,"origin":"manual",
+           "region":{"x1":50,"y1":100,"x2":350,"y2":260},"container":"free"}
+    req = RenderRequest(chapter_id="c",page_index=0,translations={"t":text})
+    render_text_objects(image,req,[obj],{},{"t":"default"},*({} for _ in range(8)))
+    assert len(_ink_bands(base,image)) == 2

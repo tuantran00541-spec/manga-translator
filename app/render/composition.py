@@ -82,7 +82,7 @@ def _interior(frame, mask, ellipse):
     if mask is not None:
         inside.fill(0)
         if mask.get("kind") != "none" and isinstance(mask.get("rows"), list):
-            for top, bottom, intervals in _mask_spans(mask):
+            for top, bottom, intervals in _mask_spans(mask, exact_rows=True):
                 ya, yb = max(0, top-y1), min(h, bottom-y1)
                 if ya >= yb:
                     continue

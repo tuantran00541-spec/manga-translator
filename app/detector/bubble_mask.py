@@ -167,11 +167,11 @@ def _exact_spans(spans, bbox, *, inset=0):
     return rows
 
 
-def _mask_spans(mask: dict) -> list[tuple[int, int, list[tuple[int, int]]]]:
+def _mask_spans(mask: dict, *, exact_rows: bool = False) -> list[tuple[int, int, list[tuple[int, int]]]]:
     x1, y1, x2, y2 = (int(v) for v in mask["bbox"])
     height = max(1, y2 - y1)
     exact = mask.get("pixel_spans")
-    if isinstance(exact, list):
+    if exact_rows and isinstance(exact, list):
         return [(y1 + max(0, int(a)), y1 + min(height, int(b)),
                  [(x1 + max(0, int(p)), x1 + min(x2-x1, int(q))) for p, q in intervals])
                 for a, b, intervals in exact if 0 <= int(a) < int(b) <= height]
@@ -906,7 +906,7 @@ def clip_bubble_mask(mask: dict | None, box: tuple[int, int, int, int]) -> dict 
     if bx2 <= bx1 or by2 <= by1:
         return None
     spans: list[tuple[int, int, list[tuple[int, int]]]] = []
-    for a, b, intervals in _mask_spans(mask):
+    for a, b, intervals in _mask_spans(mask, exact_rows=True):
         top, bottom = max(a, by1), min(b, by2)
         if bottom <= top:
             continue
@@ -950,7 +950,7 @@ def merge_bubble_masks(masks: list[dict | None]) -> dict | None:
         return copy.deepcopy(usable[0])
     spans: list[tuple[int, int, list[tuple[int, int]]]] = []
     for mask in usable:
-        spans.extend(_mask_spans(mask))
+        spans.extend(_mask_spans(mask, exact_rows=True))
     xs = [v for _, _, intervals in spans for p, q in intervals for v in (p, q)]
     ys = [v for a, b, _ in spans for v in (a, b)]
     if not xs or not ys:
