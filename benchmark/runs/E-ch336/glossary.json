@@ -1,0 +1,179 @@
+{
+ "names": [
+  {
+   "source": "Demon God",
+   "target": "Ma Thần",
+   "note": "title/entity; enemy immortal, uses Dark Energy and Void Capt"
+  },
+  {
+   "source": "Time Jet",
+   "target": "Thời Không Cơ",
+   "note": "time-travel vessel/item"
+  },
+  {
+   "source": "Combat Divine",
+   "target": "Chiến Thần",
+   "note": "title/entity; martial figure associated with Mind Fist"
+  },
+  {
+   "source": "Supreme Saber God",
+   "target": "Chí Tôn Đao Thần",
+   "note": "title/entity; saber god/protagonist-side immortal"
+  },
+  {
+   "source": "Time Patrol",
+   "target": "Đội Tuần Tra Thời Gian",
+   "note": "organisation"
+  },
+  {
+   "source": "Void Capture",
+   "target": "Hư Không Bắt Giữ",
+   "note": "Demon God's technique"
+  },
+  {
+   "source": "Mind Fist",
+   "target": "Tâm Quyền",
+   "note": "Combat Divine's technique"
+  },
+  {
+   "source": "Dark Energy",
+   "target": "Hắc Ám Năng Lượng",
+   "note": "Demon God's energy/technique"
+  },
+  {
+   "source": "Demonic Cult",
+   "target": "Ma Giáo",
+   "note": "organisation/sect"
+  }
+ ],
+ "terms": [
+  {
+   "source": "nature realm",
+   "target": "Tự Nhiên Cảnh"
+  },
+  {
+   "source": "realm",
+   "target": "cảnh giới"
+  },
+  {
+   "source": "immortal beings",
+   "target": "bậc bất tử"
+  },
+  {
+   "source": "energy",
+   "target": "năng lượng"
+  },
+  {
+   "source": "engine",
+   "target": "động cơ"
+  },
+  {
+   "source": "coordinates",
+   "target": "tọa độ"
+  },
+  {
+   "source": "emergency hatch",
+   "target": "cửa thoát hiểm"
+  },
+  {
+   "source": "combat suit",
+   "target": "chiến phục"
+  },
+  {
+   "source": "superspeed travel",
+   "target": "du hành siêu tốc"
+  },
+  {
+   "source": "stratosphere",
+   "target": "tầng bình lưu"
+  },
+  {
+   "source": "warning",
+   "target": "cảnh báo"
+  },
+  {
+   "source": "unpermitted entry",
+   "target": "xâm nhập trái phép"
+  },
+  {
+   "source": "access denied",
+   "target": "từ chối truy cập"
+  },
+  {
+   "source": "immortality",
+   "target": "Bất Tử"
+  },
+  {
+   "source": "center control panel",
+   "target": "Bảng Điều Khiển Trung Tâm"
+  },
+  {
+   "source": "main system",
+   "target": "Hệ Thống Chính"
+  },
+  {
+   "source": "control error",
+   "target": "Lỗi Điều Khiển"
+  },
+  {
+   "source": "emergency",
+   "target": "Khẩn Cấp"
+  }
+ ],
+ "address": [
+  {
+   "from": "subordinates (bandaged man / dark-cloaked man / dark-armoure",
+   "to": "liege (white-haired young man)",
+   "self": "thuộc hạ",
+   "other": "chủ thượng"
+  },
+  {
+   "from": "liege (blonde man in black robe)",
+   "to": "small bandaged figure",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "Supreme Saber God/protagonist",
+   "to": "Demon God",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "Demon God",
+   "to": "Supreme Saber God/protagonist",
+   "self": "bổn tọa",
+   "other": "ngươi"
+  },
+  {
+   "from": "pink-haired ally",
+   "to": "Supreme Saber God/protagonist",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "masked woman in red combat suit",
+   "to": "enemies/monsters",
+   "self": "ta",
+   "other": "các ngươi"
+  },
+  {
+   "from": "man in dark coat",
+   "to": "masked woman in red combat suit",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "blond man in a suit",
+   "to": "dark-haired man",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "dark-haired man",
+   "to": "blond man in a suit",
+   "self": "ta",
+   "other": "ngươi"
+  }
+ ]
+}

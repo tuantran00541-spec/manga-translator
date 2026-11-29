@@ -1,0 +1,627 @@
+{
+ "page_numbering": "1-based",
+ "credit_pages": [
+  1
+ ],
+ "credit_rejected": [],
+ "logo_regions": 1,
+ "scan_errors": [],
+ "repainted_regions": 0,
+ "repaint_pages": [],
+ "qc_flagged": 0,
+ "qc_errors": [
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length"
+ ],
+ "translated": 117,
+ "unreadable": 0,
+ "review_flags": 9,
+ "translate_errors": [],
+ "render_errors": [],
+ "editorial_blockers": 5,
+ "blocker_samples": [
+  {
+   "kind": "unaccounted_story_candidate",
+   "page": 5,
+   "reason": "detector story candidate has no live object or reviewed disposition"
+  },
+  {
+   "kind": "unresolved_cleanup_review",
+   "page": 5,
+   "reason": "review-only story text requires explicit cleanup disposition"
+  },
+  {
+   "kind": "unaccounted_story_candidate",
+   "page": 6,
+   "reason": "detector story candidate has no live object or reviewed disposition"
+  },
+  {
+   "kind": "auto_restore_unreviewed",
+   "page": 46,
+   "reason": "automatic raw restoration requires correction or explicit human preservation"
+  },
+  {
+   "kind": "auto_restore_unreviewed",
+   "page": 46,
+   "reason": "automatic raw restoration requires correction or explicit human preservation"
+  }
+ ],
+ "source_lang": "auto",
+ "textless_pages": [],
+ "textless_rejected": [],
+ "kept_regions": 0,
+ "missed_added": 6,
+ "retried_pages": [
+  16,
+  42,
+  46,
+  7,
+  8,
+  10,
+  13,
+  24,
+  31,
+  32,
+  30,
+  33,
+  35,
+  36,
+  37,
+  38,
+  39,
+  40,
+  41,
+  48,
+  45,
+  53
+ ],
+ "restored_regions": 2,
+ "sfx_kept": 28,
+ "review_list": [
+  {
+   "page": 16,
+   "id": "text_d6b2360aa3344889",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 16,
+   "id": "text_7eb66e6eee17460e",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 42,
+   "id": "text_b665d893390b4ce0",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 42,
+   "id": "text_4106b7934944460e",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 46,
+   "id": "text_f2556861a17a46d8",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 46,
+   "id": "text_c10babfe850742e9",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 7,
+   "id": "text_f771a30f0ceb4ac1",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 8,
+   "id": "text_571ff4cf73244dc3",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 13,
+   "id": "text_6b011a47725a499a",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 13,
+   "id": "text_337ec2e7cea24d1e",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 24,
+   "id": "text_5209774144e54f2a",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 31,
+   "id": "text_24d76d1ff0294990",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 31,
+   "id": "text_18872d2f13254be9",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 30,
+   "id": "text_f10fdc73a5f5433d",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 30,
+   "id": "text_70dc2e60a97643ba",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 32,
+   "id": "text_85ab1e761978484b",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 32,
+   "id": "text_1cfa271008814102",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 33,
+   "id": "text_e12b36e8e2c84204",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 33,
+   "id": "text_f9b1498867eb447d",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 36,
+   "id": "text_5c8033ec4f404c74",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 37,
+   "id": "text_42da98162747465d",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 38,
+   "id": "text_f6e54f1053884ad4",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 39,
+   "id": "text_567763e62b3741c6",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 39,
+   "id": "text_788d6c5106f34cbf",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 40,
+   "id": "text_ceadefd624c943c3",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 41,
+   "id": "text_7caea1d086ea43bc",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 48,
+   "id": "text_ef61bf7bce054da7",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 48,
+   "id": "text_0e89ac60aaab42ca",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 45,
+   "id": "text_28a054bafb2749f1",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 53,
+   "id": "text_4e25c3466b9342b4",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 35,
+   "id": "text_b2de812f7f744d88",
+   "reason": "Chưa tìm thấy vị trí chữ có bằng chứng trên ảnh gốc."
+  },
+  {
+   "page": 45,
+   "id": "text_04150741c2e74ca0",
+   "reason": "Chưa tìm thấy vị trí chữ có bằng chứng trên ảnh gốc."
+  },
+  {
+   "page": 51,
+   "id": "text_2a81abf0f6364d0c",
+   "reason": "Chưa tìm thấy vị trí chữ có bằng chứng trên ảnh gốc."
+  }
+ ],
+ "unboxed_pages": [
+  16,
+  42,
+  46
+ ],
+ "repaint_retried": 0,
+ "residue_left": [],
+ "art_kept": 12,
+ "skip_kept": [],
+ "skip_unjudged": [],
+ "skip_vetoed": [],
+ "judge": {
+  "available": true,
+  "provider": "api.minirouter.sh",
+  "reason": null,
+  "single_judge_skips": [],
+  "single_judge_candidates": []
+ },
+ "single_judge_skips": [],
+ "polish": {
+  "judged": 0,
+  "flagged": 0,
+  "rewritten": 0,
+  "still_flagged": 0,
+  "gate_dropped": 0,
+  "errors": [],
+  "samples": []
+ },
+ "single_judge_candidates": [],
+ "glossary_text_slices": 58,
+ "glossary_image_slices": 0,
+ "glossary": {
+  "names": [
+   {
+    "source": "Demon God",
+    "target": "Ma Thần",
+    "note": "title/entity; enemy immortal, uses Dark Energy and Void Capt"
+   },
+   {
+    "source": "Time Jet",
+    "target": "Thời Không Cơ",
+    "note": "time-travel vessel/item"
+   },
+   {
+    "source": "Combat Divine",
+    "target": "Chiến Thần",
+    "note": "title/entity; martial figure associated with Mind Fist"
+   },
+   {
+    "source": "Supreme Saber God",
+    "target": "Chí Tôn Đao Thần",
+    "note": "title/entity; saber god/protagonist-side immortal"
+   },
+   {
+    "source": "Time Patrol",
+    "target": "Đội Tuần Tra Thời Gian",
+    "note": "organisation"
+   },
+   {
+    "source": "Void Capture",
+    "target": "Hư Không Bắt Giữ",
+    "note": "Demon God's technique"
+   },
+   {
+    "source": "Mind Fist",
+    "target": "Tâm Quyền",
+    "note": "Combat Divine's technique"
+   },
+   {
+    "source": "Dark Energy",
+    "target": "Hắc Ám Năng Lượng",
+    "note": "Demon God's energy/technique"
+   },
+   {
+    "source": "Demonic Cult",
+    "target": "Ma Giáo",
+    "note": "organisation/sect"
+   }
+  ],
+  "terms": [
+   {
+    "source": "nature realm",
+    "target": "Tự Nhiên Cảnh"
+   },
+   {
+    "source": "realm",
+    "target": "cảnh giới"
+   },
+   {
+    "source": "immortal beings",
+    "target": "bậc bất tử"
+   },
+   {
+    "source": "energy",
+    "target": "năng lượng"
+   },
+   {
+    "source": "engine",
+    "target": "động cơ"
+   },
+   {
+    "source": "coordinates",
+    "target": "tọa độ"
+   },
+   {
+    "source": "emergency hatch",
+    "target": "cửa thoát hiểm"
+   },
+   {
+    "source": "combat suit",
+    "target": "chiến phục"
+   },
+   {
+    "source": "superspeed travel",
+    "target": "du hành siêu tốc"
+   },
+   {
+    "source": "stratosphere",
+    "target": "tầng bình lưu"
+   },
+   {
+    "source": "warning",
+    "target": "cảnh báo"
+   },
+   {
+    "source": "unpermitted entry",
+    "target": "xâm nhập trái phép"
+   },
+   {
+    "source": "access denied",
+    "target": "từ chối truy cập"
+   },
+   {
+    "source": "immortality",
+    "target": "Bất Tử"
+   },
+   {
+    "source": "center control panel",
+    "target": "Bảng Điều Khiển Trung Tâm"
+   },
+   {
+    "source": "main system",
+    "target": "Hệ Thống Chính"
+   },
+   {
+    "source": "control error",
+    "target": "Lỗi Điều Khiển"
+   },
+   {
+    "source": "emergency",
+    "target": "Khẩn Cấp"
+   }
+  ],
+  "address": [
+   {
+    "from": "subordinates (bandaged man / dark-cloaked man / dark-armoure",
+    "to": "liege (white-haired young man)",
+    "self": "thuộc hạ",
+    "other": "chủ thượng"
+   },
+   {
+    "from": "liege (blonde man in black robe)",
+    "to": "small bandaged figure",
+    "self": "ta",
+    "other": "ngươi"
+   },
+   {
+    "from": "Supreme Saber God/protagonist",
+    "to": "Demon God",
+    "self": "ta",
+    "other": "ngươi"
+   },
+   {
+    "from": "Demon God",
+    "to": "Supreme Saber God/protagonist",
+    "self": "bổn tọa",
+    "other": "ngươi"
+   },
+   {
+    "from": "pink-haired ally",
+    "to": "Supreme Saber God/protagonist",
+    "self": "ta",
+    "other": "ngươi"
+   },
+   {
+    "from": "masked woman in red combat suit",
+    "to": "enemies/monsters",
+    "self": "ta",
+    "other": "các ngươi"
+   },
+   {
+    "from": "man in dark coat",
+    "to": "masked woman in red combat suit",
+    "self": "ta",
+    "other": "ngươi"
+   },
+   {
+    "from": "blond man in a suit",
+    "to": "dark-haired man",
+    "self": "ta",
+    "other": "ngươi"
+   },
+   {
+    "from": "dark-haired man",
+    "to": "blond man in a suit",
+    "self": "ta",
+    "other": "ngươi"
+   }
+  ]
+ },
+ "review_sheets": 6,
+ "review_crops": 74,
+ "setting": "murim",
+ "series": {
+  "key": "asurascans-com-nano-machine",
+  "names": 17,
+  "terms": 4,
+  "address": 21,
+  "characters": 28,
+  "chapters": 1
+ },
+ "lines_joined": 0,
+ "overlaps_dropped": 0,
+ "seam_copies": 0,
+ "characters": [
+  {
+   "name": "helmeted character",
+   "note": "listener, wears dark mask/helmet"
+  },
+  {
+   "name": "Nhân vật tóc trắng",
+   "note": "rival, white hair, shocked adversary"
+  },
+  {
+   "name": "kiếm sĩ tóc đen dài",
+   "note": "speaker, long black hair, confident, speaks in murim register"
+  },
+  {
+   "name": "đối thủ cánh tay lớn",
+   "note": "right figure, large dark arm/fist, imposing opponent"
+  },
+  {
+   "name": "nhân vật bị tấn công",
+   "note": "victim, panicked, facing the darkness slash"
+  },
+  {
+   "name": "Chủ nhân bước đi",
+   "note": "murim rival who owns the footwork, self ta / other ngươi"
+  },
+  {
+   "name": "Đối thủ",
+   "note": "rival commenting on attitude, self ta / other ngươi"
+  },
+  {
+   "name": "Nhân vật mặc áo đen",
+   "note": "rival, dark outfit with hat/headband, observes and questions"
+  },
+  {
+   "name": "Nhân vật tóc vàng",
+   "note": "rival, blonde hair, mocking, demonstrates sword forms"
+  },
+  {
+   "name": "nhân vật tóc dựng ngược",
+   "note": "speaker, angry, shouting in murim register"
+  },
+  {
+   "name": "Nhân vật giận dữ",
+   "note": "rival, angry face close-up, orders the Supreme Saber God to vanish"
+  },
+  {
+   "name": "Nhân vật tóc đen",
+   "note": "speaker, intense expression, speaking to an unseen listener"
+  },
+  {
+   "name": "Nhân vật cười khẽ",
+   "note": "speaker of box 3, smirking"
+  },
+  {
+   "name": "Thần Đao Tối Cao",
+   "note": "speaker declaring identity"
+  },
+  {
+   "name": "Tối Cao Đao Thần",
+   "note": "Supreme Saber God, long black hair, defiant, chooses his own death"
+  },
+  {
+   "name": "character in bottom right",
+   "note": "speaker reacting to the Demon God, addresses him as master"
+  },
+  {
+   "name": "Nhân vật tự nhủ",
+   "note": "same viewpoint character reacting internally"
+  },
+  {
+   "name": "Người nói",
+   "note": "speaker of both lines, likely the one using ice"
+  },
+  {
+   "name": "Nano",
+   "note": "ship AI/system reporting status"
+  },
+  {
+   "name": "Nhân vật tóc đen dài",
+   "note": "speaker, long black hair, visible in panel"
+  },
+  {
+   "name": "long-haired armored character",
+   "note": "speaker reaching toward panel, confident"
+  },
+  {
+   "name": "Phụ nữ tóc đen",
+   "note": "speaker, young woman with dark hair, looking up at man"
+  },
+  {
+   "name": "nhân vật áo xanh",
+   "note": "speaker, defensive, wearing blue robes"
+  },
+  {
+   "name": "nhân vật đứng trái",
+   "note": "speaker, teasing, standing with arms out"
+  },
+  {
+   "name": "Nam người cười",
+   "note": "the 'him', older man smiling down from above"
+  },
+  {
+   "name": "Người đối diện",
+   "note": "listener/speaker off-panel"
+  },
+  {
+   "name": "Nhân vật cười",
+   "note": "speaker, nam nhân cười rộn rã với khăn đeci,ối bối võ lâm"
+  },
+  {
+   "name": "người áo đen",
+   "note": "người chỉ lộ phần lưng và vai áo đen, hỏi Mun Gyu có gì không"
+  },
+  {
+   "name": "Người băng bó",
+   "note": "thuộc hạ, mặt quấn băng, đang gọi chủ thượng"
+  },
+  {
+   "name": "nhân vật áo choàng đen",
+   "note": "nhân vật mặc áo choàng tối, đang ngước nhìn kinh ngạc"
+  },
+  {
+   "name": "Chủ thượng",
+   "note": "nam nhân tóc trắng buộc cao, hắc bào, lao xuống truy lùng Ma Thần; tự xưng ta, gọi Ma Thần là ngươi"
+  },
+  {
+   "name": "Nhân vật tóc hồng",
+   "note": "đồng minh tóc hồng, mặc chiến phục đỏ có giáp vai, đang giữ cửa thoát hiểm cho đồng đội"
+  },
+  {
+   "name": "Nhân vật tóc sáng màu áo đen",
+   "note": "nam nhân tóc sáng buộc búi, mặc hắc bào cổ chữ V, thắt lưng lớn, đang toát mồ hôi, kinh ngạc nhìn bảng điều khiển"
+  }
+ ],
+ "address": [
+  {
+   "from": "Chủ thượng",
+   "to": "Ma Thần",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "Tối Cao Đao Thần",
+   "to": "blond man in a suit",
+   "self": "ta",
+   "other": "ngươi"
+  }
+ ],
+ "blanks_settled": 0,
+ "render_layout_blockers": 3,
+ "series_memory_deferred": "Chưa học bộ nhớ truyện: 5 blocker editorial và 3 lỗi layout chưa được giải quyết.",
+ "manifest": "data/processed/254b9aa6/manifest.json"
+}

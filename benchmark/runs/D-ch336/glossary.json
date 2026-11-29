@@ -1,0 +1,203 @@
+{
+ "names": [
+  {
+   "source": "Demon God",
+   "target": "Ma Thần",
+   "note": "main antagonist; divine title"
+  },
+  {
+   "source": "Time Jet",
+   "target": "Thời Không Cơ",
+   "note": "time-space vehicle"
+  },
+  {
+   "source": "Combat Divine",
+   "target": "Chiến Thần",
+   "note": "legendary martial title"
+  },
+  {
+   "source": "Supreme Saber God",
+   "target": "Chí Tôn Đao Thần",
+   "note": "protagonist/title; saber=đao"
+  },
+  {
+   "source": "Demonic Cult",
+   "target": "Ma Giáo",
+   "note": "organization"
+  },
+  {
+   "source": "Time Patrol",
+   "target": "Đội Tuần Tra Thời Gian",
+   "note": "organization"
+  },
+  {
+   "source": "Nature Realm",
+   "target": "Tự Nhiên Cảnh",
+   "note": "cultivation realm"
+  },
+  {
+   "source": "Mind Fist",
+   "target": "Tâm Quyền",
+   "note": "technique of Combat Divine"
+  },
+  {
+   "source": "Dark Energy",
+   "target": "Hắc Ám Năng Lượng",
+   "note": "energy/technique of Demon God"
+  },
+  {
+   "source": "Void Capture",
+   "target": "Hư Không Bắt Giữ",
+   "note": "technique"
+  },
+  {
+   "source": "one-eyed friend",
+   "target": "người bạn một mắt",
+   "note": "descriptor for an ally of the dark-haired man; not a proper "
+  }
+ ],
+ "terms": [
+  {
+   "source": "sword",
+   "target": "kiếm"
+  },
+  {
+   "source": "saber",
+   "target": "đao"
+  },
+  {
+   "source": "realm",
+   "target": "cảnh giới"
+  },
+  {
+   "source": "immortal being",
+   "target": "tiên nhân"
+  },
+  {
+   "source": "energy",
+   "target": "năng lượng"
+  },
+  {
+   "source": "output",
+   "target": "công suất"
+  },
+  {
+   "source": "coordinates",
+   "target": "tọa độ"
+  },
+  {
+   "source": "engine",
+   "target": "động cơ"
+  },
+  {
+   "source": "emergency hatch",
+   "target": "cửa khẩn cấp"
+  },
+  {
+   "source": "warning",
+   "target": "cảnh báo"
+  },
+  {
+   "source": "unpermitted entry",
+   "target": "xâm nhập trái phép"
+  },
+  {
+   "source": "access denied",
+   "target": "truy cập bị từ chối"
+  },
+  {
+   "source": "time travel",
+   "target": "du hành thời gian"
+  },
+  {
+   "source": "superspeed travel",
+   "target": "du hành siêu tốc"
+  },
+  {
+   "source": "stratosphere",
+   "target": "tầng bình lưu"
+  },
+  {
+   "source": "my liege",
+   "target": "chủ thượng"
+  },
+  {
+   "source": "final chapter",
+   "target": "Chương cuối"
+  },
+  {
+   "source": "day of the future",
+   "target": "Ngày của Tương Lai"
+  },
+  {
+   "source": "system alert",
+   "target": "Cảnh báo hệ thống"
+  },
+  {
+   "source": "center control panel",
+   "target": "bảng điều khiển trung tâm"
+  },
+  {
+   "source": "main system control",
+   "target": "hệ thống điều khiển chính"
+  },
+  {
+   "source": "control error",
+   "target": "lỗi điều khiển"
+  },
+  {
+   "source": "immortality",
+   "target": "bất tử"
+  }
+ ],
+ "address": [
+  {
+   "from": "subordinates (scarred man, young woman, black-robed bandaged",
+   "to": "liege / white-haired man in black",
+   "self": "thuộc hạ",
+   "other": "chủ thượng"
+  },
+  {
+   "from": "Supreme Saber God",
+   "to": "subordinates",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "Demon God",
+   "to": "Supreme Saber God",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "Supreme Saber God",
+   "to": "Demon God",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "blond man in black suit with topknot and blindfold",
+   "to": "dark-haired man",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "dark-haired man",
+   "to": "blond man in black suit with topknot and blindfold",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "monstrous face",
+   "to": "dark-haired man in armour",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "man in suit with red eye",
+   "to": "unseen speaker",
+   "self": "tao",
+   "other": "mày"
+  }
+ ]
+}

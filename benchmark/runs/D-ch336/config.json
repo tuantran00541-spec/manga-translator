@@ -1,0 +1,20 @@
+{
+ "config": "D",
+ "label": "C + adaptive output budget",
+ "env": {
+  "MANGA_TRANSLATION_ADAPTIVE_BUDGET": "1",
+  "MANGA_TRANSLATION_LEGACY_PROMPT": "0",
+  "MANGA_TRANSLATION_NO_RETRIEVAL": "0",
+  "MANGA_TRANSLATION_STABLE_PREFIX": "0"
+ },
+ "chapter": "336",
+ "chapter_url": "https://asurascans.com/comics/nano-machine-7ba78ec7/chapter/336",
+ "series_key": "asurascans-com-nano-machine",
+ "model": "deepseek/deepseek-v4.1-flash-1017",
+ "translate_provider": "minirouter",
+ "translate_model": "deepseek/deepseek-v4.1-flash-1017",
+ "budget_usd": 0.5,
+ "raw_pages": 16,
+ "job_id": "01ab7a06142b49bcb5b02fdb3b06cfa6",
+ "chapter_id": "be0d8b73"
+}
