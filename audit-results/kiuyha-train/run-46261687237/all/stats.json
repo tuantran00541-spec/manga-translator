@@ -1,0 +1,22 @@
+{
+ "miss_hunt_added": 192,
+ "miss_hunt_replaced": 0,
+ "overlay_tiles": 116,
+ "overlay_boxes": 192,
+ "overlay_boxes_by_type": {
+  "other": 98,
+  "single": 5,
+  "glow": 11,
+  "sfx": 68,
+  "small": 5,
+  "dialogue": 3,
+  "narration": 2
+ },
+ "overlay_copies_total": 280,
+ "train": 10999,
+ "realval": 190,
+ "synth": 190,
+ "webval": 300,
+ "art": 300,
+ "train_hard_added": 4256
+}
