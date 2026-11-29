@@ -271,6 +271,7 @@ def main():
                     break
                 except Exception as e:
                     last_err = traceback.format_exc()
+                    phase3.setdefault("unet_class_errors", {})[cls_name] = str(e)[:300]
                     log(f"  {cls_name} failed: {e}")
             if unet is None:
                 phase3["unet_load_error"] = (last_err or "no UNet class candidate worked")[-2000:]
