@@ -53,7 +53,11 @@ jobs:
           retention-days: 7
 
   tune:
-    # Ungated 2026-11-29: DATA_RUN pinned to the miss-hunt data build 46258666933.
+    # GATED 2026-11-29 (user decision 22:03): do NOT run the retrain until the
+    # stage-3 re-audit verdict is delivered and the user orders it. Ungate then.
+    # time=5.0 (was 1.5): measured ~1.51h/epoch on CPU, so 5.0h ≈ 3 full epochs;
+    # job cap is 345 min (5.75h): ~5.0h train + ~0.5h setup/fetch/export/eval fits.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 345
     strategy:
@@ -87,7 +91,7 @@ jobs:
           freeze=0
           [ "${{ matrix.arm }}" = frozen ] && freeze=10
           yolo detect train model=yolo26n.pt data=kiuyha-data/data.yaml imgsz=1024 batch=8 workers=3 device=cpu \
-            time=1.5 epochs=12 patience=100 freeze=$freeze optimizer=AdamW lr0=0.0005 cos_lr=True \
+            time=5.0 epochs=12 patience=100 freeze=$freeze optimizer=AdamW lr0=0.0005 cos_lr=True \
             degrees=5 fliplr=0.0 plots=False project=$PWD/runs name=tune exist_ok=True 2>&1 | grep -v "it/s\]\|s/it\]" | tee train.log
       - name: Keep the weights
         if: always()

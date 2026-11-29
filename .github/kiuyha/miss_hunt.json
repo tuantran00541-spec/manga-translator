@@ -1956,58 +1956,522 @@
     "type": "other",
     "note": "'Read at' end-card line"
    }
+  ],
+  "shadow-slave-05c7df14-chapter-1-026-2400": [
+   {
+    "x1": 121,
+    "y1": 861,
+    "x2": 526,
+    "y2": 1216,
+    "type": "sfx",
+    "note": "STAGGER SFX, lower instance; upper instance has a 0.4 box"
+   }
+  ],
+  "shadow-slave-05c7df14-chapter-1-079-0": [
+   {
+    "x1": 1185,
+    "y1": 1194,
+    "x2": 1393,
+    "y2": 1292,
+    "type": "dialogue",
+    "note": "TRY \u2014 word protruding past 0.4 box on 'LISTEN CAREFULLY AND TO HANG ON.' bubble; 75% of word outside 0.4 box"
+   }
+  ],
+  "shadow-slave-05c7df14-chapter-1-079-1200": [
+   {
+    "x1": 1186,
+    "y1": 0,
+    "x2": 1393,
+    "y2": 92,
+    "type": "dialogue",
+    "note": "TRY \u2014 same word as 079-0 tile, re-appears in overlap; 62% outside 0.4 box"
+   }
+  ],
+  "shadow-slave-05c7df14-chapter-1-092-0": [
+   {
+    "x1": 1169,
+    "y1": 678,
+    "x2": 1382,
+    "y2": 766,
+    "type": "dialogue",
+    "note": "WILL \u2014 word protruding past 0.4 box on 'WHAT YOU DO DURING THE TRIAL...' bubble; 95% outside 0.4 box"
+   }
+  ],
+  "shadow-slave-05c7df14-chapter-2-032-0": [
+   {
+    "x1": 95,
+    "y1": 800,
+    "x2": 1565,
+    "y2": 1490,
+    "type": "other",
+    "note": "SHADOW SLAVE title logo; cands 0/1/4/5/7 are its letters, cands 3/6 are decorative runes inside L/V; same logo as ch1 title page (first hunt ky000 105)"
+   }
+  ],
+  "solo-swordmaster-3ec3b16f-chapter-1-102-0": [
+   {
+    "x1": 110,
+    "y1": 780,
+    "x2": 280,
+    "y2": 900,
+    "type": "sfx",
+    "note": "tops of dark-red Korean SFX, ~120px visible at tile bottom; full SFX in tile -675"
+   }
+  ],
+  "solo-swordmaster-3ec3b16f-chapter-1-102-675": [
+   {
+    "x1": 30,
+    "y1": 100,
+    "x2": 340,
+    "y2": 660,
+    "type": "sfx",
+    "note": "dark-red Korean SFX; cand 0 is its right stroke"
+   }
+  ],
+  "solo-swordmaster-3ec3b16f-chapter-1-102-1350": [
+   {
+    "x1": 540,
+    "y1": 690,
+    "x2": 780,
+    "y2": 900,
+    "type": "sfx",
+    "note": "top portion of large black/red SFX, ~210px visible; full SFX in tile -2025"
+   }
+  ],
+  "solo-swordmaster-3ec3b16f-chapter-1-102-2025": [
+   {
+    "x1": 460,
+    "y1": 0,
+    "x2": 790,
+    "y2": 600,
+    "type": "sfx",
+    "note": "large black/red SFX; cands 0-6 are its strokes and tail"
+   }
+  ],
+  "solo-swordmaster-3ec3b16f-chapter-1-119-1350": [
+   {
+    "x1": 497,
+    "y1": 434,
+    "x2": 793,
+    "y2": 729,
+    "type": "sfx",
+    "note": "Korean SFX \ubc8c\ub5a1 (bolting upright)"
+   }
+  ],
+  "solo-swordmaster-3ec3b16f-chapter-2-027-0": [
+   {
+    "x1": 399,
+    "y1": 566,
+    "x2": 797,
+    "y2": 798,
+    "type": "sfx",
+    "note": "blue Korean SFX \uc9c0\ub048; bottom portions of both chars in tile -675"
+   }
+  ],
+  "solo-swordmaster-3ec3b16f-chapter-2-027-675": [
+   {
+    "x1": 427,
+    "y1": 0,
+    "x2": 576,
+    "y2": 111,
+    "type": "sfx",
+    "note": "bottom portion of \uc9c0\ub048 char 1 from tile -0, re-appears in overlap"
+   },
+   {
+    "x1": 595,
+    "y1": 0,
+    "x2": 801,
+    "y2": 124,
+    "type": "sfx",
+    "note": "bottom portion of \uc9c0\ub048 char 2 from tile -0, re-appears in overlap"
+   },
+   {
+    "x1": 529,
+    "y1": 808,
+    "x2": 892,
+    "y2": 900,
+    "type": "dialogue",
+    "note": "Ngh! grunt, tops ~92px visible at tile bottom; full text covered by 0.4 box in tile -1350"
+   }
+  ],
+  "solo-swordmaster-3ec3b16f-chapter-2-081-0": [
+   {
+    "x1": 538,
+    "y1": 29,
+    "x2": 726,
+    "y2": 210,
+    "type": "glow",
+    "note": "glowing red Korean SFX \uc2a4\ub989 (sword unsheathing)"
+   }
+  ],
+  "solo-swordmaster-3ec3b16f-chapter-2-095-1350": [
+   {
+    "x1": 390,
+    "y1": 419,
+    "x2": 611,
+    "y2": 652,
+    "type": "sfx",
+    "note": "Korean SFX \ud0c0\ub2e4\ub2e4 char 1 \ud0c0"
+   },
+   {
+    "x1": 455,
+    "y1": 625,
+    "x2": 677,
+    "y2": 900,
+    "type": "sfx",
+    "note": "char 2 \ub2e4, bottom clipped by tile edge; bottom portion in tile -2025 cand 0"
+   }
+  ],
+  "solo-swordmaster-3ec3b16f-chapter-2-095-2025": [
+   {
+    "x1": 455,
+    "y1": 0,
+    "x2": 678,
+    "y2": 228,
+    "type": "sfx",
+    "note": "bottom portion of char 2 \ub2e4 from tile -1350, re-appears in overlap"
+   },
+   {
+    "x1": 507,
+    "y1": 198,
+    "x2": 788,
+    "y2": 496,
+    "type": "sfx",
+    "note": "char 3 \ub2e4"
+   }
+  ],
+  "the-academy-s-weapon-replicator-05c7df14-chapter-2-048-0": [
+   {
+    "x1": 71,
+    "y1": 600,
+    "x2": 276,
+    "y2": 831,
+    "type": "sfx",
+    "note": "Korean SFX \uc6b0\ub69d.. (standing stiffly)"
+   }
+  ],
+  "the-academy-s-weapon-replicator-05c7df14-chapter-2-048-675": [
+   {
+    "x1": 71,
+    "y1": 0,
+    "x2": 276,
+    "y2": 156,
+    "type": "sfx",
+    "note": "lower portion of \uc6b0\ub69d.. SFX from tile 048-0, re-appears in overlap"
+   },
+   {
+    "x1": 425,
+    "y1": 196,
+    "x2": 676,
+    "y2": 571,
+    "type": "sfx",
+    "note": "Korean SFX \ub300\ubc15 (awesome/jackpot)"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-1-031-0": [
+   {
+    "x1": 60,
+    "y1": 240,
+    "x2": 420,
+    "y2": 755,
+    "type": "sfx",
+    "note": "glowing Korean SFX (2 chars); cands 0-14 are its strokes; bottom tip continues in tile -675 cand 0"
+   },
+   {
+    "x1": 603,
+    "y1": 557,
+    "x2": 900,
+    "y2": 616,
+    "type": "other",
+    "note": "ASURASCANS.COM watermark"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-1-031-675": [
+   {
+    "x1": 265,
+    "y1": 0,
+    "x2": 325,
+    "y2": 70,
+    "type": "sfx",
+    "note": "bottom tip of the glowing Korean SFX from tile -0, ~70px visible"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-1-031-1350": [
+   {
+    "x1": 296,
+    "y1": 0,
+    "x2": 605,
+    "y2": 69,
+    "type": "narration",
+    "note": "bottoms of BATTLE! (~69px) from 'OF WHAT AWAITS AT THE END OF THIS BATTLE!'; full text is a 0.4 box in tile -675"
+   },
+   {
+    "x1": 278,
+    "y1": 461,
+    "x2": 460,
+    "y2": 715,
+    "type": "sfx",
+    "note": "blue Korean SFX character"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-1-031-2025": [
+   {
+    "x1": 447,
+    "y1": 308,
+    "x2": 586,
+    "y2": 407,
+    "type": "sfx",
+    "note": "blue Korean SFX character, upper instance"
+   },
+   {
+    "x1": 383,
+    "y1": 773,
+    "x2": 585,
+    "y2": 900,
+    "type": "sfx",
+    "note": "blue Korean SFX character, lower instance, bottom clipped by tile edge"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-1-031-2700": [
+   {
+    "x1": 374,
+    "y1": 98,
+    "x2": 554,
+    "y2": 325,
+    "type": "sfx",
+    "note": "blue Korean SFX character, upper instance re-appears in overlap"
+   },
+   {
+    "x1": 270,
+    "y1": 690,
+    "x2": 470,
+    "y2": 900,
+    "type": "sfx",
+    "note": "blue Korean SFX character, lower instance, bottom clipped by tile edge; continues in tile -3375"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-1-031-3375": [
+   {
+    "x1": 255,
+    "y1": 0,
+    "x2": 420,
+    "y2": 230,
+    "type": "sfx",
+    "note": "bottom portion of the lower blue SFX char from tile -2700, re-appears in overlap"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-1-095-1350": [
+   {
+    "x1": 420,
+    "y1": 540,
+    "x2": 660,
+    "y2": 900,
+    "type": "sfx",
+    "note": "first char of orange 2-char SFX, visible portion; top part continues in tile -2025"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-1-095-2025": [
+   {
+    "x1": 392,
+    "y1": 0,
+    "x2": 600,
+    "y2": 195,
+    "type": "sfx",
+    "note": "top portion of orange SFX char 1 from tile -1350, re-appears in overlap"
+   },
+   {
+    "x1": 569,
+    "y1": 199,
+    "x2": 777,
+    "y2": 411,
+    "type": "sfx",
+    "note": "second char of orange 2-char SFX"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-1-110-1350": [
+   {
+    "x1": 677,
+    "y1": 416,
+    "x2": 786,
+    "y2": 531,
+    "type": "sfx",
+    "note": "Korean SFX \ud0c1 (tap/snap)"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-1-110-2025": [
+   {
+    "x1": 53,
+    "y1": 204,
+    "x2": 165,
+    "y2": 315,
+    "type": "sfx",
+    "note": "Korean SFX \ud0c1 (tap/snap), second instance; cf. tile -1350"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-2-077-675": [
+   {
+    "x1": 450,
+    "y1": 655,
+    "x2": 685,
+    "y2": 900,
+    "type": "sfx",
+    "note": "gold Korean SFX, top portion; lower portion in tile -1350 cands 3/4"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-2-077-1350": [
+   {
+    "x1": 455,
+    "y1": 0,
+    "x2": 680,
+    "y2": 230,
+    "type": "sfx",
+    "note": "bottom portion of gold Korean SFX from tile -675, re-appears in overlap"
+   },
+   {
+    "x1": 411,
+    "y1": 588,
+    "x2": 671,
+    "y2": 889,
+    "type": "sfx",
+    "note": "brown Korean SFX with white outline; bottom portion in tile -2025 cand 1"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-2-077-2025": [
+   {
+    "x1": 411,
+    "y1": 0,
+    "x2": 671,
+    "y2": 214,
+    "type": "sfx",
+    "note": "bottom portion of brown SFX from tile -1350, re-appears in overlap"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-254-016-1350": [
+   {
+    "x1": 284,
+    "y1": 681,
+    "x2": 631,
+    "y2": 818,
+    "type": "dialogue",
+    "note": "PROVE \u2014 first word of 'PROVE MYSELF.' bubble, no 0.4 box"
+   },
+   {
+    "x1": 265,
+    "y1": 814,
+    "x2": 643,
+    "y2": 900,
+    "type": "dialogue",
+    "note": "MYSELF, top ~86px visible, bottom clipped by tile edge; full word in tile -2025 cand 0"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-254-016-2025": [
+   {
+    "x1": 283,
+    "y1": 8,
+    "x2": 629,
+    "y2": 143,
+    "type": "dialogue",
+    "note": "PROVE re-appears in overlap; full word in tile -1350 cand 1"
+   },
+   {
+    "x1": 257,
+    "y1": 139,
+    "x2": 642,
+    "y2": 289,
+    "type": "dialogue",
+    "note": "MYSELF. full word; top portion in tile -1350 cand 0"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-255-057-0": [
+   {
+    "x1": 547,
+    "y1": 140,
+    "x2": 876,
+    "y2": 542,
+    "type": "sfx",
+    "note": "Korean SFX \ub07c\uc774\uc775 (creak/squeak), diagonal"
+   }
   ]
  },
  "stats": {
   "pages_hunted": {
    "ky000": [
     0,
+    26,
     53,
+    79,
+    92,
     105
    ],
    "ky001": [
     0,
+    32,
     65,
+    97,
+    113,
     129
    ],
    "ky002": [
     0,
+    34,
     68,
+    102,
+    119,
     136
    ],
    "ky003": [
     0,
+    27,
     54,
+    81,
+    95,
     108
    ],
    "ky004": [
     0,
+    19,
     39,
+    58,
+    68,
     77
    ],
    "ky005": [
     0,
+    16,
     32,
+    48,
+    56,
     63
    ],
    "ky006": [
     0,
+    31,
     63,
+    95,
+    110,
     126
    ],
    "ky007": [
     0,
+    22,
     44,
+    66,
+    77,
     88
    ],
    "ky008": [
     0,
+    16,
     33,
+    50,
+    58,
     66
    ],
    "ky009": [
     0,
+    16,
     33,
+    49,
+    57,
     65
    ],
    "ky010": [
@@ -2060,17 +2524,17 @@
     46
    ]
   },
-  "tiles_hunted": 278,
-  "candidates": 757,
-  "added": 214,
+  "tiles_hunted": 404,
+  "candidates": 1053,
+  "added": 260,
   "added_by_type": {
-   "other": 119,
+   "narration": 3,
+   "glow": 12,
    "single": 5,
-   "glow": 11,
-   "sfx": 68,
-   "small": 5,
-   "dialogue": 4,
-   "narration": 2
+   "sfx": 102,
+   "other": 121,
+   "dialogue": 12,
+   "small": 5
   },
   "uncertain": 0
  }
