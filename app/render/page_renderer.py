@@ -1,6 +1,7 @@
 import re
 from collections import defaultdict, deque
 from dataclasses import dataclass
+from app.render.layout_plan import LayoutPlan
 from pathlib import Path
 from statistics import median
 
@@ -136,6 +137,7 @@ class InkPatch:
     box: tuple[int, int, int, int] | None
     pixels: Image.Image | None
     changed: np.ndarray | None
+    plan: LayoutPlan | None = None
 
     @classmethod
     def capture(cls, base, candidate, stats):
@@ -145,7 +147,7 @@ class InkPatch:
         x1, y1, x2, y2 = box
         local = mask[y1:y2, x1:x2].copy()
         local.setflags(write=False)
-        return cls(box, candidate.crop(box), local)
+        return cls(box, candidate.crop(box), local, stats.get("layout_plan"))
 
     def materialize(self, base):
         mask = np.zeros((base.height, base.width), dtype=bool)
@@ -154,7 +156,10 @@ class InkPatch:
         x1, y1, x2, y2 = self.box
         mask[y1:y2, x1:x2] = self.changed
         candidate = base.copy()
-        candidate.paste(self.pixels, self.box, Image.fromarray(self.changed))
+        if self.plan is not None:
+            self.plan.paint(candidate)
+        else:
+            candidate.paste(self.pixels, self.box, Image.fromarray(self.changed))
         return candidate, mask, self.box
 
 
@@ -593,6 +598,8 @@ def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, i
     canvas = render_text_in_box(canvas, text, (x1, box[1] + top, x2, box[3] + top), **padded_style)
     stats = style.get("stats")
     if isinstance(stats, dict):
+        if stats.get("layout_plan") is not None:
+            stats["layout_plan"] = stats["layout_plan"].shifted(0, -top)
         if stats.get("raster_footprint") is not None:
             (ax, ay, bx, by), alpha = stats["raster_footprint"]
             stats["raster_footprint"] = ((ax, ay-top, bx, by-top), alpha)
@@ -630,6 +637,8 @@ def _render_source_display(base, raw, text, box, obj, style, placed_mask, stats)
     left, top, right, bottom = metrics["ink_box"]
     ink = (x1 + left, y1 + top, x1 + right, y1 + bottom)
     stats.update(metrics, ink_box=ink, draw_box=ink, fit_box=box, frame=box, frame_source="source_sfx")
+    if stats.get("layout_plan") is not None:
+        stats["layout_plan"] = stats["layout_plan"].shifted(x1,y1)
     if stats.get("raster_footprint") is not None:
         (ax, ay, bx, by), alpha = stats["raster_footprint"]
         stats["raster_footprint"] = ((ax+x1, ay+y1, bx+x1, by+y1), alpha)
@@ -1260,6 +1269,7 @@ def render_text_objects(
                 attempt_stats["spills_letter_box"] = spills
                 patch = InkPatch.capture(render_base, candidate, attempt_stats)
                 attempt_stats.pop("raster_footprint", None)
+                attempt_stats.pop("layout_plan", None)
                 rendered.append((attempt_stats.get("lines", 0), attempt, patch, attempt_stats))
                 del candidate
             if not rendered:

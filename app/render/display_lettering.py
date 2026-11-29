@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
+from app.render.layout_plan import LayoutPlan, RasterLayer
 from app.render.font_metrics import font_draws_text, get_font_object, get_font_path
 from app.render.lettering_plane import LetteringPlane, reconstruct_lettering_plane, projection_is_readable
 from app.ocr.visual_metadata import has_raw_color_profile
@@ -257,13 +258,16 @@ def render_source_sfx(raw: Image.Image, clean: Image.Image, letters: np.ndarray,
                     or np.mean(outline_contrast[ring] >= 80) < .80
                     or max(abs(int(a) - int(b)) for a, b in zip(fill, outline)) < 60):
                 continue
-        output = clean.copy()
+        raster_layers = []
         if radius:
-            output.paste(outline, (0, 0, w, h), Image.fromarray(stroke))
-        output.paste(fill, (0, 0, w, h), Image.fromarray(alpha))
+            raster_layers.append(RasterLayer.from_alpha("stroke", (0,0), stroke, outline))
+        raster_layers.append(RasterLayer.from_alpha("glyph", (0,0), alpha, fill))
+        plan = LayoutPlan(str(path), target_h, ((0,0,text),), (0,0,w,h), tuple(raster_layers))
+        output = plan.paint(clean.copy())
         bounds = Image.fromarray(stroke).getbbox()
         stats = {"size": target_h, "lines": 1, "ink_box": bounds, "draw_box": bounds,
-                 "raster_footprint": ((0, 0, w, h), active),
+                 "raster_footprint": plan.footprint(), "layout_plan": plan,
+                 "visible_glyph": bool(np.any(np.asarray(output) != background)),
                  "sfx_angle": round(frame.angle, 1), "sfx_tapered": frame.tapered, "sfx_font": chosen}
         if plane is not None:
             stats["sfx_depth_ratio"] = round(plane.depth_ratio, 3)

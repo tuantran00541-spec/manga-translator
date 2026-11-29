@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from app.detector.bubble_mask import mask_inscribed_rect
+from app.render.layout_plan import LayoutPlan, RasterLayer
 from app.render.composition import compose_text, _interior, _exclude_art
 from app.parameters import (
     MAX_FONT_SIZE,
@@ -733,14 +734,23 @@ def render_text_in_box(
     if shape not in ("rectangle", "ellipse"):
         shape = "rectangle"
     bg_bbox = None
+    background_layer = None
+    output_image = image
     if bg_color and bg_color not in ("transparent", "none", ""):
         box_bg_c = parse_color(bg_color, default=(255, 255, 255))
         bg_bbox = (x1, y1, x2 - 1, y2 - 1)
+        background = Image.new("RGBA", (raw_w, raw_h))
+        background_draw = ImageDraw.Draw(background)
+        local_box = (0, 0, raw_w-1, raw_h-1)
         if shape == "ellipse":
-            draw.ellipse(bg_bbox, fill=box_bg_c)
+            background_draw.ellipse(local_box, fill=box_bg_c + (255,))
         else:
             r = max(0, min(int(corner_radius), int((min(raw_w, raw_h) - 1) // 2)))
-            draw.rounded_rectangle(bg_bbox, radius=r, fill=box_bg_c)
+            background_draw.rounded_rectangle(local_box, radius=r, fill=box_bg_c + (255,))
+        background_layer = RasterLayer.from_image("background", (x1,y1), background)
+        image = image.copy()
+        background_layer.paint(image)
+        draw = ImageDraw.Draw(image)
 
     line_height = _calc_line_height(draw, font, stroke_w=stroke_w)
     total_h = line_height * len(lines)
@@ -940,65 +950,48 @@ def render_text_in_box(
     visible_box = (max(0, fx0), max(0, fy0), min(image.width, fx1), min(image.height, fy1))
     vx0, vy0, vx1, vy1 = visible_box
     before_ink = np.asarray(image.crop(visible_box)).copy() if vx0 < vx1 and vy0 < vy1 else None
-    draw_box = ink_box
-    if profile_glow_rgb is not None and profile_glow_radius > 0 and ink_box is not None:
-        draw_box = _draw_outer_glow(
-            image,
-            line_layouts,
-            ink_box,
-            font,
-            offsets,
-            profile_glow_rgb,
-            profile_glow_radius,
-            stroke_w,
-        )
-
+    layers = [background_layer] if background_layer is not None else []
+    if profile_glow_rgb is not None and profile_glow_radius > 0:
+        effect_canvas = Image.new("RGBA", alpha.size)
+        local_lines = [(x-fx0,y-fy0,line) for x,y,line in line_layouts]
+        _draw_outer_glow(effect_canvas, local_lines,
+                         (gx0-fx0,gy0-fy0,gx1-fx0,gy1-fy0),
+                         font, offsets, profile_glow_rgb, profile_glow_radius, stroke_w)
+        layers.append(RasterLayer.from_image("effect", (fx0,fy0), effect_canvas))
+    if stroke_w:
+        layers.append(RasterLayer.from_alpha("stroke", (fx0,fy0), alpha, stroke_c))
     use_gradient = bool(profile_grad_dir and profile_grad_stops and len(profile_grad_stops) >= 2)
+    fill_canvas = Image.new("RGBA", alpha.size)
+    fill_draw = ImageDraw.Draw(fill_canvas)
     gradient_box = None
     if measured_palette and use_gradient and glyph_boxes:
-        gradient_box = (min(g[0] for g in glyph_boxes) + stroke_w, min(g[1] for g in glyph_boxes) + stroke_w,
-                        max(g[2] for g in glyph_boxes) - stroke_w, max(g[3] for g in glyph_boxes) - stroke_w)
-    for start_x, cur_y, line in line_layouts:
-        if use_gradient:
-            if stroke_w > 0:
-                for dx, dy in offsets:
-                    draw.text(
-                        (start_x + dx, cur_y + dy),
-                        line,
-                        font=font,
-                        fill=stroke_c,
-                        stroke_width=stroke_w,
-                        stroke_fill=stroke_c,
-                    )
-            _draw_gradient_line(
-                image,
-                draw,
-                start_x,
-                cur_y,
-                line,
-                font,
-                offsets,
-                is_bold,
-                profile_grad_dir,
-                profile_grad_stops,
-                gradient_box,
-            )
-        else:
-            for dx, dy in offsets:
-                draw.text(
-                    (start_x + dx, cur_y + dy),
-                    line,
-                    font=font,
-                    fill=text_color,
-                    stroke_width=stroke_w,
-                    stroke_fill=stroke_c,
-                )
+        gradient_box = (min(g[0] for g in glyph_boxes) + stroke_w - fx0,
+                        min(g[1] for g in glyph_boxes) + stroke_w - fy0,
+                        max(g[2] for g in glyph_boxes) - stroke_w - fx0,
+                        max(g[3] for g in glyph_boxes) - stroke_w - fy0)
+    if use_gradient:
+        for start_x,cur_y,line in line_layouts:
+            _draw_gradient_line(fill_canvas, fill_draw, start_x-fx0, cur_y-fy0,
+                                line, font, offsets, is_bold, profile_grad_dir, profile_grad_stops, gradient_box)
+    else:
+        fill_alpha = Image.new("L", alpha.size)
+        fill_mask = ImageDraw.Draw(fill_alpha)
+        for start_x,cur_y,line in line_layouts:
+            for dx,dy in offsets:
+                fill_mask.text((start_x-fx0+dx,cur_y-fy0+dy), line, font=font, fill=255)
+        fill_canvas = Image.new("RGBA", alpha.size, text_color + (0,))
+        fill_canvas.putalpha(fill_alpha)
+    layers.append(RasterLayer.from_image("glyph", (fx0,fy0), fill_canvas))
+    plan = LayoutPlan(font_path_str, actual_size, tuple(line_layouts), (x1,y1,x2,y2), tuple(layers))
+    # Compare lettering against the caption background, not the original canvas.
+    plan.paint(image, background=False)
+    if background_layer is not None:
+        plan.paint(output_image)
+        image = output_image
+    draw_box = footprint_box
     if stats is not None:
-        footprint = glyph.copy()
-        if profile_glow_radius and profile_glow_rgb is not None:
-            footprint |= np.asarray(alpha.filter(ImageFilter.GaussianBlur(radius=max(2, min(12, int(profile_glow_radius)))))) > 0
-        footprint.setflags(write=False)
-        stats["raster_footprint"] = (footprint_box, footprint)
+        stats["layout_plan"] = plan
+        stats["raster_footprint"] = plan.footprint()
         if before_ink is not None:
             after_ink = np.asarray(image.crop(visible_box))
             visible = np.any(before_ink != after_ink, axis=2)
