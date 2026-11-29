@@ -248,3 +248,17 @@ def test_flagged_nonempty_machine_translation_is_retryable_and_blocks_export():
     apply_script_review(page, "a", reviewed=True)
     assert not _vision_candidates(page, force=False)
     assert editorial_preflight({"pages": [page]})["ok"]
+
+
+def test_replacing_font_at_same_path_invalidates_loaded_font(tmp_path):
+    import shutil
+    from app.render.font_catalog import load_font_catalog
+    from app.render.font_metrics import get_font_object
+    fonts = [r.path for r in load_font_catalog().records if r.path.is_file()]
+    assert len(fonts) >= 2
+    path = tmp_path / "test.ttf"
+    shutil.copyfile(fonts[0], path)
+    first = get_font_object(str(path), 28)
+    shutil.copyfile(fonts[-1], path)
+    second = get_font_object(str(path), 28)
+    assert first is not second

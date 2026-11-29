@@ -7,7 +7,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from app.detector.ink_mask import flat_background_ink
-from app.render.font_catalog import load_font_catalog
+from app.render.font_catalog import load_font_catalog, font_file_revision
 from app.render.font_metrics import font_draws_text
 
 
@@ -60,8 +60,12 @@ def _tight(mask):
     return mask[ys.min():ys.max()+1, xs.min():xs.max()+1].astype(np.uint8)
 
 
-@lru_cache(maxsize=1024)
 def _font_shape(path, text):
+    return _cached_font_shape(path, text, font_file_revision(path))
+
+
+@lru_cache(maxsize=1024)
+def _cached_font_shape(path, text, revision):
     try:
         font = ImageFont.truetype(path, 64)
         bbox = font.getbbox(text)
@@ -103,9 +107,13 @@ def match_font(raw, obj, target):
                           'runner_up': round(scored[1][0], 3) if len(scored) > 1 else None}
 
 
-@lru_cache(maxsize=256)
 def font_profile(path):
-    shape = _font_shape(str(path), 'H A M B U R G E F O N S')
+    return _cached_font_profile(str(path), font_file_revision(path))
+
+
+@lru_cache(maxsize=256)
+def _cached_font_profile(path, revision):
+    shape = _cached_font_shape(path, 'H A M B U R G E F O N S', revision)
     return ink_profile(shape)
 
 

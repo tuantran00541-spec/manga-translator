@@ -11,6 +11,7 @@ from pathlib import Path
 from PIL import Image
 
 from app.detector.bubble_mask import shift_bubble_mask
+from app.render.font_catalog import font_library_revision
 from app.region_policy import page_preserve_regions, text_object_in_preserve_region
 from app.text_objects import DEFAULT_TEXT_OBJECT_STYLE, source_box_ids
 
@@ -87,7 +88,7 @@ def group_key(group, size_bands=None):
             "objects": [_normalized_object(o) for o in page.get("text_objects") or [] if isinstance(o, dict)],
             "boxes": page.get("boxes") or [], "preserve": page_preserve_regions(page),
         }))
-    return hashlib.sha256(json.dumps(["global-seam-v1", payload, size_bands or {}],
+    return hashlib.sha256(json.dumps(["global-seam-v2", payload, size_bands or {}, font_library_revision()],
                           ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 

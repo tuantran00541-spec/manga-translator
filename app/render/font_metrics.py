@@ -14,7 +14,7 @@ from app.parameters import (
     RENDER_AUTO_TEXT_DARK_BG_THRESHOLD,
     RENDER_LINE_HEIGHT_FACTOR,
 )
-from app.render.font_catalog import list_font_records, resolve_font_id, load_font_catalog
+from app.render.font_catalog import list_font_records, resolve_font_id, load_font_catalog, font_file_revision
 from app.render.font_cascade import CascadeFont, choose_faces, graphemes
 
 
@@ -22,8 +22,19 @@ MAX_RASTER_FONT_PX = 2048
 _CASCADE_PREFIX = "@font-cascade:"
 
 
-@lru_cache(maxsize=FONT_CACHE_SIZE)
+def _font_revision(spec: str) -> tuple:
+    if spec.startswith(_CASCADE_PREFIX):
+        return tuple(font_file_revision(path) for path in json.loads(spec[len(_CASCADE_PREFIX):]))
+    return font_file_revision(spec)
+
+
 def get_font_object(font_path_str: str, size: int) -> ImageFont.FreeTypeFont:
+    spec = str(font_path_str)
+    return _cached_font_object(spec, max(1, int(size)), _font_revision(spec))
+
+
+@lru_cache(maxsize=FONT_CACHE_SIZE)
+def _cached_font_object(font_path_str: str, size: int, revision: tuple) -> ImageFont.FreeTypeFont:
     size = max(1, int(size))
     if size > MAX_RASTER_FONT_PX:
         raise ValueError("minimum readable layout: font allocation exceeds safe raster limit")
@@ -37,18 +48,28 @@ def get_font_object(font_path_str: str, size: int) -> ImageFont.FreeTypeFont:
         raise OSError(f"Cannot load font '{font_path_str}' size={size}: {e}") from e
 
 
+get_font_object.cache_clear = _cached_font_object.cache_clear
+
 _PROBE_SIZE = 32
 _UNASSIGNED = "\U0010FFFD"
 
 
-@lru_cache(maxsize=FONT_CACHE_SIZE)
 def _missing_glyph_mask(font_path_str: str) -> tuple:
+    return _cached_missing_glyph_mask(font_path_str, _font_revision(font_path_str))
+
+
+@lru_cache(maxsize=FONT_CACHE_SIZE)
+def _cached_missing_glyph_mask(font_path_str: str, revision: tuple) -> tuple:
     mask = get_font_object(font_path_str, _PROBE_SIZE).getmask(_UNASSIGNED)
     return mask.size, bytes(mask)
 
 
-@lru_cache(maxsize=8192)
 def _draws_char(font_path_str: str, char: str) -> bool:
+    return _cached_draws_char(font_path_str, char, _font_revision(font_path_str))
+
+
+@lru_cache(maxsize=8192)
+def _cached_draws_char(font_path_str: str, char: str, revision: tuple) -> bool:
     mask = get_font_object(font_path_str, _PROBE_SIZE).getmask(char)
     return (mask.size, bytes(mask)) != _missing_glyph_mask(font_path_str)
 
@@ -69,8 +90,12 @@ def _plain_punctuation(font_path, text: str) -> str:
     )
 
 
-@lru_cache(maxsize=8192)
 def _covers_grapheme(font_path_str: str, cluster: str) -> bool:
+    return _cached_covers_grapheme(font_path_str, cluster, _font_revision(font_path_str))
+
+
+@lru_cache(maxsize=8192)
+def _cached_covers_grapheme(font_path_str: str, cluster: str, revision: tuple) -> bool:
     # Joiners and variation selectors are shaping controls, not standalone glyphs.
     chars = [ch for ch in cluster if not ch.isspace() and ch not in ("\u200c","\u200d")
              and not (0xfe00 <= ord(ch) <= 0xfe0f or 0xe0100 <= ord(ch) <= 0xe01ef)
@@ -86,7 +111,9 @@ def font_draws_text(font_path, text: str) -> bool:
     if path.startswith(_CASCADE_PREFIX):
         candidates = tuple(json.loads(path[len(_CASCADE_PREFIX):]))
         return choose_faces(str(text or ""), candidates, _covers_grapheme) is not None
-    return all(_covers_grapheme(path, cluster) for cluster in graphemes(str(text or "")))
+    revision = _font_revision(path)
+    return all(_cached_covers_grapheme(path, cluster, revision)
+               for cluster in graphemes(str(text or "")))
 
 
 def font_face_ids(spec: str) -> list[str]:

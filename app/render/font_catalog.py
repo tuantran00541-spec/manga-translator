@@ -85,10 +85,24 @@ def _safe_font_path(root: Path, relative: str) -> Path:
     return candidate
 
 
-@lru_cache(maxsize=1)
+def font_file_revision(path: Path | str) -> tuple:
+    path = Path(path)
+    try:
+        st = path.stat()
+        return (str(path.resolve()), st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    except OSError:
+        return (str(path), None)
+
+
 def load_font_catalog() -> FontCatalog:
     root = DEFAULT_FONT.parent
-    catalog_path = _catalog_path()
+    return _load_font_catalog(root, font_file_revision(_catalog_path()), font_file_revision(root))
+
+
+@lru_cache(maxsize=4)
+def _load_font_catalog(root: Path, catalog_revision: tuple, directory_revision: tuple) -> FontCatalog:
+    # Revision arguments deliberately participate in the cache key.
+    catalog_path = root / "font_catalog.json"
     records: list[FontRecord] = []
     if catalog_path.is_file():
         payload = json.loads(catalog_path.read_text(encoding="utf-8"))
@@ -120,6 +134,17 @@ def load_font_catalog() -> FontCatalog:
         records=tuple(sorted(records, key=lambda record: record.default_rank)),
         aliases=aliases,
     )
+
+
+load_font_catalog.cache_clear = _load_font_catalog.cache_clear
+
+
+def font_library_revision() -> tuple:
+    catalog = load_font_catalog()
+    paths = {DEFAULT_FONT, *(record.path for record in catalog.records), *catalog.aliases.values()}
+    return (font_file_revision(_catalog_path()),
+            tuple((str(record.id), str(record.path)) for record in catalog.records),
+            tuple(font_file_revision(path) for path in sorted(paths)))
 
 
 def resolve_font_id(font_id: str | None) -> Path:
