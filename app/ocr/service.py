@@ -29,7 +29,7 @@ from app.parameters import (
     OCR_IMAGE_CACHE_MB,
 )
 from app.image_io import read_image
-from app.region_policy import geometry_center_in_regions, page_preserve_regions, text_object_in_preserve_region
+from app.region_policy import geometry_in_preserve_regions, text_object_in_preserve_region
 from app.security import validate_chapter_id, validate_managed_path
 from app.text_objects import (
     invalidate_stale_machine_translation,
@@ -105,13 +105,12 @@ class OCRService:
             for page_index, page in enumerate(manifest.get("pages", [])):
                 if page.get("skipped") or page.get("process_required"):
                     continue
-                preserve_regions = page_preserve_regions(page)
                 for box in page.get("boxes", []) or []:
                     if not isinstance(box, dict) or box.get("removed"):
                         continue
                     if box.get("ocr_eligible") is False:
                         continue
-                    if geometry_center_in_regions(box, preserve_regions):
+                    if geometry_in_preserve_regions(page, box):
                         continue
                     if ocr_target_skip_reason(box):
                         continue
@@ -240,7 +239,7 @@ class OCRService:
                 raise ValueError(f"OCR target box not found: {box_id}")
             if box.get("ocr_eligible") is False:
                 raise ValueError(f"OCR target box is not eligible: {box_id}")
-            if geometry_center_in_regions(box, page_preserve_regions(page)):
+            if geometry_in_preserve_regions(page, box):
                 raise ValueError(f"OCR target box is inside a preserve region: {box_id}")
             original_value = page.get("original")
             if not original_value:
@@ -628,7 +627,7 @@ class OCRService:
             if page.get("skipped") or page.get("process_required"):
                 raise OCRResultStale("Page became unavailable while OCR was running")
             target = _find_box(page, box_id)
-            if target is not None and geometry_center_in_regions(target, page_preserve_regions(page)):
+            if target is not None and geometry_in_preserve_regions(page, target):
                 raise OCRResultStale("OCR target entered a preserve region while OCR was running")
             if self._box_changed(target, box_snapshot):
                 raise OCRResultStale("OCR target box changed while OCR was running")

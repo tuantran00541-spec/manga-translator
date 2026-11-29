@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import difflib
 
 from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
@@ -309,9 +308,6 @@ def _norm_text(value: str) -> str:
     return " ".join(str(value or "").split()).lower()
 
 
-_DUPLICATE_SOURCE_SIMILARITY = 0.85
-
-
 def _rects_overlap(a: list[int], b: list[int]) -> bool:
     return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
 
@@ -321,12 +317,13 @@ def _duplicate_reason(value: str, source: str, rect: list[int],
     if _norm_text(value) != _norm_text(other_value) or not _norm_text(value):
         return None
     if _rects_overlap(rect, other_rect):
-        return "overlap"
-    a, b = _norm_text(source), _norm_text(other_source)
-    if a and a == b:
-        return "source"
-    if len(a) >= 3 and len(b) >= 3 and difflib.SequenceMatcher(None, a, b).ratio() >= _DUPLICATE_SOURCE_SIMILARITY:
-        return "source"
+        a, b = _norm_text(source), _norm_text(other_source)
+        # Require substantial overlap AND matching source evidence.
+        x1,y1,x2,y2 = rect
+        a1,b1,a2,b2 = other_rect
+        intersection = max(0,min(x2,a2)-max(x1,a1))*max(0,min(y2,b2)-max(y1,b1))
+        if intersection >= .8*min(max(1,(x2-x1)*(y2-y1)), max(1,(a2-a1)*(b2-b1))) and a and a == b:
+            return "overlap"
     return None
 
 
@@ -609,7 +606,7 @@ async def translate_page_in_context(
                     if candidate["id"] not in getattr(translated, "missing_ids", ()):
                         blank_ids.append(candidate["id"])
                         obj["translation_attempted"] = True
-                        if role != "sfx" and duplicate_reason is None:
+                        if role != "sfx":
                             story_blank_ids.append(candidate["id"])
                         manual = {str(box.get("id")) for box in page.get("boxes") or []
                                   if isinstance(box, dict) and box.get("manual")}
@@ -970,7 +967,7 @@ async def translate_pages_batch_in_context(
                             if candidate["id"] not in getattr(translated, "missing_ids", ()):
                                 blank_ids.append(candidate["id"])
                                 obj["translation_attempted"] = True
-                                if role != "sfx" and duplicate_reason is None:
+                                if role != "sfx":
                                     story_blank_ids.append(candidate["id"])
                                 manual = {str(box.get("id")) for box in page.get("boxes") or []
                                           if isinstance(box, dict) and box.get("manual")}

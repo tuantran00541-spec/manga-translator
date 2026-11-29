@@ -191,7 +191,7 @@ def scan_slices(
     images = [(f"SLICE {index}", _thumbnail(image)) for index, image in slices]
     result = request_vision_json(
         provider, model, api_key, SCAN_PROMPT, images,
-        schema=SCAN_SCHEMA, max_tokens=1000000, stage="scan",
+        schema=SCAN_SCHEMA, max_tokens=8192, stage="scan",
     )
     errors: list[dict] = []
     return parse_scan(result.data, sizes, errors=errors), result.estimated_cost_usd, errors

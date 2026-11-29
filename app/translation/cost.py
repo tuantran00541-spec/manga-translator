@@ -35,7 +35,9 @@ def language_name(code: str) -> str:
 
 
 def usage_cost_usd(usage: dict, provider_id: str = "deepseek") -> float | None:
-    if provider_id != "deepseek":
+    if provider_id != "deepseek" or not isinstance(usage, dict):
+        return None
+    if not all(key in usage and usage[key] is not None for key in ("prompt_tokens", "completion_tokens")):
         return None
     prompt = max(0, int(usage.get("prompt_tokens") or 0))
     hit = max(0, int(usage.get("prompt_cache_hit_tokens") or 0))
@@ -68,6 +70,8 @@ def _configured_price_usd(usage: dict, model: str) -> float | None:
     in_rate = _settled_cost(entry.get("input"))
     out_rate = _settled_cost(entry.get("output"))
     if in_rate is None or out_rate is None:
+        return None
+    if not all(key in usage and usage[key] is not None for key in ("prompt_tokens", "completion_tokens")):
         return None
     prompt = max(0, int(usage.get("prompt_tokens") or 0))
     completion = max(0, int(usage.get("completion_tokens") or 0))

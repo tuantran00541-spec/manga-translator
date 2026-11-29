@@ -5,7 +5,6 @@ import asyncio
 import requests
 from fastapi import HTTPException
 
-from app.ai_mode.clean_review import _covered
 from app.ai_mode.job_compat import _j
 from app.text_objects import clear_resolved_untranslated, language_retry_required
 from app.manifest_utils import (
@@ -206,7 +205,14 @@ class AIModeSeamsMixin:
 
         page = self._manifest()["pages"][page_index]
         width, height = int(page.get("width") or 0), int(page.get("height") or 0)
-        existing = self._page_boxes(page_index)
+        # Ignore deferred/unreadable proposals when looking for already handled regions.
+        existing = [(int(b["x1"]), int(b["y1"]), int(b["x2"]), int(b["y2"]))
+                    for b in page.get("boxes") or [] if not b.get("removed")
+                    and not b.get("deferred_reason") and b.get("ocr_eligible") is not False]
+        def covered(rect, others):
+            x1,y1,x2,y2 = rect
+            return any(max(0,min(x2,c)-max(x1,a))*max(0,min(y2,d)-max(y1,b))
+                       >= .8*max(1,(x2-x1)*(y2-y1)) for a,b,c,d in others)
         fresh = []
         for x1, y1, x2, y2 in self._in_core(page_index, [tuple(map(int, box)) for box in boxes]):
             if (x2 - x1 < MIN_SIDE_PX or y2 - y1 < MIN_SIDE_PX
@@ -215,7 +221,7 @@ class AIModeSeamsMixin:
             bx2 = min(width, x2 + MARGIN_PX) if width > 0 else x2 + MARGIN_PX
             by2 = min(height, y2 + MARGIN_PX) if height > 0 else y2 + MARGIN_PX
             box = (max(0, x1 - MARGIN_PX), max(0, y1 - MARGIN_PX), bx2, by2)
-            if not _covered(box, existing + fresh):
+            if not covered(box, existing + fresh):
                 fresh.append(box)
         if not fresh:
             return
@@ -223,7 +229,7 @@ class AIModeSeamsMixin:
         try:
             await asyncio.to_thread(
                 pipeline.apply_review_fixes, self.job.chapter_id, page_index,
-                boxes=fresh, skip_covered=True,
+                boxes=fresh, skip_covered=True, ai_recovery=True,
             )
         except (HTTPException, RuntimeError, ValueError, OSError) as exc:
             _j("_append")(
@@ -239,7 +245,9 @@ class AIModeSeamsMixin:
         if now - before:
             self.report["missed_added"] += len(now - before)
             _j("_append")(self.report["unboxed_pages"], page_index + 1)
-            await self._retry_untranslated(page_index, source_lang, now - before)
+        # Existing deferred IDs may have been promoted without creating a new ID.
+        if now:
+            await self._retry_untranslated(page_index, source_lang, None)
 
     async def _create_seam_mirrors(self) -> list[tuple[int, str]]:
         from app.ai_mode.seams import create_seam_mirrors
@@ -327,7 +335,7 @@ class AIModeSeamsMixin:
         )
             run = data.get("translation_run") or {}
         finally:
-            self._settle_paid_request(reservation, [run.get("estimated_cost_usd")] if run is not None else [])
+            self._settle_paid_request(reservation, [run.get("estimated_cost_usd")] if run is not None else [None])
         self.report["translated"] += int(run.get("translated") or 0)
         await self._keep_art(page_index, run)
         return run

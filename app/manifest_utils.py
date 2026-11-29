@@ -680,6 +680,8 @@ def assign_stable_detector_box_ids(
                 continue
             match_geometry = old.get("detector_anchor") if isinstance(old.get("detector_anchor"), dict) else old
             score = _box_iou(box, match_geometry)
+            if old.get("removed") and (old.get("screened_art") or score < 0.90):
+                continue
             if score >= best_iou:
                 best_iou = score
                 best = old

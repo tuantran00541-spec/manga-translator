@@ -1975,7 +1975,8 @@ class KiuyhaTextDetector:
         def defer_box(core, score, reason):
             proposals.append(BubbleBox(
                 *core, score, source_model=self.source_model, class_name="text",
-                source_role="text_proposal", needs_review=True, deferred_reason=reason,
+                source_role="text_proposal", semantic_type="text", ocr_eligible=True,
+                needs_review=True, deferred_reason=reason,
             ))
 
         def add_segmented(rect, score, mask, letters, core):
@@ -2023,13 +2024,16 @@ class KiuyhaTextDetector:
                     continue
             (x1, y1, x2, y2), mask, letters = letter_mask(image, core, with_letters=True)
             if not mask.size:
+                defer_box(core, score, "empty_segmentation")
                 continue
             coverage = np.count_nonzero(mask) / mask.size
             dense = fills_rectangle(mask)
             if coverage >= MASKLESS_MIN_COVERAGE and not dense:
                 if is_medium_aux and score < NATIVE_AUX_STRICT_CONF and not _has_strong_aux_letter_evidence(letters, mask.size):
+                    defer_box(core, score, "weak_aux_glyph_evidence")
                     continue
                 if not _passes_glyph_plausibility(image.shape[:2], (x1, y1, x2, y2), mask, letters, score, is_aux=is_medium_aux):
+                    defer_box(core, score, "glyph_plausibility")
                     continue
                 add_segmented((x1, y1, x2, y2), score, mask, letters, core)
                 continue
@@ -2042,8 +2046,11 @@ class KiuyhaTextDetector:
                     rect, enhanced_mask, enhanced_letters = enhanced
                     if _passes_glyph_plausibility(image.shape[:2], rect, enhanced_mask, enhanced_letters, score, is_aux=is_medium_aux):
                         add_segmented(rect, score, enhanced_mask, enhanced_letters, core)
+                    else:
+                        defer_box(core, score, "enhanced_glyph_plausibility")
                     continue
             if is_medium_aux or score < MASKLESS_MIN_SCORE:
+                defer_box(core, score, "weak_mask_evidence")
                 continue
 
             crop = image[y1:y2, x1:x2]
@@ -2062,6 +2069,7 @@ class KiuyhaTextDetector:
                 _dark_pieces(image, rect) >= MASKLESS_MIN_PIECES
                 or _bright_pieces(image, rect) >= MASKLESS_MIN_PIECES
             ):
+                defer_box(core, score, "insufficient_glyph_components")
                 continue
             artwork = None if small else chromatic_stroke_mask(crop)
             if artwork is not None:

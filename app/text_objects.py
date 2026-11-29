@@ -110,8 +110,17 @@ def invalidate_stale_machine_translation(obj: dict, source_text: str) -> bool:
     if not obj.get("translation_source") or "auto_translation" not in obj:
         return False
     translation_input = str(obj.get("translation_input_text") or "").strip()
-    if translation_input == str(source_text or "").strip():
+    new_source = str(source_text or "").strip()
+    vision_source = str(obj.get("source_read") or "").strip()
+    normalize = lambda value: "".join(value.split()).casefold()
+    if translation_input == new_source or (vision_source and normalize(vision_source) == normalize(new_source)):
         return False
+    if vision_source and not translation_input:
+        # Preserve a vision-grounded translation when OCR later disagrees;
+        # retain both readings for explicit review rather than deleting text.
+        obj["needs_review"] = True
+        obj["source_read_conflict"] = new_source
+        return True
     current_translation = str(obj.get("translation") or "")
     auto_translation = str(obj.get("auto_translation") or "")
     if current_translation != auto_translation:
@@ -420,8 +429,16 @@ def ensure_page_text_objects(page: dict, *, regroup_machine: bool = False) -> tu
             continue
         refs = source_box_ids(obj)
         available_box_ids = active_box_ids | preserved_box_ids
-        missing = bool(refs) and (refs.isdisjoint(available_box_ids)
-                                  or (len(refs) > 1 and not refs.issubset(available_box_ids)))
+        missing_refs = refs - available_box_ids
+        partial = sorted(missing_refs) if missing_refs and not refs.isdisjoint(available_box_ids) else []
+        if obj.get("partially_missing", []) != partial:
+            if partial:
+                obj["partially_missing"] = partial
+                obj["needs_review"] = True
+            else:
+                obj.pop("partially_missing", None)
+            changed = True
+        missing = bool(refs) and refs.isdisjoint(available_box_ids)
         if bool(obj.get("source_missing")) != missing:
             if missing:
                 obj["source_missing"] = True

@@ -219,10 +219,10 @@ def test_scan_stage_skips_credit_slices_and_preserves_logos(monkeypatch):
         SliceScan(0, False, 0.0, ((10, 10, 60, 40),)),
         SliceScan(7, True, 0.9, ()),
     ])
-    assert skipped == [7]
+    assert skipped == []  # a single thumbnail judge cannot remove a slice
     assert list(preserved) == [0]
     assert preserved[0][0].model_dump() == {"x1": 10, "y1": 10, "x2": 60, "y2": 40}
-    assert runner.report["credit_pages"] == [8] and runner.report["logo_regions"] == 1
+    assert runner.report["credit_pages"] == [] and runner.report["logo_regions"] == 1
     assert runner.job.cost_usd == pytest.approx(0.002), "two scan batches of four slices"
 
 
@@ -243,7 +243,7 @@ def test_scan_stage_retries_a_rejected_batch_one_slice_at_a_time(monkeypatch):
     assert calls[0] == [0, 1, 2, 3], "the first batch probes whether the provider takes several images"
     assert sorted(calls[1:]) == [[0], [1], [2], [3], [4], [5], [6], [7]], "after one rejected batch, scan slice by slice"
     assert runner.report["scan_errors"][-1] == {"pages": [7], "error": "still rejected"}
-    assert skipped[-1:] == [7]
+    assert skipped == []
 
 
 def test_scan_stage_retries_only_the_batch_that_failed(monkeypatch):
@@ -260,7 +260,7 @@ def test_scan_stage_retries_only_the_batch_that_failed(monkeypatch):
     monkeypatch.setattr(ai_job, "scan_slices", flaky_second_batch)
     asyncio.run(runner.scan())
     assert sorted(calls) == [[0, 1, 2, 3], [4], [4, 5, 6, 7], [5], [6], [7]]
-    assert runner.report["scan_errors"] == [] and skipped[-1:] == [7]
+    assert runner.report["scan_errors"] == [] and skipped == []
 
 
 def test_scan_stage_refuses_to_skip_most_of_a_chapter(monkeypatch):
@@ -273,7 +273,7 @@ def test_scan_stage_skips_textless_slices_but_not_most_of_a_chapter(monkeypatch)
     runner, skipped, _ = _scan_stage(monkeypatch, [
         SliceScan(2, False, 0.0, (), no_text=True), SliceScan(5, False, 0.0, (), no_text=True),
     ])
-    assert skipped == [2, 5] and runner.report["textless_pages"] == [3, 6]
+    assert skipped == [] and runner.report["textless_pages"] == []
 
     runner, skipped, _ = _scan_stage(monkeypatch, [SliceScan(i, False, 0.0, (), no_text=True) for i in range(5)])
     assert skipped == [] and runner.report["textless_rejected"] == [1, 2, 3, 4, 5]

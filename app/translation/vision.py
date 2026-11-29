@@ -81,7 +81,7 @@ def _merge_translation_results(
     for part in (first.usage, second.usage):
         sum_usage_dicts(usage, part)
     cost = None
-    if first.estimated_cost_usd is not None or second.estimated_cost_usd is not None:
+    if first.estimated_cost_usd is not None and second.estimated_cost_usd is not None:
         cost = (first.estimated_cost_usd or 0.0) + (second.estimated_cost_usd or 0.0)
     return VisionTranslationResult(
         translations={**first.translations, **second.translations},
@@ -632,7 +632,7 @@ class VisionPageTranslator:
             translate_provider, translate_model, translate_api_key,
         )
 
-    def detect_setting(self, original_paths: Path | str | list[Path] | tuple[Path, ...], api_key: str) -> str | None:
+    def detect_setting(self, original_paths: Path | str | list[Path] | tuple[Path, ...], api_key: str, *, on_cost=None, max_attempts: int = 2) -> str | None:
         if isinstance(original_paths, (str, Path)):
             paths = [Path(original_paths)]
         else:
@@ -644,13 +644,17 @@ class VisionPageTranslator:
             (f"SLICE {idx}", img) for idx, img in enumerate(loaded, start=1)
         ]
         setting = None
-        for budget in (4096, 8192):
+        for budget in (4096, 8192)[:max(1, min(2, max_attempts))]:
             try:
                 result = request_vision_json(self.provider, self.model, api_key, setting_question(),
                                              images, max_tokens=budget, reasoning_effort="low",
                                              stage="setting")
             except RuntimeError:
+                if on_cost is not None:
+                    on_cost(None)
                 continue
+            if on_cost is not None:
+                on_cost(result.estimated_cost_usd)
             setting = parse_setting((result.data or {}).get("setting"))
             if setting:
                 break
@@ -661,7 +665,7 @@ class VisionPageTranslator:
         self, original_path: Path, cleaned_path: Path, items: list[dict],
         *, api_key: str, source_lang: str, target_lang: str,
         memory: ChapterMemory | None = None, slice_number: int | None = None, slice_total: int | None = None,
-        elsewhere: list | tuple = (), setting: str | None = None, _max_tokens: int = 1000000,
+        elsewhere: list | tuple = (), setting: str | None = None, _max_tokens: int = 8192,
     ) -> VisionTranslationResult:
         if not api_key.strip():
             raise ValueError(f"{self.provider.label} API key is not configured")
@@ -702,7 +706,7 @@ class VisionPageTranslator:
         self, original_path: Path, cleaned_path: Path, items: list[dict],
         *, api_key: str, source_lang: str, target_lang: str,
         memory: ChapterMemory | None = None, slice_number: int | None = None, slice_total: int | None = None,
-        elsewhere: list | tuple = (), setting: str | None = None, max_tokens: int = 1000000,
+        elsewhere: list | tuple = (), setting: str | None = None, max_tokens: int = 8192,
     ) -> VisionTranslationResult:
         original, cleaned = _read_image(original_path), _read_image(cleaned_path)
         if original.shape[:2] != cleaned.shape[:2]:
@@ -800,8 +804,7 @@ class VisionPageTranslator:
                 if isinstance(value, (int, float)):
                     usage[key] = usage.get(key, 0) + value
             cost = result.estimated_cost_usd
-            if cost is not None or retold_cost is not None:
-                cost = (cost or 0.0) + (retold_cost or 0.0)
+            cost = (cost + retold_cost) if cost is not None and retold_cost is not None else None
             result = replace(result, usage=usage, estimated_cost_usd=cost)
             if retold:
                 result = replace(result, translations={**result.translations,
@@ -885,7 +888,7 @@ class VisionPageTranslator:
         memory: ChapterMemory | None = None,
         slice_total: int | None = None,
         setting: str | None = None,
-        max_tokens: int = 1000000,
+        max_tokens: int = 8192,
     ) -> dict[int, VisionTranslationResult]:
         """Translate 2..3 consecutive light slices in ONE multi-image Vision LLM call (full resolution per slice)."""
         if not api_key.strip():

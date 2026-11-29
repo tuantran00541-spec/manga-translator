@@ -104,7 +104,10 @@ def _paint_residue(
     mask[rect[1]:rect[3], rect[0]:rect[2]] = 255
 
 
-COVERED_SHARE = 0.3
+def _coverage_of(box, other) -> float:
+    x1, y1, x2, y2 = (int(box[k]) for k in ("x1", "y1", "x2", "y2"))
+    a, b, c, d = (int(other[k]) for k in ("x1", "y1", "x2", "y2"))
+    return max(0, min(x2,c)-max(x1,a)) * max(0, min(y2,d)-max(y1,b)) / max(1,(x2-x1)*(y2-y1))
 
 
 def _stroke_box(image: np.ndarray, rect: tuple[int, int, int, int]) -> dict:
@@ -407,6 +410,7 @@ class PipelineEditingMixin(PipelineMasksMixin):
         boxes: list[tuple[int, int, int, int]] = (),
         repaint: list[tuple[int, int, int, int]] = (),
         skip_covered: bool = False,
+        ai_recovery: bool = False,
     ) -> dict:
         processed_dir = PROCESSED_DIR / chapter_id
         with get_page_lock(chapter_id, page_index):
@@ -435,9 +439,32 @@ class PipelineEditingMixin(PipelineMasksMixin):
 
             added_preserve = [dict(zip(("x1", "y1", "x2", "y2"), r)) for r in map(clip, preserve) if r]
             new_boxes = [_stroke_box(image, r) for r in map(clip, boxes) if r]
+            promoted = {}
+            if ai_recovery:
+                for box in new_boxes:
+                    from app.detector.ink_mask import fills_rectangle
+                    from app.mask_store import decode_mask_value
+                    mask = decode_mask_value(box.get("mask"))
+                    verified = bool(mask is not None and np.any(mask) and not fills_rectangle(mask))
+                    box.update(origin="detector", manual=False, ai_recovered=True,
+                               source_role="recovery", semantic_type="text", class_name="text",
+                               confidence=0.99, safe_to_inpaint=verified, ocr_eligible=True,
+                               needs_review=not verified, deferred_reason=None if verified else "missing_glyph_mask")
+                # A deferred box is not a completed region. Upgrade in place
+                # only when it is the same physical proposal, retaining its ID.
+                for box in new_boxes[:]:
+                    match = next((old for old in boxes_snapshot if not old.get("removed")
+                                  and old.get("deferred_reason") and overlap_share(box, old) >= .8
+                                  and all(abs(int(box[k])-int(old[k])) <= 12 for k in ("x1","y1","x2","y2"))), None)
+                    if match is not None and box.get("safe_to_inpaint"):
+                        box["id"] = match["id"]
+                        promoted[str(match["id"])] = copy.deepcopy(box)
+                        match.update(box)
+                        new_boxes.remove(box)
             if skip_covered:
-                active = [b for b in boxes_snapshot if not b.get("removed")]
-                new_boxes = [b for b in new_boxes if not any(overlap_share(b, other) >= COVERED_SHARE for other in active)]
+                active = [b for b in boxes_snapshot if not b.get("removed") and not b.get("deferred_reason")
+                          and b.get("ocr_eligible") is not False]
+                new_boxes = [b for b in new_boxes if not any(_coverage_of(b, other) >= .8 for other in active)]
             preserve_regions = old_preserve + added_preserve
             boxes_snapshot.extend(copy.deepcopy(new_boxes))
 
@@ -457,7 +484,7 @@ class PipelineEditingMixin(PipelineMasksMixin):
                 mask = subtract_regions_from_mask(mask, preserve_regions)
                 if mask is not None and not np.any(mask):
                     mask = None
-            if not added_preserve and not new_boxes and mask is None:
+            if not added_preserve and not new_boxes and not promoted and mask is None:
                 return manifest
 
             tmp_mask_path = processed_dir / f"manual_mask_{img_path.name}.{uuid.uuid4().hex}.tmp.png"
@@ -474,7 +501,7 @@ class PipelineEditingMixin(PipelineMasksMixin):
                         boxes_snapshot,
                         manual_mask_posix=tmp_mask_path.as_posix() if mask is not None else manual_mask_posix,
                         manual_lama_mask_posix=manual_lama_mask_posix,
-                        reuse_auto_clean=not added_preserve and not new_boxes,
+                        reuse_auto_clean=not added_preserve and not new_boxes and not promoted,
                         preserve_regions=preserve_regions,
                     )
                     if mask is not None:
@@ -482,6 +509,9 @@ class PipelineEditingMixin(PipelineMasksMixin):
                     with get_manifest_lock(chapter_id):
                         manifest = load_manifest_raw(chapter_id)
                         target_page = manifest["pages"][page_index]
+                        for old in target_page.get("boxes") or []:
+                            if str(old.get("id")) in promoted:
+                                old.update(promoted[str(old["id"])])
                         target_page.setdefault("boxes", []).extend(new_boxes)
                         target_page["preserve_regions"] = preserve_regions
                         if mask is not None:

@@ -179,6 +179,8 @@ def ocr_target_skip_reason(box: dict) -> str | None:
     source_role = str(box.get("source_role") or "").strip().lower()
     class_name = str(box.get("class_name") or "").strip().lower()
     deferred_reason = str(box.get("deferred_reason") or "").strip()
+    if box.get("ocr_eligible") is True and source_role == "text_proposal" and not box.get("removed"):
+        return None
     if source_role == "scheduler":
         return "deferred-review-region"
     if deferred_reason and source_role != "text_segmenter":

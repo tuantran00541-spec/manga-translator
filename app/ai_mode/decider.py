@@ -114,7 +114,8 @@ def art_boxes(provider, model, api_key, image, boxes, *, add_cost=None, can_call
             elif kind != "text":
                 box = boxes[index]
                 box.safe_to_inpaint = False
-                box.ocr_eligible = False
+                # Classification uncertainty removes write authority, not read authority.
+                box.ocr_eligible = True
                 box.needs_review = True
                 box.deferred_reason = box.deferred_reason or "lettering_unconfirmed"
     return art

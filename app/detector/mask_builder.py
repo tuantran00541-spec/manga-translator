@@ -218,7 +218,7 @@ def build_mask(
         if box.mask is not None:
             if box.mask.shape != (box_h, box_w):
                 logger.warning(
-                    "Resizing mismatched box mask from {} to ({}, {}) at ({}, {}, {}, {})",
+                    "Rejecting mismatched box mask from {} to ({}, {}) at ({}, {}, {}, {})",
                     box.mask.shape,
                     box_h,
                     box_w,
@@ -227,11 +227,8 @@ def build_mask(
                     box.x2,
                     box.y2,
                 )
-                try:
-                    box.mask = cv2.resize(box.mask, (box_w, box_h), interpolation=cv2.INTER_NEAREST)
-                except Exception as exc:
-                    logger.error("Failed to resize box mask at ({}, {}, {}, {}): {}", box.x1, box.y1, box.x2, box.y2, exc)
-                    box.mask = None
+                # An unknown coordinate transform must never stretch destructive evidence.
+                continue
 
         if box.mask is not None:
             x1 = max(0, box.x1)

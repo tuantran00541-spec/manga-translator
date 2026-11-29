@@ -15,7 +15,8 @@ from app.inpaint.clustering import compute_crop_region
 from app.inpaint.panel_fill import fit_panel_grid
 from app.logging_config import logger
 from app.manifest_utils import assign_stable_detector_box_ids
-from app.region_policy import geometry_center_in_regions, subtract_regions_from_mask
+from app.region_policy import geometry_in_preserve_regions, subtract_regions_from_mask
+from app.inpaint.mask_geometry import remap_local_mask_page_space
 from app.mask_store import decode_mask_value
 from app.parameters import (
     DETECTION_CONTENT_STD_MIN,
@@ -80,7 +81,11 @@ def _fold_leftover(records: list[dict], box: BubbleBox) -> None:
         grown = np.zeros((uy2 - uy1, ux2 - ux1), np.uint8)
         grown[y1 - uy1:y2 - uy1, x1 - ux1:x2 - ux1] = mask
         grown[box.y1 - uy1:box.y2 - uy1, box.x1 - ux1:box.x2 - ux1] |= box.mask
-        record.update(x1=ux1, y1=uy1, x2=ux2, y2=uy2, _mask_array=grown)
+        target = dict(x1=ux1, y1=uy1, x2=ux2, y2=uy2)
+        letters = remap_local_mask_page_space(record.get("_letters_array"), record, target)
+        record.update(**target, _mask_array=grown, _letters_array=letters)
+        for key in ("ocr_color_profile", "ocr_text_color", "ocr_text_region", "ocr_font_size"):
+            record.pop(key, None)
         return
     logger.warning("Leftover box at ({}, {}) matches no first-pass record; its mask stays as stored",
                    box.x1, box.y1)
@@ -166,7 +171,7 @@ class PageProcessingMixin:
     ) -> None:
         started = time.perf_counter()
         has_restore = self._restore_mask_path(processed_dir, img_path).exists()
-        if image is None and (preserve_regions or has_restore):
+        if image is None:
             image = read_image(img_path)
         if image is not None:
             self._restore_preserve_pixels(clean_image, image, preserve_regions)
@@ -199,6 +204,14 @@ class PageProcessingMixin:
         if image is not None:
             self._restore_preserve_pixels(clean_image, image, preserve_regions)
             self._apply_restore_mask(clean_image, image, processed_dir, img_path)
+        # Verify final pixels after deferred AI and manual layers, not the preliminary artifact.
+        from app.inpaint.cleanup_verification import verify_cleanup
+        verify_cleanup(page_data, image, clean_image, preserve_regions)
+        from app.render.balloon_layout import plan_balloon_regions
+        page_data["balloons"] = plan_balloon_regions(
+            image, clean_image, page_data.get("boxes") or [],
+            core=page_data.pop("_core_bounds", None), preserve_regions=preserve_regions or (),
+        )
         write_started = time.perf_counter()
         write_image(Path(page_data["tmp_clean"]), clean_image)
         timings["write"] += round((time.perf_counter() - write_started) * 1000.0, 3)
@@ -267,6 +280,7 @@ class PageProcessingMixin:
                 "confidence": b.confidence, "_mask_array": b.mask,
                 "_letters_array": _letters_u8(getattr(b, "letters", None)),
                 "bubble_mask": copy.deepcopy(getattr(b, "bubble_mask", None)),
+                "_core": b.core,
                 "source_model": b.source_model, "class_id": b.class_id,
                 "class_name": b.class_name, "semantic_type": b.semantic_type,
                 "mask_source": b.mask_source, "safe_to_inpaint": bool(b.safe_to_inpaint),
@@ -289,7 +303,7 @@ class PageProcessingMixin:
         for record in detector_records:
             old = old_by_id.get(str(record.get("id")))
             if old is not None:
-                if old.get("removed"):
+                if old.get("removed") and not old.get("screened_art"):
                     record["removed"] = True
                 if old.get("geometry_overridden"):
                     record["geometry_overridden"] = True
@@ -297,7 +311,8 @@ class PageProcessingMixin:
                         record["detector_anchor"] = copy.deepcopy(old["detector_anchor"])
                     for key in ("x1", "y1", "x2", "y2"):
                         record[key] = int(old[key])
-                    record["safe_to_inpaint"] = False
+                    record["safe_to_inpaint"] = bool(record.get("safe_to_inpaint")
+                        and record.get("_mask_array") is not None and np.any(record["_mask_array"]))
                     record["ocr_eligible"] = True
                     record["needs_review"] = True
                     record.pop("deferred_reason", None)
@@ -325,7 +340,7 @@ class PageProcessingMixin:
                 not record.get("removed")
                 and not skip_auto_overlap_inpaint
                 and not record.get("deferred_reason")
-                and (record.get("safe_to_inpaint") or record.get("geometry_overridden"))
+                and record.get("safe_to_inpaint")
             ):
                 _effective = BubbleBox(
                     int(record["x1"]), int(record["y1"]), int(record["x2"]), int(record["y2"]),
@@ -339,9 +354,11 @@ class PageProcessingMixin:
                     needs_review=bool(record.get("needs_review")),
                     source_role=str(record.get("source_role") or "unknown"),
                     deferred_reason=record.get("deferred_reason"),
+                    letters=record.get("_letters_array"), bubble_mask=record.get("bubble_mask"),
+                    core=None if record.get("geometry_overridden") else record.get("_core"),
                 )
                 if record.get("geometry_overridden"):
-                    _effective.allow_rectangle_fallback = True
+                    _effective.allow_rectangle_fallback = False
                 elif _prepare_panel_fill(image, _effective, record.get("_letters_array")):
                     record["_mask_array"] = _effective.mask
                     record["mask_source"] = PANEL_INK_MASK
@@ -361,10 +378,12 @@ class PageProcessingMixin:
                     mask_arr = cv2.resize(mask_arr, (box_w, box_h), interpolation=cv2.INTER_NEAREST)
                 except Exception:
                     mask_arr = None
-            effective_boxes.append(BubbleBox(
+            manual_box = BubbleBox(
                 int(old["x1"]), int(old["y1"]), int(old["x2"]), int(old["y2"]),
                 float(old.get("confidence", 1.0)), mask_arr,
-            ))
+            )
+            manual_box.allow_rectangle_fallback = not old.get("ai_recovered")
+            effective_boxes.append(manual_box)
 
         auto_inpaint_started_at = time.perf_counter()
         deferred_ai_items: list[dict] | None = [] if defer_chapter_ai else None
@@ -392,10 +411,10 @@ class PageProcessingMixin:
         leftover_targets = effective_boxes
         for _ in range(LEFTOVER_PASSES if effective_boxes else 0):
             leftovers = [box for box in self.detector.leftover_boxes(clean_image, leftover_targets)
-                         if not geometry_center_in_regions(
-                             {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2}, preserve_regions)
-                         and not geometry_center_in_regions(
-                             {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2}, deferred_regions_for_skip)
+                         if not geometry_in_preserve_regions({"preserve_regions": preserve_regions},
+                             {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2})
+                         and not geometry_in_preserve_regions({"preserve_regions": deferred_regions_for_skip},
+                             {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2})
                          and (box.x1, box.y1, box.x2, box.y2) not in seen]
             if not leftovers:
                 break
@@ -418,12 +437,6 @@ class PageProcessingMixin:
                 _fold_leftover(inpainted_records, box)
             leftover_targets = leftovers
         auto_inpaint_ms = (time.perf_counter() - auto_inpaint_started_at) * 1000.0
-        from app.render.balloon_layout import plan_balloon_regions
-
-        balloons = plan_balloon_regions(
-            image, clean_image, detector_records,
-            core=core_bounds, preserve_regions=preserve_regions or (),
-        )
 
         tmp_clean_path = processed_dir / f"clean_{img_path.name}.{uuid.uuid4().hex[:12]}.tmp.png"
 
@@ -435,13 +448,13 @@ class PageProcessingMixin:
             {k: record.get(k) for k in decision_fields}
             for record in detector_records
             if (record.get("needs_review") or not record.get("safe_to_inpaint"))
-            and not geometry_center_in_regions(record, preserve_regions)
+            and not geometry_in_preserve_regions({"preserve_regions": preserve_regions}, record)
         ]
         deferred_regions = [
             {k: record.get(k) for k in decision_fields}
             for record in detector_records
             if record.get("deferred_reason")
-            and not geometry_center_in_regions(record, preserve_regions)
+            and not geometry_in_preserve_regions({"preserve_regions": preserve_regions}, record)
         ]
         detection_issues = []
         if seam_context_unavailable:
@@ -502,20 +515,21 @@ class PageProcessingMixin:
             "tmp_clean": tmp_clean_path.as_posix(),
             "boxes": [
                 {
-                    **{k: v for k, v in record.items() if k not in ("_mask_array", "_letters_array")},
+                    **{k: v for k, v in record.items() if k not in ("_mask_array", "_letters_array", "_core")},
                     "mask": encode_mask(record.get("_mask_array")),
                     "letters_mask": encode_mask(record.get("_letters_array")),
                 }
                 for record in detector_records
             ],
-            "balloons": balloons,
+            "balloons": [],
+            "_core_bounds": core_bounds,
             "detection_state": detection_state,
             "detection_issues": detection_issues,
             "unverified_regions": unverified_regions,
             "deferred_regions": deferred_regions,
             "residue_regions": [],
-            "residue_checked": True,
-            "cleanup_verified": not detection_issues,
+            "residue_checked": False,
+            "cleanup_verified": False,
             "needs_review": bool(detection_issues),
             "processing_metrics": processing_metrics,
         }

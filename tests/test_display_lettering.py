@@ -104,7 +104,7 @@ def test_projected_sfx_flows_through_page_renderer_and_respects_user_font(font_m
     assert verdicts[0]["frame_source"] == expected
 
 
-def test_only_sfx_render_identity_depends_on_its_source_reading(tmp_path):
+def test_render_identity_depends_on_source_reading_for_all_typography(tmp_path):
     path = tmp_path / "clean.png"
     Image.new("RGB", (80, 80), "white").save(path)
     obj = {"id": "obj", "container": "free", "typography_role": "sfx", "letters_mask": "mask",
@@ -116,7 +116,7 @@ def test_only_sfx_render_identity_depends_on_its_source_reading(tmp_path):
     obj["typography_role"] = "dialogue"
     first = render_input_signature(manifest, 0)
     obj["source_read"] = "OTHER"
-    assert render_input_signature(manifest, 0) == first
+    assert render_input_signature(manifest, 0) != first
 
 
 def test_slanted_frame_width_uses_true_distance_along_baseline():

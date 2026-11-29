@@ -651,6 +651,9 @@ def editorial_preflight(
                     _append_blocker(blockers, blocker_keys,
                                     _blocker("translation_language_unreviewed", page_index, obj=obj,
                                              reason="translation failed target-language validation"))
+            if obj.get("partially_missing"):
+                _append_blocker(blockers, blocker_keys, _blocker("partial_source_missing", page_index, obj=obj,
+                                reason="one or more source fragments are missing; verify the complete utterance"))
             if not _object_is_story_like(obj, candidate_ids):
                 continue
             if oid:
@@ -743,7 +746,9 @@ def editorial_preflight(
                 )
 
         for region in page.get("residue_regions") or []:
-            if not isinstance(region, dict) or not is_story_candidate(region):
+            if not isinstance(region, dict) or (not is_story_candidate(region) and not region.get("reason")):
+                continue
+            if geometry_in_preserve_regions(page, region):
                 continue
             match = max(
                 candidates,

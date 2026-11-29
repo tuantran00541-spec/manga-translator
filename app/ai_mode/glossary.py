@@ -58,7 +58,7 @@ def read_glossary(provider, model: str, api_key: str, target_name: str, target_l
                   slices: list[tuple[int, np.ndarray]]) -> tuple[dict, float | None]:
     prompt = _prompt(target_name, target_lang, _IMAGES, "what the images show")
     images = [(f"SLICE {index + 1}", image) for index, image in slices]
-    result = request_vision_json(provider, model, api_key, prompt, images, max_tokens=1000000, stage="glossary")
+    result = request_vision_json(provider, model, api_key, prompt, images, max_tokens=8192, stage="glossary")
     return result.data, result.estimated_cost_usd
 
 
@@ -71,7 +71,7 @@ def read_glossary_text(provider, model: str, api_key: str, target_name: str, tar
                        lines: dict[int, tuple[tuple[str, str], ...]]) -> tuple[dict, float | None]:
     source = _TRANSCRIPT.replace("{lines}", transcript(lines))
     prompt = _prompt(target_name, target_lang, source, "how the transcript describes the look")
-    result = request_vision_json(provider, model, api_key, prompt, [], max_tokens=1000000, stage="glossary")
+    result = request_vision_json(provider, model, api_key, prompt, [], max_tokens=8192, stage="glossary")
     return result.data, result.estimated_cost_usd
 
 
