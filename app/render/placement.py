@@ -83,8 +83,22 @@ def detector_anchors(obj, source_boxes, original, clean):
     if any(record is None or record.get("removed") or
            (record.get("ocr_eligible") is False and not obj.get("seam_owner")) for record in records):
         return ()
-    anchors = tuple(source_ink_bounds(record, original, clean) for record in records)
-    return anchors if all(anchors) else ()
+    anchors = []
+    for record in records:
+        anchor = source_ink_bounds(record, original, clean)
+        if anchor is None:
+            # Retry bounded OCR geometry with independent source evidence;
+            # never silently discard a fragment belonging to a joined object.
+            bounds = box_bounds(record)
+            hint = box_bounds(record.get("ocr_text_region"))
+            if bounds is not None and hint is not None and (
+                bounds[0] <= hint[0] < hint[2] <= bounds[2] and bounds[1] <= hint[1] < hint[3] <= bounds[3]
+            ):
+                anchor = source_ink_bounds(dict(zip(("x1","y1","x2","y2"), hint)), original, clean)
+        if anchor is None:
+            return ()
+        anchors.append(anchor)
+    return tuple(anchors)
 
 
 def anchor_union(anchors):

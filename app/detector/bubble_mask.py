@@ -150,9 +150,31 @@ def _rows_from_spans(spans: list[tuple[int, int, list[tuple[int, int]]]],
     return rows
 
 
+def _exact_spans(spans, bbox, *, inset=0):
+    """Compact, bbox-local run-length rows preserving actual contour detail."""
+    x1, y1, x2, y2 = bbox
+    rows = []
+    for top, bottom, intervals in spans:
+        a, b = max(y1, top)-y1, min(y2, bottom)-y1
+        runs = [[max(0, left-x1+inset), min(x2-x1, right-x1-inset)]
+                for left, right in intervals if right-left > 2*inset]
+        if a >= b or not runs:
+            continue
+        if rows and rows[-1][1] == a and rows[-1][2] == runs:
+            rows[-1][1] = b
+        else:
+            rows.append([a, b, runs])
+    return rows
+
+
 def _mask_spans(mask: dict) -> list[tuple[int, int, list[tuple[int, int]]]]:
     x1, y1, x2, y2 = (int(v) for v in mask["bbox"])
     height = max(1, y2 - y1)
+    exact = mask.get("pixel_spans")
+    if isinstance(exact, list):
+        return [(y1 + max(0, int(a)), y1 + min(height, int(b)),
+                 [(x1 + max(0, int(p)), x1 + min(x2-x1, int(q))) for p, q in intervals])
+                for a, b, intervals in exact if 0 <= int(a) < int(b) <= height]
     spans = []
     for i, intervals in enumerate(mask["rows"]):
         if not intervals:
@@ -371,6 +393,7 @@ def _derive_from_crop(image, box, seed, letters, crop=None, margin_share=None,
         "cx": seed[0],
         "cy": seed[1],
         "rows": rows,
+        "pixel_spans": _exact_spans(spans, (bx1, by1, bx2, by2), inset=MASK_INSET_PX),
         "kind": "bubble",
     }
 
@@ -855,7 +878,8 @@ def _mask_from_spans(spans: list[tuple[int, int, list[tuple[int, int]]]],
     except (KeyError, TypeError, ValueError):
         pass
     return {"bbox": [bbox[0], bbox[1], bbox[2], bbox[3]],
-            "cx": cx, "cy": cy, "rows": rows, "kind": "bubble"}
+            "cx": cx, "cy": cy, "rows": rows, "kind": "bubble",
+            "pixel_spans": _exact_spans(spans, bbox)}
 
 
 def shift_bubble_mask(mask: dict | None, dx: int = 0, dy: int = 0) -> dict | None:
@@ -946,4 +970,5 @@ def merge_bubble_masks(masks: list[dict | None]) -> dict | None:
             seeds.append((mx, my))
     cx, cy = seeds[0] if seeds else ((bbox[0] + bbox[2]) // 2, (bbox[1] + bbox[3]) // 2)
     return {"bbox": [bbox[0], bbox[1], bbox[2], bbox[3]],
-            "cx": cx, "cy": cy, "rows": rows, "kind": kind}
+            "cx": cx, "cy": cy, "rows": rows, "kind": kind,
+            "pixel_spans": _exact_spans(spans, bbox)}

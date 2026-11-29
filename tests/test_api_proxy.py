@@ -510,9 +510,9 @@ def test_context_overflow_shrink_tool_sse_and_secret_redaction(monkeypatch):
     assert "sk-very-long-secret-tail" not in cleaned
     assert "AIzaSecret123" not in cleaned
 
-    # _shrink_b64_image returns None when encoding is not strictly smaller
+    # _shrink_b64_image_with_mime returns None when encoding is not strictly smaller
     tiny_b64 = _sample_img_b64(4, 4)
-    assert api_proxy._shrink_b64_image(tiny_b64, 1024, 99) is None
+    assert api_proxy._shrink_b64_image_with_mime(tiny_b64, 1024, 99) is None
 
     # _sse_from_completion adds index to tool_calls
     import asyncio

@@ -106,7 +106,8 @@ def art_boxes(provider, model, api_key, image, boxes, *, add_cost=None, can_call
             return _classify(provider, model, api_key, crop, LETTERING, "review", add_cost)
 
     art = set()
-    with ThreadPoolExecutor(WORKERS) as pool:
+    # Budget-gated calls must be deterministic in input order, not lock acquisition order.
+    with ThreadPoolExecutor(1 if can_call is not None else WORKERS) as pool:
         for index, kind in enumerate(pool.map(classify, boxes)):
             if kind == "art":
                 art.add(index)

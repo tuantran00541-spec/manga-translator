@@ -1294,6 +1294,12 @@ def render_text_objects(
                     if box is None or item_stats.get("visible_glyph") is False:
                         verdict.update(guard="no_visible_ink", review=True)
                         continue
+                    if style.get("safe_surface") is not None:
+                        surface_frame, surface_mask = style["safe_surface"]
+                        ax, ay, bx, by = surface_frame
+                        if not (ax <= box[0] < box[2] <= bx and ay <= box[1] < box[3] <= by) or np.any(mask[ay:by, ax:bx] & ~surface_mask):
+                            verdict.update(guard="placement_outside_bounds", review=True)
+                            continue
                     if authorized is not None and not _ink_inside_placement(mask, box, authorized, style["bubble_mask"]):
                         verdict.update(guard="placement_outside_bounds", review=True)
                         continue

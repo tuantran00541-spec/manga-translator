@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-from app.detector.bubble_mask import mask_row_spans
+from app.detector.bubble_mask import _mask_spans
 from app.render.font_metrics import get_font_object
 from app.render.text_fitting import DEFAULT_BODY_FONT_SIZE, REFERENCE_PAGE_WIDTH, _word_units
 
@@ -81,11 +81,15 @@ def _interior(frame, mask, ellipse):
     inside = np.ones((h, w), dtype=np.uint8)
     if mask is not None:
         inside.fill(0)
-        for row in range(h):
-            for left, right in mask_row_spans(mask, y1 + row):
-                a, b = max(0, left - x1), min(w, right - x1)
-                if a < b:
-                    inside[row, a:b] = 1
+        if mask.get("kind") != "none" and isinstance(mask.get("rows"), list):
+            for top, bottom, intervals in _mask_spans(mask):
+                ya, yb = max(0, top-y1), min(h, bottom-y1)
+                if ya >= yb:
+                    continue
+                for left, right in intervals:
+                    a, b = max(0, left-x1), min(w, right-x1)
+                    if a < b:
+                        inside[ya:yb, a:b] = 1
     elif ellipse:
         inside.fill(0)
         cv2.ellipse(inside, (w // 2, h // 2), (max(1, w // 2 - 1), max(1, h // 2 - 1)),

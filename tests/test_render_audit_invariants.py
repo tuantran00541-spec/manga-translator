@@ -123,3 +123,12 @@ def test_free_text_surface_does_not_expand_across_artwork():
     ImageDraw.Draw(image).rectangle((100, 0, 179, 99), fill="black")
     _, safe = free_text_surface(image, (0, 0, 180, 100), (25, 30, 65, 70))
     assert safe[50, 85] and not safe[50, 140]
+
+
+def test_raster_interior_respects_pixel_spans_not_just_coarse_bands():
+    from app.render.composition import _interior
+    mask = {"kind": "bubble", "bbox": [0, 0, 24, 24],
+            "rows": [[[0, 24]] for _ in range(24)],
+            "pixel_spans": [[0, 11, [[0,24]]], [11,12,[[0,8],[16,24]]], [12,24,[[0,24]]]]}
+    interior = _interior((0,0,24,24), mask, False)
+    assert interior[10,12] and not interior[11,12] and interior[12,12]
