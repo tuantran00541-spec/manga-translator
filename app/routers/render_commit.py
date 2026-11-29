@@ -102,7 +102,7 @@ def _resolve_snapshot_fonts(page: dict, styles: dict[str, dict], load_raw_bgr=No
         resolved[oid] = {"font": font_id, "font_selection_mode": mode, "font_match": metadata}
     active = [obj for obj in page.get("text_objects") or []
               if isinstance(obj, dict) and str(obj.get("id") or "") in resolved]
-    resolve_groups(active, resolved, raw, clean)
+    resolve_groups(active, resolved, raw, clean, translations)
     for oid, item in resolved.items():
         styles.setdefault("fonts", {})[oid] = item["font"]
 

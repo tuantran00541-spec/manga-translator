@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from app.render.balloon_layout import balloon_chambers, box_bounds, owning_chamber, verified_outline
 from app.render.visual_font_matcher import ink_profile, similar_profiles, source_ink
+from app.render.font_catalog import resolve_font_id
+from app.render.font_metrics import font_draws_text
 
 
-def resolve_groups(objects, resolved, raw, clean=None):
+def resolve_groups(objects, resolved, raw, clean=None, translations=None):
     if raw is None:
         return
     candidates = {}
@@ -22,7 +24,7 @@ def resolve_groups(objects, resolved, raw, clean=None):
         if not isinstance(frame, (list, tuple)) or len(frame) != 4 or not mask.get('rows'):
             continue
         candidates.setdefault(tuple(frame), []).append((obj, bounds, mask))
-    entries_to_check = [entries for entries in candidates.values() if len(entries) == 2]
+    entries_to_check = [entries for entries in candidates.values() if 2 <= len(entries) <= 8]
     if clean is not None and len(candidates) <= 40:
         distinct = [entries[0] for entries in candidates.values() if len(entries) == 1]
         for i, first in enumerate(distinct):
@@ -38,48 +40,69 @@ def resolve_groups(objects, resolved, raw, clean=None):
                 if outline is not None:
                     entries_to_check.append([(first[0], first[1], outline), (second[0], second[1], outline)])
     grouped = set()
-    for entries in entries_to_check:
-        if len(entries) != 2:
+    for entries in sorted(entries_to_check, key=lambda items: (-len(items), tuple(str(o[0]["id"]) for o in items))):
+        if not 2 <= len(entries) <= 8:
             continue
-        (a, ab, am), (b, bb, bm) = entries
-        if str(a['id']) in grouped or str(b['id']) in grouped:
+        if any(str(obj["id"]) in grouped for obj, _, _ in entries):
             continue
-        if am.get('rows') != bm.get('rows'):
+        mask = entries[0][2]
+        if any(other.get("rows") != mask.get("rows") for _, _, other in entries):
             continue
-        if a.get('speaker') and b.get('speaker') and a['speaker'] != b['speaker']:
+        members = sorted((obj for obj, _, _ in entries),
+                         key=lambda obj: (obj["region"]["y1"], obj["region"]["x1"], str(obj["id"])))
+        speakers = {obj.get("speaker") for obj in members if obj.get("speaker")}
+        if len(speakers) > 1:
             continue
         try:
-            chambers = balloon_chambers(am)
-            ca, cb = owning_chamber(chambers, ab), owning_chamber(chambers, bb)
+            chambers = balloon_chambers(mask)
+            owners = [owning_chamber(chambers, bounds) for _, bounds, _ in entries]
         except (KeyError, TypeError, ValueError, IndexError):
             continue
-        if ca is None or cb is None or ca == cb:
+        if None in owners or len(set(owners)) != len(owners):
             continue
-        pa, pb = ink_profile(source_ink(raw, a)), ink_profile(source_ink(raw, b))
-        if not similar_profiles(pa, pb):
+        profiles = [ink_profile(source_ink(raw, obj)) for obj in members]
+        known = [profile for profile in profiles if profile is not None]
+        if any(not similar_profiles(a, b) for i, a in enumerate(known) for b in known[i + 1:]):
             continue
-        ra, rb = resolved.get(str(a['id'])), resolved.get(str(b['id']))
-        if not isinstance(ra, dict) or not isinstance(rb, dict):
+        # Short text often lacks enough components for an independent profile.
+        # Use a shared verified balloon and role in this case, unless evidence
+        # explicitly indicates different source styles.
+        roles = {obj.get("typography_role") for obj in members if obj.get("typography_role")}
+        if len(known) != len(members) and (not known or len(roles) > 1) and not (len(speakers) == 1 and len(roles) <= 1):
             continue
-        if (ra.get('font_match', {}).get('reason') == 'source_glyph_match'
-                and rb.get('font_match', {}).get('reason') == 'source_glyph_match'
-                and ra.get('font') != rb.get('font')):
+        if any(not isinstance(resolved.get(str(obj["id"])), dict) for obj in members):
             continue
-        # Prefer a visual match; otherwise keep the first chamber's automatic font.
-        members = sorted((a, b), key=lambda obj: (obj['region']['y1'], obj['region']['x1'], str(obj['id'])))
-        leader = next((obj for obj in members
-                       if (resolved.get(str(obj['id'])) or {}).get('font_match', {}).get('reason') == 'source_glyph_match'),
-                      members[0])
-        font = (resolved.get(str(leader['id'])) or {}).get('font')
+
+        def rank(obj):
+            meta = resolved[str(obj["id"])].get("font_match") or {}
+            reason = meta.get("reason")
+            return (0 if reason == "source_glyph_match" else 1 if reason == "source_style_match" else 2,
+                    -float(meta.get("score") or 0) if reason == "source_glyph_match"
+                    else float(meta.get("distance") or 0),
+                    members.index(obj))
+
+        texts = [str((translations or {}).get(str(obj["id"]), obj.get("translation") or "")) for obj in members]
+        font = None
+        for leader in sorted(members, key=rank):
+            candidate = resolved[str(leader["id"])].get("font")
+            if not candidate:
+                continue
+            if any(texts):
+                try:
+                    path = resolve_font_id(candidate)
+                    if not all(font_draws_text(path, text) for text in texts):
+                        continue
+                except (ValueError, OSError):
+                    continue
+            font = candidate
+            break
         if not font:
             continue
-        group = 'balloon:' + ':'.join(str(int(v)) for v in am['bbox'])
-        grouped.update(str(obj['id']) for obj in members)
+        group = "balloon:" + ":".join(str(int(v)) for v in mask["bbox"])
+        grouped.update(str(obj["id"]) for obj in members)
         for obj in members:
-            item = resolved.get(str(obj['id']))
-            if not isinstance(item, dict):
-                continue
-            previous = item.get('font')
-            item['font'] = font
-            item['font_match'] = {**(item.get('font_match') or {}), 'typography_group': group,
-                                  'group_font': font, 'pre_group_font': previous}
+            item = resolved[str(obj["id"])]
+            previous = item.get("font")
+            item["font"] = font
+            item["font_match"] = {**(item.get("font_match") or {}), "typography_group": group,
+                                  "group_font": font, "pre_group_font": previous}

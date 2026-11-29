@@ -100,3 +100,31 @@ def test_distinct_chamber_outlines_require_verified_common_balloon(monkeypatch):
     resolved = results()
     groups.resolve_groups([a, b], resolved, np.zeros((1,1,3)), clean=object())
     assert resolved['b']['font'] == 'font-a'
+
+
+def test_multichamber_group_uses_one_font_even_if_model_roles_differ(monkeypatch):
+    from app.render import typography_groups as groups
+    mask = {"kind": "bubble", "bbox": [0, 0, 200, 300], "rows": [[[0, 100]]]}
+    monkeypatch.setattr(groups, "balloon_chambers", lambda _: (1, 2, 3))
+    monkeypatch.setattr(groups, "owning_chamber", lambda _, bounds: bounds[1] // 100)
+    monkeypatch.setattr(groups, "source_ink", lambda raw, obj: obj["ink"])
+    monkeypatch.setattr(groups, "ink_profile", lambda ink: ink)
+    objs = [{"id": str(i), "region": {"x1": 10, "y1": i*100, "x2": 90, "y2": i*100+40},
+             "bubble_mask": mask, "ink": (.6, .4, .06), "typography_role": role}
+            for i, role in enumerate(("dialogue", "shout", "thought"))]
+    resolved = {str(i): {"font": f"font-{i}", "font_selection_mode": "auto", "font_match": {}}
+                for i in range(3)}
+    groups.resolve_groups(objs, resolved, np.zeros((1, 1, 3)))
+    assert {item["font"] for item in resolved.values()} == {"font-0"}
+
+
+def test_non_latin_source_uses_style_match_when_no_exact_glyph_match(monkeypatch):
+    from app.render import visual_font_matcher as matcher
+    raw = np.zeros((100, 100, 3), dtype=np.uint8)
+    ink = np.ones((20, 30), dtype=np.uint8)
+    monkeypatch.setattr(matcher, "source_ink", lambda *_: ink)
+    monkeypatch.setattr(matcher, "ink_profile", lambda _: (.5, .5, .06, 1.5, 0.))
+    monkeypatch.setattr(matcher, "font_draws_text", lambda path, text: text == "Chào bạn")
+    monkeypatch.setattr(matcher, "_style_match", lambda profile, obj, text: ("dialogue.mac-dinh-3", {"reason": "source_style_match"}))
+    obj = {"ocr_text": "안녕하세요", "region": {"x1": 0, "y1": 0, "x2": 100, "y2": 100}}
+    assert matcher.match_font(raw, obj, "Chào bạn")[1]["reason"] == "source_style_match"
