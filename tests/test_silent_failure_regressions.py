@@ -211,3 +211,25 @@ def test_overlap_gate_requires_text_and_geometry_not_just_geometry():
     unrelated = {"id": "b", "region": rect, "translation": "Đi ngay"}
     assert "overlap_drop_unaccounted" in {b["kind"] for b in editorial_preflight(
         {"pages": [{"text_objects": [dropped, unrelated]}]})["blockers"]}
+
+
+def test_partial_deferred_commit_does_not_teach_rejected_lines_or_characters():
+    from app.translation.context import ChapterMemory, DeferredChapterMemory
+    memory = ChapterMemory()
+    deferred = DeferredChapterMemory(memory)
+    deferred.update(3, {"characters": [{"name": "wrong", "note": "guess"}]},
+                    {"same": "Wrong"}, ["same"])
+    deferred.update(2, {"characters": [{"name": "guess", "note": "not accepted"}]},
+                    {"same": "Accepted", "rejected": "Bad"}, ["same", "rejected"])
+    deferred.commit({2: {"same"}})
+    result = memory.snapshot(settled=False)
+    assert [line["text"] for line in result["recent_lines"]] == ["Accepted"]
+    assert result["characters"] == []
+
+
+def test_chapter_memory_orders_by_slice_not_completion():
+    from app.translation.context import ChapterMemory
+    memory = ChapterMemory()
+    memory.update(4, {}, {"a": "Later"}, ["a"])
+    memory.update(1, {}, {"b": "Earlier"}, ["b"])
+    assert [line["slice"] for line in memory.snapshot()["recent_lines"]] == [1, 4]

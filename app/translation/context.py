@@ -220,15 +220,19 @@ class ChapterMemory:
                 terms = {key: _clean(entry.get(key)) for key in ("self", "other") if _clean(entry.get(key))}
                 if terms:
                     self.address[pair] = {**self.address.get(pair, {}), **terms}
+            recent = list(self.recent)
             for item_id in order:
                 text = translations.get(item_id)
                 if text:
-                    self.recent.append({
+                    recent.append({
                         "slice": slice_number,
                         "speaker": _clean(speakers.get(item_id)) or "?",
                         **({"source": _clean(sources[item_id], MAX_LINE_CHARS)} if sources.get(item_id) else {}),
                         "text": _clean(text, MAX_LINE_CHARS),
                     })
+            # Retain the latest narrative slices, not the latest completed requests.
+            self.recent = deque(sorted(recent, key=lambda line: line["slice"])[-RECENT_LINES:],
+                                maxlen=RECENT_LINES)
 
 
 class DeferredChapterMemory:
@@ -255,11 +259,31 @@ class DeferredChapterMemory:
         with self._lock:
             self._pending.append((slice_number, data, dict(translations or {}), list(order or [])))
 
-    def commit(self) -> None:
+    def commit(self, accepted: dict[int, set[str]] | None = None) -> None:
+        """Only learn lines whose exact object IDs survived the manifest commit.
+
+        Unattributed character/address claims are safe to teach only when the
+        complete response was accepted, not when a partial batch succeeded.
+        """
         with self._lock:
             pending, self._pending = self._pending, []
-        for args in pending:
-            self._memory.update(*args)
+        complete = accepted is None or all(
+            set(order) <= accepted.get(slice_number, set()) and set(order) <= translations.keys()
+            for slice_number, _data, translations, order in pending
+        )
+        for slice_number, data, translations, order in sorted(pending, key=lambda args: args[0]):
+            allowed = set(order) if accepted is None else accepted.get(slice_number, set())
+            kept = {key: value for key, value in translations.items() if key in allowed and value}
+            if not kept:
+                continue
+            filtered = {**data, "translations": [
+                entry for entry in data.get("translations") or []
+                if isinstance(entry, dict) and str(entry.get("id")) in kept
+            ]}
+            if not complete:
+                filtered.pop("characters", None)
+                filtered.pop("address", None)
+            self._memory.update(slice_number, filtered, kept, [key for key in order if key in kept])
 
     def rollback(self) -> None:
         with self._lock:

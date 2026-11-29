@@ -856,7 +856,9 @@ class VisionPageTranslator:
         fonts = {key: {"font_id": font_for(roles.get(key), containers.get(key), target_lang), "font_mode": "ai"}
                  for key in (result.font_choices or {})}
         if memory is not None:
-            _, memory_data = _drop_foreign_script(result, data)
+            _, memory_data = (_drop_foreign_script(result, data)
+                              if str(target_lang or "").lower() in {"vi", "vie", "vietnamese"}
+                              else (result, data))
             memory.update(slice_number or 0, memory_data,
                           {key: collapse_repeated_lines(value) for key, value in result.translations.items()
                            if key not in review},
@@ -1034,15 +1036,11 @@ class VisionPageTranslator:
             aid: {"font_id": font_for(roles.get(aid), containers.get(aid), target_lang), "font_mode": "ai"}
             for aid in answered
         }
+        memory_data = None
         if memory is not None:
-            _, memory_data = _drop_foreign_script(result, data)
-            memory.update(
-                slice_nums[-1],
-                memory_data,
-                {key: collapse_repeated_lines(value) for key, value in result.translations.items()
-                 if key not in review},
-                list(ids),
-            )
+            _, memory_data = (_drop_foreign_script(result, data)
+                              if str(target_lang or "").lower() in {"vi", "vie", "vietnamese"}
+                              else (result, data))
 
         per_page_cost = (
             round(result.estimated_cost_usd / max(1, len(pages_spec)), 6)
@@ -1052,6 +1050,20 @@ class VisionPageTranslator:
         for spec in pages_spec:
             pidx = int(spec["page_index"])
             page_aliases = {alias: oid for alias, (pi, oid) in real_map.items() if pi == pidx}
+            if memory is not None and memory_data is not None:
+                page_data = {
+                    "translations": [{**entry, "id": page_aliases[str(entry["id"])]}
+                                     for entry in memory_data.get("translations") or []
+                                     if isinstance(entry, dict) and str(entry.get("id")) in page_aliases],
+                    "speakers": {oid: speakers[alias] for alias, oid in page_aliases.items() if alias in speakers},
+                }
+                if pidx == int(pages_spec[0]["page_index"]):
+                    page_data["characters"] = memory_data.get("characters") or []
+                    page_data["address"] = memory_data.get("address") or []
+                memory.update(pidx + 1, page_data,
+                              {oid: collapse_repeated_lines(result.translations.get(alias, ""))
+                               for alias, oid in page_aliases.items() if alias not in review},
+                              list(page_aliases.values()))
             out[pidx] = VisionTranslationResult(
                 translations={oid: result.translations.get(a, "") for a, oid in page_aliases.items()},
                 model=result.model,

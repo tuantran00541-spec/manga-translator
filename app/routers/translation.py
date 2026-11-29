@@ -545,6 +545,7 @@ async def translate_page_in_context(
         raise HTTPException(502, str(exc)) from exc
 
     committed = stale = unreadable = review = 0
+    accepted_ids: set[str] = set()
     blank_ids: list[str] = []
     story_blank_ids: list[str] = []
     art_regions: list[dict] = []
@@ -646,6 +647,7 @@ async def translate_page_in_context(
                 else:
                     obj.pop("enlarge", None)
                 committed += 1
+                accepted_ids.add(str(candidate["id"]))
                 changed = True
             if changed:
                 invalidate_page_render(latest, page_number)
@@ -661,7 +663,7 @@ async def translate_page_in_context(
         # Rejected or fully stale answers must not colour the context of the
         # next request: only committed translations enter chapter memory.
         if committed:
-            deferred_memory.commit()
+            deferred_memory.commit({page_number + 1: accepted_ids})
         else:
             deferred_memory.rollback()
 
@@ -886,6 +888,7 @@ async def translate_pages_batch_in_context(
         raise HTTPException(502, str(exc)) from exc
 
     out = dict(empty_results)
+    accepted_by_slice: dict[int, set[str]] = {}
     for item in prepared:
         r = item["req"]
         pidx = item["page_index"]
@@ -898,6 +901,7 @@ async def translate_pages_batch_in_context(
             continue
 
         committed = stale = unreadable = review = 0
+        accepted_ids = accepted_by_slice.setdefault(pidx + 1, set())
         blank_ids: list[str] = []
         story_blank_ids: list[str] = []
         art_regions: list[dict] = []
@@ -989,6 +993,7 @@ async def translate_pages_batch_in_context(
                         else:
                             obj.pop("enlarge", None)
                         committed += 1
+                        accepted_ids.add(str(candidate["id"]))
                         changed = True
                     if changed:
                         invalidate_page_render(latest, pidx)
@@ -1032,8 +1037,5 @@ async def translate_pages_batch_in_context(
             }
         }
     if deferred_memory is not None:
-        if any((data.get("translation_run") or {}).get("translated") for data in out.values()):
-            deferred_memory.commit()
-        else:
-            deferred_memory.rollback()
+        deferred_memory.commit(accepted_by_slice)
     return out
