@@ -123,11 +123,52 @@ class AIModeJob:
     chapter_id: str | None = None
     error: str | None = None
     cost_usd: float | None = 0.0
+    usage_calls: list[dict] = field(default_factory=list)
     report: dict = field(default_factory=dict)
     cancel_requested: bool = False
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     task: asyncio.Task | None = field(default=None, repr=False)
+
+
+def _usage_int(value) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return max(0, int(value))
+
+
+def _usage_call_record(stage: str, *, provider: str, model: str, usage, cost_usd, elapsed_s,
+                       slice_index: int | None = None, attempts: int = 1, batch_size: int = 1) -> dict:
+    raw = usage if isinstance(usage, dict) else {}
+    details = raw.get("completion_tokens_details") if isinstance(raw.get("completion_tokens_details"), dict) else {}
+    reasoning = _usage_int(details.get("reasoning_tokens"))
+    if reasoning is None:
+        reasoning = _usage_int(raw.get("reasoning_tokens"))
+    prompt = _usage_int(raw.get("prompt_tokens"))
+    completion = _usage_int(raw.get("completion_tokens"))
+    total = _usage_int(raw.get("total_tokens"))
+    if total is None and prompt is not None and completion is not None:
+        total = prompt + completion
+    try:
+        cost = float(cost_usd) if cost_usd is not None else None
+    except (TypeError, ValueError):
+        cost = None
+    return {
+        "stage": stage,
+        "slice": slice_index,
+        "provider": provider,
+        "model": model,
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "reasoning_tokens": reasoning,
+        "cache_hit_tokens": _usage_int(raw.get("prompt_cache_hit_tokens")),
+        "cache_miss_tokens": _usage_int(raw.get("prompt_cache_miss_tokens")),
+        "total_tokens": total,
+        "cost_usd": cost,
+        "elapsed_s": round(float(elapsed_s), 3),
+        "attempts": attempts,
+        "batch_size": batch_size,
+    }
 
 
 def _detail(exc: Exception) -> str:
@@ -225,6 +266,14 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                 self.job.cost_usd = None
             elif self.job.cost_usd is not None:
                 self.job.cost_usd += float(cost)
+
+    def _record_usage_call(self, stage: str, *, usage, cost_usd, elapsed_s,
+                           slice_index: int | None = None, attempts: int = 1, batch_size: int = 1) -> None:
+        self.job.usage_calls.append(_usage_call_record(
+            stage, provider=self.provider.id, model=self.settings.model, usage=usage,
+            cost_usd=cost_usd, elapsed_s=elapsed_s, slice_index=slice_index,
+            attempts=attempts, batch_size=batch_size,
+        ))
 
     def _reserve_budget(self, cap: float | None) -> float | None:
         """Atomically reserve budget before a paid request is sent.
@@ -835,6 +884,7 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                     out_of_budget = True
                     return
                 run = None
+                started = time.time()
                 try:
                     data = await translate_page_in_context(TranslateVisionPageRequest(
                         chapter_id=self.job.chapter_id, page_index=page_index,
@@ -845,6 +895,10 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                         translate_model=self.settings.translate_model,
                     ), memory=memory, slice_total=slice_total, skip_seam_mirrors=True)
                     run = data.get("translation_run") or {}
+                    self._record_usage_call(
+                        "translate", usage=run.get("usage") or {},
+                        cost_usd=run.get("estimated_cost_usd"),
+                        elapsed_s=time.time() - started, slice_index=page_index + 1)
                 except HTTPException as exc:
                     _append(self.report["translate_errors"], f"Lát {page_index + 1}: {_detail(exc)[:200]}")
                 finally:
@@ -896,6 +950,7 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                 break
             cost = None
             boxes = []
+            started = time.time()
             try:
                 raw = await asyncio.to_thread(read_image, validate_managed_path(
                     pages_now[pidx]["original"], RAW_DIR / self.job.chapter_id))
@@ -903,6 +958,9 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                     DISCOVER_TEXT_PROMPT,
                     [("RAW", raw)], max_tokens=2048, stage="translate")
                 cost = result.estimated_cost_usd
+                self._record_usage_call(
+                    "translate_discover", usage=result.usage or {}, cost_usd=cost,
+                    elapsed_s=time.time() - started, slice_index=pidx + 1)
                 boxes = [box for entry in result.data.get("unboxed") or []
                          if (box := _safe_unboxed_box(entry, raw.shape[1], raw.shape[0])) is not None]
             except (RuntimeError, ValueError, OSError) as exc:
@@ -950,6 +1008,7 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                         out_of_budget = True
                         return
                     results_map = {}
+                    started = time.time()
                     try:
                         reqs = [
                             TranslateVisionPageRequest(
@@ -977,6 +1036,12 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                     for pidx in batch:
                         data = results_map.get(pidx) or {}
                         run = data.get("translation_run")
+                        if run is not None:
+                            self._record_usage_call(
+                                "translate", usage=run.get("usage") or {},
+                                cost_usd=run.get("estimated_cost_usd"),
+                                elapsed_s=time.time() - started, slice_index=pidx + 1,
+                                batch_size=len(batch))
                         if run is not None:
                             await self._keep_art(pidx, run)
                             self.report["translated"] += int(run.get("translated") or 0)
@@ -1088,6 +1153,7 @@ class AIModeJobManager:
             "target_lang": job.settings.target_lang,
             "cost_usd": None if job.cost_usd is None else round(job.cost_usd, 6),
             "budget_usd": job.settings.budget_usd,
+            "usage_calls": copy.deepcopy(job.usage_calls),
             "cancel_requested": job.cancel_requested,
             "error": job.error,
             "report": copy.deepcopy(job.report),

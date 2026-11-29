@@ -51,6 +51,7 @@ jobs:
       MANGA_ORT_OPENVINO_STREAMS: "1"
       MANGA_ORT_OPENVINO_CACHE_DIR: /tmp/manga-openvino-cache
       OPENBLAS_NUM_THREADS: "1"
+      MANGA_MODEL_PRICES_JSON: '{"deepseek/deepseek-v4.1-flash-1017": {"input": 0.1576, "output": 0.63}}'
     steps:
       - uses: actions/checkout@v4
         with:

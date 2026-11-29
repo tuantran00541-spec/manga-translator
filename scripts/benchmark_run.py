@@ -117,6 +117,48 @@ def _secret_scan(root):
     return hits
 
 
+def _percentile(values, pct):
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    rank = (pct / 100.0) * (len(ordered) - 1)
+    low = int(rank)
+    high = min(low + 1, len(ordered) - 1)
+    return round(ordered[low] + (ordered[high] - ordered[low]) * (rank - low), 3)
+
+
+def _usage_totals(calls):
+    totals = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0,
+              "reasoning_tokens": 0, "cache_hit_tokens": 0, "cache_miss_tokens": 0,
+              "total_tokens": 0, "cost_usd": 0.0}
+    missing = {"reasoning_tokens", "cache_hit_tokens", "cache_miss_tokens"}
+    cost_seen = False
+    latencies = []
+    for call in calls:
+        if not isinstance(call, dict):
+            continue
+        totals["calls"] += 1
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            if isinstance(call.get(key), (int, float)):
+                totals[key] += int(call[key])
+        for key in ("reasoning_tokens", "cache_hit_tokens", "cache_miss_tokens"):
+            if isinstance(call.get(key), (int, float)):
+                totals[key] += int(call[key])
+                missing.discard(key)
+        if isinstance(call.get("cost_usd"), (int, float)):
+            totals["cost_usd"] += float(call["cost_usd"])
+            cost_seen = True
+        if isinstance(call.get("elapsed_s"), (int, float)):
+            latencies.append(float(call["elapsed_s"]))
+    if not totals["calls"]:
+        return None, None
+    totals["cost_usd"] = round(totals["cost_usd"], 6) if cost_seen else None
+    for key in missing:
+        totals[key] = None
+    latency = [_percentile(latencies, 50), _percentile(latencies, 95)] if latencies else None
+    return totals, latency
+
+
 def _translation_responses(manifest):
     regions = []
     for page_index, page in enumerate(manifest.get("pages") or []):
@@ -298,6 +340,12 @@ def main():
         json.dumps({"config": args.config, "chapter": args.chapter, "regions": regions},
                    ensure_ascii=False, indent=1), encoding="utf-8")
     stages = snapshot.get("stages") or []
+    usage_calls = snapshot.get("usage_calls") or []
+    call_totals, call_latency = _usage_totals(usage_calls)
+    hit = (call_totals or {}).get("cache_hit_tokens")
+    miss = (call_totals or {}).get("cache_miss_tokens")
+    cache_hit_rate = (round(hit / (hit + miss), 4) if isinstance(hit, int) and isinstance(miss, int)
+                      and hit + miss > 0 else None)
     api_usage = {
         "provider": "minirouter",
         "model": model,
@@ -313,10 +361,13 @@ def main():
         "unreadable": report.get("unreadable"),
         "translate_errors": report.get("translate_errors"),
         "render_errors": report.get("render_errors"),
-        "per_call_usage": None,
-        "per_call_latency_p50_p95": None,
-        "note": "The native job persists only the total cost and per-stage elapsed time; "
-                "per-call token usage and per-call latency are not recorded by the app.",
+        "per_call_usage": usage_calls or None,
+        "per_call_totals": call_totals,
+        "per_call_latency_p50_p95": call_latency,
+        "cache_hit_rate": cache_hit_rate,
+        "note": "One record per translate call (vision + re-translate usage merged per slice); "
+                "elapsed_s is the slice translate wall time. cache_hit_rate is null when the "
+                "provider response carries no cache token counts.",
     }
     (out / "api_usage.json").write_text(json.dumps(api_usage, ensure_ascii=False, indent=1), encoding="utf-8")
     translated_regions = [r for r in regions if (r.get("translation") or "").strip()]
@@ -337,8 +388,9 @@ def main():
         "cost_per_valid_translation": (cost / len(translated_regions) if cost is not None and translated_regions else None),
         "series_memory_deferred": report.get("series_memory_deferred"),
         "series_after": {k: len(series_after[k]) for k in ("names", "terms", "address", "characters", "chapters")},
-        "per_call_tokens": None,
-        "per_call_latency_p50_p95": None,
+        "per_call_tokens": call_totals,
+        "per_call_latency_p50_p95": call_latency,
+        "cache_hit_rate": cache_hit_rate,
     }
     (out / "metrics.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=1), encoding="utf-8")
     run_config = {

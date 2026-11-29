@@ -311,7 +311,7 @@ def resolve_provider(
         image_transport="data_url",
         supports_visual_qc=True,
         supports_translation=True,
-        tracks_cost=False,
+        tracks_cost=normalized == "minirouter",
         builtin=False,
     )
 

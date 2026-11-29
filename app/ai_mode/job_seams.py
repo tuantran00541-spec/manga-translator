@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
 import requests
 from fastapi import HTTPException
@@ -320,6 +321,7 @@ class AIModeSeamsMixin:
         if reservation is None:
             raise HTTPException(409, "Translation budget exhausted")
         run = None
+        started = time.time()
         try:
             data = await translate_page_in_context(
                 TranslateVisionPageRequest(
@@ -334,6 +336,10 @@ class AIModeSeamsMixin:
             memory=self._memory, slice_total=self._slice_total, skip_seam_mirrors=True,
         )
             run = data.get("translation_run") or {}
+            self._record_usage_call(
+                "translate_retry", usage=run.get("usage") or {},
+                cost_usd=run.get("estimated_cost_usd"),
+                elapsed_s=time.time() - started, slice_index=page_index + 1)
         finally:
             self._settle_paid_request(reservation, [run.get("estimated_cost_usd")] if run is not None else [None])
         self.report["translated"] += int(run.get("translated") or 0)
