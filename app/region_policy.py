@@ -99,7 +99,7 @@ def seam_preserve_plan(manifest: dict, page_index: int, regions: list[dict]) -> 
         page = pages[idx]
         if not isinstance(page, dict) or page.get("skipped") or page.get("process_required") or not page.get("clean"):
             return
-        if geometry_center_in_regions(region, page_preserve_regions(page)):
+        if geometry_in_preserve_regions(page, region):
             return
         bucket = plan.setdefault(idx, [])
         if region not in bucket:
@@ -110,7 +110,7 @@ def seam_preserve_plan(manifest: dict, page_index: int, regions: list[dict]) -> 
             add(page_index, dict(region))
     seeds = [
         obj for obj in pages[page_index].get("text_objects") or []
-        if isinstance(obj, dict) and geometry_center_in_regions(obj.get("region"), regions)
+        if isinstance(obj, dict) and geometry_in_preserve_regions({"preserve_regions": regions}, obj.get("region"))
     ]
     seed_ids = {str(obj.get("id")) for obj in seeds}
     for obj in seeds:

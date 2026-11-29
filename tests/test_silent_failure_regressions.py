@@ -190,3 +190,24 @@ def test_budget_waits_for_inflight_reservation_and_settles_atomically():
         assert runner._remaining_budget() == pytest.approx(0.15)
 
     asyncio.run(scenario())
+
+
+def test_auto_restore_requires_review_even_if_object_is_preserved():
+    from app.editorial_gate import editorial_preflight
+    region = {"x1": 0, "y1": 0, "x2": 100, "y2": 100}
+    obj = {"id": "a", "region": region, "translation": "Hello"}
+    page = {"text_objects": [obj], "preserve_regions": [region],
+            "auto_restore_reviews": [{"region": region, "object_ids": ["a"], "reason": "render_failure"}]}
+    assert "auto_restore_unreviewed" in {b["kind"] for b in editorial_preflight({"pages": [page]})["blockers"]}
+    obj.update(human_reviewed=True, editorial_disposition="preserve")
+    assert editorial_preflight({"pages": [page]})["ok"]
+
+
+def test_overlap_gate_requires_text_and_geometry_not_just_geometry():
+    from app.editorial_gate import editorial_preflight
+    rect = {"x1": 0, "y1": 0, "x2": 100, "y2": 100}
+    dropped = {"id": "a", "region": rect, "overlap_dropped": True,
+               "overlap_dropped_translation": "Không được đi", "overlap_keeper_id": "b"}
+    unrelated = {"id": "b", "region": rect, "translation": "Đi ngay"}
+    assert "overlap_drop_unaccounted" in {b["kind"] for b in editorial_preflight(
+        {"pages": [{"text_objects": [dropped, unrelated]}]})["blockers"]}

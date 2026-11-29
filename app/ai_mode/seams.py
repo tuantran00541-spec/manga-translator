@@ -592,6 +592,8 @@ def drop_overlapping_letters(manifest: dict) -> list[tuple[int, str]]:
                            if _translations_duplicate(str(obj.get("translation") or ""),
                                                       str(other.get("translation") or ""))), None)
             if dup_of is not None:
+                obj["overlap_dropped_translation"] = obj["translation"]
+                obj["overlap_keeper_id"] = str(dup_of["id"])
                 obj["translation"] = ""
                 obj["overlap_dropped"] = True
                 dropped.append((page_index, str(obj.get("id"))))

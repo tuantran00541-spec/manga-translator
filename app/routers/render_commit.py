@@ -24,7 +24,7 @@ from app.render.page_renderer import cleanup_tmp, render_boxes_legacy, render_te
 from app.render.size_bands import chapter_size_bands
 from app.schemas import RenderRequest
 from app.security import validate_chapter_id, validate_managed_path
-from app.region_policy import geometry_center_in_regions, page_preserve_regions, text_object_in_preserve_region
+from app.region_policy import geometry_in_preserve_regions, page_preserve_regions, text_object_in_preserve_region
 from app.text_objects import clear_resolved_untranslated
 
 router = APIRouter(prefix="/api", tags=["render"])
@@ -194,9 +194,8 @@ def _render_snapshot(
         )
     else:
         legacy_page = copy.deepcopy(page)
-        preserve_regions = page_preserve_regions(page)
         for box in legacy_page.get("boxes") or []:
-            if isinstance(box, dict) and geometry_center_in_regions(box, preserve_regions):
+            if isinstance(box, dict) and geometry_in_preserve_regions(page, box):
                 box["removed"] = True
         rendered_count = render_boxes_legacy(
             image,
