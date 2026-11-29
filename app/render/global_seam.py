@@ -5,6 +5,7 @@ import copy
 import hashlib
 import json
 import threading
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from app.text_objects import DEFAULT_TEXT_OBJECT_STYLE, source_box_ids
 
 _MAX_GLOBAL_PIXELS = 24_000_000
 _cache_lock = threading.Lock()
-_cached: tuple[str, "GlobalRaster"] | None = None
+_cached: tuple[str, "GlobalRaster | TiledGlobalRaster"] | None = None
 
 
 def group_indices(pages, index):
@@ -108,15 +109,19 @@ def _shift_record(record, dy):
     return item
 
 
-def build_global_inputs(group, open_image):
+def build_global_inputs(group, open_image, window=None):
     ordered = sorted(group, key=lambda pair: int(pair[1]["stitch_core"]["core_source_y1"]))
     height = int(ordered[0][1]["stitch_core"]["source_height"])
+    top, bottom, first_sequence = window or (0, height, 0)
+    if not 0 <= top < bottom <= height:
+        raise ValueError("Invalid global tile bounds")
+    canvas_height = bottom - top
     if height <= 0:
         raise ValueError("Invalid global source height")
     ranges, offsets, records = {}, {}, {}
     clean = raw = None
-    expected = 0
-    for sequence, (index, page) in enumerate(ordered):
+    expected = top
+    for sequence, (index, page) in enumerate(ordered, start=first_sequence):
         if page.get("skipped") or page.get("process_required") or not page.get("clean"):
             raise ValueError("All slices of a shared lettering source must be processed")
         if not page.get("text_objects") and any(not b.get("removed") and not b.get("overlap_context_only")
@@ -125,22 +130,22 @@ def build_global_inputs(group, open_image):
         c = page["stitch_core"]
         offset = int(c["source_y1"])
         a,b = int(c["core_source_y1"]),int(c["core_source_y2"])
-        if (a != expected or b <= a or b > height or int(c["source_height"]) != height
+        if (a != expected or b <= a or b > bottom or int(c["source_height"]) != height
                 or int(page.get("slice_index", sequence)) != sequence
                 or int(c.get("core_y1", a-offset)) != a-offset or int(c.get("core_y2", b-offset)) != b-offset):
             raise ValueError("Invalid source core ordering or offset")
         ci,ri = open_image(page["clean"], False), open_image(page["original"], True)
         w,h = ci.size
         if (ri.size != ci.size or not 0 <= offset <= a < b <= offset+h <= height
-                or int(c.get("source_y2", offset+h)) != offset+h or w*height > _MAX_GLOBAL_PIXELS):
+                or int(c.get("source_y2", offset+h)) != offset+h or w*canvas_height > _MAX_GLOBAL_PIXELS):
             raise ValueError("Global source image exceeds bounds or safe pixel limit")
         if clean is None:
-            clean,raw = Image.new("RGB",(w,height)),Image.new("RGB",(w,height))
+            clean,raw = Image.new("RGB",(w,canvas_height)),Image.new("RGB",(w,canvas_height))
         if w != clean.width:
             raise ValueError("Inconsistent source slice widths")
-        clean.paste(ci.crop((0,a-offset,w,b-offset)),(0,a))
-        raw.paste(ri.crop((0,a-offset,w,b-offset)),(0,a))
-        ranges[index],offsets[index] = (0,offset,w,offset+h),offset
+        clean.paste(ci.crop((0,a-offset,w,b-offset)),(0,a-top))
+        raw.paste(ri.crop((0,a-offset,w,b-offset)),(0,a-top))
+        ranges[index],offsets[index] = (0,offset,w,offset+h),offset-top
         for obj in page.get("text_objects") or []:
             if isinstance(obj,dict) and obj.get("id") and not obj.get("source_missing") and not text_object_in_preserve_region(page,obj):
                 key = (index,str(obj["id"]))
@@ -148,7 +153,7 @@ def build_global_inputs(group, open_image):
                     raise ValueError("Duplicate text object ID")
                 records[key] = obj
         expected = b
-    if expected != height:
+    if expected != bottom:
         raise ValueError("Missing source core pixels")
     synthetic = {"clean":"global","text_objects":[],"boxes":[],"preserve_regions":[]}
     aliases = {}
@@ -203,6 +208,110 @@ class GlobalRaster:
         return Image.frombytes("RGB",(width,y2-y1),self.pixels[y1*width*3:y2*width*3])
 
 
+@dataclass(frozen=True)
+class TiledGlobalRaster:
+    size: tuple[int, int]
+    ranges: tuple
+    aliases: tuple
+    issues: tuple
+    skipped: tuple
+    accepted: frozenset
+    resolved_fonts: dict
+    source_colors: dict
+    tiles: tuple
+    storage: object = field(repr=False, compare=False)
+
+    def slice(self, index):
+        x1, y1, x2, y2 = dict(self.ranges)[index]
+        width = self.size[0]
+        if x1 != 0 or x2 != width:
+            raise ValueError("Global raster must be full width")
+        image = Image.new("RGB", (width, y2-y1))
+        expected = y1
+        for top, bottom, path in self.tiles:
+            a, b = max(top, y1), min(bottom, y2)
+            if a >= b:
+                continue
+            if a != expected:
+                raise ValueError("Missing tile pixels")
+            with Image.open(path) as tile:
+                image.paste(tile.crop((0, a-top, width, b-top)), (0, a-y1))
+            expected = b
+        if expected != y2:
+            raise ValueError("Missing tile pixels")
+        return image
+
+
+def _safe_tile_windows(group, width):
+    """Partition only at core boundaries with no dependent lettering across them."""
+    ordered = sorted(group, key=lambda pair: int(pair[1]["stitch_core"]["core_source_y1"]))
+    height = int(ordered[0][1]["stitch_core"]["source_height"])
+    if width * height <= _MAX_GLOBAL_PIXELS:
+        return [(ordered, (0, height, 0))]
+    maximum_height = _MAX_GLOBAL_PIXELS // width
+    if maximum_height <= 0:
+        raise ValueError("Source width exceeds global raster allocation budget")
+    centres, boundaries = {}, [0]
+    for seq, (index, page) in enumerate(ordered):
+        core = page["stitch_core"]
+        a, b = int(core["core_source_y1"]), int(core["core_source_y2"])
+        if (a != boundaries[-1] or not a < b <= height or int(core["source_height"]) != height
+                or int(page.get("slice_index", seq)) != seq):
+            raise ValueError("Invalid source core ordering or offset")
+        boundaries.append(b)
+        centres[index] = (a+b)//2
+    if boundaries[-1] != height:
+        raise ValueError("Missing source core pixels")
+
+    forbidden = []
+    for index, page in ordered:
+        offset = int(page["stitch_core"]["source_y1"])
+        centre = centres[index]
+        refs = set()
+        active = [o for o in page.get("text_objects") or []
+                  if isinstance(o, dict) and not o.get("source_missing")
+                  and not o.get("overlap_dropped") and not o.get("joined_into")
+                  and not text_object_in_preserve_region(page, o)]
+        for obj in active:
+            refs.update(source_box_ids(obj))
+            mirror = obj.get("seam_owner")
+            if isinstance(mirror, dict):
+                owner_centre = centres.get(mirror.get("page"))
+                if owner_centre is None:
+                    raise ValueError("Seam mirror has no tile owner")
+                forbidden.append((min(centre, owner_centre), max(centre, owner_centre)))
+            for field_name in ("region", "auto_geometry", "letter_bounds", "ocr_text_region"):
+                region = obj.get(field_name)
+                if isinstance(region, dict):
+                    a, b = int(region["y1"])+offset, int(region["y2"])+offset
+                    forbidden.append((min(centre, a-8), max(centre, b+8)))
+            mask = obj.get("bubble_mask")
+            if isinstance(mask, dict) and isinstance(mask.get("bbox"), (list, tuple)) and len(mask["bbox"]) == 4:
+                a,b = int(mask["bbox"][1])+offset, int(mask["bbox"][3])+offset
+                forbidden.append((min(centre, a-8), max(centre, b+8)))
+        for box in page.get("boxes") or []:
+            if (isinstance(box, dict) and not box.get("removed")
+                    and (str(box.get("id")) in refs or not box.get("overlap_context_only"))):
+                a,b = int(box["y1"])+offset, int(box["y2"])+offset
+                forbidden.append((min(centre, a-8), max(centre, b+8)))
+        for region in page_preserve_regions(page):
+            a,b = int(region["y1"])+offset, int(region["y2"])+offset
+            forbidden.append((min(centre, a), max(centre, b)))
+
+    safe = [i for i, cut in enumerate(boundaries) if i in (0, len(boundaries)-1)
+            or not any(a < cut < b for a,b in forbidden)]
+    windows = []
+    start = 0
+    while start < len(ordered):
+        choices = [end for end in safe if end > start and boundaries[end]-boundaries[start] <= maximum_height]
+        if not choices:
+            raise ValueError("A connected lettering component exceeds the global raster budget; cannot split safely")
+        end = max(choices)
+        windows.append((ordered[start:end], (boundaries[start], boundaries[end], start)))
+        start = end
+    return windows
+
+
 def _copy_colors(colors):
     return {str(collection): dict(profiles) for collection, profiles in (colors or {}).items()
             if isinstance(profiles, dict)}
@@ -219,6 +328,43 @@ def render_global_once(key,group,open_image,render,metadata_sink=None):
                 metadata_sink["resolved_fonts"] = dict(raster.resolved_fonts)
                 metadata_sink["source_colors"] = _copy_colors(raster.source_colors)
             return raster
+        sample = open_image(group[0][1]["clean"], False)
+        width = sample.width
+        del sample
+        windows = _safe_tile_windows(group, width)
+        if len(windows) > 1:
+            storage = tempfile.TemporaryDirectory(prefix="manga-global-seam-")
+            ranges, aliases, issues, skipped, accepted, fonts, colors, tiles = {}, {}, {}, [], set(), {}, {}, []
+            try:
+                for sequence, (items, window) in enumerate(windows):
+                    clean, raw, synthetic, local_ranges, local_aliases = build_global_inputs(items, open_image, window)
+                    if metadata_sink is not None:
+                        metadata_sink.clear()
+                    local_issues, local_skipped, local_accepted = render(clean, raw, synthetic)
+                    ranges.update(local_ranges)
+                    aliases.update(local_aliases)
+                    issues.update(local_issues)
+                    skipped.extend(local_skipped)
+                    accepted.update(local_accepted)
+                    fonts.update(copy.deepcopy((metadata_sink or {}).get("resolved_fonts") or {}))
+                    for collection, profiles in _copy_colors((metadata_sink or {}).get("source_colors")).items():
+                        colors.setdefault(collection, {}).update(profiles)
+                    path = Path(storage.name) / f"tile-{sequence:04d}.png"
+                    clean.save(path, format="PNG")
+                    tiles.append((window[0], window[1], path))
+                    del clean, raw, synthetic
+                height = windows[-1][1][1]
+                result = TiledGlobalRaster((width,height), tuple(ranges.items()), tuple(aliases.items()),
+                                           tuple(issues.items()), tuple(skipped), frozenset(accepted),
+                                           fonts, colors, tuple(tiles), storage)
+                if metadata_sink is not None:
+                    metadata_sink["resolved_fonts"] = copy.deepcopy(fonts)
+                    metadata_sink["source_colors"] = copy.deepcopy(colors)
+                _cached = (key, result)
+                return result
+            except Exception:
+                storage.cleanup()
+                raise
         clean,raw,synthetic,ranges,aliases = build_global_inputs(group,open_image)
         issues,skipped,accepted = render(clean,raw,synthetic)
         result = GlobalRaster(clean.size,clean.tobytes(),tuple(ranges.items()),

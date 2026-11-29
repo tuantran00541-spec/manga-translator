@@ -86,3 +86,41 @@ def test_group_publication_rolls_back_all_slices_on_manifest_failure(tmp_path):
     with pytest.raises(RuntimeError):
         publish_group_then_commit(pairs, fail)
     assert [old.read_bytes() for _, old in pairs] == [f"previous {i}".encode() for i in range(3)]
+
+
+def test_large_global_source_renders_bounded_tiles_and_keeps_overlap_pixels(monkeypatch):
+    from app.render import global_seam as seam
+    monkeypatch.setattr(seam, "_MAX_GLOBAL_PIXELS", 60 * 110)
+    group = []
+    for index in range(4):
+        a, b = index * 50, (index + 1) * 50
+        offset, end = max(0, a-10), min(200, b+10)
+        page = {"original": f"raw{index}", "clean": f"clean{index}",
+                "source_page": 0, "slice_index": index, "boxes": [], "text_objects": [],
+                "stitch_core": {"source_y1": offset, "source_y2": end,
+                                "core_source_y1": a, "core_source_y2": b,
+                                "core_y1": a-offset, "core_y2": b-offset, "source_height": 200}}
+        group.append((index, page))
+    for index in (0, 2):
+        group[index][1]["text_objects"] = [{"id": "owner", "translation": "Hello",
+            "region": {"x1": 10, "y1": 30 if index == 0 else 40, "x2": 40, "y2": 70 if index == 0 else 80}}]
+        group[index+1][1]["text_objects"] = [{"id": "mirror", "translation": "Hello",
+            "region": {"x1": 10, "y1": -10, "x2": 40, "y2": 30},
+            "seam_owner": {"page": index, "id": "owner"}}]
+    def open_image(value, raw):
+        idx = int(value[-1])
+        core = group[idx][1]["stitch_core"]
+        return Image.new("RGB", (60, core["source_y2"]-core["source_y1"]), "white")
+    calls = []
+    def render(clean, raw, synthetic):
+        calls.append(clean.height)
+        for obj in synthetic["text_objects"]:
+            rect = obj["region"]
+            clean.paste((0,0,0), (rect["x1"],rect["y1"],rect["x2"],rect["y2"]))
+        return {}, [], {o["id"] for o in synthetic["text_objects"]}
+    raster = seam.render_global_once("test-bounded-tiles", group, open_image, render)
+    assert isinstance(raster, seam.TiledGlobalRaster)
+    assert calls == [100, 100]
+    for index in range(3):
+        first, second = np.asarray(raster.slice(index)), np.asarray(raster.slice(index+1))
+        assert np.array_equal(first[-20:], second[:20])
