@@ -180,4 +180,4 @@ def test_art_screen_stops_calls_after_unknown_cost(monkeypatch):
     screen = decider.screen_for(PROVIDERS['openai'], 'k', 'm', cost, can_call=lambda: remaining[0] >= 0.001)
     assert screen(np.zeros((50, 80, 3), np.uint8), boxes) == set()
     assert len(calls) == 1
-    assert boxes[1].needs_review and not boxes[1].ocr_eligible
+    assert boxes[1].needs_review and boxes[1].ocr_eligible and not boxes[1].safe_to_inpaint

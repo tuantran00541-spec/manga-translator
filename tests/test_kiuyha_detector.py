@@ -441,7 +441,7 @@ def test_flat_lettering_the_segmenter_misses_uses_an_ink_mask(monkeypatch):
     assert np.count_nonzero(box.mask) < int(box.mask.size * 0.75)
 
 
-def test_one_connected_shape_the_letter_model_cannot_read_is_still_dropped(monkeypatch):
+def test_one_connected_shape_the_letter_model_cannot_read_is_deferred(monkeypatch):
     _blind_ctd(monkeypatch)
     image = np.full((1280, 1280, 3), (230, 220, 210), np.uint8)
     for x in range(100, 301, 40):
@@ -449,15 +449,19 @@ def test_one_connected_shape_the_letter_model_cannot_read_is_still_dropped(monke
     for y in range(100, 261, 40):
         cv2.line(image, (100, y), (300, y), (60, 50, 40), 6)
     boxes = KiuyhaTextDetector("unused", session=_BlobSession()).text_boxes(image)
-    assert boxes == []
+    assert len(boxes) == 1
+    assert boxes[0].needs_review and boxes[0].deferred_reason == "insufficient_glyph_components"
+    assert not boxes[0].safe_to_inpaint and boxes[0].ocr_eligible
 
 
-def test_a_faint_box_the_letter_model_cannot_read_is_still_dropped(monkeypatch):
+def test_a_faint_box_the_letter_model_cannot_read_is_deferred(monkeypatch):
     _blind_ctd(monkeypatch)
     image = np.full((1280, 1280, 3), (200, 180, 160), np.uint8)
     image[100:160, 100:300] = (60, 50, 40)
     boxes = KiuyhaTextDetector("unused", session=_FixedSession([(100, 100, 300, 160, 0.4)])).text_boxes(image)
-    assert boxes == []
+    assert len(boxes) == 1
+    assert boxes[0].needs_review and boxes[0].deferred_reason == "weak_mask_evidence"
+    assert not boxes[0].safe_to_inpaint and boxes[0].ocr_eligible
 
 
 def test_a_vertical_sign_is_found_when_the_upright_passes_see_nothing(monkeypatch):
@@ -1021,11 +1025,13 @@ def test_overview_pass_catches_medium_stylized_text_and_requires_ctd_confirmatio
 
     # With working CTD (autouse ink_model), medium aux text IS kept
     kept = detector.text_boxes(image)
-    assert len(kept) == 1
+    assert len([box for box in kept if not box.needs_review]) == 1
+    assert all(box.needs_review for box in kept if box.deferred_reason is not None)
 
     # With blind CTD, medium aux text does NOT fall back to a blind maskless rectangle
     _blind_ctd(monkeypatch)
-    assert detector.text_boxes(image) == []
+    blind = detector.text_boxes(image)
+    assert blind and all(box.needs_review and not box.safe_to_inpaint for box in blind)
 
 
 def test_rescue_skips_already_covered_low_boxes_without_running_ctd(monkeypatch):

@@ -67,7 +67,7 @@ def test_coarse_boxes_chunks_super_tall_webtoon_slices_instead_of_crushing():
     assert sess2.calls == 1, "standard 2400px slice stays a single coarse pass"
 
 
-def test_native_aux_pass_catches_small_dots_and_rejects_single_solid_dot(monkeypatch):
+def test_native_aux_pass_catches_small_dots_and_defers_single_solid_dot(monkeypatch):
     monkeypatch.setattr(ctd_mask, "_session", InkModel(dark_below=100))
 
     # Case 1: 6-dot ellipsis "......" on a 1280x1280 canvas (1:1 scale -> no letterbox offset)
@@ -85,7 +85,7 @@ def test_native_aux_pass_catches_small_dots_and_rejects_single_solid_dot(monkeyp
     boxes = det.text_boxes(dots_img)
     assert len(boxes) == 1 and not boxes[0].needs_review
 
-    # Case 2: Single tiny isolated camera dot at 0.26 -> MUST be rejected
+    # Case 2: Single tiny isolated camera dot at 0.26 -> MUST be rejected from inpainting
     dot_img = np.full((1280, 1280, 3), 255, np.uint8)
     cv2.circle(dot_img, (160, 60), 4, (10, 10, 10), -1)
     primary2 = _MockFixedSession([1, 3, 1280, 1280], lambda _c, _b: [])
@@ -94,7 +94,10 @@ def test_native_aux_pass_catches_small_dots_and_rejects_single_solid_dot(monkeyp
         lambda c, _b: [(140, 40, 180, 80, 0.26)] if c == 2 else [],
     )
     det2 = kd.KiuyhaTextDetector("unused", session=primary2, aux_session=aux2)
-    assert det2.text_boxes(dot_img) == []
+    dotted = det2.text_boxes(dot_img)
+    assert len(dotted) == 1
+    assert dotted[0].needs_review and dotted[0].deferred_reason == "weak_aux_glyph_evidence"
+    assert not dotted[0].safe_to_inpaint and dotted[0].ocr_eligible
 
 
 def test_packed_rotated_aux_catches_vertical_sign_even_when_upright_text_exists(monkeypatch):
@@ -125,8 +128,10 @@ def test_packed_rotated_aux_catches_vertical_sign_even_when_upright_text_exists(
     )
     det = kd.KiuyhaTextDetector("unused", session=primary, aux_session=aux)
     boxes = det.text_boxes(img)
-    assert len(boxes) == 2
-    assert any(b.x1 >= 550 and b.y1 >= 650 for b in boxes)
+    kept = [b for b in boxes if not b.needs_review]
+    assert len(kept) == 2
+    assert any(b.x1 >= 550 and b.y1 >= 650 for b in kept)
+    assert all(b.needs_review and not b.safe_to_inpaint for b in boxes if b not in kept)
 
 
 def test_rescue_handles_bright_text_on_dark_background(monkeypatch):

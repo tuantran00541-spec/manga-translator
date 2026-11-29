@@ -464,7 +464,8 @@ class PipelineEditingMixin(PipelineMasksMixin):
             if skip_covered:
                 active = [b for b in boxes_snapshot if not b.get("removed") and not b.get("deferred_reason")
                           and b.get("ocr_eligible") is not False]
-                new_boxes = [b for b in new_boxes if not any(_coverage_of(b, other) >= .8 for other in active)]
+                new_boxes = [b for b in new_boxes if not any(
+                    _coverage_of(b, other) >= .8 or _coverage_of(other, b) >= .8 for other in active)]
             preserve_regions = old_preserve + added_preserve
             boxes_snapshot.extend(copy.deepcopy(new_boxes))
 

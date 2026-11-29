@@ -312,6 +312,15 @@ def _rects_overlap(a: list[int], b: list[int]) -> bool:
     return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
 
 
+def _rect_gap(a: list[int], b: list[int]) -> int:
+    dx = max(b[0] - a[2], a[0] - b[2], 0)
+    dy = max(b[1] - a[3], a[1] - b[3], 0)
+    return max(dx, dy)
+
+
+_DUPLICATE_GAP_PX = 100
+
+
 def _duplicate_reason(value: str, source: str, rect: list[int],
                       other_value: str, other_source: str, other_rect: list[int]) -> str | None:
     if _norm_text(value) != _norm_text(other_value) or not _norm_text(value):
@@ -327,6 +336,19 @@ def _duplicate_reason(value: str, source: str, rect: list[int],
     return None
 
 
+def _duplicate_sfx_reason(other: dict, keeper: dict, other_source: str, keeper_source: str,
+                          other_rect: list[int], keeper_rect: list[int], roles: dict) -> str | None:
+    if str(roles.get(other["id"]) or "").strip().lower() not in _SFX_LIKE_ROLES:
+        return None
+    if str(roles.get(keeper["id"]) or "").strip().lower() not in _SFX_LIKE_ROLES:
+        return None
+    if not _norm_text(other_source) or _norm_text(other_source) != _norm_text(keeper_source):
+        return None
+    if _rect_gap(other_rect, keeper_rect) > _DUPLICATE_GAP_PX:
+        return None
+    return "source"
+
+
 def _independent_balloons(a, b):
     return bool(a and b and set(a).isdisjoint(b))
 
@@ -334,6 +356,7 @@ def _independent_balloons(a, b):
 def _duplicate_translation_ids(candidates: list[dict], translated) -> dict[str, str]:
     sources = getattr(translated, "sources", {}) or {}
     translations = getattr(translated, "translations", {}) or {}
+    roles = getattr(translated, "roles", {}) or {}
     by_value: dict[str, list[dict]] = {}
     for candidate in candidates:
         value = _norm_text(translations.get(candidate["id"]))
@@ -358,6 +381,9 @@ def _duplicate_translation_ids(candidates: list[dict], translated) -> dict[str, 
                 reason = _duplicate_reason(
                     str(translations.get(other["id"]) or ""), other_source, other_rect,
                     str(translations.get(keeper["id"]) or ""), keeper_source, keeper_rect)
+                if reason is None:
+                    reason = _duplicate_sfx_reason(other, keeper, other_source, keeper_source,
+                                                   other_rect, keeper_rect, roles)
                 if reason is not None:
                     break
             if reason is not None:
@@ -606,7 +632,7 @@ async def translate_page_in_context(
                     if candidate["id"] not in getattr(translated, "missing_ids", ()):
                         blank_ids.append(candidate["id"])
                         obj["translation_attempted"] = True
-                        if role != "sfx":
+                        if role != "sfx" and duplicate_reason is None:
                             story_blank_ids.append(candidate["id"])
                         manual = {str(box.get("id")) for box in page.get("boxes") or []
                                   if isinstance(box, dict) and box.get("manual")}
@@ -967,7 +993,7 @@ async def translate_pages_batch_in_context(
                             if candidate["id"] not in getattr(translated, "missing_ids", ()):
                                 blank_ids.append(candidate["id"])
                                 obj["translation_attempted"] = True
-                                if role != "sfx":
+                                if role != "sfx" and duplicate_reason is None:
                                     story_blank_ids.append(candidate["id"])
                                 manual = {str(box.get("id")) for box in page.get("boxes") or []
                                           if isinstance(box, dict) and box.get("manual")}

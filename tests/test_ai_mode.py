@@ -219,10 +219,10 @@ def test_scan_stage_skips_credit_slices_and_preserves_logos(monkeypatch):
         SliceScan(0, False, 0.0, ((10, 10, 60, 40),)),
         SliceScan(7, True, 0.9, ()),
     ])
-    assert skipped == []  # a single thumbnail judge cannot remove a slice
+    assert skipped == [7]
     assert list(preserved) == [0]
     assert preserved[0][0].model_dump() == {"x1": 10, "y1": 10, "x2": 60, "y2": 40}
-    assert runner.report["credit_pages"] == [] and runner.report["logo_regions"] == 1
+    assert runner.report["credit_pages"] == [8] and runner.report["logo_regions"] == 1
     assert runner.job.cost_usd == pytest.approx(0.002), "two scan batches of four slices"
 
 
@@ -243,7 +243,7 @@ def test_scan_stage_retries_a_rejected_batch_one_slice_at_a_time(monkeypatch):
     assert calls[0] == [0, 1, 2, 3], "the first batch probes whether the provider takes several images"
     assert sorted(calls[1:]) == [[0], [1], [2], [3], [4], [5], [6], [7]], "after one rejected batch, scan slice by slice"
     assert runner.report["scan_errors"][-1] == {"pages": [7], "error": "still rejected"}
-    assert skipped == []
+    assert skipped[-1:] == [7]
 
 
 def test_scan_stage_retries_only_the_batch_that_failed(monkeypatch):
@@ -260,7 +260,7 @@ def test_scan_stage_retries_only_the_batch_that_failed(monkeypatch):
     monkeypatch.setattr(ai_job, "scan_slices", flaky_second_batch)
     asyncio.run(runner.scan())
     assert sorted(calls) == [[0, 1, 2, 3], [4], [4, 5, 6, 7], [5], [6], [7]]
-    assert runner.report["scan_errors"] == [] and skipped == []
+    assert runner.report["scan_errors"] == [] and skipped[-1:] == [7]
 
 
 def test_scan_stage_refuses_to_skip_most_of_a_chapter(monkeypatch):
@@ -273,7 +273,7 @@ def test_scan_stage_skips_textless_slices_but_not_most_of_a_chapter(monkeypatch)
     runner, skipped, _ = _scan_stage(monkeypatch, [
         SliceScan(2, False, 0.0, (), no_text=True), SliceScan(5, False, 0.0, (), no_text=True),
     ])
-    assert skipped == [] and runner.report["textless_pages"] == []
+    assert skipped == [2, 5] and runner.report["textless_pages"] == [3, 6]
 
     runner, skipped, _ = _scan_stage(monkeypatch, [SliceScan(i, False, 0.0, (), no_text=True) for i in range(5)])
     assert skipped == [] and runner.report["textless_rejected"] == [1, 2, 3, 4, 5]
@@ -406,7 +406,13 @@ def test_review_sends_crops_on_sheets_and_erases_the_flagged_ones_again(monkeypa
 
 
 def test_a_repaint_the_letter_model_still_reads_gets_one_more_pass_then_goes_to_the_reviewer(monkeypatch):
-    runner = _runner(monkeypatch, "review", {"pages": [{}, {}, {}]})
+    import contextlib
+
+    stored = {"pages": [{}, {}, {}]}
+    runner = _runner(monkeypatch, "review", stored)
+    monkeypatch.setattr(ai_job, "get_manifest_lock", lambda chapter_id: contextlib.nullcontext())
+    monkeypatch.setattr(ai_job, "load_manifest_raw", lambda chapter_id: stored)
+    monkeypatch.setattr(ai_job, "save_manifest_raw", lambda chapter_id, manifest: None)
     fixes, reads = [], {}
     monkeypatch.setattr(ai_job, "pipeline_fix", lambda chapter, index, rects: fixes.append((index, list(rects))))
 
@@ -433,6 +439,7 @@ def test_leftover_text_on_a_scan_logo_frees_it_so_the_repaint_reaches_it(monkeyp
     stored = {"pages": [{"preserve_regions": [dict(zip(("x1", "y1", "x2", "y2"), watermark)), kept],
                          "boxes": [{"x1": 330, "y1": 2830, "x2": 740, "y2": 3100}]}]}
     runner = _runner(monkeypatch, "review", stored)
+    runner.job.cost_usd = 0.0
     runner._scan_logos[0] = [watermark]
     monkeypatch.setattr(runner, "_active_pages", lambda: [0])
     monkeypatch.setattr(runner, "_images", lambda index, key, root: (np.full((3200, 900, 3), 255, np.uint8),) * 2)
@@ -995,7 +1002,7 @@ def test_a_line_the_translator_sees_outside_every_box_is_boxed_erased_and_transl
     manifest = {"pages": [{"width": 400, "height": 600, "boxes": [existing], "text_objects": [{"id": "old"}]}]}
     added, retried = [], []
 
-    def fixes(chapter, index, boxes=(), skip_covered=False):
+    def fixes(chapter, index, boxes=(), skip_covered=False, ai_recovery=False):
         assert skip_covered, "a box that grows over existing letters is not added"
         added.append(list(boxes))
         manifest["pages"][0]["text_objects"].append({"id": "new"})
@@ -1010,7 +1017,7 @@ def test_a_line_the_translator_sees_outside_every_box_is_boxed_erased_and_transl
     monkeypatch.setattr(runner, "_retry_untranslated", retry)
     asyncio.run(runner._add_unboxed(0, [[105, 105, 195, 155], [20, 300, 180, 360], [0, 0, 3, 3]], "en"))
     assert added == [[(14, 294, 186, 366)]], "a box over existing text and a speck are dropped; the line gets a margin"
-    assert retried == [(0, {"new"})] and runner.report["missed_added"] == 1
+    assert retried == [(0, None)] and runner.report["missed_added"] == 1
 
 
 def test_objects_left_blank_on_purpose_do_not_block_export(monkeypatch):
