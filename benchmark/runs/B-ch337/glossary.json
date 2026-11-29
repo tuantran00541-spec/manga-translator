@@ -1,0 +1,180 @@
+{
+ "names": [
+  {
+   "source": "Supreme Saber Divine Martial Arts",
+   "target": "Chí Tôn Đao Thần Võ Công",
+   "note": "tuyệt học đao pháp, chiêu thức thứ nhất"
+  },
+  {
+   "source": "Ultimate Sword Mastery",
+   "target": "Tối Thượng Kiếm Đạo",
+   "note": "kiếm pháp/cảnh giới kiếm đạo tối cao"
+  },
+  {
+   "source": "Nature Realm",
+   "target": "Thiên Nhiên Cảnh",
+   "note": "cảnh giới tu luyện"
+  },
+  {
+   "source": "Time Jet",
+   "target": "Thời Không Cơ",
+   "note": "bảo vật/cỗ máy vượt thời gian"
+  }
+ ],
+ "terms": [
+  {
+   "source": "immortal",
+   "target": "trường sinh"
+  },
+  {
+   "source": "becoming immortal",
+   "target": "trường sinh bất tử"
+  },
+  {
+   "source": "death",
+   "target": "cái chết"
+  },
+  {
+   "source": "afraid of death",
+   "target": "sợ chết"
+  },
+  {
+   "source": "god",
+   "target": "thần"
+  },
+  {
+   "source": "sole god",
+   "target": "thần duy nhất"
+  },
+  {
+   "source": "void of death",
+   "target": "hư vô tử vong"
+  },
+  {
+   "source": "realm",
+   "target": "cảnh giới"
+  },
+  {
+   "source": "form",
+   "target": "thức"
+  },
+  {
+   "source": "first form",
+   "target": "đệ nhất thức"
+  },
+  {
+   "source": "second form",
+   "target": "đệ nhị thức"
+  },
+  {
+   "source": "third form",
+   "target": "đệ tam thức"
+  },
+  {
+   "source": "technique",
+   "target": "công pháp"
+  },
+  {
+   "source": "martial arts",
+   "target": "võ công"
+  },
+  {
+   "source": "sword",
+   "target": "kiếm"
+  },
+  {
+   "source": "saber",
+   "target": "đao"
+  },
+  {
+   "source": "swordsmanship",
+   "target": "kiếm đạo"
+  },
+  {
+   "source": "footwork",
+   "target": "bộ pháp"
+  },
+  {
+   "source": "internalize",
+   "target": "nội hóa"
+  },
+  {
+   "source": "power",
+   "target": "sức mạnh"
+  },
+  {
+   "source": "universe",
+   "target": "vũ trụ"
+  },
+  {
+   "source": "world",
+   "target": "thế giới"
+  },
+  {
+   "source": "final chapter",
+   "target": "chương cuối"
+  }
+ ],
+ "address": [
+  {
+   "from": "monstrous entity",
+   "to": "figure in white patterned robe",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "figure in white patterned robe",
+   "to": "monstrous entity",
+   "self": "bổn tọa",
+   "other": "ngươi"
+  },
+  {
+   "from": "young man with tied black hair",
+   "to": "young man with long black hair",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "young man with long black hair",
+   "to": "young man with tied black hair",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "grinning light-haired man",
+   "to": "black-haired swordsman",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "black-haired swordsman",
+   "to": "grinning light-haired man",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "dark-haired man with glowing armour",
+   "to": "young man with blond hair in dark robes",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "angry man shouting with gritted teeth",
+   "to": "black-haired man in armour",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "black-haired man in black armour",
+   "to": "angry man shouting",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "unseen speaker",
+   "to": "young man with blond hair in dark robes",
+   "self": "ta",
+   "other": "ngươi"
+  }
+ ]
+}

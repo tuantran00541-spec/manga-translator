@@ -1,0 +1,523 @@
+{
+ "page_numbering": "1-based",
+ "credit_pages": [
+  1
+ ],
+ "credit_rejected": [],
+ "logo_regions": 5,
+ "scan_errors": [],
+ "repainted_regions": 3,
+ "repaint_pages": [
+  52,
+  20,
+  57
+ ],
+ "qc_flagged": 0,
+ "qc_errors": [
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length"
+ ],
+ "translated": 155,
+ "unreadable": 0,
+ "review_flags": 11,
+ "translate_errors": [
+  "Bảng thuật ngữ lát 2: MiniRouter finish_reason=length",
+  "Bảng thuật ngữ lát 48: MiniRouter finish_reason=length",
+  "Lát 25: tìm chữ sót: MiniRouter finish_reason=length",
+  "Lát 26: tìm chữ sót: MiniRouter finish_reason=length",
+  "Lát 28: tìm chữ sót: MiniRouter finish_reason=length",
+  "Lát 33: tìm chữ sót: MiniRouter finish_reason=length"
+ ],
+ "render_errors": [
+  "Lát 11: Dữ liệu nhóm ảnh đã thay đổi trong lúc kết xuất. Vui lòng kết xuất lại."
+ ],
+ "editorial_blockers": 13,
+ "blocker_samples": [
+  {
+   "kind": "auto_restore_unreviewed",
+   "page": 3,
+   "reason": "automatic raw restoration requires correction or explicit human preservation"
+  },
+  {
+   "kind": "auto_restore_unreviewed",
+   "page": 11,
+   "reason": "automatic raw restoration requires correction or explicit human preservation"
+  },
+  {
+   "kind": "auto_restore_unreviewed",
+   "page": 13,
+   "reason": "automatic raw restoration requires correction or explicit human preservation"
+  },
+  {
+   "kind": "auto_restore_unreviewed",
+   "page": 20,
+   "reason": "automatic raw restoration requires correction or explicit human preservation"
+  },
+  {
+   "kind": "auto_restore_unreviewed",
+   "page": 20,
+   "reason": "automatic raw restoration requires correction or explicit human preservation"
+  },
+  {
+   "kind": "auto_restore_unreviewed",
+   "page": 38,
+   "reason": "automatic raw restoration requires correction or explicit human preservation"
+  },
+  {
+   "kind": "auto_restore_unreviewed",
+   "page": 43,
+   "reason": "automatic raw restoration requires correction or explicit human preservation"
+  },
+  {
+   "kind": "auto_restore_unreviewed",
+   "page": 45,
+   "reason": "automatic raw restoration requires correction or explicit human preservation"
+  },
+  {
+   "kind": "unresolved_cleanup_review",
+   "page": 47,
+   "reason": "review-only story text requires explicit cleanup disposition"
+  },
+  {
+   "kind": "auto_restore_unreviewed",
+   "page": 56,
+   "reason": "automatic raw restoration requires correction or explicit human preservation"
+  }
+ ],
+ "source_lang": "auto",
+ "textless_pages": [
+  17,
+  18,
+  29,
+  31,
+  34,
+  42,
+  62,
+  87
+ ],
+ "textless_rejected": [],
+ "kept_regions": 0,
+ "missed_added": 2,
+ "retried_pages": [
+  43,
+  77,
+  2,
+  3,
+  6,
+  3,
+  8,
+  11,
+  12,
+  13,
+  20,
+  21,
+  37,
+  38,
+  45,
+  54,
+  56,
+  59,
+  61,
+  67,
+  71,
+  82,
+  88,
+  89
+ ],
+ "restored_regions": 12,
+ "sfx_kept": 12,
+ "review_list": [
+  {
+   "page": 43,
+   "id": "text_457c1b603d754af2",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 77,
+   "id": "text_d89d92d030f6454a",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 2,
+   "id": "text_91f699395e90483c",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 6,
+   "id": "text_be42506e357a434a",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 3,
+   "id": "text_99059b1d1f544cc6",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 8,
+   "id": "text_8312326d6082467f",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 12,
+   "id": "text_fc24a2f8cf9c4424",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 12,
+   "id": "text_7e25e8dced234e66",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 12,
+   "id": "text_6ba95e268dd145b8",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 13,
+   "id": "text_76ce65dda3574dfb",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 11,
+   "id": "text_135435f1096c4fbf",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 20,
+   "id": "text_841bb55cf5e4407c",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 20,
+   "id": "text_31e637c73266457b",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 21,
+   "id": "text_10f8488c94224768",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 37,
+   "id": "text_8fc7b9f8d1354457",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 45,
+   "id": "text_99795524d8c64842",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 38,
+   "id": "text_d06b48d47d394a02",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 54,
+   "id": "text_b78eb1a8a4a04cf3",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 56,
+   "id": "text_803d293257274e56",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 61,
+   "id": "text_07d12e33df34434b",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 61,
+   "id": "text_cfd40d5d994c4424",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 71,
+   "id": "text_69f3f1a50120417a",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 67,
+   "id": "text_c943296a41f84f09",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 82,
+   "id": "text_873454f9941a458e",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 7,
+   "id": "text_9209f49dc1764152",
+   "reason": "Bản dịch dài hơn vùng chữ gốc có thể dàn ở cỡ đọc được."
+  },
+  {
+   "page": 47,
+   "id": "text_501048ea01c24e25",
+   "reason": "Chưa tìm thấy vị trí chữ có bằng chứng trên ảnh gốc."
+  },
+  {
+   "page": 79,
+   "id": "text_7ff607b05d2740da",
+   "reason": "Chưa tìm thấy vị trí chữ có bằng chứng trên ảnh gốc."
+  }
+ ],
+ "unboxed_pages": [
+  43,
+  77
+ ],
+ "repaint_retried": 0,
+ "residue_left": [],
+ "art_kept": 15,
+ "skip_kept": [
+  46,
+  89
+ ],
+ "skip_unjudged": [
+  46
+ ],
+ "skip_vetoed": [],
+ "judge": {
+  "available": true,
+  "provider": "api.minirouter.sh",
+  "reason": null,
+  "single_judge_skips": [],
+  "single_judge_candidates": []
+ },
+ "single_judge_skips": [],
+ "polish": {
+  "judged": 0,
+  "flagged": 0,
+  "rewritten": 0,
+  "still_flagged": 0,
+  "gate_dropped": 0,
+  "errors": [],
+  "samples": []
+ },
+ "single_judge_candidates": [],
+ "glossary_text_slices": 80,
+ "glossary_image_slices": 0,
+ "glossary": {
+  "names": [],
+  "terms": [],
+  "address": []
+ },
+ "review_sheets": 8,
+ "review_crops": 101,
+ "setting": "scifi",
+ "series": {
+  "key": "asurascans-com-nano-machine",
+  "names": 17,
+  "terms": 4,
+  "address": 21,
+  "characters": 28,
+  "chapters": 1
+ },
+ "lines_joined": 1,
+ "seam_mirrors_created": 2,
+ "overlaps_dropped": 1,
+ "seam_copies": 2,
+ "characters": [
+  {
+   "name": "helmeted character",
+   "note": "listener, wears dark mask/helmet"
+  },
+  {
+   "name": "Nhân vật tóc trắng",
+   "note": "rival, white hair, shocked adversary"
+  },
+  {
+   "name": "kiếm sĩ tóc đen dài",
+   "note": "speaker, long black hair, confident, speaks in murim register"
+  },
+  {
+   "name": "đối thủ cánh tay lớn",
+   "note": "right figure, large dark arm/fist, imposing opponent"
+  },
+  {
+   "name": "nhân vật bị tấn công",
+   "note": "victim, panicked, facing the darkness slash"
+  },
+  {
+   "name": "Chủ nhân bước đi",
+   "note": "murim rival who owns the footwork, self ta / other ngươi"
+  },
+  {
+   "name": "Đối thủ",
+   "note": "rival commenting on attitude, self ta / other ngươi"
+  },
+  {
+   "name": "Nhân vật mặc áo đen",
+   "note": "rival, dark outfit with hat/headband, observes and questions"
+  },
+  {
+   "name": "Nhân vật tóc vàng",
+   "note": "rival, blonde hair, mocking, demonstrates sword forms"
+  },
+  {
+   "name": "nhân vật tóc dựng ngược",
+   "note": "speaker, angry, shouting in murim register"
+  },
+  {
+   "name": "Nhân vật giận dữ",
+   "note": "rival, angry face close-up, orders the Supreme Saber God to vanish"
+  },
+  {
+   "name": "Nhân vật tóc đen",
+   "note": "speaker, intense expression, speaking to an unseen listener"
+  },
+  {
+   "name": "Nhân vật cười khẽ",
+   "note": "speaker of box 3, smirking"
+  },
+  {
+   "name": "Thần Đao Tối Cao",
+   "note": "speaker declaring identity"
+  },
+  {
+   "name": "Tối Cao Đao Thần",
+   "note": "Supreme Saber God, long black hair, defiant, chooses his own death"
+  },
+  {
+   "name": "character in bottom right",
+   "note": "speaker reacting to the Demon God, addresses him as master"
+  },
+  {
+   "name": "Nhân vật tự nhủ",
+   "note": "same viewpoint character reacting internally"
+  },
+  {
+   "name": "Người nói",
+   "note": "speaker of both lines, likely the one using ice"
+  },
+  {
+   "name": "Nano",
+   "note": "ship AI/system reporting status"
+  },
+  {
+   "name": "Nhân vật tóc đen dài",
+   "note": "nam, tóc đen dài, mắt tím, vẻ mặt kiên quyết, đang nói với Mun Gyu"
+  },
+  {
+   "name": "long-haired armored character",
+   "note": "speaker reaching toward panel, confident"
+  },
+  {
+   "name": "Phụ nữ tóc đen",
+   "note": "speaker, young woman with dark hair, looking up at man"
+  },
+  {
+   "name": "nhân vật áo xanh",
+   "note": "speaker, defensive, wearing blue robes"
+  },
+  {
+   "name": "nhân vật đứng trái",
+   "note": "speaker, teasing, standing with arms out"
+  },
+  {
+   "name": "Nam người cười",
+   "note": "nam, tóc đen, râu quai nón, nụ cười rộng, đứng phía trên nhìn xuống, nói về việc luôn ở bên 'anh ấy'"
+  },
+  {
+   "name": "Người đối diện",
+   "note": "listener/speaker off-panel"
+  },
+  {
+   "name": "Nhân vật cười",
+   "note": "speaker, nam nhân cười rộn rã với khăn đeci,ối bối võ lâm"
+  },
+  {
+   "name": "người áo đen",
+   "note": "người chỉ lộ phần lưng và vai áo đen, hỏi Mun Gyu có gì không"
+  },
+  {
+   "name": "nhân vật tóc đen mặc giáp",
+   "note": "người nói, tóc đen dài, mặc giáp tối màu, giọng điềm tĩnh, phủ nhận và hỏi lại đối phương"
+  },
+  {
+   "name": "Nhân vật giáp đen ánh tím",
+   "note": "bóng lưng giáp đen với vệt sáng tím, đối thủ mạnh, giọng ngạo mạn, nói với kiếm sĩ tóc trắng"
+  },
+  {
+   "name": "Nhân vật bị đánh bại",
+   "note": "chiến binh thất trận, bị thương, tự nhủ và gào lên trong tuyệt vọng khi bị đánh văng"
+  }
+ ],
+ "address": [
+  {
+   "from": "Nhân vật tóc đen dài",
+   "to": "đối thủ",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "Nhân vật tóc dựng ngược",
+   "to": "đối thủ",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "nhân vật tóc đen mặc giáp",
+   "to": "đối phương (người đến từ vũ trụ khác)",
+   "self": "tôi",
+   "other": "cậu"
+  },
+  {
+   "from": "Nhân vật giáp đen ánh tím",
+   "to": "kiếm sĩ tóc trắng",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "Kiếm sĩ tóc trắng",
+   "to": "Nhân vật giáp đen ánh tím",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "character in bottom right",
+   "to": "Ma Thần",
+   "self": "con",
+   "other": "Ma Thần"
+  },
+  {
+   "from": "Nano",
+   "to": "Nhân vật tóc đen dài",
+   "self": "tôi",
+   "other": "cậu"
+  },
+  {
+   "from": "Nhân vật tóc đen dài",
+   "to": "Mun Gyu",
+   "self": "tôi",
+   "other": "anh"
+  },
+  {
+   "from": "Nam người cười",
+   "to": "Ma Thần",
+   "self": "chúng ta",
+   "other": "anh ấy"
+  },
+  {
+   "from": "nhân vật áo đen bước đi",
+   "to": "Mun Gyu",
+   "self": "tớ",
+   "other": "cậu"
+  },
+  {
+   "from": "Nam người cười",
+   "to": "Người đối diện",
+   "self": "tớ",
+   "other": "cậu"
+  }
+ ],
+ "blanks_settled": 0,
+ "render_layout_blockers": 3,
+ "series_memory_deferred": "Chưa học bộ nhớ truyện: 13 blocker editorial và 3 lỗi layout chưa được giải quyết.",
+ "manifest": "data/processed/6b0553fd/manifest.json"
+}
