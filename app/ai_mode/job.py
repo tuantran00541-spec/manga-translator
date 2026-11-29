@@ -756,6 +756,15 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
             glossary = {}
         key = series_memory.series_key(self.settings.url)
         series = self._series = series_memory.load(key)
+        if series.get("typography") or any(page.get("typography_prior") for page in manifest.get("pages", [])):
+            with get_manifest_lock(self.job.chapter_id):
+                stored = load_manifest_raw(self.job.chapter_id)
+                for page in stored.get("pages", []):
+                    if series.get("typography"):
+                        page["typography_prior"] = series["typography"]
+                    else:
+                        page.pop("typography_prior", None)
+                save_manifest_raw(self.job.chapter_id, stored)
         glossary = series_memory.settled_glossary(series, glossary or {})
         memory = self._memory = ChapterMemory(self.settings.story_notes or series["notes"], glossary)
         for character in series["characters"]:
@@ -956,7 +965,8 @@ class AIModeJobManager:
                 job.stages[key]["status"] = "done"
             report = runner.__dict__.get("report") or {}
             job.status = ("completed_with_blockers"
-                          if report.get("editorial_blockers") or report.get("translate_out_of_budget")
+                          if (report.get("editorial_blockers") or report.get("render_layout_blockers")
+                              or report.get("translate_out_of_budget"))
                           else "completed")
         except (AIModeCancelled, asyncio.CancelledError) as exc:
             job.cancel_requested = True

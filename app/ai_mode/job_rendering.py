@@ -193,7 +193,9 @@ class AIModeRenderingMixin:
             manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
             manifest["workflow"] = {"stage": "review", "page_index": 0}
             _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
-        for review in layout_conflict_reviews(manifest):
+        layout_reviews = layout_conflict_reviews(manifest)
+        self.report["render_layout_blockers"] = len(layout_reviews)
+        for review in layout_reviews:
             self._append_page_capped(self.report["review_list"], review)
         preflight = _preflight_copy(manifest, require_final_approval=False)
         self.report["editorial_blockers"] = int(preflight.get("blocker_count") or 0)
@@ -205,20 +207,21 @@ class AIModeRenderingMixin:
         # A chapter that failed the editorial preflight must not teach the series:
         # its translations can be blank, dropped or still unresolved, and memory
         # learned from an unapproved chapter propagates to every later chapter.
-        if self.report.get("editorial_blockers"):
+        if self.report.get("editorial_blockers") or layout_reviews:
             self.report["series_memory_deferred"] = (
                 f"Chưa học bộ nhớ truyện: {int(self.report['editorial_blockers'])} blocker "
-                "editorial chưa được giải quyết."
+                f"editorial và {len(layout_reviews)} lỗi layout chưa được giải quyết."
             )
         elif key and self._memory is not None:
             snapshot = self._memory.snapshot(settled=False)
             glossary = self.report.get("glossary") or {}
 
             def learn_current(current: dict) -> dict:
-                return series_memory.learn(
+                learned = series_memory.learn(
                     current, glossary, snapshot["characters"], snapshot["address"],
                     self.settings.url, self.settings.story_notes,
                 )
+                return series_memory.learn_typography(learned, manifest.get("pages", []), self.settings.target_lang)
 
             series_memory.update(key, learn_current)
         output_dir = _j("OUTPUT_DIR", OUTPUT_DIR)

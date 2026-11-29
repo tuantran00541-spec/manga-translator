@@ -72,7 +72,7 @@ def _request_style_maps(req: RenderRequest) -> dict[str, dict]:
 
 
 def _resolve_snapshot_fonts(page: dict, styles: dict[str, dict], load_raw_bgr=None, clean=None, translations=None) -> None:
-    from app.render.visual_font_matcher import match_font
+    from app.render.visual_font_matcher import match_font, match_series_prior
     from app.render.typography_groups import resolve_groups
 
     resolved = styles.setdefault("resolved_fonts", {})
@@ -95,6 +95,8 @@ def _resolve_snapshot_fonts(page: dict, styles: dict[str, dict], load_raw_bgr=No
         if mode in ("auto", "ai") and raw is not None:
             target = style_get(translations or {}, oid, obj.get("translation", ""))
             match = match_font(raw, obj, str(target or ""))
+            if match is None and page.get("typography_prior"):
+                match = match_series_prior(raw, obj, str(target or ""), page["typography_prior"])
             if match is not None:
                 font_id, metadata = match
                 mode = "auto"

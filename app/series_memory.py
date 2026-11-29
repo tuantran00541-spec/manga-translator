@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import statistics
+from collections import Counter, defaultdict
 import os
 import re
 import tempfile
@@ -202,7 +205,81 @@ def clean(data: dict) -> dict:
                 valid_locks[kind] = sorted({value for value in values if isinstance(value, str) and value in available})
         if any(valid_locks.values()):
             out["manual_keys"] = valid_locks
+    typography = clean_typography(data.get("typography"))
+    if typography:
+        out["typography"] = typography
     return out
+
+
+def typography_key(obj: dict, target_lang: str = "vi") -> str:
+    return ":".join(str(value or default).lower() for value, default in (
+        (obj.get("translation_target_lang") or target_lang, "vi"),
+        (obj.get("typography_role"), "dialogue"),
+        (obj.get("container"), "bubble"),
+    ))
+
+
+def clean_typography(data) -> dict:
+    result = {}
+    if not isinstance(data, dict):
+        return result
+    for key, item in data.items():
+        if len(result) >= 60:
+            break
+        if not isinstance(key, str) or not re.fullmatch(r"[a-z0-9_-]{1,24}:[a-z0-9_-]{1,24}:[a-z0-9_-]{1,24}", key):
+            continue
+        if not isinstance(item, dict):
+            continue
+        font, profile, count = item.get("font"), item.get("profile"), item.get("samples")
+        if (not isinstance(font, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", font)
+                or not isinstance(profile, (list, tuple)) or len(profile) != 5
+                or not all(isinstance(x, (int, float)) and math.isfinite(x) and abs(x) <= 100 for x in profile)
+                or not isinstance(count, int) or count < 3):
+            continue
+        result[key] = {"font": font, "profile": list(profile), "samples": min(count, 10000)}
+    return result
+
+
+def learn_typography(series: dict, pages: list, target_lang: str) -> dict:
+    """Learn only repeated independent visual matches, not guesses or previous priors."""
+    from app.region_policy import text_object_in_preserve_region
+    from app.render.visual_font_matcher import similar_profiles
+    observations = defaultdict(list)
+    for page in pages:
+        if not isinstance(page, dict) or not page.get("rendered") or page.get("skipped"):
+            continue
+        for obj in page.get("text_objects") or []:
+            if (not isinstance(obj, dict) or obj.get("seam_owner") or obj.get("source_missing")
+                    or text_object_in_preserve_region(page, obj) or not obj.get("translation")
+                    or obj.get("font_selection_mode") != "auto"):
+                continue
+            match = obj.get("font_match") or {}
+            font = (obj.get("style") or {}).get("font")
+            profile = match.get("source_profile")
+            if (match.get("reason") not in ("source_glyph_match", "source_style_match")
+                    or not font or not match.get("actual_fonts")
+                    or match.get("pre_group_font", font) != font
+                    or (match.get("reason") == "source_style_match" and float(match.get("margin") or 0) < .035)
+                    or not isinstance(profile, list) or len(profile) != 5
+                    or not all(isinstance(x, (int, float)) and math.isfinite(x) for x in profile)):
+                continue
+            observations[typography_key(obj, target_lang)].append((font, profile))
+    prior = clean_typography(series.get("typography"))
+    for key, samples in observations.items():
+        font, count = Counter(f for f, _ in samples).most_common(1)[0]
+        if count < 3 or count / len(samples) < .75:
+            continue
+        profiles = [profile for f, profile in samples if f == font]
+        centre = [statistics.median(col) for col in zip(*profiles)]
+        consistent = [profile for profile in profiles if similar_profiles(profile, centre)]
+        if len(consistent) < 3 or len(consistent) / len(samples) < .75:
+            continue
+        previous = prior.get(key)
+        if previous and (previous["font"] != font or not similar_profiles(previous["profile"], centre)):
+            prior.pop(key)
+            continue
+        prior[key] = {"font": font, "profile": centre, "samples": len(consistent)}
+    return clean({**series, "typography": prior})
 
 
 def settled_glossary(series: dict, chapter: dict) -> dict:
@@ -240,6 +317,7 @@ def learn(series: dict, chapter_glossary: dict, characters: list[dict], address:
         return confirmed + learned + previous
     merged = {
         "manual_keys": locks,
+        "typography": series.get("typography", {}),
         "names": ordered("names", safe_names),
         "terms": ordered("terms", safe_terms),
         "address": ordered("address", safe_addr),
@@ -260,7 +338,7 @@ def to_text(data: dict) -> str:
 
 def from_text(text: str, keep: dict) -> dict:
     data = {**empty(), "notes": keep.get("notes", ""), "chapters": keep.get("chapters", []),
-            "manual_keys": keep.get("manual_keys", {})}
+            "manual_keys": keep.get("manual_keys", {}), "typography": keep.get("typography", {})}
     for raw in str(text or "").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):

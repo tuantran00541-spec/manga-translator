@@ -191,3 +191,23 @@ def rank_fallbacks(primary, candidates):
     if reference is None:
         return list(candidates)
     return sorted(candidates, key=lambda path: style_distance(reference, font_profile(str(path))))
+
+
+def match_series_prior(raw, obj, target, prior):
+    """Reuse a series style only when independent local evidence agrees."""
+    from app.series_memory import clean_typography, typography_key
+    from app.render.font_catalog import resolve_font_id
+    item = clean_typography(prior).get(typography_key(obj))
+    if not item or not target:
+        return None
+    profile = ink_profile(source_ink(raw, obj))
+    if not similar_profiles(profile, item["profile"]):
+        return None
+    try:
+        path = resolve_font_id(item["font"])
+        if not font_draws_text(path, target):
+            return None
+    except (OSError, ValueError):
+        return None
+    return item["font"], {"reason": "series_typography_prior", "samples": item["samples"],
+                          "source_profile": list(profile)}

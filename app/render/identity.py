@@ -88,6 +88,8 @@ def _normalized_text_object(obj: dict) -> dict:
         "letters_mask": copy.deepcopy(obj.get("letters_mask")),
         "source_cap_px": float(cap) if isinstance(cap, (int, float)) else None,
         "typography_role": str(obj.get("typography_role") or ""),
+        "translation_target_lang": obj.get("translation_target_lang"),
+        "source_read": obj.get("source_read"),
         "role": str(obj.get("role") or ""),
         "container": str(obj.get("container") or ""),
         "speaker": obj.get("speaker"),
@@ -182,6 +184,7 @@ def render_input_signature(manifest: dict, page_index: int, *, size_bands=None) 
             for region in page_preserve_regions(page) if isinstance(region, dict)
         ],
         "fonts_revision": _font_files_revision(),
+        "typography_prior": page.get("typography_prior") or {},
         "content": render_content,
     }
     group = group_indices(pages,page_index)

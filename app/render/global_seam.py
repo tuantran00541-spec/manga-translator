@@ -88,6 +88,7 @@ def group_key(group, size_bands=None):
             "revisions": [page.get(k) for k in ("source_revision", "process_revision", "clean_revision")],
             "objects": [_normalized_object(o) for o in page.get("text_objects") or [] if isinstance(o, dict)],
             "boxes": page.get("boxes") or [], "preserve": page_preserve_regions(page),
+            "typography_prior": page.get("typography_prior") or {},
         }))
     return hashlib.sha256(json.dumps(["global-seam-v2", payload, size_bands or {}, font_library_revision()],
                           ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -155,7 +156,10 @@ def build_global_inputs(group, open_image, window=None):
         expected = b
     if expected != bottom:
         raise ValueError("Missing source core pixels")
-    synthetic = {"clean":"global","text_objects":[],"boxes":[],"preserve_regions":[]}
+    priors = [page.get("typography_prior") or {} for _, page in ordered]
+    common_prior = priors[0] if all(prior == priors[0] for prior in priors) else {}
+    synthetic = {"clean":"global","text_objects":[],"boxes":[],"preserve_regions":[],
+                 "typography_prior": common_prior}
     aliases = {}
     def global_id(index,oid):
         return f"{index}:{oid}"
