@@ -5,6 +5,17 @@ import copy
 from app.region_policy import geometry_center_in_regions, overlap_share, page_preserve_regions
 
 
+UNTRANSLATED_DISPOSITION = "untranslated"
+
+
+def clear_resolved_untranslated(obj: dict) -> bool:
+    if (str(obj.get("editorial_disposition") or "").strip().lower() != UNTRANSLATED_DISPOSITION
+            or not str(obj.get("translation") or "").strip()):
+        return False
+    obj.pop("editorial_disposition", None)
+    return True
+
+
 DEFAULT_TEXT_OBJECT_STYLE = {
     "color": "auto",
     "font": "default",
@@ -96,6 +107,13 @@ def invalidate_stale_machine_translation(obj: dict, source_text: str) -> bool:
     auto_translation = str(obj.get("auto_translation") or "")
     if current_translation != auto_translation:
         return False
+    if current_translation.strip():
+        obj["previous_machine_translation"] = {
+            "text": current_translation,
+            "source_text": translation_input,
+            "provider": obj.get("translation_source"),
+            "model": obj.get("translation_model"),
+        }
     obj["translation"] = ""
     for key in TRANSLATION_MACHINE_FIELDS:
         obj.pop(key, None)

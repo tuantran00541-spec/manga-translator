@@ -7,6 +7,7 @@ from fastapi import HTTPException
 
 from app.ai_mode.clean_review import _covered
 from app.ai_mode.job_compat import _j
+from app.text_objects import clear_resolved_untranslated
 from app.manifest_utils import (
     get_manifest_lock,
     invalidate_page_render,
@@ -190,6 +191,7 @@ class AIModeSeamsMixin:
                 line.original_text = filtered
                 obj.setdefault("polished_from", obj.get("translation"))
                 obj["translation"] = obj["auto_translation"] = filtered
+                clear_resolved_untranslated(obj)
                 invalidate_page_render(manifest, line.page_index)
                 touched.add(line.page_index)
                 committed.add(line.id)

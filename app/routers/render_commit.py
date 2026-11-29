@@ -25,6 +25,7 @@ from app.render.size_bands import chapter_size_bands
 from app.schemas import RenderRequest
 from app.security import validate_chapter_id, validate_managed_path
 from app.region_policy import geometry_center_in_regions, page_preserve_regions, text_object_in_preserve_region
+from app.text_objects import clear_resolved_untranslated
 
 router = APIRouter(prefix="/api", tags=["render"])
 
@@ -255,6 +256,7 @@ def _persist_text_object_state(page: dict, req: RenderRequest, styles: dict[str,
         translation = style_get(req.translations, oid)
         if translation is not None:
             obj["translation"] = str(translation).strip()
+            clear_resolved_untranslated(obj)
 
         style = obj.setdefault("style", {})
         _set_style_value(style, "color", style_get(styles["colors"], oid))

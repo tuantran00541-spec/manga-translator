@@ -73,3 +73,25 @@ def test_router_forwards_explicit_null_font_clears_but_not_omitted_fields(monkey
     editor.update_text_object(UpdateTextObjectRequest(
         chapter_id=CHAPTER, page_index=0, id="obj_1", translation="Hi"))
     assert captured == {"translation": "Hi"}, "omitted font fields stay out of a partial edit"
+
+def test_manual_translation_clears_untranslated_marker_without_clearing_other_review():
+    with TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        processed = root / CHAPTER
+        processed.mkdir()
+        raw_root = root / "raw"
+        original = raw_root / CHAPTER / "page.png"
+        original.parent.mkdir(parents=True)
+        assert cv2.imwrite(str(original), np.zeros((80, 120, 3), np.uint8))
+        manifest_utils.save_manifest_raw(processed, {
+            "chapter_id": CHAPTER, "pages": [{"original": str(original), "boxes": [],
+                "text_objects": [{"id": "t1", "region": {"x1": 10, "y1": 10, "x2": 50, "y2": 50},
+                                  "translation": "", "editorial_disposition": "untranslated", "needs_review": True}]}],
+        })
+        pipeline = ChapterPipeline.__new__(ChapterPipeline)
+        with patch.object(manifest_utils, "PROCESSED_DIR", root), patch("app.pipeline_editing.PROCESSED_DIR", root), patch.object(config, "RAW_DIR", raw_root):
+            result = pipeline.update_text_object(CHAPTER, 0, "t1", {"translation": "Bản dịch"})
+        obj = result["pages"][0]["text_objects"][0]
+        assert obj["translation"] == "Bản dịch"
+        assert "editorial_disposition" not in obj
+        assert obj["needs_review"] is True

@@ -195,3 +195,26 @@ def test_lifespan_preload_runs_in_background_thread(monkeypatch):
         release_preload.set()
 
     asyncio.run(_run())
+
+
+def test_ocr_change_preserves_previous_machine_translation():
+    from app.text_objects import invalidate_stale_machine_translation
+
+    obj = {"translation": "Bản dịch cũ", "auto_translation": "Bản dịch cũ",
+           "translation_source": "provider", "translation_model": "model",
+           "translation_input_text": "old text"}
+    assert invalidate_stale_machine_translation(obj, "new text")
+    assert obj["translation"] == ""
+    assert obj["previous_machine_translation"] == {"text": "Bản dịch cũ", "source_text": "old text",
+                                                    "provider": "provider", "model": "model"}
+    assert not invalidate_stale_machine_translation(obj, "new text")
+
+
+def test_manual_translation_is_not_archived_or_cleared_on_ocr_change():
+    from app.text_objects import invalidate_stale_machine_translation
+
+    obj = {"translation": "Bản dịch đã sửa", "auto_translation": "Bản dịch máy",
+           "translation_source": "provider", "translation_input_text": "old"}
+    assert not invalidate_stale_machine_translation(obj, "new")
+    assert obj["translation"] == "Bản dịch đã sửa"
+    assert "previous_machine_translation" not in obj

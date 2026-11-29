@@ -9,7 +9,7 @@ import numpy as np
 
 import app.config as _app_config
 from app.config import PROCESSED_DIR
-from app.text_objects import ensure_page_text_objects
+from app.text_objects import DEFAULT_TEXT_OBJECT_STYLE, clear_resolved_untranslated, ensure_page_text_objects
 from app.image_io import read_image, write_image
 from app.manifest_utils import (
     atomic_replace,
@@ -27,24 +27,7 @@ from app.security import validate_managed_path
 
 STROKE_BOX_MAX_SHARE = 0.4
 
-_TEXT_OBJECT_STYLE_KEYS = {
-    "color", "font", "fontSize", "bold",
-    "strokeWidth", "strokeColor", "bgColor", "cornerRadius",
-    "horizontalAlign", "verticalAlign",
-}
-
-DEFAULT_TEXT_OBJECT_STYLE = {
-    "color": "auto",
-    "font": "default",
-    "fontSize": "auto",
-    "bold": False,
-    "strokeWidth": "auto",
-    "strokeColor": "auto",
-    "bgColor": "transparent",
-    "cornerRadius": "0",
-    "horizontalAlign": "center",
-    "verticalAlign": "middle",
-}
+_TEXT_OBJECT_STYLE_KEYS = frozenset(DEFAULT_TEXT_OBJECT_STYLE)
 
 
 def _normalize_region(region: dict, w: int, h: int) -> tuple[int, int, int, int]:
@@ -670,6 +653,7 @@ class PipelineEditingMixin(PipelineMasksMixin):
                 obj["ocr_text"] = changes["ocr_text"] or ""
             if "translation" in changes:
                 obj["translation"] = changes["translation"] or ""
+                clear_resolved_untranslated(obj)
             if "style" in changes and changes["style"] is not None:
                 style = changes["style"]
                 if not isinstance(style, dict):

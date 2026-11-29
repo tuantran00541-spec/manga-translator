@@ -295,3 +295,28 @@ def test_a_blank_the_reviewer_marked_non_story_does_not_block_export():
     assert "story_object_missing_ocr" not in _kinds(editorial_preflight(_manifest(box, [blank])))
     unreviewed = _object(ocr_text="", translation="")
     assert "story_object_missing_ocr" in _kinds(editorial_preflight(_manifest(box, [unreviewed])))
+
+
+def test_legacy_untranslated_marker_does_not_block_after_translation():
+    box = _root_box(cleanup_disposition="manual_cleaned", cleanup_reviewed=True)
+    obj = _object(editorial_disposition="untranslated", translation="Bản dịch đã có")
+    preflight = editorial_preflight(_manifest(box, [obj]))
+    assert "untranslated_object" not in _kinds(preflight)
+    assert obj["editorial_disposition"] == "untranslated"
+
+
+def test_untranslated_marker_still_blocks_empty_translation():
+    box = _root_box(cleanup_disposition="manual_cleaned", cleanup_reviewed=True)
+    obj = _object(editorial_disposition="untranslated", translation=" ")
+    assert "untranslated_object" in _kinds(editorial_preflight(_manifest(box, [obj])))
+
+
+def test_translation_state_cleanup_does_not_clear_unrelated_dispositions():
+    from app.text_objects import clear_resolved_untranslated
+
+    blank = {"translation": "  ", "editorial_disposition": "untranslated"}
+    reviewed = {"translation": "Bản dịch", "editorial_disposition": "non_story", "editorial_reviewed": True}
+    assert not clear_resolved_untranslated(blank)
+    assert blank["editorial_disposition"] == "untranslated"
+    assert not clear_resolved_untranslated(reviewed)
+    assert reviewed["editorial_disposition"] == "non_story"

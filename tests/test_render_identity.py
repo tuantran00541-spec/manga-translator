@@ -179,3 +179,16 @@ def test_render_commit_rejects_changed_ocr_during_render(tmp_path, monkeypatch):
                                           tmp_path / "tmp.png", tmp_path / "final.png")
     assert result == (False, None)
     assert not (tmp_path / "final.png").exists()
+
+
+def test_render_request_translation_resolves_untranslated_state():
+    from app.routers.render_commit import _persist_text_object_state
+    from app.schemas import RenderRequest
+
+    obj = {"id": "t1", "region": {"x1": 0, "y1": 0, "x2": 10, "y2": 10},
+           "translation": "", "editorial_disposition": "untranslated", "needs_review": True}
+    req = RenderRequest(chapter_id="abcd1234", page_index=0, translations={"t1": "Xin chào"})
+    _persist_text_object_state({"text_objects": [obj]}, req, _request_style_maps(req))
+    assert obj["translation"] == "Xin chào"
+    assert "editorial_disposition" not in obj
+    assert obj["needs_review"] is True

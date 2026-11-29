@@ -9,7 +9,7 @@ from app.region_policy import (
     page_preserve_regions,
     text_object_in_preserve_region,
 )
-from app.text_objects import ensure_page_text_objects, source_box_ids
+from app.text_objects import UNTRANSLATED_DISPOSITION, ensure_page_text_objects, source_box_ids
 
 
 EDITORIAL_DISPOSITIONS = frozenset(
@@ -18,7 +18,6 @@ EDITORIAL_DISPOSITIONS = frozenset(
 EDITORIAL_DROP_DISPOSITIONS = frozenset(
     {"duplicate", "non_story", "noise", "preserve"}
 )
-UNTRANSLATED_DISPOSITION = "untranslated"
 CLEANUP_DISPOSITIONS = frozenset(
     {"manual_cleaned", "preserve_source", "false_positive", "covered_by_duplicate"}
 )
@@ -471,7 +470,8 @@ def editorial_preflight(
             if oid:
                 checked_objects.add(oid)
 
-            if _norm(obj.get("editorial_disposition")) == UNTRANSLATED_DISPOSITION:
+            if (_norm(obj.get("editorial_disposition")) == UNTRANSLATED_DISPOSITION
+                    and not str(obj.get("translation") or "").strip()):
                 _append_blocker(
                     blockers,
                     blocker_keys,

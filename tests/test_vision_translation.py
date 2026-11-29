@@ -1031,3 +1031,55 @@ def test_translation_filter_keeps_short_vietnamese_reaction():
     )
     assert flagged.translations["a"] == "A!"
     assert data["translations"][0]["translated_text"] == "A!"
+
+
+def test_successful_vision_translation_clears_old_untranslated_marker(saved_chapter, monkeypatch):
+    manifest = manifests.load_manifest_raw(CHAPTER)
+    obj = manifest["pages"][0]["text_objects"][0]
+    obj.update(editorial_disposition="untranslated", needs_review=True)
+    manifests.save_manifest_raw(CHAPTER, manifest)
+    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *args, **kwargs: "test-key")
+    monkeypatch.setattr(
+        "app.translation.vision.VisionPageTranslator.translate_page",
+        lambda self, *args, **kwargs: VisionTranslationResult({"obj_1": "Xin chào"}, self.model, {}, None),
+    )
+    request = translation_router.TranslateVisionPageRequest(
+        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test",
+        source_lang="en", target_lang="vi",
+    )
+    result = asyncio.run(translation_router.translate_page_in_context(request))
+    obj = manifests.load_manifest_raw(CHAPTER)["pages"][0]["text_objects"][0]
+    assert result["translation_run"]["translated"] == 1
+    assert obj["translation"] == "Xin chào"
+    assert "editorial_disposition" not in obj
+    assert obj["needs_review"] is True
+
+
+def test_batch_translation_clears_untranslated_marker_for_each_page(saved_chapter, monkeypatch):
+    manifest = manifests.load_manifest_raw(CHAPTER)
+    first = manifest["pages"][0]
+    first["text_objects"][0].update(editorial_disposition="untranslated", needs_review=True)
+    second = copy.deepcopy(first)
+    second["text_objects"][0]["id"] = "obj_2"
+    second["source_page"] = 1
+    manifest["pages"].append(second)
+    manifests.save_manifest_raw(CHAPTER, manifest)
+    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *args, **kwargs: "test-key")
+    monkeypatch.setattr(
+        "app.translation.vision.VisionPageTranslator.translate_pages_batch",
+        lambda self, *args, **kwargs: {
+            0: VisionTranslationResult({"obj_1": "Xin chào"}, self.model, {}, None),
+            1: VisionTranslationResult({"obj_2": "Tạm biệt"}, self.model, {}, None),
+        },
+    )
+    req = translation_router.TranslateVisionPageRequest(
+        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test",
+        source_lang="en", target_lang="vi",
+    )
+    result = asyncio.run(translation_router.translate_pages_batch_in_context([req, req.model_copy(update={"page_index": 1})]))
+    assert result[0]["translation_run"]["translated"] == result[1]["translation_run"]["translated"] == 1
+    for page in manifests.load_manifest_raw(CHAPTER)["pages"]:
+        obj = page["text_objects"][0]
+        assert obj["translation"]
+        assert "editorial_disposition" not in obj
+        assert obj["needs_review"] is True

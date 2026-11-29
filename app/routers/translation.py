@@ -34,7 +34,7 @@ from app.secret_store import (
 from app.security import validate_chapter_id, validate_url, validate_managed_path
 from app.schemas import RenderRequest
 from app.routers.render_commit import render_page
-from app.text_objects import auto_object_id, ensure_page_text_objects
+from app.text_objects import auto_object_id, clear_resolved_untranslated, ensure_page_text_objects
 from app.region_policy import text_object_in_preserve_region
 from app.translation.cost import preflight_cost_usd
 from app.translation.vision import VisionPageTranslator, collapse_repeated_lines, drawn_in_art
@@ -599,6 +599,7 @@ async def translate_page_in_context(
                             art_regions.append(dict(obj["region"]))
                     continue
                 obj["translation"] = value
+                clear_resolved_untranslated(obj)
                 obj["translation_source"] = provider.id
                 if candidate.get("source_cap_px"):
                     obj["source_cap_px"] = candidate["source_cap_px"]
@@ -941,6 +942,7 @@ async def translate_pages_batch_in_context(
                                     art_regions.append(dict(obj["region"]))
                             continue
                         obj["translation"] = value
+                        clear_resolved_untranslated(obj)
                         obj["translation_source"] = provider.id
                         if candidate.get("source_cap_px"):
                             obj["source_cap_px"] = candidate["source_cap_px"]
