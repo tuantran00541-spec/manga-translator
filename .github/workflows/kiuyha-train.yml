@@ -53,11 +53,10 @@ jobs:
           retention-days: 7
 
   tune:
-    # GATED 2026-11-29 (user decision 22:03): do NOT run the retrain until the
-    # stage-3 re-audit verdict is delivered and the user orders it. Ungate then.
-    # time=5.0 (was 1.5): measured ~1.51h/epoch on CPU, so 5.0h ≈ 3 full epochs;
-    # job cap is 345 min (5.75h): ~5.0h train + ~0.5h setup/fetch/export/eval fits.
-    if: false
+    # UNGATED 2026-11-29 ~23:35: stage-3 verdict FAIL (new S0 0.288 < base 0.302);
+    # retrain pre-authorized by the user (standing order 22:38) on FAIL.
+    # time=5.0: measured ~1.51h/epoch on CPU, so ~3 full epochs; job cap 345 min.
+    # DATA_RUN 46280611136 = verified fixed data (260 overlay boxes, hero restored).
     runs-on: ubuntu-latest
     timeout-minutes: 345
     strategy:
