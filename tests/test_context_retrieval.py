@@ -71,3 +71,17 @@ def test_batch_uses_earliest_slice_and_retry_keeps_full_glossary():
     retry = DeferredChapterMemory(memory, full_context=True)
     prompt = vision_user_prompt(retry, "English", objects, slice_number=2)
     assert "AncientName099" in prompt and "FUTURE LINE" not in prompt
+
+
+def test_no_retrieval_flag_keeps_full_settled_context(monkeypatch):
+    from app.translation.prompts import memory_context
+    memory = ChapterMemory(glossary=_large_glossary())
+    objects = [{"source_text": "Merlin Arthur Lancelo"}]
+    settled, _ = memory_context(memory, 1, objects)
+    assert len({entry["source"] for entry in settled["glossary"]["names"]}) < 20
+    monkeypatch.setenv("MANGA_TRANSLATION_NO_RETRIEVAL", "1")
+    settled, _ = memory_context(memory, 1, objects)
+    assert len(settled["glossary"]["names"]) == 105
+    monkeypatch.delenv("MANGA_TRANSLATION_NO_RETRIEVAL")
+    settled, _ = memory_context(memory, 1, objects)
+    assert len({entry["source"] for entry in settled["glossary"]["names"]}) < 20

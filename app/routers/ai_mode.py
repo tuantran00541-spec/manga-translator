@@ -82,6 +82,7 @@ class _AIModeBaseRequest(BaseModel):
 class AIModeStartRequest(_AIModeBaseRequest):
     url: str | None = None
     chapter_id: str | None = None
+    series_url: str | None = None
 
     @field_validator("url")
     @classmethod
@@ -89,6 +90,14 @@ class AIModeStartRequest(_AIModeBaseRequest):
         value = str(value or "").strip()
         if len(value) > MAX_REMOTE_URL_LENGTH:
             raise ValueError("Chapter URL is too long")
+        return value or None
+
+    @field_validator("series_url")
+    @classmethod
+    def _series_url(cls, value: str | None) -> str | None:
+        value = str(value or "").strip()
+        if len(value) > MAX_REMOTE_URL_LENGTH:
+            raise ValueError("Series URL is too long")
         return value or None
 
     @model_validator(mode="after")
@@ -271,6 +280,7 @@ async def start_ai_mode(req: AIModeStartRequest) -> dict:
         settings = AIModeSettings(
             url=req.url or "",
             chapter_id=req.chapter_id,
+            series_url=req.series_url or "",
             provider=base_settings.provider,
             model=base_settings.model,
             target_lang=base_settings.target_lang,

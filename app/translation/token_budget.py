@@ -18,6 +18,14 @@ def stable_prefix_enabled() -> bool:
     return os.getenv("MANGA_TRANSLATION_STABLE_PREFIX", "").strip().lower() in {"1", "true", "yes"}
 
 
+def legacy_prompt_enabled() -> bool:
+    return os.getenv("MANGA_TRANSLATION_LEGACY_PROMPT", "").strip().lower() in {"1", "true", "yes"}
+
+
+def no_retrieval_enabled() -> bool:
+    return os.getenv("MANGA_TRANSLATION_NO_RETRIEVAL", "").strip().lower() in {"1", "true", "yes"}
+
+
 def _source_units(text: str) -> int:
     # Conservative heuristic, not a provider tokenizer. CJK and accented
     # letters can require more than one token per character.

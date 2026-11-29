@@ -1130,3 +1130,12 @@ def test_batch_runner_recovers_unboxed_on_the_correct_page(monkeypatch):
     asyncio.run(runner.translate())
     assert calls == [[0, 1]]
     assert unboxed == [(1, [[10, 20, 50, 60]], "en")]
+
+
+def test_series_url_defaults_empty_and_is_accepted_with_chapter_id():
+    from app.routers.ai_mode import AIModeStartRequest
+    assert AIModeSettings(url="", provider="openai", model="vision-test").series_url == ""
+    req = AIModeStartRequest(chapter_id="a1b2c3d5", provider="openai", model="vision-test",
+                            series_url="https://asurascans.com/comics/nano-machine-7ba78ec7/chapter/336")
+    assert req.series_url.endswith("/chapter/336")
+    assert req.chapter_id == "a1b2c3d5" and req.url is None

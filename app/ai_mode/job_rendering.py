@@ -203,7 +203,7 @@ class AIModeRenderingMixin:
             {"kind": item.get("kind"), "page": int(item.get("page_index", 0)) + 1, "reason": item.get("reason")}
             for item in (preflight.get("blockers") or [])[:10]
         ]
-        key = series_memory.series_key(self.settings.url)
+        key = series_memory.series_key(self.settings.series_url or self.settings.url)
         # A chapter that failed the editorial preflight must not teach the series:
         # its translations can be blank, dropped or still unresolved, and memory
         # learned from an unapproved chapter propagates to every later chapter.
@@ -219,7 +219,7 @@ class AIModeRenderingMixin:
             def learn_current(current: dict) -> dict:
                 learned = series_memory.learn(
                     current, glossary, snapshot["characters"], snapshot["address"],
-                    self.settings.url, self.settings.story_notes,
+                    self.settings.series_url or self.settings.url, self.settings.story_notes,
                 )
                 return series_memory.learn_typography(learned, manifest.get("pages", []), self.settings.target_lang)
 

@@ -110,6 +110,7 @@ class AIModeSettings:
     translate_provider: str | None = None
     translate_model: str | None = None
     chapter_id: str | None = None
+    series_url: str = ""
 
 
 @dataclass
@@ -799,7 +800,7 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         except Exception as exc:
             _append(self.report["translate_errors"], f"Bảng thuật ngữ: {_detail(exc)[:150]}")
             glossary = {}
-        key = series_memory.series_key(self.settings.url)
+        key = series_memory.series_key(self.settings.series_url or self.settings.url)
         series = self._series = series_memory.load(key)
         if series.get("typography") or any(page.get("typography_prior") for page in manifest.get("pages", [])):
             with get_manifest_lock(self.job.chapter_id):
