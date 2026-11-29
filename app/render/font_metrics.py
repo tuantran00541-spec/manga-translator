@@ -89,12 +89,22 @@ def font_draws_text(font_path, text: str) -> bool:
     return all(_covers_grapheme(path, cluster) for cluster in graphemes(str(text or "")))
 
 
+def font_face_ids(spec: str) -> list[str]:
+    paths = json.loads(spec[len(_CASCADE_PREFIX):]) if spec.startswith(_CASCADE_PREFIX) else [spec]
+    names = {str(record.path.resolve()): record.id for record in load_font_catalog().records}
+    names[str(DEFAULT_FONT.resolve())] = "default"
+    return [names.get(str(Path(path).resolve()), Path(path).name) for path in paths]
+
+
 def drawable(font_path, text: str) -> tuple[Path | str, str]:
     font_path = Path(font_path)
     if font_draws_text(font_path,text):
         return font_path,text
-    candidates = tuple(dict.fromkeys(str(path) for path in
-        (font_path, DEFAULT_FONT, *(record.path for record in load_font_catalog().records if record.path.is_file()))))
+    from app.render.visual_font_matcher import rank_fallbacks
+    fallbacks = tuple(dict.fromkeys(str(path) for path in
+        (DEFAULT_FONT, *(record.path for record in load_font_catalog().records if record.path.is_file()))
+        if str(path) != str(font_path)))
+    candidates = (str(font_path), *rank_fallbacks(font_path, fallbacks))
     paths = choose_faces(text,candidates,_covers_grapheme)
     if paths is not None:
         # For a mixed RTL paragraph prefer a face that can shape the whole paragraph.

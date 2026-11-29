@@ -70,8 +70,12 @@ def _request_style_maps(req: RenderRequest) -> dict[str, dict]:
     }
 
 
-def _resolve_snapshot_fonts(page: dict, styles: dict[str, dict]) -> None:
+def _resolve_snapshot_fonts(page: dict, styles: dict[str, dict], load_raw_bgr=None, clean=None) -> None:
+    from app.render.visual_font_matcher import match_font
+    from app.render.typography_groups import resolve_groups
+
     resolved = styles.setdefault("resolved_fonts", {})
+    raw = load_raw_bgr() if load_raw_bgr is not None else None
     for obj in page.get("text_objects") or []:
         if not isinstance(obj, dict) or not obj.get("id"):
             continue
@@ -85,8 +89,17 @@ def _resolve_snapshot_fonts(page: dict, styles: dict[str, dict]) -> None:
             ai_font_id=obj.get("font_ai_id"),
             ai_font_mode="ai" if obj.get("font_ai_id") else None,
         )
-        styles.setdefault("fonts", {})[oid] = font_id
+        original_font, original_mode = font_id, mode
+        if mode in ("auto", "ai") and raw is not None:
+            match = match_font(raw, obj, str(obj.get("translation") or ""))
+            if match is not None:
+                font_id, metadata = match
+                mode = "auto"
+        metadata = {**metadata, "requested_font": original_font, "requested_mode": original_mode}
         resolved[oid] = {"font": font_id, "font_selection_mode": mode, "font_match": metadata}
+    resolve_groups(page.get("text_objects") or [], resolved, raw, clean)
+    for oid, item in resolved.items():
+        styles.setdefault("fonts", {})[oid] = item["font"]
 
 
 def _render_snapshot(
@@ -124,7 +137,7 @@ def _render_snapshot(
     styles["source_colors"] = refresh_page_source_colors(page, load_raw_bgr)
     text_objects = page.get("text_objects") or []
     if text_objects:
-        _resolve_snapshot_fonts(page, styles)
+        _resolve_snapshot_fonts(page, styles, load_raw_bgr, image)
         active_text_objects = [
             obj
             for obj in text_objects
@@ -196,6 +209,13 @@ def _render_snapshot(
             source_image_loader=load_source_image,
             verdicts=verdicts,
         )
+    for verdict in verdicts:
+        item = (styles.get("resolved_fonts") or {}).get(str(verdict.get("id")))
+        faces = verdict.get("font_faces")
+        if item and not verdict.get("review") and faces:
+            item["font_match"]["actual_fonts"] = faces
+        if item and not verdict.get("review") and verdict.get("sfx_font"):
+            item["font_match"]["actual_fonts"] = [verdict["sfx_font"]]
     skipped = [
         str(v["id"])
         for v in verdicts

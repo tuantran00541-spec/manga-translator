@@ -336,7 +336,11 @@ def _stats_verdict_fields(stats: dict, frame, attempt: int) -> dict:
         "edge_clearance": stats.get("edge_clearance"),
         "layout_score": stats.get("layout_score"),
         "preferred_size": stats.get("preferred_size"),
+        "font_faces": stats.get("font_faces"),
     }
+    if fields["font_faces"] is None and stats.get("layout_plan") is not None:
+        from app.render.font_metrics import font_face_ids
+        fields["font_faces"] = font_face_ids(stats["layout_plan"].font)
     if "sfx_angle" in stats:
         fields.update(sfx_angle=stats["sfx_angle"], sfx_tapered=stats["sfx_tapered"], sfx_font=stats["sfx_font"])
     if "sfx_depth_ratio" in stats:
@@ -1271,7 +1275,10 @@ def render_text_objects(
                 attempt_stats["spills_letter_box"] = spills
                 patch = InkPatch.capture(render_base, candidate, attempt_stats)
                 attempt_stats.pop("raster_footprint", None)
-                attempt_stats.pop("layout_plan", None)
+                plan = attempt_stats.pop("layout_plan", None)
+                if plan is not None:
+                    from app.render.font_metrics import font_face_ids
+                    attempt_stats["font_faces"] = font_face_ids(plan.font)
                 rendered.append((attempt_stats.get("lines", 0), attempt, patch, attempt_stats))
                 del candidate
             if not rendered:
