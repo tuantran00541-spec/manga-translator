@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.translation.prompts import LETTERING, STORY
+
 import functools
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -17,18 +19,6 @@ WORKERS = 2
 MAX_SIDE = 768
 _VISION_SEMAPHORE = threading.Semaphore(WORKERS)
 _BUBBLE_SKIP_CONFIDENCE = 0.80
-LETTERING = (
-    'Classify the candidate inside the marked rectangle. Ignore lettering outside it. '
-    'Return a JSON object with one field "kind", one of "text", "art", "uncertain". Count letters, words and parts of letters, '
-    'even if faint or smeared, as text. Choose art only for a confident non-lettering drawing.'
-)
-STORY = (
-    'Return a JSON object with "kind" set to "story", "credit", "none" or "uncertain". Dialogue, narration, thoughts, '
-    'signs, game/system windows and the series title are story. Choose credit only for scanlator '
-    'credits, recruitment notices or uploader URLs. Choose none for no lettering or only drawn sound effects.'
-)
-
-
 def judge_status(provider, api_key: str) -> dict:
     reason = None
     if not provider.supports_visual_qc:

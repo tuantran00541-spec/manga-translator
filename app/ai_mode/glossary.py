@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.translation.prompts import GLOSSARY_PROMPT, _IMAGES, _TRANSCRIPT, glossary_prompt as _prompt, _GLOSSARY_VIETNAMESE as _VIETNAMESE
+
 import difflib
 from collections import Counter
 
@@ -14,44 +16,8 @@ MAX_FIELD = 60
 SIMILAR = 0.8
 MISREAD_VOTES = 2
 
-GLOSSARY_PROMPT = (
-    "{source}"
-    "GOAL: build a single canonical chapter glossary for consistent {target} translation across all slices.\n"
-    "RULES:\n"
-    "- names: every person, clan, sect, place, item, and technique name (verify exact source spelling across occurrences). "
-    "One entry per entity — never add duplicate entries under alternate spellings.\n"
-    "  • Tie-breaker for person names: in modern/western/game/sci-fi stories, keep source spelling (e.g. \"Jinwoo\" -> \"Jinwoo\"); "
-    "in murim/cultivation/eastern-historical worlds, use one consistent Hán Việt form for person AND technique names when clear "
-    "(e.g. \"Cheonma\" -> \"Thiên Ma\", \"Iron Sword Pavilion\" -> \"Thiết Kiếm Các\"), or keep the exact romanized spelling if no clear Hán Việt exists (never guess inconsistent variants).\n"
-    "  • Places, organisations, spells, titles, and signs are always translated.\n"
-    "- terms: recurring titles, ranks, realms, and genre terms with one fixed {target} equivalent (e.g. sword=\"kiếm\", blade/saber=\"đao\").\n"
-    "- address: for each recurring speaker->listener pair (a group like \"disciples\" counts as one speaker), pick one exact self/other pair "
-    "from {basis} (apparent age, gender, rank, hostility/closeness) matching the story's world register.\n"
-    "{language}"
-    "ANSWER with JSON only: "
-    '{{"names":[{{"source":"","target":"","note":"role/who"}}],"terms":[{{"source":"","target":""}}],'
-    '"address":[{{"from":"","to":"","self":"","other":""}}]}}'
-)
-_VIETNAMESE = (
-    "Vietnamese register guide:\n"
-    "- Murim / cultivation / historical: kiếm-hiệp pairs (ta/ngươi, tại hạ/các hạ, sư phụ/con or đệ tử, sư huynh/sư đệ, đạo hữu, bổn tọa); "
-    "Hán Việt realms (Luyện Khí, Trúc Cơ, Kim Đan). Never assign modern 'tôi/bạn/cậu/tớ' in these worlds.\n"
-    "- Modern / slice-of-life: tôi/cậu, tớ/cậu, anh/em, chú/cháu, tao/mày (close friends/hostile peers only).\n"
-)
-
-
 def _field(value) -> str:
     return " ".join(str(value or "").split())[:MAX_FIELD]
-
-
-_IMAGES = "IMAGES: consecutive slices of one manga or manhwa chapter in reading order, labelled SLICE <number>.\n"
-_TRANSCRIPT = ("TRANSCRIPT: the lettering of consecutive slices of one manga or manhwa chapter in reading order, "
-               "each line as [who] text, where who is how the speaker looks.\n{lines}\n")
-
-
-def _prompt(target_name: str, target_lang: str, source: str, basis: str) -> str:
-    language = _VIETNAMESE if str(target_lang or "").lower() in {"vi", "vie", "vietnamese"} else ""
-    return GLOSSARY_PROMPT.format(source=source, target=target_name, language=language, basis=basis)
 
 
 def read_glossary(provider, model: str, api_key: str, target_name: str, target_lang: str,

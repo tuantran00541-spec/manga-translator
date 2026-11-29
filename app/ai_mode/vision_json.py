@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.translation.prompts import GENERIC_OVERLAPPING_STRIPS
+
 import copy
 import json
 from dataclasses import dataclass
@@ -157,7 +159,7 @@ def request_vision_json(
     try:
         encoded = [part for label, image in images for part in encode_image_strips(image, label)]
         if len(encoded) > len(images):
-            prompt += "\nSome images are overlapping vertical strips. All coordinates refer to the full original image."
+            prompt += GENERIC_OVERLAPPING_STRIPS
         if provider.protocol == "gemini":
             return _gemini(model, key, prompt, encoded, schema=schema, max_tokens=max_tokens)
         return _openai(

@@ -1308,7 +1308,12 @@ def proxy_post(
                 if isinstance(cap_val, int):
                     wrap_kwargs["token_cap"] = cap_val
             else:
-                new_payload, did = compact_payload_context(current_payload, is_gemini=is_gemini)
+                # Translation/AI-mode requests contain atomic policy and structured inputs, not disposable chat history.
+                # A partial prompt can silently lose output contracts or safety rules.
+                if caller.startswith(("translation", "ai_mode")):
+                    new_payload, did = current_payload, False
+                else:
+                    new_payload, did = compact_payload_context(current_payload, is_gemini=is_gemini)
                 if did:
                     current_payload = new_payload
                     rescued_desc = "Nén lịch sử ngữ cảnh vượt giới hạn"

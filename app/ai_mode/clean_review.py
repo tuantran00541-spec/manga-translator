@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.translation.prompts import CLEAN_REVIEW_PROMPT
+
 from dataclasses import dataclass
 
 import cv2
@@ -18,16 +20,6 @@ SHEET_SIDE = 2048
 TAG_PX = 30
 GAP_PX = 8
 CLEAN_REVIEW_EFFORT = "low"
-
-CLEAN_REVIEW_PROMPT = (
-    "IMAGE: a sheet of manga before/after crop pairs (black tag = pair id). LEFT is raw with text; RIGHT is after erasure.\n"
-    "QUESTION: compared with LEFT, does RIGHT still need re-cleaning because of EITHER:\n"
-    "  (1) leftover erased text (letter fragments, ghost strokes, dark outlines), OR\n"
-    "  (2) obvious erasure damage (heavy blurry smudges, blotches, or melted/warped background lines where text sat)?\n"
-    "TIE-BREAKER: These are regions intended for cleanup. Text identical in LEFT and RIGHT is retained source text and MUST be flagged. Do not flag unrelated surrounding text, intact borders, or paper grain.\n"
-    'ANSWER with JSON only: {"residue":["<id>"]} ([] when all pairs are clean).'
-)
-
 
 @dataclass(frozen=True)
 class Crop:
