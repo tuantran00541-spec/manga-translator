@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-SETS = {"synth": "held-out series with drawn text", "real": "held-out series as is (labels: old model, so recall = kept)",
+SETS = {"synth": "held-out series with drawn text", "realval": "held-out series, eye-verified labels (miss-hunt) — recall = found, not kept",
         "webval": "colour webtoon words", "art": "Total-Text curved and artistic words (per-word boxes)"}
 
 
@@ -33,21 +33,40 @@ def covered(g, preds, w, h):
 def score(model, folder):
     hits = cover = found = truth = predicted = 0
     seconds, per_image = 0.0, {}
+    per_image_conf = {}
     for image_path in sorted((folder / "images").glob("*.jpg")):
         image = Image.open(image_path).convert("RGB")
         gt = labels(folder / "labels" / f"{image_path.stem}.txt", *image.size)
         start = time.perf_counter()
-        preds = model.predict(image, imgsz=1280, conf=0.25, verbose=False)[0].boxes.xyxy.tolist()
+        result = model.predict(image, imgsz=1280, conf=0.25, verbose=False)[0]
+        preds = result.boxes.xyxy.tolist()
+        confs = result.boxes.conf.tolist() if result.boxes.conf is not None else [1.0] * len(preds)
         seconds += time.perf_counter() - start
         truth, predicted = truth + len(gt), predicted + len(preds)
-        hits += sum(any(iou(g, p) >= 0.5 for p in preds) for g in gt)
-        found += sum(any(iou(p, g) >= 0.5 for g in gt) for p in preds)
+        # ONE-TO-ONE greedy matching, highest confidence first: each pred can
+        # match at most one GT box and vice versa. The old any() matching let
+        # one pred "cover" many GT boxes (and vice versa), inflating recall
+        # and precision on duplicated/overlapping boxes.
+        matched_gt = set()
+        for i in sorted(range(len(preds)), key=lambda k: -confs[k]):
+            best, best_iou = None, 0.5
+            for j, g in enumerate(gt):
+                if j in matched_gt:
+                    continue
+                v = iou(g, preds[i])
+                if v >= best_iou:
+                    best, best_iou = j, v
+            if best is not None:
+                matched_gt.add(best)
+                hits += 1
+                found += 1
         cover += sum(covered(g, preds, *image.size) >= 0.5 for g in gt)
         per_image[image_path.name] = preds
+        per_image_conf[image_path.name] = confs
     n = len(per_image) or 1
     return {"images": len(per_image), "boxes": truth, "recall_iou50": round(hits / max(truth, 1), 4),
             "precision_iou50": round(found / max(predicted, 1), 4), "covered_recall": round(cover / max(truth, 1), 4),
-            "ms_per_image": round(1000 * seconds / n, 1)}, per_image
+            "ms_per_image": round(1000 * seconds / n, 1)}, per_image, per_image_conf
 
 
 def samples(folder, old, new, out, count=12):
@@ -70,6 +89,7 @@ def main(data, out, old_weights, new_weights):
     torch.set_num_threads(4)
     data, out = Path(data), Path(out)
     old, new = YOLO(old_weights), YOLO(new_weights)
+    import stages  # lazy: stages imports evaluate (matching helpers)
     report = {}
     for split, about in SETS.items():
         folder = data / "images" / split
@@ -81,9 +101,17 @@ def main(data, out, old_weights, new_weights):
             link = staged / kind
             if not link.exists():
                 link.symlink_to((data / kind / split).resolve())
-        old_score, old_boxes = score(old, staged)
-        new_score, new_boxes = score(new, staged)
+        old_score, old_boxes, old_confs = score(old, staged)
+        new_score, new_boxes, new_confs = score(new, staged)
         report[split] = {"about": about, "old": old_score, "tuned": new_score}
+        if split in stages.PROBE_SPLITS:
+            # Detection-stage breakdown (user's decomposition table, detection rows).
+            # Score chain always measured; detector chain needs a CTD model and
+            # reports measured=False with the reason when it is absent.
+            report[split]["stages"] = {
+                "old": stages.probe_split(staged, old_boxes, old_confs, old_weights, out / "probe"),
+                "tuned": stages.probe_split(staged, new_boxes, new_confs, new_weights, out / "probe"),
+            }
         samples(staged, old_boxes, new_boxes, out / "samples" / split)
         out.mkdir(parents=True, exist_ok=True)
         (out / "summary.json").write_text(json.dumps(report, indent=1))

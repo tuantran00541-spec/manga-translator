@@ -19,7 +19,6 @@ env:
 
 jobs:
   data:
-    if: false
     runs-on: ubuntu-22.04
     timeout-minutes: 150
     steps:
@@ -53,6 +52,9 @@ jobs:
           retention-days: 7
 
   tune:
+    # TEMPORARILY gated until the new data run id is pinned in DATA_RUN:
+    # a tune on the old pinned data would waste a ~5h run.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 345
     strategy:
@@ -72,16 +74,12 @@ jobs:
           path: .
           run-id: ${{ env.DATA_RUN }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: kiuyha-tuned-all
-          path: .
-          run-id: 38672322338
-          github-token: ${{ github.token }}
       - name: Install Ultralytics on CPU torch
         run: |
           python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           python -m pip install "ultralytics==8.4.164" onnx onnxslim
+          # evaluate.py's stage probe imports the app detector (cv2 + onnxruntime)
+          python -m pip install onnxruntime opencv-python-headless numpy Pillow
       - name: Add hard-case data (Total-Text hard + webtoon + AnimeText hard)
         run: python .github/kiuyha/fetch_hard.py kiuyha-data
       - name: Tune
@@ -89,8 +87,8 @@ jobs:
           sed -i "s#^path: .*#path: $PWD/kiuyha-data#" kiuyha-data/data.yaml
           freeze=0
           [ "${{ matrix.arm }}" = frozen ] && freeze=10
-          yolo detect train model=kiuyha-tuned.pt data=kiuyha-data/data.yaml imgsz=1024 batch=8 workers=3 device=cpu \
-            time=5.0 epochs=40 patience=100 freeze=$freeze optimizer=AdamW lr0=0.0005 cos_lr=True \
+          yolo detect train model=yolo26n.pt data=kiuyha-data/data.yaml imgsz=1024 batch=8 workers=3 device=cpu \
+            time=1.5 epochs=12 patience=100 freeze=$freeze optimizer=AdamW lr0=0.0005 cos_lr=True \
             degrees=5 fliplr=0.0 plots=False project=$PWD/runs name=tune exist_ok=True 2>&1 | grep -v "it/s\]\|s/it\]" | tee train.log
       - name: Keep the weights
         if: always()

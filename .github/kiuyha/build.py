@@ -16,6 +16,18 @@ import synth  # noqa: E402
 HF = "https://huggingface.co/datasets"
 TILE = 1024
 
+# Blind-spot oversampling ("train đúng chỗ mù", user 2026-11-29): tiles carrying
+# eye-verified miss-hunt boxes are emitted OVERLAY_DUP times (original + copies)
+# so the retrain trains on the text the base model missed instead of drowning
+# those 214 boxes in tens of thousands of easy dialogue boxes.
+# Measured shares (stage-1b verification, 3807 tiles total): x5 puts blind-spot
+# tiles at 14.2% of tile-instances overall (610/4295) and 6.2% of the train
+# split — but 76.5% of the realval split, because the heldout chapter was
+# hunted exhaustively (75/190 tiles) while train chapters had 3 pages each.
+# The factor stays 5 per the user direction; the realval skew is flagged for
+# the coordinator (see stage1b/NOTES.md), not silently adjusted here.
+OVERLAY_DUP = 5
+
 
 def save(root, split, name, image, boxes):
     (root / "images" / split).mkdir(parents=True, exist_ok=True)
@@ -32,6 +44,65 @@ def old_boxes(model, image, conf):
     return [tuple(int(v) for v in b) for b in result.boxes.xyxy.tolist()]
 
 
+def load_miss_hunt():
+    """Eye-verified boxes the old model missed, keyed by tile name.
+
+    miss_hunt.json sits next to this file (Stage 1a). Each entry is a list of
+    {"x1","y1","x2","y2",...} in tile-local pixels. Missing file -> no overlay.
+    Returns (overlay, types): overlay maps tile name -> [(x1,y1,x2,y2), ...],
+    types maps tile name -> [type, ...] in the same order.
+    """
+    path = Path(__file__).resolve().parent / "miss_hunt.json"
+    if not path.exists():
+        return {}, {}
+    data = json.loads(path.read_text())
+    overlay, types = {}, {}
+    for name, boxes in data.get("tiles", {}).items():
+        overlay[name] = [(b["x1"], b["y1"], b["x2"], b["y2"]) for b in boxes]
+        types[name] = [b.get("type", "other") for b in boxes]
+    return overlay, types
+
+
+def overlay_copies(name, has_overlay):
+    """Tile instance names for one tile: OVERLAY_DUP copies if it carries
+    eye-verified blind-spot boxes, else exactly one."""
+    if not has_overlay:
+        return [name]
+    return [name] + [f"{name}-o{i}" for i in range(1, OVERLAY_DUP)]
+
+
+def _iou(a, b):
+    ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / (union + 1e-9)
+
+
+def _area(b):
+    return (b[2] - b[0]) * (b[3] - b[1])
+
+
+def merge_overlay(old, overlay):
+    """Merge eye-verified overlay boxes into old-model boxes.
+
+    An overlay box that overlaps an old box at IoU >= 0.8 is the same text:
+    keep only the tighter of the two (the overlay box is hand-tightened).
+    Returns (merged, added, replaced).
+    """
+    merged = list(old)
+    added = replaced = 0
+    for ob in overlay:
+        dup = next((i for i, b in enumerate(merged) if _iou(b, ob) >= 0.8), None)
+        if dup is None:
+            merged.append(ob)
+            added += 1
+        elif _area(ob) < _area(merged[dup]):
+            merged[dup] = ob
+            replaced += 1
+    return merged, added, replaced
+
+
 def tiles(image):
     w, h = image.size
     side = min(w, TILE * 2)
@@ -45,6 +116,7 @@ def tiles(image):
 def chapters(model, root, plan, stats):
     from app.processing_pipeline_factory import build_processing_pipeline
     pipeline = build_processing_pipeline()
+    overlay, overlay_types = load_miss_hunt()
     for n, (url, split) in enumerate(plan):
         try:
             pages = pipeline.download_chapter(url, f"ky{n:03d}", workers=2)["pages"]
@@ -56,14 +128,32 @@ def chapters(model, root, plan, stats):
             path = Path(page["original"])
             image = Image.open(path).convert("RGB")
             for top, crop in tiles(image):
-                boxes = old_boxes(model, crop, 0.4)
                 name = f"{slug}-{p:03d}-{top}"
-                real, synth_split = ("train", "train") if split == "train" else ("real", "synth")
-                save(root, real, name, crop, boxes)
-                drawn, added = synth.draw_blocks(crop, boxes, random.randint(1, 4))
-                save(root, synth_split, f"{name}-s", drawn, boxes + added)
-                stats[real] = stats.get(real, 0) + 1
-                stats[synth_split] = stats.get(synth_split, 0) + 1
+                boxes = old_boxes(model, crop, 0.4)
+                extra = overlay.get(name, [])
+                if extra:
+                    boxes, added, replaced = merge_overlay(boxes, extra)
+                    stats["miss_hunt_added"] = stats.get("miss_hunt_added", 0) + added
+                    stats["miss_hunt_replaced"] = stats.get("miss_hunt_replaced", 0) + replaced
+                    stats["overlay_tiles"] = stats.get("overlay_tiles", 0) + 1
+                    stats["overlay_boxes"] = stats.get("overlay_boxes", 0) + len(extra)
+                    by_type = stats.setdefault("overlay_boxes_by_type", {})
+                    for t in overlay_types.get(name, []):
+                        by_type[t] = by_type.get(t, 0) + 1
+                # Held-out chapter goes to "realval": eye-verified real labels.
+                # Train chapters unchanged ("train"); synth split stays "synth".
+                real, synth_split = ("train", "train") if split == "train" else ("realval", "synth")
+                # Blind-spot oversampling: overlay tiles are emitted OVERLAY_DUP
+                # times (same image + same labels) in BOTH splits; the synth
+                # image is drawn once and reused so the copies are identical.
+                names = overlay_copies(name, bool(extra))
+                drawn, synth_added = synth.draw_blocks(crop, boxes, random.randint(1, 4))
+                for inst in names:
+                    save(root, real, inst, crop, boxes)
+                    save(root, synth_split, f"{inst}-s", drawn, boxes + synth_added)
+                    stats[real] = stats.get(real, 0) + 1
+                    stats[synth_split] = stats.get(synth_split, 0) + 1
+    stats["overlay_copies_total"] = stats.get("overlay_tiles", 0) * OVERLAY_DUP
 
 
 def webtoon(model, root, shard, split, limit, stats):
@@ -121,7 +211,11 @@ def main(weights, out, plan_file):
     for shard, split, limit in plan["webtoon"]:
         webtoon(model, root, shard, split, limit, stats)
     totaltext(root, stats)
-    (root / "data.yaml").write_text(f"path: {root.resolve()}\ntrain: images/train\nval: images/synth\nnames:\n  0: text\n")
+    (root / "data.yaml").write_text(
+        f"path: {root.resolve()}\ntrain: images/train\n"
+        "# val is held-out REAL text with eye-verified labels (miss-hunt), not synthetic:\n"
+        "# the best checkpoint must be picked on real verified text, not drawn blocks.\n"
+        "val: images/realval\nnames:\n  0: text\n")
     (root / "stats.json").write_text(json.dumps(stats, indent=1))
     print(json.dumps(stats), flush=True)
 
