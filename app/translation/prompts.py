@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 
+from app.translation.token_budget import stable_prefix_enabled
+
 from app.box_format import BOX_RULE
 
 TYPOGRAPHY_ROLES = frozenset({
@@ -318,12 +320,34 @@ def memory_context(memory, slice_number, objects, *, full=False):
     return memory.settled(), memory.snapshot(settled=False)
 
 
+class VisionPrompt(str):
+    """String-compatible prompt with an explicit, data-safe prefix boundary."""
+    def __new__(cls, prefix, suffix):
+        value = super().__new__(cls, prefix + suffix)
+        value.prefix = prefix
+        value.suffix = suffix
+        return value
+
+
+def split_vision_prompt(prompt):
+    if stable_prefix_enabled() and isinstance(prompt, VisionPrompt) and prompt.prefix:
+        return prompt.prefix, prompt.suffix
+    return "", str(prompt)
+
+
+def append_vision_prompt(prompt, suffix):
+    if isinstance(prompt, VisionPrompt):
+        return VisionPrompt(prompt.prefix, prompt.suffix + suffix)
+    return prompt + suffix
+
+
 def vision_user_prompt(memory, source_name, objects, *, width=None, height=None,
                        slice_number=None, slice_total=None, elsewhere=(),
                        slice_numbers=None, slice_dimensions=None, elsewhere_by_slice=None):
     first_slice = min(slice_numbers) if slice_numbers else slice_number
     settled, recent = memory_context(memory, first_slice, objects)
-    context = _context_block(settled, recent)
+    prefix = _context_block(settled, None)
+    context = _context_block(None, recent)
     if slice_numbers is not None:
         where = "SLICES " + ", ".join(map(str, slice_numbers))
         if slice_total:
@@ -342,7 +366,7 @@ def vision_user_prompt(memory, source_name, objects, *, width=None, height=None,
         prompt += "\nlettered_elsewhere boxes (grey X) belong to another slice: never translate them and never fold its words or meaning into any translation."
     if any(item.get("verified_balloon") for item in objects):
         prompt += "\nEach verified_balloon is one complete lettering block; read all its fragments as one utterance. The app fits lines inside the balloon."
-    return prompt
+    return VisionPrompt(prefix, prompt)
 
 
 def text_user_prompt(target_name, target_lang, setting, settled, memory_snapshot, source_name, objects):

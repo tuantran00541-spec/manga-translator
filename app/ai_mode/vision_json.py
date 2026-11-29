@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from app.translation.prompts import GENERIC_OVERLAPPING_STRIPS
+from app.translation.token_budget import OutputTruncated
 
 import copy
 import json
@@ -245,10 +246,17 @@ def _openai(provider, model, api_key, prompt, encoded, *, max_tokens, reasoning_
             raise RuntimeError(
                 f"{provider.label} HTTP {status}: {_safe_error_detail(response, api_key)}"
             )
+        body = None
         try:
             body = response.json()
             answer = _extract_output_text(body)
         except (TypeError, KeyError, ValueError) as exc:
+            choices = body.get("choices") if isinstance(body, dict) else None
+            first = choices[0] if isinstance(choices, list) and choices else None
+            if isinstance(first, dict) and first.get("finish_reason") == "length":
+                usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+                cost = response_cost_usd(usage, provider.id, model, getattr(response, "headers", None)) if provider.tracks_cost else None
+                raise OutputTruncated(f"{provider.label} finish_reason=length", usage, cost) from exc
             raise RuntimeError(f"{provider.label} returned no text") from exc
         usage = body.get("usage") if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}
         cost = response_cost_usd(usage, provider.id, model, getattr(response, "headers", None)) if provider.tracks_cost else None

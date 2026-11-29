@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from app.translation.prompts import vision_user_prompt, text_user_prompt, memory_context, OVERLAPPING_STRIPS, BATCH_OVERLAPPING_STRIPS
+from app.translation.prompts import vision_user_prompt, text_user_prompt, memory_context, OVERLAPPING_STRIPS, BATCH_OVERLAPPING_STRIPS, split_vision_prompt, append_vision_prompt
+from app.translation.token_budget import OutputTruncated, output_budget
 
 import json
 import re
@@ -74,6 +75,7 @@ class VisionTranslationResult:
     sources: dict[str, str] = field(default_factory=dict)
     speakers: dict[str, str] = field(default_factory=dict)
     unboxed: tuple[tuple[int, int, int, int], ...] = ()
+    truncated: bool = False
 
 
 def _merge_translation_results(
@@ -597,7 +599,18 @@ def retranslate_text(
         payload_objects.append(obj)
     prompt = text_user_prompt(language_name(target_lang), target_lang, setting, settled,
                               memory_snapshot, source_name, payload_objects)
-    result = request_vision_json(provider, model, api_key, prompt, [], max_tokens=max_tokens, stage="retranslate")
+    limit = max_tokens if provider.protocol == "gemini" else output_budget(
+        payload_objects, legacy_limit=max_tokens, vision=False)
+    try:
+        result = request_vision_json(provider, model, api_key, prompt, [], max_tokens=limit, stage="retranslate")
+    except OutputTruncated as exc:
+        if limit >= max_tokens:
+            raise
+        result = request_vision_json(provider, model, api_key, prompt, [], max_tokens=max_tokens, stage="retranslate")
+        usage = dict(exc.usage)
+        sum_usage_dicts(usage, result.usage)
+        cost = exc.cost + result.estimated_cost_usd if exc.cost is not None and result.estimated_cost_usd is not None else None
+        result = replace(result, usage=usage, estimated_cost_usd=cost)
     expected = {i for i, _ in pairs}
     out = {}
     translations = result.data.get("translations") or []
@@ -720,12 +733,10 @@ class VisionPageTranslator:
                                     slice_number=slice_number, slice_total=slice_total, elsewhere=elsewhere)
         marked_b64 = encode_image_strips(mark_objects(original, objects, elsewhere), "RAW SLICE WITH TEXT BOXES")
         if len(marked_b64) > 1:
-            prompt += OVERLAPPING_STRIPS
+            prompt = append_vision_prompt(prompt, OVERLAPPING_STRIPS)
         ids = set(real)
-        if self.provider.protocol == "gemini":
-            result, data = self._gemini(system, prompt, marked_b64, api_key=api_key, ids=ids, max_tokens=max_tokens)
-        else:
-            result, data = self._openai(system, prompt, marked_b64, api_key=api_key, ids=ids, max_tokens=max_tokens)
+        result, data = self._request_with_budget(system, prompt, marked_b64, objects, api_key=api_key,
+                                                 ids=ids, max_tokens=max_tokens)
         result, data = _unalias(result, data, real)
         ids = set(real.values())
         read_sources = {
@@ -925,12 +936,10 @@ class VisionPageTranslator:
                                     slice_total=slice_total, slice_dimensions=slice_dims,
                                     elsewhere_by_slice=elsewhere_by_slice)
         if len(marked_parts) > len(pages_spec):
-            prompt += BATCH_OVERLAPPING_STRIPS
+            prompt = append_vision_prompt(prompt, BATCH_OVERLAPPING_STRIPS)
         ids = set(real_map)
-        if self.provider.protocol == "gemini":
-            result, data = self._gemini(system, prompt, marked_parts, api_key=api_key, ids=ids, max_tokens=max_tokens)
-        else:
-            result, data = self._openai(system, prompt, marked_parts, api_key=api_key, ids=ids, max_tokens=max_tokens)
+        result, data = self._request_with_budget(system, prompt, marked_parts, flat_objects, api_key=api_key,
+                                                 ids=ids, max_tokens=max_tokens)
 
         if str(target_lang or "").lower() in {"vi", "vie", "vietnamese"}:
             result, data = _flag_untranslated_lines(result, data)
@@ -1031,6 +1040,33 @@ class VisionPageTranslator:
             )
         return out
 
+    def _request_with_budget(self, system, prompt, marked, objects, *, api_key, ids, max_tokens):
+        call = self._gemini if self.provider.protocol == "gemini" else self._openai
+        # Gemini does not currently expose a reliably tested termination signal
+        # in this adapter. Keep its legacy limit, as well as multi-image calls.
+        limit = max_tokens if self.provider.protocol == "gemini" else output_budget(
+            objects, legacy_limit=max_tokens, vision=True,
+            images=len(marked) if isinstance(marked, list) else 1)
+        try:
+            result, data = call(system, prompt, marked, api_key=api_key, ids=ids, max_tokens=limit)
+        except OutputTruncated as exc:
+            if limit >= max_tokens:
+                raise
+            result, data = call(system, prompt, marked, api_key=api_key, ids=ids, max_tokens=max_tokens)
+            usage = dict(exc.usage)
+            sum_usage_dicts(usage, result.usage)
+            cost = exc.cost + result.estimated_cost_usd if exc.cost is not None and result.estimated_cost_usd is not None else None
+            return replace(result, usage=usage, estimated_cost_usd=cost), data
+        # Legacy truncation salvage can return complete entries but lose the
+        # trailing memory/unboxed metadata. An adaptive attempt must replay.
+        if limit < max_tokens and result.truncated:
+            replay, replay_data = call(system, prompt, marked, api_key=api_key, ids=ids, max_tokens=max_tokens)
+            usage = dict(result.usage)
+            sum_usage_dicts(usage, replay.usage)
+            cost = result.estimated_cost_usd + replay.estimated_cost_usd if result.estimated_cost_usd is not None and replay.estimated_cost_usd is not None else None
+            return replace(replay, usage=usage, estimated_cost_usd=cost), replay_data
+        return result, data
+
     def _parse_with_repair(self, answer: str, ids: frozenset[str]):
         try:
             return _parse_vision_payload(answer, ids)
@@ -1057,7 +1093,8 @@ class VisionPageTranslator:
             raise ValueError("Provider does not have chat completions")
         if not self.provider.builtin:
             validate_url(url)
-        user_content: list[dict] = []
+        prefix, suffix = split_vision_prompt(prompt)
+        user_content: list[dict] = [{"type": "text", "text": prefix}] if prefix else []
         if isinstance(marked, list):
             for label, b64 in marked:
                 user_content.append({"type": "text", "text": label})
@@ -1065,7 +1102,7 @@ class VisionPageTranslator:
         else:
             user_content.append({"type": "text", "text": "RAW SLICE WITH TEXT BOXES"})
             user_content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{marked}"}})
-        user_content.append({"type": "text", "text": prompt})
+        user_content.append({"type": "text", "text": suffix})
         payload = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_content}],
@@ -1116,7 +1153,11 @@ class VisionPageTranslator:
                         json.dumps({"translations": salvaged}, ensure_ascii=False), ids)
                     usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
                     cost = response_cost_usd(usage, self.provider.id, self.model, getattr(response, "headers", None))
-                    return VisionTranslationResult(translations, str(body.get("model") or self.model), usage, cost, font_choices), data
+                    return VisionTranslationResult(translations, str(body.get("model") or self.model), usage, cost, font_choices, truncated=True), data
+                if reason == "length":
+                    usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+                    cost = response_cost_usd(usage, self.provider.id, self.model, getattr(response, "headers", None))
+                    raise OutputTruncated(f"{self.provider.label} finish_reason=length", usage, cost) from exc
                 raise RuntimeError(f"{self.provider.label} returned no translation text ({exc}; finish_reason={reason})") from exc
             translations, font_choices, data = self._parse_with_repair(answer, ids)
             usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
@@ -1127,7 +1168,8 @@ class VisionPageTranslator:
                 response.close()
 
     def _gemini(self, system, prompt, marked, *, api_key, ids, max_tokens):
-        inputs: list[dict] = []
+        prefix, suffix = split_vision_prompt(prompt)
+        inputs: list[dict] = [{"type": "text", "text": prefix}] if prefix else []
         if isinstance(marked, list):
             for label, b64 in marked:
                 inputs.append({"type": "text", "text": label})
@@ -1135,7 +1177,7 @@ class VisionPageTranslator:
         else:
             inputs.append({"type": "text", "text": "RAW SLICE WITH TEXT BOXES"})
             inputs.append({"type": "image", "data": marked, "mime_type": "image/jpeg"})
-        inputs.append({"type": "text", "text": prompt})
+        inputs.append({"type": "text", "text": suffix})
         payload = {
             "model": self.model, "store": False,
             "system_instruction": system,
