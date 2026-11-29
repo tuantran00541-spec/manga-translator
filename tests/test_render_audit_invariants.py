@@ -73,3 +73,36 @@ def test_tiny_mask_overlap_is_not_a_valid_frame():
     mask = {"kind": "bubble", "bbox": [0, 0, 100, 100]}
     assert _mask_frame_coherent(mask, (99, 99, 199, 199), (200, 200)) is None
     assert _mask_frame_coherent(mask, (20, 20, 80, 80), (200, 200)) == (0, 0, 100, 100)
+
+
+def test_inscribed_rectangle_can_use_the_narrower_persistent_interval():
+    from app.detector.bubble_mask import mask_inscribed_rect
+    rows = [[[0, 50], [60, 90]] if i % 2 else [[60, 90], [100, 155]] for i in range(24)]
+    assert mask_inscribed_rect({"bbox": [0, 0, 160, 240], "rows": rows}) == (60, 0, 90, 240)
+    assert mask_inscribed_rect({"bbox": [0, 0, 160, 240], "rows": [[] for _ in range(24)]}) == (0, 0, 0, 0)
+
+
+def test_projection_rejects_extreme_anisotropy():
+    from app.render.lettering_plane import projection_is_readable
+    assert projection_is_readable(np.eye(3), (100, 100))
+    assert not projection_is_readable(np.diag([10., 1., 1.]), (100, 100))
+
+
+def test_glyph_mask_can_measure_isoluminant_letters():
+    from app.render.source_size import source_cap_from_mask
+    mask = np.zeros((50, 100), dtype=np.uint8)
+    for x in (10, 35, 60):
+        mask[10:30, x:x+8] = 255
+    assert source_cap_from_mask(mask) == 20
+
+
+def test_ink_patch_roundtrips_pixels_without_retaining_a_whole_page():
+    from app.render.page_renderer import InkPatch
+    base = Image.new("RGB", (100, 100), "white")
+    candidate = base.copy()
+    candidate.putpixel((10, 15), (0, 0, 0))
+    patch = InkPatch.capture(base, candidate, {})
+    assert patch.pixels.size == (1, 1)
+    recovered, mask, box = patch.materialize(base)
+    assert np.array_equal(np.asarray(recovered), np.asarray(candidate))
+    assert mask.sum() == 1 and box == (10, 15, 11, 16)

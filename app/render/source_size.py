@@ -75,7 +75,13 @@ def source_cap_px(raw: np.ndarray, rect, min_pieces: int = 3, bounds=None) -> in
     else:
         gray = crop
     ink = _foreground_ink(gray)
-    _labels, stats = _letter_pieces(ink)
+    return source_cap_from_mask(ink, min_pieces=min_pieces)
+
+
+def source_cap_from_mask(ink: np.ndarray, min_pieces: int = 3) -> int | None:
+    if ink.ndim != 2 or min(ink.shape) < 8:
+        return None
+    _labels, stats = _letter_pieces((ink != 0).astype(np.uint8))
     pieces = sorted((int(h), int(area)) for _x, _y, _w, h, area in stats if area > 0)
     if len(pieces) < max(1, min_pieces):
         return None

@@ -107,7 +107,7 @@ def balloon_chambers(mask):
     if peak < 12:
         return ()
     area = np.count_nonzero(interior)
-    for ratio in (0.35, 0.48, 0.60, 0.68, 0.75):
+    for ratio in (0.35, 0.48, 0.60, 0.68, 0.75, 0.22, 0.28):
         level = peak * ratio
         count, labels, stats, centres = cv2.connectedComponentsWithStats(
             (distance > level).astype(np.uint8), connectivity=8)
@@ -115,12 +115,13 @@ def balloon_chambers(mask):
             continue
         cores = []
         for label in range(1, count):
-            if stats[label, cv2.CC_STAT_AREA] < 0.022 * area:
+            if stats[label, cv2.CC_STAT_AREA] < (0.012 if ratio < .35 else 0.022) * area:
                 continue
             radius = float(distance[labels == label].max())
-            if radius >= max(0.53 * peak, level + 0.12 * peak):
+            min_radius = max(12, .34 * peak, level + .10 * peak) if ratio < .35 else max(.53 * peak, level + .12 * peak)
+            if radius >= min_radius:
                 cores.append((label, radius))
-        if len(cores) != count - 1 or len(cores) < 2:
+        if len(cores) < 2 or len(cores) > 4 or (ratio >= .35 and len(cores) != count - 1):
             continue
         if any(math.dist(centres[a], centres[b]) < 0.73 * (ra + rb)
                for i, (a, ra) in enumerate(cores) for b, rb in cores[i + 1:]):

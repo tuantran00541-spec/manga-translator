@@ -33,6 +33,21 @@ class LetteringPlane:
         return sqrt(abs(float(np.linalg.det(derivative))))
 
 
+def projection_is_readable(matrix, size, *, resize_ratio=1.0, max_anisotropy=2.8) -> bool:
+    """Reject singular or excessively stretched glyphs anywhere on the surface."""
+    width, height = size
+    for x in (0., (width-1)/2, float(width-1)):
+        for y in (0., (height-1)/2, float(height-1)):
+            point = matrix @ np.array([x, y, 1.])
+            if not np.isfinite(point).all() or abs(point[2]) < 1e-9:
+                return False
+            jacobian = (matrix[:2, :2] - np.outer(point[:2] / point[2], matrix[2, :2])) / point[2]
+            singular = np.linalg.svd(jacobian @ np.diag([resize_ratio, 1.]), compute_uv=False)
+            if not np.isfinite(singular).all() or singular[-1] <= 1e-6 or singular[0] / singular[-1] > max_anisotropy:
+                return False
+    return True
+
+
 def reconstruct_lettering_plane(quad, image_size, texture_size) -> LetteringPlane | None:
     """Lift a tapered image quadrilateral into a plausible rectangular camera-facing surface."""
     if min(texture_size) < 2 or min(image_size) < 2:

@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from app.render.font_metrics import font_draws_text, get_font_object, get_font_path
-from app.render.lettering_plane import LetteringPlane, reconstruct_lettering_plane
+from app.render.lettering_plane import LetteringPlane, reconstruct_lettering_plane, projection_is_readable
 from app.ocr.visual_metadata import has_raw_color_profile
 from app.render.text_renderer import _parse_color_profile
 
@@ -177,6 +177,8 @@ def _project_glyphs(path, text, bold, frame, plane: LetteringPlane | None, image
                ((fw - target_w) // 2, (fh - target_h) // 2))
     texture = np.asarray(slab)
     matrix = plane.projection() if plane is not None else cv2.getPerspectiveTransform(_corners(fw, fh), frame.quad)
+    if not projection_is_readable(matrix, (fw, fh), resize_ratio=target_w / (target_h * aspect)):
+        return None
     alpha = cv2.warpPerspective(texture, matrix, image_size, flags=cv2.INTER_LINEAR)
     stroke = alpha
     if radius:

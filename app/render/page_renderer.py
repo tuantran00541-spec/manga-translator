@@ -1,5 +1,6 @@
 import re
 from collections import defaultdict, deque
+from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
 
@@ -115,6 +116,34 @@ def _render_diff(base, candidate, stats):
     mask[y1:y2, x1:x2] = diff
     box = _mask_bbox(diff)
     return mask, (x1 + box[0], y1 + box[1], x1 + box[2], y1 + box[3]) if box is not None else None
+
+
+@dataclass(frozen=True)
+class InkPatch:
+    """Immutable candidate footprint; retain only changed pixels between attempts."""
+    box: tuple[int, int, int, int] | None
+    pixels: Image.Image | None
+    changed: np.ndarray | None
+
+    @classmethod
+    def capture(cls, base, candidate, stats):
+        mask, box = _render_diff(base, candidate, stats)
+        if box is None:
+            return cls(None, None, None)
+        x1, y1, x2, y2 = box
+        local = mask[y1:y2, x1:x2].copy()
+        local.setflags(write=False)
+        return cls(box, candidate.crop(box), local)
+
+    def materialize(self, base):
+        mask = np.zeros((base.height, base.width), dtype=bool)
+        if self.box is None:
+            return base, mask, None
+        x1, y1, x2, y2 = self.box
+        mask[y1:y2, x1:x2] = self.changed
+        candidate = base.copy()
+        candidate.paste(self.pixels, self.box, Image.fromarray(self.changed))
+        return candidate, mask, self.box
 
 
 def _paste_ink(image, candidate, mask, box):
@@ -867,7 +896,8 @@ def render_text_objects(
         else:
             translation = _object_translation(req, obj)
         auto_text = bool(obj.get("auto_translation") and translation == obj["auto_translation"])
-        translation = collapse_repeated_lines(translation)
+        if auto_text:
+            translation = collapse_repeated_lines(translation)
         if not (translation or "").strip() or str(translation).strip().lower() in PLACEHOLDER_TRANSLATIONS:
             continue
 
@@ -950,10 +980,12 @@ def render_text_objects(
         effective_source_cap = obj.get("source_cap_px")
         role_key = str(obj.get("typography_role") or "").lower()
         requested_size = style_get(font_sizes_dict, oid, obj_style.get("fontSize", "auto"))
-        if (_is_auto_style(requested_size) and uses_dialogue_size(obj)
+        # Crossing a core boundary must not use a chapter preference on only the owner.
+        crosses_core = bool(obj.get("seam_owner") or coords[1] < core[0] or coords[3] > core[1])
+        if (not crosses_core and _is_auto_style(requested_size) and uses_dialogue_size(obj)
                 and isinstance(size_bands, dict) and "dialogue" in size_bands):
             effective_source_cap = preferred_dialogue_cap(size_bands["dialogue"])
-        elif effective_source_cap is None and isinstance(size_bands, dict) and role_key in size_bands:
+        elif not crosses_core and effective_source_cap is None and isinstance(size_bands, dict) and role_key in size_bands:
             band = size_bands[role_key]
             if isinstance(band, (list, tuple)) and len(band) == 2:
                 effective_source_cap = preferred_dialogue_cap(band)
@@ -1070,6 +1102,11 @@ def render_text_objects(
                     )
                 else:
                     style["letters_box"] = coords_raw
+                if effective_source_cap is None and _is_auto_style(requested_size) and not crosses_core and decoded_letters.shape == (coords_raw[3]-coords_raw[1], coords_raw[2]-coords_raw[0]):
+                    from app.render.source_size import source_cap_from_mask
+                    cap = source_cap_from_mask(decoded_letters, min_pieces=1 if len("".join(translation.split())) <= 2 else 3)
+                    if cap is not None:
+                        style["source_cap_px"] = cap
         moved_by_user = user_position(original)
         if moved_by_user:
             style.update(bubble_mask=None, container=None, source_letter_box=None,
@@ -1153,7 +1190,7 @@ def render_text_objects(
         render_text = translation.strip()
         if auto_text and container in ("bubble", "spiky"):
             render_text = _reflow_dialogue(render_text)
-        if (container == "free"
+        if (auto_text and container == "free"
                 and "\n" in render_text and obj.get("source_cap_px")
                 and not (isinstance(box_size, (int, float)) and box_size > 0)
                 and not (isinstance(box_size, str) and box_size.isdigit()
@@ -1195,7 +1232,9 @@ def render_text_objects(
                     overlap = max(0, ox2 - ox1) * max(0, oy2 - oy1)
                     spills = overlap * 2 < (ix2 - ix1) * (iy2 - iy1)
                 attempt_stats["spills_letter_box"] = spills
-                rendered.append((attempt_stats.get("lines", 0), attempt, candidate, attempt_stats))
+                patch = InkPatch.capture(render_base, candidate, attempt_stats)
+                rendered.append((attempt_stats.get("lines", 0), attempt, patch, attempt_stats))
+                del candidate
             if not rendered:
                 if pair:
                     seen_keys.discard(dup_key)
@@ -1223,9 +1262,8 @@ def render_text_objects(
                 if render_text != translation.strip():
                     verdict["reflowed" if container in ("bubble", "spiky") else "joined_free"] = True
                 for item in _rank_renders(rendered):
-                    candidate = item[2]
+                    candidate, mask, box = item[2].materialize(render_base)
                     item_stats = item[3] if len(item) > 3 and isinstance(item[3], dict) else {}
-                    mask, box = _render_diff(render_base, candidate, item_stats)
                     if box is None or item_stats.get("visible_glyph") is False:
                         verdict.update(guard="no_visible_ink", review=True)
                         continue
@@ -1277,9 +1315,9 @@ def render_text_objects(
                         break
                     key = (collision, overlap)
                     if best is None or key < best[0]:
-                        best = (key, candidate, mask, box, item_stats, item[1])
+                        best = (key, None, None, box, item_stats, item[1])
                 if not painted and best is not None and best[4].get("layout_score") is None and authorized is None:
-                    _, candidate, mask, box, item_stats, best_attempt = best
+                    _, _, _, box, item_stats, best_attempt = best
                     cand_frame = item_stats.get("frame")
                     cand_fit = item_stats.get("fit_box")
                     dy = None

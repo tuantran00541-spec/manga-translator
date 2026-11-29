@@ -1031,11 +1031,11 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
 
     scale = max(1.0, image_size[0] / REFERENCE_PAGE_WIDTH)
     readable = int(RENDER_MIN_READABLE_FONT_SIZE * scale)
-    maximum_size = min(MAX_RASTER_FONT_PX, int(MAX_FONT_SIZE * scale))
+    maximum_size = min(MAX_RASTER_FONT_PX, SOURCE_MATCH_MAX_FONT_SIZE, int(MAX_FONT_SIZE * scale))
     enlarged_min = int(ENLARGED_MIN_FONT_SIZE * scale)
 
     source_match = None
-    if source_cap_px:
+    if isinstance(source_cap_px, (int, float)) and math.isfinite(source_cap_px) and source_cap_px > 0:
         from app.render.source_size import matching_font_px
         source_match = matching_font_px(font_path_str, int(source_cap_px))
     if enlarge:
@@ -1124,7 +1124,7 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
             preferred = round(preferred * 1.25)
         image_w, image_h = image_size
         inner_frame = (max(0, x1), max(0, y1), min(image_w, x2), min(image_h, y2))
-        options = dict(preferred=min(preferred, maximum_size * 2, MAX_RASTER_FONT_PX), floor=floor, stroke=stroke_w,
+        options = dict(preferred=min(preferred, SOURCE_MATCH_MAX_FONT_SIZE, maximum_size * 2, MAX_RASTER_FONT_PX), floor=floor, stroke=stroke_w,
                        bold=bold, mask=mask if use_mask else None, ellipse=curved and not use_mask,
                        anchor=source_letter_box, reserved_boxes=reserved_boxes,
                        preserve_paragraph_shape=verified_balloon and container == "box" and typography_role == "title",

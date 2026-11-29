@@ -213,7 +213,7 @@ def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bol
         return None
     text = unicodedata.normalize("NFC", str(text))
     text, words, ends = _word_spans(text)
-    if not words:
+    if not words or len(words) > 350:
         return None
     break_cost = _break_costs(text, words, ends, balloon=verified_balloon)
     inside = _interior(frame, mask, ellipse)
@@ -290,6 +290,8 @@ def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bol
         if one_line:
             sizes.add(probe_size)
     best = None
+    transitions = 0
+    transition_limit = 180_000
 
     for size in sorted(sizes, reverse=True):
         size_cost = 1.15 * math.log(preferred / size) ** 2
@@ -363,6 +365,9 @@ def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bol
                             continue
                         stop = min(ends[start], len(words) - remaining)
                         for end in range(start + 1 if remaining else len(words), stop + 1):
+                            transitions += 1
+                            if transitions > transition_limit:
+                                return best
                             line, bearing, width, ink_top, ink_h = measure(start, end)
                             if width > limit:
                                 break
