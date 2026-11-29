@@ -336,6 +336,7 @@ def ensure_page_text_objects(page: dict, *, regroup_machine: bool = False) -> tu
     boxes = page.get("boxes") or []
     preserve_regions = page_preserve_regions(page)
     active_box_ids: set[str] = set()
+    preserved_box_ids: set[str] = set()
     active_boxes: dict[str, dict] = {}
     covered: dict[str, dict] = {}
     for obj in objects:
@@ -359,6 +360,7 @@ def ensure_page_text_objects(page: dict, *, regroup_machine: bool = False) -> tu
         if region is None:
             continue
         if geometry_center_in_regions(region, preserve_regions):
+            preserved_box_ids.add(box_id)
             continue
         active_box_ids.add(box_id)
         active_boxes[box_id] = box
@@ -390,8 +392,9 @@ def ensure_page_text_objects(page: dict, *, regroup_machine: bool = False) -> tu
         if not isinstance(obj, dict) or not obj.get("auto_generated"):
             continue
         refs = source_box_ids(obj)
-        missing = bool(refs) and (refs.isdisjoint(active_box_ids)
-                                  or (len(refs) > 1 and not refs.issubset(active_box_ids)))
+        available_box_ids = active_box_ids | preserved_box_ids
+        missing = bool(refs) and (refs.isdisjoint(available_box_ids)
+                                  or (len(refs) > 1 and not refs.issubset(available_box_ids)))
         if bool(obj.get("source_missing")) != missing:
             if missing:
                 obj["source_missing"] = True

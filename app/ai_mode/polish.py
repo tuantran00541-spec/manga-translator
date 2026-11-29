@@ -102,6 +102,7 @@ class Line:
     max_chars: int | None = None
     speaker: str = ""
     scores: dict[str, float] = field(default_factory=dict)
+    original_text: str | None = None
 
 
 def collect_lines(pages: list[dict], indices: list[int]) -> list[Line]:
@@ -136,6 +137,7 @@ def collect_lines(pages: list[dict], indices: list[int]) -> list[Line]:
             before=ordered[n - 1][2] if n else "", after=ordered[n + 1][2] if n + 1 < len(ordered) else "",
             max_chars=valid_mc,
             speaker=str(obj.get("speaker") or "").strip(),
+            original_text=text,
         ))
     return lines
 

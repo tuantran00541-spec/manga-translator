@@ -324,7 +324,7 @@ def test_vision_reply_tells_unanswered_from_deliberately_blank_objects(tmp_path,
 
 
 
-def test_vietnamese_line_with_cjk_letters_is_retried_and_kept_out_of_memory(tmp_path, monkeypatch):
+def test_vietnamese_line_with_cjk_letters_is_flagged_and_kept_out_of_memory(tmp_path, monkeypatch):
     original = tmp_path / "original.png"
     clean = tmp_path / "clean.png"
     Image.new("RGB", (400, 600), "white").save(original)
@@ -348,8 +348,8 @@ def test_vietnamese_line_with_cjk_letters_is_retried_and_kept_out_of_memory(tmp_
     item = lambda item_id: {"id": item_id, "text": "", "region": [1, 2, 30, 40]}
     result = VisionPageTranslator(PROVIDERS["openai"], "vision-test").translate_page(
         original, clean, [item("a"), item("b")], api_key="k", source_lang="en", target_lang="vi", memory=memory)
-    assert result.translations == {"a": "Chào", "b": ""}
-    assert result.missing_ids == {"b"}
+    assert result.translations == {"a": "Chào", "b": "Tôi 发现自己 kẹt rồi"}
+    assert "b" in result.review_ids
     assert [c["name"] for c in memory.snapshot()["characters"]] == ["Angper"]
 
 
@@ -597,7 +597,7 @@ def test_other_gates_also_judge_per_line_not_per_value():
     assert filtered("FFR") == "FFR"
 
 
-def test_translate_page_keeps_the_vietnamese_line_of_a_mixed_return(tmp_path, monkeypatch):
+def test_translate_page_preserves_and_flags_mixed_language_return(tmp_path, monkeypatch):
     original = tmp_path / "original.png"
     clean = tmp_path / "clean.png"
     Image.new("RGB", (400, 600), "white").save(original)
@@ -616,7 +616,8 @@ def test_translate_page_keeps_the_vietnamese_line_of_a_mixed_return(tmp_path, mo
     item = lambda item_id: {"id": item_id, "text": "", "region": [1, 2, 30, 40]}
     result = VisionPageTranslator(PROVIDERS["openai"], "vision-test").translate_page(
         original, clean, [item("a"), item("b")], api_key="k", source_lang="en", target_lang="vi")
-    assert result.translations == {"a": "Đúng vậy", "b": "Anh ơi"}
+    assert result.translations == {"a": "Đúng vậy\nSENIOR BROTHER!", "b": "Anh ơi SENIOR BROTHER"}
+    assert result.review_ids == {"a", "b"}
     assert result.missing_ids == set()
 
 
@@ -1006,3 +1007,27 @@ def test_manifest_lock_wait_does_not_block_event_loop(monkeypatch, batch):
             assert exc.value.status_code == 404
 
     asyncio.run(exercise())
+
+
+def test_translation_filter_flags_instead_of_removing_mixed_language_text():
+    from app.translation.vision import _flag_untranslated_lines
+
+    original = "Sư phụ!\nSenior Brother!"
+    result = VisionTranslationResult({"a": original}, "model", {}, None)
+    data = {"translations": [{"id": "a", "source": "Master! Senior Brother!", "translated_text": original}]}
+    flagged, metadata = _flag_untranslated_lines(result, data)
+    assert flagged.translations["a"] == original
+    assert flagged.review_ids == frozenset({"a"})
+    assert metadata["translations"][0]["translated_text"] == original
+    assert metadata["translations"][0]["review"] is True
+
+
+def test_translation_filter_keeps_short_vietnamese_reaction():
+    from app.translation.vision import _flag_untranslated_lines
+
+    result = VisionTranslationResult({"a": "A!"}, "model", {}, None)
+    flagged, data = _flag_untranslated_lines(
+        result, {"translations": [{"id": "a", "source": "Ah!", "translated_text": "A!"}]}
+    )
+    assert flagged.translations["a"] == "A!"
+    assert data["translations"][0]["translated_text"] == "A!"

@@ -132,3 +132,28 @@ def test_raster_interior_respects_pixel_spans_not_just_coarse_bands():
             "pixel_spans": [[0, 11, [[0,24]]], [11,12,[[0,8],[16,24]]], [12,24,[[0,24]]]]}
     interior = _interior((0,0,24,24), mask, False)
     assert interior[10,12] and not interior[11,12] and interior[12,12]
+
+
+def test_successful_candidate_clears_previous_invisible_candidate_review(monkeypatch):
+    from app.render import page_renderer
+    from app.schemas import RenderRequest
+
+    original_rank = page_renderer._rank_renders
+
+    def with_invisible_first(rendered):
+        ranked = list(original_rank(rendered))
+        first = ranked[0]
+        rejected = (*first[:3], {**first[3], "visible_glyph": False})
+        return [rejected, *ranked]
+
+    monkeypatch.setattr(page_renderer, "_rank_renders", with_invisible_first)
+    image = Image.new("RGB", (400, 200), "white")
+    obj = {"id": "a", "region": {"x1": 20, "y1": 20, "x2": 380, "y2": 180},
+           "translation": "Xin chào!", "style": {"color": "#000000"}}
+    req = RenderRequest(chapter_id="review", page_index=0, translations={"a": obj["translation"]})
+    verdicts = []
+    count = page_renderer.render_text_objects(image, req, [obj], *({} for _ in range(10)), verdicts=verdicts)
+
+    assert count == 1
+    assert verdicts[0]["guard"] == "clear"
+    assert not verdicts[0].get("review")

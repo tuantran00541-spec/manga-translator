@@ -307,7 +307,7 @@ translate_api_key="k"
     assert answer.translations == {"text_1": "vision wording"}
 
 
-def test_translate_batch_backfills_a_missing_source_so_a_misread_drops(tmp_path, monkeypatch):
+def test_translate_batch_backfills_source_and_flags_a_misread(tmp_path, monkeypatch):
     original, clean = _slice_images(tmp_path)
 
     def fake_openai(self, system, prompt, marked, *, api_key, ids, max_tokens):
@@ -321,7 +321,8 @@ def test_translate_batch_backfills_a_missing_source_so_a_misread_drops(tmp_path,
     answer = translator.translate_page(
         original, clean, [{"id": "text_1", "text": "\ud478\ub974\ub985", "region": [10, 20, 50, 40]}],
         api_key="k", source_lang="ko", target_lang="vi")
-    assert answer.translations == {"text_1": ""}, "FFR is the model reading Hangul strokes as Latin"
+    assert answer.translations == {"text_1": "FFR"}
+    assert "text_1" in answer.review_ids, "a possible misread must remain available for review"
 
 
 def test_translate_batch_collapses_doubled_lines_before_memory(tmp_path, monkeypatch):

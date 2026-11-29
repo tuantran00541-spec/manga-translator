@@ -158,6 +158,13 @@ class AIModeSeamsMixin:
                 )
                 if obj is None:
                     continue
+                current = str(obj.get("translation") or "").strip()
+                machine = obj.get("auto_translation")
+                if ((line.original_text is not None and current != line.original_text)
+                        or (machine is not None and current != str(machine).strip())
+                        or obj.get("origin") == "manual"):
+                    line.text = current
+                    continue
                 text = collapse_repeated_lines(line.text).strip()
                 probe = VisionTranslationResult(
                     translations={line.id: text}, model="",
@@ -180,6 +187,7 @@ class AIModeSeamsMixin:
                     )
                     continue
                 line.text = filtered
+                line.original_text = filtered
                 obj.setdefault("polished_from", obj.get("translation"))
                 obj["translation"] = obj["auto_translation"] = filtered
                 invalidate_page_render(manifest, line.page_index)
@@ -326,9 +334,7 @@ class AIModeSeamsMixin:
 
         def corroborated(obj: dict) -> bool:
             source = str(obj.get("source_read") or obj.get("ocr_text") or "")
-            if drawn_in_art(source):
-                return True
-            return str(obj.get("container") or "").strip().lower() == "free"
+            return bool(drawn_in_art(source))
 
         art_regions = list(run.get("art_regions") or [])
         regions = list(art_regions)
@@ -492,7 +498,6 @@ class AIModeSeamsMixin:
 
         chapter_id = self.job.chapter_id
         settled = 0
-        has_evidence = _j("_object_has_text_evidence")
         with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
             manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
             for page in manifest.get("pages") or []:
@@ -504,12 +509,8 @@ class AIModeSeamsMixin:
                             or obj.get("seam_owner")
                             or str(obj.get("translation") or "").strip() or text_object_in_preserve_region(page, obj)):
                         continue
-                    if obj.get("translation_attempted"):
-                        obj["editorial_disposition"], obj["editorial_reviewed"] = "non_story", True
-                    elif not has_evidence(obj):
-                        obj["editorial_disposition"], obj["editorial_reviewed"] = "non_story", True
-                    else:
-                        obj["editorial_disposition"] = UNTRANSLATED_DISPOSITION
+                    obj["editorial_disposition"] = UNTRANSLATED_DISPOSITION
+                    obj["needs_review"] = True
                     settled += 1
             if settled:
                 _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)

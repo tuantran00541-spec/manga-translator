@@ -241,3 +241,17 @@ def test_polish_waits_for_cost_before_starting_next_batch(monkeypatch):
         asyncio.run(runner.polish())
         assert calls == [expected_size]
         assert runner._remaining_budget() == 0.0
+
+
+def test_polish_does_not_overwrite_an_edit_made_during_model_call(monkeypatch):
+    manifest = {"pages": [{"text_objects": [
+        {"id": "a", "translation": "Tôi tự sửa.", "auto_translation": "Bản cũ."},
+    ]}]}
+    runner = _manifest_runner(monkeypatch, manifest)
+    line = polish.Line(0, "a", "source", "Model viết lại.", original_text="Bản cũ.")
+
+    committed, dropped = runner._save_polished([line])
+
+    assert not committed and dropped == 0
+    assert manifest["pages"][0]["text_objects"][0]["translation"] == "Tôi tự sửa."
+    assert line.text == "Tôi tự sửa."

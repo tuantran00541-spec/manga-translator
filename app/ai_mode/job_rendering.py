@@ -61,26 +61,6 @@ class AIModeRenderingMixin:
         await asyncio.gather(*(_run_page(page_index) for page_index in indices))
         self._progress(total, total)
 
-    def _clear_restored_translations(self, page_index: int, object_ids: set[str]) -> None:
-        if not object_ids:
-            return
-        from app.text_objects import clear_page_object_translations
-
-        mem_manifest = self._manifest()
-        mem_pages = mem_manifest.get("pages") or [] if isinstance(mem_manifest, dict) else []
-        if 0 <= page_index < len(mem_pages):
-            clear_page_object_translations(mem_pages[page_index], object_ids)
-
-        chapter_id = self.job.chapter_id
-        processed_dir = _j("PROCESSED_DIR", PROCESSED_DIR)
-        if not (processed_dir / chapter_id / "manifest.json").exists():
-            return
-        with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
-            manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
-            pages = manifest.get("pages") or []
-            if 0 <= page_index < len(pages) and clear_page_object_translations(pages[page_index], object_ids):
-                _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
-
     async def _render_one(self, page_index: int) -> None:
         from app.dependencies import pipeline
         from app.routers.export import _render_request_from_page
@@ -109,12 +89,11 @@ class AIModeRenderingMixin:
             except (ValueError, RuntimeError, OSError) as exc:
                 append_fn(self.report["render_errors"], f"Lát {page_index + 1}: khôi phục thất bại: {detail_fn(exc)[:150]}")
                 return False, objs
-            await asyncio.to_thread(self._clear_restored_translations, page_index, {str(o["id"]) for o in objs})
             self.report["restored_regions"] += len(regions)
             for obj in objs:
                 self._append_page_capped(self.report["review_list"], {
                     "page": page_index + 1, "id": obj["id"],
-                    "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc",
+                    "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc và bản dịch để chỉnh sửa",
                 })
             return True, objs
 
@@ -198,12 +177,11 @@ class AIModeRenderingMixin:
             except (ValueError, RuntimeError, OSError) as exc:
                 append_fn(self.report["render_errors"], f"Lát {page_index + 1}: khôi phục thất bại: {detail_fn(exc)[:150]}")
                 return
-            await asyncio.to_thread(self._clear_restored_translations, page_index, {str(obj["id"])})
             self.report["restored_regions"] += 1
             attempt += 1
             self._append_page_capped(self.report["review_list"], {
                 "page": page_index + 1, "id": obj["id"],
-                "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc",
+                "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc và bản dịch để chỉnh sửa",
             })
 
     async def finish(self) -> None:

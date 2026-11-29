@@ -572,7 +572,7 @@ def test_keep_art_retries_an_uncorroborated_blank_instead_of_restoring_it(monkey
     assert runner.report["review_list"] == []
 
 
-def test_keep_art_restores_a_free_container_blank_without_cjk_source(monkeypatch):
+def test_keep_art_retries_a_free_container_blank_without_art_evidence(monkeypatch):
     from app.dependencies import pipeline
 
     region = {"x1": 10, "y1": 10, "x2": 60, "y2": 40}
@@ -585,9 +585,9 @@ def test_keep_art_restores_a_free_container_blank_without_cjk_source(monkeypatch
     runner = _runner(monkeypatch, "translate", manifest)
     run = {"art_regions": [], "blank_ids": ["sfx"]}
     asyncio.run(runner._keep_art(0, run))
-    assert preserved == [(0, [region])]
-    assert run.get("story_blank_ids", []) == []
-    assert [item["id"] for item in runner.report["review_list"]] == ["sfx"]
+    assert preserved == []
+    assert run["story_blank_ids"] == ["sfx"]
+    assert runner.report["review_list"] == []
 
 
 def test_retry_uses_small_batches_and_restores_what_never_translates(monkeypatch):
@@ -1031,9 +1031,9 @@ def test_objects_left_blank_on_purpose_do_not_block_export(monkeypatch):
     runner = _runner(monkeypatch, "render", manifest)
     assert runner._settle_blanks() == 3 and saved == [CHAPTER]
     objects = manifest["pages"][0]["text_objects"]
-    assert objects[1]["editorial_disposition"] == "non_story" and objects[1]["editorial_reviewed"] is True
+    assert objects[1]["editorial_disposition"] == "untranslated" and objects[1]["needs_review"] is True
     assert objects[3]["editorial_disposition"] == "untranslated" and not objects[3].get("editorial_reviewed")
-    assert objects[4]["editorial_disposition"] == "non_story" and objects[4]["editorial_reviewed"] is True
+    assert objects[4]["editorial_disposition"] == "untranslated" and objects[4]["needs_review"] is True
     assert "editorial_disposition" not in objects[5]
     assert "editorial_disposition" not in objects[0] and "editorial_disposition" not in objects[2]
 
@@ -1046,7 +1046,7 @@ def test_a_no_evidence_blank_settles_even_when_the_run_ran_out_of_budget(monkeyp
     runner = _runner(monkeypatch, "render", manifest)
     runner.report["translate_out_of_budget"] = True
     assert runner._settle_blanks() == 1 and saved == [CHAPTER]
-    assert manifest["pages"][0]["text_objects"][0]["editorial_disposition"] == "non_story"
+    assert manifest["pages"][0]["text_objects"][0]["editorial_disposition"] == "untranslated"
 
 
 def test_a_stale_answer_still_counts_as_untranslated_and_retries(monkeypatch):

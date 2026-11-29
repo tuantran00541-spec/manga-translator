@@ -514,6 +514,23 @@ def _drop_foreign_script(result: VisionTranslationResult, data: dict) -> tuple[V
     return result, data
 
 
+def _flag_untranslated_lines(result: VisionTranslationResult, data: dict) -> tuple[VisionTranslationResult, dict]:
+    """Keep the original model output and flag text that needs language review."""
+    sources = {str(entry.get("id")): str(entry.get("source") or "")
+               for entry in data.get("translations") or [] if isinstance(entry, dict)}
+    flagged = {key for key, value in result.translations.items()
+               if value.strip() and _filter_foreign_lines(value, sources.get(key, "")) != value}
+    if not flagged:
+        return result, data
+    updated = dict(data)
+    if isinstance(updated.get("translations"), list):
+        updated["translations"] = [
+            {**entry, "review": True} if isinstance(entry, dict) and str(entry.get("id")) in flagged else entry
+            for entry in updated["translations"]
+        ]
+    return replace(result, review_ids=result.review_ids | frozenset(flagged)), updated
+
+
 MARK_COLOR = (0, 0, 230)
 ELSEWHERE_COLOR = (128, 128, 128)
 ELSEWHERE_LABEL = "X"
@@ -814,8 +831,8 @@ class VisionPageTranslator:
                                 for item in items if str(item.get("id")) == str(entry.get("id"))), "")
                     if ocr.strip():
                         entry["source"] = ocr
-            result, data = _drop_foreign_script(result, data)
-        roles, containers, review, answered, enlarge, colors, sources = {}, {}, set(scrubbed_ids), set(), set(), {}, {}
+            result, data = _flag_untranslated_lines(result, data)
+        roles, containers, review, answered, enlarge, colors, sources = {}, {}, set(scrubbed_ids) | set(result.review_ids), set(), set(), {}, {}
         for entry in data.get("translations") or []:
             if not isinstance(entry, dict) or str(entry.get("id")) not in ids:
                 continue
@@ -839,8 +856,10 @@ class VisionPageTranslator:
         fonts = {key: {"font_id": font_for(roles.get(key), containers.get(key), target_lang), "font_mode": "ai"}
                  for key in (result.font_choices or {})}
         if memory is not None:
-            memory.update(slice_number or 0, data,
-                          {key: collapse_repeated_lines(value) for key, value in result.translations.items()},
+            _, memory_data = _drop_foreign_script(result, data)
+            memory.update(slice_number or 0, memory_data,
+                          {key: collapse_repeated_lines(value) for key, value in result.translations.items()
+                           if key not in review},
                           [str(item["id"]) for item in items])
         speakers = {str(k): " ".join(str(v).split())[:80] for k, v in (data.get("speakers") or {}).items()
                     if str(k) in ids and isinstance(v, str) and v.strip()} if isinstance(data.get("speakers"), dict) else {}
@@ -963,9 +982,9 @@ class VisionPageTranslator:
             result, data = self._openai(system, prompt, marked_parts, api_key=api_key, ids=ids, max_tokens=max_tokens)
 
         if str(target_lang or "").lower() in {"vi", "vie", "vietnamese"}:
-            result, data = _drop_foreign_script(result, data)
+            result, data = _flag_untranslated_lines(result, data)
 
-        roles, containers, review, answered, enlarge, colors, sources = {}, {}, set(), set(), set(), {}, {}
+        roles, containers, review, answered, enlarge, colors, sources = {}, {}, set(result.review_ids), set(), set(), {}, {}
         for entry in data.get("translations") or []:
             if not isinstance(entry, dict) or str(entry.get("id")) not in ids:
                 continue
@@ -998,10 +1017,12 @@ class VisionPageTranslator:
             for aid in answered
         }
         if memory is not None:
+            _, memory_data = _drop_foreign_script(result, data)
             memory.update(
                 slice_nums[-1],
-                data,
-                {key: collapse_repeated_lines(value) for key, value in result.translations.items()},
+                memory_data,
+                {key: collapse_repeated_lines(value) for key, value in result.translations.items()
+                 if key not in review},
                 list(ids),
             )
 

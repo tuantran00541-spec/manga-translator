@@ -451,7 +451,6 @@ def _restore_skipped_and_rerender(
                 and isinstance(item.get("region"), dict)
             ]
             regions = [dict(item["region"]) for item in matched]
-            matched_ids = {str(item["id"]) for item in matched}
         if not regions:
             return total_restored, [], None
         try:
@@ -460,12 +459,8 @@ def _restore_skipped_and_rerender(
             return total_restored, pending, str(exc)[:150]
         total_restored += len(regions)
         with get_manifest_lock(chapter_id):
-            from app.text_objects import clear_page_object_translations
-
             manifest = load_manifest_raw(chapter_id)
             page = manifest["pages"][page_index]
-            if clear_page_object_translations(page, matched_ids):
-                save_manifest_raw(chapter_id, manifest)
             request = _render_request_from_page(chapter_id, page_index, page)
         rerender = render_page(request)
         pending = [str(oid) for oid in (rerender.get("skipped_objects") or [])]
@@ -529,12 +524,12 @@ def render_chapter(chapter_id: str, force: bool = False) -> dict:
                 for oid in skipped_ids:
                     review_list.append({
                         "page": page_index + 1, "id": oid,
-                        "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc",
+                        "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc và bản dịch để chỉnh sửa",
                     })
             for oid in rerender_skipped:
                 review_list.append({
                     "page": page_index + 1, "id": oid,
-                    "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc",
+                    "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc và bản dịch để chỉnh sửa",
                 })
 
     latest = load_manifest_raw(chapter_id)

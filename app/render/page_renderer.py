@@ -1451,6 +1451,8 @@ def render_text_objects(
                 if not painted and best is not None and (authorized is not None or best[4].get("layout_score") is not None):
                     verdict.update(guard="skipped_collision", review=True)
                     verdict.update(_stats_verdict_fields(best[4], best[4].get("frame"), best[5]))
+                if painted:
+                    verdict.pop("review", None)
                 if stale_outline:
                     verdict["stale_outline"] = True
                 if oid in chambers:
@@ -1482,8 +1484,7 @@ def render_text_objects(
             )
             raise HTTPException(500, f"Chèn chữ thất bại (vùng {oid})") from e
 
-    # One bounded alternative ordering for a small conflict component. Never
-    # sacrifice an already rendered object merely to raise the total count.
+    # Try several priority orders without displacing already rendered objects.
     if not _priority and 2 <= len(text_objects) <= 40:
         new_verdicts = verdicts[verdict_start:]
         failed = {v["id"] for v in new_verdicts if v.get("guard") == "skipped_collision"}
@@ -1499,18 +1500,31 @@ def render_text_objects(
             if len(component) > 8:
                 break
         if failed and 2 <= len(component) <= 8:
-            alternative = clean.copy()
-            alternate_verdicts = []
-            alternate_count = render_text_objects(
-                alternative, req, text_objects, colors_dict, fonts_dict, font_sizes_dict,
-                bolds_dict, stroke_w_dict, stroke_c_dict, bg_colors_dict, radii_dict,
-                horizontal_aligns_dict, vertical_aligns_dict, core_y1, core_y2,
-                alternate_verdicts, size_bands, source_image_loader, protected_regions,
-                source_boxes, _priority=frozenset(failed))
+            priorities = [frozenset(failed)]
+            for oid in sorted(failed, key=lambda key: (
+                    (regions[key][2] - regions[key][0]) * (regions[key][3] - regions[key][1])
+                    if regions.get(key) else 0, str(key))):
+                single = frozenset((oid,))
+                if single not in priorities:
+                    priorities.append(single)
+                if len(priorities) == 4:
+                    break
             passed = {v["id"] for v in new_verdicts if not v.get("review")}
-            alternate_passed = {v["id"] for v in alternate_verdicts if not v.get("review")}
-            if alternate_count > rendered_count and passed <= alternate_passed:
-                image.paste(alternative)
-                verdicts[verdict_start:] = alternate_verdicts
-                rendered_count = alternate_count
+            for priority in priorities:
+                alternative = clean.copy()
+                alternate_verdicts = []
+                alternate_count = render_text_objects(
+                    alternative, req, text_objects, colors_dict, fonts_dict, font_sizes_dict,
+                    bolds_dict, stroke_w_dict, stroke_c_dict, bg_colors_dict, radii_dict,
+                    horizontal_aligns_dict, vertical_aligns_dict, core_y1, core_y2,
+                    alternate_verdicts, size_bands, source_image_loader, protected_regions,
+                    source_boxes, _priority=priority)
+                alternate_passed = {v["id"] for v in alternate_verdicts if not v.get("review")}
+                if alternate_count > rendered_count and passed <= alternate_passed:
+                    image.paste(alternative)
+                    verdicts[verdict_start:] = alternate_verdicts
+                    rendered_count = alternate_count
+                    passed = alternate_passed
+                    if not any(v.get("guard") == "skipped_collision" for v in alternate_verdicts):
+                        break
     return rendered_count
