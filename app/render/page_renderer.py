@@ -16,7 +16,7 @@ from app.render.display_lettering import render_source_sfx
 from app.render.font_metrics import parse_color
 from app.render.placement import (
     anchor_union, covers_source_ink, detector_anchors, detector_position, ink_window, source_ink_bounds,
-    user_position,
+    user_position, free_text_surface,
 )
 from app.render.size_bands import preferred_dialogue_cap, uses_dialogue_size
 from app.ocr.visual_metadata import has_manual_color_profile, has_raw_color_profile
@@ -118,6 +118,18 @@ def _render_diff(base, candidate, stats):
     return mask, (x1 + box[0], y1 + box[1], x1 + box[2], y1 + box[3]) if box is not None else None
 
 
+def _candidate_footprint(base, candidate, stats):
+    changed, box = _render_diff(base, candidate, stats)
+    footprint = stats.get("raster_footprint")
+    if footprint is not None:
+        (x1, y1, x2, y2), alpha = footprint
+        a, b, c, d = max(0, x1), max(0, y1), min(base.width, x2), min(base.height, y2)
+        if a < c and b < d:
+            changed[b:d, a:c] |= alpha[b-y1:d-y1, a-x1:c-x1]
+        box = _mask_bbox(changed)
+    return changed, box
+
+
 @dataclass(frozen=True)
 class InkPatch:
     """Immutable candidate footprint; retain only changed pixels between attempts."""
@@ -127,7 +139,7 @@ class InkPatch:
 
     @classmethod
     def capture(cls, base, candidate, stats):
-        mask, box = _render_diff(base, candidate, stats)
+        mask, box = _candidate_footprint(base, candidate, stats)
         if box is None:
             return cls(None, None, None)
         x1, y1, x2, y2 = box
@@ -215,7 +227,7 @@ def _fit_around_ink(base, text, box, style, placed_boxes, placed_mask):
                                       **(style | {"reserved_boxes": reserved}))
     except ValueError:
         return None
-    mask, ink = _render_diff(base, candidate, stats)
+    mask, ink = _candidate_footprint(base, candidate, stats)
     if ink is None or stats.get("visible_glyph") is False or np.any(mask & placed_mask):
         return None
     return candidate, mask, ink, stats
@@ -288,7 +300,7 @@ def _rerender_non_colliding(
         scandidate = _render_in_region(image.copy(), text, sbox, stats=sstats, **sub_style)
     except ValueError:
         return None
-    smask, sbox_ink = _render_diff(image, scandidate, sstats)
+    smask, sbox_ink = _candidate_footprint(image, scandidate, sstats)
     if sbox_ink is None or sstats.get("visible_glyph") is False or int((smask & placed_mask).sum()) != 0:
         return None
     if frame_bound is not None and not (
@@ -581,6 +593,9 @@ def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, i
     canvas = render_text_in_box(canvas, text, (x1, box[1] + top, x2, box[3] + top), **padded_style)
     stats = style.get("stats")
     if isinstance(stats, dict):
+        if stats.get("raster_footprint") is not None:
+            (ax, ay, bx, by), alpha = stats["raster_footprint"]
+            stats["raster_footprint"] = ((ax, ay-top, bx, by-top), alpha)
         for key in ("ink_box", "draw_box"):
             if stats.get(key) is None:
                 continue
@@ -615,6 +630,9 @@ def _render_source_display(base, raw, text, box, obj, style, placed_mask, stats)
     left, top, right, bottom = metrics["ink_box"]
     ink = (x1 + left, y1 + top, x1 + right, y1 + bottom)
     stats.update(metrics, ink_box=ink, draw_box=ink, fit_box=box, frame=box, frame_source="source_sfx")
+    if stats.get("raster_footprint") is not None:
+        (ax, ay, bx, by), alpha = stats["raster_footprint"]
+        stats["raster_footprint"] = ((ax+x1, ay+y1, bx+x1, by+y1), alpha)
     canvas = base.copy()
     canvas.paste(patch, box[:2])
     return canvas
@@ -831,7 +849,11 @@ def render_text_objects(
     source_image_loader=None,
     protected_regions=(),
     source_boxes: dict | None = None,
+    _priority: frozenset = frozenset(),
 ) -> int:
+    local_verdicts = verdicts if verdicts is not None else []
+    verdicts = local_verdicts
+    verdict_start = len(verdicts)
     rendered_count = 0
     img_w, img_h = image.size
     seen_keys = set()
@@ -846,9 +868,9 @@ def render_text_objects(
         framed = 0 if obj.get("verified_balloon") else (
             1 if str(obj.get("container") or "").lower() in ("bubble", "spiky", "box", "screen") else 2)
         try:
-            return (framed, int(region["y1"]), int(region["x1"]))
+            return (framed, obj.get("id") not in _priority, int(region["y1"]), int(region["x1"]))
         except (KeyError, TypeError, ValueError):
-            return (framed, 0, 0)
+            return (framed, obj.get("id") not in _priority, 0, 0)
 
     objects = sorted(text_objects, key=_order_key)
     clean = image.copy() if len(objects) > 1 else image
@@ -1150,6 +1172,10 @@ def render_text_objects(
                     verdicts.append({"id": oid, "guard": "placement_unverified", "review": True})
                 continue
             style.update(source_letter_box=anchor, verified_balloon=mask is not None, bubble_mask=mask, lock_frame=True)
+            if container == "free" and mask is None and not seam and not moved_by_user:
+                surface = free_text_surface(clean, coords, anchor)
+                if surface is not None:
+                    style["safe_surface"] = surface
             has_outline = mask is not None
             authorized = tuple(mask["bbox"]) if has_outline else coords
         else:
@@ -1233,6 +1259,7 @@ def render_text_objects(
                     spills = overlap * 2 < (ix2 - ix1) * (iy2 - iy1)
                 attempt_stats["spills_letter_box"] = spills
                 patch = InkPatch.capture(render_base, candidate, attempt_stats)
+                attempt_stats.pop("raster_footprint", None)
                 rendered.append((attempt_stats.get("lines", 0), attempt, patch, attempt_stats))
                 del candidate
             if not rendered:
@@ -1437,4 +1464,35 @@ def render_text_objects(
             )
             raise HTTPException(500, f"Chèn chữ thất bại (vùng {oid})") from e
 
+    # One bounded alternative ordering for a small conflict component. Never
+    # sacrifice an already rendered object merely to raise the total count.
+    if not _priority and 2 <= len(text_objects) <= 40:
+        new_verdicts = verdicts[verdict_start:]
+        failed = {v["id"] for v in new_verdicts if v.get("guard") == "skipped_collision"}
+        regions = {obj["id"]: box_bounds(_render_region_for_text_object(obj)) for obj in text_objects if obj.get("id")}
+        component = set(failed)
+        for _ in range(8):
+            neighbours = {oid for oid, region in regions.items() if region is not None
+                          and any(regions.get(member) is not None and _boxes_overlap(region, regions[member])
+                                  for member in component)}
+            if neighbours <= component:
+                break
+            component |= neighbours
+            if len(component) > 8:
+                break
+        if failed and 2 <= len(component) <= 8:
+            alternative = clean.copy()
+            alternate_verdicts = []
+            alternate_count = render_text_objects(
+                alternative, req, text_objects, colors_dict, fonts_dict, font_sizes_dict,
+                bolds_dict, stroke_w_dict, stroke_c_dict, bg_colors_dict, radii_dict,
+                horizontal_aligns_dict, vertical_aligns_dict, core_y1, core_y2,
+                alternate_verdicts, size_bands, source_image_loader, protected_regions,
+                source_boxes, _priority=frozenset(failed))
+            passed = {v["id"] for v in new_verdicts if not v.get("review")}
+            alternate_passed = {v["id"] for v in alternate_verdicts if not v.get("review")}
+            if alternate_count > rendered_count and passed <= alternate_passed:
+                image.paste(alternative)
+                verdicts[verdict_start:] = alternate_verdicts
+                rendered_count = alternate_count
     return rendered_count

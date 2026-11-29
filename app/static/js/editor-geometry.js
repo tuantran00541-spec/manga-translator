@@ -122,11 +122,11 @@
             : (s, d) => (d && d.detail) || `lỗi ${s}`;
           const data = await parse(resp);
           if (!resp.ok) throw new Error(getErr(resp.status, data));
-          if (currentGen === geomGeneration && geomDirty.get(k) === snapshots.get(k)) {
-            geomDirty.delete(k);
+          if (currentGen === geomGeneration) {
+            if (geomDirty.get(k) === snapshots.get(k)) geomDirty.delete(k);
           }
         } catch (err) {
-          if (err.name === "AbortError" && currentGen !== geomGeneration) return;
+          if (currentGen !== geomGeneration) return;
           geomHasError = true;
           failures.push(err);
         }

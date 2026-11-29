@@ -105,3 +105,31 @@ def ink_window(anchor, region):
     gap = max(8, round(.15 * min(x2 - x1, y2 - y1)))
     return (max(region[0], x1 - gap), max(region[1], y1 - gap),
             min(region[2], x2 + gap), min(region[3], y2 + gap))
+
+
+def free_text_surface(clean, region, anchor):
+    """Allow expansion inside a detection only over a connected quiet colour surface.
+    Original lettering footprint is retained even on complex artwork.
+    """
+    x1, y1, x2, y2 = region
+    if not (0 <= x1 < x2 <= clean.width and 0 <= y1 < y2 <= clean.height):
+        return None
+    a, b, c, d = ink_window(anchor, region)
+    if a >= c or b >= d:
+        return None
+    pixels = np.asarray(clean.crop(region).convert("RGB"))
+    lab = cv2.cvtColor(pixels, cv2.COLOR_RGB2LAB).astype(np.float32)
+    seed = lab[b-y1:d-y1, a-x1:c-x1]
+    median = np.median(seed.reshape(-1, 3), axis=0)
+    distance = np.linalg.norm(lab - median, axis=2)
+    gray = cv2.cvtColor(pixels, cv2.COLOR_RGB2GRAY)
+    edge = cv2.dilate(cv2.Canny(gray, 60, 140), np.ones((3, 3), np.uint8)) > 0
+    quiet = (distance <= 20) & ~edge
+    safe = np.zeros(gray.shape, dtype=bool)
+    safe[b-y1:d-y1, a-x1:c-x1] = True
+    if np.mean(quiet[b-y1:d-y1, a-x1:c-x1]) >= .82:
+        _, labels = cv2.connectedComponents(quiet.astype(np.uint8), connectivity=8)
+        touching = np.unique(labels[safe & quiet])
+        safe |= np.isin(labels, touching[touching != 0])
+    safe.setflags(write=False)
+    return (region, safe)

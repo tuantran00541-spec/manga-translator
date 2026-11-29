@@ -408,6 +408,7 @@ def render_text_in_box(
     typography_role: str | None = None,
     verified_balloon: bool = False,
     lock_frame: bool = False,
+    safe_surface=None,
 ) -> Image.Image:
     x1, y1, x2, y2 = (int(box[0]), int(box[1]), int(box[2]), int(box[3]))
     if x2 < x1:
@@ -647,7 +648,8 @@ def render_text_in_box(
             letters=letters, letters_box=letters_box, keep_compounds=keep_compounds,
             compose_layout=compose_layout, optical_size_hint=optical_size_hint,
             bold=is_bold, glow=profile_glow_radius * 3, reserved_boxes=reserved_boxes,
-            typography_role=typography_role, verified_balloon=verified_balloon, lock_frame=lock_frame)
+            typography_role=typography_role, verified_balloon=verified_balloon, lock_frame=lock_frame,
+            safe_surface=safe_surface)
         raw_w, raw_h = x2 - x1, y2 - y1
         pad = max(2, min(padding, int(min(raw_w, raw_h) * RENDER_PADDING_RATIO_MAX)))
         box_w, box_h = raw_w - pad * 2, raw_h - pad * 2
@@ -912,6 +914,13 @@ def render_text_in_box(
             if _exclude_art(art_safe, art_inside, image, frame, 0):
                 if left < right and top < bottom:
                     inside[top-fy0:bottom-fy0, left-fx0:right-fx0] &= art_safe[top-y1:bottom-y1, left-x1:right-x1]
+    if safe_surface is not None:
+        (sx0, sy0, sx1, sy1), surface = safe_surface
+        clipped = np.zeros(glyph.shape, dtype=bool)
+        ax0, ay0, ax1, ay1 = max(sx0, fx0), max(sy0, fy0), min(sx1, fx1), min(sy1, fy1)
+        if ax0 < ax1 and ay0 < ay1:
+            clipped[ay0-fy0:ay1-fy0, ax0-fx0:ax1-fx0] = surface[ay0-sy0:ay1-sy0, ax0-sx0:ax1-sx0]
+        inside &= clipped
     for bx1, by1, bx2, by2 in reserved_boxes:
         a, b = max(0, bx1-fx0), min(fx1-fx0, bx2-fx0)
         c, d = max(0, by1-fy0), min(fy1-fy0, by2-fy0)
@@ -985,6 +994,11 @@ def render_text_in_box(
                     stroke_fill=stroke_c,
                 )
     if stats is not None:
+        footprint = glyph.copy()
+        if profile_glow_radius and profile_glow_rgb is not None:
+            footprint |= np.asarray(alpha.filter(ImageFilter.GaussianBlur(radius=max(2, min(12, int(profile_glow_radius)))))) > 0
+        footprint.setflags(write=False)
+        stats["raster_footprint"] = (footprint_box, footprint)
         if before_ink is not None:
             after_ink = np.asarray(image.crop(visible_box))
             visible = np.any(before_ink != after_ink, axis=2)
@@ -1022,7 +1036,7 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
              keep_compounds: bool = False, compose_layout: bool = False,
              optical_size_hint: int | None = None, bold: bool = False, glow: int = 0,
              reserved_boxes: tuple = (), typography_role: str | None = None, verified_balloon: bool = False,
-             lock_frame: bool = False):
+             lock_frame: bool = False, safe_surface=None):
     x1, y1, x2, y2 = (int(v) for v in box)
     raw_w, raw_h = x2 - x1, y2 - y1
     pad = max(2, min(padding, int(min(raw_w, raw_h) * RENDER_PADDING_RATIO_MAX)))
@@ -1128,7 +1142,7 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                        bold=bold, mask=mask if use_mask else None, ellipse=curved and not use_mask,
                        anchor=source_letter_box, reserved_boxes=reserved_boxes,
                        preserve_paragraph_shape=verified_balloon and container == "box" and typography_role == "title",
-                       verified_balloon=verified_balloon and use_mask)
+                       verified_balloon=verified_balloon and use_mask, safe_surface=safe_surface)
         plan = compose_text(image, text, inner_frame, font_path_str, glow=glow, **options)
         omit_glow = plan is None and glow > 0
         if omit_glow:

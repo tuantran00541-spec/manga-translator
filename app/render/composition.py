@@ -206,7 +206,7 @@ def _track_tops(reference, minimum, maximum, height, step, lines, window_widths,
 
 def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bold,
                  glow=0, mask=None, ellipse=False, anchor=None, reserved_boxes=(),
-                 verified_balloon=False, preserve_paragraph_shape=False) -> Composition | None:
+                 verified_balloon=False, preserve_paragraph_shape=False, safe_surface=None) -> Composition | None:
     x1, y1, x2, y2 = frame
     w, h = x2 - x1, y2 - y1
     if min(w, h) < 8:
@@ -220,6 +220,13 @@ def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bol
     distance = _edge_distances(inside)
     gap = max(2, round(0.065 * min(w, h)))
     safe = distance > gap
+    if safe_surface is not None:
+        (sx0, sy0, sx1, sy1), surface = safe_surface
+        clipped = np.zeros(safe.shape, dtype=bool)
+        ax0, ay0, ax1, ay1 = max(x1,sx0), max(y1,sy0), min(x2,sx1), min(y2,sy1)
+        if ax0 < ax1 and ay0 < ay1:
+            clipped[ay0-y1:ay1-y1, ax0-x1:ax1-x1] = surface[ay0-sy0:ay1-sy0, ax0-sx0:ax1-sx0]
+        safe &= clipped
     if mask is not None:
         seed = (int(mask.get("cx", x1)), int(mask.get("cy", y1)))
         safe = _source_chamber(safe, frame, anchor, seed)

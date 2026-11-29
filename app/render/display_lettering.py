@@ -263,6 +263,7 @@ def render_source_sfx(raw: Image.Image, clean: Image.Image, letters: np.ndarray,
         output.paste(fill, (0, 0, w, h), Image.fromarray(alpha))
         bounds = Image.fromarray(stroke).getbbox()
         stats = {"size": target_h, "lines": 1, "ink_box": bounds, "draw_box": bounds,
+                 "raster_footprint": ((0, 0, w, h), active),
                  "sfx_angle": round(frame.angle, 1), "sfx_tapered": frame.tapered, "sfx_font": chosen}
         if plane is not None:
             stats["sfx_depth_ratio"] = round(plane.depth_ratio, 3)

@@ -106,3 +106,20 @@ def test_ink_patch_roundtrips_pixels_without_retaining_a_whole_page():
     recovered, mask, box = patch.materialize(base)
     assert np.array_equal(np.asarray(recovered), np.asarray(candidate))
     assert mask.sum() == 1 and box == (10, 15, 11, 16)
+
+
+def test_alpha_footprint_is_retained_even_when_colour_matches_background():
+    from app.render.page_renderer import _candidate_footprint
+    base = Image.new("RGB", (20, 20), "white")
+    candidate = base.copy()
+    candidate.putpixel((3, 3), (0, 0, 0))
+    mask, box = _candidate_footprint(base, candidate, {"raster_footprint": ((2, 2, 5, 5), np.ones((3, 3), dtype=bool))})
+    assert box == (2, 2, 5, 5) and mask.sum() == 9
+
+
+def test_free_text_surface_does_not_expand_across_artwork():
+    from app.render.placement import free_text_surface
+    image = Image.new("RGB", (180, 100), "white")
+    ImageDraw.Draw(image).rectangle((100, 0, 179, 99), fill="black")
+    _, safe = free_text_surface(image, (0, 0, 180, 100), (25, 30, 65, 70))
+    assert safe[50, 85] and not safe[50, 140]
