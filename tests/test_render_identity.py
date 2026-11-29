@@ -192,3 +192,55 @@ def test_render_request_translation_resolves_untranslated_state():
     assert obj["translation"] == "Xin chào"
     assert "editorial_disposition" not in obj
     assert obj["needs_review"] is True
+
+
+def _global_group_aliases():
+    owner = {"font": "emphasis.anton", "font_selection_mode": "auto",
+             "font_match": {"reason": "source_glyph_match"}}
+    metadata = {
+        "resolved_fonts": {"0:owner": owner},
+        "source_colors": {
+            "boxes": {"0:b1": {"fill": [12, 12, 12]}, "1:b9": {"fill": [99, 99, 99]}},
+            "text_objects": {"0:owner": {"fill": [0, 0, 0]}},
+        },
+    }
+    aliases = (((0, "owner"), "0:owner"), ((1, "mirror"), "0:owner"))
+    return owner, metadata, aliases
+
+
+def test_global_render_metadata_maps_canonical_ids_to_local_owner_page():
+    from app.routers.render_commit import _attach_global_metadata
+
+    owner, metadata, aliases = _global_group_aliases()
+    styles = {"resolved_fonts": {"local": {"font": "default"}}}
+    _attach_global_metadata(styles, metadata, 0, aliases)
+
+    assert styles["resolved_fonts"]["owner"] is owner
+    assert styles["resolved_fonts"]["local"]["font"] == "default"
+    assert styles["source_colors"] == {
+        "boxes": {"b1": metadata["source_colors"]["boxes"]["0:b1"]},
+        "text_objects": {"owner": metadata["source_colors"]["text_objects"]["0:owner"]},
+    }
+
+
+def test_global_render_metadata_maps_canonical_ids_to_local_mirror_page():
+    from app.routers.render_commit import _attach_global_metadata
+
+    owner, metadata, aliases = _global_group_aliases()
+    styles = {}
+    _attach_global_metadata(styles, metadata, 1, aliases)
+
+    # The mirror page receives the owner's resolution; page 0's boxes stay on page 0.
+    assert styles["resolved_fonts"] == {"mirror": owner}
+    assert styles["source_colors"] == {
+        "boxes": {"b9": metadata["source_colors"]["boxes"]["1:b9"]},
+        "text_objects": {"mirror": metadata["source_colors"]["text_objects"]["0:owner"]},
+    }
+
+
+def test_global_render_metadata_without_changes_keeps_styles_untouched():
+    from app.routers.render_commit import _attach_global_metadata
+
+    styles = {"resolved_fonts": {"a": {"font": "default"}}}
+    _attach_global_metadata(styles, {}, 0, ())
+    assert styles == {"resolved_fonts": {"a": {"font": "default"}}}

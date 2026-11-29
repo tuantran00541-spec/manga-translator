@@ -301,6 +301,43 @@ def _persist_legacy_drafts(manifest: dict, req: RenderRequest, styles: dict[str,
                 draft[field] = bool(value) if field == "bold" else value
 
 
+def _attach_global_metadata(styles: dict, metadata: dict, page_index: int, aliases) -> None:
+    """Map canonical global-seam ids ("<slice>:<id>") back to this page's ids.
+
+    The global render resolves fonts and upgrades source colours on synthetic
+    objects keyed by canonical ids; without this mapping the commit would persist
+    neither the resolved font selection nor the upgraded source colour for the
+    page being rendered, unlike the per-page render path.
+    """
+    resolved_fonts = metadata.get("resolved_fonts") or {}
+    if resolved_fonts:
+        mapped_fonts = {
+            str(oid): resolved_fonts[canonical]
+            for (index, oid), canonical in aliases
+            if index == page_index and canonical in resolved_fonts
+        }
+        if mapped_fonts:
+            styles["resolved_fonts"] = {**(styles.get("resolved_fonts") or {}), **mapped_fonts}
+    prefix = f"{page_index}:"
+    mapped_colors: dict[str, dict] = {}
+    for collection, profiles in (metadata.get("source_colors") or {}).items():
+        if not isinstance(profiles, dict):
+            continue
+        local = {
+            str(key)[len(prefix):]: profile
+            for key, profile in profiles.items()
+            if str(key).startswith(prefix)
+        }
+        # Mirror objects share the canonical owner's colour profile.
+        for (index, oid), canonical in aliases:
+            if index == page_index and canonical in profiles:
+                local.setdefault(str(oid), profiles[canonical])
+        if local:
+            mapped_colors[str(collection)] = local
+    if mapped_colors:
+        styles["source_colors"] = {**(styles.get("source_colors") or {}), **mapped_colors}
+
+
 def _load_render_snapshot(req: RenderRequest) -> tuple[dict, dict, str, dict]:
     with get_manifest_lock(req.chapter_id):
         manifest = load_manifest_raw(req.chapter_id)
@@ -452,6 +489,7 @@ def render_page(req: RenderRequest) -> dict:
     group = page.get("_global_group")
     if group:
         styles["global_render"] = True
+        global_metadata: dict = {}
         def open_slice(value, raw):
             root = _app_config.RAW_DIR if raw else _app_config.PROCESSED_DIR
             path = validate_managed_path(value, root / req.chapter_id)
@@ -460,16 +498,27 @@ def render_page(req: RenderRequest) -> dict:
         def draw_global(clean, raw, synthetic):
             global_req = RenderRequest(chapter_id=req.chapter_id,page_index=0,translations={})
             issues, conflicts, verdicts = {}, [], []
-            _, skipped = _render_snapshot(clean,global_req,synthetic,{},_request_style_maps(global_req),
+            global_styles = _request_style_maps(global_req)
+            _, skipped = _render_snapshot(clean,global_req,synthetic,{},global_styles,
                                            size_bands=size_bands,layout_conflicts=conflicts,
                                            layout_issue_types=issues,source_override=raw,all_verdicts=verdicts)
+            # Keep the resolved fonts and upgraded source colours so the commit
+            # can persist them for this page, as the per-page render path does.
+            global_metadata["resolved_fonts"] = dict(global_styles.get("resolved_fonts") or {})
+            global_metadata["source_colors"] = {
+                str(collection): dict(profiles)
+                for collection, profiles in (global_styles.get("source_colors") or {}).items()
+                if isinstance(profiles, dict)
+            }
             accepted = {str(v["id"]) for v in verdicts if not v.get("review")}
             return issues,skipped,accepted
         try:
-            raster = render_global_once(group_key(group,size_bands),group,open_slice,draw_global)
+            raster = render_global_once(group_key(group,size_bands),group,open_slice,draw_global,
+                                        metadata_sink=global_metadata)
             image = raster.slice(req.page_index)
         except (KeyError,TypeError,ValueError,OSError) as exc:
             raise HTTPException(409,f"Global seam render unavailable: {exc}") from exc
+        _attach_global_metadata(styles, global_metadata, req.page_index, raster.aliases)
         issues = dict(raster.issues)
         skipped_objects = []
         rendered_count = 0
