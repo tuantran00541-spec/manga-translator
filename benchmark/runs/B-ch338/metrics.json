@@ -1,0 +1,37 @@
+{
+ "config": "B",
+ "chapter": "338",
+ "raw_pages": 20,
+ "slices": 69,
+ "regions_total": 227,
+ "regions_translated": 199,
+ "regions_untranslated": 28,
+ "translated": 199,
+ "unreadable": 0,
+ "review_flags": 10,
+ "cost_usd": 0.3074,
+ "cost_per_valid_translation": 0.0015447236180904523,
+ "series_memory_deferred": "Chưa học bộ nhớ truyện: 18 blocker editorial và 3 lỗi layout chưa được giải quyết.",
+ "series_after": {
+  "names": 17,
+  "terms": 4,
+  "address": 21,
+  "characters": 28,
+  "chapters": 1
+ },
+ "per_call_tokens": {
+  "calls": 92,
+  "prompt_tokens": 983410,
+  "completion_tokens": 260240,
+  "reasoning_tokens": 190163,
+  "cache_hit_tokens": null,
+  "cache_miss_tokens": null,
+  "total_tokens": 1243650,
+  "cost_usd": 0.20351
+ },
+ "per_call_latency_p50_p95": [
+  20.157,
+  51.345
+ ],
+ "cache_hit_rate": null
+}

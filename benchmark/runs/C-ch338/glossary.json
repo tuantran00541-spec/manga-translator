@@ -1,0 +1,184 @@
+{
+ "names": [
+  {
+   "source": "Cheon Yeo-un",
+   "target": "Cheon Yeo-un",
+   "note": "protagonist; also called Yeo-un"
+  },
+  {
+   "source": "Mun Gyu",
+   "target": "Mun Gyu",
+   "note": "Cheon Yeo-un's wife/daughter-in-law"
+  },
+  {
+   "source": "Heobong",
+   "target": "Heobong",
+   "note": "loyal companion/follower"
+  },
+  {
+   "source": "Six Swords Troupe",
+   "target": "Lục Kiếm Đoàn",
+   "note": "organisation"
+  }
+ ],
+ "terms": [
+  {
+   "source": "supreme heavenly demon",
+   "target": "Chí Tôn Thiên Ma"
+  },
+  {
+   "source": "former supreme heavenly demon",
+   "target": "Cựu Chí Tôn Thiên Ma"
+  },
+  {
+   "source": "supreme saber god",
+   "target": "Chí Tôn Đao Thần"
+  },
+  {
+   "source": "great guardian",
+   "target": "Đại Hộ Pháp"
+  },
+  {
+   "source": "heavenly demon",
+   "target": "Thiên Ma"
+  },
+  {
+   "source": "saber god",
+   "target": "Đao Thần"
+  },
+  {
+   "source": "guardian",
+   "target": "Hộ Pháp"
+  },
+  {
+   "source": "supreme",
+   "target": "Chí Tôn"
+  },
+  {
+   "source": "sword",
+   "target": "kiếm"
+  },
+  {
+   "source": "saber",
+   "target": "đao"
+  },
+  {
+   "source": "troupe",
+   "target": "đoàn"
+  },
+  {
+   "source": "energy",
+   "target": "khí tức"
+  },
+  {
+   "source": "whereabouts",
+   "target": "tung tích"
+  },
+  {
+   "source": "traces",
+   "target": "dấu vết"
+  },
+  {
+   "source": "temporary barracks",
+   "target": "doanh trại tạm"
+  },
+  {
+   "source": "daughter-in-law",
+   "target": "con dâu"
+  },
+  {
+   "source": "battlefield",
+   "target": "chiến trường"
+  },
+  {
+   "source": "vibration in space",
+   "target": "chấn động không gian"
+  }
+ ],
+ "address": [
+  {
+   "from": "white-haired man in black robe",
+   "to": "subordinates in dark uniforms",
+   "self": "ta",
+   "other": "các ngươi"
+  },
+  {
+   "from": "subordinates in dark uniforms",
+   "to": "white-haired man in black robe",
+   "self": "thuộc hạ",
+   "other": "đại nhân"
+  },
+  {
+   "from": "young man with silver hair and red mark",
+   "to": "bald man with scarred face in black robes",
+   "self": "tại hạ",
+   "other": "các hạ"
+  },
+  {
+   "from": "bald man with scarred face in black robes",
+   "to": "young man with silver hair and red mark",
+   "self": "lão phu",
+   "other": "các hạ"
+  },
+  {
+   "from": "bald man in dark clothes",
+   "to": "white-haired man in black robes",
+   "self": "thuộc hạ",
+   "other": "đại nhân"
+  },
+  {
+   "from": "young man with light brown hair",
+   "to": "man with black headband",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "man with black headband",
+   "to": "young man with light brown hair",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "muscular dark-haired man in dark robes",
+   "to": "companions/followers",
+   "self": "ta",
+   "other": "các ngươi"
+  },
+  {
+   "from": "companions/followers",
+   "to": "muscular dark-haired man in dark robes",
+   "self": "thuộc hạ",
+   "other": "đại nhân"
+  },
+  {
+   "from": "Cheon Yeo-un",
+   "to": "Mun Gyu",
+   "self": "vi phu",
+   "other": "nàng"
+  },
+  {
+   "from": "Mun Gyu",
+   "to": "Cheon Yeo-un",
+   "self": "thiếp",
+   "other": "phu quân"
+  },
+  {
+   "from": "followers/subordinates",
+   "to": "Cheon Yeo-un",
+   "self": "thuộc hạ",
+   "other": "Chí Tôn Thiên Ma"
+  },
+  {
+   "from": "Cheon Yeo-un",
+   "to": "followers/subordinates",
+   "self": "bổn tọa",
+   "other": "các ngươi"
+  },
+  {
+   "from": "man in black with headband",
+   "to": "Cheon Yeo-un",
+   "self": "thuộc hạ",
+   "other": "Chí Tôn Thiên Ma"
+  }
+ ]
+}

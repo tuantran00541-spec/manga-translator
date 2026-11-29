@@ -1,0 +1,153 @@
+{
+ "names": [
+  {
+   "source": "Nano Machine",
+   "target": "Nano Machine",
+   "note": "work title"
+  },
+  {
+   "source": "Hardened Physique",
+   "target": "Hardened Physique",
+   "note": "artist/team pen name; keep as proper name"
+  },
+  {
+   "source": "Heobong",
+   "target": "Heobong",
+   "note": "character whose body is borrowed; no fixed clear Hán Việt, k"
+  },
+  {
+   "source": "Mun Gyu",
+   "target": "Mun Gyu",
+   "note": "character; keep exact spelling"
+  },
+  {
+   "source": "Cheon Yeo-un",
+   "target": "Thiên Dư Vân",
+   "note": "protagonist; short form Yeo-un"
+  },
+  {
+   "source": "Hyeonjeolmu",
+   "target": "Huyền Tuyệt Vũ",
+   "note": "writer"
+  },
+  {
+   "source": "Supreme Heavenly Demon",
+   "target": "Chí Tôn Thiên Ma",
+   "note": "title/character"
+  },
+  {
+   "source": "Dragon Turtle",
+   "target": "Long Quy",
+   "note": "creature/opponent"
+  },
+  {
+   "source": "Demonic Cult",
+   "target": "Ma Giáo",
+   "note": "organization"
+  },
+  {
+   "source": "Heavenly Demon Divine Cult",
+   "target": "Thiên Ma Thần Giáo",
+   "note": "organization"
+  },
+  {
+   "source": "Time Patrol",
+   "target": "Đội Tuần Tra Thời Gian",
+   "note": "organization/group"
+  },
+  {
+   "source": "Time Pack",
+   "target": "Túi Thời Gian",
+   "note": "prop/item"
+  },
+  {
+   "source": "Heavenly Demon Sword SKP",
+   "target": "Thiên Ma Kiếm SKP",
+   "note": "weapon/prop"
+  },
+  {
+   "source": "Time Patrol Emblem",
+   "target": "Huy hiệu Đội Tuần Tra Thời Gian",
+   "note": "prop/item"
+  },
+  {
+   "source": "AsuraScans.com",
+   "target": "AsuraScans.com",
+   "note": "site/sign"
+  }
+ ],
+ "terms": [
+  {
+   "source": "heavenly demon",
+   "target": "Thiên Ma"
+  },
+  {
+   "source": "sect",
+   "target": "môn phái"
+  },
+  {
+   "source": "cult",
+   "target": "giáo"
+  },
+  {
+   "source": "storyboard",
+   "target": "phân cảnh"
+  },
+  {
+   "source": "line work",
+   "target": "nét vẽ"
+  },
+  {
+   "source": "coloring",
+   "target": "tô màu"
+  },
+  {
+   "source": "background",
+   "target": "nền"
+  },
+  {
+   "source": "post-processing",
+   "target": "hậu kỳ"
+  },
+  {
+   "source": "lettering",
+   "target": "đặt chữ"
+  },
+  {
+   "source": "manuscript",
+   "target": "bản thảo"
+  },
+  {
+   "source": "epilogue",
+   "target": "phần kết"
+  },
+  {
+   "source": "bracelet version",
+   "target": "Phiên bản vòng tay"
+  },
+  {
+   "source": "t.p.",
+   "target": "T.P."
+  }
+ ],
+ "address": [
+  {
+   "from": "Hardened Physique (chibi author/narrator)",
+   "to": "readers",
+   "self": "tôi",
+   "other": "các bạn"
+  },
+  {
+   "from": "Cheon Yeo-un",
+   "to": "Dragon Turtle",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "chibi crowd",
+   "to": "readers",
+   "self": "chúng tôi",
+   "other": "các bạn"
+  }
+ ]
+}
