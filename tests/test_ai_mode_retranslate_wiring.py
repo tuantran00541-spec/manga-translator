@@ -391,15 +391,41 @@ def test_gemini_retranslate_uses_minimal_thinking_for_gemma(monkeypatch):
     assert seen["payload"]["generation_config"]["thinking_level"] == "low"
 
 
-def test_retry_refuses_to_call_translation_with_unknown_cost(monkeypatch):
+def test_retry_refuses_to_call_translation_with_exhausted_budget(monkeypatch):
     from types import SimpleNamespace
     import pytest
     from fastapi import HTTPException
     from app.ai_mode.job import AIModeJob, AIModeRunner, AIModeSettings
 
-    job = AIModeJob(job_id='job-1', chapter_id='chapter-1', cost_usd=None,
+    # Stage 2.6: an UNKNOWN cost no longer refuses the retry (unknown cost
+    # is a metering gap, not exhaustion — see _reserve_budget), so the
+    # 409 contract is now exercised with a genuinely exhausted budget:
+    # cost == budget_usd (0.30 default) leaves zero remaining.
+    job = AIModeJob(job_id='job-1', chapter_id='chapter-1', cost_usd=0.30,
                     settings=AIModeSettings(url=CHAPTER_URL, provider='openai', model='m'))
     runner = AIModeRunner(job, SimpleNamespace(id='openai', tracks_cost=True), 'tok')
     with pytest.raises(HTTPException) as exc:
         asyncio.run(runner._translate_retry(0, 'en', None))
     assert exc.value.status_code == 409
+
+
+def test_retry_proceeds_to_call_translation_with_unknown_cost(monkeypatch):
+    from types import SimpleNamespace
+
+    import app.routers.translation as translation_router
+    from app.ai_mode.job import AIModeJob, AIModeRunner, AIModeSettings
+
+    seen = {}
+
+    async def fake_translate(req, **kwargs):
+        seen["called"] = True
+        return {"translation_run": {"translated": 1, "estimated_cost_usd": 0.001, "usage": {}}}
+
+    monkeypatch.setattr(translation_router, "translate_page_in_context", fake_translate)
+    job = AIModeJob(job_id='job-1', chapter_id='chapter-1', cost_usd=None,
+                    settings=AIModeSettings(url=CHAPTER_URL, provider='openai', model='m'))
+    runner = AIModeRunner(job, SimpleNamespace(id='openai', tracks_cost=True), 'tok')
+    monkeypatch.setattr(runner, "_keep_art", lambda *a, **k: asyncio.sleep(0))
+    run = asyncio.run(runner._translate_retry(0, 'en', None))
+    assert seen == {"called": True}
+    assert run == {"translated": 1, "estimated_cost_usd": 0.001, "usage": {}}

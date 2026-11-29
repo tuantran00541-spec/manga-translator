@@ -234,7 +234,10 @@ def test_polish_waits_for_cost_before_starting_next_batch(monkeypatch):
 
         def judge_batch(_provider, _key, items, _model, add_cost):
             calls.append(len(items))
-            add_cost(None)
+            # Stage 2.6: an unknown cost no longer exhausts the budget
+            # (_add_cost skips None), so the gating contract is exercised
+            # with a genuine spend that exhausts the 0.01 budget instead.
+            add_cost(0.01)
             return [{'natural': 3.0, 'clear': 2.0, 'faithful': 2.0} for _ in items]
 
         monkeypatch.setattr(polish, 'judge_batch', judge_batch)
