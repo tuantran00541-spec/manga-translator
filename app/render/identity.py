@@ -88,6 +88,7 @@ def _normalized_text_object(obj: dict) -> dict:
         "speaker": obj.get("speaker"),
         "enlarge": bool(obj.get("enlarge")),
         "lettering_color": obj.get("lettering_color"),
+        **({"ocr_text": str(obj["ocr_text"])} if obj.get("ocr_text") else {}),
         "ocr_font_size": obj.get("ocr_font_size"),
         "ocr_orientation": obj.get("ocr_orientation"),
         "ocr_text_color": obj.get("ocr_text_color"),

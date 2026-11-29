@@ -403,19 +403,3 @@ def ensure_page_text_objects(page: dict, *, regroup_machine: bool = False) -> tu
             changed = True
 
     return created, changed
-
-
-def clear_page_object_translations(page: dict, object_ids: set[str]) -> bool:
-    """Clear translations on restored objects so re-renders never paint over original pixels."""
-    if not object_ids or not isinstance(page, dict):
-        return False
-    changed = False
-    for item in page.get("text_objects") or []:
-        if not (isinstance(item, dict) and str(item.get("id")) in object_ids):
-            continue
-        if str(item.get("translation") or "").strip() or "auto_translation" in item:
-            item["translation"] = ""
-            item.pop("auto_translation", None)
-            item["translation_attempted"] = True
-            changed = True
-    return changed

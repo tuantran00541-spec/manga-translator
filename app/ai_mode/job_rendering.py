@@ -7,7 +7,7 @@ from fastapi import HTTPException
 
 from app.ai_mode.job_compat import _j
 from app import series_memory
-from app.config import OUTPUT_DIR, PROCESSED_DIR
+from app.config import OUTPUT_DIR
 from app.manifest_utils import (
     get_manifest_lock,
     invalidate_page_render,

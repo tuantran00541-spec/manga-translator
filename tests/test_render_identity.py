@@ -119,3 +119,63 @@ def test_chapter_rerender_does_not_turn_auto_or_ai_into_user_pins():
     assert resolved["auto"]["font_match"]["reason"] == "auto_guide"
     assert by_id["user"]["font_selection_mode"] == "user"
     assert resolved["plain"]["font_selection_mode"] == "default"
+
+
+def test_ocr_reading_invalidates_font_matching_snapshot(tmp_path):
+    obj = {"id": "t1", "region": {"x1": 0, "y1": 0, "x2": 10, "y2": 10},
+           "translation": "Chào", "ocr_text": "HELLO", "auto_generated": True}
+    manifest = _manifest(tmp_path, [{"text_objects": [obj]}])
+    before = render_input_signature(manifest, 0)
+    obj["ocr_text"] = "WORLD"
+    assert render_input_signature(manifest, 0) != before
+
+
+def test_font_match_uses_translation_from_render_request(monkeypatch):
+    import numpy as np
+    from app.render import visual_font_matcher
+
+    target_text = []
+    monkeypatch.setattr(visual_font_matcher, "match_font", lambda raw, obj, target: target_text.append(target))
+    page = {"text_objects": [{"id": "t1", "style": {"font": "auto"},
+                              "font_selection_mode": "auto", "translation": "previous"}]}
+    styles = {"fonts": {}}
+    _resolve_snapshot_fonts(page, styles, lambda: np.zeros((10, 10, 3), dtype=np.uint8),
+                            translations={"t1": "Chữ mới"})
+    assert target_text == ["Chữ mới"]
+    assert page["text_objects"][0]["translation"] == "previous"
+
+
+def test_unrenderable_objects_do_not_join_typography_groups(monkeypatch):
+    import numpy as np
+    from app.render import typography_groups, visual_font_matcher
+
+    grouped = []
+    monkeypatch.setattr(visual_font_matcher, "match_font", lambda *args: None)
+    monkeypatch.setattr(typography_groups, "resolve_groups",
+                        lambda objects, *args: grouped.extend(obj["id"] for obj in objects))
+    page = {"preserve_regions": [{"x1": 20, "y1": 20, "x2": 30, "y2": 30}], "text_objects": [
+        {"id": "active", "region": {"x1": 0, "y1": 0, "x2": 10, "y2": 10}},
+        {"id": "preserved", "region": {"x1": 20, "y1": 20, "x2": 30, "y2": 30}},
+        {"id": "missing", "source_missing": True, "region": {"x1": 40, "y1": 40, "x2": 50, "y2": 50}},
+    ]}
+    _resolve_snapshot_fonts(page, {"fonts": {}}, lambda: np.zeros((60, 60, 3), dtype=np.uint8))
+    assert grouped == ["active"]
+
+
+def test_render_commit_rejects_changed_ocr_during_render(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from app.routers import render_commit
+    from app.schemas import RenderRequest
+
+    obj = {"id": "t1", "region": {"x1": 0, "y1": 0, "x2": 10, "y2": 10},
+           "translation": "Chào", "ocr_text": "HELLO", "auto_generated": True}
+    manifest = _manifest(tmp_path, [{"text_objects": [obj]}])
+    signature = render_input_signature(manifest, 0)
+    obj["ocr_text"] = "WORLD"
+    monkeypatch.setattr(render_commit, "get_manifest_lock", lambda _: nullcontext())
+    monkeypatch.setattr(render_commit, "load_manifest_raw", lambda _: manifest)
+    request = RenderRequest(chapter_id="abcd1234", page_index=0, translations={})
+    result = render_commit._commit_render(request, _request_style_maps(request), signature,
+                                          tmp_path / "tmp.png", tmp_path / "final.png")
+    assert result == (False, None)
+    assert not (tmp_path / "final.png").exists()

@@ -148,16 +148,6 @@ async def _cancel_and_wait(task: asyncio.Task | None) -> None:
         pass
 
 
-def _object_has_text_evidence(obj: dict) -> bool:
-    if str(obj.get("ocr_text") or "").strip():
-        return True
-    if str(obj.get("source_read") or "").strip():
-        return True
-    return bool(str(obj.get("typography_role") or "").strip()
-                or str(obj.get("role") or "").strip()
-                or str(obj.get("container") or "").strip())
-
-
 def _append(items: list, value) -> None:
     if len(items) < MAX_REPORT_ITEMS:
         items.append(value)
