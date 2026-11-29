@@ -1,0 +1,174 @@
+{
+ "names": [
+  {
+   "source": "Supreme Saber Divine Martial Arts",
+   "target": "Chí Tôn Đao Pháp Thần Công",
+   "note": "technique"
+  },
+  {
+   "source": "Ultimate Sword Mastery",
+   "target": "Tuyệt Đỉnh Kiếm Thuật",
+   "note": "technique"
+  },
+  {
+   "source": "Ultimate Short Form",
+   "target": "Tuyệt Đỉnh Đoản Thức",
+   "note": "technique form"
+  },
+  {
+   "source": "Ultimate Short Net",
+   "target": "Tuyệt Đỉnh Đoản Võng",
+   "note": "technique form"
+  },
+  {
+   "source": "Time Jet",
+   "target": "Thời Không Xung Kích",
+   "note": "item/mechanism referenced as breaking"
+  },
+  {
+   "source": "Void of Death",
+   "target": "Hư Không Tử Vong",
+   "note": "death-related realm/concept"
+  }
+ ],
+ "terms": [
+  {
+   "source": "sword",
+   "target": "kiếm"
+  },
+  {
+   "source": "saber",
+   "target": "đao"
+  },
+  {
+   "source": "blade",
+   "target": "đao"
+  },
+  {
+   "source": "martial arts",
+   "target": "võ công"
+  },
+  {
+   "source": "technique",
+   "target": "võ kỹ"
+  },
+  {
+   "source": "form",
+   "target": "thức"
+  },
+  {
+   "source": "first form",
+   "target": "Thức Thứ Nhất"
+  },
+  {
+   "source": "second form",
+   "target": "Thức Thứ Hai"
+  },
+  {
+   "source": "third form",
+   "target": "Thức Thứ Ba"
+  },
+  {
+   "source": "realm",
+   "target": "cảnh giới"
+  },
+  {
+   "source": "nature realm",
+   "target": "Cảnh Giới Tự Nhiên"
+  },
+  {
+   "source": "immortal",
+   "target": "Bất Tử"
+  },
+  {
+   "source": "sole god",
+   "target": "thần duy nhất"
+  },
+  {
+   "source": "death",
+   "target": "tử vong"
+  },
+  {
+   "source": "void",
+   "target": "hư không"
+  },
+  {
+   "source": "universe",
+   "target": "vũ trụ"
+  },
+  {
+   "source": "world",
+   "target": "thế giới"
+  },
+  {
+   "source": "power",
+   "target": "sức mạnh"
+  },
+  {
+   "source": "footwork",
+   "target": "bộ pháp"
+  },
+  {
+   "source": "swordsmanship",
+   "target": "kiếm đạo"
+  },
+  {
+   "source": "time",
+   "target": "thời gian"
+  },
+  {
+   "source": "final chapter (2)",
+   "target": "Chương Cuối (2)"
+  }
+ ],
+ "address": [
+  {
+   "from": "dark-armoured figure",
+   "to": "black-haired swordsman",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "black-haired swordsman",
+   "to": "dark-armoured figure",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "young man with pale hair",
+   "to": "black-haired man",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "young man with long black hair",
+   "to": "long-haired blonde figure",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "brown-haired man with facial cut",
+   "to": "unseen speaker",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "smiling man with beard and glasses",
+   "to": "black-haired young man with sword",
+   "self": "lão phu",
+   "other": "tiểu tử"
+  },
+  {
+   "from": "black-haired figure in dark armour",
+   "to": "angry young man with tied-back light hair",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "young man with black hair and armoured arm",
+   "to": "brown-haired man with facial cut",
+   "self": "ta",
+   "other": "ngươi"
+  }
+ ]
+}

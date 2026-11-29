@@ -1,0 +1,141 @@
+{
+ "names": [
+  {
+   "source": "Cheon Yeo-un",
+   "target": "Cheon Yeo-un",
+   "note": "main character; the Supreme Heavenly Demon; young man with d"
+  },
+  {
+   "source": "Mun Gyu",
+   "target": "Mun Gyu",
+   "note": "young woman with long black hair; close to Cheon Yeo-un"
+  },
+  {
+   "source": "Heobong",
+   "target": "Heobong",
+   "note": "old man with black headband; loyal follower of the Supreme H"
+  }
+ ],
+ "terms": [
+  {
+   "source": "supreme heavenly demon",
+   "target": "Chí Tôn Thiên Ma"
+  },
+  {
+   "source": "former supreme heavenly demon",
+   "target": "Cựu Chí Tôn Thiên Ma"
+  },
+  {
+   "source": "supreme saber god",
+   "target": "Chí Tôn Đao Thần"
+  },
+  {
+   "source": "great guardian",
+   "target": "Đại Hộ Pháp"
+  },
+  {
+   "source": "six swords troupe",
+   "target": "Lục Kiếm Đoàn"
+  },
+  {
+   "source": "heavenly demon",
+   "target": "Thiên Ma"
+  },
+  {
+   "source": "sword",
+   "target": "kiếm"
+  },
+  {
+   "source": "saber",
+   "target": "đao"
+  },
+  {
+   "source": "energy",
+   "target": "khí tức"
+  },
+  {
+   "source": "temporary barracks",
+   "target": "doanh trại tạm thời"
+  }
+ ],
+ "address": [
+  {
+   "from": "man in dark robes giving orders",
+   "to": "subordinates in dark robes",
+   "self": "ta",
+   "other": "các ngươi"
+  },
+  {
+   "from": "subordinates in dark robes",
+   "to": "man in dark robes giving orders",
+   "self": "thuộc hạ",
+   "other": "đại nhân"
+  },
+  {
+   "from": "bald scarred man",
+   "to": "white-haired person with staff",
+   "self": "lão phu",
+   "other": "Đại Hộ Pháp"
+  },
+  {
+   "from": "white-haired person with staff",
+   "to": "bald scarred man",
+   "self": "lão phu",
+   "other": "Cựu Chí Tôn Thiên Ma"
+  },
+  {
+   "from": "long-haired man in dark robes",
+   "to": "bald man in black coat",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "bald man in black coat",
+   "to": "long-haired man in dark robes",
+   "self": "thuộc hạ",
+   "other": "đại nhân"
+  },
+  {
+   "from": "young man with brown hair",
+   "to": "old man with black headband (Heobong)",
+   "self": "tại hạ",
+   "other": "lão tiền bối"
+  },
+  {
+   "from": "old man with black headband (Heobong)",
+   "to": "young man with brown hair",
+   "self": "lão phu",
+   "other": "tiểu tử"
+  },
+  {
+   "from": "young woman with blue flower",
+   "to": "dark-haired young man in green robe",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "muscular dark-haired man in robes",
+   "to": "group of companions",
+   "self": "ta",
+   "other": "chư vị"
+  },
+  {
+   "from": "Cheon Yeo-un",
+   "to": "Mun Gyu",
+   "self": "ta",
+   "other": "nàng"
+  },
+  {
+   "from": "Mun Gyu",
+   "to": "Cheon Yeo-un",
+   "self": "thiếp",
+   "other": "chàng"
+  },
+  {
+   "from": "bearded man in dark robes",
+   "to": "Cheon Yeo-un",
+   "self": "thuộc hạ",
+   "other": "Chí Tôn Thiên Ma đại nhân"
+  }
+ ]
+}

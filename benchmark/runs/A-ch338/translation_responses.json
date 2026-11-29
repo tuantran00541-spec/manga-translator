@@ -1,0 +1,4938 @@
+{
+ "config": "A",
+ "chapter": "338",
+ "regions": [
+  {
+   "slice": 3,
+   "source_page": 1,
+   "slice_index": 1,
+   "id": "text_fc88e121bbc84a66",
+   "source": "THREE DAYS AFTER CHEON YEO-UN'S DISAPPEARANCE—",
+   "translation": "BA NGÀY SAU KHI CHEON YEO-UN BIẾN MẤT—",
+   "role": "narration",
+   "container": "box",
+   "speaker": "narration",
+   "box": [
+    94,
+    2769,
+    416,
+    2890
+   ],
+   "source_boxes": [
+    "box_fc88e121bbc84a66"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 3,
+   "source_page": 1,
+   "slice_index": 1,
+   "id": "text_92cbadcb419c446c",
+   "source": "Epilogue",
+   "translation": "Ngoại truyện",
+   "role": "title",
+   "container": "box",
+   "speaker": "narration",
+   "box": [
+    369,
+    1651,
+    546,
+    1722
+   ],
+   "source_boxes": [
+    "box_92cbadcb419c446c"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 3,
+   "source_page": 1,
+   "slice_index": 1,
+   "id": "text_70867ac3eacb481b",
+   "source": "ASURASCANS.COM",
+   "translation": "ASURASCANS.COM",
+   "role": "sfx",
+   "container": "free",
+   "speaker": "scanlator",
+   "box": [
+    39,
+    3115,
+    274,
+    3167
+   ],
+   "source_boxes": [
+    "box_70867ac3eacb481b"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 4,
+   "source_page": 1,
+   "slice_index": 2,
+   "id": "text_c06c0e7f9cae4949",
+   "source": "SEARCH THE SURROUNDINGS THOROUGHLY!!!",
+   "translation": "Lục soát triệt để xung quanh!!!",
+   "role": "shout",
+   "container": "spiky",
+   "speaker": "man in dark robes giving orders",
+   "box": [
+    106,
+    292,
+    517,
+    468
+   ],
+   "source_boxes": [
+    "box_c06c0e7f9cae4949"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 4,
+   "source_page": 1,
+   "slice_index": 2,
+   "id": "text_d794428cb5354651",
+   "source": "REPORT ANYTHING RELATED TO THE SUPREME HEAVENLY DEMON IMMEDIATELY!",
+   "translation": "Có gì liên quan tới Chí Tôn Thiên Ma, lập tức báo lại!",
+   "role": "shout",
+   "container": "spiky",
+   "speaker": "man in dark robes giving orders",
+   "box": [
+    243,
+    535,
+    705,
+    808
+   ],
+   "source_boxes": [
+    "box_d794428cb5354651"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 4,
+   "source_page": 1,
+   "slice_index": 2,
+   "id": "text_0dc4e85b9b234925",
+   "source": "YES, SIR!",
+   "translation": "Rõ, đại nhân!",
+   "role": "shout",
+   "container": "spiky",
+   "speaker": "subordinates in dark robes",
+   "box": [
+    478,
+    1769,
+    760,
+    1863
+   ],
+   "source_boxes": [
+    "box_0dc4e85b9b234925",
+    "box_8e72d35794c246c5"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 5,
+   "source_page": 1,
+   "slice_index": 3,
+   "id": "text_5df294f131d64567",
+   "source": "HOW IS IT GOING, GREAT GUARDIAN?",
+   "translation": "Sao rồi, Đại Hộ Pháp?",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "bald scarred man",
+   "box": [
+    245,
+    286,
+    580,
+    386
+   ],
+   "source_boxes": [
+    "box_5df294f131d64567"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 5,
+   "source_page": 1,
+   "slice_index": 3,
+   "id": "text_48da8805d2524d8d",
+   "source": "FORMER SUPREME HEAVENLY DEMON!",
+   "translation": "CỰU CHÍ TÔN THIÊN MA!",
+   "role": "shout",
+   "container": "bubble",
+   "speaker": "white-haired person with staff",
+   "box": [
+    180,
+    1400,
+    478,
+    1520
+   ],
+   "source_boxes": [
+    "box_48da8805d2524d8d"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 5,
+   "source_page": 1,
+   "slice_index": 3,
+   "id": "text_c5f57586f7f84e29",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    47,
+    1026,
+    229,
+    1189
+   ],
+   "source_boxes": [
+    "box_c5f57586f7f84e29"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 5,
+   "source_page": 1,
+   "slice_index": 3,
+   "id": "text_53ca5ab9506a4a52",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    18,
+    439,
+    164,
+    595
+   ],
+   "source_boxes": [
+    "box_53ca5ab9506a4a52"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 6,
+   "source_page": 1,
+   "slice_index": 4,
+   "id": "text_702bd47600df484c",
+   "source": "THERE'S NOTHING OF USE FOUND YET.",
+   "translation": "Vẫn chưa tìm được gì hữu dụng.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Đại Hộ Pháp (tóc trắng, đeo mặt nạ)",
+   "box": [
+    475,
+    203,
+    826,
+    365
+   ],
+   "source_boxes": [
+    "box_702bd47600df484c"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 6,
+   "source_page": 1,
+   "slice_index": 4,
+   "id": "text_41a5b1686ebf4a6f",
+   "source": "HMM...",
+   "translation": "HMM...",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cựu Chí Tôn Thiên Ma",
+   "box": [
+    406,
+    1192,
+    567,
+    1249
+   ],
+   "source_boxes": [
+    "box_41a5b1686ebf4a6f"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 6,
+   "source_page": 1,
+   "slice_index": 4,
+   "id": "text_b15b0ac79bbb483f",
+   "source": "THIS MUST BE THE PLACE, RIGHT?",
+   "translation": "Hẳn đây là chỗ đó rồi,\nđúng chứ?",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cựu Chí Tôn Thiên Ma",
+   "box": [
+    95,
+    1916,
+    369,
+    2062
+   ],
+   "source_boxes": [
+    "box_b15b0ac79bbb483f"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 7,
+   "source_page": 1,
+   "slice_index": 5,
+   "id": "text_a463e96323c6406d",
+   "source": "...YES, THERE'S TRULY ONLY ONE WHO COULD LEAVE ONLY SO LITTLE TRACES...",
+   "translation": "...Đúng vậy, chỉ có một kẻ\nđể lại ít dấu vết đến thế...",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cựu Chí Tôn Thiên Ma",
+   "box": [
+    164,
+    320,
+    587,
+    553
+   ],
+   "source_boxes": [
+    "box_a463e96323c6406d"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 7,
+   "source_page": 1,
+   "slice_index": 5,
+   "id": "text_4776f525b0a042d9",
+   "source": "THE SUPREME HEAVENLY DEMON HIMSELF.",
+   "translation": "Chính là Chí Tôn Thiên Ma.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cựu Chí Tôn Thiên Ma",
+   "box": [
+    456,
+    617,
+    748,
+    749
+   ],
+   "source_boxes": [
+    "box_4776f525b0a042d9"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 7,
+   "source_page": 1,
+   "slice_index": 5,
+   "id": "text_8c2d292fce0b41ed",
+   "source": "IT MUST BE. THERE'S NO OTHER PLACE WHERE I CAN FEEL YEO-UN'S ENERGY...",
+   "translation": "Chắc chắn rồi. Không nơi nào khác\nlão phu cảm nhận được khí tức của Yeo-un...",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cựu Chí Tôn Thiên Ma",
+   "box": [
+    361,
+    2118,
+    788,
+    2391
+   ],
+   "source_boxes": [
+    "box_8c2d292fce0b41ed"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 7,
+   "source_page": 1,
+   "slice_index": 5,
+   "id": "text_0b729f3f263249a9",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    8,
+    611,
+    883,
+    1492
+   ],
+   "source_boxes": [
+    "box_0b729f3f263249a9"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 8,
+   "source_page": 1,
+   "slice_index": 6,
+   "id": "text_9e27af26a71d4777",
+   "source": "THE OPPONENT MUST BE THAT GUY WHO ESCAPED BACK THEN.",
+   "translation": "Kẻ địch hẳn chính là gã đã trốn thoát năm xưa.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cựu Chí Tôn Thiên Ma",
+   "box": [
+    80,
+    274,
+    409,
+    444
+   ],
+   "source_boxes": [
+    "box_9e27af26a71d4777"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 8,
+   "source_page": 1,
+   "slice_index": 6,
+   "id": "text_1c0f9dd3e6b24794",
+   "source": "CORRECT, THE ONE CALLED THE SUPREME SABER GOD.",
+   "translation": "Đúng vậy, kẻ được gọi là Tối Cao Đao Thần.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Đại Hộ Pháp (tóc trắng, đeo mặt nạ)",
+   "box": [
+    346,
+    1179,
+    714,
+    1311
+   ],
+   "source_boxes": [
+    "box_1c0f9dd3e6b24794"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 8,
+   "source_page": 1,
+   "slice_index": 6,
+   "id": "text_d18a309164d8413e",
+   "source": "...I SHOULD HAVE CHASED HIM DOWN AND FINISHED HIM OFF THEN TO PREVENT THIS FROM...",
+   "translation": "...Lẽ ra lúc đó lão phu phải truy sát hắn cho xong,\nđể khỏi thành ra thế này...",
+   "role": "thought",
+   "container": "spiky",
+   "speaker": "Cựu Chí Tôn Thiên Ma",
+   "box": [
+    150,
+    1904,
+    649,
+    2066
+   ],
+   "source_boxes": [
+    "box_d18a309164d8413e"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 9,
+   "source_page": 2,
+   "slice_index": 0,
+   "id": "text_72d6c7c5149f4ab9",
+   "source": "WHERE IS THE SIX SWORDS TROUPE?",
+   "translation": "Lục Kiếm Đoàn đâu rồi?",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "long-haired man in dark robes",
+   "box": [
+    451,
+    1724,
+    738,
+    1855
+   ],
+   "source_boxes": [
+    "box_72d6c7c5149f4ab9"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 9,
+   "source_page": 2,
+   "slice_index": 0,
+   "id": "text_fe53d676e1d147b1",
+   "source": "I ORDERED THEM TO TAKE A SHORT REST IN THE TEMPORARY BARRACKS.",
+   "translation": "Thuộc hạ đã cho chúng nghỉ ngơi một lát ở doanh trại tạm thời.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "bald man in black coat",
+   "box": [
+    428,
+    2420,
+    793,
+    2576
+   ],
+   "source_boxes": [
+    "box_fe53d676e1d147b1"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 9,
+   "source_page": 2,
+   "slice_index": 0,
+   "id": "text_90e2462c75ef4f01",
+   "source": "...TO PREVENT THIS FROM HAPPENING...",
+   "translation": "...để chuyện này\nkhỏi xảy ra...",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cựu Chí Tôn Thiên Ma",
+   "box": [
+    252,
+    0,
+    605,
+    60
+   ],
+   "source_boxes": [
+    "box_90e2462c75ef4f01"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 9,
+   "source_page": 2,
+   "slice_index": 0,
+   "id": "text_3d6b0ee205c74c41",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    459,
+    805,
+    742,
+    1150
+   ],
+   "source_boxes": [
+    "box_3d6b0ee205c74c41"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 10,
+   "source_page": 3,
+   "slice_index": 0,
+   "id": "text_9e46d7a7fb894e66",
+   "source": "RIGHT... GOOD JOB.",
+   "translation": "Được... Làm tốt lắm.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "long-haired man in dark robes",
+   "box": [
+    104,
+    109,
+    316,
+    202
+   ],
+   "source_boxes": [
+    "box_9e46d7a7fb894e66"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 10,
+   "source_page": 3,
+   "slice_index": 0,
+   "id": "text_e504de8bd0cf4bcd",
+   "source": "THOSE CHILDREN HAVEN'T RESTED FOR THREE DAYS AND NIGHTS SEARCHING FOR YEO-UN, SO THEY SHOULD REST.",
+   "translation": "Lũ nhỏ ấy ba ngày ba đêm tìm Yeo-un không nghỉ,\ncũng nên để chúng nghỉ ngơi rồi.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "long-haired man in dark robes",
+   "box": [
+    316,
+    627,
+    795,
+    840
+   ],
+   "source_boxes": [
+    "box_e504de8bd0cf4bcd"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 11,
+   "source_page": 3,
+   "slice_index": 1,
+   "id": "text_3f9be66e39c74019",
+   "source": "I'M WORRIED ABOUT MY DAUGHTER-IN-LAW.",
+   "translation": "Lão phu thấy lo cho con dâu mình.",
+   "role": "thought",
+   "container": "bubble",
+   "speaker": "narration",
+   "box": [
+    271,
+    241,
+    630,
+    330
+   ],
+   "source_boxes": [
+    "box_3f9be66e39c74019"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 12,
+   "source_page": 3,
+   "slice_index": 2,
+   "id": "text_8fa4d4994fca4388",
+   "source": "......",
+   "translation": "......",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "young woman in blue robes",
+   "box": [
+    154,
+    2262,
+    254,
+    2300
+   ],
+   "source_boxes": [
+    "box_8fa4d4994fca4388"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 12,
+   "source_page": 3,
+   "slice_index": 2,
+   "id": "text_18a9e0bcdbba4a65",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    625,
+    480,
+    802,
+    692
+   ],
+   "source_boxes": [
+    "box_18a9e0bcdbba4a65"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 12,
+   "source_page": 3,
+   "slice_index": 2,
+   "id": "text_3808b1d35b39494c",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    118,
+    133,
+    280,
+    363
+   ],
+   "source_boxes": [
+    "box_3808b1d35b39494c"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 13,
+   "source_page": 3,
+   "slice_index": 3,
+   "id": "text_9d5cbec078c349f2",
+   "source": "…",
+   "translation": "…",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "người phụ nữ tóc đen",
+   "box": [
+    500,
+    290,
+    600,
+    328
+   ],
+   "source_boxes": [
+    "box_9d5cbec078c349f2"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 13,
+   "source_page": 3,
+   "slice_index": 3,
+   "id": "text_8d8b90310de84223",
+   "source": "ASURASCANS.COM",
+   "translation": "ASURASCANS.COM",
+   "role": "sfx",
+   "container": "bubble",
+   "speaker": "scanlator",
+   "box": [
+    8,
+    1146,
+    286,
+    1203
+   ],
+   "source_boxes": [
+    "box_8d8b90310de84223"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 14,
+   "source_page": 3,
+   "slice_index": 4,
+   "id": "text_e29dfbc6c4e84faf",
+   "source": "WHY DOES EVERYONE LOOK LIKE THEY'RE AT A FUNERAL?!",
+   "translation": "Sao ai nấy mặt mày\nnhư đưa đám ma thế hả?!",
+   "role": "shout",
+   "container": "bubble",
+   "speaker": "người đàn ông áo đen đập bàn",
+   "box": [
+    191,
+    1922,
+    723,
+    2119
+   ],
+   "source_boxes": [
+    "box_e29dfbc6c4e84faf"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 15,
+   "source_page": 3,
+   "slice_index": 5,
+   "id": "text_58c92f5310cb458b",
+   "source": "THE SUPREME HEAVENLY DEMON'S WHEREABOUTS ARE UNKNOWN!",
+   "translation": "Tung tích của Chí Tôn Thiên Ma\nđến giờ vẫn bặt vô âm tín!",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "người đàn ông tóc nâu",
+   "box": [
+    414,
+    271,
+    757,
+    450
+   ],
+   "source_boxes": [
+    "box_58c92f5310cb458b"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 15,
+   "source_page": 3,
+   "slice_index": 5,
+   "id": "text_ce6b5f9dcbfd43d5",
+   "source": "WE CAN'T HELP BUT BE TENSE.",
+   "translation": "Chẳng trách chúng ta cứ bồn chồn.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "người đàn ông tóc nâu",
+   "box": [
+    346,
+    1215,
+    610,
+    1387
+   ],
+   "source_boxes": [
+    "box_ce6b5f9dcbfd43d5"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 15,
+   "source_page": 3,
+   "slice_index": 5,
+   "id": "text_69ecec4999d943bb",
+   "source": "NO! DON'T SAY SUCH THINGS SO CASUALLY!",
+   "translation": "Không được!\nTiểu tử đừng nói năng tùy tiện như thế!",
+   "role": "shout",
+   "container": "bubble",
+   "speaker": "người đàn ông đeo khăn trùm đầu đen",
+   "box": [
+    177,
+    1815,
+    545,
+    1972
+   ],
+   "source_boxes": [
+    "box_69ecec4999d943bb"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 15,
+   "source_page": 3,
+   "slice_index": 5,
+   "id": "text_a1d6d8f6ed6643a1",
+   "source": "DID YOU FORGET THE ENERGY WE FELT THREE DAYS AGO?",
+   "translation": "Lão tiền bối quên khí tức\nmà chúng ta cảm nhận được ba ngày trước rồi sao?",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "người đàn ông tóc nâu",
+   "box": [
+    260,
+    2709,
+    607,
+    2837
+   ],
+   "source_boxes": [
+    "box_a1d6d8f6ed6643a1"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 16,
+   "source_page": 3,
+   "slice_index": 6,
+   "id": "text_2f14aaa9652541d6",
+   "source": "THE VIBRATION IN SPACE FELT AS IF THE WORLD WAS SPLITTING APART.",
+   "translation": "Chấn động trong không gian\ncứ như thể thế giới đang bị xé toạc.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Nhân vật tóc nâu",
+   "box": [
+    70,
+    231,
+    415,
+    383
+   ],
+   "source_boxes": [
+    "box_2f14aaa9652541d6"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 16,
+   "source_page": 3,
+   "slice_index": 6,
+   "id": "text_7837ad90dc3c4214",
+   "source": "AN OVERWHELMING ENERGY THAT FELT LIKE HEAVEN AND EARTH WERE TURNING UPSIDE DOWN.",
+   "translation": "Một luồng khí tức áp đảo,\nnhư thể trời đất đang bị đảo lộn.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Nhân vật tóc nâu",
+   "box": [
+    431,
+    1184,
+    832,
+    1320
+   ],
+   "source_boxes": [
+    "box_7837ad90dc3c4214"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 16,
+   "source_page": 3,
+   "slice_index": 6,
+   "id": "text_503eb28d0a204361",
+   "source": "ALL THAT REMAINED AT THE",
+   "translation": "Chỉ còn sót lại",
+   "role": "narration",
+   "container": "bubble",
+   "speaker": "narration",
+   "box": [
+    173,
+    2099,
+    455,
+    2164
+   ],
+   "source_boxes": [
+    "box_503eb28d0a204361"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 17,
+   "source_page": 4,
+   "slice_index": 0,
+   "id": "text_aa4d94e23d9b4144",
+   "source": "ANYONE WOULD FEEL ANXIOUS IN THIS SITUATION.",
+   "translation": "Ai rơi vào hoàn cảnh này\ncũng phải lo lắng thôi.",
+   "role": "thought",
+   "container": "bubble",
+   "speaker": "Nhân vật tự nhủ",
+   "box": [
+    395,
+    1129,
+    796,
+    1278
+   ],
+   "source_boxes": [
+    "box_aa4d94e23d9b4144"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 17,
+   "source_page": 4,
+   "slice_index": 0,
+   "id": "text_48c5d7ecc0d54aa2",
+   "source": "ENERGY OR WHATEVER, IT DOESN'T MATTER!",
+   "translation": "Khí tức hay gì gì đó, mặc kệ hết!",
+   "role": "shout",
+   "container": "spiky",
+   "speaker": "Nhân vật tấn công",
+   "box": [
+    364,
+    2311,
+    755,
+    2551
+   ],
+   "source_boxes": [
+    "box_48c5d7ecc0d54aa2"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 17,
+   "source_page": 4,
+   "slice_index": 0,
+   "id": "text_f19b01ddeae6461a",
+   "source": "WHAT REMAINED AT THE PLACE WE ARRIVED WERE THE TRACES OF A BRUTAL BATTLEFIELD.",
+   "translation": "Nơi chúng ta đến chỉ còn lại\ndấu vết của một chiến trường tàn khốc.",
+   "role": "narration",
+   "container": "bubble",
+   "speaker": "narration",
+   "box": [
+    79,
+    0,
+    551,
+    140
+   ],
+   "source_boxes": [
+    "box_f19b01ddeae6461a"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 18,
+   "source_page": 5,
+   "slice_index": 0,
+   "id": "text_ed541e9bc1574c4b",
+   "source": "THE SUPREME HEAVENLY DEMON I KNOW IS SOMEONE WHO WOULD WALK OVER THE WORLD EVEN IF IT COLLAPSED!",
+   "translation": "Chí Tôn Thiên Ma mà lão phu biết\nlà kẻ dẫu cả thế giới có sụp đổ,\ncũng vẫn bước qua mà đi!",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Heobong",
+   "box": [
+    72,
+    146,
+    594,
+    358
+   ],
+   "source_boxes": [
+    "box_ed541e9bc1574c4b"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 18,
+   "source_page": 5,
+   "slice_index": 0,
+   "id": "text_96e479d568a04702",
+   "source": "HE IS THE TYPE WHO WOULD OPEN THE PATH HIMSELF EVEN IF THE HEAVENS WERE BLOCKED!",
+   "translation": "Người ấy là kẻ dẫu trời có chặn lối,\ncũng tự mình mở đường mà đi!",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Heobong",
+   "box": [
+    406,
+    1117,
+    813,
+    1334
+   ],
+   "source_boxes": [
+    "box_96e479d568a04702"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 19,
+   "source_page": 5,
+   "slice_index": 1,
+   "id": "text_ab2174d110d640a0",
+   "source": "NOT EVEN ONCE HAVE I EVER DOUBTED THE SUPREME HEAVENLY DEMON",
+   "translation": "Lão phu chưa một lần nào nghi ngờ Chí Tôn Thiên Ma",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Heobong",
+   "box": [
+    192,
+    1767,
+    703,
+    1990
+   ],
+   "source_boxes": [
+    "box_ab2174d110d640a0"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 19,
+   "source_page": 5,
+   "slice_index": 1,
+   "id": "text_3fdebfa83a674d25",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    0,
+    83,
+    476,
+    973
+   ],
+   "source_boxes": [
+    "box_3fdebfa83a674d25"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 20,
+   "source_page": 5,
+   "slice_index": 2,
+   "id": "text_e7a2249a9e184dde",
+   "source": "......!!",
+   "translation": "......!!",
+   "role": "dialogue",
+   "container": "spiky",
+   "speaker": "người đàn ông tóc nâu",
+   "box": [
+    618,
+    449,
+    790,
+    531
+   ],
+   "source_boxes": [
+    "box_e7a2249a9e184dde"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 20,
+   "source_page": 5,
+   "slice_index": 2,
+   "id": "text_a25bdeb530604b51",
+   "source": "ASURASCANS.COM",
+   "translation": "ASURASCANS.COM",
+   "role": "free_text",
+   "container": "free",
+   "speaker": "scanlator",
+   "box": [
+    39,
+    1459,
+    277,
+    1509
+   ],
+   "source_boxes": [
+    "box_a25bdeb530604b51"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 21,
+   "source_page": 5,
+   "slice_index": 3,
+   "id": "text_7ddc6f68d87046f9",
+   "source": "...SNIFF.",
+   "translation": "...HÍT",
+   "role": "sfx",
+   "container": "bubble",
+   "speaker": "người phụ nữ cài hoa xanh",
+   "box": [
+    196,
+    184,
+    373,
+    247
+   ],
+   "source_boxes": [
+    "box_7ddc6f68d87046f9"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 21,
+   "source_page": 5,
+   "slice_index": 3,
+   "id": "text_efb7413520a14bb8",
+   "source": "HEHE.",
+   "translation": "HỀ HỀ",
+   "role": "sfx",
+   "container": "bubble",
+   "speaker": "người phụ nữ cài hoa xanh",
+   "box": [
+    255,
+    834,
+    409,
+    904
+   ],
+   "source_boxes": [
+    "box_efb7413520a14bb8"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 21,
+   "source_page": 5,
+   "slice_index": 3,
+   "id": "text_95255146656940a3",
+   "source": "LOOKING AT HEOBONG...",
+   "translation": "Nhìn Heobong...",
+   "role": "thought",
+   "container": "bubble",
+   "speaker": "người phụ nữ cài hoa xanh",
+   "box": [
+    102,
+    1507,
+    402,
+    1655
+   ],
+   "source_boxes": [
+    "box_95255146656940a3"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 21,
+   "source_page": 5,
+   "slice_index": 3,
+   "id": "text_aa9e365d77b2440a",
+   "source": "SOMETIMES HE SEEMS TO BELIEVE IN THE SUPREME HEAVENLY DEMON MORE THAN I DO, WHICH MAKES ME GET JEALOUS.",
+   "translation": "Có lúc ông ấy dường như tin vào Chí Tôn Thiên Ma\ncòn hơn cả ta, khiến ta thấy ghen tị.",
+   "role": "thought",
+   "container": "bubble",
+   "speaker": "người phụ nữ cài hoa xanh",
+   "box": [
+    324,
+    2686,
+    827,
+    2880
+   ],
+   "source_boxes": [
+    "box_aa9e365d77b2440a"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 21,
+   "source_page": 5,
+   "slice_index": 3,
+   "id": "text_704d88b530be4e11",
+   "source": "",
+   "translation": "Bĩu...",
+   "role": "sfx",
+   "container": "free",
+   "speaker": "sfx",
+   "box": [
+    123,
+    2240,
+    313,
+    2380
+   ],
+   "source_boxes": [
+    "box_704d88b530be4e11"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 21,
+   "source_page": 5,
+   "slice_index": 3,
+   "id": "text_da84480577b84c8a",
+   "source": "",
+   "translation": "Sột...",
+   "role": "sfx",
+   "container": "free",
+   "speaker": "sfx",
+   "box": [
+    217,
+    429,
+    504,
+    617
+   ],
+   "source_boxes": [
+    "box_da84480577b84c8a"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 22,
+   "source_page": 5,
+   "slice_index": 4,
+   "id": "text_54af1921e30b4400",
+   "source": "...WELL, REGARDLESS OF THE SITUATION, HEOBONG'S FAITH HAS NEVER WAVERED BEFORE.",
+   "translation": "Dù sao đi nữa, bất kể hoàn cảnh, niềm tin của Heobong chưa từng dao động.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "người đàn ông tóc nâu",
+   "box": [
+    53,
+    315,
+    576,
+    440
+   ],
+   "source_boxes": [
+    "box_54af1921e30b4400"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 22,
+   "source_page": 5,
+   "slice_index": 4,
+   "id": "text_5889612dd7bf4f0f",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    651,
+    844,
+    864,
+    1143
+   ],
+   "source_boxes": [
+    "box_5889612dd7bf4f0f"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 23,
+   "source_page": 5,
+   "slice_index": 5,
+   "id": "text_cba3889b693341b5",
+   "source": "RIGHT... YOU'RE RIGHT.",
+   "translation": "Đúng... ngươi nói đúng.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "người đàn ông tóc nâu",
+   "box": [
+    130,
+    330,
+    414,
+    432
+   ],
+   "source_boxes": [
+    "box_cba3889b693341b5"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 24,
+   "source_page": 5,
+   "slice_index": 6,
+   "id": "text_ca6d2adec4454c89",
+   "source": "HAS EVERYONE RESTED ENOUGH?",
+   "translation": "Chư vị nghỉ ngơi đủ rồi chứ?",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "người đàn ông lực lưỡng tóc đen",
+   "box": [
+    116,
+    227,
+    486,
+    384
+   ],
+   "source_boxes": [
+    "box_ca6d2adec4454c89"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 24,
+   "source_page": 5,
+   "slice_index": 6,
+   "id": "text_f3b5d4cba40f4b7d",
+   "source": "LET'S GO. SINCE THE SUPREME HEAVENLY DEMON WILL RETURN SOON, LET'S GO OUT TO MEET HIM FIRST THIS TIME.",
+   "translation": "Đi thôi. Chí Tôn Thiên Ma sắp trở về rồi,\nlần này chúng ta ra ngoài đón người trước.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "người đàn ông lực lưỡng tóc đen",
+   "box": [
+    288,
+    1771,
+    807,
+    2010
+   ],
+   "source_boxes": [
+    "box_f3b5d4cba40f4b7d"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 24,
+   "source_page": 5,
+   "slice_index": 6,
+   "id": "text_7fe40154516d4969",
+   "source": "ALRIGHT!!",
+   "translation": "Được!!",
+   "role": "shout",
+   "container": "bubble",
+   "speaker": "người thanh niên tóc nâu",
+   "box": [
+    383,
+    2705,
+    571,
+    2761
+   ],
+   "source_boxes": [
+    "box_7fe40154516d4969"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 24,
+   "source_page": 5,
+   "slice_index": 6,
+   "id": "text_5ba6d22d95f945a8",
+   "source": "THIS TIME, WE'RE THE ONES WHO WILL GIVE",
+   "translation": "Lần này,\nchính chúng ta sẽ trao...",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "người đàn ông tóc bạc buộc đuôi ngựa",
+   "box": [
+    382,
+    3843,
+    779,
+    3929
+   ],
+   "source_boxes": [
+    "box_5ba6d22d95f945a8"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 24,
+   "source_page": 5,
+   "slice_index": 6,
+   "id": "text_2da3600af5564f85",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    31,
+    1280,
+    223,
+    1411
+   ],
+   "source_boxes": [
+    "box_2da3600af5564f85"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 25,
+   "source_page": 6,
+   "slice_index": 0,
+   "id": "text_efb887fef2e141f7",
+   "source": "?!?!",
+   "translation": "?!?!",
+   "role": "shout",
+   "container": "spiky",
+   "speaker": "nhân vật ngạc nhiên",
+   "box": [
+    248,
+    1802,
+    752,
+    2151
+   ],
+   "source_boxes": [
+    "box_efb887fef2e141f7",
+    "box_c03e43e12ef840ee"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 25,
+   "source_page": 6,
+   "slice_index": 0,
+   "id": "text_7fbf31d983184dd2",
+   "source": "HIM A SURPRISE!",
+   "translation": "Cho hắn một phen bất ngờ!",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "người nói (ngoài khung)",
+   "box": [
+    449,
+    0,
+    710,
+    36
+   ],
+   "source_boxes": [
+    "box_7fbf31d983184dd2"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 26,
+   "source_page": 7,
+   "slice_index": 0,
+   "id": "text_abfcaf15c7b743b0",
+   "source": "THIS SENSATION...!",
+   "translation": "Cảm giác này...!",
+   "role": "thought",
+   "container": "spiky",
+   "speaker": "người phụ nữ cài hoa xanh",
+   "box": [
+    116,
+    175,
+    402,
+    279
+   ],
+   "source_boxes": [
+    "box_abfcaf15c7b743b0"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 26,
+   "source_page": 7,
+   "slice_index": 0,
+   "id": "text_4b39b14e5d0644eb",
+   "source": "THE SAME AS THREE DAYS AGO...?!",
+   "translation": "Giống hệt ba ngày trước...?!",
+   "role": "thought",
+   "container": "spiky",
+   "speaker": "người đàn ông đeo khăn trùm đầu đen",
+   "box": [
+    487,
+    1522,
+    789,
+    1666
+   ],
+   "source_boxes": [
+    "box_4b39b14e5d0644eb"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 27,
+   "source_page": 7,
+   "slice_index": 1,
+   "id": "text_41a1b16e688d466f",
+   "source": "IT'S COMING FROM OVER THERE!",
+   "translation": "Từ phía đó tới!",
+   "role": "shout",
+   "container": "bubble",
+   "speaker": "người đàn ông đeo khăn trùm đầu đen",
+   "box": [
+    55,
+    2596,
+    487,
+    2813
+   ],
+   "source_boxes": [
+    "box_41a1b16e688d466f"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 29,
+   "source_page": 7,
+   "slice_index": 3,
+   "id": "text_7096fef6d10440ec",
+   "source": "......!",
+   "translation": "......!",
+   "role": "shout",
+   "container": "spiky",
+   "speaker": "Cheon Yeo-un",
+   "box": [
+    349,
+    1765,
+    550,
+    1868
+   ],
+   "source_boxes": [
+    "box_7096fef6d10440ec"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 30,
+   "source_page": 7,
+   "slice_index": 4,
+   "id": "text_eb4f1f19257c4a2a",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    359,
+    101,
+    754,
+    562
+   ],
+   "source_boxes": [
+    "box_eb4f1f19257c4a2a"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 31,
+   "source_page": 7,
+   "slice_index": 5,
+   "id": "text_226d31e7a23a4e18",
+   "source": "...SUPREME HEAVENLY DEMON?",
+   "translation": "...Chí Tôn Thiên Ma?",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Heobong",
+   "box": [
+    307,
+    1756,
+    606,
+    1847
+   ],
+   "source_boxes": [
+    "box_226d31e7a23a4e18"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 32,
+   "source_page": 8,
+   "slice_index": 0,
+   "id": "text_c4ffe97eea604b18",
+   "source": "ASURASCANS.COM",
+   "translation": "ASURASCANS.COM",
+   "role": "sfx",
+   "container": "free",
+   "speaker": "scanlator credit",
+   "box": [
+    32,
+    325,
+    281,
+    377
+   ],
+   "source_boxes": [
+    "box_c4ffe97eea604b18"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 33,
+   "source_page": 9,
+   "slice_index": 0,
+   "id": "text_6cbe3a2635ad4cb3",
+   "source": "SOB...",
+   "translation": "Hức...",
+   "role": "dialogue",
+   "container": "spiky",
+   "speaker": "Mun Gyu",
+   "box": [
+    149,
+    91,
+    288,
+    153
+   ],
+   "source_boxes": [
+    "box_6cbe3a2635ad4cb3"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 33,
+   "source_page": 9,
+   "slice_index": 0,
+   "id": "text_9188eceebfa94f3d",
+   "source": "SOB...",
+   "translation": "Nấc...",
+   "role": "dialogue",
+   "container": "spiky",
+   "speaker": "Mun Gyu",
+   "box": [
+    621,
+    776,
+    760,
+    837
+   ],
+   "source_boxes": [
+    "box_9188eceebfa94f3d"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 33,
+   "source_page": 9,
+   "slice_index": 0,
+   "id": "text_be0e1d5cb87f4857",
+   "source": "WHAT AM I SUPPOSED TO DO IF YOU SUDDENLY DISAPPEAR WITHOUT A WORD...",
+   "translation": "Chàng bỗng dưng biến mất không một lời,\nthiếp phải làm sao đây...",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Mun Gyu",
+   "box": [
+    79,
+    1261,
+    472,
+    1453
+   ],
+   "source_boxes": [
+    "box_be0e1d5cb87f4857"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 33,
+   "source_page": 9,
+   "slice_index": 0,
+   "id": "text_9d1a12b405854858",
+   "source": "I-I WAS SO WORRIED...",
+   "translation": "Thiếp... thiếp lo cho chàng lắm...",
+   "role": "dialogue",
+   "container": "spiky",
+   "speaker": "Mun Gyu",
+   "box": [
+    487,
+    2246,
+    763,
+    2364
+   ],
+   "source_boxes": [
+    "box_9d1a12b405854858"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 33,
+   "source_page": 9,
+   "slice_index": 0,
+   "id": "text_5cbd099833544732",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    187,
+    1601,
+    408,
+    1834
+   ],
+   "source_boxes": [
+    "box_5cbd099833544732"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 33,
+   "source_page": 9,
+   "slice_index": 0,
+   "id": "text_a3b1a60c01d740e2",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    4,
+    1861,
+    202,
+    2123
+   ],
+   "source_boxes": [
+    "box_a3b1a60c01d740e2"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 35,
+   "source_page": 9,
+   "slice_index": 2,
+   "id": "text_06541603aa054bfc",
+   "source": "I'M BACK.",
+   "translation": "Ta về rồi.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cheon Yeo-un",
+   "box": [
+    209,
+    377,
+    684,
+    530
+   ],
+   "source_boxes": [
+    "box_06541603aa054bfc"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 35,
+   "source_page": 9,
+   "slice_index": 2,
+   "id": "text_55a1a9a73ff94292",
+   "source": "MUN GYU.",
+   "translation": "Mun Gyu.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cheon Yeo-un",
+   "box": [
+    248,
+    2144,
+    646,
+    2275
+   ],
+   "source_boxes": [
+    "box_55a1a9a73ff94292",
+    "box_fe31e6e235e64cf2"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 36,
+   "source_page": 9,
+   "slice_index": 3,
+   "id": "text_04129901ce344c75",
+   "source": "ASURASCANS.COM",
+   "translation": "ASURASCANS.COM",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "scanlator credit",
+   "box": [
+    39,
+    1687,
+    272,
+    1737
+   ],
+   "source_boxes": [
+    "box_04129901ce344c75"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 37,
+   "source_page": 9,
+   "slice_index": 4,
+   "id": "text_fc7a0e6000a9438b",
+   "source": "SUPREME HEAVENLY DEMON!!!",
+   "translation": "CHÍ TÔN THIÊN MA!!!",
+   "role": "shout",
+   "container": "spiky",
+   "speaker": "Heobong",
+   "box": [
+    237,
+    429,
+    678,
+    534
+   ],
+   "source_boxes": [
+    "box_fc7a0e6000a9438b"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 37,
+   "source_page": 9,
+   "slice_index": 4,
+   "id": "text_e6cef39957804c03",
+   "source": "WE'RE SO GLAD YOU'RE SAFE!!",
+   "translation": "May quá, người bình an vô sự!!",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "người đàn ông râu quai nón",
+   "box": [
+    484,
+    1815,
+    745,
+    1969
+   ],
+   "source_boxes": [
+    "box_e6cef39957804c03"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 37,
+   "source_page": 9,
+   "slice_index": 4,
+   "id": "text_d29bb02e4155433b",
+   "source": "WHERE ON EARTH HAVE YOU BEEN FOR THE PAST THREE DAYS...",
+   "translation": "Ba ngày qua rốt cuộc người đã đi đâu...",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "người đàn ông râu quai nón",
+   "box": [
+    343,
+    2696,
+    673,
+    2918
+   ],
+   "source_boxes": [
+    "box_d29bb02e4155433b"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 37,
+   "source_page": 9,
+   "slice_index": 4,
+   "id": "text_0bc0d20f1c9d41a3",
+   "source": "HUFF",
+   "translation": "HUFF",
+   "role": "sfx",
+   "container": "free",
+   "speaker": "Cheon Yeo-un",
+   "box": [
+    573,
+    2038,
+    823,
+    2258
+   ],
+   "source_boxes": [
+    "box_0bc0d20f1c9d41a3"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 37,
+   "source_page": 9,
+   "slice_index": 4,
+   "id": "text_dee0b1fefa1e4082",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    170,
+    2567,
+    208,
+    2604
+   ],
+   "source_boxes": [
+    "box_dee0b1fefa1e4082"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 38,
+   "source_page": 9,
+   "slice_index": 5,
+   "id": "text_0b4a391691074a8d",
+   "source": "...I SEE, ONLY THREE DAYS HAVE PASSED HERE.",
+   "translation": "...Thì ra, nơi này mới trôi qua ba ngày.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cheon Yeo-un",
+   "box": [
+    98,
+    264,
+    487,
+    435
+   ],
+   "source_boxes": [
+    "box_0b4a391691074a8d"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 38,
+   "source_page": 9,
+   "slice_index": 5,
+   "id": "text_661751d6bf49479c",
+   "source": "PARDON?",
+   "translation": "Ơ? Gì cơ?",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Mun Gyu",
+   "box": [
+    209,
+    1101,
+    407,
+    1160
+   ],
+   "source_boxes": [
+    "box_661751d6bf49479c"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 39,
+   "source_page": 9,
+   "slice_index": 6,
+   "id": "text_4c7a59aaa49247f7",
+   "source": "...I'LL TELL YOU ONCE WE GET BACK.",
+   "translation": "...Về tới nơi, ta sẽ kể nàng nghe.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cheon Yeo-un",
+   "box": [
+    100,
+    315,
+    457,
+    462
+   ],
+   "source_boxes": [
+    "box_4c7a59aaa49247f7"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 39,
+   "source_page": 9,
+   "slice_index": 6,
+   "id": "text_67ef8373d5ea474c",
+   "source": "IT'S A VERY LONG STORY.",
+   "translation": "Chuyện dài lắm.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cheon Yeo-un",
+   "box": [
+    90,
+    1346,
+    368,
+    1534
+   ],
+   "source_boxes": [
+    "box_67ef8373d5ea474c"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 39,
+   "source_page": 9,
+   "slice_index": 6,
+   "id": "text_af65b1ecc4654dcc",
+   "source": "...OKAY!",
+   "translation": "...Dạ!",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Mun Gyu",
+   "box": [
+    110,
+    1985,
+    334,
+    2056
+   ],
+   "source_boxes": [
+    "box_af65b1ecc4654dcc"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 40,
+   "source_page": 10,
+   "slice_index": 0,
+   "id": "text_d660d343d42e46c7",
+   "source": "I'LL BE LOOKING FORWARD TO IT.",
+   "translation": "Ta sẽ mong chờ đấy.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cheon Yeo-un",
+   "box": [
+    442,
+    483,
+    843,
+    672
+   ],
+   "source_boxes": [
+    "box_d660d343d42e46c7"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 40,
+   "source_page": 10,
+   "slice_index": 0,
+   "id": "text_115fb1d808ac4cf5",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    120,
+    1634,
+    328,
+    1812
+   ],
+   "source_boxes": [
+    "box_115fb1d808ac4cf5"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 40,
+   "source_page": 10,
+   "slice_index": 0,
+   "id": "text_77c16d85b259432d",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    624,
+    52,
+    840,
+    275
+   ],
+   "source_boxes": [
+    "box_77c16d85b259432d"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 41,
+   "source_page": 11,
+   "slice_index": 0,
+   "id": "text_8ce3f47ff73c4b73",
+   "source": "HOLD ON...",
+   "translation": "Khoan đã...",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cheon Yeo-un",
+   "box": [
+    557,
+    128,
+    794,
+    187
+   ],
+   "source_boxes": [
+    "box_8ce3f47ff73c4b73"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 41,
+   "source_page": 11,
+   "slice_index": 0,
+   "id": "text_6a9ddf345a40481d",
+   "source": "S-SUPREME HEAVENLY DEMON...?",
+   "translation": "Chí... Chí Tôn Thiên Ma...?",
+   "role": "dialogue",
+   "container": "spiky",
+   "speaker": "Heobong",
+   "box": [
+    225,
+    1644,
+    556,
+    1732
+   ],
+   "source_boxes": [
+    "box_6a9ddf345a40481d"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 41,
+   "source_page": 11,
+   "slice_index": 0,
+   "id": "text_0ac52d21f91c43d8",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    596,
+    2010,
+    730,
+    2091
+   ],
+   "source_boxes": [
+    "box_0ac52d21f91c43d8"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 41,
+   "source_page": 11,
+   "slice_index": 0,
+   "id": "text_66c27ee0a6694780",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    219,
+    678,
+    562,
+    932
+   ],
+   "source_boxes": [
+    "box_66c27ee0a6694780"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 41,
+   "source_page": 11,
+   "slice_index": 0,
+   "id": "text_8f1e303f1af04411",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    203,
+    1887,
+    342,
+    2009
+   ],
+   "source_boxes": [
+    "box_8f1e303f1af04411"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 42,
+   "source_page": 11,
+   "slice_index": 1,
+   "id": "text_d374d5f9c8d241f3",
+   "source": "EVERYONE IS WATCHING...",
+   "translation": "Mọi người đều đang nhìn...",
+   "role": "thought",
+   "container": "bubble",
+   "speaker": "Mun Gyu",
+   "box": [
+    441,
+    272,
+    735,
+    385
+   ],
+   "source_boxes": [
+    "box_d374d5f9c8d241f3"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 42,
+   "source_page": 11,
+   "slice_index": 1,
+   "id": "text_3115f7c9d9314558",
+   "source": "Ahem..",
+   "translation": "Khụ.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cheon Yeo-un",
+   "box": [
+    527,
+    588,
+    702,
+    710
+   ],
+   "source_boxes": [
+    "box_3115f7c9d9314558"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 42,
+   "source_page": 11,
+   "slice_index": 1,
+   "id": "text_89ece9191cb24875",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    207,
+    1337,
+    230,
+    1357
+   ],
+   "source_boxes": [
+    "box_89ece9191cb24875"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 43,
+   "source_page": 11,
+   "slice_index": 2,
+   "id": "text_7c0c6ffac8e8433b",
+   "source": "NO ONE KNEW...",
+   "translation": "Không ai biết...",
+   "role": "narration",
+   "container": "box",
+   "speaker": "narration",
+   "box": [
+    79,
+    356,
+    395,
+    434
+   ],
+   "source_boxes": [
+    "box_7c0c6ffac8e8433b"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 43,
+   "source_page": 11,
+   "slice_index": 2,
+   "id": "text_bfff91ebc5234b10",
+   "source": "THE FACT THAT THOSE THREE DAYS CHEON YEO-UN WALKED THROUGH CONTAINED A COMPLETELY DIFFERENT SPAN OF YEARS FROM EVERYONE ELSE.",
+   "translation": "Rằng ba ngày Cheon Yeo-un bước qua\nlại chứa đựng một khoảng năm tháng\nhoàn toàn khác biệt so với mọi người.",
+   "role": "narration",
+   "container": "box",
+   "speaker": "narration",
+   "box": [
+    290,
+    870,
+    835,
+    1207
+   ],
+   "source_boxes": [
+    "box_bfff91ebc5234b10"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 43,
+   "source_page": 11,
+   "slice_index": 2,
+   "id": "text_f33d800c18fc401b",
+   "source": "MOREOVER...",
+   "translation": "Hơn nữa...",
+   "role": "narration",
+   "container": "box",
+   "speaker": "narration",
+   "box": [
+    550,
+    2921,
+    795,
+    3029
+   ],
+   "source_boxes": [
+    "box_f33d800c18fc401b"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 43,
+   "source_page": 11,
+   "slice_index": 2,
+   "id": "text_95e5933256104fd2",
+   "source": "ASURASCANS.COM",
+   "translation": "ASURASCANS.COM",
+   "role": "sfx",
+   "container": "bubble",
+   "speaker": "scanlator credit",
+   "box": [
+    618,
+    3396,
+    900,
+    3462
+   ],
+   "source_boxes": [
+    "box_95e5933256104fd2"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 43,
+   "source_page": 11,
+   "slice_index": 2,
+   "id": "text_8e0586018cfa4dbf",
+   "source": "THAT THE STORY OF CHEON YEO-UN, WHO RETURNED TO HIS WORLD AFTER EXPERIENCING THAT LONG PERIOD OF TIME, HAS NOT ENDED YET.",
+   "translation": "Rằng câu chuyện của Cheon Yeo-un,\nngười đã trở về thế giới của mình\nsau khi trải qua khoảng thời gian dài đằng đẵng ấy,\nvẫn chưa kết thúc.",
+   "role": "narration",
+   "container": "box",
+   "speaker": "narration",
+   "box": [
+    142,
+    3589,
+    759,
+    3859
+   ],
+   "source_boxes": [
+    "box_8e0586018cfa4dbf"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 44,
+   "source_page": 11,
+   "slice_index": 3,
+   "id": "text_4726a21cff584562",
+   "source": "The End",
+   "translation": "Kết thúc",
+   "role": "title",
+   "container": "box",
+   "speaker": "narration",
+   "box": [
+    377,
+    1151,
+    548,
+    1205
+   ],
+   "source_boxes": [
+    "box_4726a21cff584562"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 44,
+   "source_page": 11,
+   "slice_index": 3,
+   "id": "text_3070367215c246a3",
+   "source": "ART | INDESTRUCTIBLE",
+   "translation": "ART | INDESTRUCTIBLE",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "credit",
+   "box": [
+    111,
+    1048,
+    292,
+    1081
+   ],
+   "source_boxes": [
+    "box_3070367215c246a3"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 44,
+   "source_page": 11,
+   "slice_index": 3,
+   "id": "text_342bc6966e80409e",
+   "source": "ADAPTATION | HYUN JEOLMU",
+   "translation": "ADAPTATION | HYUN JEOLMU",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "credit",
+   "box": [
+    571,
+    1049,
+    791,
+    1081
+   ],
+   "source_boxes": [
+    "box_342bc6966e80409e"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 44,
+   "source_page": 11,
+   "slice_index": 3,
+   "id": "text_fc060b3ccc8c4792",
+   "source": "ORIGINAL | HANJOONG WOLYA",
+   "translation": "ORIGINAL | HANJOONG WOLYA",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "credit",
+   "box": [
+    307,
+    1049,
+    552,
+    1083
+   ],
+   "source_boxes": [
+    "box_fc060b3ccc8c4792"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 45,
+   "source_page": 11,
+   "slice_index": 4,
+   "id": "text_7f88f4d5748a4469",
+   "source": "HELLO, READERS! I AM HARDENED PHYSIQUE, IN CHARGE OF THE ART.",
+   "translation": "Xin chào các độc giả!\nTôi là Hardened Physique, phụ trách phần vẽ.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Hardened Physique",
+   "box": [
+    239,
+    516,
+    661,
+    773
+   ],
+   "source_boxes": [
+    "box_7f88f4d5748a4469"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 45,
+   "source_page": 11,
+   "slice_index": 4,
+   "id": "text_006b411ef3164ca7",
+   "source": "I'M GREETING YOU FOR THE FIRST TIME ON THE OCCASION OF THE CONCLUSION OF NANO MACHINE.",
+   "translation": "Nhân dịp Nano Machine kết thúc,\ntôi xin gửi lời chào tới các bạn lần đầu.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Hardened Physique",
+   "box": [
+    227,
+    1743,
+    673,
+    1955
+   ],
+   "source_boxes": [
+    "box_006b411ef3164ca7"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 45,
+   "source_page": 11,
+   "slice_index": 4,
+   "id": "text_e648e732bfa4431a",
+   "source": "I borrowed the body of Heobong for a moment.",
+   "translation": "Tôi mượn tạm thân xác của Heobong một lát.",
+   "role": "dialogue",
+   "container": "free",
+   "speaker": "Hardened Physique",
+   "box": [
+    172,
+    841,
+    870,
+    1529
+   ],
+   "source_boxes": [
+    "box_e648e732bfa4431a"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 46,
+   "source_page": 11,
+   "slice_index": 5,
+   "id": "text_603c91375e7f4957",
+   "source": "WITH 338 CHAPTERS INCLUDING THE EPILOGUE, THE JOURNEY THAT STARTED BACK IN 2020 HAS COME TO A CLOSE AFTER SIX LONG YEARS.",
+   "translation": "Với 338 chương tính cả ngoại truyện, hành trình bắt đầu từ năm 2020 đã khép lại sau sáu năm dài đằng đẵng.",
+   "role": "narration",
+   "container": "bubble",
+   "speaker": "narration",
+   "box": [
+    217,
+    274,
+    757,
+    552
+   ],
+   "source_boxes": [
+    "box_603c91375e7f4957"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 46,
+   "source_page": 11,
+   "slice_index": 5,
+   "id": "text_9d969030c83c474b",
+   "source": "SIX YEARS FELT VERY SHORT WHILE WORKING!",
+   "translation": "Sáu năm ấy, lúc làm việc thấy ngắn lắm!",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "tác giả",
+   "box": [
+    116,
+    1712,
+    567,
+    1891
+   ],
+   "source_boxes": [
+    "box_9d969030c83c474b"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 46,
+   "source_page": 11,
+   "slice_index": 5,
+   "id": "text_cbb894b7acb143f2",
+   "source": "BUT LOOKING BACK, THE WORK FOLDERS WERE COMPLETELY FULL.",
+   "translation": "Nhưng nhìn lại, thư mục công việc đã đầy ắp.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "tác giả",
+   "box": [
+    235,
+    2725,
+    684,
+    2858
+   ],
+   "source_boxes": [
+    "box_cbb894b7acb143f2"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 46,
+   "source_page": 11,
+   "slice_index": 5,
+   "id": "text_bb4ce0336fc84e14",
+   "source": "Six years already...? Ah, my back...",
+   "translation": "Sáu năm rồi à...?\nÔi, lưng mình...",
+   "role": "dialogue",
+   "container": "free",
+   "speaker": "tác giả",
+   "box": [
+    28,
+    628,
+    655,
+    1236
+   ],
+   "source_boxes": [
+    "box_bb4ce0336fc84e14"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 46,
+   "source_page": 11,
+   "slice_index": 5,
+   "id": "text_c2a6c18351174063",
+   "source": "001. Prologue",
+   "translation": "001. Mở Đầu",
+   "role": "title",
+   "container": "box",
+   "speaker": "narration",
+   "box": [
+    658,
+    690,
+    865,
+    771
+   ],
+   "source_boxes": [
+    "box_c2a6c18351174063"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 47,
+   "source_page": 12,
+   "slice_index": 0,
+   "id": "text_a2324779957b4d8a",
+   "source": "Team Hardened Physique",
+   "translation": "Ê-kíp Hardened Physique",
+   "role": "title",
+   "container": "bubble",
+   "speaker": "Hardened Physique",
+   "box": [
+    305,
+    1394,
+    594,
+    1515
+   ],
+   "source_boxes": [
+    "box_a2324779957b4d8a"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 47,
+   "source_page": 12,
+   "slice_index": 0,
+   "id": "text_63d24e6c3f4e4661",
+   "source": "STARTING FROM THE DESIGN SHEETS CONTAINING HIS CHILDHOOD APPEARANCE",
+   "translation": "Bắt đầu từ những bản thiết kế\nngoại hình hồi nhỏ của cậu ấy",
+   "role": "narration",
+   "container": "bubble",
+   "speaker": "Hardened Physique",
+   "box": [
+    277,
+    2478,
+    612,
+    2693
+   ],
+   "source_boxes": [
+    "box_63d24e6c3f4e4661"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 47,
+   "source_page": 12,
+   "slice_index": 0,
+   "id": "text_1db6e5ddcb224771",
+   "source": "OVER THE COURSE OF 338 CHAPTERS, A LOT OF MATERIALS SUCH AS CHARACTER DESIGNS AND CLOTHING SHEETS HAVE ACCUMULATED BESIDES THE MANUSCRIPTS.",
+   "translation": "Qua 338 chương, ngoài bản thảo còn tích lại\nbao nhiêu tư liệu: thiết kế nhân vật, bảng trang phục.",
+   "role": "narration",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    53,
+    2017,
+    829,
+    2355
+   ],
+   "source_boxes": [
+    "box_1db6e5ddcb224771"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 47,
+   "source_page": 12,
+   "slice_index": 0,
+   "id": "text_b7923f0448704b0b",
+   "source": "AT THE NEWS OF THE FINALE, I REMINISCED ABOUT PAST MEMORIES WITH THE TEAM MEMBERS WHO RAN WITH ME.",
+   "translation": "Nghe tin kết thúc, mình bồi hồi nhớ lại\nnhững kỷ niệm xưa cùng những người đồng đội\nđã sát cánh bên mình.",
+   "role": "narration",
+   "container": "bubble",
+   "speaker": "Hardened Physique",
+   "box": [
+    94,
+    24,
+    635,
+    256
+   ],
+   "source_boxes": [
+    "box_b7923f0448704b0b"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 47,
+   "source_page": 12,
+   "slice_index": 0,
+   "id": "text_7e97ee9f22ea4036",
+   "source": "Mun gyu's face should've been a bit prettier...",
+   "translation": "Mặt Mun Gyu lẽ ra phải xinh hơn một chút...",
+   "role": "thought",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    195,
+    548,
+    564,
+    710
+   ],
+   "source_boxes": [
+    "box_7e97ee9f22ea4036"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 47,
+   "source_page": 12,
+   "slice_index": 0,
+   "id": "text_60d2f5035233457e",
+   "source": "Wow, looking at it like this, he really was young.",
+   "translation": "Oa, nhìn thế này mới thấy hồi đó cậu ấy trẻ thật.",
+   "role": "dialogue",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    6,
+    2628,
+    484,
+    2875
+   ],
+   "source_boxes": [
+    "box_60d2f5035233457e"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 47,
+   "source_page": 12,
+   "slice_index": 0,
+   "id": "text_a694c16eb5704c74",
+   "source": "I almost ascended to heaven (died from exhaustion) while working on the dragon back then.",
+   "translation": "Hồi đó vẽ con rồng, mình suýt lên trời (chết vì kiệt sức).",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Hardened Physique",
+   "box": [
+    0,
+    736,
+    269,
+    1045
+   ],
+   "source_boxes": [
+    "box_a694c16eb5704c74",
+    "box_b29575a7e05344bc"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 47,
+   "source_page": 12,
+   "slice_index": 0,
+   "id": "text_811e56c3a56d4437",
+   "source": "EDITING / Isn't it Mun gyu vs. Heobong?",
+   "translation": "DỰNG TRUYỆN / Không phải Mun Gyu đấu Heobong à?",
+   "role": "dialogue",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    648,
+    1161,
+    900,
+    1369
+   ],
+   "source_boxes": [
+    "box_811e56c3a56d4437"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 47,
+   "source_page": 12,
+   "slice_index": 0,
+   "id": "text_509731ee73534a99",
+   "source": "Yeo-un really has grown a ton, hasn't he...",
+   "translation": "Yeo-un giờ lớn hẳn rồi nhỉ...",
+   "role": "dialogue",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    14,
+    1259,
+    212,
+    1392
+   ],
+   "source_boxes": [
+    "box_509731ee73534a99"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 47,
+   "source_page": 12,
+   "slice_index": 0,
+   "id": "text_5f71b06798b3461d",
+   "source": "Mun gyu vs. Yeogun?",
+   "translation": "Mun Gyu đấu Yeogun?",
+   "role": "dialogue",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    752,
+    887,
+    891,
+    979
+   ],
+   "source_boxes": [
+    "box_5f71b06798b3461d"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 47,
+   "source_page": 12,
+   "slice_index": 0,
+   "id": "text_545510d960b34a99",
+   "source": "BACKGROUNDS",
+   "translation": "BỐI CẢNH",
+   "role": "title",
+   "container": "free",
+   "speaker": "Hardened Physique",
+   "box": [
+    649,
+    997,
+    770,
+    1037
+   ],
+   "source_boxes": [
+    "box_545510d960b34a99"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 47,
+   "source_page": 12,
+   "slice_index": 0,
+   "id": "text_bb05f09ddc95412f",
+   "source": "3D DESIGN",
+   "translation": "THIẾT KẾ 3D",
+   "role": "title",
+   "container": "free",
+   "speaker": "Hardened Physique",
+   "box": [
+    664,
+    729,
+    793,
+    821
+   ],
+   "source_boxes": [
+    "box_bb05f09ddc95412f"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 47,
+   "source_page": 12,
+   "slice_index": 0,
+   "id": "text_a93258fd0bea49bc",
+   "source": "STORYBOARD",
+   "translation": "PHÂN CẢNH",
+   "role": "title",
+   "container": "free",
+   "speaker": "Hardened Physique",
+   "box": [
+    97,
+    1158,
+    256,
+    1250
+   ],
+   "source_boxes": [
+    "box_a93258fd0bea49bc"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 47,
+   "source_page": 12,
+   "slice_index": 0,
+   "id": "text_b29575a7e05344bc",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    85,
+    917,
+    235,
+    1045
+   ],
+   "source_boxes": [
+    "box_b29575a7e05344bc"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 47,
+   "source_page": 12,
+   "slice_index": 0,
+   "id": "text_2ede58aa749147e7",
+   "source": "STARTING FROM THE DESIGN SHEETS CONTAINING HIS CHILDHOOD APPEARANCE",
+   "translation": "Bắt đầu từ những bản thiết kế ngoại hình hồi nhỏ của cậu ấy",
+   "role": "narration",
+   "container": "bubble",
+   "speaker": "Hardened Physique",
+   "box": [
+    187,
+    2143,
+    692,
+    2641
+   ],
+   "source_boxes": [
+    "box_2ede58aa749147e7"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 47,
+   "source_page": 12,
+   "slice_index": 0,
+   "id": "text_a6e027511c5246c5",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    10,
+    3129,
+    217,
+    3423
+   ],
+   "source_boxes": [
+    "box_a6e027511c5246c5"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 48,
+   "source_page": 13,
+   "slice_index": 0,
+   "id": "text_33c4a90e6c334d4d",
+   "source": "TO HIS VARIOUS APPEARANCES LEADING UP TO HIM BECOMING THE SUPREME HEAVENLY DEMON NOW,",
+   "translation": "cho tới những diện mạo khác nhau của cậu ấy trước khi trở thành Chí Tôn Thiên Ma như hiện tại,",
+   "role": "narration",
+   "container": "bubble",
+   "speaker": "narration",
+   "box": [
+    100,
+    175,
+    494,
+    371
+   ],
+   "source_boxes": [
+    "box_33c4a90e6c334d4d"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 48,
+   "source_page": 13,
+   "slice_index": 0,
+   "id": "text_3396ccb1c4b14b00",
+   "source": "AND EVEN THE CLOTHES WORN BY MAIN AND SUPPORTING CHARACTERS THROUGH VARIOUS EPISODES.",
+   "translation": "và cả trang phục mà nhân vật chính lẫn nhân vật phụ mặc qua các tập khác nhau.",
+   "role": "narration",
+   "container": "bubble",
+   "speaker": "narration",
+   "box": [
+    347,
+    1524,
+    815,
+    1718
+   ],
+   "source_boxes": [
+    "box_3396ccb1c4b14b00"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 48,
+   "source_page": 13,
+   "slice_index": 0,
+   "id": "text_e0f4b02fce7c43af",
+   "source": "If you include the design sheets for other sects, main and supporting characters, and future people like the T.P., there are over 200 more pages.",
+   "translation": "Nếu tính cả bản thiết kế cho các môn phái khác, nhân vật chính lẫn phụ, cùng những nhân vật tương lai như T.P., thì còn hơn 200 trang nữa.",
+   "role": "narration",
+   "container": "bubble",
+   "speaker": "Hardened Physique",
+   "box": [
+    149,
+    3134,
+    685,
+    3387
+   ],
+   "source_boxes": [
+    "box_e0f4b02fce7c43af"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 48,
+   "source_page": 13,
+   "slice_index": 0,
+   "id": "text_6fe3cc9a6cb64e1b",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    433,
+    1885,
+    468,
+    2043
+   ],
+   "source_boxes": [
+    "box_6fe3cc9a6cb64e1b"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 48,
+   "source_page": 13,
+   "slice_index": 0,
+   "id": "text_bdafbc206ef5410e",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    58,
+    1224,
+    118,
+    1374
+   ],
+   "source_boxes": [
+    "box_bdafbc206ef5410e"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 49,
+   "source_page": 13,
+   "slice_index": 1,
+   "id": "text_d5905c90c66344fa",
+   "source": "NOT JUST CLOTHING, BUT ALSO THE LOCATIONS OF THE DEMONIC CULT WHERE CHARACTERS ARE ACTIVE, AND THE PLACES USED BY THE TIME PATROL,",
+   "translation": "Không chỉ trang phục, mà cả địa điểm của Ma Giáo nơi các nhân vật hoạt động, cùng những nơi Đội Tuần Tra Thời Gian sử dụng,",
+   "role": "narration",
+   "container": "bubble",
+   "speaker": "Hardened Physique",
+   "box": [
+    89,
+    207,
+    636,
+    485
+   ],
+   "source_boxes": [
+    "box_d5905c90c66344fa"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 49,
+   "source_page": 13,
+   "slice_index": 1,
+   "id": "text_3f4e9b4b657641b2",
+   "source": "TO BE MORE SPECIFIC, WE EVEN PRODUCED THE PROPS AND WEAPONS OURSELVES.",
+   "translation": "Nói cụ thể hơn, cả đạo cụ lẫn vũ khí bọn tôi đều tự tay làm.",
+   "role": "narration",
+   "container": "bubble",
+   "speaker": "Hardened Physique",
+   "box": [
+    348,
+    551,
+    828,
+    791
+   ],
+   "source_boxes": [
+    "box_3f4e9b4b657641b2"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 49,
+   "source_page": 13,
+   "slice_index": 1,
+   "id": "text_fc766cd3e3f140ae",
+   "source": "TIME PACK",
+   "translation": "Túi Thời Gian",
+   "role": "free_text",
+   "container": "free",
+   "speaker": "Hardened Physique",
+   "box": [
+    636,
+    1201,
+    750,
+    1241
+   ],
+   "source_boxes": [
+    "box_fc766cd3e3f140ae"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 49,
+   "source_page": 13,
+   "slice_index": 1,
+   "id": "text_1edf43c86dc9456f",
+   "source": "TIME PATROL EMBLEM",
+   "translation": "Huy Hiệu T.P.",
+   "role": "free_text",
+   "container": "free",
+   "speaker": "Hardened Physique",
+   "box": [
+    348,
+    2717,
+    484,
+    2751
+   ],
+   "source_boxes": [
+    "box_1edf43c86dc9456f"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 49,
+   "source_page": 13,
+   "slice_index": 1,
+   "id": "text_cc019809b3bb4317",
+   "source": "HEAVENLY DEMON SWORD SKP BRACELET VERSION",
+   "translation": "Vòng Tay Thiên Ma Kiếm - Bản SKP",
+   "role": "free_text",
+   "container": "free",
+   "speaker": "Hardened Physique",
+   "box": [
+    13,
+    1133,
+    504,
+    1242
+   ],
+   "source_boxes": [
+    "box_cc019809b3bb4317"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 49,
+   "source_page": 13,
+   "slice_index": 1,
+   "id": "text_670953236495432e",
+   "source": "",
+   "translation": "Găng tay",
+   "role": "free_text",
+   "container": "free",
+   "speaker": "Hardened Physique",
+   "box": [
+    404,
+    1565,
+    527,
+    1659
+   ],
+   "source_boxes": [
+    "box_670953236495432e"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 49,
+   "source_page": 13,
+   "slice_index": 1,
+   "id": "text_3669eb8f78cb4f64",
+   "source": "",
+   "translation": "Bông tai",
+   "role": "free_text",
+   "container": "free",
+   "speaker": "Hardened Physique",
+   "box": [
+    398,
+    1492,
+    460,
+    1532
+   ],
+   "source_boxes": [
+    "box_3669eb8f78cb4f64"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 50,
+   "source_page": 13,
+   "slice_index": 2,
+   "id": "text_0c407ff502e14c99",
+   "source": "IN ADDITION! SINCE SOME READERS SEEM TO BE CURIOUS ABOUT THE WORKFLOW, I'LL EXPLAIN IT BRIEFLY.",
+   "translation": "Thêm nữa! Thấy vài độc giả có vẻ tò mò về quy trình làm việc,\ntôi xin giải thích ngắn gọn.",
+   "role": "narration",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    46,
+    1336,
+    815,
+    1655
+   ],
+   "source_boxes": [
+    "box_0c407ff502e14c99"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 50,
+   "source_page": 13,
+   "slice_index": 2,
+   "id": "text_3246529aeaf44056",
+   "source": "Please make our Supreme Heavenly Demon's new outfit the best, showing various sides while being cool, sexy, cute, and putting all the elegance and joy of this world into it anyway, make it special.",
+   "translation": "Xin hãy làm bộ trang phục mới của Chí Tôn Thiên Ma chúng ta thật đỉnh, thể hiện nhiều khía cạnh: vừa ngầu, vừa gợi cảm, vừa dễ thương,\nvà dồn hết vẻ thanh lịch lẫn niềm vui của thế giới này vào đó,\nnhất định phải thật đặc biệt.",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    53,
+    135,
+    880,
+    740
+   ],
+   "source_boxes": [
+    "box_3246529aeaf44056"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 51,
+   "source_page": 13,
+   "slice_index": 3,
+   "id": "text_049e4677ebb84567",
+   "source": "LET'S END THIS ONCE AND FOR ALL, DRAGON TURTLE.",
+   "translation": "Kết thúc mọi chuyện tại đây thôi, Long Quy.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cheon Yeo-un",
+   "box": [
+    299,
+    2015,
+    514,
+    2141
+   ],
+   "source_boxes": [
+    "box_049e4677ebb84567"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 51,
+   "source_page": 13,
+   "slice_index": 3,
+   "id": "text_8d1b5fd27c2146b2",
+   "source": "CHEON YEO-UN",
+   "translation": "Cheon Yeo-un",
+   "role": "title",
+   "container": "box",
+   "speaker": "narration",
+   "box": [
+    532,
+    857,
+    759,
+    1074
+   ],
+   "source_boxes": [
+    "box_8d1b5fd27c2146b2"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 51,
+   "source_page": 13,
+   "slice_index": 3,
+   "id": "text_19d82f6642674dca",
+   "source": "FIRST, IT STARTS WITH WRITER HYEONJEOLMU'S WONDERFUL STORYBOARDS.",
+   "translation": "Đầu tiên, tất cả bắt đầu từ\nstoryboard tuyệt vời của tác giả HYUN JEOLMU.",
+   "role": "narration",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    88,
+    2294,
+    769,
+    2524
+   ],
+   "source_boxes": [
+    "box_19d82f6642674dca"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 52,
+   "source_page": 13,
+   "slice_index": 4,
+   "id": "text_d0d0e38e13b44ec6",
+   "source": "HARDENED PHYSIQUE ART TEAM",
+   "translation": "ĐỘI VẼ HARDENED PHYSIQUE",
+   "role": "title",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    572,
+    1113,
+    857,
+    1150
+   ],
+   "source_boxes": [
+    "box_d0d0e38e13b44ec6"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 52,
+   "source_page": 13,
+   "slice_index": 4,
+   "id": "text_faf607d50d3a436b",
+   "source": "AFTERWARD, LINE WORK IS CARRIED OUT BASED ON THE STORYBOARDS. THIS IS ALSO CALLED THE <ART> PART.",
+   "translation": "Sau đó, dựa trên storyboard mà lên nét.\nCông đoạn này cũng gọi là phần <Art>.",
+   "role": "narration",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    76,
+    429,
+    764,
+    736
+   ],
+   "source_boxes": [
+    "box_faf607d50d3a436b"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 52,
+   "source_page": 13,
+   "slice_index": 4,
+   "id": "text_4b2cd3c5c91a4827",
+   "source": "I TRIED TAKING THE SWORD OUT OF THE PANEL BORDER TO GIVE IT MORE IMPACT.",
+   "translation": "Tôi thử cho thanh kiếm tràn ra ngoài khung tranh để tăng lực.",
+   "role": "narration",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    251,
+    1414,
+    877,
+    1790
+   ],
+   "source_boxes": [
+    "box_4b2cd3c5c91a4827"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 52,
+   "source_page": 13,
+   "slice_index": 4,
+   "id": "text_2d9233a10f1f444e",
+   "source": "ASURASCANS.COM",
+   "translation": "ASURASCANS.COM",
+   "role": "sfx",
+   "container": "free",
+   "speaker": null,
+   "box": [
+    0,
+    4753,
+    285,
+    4821
+   ],
+   "source_boxes": [
+    "box_2d9233a10f1f444e"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 52,
+   "source_page": 13,
+   "slice_index": 4,
+   "id": "text_55fdec9ae7534da8",
+   "source": "[LIVE]",
+   "translation": "[LIVE]",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    758,
+    807,
+    869,
+    874
+   ],
+   "source_boxes": [
+    "box_55fdec9ae7534da8"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 52,
+   "source_page": 13,
+   "slice_index": 4,
+   "id": "text_283a1ee3d42f4046",
+   "source": "...",
+   "translation": "...",
+   "role": "sfx",
+   "container": "free",
+   "speaker": "sfx",
+   "box": [
+    840,
+    4640,
+    899,
+    4687
+   ],
+   "source_boxes": [
+    "box_283a1ee3d42f4046"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 53,
+   "source_page": 14,
+   "slice_index": 0,
+   "id": "text_83c65956de7d4fd3",
+   "source": "AT THIS TIME, WE ALSO SET THE DIRECTION OF LIGHT AND SHADOW IN ADVANCE.",
+   "translation": "Giờ chúng tôi cũng định hướng sáng tối.",
+   "role": "narration",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    31,
+    365,
+    738,
+    627
+   ],
+   "source_boxes": [
+    "box_83c65956de7d4fd3"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 54,
+   "source_page": 15,
+   "slice_index": 0,
+   "id": "text_7ef827afd59743bc",
+   "source": "FROM THIS STAGE, IT REALLY STARTS TO FEEL LIKE A WEBTOON, RIGHT?",
+   "translation": "Từ khung này trở đi,\nđúng chất webtoon rồi nhỉ?",
+   "role": "narration",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    76,
+    4826,
+    765,
+    5062
+   ],
+   "source_boxes": [
+    "box_7ef827afd59743bc"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 54,
+   "source_page": 15,
+   "slice_index": 0,
+   "id": "text_f7e412fbc090481a",
+   "source": "12",
+   "translation": "12",
+   "role": "sfx",
+   "container": "free",
+   "speaker": "sfx",
+   "box": [
+    646,
+    1287,
+    692,
+    1330
+   ],
+   "source_boxes": [
+    "box_f7e412fbc090481a"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 54,
+   "source_page": 15,
+   "slice_index": 0,
+   "id": "text_ca2148dfb0884e98",
+   "source": "[LIVE]",
+   "translation": "[LIVE]",
+   "role": "free_text",
+   "container": "free",
+   "speaker": "Hardened Physique",
+   "box": [
+    774,
+    317,
+    874,
+    392
+   ],
+   "source_boxes": [
+    "box_ca2148dfb0884e98"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 54,
+   "source_page": 15,
+   "slice_index": 0,
+   "id": "text_abb9cf48ae8b4541",
+   "source": "One with... the self and the art",
+   "translation": "Hòa làm một... với chính mình và nghệ thuật.",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    540,
+    306,
+    792,
+    445
+   ],
+   "source_boxes": [
+    "box_abb9cf48ae8b4541"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 54,
+   "source_page": 15,
+   "slice_index": 0,
+   "id": "text_d8424abd3b6e47a4",
+   "source": "HARDENED PHYSIQUE COLORING TEAM",
+   "translation": "ĐỘI TÔ MÀU HARDENED PHYSIQUE",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    539,
+    630,
+    878,
+    714
+   ],
+   "source_boxes": [
+    "box_d8424abd3b6e47a4"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 55,
+   "source_page": 15,
+   "slice_index": 1,
+   "id": "text_a2a82fa9c4c44783",
+   "source": "HARDENED PHYSIQUE BACKGROUND TEAM",
+   "translation": "ĐỘI BỐI CẢNH HARDENED PHYSIQUE",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    582,
+    1041,
+    856,
+    1096
+   ],
+   "source_boxes": [
+    "box_a2a82fa9c4c44783"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 55,
+   "source_page": 15,
+   "slice_index": 1,
+   "id": "text_9cb204904db24ce3",
+   "source": "NORMALLY, FOR INDOOR AND OUTDOOR SPACES, AND NATURAL OBJECTS ARE WORKED ON TOGETHER, BUT IN THIS CUT, WE ONLY SET THE OVERALL COLOR TONE TO FOCUS ON THE CHARACTER!",
+   "translation": "Bình thường cảnh trong ngoài,\nvật thể tự nhiên đều vẽ chung.\nCut này chỉ set tông màu,\ntập trung vào nhân vật!",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    50,
+    4885,
+    765,
+    5299
+   ],
+   "source_boxes": [
+    "box_9cb204904db24ce3"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 55,
+   "source_page": 15,
+   "slice_index": 1,
+   "id": "text_6743f1ba71994c69",
+   "source": "IN THE ‹BACKGROUND› PART, APPROPRIATE BACKGROUNDS ARE WORKED ON AND PLACED ACCORDING TO THE TIME OF DAY AND WEATHER.",
+   "translation": "Phần ‹bối cảnh›, chúng tôi vẽ\nvà đặt cảnh nền khớp thời khắc\nlẫn thời tiết.",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    162,
+    272,
+    820,
+    695
+   ],
+   "source_boxes": [
+    "box_6743f1ba71994c69"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 55,
+   "source_page": 15,
+   "slice_index": 1,
+   "id": "text_61c94b3afa6b4ee7",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    647,
+    4073,
+    768,
+    4267
+   ],
+   "source_boxes": [
+    "box_61c94b3afa6b4ee7"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 56,
+   "source_page": 15,
+   "slice_index": 2,
+   "id": "text_be5eaf2d1ef44539",
+   "source": "LET'S END THIS ONCE AND FOR ALL, DRAGON TURTLE.",
+   "translation": "Kết thúc một lần\ncho xong đi, Long Quy.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cheon Yeo-un",
+   "box": [
+    133,
+    1684,
+    749,
+    2008
+   ],
+   "source_boxes": [
+    "box_be5eaf2d1ef44539"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 56,
+   "source_page": 15,
+   "slice_index": 2,
+   "id": "text_b746f374238f44e4",
+   "source": "FINALLY, AFTER FINAL TOUCHES SUCH AS LIGHT AND EFFECTS IN THE ‹POST-PROCESSING› PART, ADDING ‹LETTERING› COMPLETES IT!",
+   "translation": "Cuối cùng, sau khi chỉnh sáng và hiệu ứng ở phần ‹hậu kỳ›,\nthêm ‹lettering› là hoàn thiện!",
+   "role": "narration",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    67,
+    199,
+    793,
+    477
+   ],
+   "source_boxes": [
+    "box_b746f374238f44e4"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 56,
+   "source_page": 15,
+   "slice_index": 2,
+   "id": "text_ca05575b9a5a4761",
+   "source": "HARDENED PHYSIQUE POST-PROCESSING & PD TEAM",
+   "translation": "ĐỘI HẬU KỲ & PD HARDENED PHYSIQUE",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "Hardened Physique",
+   "box": [
+    589,
+    774,
+    842,
+    898
+   ],
+   "source_boxes": [
+    "box_ca05575b9a5a4761"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 56,
+   "source_page": 15,
+   "slice_index": 2,
+   "id": "text_9f0550bcc0214c97",
+   "source": "ASURASCANS.COM",
+   "translation": "ASURASCANS.COM",
+   "role": "sfx",
+   "container": "free",
+   "speaker": "scanlator",
+   "box": [
+    35,
+    4512,
+    280,
+    4564
+   ],
+   "source_boxes": [
+    "box_9f0550bcc0214c97"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 56,
+   "source_page": 15,
+   "slice_index": 2,
+   "id": "text_8fcf420016cc4692",
+   "source": "[LIVE]",
+   "translation": "[LIVE]",
+   "role": "free_text",
+   "container": "free",
+   "speaker": "Hardened Physique",
+   "box": [
+    759,
+    548,
+    862,
+    598
+   ],
+   "source_boxes": [
+    "box_8fcf420016cc4692"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_8c605cfba54c46c5",
+   "source": "[Lv.2 STORYBOARD]",
+   "translation": "[Lv.2 PHÂN CẢNH]",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "studio label",
+   "box": [
+    391,
+    755,
+    537,
+    806
+   ],
+   "source_boxes": [
+    "box_8c605cfba54c46c5"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_7895ea453ddc4226",
+   "source": "[Lv.7 3D TEAM]",
+   "translation": "[Lv.7 ĐỘI 3D]",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "studio label",
+   "box": [
+    599,
+    926,
+    751,
+    974
+   ],
+   "source_boxes": [
+    "box_7895ea453ddc4226"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_01f685f8aa0147f8",
+   "source": "DRAW THIS BODY MORE HANDSOMELY.",
+   "translation": "Vẽ thân thể này cho đẹp trai hơn đi.",
+   "role": "dialogue",
+   "container": "bubble",
+   "speaker": "Cheon Yeo-un",
+   "box": [
+    173,
+    1011,
+    415,
+    1144
+   ],
+   "source_boxes": [
+    "box_01f685f8aa0147f8"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_360587a64ffd4150",
+   "source": "[Lv.4 BACKGROUND]",
+   "translation": "[Lv.4 BỐI CẢNH]",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "studio label",
+   "box": [
+    566,
+    1399,
+    712,
+    1435
+   ],
+   "source_boxes": [
+    "box_360587a64ffd4150"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_919325d621414f67",
+   "source": "[Lv.7 ART DIRECTOR]",
+   "translation": "[Lv.7 GIÁM ĐỐC MỸ THUẬT]",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "studio label",
+   "box": [
+    367,
+    1473,
+    563,
+    1520
+   ],
+   "source_boxes": [
+    "box_919325d621414f67"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_f97b2021e0e44742",
+   "source": "AT TIMES LIKE THAT, I FOUND FUN IN WORKING BY DOODLING AS A SMALL ESCAPE.",
+   "translation": "Lúc ấy, tôi thấy vui khi vẽ nguệch ngoạc\nnhư một lối thoát nhỏ.",
+   "role": "narration",
+   "container": "box",
+   "speaker": "narrator",
+   "box": [
+    105,
+    2261,
+    761,
+    2467
+   ],
+   "source_boxes": [
+    "box_f97b2021e0e44742"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_f9befe8e1d404da9",
+   "source": "CREATING ONE MANUSCRIPT EVERY WEEK REQUIRES MORE ENDURANCE THAN YOU MIGHT THINK.",
+   "translation": "Mỗi tuần ra một bản thảo\ncần sức bền hơn bạn tưởng đấy.",
+   "role": "narration",
+   "container": "box",
+   "speaker": "narration",
+   "box": [
+    141,
+    1913,
+    716,
+    2187
+   ],
+   "source_boxes": [
+    "box_f9befe8e1d404da9"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_832293f2a95a4046",
+   "source": "WHEN WE WORK OUR BEST IN OUR RESPECTIVE POSITIONS LIKE THIS, THE MANUSCRIPT THAT READERS SEE EVERY THURSDAY IS BORN.",
+   "translation": "Ai cũng dốc hết sức ở vị trí của mình,\nbản thảo độc giả đọc mỗi thứ Năm mới ra đời.",
+   "role": "narration",
+   "container": "box",
+   "speaker": "narration",
+   "box": [
+    45,
+    372,
+    747,
+    647
+   ],
+   "source_boxes": [
+    "box_832293f2a95a4046"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_1bd43a11e5e94f82",
+   "source": "[Lv.10 CHEON YEO-UN]",
+   "translation": "[Lv.10 CHEON YEO-UN]",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "studio label",
+   "box": [
+    367,
+    990,
+    599,
+    1048
+   ],
+   "source_boxes": [
+    "box_1bd43a11e5e94f82"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_b72e34d6e9c14dce",
+   "source": "[Lv.1 ART3]",
+   "translation": "[Lv.1 HỌA SĨ 3]",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "studio label",
+   "box": [
+    185,
+    701,
+    309,
+    753
+   ],
+   "source_boxes": [
+    "box_b72e34d6e9c14dce"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_c19dece4d7794e40",
+   "source": "[Lv.3 COLORING]",
+   "translation": "[Lv.3 TÔ MÀU]",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "studio label",
+   "box": [
+    356,
+    887,
+    502,
+    927
+   ],
+   "source_boxes": [
+    "box_c19dece4d7794e40"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_5f58b04df93b4c49",
+   "source": "[Lv.3 DESIGN]",
+   "translation": "[Lv.3 THIẾT KẾ]",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "studio label",
+   "box": [
+    597,
+    1033,
+    751,
+    1100
+   ],
+   "source_boxes": [
+    "box_5f58b04df93b4c49"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_3cf8133917264d4c",
+   "source": "[Lv.5 PD]",
+   "translation": "[Lv.5 PD]",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "studio label",
+   "box": [
+    222,
+    1356,
+    326,
+    1403
+   ],
+   "source_boxes": [
+    "box_3cf8133917264d4c"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_267a3a315a9f4ed4",
+   "source": "[Lv.5 POST-PROCESSING]",
+   "translation": "[Lv.5 HẬU KỲ]",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "studio label",
+   "box": [
+    147,
+    940,
+    304,
+    981
+   ],
+   "source_boxes": [
+    "box_267a3a315a9f4ed4"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_8c1cc2279aec43b3",
+   "source": "[Lv.1 ART2]",
+   "translation": "[Lv.1 HỌA SĨ 2]",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "studio label",
+   "box": [
+    251,
+    782,
+    386,
+    833
+   ],
+   "source_boxes": [
+    "box_8c1cc2279aec43b3"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_f2d5a3d585054167",
+   "source": "[LV.2 ART1]",
+   "translation": "[Cấp2 Kỹ1]",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "nhãn trình độ (label)",
+   "box": [
+    532,
+    805,
+    670,
+    872
+   ],
+   "source_boxes": [
+    "box_f2d5a3d585054167"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 57,
+   "source_page": 16,
+   "slice_index": 0,
+   "id": "text_c062855a46574b4b",
+   "source": "[Lv.2 ART1]",
+   "translation": "[Lv.2 HỌA SĨ 1]",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "studio label",
+   "box": [
+    526,
+    798,
+    680,
+    887
+   ],
+   "source_boxes": [
+    "box_c062855a46574b4b"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 58,
+   "source_page": 17,
+   "slice_index": 0,
+   "id": "text_389fb2d04071400d",
+   "source": "I'll be taking the place in the Supreme Heavenly Demon heart ♥",
+   "translation": "Vị trí trong tim Chí Tôn Thiên Ma ♥",
+   "role": "dialogue",
+   "container": "box",
+   "speaker": "cô gái váy ngắn",
+   "box": [
+    5,
+    1048,
+    282,
+    1171
+   ],
+   "source_boxes": [
+    "box_389fb2d04071400d"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 58,
+   "source_page": 17,
+   "slice_index": 0,
+   "id": "text_f8400a00ec464099",
+   "source": "OTHER GUYS WE HAVEN'T REVEALED YET...",
+   "translation": "Kẻ chưa lộ diện...",
+   "role": "narration",
+   "container": "box",
+   "speaker": "narration",
+   "box": [
+    525,
+    1836,
+    856,
+    1927
+   ],
+   "source_boxes": [
+    "box_f8400a00ec464099"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 58,
+   "source_page": 17,
+   "slice_index": 0,
+   "id": "text_f4e86640d28644a6",
+   "source": "ASURA SCANS.COM",
+   "translation": "ASURA SCANS.COM",
+   "role": "sfx",
+   "container": "free",
+   "speaker": null,
+   "box": [
+    574,
+    315,
+    859,
+    378
+   ],
+   "source_boxes": [
+    "box_f4e86640d28644a6"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 58,
+   "source_page": 17,
+   "slice_index": 0,
+   "id": "text_ff806df83a354e14",
+   "source": "Tang tang huhuhu",
+   "translation": "Tang tang huhuhu",
+   "role": "sfx",
+   "container": "free",
+   "speaker": "sfx",
+   "box": [
+    134,
+    1573,
+    332,
+    1617
+   ],
+   "source_boxes": [
+    "box_ff806df83a354e14"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 58,
+   "source_page": 17,
+   "slice_index": 0,
+   "id": "text_8f7e2a5f972943b0",
+   "source": "SHE'S SO CUTE",
+   "translation": "Cưng quá đi!",
+   "role": "free_text",
+   "container": "free",
+   "speaker": "fan comment",
+   "box": [
+    35,
+    536,
+    256,
+    611
+   ],
+   "source_boxes": [
+    "box_8f7e2a5f972943b0"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 58,
+   "source_page": 17,
+   "slice_index": 0,
+   "id": "text_12c0dd858cb048f8",
+   "source": "Your choice of Mun Gyu is...?",
+   "translation": "Lựa chọn Mun Gyu của bạn là...?",
+   "role": "narration",
+   "container": "box",
+   "speaker": "narration",
+   "box": [
+    255,
+    14,
+    518,
+    55
+   ],
+   "source_boxes": [
+    "box_12c0dd858cb048f8"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 58,
+   "source_page": 17,
+   "slice_index": 0,
+   "id": "text_c467b4d3cf5546cd",
+   "source": "Seobmaeng who tries to appeal with beauty when skills are lacking",
+   "translation": "Seobmaeng — kẻ thiếu thực lực, chỉ còn cách dùng nhan sắc để quyến rũ",
+   "role": "narration",
+   "container": "box",
+   "speaker": "narration",
+   "box": [
+    430,
+    401,
+    854,
+    468
+   ],
+   "source_boxes": [
+    "box_c467b4d3cf5546cd"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 58,
+   "source_page": 17,
+   "slice_index": 0,
+   "id": "text_b00e2f1f283b4c94",
+   "source": "EVERYONE IS CLEANING. BUT I DON'T HAVE ANY TOOLS.",
+   "translation": "Mọi người đều dọn dẹp.\nMà tôi chẳng có dụng cụ gì.",
+   "role": "thought",
+   "container": "box",
+   "speaker": "chàng trai trẻ (nội tâm)",
+   "box": [
+    531,
+    1596,
+    744,
+    1651
+   ],
+   "source_boxes": [
+    "box_b00e2f1f283b4c94"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 58,
+   "source_page": 17,
+   "slice_index": 0,
+   "id": "text_14367b9e90af4177",
+   "source": "",
+   "translation": "...",
+   "role": "free_text",
+   "container": "free",
+   "speaker": "nhãn nhân vật",
+   "box": [
+    181,
+    1724,
+    210,
+    1779
+   ],
+   "source_boxes": [
+    "box_14367b9e90af4177"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 58,
+   "source_page": 17,
+   "slice_index": 0,
+   "id": "text_081027f6eb874c72",
+   "source": "",
+   "translation": "...",
+   "role": "free_text",
+   "container": "free",
+   "speaker": "nhãn nhân vật",
+   "box": [
+    174,
+    1688,
+    279,
+    1716
+   ],
+   "source_boxes": [
+    "box_081027f6eb874c72"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 58,
+   "source_page": 17,
+   "slice_index": 0,
+   "id": "text_b75d9a02b61e4bb0",
+   "source": "",
+   "translation": "...",
+   "role": "free_text",
+   "container": "free",
+   "speaker": "nhãn nhân vật",
+   "box": [
+    341,
+    1770,
+    455,
+    1798
+   ],
+   "source_boxes": [
+    "box_b75d9a02b61e4bb0"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 58,
+   "source_page": 17,
+   "slice_index": 0,
+   "id": "text_0a0d9d7c32824165",
+   "source": "",
+   "translation": "...",
+   "role": "free_text",
+   "container": "free",
+   "speaker": "nhãn nhân vật",
+   "box": [
+    237,
+    355,
+    272,
+    372
+   ],
+   "source_boxes": [
+    "box_0a0d9d7c32824165"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 59,
+   "source_page": 17,
+   "slice_index": 1,
+   "id": "text_62a159e32ee14d4d",
+   "source": "IT'S ALSO THANKS TO OUR READERS' AFFECTION AND SUPPORT THAT SIX YEARS COULD FEEL SO SHORT.",
+   "translation": "Cũng nhờ tình cảm và sự ủng hộ của độc giả\nmà sáu năm qua với tôi trôi qua thật ngắn ngủi.",
+   "role": "narration",
+   "container": "bubble",
+   "speaker": "tác giả",
+   "box": [
+    170,
+    693,
+    730,
+    921
+   ],
+   "source_boxes": [
+    "box_62a159e32ee14d4d"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 59,
+   "source_page": 17,
+   "slice_index": 1,
+   "id": "text_8197cfcfc29643f9",
+   "source": "I TAKE THIS OPPORTUNITY TO EXPRESS MY SINCERE GRATITUDE.",
+   "translation": "Nhân đây, tôi xin gửi lời cảm ơn\nchân thành nhất.",
+   "role": "narration",
+   "container": "bubble",
+   "speaker": "tác giả",
+   "box": [
+    251,
+    1694,
+    683,
+    1936
+   ],
+   "source_boxes": [
+    "box_8197cfcfc29643f9"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 59,
+   "source_page": 17,
+   "slice_index": 1,
+   "id": "text_83a8362120ca469c",
+   "source": "OF COURSE, I BELIEVE WE WERE ABLE TO REACH A SUCCESSFUL CONCLUSION BECAUSE WE RECEIVED MORE LOVE THAN WE DESERVED FROM THE READERS FOR A LONG TIME.",
+   "translation": "Dĩ nhiên, chúng tôi kết thúc tốt đẹp\nđược là nhờ độc giả bấy lâu nay\nđã dành cho tình cảm quá lớn lao.",
+   "role": "narration",
+   "container": "box",
+   "speaker": "tác giả",
+   "box": [
+    44,
+    153,
+    794,
+    467
+   ],
+   "source_boxes": [
+    "box_83a8362120ca469c"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 60,
+   "source_page": 17,
+   "slice_index": 2,
+   "id": "text_8993bd3c30c34053",
+   "source": "\"NANO MACHINE\" MAY BE ENDING HERE, BUT YEO-UN'S STORY IS NOT OVER YET.",
+   "translation": "“Nano Machine” có thể dừng tại đây,\nnhưng câu chuyện của Cheon Yeo-un chưa hết.",
+   "role": "narration",
+   "container": "bubble",
+   "speaker": "tác giả",
+   "box": [
+    176,
+    231,
+    710,
+    520
+   ],
+   "source_boxes": [
+    "box_8993bd3c30c34053"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 60,
+   "source_page": 17,
+   "slice_index": 2,
+   "id": "text_50e98c7fbcf64115",
+   "source": "I HOPE YOU LOOK FORWARD TO AND WAIT FOR WHAT HAPPENS TO YEO-UN IN THE FUTURE!",
+   "translation": "Mong các bạn chờ đón những gì sẽ đến với Cheon Yeo-un trong tương lai!",
+   "role": "narration",
+   "container": "bubble",
+   "speaker": "tác giả",
+   "box": [
+    210,
+    1253,
+    688,
+    1503
+   ],
+   "source_boxes": [
+    "box_50e98c7fbcf64115"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 61,
+   "source_page": 17,
+   "slice_index": 3,
+   "id": "text_419a407f2bdc4465",
+   "source": "THEN HARDENED PHYSIQUE ENDS HERE AS WELL, AND WE WILL SEE YOU AGAIN NEXT TIME TO GREET YOU.",
+   "translation": "Vậy là Hardened Physique\ncũng khép lại tại đây.\nHẹn gặp lại các bạn\nvào lần tới!",
+   "role": "narration",
+   "container": "box",
+   "speaker": "tác giả",
+   "box": [
+    138,
+    211,
+    727,
+    466
+   ],
+   "source_boxes": [
+    "box_419a407f2bdc4465"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 61,
+   "source_page": 17,
+   "slice_index": 3,
+   "id": "text_47344ed9e20747d9",
+   "source": "THANK YOU FOR EVERYTHING! SEE YOU!!!",
+   "translation": "Cảm ơn các bạn vì tất cả!\nHẹn gặp lại!!!",
+   "role": "dialogue",
+   "container": "spiky",
+   "speaker": "tác giả",
+   "box": [
+    188,
+    1620,
+    720,
+    1853
+   ],
+   "source_boxes": [
+    "box_47344ed9e20747d9"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 61,
+   "source_page": 17,
+   "slice_index": 3,
+   "id": "text_5129070e83024edb",
+   "source": "NANO MACHINE IS THE BEST ♡",
+   "translation": "Nano Machine là nhất ♡",
+   "role": "free_text",
+   "container": "free",
+   "speaker": "tác giả",
+   "box": [
+    67,
+    667,
+    887,
+    1556
+   ],
+   "source_boxes": [
+    "box_5129070e83024edb"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 62,
+   "source_page": 17,
+   "slice_index": 4,
+   "id": "text_011b207b6f5d48fa",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    73,
+    846,
+    727,
+    1482
+   ],
+   "source_boxes": [
+    "box_011b207b6f5d48fa"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 63,
+   "source_page": 17,
+   "slice_index": 5,
+   "id": "text_112db17c325841f8",
+   "source": "THE SUPREME HEAVENLY DEMON HAS RETURNED!",
+   "translation": "Chí Tôn Thiên Ma đã trở lại!",
+   "role": "shout",
+   "container": "spiky",
+   "speaker": "đám đông",
+   "box": [
+    199,
+    332,
+    751,
+    587
+   ],
+   "source_boxes": [
+    "box_112db17c325841f8"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 65,
+   "source_page": 18,
+   "slice_index": 0,
+   "id": "text_1d0b7d314024491d",
+   "source": "LONG LIVE THE SUPREME HEAVENLY DEMON!",
+   "translation": "Chí Tôn Thiên Ma vạn tuế!",
+   "role": "shout",
+   "container": "spiky",
+   "speaker": "đám đông",
+   "box": [
+    115,
+    2380,
+    473,
+    2504
+   ],
+   "source_boxes": [
+    "box_1d0b7d314024491d"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 66,
+   "source_page": 19,
+   "slice_index": 0,
+   "id": "text_1f5359d7728648f9",
+   "source": "LONG LIVE THE HEAVENLY DEMON DIVINE CULT!!!",
+   "translation": "Thiên Ma Thần Giáo vạn tuế!!!",
+   "role": "shout",
+   "container": "spiky",
+   "speaker": "đám đông",
+   "box": [
+    372,
+    726,
+    771,
+    987
+   ],
+   "source_boxes": [
+    "box_1f5359d7728648f9"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 66,
+   "source_page": 19,
+   "slice_index": 0,
+   "id": "text_1b138006af174044",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    572,
+    297,
+    606,
+    329
+   ],
+   "source_boxes": [
+    "box_1b138006af174044"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 67,
+   "source_page": 19,
+   "slice_index": 1,
+   "id": "text_6a220d14996d483f",
+   "source": "ASURASCANS.COM",
+   "translation": "ASURASCANS.COM",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "scanlator credit",
+   "box": [
+    20,
+    2293,
+    286,
+    2348
+   ],
+   "source_boxes": [
+    "box_6a220d14996d483f"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 68,
+   "source_page": 19,
+   "slice_index": 2,
+   "id": "text_611b98b5ba0f4dd1",
+   "source": "THE STORY THAT IS NOT OVER YET.",
+   "translation": "Câu chuyện\nvẫn chưa kết thúc.",
+   "role": "narration",
+   "container": "box",
+   "speaker": "narration",
+   "box": [
+    143,
+    1509,
+    758,
+    1713
+   ],
+   "source_boxes": [
+    "box_611b98b5ba0f4dd1"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 68,
+   "source_page": 19,
+   "slice_index": 2,
+   "id": "text_ba979e0e05614fae",
+   "source": "",
+   "translation": "",
+   "role": null,
+   "container": null,
+   "speaker": null,
+   "box": [
+    48,
+    413,
+    302,
+    686
+   ],
+   "source_boxes": [
+    "box_ba979e0e05614fae"
+   ],
+   "translation_model": null,
+   "translation_source": null
+  },
+  {
+   "slice": 69,
+   "source_page": 19,
+   "slice_index": 3,
+   "id": "text_1b9b18ae10594431",
+   "source": "WE SINCERELY THANK ALL THE READERS WHO HAVE BEEN WITH <NANO MACHINE>. WE PLAN TO CONTINUE WITH SIDE STORIES NEXT WEEK, SO PLEASE GIVE US YOUR UNCHANGING INTEREST AND SUPPORT.",
+   "translation": "Chân thành cảm ơn độc giả đã đồng hành cùng <Nano Machine>.\nTuần sau ngoại truyện sẽ tiếp tục,\nmong các bạn vẫn ủng hộ và quan tâm.",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "tác giả",
+   "box": [
+    45,
+    161,
+    799,
+    471
+   ],
+   "source_boxes": [
+    "box_1b9b18ae10594431"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 69,
+   "source_page": 19,
+   "slice_index": 3,
+   "id": "text_c9830bfedfde4ce4",
+   "source": "THIS MANHWA CHAPTER ENDS ON NOVEL CHAPTER 340 - \"FINAL CHAPTER (END) - DAY OF FUTURE (REVISED)\"",
+   "translation": "Truyện tranh dừng ở chương 340 tiểu thuyết -\n\"Chương cuối (Hết) - Ngày Tương Lai (sửa lại)\"",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "tác giả",
+   "box": [
+    108,
+    1308,
+    789,
+    1571
+   ],
+   "source_boxes": [
+    "box_c9830bfedfde4ce4"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 69,
+   "source_page": 19,
+   "slice_index": 3,
+   "id": "text_ee6e7ff81cf64758",
+   "source": "CONTINUE READING THE NOVEL AT ASURASCANS.COM/EBOOKS",
+   "translation": "Đọc tiếp tiểu thuyết tại:\nASURASCANS.COM/EBOOKS",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "scanlator credit",
+   "box": [
+    87,
+    1629,
+    814,
+    1783
+   ],
+   "source_boxes": [
+    "box_ee6e7ff81cf64758"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 69,
+   "source_page": 19,
+   "slice_index": 3,
+   "id": "text_62f177160f9348c0",
+   "source": "REDICE STUDIO x 3B2S",
+   "translation": "REDICE STUDIO x 3B2S",
+   "role": "free_text",
+   "container": "box",
+   "speaker": "scanlator credit",
+   "box": [
+    490,
+    1007,
+    892,
+    1125
+   ],
+   "source_boxes": [
+    "box_62f177160f9348c0"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 69,
+   "source_page": 19,
+   "slice_index": 3,
+   "id": "text_63974cbb760d4a80",
+   "source": "for the fastest releases",
+   "translation": "để có bản phát hành nhanh nhất",
+   "role": "free_text",
+   "container": "free",
+   "speaker": "scanlator credit",
+   "box": [
+    198,
+    2290,
+    709,
+    2429
+   ],
+   "source_boxes": [
+    "box_63974cbb760d4a80"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  },
+  {
+   "slice": 69,
+   "source_page": 19,
+   "slice_index": 3,
+   "id": "text_82a78eb34d6e49eb",
+   "source": "Read at ASURASCANS.COM",
+   "translation": "Đọc tại ASURASCANS.COM",
+   "role": "free_text",
+   "container": "free",
+   "speaker": "scanlator credit",
+   "box": [
+    169,
+    2180,
+    704,
+    2429
+   ],
+   "source_boxes": [
+    "box_82a78eb34d6e49eb"
+   ],
+   "translation_model": "deepseek/deepseek-v4.1-flash-1017",
+   "translation_source": "minirouter"
+  }
+ ]
+}

@@ -1,0 +1,727 @@
+{
+ "page_numbering": "1-based",
+ "credit_pages": [
+  1
+ ],
+ "credit_rejected": [],
+ "logo_regions": 2,
+ "scan_errors": [],
+ "repainted_regions": 0,
+ "repaint_pages": [],
+ "qc_flagged": 0,
+ "qc_errors": [
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length",
+  "Bảng ảnh đối chiếu: MiniRouter finish_reason=length"
+ ],
+ "translated": 198,
+ "unreadable": 0,
+ "review_flags": 13,
+ "translate_errors": [
+  "Bảng thuật ngữ lát 45: MiniRouter finish_reason=length",
+  "Lát 57 (thử lại): Vision model returned invalid JSON"
+ ],
+ "render_errors": [],
+ "editorial_blockers": 15,
+ "blocker_samples": [
+  {
+   "kind": "auto_restore_unreviewed",
+   "page": 7,
+   "reason": "automatic raw restoration requires correction or explicit human preservation"
+  },
+  {
+   "kind": "unaccounted_story_candidate",
+   "page": 12,
+   "reason": "detector story candidate has no live object or reviewed disposition"
+  },
+  {
+   "kind": "unresolved_cleanup_review",
+   "page": 12,
+   "reason": "review-only story text requires explicit cleanup disposition"
+  },
+  {
+   "kind": "auto_restore_unreviewed",
+   "page": 24,
+   "reason": "automatic raw restoration requires correction or explicit human preservation"
+  },
+  {
+   "kind": "auto_restore_unreviewed",
+   "page": 42,
+   "reason": "automatic raw restoration requires correction or explicit human preservation"
+  },
+  {
+   "kind": "unresolved_cleanup_review",
+   "page": 46,
+   "reason": "review-only story text requires explicit cleanup disposition"
+  },
+  {
+   "kind": "auto_restore_unreviewed",
+   "page": 47,
+   "reason": "automatic raw restoration requires correction or explicit human preservation"
+  },
+  {
+   "kind": "unresolved_cleanup_review",
+   "page": 47,
+   "reason": "review-only story text requires explicit cleanup disposition"
+  },
+  {
+   "kind": "overlap_drop_unaccounted",
+   "page": 47,
+   "reason": "skipped duplicate is not traceable: dropped duplicate has no surviving keeper that accounts for its content"
+  },
+  {
+   "kind": "auto_restore_unreviewed",
+   "page": 48,
+   "reason": "automatic raw restoration requires correction or explicit human preservation"
+  }
+ ],
+ "source_lang": "auto",
+ "textless_pages": [
+  2,
+  28,
+  34,
+  64
+ ],
+ "textless_rejected": [],
+ "kept_regions": 0,
+ "missed_added": 7,
+ "retried_pages": [
+  5,
+  7,
+  9,
+  12,
+  19,
+  22,
+  24,
+  30,
+  33,
+  37,
+  40,
+  41,
+  42,
+  44,
+  48,
+  47,
+  52,
+  54,
+  55,
+  57,
+  62,
+  66,
+  68,
+  69
+ ],
+ "restored_regions": 8,
+ "sfx_kept": 18,
+ "review_list": [
+  {
+   "page": 5,
+   "id": "text_53ca5ab9506a4a52",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 5,
+   "id": "text_c5f57586f7f84e29",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 9,
+   "id": "text_3d6b0ee205c74c41",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 7,
+   "id": "text_0b729f3f263249a9",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 12,
+   "id": "text_3808b1d35b39494c",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 12,
+   "id": "text_18a9e0bcdbba4a65",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 19,
+   "id": "text_3fdebfa83a674d25",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 22,
+   "id": "text_5889612dd7bf4f0f",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 30,
+   "id": "text_eb4f1f19257c4a2a",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 24,
+   "id": "text_2da3600af5564f85",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 33,
+   "id": "text_5cbd099833544732",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 33,
+   "id": "text_a3b1a60c01d740e2",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 37,
+   "id": "text_dee0b1fefa1e4082",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 40,
+   "id": "text_115fb1d808ac4cf5",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 40,
+   "id": "text_77c16d85b259432d",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 41,
+   "id": "text_66c27ee0a6694780",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 41,
+   "id": "text_8f1e303f1af04411",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 41,
+   "id": "text_0ac52d21f91c43d8",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 42,
+   "id": "text_89ece9191cb24875",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 48,
+   "id": "text_6fe3cc9a6cb64e1b",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 48,
+   "id": "text_bdafbc206ef5410e",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 47,
+   "id": "text_a6e027511c5246c5",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 55,
+   "id": "text_61c94b3afa6b4ee7",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 62,
+   "id": "text_011b207b6f5d48fa",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 68,
+   "id": "text_ba979e0e05614fae",
+   "reason": "Mô hình bỏ trống (SFX/chữ nghệ thuật); đã khôi phục ảnh gốc"
+  },
+  {
+   "page": 66,
+   "id": "text_1b138006af174044",
+   "reason": "AI không dịch được sau khi thử lại; đã giữ ảnh gốc"
+  },
+  {
+   "page": 57,
+   "id": "text_360587a64ffd4150",
+   "reason": "Lời thoại dài hơn phần lòng ô có thể dàn ở cỡ đọc được."
+  },
+  {
+   "page": 58,
+   "id": "text_0a0d9d7c32824165",
+   "reason": "Chưa tìm thấy vị trí chữ có bằng chứng trên ảnh gốc."
+  },
+  {
+   "page": 61,
+   "id": "text_5129070e83024edb",
+   "reason": "Bản dịch dài hơn vùng chữ gốc có thể dàn ở cỡ đọc được."
+  }
+ ],
+ "unboxed_pages": [
+  19,
+  47,
+  54,
+  55
+ ],
+ "repaint_retried": 0,
+ "residue_left": [],
+ "art_kept": 22,
+ "skip_kept": [
+  61
+ ],
+ "skip_unjudged": [],
+ "skip_vetoed": [],
+ "judge": {
+  "available": true,
+  "provider": "api.minirouter.sh",
+  "reason": null,
+  "single_judge_skips": [],
+  "single_judge_candidates": []
+ },
+ "single_judge_skips": [],
+ "polish": {
+  "judged": 0,
+  "flagged": 0,
+  "rewritten": 0,
+  "still_flagged": 0,
+  "gate_dropped": 0,
+  "errors": [],
+  "samples": []
+ },
+ "single_judge_candidates": [],
+ "glossary_text_slices": 64,
+ "glossary_image_slices": 0,
+ "glossary": {
+  "names": [
+   {
+    "source": "Cheon Yeo-un",
+    "target": "Cheon Yeo-un",
+    "note": "main character; the Supreme Heavenly Demon; young man with d"
+   },
+   {
+    "source": "Mun Gyu",
+    "target": "Mun Gyu",
+    "note": "young woman with long black hair; close to Cheon Yeo-un"
+   },
+   {
+    "source": "Heobong",
+    "target": "Heobong",
+    "note": "old man with black headband; loyal follower of the Supreme H"
+   }
+  ],
+  "terms": [
+   {
+    "source": "supreme heavenly demon",
+    "target": "Chí Tôn Thiên Ma"
+   },
+   {
+    "source": "former supreme heavenly demon",
+    "target": "Cựu Chí Tôn Thiên Ma"
+   },
+   {
+    "source": "supreme saber god",
+    "target": "Chí Tôn Đao Thần"
+   },
+   {
+    "source": "great guardian",
+    "target": "Đại Hộ Pháp"
+   },
+   {
+    "source": "six swords troupe",
+    "target": "Lục Kiếm Đoàn"
+   },
+   {
+    "source": "heavenly demon",
+    "target": "Thiên Ma"
+   },
+   {
+    "source": "sword",
+    "target": "kiếm"
+   },
+   {
+    "source": "saber",
+    "target": "đao"
+   },
+   {
+    "source": "energy",
+    "target": "khí tức"
+   },
+   {
+    "source": "temporary barracks",
+    "target": "doanh trại tạm thời"
+   }
+  ],
+  "address": [
+   {
+    "from": "man in dark robes giving orders",
+    "to": "subordinates in dark robes",
+    "self": "ta",
+    "other": "các ngươi"
+   },
+   {
+    "from": "subordinates in dark robes",
+    "to": "man in dark robes giving orders",
+    "self": "thuộc hạ",
+    "other": "đại nhân"
+   },
+   {
+    "from": "bald scarred man",
+    "to": "white-haired person with staff",
+    "self": "lão phu",
+    "other": "Đại Hộ Pháp"
+   },
+   {
+    "from": "white-haired person with staff",
+    "to": "bald scarred man",
+    "self": "lão phu",
+    "other": "Cựu Chí Tôn Thiên Ma"
+   },
+   {
+    "from": "long-haired man in dark robes",
+    "to": "bald man in black coat",
+    "self": "ta",
+    "other": "ngươi"
+   },
+   {
+    "from": "bald man in black coat",
+    "to": "long-haired man in dark robes",
+    "self": "thuộc hạ",
+    "other": "đại nhân"
+   },
+   {
+    "from": "young man with brown hair",
+    "to": "old man with black headband (Heobong)",
+    "self": "tại hạ",
+    "other": "lão tiền bối"
+   },
+   {
+    "from": "old man with black headband (Heobong)",
+    "to": "young man with brown hair",
+    "self": "lão phu",
+    "other": "tiểu tử"
+   },
+   {
+    "from": "young woman with blue flower",
+    "to": "dark-haired young man in green robe",
+    "self": "ta",
+    "other": "ngươi"
+   },
+   {
+    "from": "muscular dark-haired man in robes",
+    "to": "group of companions",
+    "self": "ta",
+    "other": "chư vị"
+   },
+   {
+    "from": "Cheon Yeo-un",
+    "to": "Mun Gyu",
+    "self": "ta",
+    "other": "nàng"
+   },
+   {
+    "from": "Mun Gyu",
+    "to": "Cheon Yeo-un",
+    "self": "thiếp",
+    "other": "chàng"
+   },
+   {
+    "from": "bearded man in dark robes",
+    "to": "Cheon Yeo-un",
+    "self": "thuộc hạ",
+    "other": "Chí Tôn Thiên Ma đại nhân"
+   }
+  ]
+ },
+ "review_sheets": 8,
+ "review_crops": 149,
+ "setting": "murim",
+ "series": {
+  "key": "asurascans-com-nano-machine",
+  "names": 17,
+  "terms": 4,
+  "address": 21,
+  "characters": 28,
+  "chapters": 1
+ },
+ "lines_joined": 1,
+ "overlaps_dropped": 1,
+ "seam_copies": 1,
+ "characters": [
+  {
+   "name": "helmeted character",
+   "note": "listener, wears dark mask/helmet"
+  },
+  {
+   "name": "Nhân vật tóc trắng",
+   "note": "rival, white hair, shocked adversary"
+  },
+  {
+   "name": "kiếm sĩ tóc đen dài",
+   "note": "speaker, long black hair, confident, speaks in murim register"
+  },
+  {
+   "name": "đối thủ cánh tay lớn",
+   "note": "right figure, large dark arm/fist, imposing opponent"
+  },
+  {
+   "name": "nhân vật bị tấn công",
+   "note": "victim, panicked, facing the darkness slash"
+  },
+  {
+   "name": "Chủ nhân bước đi",
+   "note": "murim rival who owns the footwork, self ta / other ngươi"
+  },
+  {
+   "name": "Đối thủ",
+   "note": "rival commenting on attitude, self ta / other ngươi"
+  },
+  {
+   "name": "Nhân vật mặc áo đen",
+   "note": "rival, dark outfit with hat/headband, observes and questions"
+  },
+  {
+   "name": "Nhân vật tóc vàng",
+   "note": "rival, blonde hair, mocking, demonstrates sword forms"
+  },
+  {
+   "name": "nhân vật tóc dựng ngược",
+   "note": "speaker, angry, shouting in murim register"
+  },
+  {
+   "name": "Nhân vật giận dữ",
+   "note": "rival, angry face close-up, orders the Supreme Saber God to vanish"
+  },
+  {
+   "name": "Nhân vật tóc đen",
+   "note": "speaker, intense expression, speaking to an unseen listener"
+  },
+  {
+   "name": "Nhân vật cười khẽ",
+   "note": "speaker of box 3, smirking"
+  },
+  {
+   "name": "Thần Đao Tối Cao",
+   "note": "speaker declaring identity"
+  },
+  {
+   "name": "Tối Cao Đao Thần",
+   "note": "Supreme Saber God, long black hair, defiant, chooses his own death"
+  },
+  {
+   "name": "character in bottom right",
+   "note": "speaker reacting to the Demon God, addresses him as master"
+  },
+  {
+   "name": "Nhân vật tự nhủ",
+   "note": "same viewpoint character reacting internally"
+  },
+  {
+   "name": "Người nói",
+   "note": "speaker of both lines, likely the one using ice"
+  },
+  {
+   "name": "Nano",
+   "note": "ship AI/system reporting status"
+  },
+  {
+   "name": "Nhân vật tóc đen dài",
+   "note": "speaker, long black hair, visible in panel"
+  },
+  {
+   "name": "long-haired armored character",
+   "note": "speaker reaching toward panel, confident"
+  },
+  {
+   "name": "Phụ nữ tóc đen",
+   "note": "speaker, young woman with dark hair, looking up at man"
+  },
+  {
+   "name": "nhân vật áo xanh",
+   "note": "speaker, defensive, wearing blue robes"
+  },
+  {
+   "name": "nhân vật đứng trái",
+   "note": "speaker, teasing, standing with arms out"
+  },
+  {
+   "name": "Nam người cười",
+   "note": "the 'him', older man smiling down from above"
+  },
+  {
+   "name": "Người đối diện",
+   "note": "listener/speaker off-panel"
+  },
+  {
+   "name": "Nhân vật cười",
+   "note": "speaker, nam nhân cười rộn rã với khăn đeci,ối bối võ lâm"
+  },
+  {
+   "name": "người áo đen",
+   "note": "người chỉ lộ phần lưng và vai áo đen, hỏi Mun Gyu có gì không"
+  },
+  {
+   "name": "man in dark robes giving orders",
+   "note": "white-haired commander in black robes, issuing orders to his men"
+  },
+  {
+   "name": "Đại Hộ Pháp (tóc trắng, đeo mặt nạ)",
+   "note": "tóc trắng bím dài, cầm trượng, thuộc hạ của Cựu Chí Tôn Thiên Ma"
+  },
+  {
+   "name": "Cựu Chí Tôn Thiên Ma",
+   "note": "lão già hói, mặt sẹo, hắc bào; kẻ truy sát, hối hận vì đã không giết Cheon Yeo-un"
+  },
+  {
+   "name": "người phụ nữ tóc đen (búi tóc, áo đen viền đỏ)",
+   "note": "trẻ, nữ, đang đặt tay an ủi người ngồi cạnh"
+  },
+  {
+   "name": "người phụ nữ cài hoa xanh",
+   "note": "nữ, tóc đen cài hoa xanh, cười duyên, đang quan sát Heobong, tự xưng 'ta'"
+  },
+  {
+   "name": "người đàn ông tóc nâu (tiền cảnh)",
+   "note": "nam, chỉ thấy lưng và nghiêng mặt, đang quan sát"
+  },
+  {
+   "name": "người đàn ông áo đen đập bàn",
+   "note": "nam, tóc đen quấn khăn, hắc bào, đang đập tay xuống bàn, kích động hét lớn"
+  },
+  {
+   "name": "người đàn ông tóc nâu",
+   "note": "nam, tóc nâu dài, hắc bào, đang đặt tay lên bàn, giọng trầm, đồng tình với Heobong"
+  },
+  {
+   "name": "người đàn ông đeo khăn trùm đầu đen",
+   "note": "nam, khăn trùm đầu đen, mồ hôi lạnh, vẻ mặt căng thẳng, cảm nhận khí tức quen thuộc"
+  },
+  {
+   "name": "Heobong",
+   "note": "ông lão khăn trùm đầu đen, râu quai nón, đang nhìn lên, kinh ngạc nhận ra Chí Tôn Thiên Ma"
+  },
+  {
+   "name": "Cheon Yeo-un",
+   "note": "main character, long dark hair, calm; speaks to Mun Gyu with ta/nàng"
+  },
+  {
+   "name": "Mun Gyu",
+   "note": "young woman with brown hair tied up, bright smile; speaks to Cheon Yeo-un with thiếp/chàng"
+  }
+ ],
+ "address": [
+  {
+   "from": "man in dark robes giving orders",
+   "to": "subordinates in dark robes",
+   "self": "ta",
+   "other": "các ngươi"
+  },
+  {
+   "from": "subordinates in dark robes",
+   "to": "man in dark robes giving orders",
+   "self": "thuộc hạ",
+   "other": "đại nhân"
+  },
+  {
+   "from": "Đại Hộ Pháp (tóc trắng, đeo mặt nạ)",
+   "to": "Cựu Chí Tôn Thiên Ma",
+   "self": "lão phu",
+   "other": "đại nhân"
+  },
+  {
+   "from": "Cựu Chí Tôn Thiên Ma",
+   "to": "Đại Hộ Pháp (tóc trắng, đeo mặt nạ)",
+   "self": "lão phu",
+   "other": "ngươi"
+  },
+  {
+   "from": "người đàn ông áo đen đập bàn",
+   "to": "mọi người xung quanh",
+   "self": "ta",
+   "other": "các ngươi"
+  },
+  {
+   "from": "người đàn ông tóc nâu",
+   "to": "người đàn ông đeo khăn trùm đầu đen",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "người đàn ông đeo khăn trùm đầu đen",
+   "to": "người đàn ông tóc nâu",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "Heobong",
+   "to": "người nghe (nói về Chí Tôn Thiên Ma)",
+   "self": "lão phu",
+   "other": "tiểu tử"
+  },
+  {
+   "from": "Heobong",
+   "to": "đồng đội (nói về Chí Tôn Thiên Ma)",
+   "self": "lão phu",
+   "other": "các ngươi"
+  },
+  {
+   "from": "người phụ nữ cài hoa xanh",
+   "to": "Heobong",
+   "self": "ta",
+   "other": "lão ta"
+  },
+  {
+   "from": "người đàn ông tóc nâu",
+   "to": "Heobong",
+   "self": "tại hạ",
+   "other": "lão tiền bối"
+  },
+  {
+   "from": "Heobong",
+   "to": "Cheon Yeo-un",
+   "self": "lão phu",
+   "other": "Chí Tôn Thiên Ma"
+  },
+  {
+   "from": "Cheon Yeo-un",
+   "to": "Mun Gyu",
+   "self": "ta",
+   "other": "nàng"
+  },
+  {
+   "from": "Mun Gyu",
+   "to": "Cheon Yeo-un",
+   "self": "thiếp",
+   "other": "chàng"
+  },
+  {
+   "from": "Hardened Physique",
+   "to": "độc giả",
+   "self": "chúng tôi",
+   "other": "các bạn"
+  },
+  {
+   "from": "Cheon Yeo-un",
+   "to": "Long Quy",
+   "self": "ta",
+   "other": "ngươi"
+  },
+  {
+   "from": "tác giả",
+   "to": "độc giả",
+   "self": "tôi",
+   "other": "các bạn"
+  }
+ ],
+ "blanks_settled": 0,
+ "render_layout_blockers": 3,
+ "series_memory_deferred": "Chưa học bộ nhớ truyện: 15 blocker editorial và 3 lỗi layout chưa được giải quyết.",
+ "manifest": "data/processed/be0c422e/manifest.json"
+}

@@ -1,0 +1,9 @@
+{
+ "legacy_prompt_expected": false,
+ "legacy_task_present": false,
+ "new_task_present": true,
+ "retrieval_off_keeps_full_glossary": false,
+ "retrieval_on_trims_glossary": true,
+ "config": "E",
+ "ok": true
+}
