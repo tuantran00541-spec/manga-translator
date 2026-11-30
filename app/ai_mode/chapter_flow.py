@@ -6,11 +6,10 @@ unconditional second translation. Keep established mask/manifest authority.
 from __future__ import annotations
 
 import asyncio
-import math
 
 from fastapi import HTTPException
 
-from app.translation.request_ledger import request_lane
+from app.translation.request_ledger import CHAPTER_REQUEST_LIMIT, request_lane
 
 
 def plan_batches(items, *, max_pages=3, max_boxes=16):
@@ -34,11 +33,6 @@ def covers_region(rect, region):
     except (TypeError, ValueError, KeyError):
         return False
     return max(0, min(x2,c)-max(x1,a))*max(0,min(y2,d)-max(y1,b)) >= .8*max(1,(x2-x1)*(y2-y1))
-
-
-def request_limits(batch_count):
-    return (batch_count + min(8, max(2, math.ceil(batch_count * .2))),
-            min(12, max(3, math.ceil(batch_count * .3))))
 
 
 class ChapterFlowMixin:
@@ -109,13 +103,12 @@ class ChapterFlowMixin:
                           if isinstance(o, dict) and not o.get("source_missing") and not o.get("joined_into")))
                   for i in indices]
         batches = plan_batches(counts, max_pages=max(1, min(3, int(self.settings.images_per_request or 2))))
-        primary, recovery = request_limits(len(batches))
         ledger = self.job.request_ledger
-        ledger.configure_chapter(budget_usd=self.settings.budget_usd, primary_limit=primary,
-                                 recovery_limit=recovery, tracks_cost=self.provider.tracks_cost,
+        ledger.configure_chapter(budget_usd=self.settings.budget_usd, tracks_cost=self.provider.tracks_cost,
                                  cancel_check=lambda: self.job.cancel_requested)
-        self.report["chapter_plan"] = {"batches": len(batches), "planned_batches": batches, "primary_limit": primary,
-                                       "recovery_limit": recovery, "slices": len(indices)}
+        self.report["chapter_plan"] = {"batches": len(batches), "planned_batches": batches,
+                                       "request_limit": CHAPTER_REQUEST_LIMIT, "request_policy": "shared_waterfall",
+                                       "slices": len(indices)}
         unchecked = set(indices)
         missed = {}
         pending = set()
@@ -159,7 +152,9 @@ class ChapterFlowMixin:
                 _append(self.report["translate_errors"], f"Lát {batch[0]+1}: {_detail(exc)[:160]}")
             done += len(batch)
             self._progress(done, len(indices), "Lượt dịch chính")
-        # Retry unchecked slices before any optional wording repairs.
+        # Retry unchecked slices before any optional wording repairs. All
+        # remaining requests roll over automatically; no recovery sub-cap.
+        self.report["chapter_requests_after_primary"] = ledger.snapshot()["admitted_requests"]
         with request_lane("recovery"):
             for index in sorted(unchecked):
                 self._check_cancel()
@@ -226,6 +221,8 @@ class ChapterFlowMixin:
         self.report["characters"] = snapshot["characters"]
         self.report["address"] = snapshot["address"]
         summary = ledger.snapshot()
+        self.report["chapter_requests_used"] = summary["admitted_requests"]
+        self.report["chapter_requests_remaining"] = summary["remaining_requests"]
         self.job.cost_usd = summary["total_cost_usd"] if summary["requests"] else 0.0
         if self.provider.tracks_cost and (summary["unknown_cost_requests"] or ledger.known_cost() >= self.settings.budget_usd - .001):
             self.report["translate_out_of_budget"] = True

@@ -1,4 +1,5 @@
-from app.ai_mode.chapter_flow import plan_batches, request_limits
+from app.ai_mode.chapter_flow import plan_batches
+from app.translation.request_ledger import CHAPTER_REQUEST_LIMIT
 from app.translation.request_ledger import RequestLedger, RequestLimitReached, request_lane
 import pytest
 
@@ -7,30 +8,35 @@ def test_plan_retains_empty_slices_and_order():
     assert plan_batches([(0, 6), (1, 0), (2, 7), (3, 8), (4, 0)], max_pages=3, max_boxes=16) == [[0,1,2],[3,4]]
 
 
-def test_primary_and_recovery_request_limits_are_independent():
+@pytest.mark.parametrize("primary", [0, 1, 41, 89, 90])
+def test_shared_chapter_pool_rolls_over_without_lane_quota(primary):
     ledger = RequestLedger()
-    ledger.configure_chapter(budget_usd=.30, primary_limit=1, recovery_limit=1,
-                             tracks_cost=True, cancel_check=lambda: False)
-    with pytest.raises(RequestLimitReached):
+    ledger.configure_chapter(budget_usd=.30, tracks_cost=False, cancel_check=lambda: False)
+    with pytest.raises(RequestLimitReached, match="task_not_in_chapter_plan"):
         with ledger.admission("ai_mode:review"):
             pytest.fail("review must not send")
-    with ledger.admission("translation"):
-        pass
-    with pytest.raises(RequestLimitReached):
-        with ledger.admission("translation"):
-            pytest.fail("primary quota exhausted")
-    with request_lane("recovery"):
+    for _ in range(primary):
         with ledger.admission("translation"):
             pass
-        with pytest.raises(RequestLimitReached):
+    assert ledger.snapshot()["remaining_requests"] == 90 - primary
+    with request_lane("recovery"):
+        for _ in range(90 - primary):
             with ledger.admission("translation"):
-                pytest.fail("recovery quota exhausted")
-    assert ledger.snapshot()["lane_requests"] == {"primary": 1, "recovery": 1}
+                pass
+        with pytest.raises(RequestLimitReached, match="chapter_request_limit"):
+            with ledger.admission("translation"):
+                pytest.fail("91st physical attempt must never send")
+    assert not ledger.can_send("primary")
+    assert not ledger.can_send("recovery")
+    summary = ledger.snapshot()
+    assert summary["lane_requests"] == {"primary": primary, "recovery": 90 - primary}
+    assert summary["remaining_requests"] == 0
+    assert summary["admitted_requests"] == CHAPTER_REQUEST_LIMIT == 90
 
 
 def test_unknown_charge_stops_paid_chapter():
     ledger = RequestLedger()
-    ledger.configure_chapter(budget_usd=.30, primary_limit=3, recovery_limit=2,
+    ledger.configure_chapter(budget_usd=.30,
                              tracks_cost=True, cancel_check=lambda: False)
     with ledger.admission("translation"):
         ledger.record(caller="translation", provider_id="minirouter", model="test",
@@ -39,8 +45,14 @@ def test_unknown_charge_stops_paid_chapter():
     assert not ledger.can_send("recovery")
 
 
-def test_limits_scale_with_plan_not_unbounded_recursion():
-    assert request_limits(35) == (42, 11)
+def test_unused_requests_are_not_required_to_be_spent():
+    ledger = RequestLedger()
+    ledger.configure_chapter(budget_usd=.3, tracks_cost=False, cancel_check=lambda: False)
+    for _ in range(7):
+        with ledger.admission("translation"):
+            pass
+    assert ledger.snapshot()["remaining_requests"] == 83
+    assert ledger.snapshot()["admitted_requests"] == 7
 
 
 
@@ -50,7 +62,7 @@ def test_sealed_controller_rejects_early_scan():
     with pytest.raises(RequestLimitReached):
         with ledger.admission("ai_mode:scan"):
             pytest.fail("no AI before the chapter plan")
-    ledger.configure_chapter(budget_usd=.3, primary_limit=1, recovery_limit=1,
+    ledger.configure_chapter(budget_usd=.3,
                              tracks_cost=True, cancel_check=lambda: False)
     assert ledger.can_send()
 
@@ -94,7 +106,7 @@ def test_proxy_denies_second_physical_attempt_after_budget(monkeypatch):
             pass
 
     ledger = RequestLedger()
-    ledger.configure_chapter(budget_usd=.30, primary_limit=5, recovery_limit=2,
+    ledger.configure_chapter(budget_usd=.30,
                              tracks_cost=True, cancel_check=lambda: False)
     sent = []
     def sender(*args, **kwargs):
@@ -116,3 +128,29 @@ def test_proxy_denies_second_physical_attempt_after_budget(monkeypatch):
         active_ledger.reset(token)
     assert len(sent) == 1
     assert ledger.snapshot()["known_cost_usd"] == .30
+
+
+
+def test_concurrent_lanes_share_one_physical_cap():
+    from concurrent.futures import ThreadPoolExecutor
+    ledger = RequestLedger()
+    ledger.configure_chapter(budget_usd=.30, tracks_cost=False, cancel_check=lambda: False)
+
+    def attempt(i):
+        with request_lane("primary" if i % 2 else "recovery"):
+            try:
+                with ledger.admission("translation"):
+                    return True
+            except RequestLimitReached:
+                return False
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert sum(pool.map(attempt, range(120))) == 90
+    assert ledger.snapshot()["remaining_requests"] == 0
+
+
+def test_cancellation_still_blocks_unused_request_pool():
+    ledger = RequestLedger()
+    ledger.configure_chapter(budget_usd=.3, tracks_cost=False, cancel_check=lambda: True)
+    assert ledger.stop_reason() == "cancelled"
+    assert ledger.snapshot()["remaining_requests"] == 90

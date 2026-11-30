@@ -17,6 +17,9 @@ from app.translation.cost import response_cost_usd
 active_ledger: ContextVar[RequestLedger | None] = ContextVar("translation_request_ledger", default=None)
 active_lane: ContextVar[str] = ContextVar("chapter_request_lane", default="primary")
 
+# One waterfall budget for all physical sends in a Chapter-first job.
+CHAPTER_REQUEST_LIMIT = 90
+
 
 class RequestLimitReached(RuntimeError):
     """No HTTP request was made: chapter execution policy denied admission."""
@@ -76,12 +79,12 @@ class RequestLedger:
         with self._lock:
             self._sealed = True
 
-    def configure_chapter(self, *, budget_usd, primary_limit, recovery_limit, tracks_cost, cancel_check):
+    def configure_chapter(self, *, budget_usd, tracks_cost, cancel_check):
         with self._lock:
             if self._records or self._limits is not None:
                 raise RuntimeError("Chapter request plan must be configured before sending")
-            self._limits = {"budget_usd": float(budget_usd), "primary": int(primary_limit),
-                            "recovery": int(recovery_limit), "tracks_cost": bool(tracks_cost)}
+            self._limits = {"budget_usd": float(budget_usd), "total": CHAPTER_REQUEST_LIMIT,
+                            "tracks_cost": bool(tracks_cost)}
             self._cancel_check = cancel_check
             self._sealed = False
 
@@ -96,8 +99,12 @@ class RequestLedger:
             return "task_not_in_chapter_plan"
         if caller == "ai_mode:retranslate" and lane != "recovery":
             return "secondary_requires_recovery"
-        if self._lanes.get(lane, 0) >= self._limits.get(lane, 0):
-            return lane + "_request_limit"
+        if lane not in self._lanes:
+            return "unknown_request_lane"
+        # Lanes are reporting labels, never separate quotas. Every attempt
+        # consumes the same chapter allowance; unused primary quota rolls over.
+        if sum(self._lanes.values()) >= self._limits["total"]:
+            return "chapter_request_limit"
         if self._limits["tracks_cost"]:
             if self._unknown:
                 return "unknown_charge"
@@ -200,7 +207,9 @@ class RequestLedger:
                 "known_cost_usd": round(known, 6),
                 "total_cost_usd": round(known, 6) if rows and not unknown else None,
                 "stages": stages, "attempts": rows, "limits": limits,
-                "lane_requests": lanes, "denied_requests": denials}
+                "lane_requests": lanes, "denied_requests": denials,
+                "admitted_requests": sum(lanes.values()) if limits else None,
+                "remaining_requests": max(0, limits["total"] - sum(lanes.values())) if limits else None}
 
 
 def observe_attempt(**kwargs):
