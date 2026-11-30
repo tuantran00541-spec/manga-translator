@@ -40,9 +40,11 @@ def _classify(provider, model, api_key, image, prompt, stage, add_cost):
         try:
             with _VISION_SEMAPHORE:
                 reply = request_vision_json(provider, model, api_key, prompt, [("Candidate", image)],
-                                            stage=stage, max_tokens=512)
+                                            stage=stage, max_tokens=2048)
             break
         except (RuntimeError, ValueError, OSError, HTTPException, requests.RequestException) as exc:
+            if add_cost is not None and hasattr(exc, "cost"):
+                add_cost(exc.cost)
             msg = str(exc).lower()
             if attempt == 0 and ("429" in msg or "rate limit" in msg or "too many requests" in msg):
                 import time

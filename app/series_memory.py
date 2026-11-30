@@ -283,8 +283,22 @@ def learn_typography(series: dict, pages: list, target_lang: str) -> dict:
 
 
 def settled_glossary(series: dict, chapter: dict) -> dict:
-    merged = clean({key: (series.get(key) or []) + (chapter.get(key) or []) for key in ("names", "terms", "address")})
-    return {key: merged[key] for key in ("names", "terms", "address")}
+    # Canonical historical spelling wins on collisions. Reserve space for
+    # every current chapter key and manual lock before optional history.
+    prior, current = clean(series), clean(chapter)
+    result = {}
+    for kind, cap in (("names", MAX_NAMES), ("terms", MAX_TERMS), ("address", MAX_ADDRESS)):
+        canonical = {_entry_key(kind, entry): entry for entry in prior[kind]}
+        for entry in current[kind]:
+            canonical.setdefault(_entry_key(kind, entry), entry)
+        protected = set(prior.get("manual_keys", {}).get(kind, []))
+        protected.update(_entry_key(kind, entry) for entry in current[kind])
+        required = [entry for key, entry in canonical.items() if key in protected]
+        optional = [entry for key, entry in canonical.items() if key not in protected]
+        # If the protected union itself exceeds the usual cap, keep it intact
+        # in this transient prompt; do not mutate persistent series memory.
+        result[kind] = required + optional[:max(0, cap - len(required))]
+    return result
 
 
 def _filter_learned(entries: list, fields: tuple[str, ...]) -> list[dict]:

@@ -553,7 +553,10 @@ async def translate_page_in_context(
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except RuntimeError as exc:
-        raise HTTPException(502, str(exc)) from exc
+        failure = HTTPException(502, str(exc))
+        failure.cost = getattr(exc, "cost", None)
+        failure.usage = getattr(exc, "usage", {})
+        raise failure from exc
 
     committed = stale = unreadable = review = 0
     accepted_ids: set[str] = set()
@@ -712,6 +715,7 @@ async def translate_page_in_context(
     result["translation_run"] = {
         "translated": committed, "unreadable": unreadable, "stale": stale, "review": review,
         "model": translated.model, "usage": translated.usage,
+        "usage_by_stage": getattr(translated, "usage_by_stage", {}), "cost_by_stage": getattr(translated, "cost_by_stage", {}),
         "estimated_cost_usd": (
             round(translated.estimated_cost_usd, 6)
             if translated.estimated_cost_usd is not None else None
@@ -900,7 +904,10 @@ async def translate_pages_batch_in_context(
             setting=setting,
         )
     except (ValueError, RuntimeError) as exc:
-        raise HTTPException(502, str(exc)) from exc
+        failure = HTTPException(502, str(exc))
+        failure.cost = getattr(exc, "cost", None)
+        failure.usage = getattr(exc, "usage", {})
+        raise failure from exc
 
     out = dict(empty_results)
     accepted_by_slice: dict[int, set[str]] = {}
@@ -1044,6 +1051,7 @@ async def translate_pages_batch_in_context(
             "translation_run": {
                 "translated": committed, "unreadable": unreadable, "stale": stale, "review": review,
                 "model": translated.model, "usage": translated.usage,
+                "usage_by_stage": getattr(translated, "usage_by_stage", {}), "cost_by_stage": getattr(translated, "cost_by_stage", {}),
                 "estimated_cost_usd": translated.estimated_cost_usd,
                 "rendered_pages": rendered_pages, "render_error": render_error,
                 "missing_ids": sorted(getattr(translated, "missing_ids", ())),

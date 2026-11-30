@@ -67,7 +67,7 @@ def test_batch_uses_earliest_slice_and_retry_keeps_full_glossary():
     memory.update(3, {}, {"x": "FUTURE LINE"}, ["x"])
     objects = [{"id": "1", "source_text": "Merlin Arthur"}]
     prompt = vision_user_prompt(memory, "English", objects, slice_numbers=[2, 4], slice_dimensions={})
-    assert "FUTURE LINE" not in prompt and "AncientName099" not in prompt
+    assert "FUTURE LINE" not in prompt and "AncientName099" in prompt
     retry = DeferredChapterMemory(memory, full_context=True)
     prompt = vision_user_prompt(retry, "English", objects, slice_number=2)
     assert "AncientName099" in prompt and "FUTURE LINE" not in prompt

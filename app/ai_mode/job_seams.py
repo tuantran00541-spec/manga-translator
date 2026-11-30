@@ -35,6 +35,15 @@ class AIModeSeamsMixin:
             if (line.page_index, line.id) not in mirrors
         ]
         memory = self._memory.snapshot() if self._memory is not None else {}
+        scene_memory = {}
+        if self._memory is not None and hasattr(self._memory, "snapshot_for"):
+            for page_index in {line.page_index for line in lines}:
+                settled, recent = self._memory.snapshot_for(page_index + 1, [], full=True)
+                scene_memory[page_index] = {**(settled or {}), **(recent or {})}
+
+        def context_for(line):
+            return scene_memory.get(line.page_index, memory)
+
         from app.translation.cost import language_name
 
         language = language_name(self.settings.target_lang)
@@ -53,10 +62,12 @@ class AIModeSeamsMixin:
                 try:
                     return await ai_call(
                         polish.judge_batch, self.provider, self.api_key,
-                        [(polish.line_state(line, text, memory, language), polish.questions(line, memory, language))
+                        [(polish.line_state(line, text, context_for(line), language), polish.questions(line, context_for(line), language))
                          for line, text in candidates], self.settings.model, self._add_cost,
                     )
                 except (RuntimeError, ValueError, OSError, requests.RequestException) as exc:
+                    if self.provider.tracks_cost and hasattr(exc, "cost"):
+                        self._add_cost(exc.cost)
                     append_fn(stats["errors"], detail_fn(exc)[:200])
                     unavailable = unavailable or " 404" in detail_fn(exc)
                     return [None] * len(candidates)
@@ -90,7 +101,13 @@ class AIModeSeamsMixin:
             flagged = [line for line, _ in judged if polish.problems(line.scores)]
             if not flagged or self.job.cancel_requested:
                 break
-            batches = [flagged[i:i + polish.REWRITE_BATCH] for i in range(0, len(flagged), polish.REWRITE_BATCH)]
+            # Keep rewrite context tied to one scene rather than leaking a later address state.
+            by_page = {}
+            for line in flagged:
+                by_page.setdefault(line.page_index, []).append(line)
+            batches = [page_lines[i:i + polish.REWRITE_BATCH]
+                       for page_lines in by_page.values()
+                       for i in range(0, len(page_lines), polish.REWRITE_BATCH)]
             kept, approved = [], []
             for batch in batches:
                 remaining = self._remaining_budget()
@@ -99,9 +116,11 @@ class AIModeSeamsMixin:
                 try:
                     texts, cost = await ai_call(
                         polish.rewrite, self.provider, self.settings.model, self.api_key,
-                        batch, memory, language,
+                        batch, context_for(batch[0]), language,
                     )
                 except (RuntimeError, ValueError, OSError) as exc:
+                    if self.provider.tracks_cost and hasattr(exc, "cost"):
+                        self._add_cost(exc.cost)
                     append_fn(stats["errors"], detail_fn(exc)[:200])
                     continue
                 self._add_cost(cost if self.provider.tracks_cost else None)
@@ -320,6 +339,7 @@ class AIModeSeamsMixin:
         if reservation is None:
             raise HTTPException(409, "Translation budget exhausted")
         run = None
+        failed_cost = None
         try:
             data = await translate_page_in_context(
                 TranslateVisionPageRequest(
@@ -334,8 +354,12 @@ class AIModeSeamsMixin:
             memory=self._memory, slice_total=self._slice_total, skip_seam_mirrors=True,
         )
             run = data.get("translation_run") or {}
+        except HTTPException as exc:
+            failed_cost = getattr(exc, "cost", None)
+            raise
         finally:
-            self._settle_paid_request(reservation, [run.get("estimated_cost_usd")] if run is not None else [None])
+            self._settle_paid_request(reservation, [run.get("estimated_cost_usd")] if run is not None else [failed_cost])
+        self._record_translation_stages(run)
         self.report["translated"] += int(run.get("translated") or 0)
         await self._keep_art(page_index, run)
         return run

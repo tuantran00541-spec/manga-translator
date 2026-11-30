@@ -40,7 +40,7 @@ Read the marked comic scene and translate every requested text region into faith
 - 2. UNDERSTAND: use ordered neighboring lines and visible speaker/listener cues to identify meaning, emotion and relationship. Reuse established names, terms and address forms when applicable. If uncertain, mark review rather than invent facts or a speaker.
 - 3. TRANSLATE: preserve meaning and emotional force in natural target-language word order. Keep independent balloons separate; connect only sentences that visibly continue, preserving each ID's contribution. Never transfer words from another slice. Translate titles, organisations, skills, plain lettered SFX and legible signs; preserve cries and grunts without awkward spacing or raw CJK/Hangul SFX.
 - 4. FIT: aim for max_chars without losing meaning. Set review=true for uncertainty or overflow and enlarge=true for tiny lettering. Use natural phrase breaks; never split words or names. For verified_balloon use newlines only for intentional paragraphs. Use sentence case except acronyms and emphatic titles/shouts. Preserve meaningful punctuation.
-- 5. CHECK COVERAGE: return one entry per requested ID, in input order. Leave translated_text empty only for clearly identified credits, watermarks, URLs, drawn art SFX, or genuinely unreadable text; unreadable text must have review=true. Never treat a blank as evidence of a watermark. Report missed story bubbles, narration, titles, system windows, meaningful signs and map labels in unboxed as separate tight 0-1000 xyxy boxes (x across width, y down height). Do not merge distant blocks or report decorative/illegible scenery, credits or drawn art SFX as missed story text.
+- 5. CHECK COVERAGE: return one entry per requested ID, in input order. Leave translated_text empty only for clearly identified credits, watermarks, URLs, drawn art SFX, or genuinely unreadable text; unreadable text must have review=true. Never treat a blank as evidence of a watermark. Report missed story bubbles, narration, titles, system windows, a legible sign naming a place and labels on a map or diagram in unboxed as separate tight 0-1000 xyxy boxes (x across width, y down height). Do not merge distant blocks. A sign is only scenery when it is illegible or purely decorative. Do not report credits or drawn art SFX as missed story text.
 - 6. METADATA: report role and container from the allowed values; include color only for distinctly colored lettering. Report speakers and only new or changed characters/address forms supported by the scene.
 - role: dialogue, narration, thought, whisper, shout, dark_threat, system_ui, skill_name, title, free_text, sfx. container: bubble, spiky, box, screen, free.
 </rules>
@@ -336,10 +336,11 @@ def memory_context(memory, slice_number, objects, *, full=False):
 
 class VisionPrompt(str):
     """String-compatible prompt with an explicit, data-safe prefix boundary."""
-    def __new__(cls, prefix, suffix):
+    def __new__(cls, prefix, suffix, compact_suffix=None):
         value = super().__new__(cls, prefix + suffix)
         value.prefix = prefix
         value.suffix = suffix
+        value.compact_suffix = compact_suffix
         return value
 
 
@@ -351,15 +352,23 @@ def split_vision_prompt(prompt):
 
 def append_vision_prompt(prompt, suffix):
     if isinstance(prompt, VisionPrompt):
-        return VisionPrompt(prompt.prefix, prompt.suffix + suffix)
+        compact = None if prompt.compact_suffix is None else prompt.compact_suffix + suffix
+        return VisionPrompt(prompt.prefix, prompt.suffix + suffix, compact)
     return prompt + suffix
+
+
+def compact_vision_prompt(prompt):
+    if isinstance(prompt, VisionPrompt) and prompt.compact_suffix is not None:
+        return VisionPrompt(prompt.prefix, prompt.compact_suffix)
+    return prompt
 
 
 def vision_user_prompt(memory, source_name, objects, *, width=None, height=None,
                        slice_number=None, slice_total=None, elsewhere=(),
                        slice_numbers=None, slice_dimensions=None, elsewhere_by_slice=None):
     first_slice = min(slice_numbers) if slice_numbers else slice_number
-    settled, recent = memory_context(memory, first_slice, objects)
+    # Unverified OCR is not proof a historical name is absent from the image.
+    settled, recent = memory_context(memory, first_slice, objects, full=True)
     prefix = _context_block(settled, None)
     context = _context_block(None, recent)
     if slice_numbers is not None:
@@ -380,7 +389,11 @@ def vision_user_prompt(memory, source_name, objects, *, width=None, height=None,
         prompt += "\nlettered_elsewhere boxes (grey X) belong to another slice: never translate them and never fold its words or meaning into any translation."
     if any(item.get("verified_balloon") for item in objects):
         prompt += "\nEach verified_balloon is one complete lettering block; read all its fragments as one utterance. The app fits lines inside the balloon."
-    return VisionPrompt(prefix, prompt)
+    # The only optional component removed on overflow is the recent dialogue
+    # window. Never drop settled names, address forms, characters or source objects.
+    reduced = _context_block(None, {**recent, "recent_lines": []}) if recent and recent.get("recent_lines") else context
+    compact_suffix = reduced + prompt[len(context):] if reduced != context else None
+    return VisionPrompt(prefix, prompt, compact_suffix)
 
 
 def text_user_prompt(target_name, target_lang, setting, settled, memory_snapshot, source_name, objects):

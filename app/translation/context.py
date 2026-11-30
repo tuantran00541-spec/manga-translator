@@ -30,7 +30,6 @@ MAX_NOTES_CHARS = 1500
 MAX_CHARACTERS = 40
 MAX_ADDRESS_PAIRS = 80
 RECENT_LINES = 12
-HISTORY_SLICES = 64
 MAX_FIELD_CHARS = 80
 MAX_LINE_CHARS = 160
 
@@ -51,6 +50,7 @@ class ChapterMemory:
         self._lock = threading.Lock()
         self._protected_sources = protected_sources or {}
         self._line_history: dict[int, dict[str, dict]] = {}
+        self._line_ranks: dict[int, dict[str, int]] = {}
         self._character_history: dict[str, dict[int, str]] = {}
         self._address_history: dict[tuple[str, str], dict[int, dict]] = {}
 
@@ -95,10 +95,15 @@ class ChapterMemory:
                         forms.update(history[idx])
                 address.append({"from": pair[0], "to": pair[1], **forms})
             lines = [line for idx in sorted(self._line_history) if 0 < idx < limit
-                     for line in self._line_history[idx].values()][-RECENT_LINES:]
+                     for line in self._ordered_lines(idx)][-RECENT_LINES:]
             recent = {"characters": characters, "address": address, "recent_lines": lines}
             settled = self.settled()
         return select_context(settled, recent, objects, protected=self._protected_sources, full=full)
+
+    def _ordered_lines(self, slice_number: int) -> list[dict]:
+        lines = self._line_history[slice_number]
+        ranks = self._line_ranks.get(slice_number, {})
+        return [lines[key] for key in sorted(lines, key=lambda key: ranks.get(key, 10**9))]
 
     def update(self, slice_number: int, data: dict, translations: dict[str, str], order: list[str]) -> None:
         speakers = data.get("speakers") if isinstance(data.get("speakers"), dict) else {}
@@ -131,7 +136,6 @@ class ChapterMemory:
                     for idx in sorted(history):
                         merged.update(history[idx])
                     self.address[pair] = merged
-            recent = list(self.recent)
             for item_id in order:
                 text = translations.get(item_id)
                 if text:
@@ -141,13 +145,16 @@ class ChapterMemory:
                         **({"source": _clean(sources[item_id], MAX_LINE_CHARS)} if sources.get(item_id) else {}),
                         "text": _clean(text, MAX_LINE_CHARS),
                     }
-                    recent.append(line)
                     self._line_history.setdefault(slice_number, {})[item_id] = line
-            for idx in sorted(self._line_history)[:-HISTORY_SLICES]:
-                del self._line_history[idx]
-            # Retain the latest narrative slices, not the latest completed requests.
-            self.recent = deque(sorted(recent, key=lambda line: line["slice"])[-RECENT_LINES:],
-                                maxlen=RECENT_LINES)
+                    ranks = data.get("_reading_ranks") or {}
+                    rank = ranks.get(item_id)
+                    if type(rank) is int and rank >= 0:
+                        self._line_ranks.setdefault(slice_number, {})[item_id] = rank
+            # Keep compact accepted history for early-slice retries. Rebuild the
+            # public window from unique IDs so retries never duplicate dialogue.
+            recent = [line for idx in sorted(self._line_history)
+                      for line in self._ordered_lines(idx)]
+            self.recent = deque(recent[-RECENT_LINES:], maxlen=RECENT_LINES)
 
 
 class DeferredChapterMemory:

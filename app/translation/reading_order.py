@@ -41,7 +41,7 @@ def z_order(items: list[dict]) -> list[dict]:
             continue
         x1, y1, x2, y2 = rect
         valid.append((index, item, x1, y1, x2, y2, (y1 + y2) / 2))
-    valid.sort(key=lambda x: (x[6], x[2], x[3], str(x[1].get("id", "")), x[0]))
+    valid.sort(key=lambda x: (x[6], x[2], x[3], x[0]))
     rows = []
     for entry in valid:
         if rows:
@@ -54,7 +54,7 @@ def z_order(items: list[dict]) -> list[dict]:
         rows.append([entry])
     return [
         entry[1] for row in rows
-        for entry in sorted(row, key=lambda x: (x[2], x[6], x[3], str(x[1].get("id", "")), x[0]))
+        for entry in sorted(row, key=lambda x: (x[2], x[6], x[3], x[0]))
     ] + unplaced
 
 

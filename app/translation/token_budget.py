@@ -14,6 +14,10 @@ def adaptive_enabled() -> bool:
     return os.getenv("MANGA_TRANSLATION_ADAPTIVE_BUDGET", "").strip().lower() in {"1", "true", "yes"}
 
 
+def context_retrieval_enabled() -> bool:
+    return os.getenv("MANGA_TRANSLATION_CONTEXT_RETRIEVAL", "").strip().lower() in {"1", "true", "yes"}
+
+
 def stable_prefix_enabled() -> bool:
     return os.getenv("MANGA_TRANSLATION_STABLE_PREFIX", "").strip().lower() in {"1", "true", "yes"}
 
@@ -54,9 +58,17 @@ def output_budget(objects: list[dict], *, legacy_limit: int, vision: bool,
     return min(legacy_limit, rounded)
 
 
-class OutputTruncated(RuntimeError):
-    """Explicit provider length termination with billable usage attached."""
+class BillableResponseError(RuntimeError):
+    """Failed provider response with known usage (cost may be unknown)."""
     def __init__(self, message: str, usage: dict, cost: float | None):
         super().__init__(message)
         self.usage = usage
         self.cost = cost
+
+
+class OutputTruncated(BillableResponseError):
+    """Explicit provider length termination."""
+
+
+class ContextOverflow(BillableResponseError):
+    """Explicit provider context-window rejection."""

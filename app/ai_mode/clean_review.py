@@ -119,6 +119,6 @@ def _covered(box, others) -> bool:
 
 def review_sheet(provider, model: str, api_key: str, sheet: np.ndarray, crops: list[Crop]) -> tuple[list[Crop], float | None]:
     result = request_vision_json(provider, model, api_key, CLEAN_REVIEW_PROMPT, [("SHEET OF CROPS", sheet)],
-                                 max_tokens=1000000, reasoning_effort=CLEAN_REVIEW_EFFORT, stage="review")
+                                 max_tokens=min(8192, max(4096, 2048 + 64 * len(crops))), reasoning_effort=CLEAN_REVIEW_EFFORT, stage="review")
     flagged = {str(item) for item in result.data.get("residue") or [] if isinstance(item, (str, int, float))}
     return [crop for crop in crops if crop.id in flagged], result.estimated_cost_usd

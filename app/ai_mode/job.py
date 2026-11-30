@@ -41,7 +41,7 @@ STAGES: tuple[tuple[str, str], ...] = (
 )
 SCAN_CONCURRENCY = 1
 SCAN_MIN_INTERVAL_SECONDS = 4.0
-GLOSSARY_TEXT_SLICES = 40
+GLOSSARY_TEXT_SLICES = 12
 CREDIT_MAX_SHARE = 0.25
 CREDIT_MAX_ABSOLUTE = 3
 TEXTLESS_MAX_SHARE = 0.5
@@ -274,6 +274,17 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
             elif self.job.cost_usd is not None:
                 self.job.cost_usd += sum(float(cost) for cost in costs)
             self._reserved_usd = max(0.0, self._reserved_usd - reserved)
+
+    def _record_translation_stages(self, run: dict) -> None:
+        from app.ai_mode.vision_json import sum_usage_dicts
+
+        totals = self.report.setdefault("translation_stage_usage", {})
+        costs = self.report.setdefault("translation_stage_cost_usd", {})
+        for stage, values in (run.get("usage_by_stage") or {}).items():
+            sum_usage_dicts(totals.setdefault(stage, {}), values)
+        for stage, value in (run.get("cost_by_stage") or {}).items():
+            previous = costs.get(stage, 0.0)
+            costs[stage] = previous + value if previous is not None and value is not None else None
 
     def _remaining_budget(self) -> float | None:
         if not self.provider.tracks_cost:
@@ -569,6 +580,9 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                                  images)
 
         async def read(batch: list[int]) -> dict:
+            from app.translation.token_budget import ContextOverflow, OutputTruncated
+
+            retry = False
             async with gate:
                 if self.job.cancel_requested:
                     return {}
@@ -580,10 +594,16 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                     data, cost = await _ai_call(read_batch, batch)
                     return data
                 except (RuntimeError, ValueError, OSError) as exc:
-                    _append(self.report["translate_errors"], f"Bảng thuật ngữ lát {batch[0] + 1}: {_detail(exc)[:150]}")
-                    return {}
+                    cost = getattr(exc, "cost", None)
+                    retry = isinstance(exc, (OutputTruncated, ContextOverflow)) and len(batch) > 1
+                    if not retry:
+                        _append(self.report["translate_errors"], f"Bảng thuật ngữ lát {batch[0] + 1}: {_detail(exc)[:150]}")
                 finally:
                     self._settle_paid_request(reserved, [cost])
+            if retry:
+                mid = len(batch) // 2
+                return merge_glossaries([await read(batch[:mid]), await read(batch[mid:])])
+            return {}
 
         known = [index for index in indices if index in self._transcripts]
         unknown = [index for index in indices if index not in self._transcripts]
@@ -651,6 +671,9 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         gate = asyncio.Semaphore(REVIEW_CONCURRENCY)
 
         async def check(sheet, placed) -> list:
+            from app.translation.token_budget import ContextOverflow, OutputTruncated
+
+            retry = False
             async with gate:
                 remaining = self._remaining_budget()
                 if self.job.cancel_requested or (remaining is not None and remaining < 0.001):
@@ -664,10 +687,20 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                                                  self.api_key, sheet, placed)
                     return found
                 except (RuntimeError, ValueError, OSError) as exc:
-                    _append(self.report["qc_errors"], f"Bảng ảnh đối chiếu: {_detail(exc)[:200]}")
-                    return []
+                    cost = getattr(exc, "cost", None)
+                    retry = isinstance(exc, (OutputTruncated, ContextOverflow)) and len(placed) > 1
+                    if not retry:
+                        _append(self.report["qc_errors"], f"Bảng ảnh đối chiếu: {_detail(exc)[:200]}")
                 finally:
                     self._settle_paid_request(reserved, [cost])
+            if retry:
+                mid = len(placed) // 2
+                recovered = []
+                for chunk in (placed[:mid], placed[mid:]):
+                    for sub_sheet, sub_crops in await asyncio.to_thread(clean_review.pack, chunk):
+                        recovered.extend(await check(sub_sheet, sub_crops))
+                return recovered
+            return []
 
         flagged = [crop for found in await asyncio.gather(*(check(s, p) for s, p in sheets)) for crop in found]
         self.report["review_sheets"] = len(sheets)
@@ -813,7 +846,9 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         from app.translation.retrieval import protected_glossary_sources
 
         protected = protected_glossary_sources(glossary or {}, series.get("manual_keys"))
-        glossary = series_memory.settled_glossary(series, glossary or {})
+        # A chapter-wide scan has no per-slice provenance for address changes.
+        # Keep it in the report, but let accepted scene observations update address.
+        glossary = series_memory.settled_glossary(series, {**(glossary or {}), "address": []})
         memory = self._memory = ChapterMemory(self.settings.story_notes or series["notes"], glossary,
                                              protected_sources=protected)
         for character in series["characters"]:
@@ -834,6 +869,7 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                     out_of_budget = True
                     return
                 run = None
+                failed_cost = None
                 try:
                     data = await translate_page_in_context(TranslateVisionPageRequest(
                         chapter_id=self.job.chapter_id, page_index=page_index,
@@ -845,10 +881,12 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                     ), memory=memory, slice_total=slice_total, skip_seam_mirrors=True)
                     run = data.get("translation_run") or {}
                 except HTTPException as exc:
+                    failed_cost = getattr(exc, "cost", None)
                     _append(self.report["translate_errors"], f"Lát {page_index + 1}: {_detail(exc)[:200]}")
                 finally:
-                    self._settle_paid_request(reservation, [run.get("estimated_cost_usd")] if run is not None else [None])
+                    self._settle_paid_request(reservation, [run.get("estimated_cost_usd")] if run is not None else [failed_cost])
                 if run is not None:
+                    self._record_translation_stages(run)
                     await self._keep_art(page_index, run)
                     self.report["translated"] += int(run.get("translated") or 0)
                     self.report["unreadable"] += max(
@@ -949,6 +987,7 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                         out_of_budget = True
                         return
                     results_map = {}
+                    failed_cost = None
                     try:
                         reqs = [
                             TranslateVisionPageRequest(
@@ -966,17 +1005,19 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                                 reqs, memory=memory, slice_total=slice_total, skip_seam_mirrors=True,
                             )
                         except HTTPException as exc:
+                            failed_cost = getattr(exc, "cost", None)
                             for pidx in batch:
                                 _append(self.report["translate_errors"], f"Lát {pidx + 1}: {_detail(exc)[:200]}")
                             results_map = {}
                     finally:
                         costs = [(data.get("translation_run") or {}).get("estimated_cost_usd")
                                  for data in results_map.values() if data.get("translation_run") is not None]
-                        self._settle_paid_request(reservation, costs or [None])
+                        self._settle_paid_request(reservation, costs or [failed_cost])
                     for pidx in batch:
                         data = results_map.get(pidx) or {}
                         run = data.get("translation_run")
                         if run is not None:
+                            self._record_translation_stages(run)
                             await self._keep_art(pidx, run)
                             self.report["translated"] += int(run.get("translated") or 0)
                             self.report["unreadable"] += max(

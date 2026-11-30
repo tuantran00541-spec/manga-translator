@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from app.translation.prompts import vision_user_prompt, text_user_prompt, memory_context, OVERLAPPING_STRIPS, BATCH_OVERLAPPING_STRIPS, split_vision_prompt, append_vision_prompt
-from app.translation.token_budget import OutputTruncated, output_budget
+from app.translation.prompts import vision_user_prompt, text_user_prompt, memory_context, OVERLAPPING_STRIPS, BATCH_OVERLAPPING_STRIPS, split_vision_prompt, append_vision_prompt, compact_vision_prompt
+from app.translation.token_budget import BillableResponseError, ContextOverflow, OutputTruncated, context_retrieval_enabled, output_budget
 from app.translation.reading_order import ordered_translation_items
 
 import json
@@ -77,6 +77,26 @@ class VisionTranslationResult:
     speakers: dict[str, str] = field(default_factory=dict)
     unboxed: tuple[tuple[int, int, int, int], ...] = ()
     truncated: bool = False
+    usage_by_stage: dict[str, dict] = field(default_factory=dict)
+    cost_by_stage: dict[str, float | None] = field(default_factory=dict)
+
+
+def _with_attempt(result: VisionTranslationResult, usage: dict, cost: float | None) -> VisionTranslationResult:
+    combined: dict = {}
+    sum_usage_dicts(combined, usage)
+    sum_usage_dicts(combined, result.usage)
+    total = cost + result.estimated_cost_usd if cost is not None and result.estimated_cost_usd is not None else None
+    stage_usage = {key: dict(value) for key, value in result.usage_by_stage.items()}
+    stage_cost = dict(result.cost_by_stage)
+    if stage_usage or stage_cost:
+        prior: dict = {}
+        sum_usage_dicts(prior, usage)
+        sum_usage_dicts(prior, stage_usage.get("vision"))
+        stage_usage["vision"] = prior
+        previous = stage_cost.get("vision")
+        stage_cost["vision"] = cost + previous if cost is not None and previous is not None else None
+    return replace(result, usage=combined, estimated_cost_usd=total,
+                   usage_by_stage=stage_usage, cost_by_stage=stage_cost)
 
 
 def _merge_translation_results(
@@ -88,6 +108,14 @@ def _merge_translation_results(
     cost = None
     if first.estimated_cost_usd is not None and second.estimated_cost_usd is not None:
         cost = (first.estimated_cost_usd or 0.0) + (second.estimated_cost_usd or 0.0)
+    stages: dict[str, dict] = {}
+    stage_costs: dict[str, float | None] = {}
+    for part in (first, second):
+        for stage, values in part.usage_by_stage.items():
+            sum_usage_dicts(stages.setdefault(stage, {}), values)
+        for stage, value in part.cost_by_stage.items():
+            previous = stage_costs.get(stage, 0.0)
+            stage_costs[stage] = previous + value if previous is not None and value is not None else None
     return VisionTranslationResult(
         translations={**first.translations, **second.translations},
         model=first.model,
@@ -104,7 +132,9 @@ def _merge_translation_results(
         containers={**first.containers, **second.containers},
         sources={**first.sources, **second.sources},
         speakers={**first.speakers, **second.speakers},
-        unboxed=tuple(dict.fromkeys(tuple(first.unboxed) + tuple(second.unboxed)))[:MAX_UNBOXED],
+        unboxed=tuple(dict.fromkeys(tuple(first.unboxed) + tuple(second.unboxed))),
+        truncated=first.truncated or second.truncated,
+        usage_by_stage=stages, cost_by_stage=stage_costs,
     )
 
 
@@ -243,7 +273,6 @@ def _unalias(result: VisionTranslationResult, data: dict, real: dict[str, str]) 
     ), data
 
 
-MAX_UNBOXED = 8
 MAX_UNBOXED_AREA_RATIO = 0.35
 MAX_UNBOXED_HEIGHT_RATIO = 0.55
 
@@ -607,8 +636,17 @@ def retranslate_text(
     except OutputTruncated as exc:
         if limit >= max_tokens:
             raise
-        result = request_vision_json(provider, model, api_key, prompt, [], max_tokens=max_tokens, stage="retranslate")
-        usage = dict(exc.usage)
+        try:
+            result = request_vision_json(provider, model, api_key, prompt, [], max_tokens=max_tokens, stage="retranslate")
+        except (RuntimeError, ValueError, OSError) as error:
+            usage: dict = {}
+            sum_usage_dicts(usage, exc.usage)
+            sum_usage_dicts(usage, getattr(error, "usage", {}))
+            second_cost = getattr(error, "cost", None)
+            total = exc.cost + second_cost if exc.cost is not None and second_cost is not None else None
+            raise BillableResponseError(str(error), usage, total) from error
+        usage = {}
+        sum_usage_dicts(usage, exc.usage)
         sum_usage_dicts(usage, result.usage)
         cost = exc.cost + result.estimated_cost_usd if exc.cost is not None and result.estimated_cost_usd is not None else None
         result = replace(result, usage=usage, estimated_cost_usd=cost)
@@ -677,7 +715,8 @@ class VisionPageTranslator:
             raise ValueError(f"{self.provider.label} API key is not configured")
         if not items:
             return VisionTranslationResult({}, self.model, {}, 0.0 if self.provider.tracks_cost else None)
-        items = ordered_translation_items(items)
+        items = [{**item, "_reading_rank": item.get("_reading_rank", rank)}
+                 for rank, item in enumerate(ordered_translation_items(items))]
         try:
             return self._translate_batch(
                 original_path, cleaned_path, items, api_key=api_key, source_lang=source_lang,
@@ -685,8 +724,10 @@ class VisionPageTranslator:
                 slice_total=slice_total, elsewhere=elsewhere, setting=setting, max_tokens=_max_tokens,
             )
         except RuntimeError as exc:
-            if "finish_reason=length" not in str(exc):
+            if not isinstance(exc, (OutputTruncated, ContextOverflow)) and "finish_reason=length" not in str(exc):
                 raise
+            failed_usage = getattr(exc, "usage", {})
+            failed_cost = getattr(exc, "cost", None)
             if len(items) >= 2:
                 mid = len(items) // 2
                 first = self.translate_page(
@@ -694,19 +735,26 @@ class VisionPageTranslator:
                     target_lang=target_lang, memory=memory, slice_number=slice_number,
                     slice_total=slice_total, elsewhere=elsewhere, setting=setting, _max_tokens=_max_tokens,
                 )
-                second = self.translate_page(
-                    original_path, cleaned_path, items[mid:], api_key=api_key, source_lang=source_lang,
-                    target_lang=target_lang, memory=memory, slice_number=slice_number,
-                    slice_total=slice_total, elsewhere=elsewhere, setting=setting, _max_tokens=_max_tokens,
-                )
-                return _merge_translation_results(first, second)
-            if _max_tokens < 16384:
-                return self.translate_page(
+                try:
+                    second = self.translate_page(
+                        original_path, cleaned_path, items[mid:], api_key=api_key, source_lang=source_lang,
+                        target_lang=target_lang, memory=memory, slice_number=slice_number,
+                        slice_total=slice_total, elsewhere=elsewhere, setting=setting, _max_tokens=_max_tokens,
+                    )
+                except (RuntimeError, ValueError, OSError) as error:
+                    logger.warning("Split translation failed; keeping first half: {}", str(error)[:120])
+                    partial = replace(first, missing_ids=first.missing_ids | frozenset(str(i["id"]) for i in items[mid:]))
+                    partial = _with_attempt(partial, getattr(error, "usage", {}), getattr(error, "cost", None))
+                    return _with_attempt(partial, failed_usage, failed_cost)
+                return _with_attempt(_merge_translation_results(first, second), failed_usage, failed_cost)
+            if not isinstance(exc, ContextOverflow) and _max_tokens < 16384:
+                recovered = self.translate_page(
                     original_path, cleaned_path, items, api_key=api_key, source_lang=source_lang,
                     target_lang=target_lang, memory=memory, slice_number=slice_number,
                     slice_total=slice_total, elsewhere=elsewhere, setting=setting,
                     _max_tokens=min(16384, _max_tokens * 2),
                 )
+                return _with_attempt(recovered, failed_usage, failed_cost)
             raise
 
     def _translate_batch(
@@ -740,6 +788,8 @@ class VisionPageTranslator:
         ids = set(real)
         result, data = self._request_with_budget(system, prompt, marked_b64, objects, api_key=api_key,
                                                  ids=ids, max_tokens=max_tokens)
+        result = replace(result, usage_by_stage={"vision": result.usage},
+                         cost_by_stage={"vision": result.estimated_cost_usd})
         result, data = _unalias(result, data, real)
         ids = set(real.values())
         read_sources = {
@@ -771,7 +821,10 @@ class VisionPageTranslator:
             # Use the corrected visual reading and speaker hints for retrieval;
             # do not expose dialogue from later slices to the text model.
             context_objects = [{"source": source, **item_meta.get(oid, {})} for oid, source in pairs]
-            settled_context, recent_context = memory_context(memory, slice_number, context_objects)
+            settled_context, recent_context = memory_context(
+                memory, slice_number, context_objects,
+                full=not context_retrieval_enabled() or any(oid not in read_sources for oid, _source in pairs),
+            )
             retold, retold_cost, retold_usage = {}, None, {}
             try:
                 retold, retold_cost, retold_usage = retranslate_text(
@@ -783,15 +836,18 @@ class VisionPageTranslator:
                     item_meta=item_meta,
                 )
             except (RuntimeError, ValueError, OSError) as exc:
+                retold_cost = getattr(exc, "cost", None)
+                retold_usage = getattr(exc, "usage", {})
                 logger.warning("Re-translate failed for slice {}: {}; keeping the vision wording",
                                slice_number, str(exc)[:150])
-            usage = dict(result.usage or {})
-            for key, value in (retold_usage or {}).items():
-                if isinstance(value, (int, float)):
-                    usage[key] = usage.get(key, 0) + value
+            usage: dict = {}
+            sum_usage_dicts(usage, result.usage)
+            sum_usage_dicts(usage, retold_usage)
             cost = result.estimated_cost_usd
             cost = (cost + retold_cost) if cost is not None and retold_cost is not None else None
-            result = replace(result, usage=usage, estimated_cost_usd=cost)
+            result = replace(result, usage=usage, estimated_cost_usd=cost,
+                             usage_by_stage={**result.usage_by_stage, "retranslate": retold_usage},
+                             cost_by_stage={**result.cost_by_stage, "retranslate": retold_cost})
             if retold:
                 result = replace(result, translations={**result.translations,
                                                        **{k: v for k, v in retold.items() if k in result.translations}})
@@ -848,17 +904,19 @@ class VisionPageTranslator:
             _, memory_data = (_drop_foreign_script(result, data)
                               if str(target_lang or "").lower() in {"vi", "vie", "vietnamese"}
                               else (result, data))
+            memory_data = {**memory_data, "_reading_ranks": {
+                str(item["id"]): item.get("_reading_rank", rank) for rank, item in enumerate(items)
+            }}
             memory.update(slice_number or 0, memory_data,
                           {key: collapse_repeated_lines(value) for key, value in result.translations.items()
                            if key not in review},
                           [str(item["id"]) for item in items])
         speakers = {str(k): " ".join(str(v).split())[:80] for k, v in (data.get("speakers") or {}).items()
                     if str(k) in ids and isinstance(v, str) and v.strip()} if isinstance(data.get("speakers"), dict) else {}
-        unboxed = tuple(
-            box
-            for raw in (data.get("unboxed") or [])[:MAX_UNBOXED]
+        unboxed = tuple(dict.fromkeys(
+            box for raw in (data.get("unboxed") or [])
             if (box := _safe_unboxed_box(raw, w, h)) is not None
-        )
+        ))
         return replace(
             result, font_choices=fonts, roles=roles, unboxed=unboxed, review_ids=frozenset(review), missing_ids=frozenset(ids - answered),
             enlarge_ids=frozenset(enlarge), colors=colors, containers=containers, sources=sources, speakers=speakers,
@@ -942,8 +1000,30 @@ class VisionPageTranslator:
         if len(marked_parts) > len(pages_spec):
             prompt = append_vision_prompt(prompt, BATCH_OVERLAPPING_STRIPS)
         ids = set(real_map)
-        result, data = self._request_with_budget(system, prompt, marked_parts, flat_objects, api_key=api_key,
-                                                 ids=ids, max_tokens=max_tokens)
+        try:
+            result, data = self._request_with_budget(system, prompt, marked_parts, flat_objects, api_key=api_key,
+                                                     ids=ids, max_tokens=max_tokens)
+        except (ContextOverflow, OutputTruncated) as exc:
+            recovered = {}
+            for spec in pages_spec:
+                pidx = int(spec["page_index"])
+                try:
+                    recovered[pidx] = self.translate_page(
+                        spec["original_path"], spec["cleaned_path"], spec["items"], api_key=api_key,
+                        source_lang=source_lang, target_lang=target_lang, memory=memory, slice_number=pidx + 1,
+                        slice_total=slice_total, elsewhere=spec.get("elsewhere") or (), setting=setting,
+                        _max_tokens=max_tokens,
+                    )
+                except (RuntimeError, ValueError, OSError) as error:
+                    recovered[pidx] = VisionTranslationResult(
+                        {}, self.model, getattr(error, "usage", {}), getattr(error, "cost", None),
+                        missing_ids=frozenset(str(i["id"]) for i in spec["items"]),
+                        usage_by_stage={"vision": getattr(error, "usage", {})},
+                        cost_by_stage={"vision": getattr(error, "cost", None)},
+                    )
+            first_page = int(pages_spec[0]["page_index"])
+            recovered[first_page] = _with_attempt(recovered[first_page], exc.usage, exc.cost)
+            return recovered
 
         if str(target_lang or "").lower() in {"vi", "vie", "vietnamese"}:
             result, data = _flag_untranslated_lines(result, data)
@@ -952,7 +1032,7 @@ class VisionPageTranslator:
         # batch call: attribute each one to its slice so the per-page recovery
         # path can OCR and translate it instead of silently losing it.
         unboxed_by_page: dict[int, list[tuple[int, int, int, int]]] = {}
-        for raw in (data.get("unboxed") or [])[:MAX_UNBOXED]:
+        for raw in (data.get("unboxed") or []):
             if not isinstance(raw, dict):
                 continue
             try:
@@ -964,7 +1044,9 @@ class VisionPageTranslator:
                 continue
             box = _safe_unboxed_box(raw, int(dims[0]), int(dims[1]))
             if box is not None:
-                unboxed_by_page.setdefault(snum - 1, []).append(box)
+                page_boxes = unboxed_by_page.setdefault(snum - 1, [])
+                if box not in page_boxes:
+                    page_boxes.append(box)
 
         roles, containers, review, answered, enlarge, colors, sources = {}, {}, set(result.review_ids), set(), set(), {}, {}
         for entry in data.get("translations") or []:
@@ -1018,8 +1100,11 @@ class VisionPageTranslator:
                                      for entry in memory_data.get("translations") or []
                                      if isinstance(entry, dict) and str(entry.get("id")) in page_aliases],
                     "speakers": {oid: speakers[alias] for alias, oid in page_aliases.items() if alias in speakers},
+                    "_reading_ranks": {str(item["id"]): item.get("_reading_rank", rank)
+                                       for rank, item in enumerate(ordered_translation_items(spec["items"]))},
                 }
-                if pidx == int(pages_spec[0]["page_index"]):
+                # Unattributed batch observations become visible only AFTER the batch.
+                if pidx == int(pages_spec[-1]["page_index"]):
                     page_data["characters"] = memory_data.get("characters") or []
                     page_data["address"] = memory_data.get("address") or []
                 memory.update(pidx + 1, page_data,
@@ -1029,8 +1114,11 @@ class VisionPageTranslator:
             out[pidx] = VisionTranslationResult(
                 translations={oid: result.translations.get(a, "") for a, oid in page_aliases.items()},
                 model=result.model,
-                usage=result.usage,
+                # One physical batch usage record, not one copy per page.
+                usage=result.usage if pidx == int(pages_spec[0]["page_index"]) else {},
                 estimated_cost_usd=per_page_cost,
+                usage_by_stage={"vision": result.usage} if pidx == int(pages_spec[0]["page_index"]) else {},
+                cost_by_stage={"vision": per_page_cost},
                 review_ids=frozenset(oid for a, oid in page_aliases.items() if a in review),
                 missing_ids=frozenset(oid for a, oid in page_aliases.items() if a not in answered),
                 roles={oid: roles[a] for a, oid in page_aliases.items() if a in roles},
@@ -1053,22 +1141,53 @@ class VisionPageTranslator:
             images=len(marked) if isinstance(marked, list) else 1)
         try:
             result, data = call(system, prompt, marked, api_key=api_key, ids=ids, max_tokens=limit)
+        except ContextOverflow as exc:
+            compact = compact_vision_prompt(prompt)
+            if compact == prompt:
+                raise
+            try:
+                result, data = call(system, compact, marked, api_key=api_key, ids=ids, max_tokens=limit)
+            except (RuntimeError, ValueError, OSError) as error:
+                usage: dict = {}
+                sum_usage_dicts(usage, exc.usage)
+                sum_usage_dicts(usage, getattr(error, "usage", {}))
+                other = getattr(error, "cost", None)
+                cost = exc.cost + other if exc.cost is not None and other is not None else None
+                error_type = type(error) if isinstance(error, BillableResponseError) else BillableResponseError
+                raise error_type(str(error), usage, cost) from error
+            return _with_attempt(result, exc.usage, exc.cost), data
         except OutputTruncated as exc:
             if limit >= max_tokens:
                 raise
-            result, data = call(system, prompt, marked, api_key=api_key, ids=ids, max_tokens=max_tokens)
-            usage = dict(exc.usage)
-            sum_usage_dicts(usage, result.usage)
-            cost = exc.cost + result.estimated_cost_usd if exc.cost is not None and result.estimated_cost_usd is not None else None
-            return replace(result, usage=usage, estimated_cost_usd=cost), data
-        # Legacy truncation salvage can return complete entries but lose the
-        # trailing memory/unboxed metadata. An adaptive attempt must replay.
+            try:
+                result, data = call(system, prompt, marked, api_key=api_key, ids=ids, max_tokens=max_tokens)
+            except (RuntimeError, ValueError, OSError) as replay_error:
+                usage: dict = {}
+                sum_usage_dicts(usage, exc.usage)
+                sum_usage_dicts(usage, getattr(replay_error, "usage", {}))
+                other = getattr(replay_error, "cost", None)
+                cost = exc.cost + other if exc.cost is not None and other is not None else None
+                error_type = type(replay_error) if isinstance(replay_error, BillableResponseError) else BillableResponseError
+                raise error_type(str(replay_error), usage, cost) from replay_error
+            return _with_attempt(result, exc.usage, exc.cost), data
+        # A failed or partial replay must never discard valid salvaged entries.
         if limit < max_tokens and result.truncated:
-            replay, replay_data = call(system, prompt, marked, api_key=api_key, ids=ids, max_tokens=max_tokens)
-            usage = dict(result.usage)
-            sum_usage_dicts(usage, replay.usage)
-            cost = result.estimated_cost_usd + replay.estimated_cost_usd if result.estimated_cost_usd is not None and replay.estimated_cost_usd is not None else None
-            return replace(replay, usage=usage, estimated_cost_usd=cost), replay_data
+            try:
+                replay, replay_data = call(system, prompt, marked, api_key=api_key, ids=ids, max_tokens=max_tokens)
+            except (RuntimeError, ValueError, OSError) as exc:
+                logger.warning("Translation replay failed; retaining salvaged IDs: {}", str(exc)[:120])
+                return _with_attempt(result, getattr(exc, "usage", {}), getattr(exc, "cost", None)), data
+            first_entries = {str(e.get("id")): e for e in data.get("translations") or []
+                             if isinstance(e, dict) and result.translations.get(str(e.get("id")))}
+            entries = {str(e.get("id")): e for e in replay_data.get("translations") or []
+                       if isinstance(e, dict) and str(e.get("id")) in ids}
+            for key, entry in first_entries.items():
+                if not replay.translations.get(key):
+                    entries[key] = entry
+            merged_data = {**replay_data, "translations": [entries[key] for key in sorted(entries, key=lambda k: (len(k), k))]}
+            translations, fonts, merged_data = _parse_vision_payload(json.dumps(merged_data, ensure_ascii=False), ids)
+            replay = replace(replay, translations=translations, font_choices=fonts)
+            return _with_attempt(replay, result.usage, result.estimated_cost_usd), merged_data
         return result, data
 
     def _parse_with_repair(self, answer: str, ids: frozenset[str]):
@@ -1140,10 +1259,10 @@ class VisionPageTranslator:
             if 300 <= status < 400:
                 raise RuntimeError(f"{self.provider.label} redirected the image request")
             if not api_proxy.is_success_response(response):
-                raise RuntimeError(
-                    f"{self.provider.label} HTTP {status}: "
-                    f"{_safe_error_detail(response, api_key.strip())}"
-                )
+                detail = _safe_error_detail(response, api_key.strip())
+                if api_proxy.CONTEXT_OVERFLOW_RE.search(detail):
+                    raise ContextOverflow(f"{self.provider.label} context overflow", {}, None)
+                raise RuntimeError(f"{self.provider.label} HTTP {status}: {detail}")
             body = None
             try:
                 body = response.json()
@@ -1163,9 +1282,12 @@ class VisionPageTranslator:
                     cost = response_cost_usd(usage, self.provider.id, self.model, getattr(response, "headers", None))
                     raise OutputTruncated(f"{self.provider.label} finish_reason=length", usage, cost) from exc
                 raise RuntimeError(f"{self.provider.label} returned no translation text ({exc}; finish_reason={reason})") from exc
-            translations, font_choices, data = self._parse_with_repair(answer, ids)
             usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
             cost = response_cost_usd(usage, self.provider.id, self.model, getattr(response, "headers", None))
+            try:
+                translations, font_choices, data = self._parse_with_repair(answer, ids)
+            except (RuntimeError, ValueError) as exc:
+                raise BillableResponseError(str(exc), usage, cost) from exc
             return VisionTranslationResult(translations, str(body.get("model") or self.model), usage, cost, font_choices), data
         finally:
             if response is not None and hasattr(response, "close"):
@@ -1211,7 +1333,10 @@ class VisionPageTranslator:
             if 300 <= status < 400:
                 raise RuntimeError("Gemini redirected the image request")
             if not api_proxy.is_success_response(response):
-                raise RuntimeError(f"Gemini HTTP {status}: {gemini_safe_error(response, api_key.strip())}")
+                detail = gemini_safe_error(response, api_key.strip())
+                if api_proxy.CONTEXT_OVERFLOW_RE.search(detail):
+                    raise ContextOverflow("Gemini context overflow", {}, None)
+                raise RuntimeError(f"Gemini HTTP {status}: {detail}")
             try:
                 body = response.json()
                 answer = gemini_output_text(body)
