@@ -53,9 +53,9 @@ jobs:
           retention-days: 7
 
   tune:
-    # UNGATED 2026-11-30: round-3 retrain, user-ordered 2026-11-30 10:42 ("train
-    # tiep ... bo data 10k anh loc lai"). Filtered data DATA_RUN 46349329278
-    # (empty train tiles 1885 -> 194 kept, train 8874 -> 5492). time=5.0 ~3 epochs.
+    # RE-GATED 2026-11-30: round-3 retrain running (run 46356103914). Prevents an
+    # accidental ~5h retrain on any future push to this branch. DATA_RUN 46349329278.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 345
     strategy:
