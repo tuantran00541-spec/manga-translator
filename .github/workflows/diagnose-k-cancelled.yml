@@ -1,0 +1,57 @@
+name: Inspect cancelled benchmark K (offline only)
+on:
+  push:
+    branches: [benchmark/diagnose-k-cancelled-20261130]
+    paths: ['.github/workflows/diagnose-k-cancelled.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-K-ch338-pr90-gpt6-luna-full
+          run-id: 46389596983
+          github-token: ${{ github.token }}
+          path: archive
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-K-ch338-pr90-gpt6-luna-metrics
+          run-id: 46389596983
+          github-token: ${{ github.token }}
+          path: metrics
+      - name: Read archived logs without API calls
+        run: |
+          python - <<'PY'
+          import json, re
+          from pathlib import Path
+          from collections import Counter
+          for root in ("archive","metrics"):
+              for p in sorted(Path(root).rglob("*")):
+                  if not p.is_file(): continue
+                  print("FILE",str(p),p.stat().st_size)
+                  if p.suffix != ".log": continue
+                  lines=p.read_text(errors="replace").splitlines()
+                  print("LOG_STATS",str(p),"lines",len(lines))
+                  # Print only recognized status, timing, stage, and error metadata.
+                  # Never emit raw log lines, URLs, headers, or credentials.
+                  keys=("clean","review","translate","translation","render","primary","recovery","poll","timeout","timed out","cancel","error","failed","retry","budget","unknown_charge","model_unavailable","API Proxy rescue","Traceback","HTTP 503","HTTP 429","HTTP 504","HTTP 500")
+                  counts=Counter()
+                  matches=[]
+                  for i,line in enumerate(lines):
+                      hits=[k for k in keys if k.lower() in line.lower()]
+                      counts.update(hits)
+                      stamp=re.search(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?",line)
+                      statuses=re.findall(r'\bHTTP\s+(\d{3})\b|HTTP/\d(?:\.\d)?"\s+(\d{3})',line)
+                      progress=re.findall(r'\b\d{1,3}/\d{1,3}\b',line)
+                      numbers=re.findall(r'\b(?:elapsed|latency|cost|done|total|requests|translated|progress|stage)\s*[:=]\s*[\d.]+',line,re.I)
+                      stage=re.findall(r'\b(?:stage|status)\s*[:=]\s*(?:clean|review|translate|translation|render|running|failed|completed|cancelled|queued)\b',line,re.I)
+                      if hits or statuses or progress or stage:
+                          matches.append({"line":i+1,"time":stamp.group() if stamp else None,"markers":hits,"http":statuses,"progress":progress,"numeric":numbers,"stage":stage})
+                  print("COUNTS",json.dumps(dict(counts)))
+                  print("FIRST_EVENTS",json.dumps(matches[:20]))
+                  print("LAST_EVENTS",json.dumps(matches[-60:]))
+          PY
