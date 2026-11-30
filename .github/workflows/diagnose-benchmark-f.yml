@@ -1,0 +1,92 @@
+name: Diagnose benchmark F offline
+on:
+  push:
+    branches: [benchmark/diagnose-f-20261130]
+    paths: ['.github/workflows/diagnose-benchmark-f.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - config: F
+            run: 46331232854
+            artifact: benchmark-F-ch338-pr90-3398b90-metrics
+          - config: A
+            run: 46291286117
+            artifact: benchmark-A-ch338
+          - config: E
+            run: 46302841943
+            artifact: benchmark-E-ch338
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ matrix.run }}
+          name: ${{ matrix.artifact }}
+          path: data
+      - name: Extract sanitized diagnostic statistics
+        env:
+          CONFIG: ${{ matrix.config }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import collections as C, json, pathlib, os, re
+          root = pathlib.Path('data')
+          def load(name):
+              p = next(root.rglob(name), None)
+              return json.loads(p.read_text(encoding='utf-8')) if p else {}
+          def emit(name, value):
+              print(name + '=' + json.dumps(value, ensure_ascii=False, separators=(',', ':')), flush=True)
+          def reason(value):
+              s = str(value).lower()
+              for k, p in [('length',r'finish_reason=length|truncat'),('budget',r'budget|ngân sách'),('timeout',r'timeout|timed out'),('rate_limit',r'429|rate.limit|quota'),('context',r'context|overflow'),('json',r'json|malformed|invalid.*response'),('http_5xx',r'http 5[0-9][0-9]'),('http_4xx',r'http 4[0-9][0-9]'),('no_text',r'no text|no translation text'),('render',r'render|layout|overset'),('mask',r'mask|inpaint'),('type_error',r'typeerror|unexpected keyword')]:
+                  if re.search(p,s): return k
+              return 'other'
+          snapshot=load('job_snapshot.json')
+          metrics=load('metrics.json')
+          api=load('api_usage.json')
+          report=snapshot.get('report') or {}
+          ledger=load('request_ledger.json') or snapshot.get('request_ledger') or report.get('request_ledger') or {}
+          emit('CONFIG',os.environ['CONFIG'])
+          emit('METRICS',{k:v for k,v in metrics.items() if k not in ('request_ledger_summary','series_memory_deferred')})
+          emit('JOB',{k:snapshot.get(k) for k in ['status','cost_usd','budget_usd','created_at','updated_at']})
+          emit('STAGES',[{k:s.get(k) for k in ['key','elapsed_s','done','total','status']} for s in snapshot.get('stages',[])])
+          emit('REPORT',{k:report.get(k) for k in ['translated','unreadable','review_flags','editorial_blockers','render_layout_blockers','translate_out_of_budget','review_sheets','review_crops','repainted_regions','repaint_retried','missed_added','restored_regions','lines_joined','seam_copies','glossary_text_slices','glossary_image_slices','art_kept','logo_regions','unaccounted_recovery_pages','retried_pages','unboxed_pages','translation_stage_usage','translation_stage_cost_usd']})
+          emit('ERRORS',{k:dict(C.Counter(reason(e) for e in report.get(k,[]) or [])) for k in ('scan_errors','qc_errors','translate_errors','render_errors')})
+          emit('BLOCKERS',dict(C.Counter(b.get('kind') for b in (report.get('editorial_blocker_details') or report.get('blocker_samples') or []) if isinstance(b,dict))))
+          emit('GLOSSARY',{k:len(v) for k,v in (report.get('glossary') or {}).items() if isinstance(v,list)})
+          emit('LEDGER_SUMMARY',{k:v for k,v in ledger.items() if k!='attempts'})
+          rows=ledger.get('attempts') or []
+          groups={}
+          unknown=[]
+          for row in rows:
+              k=row.get('stage','?')
+              g=groups.setdefault(k,{'count':0,'unknown':0,'sum_ms':0,'retries':0,'length':0,'statuses':C.Counter(),'reasons':C.Counter(),'times':[],'cost_sources':C.Counter(),'usage_missing':0})
+              g['count']+=1
+              g['sum_ms']+=row.get('elapsed_ms') or 0
+              g['times'].append(row.get('elapsed_ms') or 0)
+              g['retries']+=int((row.get('attempt') or 1)>1)
+              g['length']+=int(row.get('finish_reason')=='length')
+              g['statuses'][str(row.get('status'))]+=1
+              g['reasons'][str(row.get('finish_reason'))]+=1
+              g['cost_sources'][str(row.get('cost_source'))]+=1
+              g['usage_missing']+=not bool(row.get('usage'))
+              if row.get('cost_usd') is None:
+                  g['unknown']+=1
+                  unknown.append({k:row.get(k) for k in ('request_id','stage','provider','model','attempt','status','finish_reason','elapsed_ms','usage')})
+          for g in groups.values():
+              t=sorted(g.pop('times'))
+              g['p50_ms']=t[(len(t)-1)//2]
+              g['p95_ms']=t[int(.95*(len(t)-1))]
+          emit('REQUEST_GROUPS',groups)
+          emit('UNKNOWN_FIRST_20',unknown[:20])
+          emit('SLOWEST',[{k:r.get(k) for k in ('request_id','stage','status','attempt','finish_reason','elapsed_ms','usage','cost_usd')} for r in sorted(rows,key=lambda r:r.get('elapsed_ms') or 0,reverse=True)[:10]])
+          emit('OLD_USAGE_TOTALS',api.get('per_call_totals'))
+          emit('OLD_LATENCY',api.get('per_call_latency_p50_p95'))
+          PY
