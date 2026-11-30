@@ -1,0 +1,59 @@
+name: Diagnose benchmark I HTTP 503 (offline)
+on:
+  push:
+    branches: [benchmark/diagnose-i-503-20261130]
+    paths: ['.github/workflows/diagnose-i-503.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-I-ch338-pr90-qwen37-flash-metrics
+          run-id: 46375858882
+          github-token: ${{ github.token }}
+          path: metrics
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-I-ch338-pr90-qwen37-flash-full
+          run-id: 46375858882
+          github-token: ${{ github.token }}
+          path: full
+      - name: Extract only allowlisted diagnostic metadata
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, re
+          from pathlib import Path
+          print("FILES", json.dumps([str(p) for p in Path("metrics").rglob("*") if p.is_file()]))
+          for p in Path("metrics").rglob("request_ledger.json"):
+              d = json.loads(p.read_text())
+              rows = d.get("attempts", [])
+              for r in rows:
+                  if r.get("status") != 200 or r.get("cost_usd") is None:
+                      print("FAILED_ATTEMPT", json.dumps({k:r.get(k) for k in ("request_id","attempt","status","elapsed_ms","provider","model","cost_source","cost_usd","finish_reason","usage")}))
+          phrases = [
+              "overloaded", "no_available_route", "upstream_capacity_exceeded",
+              "upstream_rate_limited", "auto_unresolvable", "service_unavailable",
+              "provider_unavailable", "upstream_error", "server_error",
+              "temporarily unavailable", "service unavailable", "no available route",
+              "no healthy", "overload", "capacity", "rate limit", "upstream",
+              "timeout", "retry-after", "unknown_charge", "transient_5xx",
+              "API Proxy rescue", "HTTP 503", "503 Service Unavailable"
+          ]
+          for root in ("metrics","full"):
+              for p in Path(root).rglob("*.log"):
+                  lines = p.read_text(errors="replace").splitlines()
+                  for i,line in enumerate(lines):
+                      if not re.search(r"\b503\b|unknown_charge|upstream_capacity_exceeded|no_available_route|overloaded|upstream_rate_limited",line,re.I):
+                          continue
+                      if len(line)>20000:
+                          continue
+                      window = " ".join(lines[max(0,i-2):i+3]).lower()
+                      hits = [x for x in phrases if x.lower() in window]
+                      print("LOG_EVIDENCE", json.dumps({"file":str(p),"line":i+1,"line_matches":[x for x in phrases if x.lower() in line.lower()],"context_matches":hits}))
+          PY
