@@ -1,6 +1,66 @@
 {
  "version": 1,
  "tiles": {
+  "shadow-slave-05c7df14-chapter-1-013-0": [
+   {
+    "x1": 860,
+    "y1": 690,
+    "x2": 1445,
+    "y2": 1012,
+    "type": "narration",
+    "note": "uncovered right part of narration 'AFTER ALL, MY LIFE IS COMING TO AN END.' (MY LIFE IS / AN END.); left part is the 0.4 box; cands 0-4 are its word fragments"
+   }
+  ],
+  "shadow-slave-05c7df14-chapter-1-040-1200": [
+   {
+    "x1": 812,
+    "y1": 1072,
+    "x2": 1088,
+    "y2": 1273,
+    "type": "other",
+    "note": "other-title: 'THE' middle word of the 'BY THE NIGHTMARE SPELL' title; 'BY' and 'NIGHTMARE' are 0.4 boxes"
+   }
+  ],
+  "shadow-slave-05c7df14-chapter-1-040-2400": [
+   {
+    "x1": 515,
+    "y1": 0,
+    "x2": 1085,
+    "y2": 80,
+    "type": "other",
+    "note": "other-title: bottom ~80px of the 'BY THE' title line, cut at tile top; full line boxed in tile -1200 (BY 0.4 + THE verified)"
+   }
+  ],
+  "shadow-slave-05c7df14-chapter-1-066-0": [
+   {
+    "x1": 505,
+    "y1": 645,
+    "x2": 828,
+    "y2": 720,
+    "type": "narration",
+    "note": "last line 'REALM.' of the narration 'COULD WIELD INHERITED MAGICAL MEMORIES OR ECHOES IN THEIR FIRST VISIT TO THE DREAM REALM.'; upper lines are the 0.4 box"
+   }
+  ],
+  "shadow-slave-05c7df14-chapter-1-099-0": [
+   {
+    "x1": 335,
+    "y1": 855,
+    "x2": 1352,
+    "y2": 1372,
+    "type": "dialogue",
+    "note": "whole spiky-bubble dialogue 'SO WE WOULD REALLY APPRECIATE IT IF YOU DIDN'T MAKE US FIGHT THAT THING OURSELVES...' \u2014 base model missed the entire bubble; cands 1-3 are its line fragments"
+   }
+  ],
+  "shadow-slave-05c7df14-chapter-1-099-1200": [
+   {
+    "x1": 445,
+    "y1": 0,
+    "x2": 1222,
+    "y2": 172,
+    "type": "dialogue",
+    "note": "bottom portion of the spiky-bubble dialogue from tile -0: 'FIGHT THAT THING' letter bottoms + full 'OURSELVES...' line; whole bubble boxed in tile -0"
+   }
+  ],
   "shadow-slave-05c7df14-chapter-1-000-0": [
    {
     "x1": 600,
@@ -175,6 +235,26 @@
     "note": "'at' end-card word"
    }
   ],
+  "solo-swordmaster-3ec3b16f-chapter-1-085-0": [
+   {
+    "x1": 185,
+    "y1": 595,
+    "x2": 705,
+    "y2": 825,
+    "type": "narration",
+    "note": "red banner caption \"HE'S A HIGH-LEVEL PLAYER!\" \u2014 base model missed the whole banner; lines 2-3 re-appear in tile -675"
+   }
+  ],
+  "solo-swordmaster-3ec3b16f-chapter-1-085-675": [
+   {
+    "x1": 190,
+    "y1": 5,
+    "x2": 705,
+    "y2": 155,
+    "type": "narration",
+    "note": "lines 2-3 'HIGH-LEVEL PLAYER!' of the red banner caption; line 1 'HE'S A' + full caption boxed in tile -0"
+   }
+  ],
   "solo-swordmaster-3ec3b16f-chapter-1-000-0": [
    {
     "x1": 205,
@@ -255,6 +335,16 @@
     "y2": 200,
     "type": "other",
     "note": "'Read at' end-card words"
+   }
+  ],
+  "solo-swordmaster-3ec3b16f-chapter-2-013-675": [
+   {
+    "x1": 588,
+    "y1": 452,
+    "x2": 842,
+    "y2": 692,
+    "type": "sfx",
+    "note": "Korean SFX \ucca0\ucee5 (metallic clank), white-outlined black hand-lettered"
    }
   ],
   "solo-swordmaster-3ec3b16f-chapter-2-000-0": [
@@ -365,6 +455,86 @@
     "y2": 72,
     "type": "other",
     "note": "RISE MULTIMEDIA logo"
+   }
+  ],
+  "the-academy-s-weapon-replicator-05c7df14-chapter-1-009-0": [
+   {
+    "x1": 292,
+    "y1": 772,
+    "x2": 640,
+    "y2": 900,
+    "type": "other",
+    "note": "other-title: '\"ETIUS.' title-plaque text, bottom portion cut at tile bottom; full text boxed in tile -675"
+   }
+  ],
+  "the-academy-s-weapon-replicator-05c7df14-chapter-1-009-675": [
+   {
+    "x1": 268,
+    "y1": 102,
+    "x2": 640,
+    "y2": 235,
+    "type": "other",
+    "note": "other-title: '\"ETIUS.' title-plaque text (name AETIUS)"
+   }
+  ],
+  "the-academy-s-weapon-replicator-05c7df14-chapter-1-009-1350": [
+   {
+    "x1": 200,
+    "y1": 615,
+    "x2": 765,
+    "y2": 795,
+    "type": "other",
+    "note": "other-title: series title 'Etius' ornate serif logo; cand 4 covers 'Etiu' only, final S extends right"
+   }
+  ],
+  "the-academy-s-weapon-replicator-05c7df14-chapter-1-009-2025": [
+   {
+    "x1": 240,
+    "y1": 0,
+    "x2": 705,
+    "y2": 122,
+    "type": "other",
+    "note": "other-title: bottom ~120px of the 'Etius' title logo, cut at tile top; full logo boxed in tile -1350"
+   }
+  ],
+  "the-academy-s-weapon-replicator-05c7df14-chapter-1-029-2700": [
+   {
+    "x1": 192,
+    "y1": 648,
+    "x2": 695,
+    "y2": 900,
+    "type": "other",
+    "note": "other-title: 'BALDUR, THE GOD OF LIGHT.' god-introduction title; 'LIGHT.' line cut at tile bottom, full line in tile -3375"
+   }
+  ],
+  "the-academy-s-weapon-replicator-05c7df14-chapter-1-029-3375": [
+   {
+    "x1": 205,
+    "y1": 62,
+    "x2": 665,
+    "y2": 298,
+    "type": "other",
+    "note": "other-title: 'THE GOD OF LIGHT.' lines 2-3 of the 'BALDUR, THE GOD OF LIGHT.' title; line 1 'BALDUR,' boxed in tile -2700"
+   }
+  ],
+  "the-academy-s-weapon-replicator-05c7df14-chapter-1-072-2700": [
+   {
+    "x1": 510,
+    "y1": 268,
+    "x2": 842,
+    "y2": 700,
+    "type": "sfx",
+    "note": "giant dark-red Korean SFX \ucff5 (thud/boom)"
+   }
+  ],
+  "the-academy-s-weapon-replicator-05c7df14-chapter-1-072-3375": [
+   {
+    "x1": 250,
+    "y1": 228,
+    "x2": 382,
+    "y2": 352,
+    "type": "sfx",
+    "note": "small bubble SFX 'Ding!' (blue cursive)"
    }
   ],
   "the-academy-s-weapon-replicator-05c7df14-chapter-1-000-0": [
@@ -521,6 +691,74 @@
     "note": "\uc5f0\uc7ac \ubb38\uc758 email line"
    }
   ],
+  "the-academy-s-weapon-replicator-05c7df14-chapter-2-008-675": [
+   {
+    "x1": 332,
+    "y1": 199,
+    "x2": 545,
+    "y2": 336,
+    "type": "sfx",
+    "note": "white-outlined Korean SFX on dark background, missed by base"
+   }
+  ],
+  "the-academy-s-weapon-replicator-05c7df14-chapter-2-024-675": [
+   {
+    "x1": 58,
+    "y1": 582,
+    "x2": 203,
+    "y2": 800,
+    "type": "sfx",
+    "note": "dark-blue vertical Korean SFX, whole visible block in this tile; same SFX continues in tile 024-1350"
+   }
+  ],
+  "the-academy-s-weapon-replicator-05c7df14-chapter-2-024-1350": [
+   {
+    "x1": 104,
+    "y1": 15,
+    "x2": 203,
+    "y2": 125,
+    "type": "sfx",
+    "note": "lower portion of the same vertical Korean SFX as tile 024-675, substantial visible block in this tile"
+   }
+  ],
+  "the-academy-s-weapon-replicator-05c7df14-chapter-2-040-0": [
+   {
+    "x1": 317,
+    "y1": 714,
+    "x2": 549,
+    "y2": 885,
+    "type": "sfx",
+    "note": "green Korean SFX footstep sound, same SFX also in tile 040-675"
+   }
+  ],
+  "the-academy-s-weapon-replicator-05c7df14-chapter-2-040-675": [
+   {
+    "x1": 317,
+    "y1": 39,
+    "x2": 549,
+    "y2": 280,
+    "type": "sfx",
+    "note": "green Korean SFX footstep sound, fully visible in this tile; same SFX also in tile 040-0"
+   }
+  ],
+  "the-academy-s-weapon-replicator-05c7df14-chapter-2-060-0": [
+   {
+    "x1": 68,
+    "y1": 385,
+    "x2": 185,
+    "y2": 542,
+    "type": "sfx",
+    "note": "white-outlined Korean SFX single character over flames"
+   },
+   {
+    "x1": 451,
+    "y1": 47,
+    "x2": 699,
+    "y2": 280,
+    "type": "sfx",
+    "note": "dark Korean SFX, two characters, missed by base"
+   }
+  ],
   "the-academy-s-weapon-replicator-05c7df14-chapter-2-032-675": [
    {
     "x1": 285,
@@ -599,6 +837,66 @@
     "y2": 190,
     "type": "other",
     "note": "'for the fastest releases' end-card line"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-1-015-0": [
+   {
+    "x1": 611,
+    "y1": 380,
+    "x2": 877,
+    "y2": 630,
+    "type": "sfx",
+    "note": "large dark Korean SFX letter body over red sky, missed by base; the long white diagonal slash above it is left out (slash effect, not clearly letter strokes)"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-1-047-0": [
+   {
+    "x1": 0,
+    "y1": 95,
+    "x2": 580,
+    "y2": 900,
+    "type": "sfx",
+    "note": "giant stylized black/gold diagonal SFX, whole visible letter mass in this tile; same SFX continues in tiles 047-675, 047-1350, 047-2025"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-1-047-675": [
+   {
+    "x1": 120,
+    "y1": 0,
+    "x2": 470,
+    "y2": 370,
+    "type": "sfx",
+    "note": "continuation of the giant gold diagonal SFX from tile 047-0, whole visible letter mass in this tile"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-1-047-1350": [
+   {
+    "x1": 590,
+    "y1": 480,
+    "x2": 900,
+    "y2": 900,
+    "type": "sfx",
+    "note": "continuation of the giant gold diagonal SFX from tile 047-0, whole visible letter mass in this tile (bottom-right corner)"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-1-047-2025": [
+   {
+    "x1": 505,
+    "y1": 0,
+    "x2": 900,
+    "y2": 700,
+    "type": "sfx",
+    "note": "continuation of the giant gold/black diagonal SFX from tile 047-0, whole visible letter mass in this tile"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-1-088-675": [
+   {
+    "x1": 694,
+    "y1": 522,
+    "x2": 838,
+    "y2": 750,
+    "type": "sfx",
+    "note": "gold vertical Korean SFX at right of the portrait, missed by base"
    }
   ],
   "the-hero-cannot-rest-3ec3b16f-chapter-1-000-0": [
@@ -697,6 +995,94 @@
     "note": "'Read at' end-card words"
    }
   ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-2-011-0": [
+   {
+    "x1": 12,
+    "y1": 738,
+    "x2": 310,
+    "y2": 900,
+    "type": "sfx",
+    "note": "top portion of a large white-outlined Korean SFX at bottom-left, substantial visible block; same SFX fully visible in tile 011-675"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-2-011-675": [
+   {
+    "x1": 11,
+    "y1": 62,
+    "x2": 385,
+    "y2": 445,
+    "type": "sfx",
+    "note": "large white-outlined Korean SFX, fully visible in this tile; same SFX partially in tile 011-0"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-2-011-2025": [
+   {
+    "x1": 227,
+    "y1": 467,
+    "x2": 835,
+    "y2": 900,
+    "type": "sfx",
+    "note": "giant black/yellow SFX word, whole visible block in this tile (clipped at bottom); same SFX continues in tile 011-2700"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-2-011-2700": [
+   {
+    "x1": 230,
+    "y1": 0,
+    "x2": 835,
+    "y2": 440,
+    "type": "sfx",
+    "note": "lower portion of the same giant black/yellow SFX as tile 011-2025, whole visible block in this tile"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-2-072-1350": [
+   {
+    "x1": 178,
+    "y1": 388,
+    "x2": 286,
+    "y2": 590,
+    "type": "sfx",
+    "note": "uncovered second character of the blue SFX; the first character is covered by the 0.4 box (only its top strokes protrude)"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-2-082-0": [
+   {
+    "x1": 19,
+    "y1": 638,
+    "x2": 298,
+    "y2": 884,
+    "type": "sfx",
+    "note": "tops of a two-character green SFX, whole visible block in this tile; same SFX continues in tiles 082-675 and 082-1350"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-2-082-675": [
+   {
+    "x1": 20,
+    "y1": 0,
+    "x2": 298,
+    "y2": 209,
+    "type": "sfx",
+    "note": "bottoms of the same two-character green SFX as tile 082-0, whole visible block in this tile"
+   },
+   {
+    "x1": 36,
+    "y1": 240,
+    "x2": 369,
+    "y2": 498,
+    "type": "sfx",
+    "note": "green/white Korean SFX over the night sky, missed by base"
+   }
+  ],
+  "the-hero-cannot-rest-3ec3b16f-chapter-2-082-1350": [
+   {
+    "x1": 209,
+    "y1": 194,
+    "x2": 537,
+    "y2": 508,
+    "type": "sfx",
+    "note": "green two-character SFX, whole visible block in this tile (same word as tiles 082-0/082-675, drawn again lower on the page)"
+   }
+  ],
   "the-hero-cannot-rest-3ec3b16f-chapter-2-000-0": [
    {
     "x1": 65,
@@ -787,6 +1173,66 @@
     "y2": 267,
     "type": "other",
     "note": "JSYstudio copyright line"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-254-008-675": [
+   {
+    "x1": 131,
+    "y1": 683,
+    "x2": 418,
+    "y2": 837,
+    "type": "sfx",
+    "note": "red-brown Korean SFX (gritting teeth), clipped at left edge and bottom; same SFX continues in tile 008-1350"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-254-008-1350": [
+   {
+    "x1": 102,
+    "y1": 0,
+    "x2": 346,
+    "y2": 242,
+    "type": "sfx",
+    "note": "lower portion of the same red-brown Korean SFX as tile 008-675, whole visible block in this tile"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-254-024-0": [
+   {
+    "x1": 600,
+    "y1": 232,
+    "x2": 727,
+    "y2": 271,
+    "type": "dialogue",
+    "note": "ellipsis '......' alone in a speech bubble, missed by base"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-254-041-0": [
+   {
+    "x1": 599,
+    "y1": 729,
+    "x2": 792,
+    "y2": 854,
+    "type": "other",
+    "note": "other-book-spine: 'HIGH SCHOOL DI...' printed on a book spine, clipped at right edge; same spine text in tile 041-675"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-254-041-675": [
+   {
+    "x1": 598,
+    "y1": 33,
+    "x2": 788,
+    "y2": 217,
+    "type": "other",
+    "note": "other-book-spine: 'HIGH SCHOOL D...' printed on a book spine; same spine text in tile 041-0"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-254-064-675": [
+   {
+    "x1": 493,
+    "y1": 288,
+    "x2": 847,
+    "y2": 742,
+    "type": "sfx",
+    "note": "large black Korean SFX, two characters, missed by base"
    }
   ],
   "the-world-after-the-end-3ec3b16f-chapter-254-000-0": [
@@ -885,6 +1331,86 @@
     "y2": 90,
     "type": "other",
     "note": "lower portion of the credits block from tile -1350 cand 6"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-255-008-1350": [
+   {
+    "x1": 161,
+    "y1": 215,
+    "x2": 707,
+    "y2": 323,
+    "type": "dialogue",
+    "note": "brown brush-style dialogue \"WHAT'S THAT?\" in an oval bubble, missed by base"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-255-024-0": [
+   {
+    "x1": 219,
+    "y1": 348,
+    "x2": 489,
+    "y2": 567,
+    "type": "sfx",
+    "note": "black Korean SFX as a mirror reflection; the real SFX on the door is covered by the 0.4 box, the reflection is not"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-255-024-675": [
+   {
+    "x1": 581,
+    "y1": 0,
+    "x2": 806,
+    "y2": 109,
+    "type": "sfx",
+    "note": "lower ~109px of the same door SFX as tile 024-0, visible in this tile with no 0.4 box; substantial clipped portion"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-255-024-1350": [
+   {
+    "x1": 185,
+    "y1": 520,
+    "x2": 310,
+    "y2": 665,
+    "type": "sfx",
+    "note": "second character of the vertical SFX, >50% of its width outside the 0.4 box; first character covered by the 0.4 box"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-255-024-2025": [
+   {
+    "x1": 515,
+    "y1": 232,
+    "x2": 639,
+    "y2": 411,
+    "type": "sfx",
+    "note": "single white-outlined Korean SFX character, separate instance below the one covered by the 0.4 box"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-255-061-0": [
+   {
+    "x1": 20,
+    "y1": 523,
+    "x2": 678,
+    "y2": 900,
+    "type": "small",
+    "note": "small-phone-screen: whole visible block of novel text on a phone screen, missed by base; block-level box, matching how the 0.4 box labels the same text in tile 061-675"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-255-061-675": [
+   {
+    "x1": 190,
+    "y1": 230,
+    "x2": 740,
+    "y2": 448,
+    "type": "small",
+    "note": "small-phone-screen: lower block of the phone-screen novel text; upper lines covered by the 0.4 box"
+   }
+  ],
+  "the-world-after-the-end-3ec3b16f-chapter-255-063-2700": [
+   {
+    "x1": 157,
+    "y1": 9,
+    "x2": 717,
+    "y2": 89,
+    "type": "dialogue",
+    "note": "last dialogue line \"NEVER MEET AGAIN.\", fully visible in this tile with no 0.4 box; same line is covered by the 0.4 box in overlapping tile 063-2025"
    }
   ],
   "the-world-after-the-end-3ec3b16f-chapter-255-000-0": [
@@ -2396,82 +2922,131 @@
   "pages_hunted": {
    "ky000": [
     0,
+    13,
     26,
+    40,
     53,
+    66,
     79,
     92,
+    99,
     105
    ],
    "ky001": [
     0,
     32,
+    48,
     65,
+    81,
     97,
     113,
+    121,
     129
    ],
    "ky002": [
     0,
+    17,
     34,
+    51,
     68,
+    85,
     102,
     119,
+    128,
     136
    ],
    "ky003": [
     0,
+    13,
     27,
+    40,
     54,
+    68,
     81,
     95,
+    101,
     108
    ],
    "ky004": [
     0,
+    9,
     19,
+    29,
     39,
+    48,
     58,
     68,
+    72,
     77
    ],
    "ky005": [
     0,
+    8,
     16,
+    24,
     32,
+    40,
+    44,
     48,
+    52,
     56,
+    60,
     63
    ],
    "ky006": [
     0,
+    15,
     31,
+    47,
     63,
+    79,
+    88,
     95,
+    103,
     110,
+    118,
     126
    ],
    "ky007": [
     0,
+    11,
     22,
+    33,
     44,
+    55,
     66,
+    72,
     77,
+    82,
+    86,
     88
    ],
    "ky008": [
     0,
+    8,
     16,
+    24,
     33,
+    41,
     50,
+    54,
     58,
+    61,
+    64,
     66
    ],
    "ky009": [
     0,
+    8,
     16,
+    24,
     33,
+    41,
     49,
+    53,
     57,
+    61,
+    63,
     65
    ],
    "ky010": [
@@ -2524,17 +3099,17 @@
     46
    ]
   },
-  "tiles_hunted": 404,
-  "candidates": 1053,
-  "added": 260,
+  "tiles_hunted": 581,
+  "candidates": 1469,
+  "added": 313,
   "added_by_type": {
-   "narration": 3,
-   "glow": 12,
+   "narration": 7,
+   "other": 131,
+   "dialogue": 17,
    "single": 5,
-   "sfx": 102,
-   "other": 121,
-   "dialogue": 12,
-   "small": 5
+   "glow": 12,
+   "sfx": 134,
+   "small": 7
   },
   "uncertain": 0
  }

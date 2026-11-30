@@ -41,6 +41,14 @@
    "split": "train"
   },
   {
+   "url": "https://asurascans.com/comics/demonic-beast-hunter-survival-guide-3ebcc5a9/chapter/17",
+   "split": "train"
+  },
+  {
+   "url": "https://asurascans.com/comics/hellogin-3ebcc5a9/chapter/9",
+   "split": "train"
+  },
+  {
    "url": "https://asurascans.com/comics/youngest-scion-of-the-mages-3ec3b16f/chapter/137",
    "split": "heldout"
   }
