@@ -259,9 +259,15 @@ def _openai(provider, model, api_key, prompt, encoded, *, max_tokens, reasoning_
                 usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
                 cost = response_cost_usd(usage, provider.id, model, getattr(response, "headers", None)) if provider.tracks_cost else None
                 raise OutputTruncated(f"{provider.label} finish_reason=length", usage, cost) from exc
-            raise RuntimeError(f"{provider.label} returned no text") from exc
+            usage = body.get("usage") if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}
+            cost = response_cost_usd(usage, provider.id, model, getattr(response, "headers", None)) if provider.tracks_cost else None
+            raise BillableResponseError(f"{provider.label} returned no text", usage, cost) from exc
         usage = body.get("usage") if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}
         cost = response_cost_usd(usage, provider.id, model, getattr(response, "headers", None)) if provider.tracks_cost else None
+        choices = body.get("choices") or []
+        first = choices[0] if isinstance(choices, list) and choices else {}
+        if isinstance(first, dict) and first.get("finish_reason") == "length":
+            raise OutputTruncated(f"{provider.label} finish_reason=length", usage, cost)
         try:
             data = parse_json_object(answer)
         except (RuntimeError, ValueError) as exc:

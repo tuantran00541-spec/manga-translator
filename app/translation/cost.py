@@ -79,14 +79,14 @@ def _configured_price_usd(usage: dict, model: str) -> float | None:
 
 
 def response_cost_usd(usage: dict, provider_id: str, model: str, headers) -> float | None:
-    cost = usage_cost_usd(usage, provider_id)
-    if cost is not None:
-        return cost
     if headers is not None:
         cost = _settled_cost(headers.get("x-minirouter-cost-usd"))
         if cost is not None:
             return cost
     cost = _settled_cost((usage or {}).get("cost"))
+    if cost is not None:
+        return cost
+    cost = usage_cost_usd(usage, provider_id)
     if cost is not None:
         return cost
     return _configured_price_usd(usage or {}, model)

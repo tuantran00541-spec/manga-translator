@@ -3,6 +3,7 @@ from __future__ import annotations
 from app.translation.prompts import LETTERING, STORY
 
 import functools
+from contextvars import copy_context
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
@@ -100,7 +101,9 @@ def art_boxes(provider, model, api_key, image, boxes, *, add_cost=None, can_call
     art = set()
     # Budget-gated calls must be deterministic in input order, not lock acquisition order.
     with ThreadPoolExecutor(1 if can_call is not None else WORKERS) as pool:
-        for index, kind in enumerate(pool.map(classify, boxes)):
+        futures = [pool.submit(copy_context().run, classify, box) for box in boxes]
+        for index, future in enumerate(futures):
+            kind = future.result()
             if kind == "art":
                 art.add(index)
             elif kind != "text":
@@ -135,5 +138,6 @@ def storyless_slices(provider, api_key, indices, load, model, add_cost=None, can
             return None
 
     with ThreadPoolExecutor(1 if can_call is not None else WORKERS) as pool:
-        chances = dict(zip(indices, pool.map(judge, indices)))
+        futures = [pool.submit(copy_context().run, judge, index) for index in indices]
+        chances = dict(zip(indices, (future.result() for future in futures)))
     return sorted(index for index, chance in chances.items() if chance == 0.0), chances

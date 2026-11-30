@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from app.translation.prompts import DISCOVER_TEXT_PROMPT
+from app.translation.request_ledger import RequestLedger, active_ledger
+from contextvars import copy_context
 
 import asyncio
 import copy
@@ -127,6 +129,7 @@ class AIModeJob:
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     task: asyncio.Task | None = field(default=None, repr=False)
+    request_ledger: RequestLedger = field(default_factory=RequestLedger, repr=False)
 
 
 def _detail(exc: Exception) -> str:
@@ -137,7 +140,9 @@ def _detail(exc: Exception) -> str:
 
 
 async def _ai_call(fn, *args, **kwargs):
-    return await asyncio.get_running_loop().run_in_executor(_AI_CALLS, functools.partial(fn, *args, **kwargs))
+    context = copy_context()
+    return await asyncio.get_running_loop().run_in_executor(
+        _AI_CALLS, context.run, functools.partial(fn, *args, **kwargs))
 
 
 async def _cancel_and_wait(task: asyncio.Task | None) -> None:
@@ -238,7 +243,7 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                 return cap
             if self.job.cost_usd is None:
                 return None
-            remaining = self.settings.budget_usd - self.job.cost_usd - self._reserved_usd
+            remaining = self.settings.budget_usd - max(self.job.cost_usd, self.job.request_ledger.known_cost()) - self._reserved_usd
             if remaining < 0.001:
                 return None
             amount = min(float(cap), remaining)
@@ -292,7 +297,8 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         with self._cost_lock:
             if self.job.cost_usd is None:
                 return 0.0
-            return max(0.0, self.settings.budget_usd - self.job.cost_usd - self._reserved_usd)
+            return max(0.0, self.settings.budget_usd -
+                       max(self.job.cost_usd, self.job.request_ledger.known_cost()) - self._reserved_usd)
 
     def _manifest(self) -> dict:
         with get_manifest_lock(self.job.chapter_id):
@@ -555,7 +561,11 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         lock = threading.Lock()
 
         def counted(image, boxes) -> set[int]:
-            art = screen(image, boxes)
+            token = active_ledger.set(self.job.request_ledger)
+            try:
+                art = screen(image, boxes)
+            finally:
+                active_ledger.reset(token)
             with lock:
                 self.report["art_kept"] += len(art)
             return art
@@ -943,6 +953,7 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                 boxes = [box for entry in result.data.get("unboxed") or []
                          if (box := _safe_unboxed_box(entry, raw.shape[1], raw.shape[0])) is not None]
             except (RuntimeError, ValueError, OSError) as exc:
+                cost = getattr(exc, "cost", None)
                 _append(self.report["translate_errors"], f"Lát {pidx + 1}: tìm chữ sót: {_detail(exc)[:150]}")
             finally:
                 self._settle_paid_request(reserved, [cost])
@@ -1070,6 +1081,7 @@ class AIModeJobManager:
 
     async def _run(self, job: AIModeJob, runner, on_finish=None) -> None:
         job.status = "running"
+        ledger_token = active_ledger.set(job.request_ledger)
         try:
             for key, _label in STAGES:
                 if job.cancel_requested:
@@ -1101,7 +1113,10 @@ class AIModeJobManager:
             if job.stage:
                 job.stages[job.stage]["status"] = "failed"
         finally:
+            active_ledger.reset(ledger_token)
             job.updated_at = time.time()
+            if job.cost_usd is not None:
+                job.cost_usd = max(job.cost_usd, job.request_ledger.known_cost())
             if on_finish is not None:
                 try:
                     await asyncio.to_thread(on_finish, job)
@@ -1128,6 +1143,7 @@ class AIModeJobManager:
             "target_lang": job.settings.target_lang,
             "cost_usd": None if job.cost_usd is None else round(job.cost_usd, 6),
             "budget_usd": job.settings.budget_usd,
+            "request_ledger": job.request_ledger.snapshot(),
             "cancel_requested": job.cancel_requested,
             "error": job.error,
             "report": copy.deepcopy(job.report),

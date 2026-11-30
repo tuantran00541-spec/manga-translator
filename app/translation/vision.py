@@ -1281,14 +1281,23 @@ class VisionPageTranslator:
                     usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
                     cost = response_cost_usd(usage, self.provider.id, self.model, getattr(response, "headers", None))
                     raise OutputTruncated(f"{self.provider.label} finish_reason=length", usage, cost) from exc
-                raise RuntimeError(f"{self.provider.label} returned no translation text ({exc}; finish_reason={reason})") from exc
+                usage = body.get("usage") if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}
+                cost = response_cost_usd(usage, self.provider.id, self.model, getattr(response, "headers", None))
+                raise BillableResponseError(f"{self.provider.label} returned no translation text", usage, cost) from exc
             usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
             cost = response_cost_usd(usage, self.provider.id, self.model, getattr(response, "headers", None))
+            choice = (body.get("choices") or [{}])[0]
+            truncated = isinstance(choice, dict) and choice.get("finish_reason") == "length"
             try:
                 translations, font_choices, data = self._parse_with_repair(answer, ids)
             except (RuntimeError, ValueError) as exc:
-                raise BillableResponseError(str(exc), usage, cost) from exc
-            return VisionTranslationResult(translations, str(body.get("model") or self.model), usage, cost, font_choices), data
+                salvaged = _salvage_translation_entries(choice, ids) if truncated else []
+                if not salvaged:
+                    if truncated:
+                        raise OutputTruncated(f"{self.provider.label} finish_reason=length", usage, cost) from exc
+                    raise BillableResponseError(str(exc), usage, cost) from exc
+                translations, font_choices, data = _parse_vision_payload(json.dumps({"translations": salvaged}, ensure_ascii=False), ids)
+            return VisionTranslationResult(translations, str(body.get("model") or self.model), usage, cost, font_choices, truncated=truncated), data
         finally:
             if response is not None and hasattr(response, "close"):
                 response.close()
