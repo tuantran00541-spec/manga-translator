@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import random
@@ -104,6 +105,20 @@ def merge_overlay(old, overlay):
     return merged, added, replaced
 
 
+def _keep_empty(name):
+    """Round-3 empty-tile filter (measured 2026-11-30, see REPORT-ROUND3.md):
+    38.2% of real train tiles were 'empty' (base model @0.4 saw no text) and
+    a 10-tile eye-check found 6/10 contain obvious text (mostly big SFX) —
+    the 'empty' label is a false negative more often than a true negative,
+    and training on it teaches the model to suppress real text. Keep a
+    deterministic ~10% of empties as background negatives (YOLO convention
+    0-10% background) via a stable hash of the tile name; drop the rest
+    (real tile + its synth copy, which carries the same unlabeled text).
+    Overlay tiles are never empty and are never dropped; realval untouched.
+    """
+    return int(hashlib.sha256(name.encode()).hexdigest(), 16) % 10 == 0
+
+
 def tiles(image):
     w, h = image.size
     side = min(w, TILE * 2)
@@ -149,6 +164,18 @@ def chapters(model, root, plan, stats):
                 names = overlay_copies(name, bool(extra) and split == "train")
                 if extra:
                     stats["overlay_copies_total"] = stats.get("overlay_copies_total", 0) + len(names)
+                # Round-3 empty-tile filter (train split only): drop tiles whose
+                # label would be empty unless the stable hash keeps this one as
+                # a background negative. Overlay tiles and realval never reach
+                # here empty. The synth copy is dropped with the real tile: it
+                # carries the same unlabeled text under its drawn blocks.
+                kept = [b for b in boxes if b[2] - b[0] > 2 and b[3] - b[1] > 2]
+                if split == "train" and not extra and not kept:
+                    stats["empty_total"] = stats.get("empty_total", 0) + 1
+                    if not _keep_empty(name):
+                        stats["empty_dropped"] = stats.get("empty_dropped", 0) + 1
+                        continue
+                    stats["empty_kept"] = stats.get("empty_kept", 0) + 1
                 drawn, synth_added = synth.draw_blocks(crop, boxes, random.randint(1, 4))
                 for inst in names:
                     save(root, real, inst, crop, boxes)
