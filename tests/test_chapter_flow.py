@@ -301,3 +301,86 @@ def test_chapter_recovery_batches_later_pages_before_repeating_early_failure(mon
     assert runner.report["chapter_requests_after_primary"] == 2
     assert runner.report["chapter_requests_used"] == 6
     assert runner.report["chapter_requests_remaining"] == 84
+
+
+
+@pytest.mark.parametrize("code,status", [("overloaded",503), ("upstream_capacity_unavailable",503),
+                                          ("admission_unconfirmed",502)])
+def test_minirouter_confirmed_free_retry_uses_shared_pool(monkeypatch, code, status):
+    from app import api_proxy
+    from app.ai_providers import resolve_provider
+    from app.translation.request_ledger import active_ledger
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    class Response:
+        def __init__(self, status, headers, body):
+            self.status_code, self.headers, self.body = status, headers, body
+            self.ok = status == 200
+            self.text = str(body)
+        def json(self):
+            return self.body
+        def close(self):
+            pass
+    good = Response(200, {"x-minirouter-cost-usd": "0.001"}, {"usage": {"prompt_tokens": 10, "completion_tokens": 10}})
+    bad = Response(status, {"Retry-After": "5", "x-minirouter-error-code": code},
+                   {"error": {"code": code, "message": "provider temporarily unavailable"}})
+    responses = iter([good, bad, good])
+    waits = []
+    monkeypatch.setattr(api_proxy.time, "sleep", waits.append)
+    ledger = RequestLedger()
+    ledger.configure_chapter(budget_usd=.3, tracks_cost=True, cancel_check=lambda: False)
+    token = active_ledger.set(ledger)
+    try:
+        args = dict(url=provider.chat_url, headers={}, payload={"model": "test"}, provider=provider,
+                    caller="translation", post_fn=lambda *a, **kw: next(responses), allow_local=True)
+        api_proxy.proxy_post(**args)
+        api_proxy.proxy_post(**args)
+    finally:
+        active_ledger.reset(token)
+    s = ledger.snapshot()
+    assert s["requests"] == 3 and s["remaining_requests"] == 87
+    assert s["total_cost_usd"] == .002
+    assert s["attempts"][1]["billing_state"] == "confirmed_free"
+    assert s["attempts"][1]["provider_error_code"] == code
+    assert len(waits) == 1 and waits[0] >= 5
+
+
+def test_unknown_503_reservation_is_not_reported_as_settled(monkeypatch):
+    monkeypatch.setenv("MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON", '{"minirouter:test":0.08}')
+    ledger = RequestLedger()
+    ledger.configure_chapter(budget_usd=.1, tracks_cost=True, cancel_check=lambda: False)
+    class Response:
+        status_code = 503
+        headers = {}
+        def json(self):
+            return {"error": {"code": "upstream_response_invalid"}}
+    with ledger.admission("translation"):
+        ledger.record(caller="translation", provider_id="minirouter", model="test",
+                      attempt=1, elapsed_ms=1, response=Response(), trusted_gateway=True)
+    assert ledger.can_send()
+    assert ledger.budget_spent() == .08
+    assert ledger.known_cost() == 0
+    assert ledger.snapshot()["total_cost_usd"] is None
+    assert ledger.snapshot()["attempts"][0]["billing_state"] == "pending_settlement"
+    with ledger.admission("translation"):
+        ledger.record(caller="translation", provider_id="minirouter", model="test",
+                      attempt=2, elapsed_ms=1, response=Response(), trusted_gateway=True)
+    assert ledger.stop_reason() == "budget_exhausted"
+
+
+@pytest.mark.parametrize("trusted,code,status", [(True,"upstream_capacity_exceeded",503),
+                          (False,"overloaded",503), (True,"overloaded",504),
+                          (True,"request_timeout",504)])
+def test_ambiguous_error_is_never_free(monkeypatch, trusted, code, status):
+    monkeypatch.delenv("MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON", raising=False)
+    ledger = RequestLedger()
+    ledger.configure_chapter(budget_usd=.3, tracks_cost=True, cancel_check=lambda: False)
+    class Response:
+        status_code = status
+        headers = {}
+        def json(self):
+            return {"error": {"code": code}}
+    with ledger.admission("translation"):
+        ledger.record(caller="translation", provider_id="minirouter", model="test",
+                      attempt=1, elapsed_ms=1, response=Response(), trusted_gateway=trusted)
+    assert ledger.stop_reason() == "unknown_charge"
+    assert ledger.snapshot()["attempts"][0]["cost_usd"] is None

@@ -144,7 +144,7 @@ class ChapterFlowMixin:
             self._check_cancel()
             if not ledger.can_send("primary"):
                 break
-            remaining = self.settings.budget_usd - ledger.known_cost() if self.provider.tracks_cost else self.settings.budget_usd
+            remaining = self.settings.budget_usd - ledger.budget_spent() if self.provider.tracks_cost else self.settings.budget_usd
             try:
                 with request_lane("primary"):
                     results = await translate_pages_batch_in_context(
@@ -166,7 +166,7 @@ class ChapterFlowMixin:
                 self._check_cancel()
                 if not ledger.can_send("recovery"):
                     break
-                remaining = self.settings.budget_usd - ledger.known_cost() if self.provider.tracks_cost else self.settings.budget_usd
+                remaining = self.settings.budget_usd - ledger.budget_spent() if self.provider.tracks_cost else self.settings.budget_usd
                 try:
                     result = await translate_pages_batch_in_context(
                         [request(index, remaining)], memory=memory, slice_total=self._slice_total,
@@ -217,7 +217,7 @@ class ChapterFlowMixin:
                     self._check_cancel()
                     if not ledger.can_send("recovery"):
                         break
-                    remaining = self.settings.budget_usd - ledger.known_cost() if self.provider.tracks_cost else self.settings.budget_usd
+                    remaining = self.settings.budget_usd - ledger.budget_spent() if self.provider.tracks_cost else self.settings.budget_usd
                     reqs = []
                     for index in batch:
                         ids = targets[index]
@@ -279,6 +279,6 @@ class ChapterFlowMixin:
             # Merely using the last available request / dollar is not a
             # quality failure when every candidate has been completed.
             if (unchecked or unresolved) and (summary["unknown_cost_requests"]
-                    or ledger.known_cost() >= self.settings.budget_usd - .001):
+                    or ledger.budget_spent() >= self.settings.budget_usd - .001):
                 self.report["translate_out_of_budget"] = True
         self._progress(done, len(indices), f"Dịch {self.report['translated']} vùng")

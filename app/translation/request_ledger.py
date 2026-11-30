@@ -10,6 +10,11 @@ from contextvars import ContextVar
 from contextlib import contextmanager
 import math
 import threading
+import json
+import os
+import re
+
+from app.translation.provider_faults import fault_metadata, retry_after_seconds
 
 from app.translation.cost import response_cost_usd
 
@@ -75,6 +80,14 @@ class RequestLedger:
         self._lanes = {"primary": 0, "recovery": 0}
         self._denials = {}
         self._unknown = 0
+        self._unbounded_unknown = 0
+        self._reserved_unknown = 0.0
+        # Explicit operator-verified upper bounds, not token price guesses.
+        try:
+            table = json.loads(os.getenv("MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON", "{}"))
+        except ValueError:
+            table = {}
+        self._uncertain_bounds = table if isinstance(table, dict) else {}
 
     def seal_until_plan(self):
         with self._lock:
@@ -113,9 +126,9 @@ class RequestLedger:
         if sum(self._lanes.values()) >= self._limits["total"]:
             return "chapter_request_limit"
         if self._limits["tracks_cost"]:
-            if self._unknown:
+            if self._unbounded_unknown:
                 return "unknown_charge"
-            if self._known_cost >= self._limits["budget_usd"] - 0.001:
+            if self._known_cost + self._reserved_unknown >= self._limits["budget_usd"] - 0.001:
                 return "budget_exhausted"
         return None
 
@@ -145,7 +158,7 @@ class RequestLedger:
                 self._lanes[lane] += 1
             yield
 
-    def record(self, *, caller, provider_id, model, attempt, elapsed_ms, response=None, stream=False):
+    def record(self, *, caller, provider_id, model, attempt, elapsed_ms, response=None, stream=False, trusted_gateway=False):
         status = getattr(response, "status_code", 0)
         status = status if type(status) is int else 0
         body = {}
@@ -166,6 +179,30 @@ class RequestLedger:
             cost = None
         if cost is not None and (not math.isfinite(cost) or cost < 0):
             cost = None
+        error_code, confirmed_free, retryable = fault_metadata(
+            status, body, headers, trusted=trusted_gateway and not stream)
+        # Explicit cost (including nonzero cost on an error) always wins.
+        # Never infer free from HTTP status or missing usage.
+        if cost is None and confirmed_free and not raw and not body.get("choices"):
+            cost = 0.0
+            source = "confirmed_free"
+        else:
+            source = ("provider_reported" if cost is not None and
+                      ((headers is not None and headers.get("x-minirouter-cost-usd") is not None)
+                       or raw.get("cost") is not None) else
+                      "estimated" if cost is not None else "unknown")
+        reserved = 0.0
+        if cost is None and trusted_gateway and not stream and status in (502, 503, 504):
+            bound = self._uncertain_bounds.get(f"{provider_id}:{model}")
+            if type(bound) in (int, float) and math.isfinite(bound) and bound > 0:
+                reserved = float(bound)
+        billing_state = ("confirmed_free" if source == "confirmed_free" else
+                         "settled" if source == "provider_reported" else
+                         "estimated" if cost is not None else
+                         "pending_settlement" if reserved else "unbounded_unknown")
+        gateway_id = (headers or {}).get("x-minirouter-request-id") if trusted_gateway else None
+        if not isinstance(gateway_id, str) or not re.fullmatch(r"req_[A-Za-z0-9_-]{6,100}", gateway_id):
+            gateway_id = None
         choices = body.get("choices")
         choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
         reason = choice.get("finish_reason")
@@ -176,10 +213,10 @@ class RequestLedger:
         row = {"stage": stage, "lane": active_lane.get(), "provider": provider_id, "model": model,
                "attempt": attempt, "status": status, "elapsed_ms": elapsed_ms,
                "finish_reason": reason, "usage": _tokens(raw), "cost_usd": cost,
-               "cost_source": ("provider_reported" if cost is not None and
-                               ((headers is not None and headers.get("x-minirouter-cost-usd") is not None)
-                                or raw.get("cost") is not None) else
-                               "estimated" if cost is not None else "unknown")}
+               "cost_source": source, "billing_state": billing_state,
+               "reserved_usd": reserved, "provider_error_code": error_code,
+               "provider_request_id": gateway_id, "retryable": retryable,
+               "retry_after_s": retry_after_seconds(headers) if status >= 400 else None}
         with self._lock:
             row["request_id"] = len(self._records) + 1
             self._records.append(row)
@@ -187,6 +224,13 @@ class RequestLedger:
                 self._known_cost += cost
             else:
                 self._unknown += 1
+                self._reserved_unknown += reserved
+                if not reserved:
+                    self._unbounded_unknown += 1
+
+    def budget_spent(self):
+        with self._lock:
+            return self._known_cost + self._reserved_unknown
 
     def known_cost(self):
         with self._lock:
@@ -196,6 +240,8 @@ class RequestLedger:
         with self._lock:
             rows = list(self._records)
             known = self._known_cost
+            reserved = self._reserved_unknown
+            unbounded = self._unbounded_unknown
             limits = dict(self._limits) if self._limits else None
             lanes = dict(self._lanes)
             governed = limits is not None or self._sealed or self._closed
@@ -214,6 +260,9 @@ class RequestLedger:
         unknown = sum(row["cost_usd"] is None for row in rows)
         return {"requests": len(rows), "unknown_cost_requests": unknown,
                 "known_cost_usd": round(known, 6),
+                "reserved_unknown_usd": round(reserved, 6),
+                "unbounded_unknown_requests": unbounded,
+                "budget_committed_usd": round(known + reserved, 6),
                 "total_cost_usd": round(known, 6) if rows and not unknown else None,
                 "stages": stages, "attempts": rows, "limits": limits,
                 "lane_requests": lanes, "denied_requests": denials,

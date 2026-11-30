@@ -4,6 +4,7 @@ import base64
 import copy
 import json
 import re
+import random
 import threading
 import time
 import uuid
@@ -1105,7 +1106,8 @@ def proxy_post(
     pending_refused: set[str] = set()
     pending_found_url: str | None = None
 
-    from app.translation.request_ledger import observe_attempt, request_admission
+    from app.translation.request_ledger import observe_attempt, request_admission, active_ledger, RequestLimitReached
+    from app.translation.provider_faults import trusted_minirouter, fault_metadata, retry_after_seconds
 
     for attempt in range(1, MAX_RESCUES_PER_CALL + 2):
         response = None
@@ -1126,11 +1128,13 @@ def proxy_post(
                 except BaseException as error:
                     observe_attempt(caller=caller, provider_id=provider_id, model=model_name,
                                     attempt=attempt, elapsed_ms=round((time.monotonic() - attempt_started) * 1000),
-                                    response=getattr(error, "response", None), stream=current_stream)
+                                    response=getattr(error, "response", None), stream=current_stream,
+                                    trusted_gateway=trusted_minirouter(provider_id, current_url))
                     raise
                 observe_attempt(caller=caller, provider_id=provider_id, model=model_name,
                                 attempt=attempt, elapsed_ms=round((time.monotonic() - attempt_started) * 1000),
-                                response=response, stream=current_stream)
+                                response=response, stream=current_stream,
+                                trusted_gateway=trusted_minirouter(provider_id, current_url))
         except requests.RequestException as exc:
             detail = f"{provider_label} {type(exc).__name__}: {redact_secret(str(exc), api_key)[:180]}"
             errors_seen.append({"attempt": attempt, "status": 0, "category": "network_error", "detail": detail})
@@ -1208,6 +1212,18 @@ def proxy_post(
 
         detail = _safe_error_detail(response, api_key)
         category = classify_http_error(status_code, detail, current_payload, is_gemini=is_gemini)
+        trusted = trusted_minirouter(provider_id, current_url)
+        error_body = {}
+        if trusted and not current_stream:
+            try:
+                parsed = response.json()
+                error_body = parsed if isinstance(parsed, dict) else {}
+            except Exception:
+                pass
+        _, _, gateway_retryable = fault_metadata(
+            status_code, error_body, getattr(response, "headers", None), trusted=trusted)
+        if gateway_retryable:
+            category = "transient_5xx"
         errors_seen.append({"attempt": attempt, "status": status_code, "category": category, "detail": detail[:240]})
 
         if category == "quota_or_limit":
@@ -1356,10 +1372,20 @@ def proxy_post(
             rescued_desc = "Chuẩn hóa tên model (bỏ tiền tố models/)"
             rescue_types.append("model_not_found")
         elif category == "transient_5xx" and transient_attempts < 2:
-            transient_attempts += 1
-            time.sleep(min(2.0, 0.7 * transient_attempts))
-            rescued_desc = f"Thử lại lỗi HTTP {status_code} (lần {transient_attempts})"
-            rescue_types.append("transient_5xx")
+            delay = retry_after_seconds(getattr(response, "headers", None))
+            # Do not retry earlier than requested; leave long cooldowns for
+            # later chapter recovery rather than sleeping indefinitely.
+            if delay is None or delay <= 60:
+                transient_attempts += 1
+                delay = max(delay or 0.0, min(8.0, 0.7 * 2 ** (transient_attempts - 1)))
+                delay += random.uniform(0.0, 0.25)
+                ledger = active_ledger.get()
+                if ledger is not None and not ledger.can_send():
+                    raise RequestLimitReached("Chapter request stopped: " + str(ledger.stop_reason()))
+                # Check admission again at the actual send boundary.
+                time.sleep(delay)
+                rescued_desc = f"Thử lại lỗi HTTP {status_code} (lần {transient_attempts})"
+                rescue_types.append("transient_5xx")
         if rescued_desc:
             rescues_applied.append(rescued_desc)
             if wrap_kwargs:
