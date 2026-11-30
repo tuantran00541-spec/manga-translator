@@ -114,7 +114,7 @@ def invalidate_stale_machine_translation(obj: dict, source_text: str) -> bool:
     vision_source = str(obj.get("source_read") or "").strip()
     normalize = lambda value: "".join(value.split()).casefold()
     if translation_input == new_source or (vision_source and normalize(vision_source) == normalize(new_source)):
-        return False
+        return obj.pop("source_read_conflict", None) is not None
     if vision_source and not translation_input:
         # Preserve a vision-grounded translation when OCR later disagrees;
         # retain both readings for explicit review rather than deleting text.
@@ -133,6 +133,7 @@ def invalidate_stale_machine_translation(obj: dict, source_text: str) -> bool:
             "model": obj.get("translation_model"),
         }
     obj["translation"] = ""
+    obj.pop("source_read_conflict", None)
     for key in TRANSLATION_MACHINE_FIELDS:
         obj.pop(key, None)
     return True

@@ -629,6 +629,7 @@ async def translate_page_in_context(
                     obj["source_cap_px"] = candidate["source_cap_px"]
                 obj["translation_model"] = translated.model
                 obj["translation_input_text"] = candidate["text"]
+                obj.pop("source_read_conflict", None)
                 source_read = getattr(translated, "sources", {}).get(candidate["id"])
                 if source_read:
                     obj["source_read"] = source_read
@@ -999,6 +1000,7 @@ async def translate_pages_batch_in_context(
                             obj["source_cap_px"] = candidate["source_cap_px"]
                         obj["translation_model"] = translated.model
                         obj["translation_input_text"] = candidate["text"]
+                        obj.pop("source_read_conflict", None)
                         source_read = getattr(translated, "sources", {}).get(candidate["id"])
                         if source_read:
                             obj["source_read"] = source_read

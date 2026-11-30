@@ -1121,17 +1121,18 @@ def proxy_post(
             }
             if current_stream:
                 post_kwargs["stream"] = True
-            with request_admission(caller):
+            attempt_model = str(current_payload.get("model") or model_name)
+            with request_admission(caller, provider_id=provider_id, model=attempt_model):
                 attempt_started = time.monotonic()
                 try:
                     response = sender(current_url, **post_kwargs)
                 except BaseException as error:
-                    observe_attempt(caller=caller, provider_id=provider_id, model=model_name,
+                    observe_attempt(caller=caller, provider_id=provider_id, model=attempt_model,
                                     attempt=attempt, elapsed_ms=round((time.monotonic() - attempt_started) * 1000),
                                     response=getattr(error, "response", None), stream=current_stream,
                                     trusted_gateway=trusted_minirouter(provider_id, current_url))
                     raise
-                observe_attempt(caller=caller, provider_id=provider_id, model=model_name,
+                observe_attempt(caller=caller, provider_id=provider_id, model=attempt_model,
                                 attempt=attempt, elapsed_ms=round((time.monotonic() - attempt_started) * 1000),
                                 response=response, stream=current_stream,
                                 trusted_gateway=trusted_minirouter(provider_id, current_url))

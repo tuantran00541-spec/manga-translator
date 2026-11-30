@@ -29,11 +29,14 @@ def group_indices(pages, index):
         return ()
     group = tuple(i for i,p in enumerate(pages) if p.get("source_page") == source
                   and isinstance(p.get("stitch_core"), dict))
-    if len(group) < 2 or any(not isinstance(pages[i].get("text_objects"), list) for i in group):
+    if len(group) < 2 or any(not pages[i].get("skipped") and
+                            not isinstance(pages[i].get("text_objects"), list) for i in group):
         return ()
     # Isolated slices do not need to allocate a whole source page.
     for i in group:
         p = pages[i]
+        if p.get("skipped"):
+            continue
         c = p["stitch_core"]
         for obj in p.get("text_objects") or []:
             if not isinstance(obj,dict):
@@ -110,7 +113,7 @@ def _shift_record(record, dy):
     return item
 
 
-def build_global_inputs(group, open_image, window=None):
+def build_global_inputs(group, open_image, window=None, *, skipped_indices=None):
     ordered = sorted(group, key=lambda pair: int(pair[1]["stitch_core"]["core_source_y1"]))
     height = int(ordered[0][1]["stitch_core"]["source_height"])
     top, bottom, first_sequence = window or (0, height, 0)
@@ -121,12 +124,17 @@ def build_global_inputs(group, open_image, window=None):
         raise ValueError("Invalid global source height")
     ranges, offsets, records = {}, {}, {}
     clean = raw = None
+    protected = []
+    if skipped_indices is None:
+        skipped_indices = {index for index, page in ordered if page.get("skipped")}
     expected = top
     for sequence, (index, page) in enumerate(ordered, start=first_sequence):
-        if page.get("skipped") or page.get("process_required") or not page.get("clean"):
+        skipped = index in skipped_indices
+        if not skipped and (page.get("process_required") or not page.get("clean")):
             raise ValueError("All slices of a shared lettering source must be processed")
-        if not page.get("text_objects") and any(not b.get("removed") and not b.get("overlap_context_only")
-                                                for b in page.get("boxes") or [] if isinstance(b, dict)):
+        if (not skipped and not page.get("text_objects")
+                and any(not b.get("removed") and not b.get("overlap_context_only")
+                        for b in page.get("boxes") or [] if isinstance(b, dict))):
             raise ValueError("Convert legacy boxes before global seam rendering")
         c = page["stitch_core"]
         offset = int(c["source_y1"])
@@ -135,7 +143,8 @@ def build_global_inputs(group, open_image, window=None):
                 or int(page.get("slice_index", sequence)) != sequence
                 or int(c.get("core_y1", a-offset)) != a-offset or int(c.get("core_y2", b-offset)) != b-offset):
             raise ValueError("Invalid source core ordering or offset")
-        ci,ri = open_image(page["clean"], False), open_image(page["original"], True)
+        ri = open_image(page["original"], True)
+        ci = ri if skipped else open_image(page["clean"], False)
         w,h = ci.size
         if (ri.size != ci.size or not 0 <= offset <= a < b <= offset+h <= height
                 or int(c.get("source_y2", offset+h)) != offset+h or w*canvas_height > _MAX_GLOBAL_PIXELS):
@@ -146,6 +155,10 @@ def build_global_inputs(group, open_image, window=None):
             raise ValueError("Inconsistent source slice widths")
         clean.paste(ci.crop((0,a-offset,w,b-offset)),(0,a-top))
         raw.paste(ri.crop((0,a-offset,w,b-offset)),(0,a-top))
+        expected = b
+        if skipped:
+            protected.append({"x1": 0, "y1": a-top, "x2": w, "y2": b-top})
+            continue
         ranges[index],offsets[index] = (0,offset,w,offset+h),offset-top
         for obj in page.get("text_objects") or []:
             if isinstance(obj,dict) and obj.get("id") and not obj.get("source_missing") and not text_object_in_preserve_region(page,obj):
@@ -153,17 +166,18 @@ def build_global_inputs(group, open_image, window=None):
                 if key in records:
                     raise ValueError("Duplicate text object ID")
                 records[key] = obj
-        expected = b
     if expected != bottom:
         raise ValueError("Missing source core pixels")
-    priors = [page.get("typography_prior") or {} for _, page in ordered]
-    common_prior = priors[0] if all(prior == priors[0] for prior in priors) else {}
-    synthetic = {"clean":"global","text_objects":[],"boxes":[],"preserve_regions":[],
+    priors = [page.get("typography_prior") or {} for index, page in ordered if index not in skipped_indices]
+    common_prior = priors[0] if priors and all(prior == priors[0] for prior in priors) else {}
+    synthetic = {"clean":"global","text_objects":[],"boxes":[],"preserve_regions":protected,
                  "typography_prior": common_prior}
     aliases = {}
     def global_id(index,oid):
         return f"{index}:{oid}"
     for index,page in ordered:
+        if index in skipped_indices:
+            continue
         for region in page_preserve_regions(page):
             synthetic["preserve_regions"].append(_shift_region(region,offsets[index]))
         for box in page.get("boxes") or []:
@@ -175,6 +189,8 @@ def build_global_inputs(group, open_image, window=None):
         mirror = obj.get("seam_owner")
         if mirror:
             owner_key = (int(mirror["page"]),str(mirror["id"]))
+            if owner_key[0] in skipped_indices:
+                continue
             owner = records.get(owner_key)
             if owner is None or owner.get("seam_owner"):
                 raise ValueError("Seam mirror has no independent canonical owner")
@@ -268,7 +284,10 @@ def _safe_tile_windows(group, width):
         raise ValueError("Missing source core pixels")
 
     forbidden = []
+    skipped_indices = {index for index, page in ordered if page.get("skipped")}
     for index, page in ordered:
+        if index in skipped_indices:
+            continue
         offset = int(page["stitch_core"]["source_y1"])
         centre = centres[index]
         refs = set()
@@ -280,6 +299,8 @@ def _safe_tile_windows(group, width):
             refs.update(source_box_ids(obj))
             mirror = obj.get("seam_owner")
             if isinstance(mirror, dict):
+                if mirror.get("page") in skipped_indices:
+                    continue
                 owner_centre = centres.get(mirror.get("page"))
                 if owner_centre is None:
                     raise ValueError("Seam mirror has no tile owner")
@@ -332,16 +353,19 @@ def render_global_once(key,group,open_image,render,metadata_sink=None):
                 metadata_sink["resolved_fonts"] = dict(raster.resolved_fonts)
                 metadata_sink["source_colors"] = _copy_colors(raster.source_colors)
             return raster
-        sample = open_image(group[0][1]["clean"], False)
+        page = group[0][1]
+        sample = open_image(page["original"], True) if page.get("skipped") else open_image(page["clean"], False)
         width = sample.width
         del sample
         windows = _safe_tile_windows(group, width)
         if len(windows) > 1:
+            skipped_indices = {index for index, page in group if page.get("skipped")}
             storage = tempfile.TemporaryDirectory(prefix="manga-global-seam-")
             ranges, aliases, issues, skipped, accepted, fonts, colors, tiles = {}, {}, {}, [], set(), {}, {}, []
             try:
                 for sequence, (items, window) in enumerate(windows):
-                    clean, raw, synthetic, local_ranges, local_aliases = build_global_inputs(items, open_image, window)
+                    clean, raw, synthetic, local_ranges, local_aliases = build_global_inputs(
+                        items, open_image, window, skipped_indices=skipped_indices)
                     if metadata_sink is not None:
                         metadata_sink.clear()
                     local_issues, local_skipped, local_accepted = render(clean, raw, synthetic)

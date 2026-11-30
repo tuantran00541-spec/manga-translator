@@ -405,8 +405,9 @@ def test_review_sends_crops_on_sheets_and_erases_the_flagged_ones_again(monkeypa
     assert runner.report["repainted_regions"] == 2 and runner.report["review_crops"] == 3
 
 
-def test_a_repaint_the_letter_model_still_reads_gets_one_more_pass_then_goes_to_the_reviewer(monkeypatch):
-    runner = _runner(monkeypatch, "review", {"pages": [{}, {}, {}]})
+def test_a_repaint_the_letter_model_still_reads_gets_one_more_pass_then_goes_to_the_reviewer(monkeypatch, cleaned_chapter):
+    manifest = manifests.load_manifest_raw(CHAPTER)
+    runner = _runner(monkeypatch, "review", manifest)
     fixes, reads = [], {}
     monkeypatch.setattr(ai_job, "pipeline_fix", lambda chapter, index, rects: fixes.append((index, list(rects))))
 
@@ -418,10 +419,10 @@ def test_a_repaint_the_letter_model_still_reads_gets_one_more_pass_then_goes_to_
         return [rect for rect in rects if rect == stubborn]
 
     monkeypatch.setattr(runner, "_still_reading", still_reading)
-    asyncio.run(runner._verify_repaint(2, [(0, 0, 50, 50), (60, 60, 90, 90)]))
-    assert fixes == [(2, [(0, 0, 50, 50), (60, 60, 90, 90)])], "the second pass erases what still reads"
+    asyncio.run(runner._verify_repaint(0, [(0, 0, 50, 50), (60, 60, 90, 90)]))
+    assert fixes == [(0, [(0, 0, 50, 50), (60, 60, 90, 90)])], "the second pass erases what still reads"
     assert runner.report["repaint_retried"] == 2
-    assert runner.report["residue_left"] == [{"page": 3, "rect": [0, 0, 50, 50]}]
+    assert runner.report["residue_left"] == [{"page": 1, "rect": [0, 0, 50, 50]}]
 
 
 def test_leftover_text_on_a_scan_logo_frees_it_so_the_repaint_reaches_it(monkeypatch):
@@ -910,8 +911,8 @@ def cleaned_chapter(tmp_path, monkeypatch):
         })
     for module, names in (
         (config, ("RAW_DIR", "PROCESSED_DIR", "OUTPUT_DIR")), (translation_router, ("RAW_DIR", "PROCESSED_DIR")),
-        (image_router, ("RAW_DIR", "PROCESSED_DIR", "OUTPUT_DIR")), (ai_job, ("RAW_DIR", "OUTPUT_DIR")),
-        (render_commit, ("OUTPUT_DIR",)), (export_router, ("OUTPUT_DIR",)), (manifests, ("PROCESSED_DIR",)),
+        (image_router, ("RAW_DIR", "PROCESSED_DIR", "OUTPUT_DIR")), (ai_job, ("RAW_DIR", "PROCESSED_DIR", "OUTPUT_DIR")),
+        (render_commit, ("OUTPUT_DIR",)), (export_router, ("OUTPUT_DIR",)), (manifests, ("PROCESSED_DIR", "OUTPUT_DIR")),
     ):
         for name in names:
             monkeypatch.setattr(module, name, {"RAW_DIR": raw, "PROCESSED_DIR": processed, "OUTPUT_DIR": output}[name])
@@ -920,6 +921,133 @@ def cleaned_chapter(tmp_path, monkeypatch):
         "workflow": {"stage": "review", "page_index": 0},
     })
     return output
+
+
+def test_negative_ctd_cannot_clear_retained_source_ink(cleaned_chapter, monkeypatch):
+    from app.detector import ctd_mask
+    from app.image_io import encode_mask
+
+    manifest = manifests.load_manifest_raw(CHAPTER)
+    page = manifest["pages"][0]
+    rect = {"x1": 10, "y1": 10, "x2": 90, "y2": 90}
+    raw = np.full((140, 200, 3), 255, np.uint8)
+    raw[20:50, 24:29] = 0
+    mask = np.zeros((80, 80), np.uint8)
+    mask[10:40, 14:19] = 255
+    for path in (page["original"], page["clean"]):
+        assert cv2.imwrite(path, raw)
+    page["boxes"] = [{"id": "retained", **rect, "safe_to_inpaint": True, "letters_mask": encode_mask(mask)}]
+    manifests.save_manifest_raw(CHAPTER, manifest)
+    settings = replace(SETTINGS, execution_mode="chapter")
+    runner = AIModeRunner(ai_job.AIModeJob("j", settings, chapter_id=CHAPTER), PROVIDERS["openai"], "key")
+    monkeypatch.setattr(ctd_mask, "_prob", lambda crop, _scale: np.zeros(crop.shape[:2]))
+
+    asyncio.run(runner._verify_repaint(0, [tuple(rect.values())]))
+    current = manifests.load_manifest_raw(CHAPTER)["pages"][0]
+    assert not current["cleanup_verified"]
+    assert current["residue_regions"][0]["reason"] == "retained_source_ink"
+
+    assert cv2.imwrite(page["clean"], np.full_like(raw, 255))
+    asyncio.run(runner._verify_repaint(0, [tuple(rect.values())]))
+    current = manifests.load_manifest_raw(CHAPTER)["pages"][0]
+    assert current["cleanup_verified"] and not current["residue_regions"]
+
+
+def test_reprocessing_keeps_recovered_region_and_translation(cleaned_chapter, monkeypatch):
+    from types import SimpleNamespace
+
+    from app import pipeline as pipeline_module, pipeline_editing
+    from app.detector import kiuyha_detector
+
+    for module in (pipeline_module, pipeline_editing):
+        monkeypatch.setattr(module, "PROCESSED_DIR", config.PROCESSED_DIR)
+    monkeypatch.setattr(pipeline_module, "RAW_DIR", config.RAW_DIR)
+    manifest = manifests.load_manifest_raw(CHAPTER)
+    manifest["pages"][0]["text_objects"] = []
+    manifests.save_manifest_raw(CHAPTER, manifest)
+
+    pipeline = pipeline_module.ChapterPipeline()
+    pipeline._detector = SimpleNamespace(detect=lambda image: [], last_metrics=dict,
+                                         leftover_boxes=lambda clean, targets: [])
+    masks = []
+
+    def inpaint(raw, boxes, **kwargs):
+        masks.extend(box.mask for box in boxes)
+        return raw.copy()
+
+    pipeline._inpainter = SimpleNamespace(inpaint=inpaint, last_metrics=dict)
+    monkeypatch.setattr(pipeline, "_sync_output_dir", lambda *args: None)
+    rect = (10, 10, 90, 90)
+    seed = np.zeros((80, 80), bool)
+    seed[10:15, 10:15] = True
+    monkeypatch.setattr(kiuyha_detector, "letter_mask", lambda raw, rect: (rect, seed))
+    recovered = pipeline.apply_review_fixes(CHAPTER, 0, boxes=[rect], ai_recovery=True)
+    box, = recovered["pages"][0]["boxes"]
+    obj, = recovered["pages"][0]["text_objects"]
+    obj.update(ocr_text="Original line", translation="Dòng bản dịch")
+    manifests.save_manifest_raw(CHAPTER, recovered)
+    masks.clear()
+
+    updated = pipeline.process_pages(CHAPTER, [0], workers=1)["pages"][0]
+    new_box, = updated["boxes"]
+    assert new_box["id"] == box["id"] and new_box["ai_recovered"]
+    assert len(masks) == 1 and np.array_equal(masks[0] > 0, seed)
+    from app.text_objects import ensure_page_text_objects
+    ensure_page_text_objects(updated)
+    new_obj, = updated["text_objects"]
+    assert not new_obj.get("source_missing")
+    assert new_obj["translation"] == "Dòng bản dịch"
+
+
+def test_unchecked_chapter_cannot_be_exported_after_finish(cleaned_chapter, monkeypatch):
+    from fastapi import HTTPException
+    from app.schemas import RenderRequest
+
+    manifest = manifests.load_manifest_raw(CHAPTER)
+    for page in manifest["pages"]:
+        page["text_objects"] = []
+    manifests.save_manifest_raw(CHAPTER, manifest)
+    for index in range(len(manifest["pages"])):
+        render_commit.render_page(RenderRequest(chapter_id=CHAPTER, page_index=index, translations={}))
+
+    settings = replace(SETTINGS, execution_mode="chapter", url="")
+    job = ai_job.AIModeJob("j", settings, chapter_id=CHAPTER)
+    runner = AIModeRunner(job, PROVIDERS["openai"], "key")
+    monkeypatch.setattr(runner, "_progress", lambda *args: None)
+    runner.report.update(chapter_unchecked_slices=[1], chapter_unresolved_discovery={"1": [[10, 10, 90, 90]]})
+    asyncio.run(runner.finish())
+
+    assert runner.report["editorial_blockers"] == 2
+    with pytest.raises(HTTPException) as blocked:
+        export_router.write_chapter_archive(CHAPTER)
+    assert blocked.value.status_code == 409
+    assert blocked.value.detail["blocker_count"] == 2
+
+
+def test_global_render_publishes_active_slice_with_a_skipped_sibling(cleaned_chapter):
+    from app.schemas import RenderRequest
+
+    manifest = manifests.load_manifest_raw(CHAPTER)
+    first, second = manifest["pages"]
+    for index, page in enumerate(manifest["pages"]):
+        offset, start, end = (0, 0, 100) if index == 0 else (80, 100, 230)
+        page.update(source_page=0, slice_index=index, skipped=bool(index),
+                    stitch_core={"source_y1": offset, "source_y2": offset+150, "source_height": 230,
+                                 "core_source_y1": start, "core_source_y2": end,
+                                 "core_y1": start-offset, "core_y2": end-offset})
+        assert cv2.imwrite(page["original"], np.full((150, 220, 3), 255 if index == 0 else 190, np.uint8))
+    first["text_objects"][0].update(region={"x1": 20, "y1": 52, "x2": 180, "y2": 110}, translation="Chào.")
+    second.pop("clean")
+    second.pop("text_objects")
+    manifests.save_manifest_raw(CHAPTER, manifest)
+
+    render_commit.render_page(RenderRequest(chapter_id=CHAPTER, page_index=0, translations={}))
+    latest = manifests.load_manifest_raw(CHAPTER)
+    assert latest["pages"][0]["rendered"]
+    assert not latest["pages"][1]["rendered"]
+    assert not (cleaned_chapter / CHAPTER / "page_001.png").exists()
+    rendered = cv2.imread(str(cleaned_chapter / CHAPTER / "page_000.png"))
+    assert np.all(rendered[100:] == 190)
 
 
 def test_translate_render_and_leave_the_chapter_open_in_the_editor(cleaned_chapter, monkeypatch):

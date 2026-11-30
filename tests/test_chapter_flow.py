@@ -34,13 +34,16 @@ def test_shared_chapter_pool_rolls_over_without_lane_quota(primary):
     assert summary["admitted_requests"] == CHAPTER_REQUEST_LIMIT == 90
 
 
-def test_unknown_charge_stops_paid_chapter():
+def test_missing_attempt_bound_stops_paid_chapter_before_sending(monkeypatch):
+    monkeypatch.delenv("MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON", raising=False)
     ledger = RequestLedger()
     ledger.configure_chapter(budget_usd=.30,
-                             tracks_cost=True, cancel_check=lambda: False)
-    with ledger.admission("translation"):
-        ledger.record(caller="translation", provider_id="minirouter", model="test",
-                      attempt=1, elapsed_ms=1)
+                             tracks_cost=True, cancel_check=lambda: False,
+                             provider_id="minirouter", model="test")
+    with pytest.raises(RequestLimitReached, match="missing_attempt_cost_bound"):
+        with ledger.admission("translation"):
+            pytest.fail("request has no maximum charge")
+    assert ledger.snapshot()["admitted_requests"] == 0
     assert not ledger.can_send()
     assert not ledger.can_send("recovery")
 
@@ -63,7 +66,7 @@ def test_sealed_controller_rejects_early_scan():
         with ledger.admission("ai_mode:scan"):
             pytest.fail("no AI before the chapter plan")
     ledger.configure_chapter(budget_usd=.3,
-                             tracks_cost=True, cancel_check=lambda: False)
+                             tracks_cost=False, cancel_check=lambda: False)
     assert ledger.can_send()
 
 
@@ -99,15 +102,16 @@ def test_proxy_denies_second_physical_attempt_after_budget(monkeypatch):
     class Response:
         status_code = 200
         ok = True
-        headers = {"x-minirouter-cost-usd": "0.30"}
+        headers = {"x-minirouter-cost-usd": "0.12"}
         def json(self):
             return {"usage": {"prompt_tokens": 100, "completion_tokens": 50}}
         def close(self):
             pass
 
+    monkeypatch.setenv("MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON", '{":test":0.12}')
     ledger = RequestLedger()
     ledger.configure_chapter(budget_usd=.30,
-                             tracks_cost=True, cancel_check=lambda: False)
+                             tracks_cost=True, cancel_check=lambda: False, model="test")
     sent = []
     def sender(*args, **kwargs):
         sent.append(1)
@@ -119,15 +123,16 @@ def test_proxy_denies_second_physical_attempt_after_budget(monkeypatch):
                     payload={"model": "test"}, caller="translation",
                     post_fn=sender, allow_local=True)
         api_proxy.proxy_post(**args)
-        with pytest.raises(RequestLimitReached):
+        api_proxy.proxy_post(**args)
+        with pytest.raises(RequestLimitReached, match="budget_exhausted"):
             api_proxy.proxy_post(**args)
         with request_lane("recovery"):
             with pytest.raises(RequestLimitReached):
                 api_proxy.proxy_post(**args)
     finally:
         active_ledger.reset(token)
-    assert len(sent) == 1
-    assert ledger.snapshot()["known_cost_usd"] == .30
+    assert len(sent) == 2
+    assert ledger.snapshot()["known_cost_usd"] == .24
 
 
 
@@ -182,7 +187,7 @@ def test_recovery_prefers_unattempted_ids_and_bounds_fruitless_work():
     assert recovery_targets(objects[:1], counts) == []
 
 
-def test_shared_limit_at_actual_proxy_boundary():
+def test_shared_limit_at_actual_proxy_boundary(monkeypatch):
     from app import api_proxy
     from app.translation.request_ledger import active_ledger
 
@@ -195,8 +200,9 @@ def test_shared_limit_at_actual_proxy_boundary():
         def close(self):
             pass
 
+    monkeypatch.setenv("MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON", '{":test":0.001}')
     ledger = RequestLedger()
-    ledger.configure_chapter(budget_usd=.30, tracks_cost=True, cancel_check=lambda: False)
+    ledger.configure_chapter(budget_usd=.30, tracks_cost=True, cancel_check=lambda: False, model="test")
     sent = []
     def sender(*args, **kwargs):
         sent.append(1)
@@ -223,7 +229,8 @@ def test_shared_limit_at_actual_proxy_boundary():
 def test_chapter_recovery_batches_later_pages_before_repeating_early_failure(monkeypatch):
     import asyncio
     from types import SimpleNamespace
-    from app import series_memory, editorial_gate
+    from app import series_memory, editorial_gate, manifest_utils
+    from contextlib import nullcontext
     from app.ai_mode.chapter_flow import ChapterFlowMixin
     from app.routers import translation
     from app.translation.request_ledger import active_lane
@@ -268,6 +275,9 @@ def test_chapter_recovery_batches_later_pages_before_repeating_early_failure(mon
             return boxes
 
     runner = Runner()
+    monkeypatch.setattr(manifest_utils, "get_manifest_lock", lambda chapter_id: nullcontext())
+    monkeypatch.setattr(manifest_utils, "load_manifest_raw", lambda chapter_id: runner._manifest())
+    monkeypatch.setattr(manifest_utils, "save_manifest_raw", lambda chapter_id, manifest: None)
     monkeypatch.setattr(series_memory, "load", lambda key: series_memory.empty())
     monkeypatch.setattr(editorial_gate, "editorial_preflight", lambda *a, **kw: {"blockers": []})
     calls = []
@@ -335,8 +345,10 @@ def test_minirouter_confirmed_free_retry_uses_shared_pool(monkeypatch, code, sta
     responses = iter([good, bad, good])
     waits = []
     monkeypatch.setattr(api_proxy.time, "sleep", waits.append)
+    monkeypatch.setenv("MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON", '{"minirouter:test":0.01}')
     ledger = RequestLedger()
-    ledger.configure_chapter(budget_usd=.3, tracks_cost=True, cancel_check=lambda: False)
+    ledger.configure_chapter(budget_usd=.3, tracks_cost=True, cancel_check=lambda: False,
+                             provider_id="minirouter", model="test")
     token = active_ledger.set(ledger)
     try:
         args = dict(url=provider.chat_url, headers={}, payload={"model": "test"}, provider=provider,
@@ -356,7 +368,8 @@ def test_minirouter_confirmed_free_retry_uses_shared_pool(monkeypatch, code, sta
 def test_unknown_503_reservation_is_not_reported_as_settled(monkeypatch):
     monkeypatch.setenv("MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON", '{"minirouter:test":0.08}')
     ledger = RequestLedger()
-    ledger.configure_chapter(budget_usd=.1, tracks_cost=True, cancel_check=lambda: False)
+    ledger.configure_chapter(budget_usd=.1, tracks_cost=True, cancel_check=lambda: False,
+                             provider_id="minirouter", model="test")
     class Response:
         status_code = 503
         headers = {}
@@ -365,14 +378,38 @@ def test_unknown_503_reservation_is_not_reported_as_settled(monkeypatch):
     with ledger.admission("translation"):
         ledger.record(caller="translation", provider_id="minirouter", model="test",
                       attempt=1, elapsed_ms=1, response=Response(), trusted_gateway=True)
-    assert ledger.can_send()
+    assert not ledger.can_send()
     assert ledger.budget_spent() == .08
     assert ledger.known_cost() == 0
     assert ledger.snapshot()["total_cost_usd"] is None
     assert ledger.snapshot()["attempts"][0]["billing_state"] == "pending_settlement"
+    with pytest.raises(RequestLimitReached, match="budget_exhausted"):
+        with ledger.admission("translation"):
+            pytest.fail("second unresolved attempt would exceed the cap")
+    assert ledger.stop_reason() == "budget_exhausted"
+
+
+def test_estimated_bill_does_not_release_admission_reserve(monkeypatch):
+    monkeypatch.setenv("MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON", '{"minirouter:test":0.08}')
+    monkeypatch.setenv("MANGA_MODEL_PRICES_JSON", '{"test":{"input":1,"output":1}}')
+    ledger = RequestLedger()
+    ledger.configure_chapter(budget_usd=.10, tracks_cost=True, cancel_check=lambda: False,
+                             provider_id="minirouter", model="test")
+
+    class Response:
+        status_code = 200
+        headers = {"x-minirouter-cost-usd": "not a charge"}
+
+        def json(self):
+            return {"usage": {"prompt_tokens": 200, "completion_tokens": 100}}
+
     with ledger.admission("translation"):
         ledger.record(caller="translation", provider_id="minirouter", model="test",
-                      attempt=2, elapsed_ms=1, response=Response(), trusted_gateway=True)
+                      attempt=1, elapsed_ms=1, response=Response())
+    summary = ledger.snapshot()
+    assert summary["attempts"][0]["billing_state"] == "estimated"
+    assert summary["known_cost_usd"] == pytest.approx(.0003)
+    assert summary["budget_committed_usd"] == pytest.approx(.08)
     assert ledger.stop_reason() == "budget_exhausted"
 
 
@@ -382,7 +419,6 @@ def test_unknown_503_reservation_is_not_reported_as_settled(monkeypatch):
 def test_ambiguous_error_is_never_free(monkeypatch, trusted, code, status):
     monkeypatch.delenv("MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON", raising=False)
     ledger = RequestLedger()
-    ledger.configure_chapter(budget_usd=.3, tracks_cost=True, cancel_check=lambda: False)
     class Response:
         status_code = status
         headers = {}
@@ -391,5 +427,4 @@ def test_ambiguous_error_is_never_free(monkeypatch, trusted, code, status):
     with ledger.admission("translation"):
         ledger.record(caller="translation", provider_id="minirouter", model="test",
                       attempt=1, elapsed_ms=1, response=Response(), trusted_gateway=trusted)
-    assert ledger.stop_reason() == "unknown_charge"
     assert ledger.snapshot()["attempts"][0]["cost_usd"] is None

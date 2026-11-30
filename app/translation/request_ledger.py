@@ -16,7 +16,7 @@ import re
 
 from app.translation.provider_faults import fault_metadata, retry_after_seconds
 
-from app.translation.cost import response_cost_usd
+from app.translation.cost import reported_response_cost_usd, response_cost_usd
 
 
 active_ledger: ContextVar[RequestLedger | None] = ContextVar("translation_request_ledger", default=None)
@@ -82,12 +82,13 @@ class RequestLedger:
         self._unknown = 0
         self._unbounded_unknown = 0
         self._reserved_unknown = 0.0
-        # Explicit operator-verified upper bounds, not token price guesses.
+        self._reserved_estimated = 0.0
+        self._attempt_bound_exceeded = False
         try:
             table = json.loads(os.getenv("MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON", "{}"))
-        except ValueError:
+        except (ValueError, OverflowError):
             table = {}
-        self._uncertain_bounds = table if isinstance(table, dict) else {}
+        self._attempt_bounds = table if isinstance(table, dict) else {}
 
     def seal_until_plan(self):
         with self._lock:
@@ -97,16 +98,27 @@ class RequestLedger:
         with self._lock:
             self._closed = True
 
-    def configure_chapter(self, *, budget_usd, tracks_cost, cancel_check):
+    def configure_chapter(self, *, budget_usd, tracks_cost, cancel_check, provider_id="", model=""):
         with self._lock:
             if self._closed or self._records or self._limits is not None:
                 raise RuntimeError("Chapter request plan must be configured before sending")
             self._limits = {"budget_usd": float(budget_usd), "total": CHAPTER_REQUEST_LIMIT,
                             "tracks_cost": bool(tracks_cost)}
+            self._planned_target = (provider_id, model)
             self._cancel_check = cancel_check
             self._sealed = False
 
-    def _denial(self, caller, lane):
+    def _attempt_bound(self, provider_id, model):
+        value = self._attempt_bounds.get(f"{provider_id}:{model}")
+        if type(value) not in (int, float) or value <= 0:
+            return 0.0
+        try:
+            parsed = float(value)
+        except OverflowError:
+            return 0.0
+        return parsed if math.isfinite(parsed) else 0.0
+
+    def _denial(self, caller, lane, target=None):
         if self._closed:
             return "chapter_closed"
         if self._sealed:
@@ -121,6 +133,8 @@ class RequestLedger:
             return "secondary_requires_recovery"
         if lane not in self._lanes:
             return "unknown_request_lane"
+        if self._attempt_bound_exceeded:
+            return "attempt_cost_bound_exceeded"
         # Lanes are reporting labels, never separate quotas. Every attempt
         # consumes the same chapter allowance; unused primary quota rolls over.
         if sum(self._lanes.values()) >= self._limits["total"]:
@@ -128,7 +142,11 @@ class RequestLedger:
         if self._limits["tracks_cost"]:
             if self._unbounded_unknown:
                 return "unknown_charge"
-            if self._known_cost + self._reserved_unknown >= self._limits["budget_usd"] - 0.001:
+            bound = self._attempt_bound(*(target or self._planned_target))
+            if not bound:
+                return "missing_attempt_cost_bound"
+            committed = self._known_cost + self._reserved_unknown + self._reserved_estimated
+            if committed + bound > self._limits["budget_usd"] + 1e-12:
                 return "budget_exhausted"
         return None
 
@@ -141,17 +159,16 @@ class RequestLedger:
             return self._denial("translation", lane)
 
     @contextmanager
-    def admission(self, caller):
+    def admission(self, caller, *, provider_id=None, model=None):
         if self._limits is None and not self._sealed and not self._closed:
             yield
             return
-        # One billable physical attempt at a time: no concurrent calls can
-        # spend the same remaining budget. Provider actual charges are known
-        # only after the response, so a final attempt can still cross the cap.
+        # Serialize attempts so the next send sees the previous charge or reserve.
         with self._send_lock:
             lane = active_lane.get()
             with self._lock:
-                denied = self._denial(caller, lane)
+                target = (provider_id, model) if provider_id is not None and model is not None else None
+                denied = self._denial(caller, lane, target)
                 if denied:
                     self._denials[denied] = self._denials.get(denied, 0) + 1
                     raise RequestLimitReached("Chapter request stopped: " + denied)
@@ -174,8 +191,10 @@ class RequestLedger:
         raw = raw if isinstance(raw, dict) else {}
         headers = getattr(response, "headers", None)
         try:
-            cost = response_cost_usd(raw, provider_id, model, headers)
+            reported = reported_response_cost_usd(raw, headers)
+            cost = reported if reported is not None else response_cost_usd(raw, provider_id, model, None)
         except (ValueError, TypeError, OverflowError, AttributeError):
+            reported = None
             cost = None
         if cost is not None and (not math.isfinite(cost) or cost < 0):
             cost = None
@@ -187,15 +206,14 @@ class RequestLedger:
             cost = 0.0
             source = "confirmed_free"
         else:
-            source = ("provider_reported" if cost is not None and
-                      ((headers is not None and headers.get("x-minirouter-cost-usd") is not None)
-                       or raw.get("cost") is not None) else
+            source = ("provider_reported" if cost is not None and reported is not None else
                       "estimated" if cost is not None else "unknown")
-        reserved = 0.0
-        if cost is None and trusted_gateway and not stream and status in (502, 503, 504):
-            bound = self._uncertain_bounds.get(f"{provider_id}:{model}")
-            if type(bound) in (int, float) and math.isfinite(bound) and bound > 0:
-                reserved = float(bound)
+        bounded_chapter = self._limits is not None and self._limits["tracks_cost"]
+        bound = self._attempt_bound(provider_id, model)
+        reserved = bound if cost is None and (bounded_chapter
+                    or (trusted_gateway and not stream and status in (502, 503, 504))) else 0.0
+        if bounded_chapter and source == "estimated":
+            reserved = max(0.0, bound - cost)
         billing_state = ("confirmed_free" if source == "confirmed_free" else
                          "settled" if source == "provider_reported" else
                          "estimated" if cost is not None else
@@ -222,6 +240,9 @@ class RequestLedger:
             self._records.append(row)
             if cost is not None:
                 self._known_cost += cost
+                self._reserved_estimated += reserved
+                if bounded_chapter and cost > bound + 1e-12:
+                    self._attempt_bound_exceeded = True
             else:
                 self._unknown += 1
                 self._reserved_unknown += reserved
@@ -230,7 +251,7 @@ class RequestLedger:
 
     def budget_spent(self):
         with self._lock:
-            return self._known_cost + self._reserved_unknown
+            return self._known_cost + self._reserved_unknown + self._reserved_estimated
 
     def known_cost(self):
         with self._lock:
@@ -241,6 +262,7 @@ class RequestLedger:
             rows = list(self._records)
             known = self._known_cost
             reserved = self._reserved_unknown
+            estimated_reserve = self._reserved_estimated
             unbounded = self._unbounded_unknown
             limits = dict(self._limits) if self._limits else None
             lanes = dict(self._lanes)
@@ -261,8 +283,9 @@ class RequestLedger:
         return {"requests": len(rows), "unknown_cost_requests": unknown,
                 "known_cost_usd": round(known, 6),
                 "reserved_unknown_usd": round(reserved, 6),
+                "reserved_estimated_usd": round(estimated_reserve, 6),
                 "unbounded_unknown_requests": unbounded,
-                "budget_committed_usd": round(known + reserved, 6),
+                "budget_committed_usd": round(known + reserved + estimated_reserve, 6),
                 "total_cost_usd": round(known, 6) if rows and not unknown else None,
                 "stages": stages, "attempts": rows, "limits": limits,
                 "lane_requests": lanes, "denied_requests": denials,
@@ -283,10 +306,10 @@ def observe_attempt(**kwargs):
 
 
 @contextmanager
-def request_admission(caller):
+def request_admission(caller, *, provider_id, model):
     ledger = active_ledger.get()
     if ledger is None:
         yield
     else:
-        with ledger.admission(caller):
+        with ledger.admission(caller, provider_id=provider_id, model=model):
             yield

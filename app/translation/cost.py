@@ -78,12 +78,16 @@ def _configured_price_usd(usage: dict, model: str) -> float | None:
     return (prompt * in_rate + completion * out_rate) / 1_000_000.0
 
 
-def response_cost_usd(usage: dict, provider_id: str, model: str, headers) -> float | None:
+def reported_response_cost_usd(usage: dict, headers) -> float | None:
     if headers is not None:
         cost = _settled_cost(headers.get("x-minirouter-cost-usd"))
         if cost is not None:
             return cost
-    cost = _settled_cost((usage or {}).get("cost"))
+    return _settled_cost((usage or {}).get("cost"))
+
+
+def response_cost_usd(usage: dict, provider_id: str, model: str, headers) -> float | None:
+    cost = reported_response_cost_usd(usage, headers)
     if cost is not None:
         return cost
     cost = usage_cost_usd(usage, provider_id)

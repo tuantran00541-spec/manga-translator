@@ -450,7 +450,8 @@ def _global_page_result(raster, index):
 
 
 def _commit_global_render(req, raster, metadata, group, snapshot_signature, snapshot_group_key):
-    indices = tuple(index for index, _ in group)
+    group_indices = tuple(index for index, _ in group)
+    indices = tuple(index for index, page in group if not page.get("skipped"))
     output_dir = OUTPUT_DIR / req.chapter_id
     output_dir.mkdir(parents=True, exist_ok=True)
     generation = uuid.uuid4().hex
@@ -465,7 +466,7 @@ def _commit_global_render(req, raster, metadata, group, snapshot_signature, snap
             pages = manifest.get("pages", [])
             try:
                 if (render_input_signature(manifest, req.page_index) != snapshot_signature
-                        or group_key([(index, pages[index]) for index in indices],
+                        or group_key([(index, pages[index]) for index in group_indices],
                                      chapter_size_bands(pages)) != snapshot_group_key):
                     return False, None
             except (IndexError, OSError, ValueError):

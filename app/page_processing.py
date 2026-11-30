@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 from app.detector.boxes import BubbleBox, _merge_mask_evidence, apply_final_nms, bubble_masks_are_separate_lobes
-from app.detector.ink_mask import CONTRAST_ARTWORK_MASK, PANEL_INK_MASK
+from app.detector.ink_mask import CONTRAST_ARTWORK_MASK, PANEL_INK_MASK, fills_rectangle
 from app.image_io import encode_mask, read_image, write_image
 from app.inpaint.clustering import compute_crop_region
 from app.inpaint.panel_fill import fit_panel_grid
@@ -297,6 +297,22 @@ class PageProcessingMixin:
 
         assign_stable_detector_box_ids(detector_records, existing_boxes)
         old_by_id = {str(b.get("id")): b for b in existing_boxes if isinstance(b, dict) and b.get("id")}
+        recovered = {}
+        for box_id, old in old_by_id.items():
+            if not old.get("ai_recovered") or old.get("manual"):
+                continue
+            mask = decode_mask_value(old.get("mask"))
+            size = (int(old["y2"]) - int(old["y1"]), int(old["x2"]) - int(old["x1"]))
+            verified = bool(old.get("safe_to_inpaint") and mask is not None
+                            and mask.shape == size and np.any(mask) and not fills_rectangle(mask))
+            record = {**old, "_mask_array": mask if verified else None,
+                      "_letters_array": decode_mask_value(old.get("letters_mask")),
+                      "safe_to_inpaint": verified}
+            if not verified and not old.get("removed"):
+                record.update(needs_review=True, deferred_reason="missing_glyph_mask")
+            recovered[box_id] = record
+        detector_records = [recovered.pop(str(record["id"]), record) for record in detector_records]
+        detector_records.extend(recovered.values())
 
         effective_boxes: list[BubbleBox] = []
         inpainted_records: list[dict] = []
@@ -357,7 +373,7 @@ class PageProcessingMixin:
                     letters=record.get("_letters_array"), bubble_mask=record.get("bubble_mask"),
                     core=None if record.get("geometry_overridden") else record.get("_core"),
                 )
-                if record.get("geometry_overridden"):
+                if record.get("geometry_overridden") or record.get("ai_recovered"):
                     _effective.allow_rectangle_fallback = False
                 elif _prepare_panel_fill(image, _effective, record.get("_letters_array")):
                     record["_mask_array"] = _effective.mask

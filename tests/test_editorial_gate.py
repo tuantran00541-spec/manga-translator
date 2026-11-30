@@ -4,6 +4,7 @@ from app.editorial_gate import (
     apply_script_review,
     editorial_preflight,
     is_story_candidate,
+    record_chapter_coverage,
 )
 
 
@@ -65,6 +66,34 @@ def _kinds(preflight):
 
 def test_real_p004_detector_candidate_is_high_risk_story_text():
     assert is_story_candidate(_root_box())
+
+
+def test_unchecked_coverage_and_multiple_unboxed_regions_block_until_resolved():
+    page = {"boxes": [], "text_objects": [], "rendered": True, "render_revision": 1}
+    manifest = {"pages": [page]}
+    record_chapter_coverage(manifest, {"chapter_unchecked_slices": [1],
+        "chapter_unresolved_discovery": {"1": [[0, 0, 10, 10], [20, 20, 30, 30]]}})
+    assert editorial_preflight(manifest)["blocker_count"] == 3
+
+    assert apply_final_review(page, approved=True)
+    assert editorial_preflight(manifest)["blocker_count"] == 2
+    page["text_objects"].append(_object(source_boxes=[], semantic_type="text",
+        region={"x1": 0, "y1": 0, "x2": 10, "y2": 10}))
+    assert editorial_preflight(manifest)["blocker_count"] == 1
+    page["preserve_regions"] = [{"x1": 20, "y1": 20, "x2": 30, "y2": 30}]
+    assert editorial_preflight(manifest)["ok"]
+    page["render_revision"] += 1
+    assert _kinds(editorial_preflight(manifest)) == {"chapter_coverage_unchecked"}
+
+
+def test_vision_ocr_conflict_requires_current_script_review():
+    obj = _object(source_read="Vision text", source_read_conflict="OCR text")
+    manifest = _manifest(_root_box(safe_to_inpaint=True, needs_review=False, deferred_reason=None), [obj])
+    assert _kinds(editorial_preflight(manifest)) == {"source_read_conflict"}
+    assert apply_script_review(manifest["pages"][0], obj["id"], reviewed=True)
+    assert editorial_preflight(manifest)["ok"]
+    obj["source_read"] = "Another reading"
+    assert "source_read_conflict" in _kinds(editorial_preflight(manifest))
 
 
 def test_real_p004_cannot_disappear_between_detector_and_final_gate():

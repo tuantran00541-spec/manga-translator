@@ -26,7 +26,7 @@ from app.ai_mode.page_scan import scan_slices
 from app.config import OUTPUT_DIR, PROCESSED_DIR, RAW_DIR
 from app.image_io import read_image
 from app.logging_config import logger
-from app.manifest_utils import get_manifest_lock, load_manifest_raw, save_manifest_raw
+from app.manifest_utils import get_manifest_lock, get_page_lock, load_manifest_raw, save_manifest_raw
 from app.parameters import PIPELINE_DEFAULT_WORKERS
 from app.security import validate_managed_path
 __all__ = ["OUTPUT_DIR"]
@@ -752,27 +752,53 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         return [rect for rect in rects if still_reads(clean, tuple(int(v) for v in rect))]
 
     async def _verify_repaint(self, page_index: int, rects: list) -> None:
-        left = await asyncio.to_thread(self._still_reading, page_index, rects)
+        from app.inpaint.cleanup_verification import verify_cleanup
+
+        chapter_id = self.job.chapter_id
+        coord_keys = ("x1", "y1", "x2", "y2")
+
+        def inspect(targets):
+            with get_page_lock(chapter_id, page_index):
+                page = self._manifest()["pages"][page_index]
+                revision = int(page.get("clean_revision") or 0)
+                return self._still_reading(page_index, targets), revision
+
+        left, revision = await asyncio.to_thread(inspect, rects)
         if left:
             self.report["repaint_retried"] += len(left)
-            await asyncio.to_thread(pipeline_fix, self.job.chapter_id, page_index, left)
-            left = await asyncio.to_thread(self._still_reading, page_index, left)
-        for rect in left:
-            self._append_page_capped(self.report["residue_left"], {"page": page_index + 1, "rect": [int(v) for v in rect]})
-        # Persist the verification result, not just an ephemeral progress report.
-        with get_manifest_lock(self.job.chapter_id):
-            manifest = load_manifest_raw(self.job.chapter_id)
-            page = manifest["pages"][page_index]
-            checked = {tuple(map(int, rect)) for rect in rects}
-            remaining = [r for r in page.get("residue_regions") or []
-                         if tuple(r.get(k) for k in ("x1","y1","x2","y2")) not in checked]
-            remaining.extend({**dict(zip(("x1","y1","x2","y2"), map(int, rect))),
-                              "reason": "post_repaint_residue"} for rect in left)
-            page["residue_regions"] = remaining
-            page["cleanup_verified"] = not remaining and not page.get("detection_issues")
-            if remaining:
-                page["needs_review"] = True
-            save_manifest_raw(self.job.chapter_id, manifest)
+            await asyncio.to_thread(pipeline_fix, chapter_id, page_index, left)
+            left, revision = await asyncio.to_thread(inspect, rects)
+
+        def persist():
+            with get_page_lock(chapter_id, page_index), get_manifest_lock(chapter_id):
+                manifest = load_manifest_raw(chapter_id)
+                page = manifest["pages"][page_index]
+                if int(page.get("clean_revision") or 0) != revision:
+                    raise RuntimeError("Clean image changed during residue verification")
+                original = read_image(validate_managed_path(page["original"], RAW_DIR / chapter_id))
+                clean = read_image(validate_managed_path(page["clean"], PROCESSED_DIR / chapter_id))
+                checked = {tuple(map(int, rect)) for rect in rects}
+                evidence = dict(page, residue_regions=[])
+                compared = verify_cleanup(evidence, original, clean, page.get("preserve_regions") or [])
+                remaining = {}
+                for rect in left:
+                    remaining[tuple(map(int, rect))] = {
+                        **dict(zip(coord_keys, map(int, rect))), "reason": "post_repaint_residue"}
+                for region in page.get("residue_regions") or []:
+                    coords = tuple(region.get(k) for k in coord_keys)
+                    if (coords not in checked or not evidence["residue_checked"]
+                            or (region.get("reason") == "retained_source_ink" and coords not in compared)):
+                        remaining[coords] = region
+                for region in evidence["residue_regions"]:
+                    remaining[tuple(region[k] for k in coord_keys)] = region
+                page.update(residue_regions=list(remaining.values()), residue_checked=evidence["residue_checked"],
+                            cleanup_verified=evidence["cleanup_verified"] and not remaining,
+                            needs_review=bool(evidence["needs_review"] or remaining))
+                save_manifest_raw(chapter_id, manifest)
+                return [coords for coords in remaining if coords in checked]
+
+        for rect in await asyncio.to_thread(persist):
+            self._append_page_capped(self.report["residue_left"], {"page": page_index + 1, "rect": list(rect)})
 
     def _free_logos_with_text(self, page_index: int, residue) -> None:
         freed = [logo for logo in self._scan_logos[page_index] if _covered(logo, list(residue))]
@@ -1122,6 +1148,8 @@ class AIModeJobManager:
             job.status = ("completed_with_blockers"
                           if (report.get("editorial_blockers") or report.get("render_layout_blockers")
                               or report.get("translate_out_of_budget")
+                              or report.get("chapter_billing_blocker")
+                              or report.get("chapter_budget_exceeded")
                               or report.get("chapter_unchecked_slices")
                               or report.get("chapter_recovery_pending")
                               or report.get("chapter_local_qc_pending"))

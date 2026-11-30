@@ -52,8 +52,10 @@ def _confidence(value) -> float:
 def script_review_fingerprint(obj: dict) -> str:
     source = str(obj.get("ocr_text") or "")
     translation = str(obj.get("translation") or "")
-    payload = f"{source}\0{translation}".encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
+    payload = f"{source}\0{translation}"
+    if "source_read_conflict" in obj:
+        payload += f"\0{obj.get('source_read') or ''}\0{obj['source_read_conflict']}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def script_review_is_current(obj: dict) -> bool:
@@ -102,8 +104,12 @@ def apply_final_review(page: dict, *, approved: bool) -> bool:
             != render_revision
         )
         page["final_review_approved_render_revision"] = render_revision
+        if page.get("chapter_coverage_checked") is False:
+            changed |= page.get("chapter_coverage_approved_render_revision") != render_revision
+            page["chapter_coverage_approved_render_revision"] = render_revision
         return changed
-    return page.pop("final_review_approved_render_revision", None) is not None
+    coverage_revoked = page.pop("chapter_coverage_approved_render_revision", None) is not None
+    return page.pop("final_review_approved_render_revision", None) is not None or coverage_revoked
 
 
 def is_story_candidate(box: dict | None) -> bool:
@@ -189,6 +195,7 @@ def _append_blocker(blockers: list[dict], seen: set[tuple], item: dict) -> None:
         item.get("box_id"),
         item.get("object_id"),
         item.get("reason"),
+        tuple((item.get("region") or {}).values()) if item["kind"] == "chapter_discovered_text" else None,
     )
     if key not in seen:
         seen.add(key)
@@ -343,6 +350,51 @@ def _rect_covers(inside: list[int], covering: list[int], min_share: float) -> bo
     return (ix * iy) / own >= min_share
 
 
+def record_chapter_coverage(manifest: dict, report: dict) -> None:
+    if "chapter_unchecked_slices" not in report and "chapter_unresolved_discovery" not in report:
+        return
+    unchecked = report.get("chapter_unchecked_slices") or []
+    missed = report.get("chapter_unresolved_discovery") or {}
+    if not isinstance(unchecked, list) or not isinstance(missed, dict):
+        return
+    manifest["chapter_coverage_recorded"] = True
+    keys = ("x1", "y1", "x2", "y2")
+    for number, page in enumerate(manifest.get("pages") or [], 1):
+        if not isinstance(page, dict) or page.get("skipped"):
+            continue
+        if "chapter_unchecked_slices" in report:
+            page["chapter_coverage_checked"] = number not in unchecked
+        for raw in missed.get(str(number)) or []:
+            if not isinstance(raw, (tuple, list)) or len(raw) != 4 or any(type(v) is not int for v in raw):
+                continue
+            if raw[2] <= raw[0] or raw[3] <= raw[1]:
+                continue
+            region = dict(zip(keys, raw))
+            regions = page.setdefault("chapter_discovered_regions", [])
+            if region not in regions:
+                regions.append(region)
+
+
+def _unresolved_chapter_regions(page: dict, objects: list[dict], refs_by_box: dict[str, list[dict]]):
+    approved = [
+        _rect_or_none(obj.get("source_region") or obj.get("region"))
+        for obj in objects
+        if not (obj.get("source_missing") or obj.get("joined_into") or obj.get("overlap_dropped")
+                or obj.get("seam_owner"))
+        and (str(obj.get("translation") or "").strip()
+             or _reviewed_disposition({}, [obj]) in EDITORIAL_DROP_DISPOSITIONS)
+    ]
+    approved.extend(
+        _rect_or_none(box) for box in page.get("boxes") or [] if isinstance(box, dict)
+        and _reviewed_disposition(box, refs_by_box.get(str(box.get("id")), [])) in EDITORIAL_DROP_DISPOSITIONS
+    )
+    for region in page.get("chapter_discovered_regions") or []:
+        rect = _rect_or_none(region)
+        if rect and not geometry_in_preserve_regions(page, region) and not any(
+                area and _rect_covers(rect, area, .8) for area in approved):
+            yield region
+
+
 def _join_accounted_for(objects: list[dict], obj: dict, page: dict) -> str | None:
     """Verify a joined object's content is actually carried by its join target.
 
@@ -484,6 +536,16 @@ def editorial_preflight(
         for obj in objects:
             for box_id in source_box_ids(obj):
                 refs_by_box.setdefault(box_id, []).append(obj)
+
+        if page.get("chapter_coverage_checked") is False and not (
+                page.get("rendered") and page.get("render_revision")
+                and page.get("chapter_coverage_approved_render_revision") == page["render_revision"]):
+            _append_blocker(blockers, blocker_keys, _blocker(
+                "chapter_coverage_unchecked", page_index, reason="review this slice for missed source text"))
+        for region in _unresolved_chapter_regions(page, objects, refs_by_box):
+            _append_blocker(blockers, blocker_keys, _blocker(
+                "chapter_discovered_text", page_index, box=region,
+                reason="unboxed source region needs lettering or an explicit editorial disposition"))
 
         candidates = [
             box
@@ -678,6 +740,10 @@ def editorial_preflight(
             disposition = _reviewed_disposition({}, [obj])
             if disposition in EDITORIAL_DROP_DISPOSITIONS:
                 continue
+            if "source_read_conflict" in obj and not script_review_is_current(obj):
+                _append_blocker(blockers, blocker_keys, _blocker(
+                    "source_read_conflict", page_index, obj=obj,
+                    reason="OCR and vision source readings disagree; verify the source and translation"))
             if not source_text and not translation:
                 _append_blocker(
                     blockers,

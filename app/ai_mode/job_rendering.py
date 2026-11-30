@@ -216,6 +216,7 @@ class AIModeRenderingMixin:
             })
 
     async def finish(self) -> None:
+        from app.editorial_gate import record_chapter_coverage
         from app.routers.export import _preflight_copy
         from app.routers.render_commit import layout_conflict_reviews
 
@@ -223,6 +224,8 @@ class AIModeRenderingMixin:
         with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
             manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
             manifest["workflow"] = {"stage": "review", "page_index": 0}
+            if self.chapter_first:
+                record_chapter_coverage(manifest, self.report)
             _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
         layout_reviews = layout_conflict_reviews(manifest)
         self.report["render_layout_blockers"] = len(layout_reviews)
@@ -250,6 +253,7 @@ class AIModeRenderingMixin:
         # learned from an unapproved chapter propagates to every later chapter.
         if (self.report.get("editorial_blockers") or layout_reviews
                 or self.report.get("chapter_unchecked_slices") or self.report.get("chapter_recovery_pending")
+                or self.report.get("chapter_billing_blocker") or self.report.get("chapter_budget_exceeded")
                 or self.report.get("translate_out_of_budget") or self.report.get("chapter_local_qc_pending")):
             self.report["series_memory_deferred"] = (
                 f"Chưa học bộ nhớ truyện: {int(self.report['editorial_blockers'])} blocker "

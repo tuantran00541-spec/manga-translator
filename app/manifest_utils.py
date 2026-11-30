@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from PIL import Image
 from filelock import FileLock, Timeout
 
-from app.config import PROCESSED_DIR
+from app.config import OUTPUT_DIR, PROCESSED_DIR
 from app.inpaint.mask_geometry import reconcile_detector_geometry_override
 from app.logging_config import logger
 from app.mask_store import externalize_page_masks, prune_page_masks
@@ -726,6 +726,15 @@ def load_manifest_raw(chapter_id: str) -> dict:
         raise HTTPException(404, f"Chapter {chapter_id} not found")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     normalize_manifest_schema(manifest)
+    if not manifest.get("chapter_coverage_recorded"):
+        report_path = OUTPUT_DIR / chapter_id / "ai_mode_report.json"
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            report = None
+        if isinstance(report, dict) and report.get("execution_mode") == "chapter":
+            from app.editorial_gate import record_chapter_coverage
+            record_chapter_coverage(manifest, report)
     return manifest
 
 

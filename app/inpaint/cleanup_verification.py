@@ -8,15 +8,16 @@ from app.mask_store import decode_mask_value
 from app.region_policy import geometry_in_preserve_regions
 
 
-def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regions=()) -> None:
+def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regions=()) -> set[tuple[int, int, int, int]]:
     """Find retained source strokes without attempting destructive recovery.
 
     Passing this check does not establish that reconstructed artwork is correct.
     """
     issues = []
+    checked = set()
     if raw.shape != clean.shape:
         page.update(residue_checked=False, cleanup_verified=False, needs_review=True)
-        return
+        return checked
     height, width = raw.shape[:2]
     for box in page.get("boxes") or []:
         if (box.get("removed") or box.get("overlap_context_only")
@@ -43,6 +44,7 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
         # Uniform pixels need not change. Check contrast and retained source ink.
         if float(cv2.cvtColor(before, cv2.COLOR_BGR2GRAY).std()) < 8.0:
             continue
+        checked.add((x1, y1, x2, y2))
         delta = np.max(np.abs(before.astype(np.int16) - after.astype(np.int16)), axis=2)
         retained = selected & (delta <= 8)
         if np.count_nonzero(retained) / np.count_nonzero(selected) >= .75:
@@ -52,3 +54,4 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
     page["residue_checked"] = True
     page["cleanup_verified"] = not issues and not page.get("detection_issues")
     page["needs_review"] = bool(page.get("needs_review") or issues)
+    return checked

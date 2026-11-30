@@ -150,7 +150,8 @@ def main() -> int:
         phase = (job.get("report") or {}).get("chapter_progress") or {}
         ledger = job.get("request_ledger") or {}
         live = {k: ledger.get(k) for k in ("admitted_requests", "requests", "remaining_requests",
-                    "known_cost_usd", "reserved_unknown_usd", "unknown_cost_requests", "lane_requests")}
+                    "known_cost_usd", "reserved_unknown_usd", "reserved_estimated_usd",
+                    "unknown_cost_requests", "lane_requests")}
         print(f"[{time.strftime('%H:%M:%S')}] {job.get('status')} {stages} "
               f"phase={phase.get('phase')} {phase.get('done',0)}/{phase.get('total',0)} "
               f"sweep={phase.get('sweep')} ledger={json.dumps(live)}", flush=True)
@@ -162,7 +163,7 @@ def main() -> int:
                   "| render_errors:", len(r.get("render_errors", [])),
                   "| editorial_blockers:", r.get("editorial_blockers"))
             print("ledger_summary:", json.dumps({k: v for k, v in ledger.items() if k != "attempts"}, ensure_ascii=False), flush=True)
-            return 0 if job.get("status") in ("completed", "completed_with_blockers") else 1
+            return 0 if job.get("status") == "completed" else 1
         time.sleep(args.poll_seconds)
     print("timed out waiting for the job", file=sys.stderr)
     return 1

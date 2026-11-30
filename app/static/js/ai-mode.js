@@ -615,6 +615,13 @@
       const pages = [...new Set((r.blocker_samples || []).map((b) => b.page))].slice(0, 8);
       lines.push(`${r.editorial_blockers} vị trí cần kiểm tra thủ công${pages.length ? ` (ví dụ lát ${pages.join(", ")})` : ""}`);
     }
+    if (r.chapter_billing_blocker === "missing_attempt_cost_bound") {
+      lines.push("Chưa cấu hình mức phí tối đa đã xác minh cho model trả phí.");
+    } else if (r.chapter_billing_blocker === "attempt_cost_bound_exceeded" || r.chapter_budget_exceeded) {
+      lines.push("Phí nhà cung cấp báo về vượt mức đã cấu hình. Đã dừng gửi yêu cầu trả phí.");
+    } else if (r.chapter_billing_blocker === "unknown_charge") {
+      lines.push("Đã dừng gửi yêu cầu trả phí vì còn phí chưa xác định.");
+    }
     const errors = [
       ["quét trang giới thiệu/biểu trưng", r.scan_errors], ["đối chiếu ảnh gốc và nền sạch", r.qc_errors],
       ["dịch thuật", r.translate_errors], ["kết xuất", r.render_errors], ["hiệu đính câu", polish.errors],
@@ -663,7 +670,7 @@
     const running = job.status === "pending" || job.status === "running";
     const ledger = job.request_ledger;
     const known = ledger?.known_cost_usd;
-    const reserved = ledger?.reserved_unknown_usd || 0;
+    const reserved = (ledger?.reserved_unknown_usd || 0) + (ledger?.reserved_estimated_usd || 0);
     const limit = ledger?.limits?.total;
     const requests = job.execution_mode === "chapter" && limit != null
       ? ` · request ${ledger.admitted_requests}/${limit} (xong ${ledger.requests})` : "";

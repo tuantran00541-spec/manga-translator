@@ -76,7 +76,8 @@ class ChapterFlowMixin:
         from app.routers.translation import TranslateVisionPageRequest, translate_pages_batch_in_context
         from app.translation.context import ChapterMemory
         from app.translation.retrieval import protected_glossary_sources
-        from app.editorial_gate import editorial_preflight
+        from app.editorial_gate import editorial_preflight, record_chapter_coverage
+        from app.manifest_utils import get_manifest_lock, load_manifest_raw, save_manifest_raw
 
         manifest = self._manifest()
         source = manifest.get("source_lang") or site_language_hint(manifest.get("source_url")) or "auto"
@@ -92,16 +93,18 @@ class ChapterFlowMixin:
             protected_sources=protected_glossary_sources({}, series.get("manual_keys")))
         for entry in series["characters"]:
             memory.characters[entry["name"]] = entry["note"]
-        if series.get("typography") or any(page.get("typography_prior") for page in manifest.get("pages", [])):
-            from app.manifest_utils import get_manifest_lock, load_manifest_raw, save_manifest_raw
-            with get_manifest_lock(self.job.chapter_id):
-                latest = load_manifest_raw(self.job.chapter_id)
+        with get_manifest_lock(self.job.chapter_id):
+            latest = load_manifest_raw(self.job.chapter_id)
+            record_chapter_coverage(latest, {"chapter_unchecked_slices": [i+1 for i in indices]})
+            for index in indices:
+                latest["pages"][index].pop("chapter_coverage_approved_render_revision", None)
+            if series.get("typography") or any(page.get("typography_prior") for page in manifest.get("pages", [])):
                 for page in latest.get("pages", []):
                     if series.get("typography"):
                         page["typography_prior"] = series["typography"]
                     else:
                         page.pop("typography_prior", None)
-                save_manifest_raw(self.job.chapter_id, latest)
+            save_manifest_raw(self.job.chapter_id, latest)
         self._slice_total = len(manifest.get("pages") or [])
         await asyncio.to_thread(self._join_stacked_lines, indices)
         await self._create_seam_mirrors()
@@ -114,7 +117,8 @@ class ChapterFlowMixin:
         batches = plan_batches(counts, max_pages=max(1, min(3, int(self.settings.images_per_request or 2))))
         ledger = self.job.request_ledger
         ledger.configure_chapter(budget_usd=self.settings.budget_usd, tracks_cost=self.provider.tracks_cost,
-                                 cancel_check=lambda: self.job.cancel_requested)
+                                 cancel_check=lambda: self.job.cancel_requested, provider_id=self.provider.id,
+                                 model=self.settings.model)
         self.report["chapter_plan"] = {"batches": len(batches), "planned_batches": batches,
                                        "request_limit": CHAPTER_REQUEST_LIMIT, "request_policy": "shared_waterfall",
                                        "slices": len(indices)}
@@ -178,7 +182,7 @@ class ChapterFlowMixin:
             self.report["review_flags"] += int(run.get("review") or 0)
             if full_coverage and run.get("coverage_complete") and not run.get("stale"):
                 unchecked.discard(index)
-            if run.get("unboxed"):
+            if run.get("unboxed") and not run.get("stale"):
                 missed.setdefault(index, []).extend(run["unboxed"])
 
 
@@ -329,6 +333,10 @@ class ChapterFlowMixin:
         self.report["chapter_recovery_pending"] = sorted(i+1 for i in unresolved)
         self.report["chapter_unresolved_discovery"] = unmatched
         self.report["chapter_discovered_regions"] = {str(i+1): len(set(map(tuple, b))) for i,b in missed.items()}
+        with get_manifest_lock(self.job.chapter_id):
+            latest = load_manifest_raw(self.job.chapter_id)
+            record_chapter_coverage(latest, self.report)
+            save_manifest_raw(self.job.chapter_id, latest)
         self.report["chapter_stop_reasons"] = {"primary": primary_stop, "recovery": ledger.stop_reason("recovery")}
         self.report["glossary"] = memory.learned_glossary()
         snapshot = memory.snapshot(settled=False)
@@ -339,10 +347,10 @@ class ChapterFlowMixin:
         self.report["chapter_requests_remaining"] = summary["remaining_requests"]
         self.job.cost_usd = summary["total_cost_usd"] if summary["requests"] else 0.0
         if self.provider.tracks_cost:
-            self.report["chapter_budget_exceeded"] = ledger.known_cost() > self.settings.budget_usd
-            # Merely using the last available request / dollar is not a
-            # quality failure when every candidate has been completed.
-            if (unchecked or unresolved) and (summary["unknown_cost_requests"]
-                    or ledger.budget_spent() >= self.settings.budget_usd - .001):
+            self.report["chapter_budget_exceeded"] = ledger.known_cost() > self.settings.budget_usd + 1e-12
+            billing_stop = self.report["chapter_stop_reasons"]["recovery"]
+            if billing_stop in {"missing_attempt_cost_bound", "attempt_cost_bound_exceeded", "unknown_charge"}:
+                self.report["chapter_billing_blocker"] = billing_stop
+            if (unchecked or unresolved) and billing_stop in {"budget_exhausted", "unknown_charge"}:
                 self.report["translate_out_of_budget"] = True
         phase("done")

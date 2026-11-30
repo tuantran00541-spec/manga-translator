@@ -29,6 +29,8 @@ BLOCKER_LABELS = {
     "untranslated_story_object": "chưa dịch",
     "story_object_missing_ocr": "chưa có chữ gốc",
     "unaccounted_story_candidate": "chữ chưa có vùng",
+    "chapter_coverage_unchecked": "chưa rà chữ sót",
+    "chapter_discovered_text": "phát hiện thêm chữ chưa xử lý",
 }
 
 
