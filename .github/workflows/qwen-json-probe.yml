@@ -1,0 +1,28 @@
+name: Qwen3.7 Flash JSON-object paired probe
+on:
+  push:
+    branches: [benchmark/qwen-json-object-ab-20261130]
+    paths: ['.github/workflows/qwen-json-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install requests pillow
+      - name: Paired direct API calls
+        env:
+          MINIROUTER_API_KEY: ${{ secrets.MINIROUTER_API_KEY }}
+          PYTHONUNBUFFERED: '1'
+        run: python scripts/qwen_json_probe.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qwen37-json-object-ab-results
+          path: qwen-json-probe/
+          if-no-files-found: warn
