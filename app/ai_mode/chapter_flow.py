@@ -1,0 +1,232 @@
+"""Chapter-first orchestration: one ordered translation pass, then bounded recovery.
+
+No AI scan, per-box judge, sheet judge, glossary probe, setting probe or
+unconditional second translation. Keep established mask/manifest authority.
+"""
+from __future__ import annotations
+
+import asyncio
+import math
+
+from fastapi import HTTPException
+
+from app.translation.request_ledger import request_lane
+
+
+def plan_batches(items, *, max_pages=3, max_boxes=16):
+    """Preserve slice order, including slices with zero detector candidates."""
+    batches, batch, count = [], [], 0
+    for page_index, boxes in items:
+        if batch and (len(batch) >= max_pages or count + boxes > max_boxes):
+            batches.append(batch)
+            batch, count = [], 0
+        batch.append(page_index)
+        count += boxes
+    if batch:
+        batches.append(batch)
+    return batches
+
+
+def covers_region(rect, region):
+    try:
+        x1, y1, x2, y2 = map(int, rect)
+        a, b, c, d = (int(region[k]) for k in ("x1", "y1", "x2", "y2")) if isinstance(region, dict) else map(int, region)
+    except (TypeError, ValueError, KeyError):
+        return False
+    return max(0, min(x2,c)-max(x1,a))*max(0,min(y2,d)-max(y1,b)) >= .8*max(1,(x2-x1)*(y2-y1))
+
+
+def request_limits(batch_count):
+    return (batch_count + min(8, max(2, math.ceil(batch_count * .2))),
+            min(12, max(3, math.ceil(batch_count * .3))))
+
+
+class ChapterFlowMixin:
+    @property
+    def chapter_first(self):
+        return getattr(getattr(self, "settings", None), "execution_mode", "legacy") == "chapter"
+
+    async def chapter_local_review(self):
+        from app.ai_mode.job import _append, _detail
+
+        indices = self._active_pages()
+        self.report["review_strategy"] = "local_mask_and_ctd"
+        self.report["review_sheets"] = 0
+        self.report["chapter_local_qc_pending"] = []
+        for done, index in enumerate(indices, 1):
+            self._check_cancel()
+            try:
+                boxes = self._in_core(index, self._page_boxes(index, for_repaint=True))
+                if boxes:
+                    # Existing verifier records remaining residue, and may
+                    # repaint only existing authorized regions using local CTD.
+                    await self._verify_repaint(index, list(boxes))
+            except (HTTPException, RuntimeError, ValueError, OSError, KeyError) as exc:
+                _append(self.report["qc_errors"], f"Lát {index + 1}: {_detail(exc)[:160]}")
+                self.report["chapter_local_qc_pending"].append(index + 1)
+            self._progress(done, len(indices), "Kiểm tra nền cục bộ")
+
+    async def chapter_translate(self):
+        from app import series_memory
+        from app.ai_mode.job import _append, _detail
+        from app.ocr.language_detect import site_language_hint
+        from app.routers.translation import TranslateVisionPageRequest, translate_pages_batch_in_context
+        from app.translation.context import ChapterMemory
+        from app.translation.retrieval import protected_glossary_sources
+        from app.editorial_gate import editorial_preflight
+
+        manifest = self._manifest()
+        source = manifest.get("source_lang") or site_language_hint(manifest.get("source_url")) or "auto"
+        self.report["source_lang"] = source
+        self.report["execution_mode"] = "chapter"
+        self.report["secondary_translation_policy"] = "disabled_in_first_pass_and_recovery"
+        self.report["polish_policy"] = "no_unconditional_polish"
+        indices = self._active_pages()
+        key = series_memory.series_key(self.settings.url)
+        series = self._series = series_memory.load(key)
+        memory = self._memory = ChapterMemory(self.settings.story_notes or series["notes"],
+            series_memory.settled_glossary(series, {}),
+            protected_sources=protected_glossary_sources({}, series.get("manual_keys")))
+        for entry in series["characters"]:
+            memory.characters[entry["name"]] = entry["note"]
+        if series.get("typography") or any(page.get("typography_prior") for page in manifest.get("pages", [])):
+            from app.manifest_utils import get_manifest_lock, load_manifest_raw, save_manifest_raw
+            with get_manifest_lock(self.job.chapter_id):
+                latest = load_manifest_raw(self.job.chapter_id)
+                for page in latest.get("pages", []):
+                    if series.get("typography"):
+                        page["typography_prior"] = series["typography"]
+                    else:
+                        page.pop("typography_prior", None)
+                save_manifest_raw(self.job.chapter_id, latest)
+        self._slice_total = len(manifest.get("pages") or [])
+        await asyncio.to_thread(self._join_stacked_lines, indices)
+        await self._create_seam_mirrors()
+        pages = self._manifest().get("pages") or []
+        # The transport may encode several strips per slice; the proxy still
+        # governs every actual send, including overflow retries.
+        counts = [(i, sum(1 for o in pages[i].get("text_objects") or []
+                          if isinstance(o, dict) and not o.get("source_missing") and not o.get("joined_into")))
+                  for i in indices]
+        batches = plan_batches(counts, max_pages=max(1, min(3, int(self.settings.images_per_request or 2))))
+        primary, recovery = request_limits(len(batches))
+        ledger = self.job.request_ledger
+        ledger.configure_chapter(budget_usd=self.settings.budget_usd, primary_limit=primary,
+                                 recovery_limit=recovery, tracks_cost=self.provider.tracks_cost,
+                                 cancel_check=lambda: self.job.cancel_requested)
+        self.report["chapter_plan"] = {"batches": len(batches), "planned_batches": batches, "primary_limit": primary,
+                                       "recovery_limit": recovery, "slices": len(indices)}
+        unchecked = set(indices)
+        missed = {}
+        pending = set()
+        done = 0
+
+        def request(index, budget):
+            return TranslateVisionPageRequest(chapter_id=self.job.chapter_id, page_index=index,
+                provider=self.provider.id, model=self.settings.model, source_lang=source,
+                target_lang=self.settings.target_lang, budget_usd=max(.001, min(.25, budget)))
+
+        async def consume(index, run):
+            self._record_translation_stages(run)
+            await self._keep_art(index, run)
+            self.report["translated"] += int(run.get("translated") or 0)
+            self.report["unreadable"] += max(0, int(run.get("unreadable") or 0) - len(run.get("blank_ids") or []))
+            self.report["review_flags"] += int(run.get("review") or 0)
+            if run.get("coverage_complete"):
+                unchecked.discard(index)
+            if run.get("unboxed"):
+                missed.setdefault(index, []).extend(run["unboxed"])
+                pending.add(index)
+            if any(run.get(k) for k in ("missing_ids", "story_blank_ids", "language_issue_ids", "stale", "remaining")):
+                pending.add(index)
+
+        # Serial batches: causal memory, no page retries before first coverage.
+        for batch in batches:
+            self._check_cancel()
+            if not ledger.can_send("primary"):
+                break
+            remaining = self.settings.budget_usd - ledger.known_cost() if self.provider.tracks_cost else self.settings.budget_usd
+            try:
+                with request_lane("primary"):
+                    results = await translate_pages_batch_in_context(
+                        [request(i, remaining) for i in batch], memory=memory, slice_total=self._slice_total,
+                        skip_seam_mirrors=True, discover_empty=True, render_after=False)
+                for index in batch:
+                    run = (results.get(index) or {}).get("translation_run")
+                    if run is not None:
+                        await consume(index, run)
+            except (HTTPException, RuntimeError, ValueError, OSError) as exc:
+                _append(self.report["translate_errors"], f"Lát {batch[0]+1}: {_detail(exc)[:160]}")
+            done += len(batch)
+            self._progress(done, len(indices), "Lượt dịch chính")
+        # Retry unchecked slices before any optional wording repairs.
+        with request_lane("recovery"):
+            for index in sorted(unchecked):
+                self._check_cancel()
+                if not ledger.can_send("recovery"):
+                    break
+                remaining = self.settings.budget_usd - ledger.known_cost() if self.provider.tracks_cost else self.settings.budget_usd
+                try:
+                    result = await translate_pages_batch_in_context(
+                        [request(index, remaining)], memory=memory, slice_total=self._slice_total,
+                        skip_seam_mirrors=True, discover_empty=True, render_after=False)
+                    run = (result.get(index) or {}).get("translation_run")
+                    if run is not None:
+                        await consume(index, run)
+                except (HTTPException, RuntimeError, ValueError, OSError) as exc:
+                    _append(self.report["translate_errors"], f"Lát {index+1} phục hồi coverage: {_detail(exc)[:160]}")
+            # Existing detector candidates without live objects must remain
+            # visible to recovery. Never treat missing objects as watermarks.
+            for blocker in editorial_preflight(self._manifest(), require_final_approval=False).get("blockers") or []:
+                if blocker.get("kind") not in {"unaccounted_story_candidate", "implicit_drop_without_disposition", "promote_missing_object"}:
+                    continue
+                try:
+                    rect = [int(blocker["region"][k]) for k in ("x1", "y1", "x2", "y2")]
+                    index = int(blocker["page_index"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                missed.setdefault(index, []).append(rect)
+                pending.add(index)
+            for index in sorted(pending):
+                self._check_cancel()
+                if not ledger.can_send("recovery"):
+                    break
+                if missed.get(index):
+                    await self._add_unboxed(index, list(dict.fromkeys(tuple(b) for b in missed[index])), source, retry=False)
+                if ledger.can_send("recovery") and self._untranslated(index, None, set()):
+                    await self._retry_untranslated(index, source, None)
+        # Preserve raw pixels for unfinished detected regions, even if no
+        # paid calls were admitted. Do not launch further requests here.
+        unresolved = set()
+        for index in indices:
+            self._check_cancel()
+            if self._untranslated(index, None, set()):
+                unresolved.add(index)
+                await self._retry_untranslated(index, source, None, allow_requests=False)
+        await self._sync_seams()
+        final_pages = self._manifest().get("pages") or []
+        unmatched = {}
+        for index, boxes in missed.items():
+            live = [obj for obj in final_pages[index].get("text_objects") or []
+                    if isinstance(obj, dict) and not obj.get("source_missing")
+                    and not obj.get("joined_into") and not obj.get("overlap_dropped")
+                    and str(obj.get("translation") or "").strip()]
+            core = self._in_core(index, list(dict.fromkeys(tuple(b) for b in boxes)))
+            left = [list(box) for box in core if not any(covers_region(box, obj.get("source_region") or obj.get("region")) for obj in live)]
+            if left:
+                unmatched[str(index+1)] = left
+                unresolved.add(index)
+        self.report["chapter_unchecked_slices"] = sorted(i+1 for i in unchecked)
+        self.report["chapter_recovery_pending"] = sorted(i+1 for i in unresolved)
+        self.report["chapter_unresolved_discovery"] = unmatched
+        self.report["chapter_discovered_regions"] = {str(i+1): len(set(map(tuple, b))) for i,b in missed.items()}
+        self.report["chapter_stop_reasons"] = {lane: ledger.stop_reason(lane) for lane in ("primary", "recovery")}
+        self.report["glossary"] = memory.learned_glossary()
+        snapshot = memory.snapshot(settled=False)
+        self.report["characters"] = snapshot["characters"]
+        self.report["address"] = snapshot["address"]
+        summary = ledger.snapshot()
+        self.job.cost_usd = summary["total_cost_usd"] if summary["requests"] else 0.0
+        if self.provider.tracks_cost and (summary["unknown_cost_requests"] or ledger.known_cost() >= self.settings.budget_usd - .001):
+            self.report["translate_out_of_budget"] = True
+        self._progress(done, len(indices), f"Dịch {self.report['translated']} vùng")

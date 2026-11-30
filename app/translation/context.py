@@ -53,6 +53,18 @@ class ChapterMemory:
         self._line_ranks: dict[int, dict[str, int]] = {}
         self._character_history: dict[str, dict[int, str]] = {}
         self._address_history: dict[tuple[str, str], dict[int, dict]] = {}
+        self._glossary_history: dict[tuple[str, str], tuple[int, dict]] = {}
+
+    def _new_glossary(self, before=None):
+        out = {"names": [], "terms": []}
+        for (kind, _), (slice_number, entry) in self._glossary_history.items():
+            if before is None or slice_number < before:
+                out[kind].append(dict(entry))
+        return out
+
+    def learned_glossary(self):
+        with self._lock:
+            return self._new_glossary()
 
     def settled(self) -> dict:
         return {**({"glossary": self.glossary} if self.glossary else {}), **({"story_notes": self.notes} if self.notes else {})}
@@ -98,6 +110,12 @@ class ChapterMemory:
                      for line in self._ordered_lines(idx)][-RECENT_LINES:]
             recent = {"characters": characters, "address": address, "recent_lines": lines}
             settled = self.settled()
+            learned = self._new_glossary(limit)
+            if any(learned.values()):
+                glossary = dict(self.glossary)
+                for kind, entries in learned.items():
+                    glossary[kind] = list(glossary.get(kind) or []) + entries
+                settled = {**settled, "glossary": glossary}
         return select_context(settled, recent, objects, protected=self._protected_sources, full=full)
 
     def _ordered_lines(self, slice_number: int) -> list[dict]:
@@ -110,6 +128,27 @@ class ChapterMemory:
         sources = {str(entry.get("id")): entry.get("source") for entry in data.get("translations") or []
                    if isinstance(entry, dict) and isinstance(entry.get("source"), str)}
         with self._lock:
+            from app.security import contains_secret_token
+            updates = data.get("glossary_updates")
+            if isinstance(updates, list):
+                for entry in updates[:6]:
+                    if not isinstance(entry, dict):
+                        continue
+                    kind = entry.get("kind")
+                    oid = str(entry.get("id"))
+                    source = _clean(entry.get("source"))
+                    target = _clean(entry.get("target"))
+                    if kind not in ("names", "terms") or not source or not target or oid not in translations:
+                        continue
+                    if contains_secret_token(source + " " + target):
+                        continue
+                    if source.casefold() not in _clean(sources.get(oid), 4000).casefold() or target.casefold() not in _clean(translations[oid], 4000).casefold():
+                        continue
+                    key = (kind, source.casefold())
+                    if any(_clean(e.get("source")).casefold() == key[1] for e in self.glossary.get(kind) or [] if isinstance(e, dict)):
+                        continue
+                    if key not in self._glossary_history and len(self._glossary_history) < 80:
+                        self._glossary_history[key] = (slice_number, {"source": source, "target": target})
             for entry in data.get("characters") or []:
                 if not isinstance(entry, dict):
                     continue
@@ -206,6 +245,8 @@ class DeferredChapterMemory:
                 entry for entry in data.get("translations") or []
                 if isinstance(entry, dict) and str(entry.get("id")) in kept
             ]}
+            filtered["glossary_updates"] = [e for e in data.get("glossary_updates") or []
+                                            if isinstance(e, dict) and str(e.get("id")) in kept]
             if not complete:
                 filtered.pop("characters", None)
                 filtered.pop("address", None)

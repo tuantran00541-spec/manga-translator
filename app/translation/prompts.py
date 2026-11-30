@@ -41,7 +41,7 @@ Read the marked comic scene and translate every requested text region into faith
 - 3. TRANSLATE: preserve meaning and emotional force in natural target-language word order. Keep independent balloons separate; connect only sentences that visibly continue, preserving each ID's contribution. Never transfer words from another slice. Translate titles, organisations, skills, plain lettered SFX and legible signs; preserve cries and grunts without awkward spacing or raw CJK/Hangul SFX.
 - 4. FIT: aim for max_chars without losing meaning. Set review=true for uncertainty or overflow and enlarge=true for tiny lettering. Use natural phrase breaks; never split words or names. For verified_balloon use newlines only for intentional paragraphs. Use sentence case except acronyms and emphatic titles/shouts. Preserve meaningful punctuation.
 - 5. CHECK COVERAGE: return one entry per requested ID, in input order. Leave translated_text empty only for clearly identified credits, watermarks, URLs, drawn art SFX, or genuinely unreadable text; unreadable text must have review=true. Never treat a blank as evidence of a watermark. Report missed story bubbles, narration, titles, system windows, a legible sign naming a place and labels on a map or diagram in unboxed as separate tight 0-1000 xyxy boxes (x across width, y down height). Do not merge distant blocks. A sign is only scenery when it is illegible or purely decorative. Do not report credits or drawn art SFX as missed story text.
-- 6. METADATA: report role and container from the allowed values; include color only for distinctly colored lettering. Report speakers and only new or changed characters/address forms supported by the scene.
+- 6. METADATA: report role and container from the allowed values; include color only for distinctly colored lettering. Report speakers and only new or changed characters/address forms supported by the scene. Include at most 6 new recurring names or specialized terms in glossary_updates, each tied to an input ID and an exact source and translated phrase in that line. Do not repeat established entries.
 - role: dialogue, narration, thought, whisper, shout, dark_threat, system_ui, skill_name, title, free_text, sfx. container: bubble, spiky, box, screen, free.
 </rules>
 """.strip()
@@ -121,8 +121,9 @@ JSON only:
  "speakers":{{"<id>":"<character name, or narration>"}},
  "characters":[{{"name":"<name>","note":"<role, apparent age/gender, relationship>"}}],
  "address":[{{"from":"<A>","to":"<B>","self":"<self>","other":"<other>"}}],
+ "glossary_updates":[{{"id":"<id>","kind":"names or terms","source":"<exact source phrase>","target":"<exact translated phrase>"}}],
  "unboxed":[{{"x1":0,"y1":0,"x2":0,"y2":0}}]}}
-Every id appears once, in input order. Omit color unless needed; omit review/enlarge when false. characters/address include only new or changed entries; unboxed=[] if none. For multi-slice requests include slice number on every unboxed entry.
+Every id appears once, in input order. Inspect every supplied slice even when its object list is empty; use unboxed for missed story text. Omit color unless needed; omit review/enlarge when false. characters/address include only new or changed entries; unboxed=[] if none. For multi-slice requests include slice number on every unboxed entry.
 </output>
 """.strip()
 

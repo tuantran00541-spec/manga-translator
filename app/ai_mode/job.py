@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from app.translation.prompts import DISCOVER_TEXT_PROMPT
 from app.translation.request_ledger import RequestLedger, active_ledger
+from app.ai_mode.chapter_flow import ChapterFlowMixin
 from contextvars import copy_context
 
 import asyncio
@@ -112,6 +113,7 @@ class AIModeSettings:
     translate_provider: str | None = None
     translate_model: str | None = None
     chapter_id: str | None = None
+    execution_mode: str = "legacy"
 
 
 @dataclass
@@ -170,7 +172,7 @@ def pipeline_fix(chapter_id: str, page_index: int, rects: list) -> None:
     pipeline.apply_review_fixes(chapter_id, page_index, repaint=list(rects))
 
 
-class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
+class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
 
     def __init__(self, job: AIModeJob, provider, api_key: str):
         self.job = job
@@ -243,7 +245,8 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                 return cap
             if self.job.cost_usd is None:
                 return None
-            remaining = self.settings.budget_usd - max(self.job.cost_usd, self.job.request_ledger.known_cost()) - self._reserved_usd
+            ledger = getattr(self.job, "request_ledger", None)
+            remaining = self.settings.budget_usd - max(self.job.cost_usd, ledger.known_cost() if ledger else 0.0) - self._reserved_usd
             if remaining < 0.001:
                 return None
             amount = min(float(cap), remaining)
@@ -297,8 +300,9 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         with self._cost_lock:
             if self.job.cost_usd is None:
                 return 0.0
+            ledger = getattr(self.job, "request_ledger", None)
             return max(0.0, self.settings.budget_usd -
-                       max(self.job.cost_usd, self.job.request_ledger.known_cost()) - self._reserved_usd)
+                       max(self.job.cost_usd, ledger.known_cost() if ledger else 0.0) - self._reserved_usd)
 
     def _manifest(self) -> dict:
         with get_manifest_lock(self.job.chapter_id):
@@ -327,6 +331,9 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         self._progress(1, 1, f"{len(manifest.get('pages') or [])} lát")
 
     async def scan(self) -> None:
+        if self.chapter_first:
+            self._progress(0, 0, "Đọc toàn bộ chapter trong lượt dịch chính")
+            return
         from app.dependencies import pipeline
         from app.routers.chapters import _set_page_preserve_regions
         from app.schemas import RegionModel
@@ -505,12 +512,13 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         from app.page_processing_jobs import ChapterProcessingJobManager
 
         indices = self._active_pages()
-        self._glossary_task = asyncio.create_task(self._read_glossary(indices))
+        if not self.chapter_first:
+            self._glossary_task = asyncio.create_task(self._read_glossary(indices))
         try:
             if not indices:
                 self._progress(0, 0, "Không có lát nào cần tẩy nền")
                 return
-            screen = self._art_screen()
+            screen = None if self.chapter_first else self._art_screen()
             snapshot = chapter_processing_jobs.start(
                 self.job.chapter_id, page_indices=indices, workers=self.settings.workers,
                 **({"screen": screen} if screen is not None else {}),
@@ -518,14 +526,15 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                    if isinstance(chapter_processing_jobs, ChapterProcessingJobManager) else {}),
             )
             job_id = snapshot["job_id"]
-            self._start_review(len(indices))
+            if not self.chapter_first:
+                self._start_review(len(indices))
             wanted, fed = set(indices), 0
             while True:
                 snapshot = chapter_processing_jobs.snapshot(job_id)
                 self._progress(snapshot["completed"], snapshot["total"])
                 done = snapshot.get("done_indices") or []
                 for page_index in done[fed:]:
-                    if page_index in wanted:
+                    if page_index in wanted and self._review_queue is not None:
                         self._review_queue.put_nowait(page_index)
                 fed = len(done)
                 # Wait for the child worker to quiesce before exposing a terminal
@@ -542,7 +551,8 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
             await _cancel_and_wait(self._glossary_task)
             await _cancel_and_wait(self._review_task)
             raise
-        self._review_queue.put_nowait(None)
+        if self._review_queue is not None:
+            self._review_queue.put_nowait(None)
 
     def _art_screen(self):
         from app.ai_mode.decider import screen_for
@@ -650,6 +660,7 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         boxes = page.get("boxes") or []
         return [(int(b["x1"]), int(b["y1"]), int(b["x2"]), int(b["y2"])) for b in boxes
                 if isinstance(b, dict) and not b.get("removed")
+                and not (for_repaint and self.chapter_first and not b.get("safe_to_inpaint"))
                 and not (for_repaint and (b.get("deferred_reason") or b.get("safe_to_inpaint") is False
                      or b.get("overlap_context_only") or geometry_in_preserve_regions(page, b)))
                 and all(k in b for k in ("x1", "y1", "x2", "y2"))]
@@ -779,6 +790,9 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         self.report["logos_freed"] = self.report.get("logos_freed", 0) + len(freed)
 
     async def review(self) -> None:
+        if self.chapter_first:
+            await self.chapter_local_review()
+            return
         indices = self._active_pages()
         if self._review_task is None:
             self._start_review(len(indices))
@@ -791,6 +805,9 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                        f"{self.report.get('review_sheets', 0)} bảng đối chiếu, đã vá nền {self.report['repainted_regions']} vùng")
 
     async def translate(self) -> None:
+        if self.chapter_first:
+            await self.chapter_translate()
+            return
         from app.ocr.language_detect import site_language_hint
         from app.routers import translation as translation_router
         from app.routers.translation import TranslateVisionPageRequest, translate_page_in_context, translate_pages_batch_in_context
@@ -1074,6 +1091,13 @@ class AIModeJobManager:
                       for key, label in STAGES}
         if not provider.tracks_cost:
             job.cost_usd = None
+        if getattr(settings, "execution_mode", "legacy") == "chapter":
+            job.request_ledger.seal_until_plan()
+            labels = {"scan": "Chuẩn bị chapter", "clean": "Detector và tẩy nền",
+                      "review": "QC nền cục bộ", "translate": "Dịch chapter và phục hồi có giới hạn",
+                      "polish": "Không hiệu đính dư thừa"}
+            for key, label in labels.items():
+                job.stages[key]["label"] = label
         self._jobs[job.job_id] = job
         runner = self._runner_factory(job, provider, api_key)
         job.task = asyncio.get_running_loop().create_task(self._run(job, runner, on_finish))
@@ -1097,7 +1121,10 @@ class AIModeJobManager:
             report = runner.__dict__.get("report") or {}
             job.status = ("completed_with_blockers"
                           if (report.get("editorial_blockers") or report.get("render_layout_blockers")
-                              or report.get("translate_out_of_budget"))
+                              or report.get("translate_out_of_budget")
+                              or report.get("chapter_unchecked_slices")
+                              or report.get("chapter_recovery_pending")
+                              or report.get("chapter_local_qc_pending"))
                           else "completed")
         except (AIModeCancelled, asyncio.CancelledError) as exc:
             job.cancel_requested = True
@@ -1115,7 +1142,10 @@ class AIModeJobManager:
         finally:
             active_ledger.reset(ledger_token)
             job.updated_at = time.time()
-            if job.cost_usd is not None:
+            if getattr(job.settings, "execution_mode", "legacy") == "chapter":
+                ledger = job.request_ledger.snapshot()
+                job.cost_usd = ledger["total_cost_usd"] if ledger["requests"] else 0.0
+            elif job.cost_usd is not None:
                 job.cost_usd = max(job.cost_usd, job.request_ledger.known_cost())
             if on_finish is not None:
                 try:
@@ -1131,6 +1161,10 @@ class AIModeJobManager:
 
     def snapshot(self, job_id: str) -> dict:
         job = self._get(job_id)
+        ledger = job.request_ledger.snapshot()
+        cost = job.cost_usd
+        if getattr(job.settings, "execution_mode", "legacy") == "chapter":
+            cost = ledger["total_cost_usd"] if ledger["requests"] else 0.0
         return {
             "job_id": job.job_id,
             "status": job.status,
@@ -1141,9 +1175,10 @@ class AIModeJobManager:
             "provider": job.settings.provider,
             "model": job.settings.model,
             "target_lang": job.settings.target_lang,
-            "cost_usd": None if job.cost_usd is None else round(job.cost_usd, 6),
+            "cost_usd": None if cost is None else round(cost, 6),
             "budget_usd": job.settings.budget_usd,
-            "request_ledger": job.request_ledger.snapshot(),
+            "request_ledger": ledger,
+            "execution_mode": getattr(job.settings, "execution_mode", "legacy"),
             "cancel_requested": job.cancel_requested,
             "error": job.error,
             "report": copy.deepcopy(job.report),

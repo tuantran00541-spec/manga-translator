@@ -436,6 +436,7 @@ def _add_fit_budgets(original_path, candidates: list[dict]) -> None:
 async def translate_page_in_context(
     req: TranslateVisionPageRequest, memory: ChapterMemory | None = None, slice_total: int | None = None,
     skip_seam_mirrors: bool = False,
+    discover_empty: bool = False, render_after: bool = True,
 ) -> dict:
     validate_chapter_id(req.chapter_id)
     try:
@@ -523,7 +524,7 @@ async def translate_page_in_context(
         from app.dependencies import pipeline
         await run_in_threadpool(pipeline._sync_output_dir, req.chapter_id, manifest, [req.page_index])
 
-    if not candidates:
+    if not candidates and not discover_empty:
         result = urlify_manifest(manifest)
         result["translation_run"] = {
             "translated": 0, "unreadable": 0, "stale": 0, "model": model,
@@ -549,6 +550,7 @@ async def translate_page_in_context(
             api_key=api_key, source_lang=req.source_lang, target_lang=req.target_lang,
             memory=deferred_memory, slice_number=req.page_index + 1, slice_total=slice_total, elsewhere=elsewhere,
             setting=manifest.get("setting"),
+            **({"discover_empty": True} if discover_empty else {}),
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -691,7 +693,7 @@ async def translate_page_in_context(
     rendered_pages: list[int] = []
     render_skipped: list[str] = []
     render_error = None
-    if committed:
+    if committed and render_after:
         try:
             render_res = await run_in_threadpool(
                 render_page, RenderRequest(
@@ -726,6 +728,7 @@ async def translate_page_in_context(
         ),
         "rendered_pages": rendered_pages, "render_error": render_error,
         "skipped_objects": render_skipped,
+        "coverage_complete": getattr(translated, "coverage_complete", False),
         "missing_ids": sorted(getattr(translated, "missing_ids", ())),
         "blank_ids": blank_ids,
         "story_blank_ids": story_blank_ids,
@@ -743,6 +746,7 @@ async def translate_pages_batch_in_context(
     memory: ChapterMemory | None = None,
     slice_total: int | None = None,
     skip_seam_mirrors: bool = False,
+    discover_empty: bool = False, render_after: bool = True,
 ) -> dict[int, dict]:
     """Translate 2..3 consecutive light slices in ONE multi-image Vision LLM call, then commit & render each."""
     if not reqs:
@@ -752,6 +756,7 @@ async def translate_pages_batch_in_context(
         return {
             r.page_index: await translate_page_in_context(
                 r, memory=memory, slice_total=slice_total, skip_seam_mirrors=skip_seam_mirrors,
+                discover_empty=discover_empty, render_after=render_after,
             )
         }
 
@@ -826,7 +831,7 @@ async def translate_pages_batch_in_context(
                     mirrors = seam_mirror_ids(manifest, r.page_index)
                     elsewhere = [c["region"] for c in candidates if c["id"] in mirrors]
                     candidates = [c for c in candidates if c["id"] not in mirrors]
-                if not candidates:
+                if not candidates and not discover_empty:
                     empty_results[r.page_index] = {
                         "translation_run": {
                             "translated": 0, "unreadable": 0, "stale": 0, "model": model,
@@ -868,6 +873,7 @@ async def translate_pages_batch_in_context(
             r = item["req"]
             out[r.page_index] = await translate_page_in_context(
                 r, memory=memory, slice_total=slice_total, skip_seam_mirrors=skip_seam_mirrors,
+                discover_empty=discover_empty, render_after=render_after,
             )
         return out
 
@@ -919,6 +925,7 @@ async def translate_pages_batch_in_context(
         if translated is None:
             out[pidx] = await translate_page_in_context(
                 r, memory=memory, slice_total=slice_total, skip_seam_mirrors=skip_seam_mirrors,
+                discover_empty=discover_empty, render_after=render_after,
             )
             continue
 
@@ -1036,7 +1043,7 @@ async def translate_pages_batch_in_context(
 
         rendered_pages: list[int] = []
         render_error = None
-        if committed:
+        if committed and render_after:
             try:
                 await run_in_threadpool(
                     render_page, RenderRequest(chapter_id=r.chapter_id, page_index=pidx, translations={})
@@ -1054,6 +1061,7 @@ async def translate_pages_batch_in_context(
                 "usage_by_stage": getattr(translated, "usage_by_stage", {}), "cost_by_stage": getattr(translated, "cost_by_stage", {}),
                 "estimated_cost_usd": translated.estimated_cost_usd,
                 "rendered_pages": rendered_pages, "render_error": render_error,
+                "coverage_complete": getattr(translated, "coverage_complete", False),
                 "missing_ids": sorted(getattr(translated, "missing_ids", ())),
                 "blank_ids": blank_ids,
                 "story_blank_ids": story_blank_ids,

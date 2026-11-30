@@ -34,7 +34,8 @@ class AIModeRenderingMixin:
         from app.routers.image import _current_rendered_path
 
         chapter_id = self.job.chapter_id
-        await self._recover_unaccounted_story()
+        if not self.chapter_first:
+            await self._recover_unaccounted_story()
         self.report["blanks_settled"] = await asyncio.to_thread(self._settle_blanks)
         indices = self._active_pages()
         total = len(indices)
@@ -243,10 +244,14 @@ class AIModeRenderingMixin:
         # A chapter that failed the editorial preflight must not teach the series:
         # its translations can be blank, dropped or still unresolved, and memory
         # learned from an unapproved chapter propagates to every later chapter.
-        if self.report.get("editorial_blockers") or layout_reviews:
+        if (self.report.get("editorial_blockers") or layout_reviews
+                or self.report.get("chapter_unchecked_slices") or self.report.get("chapter_recovery_pending")
+                or self.report.get("translate_out_of_budget") or self.report.get("chapter_local_qc_pending")):
             self.report["series_memory_deferred"] = (
                 f"Chưa học bộ nhớ truyện: {int(self.report['editorial_blockers'])} blocker "
-                f"editorial và {len(layout_reviews)} lỗi layout chưa được giải quyết."
+                f"editorial và {len(layout_reviews)} lỗi layout; "
+                f"{len(self.report.get('chapter_unchecked_slices') or [])} lát chưa kiểm tra coverage, "
+                f"{len(self.report.get('chapter_recovery_pending') or [])} lát chưa phục hồi xong."
             )
         elif key and self._memory is not None:
             snapshot = self._memory.snapshot(settled=False)

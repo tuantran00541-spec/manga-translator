@@ -48,6 +48,9 @@ _TRANSLATIONS_SCHEMA = {
             "properties": {"name": {"type": "string"}, "note": {"type": "string"}},
             "required": ["name"],
         }},
+        "glossary_updates": {"type": "array", "items": {"type": "object",
+            "properties": {k: {"type": "string"} for k in ("id", "kind", "source", "target")},
+            "required": ["id", "kind", "source", "target"]}},
         "unboxed": {"type": "array", "items": {"type": "object", "properties": {
             k: {"type": "number"} for k in ("x1", "y1", "x2", "y2", "slice")}}},
         "address": {"type": "array", "items": {
@@ -77,6 +80,7 @@ class VisionTranslationResult:
     speakers: dict[str, str] = field(default_factory=dict)
     unboxed: tuple[tuple[int, int, int, int], ...] = ()
     truncated: bool = False
+    coverage_complete: bool = False
     usage_by_stage: dict[str, dict] = field(default_factory=dict)
     cost_by_stage: dict[str, float | None] = field(default_factory=dict)
 
@@ -134,6 +138,7 @@ def _merge_translation_results(
         speakers={**first.speakers, **second.speakers},
         unboxed=tuple(dict.fromkeys(tuple(first.unboxed) + tuple(second.unboxed))),
         truncated=first.truncated or second.truncated,
+        coverage_complete=first.coverage_complete and second.coverage_complete,
         usage_by_stage=stages, cost_by_stage=stage_costs,
     )
 
@@ -266,6 +271,9 @@ def _unalias(result: VisionTranslationResult, data: dict, real: dict[str, str]) 
         ]
     if isinstance(data.get("speakers"), dict):
         data["speakers"] = {back(k): v for k, v in data["speakers"].items()}
+    if isinstance(data.get("glossary_updates"), list):
+        data["glossary_updates"] = [{**e, "id": back(e.get("id"))} for e in data["glossary_updates"]
+                                    if isinstance(e, dict) and str(e.get("id")) in real]
     return replace(
         result,
         translations={back(k): v for k, v in result.translations.items()},
@@ -710,10 +718,11 @@ class VisionPageTranslator:
         *, api_key: str, source_lang: str, target_lang: str,
         memory: ChapterMemory | None = None, slice_number: int | None = None, slice_total: int | None = None,
         elsewhere: list | tuple = (), setting: str | None = None, _max_tokens: int = 8192,
+        discover_empty: bool = False,
     ) -> VisionTranslationResult:
         if not api_key.strip():
             raise ValueError(f"{self.provider.label} API key is not configured")
-        if not items:
+        if not items and not discover_empty:
             return VisionTranslationResult({}, self.model, {}, 0.0 if self.provider.tracks_cost else None)
         items = [{**item, "_reading_rank": item.get("_reading_rank", rank)}
                  for rank, item in enumerate(ordered_translation_items(items))]
@@ -752,7 +761,7 @@ class VisionPageTranslator:
                     original_path, cleaned_path, items, api_key=api_key, source_lang=source_lang,
                     target_lang=target_lang, memory=memory, slice_number=slice_number,
                     slice_total=slice_total, elsewhere=elsewhere, setting=setting,
-                    _max_tokens=min(16384, _max_tokens * 2),
+                    _max_tokens=min(16384, _max_tokens * 2), discover_empty=discover_empty,
                 )
                 return _with_attempt(recovered, failed_usage, failed_cost)
             raise
@@ -913,12 +922,13 @@ class VisionPageTranslator:
                           [str(item["id"]) for item in items])
         speakers = {str(k): " ".join(str(v).split())[:80] for k, v in (data.get("speakers") or {}).items()
                     if str(k) in ids and isinstance(v, str) and v.strip()} if isinstance(data.get("speakers"), dict) else {}
-        unboxed = tuple(dict.fromkeys(
-            box for raw in (data.get("unboxed") or [])
-            if (box := _safe_unboxed_box(raw, w, h)) is not None
-        ))
+        raw_unboxed = data.get("unboxed")
+        unboxed_entries = raw_unboxed if isinstance(raw_unboxed, list) else []
+        checked_boxes = [_safe_unboxed_box(raw, w, h) for raw in unboxed_entries]
+        unboxed = tuple(dict.fromkeys(box for box in checked_boxes if box is not None))
         return replace(
             result, font_choices=fonts, roles=roles, unboxed=unboxed, review_ids=frozenset(review), missing_ids=frozenset(ids - answered),
+            coverage_complete=not result.truncated and isinstance(raw_unboxed, list) and all(box is not None for box in checked_boxes),
             enlarge_ids=frozenset(enlarge), colors=colors, containers=containers, sources=sources, speakers=speakers,
         )
 
@@ -947,7 +957,7 @@ class VisionPageTranslator:
                 api_key=api_key, source_lang=source_lang, target_lang=target_lang,
                 memory=memory, slice_number=int(spec["page_index"]) + 1,
                 slice_total=slice_total, elsewhere=spec.get("elsewhere") or (),
-                setting=setting, _max_tokens=max_tokens,
+                setting=setting, _max_tokens=max_tokens, discover_empty=not spec["items"],
             )
             return {int(spec["page_index"]): res}
 
@@ -1012,7 +1022,7 @@ class VisionPageTranslator:
                         spec["original_path"], spec["cleaned_path"], spec["items"], api_key=api_key,
                         source_lang=source_lang, target_lang=target_lang, memory=memory, slice_number=pidx + 1,
                         slice_total=slice_total, elsewhere=spec.get("elsewhere") or (), setting=setting,
-                        _max_tokens=max_tokens,
+                        _max_tokens=max_tokens, discover_empty=not spec["items"],
                     )
                 except (RuntimeError, ValueError, OSError) as error:
                     recovered[pidx] = VisionTranslationResult(
@@ -1032,17 +1042,24 @@ class VisionPageTranslator:
         # batch call: attribute each one to its slice so the per-page recovery
         # path can OCR and translate it instead of silently losing it.
         unboxed_by_page: dict[int, list[tuple[int, int, int, int]]] = {}
-        for raw in (data.get("unboxed") or []):
+        raw_unboxed = data.get("unboxed")
+        valid_coverage = isinstance(raw_unboxed, list) and not result.truncated
+        for raw in raw_unboxed if isinstance(raw_unboxed, list) else []:
             if not isinstance(raw, dict):
+                valid_coverage = False
                 continue
             try:
                 snum = int(raw.get("slice"))
             except (TypeError, ValueError):
+                valid_coverage = False
                 continue
             dims = slice_dims.get(str(snum))
             if not dims:
+                valid_coverage = False
                 continue
             box = _safe_unboxed_box(raw, int(dims[0]), int(dims[1]))
+            if box is None:
+                valid_coverage = False
             if box is not None:
                 page_boxes = unboxed_by_page.setdefault(snum - 1, [])
                 if box not in page_boxes:
@@ -1100,6 +1117,9 @@ class VisionPageTranslator:
                                      for entry in memory_data.get("translations") or []
                                      if isinstance(entry, dict) and str(entry.get("id")) in page_aliases],
                     "speakers": {oid: speakers[alias] for alias, oid in page_aliases.items() if alias in speakers},
+                    "glossary_updates": [{**e, "id": page_aliases[str(e["id"])]}
+                                         for e in memory_data.get("glossary_updates") or []
+                                         if isinstance(e, dict) and str(e.get("id")) in page_aliases],
                     "_reading_ranks": {str(item["id"]): item.get("_reading_rank", rank)
                                        for rank, item in enumerate(ordered_translation_items(spec["items"]))},
                 }
@@ -1129,6 +1149,8 @@ class VisionPageTranslator:
                 sources={oid: sources[a] for a, oid in page_aliases.items() if a in sources},
                 speakers={oid: speakers[a] for a, oid in page_aliases.items() if a in speakers},
                 unboxed=tuple(unboxed_by_page.get(pidx, ())),
+                truncated=result.truncated,
+                coverage_complete=valid_coverage,
             )
         return out
 

@@ -7,6 +7,7 @@ can supply final usage; AI-mode translation requests are non-streaming.
 from __future__ import annotations
 
 from contextvars import ContextVar
+from contextlib import contextmanager
 import math
 import threading
 
@@ -14,6 +15,22 @@ from app.translation.cost import response_cost_usd
 
 
 active_ledger: ContextVar[RequestLedger | None] = ContextVar("translation_request_ledger", default=None)
+active_lane: ContextVar[str] = ContextVar("chapter_request_lane", default="primary")
+
+
+class RequestLimitReached(RuntimeError):
+    """No HTTP request was made: chapter execution policy denied admission."""
+
+
+@contextmanager
+def request_lane(lane: str):
+    token = active_lane.set(lane)
+    try:
+        yield
+    finally:
+        active_lane.reset(token)
+
+
 _TOKEN_FIELDS = frozenset({
     "prompt_tokens", "completion_tokens", "total_tokens", "input_tokens", "output_tokens",
     "reasoning_tokens", "thoughts_tokens", "cached_tokens", "cached_content_token_count",
@@ -48,6 +65,71 @@ class RequestLedger:
         self._lock = threading.Lock()
         self._records = []
         self._known_cost = 0.0
+        self._send_lock = threading.Lock()
+        self._limits = None
+        self._sealed = False
+        self._lanes = {"primary": 0, "recovery": 0}
+        self._denials = {}
+        self._unknown = 0
+
+    def seal_until_plan(self):
+        with self._lock:
+            self._sealed = True
+
+    def configure_chapter(self, *, budget_usd, primary_limit, recovery_limit, tracks_cost, cancel_check):
+        with self._lock:
+            if self._records or self._limits is not None:
+                raise RuntimeError("Chapter request plan must be configured before sending")
+            self._limits = {"budget_usd": float(budget_usd), "primary": int(primary_limit),
+                            "recovery": int(recovery_limit), "tracks_cost": bool(tracks_cost)}
+            self._cancel_check = cancel_check
+            self._sealed = False
+
+    def _denial(self, caller, lane):
+        if self._sealed:
+            return "chapter_plan_not_ready"
+        if self._limits is None:
+            return None
+        if self._cancel_check():
+            return "cancelled"
+        if caller not in {"translation", "translation:gemini", "ai_mode:translate", "ai_mode:retranslate"}:
+            return "task_not_in_chapter_plan"
+        if caller == "ai_mode:retranslate" and lane != "recovery":
+            return "secondary_requires_recovery"
+        if self._lanes.get(lane, 0) >= self._limits.get(lane, 0):
+            return lane + "_request_limit"
+        if self._limits["tracks_cost"]:
+            if self._unknown:
+                return "unknown_charge"
+            if self._known_cost >= self._limits["budget_usd"] - 0.001:
+                return "budget_exhausted"
+        return None
+
+    def can_send(self, lane="primary"):
+        with self._lock:
+            return self._denial("translation", lane) is None
+
+    def stop_reason(self, lane="primary"):
+        with self._lock:
+            return self._denial("translation", lane)
+
+    @contextmanager
+    def admission(self, caller):
+        if self._limits is None and not self._sealed:
+            yield
+            return
+        # One billable physical attempt at a time: no concurrent calls can
+        # spend the same remaining budget. Provider actual charges are known
+        # only after the response, so a final attempt can still cross the cap.
+        with self._send_lock:
+            lane = active_lane.get()
+            with self._lock:
+                denied = self._denial(caller, lane)
+                if denied:
+                    self._denials[denied] = self._denials.get(denied, 0) + 1
+                    raise RequestLimitReached("Chapter request stopped: " + denied)
+                self._lanes[lane] += 1
+            yield
 
     def record(self, *, caller, provider_id, model, attempt, elapsed_ms, response=None, stream=False):
         status = getattr(response, "status_code", 0)
@@ -77,7 +159,7 @@ class RequestLedger:
             reason = None
         stage = caller.split(":", 1)[-1] if caller.startswith("ai_mode:") else ("vision" if caller.startswith("translation") else "other")
         # Stage/provider/model are application configuration, never the payload.
-        row = {"stage": stage, "provider": provider_id, "model": model,
+        row = {"stage": stage, "lane": active_lane.get(), "provider": provider_id, "model": model,
                "attempt": attempt, "status": status, "elapsed_ms": elapsed_ms,
                "finish_reason": reason, "usage": _tokens(raw), "cost_usd": cost,
                "cost_source": ("provider_reported" if cost is not None and
@@ -89,6 +171,8 @@ class RequestLedger:
             self._records.append(row)
             if cost is not None:
                 self._known_cost += cost
+            else:
+                self._unknown += 1
 
     def known_cost(self):
         with self._lock:
@@ -98,6 +182,9 @@ class RequestLedger:
         with self._lock:
             rows = list(self._records)
             known = self._known_cost
+            limits = dict(self._limits) if self._limits else None
+            lanes = dict(self._lanes)
+            denials = dict(self._denials)
         stages = {}
         for row in rows:
             stage = stages.setdefault(row["stage"], {"requests": 0, "unknown_cost_requests": 0,
@@ -112,7 +199,8 @@ class RequestLedger:
         return {"requests": len(rows), "unknown_cost_requests": unknown,
                 "known_cost_usd": round(known, 6),
                 "total_cost_usd": round(known, 6) if rows and not unknown else None,
-                "stages": stages, "attempts": rows}
+                "stages": stages, "attempts": rows, "limits": limits,
+                "lane_requests": lanes, "denied_requests": denials}
 
 
 def observe_attempt(**kwargs):
@@ -123,3 +211,14 @@ def observe_attempt(**kwargs):
             ledger.record(**kwargs)
         except Exception:
             ledger.record(**{**kwargs, "response": None})
+
+
+
+@contextmanager
+def request_admission(caller):
+    ledger = active_ledger.get()
+    if ledger is None:
+        yield
+    else:
+        with ledger.admission(caller):
+            yield

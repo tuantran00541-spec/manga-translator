@@ -19,6 +19,9 @@ class AIModeSeamsMixin:
     """Polish, seam synchronization, unboxed recovery, and retry helpers for AIModeRunner."""
 
     async def polish(self) -> None:
+        if self.chapter_first:
+            self._progress(0, 0, "Chỉ sửa lỗi xác định trong lượt phục hồi")
+            return
         from app.ai_mode import polish
 
         stats = self.report["polish"]
@@ -218,7 +221,7 @@ class AIModeSeamsMixin:
                 pipeline._sync_output_dir(self.job.chapter_id, manifest, sorted(touched))
         return (committed, dropped)
 
-    async def _add_unboxed(self, page_index: int, boxes: list, source_lang: str) -> None:
+    async def _add_unboxed(self, page_index: int, boxes: list, source_lang: str, *, retry: bool = True) -> None:
         from app.ai_mode.clean_review import MARGIN_PX, MAX_AREA_RATIO, MIN_SIDE_PX
         from app.dependencies import pipeline
 
@@ -265,7 +268,7 @@ class AIModeSeamsMixin:
             self.report["missed_added"] += len(now - before)
             _j("_append")(self.report["unboxed_pages"], page_index + 1)
         # Existing deferred IDs may have been promoted without creating a new ID.
-        if now:
+        if now and retry:
             await self._retry_untranslated(page_index, source_lang, None)
 
     async def _create_seam_mirrors(self) -> list[tuple[int, str]]:
@@ -335,6 +338,27 @@ class AIModeSeamsMixin:
     async def _translate_retry(self, page_index: int, source_lang: str, object_ids: list[str] | None) -> dict:
         from app.routers.translation import TranslateVisionPageRequest, translate_page_in_context
 
+        if self.chapter_first:
+            ledger = self.job.request_ledger
+            if not ledger.can_send("recovery"):
+                raise HTTPException(409, "Chapter recovery limit reached")
+            remaining = self.settings.budget_usd - ledger.known_cost() if self.provider.tracks_cost else self.settings.budget_usd
+            data = await translate_page_in_context(
+                TranslateVisionPageRequest(
+                    chapter_id=self.job.chapter_id, page_index=page_index,
+                    source_lang=source_lang, target_lang=self.settings.target_lang,
+                    budget_usd=max(.001, min(.25, remaining)),
+                    provider=self.provider.id, model=self.settings.model,
+                    max_objects=_j("RETRY_BATCH", 4), object_ids=object_ids,
+                ),
+                memory=self._memory, slice_total=self._slice_total,
+                skip_seam_mirrors=True, render_after=False,
+            )
+            run = data.get("translation_run") or {}
+            self._record_translation_stages(run)
+            self.report["translated"] += int(run.get("translated") or 0)
+            await self._keep_art(page_index, run)
+            return run
         reservation = await self._wait_for_budget(0.25)
         if reservation is None:
             raise HTTPException(409, "Translation budget exhausted")
@@ -487,7 +511,7 @@ class AIModeSeamsMixin:
             and isinstance(obj.get("region"), dict) and not text_object_in_preserve_region(page, obj)
         ]
 
-    async def _retry_untranslated(self, page_index: int, source_lang: str, only: set[str] | None) -> None:
+    async def _retry_untranslated(self, page_index: int, source_lang: str, only: set[str] | None, *, allow_requests: bool = True) -> None:
         from app.dependencies import pipeline
 
         await asyncio.to_thread(self._ensure_objects, page_index)
@@ -496,7 +520,9 @@ class AIModeSeamsMixin:
         fruitless = 0
         retry_rounds = _j("RETRY_ROUNDS", 3)
         retry_batch = _j("RETRY_BATCH", 4)
-        while fruitless < retry_rounds and not self.job.cancel_requested:
+        while allow_requests and fruitless < retry_rounds and not self.job.cancel_requested:
+            if self.chapter_first and not self.job.request_ledger.can_send("recovery"):
+                break
             targets = self._untranslated(page_index, only, blank)
             if not targets:
                 break

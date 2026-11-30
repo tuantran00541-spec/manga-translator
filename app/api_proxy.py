@@ -1105,7 +1105,7 @@ def proxy_post(
     pending_refused: set[str] = set()
     pending_found_url: str | None = None
 
-    from app.translation.request_ledger import observe_attempt
+    from app.translation.request_ledger import observe_attempt, request_admission
 
     for attempt in range(1, MAX_RESCUES_PER_CALL + 2):
         response = None
@@ -1119,11 +1119,19 @@ def proxy_post(
             }
             if current_stream:
                 post_kwargs["stream"] = True
-            response = sender(current_url, **post_kwargs)
+            with request_admission(caller):
+                attempt_started = time.monotonic()
+                try:
+                    response = sender(current_url, **post_kwargs)
+                except BaseException as error:
+                    observe_attempt(caller=caller, provider_id=provider_id, model=model_name,
+                                    attempt=attempt, elapsed_ms=round((time.monotonic() - attempt_started) * 1000),
+                                    response=getattr(error, "response", None), stream=current_stream)
+                    raise
+                observe_attempt(caller=caller, provider_id=provider_id, model=model_name,
+                                attempt=attempt, elapsed_ms=round((time.monotonic() - attempt_started) * 1000),
+                                response=response, stream=current_stream)
         except requests.RequestException as exc:
-            observe_attempt(caller=caller, provider_id=provider_id, model=model_name,
-                            attempt=attempt, elapsed_ms=round((time.monotonic() - attempt_started) * 1000),
-                            response=getattr(exc, "response", None), stream=current_stream)
             detail = f"{provider_label} {type(exc).__name__}: {redact_secret(str(exc), api_key)[:180]}"
             errors_seen.append({"attempt": attempt, "status": 0, "category": "network_error", "detail": detail})
             if attempt <= MAX_RESCUES_PER_CALL and transient_attempts < 2:
@@ -1146,9 +1154,6 @@ def proxy_post(
             )
             raise
 
-        observe_attempt(caller=caller, provider_id=provider_id, model=model_name,
-                        attempt=attempt, elapsed_ms=round((time.monotonic() - attempt_started) * 1000),
-                        response=response, stream=current_stream)
         raw_status = getattr(response, "status_code", None)
         status_code = raw_status if (isinstance(raw_status, int) and not isinstance(raw_status, bool)) else 0
         if 300 <= status_code < 400:
