@@ -15,7 +15,7 @@ env:
   OUT: audit-results/kiuyha-train/run-${{ github.run_id }}
   PYTHONPATH: "."
   PYTHONUNBUFFERED: "1"
-  DATA_RUN: "46349329278"
+  DATA_RUN: "46454275465"
 
 jobs:
   data:
@@ -53,9 +53,9 @@ jobs:
           retention-days: 7
 
   tune:
-    # RE-GATED 2026-11-30: round-3 retrain running (run 46356103914). Prevents an
-    # accidental ~5h retrain on any future push to this branch. DATA_RUN 46349329278.
-    if: false
+    # UN-GATED 2026-11-30 23:24 Saigon: round-4 dispatch (run 46454275465 data).
+    # Hard deadline: ALL round-4 work incl. fine-tune complete by tomorrow morning.
+    # RE-GATE (re-add `if: false`) once the tune is in_progress. DATA_RUN 46454275465.
     runs-on: ubuntu-latest
     timeout-minutes: 345
     strategy:
