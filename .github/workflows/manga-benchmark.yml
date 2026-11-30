@@ -84,6 +84,7 @@ jobs:
 
       - name: Chapter-first offline preflight
         run: |
+          python -m pip install -r requirements-test.txt
           python -m pytest tests/test_chapter_flow.py -q
           python -c "from app.ai_providers import resolve_provider; assert resolve_provider('minirouter',protocol='openai',api_base='https://api.minirouter.sh/v1').tracks_cost"
 
