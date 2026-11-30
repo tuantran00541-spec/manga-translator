@@ -71,6 +71,7 @@ class RequestLedger:
         self._send_lock = threading.Lock()
         self._limits = None
         self._sealed = False
+        self._closed = False
         self._lanes = {"primary": 0, "recovery": 0}
         self._denials = {}
         self._unknown = 0
@@ -79,9 +80,13 @@ class RequestLedger:
         with self._lock:
             self._sealed = True
 
+    def close_chapter(self):
+        with self._lock:
+            self._closed = True
+
     def configure_chapter(self, *, budget_usd, tracks_cost, cancel_check):
         with self._lock:
-            if self._records or self._limits is not None:
+            if self._closed or self._records or self._limits is not None:
                 raise RuntimeError("Chapter request plan must be configured before sending")
             self._limits = {"budget_usd": float(budget_usd), "total": CHAPTER_REQUEST_LIMIT,
                             "tracks_cost": bool(tracks_cost)}
@@ -89,6 +94,8 @@ class RequestLedger:
             self._sealed = False
 
     def _denial(self, caller, lane):
+        if self._closed:
+            return "chapter_closed"
         if self._sealed:
             return "chapter_plan_not_ready"
         if self._limits is None:
@@ -122,7 +129,7 @@ class RequestLedger:
 
     @contextmanager
     def admission(self, caller):
-        if self._limits is None and not self._sealed:
+        if self._limits is None and not self._sealed and not self._closed:
             yield
             return
         # One billable physical attempt at a time: no concurrent calls can
@@ -191,6 +198,8 @@ class RequestLedger:
             known = self._known_cost
             limits = dict(self._limits) if self._limits else None
             lanes = dict(self._lanes)
+            governed = limits is not None or self._sealed or self._closed
+            closed = self._closed
             denials = dict(self._denials)
         stages = {}
         for row in rows:
@@ -208,8 +217,9 @@ class RequestLedger:
                 "total_cost_usd": round(known, 6) if rows and not unknown else None,
                 "stages": stages, "attempts": rows, "limits": limits,
                 "lane_requests": lanes, "denied_requests": denials,
-                "admitted_requests": sum(lanes.values()) if limits else None,
-                "remaining_requests": max(0, limits["total"] - sum(lanes.values())) if limits else None}
+                "admitted_requests": sum(lanes.values()) if governed else None,
+                "remaining_requests": max(0, CHAPTER_REQUEST_LIMIT - sum(lanes.values())) if governed else None,
+                "closed": closed}
 
 
 def observe_attempt(**kwargs):

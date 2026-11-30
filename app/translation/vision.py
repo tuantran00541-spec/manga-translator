@@ -752,7 +752,8 @@ class VisionPageTranslator:
                     )
                 except (RuntimeError, ValueError, OSError) as error:
                     logger.warning("Split translation failed; keeping first half: {}", str(error)[:120])
-                    partial = replace(first, missing_ids=first.missing_ids | frozenset(str(i["id"]) for i in items[mid:]))
+                    partial = replace(first, coverage_complete=False,
+                                      missing_ids=first.missing_ids | frozenset(str(i["id"]) for i in items[mid:]))
                     partial = _with_attempt(partial, getattr(error, "usage", {}), getattr(error, "cost", None))
                     return _with_attempt(partial, failed_usage, failed_cost)
                 return _with_attempt(_merge_translation_results(first, second), failed_usage, failed_cost)

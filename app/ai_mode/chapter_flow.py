@@ -35,6 +35,14 @@ def covers_region(rect, region):
     return max(0, min(x2,c)-max(x1,a))*max(0,min(y2,d)-max(y1,b)) >= .8*max(1,(x2-x1)*(y2-y1))
 
 
+def recovery_targets(objects, attempts, *, max_attempts=3, max_objects=16):
+    """Prefer IDs with fewer prior attempts; preserve reading order on ties."""
+    eligible = [(rank, str(obj["id"])) for rank, obj in enumerate(objects)
+                if attempts.get(str(obj["id"]), 0) < max_attempts]
+    eligible.sort(key=lambda item: (attempts.get(item[1], 0), item[0]))
+    return [oid for _, oid in eligible[:max_objects]]
+
+
 class ChapterFlowMixin:
     @property
     def chapter_first(self):
@@ -111,7 +119,6 @@ class ChapterFlowMixin:
                                        "slices": len(indices)}
         unchecked = set(indices)
         missed = {}
-        pending = set()
         done = 0
 
         def request(index, budget):
@@ -119,21 +126,20 @@ class ChapterFlowMixin:
                 provider=self.provider.id, model=self.settings.model, source_lang=source,
                 target_lang=self.settings.target_lang, budget_usd=max(.001, min(.25, budget)))
 
-        async def consume(index, run):
+        async def consume(index, run, *, full_coverage=True):
             self._record_translation_stages(run)
             await self._keep_art(index, run)
             self.report["translated"] += int(run.get("translated") or 0)
             self.report["unreadable"] += max(0, int(run.get("unreadable") or 0) - len(run.get("blank_ids") or []))
             self.report["review_flags"] += int(run.get("review") or 0)
-            if run.get("coverage_complete"):
+            if full_coverage and run.get("coverage_complete") and not run.get("stale"):
                 unchecked.discard(index)
             if run.get("unboxed"):
                 missed.setdefault(index, []).extend(run["unboxed"])
-                pending.add(index)
-            if any(run.get(k) for k in ("missing_ids", "story_blank_ids", "language_issue_ids", "stale", "remaining")):
-                pending.add(index)
 
-        # Serial batches: causal memory, no page retries before first coverage.
+
+        # Serial batches: causal memory, defer controller-level recovery
+        # until the first coverage pass has visited all planned batches.
         for batch in batches:
             self._check_cancel()
             if not ledger.can_send("primary"):
@@ -152,7 +158,7 @@ class ChapterFlowMixin:
                 _append(self.report["translate_errors"], f"Lát {batch[0]+1}: {_detail(exc)[:160]}")
             done += len(batch)
             self._progress(done, len(indices), "Lượt dịch chính")
-        # Retry unchecked slices before any optional wording repairs. All
+        # Retry unchecked slices before targeted object recovery. All
         # remaining requests roll over automatically; no recovery sub-cap.
         self.report["chapter_requests_after_primary"] = ledger.snapshot()["admitted_requests"]
         with request_lane("recovery"):
@@ -181,15 +187,59 @@ class ChapterFlowMixin:
                 except (KeyError, TypeError, ValueError):
                     continue
                 missed.setdefault(index, []).append(rect)
-                pending.add(index)
-            for index in sorted(pending):
+            # Recover all known candidates fairly before restoring any raw
+            # regions. A failed early page must not monopolize the pool.
+            attempted = {}
+            registered = {}
+            recovery_batches = 0
+            while ledger.can_send("recovery"):
                 self._check_cancel()
-                if not ledger.can_send("recovery"):
+                before_sweep = ledger.snapshot()["admitted_requests"]
+                for index, boxes in sorted(missed.items()):
+                    if not ledger.can_send("recovery"):
+                        break
+                    seen = registered.setdefault(index, set())
+                    fresh = [box for box in dict.fromkeys(tuple(b) for b in boxes) if box not in seen]
+                    if fresh:
+                        await self._add_unboxed(index, fresh, source, retry=False)
+                        seen.update(fresh)
+                targets = {}
+                for index in indices:
+                    counts = attempted.setdefault(index, {})
+                    selected = recovery_targets(self._untranslated(index, None, set()), counts)
+                    if selected:
+                        targets[index] = selected
+                if not targets:
                     break
-                if missed.get(index):
-                    await self._add_unboxed(index, list(dict.fromkeys(tuple(b) for b in missed[index])), source, retry=False)
-                if ledger.can_send("recovery") and self._untranslated(index, None, set()):
-                    await self._retry_untranslated(index, source, None)
+                recovery_plan = plan_batches([(i, len(ids)) for i, ids in targets.items()],
+                    max_pages=max(1, min(3, int(self.settings.images_per_request or 2))))
+                for batch in recovery_plan:
+                    self._check_cancel()
+                    if not ledger.can_send("recovery"):
+                        break
+                    remaining = self.settings.budget_usd - ledger.known_cost() if self.provider.tracks_cost else self.settings.budget_usd
+                    reqs = []
+                    for index in batch:
+                        ids = targets[index]
+                        for oid in ids:
+                            attempted[index][oid] = attempted[index].get(oid, 0) + 1
+                        reqs.append(request(index, remaining).model_copy(update={"object_ids": ids}))
+                    try:
+                        results = await translate_pages_batch_in_context(reqs, memory=memory,
+                            slice_total=self._slice_total, skip_seam_mirrors=True,
+                            discover_empty=False, render_after=False)
+                        for index in batch:
+                            run = (results.get(index) or {}).get("translation_run")
+                            if run is not None:
+                                await consume(index, run, full_coverage=False)
+                    except (HTTPException, RuntimeError, ValueError, OSError) as exc:
+                        _append(self.report["translate_errors"], f"Phục hồi lát {batch[0]+1}: {_detail(exc)[:160]}")
+                    recovery_batches += 1
+                if ledger.snapshot()["admitted_requests"] == before_sweep:
+                    # No physical progress (e.g. local preflight denied all
+                    # batches). Don't spin or spend the rest on futile retries.
+                    break
+            self.report["chapter_recovery_batches"] = recovery_batches
         # Preserve raw pixels for unfinished detected regions, even if no
         # paid calls were admitted. Do not launch further requests here.
         unresolved = set()
@@ -224,6 +274,11 @@ class ChapterFlowMixin:
         self.report["chapter_requests_used"] = summary["admitted_requests"]
         self.report["chapter_requests_remaining"] = summary["remaining_requests"]
         self.job.cost_usd = summary["total_cost_usd"] if summary["requests"] else 0.0
-        if self.provider.tracks_cost and (summary["unknown_cost_requests"] or ledger.known_cost() >= self.settings.budget_usd - .001):
-            self.report["translate_out_of_budget"] = True
+        if self.provider.tracks_cost:
+            self.report["chapter_budget_exceeded"] = ledger.known_cost() > self.settings.budget_usd
+            # Merely using the last available request / dollar is not a
+            # quality failure when every candidate has been completed.
+            if (unchecked or unresolved) and (summary["unknown_cost_requests"]
+                    or ledger.known_cost() >= self.settings.budget_usd - .001):
+                self.report["translate_out_of_budget"] = True
         self._progress(done, len(indices), f"Dịch {self.report['translated']} vùng")

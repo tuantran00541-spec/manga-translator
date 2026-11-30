@@ -239,6 +239,10 @@ class AIModeRenderingMixin:
         # after the tenth sample. Never auto-approve an unresolved region.
         self.report["editorial_blocker_details"] = blockers
         self.report["render_layout_details"] = layout_reviews
+        if self.chapter_first:
+            # Finalization has no paid work. Close before writing the final
+            # report so even a delayed worker cannot consume leftover quota.
+            self.job.request_ledger.close_chapter()
         self.report["request_ledger"] = self.job.request_ledger.snapshot()
         key = series_memory.series_key(self.settings.url)
         # A chapter that failed the editorial preflight must not teach the series:

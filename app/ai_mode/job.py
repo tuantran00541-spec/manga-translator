@@ -1140,6 +1140,8 @@ class AIModeJobManager:
             if job.stage:
                 job.stages[job.stage]["status"] = "failed"
         finally:
+            if getattr(job.settings, "execution_mode", "legacy") == "chapter":
+                job.request_ledger.close_chapter()
             active_ledger.reset(ledger_token)
             job.updated_at = time.time()
             if getattr(job.settings, "execution_mode", "legacy") == "chapter":

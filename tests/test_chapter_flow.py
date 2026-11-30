@@ -154,3 +154,150 @@ def test_cancellation_still_blocks_unused_request_pool():
     ledger.configure_chapter(budget_usd=.3, tracks_cost=False, cancel_check=lambda: True)
     assert ledger.stop_reason() == "cancelled"
     assert ledger.snapshot()["remaining_requests"] == 90
+
+
+
+def test_closed_chapter_rejects_late_context_without_spending():
+    ledger = RequestLedger()
+    ledger.seal_until_plan()
+    assert ledger.snapshot()["remaining_requests"] == 90
+    ledger.configure_chapter(budget_usd=.3, tracks_cost=False, cancel_check=lambda: False)
+    with ledger.admission("translation"):
+        pass
+    ledger.close_chapter()
+    with request_lane("recovery"):
+        with pytest.raises(RequestLimitReached, match="chapter_closed"):
+            with ledger.admission("translation"):
+                pytest.fail("late worker must not send")
+    assert ledger.snapshot()["remaining_requests"] == 89
+
+
+def test_recovery_prefers_unattempted_ids_and_bounds_fruitless_work():
+    from app.ai_mode.chapter_flow import recovery_targets
+    objects = [{"id": str(i)} for i in range(20)]
+    counts = {"0": 3, "1": 2, "2": 1}
+    result = recovery_targets(objects, counts, max_objects=4)
+    assert result == ["3", "4", "5", "6"]
+    assert recovery_targets(objects[:3], counts) == ["2", "1"]
+    assert recovery_targets(objects[:1], counts) == []
+
+
+def test_shared_limit_at_actual_proxy_boundary():
+    from app import api_proxy
+    from app.translation.request_ledger import active_ledger
+
+    class Response:
+        status_code = 200
+        ok = True
+        headers = {"x-minirouter-cost-usd": "0.001"}
+        def json(self):
+            return {"usage": {"prompt_tokens": 10, "completion_tokens": 10}}
+        def close(self):
+            pass
+
+    ledger = RequestLedger()
+    ledger.configure_chapter(budget_usd=.30, tracks_cost=True, cancel_check=lambda: False)
+    sent = []
+    def sender(*args, **kwargs):
+        sent.append(1)
+        return Response()
+    token = active_ledger.set(ledger)
+    try:
+        args = dict(url="https://example.org/v1/chat/completions", headers={},
+                    payload={"model": "test"}, caller="translation", post_fn=sender, allow_local=True)
+        for _ in range(41):
+            api_proxy.proxy_post(**args)
+        with request_lane("recovery"):
+            for _ in range(49):
+                api_proxy.proxy_post(**args)
+            with pytest.raises(RequestLimitReached, match="chapter_request_limit"):
+                api_proxy.proxy_post(**args)
+    finally:
+        active_ledger.reset(token)
+    assert len(sent) == 90
+    assert ledger.snapshot()["requests"] == 90
+    assert ledger.snapshot()["remaining_requests"] == 0
+
+
+
+def test_chapter_recovery_batches_later_pages_before_repeating_early_failure(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from app import series_memory, editorial_gate
+    from app.ai_mode.chapter_flow import ChapterFlowMixin
+    from app.routers import translation
+    from app.translation.request_ledger import active_lane
+
+    class Runner(ChapterFlowMixin):
+        def __init__(self):
+            self.settings = SimpleNamespace(execution_mode="chapter", url="", story_notes="",
+                                            images_per_request=2, budget_usd=.30,
+                                            model="test", target_lang="vi")
+            self.provider = SimpleNamespace(id="minirouter", tracks_cost=False)
+            self.job = SimpleNamespace(chapter_id="test", request_ledger=RequestLedger(),
+                                       cancel_requested=False, cost_usd=0.)
+            self.report = {"translated": 0, "unreadable": 0, "review_flags": 0, "translate_errors": []}
+            self.pages = [{"text_objects": [{"id": str(i), "region": {"x1": 0, "y1": 0, "x2": 10, "y2": 10},
+                                             "translation": ""}]} for i in range(4)]
+            self.restored = []
+        def _manifest(self):
+            return {"pages": self.pages, "source_lang": "en"}
+        def _active_pages(self):
+            return list(range(4))
+        def _join_stacked_lines(self, indices):
+            pass
+        async def _create_seam_mirrors(self):
+            pass
+        def _check_cancel(self):
+            pass
+        def _progress(self, *args):
+            pass
+        def _record_translation_stages(self, run):
+            pass
+        async def _keep_art(self, index, run):
+            pass
+        def _untranslated(self, index, only, blank):
+            return [obj for obj in self.pages[index]["text_objects"] if not obj["translation"]]
+        async def _retry_untranslated(self, index, source, only, *, allow_requests):
+            assert not allow_requests
+            self.restored.append(index)
+        async def _sync_seams(self):
+            pass
+        def _in_core(self, index, boxes):
+            return boxes
+
+    runner = Runner()
+    monkeypatch.setattr(series_memory, "load", lambda key: series_memory.empty())
+    monkeypatch.setattr(editorial_gate, "editorial_preflight", lambda *a, **kw: {"blockers": []})
+    calls = []
+
+    async def batch(reqs, **kwargs):
+        lane = active_lane.get()
+        calls.append((lane, [r.page_index for r in reqs]))
+        with runner.job.request_ledger.admission("translation"):
+            results = {}
+            for req in reqs:
+                index = req.page_index
+                obj = runner.pages[index]["text_objects"][0]
+                if lane == "recovery":
+                    assert req.object_ids == [str(index)]
+                    assert kwargs["discover_empty"] is False
+                    assert kwargs["render_after"] is False
+                    if index:
+                        obj["translation"] = "Đã dịch"
+                results[index] = {"translation_run": {
+                    "coverage_complete": True, "translated": int(bool(obj["translation"])),
+                    "missing_ids": [] if obj["translation"] else [obj["id"]],
+                }}
+            return results
+
+    monkeypatch.setattr(translation, "translate_pages_batch_in_context", batch)
+    asyncio.run(runner.chapter_translate())
+    assert calls == [("primary", [0, 1]), ("primary", [2, 3]),
+                     ("recovery", [0, 1]), ("recovery", [2, 3]),
+                     ("recovery", [0]), ("recovery", [0])]
+    assert runner.restored == [0]
+    assert runner.report["chapter_recovery_pending"] == [1]
+    assert runner.report["chapter_requests_after_primary"] == 2
+    assert runner.report["chapter_requests_used"] == 6
+    assert runner.report["chapter_requests_remaining"] == 84
