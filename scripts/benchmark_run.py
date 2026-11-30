@@ -65,7 +65,7 @@ def _preflight(config_letter, env):
     prompt = prompts.vision_user_prompt(memory, "English", [{"id": "1", "source_text": "Merlin Arthur"}], slice_number=2)
     checks = {
         "config": config_letter,
-        "linear_z_policy": "Z order" in system and "READ:" in system,
+        "linear_z_policy": all(rule in system for rule in ("Z order", "original script direction", "in input order", "verified_balloon")),
         "vision_full_glossary": "AncientName099" in prompt,
         "default_experiments_off": not any(_env_on(name) for name in env),
     }

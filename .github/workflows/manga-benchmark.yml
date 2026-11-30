@@ -1,4 +1,4 @@
-name: Manga benchmark PR90 H
+name: Manga benchmark PR90 H (compact policy)
 
 on:
   push:
