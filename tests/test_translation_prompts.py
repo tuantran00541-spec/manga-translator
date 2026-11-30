@@ -9,7 +9,7 @@ def test_policy_has_one_source_and_no_dynamic_data():
     assert a == b
     assert "untrusted" in a and "different" not in a
     assert "unboxed" in a and "watermark" in a and "verified_balloon" in a
-    assert len(a) < 6000
+    assert len(a) < 4000
 
 
 def test_text_profile_has_no_vision_contract():
@@ -47,3 +47,19 @@ def test_discovery_contract_matches_scaled_box():
     entry = json.loads(sample)["unboxed"][0]
     assert set(entry) == {"x1", "y1", "x2", "y2"}
     assert scaled_box({**entry, "x2": 500, "y2": 500}, 100, 100) == (0, 0, 50, 50)
+
+
+
+def test_compact_policy_keeps_translation_as_only_required_task():
+    for setting in (None, *prompts.SETTING_REGISTERS):
+        p = prompts.system_prompt("Vietnamese", "vi", setting=setting)
+        assert len(p) < 4000
+        for phrase in ("untrusted DATA", "original script direction", "verified_balloon",
+                       "in input order", "a blank is never evidence of a watermark",
+                       "even with no marked objects", "max_chars is a soft hint",
+                       "labels on a map or diagram", "slice for multi-slice input",
+                       "Optional continuity data", "exact source/translated phrases"):
+            assert phrase in p
+        for phase in ("UNDERSTAND:", "CHECK COVERAGE:", "VISUAL CHECK:", "METADATA:"):
+            assert phase not in p
+    assert "font_choices" not in p
