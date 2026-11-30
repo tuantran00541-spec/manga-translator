@@ -1,0 +1,32 @@
+{
+  "chapters": {
+    "336": {
+      "pages": 16,
+      "raw_dir": "benchmark/data/raw/nano-machine-ch336",
+      "url": "https://asurascans.com/comics/nano-machine-7ba78ec7/chapter/336"
+    },
+    "337": {
+      "pages": 25,
+      "raw_dir": "benchmark/data/raw/nano-machine-ch337",
+      "url": "https://asurascans.com/comics/nano-machine-7ba78ec7/chapter/337"
+    },
+    "338": {
+      "pages": 20,
+      "raw_dir": "benchmark/data/raw/nano-machine-ch338",
+      "url": "https://asurascans.com/comics/nano-machine-7ba78ec7/chapter/338"
+    }
+  },
+  "configs": {
+    "G": {
+      "label": "PR90 1938e78: chapter-first, physical request cap, single vision pass",
+      "env": {
+        "MANGA_TRANSLATION_CONTEXT_RETRIEVAL": "0",
+        "MANGA_TRANSLATION_ADAPTIVE_BUDGET": "0",
+        "MANGA_TRANSLATION_STABLE_PREFIX": "0"
+      }
+    }
+  },
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "target_lang": "vi",
+  "translate_provider": null
+}
