@@ -240,6 +240,7 @@ def test_chapter_recovery_batches_later_pages_before_repeating_early_failure(mon
             self.pages = [{"text_objects": [{"id": str(i), "region": {"x1": 0, "y1": 0, "x2": 10, "y2": 10},
                                              "translation": ""}]} for i in range(4)]
             self.restored = []
+            self.progress_events = []
         def _manifest(self):
             return {"pages": self.pages, "source_lang": "en"}
         def _active_pages(self):
@@ -251,7 +252,7 @@ def test_chapter_recovery_batches_later_pages_before_repeating_early_failure(mon
         def _check_cancel(self):
             pass
         def _progress(self, *args):
-            pass
+            self.progress_events.append(dict(self.report.get("chapter_progress") or {}))
         def _record_translation_stages(self, run):
             pass
         async def _keep_art(self, index, run):
@@ -301,6 +302,14 @@ def test_chapter_recovery_batches_later_pages_before_repeating_early_failure(mon
     assert runner.report["chapter_requests_after_primary"] == 2
     assert runner.report["chapter_requests_used"] == 6
     assert runner.report["chapter_requests_remaining"] == 84
+    phases = [e["phase"] for e in runner.progress_events]
+    assert phases[0] == "primary" and phases[-1] == "done"
+    for key in ("recovery_coverage", "recovery_discovery", "recovery_register",
+                "recovery_plan", "recovery_translate", "restore_raw", "sync_seams", "finalize"):
+        assert key in phases
+    assert runner.report["chapter_stop_reasons"]["primary"] is None
+    assert runner.report["chapter_progress"]["elapsed_by_phase_s"]["recovery_translate"] >= 0
+    assert any(e["phase"] == "recovery_translate" and e["done"] == 1 for e in runner.progress_events)
 
 
 

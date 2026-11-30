@@ -6,6 +6,7 @@ unconditional second translation. Keep established mask/manifest authority.
 from __future__ import annotations
 
 import asyncio
+import time
 
 from fastapi import HTTPException
 
@@ -120,6 +121,49 @@ class ChapterFlowMixin:
         unchecked = set(indices)
         missed = {}
         done = 0
+        phase_key = None
+        phase_started = 0.0
+        phase_timings = {}
+        phase_labels = {
+            "primary": "Dịch chính", "recovery_coverage": "Phục hồi coverage",
+            "recovery_discovery": "Tìm vùng chữ còn thiếu",
+            "recovery_register": "Đăng ký vùng chữ mới",
+            "recovery_plan": "Lập kế hoạch phục hồi",
+            "recovery_translate": "Dịch lại vùng còn thiếu",
+            "restore_raw": "Khôi phục vùng raw chưa dịch",
+            "sync_seams": "Đồng bộ seam", "finalize": "Tổng hợp kết quả dịch",
+            "done": "Hoàn tất xử lý dịch",
+        }
+
+        def phase(key, completed=0, total=0, *, sweep=None):
+            nonlocal phase_key, phase_started
+            now = time.monotonic()
+            if key != phase_key:
+                if phase_key is not None:
+                    phase_timings[phase_key] = phase_timings.get(phase_key, 0.0) + now - phase_started
+                phase_key, phase_started = key, now
+            timings = dict(phase_timings)
+            if key != "done":
+                timings[key] = timings.get(key, 0.0) + now - phase_started
+            detail = phase_labels[key]
+            if sweep is not None:
+                detail += f" · vòng {sweep}"
+            if total:
+                detail += f" · {completed}/{total}"
+            if key == "done":
+                detail += f" · {self.report['translated']} vùng đã dịch"
+            self.report["chapter_progress"] = {
+                "phase": key, "label": detail, "done": completed, "total": total,
+                "sweep": sweep, "primary_done": done, "primary_total": len(indices),
+                "unchecked_slices": len(unchecked),
+                "elapsed_by_phase_s": {k: round(v, 3) for k, v in timings.items()},
+                "sampled_at": time.time(),
+            }
+            # Preserve the original primary counters for clients; show actual
+            # sub-phase progress in detail and the structured live report.
+            self._progress(done, len(indices), detail)
+
+        phase("primary", 0, len(indices))
 
         def request(index, budget):
             return TranslateVisionPageRequest(chapter_id=self.job.chapter_id, page_index=index,
@@ -157,12 +201,16 @@ class ChapterFlowMixin:
             except (HTTPException, RuntimeError, ValueError, OSError) as exc:
                 _append(self.report["translate_errors"], f"Lát {batch[0]+1}: {_detail(exc)[:160]}")
             done += len(batch)
-            self._progress(done, len(indices), "Lượt dịch chính")
+            phase("primary", done, len(indices))
         # Retry unchecked slices before targeted object recovery. All
         # remaining requests roll over automatically; no recovery sub-cap.
         self.report["chapter_requests_after_primary"] = ledger.snapshot()["admitted_requests"]
+        primary_stop = ledger.stop_reason("primary")
+        self.report["chapter_stop_reasons"] = {"primary": primary_stop, "recovery": None}
         with request_lane("recovery"):
-            for index in sorted(unchecked):
+            coverage_plan = sorted(unchecked)
+            phase("recovery_coverage", 0, len(coverage_plan))
+            for coverage_done, index in enumerate(coverage_plan, 1):
                 self._check_cancel()
                 if not ledger.can_send("recovery"):
                     break
@@ -176,6 +224,8 @@ class ChapterFlowMixin:
                         await consume(index, run)
                 except (HTTPException, RuntimeError, ValueError, OSError) as exc:
                     _append(self.report["translate_errors"], f"Lát {index+1} phục hồi coverage: {_detail(exc)[:160]}")
+                phase("recovery_coverage", coverage_done, len(coverage_plan))
+            phase("recovery_discovery")
             # Existing detector candidates without live objects must remain
             # visible to recovery. Never treat missing objects as watermarks.
             for blocker in editorial_preflight(self._manifest(), require_final_approval=False).get("blockers") or []:
@@ -192,10 +242,14 @@ class ChapterFlowMixin:
             attempted = {}
             registered = {}
             recovery_batches = 0
+            sweep = 0
             while ledger.can_send("recovery"):
                 self._check_cancel()
+                sweep += 1
                 before_sweep = ledger.snapshot()["admitted_requests"]
-                for index, boxes in sorted(missed.items()):
+                register_plan = sorted(missed.items())
+                phase("recovery_register", 0, len(register_plan), sweep=sweep)
+                for register_done, (index, boxes) in enumerate(register_plan, 1):
                     if not ledger.can_send("recovery"):
                         break
                     seen = registered.setdefault(index, set())
@@ -203,17 +257,21 @@ class ChapterFlowMixin:
                     if fresh:
                         await self._add_unboxed(index, fresh, source, retry=False)
                         seen.update(fresh)
+                    phase("recovery_register", register_done, len(register_plan), sweep=sweep)
+                phase("recovery_plan", 0, len(indices), sweep=sweep)
                 targets = {}
-                for index in indices:
+                for plan_done, index in enumerate(indices, 1):
                     counts = attempted.setdefault(index, {})
                     selected = recovery_targets(self._untranslated(index, None, set()), counts)
                     if selected:
                         targets[index] = selected
+                    phase("recovery_plan", plan_done, len(indices), sweep=sweep)
                 if not targets:
                     break
                 recovery_plan = plan_batches([(i, len(ids)) for i, ids in targets.items()],
                     max_pages=max(1, min(3, int(self.settings.images_per_request or 2))))
-                for batch in recovery_plan:
+                phase("recovery_translate", 0, len(recovery_plan), sweep=sweep)
+                for batch_done, batch in enumerate(recovery_plan, 1):
                     self._check_cancel()
                     if not ledger.can_send("recovery"):
                         break
@@ -235,6 +293,8 @@ class ChapterFlowMixin:
                     except (HTTPException, RuntimeError, ValueError, OSError) as exc:
                         _append(self.report["translate_errors"], f"Phục hồi lát {batch[0]+1}: {_detail(exc)[:160]}")
                     recovery_batches += 1
+                    self.report["chapter_recovery_batches"] = recovery_batches
+                    phase("recovery_translate", batch_done, len(recovery_plan), sweep=sweep)
                 if ledger.snapshot()["admitted_requests"] == before_sweep:
                     # No physical progress (e.g. local preflight denied all
                     # batches). Don't spin or spend the rest on futile retries.
@@ -243,12 +303,16 @@ class ChapterFlowMixin:
         # Preserve raw pixels for unfinished detected regions, even if no
         # paid calls were admitted. Do not launch further requests here.
         unresolved = set()
-        for index in indices:
+        phase("restore_raw", 0, len(indices))
+        for restore_done, index in enumerate(indices, 1):
             self._check_cancel()
             if self._untranslated(index, None, set()):
                 unresolved.add(index)
                 await self._retry_untranslated(index, source, None, allow_requests=False)
+            phase("restore_raw", restore_done, len(indices))
+        phase("sync_seams")
         await self._sync_seams()
+        phase("finalize")
         final_pages = self._manifest().get("pages") or []
         unmatched = {}
         for index, boxes in missed.items():
@@ -265,7 +329,7 @@ class ChapterFlowMixin:
         self.report["chapter_recovery_pending"] = sorted(i+1 for i in unresolved)
         self.report["chapter_unresolved_discovery"] = unmatched
         self.report["chapter_discovered_regions"] = {str(i+1): len(set(map(tuple, b))) for i,b in missed.items()}
-        self.report["chapter_stop_reasons"] = {lane: ledger.stop_reason(lane) for lane in ("primary", "recovery")}
+        self.report["chapter_stop_reasons"] = {"primary": primary_stop, "recovery": ledger.stop_reason("recovery")}
         self.report["glossary"] = memory.learned_glossary()
         snapshot = memory.snapshot(settled=False)
         self.report["characters"] = snapshot["characters"]
@@ -281,4 +345,4 @@ class ChapterFlowMixin:
             if (unchecked or unresolved) and (summary["unknown_cost_requests"]
                     or ledger.budget_spent() >= self.settings.budget_usd - .001):
                 self.report["translate_out_of_budget"] = True
-        self._progress(done, len(indices), f"Dịch {self.report['translated']} vùng")
+        phase("done")

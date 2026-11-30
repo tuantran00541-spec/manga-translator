@@ -1167,6 +1167,16 @@ class AIModeJobManager:
         cost = job.cost_usd
         if getattr(job.settings, "execution_mode", "legacy") == "chapter":
             cost = ledger["total_cost_usd"] if ledger["requests"] else 0.0
+        report = copy.deepcopy(job.report)
+        progress = report.get("chapter_progress")
+        if isinstance(progress, dict) and progress.get("phase") != "done":
+            # Include time spent inside an ongoing request or local operation,
+            # even while the last completed unit counter stays unchanged.
+            phase = progress["phase"]
+            timings = progress.setdefault("elapsed_by_phase_s", {})
+            if job.stage == "translate":
+                until = time.time() if job.status == "running" else job.updated_at
+                timings[phase] = round(timings.get(phase, 0.0) + max(0.0, until - progress["sampled_at"]), 3)
         return {
             "job_id": job.job_id,
             "status": job.status,
@@ -1183,7 +1193,7 @@ class AIModeJobManager:
             "execution_mode": getattr(job.settings, "execution_mode", "legacy"),
             "cancel_requested": job.cancel_requested,
             "error": job.error,
-            "report": copy.deepcopy(job.report),
+            "report": report,
             "created_at": job.created_at,
             "updated_at": job.updated_at,
         }
