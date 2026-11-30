@@ -17,8 +17,8 @@
     }
   },
   "configs": {
-    "H": {
-      "label": "PR90 26ab42e: shared waterfall 90, fair batched recovery, compact translation prompt",
+    "I": {
+      "label": "PR90 26ab42e: Qwen3.7 Flash / shared waterfall 90 / compact prompt / same raw and seed as H",
       "env": {
         "MANGA_TRANSLATION_CONTEXT_RETRIEVAL": "0",
         "MANGA_TRANSLATION_ADAPTIVE_BUDGET": "0",
@@ -26,7 +26,7 @@
       }
     }
   },
-  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "model": "alibaba/qwen3.7-flash",
   "target_lang": "vi",
   "translate_provider": null
 }

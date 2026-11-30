@@ -1,13 +1,13 @@
-name: Manga benchmark PR90 H (compact policy)
+name: Manga benchmark PR90 I (Qwen3.7 Flash)
 
 on:
   push:
-    branches: [benchmark/pr90-waterfall90-26ab42e]
+    branches: [benchmark/pr90-qwen37-flash-26ab42e]
     paths: ['.github/workflows/manga-benchmark.yml']
   workflow_dispatch:
 
 concurrency:
-  group: benchmark-pr90-waterfall90-26ab42e
+  group: benchmark-pr90-qwen37-flash-26ab42e
   cancel-in-progress: true
 
 permissions:
@@ -29,7 +29,7 @@ jobs:
       MANGA_ORT_OPENVINO_STREAMS: "1"
       MANGA_ORT_OPENVINO_CACHE_DIR: /tmp/manga-openvino-cache
       OPENBLAS_NUM_THREADS: "1"
-      MANGA_MODEL_PRICES_JSON: '{"deepseek/deepseek-v4.1-flash-1017": {"input": 0.1576, "output": 0.63}}'
+      MANGA_MODEL_PRICES_JSON: '{}'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,7 +71,7 @@ jobs:
 
       - name: Export config env vars
         env:
-          CONFIG: "H"
+          CONFIG: "I"
         run: |
           python -c "
           import json
@@ -110,10 +110,10 @@ jobs:
 
       - name: Run the benchmark harness
         env:
-          CONFIG: "H"
+          CONFIG: "I"
           CHAPTER: "338"
           SLICES: "0"
-          MODEL: "deepseek/deepseek-v4.1-flash-1017"
+          MODEL: "alibaba/qwen3.7-flash"
           TRANSLATE_PROVIDER: ""
           BUDGET_USD: "0.30"
           SEED_ARTIFACT: ""
@@ -133,9 +133,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: benchmark-H-ch338-pr90-26ab42e-full
+          name: benchmark-I-ch338-pr90-qwen37-flash-full
           path: |
-            benchmark/H-ch338/
+            benchmark/I-ch338/
             server.log
           if-no-files-found: warn
 
@@ -143,8 +143,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: benchmark-H-ch338-pr90-26ab42e-metrics
+          name: benchmark-I-ch338-pr90-qwen37-flash-metrics
           path: |
-            benchmark/H-ch338/*.json
-            benchmark/H-ch338/run.log
+            benchmark/I-ch338/*.json
+            benchmark/I-ch338/run.log
           if-no-files-found: warn

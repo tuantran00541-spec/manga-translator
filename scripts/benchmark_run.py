@@ -179,7 +179,7 @@ def _translation_responses(manifest):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", required=True, choices=list("H"))
+    parser.add_argument("--config", required=True, choices=list("I"))
     parser.add_argument("--chapter", required=True, choices=("336", "337", "338"))
     parser.add_argument("--pages", type=int, default=0, help="first N raw pages; 0 = all")
     parser.add_argument("--configs", default=str(REPO / "benchmark" / "configs.json"))
