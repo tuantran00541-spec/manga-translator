@@ -14,7 +14,7 @@ IDS = frozenset({"1","2"})
 KEY = os.environ["MINIROUTER_API_KEY"].strip()
 assert KEY, "Missing API key"
 ROOT = Path("benchmark/data/raw/nano-machine-ch338")
-OUT = Path("qwen-thinking-json-matrix")
+OUT = Path("qwen-translation-quality")
 OUT.mkdir(exist_ok=True)
 SYSTEM = (
     'Translate all readable comic dialogue, captions, signs and effects into natural Vietnamese in reading order. '
@@ -117,6 +117,7 @@ def call(payload, case, arm):
                     and set(returned)==IDS and all(isinstance(x.get("source"),str)
                     and isinstance(x.get("translated_text"),str) for x in expected)
                     and isinstance(data.get("unboxed"),list))
+                row["samples"]=[{"id":str(x.get("id")), "source":x.get("source"), "translated_text":translations.get(str(x.get("id")), "")} for x in expected if isinstance(x.get("source"),str)]
                 row["translated_ids"]=sum(bool(v.strip()) for v in translations.values())
                 row["translated_lines"]=sum(len([line for line in v.splitlines() if line.strip()]) for v in translations.values())
                 row["source_lines"]=sum(len([line for line in x.get("source","").splitlines() if line.strip()]) for x in expected if isinstance(x.get("source"),str))
@@ -125,21 +126,28 @@ def call(payload, case, arm):
 
 cases=[("001.webp",0.),("005.webp",0.),("010.webp",0.),
        ("001.webp",1.),("005.webp",1.),("010.webp",1.)]
-ARMS=("default_json","default_omitted","none_json","none_omitted")
-orders=((0,1,3,2),(1,2,0,3),(2,3,1,0),(3,0,2,1),(0,2,1,3),(3,1,2,0))
+ARMS=("default_json","none_json")
+orders=((0,1),(1,0),(0,1),(1,0),(0,1),(1,0))
 rows=[]
 stop=False
 for i,(page,offset) in enumerate(cases):
+    # Preserve exact tested images for visual verification, without logging base64.
+    pair=images(page,offset)
+    for j,img in enumerate(pair,1):
+        (OUT/f"case-{i+1}-slice-{j}.jpg").write_bytes(base64.b64decode(img["image_url"]["url"].split(",",1)[1]))
     common={"model":"alibaba/qwen3.7-flash","messages":[{"role":"system","content":SYSTEM},
-            {"role":"user","content":[{"type":"text","text":"Translate both slices and return the JSON object."},*images(page,offset)]}],
+            {"role":"user","content":[{"type":"text","text":"Translate both slices and return the JSON object."},*pair]}],
             "max_tokens":8192,"stream":False}
     for arm in (ARMS[k] for k in orders[i]):
         payload=dict(common)
         if arm.endswith("_json"): payload["response_format"]={"type":"json_object"}
         if arm.startswith("none_"): payload["enable_thinking"]=False
         row=call(payload,i+1,arm)
+        row["page"]=page
+        row["offset"]=offset
         rows.append(row)
-        print("PROBE_ROW="+json.dumps(row),flush=True)
+        print("PROBE_ROW="+json.dumps({k:v for k,v in row.items() if k!="samples"}),flush=True)
+        print("TRANSLATION_SAMPLE="+json.dumps({"case":i+1,"arm":arm,"page":page,"offset":offset,"entries":row.get("samples",[])},ensure_ascii=False),flush=True)
         (OUT/"results.json").write_text(json.dumps(rows,indent=2))
         wait=row.get("retry_after_s") or 0
         # Limit physical requests and known spend; this is not a hard dollar cap.
@@ -160,4 +168,5 @@ for arm in ARMS:
           "http_errors":[{"status":r["status"],"code":r["error_code"]} for r in s if r["status"]!=200],
           "known_cost_usd":sum(r["cost_usd"] or 0 for r in s),
           "unknown_cost_requests":sum(r["cost_usd"] is None for r in s)}),flush=True)
+
 

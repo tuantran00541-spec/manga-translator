@@ -1,7 +1,7 @@
-name: Qwen3.7 Flash thinking x JSON matrix
+name: Qwen3.7 Flash paired translation quality
 on:
   push:
-    branches: [benchmark/qwen37-thinking-json-matrix-20261130]
+    branches: [benchmark/qwen37-translation-quality-20261130]
     paths: ['.github/workflows/qwen-json-probe.yml']
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
       - run: |
           python -m pip install --only-binary :all: -r requirements.txt
       - run: python -m py_compile scripts/qwen_json_probe.py
-      - name: 2x2 direct API calls and production parser
+      - name: Paired translation quality and source echo
         env:
           MINIROUTER_API_KEY: ${{ secrets.MINIROUTER_API_KEY }}
           PYTHONUNBUFFERED: '1'
@@ -26,7 +26,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qwen37-thinking-json-matrix-results
-          path: qwen-thinking-json-matrix/
+          name: qwen37-translation-quality-results
+          path: qwen-translation-quality/
           if-no-files-found: warn
+
 
