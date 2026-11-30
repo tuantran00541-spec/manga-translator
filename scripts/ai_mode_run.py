@@ -46,6 +46,7 @@ def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--url", default=None)
     p.add_argument("--chapter-zip", default=None)
+    p.add_argument("--series-url", default=None)
     p.add_argument("--provider", default="nvidia")
     p.add_argument("--model", required=True)
     p.add_argument("--target-lang", default="vi")
@@ -74,6 +75,8 @@ def main() -> int:
     if args.translate_provider and args.translate_model:
         payload["translate_provider"] = args.translate_provider
         payload["translate_model"] = args.translate_model
+    if args.series_url:
+        payload["series_url"] = args.series_url
     started = _req("POST", "/api/ai_mode/start", payload)
     job_id = started.get("job_id")
     if not job_id:
