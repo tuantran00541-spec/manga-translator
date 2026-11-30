@@ -53,10 +53,10 @@ jobs:
           retention-days: 7
 
   tune:
-    # UNGATED 2026-11-29 ~23:35: stage-3 verdict FAIL (new S0 0.288 < base 0.302);
-    # retrain pre-authorized by the user (standing order 22:38) on FAIL.
-    # time=5.0: measured ~1.51h/epoch on CPU, so ~3 full epochs; job cap 345 min.
-    # DATA_RUN 46280611136 = verified fixed data (260 overlay boxes, hero restored).
+    # RE-GATED 2026-11-30: chain complete (stage-3b verdict PASS). Prevents an
+    # accidental ~5h retrain on any future push to this branch. Ungate deliberately
+    # if another retrain is ever ordered. DATA_RUN 46280611136 (verified fixed data).
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 345
     strategy:
