@@ -1,13 +1,13 @@
-name: Manga benchmark PR90 J (Qwen3.7 Flash fault recovery)
+name: Manga benchmark PR90 K (GPT-6 Luna)
 
 on:
   push:
-    branches: [benchmark/pr90-qwen37-fault-recovery-141f9df]
+    branches: [benchmark/pr90-gpt6-luna-141f9df]
     paths: ['.github/workflows/manga-benchmark.yml']
   workflow_dispatch:
 
 concurrency:
-  group: benchmark-pr90-qwen37-fault-recovery-141f9df
+  group: benchmark-pr90-gpt6-luna-141f9df
   cancel-in-progress: true
 
 permissions:
@@ -71,7 +71,7 @@ jobs:
 
       - name: Export config env vars
         env:
-          CONFIG: "J"
+          CONFIG: "K"
         run: |
           python -c "
           import json
@@ -110,10 +110,10 @@ jobs:
 
       - name: Run the benchmark harness
         env:
-          CONFIG: "J"
+          CONFIG: "K"
           CHAPTER: "338"
           SLICES: "0"
-          MODEL: "alibaba/qwen3.7-flash"
+          MODEL: "openai/gpt-6-luna"
           TRANSLATE_PROVIDER: ""
           BUDGET_USD: "0.30"
           SEED_ARTIFACT: ""
@@ -133,9 +133,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: benchmark-J-ch338-pr90-qwen37-fault-recovery-full
+          name: benchmark-K-ch338-pr90-gpt6-luna-full
           path: |
-            benchmark/J-ch338/
+            benchmark/K-ch338/
             server.log
           if-no-files-found: warn
 
@@ -143,8 +143,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: benchmark-J-ch338-pr90-qwen37-fault-recovery-metrics
+          name: benchmark-K-ch338-pr90-gpt6-luna-metrics
           path: |
-            benchmark/J-ch338/*.json
-            benchmark/J-ch338/run.log
+            benchmark/K-ch338/*.json
+            benchmark/K-ch338/run.log
           if-no-files-found: warn

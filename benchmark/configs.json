@@ -17,8 +17,8 @@
     }
   },
   "configs": {
-    "J": {
-      "label": "PR90 141f9df: Qwen3.7 Flash / waterfall 90 / fault recovery / same raw and seed as I",
+    "K": {
+      "label": "PR90 141f9df: GPT-6 Luna / waterfall 90 / fault recovery / same raw and seed as J",
       "env": {
         "MANGA_TRANSLATION_CONTEXT_RETRIEVAL": "0",
         "MANGA_TRANSLATION_ADAPTIVE_BUDGET": "0",
@@ -26,7 +26,7 @@
       }
     }
   },
-  "model": "alibaba/qwen3.7-flash",
+  "model": "openai/gpt-6-luna",
   "target_lang": "vi",
   "translate_provider": null
 }
