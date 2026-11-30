@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from app.translation.prompts import QUESTIONS, SETTLED, PROBLEMS, REWRITE_PROMPT, judge_prompt, judge_batch_prompt
+from app.translation.reading_order import z_order
 
 import json
 import math
@@ -49,13 +50,13 @@ class Line:
 
 def collect_lines(pages: list[dict], indices: list[int]) -> list[Line]:
     ordered = []
-    for page_index in indices:
+    for page_index in sorted(indices):
         if not 0 <= page_index < len(pages):
             continue
         page = pages[page_index]
         if not isinstance(page, dict) or page.get("skipped"):
             continue
-        for obj in page.get("text_objects") or []:
+        for obj in z_order(page.get("text_objects") or []):
             text = str(obj.get("translation") or "").strip() if isinstance(obj, dict) else ""
             if not text or obj.get("joined_into") or obj.get("overlap_dropped") or obj.get("source_missing"):
                 continue

@@ -168,6 +168,7 @@ def scan_slices(
 ) -> tuple[list[SliceScan], float | None, list[dict]]:
     if not slices:
         return [], 0.0, []
+    slices = sorted(slices, key=lambda entry: entry[0])
     sizes = {index: (image.shape[1], image.shape[0]) for index, image in slices}
     images = [(f"SLICE {index}", _thumbnail(image)) for index, image in slices]
     result = request_vision_json(

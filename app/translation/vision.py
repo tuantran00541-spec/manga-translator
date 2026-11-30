@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from app.translation.prompts import vision_user_prompt, text_user_prompt, memory_context, OVERLAPPING_STRIPS, BATCH_OVERLAPPING_STRIPS, split_vision_prompt, append_vision_prompt
 from app.translation.token_budget import OutputTruncated, output_budget
+from app.translation.reading_order import ordered_translation_items
 
 import json
 import re
@@ -676,6 +677,7 @@ class VisionPageTranslator:
             raise ValueError(f"{self.provider.label} API key is not configured")
         if not items:
             return VisionTranslationResult({}, self.model, {}, 0.0 if self.provider.tracks_cost else None)
+        items = ordered_translation_items(items)
         try:
             return self._translate_batch(
                 original_path, cleaned_path, items, api_key=api_key, source_lang=source_lang,
@@ -717,6 +719,7 @@ class VisionPageTranslator:
         if original.shape[:2] != cleaned.shape[:2]:
             raise ValueError("Original and cleaned slices have different dimensions")
         h, w = original.shape[:2]
+        items = ordered_translation_items(items)
         real = {str(n): str(item["id"]) for n, item in enumerate(items, start=1)}
         objects = [{"id": alias, "source_text": item["text"],
                     "bbox_xyxy": item.get("source_region") or item["region"],
@@ -878,6 +881,7 @@ class VisionPageTranslator:
             raise ValueError(f"{self.provider.label} API key is not configured")
         if not pages_spec:
             return {}
+        pages_spec = sorted(pages_spec, key=lambda spec: int(spec["page_index"]))
         if len(pages_spec) == 1:
             spec = pages_spec[0]
             res = self.translate_page(
@@ -905,7 +909,7 @@ class VisionPageTranslator:
             slice_dims[str(snum)] = [int(orig.shape[1]), int(orig.shape[0])]
 
             page_objs: list[dict] = []
-            for item in spec["items"]:
+            for item in ordered_translation_items(spec["items"]):
                 alias = str(alias_num)
                 alias_num += 1
                 real_map[alias] = (pidx, str(item["id"]))

@@ -36,6 +36,7 @@ from app.routers.render_commit import render_page
 from app.text_objects import auto_object_id, clear_resolved_untranslated, ensure_page_text_objects, language_retry_required
 from app.region_policy import text_object_in_preserve_region
 from app.translation.cost import preflight_cost_usd
+from app.translation.reading_order import z_order
 from app.translation.vision import VisionPageTranslator, _filter_foreign_lines, collapse_repeated_lines, drawn_in_art
 from app.translation.context import ChapterMemory, DeferredChapterMemory
 
@@ -188,6 +189,7 @@ def _vision_candidates(page: dict, *, force: bool) -> list[dict]:
 
     candidates: list[dict] = []
     seen: set[str] = set()
+    completed: set[str] = set()
     for obj in page.get("text_objects") or []:
         if not isinstance(obj, dict) or not obj.get("id") or obj.get("source_missing") or obj.get("joined_into"):
             continue
@@ -198,7 +200,7 @@ def _vision_candidates(page: dict, *, force: bool) -> list[dict]:
             raise ValueError(f"Duplicate text-object ID: {obj_id}")
         seen.add(obj_id)
         if not force and str(obj.get("translation") or "").strip() and not language_retry_required(obj):
-            continue
+            completed.add(obj_id)
         region = obj.get("region")
         if not isinstance(region, dict):
             continue
@@ -233,10 +235,10 @@ def _vision_candidates(page: dict, *, force: bool) -> list[dict]:
                 fit_region=fit_region, source_cap_px=obj.get("source_cap_px"),
             )
         candidates.append(candidate)
-    if any("balloon_mask" in candidate for candidate in candidates):
-        candidates.sort(key=lambda candidate: ((candidate.get("source_region") or candidate["region"])[1],
-                                              (candidate.get("source_region") or candidate["region"])[0]))
-    return candidates
+    # Assign ranks before filtering completed or explicitly selected objects.
+    return [{**candidate, "_reading_rank": rank}
+            for rank, candidate in enumerate(z_order(candidates))
+            if candidate["id"] not in completed]
 
 
 def prepare_page_balloons(chapter_id: str, page_index: int) -> int:

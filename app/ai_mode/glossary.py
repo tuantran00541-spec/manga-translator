@@ -27,7 +27,7 @@ def _field(value) -> str:
 def read_glossary(provider, model: str, api_key: str, target_name: str, target_lang: str,
                   slices: list[tuple[int, np.ndarray]]) -> tuple[dict, float | None]:
     prompt = _prompt(target_name, target_lang, _IMAGES, "what the images show")
-    images = [(f"SLICE {index + 1}", image) for index, image in slices]
+    images = [(f"SLICE {index + 1}", image) for index, image in sorted(slices, key=lambda entry: entry[0])]
     result = request_vision_json(provider, model, api_key, prompt, images, max_tokens=8192, stage="glossary")
     return result.data, result.estimated_cost_usd
 
