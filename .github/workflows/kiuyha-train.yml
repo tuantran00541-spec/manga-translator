@@ -53,9 +53,10 @@ jobs:
           retention-days: 7
 
   tune:
-    # UN-GATED 2026-11-30 23:24 Saigon: round-4 dispatch (run 46454275465 data).
-    # Hard deadline: ALL round-4 work incl. fine-tune complete by tomorrow morning.
-    # RE-GATE (re-add `if: false`) once the tune is in_progress. DATA_RUN 46454275465.
+    # RE-GATED 2026-11-30 23:26 Saigon: round-4 tune running (run 46461564699).
+    # Prevents an accidental ~5h retrain on any future push to this branch.
+    # DATA_RUN 46454275465.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 345
     strategy:
