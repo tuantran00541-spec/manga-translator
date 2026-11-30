@@ -1,17 +1,30 @@
-"""Paired direct MiniRouter probe, varying only response_format."""
+"""Balanced 2x2 direct MiniRouter probe with production parser."""
 import base64, io, json, math, os, re, time
 from pathlib import Path
 import requests
 from PIL import Image
+from types import SimpleNamespace
+from app.translation.vision import VisionPageTranslator, _parse_vision_payload
+from app.ai_mode.vision_json import parse_json_object
+from app.visual_qc.deepseek_region_client import _extract_output_text
+
+PARSER = SimpleNamespace(provider=SimpleNamespace(label="MiniRouter"), model="alibaba/qwen3.7-flash")
+IDS = frozenset({"1","2"})
 
 KEY = os.environ["MINIROUTER_API_KEY"].strip()
 assert KEY, "Missing API key"
 ROOT = Path("benchmark/data/raw/nano-machine-ch338")
-OUT = Path("qwen-json-probe")
+OUT = Path("qwen-thinking-json-matrix")
 OUT.mkdir(exist_ok=True)
-SYSTEM = ("Translate comic dialogue into natural Vietnamese. Read all readable text in both images in source reading order. "
-          "Return only a JSON object with translations and unboxed arrays. Each object must have slice (1 or 2), source and translation. "
-          "Include dialogue, captions, signs and sound effects if readable. Never invent unreadable text or omit readable text.")
+SYSTEM = (
+    'Translate all readable comic dialogue, captions, signs and effects into natural Vietnamese in reading order. '
+    'The two input images represent two known text groups with IDs "1" and "2" respectively. '
+    'Return one entry per ID, preserving line breaks between distinct text blocks in both source and translated_text. '
+    'If no text is readable for an ID use empty strings; do not invent text. '
+    'Return only this JSON structure: {"translations":[{"id":"1","source":"...","translated_text":"..."},'
+    '{"id":"2","source":"...","translated_text":"..."}],"unboxed":[]}.'
+)
+assert set(_parse_vision_payload('{"translations":[{"id":"1","translated_text":"a"},{"id":"2","translated_text":"b"}],"unboxed":[]}', IDS)[0]) == IDS
 
 def images(page, offset):
     with Image.open(ROOT / page) as raw:
@@ -43,7 +56,8 @@ def safe_code(x):
 def call(payload, case, arm):
     start = time.monotonic()
     row = {"case":case,"arm":arm,"status":0,"error_code":None,"cost_usd":None,
-           "json_object":False,"schema_ok":False}
+           "json_object":False,"schema_ok":False,"engine_parse_ok":False,"engine_strict_ok":False,
+           "generic_parse_ok":False,"translated_ids":0,"translated_lines":0,"missing_ids":2}
     try:
         r = requests.post("https://api.minirouter.sh/v1/chat/completions",
                           headers={"Authorization":"Bearer "+KEY,"Content-Type":"application/json"},
@@ -73,32 +87,56 @@ def call(payload, case, arm):
         ch=choices[0]
         row["finish_reason"]=safe_code(ch.get("finish_reason"))
         msg=ch.get("message")
-        content=msg.get("content") if isinstance(msg,dict) else None
+        msg=msg if isinstance(msg,dict) else {}
+        reasoning=msg.get("reasoning_content") or msg.get("reasoning")
+        row["reasoning_content_present"]=bool(reasoning)
+        try: content=_extract_output_text(b)
+        except (TypeError,KeyError,ValueError): content=None
         if isinstance(content,str):
             row["content_chars"]=len(content)
+            row["fenced"]=content.lstrip().startswith(chr(96)*3)
             try: parsed=json.loads(content)
             except ValueError: parsed=None
             row["json_object"]=isinstance(parsed,dict)
-            if isinstance(parsed,dict):
-                arrays=[parsed.get(k) for k in ("translations","unboxed")]
-                row["schema_ok"]=all(isinstance(a,list) and all(isinstance(x,dict)
-                    and x.get("slice") in (1,2) and isinstance(x.get("source"),str)
-                    and isinstance(x.get("translation"),str) for x in a) for a in arrays)
-                row["translated_items"]=sum(len(a) for a in arrays if isinstance(a,list))
-            row["fenced"]=content.lstrip().startswith(chr(96)*3)
+            try:
+                _parse_vision_payload(content, IDS)
+                row["engine_strict_ok"]=True
+            except (RuntimeError,ValueError,TypeError): pass
+            try:
+                generic=parse_json_object(content)
+                row["generic_parse_ok"]=isinstance(generic,dict)
+            except (RuntimeError,ValueError,TypeError): pass
+            try:
+                translations,_,data=VisionPageTranslator._parse_with_repair(PARSER,content,IDS)
+                row["engine_parse_ok"]=True
+                entries=data.get("translations")
+                expected=[x for x in entries if isinstance(x,dict) and str(x.get("id")) in IDS] if isinstance(entries,list) else []
+                returned=[str(x.get("id")) for x in expected]
+                row["missing_ids"]=len(IDS-set(returned))
+                row["schema_ok"]=(isinstance(entries,list) and len(entries)==2 and len(expected)==2
+                    and set(returned)==IDS and all(isinstance(x.get("source"),str)
+                    and isinstance(x.get("translated_text"),str) for x in expected)
+                    and isinstance(data.get("unboxed"),list))
+                row["translated_ids"]=sum(bool(v.strip()) for v in translations.values())
+                row["translated_lines"]=sum(len([line for line in v.splitlines() if line.strip()]) for v in translations.values())
+                row["source_lines"]=sum(len([line for line in x.get("source","").splitlines() if line.strip()]) for x in expected if isinstance(x.get("source"),str))
+            except (RuntimeError,ValueError,TypeError,KeyError): pass
     return row
 
 cases=[("001.webp",0.),("005.webp",0.),("010.webp",0.),
        ("001.webp",1.),("005.webp",1.),("010.webp",1.)]
+ARMS=("default_json","default_omitted","none_json","none_omitted")
+orders=((0,1,3,2),(1,2,0,3),(2,3,1,0),(3,0,2,1),(0,2,1,3),(3,1,2,0))
 rows=[]
 stop=False
 for i,(page,offset) in enumerate(cases):
     common={"model":"alibaba/qwen3.7-flash","messages":[{"role":"system","content":SYSTEM},
             {"role":"user","content":[{"type":"text","text":"Translate both slices and return the JSON object."},*images(page,offset)]}],
             "max_tokens":8192,"stream":False}
-    for arm in (("json_object","omitted") if i%2==0 else ("omitted","json_object")):
+    for arm in (ARMS[k] for k in orders[i]):
         payload=dict(common)
-        if arm=="json_object": payload["response_format"]={"type":"json_object"}
+        if arm.endswith("_json"): payload["response_format"]={"type":"json_object"}
+        if arm.startswith("none_"): payload["enable_thinking"]=False
         row=call(payload,i+1,arm)
         rows.append(row)
         print("PROBE_ROW="+json.dumps(row),flush=True)
@@ -110,11 +148,16 @@ for i,(page,offset) in enumerate(cases):
             break
         time.sleep(max(1,wait))
     if stop: break
-for arm in ("json_object","omitted"):
+for arm in ARMS:
     s=[r for r in rows if r["arm"]==arm]
     ok=[r for r in s if r["status"]==200]
     print("PROBE_SUMMARY="+json.dumps({"arm":arm,"requests":len(s),"http_200":len(ok),
           "valid_json":sum(r["json_object"] for r in ok),"schema_ok":sum(r["schema_ok"] for r in ok),
+          "engine_parse_ok":sum(r["engine_parse_ok"] for r in ok),"engine_strict_ok":sum(r["engine_strict_ok"] for r in ok),
+          "generic_parse_ok":sum(r["generic_parse_ok"] for r in ok),
+          "translated_ids":sum(r["translated_ids"] for r in ok),"translated_lines":sum(r["translated_lines"] for r in ok),
+          "reasoning_tokens":[r.get("reasoning_tokens") for r in ok],"latency_ms":[r["elapsed_ms"] for r in ok],
           "http_errors":[{"status":r["status"],"code":r["error_code"]} for r in s if r["status"]!=200],
           "known_cost_usd":sum(r["cost_usd"] or 0 for r in s),
           "unknown_cost_requests":sum(r["cost_usd"] is None for r in s)}),flush=True)
+
