@@ -88,6 +88,14 @@ RESCUE_MIN_CONTRAST = 40.0
 RESCUE_UNSTRETCHED_CTD_MIN = 0.35
 RESCUE_WORD_PAD = 8
 TIGHT_BOX_PAD = 4
+# K58 trial (try-dig/k58): shrink-only S0 tighten to letter_mask ink.
+# Guards exist because the S2->S3 rebuild shows tightening more often hurts
+# than helps (taxonomy §3: 2 shrink losses, 12 growth losses). A box is only
+# shrunk when its ink shows clear empty margins; never grown.
+K58_S0_TIGHTEN = True
+K58_MIN_LETTERS_PX = 48
+K58_MIN_INK_AREA_SHARE = 0.50
+K58_MIN_SHRINK_PX = 8
 UNION_SHARE = knob("detect.union_share")
 SAME_LINE = knob("detect.same_line")
 SAME_LINE_X = knob("detect.same_line_x")
@@ -1145,6 +1153,57 @@ def _enhanced_letter_mask(
     return None
 
 
+def _s0_tighten_boxes(image, boxes, medium_aux):
+    """K58: shrink-only tighten of raw S0 proposals to letter_mask ink.
+
+    Hook: end of _raw_slice_boxes, so S0 itself moves (and S1 dedupe,
+    S2 cores and everything downstream see the tightened cores).
+
+    Rule: candidate = bbox of the seed letters from letter_mask(),
+    padded by TIGHT_BOX_PAD and clipped to the proposal, so it can only
+    shrink. Guards (all must pass, else the original proposal is kept):
+      * >= K58_MIN_LETTERS_PX letter pixels (else the ink is noise);
+      * letters bbox spans >= K58_MIN_INK_AREA_SHARE of the proposal area
+        (else the proposal is a fragment container, not a loose box --
+        shrinking to a sub-region is the E-cause failure mode);
+      * at least one side pulls in by >= K58_MIN_SHRINK_PX (else no-op);
+      * candidate stays >= 15x10 px.
+    Scores are unchanged. medium_aux membership is remapped to the new
+    core so aux boxes keep their aux handling in text_boxes().
+    """
+    out = []
+    new_aux = set()
+    for x1, y1, x2, y2, score in boxes:
+        core = (x1, y1, x2, y2)
+        new_core = core
+        letters = None
+        lx1 = ly1 = lx2 = ly2 = 0
+        try:
+            (rx1, ry1, _rx2, _ry2), _grown, letters = letter_mask(
+                image, core, with_letters=True)
+        except Exception:
+            letters = None
+        if letters is not None and int(np.count_nonzero(letters)) >= K58_MIN_LETTERS_PX:
+            ys, xs = np.nonzero(letters)
+            lx1, ly1 = rx1 + int(xs.min()), ry1 + int(ys.min())
+            lx2, ly2 = rx1 + int(xs.max()) + 1, ry1 + int(ys.max()) + 1
+            cx1 = max(x1, lx1 - TIGHT_BOX_PAD)
+            cy1 = max(y1, ly1 - TIGHT_BOX_PAD)
+            cx2 = min(x2, lx2 + TIGHT_BOX_PAD)
+            cy2 = min(y2, ly2 + TIGHT_BOX_PAD)
+            if cx2 - cx1 >= 15 and cy2 - cy1 >= 10:
+                ink_area = max(1, (lx2 - lx1) * (ly2 - ly1))
+                prop_area = max(1, (x2 - x1) * (y2 - y1))
+                shrink = max(cx1 - x1, cy1 - y1, x2 - cx2, y2 - cy2)
+                if (ink_area >= K58_MIN_INK_AREA_SHARE * prop_area
+                        and shrink >= K58_MIN_SHRINK_PX):
+                    new_core = (cx1, cy1, cx2, cy2)
+        if core in medium_aux:
+            new_aux.add(new_core)
+        out.append((*new_core, score))
+    return out, new_aux
+
+
 def _tighten_box(box: BubbleBox, *, pad: int = TIGHT_BOX_PAD) -> BubbleBox:
     """Trim empty zero-padding around a box tightly to its non-zero mask/letters pixels."""
     from dataclasses import replace
@@ -1622,6 +1681,8 @@ class KiuyhaTextDetector:
         found = found + self._packed_rotated_aux_boxes(image, found, medium_out=medium_aux)
         if not found:
             found = self._rotated_boxes(image)
+        if K58_S0_TIGHTEN:
+            found, medium_aux = _s0_tighten_boxes(image, found, medium_aux)
         self._low_cache.value = low
         self._medium_aux_cache.value = medium_aux
         return found
