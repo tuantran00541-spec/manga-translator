@@ -18,10 +18,13 @@ _ALLOWED_PROTOCOLS = frozenset({"openai", "gemini"})
 
 _VALID_REASONING_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high"})
 _REASONING_MODEL_RE = re.compile(
-    r"(?:^|/)(?:deepseek-(?:v4|r1)|qwen3|gpt-[56]|o[134](?:[-.]|$)|gemini-(?:2\.5|3))",
+    r"(?:^|/)(?:deepseek-(?:v4|r1)|qwen-?3|gpt-[56]|o[134](?:[-.]|$)|gemini-(?:2\.5|3)|gemma-4|agnes-)",
     re.I,
 )
+_QWEN3_MODEL_RE = re.compile(r"(?:^|/)qwen-?3(?:\b|[-.])", re.I)
 _AUX_MINIMAL_STAGES = frozenset({"scan", "review", "setting", "discover"})
+_QWEN3_DEFAULT_REASONING_MAX_TOKENS = 256
+_QWEN3_AUX_REASONING_MAX_TOKENS = 128
 _COST_TRACKING_PROVIDERS = frozenset({"deepseek", "minirouter", "openrouter"})
 _COST_TRACKING_HOSTS = frozenset({"api.minirouter.sh", "openrouter.ai", "api.deepseek.com"})
 
@@ -40,10 +43,10 @@ def is_reasoning_model(model: str | None) -> bool:
 def default_reasoning_effort(model: str | None = None, *, stage: str | None = None) -> str | None:
     """Bound reasoning tokens on reasoning-capable models without collapsing quality.
 
-    Benchmark probes showed unbounded default reasoning burns 91-93% of output
-    tokens, while 'none' drops lines and repeats strings on Qwen3.7 Flash.
-    Classification/review stages default to 'minimal'; translation stages default
-    to 'low'. Operators can override via MANGA_TRANSLATION_REASONING_EFFORT.
+    Benchmark probes showed unbounded default reasoning burns 75-93% of output
+    tokens, while 'none' degrades terminology on fast models. Classification
+    stages default to 'minimal'; translation stages default to 'low'.
+    Operators can override via MANGA_TRANSLATION_REASONING_EFFORT.
     """
     override = os.getenv("MANGA_TRANSLATION_REASONING_EFFORT", "").strip().lower()
     if override in _VALID_REASONING_EFFORTS:
@@ -61,22 +64,45 @@ def reasoning_payload_fields(
     stage: str | None = None,
     reasoning_effort: str | None = None,
 ) -> dict:
-    """Build provider-agnostic reasoning control fields for OpenAI-compatible payloads."""
-    effort = str(reasoning_effort or "").strip().lower()
-    if effort not in _VALID_REASONING_EFFORTS:
-        effort = default_reasoning_effort(model, stage=stage) or ""
-    fields: dict = {}
-    if effort:
-        fields["reasoning_effort"] = effort
+    """Build provider-agnostic reasoning control fields for OpenAI-compatible payloads.
+
+    Live gateway tests showed Qwen3 models expand reasoning_effort='low'/'minimal'
+    to 1024+ reasoning tokens, whereas reasoning.max_tokens=256 caps thinking
+    precisely without causing language leaks seen at 'none'.
+    """
+    explicit_effort = str(reasoning_effort or "").strip().lower()
+    env_effort = os.getenv("MANGA_TRANSLATION_REASONING_EFFORT", "").strip().lower()
     cap_raw = os.getenv("MANGA_TRANSLATION_REASONING_MAX_TOKENS", "").strip()
+    explicit_cap = 0
     if cap_raw and is_reasoning_model(model):
         try:
-            cap = int(cap_raw)
+            explicit_cap = max(0, int(cap_raw))
         except ValueError:
-            cap = 0
-        if cap > 0:
-            fields["reasoning"] = {"max_tokens": cap}
-    return fields
+            explicit_cap = 0
+
+    if explicit_effort in _VALID_REASONING_EFFORTS:
+        fields: dict = {"reasoning_effort": explicit_effort}
+        if explicit_cap > 0:
+            fields["reasoning"] = {"max_tokens": explicit_cap}
+        return fields
+
+    if env_effort in _VALID_REASONING_EFFORTS:
+        fields = {"reasoning_effort": env_effort}
+        if explicit_cap > 0:
+            fields["reasoning"] = {"max_tokens": explicit_cap}
+        return fields
+
+    if explicit_cap > 0:
+        return {"reasoning": {"max_tokens": explicit_cap}}
+
+    name = str(model or "").strip()
+    if _QWEN3_MODEL_RE.search(name):
+        is_aux = str(stage or "").strip().lower() in _AUX_MINIMAL_STAGES
+        cap = _QWEN3_AUX_REASONING_MAX_TOKENS if is_aux else _QWEN3_DEFAULT_REASONING_MAX_TOKENS
+        return {"reasoning": {"max_tokens": cap}}
+
+    effort = default_reasoning_effort(model, stage=stage)
+    return {"reasoning_effort": effort} if effort else {}
 
 
 @dataclass(frozen=True)

@@ -76,7 +76,7 @@ def test_vision_client_sends_original_and_clean_with_short_ids(tmp_path, monkeyp
     assert "<task>" in system["content"] and "<vietnamese>" in system["content"]
     assert "font_choices" not in system["content"] and "emphasis.anton" not in system["content"], "fonts are not the model's"
     assert answer.font_choices == {"text_1": {"font_id": "dialogue.mac-dinh-3", "font_mode": "ai"}}, "no role: base font"
-    content = payload["messages"][1]["content"]
+    content = payload["messages"][-1]["content"]
     images = [item for item in content if item.get("type") == "image_url"]
     assert len(images) == 1, "only the raw slice with its boxes drawn on"
     assert content[0]["text"] == "RAW SLICE WITH TEXT BOXES"
@@ -225,7 +225,7 @@ def test_chapter_memory_carries_characters_address_and_recent_lines_to_the_next_
             return {"choices": [{"message": {"content": self.content}}], "usage": {}}
 
     def post(url, **kwargs):
-        prompts.append(kwargs["json"]["messages"][1]["content"][-1]["text"])
+        prompts.append(kwargs["json"]["messages"][-1]["content"][-1]["text"])
         systems.append(kwargs["json"]["messages"][0]["content"])
         return Response(next(answers))
 
@@ -829,7 +829,7 @@ def test_text_lettered_by_the_next_slice_is_shown_but_kept_out_of_every_translat
     VisionPageTranslator(PROVIDERS["openai"], "vision-test").translate_page(
         original, clean, [{"id": "top", "text": "", "region": [20, 20, 200, 120]}], api_key="k",
         source_lang="en", target_lang="vi", elsewhere=[[20, 400, 380, 560]])
-    parts = sent[0]["messages"][1]["content"]
+    parts = sent[0]["messages"][-1]["content"]
     prompt = next(part["text"] for part in parts if part["type"] == "text" and "objects" in part["text"])
     assert '"lettered_elsewhere":[[20,400,380,560]]' in prompt and "never fold its words" in prompt
     marked = cv2.imdecode(np.frombuffer(base64.b64decode(parts[-2]["image_url"]["url"].split(",", 1)[1]), np.uint8),

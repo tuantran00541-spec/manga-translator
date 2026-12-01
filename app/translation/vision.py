@@ -1,6 +1,17 @@
 from __future__ import annotations
 
-from app.translation.prompts import vision_user_prompt, text_user_prompt, memory_context, OVERLAPPING_STRIPS, BATCH_OVERLAPPING_STRIPS, split_vision_prompt, append_vision_prompt, compact_vision_prompt
+from app.translation.prompts import (
+    BATCH_OVERLAPPING_STRIPS,
+    OVERLAPPING_STRIPS,
+    append_vision_prompt,
+    compact_vision_prompt,
+    memory_context,
+    split_vision_prompt,
+    text_user_prompt,
+    vision_fewshot_messages,
+    vision_recency_anchor,
+    vision_user_prompt,
+)
 from app.translation.token_budget import BillableResponseError, ContextOverflow, OutputTruncated, context_retrieval_enabled, output_budget
 from app.translation.reading_order import ordered_translation_items
 
@@ -1248,10 +1259,16 @@ class VisionPageTranslator:
         else:
             user_content.append({"type": "text", "text": "RAW SLICE WITH TEXT BOXES"})
             user_content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{marked}"}})
-        user_content.append({"type": "text", "text": suffix})
+        anchor = vision_recency_anchor(system)
+        user_content.append({"type": "text", "text": suffix + anchor})
+        messages = [
+            {"role": "system", "content": system},
+            *vision_fewshot_messages(system),
+            {"role": "user", "content": user_content},
+        ]
         payload = {
             "model": self.model,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_content}],
+            "messages": messages,
             "response_format": {"type": "json_object"},
             "max_tokens": max_tokens,
             "stream": False,
@@ -1335,7 +1352,7 @@ class VisionPageTranslator:
         else:
             inputs.append({"type": "text", "text": "RAW SLICE WITH TEXT BOXES"})
             inputs.append({"type": "image", "data": marked, "mime_type": "image/jpeg"})
-        inputs.append({"type": "text", "text": suffix})
+        inputs.append({"type": "text", "text": suffix + vision_recency_anchor(system)})
         payload = {
             "model": self.model, "store": False,
             "system_instruction": system,

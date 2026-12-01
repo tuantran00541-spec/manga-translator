@@ -59,7 +59,7 @@ def test_batch_translation_attributes_unboxed_boxes_to_their_slice(tmp_path, mon
                 "usage": {}}
 
     def fake_post(url, **kwargs):
-        prompts.append(kwargs["json"]["messages"][1]["content"])
+        prompts.append(kwargs["json"]["messages"][-1]["content"])
         return Response()
 
     monkeypatch.setattr("app.translation.vision.requests.post", fake_post)
