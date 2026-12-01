@@ -68,7 +68,6 @@ Place these files in `models/`:
 | File | Purpose |
 | --- | --- |
 | `kiuyha-tuned-1023.onnx` | Default text detector: Kiuyha/Manga-Bubble-YOLO boxes (in the repository) |
-| `kiuyha-tuned-s-1023.onnx` | Larger YOLO26s text detector option for quality-first runs (in the repository; not default) |
 | `kiuyha-tuned-transient-1024.onnx` | Experimental Kiuyha text detector for transient bubbles (in the repository; select with `MANGA_KIUYHA_MODEL`) |
 | `ctd_seg.onnx` | Letter masks: comic-text-detector, exported fast and mask-only |
 | `lama-manga-dynamic.onnx` | Preferred inpainting backend |
