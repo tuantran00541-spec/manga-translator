@@ -715,6 +715,12 @@ def join_stacked_lines(manifest: dict, page_indices: list[int]) -> int:
             ))
             if merged_sources:
                 top["source_boxes"] = merged_sources
+            ocr_parts = [str(obj.get("ocr_text") or "").strip() for obj in block if str(obj.get("ocr_text") or "").strip()]
+            if ocr_parts:
+                top["ocr_text"] = "\n".join(ocr_parts)
+            auto_ocr_parts = [str(obj.get("auto_ocr_text") or "").strip() for obj in block if str(obj.get("auto_ocr_text") or "").strip()]
+            if auto_ocr_parts:
+                top["auto_ocr_text"] = "\n".join(auto_ocr_parts)
             top.pop("ocr_text_region", None)
             _apply_merged_masks(top, block, letter_items, merged_region)
             bounds = [obj.get("letter_bounds") for obj in block]

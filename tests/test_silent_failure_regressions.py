@@ -274,3 +274,105 @@ def test_ocr_identity_observes_weight_changes_without_restart(tmp_path, monkeypa
     before = engine_identity("ja", tier="small")
     weights.write_bytes(b"replacement weights")
     assert before != engine_identity("ja", tier="small")
+
+
+def test_deepseek_default_chapter_ledger_works_without_env_bound(monkeypatch):
+    from app.translation.request_ledger import RequestLedger
+
+    monkeypatch.delenv("MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON", raising=False)
+    ledger = RequestLedger()
+    ledger.configure_chapter(
+        budget_usd=0.30, tracks_cost=True, cancel_check=lambda: False,
+        provider_id="deepseek", model="deepseek-chat",
+    )
+    assert ledger.can_send()
+
+    class _Resp:
+        status_code = 200
+        headers = {}
+        def json(self):
+            return {"usage": {"prompt_tokens": 1000, "completion_tokens": 200}}
+
+    with ledger.admission("translation", provider_id="deepseek", model="deepseek-chat"):
+        ledger.record(
+            caller="translation", provider_id="deepseek", model="deepseek-chat",
+            attempt=1, elapsed_ms=10, response=_Resp(),
+        )
+    # Authoritative DeepSeek pricing should not permanently lock the full attempt bound.
+    assert ledger.budget_spent() < 0.01
+    assert ledger.can_send()
+
+
+def test_join_stacked_lines_merges_ocr_text_for_editorial_gate():
+    from app.ai_mode.seams import join_stacked_lines
+    from app.editorial_gate import apply_review_disposition, apply_script_review, editorial_preflight
+
+    manifest = {
+        "pages": [{
+            "boxes": [
+                {"id": "b1", "x1": 10, "y1": 10, "x2": 110, "y2": 40, "safe_to_inpaint": True, "ocr_eligible": True},
+                {"id": "b2", "x1": 10, "y1": 44, "x2": 110, "y2": 74, "safe_to_inpaint": True, "ocr_eligible": True},
+            ],
+            "text_objects": [
+                {"id": "t1", "source_boxes": ["b1"], "region": {"x1": 10, "y1": 10, "x2": 110, "y2": 40},
+                 "ocr_text": "FIRST LINE", "translation": ""},
+                {"id": "t2", "source_boxes": ["b2"], "region": {"x1": 10, "y1": 44, "x2": 110, "y2": 74},
+                 "ocr_text": "SECOND LINE", "translation": ""},
+            ],
+        }]
+    }
+    assert join_stacked_lines(manifest, [0]) == 1
+    top = manifest["pages"][0]["text_objects"][0]
+    assert "FIRST LINE" in top["ocr_text"] and "SECOND LINE" in top["ocr_text"]
+    top["translation"] = "Dòng một và dòng hai"
+    preflight = editorial_preflight(manifest)
+    assert "join_content_unaccounted" not in {b["kind"] for b in preflight["blockers"]}
+
+    # Dropped objects and script-reviewed objects must clear translation_language_unreviewed / partial_source_missing.
+    dropped_manifest = {
+        "pages": [{
+            "boxes": [{"id": "b1", "x1": 10, "y1": 10, "x2": 110, "y2": 40, "safe_to_inpaint": True, "ocr_eligible": True}],
+            "text_objects": [{
+                "id": "t1", "source_boxes": ["b1"], "region": {"x1": 10, "y1": 10, "x2": 110, "y2": 40},
+                "ocr_text": "こんにちは", "translation": "こんにちは",
+                "translation_language_issue": True, "partially_missing": True,
+            }],
+        }]
+    }
+    apply_review_disposition(dropped_manifest["pages"][0], "b1", editorial_disposition="noise")
+    dropped_kinds = {b["kind"] for b in editorial_preflight(dropped_manifest)["blockers"]}
+    assert "translation_language_unreviewed" not in dropped_kinds
+    assert "partial_source_missing" not in dropped_kinds
+
+    reviewed_manifest = {
+        "pages": [{
+            "boxes": [{"id": "b1", "x1": 10, "y1": 10, "x2": 110, "y2": 40, "safe_to_inpaint": True, "ocr_eligible": True}],
+            "text_objects": [{
+                "id": "t1", "source_boxes": ["b1"], "region": {"x1": 10, "y1": 10, "x2": 110, "y2": 40},
+                "ocr_text": "こんにちは", "translation": "こんにちは",
+                "translation_language_issue": True, "partially_missing": True,
+            }],
+        }]
+    }
+    apply_script_review(reviewed_manifest["pages"][0], "t1", reviewed=True)
+    reviewed_kinds = {b["kind"] for b in editorial_preflight(reviewed_manifest)["blockers"]}
+    assert "translation_language_unreviewed" not in reviewed_kinds
+    assert "partial_source_missing" not in reviewed_kinds
+
+
+def test_matching_font_px_handles_cascade_spec_without_missing_grapheme_crash():
+    import json
+    from app.config import DEFAULT_FONT
+    from app.render.font_metrics import _CASCADE_PREFIX
+    from app.render.source_size import matching_font_px
+
+    spec = _CASCADE_PREFIX + json.dumps([str(DEFAULT_FONT)])
+    assert matching_font_px(spec, 24) >= 12
+
+
+def test_checkpoint_dir_rejects_parent_traversal():
+    import pytest
+    from scripts.ai_mode_run import _checkpoint_dir
+
+    with pytest.raises(ValueError):
+        _checkpoint_dir("../escape", None)

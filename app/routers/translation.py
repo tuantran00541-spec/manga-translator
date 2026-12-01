@@ -360,6 +360,17 @@ def _duplicate_translation_ids(candidates: list[dict], translated) -> dict[str, 
                 reason = _duplicate_reason(
                     str(translations.get(other["id"]) or ""), other_source, other_rect,
                     str(translations.get(keeper["id"]) or ""), keeper_source, keeper_rect)
+                if reason is None:
+                    roles = getattr(translated, "roles", {}) or {}
+                    other_role = str(roles.get(other["id"]) or "").strip().lower()
+                    keeper_role = str(roles.get(keeper["id"]) or "").strip().lower()
+                    if (
+                        other_role in _SFX_LIKE_ROLES
+                        and keeper_role in _SFX_LIKE_ROLES
+                        and _norm_text(other_source)
+                        and _norm_text(other_source) == _norm_text(keeper_source)
+                    ):
+                        reason = "source"
                 if reason is not None:
                     break
             if reason is not None:
@@ -396,9 +407,18 @@ def _committed_duplicate(page: dict, candidate: dict, value: str, source: str) -
                           if isinstance(region, dict) else None)
         if other_rect is None:
             continue
-        reason = _duplicate_reason(
-            value, source, rect, other_value,
-            str(obj.get("source_read") or obj.get("ocr_text") or ""), other_rect)
+        other_source = str(obj.get("source_read") or obj.get("ocr_text") or "")
+        reason = _duplicate_reason(value, source, rect, other_value, other_source, other_rect)
+        if (
+            reason is None
+            and not candidate.get("balloon_sources")
+            and not obj.get("source_boxes")
+            and _norm_text(value)
+            and _norm_text(value) == _norm_text(other_value)
+            and _norm_text(source)
+            and _norm_text(source) == _norm_text(other_source)
+        ):
+            reason = "source"
         if reason is not None:
             return reason
     return None
@@ -594,7 +614,7 @@ async def translate_page_in_context(
                 ):
                     stale += 1
                     continue
-                value = collapse_repeated_lines(translated.translations[candidate["id"]])
+                value = collapse_repeated_lines(translated.translations.get(candidate["id"], ""))
                 if isinstance(value, str):
                     value = value.strip()
                 role = getattr(translated, "roles", {}).get(candidate["id"])
@@ -613,7 +633,7 @@ async def translate_page_in_context(
                     if candidate["id"] not in getattr(translated, "missing_ids", ()):
                         blank_ids.append(candidate["id"])
                         obj["translation_attempted"] = True
-                        if role != "sfx":
+                        if role != "sfx" and duplicate_reason is None:
                             story_blank_ids.append(candidate["id"])
                         manual = {str(box.get("id")) for box in page.get("boxes") or []
                                   if isinstance(box, dict) and box.get("manual")}
@@ -984,7 +1004,7 @@ async def translate_pages_batch_in_context(
                             if candidate["id"] not in getattr(translated, "missing_ids", ()):
                                 blank_ids.append(candidate["id"])
                                 obj["translation_attempted"] = True
-                                if role != "sfx":
+                                if role != "sfx" and duplicate_reason is None:
                                     story_blank_ids.append(candidate["id"])
                                 manual = {str(box.get("id")) for box in page.get("boxes") or []
                                           if isinstance(box, dict) and box.get("manual")}

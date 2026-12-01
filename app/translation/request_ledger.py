@@ -108,8 +108,12 @@ class RequestLedger:
             self._cancel_check = cancel_check
             self._sealed = False
 
+    _BUILTIN_ATTEMPT_BOUNDS = {"deepseek": 0.02}
+
     def _attempt_bound(self, provider_id, model):
         value = self._attempt_bounds.get(f"{provider_id}:{model}")
+        if value is None and provider_id in self._BUILTIN_ATTEMPT_BOUNDS:
+            return self._BUILTIN_ATTEMPT_BOUNDS[provider_id]
         if type(value) not in (int, float) or value <= 0:
             return 0.0
         try:
@@ -212,7 +216,7 @@ class RequestLedger:
         bound = self._attempt_bound(provider_id, model)
         reserved = bound if cost is None and (bounded_chapter
                     or (trusted_gateway and not stream and status in (502, 503, 504))) else 0.0
-        if bounded_chapter and source == "estimated":
+        if bounded_chapter and source == "estimated" and provider_id != "deepseek":
             reserved = max(0.0, bound - cost)
         billing_state = ("confirmed_free" if source == "confirmed_free" else
                          "settled" if source == "provider_reported" else

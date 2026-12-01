@@ -81,7 +81,8 @@ class CascadeFont(ImageFont.FreeTypeFont):
             px,py = round(x),round(y)
             a,b,c,d = face.getbbox(run,mode=mode,direction=direction,features=features,
                                    language=language,stroke_width=stroke_width,anchor="ls")
-            boxes.append((px+a,py+b,px+c,py+d))
+            if a != c or b != d or run.strip():
+                boxes.append((px+a,py+b,px+c,py+d))
             runs.append((face,run,px,py))
             x += face.getlength(run,mode=mode,direction=direction,features=features,language=language)
         if not boxes:

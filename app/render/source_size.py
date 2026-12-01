@@ -131,12 +131,27 @@ def source_ink_hex(raw: np.ndarray, rect) -> str | None:
 
 @lru_cache(maxsize=32)
 def _metrics(font_path: str) -> tuple[float, float, float]:
-    from app.render.font_metrics import _calc_line_height, get_font_object
+    import json
+    from app.config import DEFAULT_FONT
+    from app.render.font_metrics import _CASCADE_PREFIX, _calc_line_height, get_font_object
 
-    font = get_font_object(font_path, 100)
+    path_str = str(font_path)
+    if path_str.startswith(_CASCADE_PREFIX):
+        try:
+            paths = json.loads(path_str[len(_CASCADE_PREFIX):])
+            if isinstance(paths, list) and paths:
+                path_str = str(paths[0])
+        except (ValueError, TypeError):
+            path_str = str(DEFAULT_FONT)
+    font = get_font_object(path_str, 100)
     draw = ImageDraw.Draw(Image.new("RGB", (8, 8)))
-    top, bottom = draw.textbbox((0, 0), "H", font=font)[1::2]
-    width = draw.textbbox((0, 0), _SAMPLE, font=font)[2] / len(_SAMPLE)
+    try:
+        top, bottom = draw.textbbox((0, 0), "H", font=font)[1::2]
+        width = draw.textbbox((0, 0), _SAMPLE, font=font)[2] / len(_SAMPLE)
+    except ValueError:
+        font = get_font_object(str(DEFAULT_FONT), 100)
+        top, bottom = draw.textbbox((0, 0), "H", font=font)[1::2]
+        width = draw.textbbox((0, 0), _SAMPLE, font=font)[2] / len(_SAMPLE)
     return (bottom - top) / 100, width / 100, _calc_line_height(draw, font, stroke_w=RENDER_AUTO_STROKE_WIDTH) / 100
 
 

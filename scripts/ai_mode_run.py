@@ -5,6 +5,7 @@ import os
 import re
 from pathlib import Path
 import sys
+import tempfile
 import time
 import urllib.request
 import uuid
@@ -44,47 +45,83 @@ def _upload_zip(path: str) -> str:
     return chapter_id
 
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_PROCESSED_ROOT = REPO_ROOT / "data" / "processed"
+
+
+def _safe_checkpoint_dir(raw_dir: str | Path) -> Path:
+    """Resolve and validate a checkpoint directory path within allowed roots."""
+    text = str(raw_dir)
+    if "\x00" in text:
+        raise ValueError("Invalid checkpoint directory")
+    candidate = Path(text)
+    if ".." in candidate.parts:
+        raise ValueError("Checkpoint directory must not contain '..' segments")
+    resolved = candidate.resolve()
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    if not (resolved.is_relative_to(REPO_ROOT) or resolved.is_relative_to(temp_root)):
+        raise ValueError("Checkpoint directory must stay within repository or temp directory")
+    if resolved == resolved.parent:
+        raise ValueError("Checkpoint directory cannot be filesystem root")
+    return resolved
+
+
 def _checkpoint_dir(explicit, chapter_zip):
     if explicit:
-        return Path(explicit)
+        return _safe_checkpoint_dir(explicit)
     # Existing benchmark harness writes its ZIP under benchmark/<run>/input/.
     # Keep ordinary CLI uses opt-in, with no surprise output files elsewhere.
     if chapter_zip:
         path = Path(chapter_zip).resolve()
-        root = Path(__file__).resolve().parents[1] / "benchmark"
+        root = (REPO_ROOT / "benchmark").resolve()
         if path.parent.name == "input" and path.is_relative_to(root):
-            return path.parent.parent
+            return path.parent.parent.resolve()
     return None
 
 
-def _write_checkpoint(directory, job, *, processed_root=Path("data/processed")):
+def _write_checkpoint(directory, job, *, processed_root=DEFAULT_PROCESSED_ROOT):
     """Atomic best-effort observation, not a resumable transaction."""
     if directory is None:
         return
-    directory.mkdir(parents=True, exist_ok=True)
+    base_dir = _safe_checkpoint_dir(directory)
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    if not (base_dir.is_relative_to(REPO_ROOT) or base_dir.is_relative_to(temp_root)):
+        raise ValueError("Checkpoint directory must stay within repository or temp directory")
+    os.makedirs(str(base_dir), exist_ok=True)
     chapter = job.get("chapter_id")
     manifest = None
     manifest_status = "not_available"
     if isinstance(chapter, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", chapter):
-        try:
-            manifest = json.loads((processed_root / chapter / "manifest.json").read_text(encoding="utf-8"))
-            manifest_status = "captured"
-        except (OSError, ValueError):
-            manifest_status = "unavailable"
+        proc_root = Path(processed_root).resolve()
+        manifest_path = (proc_root / chapter / "manifest.json").resolve()
+        if manifest_path.is_relative_to(proc_root):
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                manifest_status = "captured"
+            except (OSError, ValueError):
+                manifest_status = "unavailable"
     checkpoint = {"schema_version": 1, "captured_at": time.time(),
                   "partial": job.get("status") not in ("completed", "completed_with_blockers"),
                   "job_snapshot": job, "manifest": manifest, "manifest_status": manifest_status}
     # One atomic replacement so cancellation cannot truncate the last good file.
     # Job and manifest are observed sequentially, not a shared transaction.
-    temp = directory / (".checkpoint-" + uuid.uuid4().hex + ".tmp")
+    temp_name = ".checkpoint-" + uuid.uuid4().hex + ".tmp"
+    temp_path = (base_dir / temp_name).resolve()
+    target_path = (base_dir / "checkpoint.json").resolve()
+    if temp_path.parent != base_dir or target_path.parent != base_dir:
+        raise ValueError("Checkpoint path escaped target directory")
     try:
-        with temp.open("w", encoding="utf-8") as handle:
+        with open(str(temp_path), "w", encoding="utf-8") as handle:
             json.dump(checkpoint, handle, ensure_ascii=False, separators=(",", ":"))
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp, directory / "checkpoint.json")
+        os.replace(str(temp_path), str(target_path))
     finally:
-        temp.unlink(missing_ok=True)
+        if temp_path.parent == base_dir and temp_path.exists():
+            try:
+                os.unlink(str(temp_path))
+            except OSError:
+                pass
 
 
 def _save_checkpoint(directory, job):

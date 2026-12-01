@@ -2024,16 +2024,15 @@ class KiuyhaTextDetector:
                     continue
             (x1, y1, x2, y2), mask, letters = letter_mask(image, core, with_letters=True)
             if not mask.size:
-                defer_box(core, score, "empty_segmentation")
+                if not is_medium_aux and score >= MASKLESS_MIN_SCORE:
+                    defer_box(core, score, "empty_segmentation")
                 continue
             coverage = np.count_nonzero(mask) / mask.size
             dense = fills_rectangle(mask)
             if coverage >= MASKLESS_MIN_COVERAGE and not dense:
                 if is_medium_aux and score < NATIVE_AUX_STRICT_CONF and not _has_strong_aux_letter_evidence(letters, mask.size):
-                    defer_box(core, score, "weak_aux_glyph_evidence")
                     continue
                 if not _passes_glyph_plausibility(image.shape[:2], (x1, y1, x2, y2), mask, letters, score, is_aux=is_medium_aux):
-                    defer_box(core, score, "glyph_plausibility")
                     continue
                 add_segmented((x1, y1, x2, y2), score, mask, letters, core)
                 continue
@@ -2046,11 +2045,8 @@ class KiuyhaTextDetector:
                     rect, enhanced_mask, enhanced_letters = enhanced
                     if _passes_glyph_plausibility(image.shape[:2], rect, enhanced_mask, enhanced_letters, score, is_aux=is_medium_aux):
                         add_segmented(rect, score, enhanced_mask, enhanced_letters, core)
-                    else:
-                        defer_box(core, score, "enhanced_glyph_plausibility")
                     continue
             if is_medium_aux or score < MASKLESS_MIN_SCORE:
-                defer_box(core, score, "weak_mask_evidence")
                 continue
 
             crop = image[y1:y2, x1:x2]
@@ -2065,12 +2061,13 @@ class KiuyhaTextDetector:
 
             rect = (x1, y1, x2, y2)
             small = mask.size <= MASKLESS_SMALL_BOX_AREA
-            if not small and not (
-                _dark_pieces(image, rect) >= MASKLESS_MIN_PIECES
-                or _bright_pieces(image, rect) >= MASKLESS_MIN_PIECES
-            ):
-                defer_box(core, score, "insufficient_glyph_components")
-                continue
+            if not small:
+                dark = _dark_pieces(image, rect)
+                bright = _bright_pieces(image, rect)
+                if dark < MASKLESS_MIN_PIECES and bright < MASKLESS_MIN_PIECES:
+                    if dark == 0 and bright == 0:
+                        defer_box(core, score, "insufficient_glyph_components")
+                    continue
             artwork = None if small else chromatic_stroke_mask(crop)
             if artwork is not None:
                 artwork_mask, letters = artwork
@@ -2086,23 +2083,27 @@ class KiuyhaTextDetector:
             for piece in _split_blocks(box, image=image)
             for part in _split_sideways(piece, image=image)
         ]
-        if paper_boxes:
-            def _paper_overlap_share(a: BubbleBox, b: BubbleBox) -> float:
-                ix1, iy1 = max(a.x1, b.x1), max(a.y1, b.y1)
-                ix2, iy2 = min(a.x2, b.x2), min(a.y2, b.y2)
-                if ix2 <= ix1 or iy2 <= iy1:
-                    return 0.0
-                inter = (ix2 - ix1) * (iy2 - iy1)
-                min_area = min(max(1, (a.x2 - a.x1) * (a.y2 - a.y1)), max(1, (b.x2 - b.x1) * (b.y2 - b.y1)))
-                return inter / min_area
+        def _box_overlap_share(a: BubbleBox, b: BubbleBox) -> float:
+            ix1, iy1 = max(a.x1, b.x1), max(a.y1, b.y1)
+            ix2, iy2 = min(a.x2, b.x2), min(a.y2, b.y2)
+            if ix2 <= ix1 or iy2 <= iy1:
+                return 0.0
+            inter = (ix2 - ix1) * (iy2 - iy1)
+            min_area = min(max(1, (a.x2 - a.x1) * (a.y2 - a.y1)), max(1, (b.x2 - b.x1) * (b.y2 - b.y1)))
+            return inter / min_area
 
+        if paper_boxes:
             for pb in apply_final_nms(paper_boxes):
-                if any(_paper_overlap_share(pb, kb) >= 0.5 for kb in kept):
+                if any(_box_overlap_share(pb, kb) >= 0.5 for kb in kept):
                     continue
                 kept.append(pb)
         final = kept + self._rescue_boxes(image, kept)
         _attach_bubble_masks(image, final)
-        return final + apply_final_nms(proposals)
+        filtered_proposals = [
+            prop for prop in apply_final_nms(proposals)
+            if not any(_box_overlap_share(prop, fb) >= 0.5 for fb in final)
+        ]
+        return final + filtered_proposals
 
     def leftover_boxes(self, clean: np.ndarray, targets) -> list[BubbleBox]:
         boxes = []

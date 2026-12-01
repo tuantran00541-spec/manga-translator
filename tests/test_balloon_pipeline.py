@@ -140,6 +140,10 @@ def test_verified_group_keeps_full_geometry_and_ocr_when_one_fragment_updates():
     assert obj["source_boxes"] == ["box_a", "box_b"]
     boxes[1]["removed"] = True
     ensure_page_text_objects(page)
+    assert obj["partially_missing"] == ["box_b"]
+    assert not obj.get("source_missing")
+    boxes[0]["removed"] = True
+    ensure_page_text_objects(page)
     assert obj["source_missing"]
 
 

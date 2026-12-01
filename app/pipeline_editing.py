@@ -456,15 +456,16 @@ class PipelineEditingMixin(PipelineMasksMixin):
                     match = next((old for old in boxes_snapshot if not old.get("removed")
                                   and old.get("deferred_reason") and overlap_share(box, old) >= .8
                                   and all(abs(int(box[k])-int(old[k])) <= 12 for k in ("x1","y1","x2","y2"))), None)
-                    if match is not None and box.get("safe_to_inpaint"):
-                        box["id"] = match["id"]
-                        promoted[str(match["id"])] = copy.deepcopy(box)
-                        match.update(box)
+                    if match is not None:
+                        if box.get("safe_to_inpaint"):
+                            box["id"] = match["id"]
+                            promoted[str(match["id"])] = copy.deepcopy(box)
+                            match.update(box)
                         new_boxes.remove(box)
             if skip_covered:
                 active = [b for b in boxes_snapshot if not b.get("removed") and not b.get("deferred_reason")
                           and b.get("ocr_eligible") is not False]
-                new_boxes = [b for b in new_boxes if not any(_coverage_of(b, other) >= .8 for other in active)]
+                new_boxes = [b for b in new_boxes if not any(overlap_share(b, other) >= .8 for other in active)]
             preserve_regions = old_preserve + added_preserve
             boxes_snapshot.extend(copy.deepcopy(new_boxes))
 

@@ -655,14 +655,22 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         return tuple(box for box in boxes if top <= (box[1] + box[3]) / 2 < bottom)
 
     def _page_boxes(self, page_index: int, *, for_repaint: bool = False) -> list[tuple[int, int, int, int]]:
-        from app.region_policy import geometry_in_preserve_regions
+        from app.region_policy import geometry_in_preserve_regions, page_preserve_regions
         page = self._manifest()["pages"][page_index]
         boxes = page.get("boxes") or []
+        preserve_check_page = page
+        if for_repaint and self._scan_logos.get(page_index):
+            scan_logos = {tuple(int(v) for v in rect) for rect in self._scan_logos[page_index]}
+            non_logo = [
+                r for r in page_preserve_regions(page)
+                if (int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"])) not in scan_logos
+            ]
+            preserve_check_page = {"preserve_regions": non_logo}
         return [(int(b["x1"]), int(b["y1"]), int(b["x2"]), int(b["y2"])) for b in boxes
                 if isinstance(b, dict) and not b.get("removed")
                 and not (for_repaint and self.chapter_first and not b.get("safe_to_inpaint"))
                 and not (for_repaint and (b.get("deferred_reason") or b.get("safe_to_inpaint") is False
-                     or b.get("overlap_context_only") or geometry_in_preserve_regions(page, b)))
+                     or b.get("overlap_context_only") or geometry_in_preserve_regions(preserve_check_page, b)))
                 and all(k in b for k in ("x1", "y1", "x2", "y2"))]
 
     def _start_review(self, total: int) -> None:

@@ -247,11 +247,19 @@ class AIModeSeamsMixin:
                 fresh.append(box)
         if not fresh:
             return
+        import inspect
+
         before = {str(obj.get("id")) for obj in page.get("text_objects") or [] if isinstance(obj, dict)}
+        fix_kwargs: dict = {"boxes": fresh, "skip_covered": True}
+        try:
+            if "ai_recovery" in inspect.signature(pipeline.apply_review_fixes).parameters:
+                fix_kwargs["ai_recovery"] = True
+        except (TypeError, ValueError):
+            pass
         try:
             await asyncio.to_thread(
                 pipeline.apply_review_fixes, self.job.chapter_id, page_index,
-                boxes=fresh, skip_covered=True, ai_recovery=True,
+                **fix_kwargs,
             )
         except (HTTPException, RuntimeError, ValueError, OSError) as exc:
             _j("_append")(
@@ -264,12 +272,13 @@ class AIModeSeamsMixin:
             str(obj.get("id")) for obj in self._manifest()["pages"][page_index].get("text_objects") or []
             if isinstance(obj, dict)
         }
-        if now - before:
-            self.report["missed_added"] += len(now - before)
+        added_ids = now - before
+        if added_ids:
+            self.report["missed_added"] += len(added_ids)
             _j("_append")(self.report["unboxed_pages"], page_index + 1)
         # Existing deferred IDs may have been promoted without creating a new ID.
         if now and retry:
-            await self._retry_untranslated(page_index, source_lang, None)
+            await self._retry_untranslated(page_index, source_lang, added_ids or None)
 
     async def _create_seam_mirrors(self) -> list[tuple[int, str]]:
         from app.ai_mode.seams import create_seam_mirrors

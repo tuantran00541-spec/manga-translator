@@ -417,8 +417,12 @@ def _join_accounted_for(objects: list[dict], obj: dict, page: dict) -> str | Non
     if refs and not refs.issubset(source_box_ids(target)):
         return "join target does not carry the joined object's source boxes"
     source = " ".join(_norm(obj.get("ocr_text") or obj.get("source_read")).split())
-    target_source = " ".join(_norm(target.get("ocr_text") or target.get("source_read")).split())
-    if source and (not target_source or source not in target_source):
+    target_sources = [
+        " ".join(_norm(val).split())
+        for val in (target.get("ocr_text"), target.get("source_read"))
+        if _norm(val)
+    ]
+    if source and (not target_sources or not any(source in ts for ts in target_sources)):
         return "join target does not carry the joined source text"
     own_rect, target_rect = _rect_or_none(obj.get("region")), _rect_or_none(target.get("region"))
     if own_rect is not None and (target_rect is None or not _rect_covers(own_rect, target_rect, 0.9)):
@@ -705,6 +709,9 @@ def editorial_preflight(
             if oid and oid in checked_objects:
                 continue
             # A non-empty string is not proof that the requested language was produced.
+            disposition = _reviewed_disposition({}, [obj])
+            if disposition in EDITORIAL_DROP_DISPOSITIONS:
+                continue
             if obj.get("translation_language_issue") and not script_review_is_current(obj):
                 from app.translation.vision import _filter_foreign_lines
                 value = str(obj.get("translation") or "").strip()
@@ -713,7 +720,7 @@ def editorial_preflight(
                     _append_blocker(blockers, blocker_keys,
                                     _blocker("translation_language_unreviewed", page_index, obj=obj,
                                              reason="translation failed target-language validation"))
-            if obj.get("partially_missing"):
+            if obj.get("partially_missing") and not script_review_is_current(obj):
                 _append_blocker(blockers, blocker_keys, _blocker("partial_source_missing", page_index, obj=obj,
                                 reason="one or more source fragments are missing; verify the complete utterance"))
             if not _object_is_story_like(obj, candidate_ids):
@@ -737,9 +744,6 @@ def editorial_preflight(
 
             source_text = str(obj.get("ocr_text") or "").strip()
             translation = str(obj.get("translation") or "").strip()
-            disposition = _reviewed_disposition({}, [obj])
-            if disposition in EDITORIAL_DROP_DISPOSITIONS:
-                continue
             if "source_read_conflict" in obj and not script_review_is_current(obj):
                 _append_blocker(blockers, blocker_keys, _blocker(
                     "source_read_conflict", page_index, obj=obj,

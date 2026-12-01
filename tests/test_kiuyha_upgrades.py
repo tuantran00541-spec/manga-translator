@@ -107,8 +107,11 @@ def test_packed_rotated_aux_catches_vertical_sign_even_when_upright_text_exists(
     cv2.putText(sign, "SIGN", (40, 90), cv2.FONT_HERSHEY_DUPLEX, 2.2, (10, 10, 10), 6)
     img[700:1060, 620:740] = cv2.rotate(sign, cv2.ROTATE_90_COUNTERCLOCKWISE)
 
-    # Primary returns only the upright box
-    primary = _MockFixedSession([1, 3, 1280, 1280], lambda _c, _b: [(60, 130, 320, 230, 0.90)])
+    # Primary returns only the upright box (on native tile call 2; call 1 is the scaled overview)
+    primary = _MockFixedSession(
+        [1, 3, 1280, 1280],
+        lambda c, _b: [(60, 130, 320, 230, 0.90)] if c == 2 else [],
+    )
     # Aux returns the rotated sign on the packed rotated canvas
     rot_scale = min(1.0, 1280 / 1200, ((1280 - kd.COLUMN_GAP) // 2) / 800)
     ox = (1280 - int(round(1200 * rot_scale))) // 2

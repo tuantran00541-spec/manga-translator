@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import io
 import json
 import unicodedata
 from pathlib import Path
@@ -43,7 +44,8 @@ def _cached_font_object(font_path_str: str, size: int, revision: tuple) -> Image
         paths = tuple(json.loads(font_path_str[len(_CASCADE_PREFIX):]))
         return CascadeFont(paths, size, get_font_object, _covers_grapheme)
     try:
-        return ImageFont.truetype(font_path_str, size)
+        data = Path(font_path_str).read_bytes()
+        return ImageFont.truetype(io.BytesIO(data), size)
     except OSError as e:
         raise OSError(f"Cannot load font '{font_path_str}' size={size}: {e}") from e
 

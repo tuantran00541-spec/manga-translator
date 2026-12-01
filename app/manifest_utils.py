@@ -27,7 +27,7 @@ from app.parameters import (
     PAGE_LOCK_TIMEOUT_SECONDS,
     STALE_TEMP_MAX_AGE_SECONDS,
 )
-from app.security import validate_chapter_id
+from app.security import validate_chapter_id, validate_managed_path
 
 MANIFEST_SCHEMA_VERSION = 4
 
@@ -727,8 +727,9 @@ def load_manifest_raw(chapter_id: str) -> dict:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     normalize_manifest_schema(manifest)
     if not manifest.get("chapter_coverage_recorded"):
-        report_path = OUTPUT_DIR / chapter_id / "ai_mode_report.json"
         try:
+            report_dir = (OUTPUT_DIR / chapter_id).resolve()
+            report_path = validate_managed_path(report_dir / "ai_mode_report.json", report_dir)
             report = json.loads(report_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             report = None
