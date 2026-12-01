@@ -1145,6 +1145,40 @@ def _enhanced_letter_mask(
     return None
 
 
+def _clamp_to_core(box: BubbleBox, core: tuple[int, int, int, int]) -> BubbleBox:
+    from dataclasses import replace
+
+    x1, y1 = max(box.x1, core[0]), max(box.y1, core[1])
+    x2, y2 = min(box.x2, core[2]), min(box.y2, core[3])
+    if x2 <= x1 or y2 <= y1:
+        return box
+    if (x1, y1, x2, y2) == (box.x1, box.y1, box.x2, box.y2):
+        return box
+    ox1, oy1 = x1 - box.x1, y1 - box.y1
+    ox2, oy2 = x2 - box.x1, y2 - box.y1
+    h, w = box.y2 - box.y1, box.x2 - box.x1
+    sliced_mask = (
+        np.ascontiguousarray(box.mask[oy1:oy2, ox1:ox2])
+        if box.mask is not None and box.mask.shape == (h, w)
+        else box.mask
+    )
+    sliced_letters = (
+        np.ascontiguousarray(np.asarray(box.letters)[oy1:oy2, ox1:ox2])
+        if box.letters is not None and np.asarray(box.letters).shape == (h, w)
+        else box.letters
+    )
+    return replace(
+        box,
+        x1=x1,
+        y1=y1,
+        x2=x2,
+        y2=y2,
+        mask=sliced_mask,
+        letters=sliced_letters,
+        core=_clip_core(box.core, (x1, y1, x2, y2)),
+    )
+
+
 def _tighten_box(box: BubbleBox, *, pad: int = TIGHT_BOX_PAD) -> BubbleBox:
     """Trim empty zero-padding around a box tightly to its non-zero mask/letters pixels."""
     from dataclasses import replace
@@ -1966,6 +2000,8 @@ class KiuyhaTextDetector:
 
         def add_box(box: BubbleBox) -> None:
             tight = _tighten_box(box)
+            if tight.mask_source == "text_segmenter" and box.core is not None:
+                tight = _clamp_to_core(tight, box.core)
             if tight.mask_source == PAPER_INK_MASK:
                 paper_boxes.append(tight)
             else:
