@@ -6,11 +6,20 @@ unconditional second translation. Keep established mask/manifest authority.
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 
 from fastapi import HTTPException
 
 from app.translation.request_ledger import CHAPTER_REQUEST_LIMIT, request_lane
+
+MAX_CHAPTER_REQUEST_LIMIT = 240
+
+
+def chapter_request_limit(slice_count: int, planned_batches: int) -> int:
+    """Scale shared chapter request cap for long chapters with 90 as the floor."""
+    scaled = int(planned_batches) + max(45, int(math.ceil(max(0, int(slice_count)) * 0.85)))
+    return min(MAX_CHAPTER_REQUEST_LIMIT, max(CHAPTER_REQUEST_LIMIT, scaled))
 
 
 def plan_batches(items, *, max_pages=3, max_boxes=16):
@@ -36,12 +45,24 @@ def covers_region(rect, region):
     return max(0, min(x2,c)-max(x1,a))*max(0,min(y2,d)-max(y1,b)) >= .8*max(1,(x2-x1)*(y2-y1))
 
 
+def _is_speculative_proposal(obj: dict) -> bool:
+    return (
+        str(obj.get("source_role") or "").strip().lower() == "text_proposal"
+        or (bool(obj.get("needs_review")) and obj.get("safe_to_inpaint") is False)
+    )
+
+
 def recovery_targets(objects, attempts, *, max_attempts=3, max_objects=16):
-    """Prefer IDs with fewer prior attempts; preserve reading order on ties."""
-    eligible = [(rank, str(obj["id"])) for rank, obj in enumerate(objects)
-                if attempts.get(str(obj["id"]), 0) < max_attempts]
-    eligible.sort(key=lambda item: (attempts.get(item[1], 0), item[0]))
-    return [oid for _, oid in eligible[:max_objects]]
+    """Prefer real story objects and fewer prior attempts; preserve reading order on ties."""
+    eligible = []
+    for rank, obj in enumerate(objects):
+        oid = str(obj["id"])
+        speculative = _is_speculative_proposal(obj)
+        limit = min(max_attempts, 1) if speculative else max_attempts
+        if attempts.get(oid, 0) < limit:
+            eligible.append((attempts.get(oid, 0), 1 if speculative else 0, rank, oid))
+    eligible.sort(key=lambda item: (item[0], item[1], item[2]))
+    return [item[3] for item in eligible[:max_objects]]
 
 
 class ChapterFlowMixin:
@@ -115,15 +136,17 @@ class ChapterFlowMixin:
                           if isinstance(o, dict) and not o.get("source_missing") and not o.get("joined_into")))
                   for i in indices]
         batches = plan_batches(counts, max_pages=max(1, min(3, int(self.settings.images_per_request or 2))))
+        request_limit = chapter_request_limit(len(indices), len(batches))
         ledger = self.job.request_ledger
         ledger.configure_chapter(budget_usd=self.settings.budget_usd, tracks_cost=self.provider.tracks_cost,
                                  cancel_check=lambda: self.job.cancel_requested, provider_id=self.provider.id,
-                                 model=self.settings.model)
+                                 model=self.settings.model, total_requests=request_limit)
         self.report["chapter_plan"] = {"batches": len(batches), "planned_batches": batches,
-                                       "request_limit": CHAPTER_REQUEST_LIMIT, "request_policy": "shared_waterfall",
+                                       "request_limit": request_limit, "request_policy": "shared_waterfall",
                                        "slices": len(indices)}
         unchecked = set(indices)
         missed = {}
+        intentional_blank: dict[int, set[str]] = {}
         done = 0
         phase_key = None
         phase_started = 0.0
@@ -180,6 +203,12 @@ class ChapterFlowMixin:
             self.report["translated"] += int(run.get("translated") or 0)
             self.report["unreadable"] += max(0, int(run.get("unreadable") or 0) - len(run.get("blank_ids") or []))
             self.report["review_flags"] += int(run.get("review") or 0)
+            if not run.get("stale"):
+                blanks = {str(oid) for oid in (run.get("blank_ids") or []) if oid}
+                story_blanks = {str(oid) for oid in (run.get("story_blank_ids") or []) if oid}
+                settled_blanks = blanks - story_blanks
+                if settled_blanks:
+                    intentional_blank.setdefault(index, set()).update(settled_blanks)
             if full_coverage and run.get("coverage_complete") and not run.get("stale"):
                 unchecked.discard(index)
             if run.get("unboxed") and not run.get("stale"):
@@ -266,7 +295,10 @@ class ChapterFlowMixin:
                 targets = {}
                 for plan_done, index in enumerate(indices, 1):
                     counts = attempted.setdefault(index, {})
-                    selected = recovery_targets(self._untranslated(index, None, set()), counts)
+                    selected = recovery_targets(
+                        self._untranslated(index, None, intentional_blank.get(index, set())),
+                        counts,
+                    )
                     if selected:
                         targets[index] = selected
                     phase("recovery_plan", plan_done, len(indices), sweep=sweep)
@@ -310,9 +342,14 @@ class ChapterFlowMixin:
         phase("restore_raw", 0, len(indices))
         for restore_done, index in enumerate(indices, 1):
             self._check_cancel()
-            if self._untranslated(index, None, set()):
+            remaining_untranslated = self._untranslated(index, None, intentional_blank.get(index, set()))
+            if remaining_untranslated:
                 unresolved.add(index)
-                await self._retry_untranslated(index, source, None, allow_requests=False)
+                only_ids = (
+                    {str(o["id"]) for o in remaining_untranslated if isinstance(o, dict) and o.get("id")}
+                    if intentional_blank.get(index) else None
+                )
+                await self._retry_untranslated(index, source, only_ids, allow_requests=False)
             phase("restore_raw", restore_done, len(indices))
         phase("sync_seams")
         await self._sync_seams()

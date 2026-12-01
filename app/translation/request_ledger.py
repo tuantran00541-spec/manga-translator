@@ -16,7 +16,11 @@ import re
 
 from app.translation.provider_faults import fault_metadata, retry_after_seconds
 
-from app.translation.cost import reported_response_cost_usd, response_cost_usd
+from app.translation.cost import (
+    has_authoritative_token_pricing,
+    reported_response_cost_usd,
+    response_cost_usd,
+)
 
 
 active_ledger: ContextVar[RequestLedger | None] = ContextVar("translation_request_ledger", default=None)
@@ -98,22 +102,54 @@ class RequestLedger:
         with self._lock:
             self._closed = True
 
-    def configure_chapter(self, *, budget_usd, tracks_cost, cancel_check, provider_id="", model=""):
+    def configure_chapter(
+        self,
+        *,
+        budget_usd,
+        tracks_cost,
+        cancel_check,
+        provider_id="",
+        model="",
+        total_requests: int | None = None,
+    ):
         with self._lock:
             if self._closed or self._records or self._limits is not None:
                 raise RuntimeError("Chapter request plan must be configured before sending")
-            self._limits = {"budget_usd": float(budget_usd), "total": CHAPTER_REQUEST_LIMIT,
+            total = CHAPTER_REQUEST_LIMIT if total_requests is None else max(1, int(total_requests))
+            self._limits = {"budget_usd": float(budget_usd), "total": total,
                             "tracks_cost": bool(tracks_cost)}
             self._planned_target = (provider_id, model)
             self._cancel_check = cancel_check
             self._sealed = False
 
-    _BUILTIN_ATTEMPT_BOUNDS = {"deepseek": 0.02}
+    # Provider-agnostic conservative per-attempt bounds by model family so
+    # any gateway (MiniRouter, OpenRouter, DeepSeek, DashScope, custom OpenAI)
+    # gets fail-safe admission and transient-503 reservation without hardcoding
+    # one gateway or exact snapshot date. Unknown/synthetic models still return 0.
+    _MODEL_FAMILY_ATTEMPT_BOUNDS = (
+        (re.compile(r"(?:^|/)qwen-?3(?:\.\d+)?-?flash\b", re.I), 0.01),
+        (re.compile(r"(?:^|/)gemini-(?:2\.5|3(?:\.\d+)?)-flash\b", re.I), 0.02),
+        (re.compile(r"(?:^|/)gemma-4\b", re.I), 0.02),
+        (re.compile(r"(?:^|/)gpt-(?:4o|5)-mini\b", re.I), 0.03),
+        (re.compile(r"(?:^|/)deepseek-(?:v4|chat|reasoner|r1)", re.I), 0.05),
+        (re.compile(r"(?:^|/)gpt-[56](?:\b|[-.])", re.I), 0.05),
+    )
 
     def _attempt_bound(self, provider_id, model):
-        value = self._attempt_bounds.get(f"{provider_id}:{model}")
-        if value is None and provider_id in self._BUILTIN_ATTEMPT_BOUNDS:
-            return self._BUILTIN_ATTEMPT_BOUNDS[provider_id]
+        key = f"{provider_id}:{model}"
+        value = self._attempt_bounds.get(key)
+        if value is None:
+            value = self._attempt_bounds.get(str(model))
+        if value is None:
+            value = self._attempt_bounds.get(f"{provider_id}:*")
+        if value is None and has_authoritative_token_pricing(provider_id):
+            return 0.02
+        if value is None:
+            model_name = str(model or "").strip()
+            for pattern, family_bound in self._MODEL_FAMILY_ATTEMPT_BOUNDS:
+                if pattern.search(model_name):
+                    return family_bound
+            return 0.0
         if type(value) not in (int, float) or value <= 0:
             return 0.0
         try:
@@ -216,15 +252,19 @@ class RequestLedger:
         bound = self._attempt_bound(provider_id, model)
         reserved = bound if cost is None and (bounded_chapter
                     or (trusted_gateway and not stream and status in (502, 503, 504))) else 0.0
-        if bounded_chapter and source == "estimated" and provider_id != "deepseek":
+        if bounded_chapter and source == "estimated" and not has_authoritative_token_pricing(provider_id):
             reserved = max(0.0, bound - cost)
         billing_state = ("confirmed_free" if source == "confirmed_free" else
                          "settled" if source == "provider_reported" else
                          "estimated" if cost is not None else
                          "pending_settlement" if reserved else "unbounded_unknown")
-        gateway_id = (headers or {}).get("x-minirouter-request-id") if trusted_gateway else None
-        if not isinstance(gateway_id, str) or not re.fullmatch(r"req_[A-Za-z0-9_-]{6,100}", gateway_id):
-            gateway_id = None
+        gateway_id = None
+        if trusted_gateway and headers:
+            for hdr in ("x-minirouter-request-id", "x-openrouter-request-id", "x-request-id"):
+                cand = headers.get(hdr)
+                if isinstance(cand, str) and re.fullmatch(r"[A-Za-z0-9_-]{6,100}", cand):
+                    gateway_id = cand
+                    break
         choices = body.get("choices")
         choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
         reason = choice.get("finish_reason")
@@ -284,6 +324,7 @@ class RequestLedger:
                 stage["known_cost_usd"] += row["cost_usd"]
             _add_usage(stage["usage"], row["usage"])
         unknown = sum(row["cost_usd"] is None for row in rows)
+        total_limit = limits["total"] if limits else CHAPTER_REQUEST_LIMIT
         return {"requests": len(rows), "unknown_cost_requests": unknown,
                 "known_cost_usd": round(known, 6),
                 "reserved_unknown_usd": round(reserved, 6),
@@ -294,7 +335,7 @@ class RequestLedger:
                 "stages": stages, "attempts": rows, "limits": limits,
                 "lane_requests": lanes, "denied_requests": denials,
                 "admitted_requests": sum(lanes.values()) if governed else None,
-                "remaining_requests": max(0, CHAPTER_REQUEST_LIMIT - sum(lanes.values())) if governed else None,
+                "remaining_requests": max(0, total_limit - sum(lanes.values())) if governed else None,
                 "closed": closed}
 
 

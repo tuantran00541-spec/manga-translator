@@ -17,7 +17,7 @@ from fastapi import HTTPException
 from app import api_proxy
 from app.ai_mode.vision_json import request_vision_json, stage_headers, sum_usage_dicts
 from app.box_format import scaled_box
-from app.ai_providers import PROVIDERS, AIProvider, auth_headers, is_deepseek_v41_model
+from app.ai_providers import PROVIDERS, AIProvider, auth_headers, reasoning_payload_fields
 from app.logging_config import logger
 from app.parameters import TRANSLATION_CONNECT_TIMEOUT_SECONDS, TRANSLATION_READ_TIMEOUT_SECONDS
 from app.security import contains_secret_token, validate_url
@@ -696,7 +696,7 @@ class VisionPageTranslator:
             (f"SLICE {idx}", img) for idx, img in enumerate(loaded, start=1)
         ]
         setting = None
-        for budget in (4096, 8192)[:max(1, min(2, max_attempts))]:
+        for budget in (1024, 2048)[:max(1, min(2, max_attempts))]:
             try:
                 result = request_vision_json(self.provider, self.model, api_key, setting_question(),
                                              images, max_tokens=budget, reasoning_effort="low",
@@ -1257,8 +1257,8 @@ class VisionPageTranslator:
             "stream": False,
         }
         payload.update(self.provider.chat_completion_extras(self.model))
-        if is_deepseek_v41_model(self.model) and "reasoning_effort" not in payload:
-            payload["reasoning_effort"] = "low"
+        for k, v in reasoning_payload_fields(self.model, stage="translate").items():
+            payload.setdefault(k, v)
         response = None
         try:
             try:

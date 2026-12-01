@@ -6,9 +6,17 @@ from email.utils import parsedate_to_datetime
 import math
 from urllib.parse import urlparse
 
-# https://minirouter.sh/docs/errors explicitly documents no charge for these.
-_FREE = {"overloaded": 503, "upstream_capacity_unavailable": 503,
-         "admission_unconfirmed": 502}
+# https://minirouter.sh/docs/errors explicitly documents no charge for these
+# pre-dispatch / route-selection failures (no upstream model inference ran).
+_FREE = {
+    "overloaded": 503,
+    "upstream_capacity_unavailable": 503,
+    "admission_unconfirmed": 502,
+    "no_available_route": 503,
+    "model_unavailable": 503,
+    "model_alias_unavailable": 503,
+    "auto_unresolvable": 503,
+}
 _RETRYABLE = {**_FREE, "no_available_route": 503, "upstream_capacity_exceeded": 503,
               "upstream_rate_limited": 503, "model_unavailable": 503,
               "model_alias_unavailable": 503, "upstream_response_invalid": 503,

@@ -16,8 +16,67 @@ _PROVIDER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _ALLOWED_PROTOCOLS = frozenset({"openai", "gemini"})
 
 
+_VALID_REASONING_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high"})
+_REASONING_MODEL_RE = re.compile(
+    r"(?:^|/)(?:deepseek-(?:v4|r1)|qwen3|gpt-[56]|o[134](?:[-.]|$)|gemini-(?:2\.5|3))",
+    re.I,
+)
+_AUX_MINIMAL_STAGES = frozenset({"scan", "review", "setting", "discover"})
+_COST_TRACKING_PROVIDERS = frozenset({"deepseek", "minirouter", "openrouter"})
+_COST_TRACKING_HOSTS = frozenset({"api.minirouter.sh", "openrouter.ai", "api.deepseek.com"})
+
+
 def is_deepseek_v41_model(model: str | None) -> bool:
     return "deepseek-v4.1" in str(model or "").strip().lower()
+
+
+def is_reasoning_model(model: str | None) -> bool:
+    name = str(model or "").strip().lower()
+    if not name:
+        return False
+    return is_deepseek_v41_model(name) or bool(_REASONING_MODEL_RE.search(name))
+
+
+def default_reasoning_effort(model: str | None = None, *, stage: str | None = None) -> str | None:
+    """Bound reasoning tokens on reasoning-capable models without collapsing quality.
+
+    Benchmark probes showed unbounded default reasoning burns 91-93% of output
+    tokens, while 'none' drops lines and repeats strings on Qwen3.7 Flash.
+    Classification/review stages default to 'minimal'; translation stages default
+    to 'low'. Operators can override via MANGA_TRANSLATION_REASONING_EFFORT.
+    """
+    override = os.getenv("MANGA_TRANSLATION_REASONING_EFFORT", "").strip().lower()
+    if override in _VALID_REASONING_EFFORTS:
+        return override
+    if is_reasoning_model(model):
+        if str(stage or "").strip().lower() in _AUX_MINIMAL_STAGES:
+            return "minimal"
+        return "low"
+    return None
+
+
+def reasoning_payload_fields(
+    model: str | None,
+    *,
+    stage: str | None = None,
+    reasoning_effort: str | None = None,
+) -> dict:
+    """Build provider-agnostic reasoning control fields for OpenAI-compatible payloads."""
+    effort = str(reasoning_effort or "").strip().lower()
+    if effort not in _VALID_REASONING_EFFORTS:
+        effort = default_reasoning_effort(model, stage=stage) or ""
+    fields: dict = {}
+    if effort:
+        fields["reasoning_effort"] = effort
+    cap_raw = os.getenv("MANGA_TRANSLATION_REASONING_MAX_TOKENS", "").strip()
+    if cap_raw and is_reasoning_model(model):
+        try:
+            cap = int(cap_raw)
+        except ValueError:
+            cap = 0
+        if cap > 0:
+            fields["reasoning"] = {"max_tokens": cap}
+    return fields
 
 
 @dataclass(frozen=True)
@@ -299,11 +358,13 @@ def resolve_provider(
         raise ValueError(
             "Custom providers must use the OpenAI-compatible protocol"
         )
+    validated_base = validate_api_base(api_base)
+    host = (urlparse(validated_base).hostname or "").lower()
     return AIProvider(
         id=normalized,
         label=validate_provider_label(label, default=normalized),
         protocol="openai",
-        api_base=validate_api_base(api_base),
+        api_base=validated_base,
         default_qc_model="",
         default_translation_model="",
         env_names=(),
@@ -311,7 +372,7 @@ def resolve_provider(
         image_transport="data_url",
         supports_visual_qc=True,
         supports_translation=True,
-        tracks_cost=normalized == "minirouter",
+        tracks_cost=(normalized in _COST_TRACKING_PROVIDERS or host in _COST_TRACKING_HOSTS),
         builtin=False,
     )
 

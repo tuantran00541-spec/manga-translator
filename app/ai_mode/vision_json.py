@@ -12,7 +12,14 @@ import requests
 from fastapi import HTTPException
 
 from app import api_proxy
-from app.ai_providers import CLOUD_PROVIDER_ID, PROVIDERS, AIProvider, auth_headers, is_deepseek_v41_model
+from app.ai_providers import (
+    CLOUD_PROVIDER_ID,
+    PROVIDERS,
+    AIProvider,
+    auth_headers,
+    is_reasoning_model,
+    reasoning_payload_fields,
+)
 from app.parameters import TRANSLATION_CONNECT_TIMEOUT_SECONDS, TRANSLATION_READ_TIMEOUT_SECONDS
 from app.security import validate_url
 from app.translation.cost import response_cost_usd
@@ -217,9 +224,12 @@ def _openai(provider, model, api_key, prompt, encoded, *, max_tokens, reasoning_
         "stream": False,
     }
     payload.update(provider.chat_completion_extras(model))
-    if provider.id == CLOUD_PROVIDER_ID or is_deepseek_v41_model(model):
-        if reasoning_effort or stage in {"scan", "review", "glossary", "polish", "retranslate"}:
-            payload["reasoning_effort"] = reasoning_effort or "low"
+    if provider.id == CLOUD_PROVIDER_ID or is_reasoning_model(model):
+        if reasoning_effort or stage in {"scan", "review", "glossary", "setting", "polish", "retranslate"}:
+            fields = reasoning_payload_fields(model, stage=stage, reasoning_effort=reasoning_effort)
+            if not fields:
+                fields = {"reasoning_effort": reasoning_effort or "low"}
+            payload.update(fields)
     response = None
     try:
         try:

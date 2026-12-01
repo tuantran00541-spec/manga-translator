@@ -104,12 +104,6 @@ def _paint_residue(
     mask[rect[1]:rect[3], rect[0]:rect[2]] = 255
 
 
-def _coverage_of(box, other) -> float:
-    x1, y1, x2, y2 = (int(box[k]) for k in ("x1", "y1", "x2", "y2"))
-    a, b, c, d = (int(other[k]) for k in ("x1", "y1", "x2", "y2"))
-    return max(0, min(x2,c)-max(x1,a)) * max(0, min(y2,d)-max(y1,b)) / max(1,(x2-x1)*(y2-y1))
-
-
 def _stroke_box(image: np.ndarray, rect: tuple[int, int, int, int]) -> dict:
     from app.detector.kiuyha_detector import letter_mask
     from app.image_io import encode_mask
