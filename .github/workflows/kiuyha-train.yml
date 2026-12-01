@@ -53,10 +53,8 @@ jobs:
           retention-days: 7
 
   tune:
-    # RE-GATED 2026-11-30 23:26 Saigon: round-4 tune running (run 46461564699).
-    # Prevents an accidental ~5h retrain on any future push to this branch.
-    # DATA_RUN 46454275465.
-    if: false
+    # UN-GATED 2026-12-01 08:xx Saigon: round-4 ep3 resume — +1 epoch from
+    # run 46461564699 checkpoint (kiuyha-tuned.pt), same DATA_RUN 46454275465.
     runs-on: ubuntu-latest
     timeout-minutes: 345
     strategy:
@@ -84,13 +82,19 @@ jobs:
           python -m pip install onnxruntime opencv-python-headless numpy Pillow
       - name: Add hard-case data (Total-Text hard + webtoon + AnimeText hard)
         run: python .github/kiuyha/fetch_hard.py kiuyha-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: kiuyha-tuned-all
+          path: ckpt/
+          run-id: 46461564699
+          github-token: ${{ github.token }}
       - name: Tune
         run: |
           sed -i "s#^path: .*#path: $PWD/kiuyha-data#" kiuyha-data/data.yaml
           freeze=0
           [ "${{ matrix.arm }}" = frozen ] && freeze=10
-          yolo detect train model=yolo26n.pt data=kiuyha-data/data.yaml imgsz=1024 batch=8 workers=3 device=cpu \
-            time=5.0 epochs=12 patience=100 freeze=$freeze optimizer=AdamW lr0=0.0005 cos_lr=True \
+          yolo detect train model=ckpt/kiuyha-tuned.pt data=kiuyha-data/data.yaml imgsz=1024 batch=8 workers=3 device=cpu \
+            time=5.0 epochs=1 patience=100 freeze=$freeze optimizer=AdamW lr0=0.0005 cos_lr=True \
             degrees=5 fliplr=0.0 plots=False project=$PWD/runs name=tune exist_ok=True 2>&1 | grep -v "it/s\]\|s/it\]" | tee train.log
       - name: Keep the weights
         if: always()
