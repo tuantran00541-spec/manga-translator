@@ -575,6 +575,26 @@ BLOCK_SPACING = knob("detect.block_spacing")
 BLOCK_MIN_WIDTH = knob("detect.block_min_width")
 BLOCK_LINE_SPREAD = knob("detect.block_line_spread")
 
+# K56+K57 joint line regroup (try-dig, branch kiuyha-try-k56k57):
+# one mechanism that splits a merged multi-line block into per-line pieces
+# AND joins colinear fragments of one line, with a guard in both directions.
+# Split criterion is NOT gap size: two full lines can sit 2px apart (cha-000
+# Discord/website: row-runs [15,62],[64,105]) while a 5px descender sliver
+# sits 7px below its line. So a boundary splits only when BOTH sides are
+# line-plausible runs (height >= LINE_SPLIT_MIN_FRAC * median run height),
+# separated by any empty band >= LINE_SPLIT_MIN_GAP px. Implausible slivers
+# attach to their neighbour group instead of becoming their own piece.
+# Width guard: a piece narrower than LINE_SPLIT_MIN_WIDTH_RATIO * its height
+# is a vertical-glyph stack, not a text line (34/371 GT boxes are tall-narrow
+# SFX) — it stays attached unless a border wall proves it is separate text.
+# Join is colinear-only (same row band, small horizontal gap, no border
+# wall); stacked pieces are NEVER joined — that is the B failure mode.
+LINE_SPLIT_MIN_FRAC = 0.5
+LINE_SPLIT_MIN_GAP = 2
+LINE_SPLIT_MIN_WIDTH_RATIO = 1.5
+LINE_JOIN_MAX_GAP = 0.5
+LINE_JOIN_MAX_OFFSET = 0.35
+
 
 def _separate(mask: np.ndarray, upper: list, lower: list,
               image: np.ndarray | None = None, origin: tuple[int, int] = (0, 0),
@@ -716,6 +736,184 @@ def _split_sideways(box: BubbleBox, image: np.ndarray | None = None) -> list[Bub
                                 np.ascontiguousarray(box.mask[y1:y2, x1:x2]), box.source_model, letters[y1:y2, x1:x2],
                                 core=_clip_core(box.core, rect), mask_source=box.mask_source))
     return [part for piece in pieces for part in _split_sideways(piece, image=image)]
+
+
+def _line_pieces(box: BubbleBox, image: np.ndarray | None = None) -> list[BubbleBox]:
+    """K57: split one joined box into per-line pieces on letter-row structure.
+
+    Replaces _split_blocks for the regroup path. Groups letter row-runs at
+    any empty band >= LINE_SPLIT_MIN_GAP px between two line-plausible runs
+    (height >= LINE_SPLIT_MIN_FRAC * median run height); sliver runs attach
+    to their neighbour group. A group narrower than
+    LINE_SPLIT_MIN_WIDTH_RATIO * its height is a vertical-glyph stack, not
+    a line, and stays attached unless a horizontal border wall in the gap
+    band proves it is separate text. Piece geometry mirrors _split_blocks
+    (midpoint cuts, reach padding, per-band letter columns).
+    """
+    letters = getattr(box, "letters", None)
+    if letters is None or box.mask is None or not letters.any():
+        return [box]
+    rows = letters.any(axis=1)
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], rows.astype(np.int8), [0]))))
+    lines = [(int(start), int(end)) for start, end in zip(edges[::2], edges[1::2])]
+    if len(lines) < 2:
+        return [box]
+    height = float(np.median([end - start for start, end in lines]))
+    if height <= 0:
+        return [box]
+    lines = [(start, end) for start, end in lines if end - start <= BLOCK_LINE_SPREAD * height]
+    if len(lines) < 2:
+        return [box]
+    plaus = [end - start >= LINE_SPLIT_MIN_FRAC * height for start, end in lines]
+    if sum(plaus) < 2:
+        return [box]
+    groups = [[lines[0]]]
+    for idx, line in enumerate(lines[1:], start=1):
+        if plaus[idx] and plaus[idx - 1] and line[0] - groups[-1][-1][1] >= LINE_SPLIT_MIN_GAP:
+            groups.append([line])
+        else:
+            groups[-1].append(line)
+    if len(groups) < 2:
+        return [box]
+    # Groups with no plausible run are slivers: fold them into the previous group.
+    merged = [groups[0]]
+    for grp in groups[1:]:
+        if any(plaus[lines.index(line)] for line in grp):
+            merged.append(grp)
+        else:
+            merged[-1].extend(grp)
+    if len(merged) < 2:
+        return [box]
+    # Width guard: a boundary splits only when BOTH adjacent groups are wide
+    # enough to be text lines (width >= ratio * height); a too-narrow group
+    # is a vertical-glyph stack, not a line, and stays attached unless a
+    # horizontal border wall in the gap band proves it is separate text.
+    def _group_width(grp):
+        top, bottom = grp[0][0], grp[-1][1]
+        cols = np.flatnonzero(letters[top:bottom].any(axis=0))
+        return (int(cols[-1]) + 1 - int(cols[0])) if len(cols) else 0
+
+    def _group_height(grp):
+        return grp[-1][1] - grp[0][0]
+
+    kept_groups = [merged[0]]
+    for grp in merged[1:]:
+        prev = kept_groups[-1]
+        gap_top, gap_bottom = prev[-1][1], grp[0][0]
+        walled = False
+        if image is not None and gap_bottom > gap_top:
+            walled = _has_border_wall(image, box.y1 + gap_top, box.y1 + gap_bottom,
+                                      box.x1, box.x2, vertical=False)
+        narrow = (
+            _group_width(grp) < LINE_SPLIT_MIN_WIDTH_RATIO * _group_height(grp)
+            or _group_width(prev) < LINE_SPLIT_MIN_WIDTH_RATIO * _group_height(prev)
+        )
+        if narrow and not walled:
+            kept_groups[-1] = prev + grp
+        else:
+            kept_groups.append(grp)
+    if len(kept_groups) < 2:
+        return [box]
+    blocks = [(group[0][0], group[-1][1]) for group in kept_groups]
+    cuts = [0] + [(upper[1] + lower[0]) // 2 for upper, lower in zip(blocks, blocks[1:])] + [letters.shape[0]]
+    if rows[cuts[1:-1]].any():
+        return [box]
+    reach = int(height)
+    pieces = []
+    for (top, bottom), band_top, band_bottom in zip(blocks, cuts, cuts[1:]):
+        cols = np.flatnonzero(letters[top:bottom].any(axis=0))
+        y1, y2 = max(int(band_top), int(top) - reach), min(int(band_bottom), int(bottom) + reach)
+        x1, x2 = max(0, int(cols[0]) - reach), min(letters.shape[1], int(cols[-1]) + 1 + reach)
+        rect = (box.x1 + x1, box.y1 + y1, box.x1 + x2, box.y1 + y2)
+        pieces.append(_text_box(*rect, box.confidence,
+                                np.ascontiguousarray(box.mask[y1:y2, x1:x2]), box.source_model, letters[y1:y2, x1:x2],
+                                core=_clip_core(box.core, rect), mask_source=box.mask_source))
+    return pieces if len(pieces) >= 2 else [box]
+
+
+def _rebuild_union_boxes(boxes: list[BubbleBox],
+                         rects: list[tuple[int, int, int, int, float]]) -> list[BubbleBox]:
+    """Rebuild BubbleBoxes for union rects by compositing contained boxes'
+    masks/letters, mirroring the tail of _join_grown."""
+    out = []
+    for (x1, y1, x2, y2, score) in rects:
+        mask = np.zeros((y2 - y1, x2 - x1), np.uint8)
+        letters = np.zeros((y2 - y1, x2 - x1), bool)
+        sources = set()
+        core = None
+        for b in boxes:
+            if b.x1 >= x1 and b.y1 >= y1 and b.x2 <= x2 and b.y2 <= y2:
+                view = mask[b.y1 - y1:b.y2 - y1, b.x1 - x1:b.x2 - x1]
+                np.maximum(view, b.mask, out=view)
+                if getattr(b, "letters", None) is not None:
+                    letters[b.y1 - y1:b.y2 - y1, b.x1 - x1:b.x2 - x1] |= b.letters
+                sources.add(b.mask_source)
+                core = _union_core(core, getattr(b, "core", None))
+        src_kind = next(iter(sources)) if len(sources) == 1 else "text_segmenter"
+        if len(sources) > 1 and sources <= PRECISE_INK_MASK_SOURCES:
+            src_kind = CONTRAST_ARTWORK_MASK
+        if "border_protected_display" in sources:
+            src_kind = "border_protected_display"
+        out.append(_text_box(x1, y1, x2, y2, score, mask, boxes[0].source_model,
+                             letters if letters.any() else None, core=core, mask_source=src_kind))
+    return out
+
+
+def _join_colinear(pieces: list[BubbleBox], image: np.ndarray | None = None) -> list[BubbleBox]:
+    """K56: join colinear fragments of one line (same row band, small
+    horizontal gap, no border wall between them). Stacked pieces are NEVER
+    joined — joining stacked pieces is the merged-box (B) failure mode, and
+    _join_grown already shows both directions (-4/+1)."""
+    if len(pieces) <= 1:
+        return list(pieces)
+    rects = [[b.x1, b.y1, b.x2, b.y2, b.confidence] for b in pieces]
+    changed = True
+    while changed:
+        changed = False
+        order = sorted(range(len(rects)), key=lambda i: (rects[i][1], rects[i][0]))
+        for ii in range(len(order)):
+            for jj in range(ii + 1, len(order)):
+                i, j = order[ii], order[jj]
+                a, b = rects[i], rects[j]
+                ah, bh = a[3] - a[1], b[3] - b[1]
+                oy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+                if oy < 0.5 * min(ah, bh):
+                    continue
+                gap = max(b[0] - a[2], a[0] - b[2])
+                if gap < 0 or gap > LINE_JOIN_MAX_GAP * min(ah, bh):
+                    continue
+                off = abs((a[1] + a[3]) - (b[1] + b[3])) / 2
+                if off > LINE_JOIN_MAX_OFFSET * min(ah, bh):
+                    continue
+                if image is not None and gap >= 2:
+                    gx1, gx2 = min(a[2], b[2]), max(a[0], b[0])
+                    oy1, oy2 = max(a[1], b[1]), min(a[3], b[3])
+                    if _has_border_wall(image, oy1, oy2, gx1, gx2, vertical=True):
+                        continue
+                rects[i] = [min(a[0], b[0]), min(a[1], b[1]),
+                            max(a[2], b[2]), max(a[3], b[3]), max(a[4], b[4])]
+                del rects[j]
+                changed = True
+                break
+            if changed:
+                break
+    if len(rects) == len(pieces):
+        return list(pieces)
+    return _rebuild_union_boxes(pieces, [tuple(r) for r in rects])
+
+
+def _regroup_lines(boxes: list[BubbleBox], image: np.ndarray | None = None) -> list[BubbleBox]:
+    """K56+K57 as ONE mechanism: line-split each joined box (K57), split
+    sideways where the existing splitter applies, then colinear-join the
+    resulting pieces page-wide (K56). The split repairs _join_grown
+    over-merges; the join repairs split or pre-existing fragmentation —
+    and the join's colinear-only + no-wall guard is what stops it from
+    re-creating the merged boxes the split just broke apart."""
+    pieces = []
+    for box in boxes:
+        for piece in _line_pieces(box, image=image):
+            pieces.extend(_split_sideways(piece, image=image))
+    return _join_colinear(pieces, image=image)
 
 
 def _rows(output: np.ndarray, conf_threshold: float) -> np.ndarray:
@@ -2074,9 +2272,7 @@ class KiuyhaTextDetector:
             defer_box(core, score, "missing_glyph_mask")
         kept = [
             _tighten_box(part)
-            for box in _join_grown(boxes, cores, image=image)
-            for piece in _split_blocks(box, image=image)
-            for part in _split_sideways(piece, image=image)
+            for part in _regroup_lines(_join_grown(boxes, cores, image=image), image=image)
         ]
         if paper_boxes:
             def _paper_overlap_share(a: BubbleBox, b: BubbleBox) -> float:
