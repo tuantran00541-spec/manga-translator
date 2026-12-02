@@ -1,0 +1,166 @@
+"""Real failure-mode regressions caught on space-marine-ch1.pdf and chapter 8e95118f."""
+from __future__ import annotations
+
+import numpy as np
+from PIL import Image
+
+from app.render.page_renderer import render_text_objects
+from app.render.visual_font_matcher import match_font
+from app.routers.render_commit import _resolve_snapshot_fonts
+from app.schemas import RenderRequest
+from app.translation.contact_sheet import (
+    BLANK_KINDS,
+    ContactSheetTranslator,
+    build_contact_sheet,
+    crop_bubble_with_context,
+    filter_geometry_fragments,
+)
+from app.ai_providers import PROVIDERS
+
+
+def test_large_alert_box_with_noisy_tiny_source_cap_never_renders_ant_size():
+    """Regression for space-marine-ch1 p114 / p051: noisy source_cap_px=9 inside a 320x200 box
+    must not shrink compose_layout text down to ~12px."""
+    img = Image.new("RGB", (900, 1000), (140, 50, 50))
+    obj = {
+        "id": "alert_1",
+        "translation": "Tín hiệu MOG đang dâng lên...",
+        "region": {"x1": 240, "y1": 200, "x2": 560, "y2": 400},
+        "auto_geometry": {"x1": 240, "y1": 200, "x2": 560, "y2": 400},
+        "auto_generated": True,
+        "container": "box",
+        "typography_role": "dialogue",
+        "source_cap_px": 9,
+        "style": {"font": "dialogue.mac-dinh-3", "fontSize": "auto"},
+    }
+    req = RenderRequest(chapter_id="test-ch", page_index=0, translations={"alert_1": obj["translation"]})
+    verdicts: list = []
+    render_text_objects(img, req, [obj], *({} for _ in range(10)), verdicts=verdicts)
+    assert verdicts and verdicts[0]["size"] >= 22, f"Expected readable box font >=22px, got {verdicts}"
+
+
+def test_dialogue_bubbles_on_same_page_do_not_flip_on_weak_style_match(monkeypatch):
+    """Regression for space-marine-ch1 p017 / p089: weak per-bubble source_style_match jitter
+    must not flip one ordinary dialogue bubble to sans-serif while sibling bubbles stay comic."""
+    from app.render import visual_font_matcher
+
+    def fake_match(_raw, obj, _target):
+        if obj["id"] == "b2":
+            return ("dialogue.be-vietnam-pro", {"reason": "source_style_match", "distance": 0.14, "margin": 0.02})
+        return None
+
+    monkeypatch.setattr(visual_font_matcher, "match_font", fake_match)
+    page = {
+        "text_objects": [
+            {"id": "b1", "container": "bubble", "typography_role": "dialogue", "auto_generated": True,
+             "font_selection_mode": "auto", "style": {"font": "auto"}, "translation": "Cậu nói anh ta từng làm lính đánh thuê?"},
+            {"id": "b2", "container": "bubble", "typography_role": "dialogue", "auto_generated": True,
+             "font_selection_mode": "auto", "style": {"font": "auto"}, "translation": "Không có thiết bị bảo hộ thì không tránh được."},
+            {"id": "b3", "container": "bubble", "typography_role": "dialogue", "auto_generated": True,
+             "font_selection_mode": "auto", "style": {"font": "auto"}, "translation": "Anh ta còn sống đúng là kỳ tích."},
+        ]
+    }
+    styles = {"fonts": {}}
+    _resolve_snapshot_fonts(page, styles, lambda: np.zeros((20, 20, 3), dtype=np.uint8))
+    assert styles["fonts"]["b1"] == styles["fonts"]["b2"] == styles["fonts"]["b3"] == "dialogue.mac-dinh-3"
+
+
+def test_geometry_filter_drops_specks_and_contained_fragments_keeps_real_bubbles():
+    """Regression for 8e95118f S45/S57 speck fragments and space-marine p104 stray box."""
+    objs = [
+        {"id": "full_bubble", "region": {"x1": 100, "y1": 100, "x2": 360, "y2": 240}},
+        {"id": "speck_dot", "region": {"x1": 150, "y1": 150, "x2": 162, "y2": 160}},
+        {"id": "contained_letters", "region": {"x1": 140, "y1": 130, "x2": 200, "y2": 180}},
+        {"id": "manual_tiny", "manual": True, "region": {"x1": 10, "y1": 10, "x2": 22, "y2": 22}},
+        {"id": "separate_bubble", "region": {"x1": 400, "y1": 300, "x2": 580, "y2": 390}},
+    ]
+    kept, dropped = filter_geometry_fragments(objs)
+    kept_ids = {o["id"] for o in kept}
+    dropped_ids = {o["id"] for o in dropped}
+    assert kept_ids == {"full_bubble", "manual_tiny", "separate_bubble"}
+    assert dropped_ids == {"speck_dot", "contained_letters"}
+
+
+def test_contact_sheet_forces_blank_for_sfx_ads_and_fragments(monkeypatch):
+    """Code must enforce empty translation for uploader_ad/sfx/fragment even if the LLM fills vi."""
+    img = np.full((300, 300, 3), 255, dtype=np.uint8)
+    crops = [crop_bubble_with_context(img, {"x1": 40, "y1": 40, "x2": 200, "y2": 120}, f"#{i}") for i in (1, 2, 3, 4)]
+    jpg = build_contact_sheet(crops)
+    assert jpg[:2] == b"\xff\xd8"
+
+    translator = ContactSheetTranslator(PROVIDERS["deepseek"], "deepseek/deepseek-v4.1-flash-1017")
+    monkeypatch.setattr(
+        translator,
+        "_post_openai_json",
+        lambda **_kw: (
+            {
+                "translations": [
+                    {"id": "1", "kind": "dialogue", "src": "SOMEONE VANISHED!", "verbatim_names": [], "vi": "Có người biến mất!"},
+                    {"id": "2", "kind": "sfx", "src": "퍼", "verbatim_names": [], "vi": "XÈO!"},
+                    {"id": "3", "kind": "uploader_ad", "src": "ASURASCANS.COM", "verbatim_names": [], "vi": "Đọc tại Asura"},
+                    {"id": "4", "kind": "fragment", "src": "BR", "verbatim_names": [], "vi": "Bẻ tay"},
+                ]
+            },
+            {"prompt_tokens": 1200, "completion_tokens": 100},
+            0.0005,
+        ),
+    )
+    res = translator.translate_sheet(jpg, sheet_num=1, item_ids=["1", "2", "3", "4"], api_key="test-key")
+    assert res.items["1"].translation == "Có người biến mất!"
+    for blank_id in ("2", "3", "4"):
+        assert res.items[blank_id].kind in BLANK_KINDS
+        assert res.items[blank_id].translation == ""
+
+
+def test_slicer_never_cuts_through_kiuyha_detected_text_box():
+    """User requirement: if Kiuyha detects text on a row range, the slicer must not cut there."""
+    from app.downloader.slicer import _find_cut_rows
+    from app.parameters import SLICE_MAX_HEIGHT, SLICE_TARGET_HEIGHT
+
+    h = SLICE_MAX_HEIGHT + 1600
+    w = 900
+    # Busy continuous vertical panel so fallback cut is required near SLICE_TARGET_HEIGHT.
+    rng = np.random.default_rng(42)
+    color = rng.integers(30, 210, size=(h, w, 3), dtype=np.uint8)
+    # Put a flat-colored speech bubble right at SLICE_TARGET_HEIGHT (lowest variance trap!).
+    bubble_y1 = SLICE_TARGET_HEIGHT - 120
+    bubble_y2 = SLICE_TARGET_HEIGHT + 120
+    color[bubble_y1:bubble_y2, 200:700] = 255
+    gray = np.mean(color, axis=2).astype(np.uint8)
+
+    class StubDetector:
+        def raw_boxes(self, band):
+            # Report the bubble wherever white pixels appear inside the band.
+            white_rows = np.flatnonzero(np.mean(band[:, 200:700], axis=(1, 2)) > 240)
+            if not white_rows.size:
+                return []
+            return [(200, int(white_rows[0]), 700, int(white_rows[-1]), 0.95)]
+
+    cuts = _find_cut_rows(gray, h, w, color=color, text_detector=StubDetector())
+    assert cuts, "Expected at least one cut on tall panel"
+    for cut in cuts:
+        assert not (bubble_y1 - 10 <= cut <= bubble_y2 + 10), f"Cut {cut} sliced through detected text [{bubble_y1}, {bubble_y2}]"
+
+
+def test_webtoon_sequence_stitches_across_host_chop_without_splitting_bubble(tmp_path):
+    """Regression for f9f252b9 013.webp (16000px) + 014.webp (695px) host chop mid-bubble."""
+    import cv2
+    from app.downloader.slicer import slice_webtoon_sequence
+
+    w = 900
+    # Build two consecutive webtoon chunks with a speech bubble straddling their seam.
+    top_chunk = np.zeros((3200, w, 3), dtype=np.uint8)
+    bot_chunk = np.zeros((695, w, 3), dtype=np.uint8)
+    # White bubble spanning bottom 120px of top_chunk and top 120px of bot_chunk.
+    cv2.ellipse(top_chunk, (450, 3200), (160, 140), 0, 180, 360, (255, 255, 255), -1)
+    cv2.ellipse(bot_chunk, (450, 0), (160, 140), 0, 0, 180, (255, 255, 255), -1)
+    p1, p2 = tmp_path / "013.png", tmp_path / "014.png"
+    cv2.imwrite(str(p1), top_chunk)
+    cv2.imwrite(str(p2), bot_chunk)
+
+    seq = slice_webtoon_sequence([p1, p2], tmp_path / "sliced")
+    slices = [item for _, items in seq for item in items]
+    # None of the emitted slices should have bright bubble pixels touching the cut boundary!
+    for s in slices:
+        im = cv2.imread(str(s["path"]))
+        assert im[0].max() < 200 and im[-1].max() < 200, f"Bubble chopped at slice edge of {s['path']}"

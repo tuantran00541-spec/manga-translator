@@ -1,5 +1,4 @@
 import copy
-import os
 import shutil
 import threading
 import time
@@ -11,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import numpy as np
 from fastapi import HTTPException
 from app.downloader.registry import download_chapter as fetch_chapter_images
-from app.downloader.slicer import slice_image
+from app.downloader.slicer import slice_image, slice_webtoon_sequence
 from app.detector.boxes import BubbleBox, apply_final_nms
 from app.detector.bubble_mask import shift_bubble_mask
 from app.detector.kiuyha_detector import KiuyhaTextDetector
@@ -26,7 +25,6 @@ from app.mask_store import decode_mask_value
 from app.parameters import (
     DETECTOR_FINAL_NMS_IOU,
     PIPELINE_DEFAULT_WORKERS,
-    PIPELINE_SLICE_WORKER_LIMIT,
     SLICE_OVERLAP_CONTEXT,
 )
 from app.manifest_utils import (
@@ -240,32 +238,28 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         sliced_dir.mkdir(parents=True, exist_ok=True)
         processed_dir.mkdir(parents=True, exist_ok=True)
 
-        slice_results: dict[int, list] = {}
-        if raw_paths:
-            max_workers = max(
-                1,
-                min(
-                    max(int(workers or PIPELINE_DEFAULT_WORKERS), os.cpu_count() or 1),
-                    PIPELINE_SLICE_WORKER_LIMIT,
-                    len(raw_paths),
-                ),
-            )
+        text_detector = None
+        if KIUYHA_TEXT_MODEL.is_file():
+            try:
+                text_detector = self.detector
+            except (OSError, RuntimeError, ValueError) as exc:
+                logger.warning("Kiuyha slicer guard unavailable: {}", exc)
 
-            def _slice_one(item):
-                idx, raw_path = item
-                return idx, slice_image(raw_path, sliced_dir, f"{idx:03d}", return_metadata=True)
-
-            with ThreadPoolExecutor(max_workers=max_workers) as pool:
-                futures = {
-                    pool.submit(_slice_one, (i, p)): i for i, p in enumerate(raw_paths)
-                }
-                for future in as_completed(futures):
-                    idx, slice_paths = future.result()
-                    slice_results[idx] = slice_paths
+        if len(raw_paths) == 1:
+            sequenced = [
+                (0, slice_image(raw_paths[0], sliced_dir, "000", return_metadata=True, text_detector=text_detector))
+            ]
+        elif raw_paths:
+            sequenced = slice_webtoon_sequence(raw_paths, sliced_dir, text_detector=text_detector)
+        else:
+            sequenced = []
 
         pages = []
-        for source_index in range(len(raw_paths)):
-            for slice_index, slice_item in enumerate(slice_results[source_index]):
+        slice_counters: dict[int, int] = {}
+        for source_index, slice_items in sequenced:
+            for slice_item in slice_items:
+                slice_index = slice_counters.get(source_index, 0)
+                slice_counters[source_index] = slice_index + 1
                 if isinstance(slice_item, dict):
                     slice_path = Path(slice_item["path"])
                     stitch_core = {

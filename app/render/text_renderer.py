@@ -1125,8 +1125,22 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
     if compose_layout and centered and image is not None:
         size_hint = optical_size_hint if isinstance(optical_size_hint, (int, float)) and math.isfinite(optical_size_hint) else None
         preferred = int(source_match or size_hint or (DEFAULT_BODY_FONT_SIZE * scale))
-        if container == "box" and typography_role == "title" and frame_source in ("mask", "box_rules"):
+        container_key = str(container or "").lower()
+        role_key = str(typography_role or "").lower()
+        if container_key == "box" and role_key == "title" and frame_source in ("mask", "box_rules"):
             preferred = max(preferred, min(round(32 * scale), round(0.12 * min(raw_w, raw_h))))
+        elif (container_key in ("bubble", "spiky", "box", "screen")
+              and role_key != "whisper"
+              and len(text.strip()) >= 2
+              and raw_w >= round(120 * scale) and raw_h >= round(75 * scale)):
+            # Guard against noisy/tiny source_cap_px (e.g. scanline-textured alert boxes
+            # or low-contrast panels) shrinking text to unreadable ant-size inside large frames.
+            min_box_preferred = min(
+                round(DEFAULT_BODY_FONT_SIZE * 0.78 * scale),
+                round(0.15 * min(raw_w, raw_h)),
+            )
+            if preferred < min_box_preferred:
+                preferred = max(preferred, min_box_preferred)
         if enlarge:
             preferred = round(preferred * 1.25)
         image_w, image_h = image_size

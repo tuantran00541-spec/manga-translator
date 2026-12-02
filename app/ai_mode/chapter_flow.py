@@ -68,7 +68,11 @@ def recovery_targets(objects, attempts, *, max_attempts=3, max_objects=16):
 class ChapterFlowMixin:
     @property
     def chapter_first(self):
-        return getattr(getattr(self, "settings", None), "execution_mode", "legacy") == "chapter"
+        return getattr(getattr(self, "settings", None), "execution_mode", "legacy") in ("chapter", "contact_sheet")
+
+    @property
+    def contact_sheet_mode(self):
+        return getattr(getattr(self, "settings", None), "execution_mode", "legacy") == "contact_sheet"
 
     async def chapter_local_review(self):
         from app.ai_mode.job import _append, _detail
@@ -91,6 +95,9 @@ class ChapterFlowMixin:
             self._progress(done, len(indices), "Kiểm tra nền cục bộ")
 
     async def chapter_translate(self):
+        if self.contact_sheet_mode:
+            await self.chapter_contact_sheet_translate()
+            return
         from app import series_memory
         from app.ai_mode.job import _append, _detail
         from app.ocr.language_detect import site_language_hint
@@ -391,3 +398,381 @@ class ChapterFlowMixin:
             if (unchecked or unresolved) and billing_stop in {"budget_exhausted", "unknown_charge"}:
                 self.report["translate_out_of_budget"] = True
         phase("done")
+
+    async def chapter_contact_sheet_translate(self):
+        """End-to-end Vision-First Contact-Sheet translation + Post-Vision Consistency Diff."""
+        from contextvars import copy_context
+        from app import series_memory
+        from app.ai_mode.job import _append, _detail
+        from app.ai_mode.seams import seam_mirror_ids
+        from app.config import RAW_DIR
+        from app.dependencies import pipeline
+        from app.editorial_gate import record_chapter_coverage
+        from app.image_io import read_image
+        from app.manifest_utils import (
+            get_manifest_lock,
+            invalidate_page_render,
+            load_manifest_raw,
+            save_manifest_raw,
+        )
+        from app.ocr.language_detect import site_language_hint
+        from app.region_policy import text_object_in_preserve_region
+        from app.security import validate_managed_path
+        from app.text_objects import clear_resolved_untranslated, ensure_page_text_objects
+        from app.translation.contact_sheet import (
+            BLANK_KINDS,
+            DEFAULT_BOXES_PER_SHEET,
+            ContactSheetItem,
+            ContactSheetTranslator,
+            build_contact_sheet,
+            crop_bubble_with_context,
+            filter_geometry_fragments,
+        )
+        from app.translation.context import ChapterMemory
+        from app.translation.retrieval import protected_glossary_sources
+
+        manifest = self._manifest()
+        source = manifest.get("source_lang") or site_language_hint(manifest.get("source_url")) or "auto"
+        self.report["source_lang"] = source
+        self.report["execution_mode"] = "contact_sheet"
+        self.report["secondary_translation_policy"] = "post_vision_consistency_diff"
+        self.report["polish_policy"] = "post_vision_consistency_diff"
+        indices = self._active_pages()
+        key = series_memory.series_key(self.settings.url)
+        series = self._series = series_memory.load(key)
+        self._memory = ChapterMemory(
+            self.settings.story_notes or series["notes"],
+            series_memory.settled_glossary(series, {}),
+            protected_sources=protected_glossary_sources({}, series.get("manual_keys")),
+        )
+        for entry in series["characters"]:
+            self._memory.characters[entry["name"]] = entry["note"]
+
+        with get_manifest_lock(self.job.chapter_id):
+            latest = load_manifest_raw(self.job.chapter_id)
+            record_chapter_coverage(latest, {"chapter_unchecked_slices": [i + 1 for i in indices]})
+            for index in indices:
+                latest["pages"][index].pop("chapter_coverage_approved_render_revision", None)
+                ensure_page_text_objects(latest["pages"][index])
+            if series.get("typography"):
+                for page in latest.get("pages", []):
+                    page["typography_prior"] = series["typography"]
+            save_manifest_raw(self.job.chapter_id, latest)
+
+        self._slice_total = len(manifest.get("pages") or [])
+        await asyncio.to_thread(self._join_stacked_lines, indices)
+        await self._create_seam_mirrors()
+
+        # Stage 1: Deterministic geometry pre-filter + bubble cropping with surrounding context.
+        def _prepare_sheets() -> tuple[list[dict], dict[int, list[str]], int]:
+            cur = self._manifest()
+            pages = cur.get("pages") or []
+            items: list[dict] = []
+            dropped_by_page: dict[int, list[str]] = {}
+            gid = 1
+            for pi in indices:
+                page = pages[pi]
+                if page.get("skipped") or not page.get("original"):
+                    continue
+                mirrors = seam_mirror_ids(cur, pi)
+                raw_objs = [
+                    o for o in (page.get("text_objects") or [])
+                    if isinstance(o, dict) and o.get("id")
+                    and not o.get("source_missing")
+                    and not o.get("joined_into")
+                    and not o.get("overlap_dropped")
+                    and str(o.get("id")) not in mirrors
+                    and not text_object_in_preserve_region(page, o)
+                ]
+                if not raw_objs:
+                    continue
+                kept_objs, dropped_objs = filter_geometry_fragments(raw_objs)
+                if dropped_objs:
+                    dropped_by_page[pi] = [str(o["id"]) for o in dropped_objs]
+                if not kept_objs:
+                    continue
+                orig_path = validate_managed_path(page["original"], RAW_DIR / self.job.chapter_id)
+                img = read_image(orig_path)
+                if img is None:
+                    continue
+                for obj in kept_objs:
+                    reg = obj.get("region")
+                    if not isinstance(reg, dict):
+                        continue
+                    aid = str(gid)
+                    gid += 1
+                    items.append({
+                        "aid": aid,
+                        "page_index": pi,
+                        "obj_id": str(obj["id"]),
+                        "region": dict(reg),
+                        "crop": crop_bubble_with_context(img, reg, f"#{aid} (S{pi + 1})"),
+                    })
+            built: list[dict] = []
+            for start in range(0, len(items), DEFAULT_BOXES_PER_SHEET):
+                chunk = items[start : start + DEFAULT_BOXES_PER_SHEET]
+                jpg = build_contact_sheet([c["crop"] for c in chunk])
+                built.append({
+                    "sheet_num": len(built) + 1,
+                    "items": [{k: v for k, v in c.items() if k != "crop"} for c in chunk],
+                    "jpg": jpg,
+                })
+            return built, dropped_by_page, len(items)
+
+        sheets, dropped_by_page, total_boxes = await asyncio.to_thread(_prepare_sheets)
+        dropped_count = sum(len(v) for v in dropped_by_page.values())
+        self.report["geometry_fragments_dropped"] = dropped_count
+        self.report["contact_sheets_total"] = len(sheets)
+
+        # Mark geometry speck fragments dropped & preserved in manifest before translation.
+        if dropped_by_page:
+            with get_manifest_lock(self.job.chapter_id):
+                latest = load_manifest_raw(self.job.chapter_id)
+                for pi, drop_ids in dropped_by_page.items():
+                    drop_set = set(drop_ids)
+                    page = latest["pages"][pi]
+                    preserves = page.setdefault("preserve_regions", [])
+                    for obj in page.get("text_objects") or []:
+                        if isinstance(obj, dict) and str(obj.get("id") or "") in drop_set:
+                            obj["translation"] = ""
+                            obj["translation_attempted"] = True
+                            if isinstance(obj.get("region"), dict):
+                                preserves.append(dict(obj["region"]))
+                save_manifest_raw(self.job.chapter_id, latest)
+
+        request_limit = chapter_request_limit(len(indices), max(1, len(sheets) + 2))
+        ledger = self.job.request_ledger
+        ledger.configure_chapter(
+            budget_usd=self.settings.budget_usd,
+            tracks_cost=self.provider.tracks_cost,
+            cancel_check=lambda: self.job.cancel_requested,
+            provider_id=self.provider.id,
+            model=self.settings.model,
+            total_requests=request_limit,
+        )
+        self.report["chapter_plan"] = {
+            "batches": len(sheets),
+            "sheets": len(sheets),
+            "active_boxes": total_boxes,
+            "request_limit": request_limit,
+            "request_policy": "contact_sheet_parallel",
+            "slices": len(indices),
+        }
+
+        translator = ContactSheetTranslator(self.provider, self.settings.model)
+        existing_setting = manifest.get("setting")
+        settled_glossary = [
+            {"source": str(g.get("source") or ""), "target": str(g.get("target") or "")}
+            for g in (series_memory.settled_glossary(series, {}).get("terms") or [])
+            if isinstance(g, dict) and g.get("source") and g.get("target")
+        ]
+
+        # Stage 2 Phase 1: Parallel Vision-First Contact Sheets.
+        worker_limit = min(5, max(2, int(getattr(self.settings, "workers", 4) or 4)))
+        gate = asyncio.Semaphore(worker_limit)
+        sheet_results: dict[str, ContactSheetItem] = {}
+        failed_sheets: list[int] = []
+        completed_sheets = 0
+        self._progress(0, max(1, len(sheets)), "Dịch Contact Sheet song song")
+
+        async def _run_sheet(sheet: dict) -> None:
+            nonlocal completed_sheets
+            async with gate:
+                self._check_cancel()
+                if not ledger.can_send("primary"):
+                    failed_sheets.append(sheet["sheet_num"])
+                    return
+                ids = [it["aid"] for it in sheet["items"]]
+                try:
+                    with request_lane("primary"):
+                        ctx = copy_context()
+                        res = await asyncio.to_thread(
+                            ctx.run,
+                            translator.translate_sheet,
+                            sheet["jpg"],
+                            sheet_num=sheet["sheet_num"],
+                            item_ids=ids,
+                            api_key=self.api_key,
+                            target_lang=self.settings.target_lang,
+                            setting=existing_setting,
+                            story_notes=self.settings.story_notes or series["notes"],
+                            glossary=settled_glossary or None,
+                        )
+                    sheet_results.update(res.items)
+                except (HTTPException, RuntimeError, ValueError, OSError) as exc:
+                    failed_sheets.append(sheet["sheet_num"])
+                    _append(self.report["translate_errors"], f"Sheet {sheet['sheet_num']}: {_detail(exc)[:160]}")
+                finally:
+                    completed_sheets += 1
+                    self._progress(completed_sheets, max(1, len(sheets)), f"Contact Sheet {completed_sheets}/{len(sheets)}")
+
+        if sheets:
+            await asyncio.gather(*(_run_sheet(sh) for sh in sheets))
+
+        # Flatten item lookup for Stage 2 Phase 2.
+        all_meta = [it for sh in sheets for it in sh["items"]]
+        meta_by_aid = {it["aid"]: it for it in all_meta}
+
+        # Stage 2 Phase 2: One lightweight Post-Vision Consistency Diff over clean Vision-read lines.
+        consistency_entries = []
+        for it in all_meta:
+            parsed = sheet_results.get(it["aid"])
+            if parsed is not None and parsed.translation:
+                consistency_entries.append({
+                    "id": it["aid"],
+                    "page": it["page_index"] + 1,
+                    "kind": parsed.kind,
+                    "src": parsed.src,
+                    "vi": parsed.translation,
+                })
+
+        detected_setting = existing_setting
+        consistency_fixes: dict[str, str] = {}
+        learned_glossary: list[dict[str, str]] = []
+        if consistency_entries and ledger.can_send("primary"):
+            self._progress(len(sheets), max(1, len(sheets)), "Đồng bộ thuật ngữ toàn chapter")
+            try:
+                with request_lane("primary"):
+                    ctx = copy_context()
+                    cons = await asyncio.to_thread(
+                        ctx.run,
+                        translator.polish_chapter_consistency,
+                        consistency_entries,
+                        api_key=self.api_key,
+                        target_lang=self.settings.target_lang,
+                        setting=existing_setting,
+                        story_notes=self.settings.story_notes or series["notes"],
+                    )
+                if not detected_setting and cons.setting:
+                    detected_setting = cons.setting
+                consistency_fixes = cons.fixes
+                learned_glossary = list(cons.glossary)
+                self.report["consistency_fixes_applied"] = len(consistency_fixes)
+                self.report["person_names_verbatim"] = list(cons.person_names_verbatim)
+            except (HTTPException, RuntimeError, ValueError, OSError) as exc:
+                _append(self.report["translate_errors"], f"Đồng bộ thuật ngữ: {_detail(exc)[:160]}")
+
+        # Commit translations + roles + preserve raw art for blanked SFX/ads/fragments.
+        art_preserve_by_page: dict[int, list[dict]] = {}
+        translated_regions_by_page: dict[int, list[dict]] = {}
+        translated_count = 0
+        blank_count = 0
+        touched_pages: set[int] = set()
+        with get_manifest_lock(self.job.chapter_id):
+            latest = load_manifest_raw(self.job.chapter_id)
+            if detected_setting and not latest.get("setting"):
+                latest["setting"] = detected_setting
+            for aid, meta in meta_by_aid.items():
+                pi = meta["page_index"]
+                page = latest["pages"][pi]
+                obj = next(
+                    (o for o in (page.get("text_objects") or []) if isinstance(o, dict) and str(o.get("id")) == meta["obj_id"]),
+                    None,
+                )
+                if obj is None:
+                    continue
+                parsed = sheet_results.get(aid)
+                if parsed is None:
+                    continue
+                final_vi = consistency_fixes.get(aid, parsed.translation).strip()
+                if parsed.kind in BLANK_KINDS or not final_vi:
+                    obj["translation"] = ""
+                    obj["translation_attempted"] = True
+                    obj["typography_role"] = parsed.role
+                    if parsed.src:
+                        obj["source_read"] = parsed.src
+                    blank_count += 1
+                    if isinstance(obj.get("region"), dict):
+                        art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
+                    continue
+                obj["translation"] = final_vi
+                obj["auto_translation"] = final_vi
+                clear_resolved_untranslated(obj)
+                obj["translation_source"] = self.provider.id
+                obj["translation_model"] = self.settings.model
+                if parsed.src:
+                    obj["source_read"] = parsed.src
+                obj["typography_role"] = parsed.role
+                translated_count += 1
+                touched_pages.add(pi)
+                if isinstance(obj.get("region"), dict):
+                    translated_regions_by_page.setdefault(pi, []).append(dict(obj["region"]))
+            for pi in touched_pages:
+                invalidate_page_render(latest, pi)
+            self.report["translated"] = translated_count
+            self.report["intentional_blanks"] = blank_count
+            self.report["chapter_unchecked_slices"] = [] if not failed_sheets else sorted(
+                {it["page_index"] + 1 for sh in sheets if sh["sheet_num"] in failed_sheets for it in sh["items"]}
+            )
+            self.report["chapter_recovery_pending"] = []
+            record_chapter_coverage(latest, self.report)
+            save_manifest_raw(self.job.chapter_id, latest)
+
+        # Fast-path restore raw pixels on non-overlapping SFX/ad/fragment regions (~5ms/page)
+        # instead of re-running LaMa across dozens of pages; fall back to preserve_and_reinpaint
+        # only when a preserved region overlaps an active translated box.
+        def _overlaps_any(reg: dict, others: list[dict]) -> bool:
+            try:
+                ax1, ay1, ax2, ay2 = (int(reg[k]) for k in ("x1", "y1", "x2", "y2"))
+            except (KeyError, TypeError, ValueError):
+                return True
+            for o in others:
+                try:
+                    bx1, by1, bx2, by2 = (int(o[k]) for k in ("x1", "y1", "x2", "y2"))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if ax1 < bx2 and bx1 < ax2 and ay1 < by2 and by1 < ay2:
+                    return True
+            return False
+
+        def _fast_paste_preserve(pi: int, regions: list[dict]) -> None:
+            from app.config import PROCESSED_DIR
+            from app.image_io import write_image
+
+            with get_manifest_lock(self.job.chapter_id):
+                cur = load_manifest_raw(self.job.chapter_id)
+                page = cur["pages"][pi]
+                if not page.get("original") or not page.get("clean"):
+                    return
+                orig_p = validate_managed_path(page["original"], RAW_DIR / self.job.chapter_id)
+                clean_p = validate_managed_path(page["clean"], PROCESSED_DIR / self.job.chapter_id)
+                orig_im = read_image(orig_p)
+                clean_im = read_image(clean_p)
+                if orig_im is None or clean_im is None or orig_im.shape != clean_im.shape:
+                    return
+                h_im, w_im = clean_im.shape[:2]
+                preserves = page.setdefault("preserve_regions", [])
+                for reg in regions:
+                    x1 = max(0, min(w_im, int(reg["x1"])))
+                    y1 = max(0, min(h_im, int(reg["y1"])))
+                    x2 = max(0, min(w_im, int(reg["x2"])))
+                    y2 = max(0, min(h_im, int(reg["y2"])))
+                    if x2 > x1 and y2 > y1:
+                        clean_im[y1:y2, x1:x2] = orig_im[y1:y2, x1:x2]
+                        preserves.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2})
+                write_image(clean_p, clean_im)
+                invalidate_page_render(cur, pi)
+                save_manifest_raw(self.job.chapter_id, cur)
+
+        for pi, regions in art_preserve_by_page.items():
+            active_regs = translated_regions_by_page.get(pi) or []
+            overlapping = [r for r in regions if _overlaps_any(r, active_regs)]
+            isolated = [r for r in regions if not _overlaps_any(r, active_regs)]
+            if isolated:
+                try:
+                    await asyncio.to_thread(_fast_paste_preserve, pi, isolated)
+                except (ValueError, RuntimeError, OSError):
+                    overlapping.extend(isolated)
+            if overlapping:
+                try:
+                    await asyncio.to_thread(pipeline.preserve_and_reinpaint, self.job.chapter_id, pi, overlapping)
+                except (ValueError, RuntimeError, OSError):
+                    pass
+
+        await self._sync_seams()
+        self.report["glossary"] = {"names": [], "terms": learned_glossary}
+        summary = ledger.snapshot()
+        self.report["chapter_requests_used"] = summary["admitted_requests"]
+        self.report["chapter_requests_remaining"] = summary["remaining_requests"]
+        self.job.cost_usd = summary["total_cost_usd"] if summary["requests"] else 0.0
+        self._progress(len(indices), max(1, len(indices)), f"Hoàn tất Contact Sheet · {translated_count} vùng đã dịch")

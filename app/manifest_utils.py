@@ -733,7 +733,7 @@ def load_manifest_raw(chapter_id: str) -> dict:
             report = json.loads(report_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             report = None
-        if isinstance(report, dict) and report.get("execution_mode") == "chapter":
+        if isinstance(report, dict) and report.get("execution_mode") in ("chapter", "contact_sheet"):
             from app.editorial_gate import record_chapter_coverage
             record_chapter_coverage(manifest, report)
     return manifest

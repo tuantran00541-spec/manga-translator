@@ -105,8 +105,65 @@ def _resolve_snapshot_fonts(page: dict, styles: dict[str, dict], load_raw_bgr=No
     active = [obj for obj in page.get("text_objects") or []
               if isinstance(obj, dict) and str(obj.get("id") or "") in resolved]
     resolve_groups(active, resolved, raw, clean, translations)
+    _stabilize_dialogue_bubble_fonts(active, resolved, translations)
     for oid, item in resolved.items():
         styles.setdefault("fonts", {})[oid] = item["font"]
+
+
+def _stabilize_dialogue_bubble_fonts(active: list[dict], resolved: dict[str, dict], translations=None) -> None:
+    """Keep ordinary speech bubbles on a page visually unified instead of flipping fonts per bubble."""
+    from collections import Counter
+    from app.render.font_catalog import resolve_font_id
+    from app.render.font_guide import font_for
+    from app.render.font_metrics import font_draws_text
+
+    ordinary_roles = {"", "dialogue", "whisper", "thought"}
+    bubble_objs = [
+        obj for obj in active
+        if str(obj.get("container") or "").strip().lower() == "bubble"
+        and str(obj.get("typography_role") or "").strip().lower() in ordinary_roles
+        and resolved.get(str(obj.get("id") or ""), {}).get("font_selection_mode") == "auto"
+    ]
+    if len(bubble_objs) < 2:
+        return
+    # Count fonts from authoritative sources first (auto_guide, exact glyph match, series prior, group).
+    strong_reasons = {"auto_guide", "source_glyph_match", "series_typography_prior", "source_proportions"}
+    strong_counts: Counter[str] = Counter()
+    all_counts: Counter[str] = Counter()
+    for obj in bubble_objs:
+        oid = str(obj["id"])
+        item = resolved[oid]
+        fid = str(item.get("font") or "")
+        if not fid:
+            continue
+        all_counts[fid] += 1
+        meta = item.get("font_match") or {}
+        if meta.get("typography_group") or meta.get("reason") in strong_reasons:
+            strong_counts[fid] += 1
+    dominant = (
+        strong_counts.most_common(1)[0][0]
+        if strong_counts
+        else (all_counts.most_common(1)[0][0] if all_counts else font_for("dialogue", "bubble"))
+    )
+    try:
+        dominant_path = resolve_font_id(dominant)
+    except (ValueError, OSError):
+        return
+    for obj in bubble_objs:
+        oid = str(obj["id"])
+        item = resolved[oid]
+        meta = item.get("font_match") or {}
+        # Never override exact glyph matches, series priors, or explicit multi-chamber groups.
+        if meta.get("reason") != "source_style_match" or meta.get("typography_group"):
+            continue
+        if item.get("font") == dominant:
+            continue
+        text = str(style_get(translations or {}, oid, obj.get("translation", "")) or "")
+        if text and not font_draws_text(dominant_path, text):
+            continue
+        previous = item.get("font")
+        item["font"] = dominant
+        item["font_match"] = {**meta, "stabilized_from": previous, "reason": "page_dialogue_consistency"}
 
 
 def _render_snapshot(

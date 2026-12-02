@@ -131,6 +131,14 @@ def _style_match(profile, obj, target):
     gap = scored[1][0] - scored[0][0] if len(scored) > 1 else 1.
     if gap < .018 and scored[0][2] != guided:
         return None
+    # On ordinary speech bubbles, weak pixel-thickness jitter must not flip
+    # a comic lettering bubble into a mismatched sans-serif face.
+    role = str(obj.get("typography_role") or "").strip().lower()
+    container = str(obj.get("container") or "").strip().lower()
+    if scored[0][2] != guided and container in ("bubble", "") and role in ("", "dialogue", "thought", "whisper"):
+        guided_dist = next((dist for dist, _rank, fid in scored if fid == guided), None)
+        if gap < .045 or (guided_dist is not None and (guided_dist - scored[0][0]) < .055):
+            return None
     return scored[0][2], {"reason": "source_style_match", "distance": round(scored[0][0], 4),
                            "margin": round(gap, 4), "source_profile": list(profile)}
 

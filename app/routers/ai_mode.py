@@ -32,7 +32,7 @@ class _AIModeBaseRequest(BaseModel):
     workers: int = Field(default=PIPELINE_DEFAULT_WORKERS, ge=1, le=8)
     story_notes: str = Field(default="", max_length=1500)
     polish: bool = False
-    execution_mode: str = Field(default="chapter", pattern="^(chapter|legacy)$")
+    execution_mode: str = Field(default="chapter", pattern="^(chapter|contact_sheet|legacy)$")
     images_per_request: int = Field(default=2, ge=1, le=8)
     translate_provider: str | None = None
     translate_model: str | None = None

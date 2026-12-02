@@ -1125,11 +1125,16 @@ class AIModeJobManager:
                       for key, label in STAGES}
         if not provider.tracks_cost:
             job.cost_usd = None
-        if getattr(settings, "execution_mode", "legacy") == "chapter":
+        if getattr(settings, "execution_mode", "legacy") in ("chapter", "contact_sheet"):
             job.request_ledger.seal_until_plan()
-            labels = {"scan": "Chuẩn bị chapter", "clean": "Detector và tẩy nền",
-                      "review": "QC nền cục bộ", "translate": "Dịch chapter và phục hồi có giới hạn",
-                      "polish": "Không hiệu đính dư thừa"}
+            is_sheet = getattr(settings, "execution_mode", "legacy") == "contact_sheet"
+            labels = {
+                "scan": "Chuẩn bị chapter",
+                "clean": "Detector và tẩy nền",
+                "review": "QC nền cục bộ",
+                "translate": "Dịch Contact Sheet song song & đồng bộ thuật ngữ" if is_sheet else "Dịch chapter và phục hồi có giới hạn",
+                "polish": "Đồng bộ thuật ngữ cấp chapter" if is_sheet else "Không hiệu đính dư thừa",
+            }
             for key, label in labels.items():
                 job.stages[key]["label"] = label
         self._jobs[job.job_id] = job
@@ -1176,11 +1181,11 @@ class AIModeJobManager:
             if job.stage:
                 job.stages[job.stage]["status"] = "failed"
         finally:
-            if getattr(job.settings, "execution_mode", "legacy") == "chapter":
+            if getattr(job.settings, "execution_mode", "legacy") in ("chapter", "contact_sheet"):
                 job.request_ledger.close_chapter()
             active_ledger.reset(ledger_token)
             job.updated_at = time.time()
-            if getattr(job.settings, "execution_mode", "legacy") == "chapter":
+            if getattr(job.settings, "execution_mode", "legacy") in ("chapter", "contact_sheet"):
                 ledger = job.request_ledger.snapshot()
                 job.cost_usd = ledger["total_cost_usd"] if ledger["requests"] else 0.0
             elif job.cost_usd is not None:
@@ -1201,7 +1206,7 @@ class AIModeJobManager:
         job = self._get(job_id)
         ledger = job.request_ledger.snapshot()
         cost = job.cost_usd
-        if getattr(job.settings, "execution_mode", "legacy") == "chapter":
+        if getattr(job.settings, "execution_mode", "legacy") in ("chapter", "contact_sheet"):
             cost = ledger["total_cost_usd"] if ledger["requests"] else 0.0
         report = copy.deepcopy(job.report)
         progress = report.get("chapter_progress")

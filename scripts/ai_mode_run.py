@@ -136,7 +136,7 @@ def main() -> int:
     p.add_argument("--url", default=None)
     p.add_argument("--chapter-zip", default=None)
     p.add_argument("--series-url", default=None)
-    p.add_argument("--execution-mode", choices=("chapter", "legacy"), default="chapter")
+    p.add_argument("--execution-mode", choices=("chapter", "contact_sheet", "legacy"), default="chapter")
     p.add_argument("--checkpoint-dir", default=None)
     p.add_argument("--provider", default="nvidia")
     p.add_argument("--model", required=True)
