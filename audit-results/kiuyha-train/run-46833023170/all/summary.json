@@ -1,0 +1,234 @@
+{
+ "synth": {
+  "about": "held-out series with drawn text",
+  "old": {
+   "images": 190,
+   "boxes": 684,
+   "recall_iou50": 0.7032,
+   "precision_iou50": 0.7924,
+   "covered_recall": 0.731,
+   "ms_per_image": 266.5
+  },
+  "tuned": {
+   "images": 190,
+   "boxes": 684,
+   "recall_iou50": 0.9196,
+   "precision_iou50": 0.8797,
+   "covered_recall": 0.9576,
+   "ms_per_image": 264.3
+  },
+  "stages": {
+   "old": {
+    "scope": "score chain: raw/conf/nms from score() preds; detector chain: audit S0..S4 via instrumented text_boxes (needs CTD model)",
+    "score_chain": {
+     "measured": true,
+     "raw": {
+      "n_boxes": 607,
+      "gt_boxes": 684,
+      "matched_gt": 482,
+      "recall_iou50": 0.7047,
+      "precision_iou50": 0.7941,
+      "covered_recall": 0.731
+     },
+     "conf_filter": {
+      "measured": true,
+      "threshold": 0.45,
+      "n_in": 607,
+      "n_out": 470,
+      "n_dropped": 137,
+      "gt_matched_in": 482,
+      "gt_matched_out": 419,
+      "gt_lost": 63
+     },
+     "nms": {
+      "measured": true,
+      "method": "_dedupe_raw_boxes (real function, IoU 0.72 union-merge)",
+      "n_in": 470,
+      "n_out": 470,
+      "n_merged_suppressed": 0,
+      "gt_matched_in": 419,
+      "gt_matched_out": 419,
+      "gt_lost": 0
+     }
+    },
+    "detector_chain": {
+     "measured": false,
+     "reason": "no CTD model available in this context (no ctd_seg.onnx in checkout); ctd_seg.onnx is gitignored and built by an install step that no longer exists in-repo, with no download URL in the repo \u2014 CTD/glyph/AI rows cannot be measured here. Set CTD_MODEL_PATH to measure them."
+    }
+   },
+   "tuned": {
+    "scope": "score chain: raw/conf/nms from score() preds; detector chain: audit S0..S4 via instrumented text_boxes (needs CTD model)",
+    "score_chain": {
+     "measured": true,
+     "raw": {
+      "n_boxes": 715,
+      "gt_boxes": 684,
+      "matched_gt": 629,
+      "recall_iou50": 0.9196,
+      "precision_iou50": 0.8797,
+      "covered_recall": 0.9576
+     },
+     "conf_filter": {
+      "measured": true,
+      "threshold": 0.45,
+      "n_in": 715,
+      "n_out": 619,
+      "n_dropped": 96,
+      "gt_matched_in": 629,
+      "gt_matched_out": 589,
+      "gt_lost": 40
+     },
+     "nms": {
+      "measured": true,
+      "method": "_dedupe_raw_boxes (real function, IoU 0.72 union-merge)",
+      "n_in": 619,
+      "n_out": 619,
+      "n_merged_suppressed": 0,
+      "gt_matched_in": 589,
+      "gt_matched_out": 589,
+      "gt_lost": 0
+     }
+    },
+    "detector_chain": {
+     "measured": false,
+     "reason": "no CTD model available in this context (no ctd_seg.onnx in checkout); ctd_seg.onnx is gitignored and built by an install step that no longer exists in-repo, with no download URL in the repo \u2014 CTD/glyph/AI rows cannot be measured here. Set CTD_MODEL_PATH to measure them."
+    }
+   }
+  }
+ },
+ "realval": {
+  "about": "held-out series, eye-verified labels (miss-hunt) \u2014 recall = found, not kept",
+  "old": {
+   "images": 190,
+   "boxes": 251,
+   "recall_iou50": 0.6494,
+   "precision_iou50": 0.9006,
+   "covered_recall": 0.6614,
+   "ms_per_image": 255.0
+  },
+  "tuned": {
+   "images": 190,
+   "boxes": 251,
+   "recall_iou50": 0.8964,
+   "precision_iou50": 0.7812,
+   "covered_recall": 0.9602,
+   "ms_per_image": 258.4
+  },
+  "stages": {
+   "old": {
+    "scope": "score chain: raw/conf/nms from score() preds; detector chain: audit S0..S4 via instrumented text_boxes (needs CTD model)",
+    "score_chain": {
+     "measured": true,
+     "raw": {
+      "n_boxes": 181,
+      "gt_boxes": 251,
+      "matched_gt": 163,
+      "recall_iou50": 0.6494,
+      "precision_iou50": 0.9006,
+      "covered_recall": 0.6614
+     },
+     "conf_filter": {
+      "measured": true,
+      "threshold": 0.45,
+      "n_in": 181,
+      "n_out": 148,
+      "n_dropped": 33,
+      "gt_matched_in": 163,
+      "gt_matched_out": 147,
+      "gt_lost": 16
+     },
+     "nms": {
+      "measured": true,
+      "method": "_dedupe_raw_boxes (real function, IoU 0.72 union-merge)",
+      "n_in": 148,
+      "n_out": 148,
+      "n_merged_suppressed": 0,
+      "gt_matched_in": 147,
+      "gt_matched_out": 147,
+      "gt_lost": 0
+     }
+    },
+    "detector_chain": {
+     "measured": false,
+     "reason": "no CTD model available in this context (no ctd_seg.onnx in checkout); ctd_seg.onnx is gitignored and built by an install step that no longer exists in-repo, with no download URL in the repo \u2014 CTD/glyph/AI rows cannot be measured here. Set CTD_MODEL_PATH to measure them."
+    }
+   },
+   "tuned": {
+    "scope": "score chain: raw/conf/nms from score() preds; detector chain: audit S0..S4 via instrumented text_boxes (needs CTD model)",
+    "score_chain": {
+     "measured": true,
+     "raw": {
+      "n_boxes": 288,
+      "gt_boxes": 251,
+      "matched_gt": 225,
+      "recall_iou50": 0.8964,
+      "precision_iou50": 0.7812,
+      "covered_recall": 0.9602
+     },
+     "conf_filter": {
+      "measured": true,
+      "threshold": 0.45,
+      "n_in": 288,
+      "n_out": 229,
+      "n_dropped": 59,
+      "gt_matched_in": 225,
+      "gt_matched_out": 207,
+      "gt_lost": 18
+     },
+     "nms": {
+      "measured": true,
+      "method": "_dedupe_raw_boxes (real function, IoU 0.72 union-merge)",
+      "n_in": 229,
+      "n_out": 229,
+      "n_merged_suppressed": 0,
+      "gt_matched_in": 207,
+      "gt_matched_out": 207,
+      "gt_lost": 0
+     }
+    },
+    "detector_chain": {
+     "measured": false,
+     "reason": "no CTD model available in this context (no ctd_seg.onnx in checkout); ctd_seg.onnx is gitignored and built by an install step that no longer exists in-repo, with no download URL in the repo \u2014 CTD/glyph/AI rows cannot be measured here. Set CTD_MODEL_PATH to measure them."
+    }
+   }
+  }
+ },
+ "webval": {
+  "about": "colour webtoon words",
+  "old": {
+   "images": 300,
+   "boxes": 554,
+   "recall_iou50": 0.4765,
+   "precision_iou50": 0.6069,
+   "covered_recall": 0.509,
+   "ms_per_image": 223.4
+  },
+  "tuned": {
+   "images": 300,
+   "boxes": 554,
+   "recall_iou50": 0.7455,
+   "precision_iou50": 0.5866,
+   "covered_recall": 0.8195,
+   "ms_per_image": 226.5
+  }
+ },
+ "art": {
+  "about": "Total-Text curved and artistic words (per-word boxes)",
+  "old": {
+   "images": 300,
+   "boxes": 2189,
+   "recall_iou50": 0.0626,
+   "precision_iou50": 0.3333,
+   "covered_recall": 0.3285,
+   "ms_per_image": 191.2
+  },
+  "tuned": {
+   "images": 300,
+   "boxes": 2189,
+   "recall_iou50": 0.572,
+   "precision_iou50": 0.5788,
+   "covered_recall": 0.7332,
+   "ms_per_image": 191.6
+  }
+ }
+}
