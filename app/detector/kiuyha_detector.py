@@ -1688,6 +1688,135 @@ def _clamp_to_core(box: BubbleBox, core: tuple[int, int, int, int]) -> BubbleBox
     )
 
 
+BRAILLE_UI_MIN_CHROMA = 95.0
+BRAILLE_UI_MIN_VALUE = 85.0
+BRAILLE_UI_MIN_REGION_AREA = 10_000
+BRAILLE_UI_MIN_SHARE = 0.025
+BRAILLE_UI_CONF = 0.36
+
+
+def _opponent_braille_crop(crop: np.ndarray) -> tuple[np.ndarray, float]:
+    """Project colored/glowing text onto the inverted locally-weakest BGR channel (black ink on white).
+    Returns (braille_bgr, median_bg_chroma).
+    """
+    h, w = crop.shape[:2]
+    dw, dh = max(8, w // 8), max(8, h // 8)
+    small = cv2.resize(crop, (dw, dh), interpolation=cv2.INTER_AREA).astype(np.float32)
+    bg_small = cv2.GaussianBlur(small, (11, 11), 0)
+    bg_full = cv2.resize(bg_small, (w, h), interpolation=cv2.INTER_LINEAR)
+    bg_chroma = bg_full.max(axis=2) - bg_full.min(axis=2)
+    med_chroma = float(np.median(bg_chroma))
+    min_idx = np.argmin(bg_full, axis=2)
+    weakest = np.where(
+        min_idx == 0, crop[:, :, 0],
+        np.where(min_idx == 1, crop[:, :, 1], crop[:, :, 2]),
+    )
+    inv = (255 - weakest).astype(np.uint8)
+    return cv2.cvtColor(inv, cv2.COLOR_GRAY2BGR), med_chroma
+
+
+def _build_ui_braille_canvas(image: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
+    """Build a blindfolded Braille canvas: pure black (0,0,0) outside smooth high-chroma UI panels,
+    and Opponent-Channel inverted ink (255 - weakest_bg_ch) inside those panels.
+    Returns (canvas_bgr, ui_mask_bool) or None if no substantial colored UI panels exist.
+    """
+    if image.ndim != 3 or image.shape[2] < 3:
+        return None
+    h, w = image.shape[:2]
+    if min(h, w) < 64:
+        return None
+
+    dw, dh = max(16, w // 8), max(16, h // 8)
+    small = cv2.resize(image, (dw, dh), interpolation=cv2.INTER_AREA).astype(np.float32)
+    bg_small = cv2.GaussianBlur(small, (11, 11), 0)
+    bg_max_s = bg_small.max(axis=2)
+    bg_min_s = bg_small.min(axis=2)
+    bg_chroma_s = bg_max_s - bg_min_s
+    # Fast early exit on B&W / neutral / low-chroma pages (< 1ms!)
+    raw_small = (bg_chroma_s >= BRAILLE_UI_MIN_CHROMA) & (bg_max_s >= BRAILLE_UI_MIN_VALUE)
+    if float(raw_small.mean()) < 0.015:
+        return None
+
+    # Keep only coherent large colored panels (rejects tiny chaotic fire sparks or scattered highlights)
+    raw_u8 = cv2.dilate(raw_small.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+    n_cc, labels, stats, _ = cv2.connectedComponentsWithStats(raw_u8, connectivity=8)
+    scale_area = max(1.0, (w / float(dw)) * (h / float(dh)))
+    min_small_area = max(40, int(BRAILLE_UI_MIN_REGION_AREA / scale_area))
+    keep_small = np.zeros_like(raw_u8)
+    for k in range(1, n_cc):
+        if int(stats[k, cv2.CC_STAT_AREA]) >= min_small_area:
+            keep_small[labels == k] = 1
+    if float(keep_small.mean()) < BRAILLE_UI_MIN_SHARE:
+        return None
+
+    ui_mask = cv2.resize(keep_small, (w, h), interpolation=cv2.INTER_NEAREST) > 0
+    bg_full = cv2.resize(bg_small, (w, h), interpolation=cv2.INTER_LINEAR)
+    min_idx = np.argmin(bg_full, axis=2)
+    weakest = np.where(
+        min_idx == 0, image[:, :, 0],
+        np.where(min_idx == 1, image[:, :, 1], image[:, :, 2]),
+    )
+    inv = (255 - weakest).astype(np.uint8)
+    canvas = np.zeros((h, w, 3), dtype=np.uint8)
+    canvas[ui_mask, 0] = inv[ui_mask]
+    canvas[ui_mask, 1] = inv[ui_mask]
+    canvas[ui_mask, 2] = inv[ui_mask]
+    return canvas, ui_mask
+
+
+def _opponent_letter_mask(
+    image: np.ndarray,
+    core: tuple[int, int, int, int],
+    *,
+    try_rotated: bool = False,
+) -> tuple[tuple[int, int, int, int], np.ndarray, np.ndarray] | None:
+    """Run CTD letter_mask (and optional +/-90 deg probe) on an Opponent-Channel Braille crop."""
+    if image.ndim != 3 or image.shape[2] < 3:
+        return None
+    h, w = image.shape[:2]
+    x1, y1, x2, y2 = core
+    bw, bh = x2 - x1, y2 - y1
+    if bw <= 0 or bh <= 0:
+        return None
+    pad = max(64, int(0.5 * max(bw, bh)))
+    px1, py1 = max(0, x1 - pad), max(0, y1 - pad)
+    px2, py2 = min(w, x2 + pad), min(h, y2 + pad)
+    crop = image[py1:py2, px1:px2]
+    if crop.size == 0 or min(crop.shape[:2]) < 16:
+        return None
+    local_core = (x1 - px1, y1 - py1, x2 - px1, y2 - py1)
+    core_crop = crop[local_core[1]:local_core[3], local_core[0]:local_core[2]]
+    if core_crop.size == 0:
+        return None
+    _, core_chroma = _opponent_braille_crop(core_crop)
+    if core_chroma < 65.0:
+        return None
+    braille_crop, _ = _opponent_braille_crop(crop)
+    best_px = 0
+    best_res: tuple[tuple[int, int, int, int], np.ndarray, np.ndarray] | None = None
+
+    (lx1, ly1, lx2, ly2), mask, letters = letter_mask(braille_crop, local_core, with_letters=True)
+    if mask.size and letters is not None and not fills_rectangle(mask):
+        lpx = int(np.count_nonzero(letters))
+        if lpx > best_px:
+            best_px = lpx
+            best_res = ((px1 + lx1, py1 + ly1, px1 + lx2, py1 + ly2), mask, letters)
+
+    if try_rotated or bh > bw * 1.05:
+        rot = _rotated_letter_mask(braille_crop, local_core)
+        if rot is not None:
+            (rx1, ry1, rx2, ry2), rmask, rletters = rot
+            if rmask.size and not fills_rectangle(rmask):
+                rpx = int(np.count_nonzero(rletters))
+                if rpx > best_px:
+                    best_px = rpx
+                    best_res = ((px1 + rx1, py1 + ry1, px1 + rx2, py1 + ry2), rmask, rletters)
+
+    if best_res is None or best_px < 100:
+        return None
+    return best_res
+
+
 def _rotated_letter_mask(
     image: np.ndarray,
     core: tuple[int, int, int, int],
@@ -2551,10 +2680,96 @@ class KiuyhaTextDetector:
             )
         ]
 
+    def _braille_ui_boxes(
+        self,
+        image: np.ndarray,
+        existing: list[tuple[int, int, int, int, float]],
+    ) -> tuple[list[tuple[int, int, int, int, float]], np.ndarray | None]:
+        """Run fast 1:1 per-component blindfolded Opponent-Channel Braille pass on uncovered colored UI panels."""
+        built = _build_ui_braille_canvas(image)
+        if built is None:
+            return [], None
+        canvas, ui_mask = built
+        h, w = image.shape[:2]
+
+        # Build mask of areas already covered by Pass-1 raw detections (padded by 24px)
+        covered = np.zeros((h, w), dtype=np.uint8)
+        for ex1, ey1, ex2, ey2, _ in existing:
+            covered[max(0, int(ey1) - 24):min(h, int(ey2) + 24), max(0, int(ex1) - 24):min(w, int(ex2) + 24)] = 1
+
+        n_cc, labels, stats, _ = cv2.connectedComponentsWithStats(ui_mask.astype(np.uint8), connectivity=8)
+        comp_list: list[tuple[int, int, int, int, int]] = []
+        for k in range(1, n_cc):
+            x, y, cw, ch, area = (int(v) for v in stats[k])
+            if area < BRAILLE_UI_MIN_REGION_AREA:
+                continue
+            # Skip colored panels that are already well-covered by Pass-1 boxes
+            comp_mask = labels[y:y + ch, x:x + cw] == k
+            uncovered_px = int(np.count_nonzero(comp_mask & (covered[y:y + ch, x:x + cw] == 0)))
+            if uncovered_px < max(8_000, int(0.30 * area)):
+                continue
+            comp_list.append((uncovered_px, x, y, cw, ch))
+
+        if not comp_list:
+            return [], canvas
+
+        # Process up to 4 largest uncovered high-chroma UI regions at crisp 1:1 resolution
+        comp_list.sort(key=lambda t: t[0], reverse=True)
+        cands: list[tuple[int, int, int, int, float]] = []
+        pad = 48
+        for _, x, y, cw, ch in comp_list[:4]:
+            rx1, ry1 = max(0, x - pad), max(0, y - pad)
+            rx2, ry2 = min(w, x + cw + pad), min(h, y + ch + pad)
+            crop = canvas[ry1:ry2, rx1:rx2]
+            ch_c, cw_c = crop.shape[:2]
+            if min(ch_c, cw_c) < 32:
+                continue
+            # 1. Upright 1:1 scan on blindfolded UI crop
+            for bx1, by1, bx2, by2, score in self._call_raw_boxes(crop, BRAILLE_UI_CONF):
+                cands.append((rx1 + int(bx1), ry1 + int(by1), rx1 + int(bx2), ry1 + int(by2), float(score)))
+            # 2. 90-deg CCW scan on blindfolded UI crop (unlocks 60°-90° tilted 3D hologram cards!)
+            rot = cv2.rotate(crop, cv2.ROTATE_90_COUNTERCLOCKWISE)
+            for bx1, by1, bx2, by2, score in self._call_raw_boxes(rot, BRAILLE_UI_CONF):
+                # Map CCW-rotated coords (rx, ry) back to crop coords:
+                # rot[r_y, r_x] = crop[r_x, cw_c - 1 - r_y] -> crop_x = cw_c - 1 - r_y, crop_y = r_x
+                ox1 = rx1 + max(0, cw_c - int(by2))
+                ox2 = rx1 + min(cw_c, cw_c - int(by1))
+                oy1 = ry1 + max(0, int(bx1))
+                oy2 = ry1 + min(ch_c, int(bx2))
+                if ox2 > ox1 + 4 and oy2 > oy1 + 4:
+                    cands.append((ox1, oy1, ox2, oy2, float(score)))
+
+        recovered: list[tuple[int, int, int, int, float]] = []
+        for x1, y1, x2, y2, score in _dedupe_raw_boxes(cands):
+            ix1, iy1 = max(0, int(x1)), max(0, int(y1))
+            ix2, iy2 = min(w, int(x2)), min(h, int(y2))
+            bw, bh = ix2 - ix1, iy2 - iy1
+            if bw < 16 or bh < 14:
+                continue
+            if float(ui_mask[iy1:iy2, ix1:ix2].mean()) < 0.55:
+                continue
+            c_area = max(1, bw * bh)
+            already = False
+            for ex1, ey1, ex2, ey2, _ in existing:
+                ox = max(0, min(ix2, ex2) - max(ix1, ex1))
+                oy = max(0, min(iy2, ey2) - max(iy1, ey1))
+                if ox * oy >= 0.35 * min(c_area, max(1, (ex2 - ex1) * (ey2 - ey1))):
+                    already = True
+                    break
+            if not already:
+                recovered.append((ix1, iy1, ix2, iy2, float(score)))
+        return recovered, canvas
+
     def text_boxes(self, image: np.ndarray) -> list[BubbleBox]:
         self._low_cache.value = None
         self._medium_aux_cache.value = set()
         raw_boxes = self._raw_slice_boxes(image)
+        braille_recovered, _braille_canvas = self._braille_ui_boxes(image, raw_boxes)
+        braille_cores: set[tuple[int, int, int, int]] = set()
+        if braille_recovered:
+            for rb in braille_recovered:
+                braille_cores.add((rb[0], rb[1], rb[2], rb[3]))
+            raw_boxes = list(raw_boxes) + braille_recovered
         medium_aux = getattr(self._medium_aux_cache, "value", None) or set()
         self._medium_aux_cache.value = set()
         boxes = []
@@ -2626,9 +2841,10 @@ class KiuyhaTextDetector:
             # Kiuyha YOLO detects +/-90-deg rotated text via _rotated_boxes(), but upright CTD
             # letter_mask misses or chops steeply tilted English text on tall boxes.
             normal_lpx = int(np.count_nonzero(letters)) if letters is not None and letters.size else 0
+            is_braille_core = core in braille_cores
             if (
                 not is_medium_aux
-                and score >= self.conf_threshold
+                and (score >= self.conf_threshold or is_braille_core)
                 and bh > bw * 1.15
                 and (not mask.size or normal_lpx < int(0.16 * bw * bh))
             ):
@@ -2645,6 +2861,19 @@ class KiuyhaTextDetector:
                             )
                         else:
                             (x1, y1, x2, y2), mask, letters = rrect, rmask, rletters
+                        normal_lpx = int(np.count_nonzero(letters))
+            # Opponent-Channel Braille fallback for CTD on saturated colored UI / hologram cards
+            # (zero risk of spawning new false-positive boxes; only sharpens masks on colored panels).
+            if (
+                (is_braille_core or score >= self.conf_threshold)
+                and (not mask.size or normal_lpx < int(0.16 * bw * bh))
+            ):
+                opp = _opponent_letter_mask(image, core, try_rotated=is_braille_core or (bh > bw * 1.05))
+                if opp is not None:
+                    orect, omask, oletters = opp
+                    opp_lpx = int(np.count_nonzero(oletters))
+                    if opp_lpx >= max(100, int(normal_lpx * 1.35)):
+                        (x1, y1, x2, y2), mask, letters = orect, omask, oletters
             if not mask.size:
                 if not is_medium_aux and score >= MASKLESS_MIN_SCORE:
                     defer_box(core, score, "empty_segmentation")

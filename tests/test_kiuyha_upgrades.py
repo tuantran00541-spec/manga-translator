@@ -411,5 +411,47 @@ def test_jigsaw_16spike_separates_perpendicular_sfx_and_computes_contact_pivoted
     assert abs(merged[0].angle_deg) >= 40.0
 
 
+def test_ui_braille_canvas_blindfolds_neutral_bg_to_black_and_embosses_saturated_ui():
+    # 1. Plain B&W page -> early exit None (zero overhead on normal manga!)
+    bw = np.full((400, 400, 3), 245, np.uint8)
+    cv2.putText(bw, "NORMAL", (80, 200), cv2.FONT_HERSHEY_DUPLEX, 1.5, (15, 15, 15), 4)
+    assert kd._build_ui_braille_canvas(bw) is None
+
+    # 2. Saturated cyan UI card on warm neutral/wooden background -> neutral area is exact (0,0,0),
+    # while white text inside the cyan card becomes dark ink on bright white!
+    page = np.full((600, 600, 3), (120, 140, 155), np.uint8)  # low-chroma neutral/wood bg
+    cv2.rectangle(page, (100, 150), (500, 400), (235, 175, 20), -1)  # bright cyan hologram card
+    cv2.putText(page, "SYSTEM", (170, 290), cv2.FONT_HERSHEY_DUPLEX, 2.0, (252, 252, 252), 5)
+
+    built = kd._build_ui_braille_canvas(page)
+    assert built is not None
+    canvas, ui_mask = built
+    # Neutral region far outside cyan card MUST be blindfolded to exact pure black (0, 0, 0)
+    assert int(canvas[10:60, 10:60].max()) == 0
+    assert not bool(ui_mask[10:60, 10:60].any())
+    # Inside cyan card: card bg becomes bright (>200) and white text becomes dark ink (<40)
+    inside = canvas[180:360, 140:460, 0]
+    assert float(np.percentile(inside, 90)) >= 200.0
+    assert float(np.percentile(inside, 2)) <= 40.0
+
+
+def test_opponent_letter_mask_recovers_white_text_on_cyan_hologram(monkeypatch):
+    # InkModel(dark_below=100) only sees dark strokes -> completely blind to white-on-cyan RGB!
+    monkeypatch.setattr(ctd_mask, "_session", InkModel(dark_below=100))
+    page = np.full((400, 500, 3), (235, 175, 20), np.uint8)
+    cv2.putText(page, "ALERT", (110, 220), cv2.FONT_HERSHEY_DUPLEX, 2.2, (252, 252, 252), 6)
+    core = (90, 140, 400, 250)
+
+    _, _, orig_letters = ctd_mask.letter_mask(page, core, with_letters=True)
+    assert int(np.count_nonzero(orig_letters)) == 0
+
+    opp = kd._opponent_letter_mask(page, core)
+    assert opp is not None
+    _, opp_mask, opp_letters = opp
+    assert int(np.count_nonzero(opp_letters)) >= 500
+    assert int(np.count_nonzero(opp_mask)) >= 500
+
+
+
 
 
