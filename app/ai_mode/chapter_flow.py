@@ -622,6 +622,8 @@ class ChapterFlowMixin:
                     "id": it["aid"],
                     "page": it["page_index"] + 1,
                     "kind": parsed.kind,
+                    "scene": parsed.scene,
+                    "pronouns": parsed.pronouns,
                     "src": parsed.src,
                     "vi": parsed.translation,
                 })
