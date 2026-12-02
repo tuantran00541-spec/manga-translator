@@ -53,8 +53,10 @@ jobs:
           retention-days: 7
 
   tune:
-    # UN-GATED 2026-12-02 Saigon: round-5 retrain (fresh yolo26n + round-5
-    # hard-negative data, DATA_RUN 46826126840). Re-gate after the run.
+    # RE-GATED 2026-12-02 Saigon: round-5 tune done (run 46833023170).
+    # Prevents an accidental retrain on any future push to this branch.
+    # DATA_RUN 46826126840.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 345
     strategy:
