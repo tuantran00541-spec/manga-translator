@@ -65,6 +65,24 @@ def load_miss_hunt():
     return overlay, types
 
 
+def load_hard_negatives():
+    """Round-5 hard negatives: tile-local boxes eye-verified as NOT text.
+
+    hard_negatives.json sits next to this file. Each entry is a list of
+    [x1,y1,x2,y2] in tile-local pixels, mined from Space Marine ch1 where
+    NEW4/OLD fired on SFX fragments, monster teeth/claws, ammo, insignia,
+    armor texture and other art (115 eye-verified FP regions -> 111 tiles,
+    170 tile-local boxes). Missing file -> no negatives.
+    Returns {tile name: [(x1,y1,x2,y2), ...]}.
+    """
+    path = Path(__file__).resolve().parent / "hard_negatives.json"
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text())
+    return {name: [tuple(int(v) for v in b) for b in boxes]
+            for name, boxes in data.get("tiles", {}).items()}
+
+
 def overlay_copies(name, has_overlay):
     """Tile instance names for one tile: OVERLAY_DUP copies if it carries
     eye-verified blind-spot boxes, else exactly one."""
@@ -114,7 +132,8 @@ def _keep_empty(name):
     deterministic ~10% of empties as background negatives (YOLO convention
     0-10% background) via a stable hash of the tile name; drop the rest
     (real tile + its synth copy, which carries the same unlabeled text).
-    Overlay tiles are never empty and are never dropped; realval untouched.
+    Overlay tiles are never empty and are never dropped; hard-negative tiles
+    (round 5) are never dropped either; realval untouched.
     """
     return int(hashlib.sha256(name.encode()).hexdigest(), 16) % 10 == 0
 
@@ -133,6 +152,7 @@ def chapters(model, root, plan, stats):
     from app.optimized_pipeline import OptimizedChapterPipeline
     pipeline = OptimizedChapterPipeline()
     overlay, overlay_types = load_miss_hunt()
+    hardneg = load_hard_negatives()
     for n, (url, split) in enumerate(plan):
         try:
             pages = pipeline.download_chapter(url, f"ky{n:03d}", workers=2)["pages"]
@@ -146,6 +166,23 @@ def chapters(model, root, plan, stats):
             for top, crop in tiles(image):
                 name = f"{slug}-{p:03d}-{top}"
                 boxes = old_boxes(model, crop, 0.4)
+                # Round-5 hard negatives: strip any base label overlapping an
+                # eye-verified FP region at IoU >= 0.5 (the base labeler itself
+                # fires on 2 of these), BEFORE merge_overlay so overlay boxes
+                # (whole SFX glyphs / real text on the same tile) are never
+                # stripped. Negatives are NOT duplicated (no OVERLAY_DUP):
+                # background tiles teach suppression once, not five times.
+                negs = hardneg.get(name, [])
+                has_neg = bool(negs)
+                if has_neg:
+                    stats["hardneg_tiles"] = stats.get("hardneg_tiles", 0) + 1
+                    stats["hardneg_boxes"] = stats.get("hardneg_boxes", 0) + len(negs)
+                    before = len(boxes)
+                    boxes = [b for b in boxes
+                             if not any(_iou(b, nb) >= 0.5 for nb in negs)]
+                    stripped = before - len(boxes)
+                    if stripped:
+                        stats["hardneg_stripped"] = stats.get("hardneg_stripped", 0) + stripped
                 extra = overlay.get(name, [])
                 if extra:
                     boxes, added, replaced = merge_overlay(boxes, extra)
@@ -169,13 +206,21 @@ def chapters(model, root, plan, stats):
                 # a background negative. Overlay tiles and realval never reach
                 # here empty. The synth copy is dropped with the real tile: it
                 # carries the same unlabeled text under its drawn blocks.
+                # Round-5: hard-negative tiles are force-kept even when empty
+                # (82/111 become empty after stripping) — without this, ~90%
+                # of them would be dropped by the filter and the negative
+                # signal would never reach training.
                 kept = [b for b in boxes if b[2] - b[0] > 2 and b[3] - b[1] > 2]
                 if split == "train" and not extra and not kept:
                     stats["empty_total"] = stats.get("empty_total", 0) + 1
-                    if not _keep_empty(name):
+                    if has_neg:
+                        stats["hardneg_kept_empty"] = stats.get("hardneg_kept_empty", 0) + 1
+                        stats["empty_kept"] = stats.get("empty_kept", 0) + 1
+                    elif not _keep_empty(name):
                         stats["empty_dropped"] = stats.get("empty_dropped", 0) + 1
                         continue
-                    stats["empty_kept"] = stats.get("empty_kept", 0) + 1
+                    else:
+                        stats["empty_kept"] = stats.get("empty_kept", 0) + 1
                 drawn, synth_added = synth.draw_blocks(crop, boxes, random.randint(1, 4))
                 for inst in names:
                     save(root, real, inst, crop, boxes)

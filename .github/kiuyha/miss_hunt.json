@@ -7296,6 +7296,295 @@
     "type": "sfx",
     "note": "Korean SFX \ub07c\uc774\uc775 (creak/squeak), diagonal"
    }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-003-675": [
+   {
+    "x1": 6,
+    "y1": 468,
+    "x2": 296,
+    "y2": 722,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-009-0": [
+   {
+    "x1": 264,
+    "y1": 593,
+    "x2": 552,
+    "y2": 900,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-009-675": [
+   {
+    "x1": 264,
+    "y1": 0,
+    "x2": 552,
+    "y2": 293,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-009-6750": [
+   {
+    "x1": 13,
+    "y1": 867,
+    "x2": 318,
+    "y2": 900,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-022-1350": [
+   {
+    "x1": 490,
+    "y1": 325,
+    "x2": 842,
+    "y2": 745,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-035-6075": [
+   {
+    "x1": 32,
+    "y1": 260,
+    "x2": 282,
+    "y2": 550,
+    "type": "sfx"
+   },
+   {
+    "x1": 262,
+    "y1": 577,
+    "x2": 452,
+    "y2": 697,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-038-0": [
+   {
+    "x1": 99,
+    "y1": 32,
+    "x2": 263,
+    "y2": 344,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-007-9450": [
+   {
+    "x1": 529,
+    "y1": 567,
+    "x2": 900,
+    "y2": 869,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-009-10800": [
+   {
+    "x1": 91,
+    "y1": 0,
+    "x2": 283,
+    "y2": 16,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-019-8775": [
+   {
+    "x1": 56,
+    "y1": 821,
+    "x2": 370,
+    "y2": 900,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-019-10125": [
+   {
+    "x1": 78,
+    "y1": 164,
+    "x2": 417,
+    "y2": 475,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-023-2025": [
+   {
+    "x1": 540,
+    "y1": 855,
+    "x2": 900,
+    "y2": 900,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-023-2700": [
+   {
+    "x1": 540,
+    "y1": 180,
+    "x2": 900,
+    "y2": 762,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-023-3375": [
+   {
+    "x1": 540,
+    "y1": 0,
+    "x2": 900,
+    "y2": 87,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-029-6075": [
+   {
+    "x1": 77,
+    "y1": 0,
+    "x2": 430,
+    "y2": 394,
+    "type": "sfx"
+   },
+   {
+    "x1": 11,
+    "y1": 685,
+    "x2": 279,
+    "y2": 900,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-029-6750": [
+   {
+    "x1": 11,
+    "y1": 10,
+    "x2": 279,
+    "y2": 257,
+    "type": "sfx"
+   },
+   {
+    "x1": 287,
+    "y1": 646,
+    "x2": 520,
+    "y2": 900,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-030-675": [
+   {
+    "x1": 23,
+    "y1": 623,
+    "x2": 383,
+    "y2": 900,
+    "type": "sfx"
+   },
+   {
+    "x1": 540,
+    "y1": 59,
+    "x2": 855,
+    "y2": 465,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-030-1350": [
+   {
+    "x1": 23,
+    "y1": 0,
+    "x2": 383,
+    "y2": 409,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-033-11475": [
+   {
+    "x1": 55,
+    "y1": 834,
+    "x2": 391,
+    "y2": 900,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-036-1350": [
+   {
+    "x1": 496,
+    "y1": 510,
+    "x2": 746,
+    "y2": 856,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-017-4725": [
+   {
+    "x1": 118,
+    "y1": 0,
+    "x2": 850,
+    "y2": 319,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-027-8775": [
+   {
+    "x1": 335,
+    "y1": 540,
+    "x2": 670,
+    "y2": 875,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-009-4050": [
+   {
+    "x1": 59,
+    "y1": 240,
+    "x2": 295,
+    "y2": 524,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-013-3375": [
+   {
+    "x1": 220,
+    "y1": 865,
+    "x2": 678,
+    "y2": 900,
+    "type": "narration"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-025-10125": [
+   {
+    "x1": 368,
+    "y1": 0,
+    "x2": 880,
+    "y2": 370,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-031-8775": [
+   {
+    "x1": 24,
+    "y1": 564,
+    "x2": 301,
+    "y2": 841,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-033-0": [
+   {
+    "x1": 75,
+    "y1": 39,
+    "x2": 260,
+    "y2": 185,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-039-5400": [
+   {
+    "x1": 23,
+    "y1": 66,
+    "x2": 306,
+    "y2": 284,
+    "type": "sfx"
+   }
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-013-4050": [
+   {
+    "x1": 220,
+    "y1": 160,
+    "x2": 678,
+    "y2": 255,
+    "type": "narration"
+   }
   ]
  },
  "stats": {
@@ -7657,18 +7946,22 @@
     46
    ]
   },
-  "tiles_hunted": 958,
+  "tiles_hunted": 585,
   "candidates": 2520,
-  "added": 773,
+  "added": 806,
   "added_by_type": {
-   "sfx": 450,
-   "narration": 32,
+   "sfx": 481,
+   "narration": 34,
    "other": 153,
    "dialogue": 47,
    "glow": 69,
    "small": 12,
    "single": 10
   },
-  "uncertain": 0
+  "uncertain": 0,
+  "round5_added": 33,
+  "round5_hardneg_tiles": 111,
+  "round5_hardneg_boxes": 170,
+  "round5_source": "Space Marine ch1 hard negatives (NEW4/OLD head-to-head, eye-verified)"
  }
 }
