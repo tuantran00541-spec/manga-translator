@@ -92,6 +92,8 @@ class BubbleBox:
     bubble_mask: dict | None = field(default=None, compare=False)
     core: tuple[int, int, int, int] | None = None
     panel_fill: np.ndarray | None = field(default=None, compare=False, repr=False)
+    obb: list[tuple[int, int]] | None = field(default=None, compare=False, repr=False)
+    angle_deg: float = field(default=0.0, compare=False, repr=False)
 
     @property
     def verified_mask(self) -> bool:

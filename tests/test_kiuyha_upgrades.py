@@ -326,4 +326,90 @@ def test_reach_cut_letters_expands_by_large_text_size(monkeypatch):
     assert seed[max(0, 80 - box[1]):max(1, 260 - box[1]), :].any()
 
 
+def test_letter_preserving_clamp_keeps_connected_glyphs_while_clamping_bloat():
+    # Box extends far outside core (100..200, 100..200):
+    # - Connected glyph starts inside core at x=180 and crosses core right edge out to x=214.
+    # - Disconnected background bloat sits way out at x=250..275.
+    mask = np.zeros((200, 200), np.uint8)
+    letters = np.zeros((200, 200), bool)
+    # Local coords: box=(80, 80, 280, 280), core=(100, 100, 200, 200) -> core local=(20..120, 20..120)
+    letters[50:90, 100:134] = True  # crosses right core edge x=120 by 14px (world x=214)
+    mask[46:94, 96:138] = 255
+    mask[50:90, 170:195] = 255  # disconnected runaway bloat 50px outside core
+
+    box = kd._text_box(80, 80, 280, 280, 0.85, mask, "kiuyha", letters, core=(100, 100, 200, 200))
+    clamped = kd._clamp_to_core(box, (100, 100, 200, 200))
+    # Connected glyph out to world x=214 (+halo) MUST NOT be guillotined at core x=200
+    assert clamped.x2 >= 214
+    # Disconnected bloat at world x=250..275 MUST still be clamped out
+    assert clamped.x2 <= 226
+
+
+def test_anti_junk_rejects_door_studs_sparse_art_and_speckles_but_keeps_ellipses_and_tilted_cards():
+    from app.detector.boxes import BubbleBox
+
+    # 1. Row of 6 uniform circular door studs on textured brown wood -> REJECTED
+    wood = np.full((120, 320, 3), (45, 70, 110), np.uint8)
+    wood[::3, :] = (35, 55, 90)
+    stud_l = np.zeros((40, 240), bool)
+    for cx in range(20, 220, 36):
+        cv2.circle(stud_l.view(np.uint8), (cx, 20), 9, 1, -1)
+    stud_box = BubbleBox(40, 40, 280, 80, 0.35, stud_l.astype(np.uint8) * 255, letters=stud_l, mask_source="text_segmenter")
+    assert not kd._passes_anti_junk(stud_box, image=wood)
+
+    # 2. Small 6-dot speech ellipsis "......" on flat bright white paper -> KEPT
+    paper = np.full((120, 320, 3), 255, np.uint8)
+    ell_l = np.zeros((30, 140), bool)
+    for cx in range(15, 130, 20):
+        cv2.circle(ell_l.view(np.uint8), (cx, 15), 5, 1, -1)
+    ell_box = BubbleBox(40, 40, 180, 70, 0.26, ell_l.astype(np.uint8) * 255, letters=ell_l, mask_source="text_segmenter")
+    assert kd._passes_anti_junk(ell_box, image=paper)
+
+    # 3. Sparse artwork patch (fill=0.04, lpx=400) -> REJECTED
+    sparse_l = np.zeros((100, 100), bool)
+    sparse_l[10:30, 10:30] = True
+    sparse_box = BubbleBox(0, 0, 100, 100, 0.45, sparse_l.astype(np.uint8) * 255, letters=sparse_l, mask_source="text_segmenter")
+    assert not kd._passes_anti_junk(sparse_box, image=wood)
+
+    # 4. Steeply tilted dense text strip (low AABB fill, high minAreaRect fill) -> KEPT
+    tilt_l = np.zeros((220, 220), bool)
+    cv2.line(tilt_l.view(np.uint8), (30, 20), (190, 200), 1, 24)
+    tilt_box = BubbleBox(0, 0, 220, 220, 0.50, tilt_l.astype(np.uint8) * 255, letters=tilt_l, mask_source="text_segmenter")
+    assert kd._passes_anti_junk(tilt_box, image=wood)
+
+    # 5. Tiny 1-CC speckle -> REJECTED
+    dot_l = np.zeros((30, 36), bool)
+    dot_l[8:20, 10:22] = True
+    dot_box = BubbleBox(10, 10, 46, 40, 0.50, dot_l.astype(np.uint8) * 255, letters=dot_l, mask_source="text_segmenter")
+    assert not kd._passes_anti_junk(dot_box, image=paper)
+
+
+def test_jigsaw_16spike_separates_perpendicular_sfx_and_computes_contact_pivoted_obb():
+    from app.detector.boxes import BubbleBox
+
+    img = np.full((360, 420, 3), 240, np.uint8)
+    # 1. Vertical SFX right beside horizontal text -> MUST NOT merge (angle diff ~90 deg > 35 deg)
+    v_l = np.zeros((160, 40), bool)
+    v_l[10:150, 8:32] = True
+    h_l = np.zeros((40, 180), bool)
+    h_l[8:32, 10:170] = True
+    b_vert = BubbleBox(40, 40, 80, 200, 0.85, v_l.astype(np.uint8) * 255, letters=v_l, mask_source="text_segmenter")
+    b_horiz = BubbleBox(82, 100, 262, 140, 0.85, h_l.astype(np.uint8) * 255, letters=h_l, mask_source="text_segmenter")
+    sep = kd._join_grown([b_vert, b_horiz], image=img)
+    assert len(sep) == 2
+
+    # 2. Two collinear tilted 60-deg segments touching along reading axis -> merge + tilted OBB!
+    t1 = np.zeros((140, 100), bool)
+    cv2.line(t1.view(np.uint8), (20, 15), (75, 125), 1, 18)
+    t2 = np.zeros((140, 100), bool)
+    cv2.line(t2.view(np.uint8), (20, 15), (75, 125), 1, 18)
+    bt1 = BubbleBox(60, 40, 160, 180, 0.85, t1.astype(np.uint8) * 255, letters=t1, mask_source="text_segmenter")
+    bt2 = BubbleBox(118, 156, 218, 296, 0.85, t2.astype(np.uint8) * 255, letters=t2, mask_source="text_segmenter")
+    merged = kd._join_grown([bt1, bt2], image=img)
+    assert len(merged) == 1
+    assert merged[0].obb is not None and len(merged[0].obb) == 4
+    assert abs(merged[0].angle_deg) >= 40.0
+
+
+
 

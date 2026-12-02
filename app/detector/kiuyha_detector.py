@@ -515,11 +515,361 @@ def _letters_coherent(a, b, image: np.ndarray | None = None) -> bool:
     return gap <= JOIN_STACK_GAP * shorter and offset <= JOIN_STACK_CENTRE * wider
 
 
+JIGSAW_NUM_SPIKES = 16
+JIGSAW_ANGLE_MAX_DIFF_DEG = 35.0
+JIGSAW_OBB_AREA_GAIN_MAX_RATIO = 0.88
+
+
+def _tight_letter_rect_and_pts(
+    box: BubbleBox,
+) -> tuple[tuple[int, int, int, int], np.ndarray] | None:
+    """Return tight world bbox + (x, y) coords of actual CTD letter pixels, or None if unlettered."""
+    letters = getattr(box, "letters", None)
+    if letters is None:
+        return None
+    arr = np.asarray(letters, dtype=bool)
+    if arr.size == 0 or not arr.any():
+        return None
+    ys, xs = np.nonzero(arr)
+    if xs.size < 4:
+        return None
+    lx1 = int(box.x1 + xs.min())
+    ly1 = int(box.y1 + ys.min())
+    lx2 = int(box.x1 + xs.max()) + 1
+    ly2 = int(box.y1 + ys.max()) + 1
+    pts = np.column_stack([(xs + box.x1).astype(np.float32), (ys + box.y1).astype(np.float32)])
+    return (lx1, ly1, lx2, ly2), pts
+
+
+def _dominant_text_angle(
+    rect: tuple[int, int, int, int],
+    pts: np.ndarray,
+) -> tuple[float, bool]:
+    """Estimate dominant reading-axis angle in radians from letter pixel PCA."""
+    bw = max(1.0, float(rect[2] - rect[0]))
+    bh = max(1.0, float(rect[3] - rect[1]))
+    if len(pts) < 20:
+        return (0.0 if bw >= bh else math.pi / 2.0), (max(bw, bh) >= 1.8 * min(bw, bh))
+    centered = pts - pts.mean(axis=0)
+    cov = np.cov(centered.T)
+    if cov.ndim != 2:
+        return (0.0 if bw >= bh else math.pi / 2.0), False
+    eigvals, eigvecs = np.linalg.eigh(cov)
+    if eigvals[1] < max(1e-3, eigvals[0] * 1.55):
+        return (0.0 if bw >= bh * 0.75 else math.pi / 2.0), False
+    vx, vy = eigvecs[:, 1]
+    theta = math.atan2(float(vy), float(vx))
+    if theta <= -math.pi / 2.0:
+        theta += math.pi
+    elif theta > math.pi / 2.0:
+        theta -= math.pi
+    deg = math.degrees(theta)
+    if abs(deg) <= 8.0:
+        return 0.0, True
+    if abs(abs(deg) - 90.0) <= 7.0:
+        return math.pi / 2.0, True
+    return theta, True
+
+
+def _make_oriented_16spike(
+    rect: tuple[int, int, int, int],
+    pts: np.ndarray,
+    gray: np.ndarray,
+    *,
+    num_spikes: int = JIGSAW_NUM_SPIKES,
+) -> tuple[np.ndarray, float, bool]:
+    """Build an oriented 16-spike star inscribed in the letter bbox with wall-stop at sharp edges."""
+    x1, y1, x2, y2 = rect
+    bw, bh = max(8.0, float(x2 - x1)), max(8.0, float(y2 - y1))
+    cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+    theta, is_dir = _dominant_text_angle(rect, pts)
+    ct, st = math.cos(theta), math.sin(theta)
+
+    dxp = pts[:, 0] - cx
+    dyp = pts[:, 1] - cy
+    u_ext = float(np.percentile(np.abs(dxp * ct + dyp * st), 97))
+    v_ext = float(np.percentile(np.abs(-dxp * st + dyp * ct), 97))
+    a_rad = max(6.0, min(u_ext * 1.02, max(bw, bh) * 0.52))
+    b_rad = max(5.0, min(v_ext * 0.96, min(bw, bh) * 0.48))
+
+    spike_along = min(30.0, max(10.0, b_rad * 0.52))
+    spike_across = min(16.0, max(4.0, b_rad * 0.24))
+
+    h, w = gray.shape[:2]
+    poly: list[list[int]] = []
+    for i in range(num_spikes * 2):
+        local_ang = (i * math.pi) / num_spikes
+        ca, sa = math.cos(local_ang), math.sin(local_ang)
+        lx, ly = a_rad * ca, b_rad * sa
+        if i % 2 == 1:
+            lx *= 0.86
+            ly *= 0.86
+            poly.append([round(cx + lx * ct - ly * st), round(cy + lx * st + ly * ct)])
+            continue
+        max_reach = spike_along * (ca * ca) + spike_across * (sa * sa)
+        bx = cx + lx * ct - ly * st
+        by = cy + lx * st + ly * ct
+        dx = ca * ct - sa * st
+        dy = ca * st + sa * ct
+        reach = max_reach
+        prev_val = None
+        for step in range(2, int(max_reach) + 1, 2):
+            px = int(round(bx + step * dx))
+            py = int(round(by + step * dy))
+            if not (0 <= px < w and 0 <= py < h):
+                reach = max(0.0, step - 2)
+                break
+            val = int(gray[py, px])
+            if prev_val is not None and abs(val - prev_val) > 80:
+                reach = max(0.0, step - 2)
+                break
+            prev_val = val
+        poly.append([round(bx + reach * dx), round(by + reach * dy)])
+    return np.array(poly, dtype=np.int32), math.degrees(theta), is_dir
+
+
+def _first_spike_contact(pa: np.ndarray, pb: np.ndarray) -> tuple[float, float] | None:
+    """Return centroid of overlap (first contact point) if two 16-spike polygons interlock."""
+    ax1, ay1 = pa.min(axis=0)
+    ax2, ay2 = pa.max(axis=0)
+    bx1, by1 = pb.min(axis=0)
+    bx2, by2 = pb.max(axis=0)
+    if ax2 < bx1 or bx2 < ax1 or ay2 < by1 or by2 < ay1:
+        return None
+    ux1, uy1 = int(min(ax1, bx1)), int(min(ay1, by1))
+    ux2, uy2 = int(max(ax2, bx2)) + 1, int(max(ay2, by2)) + 1
+    mw, mh = ux2 - ux1, uy2 - uy1
+    if mw <= 0 or mh <= 0 or mw * mh > 4_000_000:
+        return None
+    ma = np.zeros((mh, mw), dtype=np.uint8)
+    mb = np.zeros((mh, mw), dtype=np.uint8)
+    cv2.fillPoly(ma, [pa - [ux1, uy1]], 1)
+    cv2.fillPoly(mb, [pb - [ux1, uy1]], 1)
+    ys, xs = np.nonzero(ma & mb)
+    if not xs.size:
+        return None
+    return float(ux1 + xs.mean()), float(uy1 + ys.mean())
+
+
+def _separated_by_border_wall(
+    image: np.ndarray,
+    ra: tuple[int, int, int, int],
+    rb: tuple[int, int, int, int],
+) -> bool:
+    """Block merging two letter bboxes when a dark bubble border or panel divider sits between them."""
+    hgap = max(rb[0] - ra[2], ra[0] - rb[2])
+    vgap = max(rb[1] - ra[3], ra[1] - rb[3])
+    if hgap >= 3 and vgap < 0:
+        oy1, oy2 = max(ra[1], rb[1]), min(ra[3], rb[3])
+        gx1, gx2 = min(ra[2], rb[2]), max(ra[0], rb[0])
+        if _has_border_wall(image, oy1, oy2, gx1, gx2, vertical=True):
+            return True
+    if vgap >= 3 and hgap < 0:
+        ox1, ox2 = max(ra[0], rb[0]), min(ra[2], rb[2])
+        gy1, gy2 = min(ra[3], rb[3]), max(ra[1], rb[1])
+        if _has_border_wall(image, gy1, gy2, ox1, ox2, vertical=False):
+            return True
+    return False
+
+
+def _contact_pivoted_obb(
+    cluster_pts: list[np.ndarray],
+    contact_pt: tuple[float, float],
+    angle_deg: float,
+    pad: float = 6.0,
+) -> tuple[list[tuple[int, int]] | None, float]:
+    """Compute a first-contact-pivoted tilted OBB if it saves >=12% empty corner area vs AABB."""
+    pts = np.vstack(cluster_pts)
+    if len(pts) < 8:
+        return None, 0.0
+    ax1, ay1 = float(pts[:, 0].min()) - pad, float(pts[:, 1].min()) - pad
+    ax2, ay2 = float(pts[:, 0].max()) + pad, float(pts[:, 1].max()) + pad
+    aabb_area = max(1.0, (ax2 - ax1) * (ay2 - ay1))
+
+    norm_deg = ((angle_deg + 90.0) % 180.0) - 90.0
+    if abs(norm_deg) <= 8.0 or abs(abs(norm_deg) - 90.0) <= 7.0:
+        return None, 0.0
+
+    theta = math.radians(norm_deg)
+    ct, st = math.cos(theta), math.sin(theta)
+    px, py = contact_pt
+    dx = pts[:, 0] - px
+    dy = pts[:, 1] - py
+    u = dx * ct + dy * st
+    v = -dx * st + dy * ct
+    u_min, u_max = float(np.percentile(u, 0.2)) - pad, float(np.percentile(u, 99.8)) + pad
+    v_min, v_max = float(np.percentile(v, 0.2)) - pad, float(np.percentile(v, 99.8)) + pad
+    obb_area = max(1.0, (u_max - u_min) * (v_max - v_min))
+    if obb_area > JIGSAW_OBB_AREA_GAIN_MAX_RATIO * aabb_area:
+        return None, 0.0
+
+    local = np.array(
+        [[u_min, v_min], [u_max, v_min], [u_max, v_max], [u_min, v_max]],
+        dtype=np.float32,
+    )
+    world_x = px + local[:, 0] * ct - local[:, 1] * st
+    world_y = py + local[:, 0] * st + local[:, 1] * ct
+    corners = [(int(round(float(x))), int(round(float(y)))) for x, y in zip(world_x, world_y)]
+    return corners, float(norm_deg)
+
+
+def _jigsaw_16spike_join(
+    boxes: list[BubbleBox],
+    cores: list[tuple[int, int, int, int]] | None,
+    image: np.ndarray,
+) -> list[BubbleBox]:
+    """Merge boxes using oriented 16-spike interlocking stars + first-contact-pivoted OBB."""
+    if len(boxes) <= 1:
+        return list(boxes)
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+    n = len(boxes)
+    info: list[tuple[np.ndarray, float, bool, tuple[int, int, int, int], np.ndarray] | None] = []
+    for box in boxes:
+        lp = _tight_letter_rect_and_pts(box)
+        if lp is None:
+            info.append(None)
+            continue
+        lrect, pts = lp
+        poly, ang, is_dir = _make_oriented_16spike(lrect, pts, gray)
+        info.append((poly, ang, is_dir, lrect, pts))
+
+    parent = list(range(n))
+    first_hits: dict[int, tuple[float, float]] = {}
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(i: int, j: int, pt: tuple[float, float] | None) -> None:
+        ri, rj = find(i), find(j)
+        if ri != rj:
+            parent[rj] = ri
+            if pt is not None:
+                first_hits.setdefault(ri, pt)
+
+    for i in range(n):
+        bi = boxes[i]
+        rect_i = [bi.x1, bi.y1, bi.x2, bi.y2, bi.confidence]
+        inf_i = info[i]
+        for j in range(i + 1, n):
+            bj = boxes[j]
+            rect_j = [bj.x1, bj.y1, bj.x2, bj.y2, bj.confidence]
+            inf_j = info[j]
+
+            # Never fold a maskless/unlettered box into a lettered box.
+            if (inf_i is None) != (inf_j is None):
+                continue
+            if inf_i is None and inf_j is None:
+                if _overlaps(rect_i, rect_j) and (
+                    _same_detection(rect_i, rect_j) or _unlettered_duplicate(rect_i, rect_j)
+                ):
+                    union(i, j, None)
+                continue
+
+            poly_i, ang_i, dir_i, ra, _ = inf_i
+            poly_j, ang_j, dir_j, rb, _ = inf_j
+
+            # Identical duplicate detections from multi-pass scans always collapse.
+            if _same_detection(rect_i, rect_j):
+                union(i, j, ((ra[0] + ra[2] + rb[0] + rb[2]) * 0.25, (ra[1] + ra[3] + rb[1] + rb[3]) * 0.25))
+                continue
+
+            area_a = max(1, (ra[2] - ra[0]) * (ra[3] - ra[1]))
+            area_b = max(1, (rb[2] - rb[0]) * (rb[3] - rb[1]))
+            ix = max(0, min(ra[2], rb[2]) - max(ra[0], rb[0]))
+            iy = max(0, min(ra[3], rb[3]) - max(ra[1], rb[1]))
+            inter = ix * iy
+            smaller, larger = min(area_a, area_b), max(area_a, area_b)
+            contained = inter >= 0.65 * smaller
+
+            # Reading-axis gate: keeps perpendicular SFX separate from horizontal dialogue,
+            # except when a single-line box is nested directly inside its own multi-line block.
+            if dir_i and dir_j and not contained:
+                da = abs((ang_i - ang_j + 90.0) % 180.0 - 90.0)
+                if da > JIGSAW_ANGLE_MAX_DIFF_DEG:
+                    continue
+
+            # Anti-bridge area-ratio guard: stops giant boxes from swallowing distant small boxes.
+            if larger > 7.0 * smaller and inter < 0.30 * smaller:
+                continue
+
+            # Dark bubble-border / panel-gutter wall guard.
+            if _separated_by_border_wall(image, ra, rb):
+                continue
+
+            pt = _first_spike_contact(poly_i, poly_j)
+            if pt is not None:
+                union(i, j, pt)
+
+    clusters: dict[int, list[int]] = {}
+    for i in range(n):
+        clusters.setdefault(find(i), []).append(i)
+
+    if len(clusters) == n:
+        return list(boxes)
+
+    joined: list[BubbleBox] = []
+    for root, idxs in clusters.items():
+        if len(idxs) == 1:
+            # Solo survivor expands cleanly back to its exact original rectangle.
+            joined.append(boxes[idxs[0]])
+            continue
+        cboxes = [boxes[k] for k in idxs]
+        x1 = min(b.x1 for b in cboxes)
+        y1 = min(b.y1 for b in cboxes)
+        x2 = max(b.x2 for b in cboxes)
+        y2 = max(b.y2 for b in cboxes)
+        score = max(b.confidence for b in cboxes)
+        mask = np.zeros((y2 - y1, x2 - x1), np.uint8)
+        letters = np.zeros((y2 - y1, x2 - x1), bool)
+        sources: set[str] = set()
+        merged_core = None
+        for k, b in zip(idxs, cboxes):
+            if b.mask is not None and b.mask.shape == (b.y2 - b.y1, b.x2 - b.x1):
+                view = mask[b.y1 - y1:b.y2 - y1, b.x1 - x1:b.x2 - x1]
+                np.maximum(view, b.mask, out=view)
+            if getattr(b, "letters", None) is not None:
+                arr = np.asarray(b.letters, dtype=bool)
+                if arr.shape == (b.y2 - b.y1, b.x2 - b.x1):
+                    letters[b.y1 - y1:b.y2 - y1, b.x1 - x1:b.x2 - x1] |= arr
+            sources.add(b.mask_source)
+            c_k = cores[k] if cores is not None else getattr(b, "core", None)
+            merged_core = _union_core(merged_core, c_k)
+        src_kind = next(iter(sources)) if len(sources) == 1 else "text_segmenter"
+        if len(sources) > 1 and sources <= PRECISE_INK_MASK_SOURCES:
+            src_kind = CONTRAST_ARTWORK_MASK
+        if "border_protected_display" in sources:
+            src_kind = "border_protected_display"
+
+        obb_corners: list[tuple[int, int]] | None = None
+        obb_angle = 0.0
+        hit = first_hits.get(root)
+        valid_infos = [info[k] for k in idxs if info[k] is not None]
+        if hit is not None and valid_infos:
+            dir_angs = [inf[1] for inf in valid_infos if inf[2]]
+            avg_ang = float(np.median(dir_angs if dir_angs else [inf[1] for inf in valid_infos]))
+            obb_corners, obb_angle = _contact_pivoted_obb([inf[4] for inf in valid_infos], hit, avg_ang)
+
+        out_box = _text_box(
+            x1, y1, x2, y2, score, mask, cboxes[0].source_model,
+            letters if letters.any() else None, core=merged_core, mask_source=src_kind,
+        )
+        if obb_corners is not None:
+            out_box.obb = obb_corners
+            out_box.angle_deg = obb_angle
+        joined.append(out_box)
+    return joined
+
+
 def _join_grown(
     boxes: list[BubbleBox],
     cores: list[tuple[int, int, int, int]] | None = None,
     image: np.ndarray | None = None,
 ) -> list[BubbleBox]:
+    if image is not None and len(boxes) > 1:
+        return _jigsaw_16spike_join(boxes, cores=cores, image=image)
     groups = [[[b.x1, b.y1, b.x2, b.y2, b.confidence],
                _letter_geometry(b, cores[i] if cores is not None else None),
                cores[i] if cores is not None else getattr(b, "core", None)]
@@ -1057,6 +1407,133 @@ def _is_periodic_screentone_letters(letters: np.ndarray) -> bool:
     return iqr / max(1.0, med_area) < 0.35 and h_std < 1.8
 
 
+def _is_periodic_circular_ornament(
+    letters: np.ndarray | None,
+    score: float,
+    *,
+    image: np.ndarray | None = None,
+    rect: tuple[int, int, int, int] | None = None,
+) -> bool:
+    """Detect rows of uniform circular door studs / rivets / beads while preserving manga ellipses."""
+    if score >= 0.58 or letters is None or not np.any(letters):
+        return False
+    arr = (np.asarray(letters) > 0).astype(np.uint8)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(arr, connectivity=8)
+    valid: list[tuple[int, int, int, float, float, float]] = []
+    for k in range(1, n):
+        area = int(stats[k, cv2.CC_STAT_AREA])
+        w = int(stats[k, cv2.CC_STAT_WIDTH])
+        h = int(stats[k, cv2.CC_STAT_HEIGHT])
+        if area < 16 or min(w, h) < 4:
+            continue
+        aspect = max(w, h) / max(1.0, float(min(w, h)))
+        x, y = int(stats[k, cv2.CC_STAT_LEFT]), int(stats[k, cv2.CC_STAT_TOP])
+        sub = (labels[y:y + h, x:x + w] == k).astype(np.uint8)
+        cnts, _ = cv2.findContours(sub, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        perim = float(cv2.arcLength(cnts[0], True)) if cnts else 0.0
+        circ = (4.0 * math.pi * area / (perim * perim)) if perim > 1.0 else 0.0
+        fill = area / max(1.0, float(w * h))
+        valid.append((area, w, h, aspect, circ, fill))
+    if len(valid) < 4:
+        return False
+    roundish = [v for v in valid if v[3] <= 1.32 and v[4] >= 0.72]
+    if len(roundish) < max(4, int(0.70 * len(valid))):
+        return False
+    areas = np.array([v[0] for v in roundish], dtype=np.float32)
+    hs = np.array([v[2] for v in roundish], dtype=np.float32)
+    cv_a = float(np.std(areas) / max(1.0, float(np.mean(areas))))
+    cv_h = float(np.std(hs) / max(1.0, float(np.mean(hs))))
+    if not (cv_a <= 0.35 and cv_h <= 0.22):
+        return False
+    # Protect small dot ellipses ("......") sitting on flat bright white speech-bubble paper.
+    if image is not None and rect is not None and float(np.median(hs)) <= 14.0:
+        x1, y1, x2, y2 = rect
+        crop = image[max(0, y1):max(1, y2), max(0, x1):max(1, x2)]
+        if crop.size and crop.shape[:2] == arr.shape:
+            gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+            bg_px = gray[arr == 0]
+            if bg_px.size >= 16 and float(np.median(bg_px)) >= 225.0 and float(np.std(bg_px)) <= 12.0:
+                return False
+    return True
+
+
+def _passes_anti_junk(box: BubbleBox, image: np.ndarray | None = None) -> bool:
+    """Reject high-confidence artwork FPs (door studs, sparse patches, tiny specks, low-conf noise)."""
+    score = float(box.confidence)
+    letters = getattr(box, "letters", None)
+    if letters is None or not np.any(letters):
+        return True
+    arr = np.asarray(letters, dtype=bool)
+    ys, xs = np.nonzero(arr)
+    lpx = int(xs.size)
+    if lpx == 0:
+        return False
+
+    lbw = int(xs.max() - xs.min()) + 1
+    lbh = int(ys.max() - ys.min()) + 1
+    l_area = max(1, lbw * lbh)
+    box_area = max(1, (box.x2 - box.x1) * (box.y2 - box.y1))
+    fill_box = lpx / float(box_area)
+    fill_tight = lpx / float(l_area)
+
+    if lpx >= 20:
+        pts = np.column_stack([xs, ys]).astype(np.float32)
+        _, (rw, rh), _ = cv2.minAreaRect(pts)
+        fill_obb = lpx / max(1.0, float(rw * rh))
+    else:
+        fill_obb = fill_tight
+
+    # 1. Sparse artwork FP (uses OBB fill + lpx guard so tilted cards & large SFX are never dropped).
+    if score < 0.66 and fill_box < 0.105 and fill_obb < 0.14 and (lpx < 1500 or box_area > 150_000):
+        return False
+
+    # 2. Periodic circular studs / rivets (palace gates, beads) while preserving white-paper ellipses.
+    if _is_periodic_circular_ornament(arr, score, image=image, rect=(box.x1, box.y1, box.x2, box.y2)):
+        return False
+
+    n, _, stats, _ = cv2.connectedComponentsWithStats(arr.astype(np.uint8), connectivity=8)
+    valid_stats = stats[1:][stats[1:, cv2.CC_STAT_AREA] >= 6]
+    ncc = len(valid_stats)
+
+    # 3. Tiny single-component speckle inside empty space.
+    if max(lbw, lbh) <= 44 and min(lbw, lbh) <= 34 and ncc <= 1 and lpx < 460 and score < 0.62:
+        return False
+
+    # 4. Large solid filled artwork blob (non-hollow shape like a fist/face misread at low score).
+    if score < 0.45 and fill_tight > 0.56 and ncc >= 1 and min(lbw, lbh) >= 64 and max(lbw, lbh) <= 2.2 * min(lbw, lbh):
+        ws = valid_stats[:, cv2.CC_STAT_WIDTH]
+        hs = valid_stats[:, cv2.CC_STAT_HEIGHT]
+        areas = valid_stats[:, cv2.CC_STAT_AREA]
+        if float(np.median(areas / np.maximum(1.0, ws * hs))) >= 0.80:
+            return False
+
+    # 5. Ultra-low-confidence rescued noise (e.g. stray finger/shading lines at conf < 0.13).
+    if getattr(box, "mask_source", "") == LOCAL_INK_MASK and score < 0.13 and lpx < 1000:
+        return False
+
+    # 6. Low-confidence horizontal strip of repeating solid round/square ornaments (door studs).
+    if score < 0.52 and lbw > 3.2 * lbh and lbh <= 75 and ncc >= 6:
+        ws = valid_stats[:, cv2.CC_STAT_WIDTH]
+        hs = valid_stats[:, cv2.CC_STAT_HEIGHT]
+        areas = valid_stats[:, cv2.CC_STAT_AREA]
+        med_aspect = float(np.median(np.maximum(ws, hs) / np.maximum(1.0, np.minimum(ws, hs))))
+        med_cfill = float(np.median(areas / np.maximum(1.0, ws * hs)))
+        if med_aspect <= 1.35 and med_cfill >= 0.65 and fill_tight < 0.28:
+            # Same white-paper ellipsis guard
+            is_white_ellipsis = False
+            if image is not None and float(np.median(hs)) <= 14.0:
+                crop = image[max(0, box.y1):max(1, box.y2), max(0, box.x1):max(1, box.x2)]
+                if crop.size and crop.shape[:2] == arr.shape:
+                    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+                    bg_px = gray[~arr]
+                    if bg_px.size >= 16 and float(np.median(bg_px)) >= 225.0 and float(np.std(bg_px)) <= 12.0:
+                        is_white_ellipsis = True
+            if not is_white_ellipsis:
+                return False
+
+    return True
+
+
 def _passes_glyph_plausibility(
     image_shape: tuple[int, int],
     rect: tuple[int, int, int, int],
@@ -1146,17 +1623,49 @@ def _enhanced_letter_mask(
 
 
 def _clamp_to_core(box: BubbleBox, core: tuple[int, int, int, int]) -> BubbleBox:
+    """Clamp runaway CTD mask bloat to YOLO core while preserving connected letters crossing core edges."""
     from dataclasses import replace
 
-    x1, y1 = max(box.x1, core[0]), max(box.y1, core[1])
-    x2, y2 = min(box.x2, core[2]), min(box.y2, core[3])
+    cx1, cy1, cx2, cy2 = core
+    cw, ch = max(1, cx2 - cx1), max(1, cy2 - cy1)
+    h, w = box.y2 - box.y1, box.x2 - box.x1
+    if h <= 0 or w <= 0:
+        return box
+
+    max_relief = min(26, max(10, int(0.28 * min(cw, ch))))
+    halo = 6
+    tx1, ty1, tx2, ty2 = cx1 - halo, cy1 - halo, cx2 + halo, cy2 + halo
+
+    letters = getattr(box, "letters", None)
+    if letters is not None:
+        arr = np.asarray(letters, dtype=bool)
+        if arr.shape == (h, w) and arr.any():
+            c_r0, c_r1 = max(0, cy1 - box.y1), min(h, cy2 - box.y1)
+            c_c0, c_c1 = max(0, cx1 - box.x1), min(w, cx2 - box.x1)
+            if c_r1 > c_r0 and c_c1 > c_c0:
+                _, labels = cv2.connectedComponents(arr.astype(np.uint8), connectivity=8)
+                inside_ids = np.unique(labels[c_r0:c_r1, c_c0:c_c1])
+                inside_ids = inside_ids[inside_ids > 0]
+                if len(inside_ids):
+                    core_connected = np.isin(labels, inside_ids)
+                    ys, xs = np.nonzero(core_connected)
+                    lx1 = box.x1 + int(xs.min()) - halo
+                    ly1 = box.y1 + int(ys.min()) - halo
+                    lx2 = box.x1 + int(xs.max()) + 1 + halo
+                    ly2 = box.y1 + int(ys.max()) + 1 + halo
+                    tx1 = min(tx1, max(cx1 - max_relief, lx1))
+                    ty1 = min(ty1, max(cy1 - max_relief, ly1))
+                    tx2 = max(tx2, min(cx2 + max_relief, lx2))
+                    ty2 = max(ty2, min(cy2 + max_relief, ly2))
+
+    x1, y1 = max(box.x1, tx1), max(box.y1, ty1)
+    x2, y2 = min(box.x2, tx2), min(box.y2, ty2)
     if x2 <= x1 or y2 <= y1:
         return box
     if (x1, y1, x2, y2) == (box.x1, box.y1, box.x2, box.y2):
         return box
     ox1, oy1 = x1 - box.x1, y1 - box.y1
     ox2, oy2 = x2 - box.x1, y2 - box.y1
-    h, w = box.y2 - box.y1, box.x2 - box.x1
     sliced_mask = (
         np.ascontiguousarray(box.mask[oy1:oy2, ox1:ox2])
         if box.mask is not None and box.mask.shape == (h, w)
@@ -1177,6 +1686,61 @@ def _clamp_to_core(box: BubbleBox, core: tuple[int, int, int, int]) -> BubbleBox
         letters=sliced_letters,
         core=_clip_core(box.core, (x1, y1, x2, y2)),
     )
+
+
+def _rotated_letter_mask(
+    image: np.ndarray,
+    core: tuple[int, int, int, int],
+) -> tuple[tuple[int, int, int, int], np.ndarray, np.ndarray] | None:
+    """Probe CTD letter_mask at +/-90 deg for tall/rotated text boxes where upright CTD is blind."""
+    h, w = image.shape[:2]
+    x1, y1, x2, y2 = core
+    bw, bh = x2 - x1, y2 - y1
+    if bw <= 0 or bh <= 0:
+        return None
+    pad = max(64, int(0.5 * max(bw, bh)))
+    px1, py1 = max(0, x1 - pad), max(0, y1 - pad)
+    px2, py2 = min(w, x2 + pad), min(h, y2 + pad)
+    crop = image[py1:py2, px1:px2]
+    ch, cw = crop.shape[:2]
+    if ch < 16 or cw < 16:
+        return None
+    lx1, ly1, lx2, ly2 = x1 - px1, y1 - py1, x2 - px1, y2 - py1
+
+    best_px = 0
+    best_pair: tuple[np.ndarray, np.ndarray] | None = None
+    rotations = (
+        (cv2.ROTATE_90_COUNTERCLOCKWISE, cv2.ROTATE_90_CLOCKWISE, (ly1, cw - lx2, ly2, cw - lx1)),
+        (cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE, (ch - ly2, lx1, ch - ly1, lx2)),
+    )
+    for fwd, inv, rcore in rotations:
+        if rcore[2] <= rcore[0] or rcore[3] <= rcore[1]:
+            continue
+        rot_img = cv2.rotate(crop, fwd)
+        rrect, rmask, rletters = letter_mask(rot_img, rcore, with_letters=True)
+        if not rmask.size or rletters is None or not rletters.any():
+            continue
+        rh, rw = rot_img.shape[:2]
+        full_m = np.zeros((rh, rw), dtype=np.uint8)
+        full_l = np.zeros((rh, rw), dtype=np.uint8)
+        rx1, ry1, rx2, ry2 = rrect
+        full_m[ry1:ry2, rx1:rx2] = (rmask > 0).astype(np.uint8) * 255
+        full_l[ry1:ry2, rx1:rx2] = (rletters > 0).astype(np.uint8) * 255
+        back_m = cv2.rotate(full_m, inv)
+        back_l = cv2.rotate(full_l, inv)
+        core_px = int(np.count_nonzero(back_l[ly1:ly2, lx1:lx2]))
+        if core_px > best_px:
+            best_px = core_px
+            best_pair = (back_m, back_l)
+
+    if best_pair is None or best_px < 120:
+        return None
+    out_m, out_l = best_pair
+    # Clip cleanly to core padded by 48px (matching standard letter_mask context).
+    mpad = 48
+    mx1, my1 = max(0, lx1 - mpad), max(0, ly1 - mpad)
+    mx2, my2 = min(cw, lx2 + mpad), min(ch, ly2 + mpad)
+    return (px1 + mx1, py1 + my1, px1 + mx2, py1 + my2), out_m[my1:my2, mx1:mx2], out_l[my1:my2, mx1:mx2]
 
 
 def _tighten_box(box: BubbleBox, *, pad: int = TIGHT_BOX_PAD) -> BubbleBox:
@@ -2059,6 +2623,28 @@ class KiuyhaTextDetector:
                     ))
                     continue
             (x1, y1, x2, y2), mask, letters = letter_mask(image, core, with_letters=True)
+            # Kiuyha YOLO detects +/-90-deg rotated text via _rotated_boxes(), but upright CTD
+            # letter_mask misses or chops steeply tilted English text on tall boxes.
+            normal_lpx = int(np.count_nonzero(letters)) if letters is not None and letters.size else 0
+            if (
+                not is_medium_aux
+                and score >= self.conf_threshold
+                and bh > bw * 1.15
+                and (not mask.size or normal_lpx < int(0.16 * bw * bh))
+            ):
+                rotated = _rotated_letter_mask(image, core)
+                if rotated is not None:
+                    rrect, rmask, rletters = rotated
+                    rot_lpx = int(np.count_nonzero(rletters))
+                    if rot_lpx >= max(120, int(normal_lpx * 1.5)):
+                        if mask.size and rrect == (x1, y1, x2, y2):
+                            mask = np.where((mask > 0) | (rmask > 0), np.uint8(255), np.uint8(0))
+                            letters = np.where(
+                                ((letters > 0) if letters is not None else False) | (rletters > 0),
+                                np.uint8(255), np.uint8(0),
+                            )
+                        else:
+                            (x1, y1, x2, y2), mask, letters = rrect, rmask, rletters
             if not mask.size:
                 if not is_medium_aux and score >= MASKLESS_MIN_SCORE:
                     defer_box(core, score, "empty_segmentation")
@@ -2113,9 +2699,15 @@ class KiuyhaTextDetector:
                 ))
                 continue
             defer_box(core, score, "missing_glyph_mask")
+        clean_pairs = [
+            (b, c) for b, c in zip(boxes, cores)
+            if _passes_anti_junk(b, image=image)
+        ]
+        clean_boxes = [p[0] for p in clean_pairs]
+        clean_cores = [p[1] for p in clean_pairs]
         kept = [
             _tighten_box(part)
-            for box in _join_grown(boxes, cores, image=image)
+            for box in _join_grown(clean_boxes, clean_cores, image=image)
             for piece in _split_blocks(box, image=image)
             for part in _split_sideways(piece, image=image)
         ]
@@ -2133,7 +2725,11 @@ class KiuyhaTextDetector:
                 if any(_box_overlap_share(pb, kb) >= 0.5 for kb in kept):
                     continue
                 kept.append(pb)
-        final = kept + self._rescue_boxes(image, kept)
+        rescued = [
+            rb for rb in self._rescue_boxes(image, kept)
+            if _passes_anti_junk(rb, image=image)
+        ]
+        final = kept + rescued
         _attach_bubble_masks(image, final)
         filtered_proposals = [
             prop for prop in apply_final_nms(proposals)
