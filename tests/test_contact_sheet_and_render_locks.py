@@ -164,3 +164,39 @@ def test_webtoon_sequence_stitches_across_host_chop_without_splitting_bubble(tmp
     for s in slices:
         im = cv2.imread(str(s["path"]))
         assert im[0].max() < 200 and im[-1].max() < 200, f"Bubble chopped at slice edge of {s['path']}"
+
+
+def test_consistency_polish_rejects_fix_that_erases_character_name(monkeypatch):
+    """Guardrail: consistency fixes must never replace 'Eiyu!' with 'Ơi!', while keeping valid term/name fixes."""
+    translator = ContactSheetTranslator(PROVIDERS["deepseek"], "deepseek/deepseek-v4.1-flash-1017")
+    monkeypatch.setattr(
+        translator,
+        "_post_openai_json",
+        lambda **_kw: (
+            {
+                "setting": "game",
+                "person_names_verbatim": ["Morita Eiyu"],
+                "term_audit": [{"source": "ERASURE", "variants_seen": ["XÓA ÁN", "Xóa sổ"], "canonical": "Xóa sổ"}],
+                "issue_audit": [],
+                "glossary": [{"source": "ERASURE", "target": "Xóa sổ"}],
+                "fixes": [
+                    {"id": "1", "vi": "Ơi!"},  # BAD: erases 'Eiyu'
+                    {"id": "2", "vi": "[XÓA SỔ] ĐỀ CỬ?"},  # GOOD: fixes term drift
+                    {"id": "3", "vi": "Eiyu..."},  # GOOD: restores erased name from 'Hự...'
+                ],
+            },
+            {"prompt_tokens": 500, "completion_tokens": 120},
+            0.0004,
+        ),
+    )
+    res = translator.polish_chapter_consistency(
+        [
+            {"id": "1", "page": 1, "kind": "shout", "src": "EIYU!", "vi": "Eiyu!"},
+            {"id": "2", "page": 13, "kind": "system_ui", "src": "[ERASURE] NOMINATE?", "vi": "[XÓA ÁN] ĐỀ CỬ?"},
+            {"id": "3", "page": 41, "kind": "shout", "src": "EIYU...", "vi": "Hự..."},
+        ],
+        api_key="test-key",
+    )
+    assert "1" not in res.fixes
+    assert res.fixes["2"] == "[XÓA SỔ] ĐỀ CỬ?"
+    assert res.fixes["3"] == "Eiyu..."
