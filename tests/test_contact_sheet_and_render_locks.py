@@ -200,3 +200,169 @@ def test_consistency_polish_rejects_fix_that_erases_character_name(monkeypatch):
     assert "1" not in res.fixes
     assert res.fixes["2"] == "[XÓA SỔ] ĐỀ CỬ?"
     assert res.fixes["3"] == "Eiyu..."
+
+
+def test_slice_webtoon_sequence_preserves_canonical_global_seam_coords_across_multi_strip_stitch(tmp_path, monkeypatch):
+    """Regression for ch56 HTTP 409: stitched webtoon strips must emit contiguous global core
+    coordinates and a single shared source_height so global_seam.build_global_inputs & tiling succeed."""
+    import cv2
+    from PIL import Image
+    from app.downloader.slicer import slice_webtoon_sequence
+    from app.render import global_seam
+
+    w = 400
+    rng = np.random.default_rng(123)
+    # 3 consecutive same-width webtoon strips (total height = 9300px) + 1 different-width strip
+    strips = []
+    for h in (4200, 4200, 900):
+        arr = np.full((h, w, 3), 240, dtype=np.uint8)
+        # Paint distinctive horizontal color bands so every row has unique pixel identity
+        for y in range(0, h, 300):
+            col = tuple(int(v) for v in rng.integers(30, 220, size=3))
+            arr[y + 40:min(h, y + 220), 40:w - 40] = col
+        strips.append(arr)
+    other_strip = np.full((1200, 500, 3), 200, dtype=np.uint8)
+
+    raw_paths = []
+    for i, arr in enumerate(strips + [other_strip]):
+        p = tmp_path / f"raw_{i:02d}.png"
+        cv2.imwrite(str(p), arr)
+        raw_paths.append(p)
+
+    seq = slice_webtoon_sequence(raw_paths, tmp_path / "sliced")
+    # Expect exactly 2 groups: group 0 (stitched 3 strips, total H=9300) and group 3 (500x1200)
+    assert len(seq) == 2
+    src_idx_0, items_0 = seq[0]
+    src_idx_1, items_1 = seq[1]
+    assert src_idx_0 == 0 and src_idx_1 == 3
+    assert len(items_0) >= 4
+    assert len(items_1) == 1
+
+    total_h = sum(a.shape[0] for a in strips)
+    expected_y = 0
+    pages = []
+    for slice_idx, item in enumerate(items_0):
+        assert item["source_height"] == total_h
+        assert item["core_source_y1"] == expected_y
+        assert item["core_source_y2"] > item["core_source_y1"]
+        assert 0 <= item["source_y1"] <= item["core_source_y1"] < item["core_source_y2"] <= item["source_y2"] <= total_h
+        assert item["core_y1"] == item["core_source_y1"] - item["source_y1"]
+        assert item["core_y2"] == item["core_source_y2"] - item["source_y1"]
+        im = cv2.imread(str(item["path"]))
+        assert im.shape[0] == item["height"] == item["source_y2"] - item["source_y1"]
+        expected_y = item["core_source_y2"]
+        pages.append(
+            {
+                "original": str(item["path"]),
+                "clean": str(item["path"]),
+                "source_page": src_idx_0,
+                "slice_index": slice_idx,
+                "boxes": [],
+                "text_objects": [],
+                "preserve_regions": [],
+                "skipped": False,
+                "process_required": False,
+                "stitch_core": {
+                    k: item[k]
+                    for k in (
+                        "source_y1", "source_y2", "core_y1", "core_y2",
+                        "core_source_y1", "core_source_y2", "unsafe_before",
+                        "unsafe_after", "source_height",
+                    )
+                },
+            }
+        )
+    assert expected_y == total_h
+
+    group = list(enumerate(pages))
+    def open_img(path, _is_raw):
+        with Image.open(path) as im:
+            return im.convert("RGB")
+
+    # 1. Direct build_global_inputs MUST succeed and reconstruct the exact stacked pixels!
+    clean, raw, _synthetic, ranges, _aliases = global_seam.build_global_inputs(group, open_img)
+    assert raw.size == (w, total_h)
+    expected_rgb = cv2.cvtColor(np.vstack(strips), cv2.COLOR_BGR2RGB)
+    assert np.array_equal(np.asarray(raw), expected_rgb)
+    assert len(ranges) == len(pages)
+
+    # 2. Tiled global rendering (forcing _MAX_GLOBAL_PIXELS small) MUST also partition & render cleanly!
+    monkeypatch.setattr(global_seam, "_MAX_GLOBAL_PIXELS", w * 4500)
+    windows = global_seam._safe_tile_windows(group, w)
+    assert len(windows) >= 2
+    raster = global_seam.render_global_once(
+        "test-ch56-tiled",
+        group,
+        open_img,
+        lambda _c, _r, _s: ({}, [], set()),
+    )
+    assert raster.size == (w, total_h)
+    for idx in range(len(pages)):
+        sliced_im = raster.slice(idx)
+        assert sliced_im.size == (w, pages[idx]["stitch_core"]["source_y2"] - pages[idx]["stitch_core"]["source_y1"])
+
+
+def test_slice_webtoon_sequence_preserves_symmetric_overlap_on_carried_unsafe_cut(tmp_path):
+    """When the carried last_cut between two stitched webtoon strips is unsafe, both adjacent slices
+    must agree on unsafe_after / unsafe_before and carry symmetric overlap context into global_seam."""
+    import cv2
+    from PIL import Image
+    from app.downloader.slicer import SLICE_OVERLAP_CONTEXT, slice_webtoon_sequence
+    from app.render import global_seam
+
+    w = 320
+    rng = np.random.default_rng(7)
+    # Dense continuous texture on EVERY row -> every cut (including carry boundary!) is unsafe.
+    # Both strips exceed SLICE_MAX_HEIGHT (4096) so step 1 carries an unsafe tail into step 2.
+    s1 = rng.integers(20, 235, size=(5200, w, 3), dtype=np.uint8)
+    s2 = rng.integers(20, 235, size=(5200, w, 3), dtype=np.uint8)
+    p1, p2 = tmp_path / "busy_00.png", tmp_path / "busy_01.png"
+    cv2.imwrite(str(p1), s1)
+    cv2.imwrite(str(p2), s2)
+
+    seq = slice_webtoon_sequence([p1, p2], tmp_path / "sliced")
+    assert len(seq) == 1
+    src_idx, items = seq[0]
+    assert len(items) >= 3
+    total_h = s1.shape[0] + s2.shape[0]
+
+    # Verify symmetric unsafe flags and overlap context across EVERY internal boundary
+    for prev, nxt in zip(items, items[1:]):
+        assert prev["core_source_y2"] == nxt["core_source_y1"]
+        assert prev["unsafe_after"] == nxt["unsafe_before"]
+        if prev["unsafe_after"]:
+            assert prev["source_y2"] - prev["core_source_y2"] == SLICE_OVERLAP_CONTEXT
+            assert nxt["core_source_y1"] - nxt["source_y1"] == SLICE_OVERLAP_CONTEXT
+
+    pages = [
+        {
+            "original": str(it["path"]),
+            "clean": str(it["path"]),
+            "source_page": src_idx,
+            "slice_index": i,
+            "boxes": [],
+            "text_objects": [],
+            "preserve_regions": [],
+            "skipped": False,
+            "process_required": False,
+            "stitch_core": {
+                k: it[k]
+                for k in (
+                    "source_y1", "source_y2", "core_y1", "core_y2",
+                    "core_source_y1", "core_source_y2", "unsafe_before",
+                    "unsafe_after", "source_height",
+                )
+            },
+        }
+        for i, it in enumerate(items)
+    ]
+
+    def open_img(path, _is_raw):
+        with Image.open(path) as im:
+            return im.convert("RGB")
+
+    _clean, raw, *_ = global_seam.build_global_inputs(list(enumerate(pages)), open_img)
+    expected_rgb = cv2.cvtColor(np.vstack([s1, s2]), cv2.COLOR_BGR2RGB)
+    assert np.array_equal(np.asarray(raw), expected_rgb)
+    assert all(it["source_height"] == total_h for it in items)
+

@@ -83,83 +83,121 @@ def _slice_array(
     text_detector=None,
     start_index: int = 0,
     hold_tail: bool = False,
-) -> tuple[list[dict], np.ndarray | None]:
-    """Slice an in-memory BGR image into clean slices; optionally return trailing tail for carry-over."""
-    h, w = image.shape[:2]
+    global_y_offset: int = 0,
+    leading_context: int = 0,
+    leading_unsafe: bool = False,
+) -> tuple[list[dict], np.ndarray | None, int, int, bool]:
+    """Slice an in-memory BGR image into clean slices while preserving global stitched coordinates.
+
+    `image` may start with `leading_context` overlap rows immediately preceding `global_y_offset`.
+    Returns `(emitted_meta, tail_buffer, next_global_y, next_leading_context, next_leading_unsafe)`.
+    """
+    h_buf, w = image.shape[:2]
+    leading_context = max(0, min(int(leading_context), max(0, h_buf - 1)))
+    core_h = h_buf - leading_context
+    core_image = image[leading_context:, :] if leading_context > 0 else image
     ext = ".png"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    if h <= SLICE_MAX_HEIGHT:
+    if core_h <= SLICE_MAX_HEIGHT:
         if hold_tail:
-            return [], image
+            return [], image, global_y_offset, leading_context, leading_unsafe
+        unsafe_before = bool(leading_unsafe and global_y_offset > 0)
+        comb_core_start = leading_context
+        comb_core_end = h_buf
+        comb_src_start = max(0, comb_core_start - SLICE_OVERLAP_CONTEXT) if unsafe_before else comb_core_start
+        comb_src_end = comb_core_end
+        segment = image[comb_src_start:comb_src_end, :]
         out_path = out_dir / f"{prefix}_{start_index:02d}{ext}"
-        write_image(out_path, image)
+        write_image(out_path, segment)
+        global_core_y1 = global_y_offset
+        global_core_y2 = global_y_offset + core_h
+        global_src_y1 = global_core_y1 - (comb_core_start - comb_src_start)
+        global_src_y2 = global_core_y2
         return [
             {
                 "path": out_path,
                 "width": w,
-                "height": h,
-                "source_y1": 0,
-                "source_y2": h,
-                "core_y1": 0,
-                "core_y2": h,
-                "core_source_y1": 0,
-                "core_source_y2": h,
-                "unsafe_before": False,
+                "height": comb_src_end - comb_src_start,
+                "source_y1": global_src_y1,
+                "source_y2": global_src_y2,
+                "core_y1": comb_core_start - comb_src_start,
+                "core_y2": comb_core_end - comb_src_start,
+                "core_source_y1": global_core_y1,
+                "core_source_y2": global_core_y2,
+                "unsafe_before": unsafe_before,
                 "unsafe_after": False,
-                "source_height": h,
+                "source_height": global_core_y2,
             }
-        ], None
+        ], None, global_core_y2, 0, False
 
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    occupied = _get_content_row_mask(gray, h, w, color=image)
+    gray = cv2.cvtColor(core_image, cv2.COLOR_BGR2GRAY)
+    occupied = _get_content_row_mask(gray, core_h, w, color=core_image)
     cut_rows = _find_cut_rows(
-        gray, h, w, unsafe_rows=occupied, color=image, text_detector=text_detector
+        gray, core_h, w, unsafe_rows=occupied, color=core_image, text_detector=text_detector
     )
     safe_cuts = set(map(int, _safe_cut_rows(occupied)))
     del gray, occupied
 
     if hold_tail and cut_rows:
-        # Emit all slices before the final cut; carry the final segment forward
-        # so consecutive webtoon raw chunks join seamlessly before cutting.
+        # Emit all slices before the final cut; carry the final segment (plus overlap context if
+        # the carry cut was unsafe) forward so consecutive webtoon strips stitch with exact global coords.
         last_cut = int(cut_rows[-1])
-        tail = image[last_cut:, :].copy()
+        next_leading_unsafe = last_cut not in safe_cuts
+        comb_last = leading_context + last_cut
+        next_leading_context = min(comb_last, SLICE_OVERLAP_CONTEXT) if next_leading_unsafe else 0
+        tail = image[comb_last - next_leading_context:, :].copy()
         emit_boundaries = [0] + cut_rows
+        next_global_y = global_y_offset + last_cut
     elif hold_tail:
-        return [], image
+        return [], image, global_y_offset, leading_context, leading_unsafe
     else:
         tail = None
-        emit_boundaries = [0] + cut_rows + [h]
+        emit_boundaries = [0] + cut_rows + [core_h]
+        next_global_y = global_y_offset + core_h
+        next_leading_context = 0
+        next_leading_unsafe = False
 
     meta = []
+    provisional_height = global_y_offset + core_h
     for i in range(len(emit_boundaries) - 1):
-        core_start, core_end = int(emit_boundaries[i]), int(emit_boundaries[i + 1])
-        if core_end <= core_start:
+        c_start, c_end = int(emit_boundaries[i]), int(emit_boundaries[i + 1])
+        if c_end <= c_start:
             continue
-        unsafe_before = core_start > 0 and core_start not in safe_cuts
-        unsafe_after = core_end < h and core_end not in safe_cuts
-        source_start = max(0, core_start - SLICE_OVERLAP_CONTEXT) if unsafe_before else core_start
-        source_end = min(h, core_end + SLICE_OVERLAP_CONTEXT) if unsafe_after else core_end
-        segment = image[source_start:source_end, :]
+        global_core_y1 = global_y_offset + c_start
+        global_core_y2 = global_y_offset + c_end
+        unsafe_before = (
+            bool(leading_unsafe and global_core_y1 > 0)
+            if c_start == 0
+            else (c_start not in safe_cuts)
+        )
+        unsafe_after = c_end < core_h and c_end not in safe_cuts
+        comb_core_y1 = leading_context + c_start
+        comb_core_y2 = leading_context + c_end
+        comb_src_y1 = max(0, comb_core_y1 - SLICE_OVERLAP_CONTEXT) if unsafe_before else comb_core_y1
+        comb_src_y2 = min(h_buf, comb_core_y2 + SLICE_OVERLAP_CONTEXT) if unsafe_after else comb_core_y2
+        global_src_y1 = global_core_y1 - (comb_core_y1 - comb_src_y1)
+        global_src_y2 = global_core_y2 + (comb_src_y2 - comb_core_y2)
+        segment = image[comb_src_y1:comb_src_y2, :]
         out_path = out_dir / f"{prefix}_{start_index + len(meta):02d}{ext}"
         write_image(out_path, segment)
         meta.append(
             {
                 "path": out_path,
                 "width": w,
-                "height": source_end - source_start,
-                "source_y1": source_start,
-                "source_y2": source_end,
-                "core_y1": core_start - source_start,
-                "core_y2": core_end - source_start,
-                "core_source_y1": core_start,
-                "core_source_y2": core_end,
+                "height": comb_src_y2 - comb_src_y1,
+                "source_y1": global_src_y1,
+                "source_y2": global_src_y2,
+                "core_y1": comb_core_y1 - comb_src_y1,
+                "core_y2": comb_core_y2 - comb_src_y1,
+                "core_source_y1": global_core_y1,
+                "core_source_y2": global_core_y2,
                 "unsafe_before": unsafe_before,
                 "unsafe_after": unsafe_after,
-                "source_height": h,
+                "source_height": provisional_height,
             }
         )
-    return meta, tail
+    return meta, tail, next_global_y, next_leading_context, next_leading_unsafe
 
 
 def slice_webtoon_sequence(
@@ -171,31 +209,50 @@ def slice_webtoon_sequence(
     """Slice a chapter's raw images while streaming-stitching consecutive same-width webtoon strips.
 
     Eliminates mid-bubble chops caused by webtoon hosts hard-splitting at WebP's 16,000px ceiling
-    (e.g. 900x16000 + 900x695) and guards cuts against Kiuyha-detected text boxes.
+    (e.g. 900x16000 + 900x695) and preserves canonical contiguous global coordinates and a single
+    shared `source_height` per stitched `source_page` group so `global_seam.build_global_inputs`
+    renders seamlessly across every cut.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     grouped: list[tuple[int, list[dict]]] = []
     carry: np.ndarray | None = None
     carry_source_index: int = 0
-    carry_slice_counter: int = 0
+    carry_emitted: list[dict] = []
+    carry_global_y: int = 0
+    carry_leading_context: int = 0
+    carry_leading_unsafe: bool = False
+    carry_total_height: int = 0
     carry_is_webtoon: bool = False
 
     def _flush_carry() -> None:
-        nonlocal carry, carry_slice_counter
-        if carry is None:
-            return
-        emitted, _ = _slice_array(
-            carry,
-            out_dir,
-            f"{carry_source_index:03d}",
-            text_detector=text_detector,
-            start_index=carry_slice_counter,
-            hold_tail=False,
-        )
-        if emitted:
-            grouped.append((carry_source_index, emitted))
+        nonlocal carry, carry_emitted, carry_global_y
+        nonlocal carry_leading_context, carry_leading_unsafe, carry_total_height, carry_is_webtoon
+        final_height = carry_total_height
+        if carry is not None:
+            emitted, _, next_y, _, _ = _slice_array(
+                carry,
+                out_dir,
+                f"{carry_source_index:03d}",
+                text_detector=text_detector,
+                start_index=len(carry_emitted),
+                hold_tail=False,
+                global_y_offset=carry_global_y,
+                leading_context=carry_leading_context,
+                leading_unsafe=carry_leading_unsafe,
+            )
+            carry_emitted.extend(emitted)
+            final_height = next_y
+        if carry_emitted:
+            for item in carry_emitted:
+                item["source_height"] = final_height
+            grouped.append((carry_source_index, carry_emitted))
         carry = None
-        carry_slice_counter = 0
+        carry_emitted = []
+        carry_global_y = 0
+        carry_leading_context = 0
+        carry_leading_unsafe = False
+        carry_total_height = 0
+        carry_is_webtoon = False
 
     for idx, raw_path in enumerate(raw_paths):
         try:
@@ -212,18 +269,26 @@ def slice_webtoon_sequence(
             # (catches 900x16000 followed by 900x695 host leftovers!).
             if same_width and (carry_is_webtoon or img_is_webtoon):
                 combined = np.vstack([carry, img])
+                carry_total_height += h
                 del carry, img
-                emitted, tail = _slice_array(
+                (
+                    emitted,
+                    tail,
+                    carry_global_y,
+                    carry_leading_context,
+                    carry_leading_unsafe,
+                ) = _slice_array(
                     combined,
                     out_dir,
                     f"{carry_source_index:03d}",
                     text_detector=text_detector,
-                    start_index=carry_slice_counter,
+                    start_index=len(carry_emitted),
                     hold_tail=True,
+                    global_y_offset=carry_global_y,
+                    leading_context=carry_leading_context,
+                    leading_unsafe=carry_leading_unsafe,
                 )
-                if emitted:
-                    grouped.append((carry_source_index, emitted))
-                    carry_slice_counter += len(emitted)
+                carry_emitted.extend(emitted)
                 carry = tail
                 carry_is_webtoon = True
                 continue
@@ -231,22 +296,30 @@ def slice_webtoon_sequence(
 
         if img_is_webtoon:
             carry_source_index = idx
-            carry_slice_counter = 0
-            emitted, tail = _slice_array(
+            carry_emitted = []
+            carry_total_height = h
+            (
+                emitted,
+                tail,
+                carry_global_y,
+                carry_leading_context,
+                carry_leading_unsafe,
+            ) = _slice_array(
                 img,
                 out_dir,
                 f"{idx:03d}",
                 text_detector=text_detector,
                 start_index=0,
                 hold_tail=True,
+                global_y_offset=0,
+                leading_context=0,
+                leading_unsafe=False,
             )
-            if emitted:
-                grouped.append((idx, emitted))
-                carry_slice_counter = len(emitted)
+            carry_emitted.extend(emitted)
             carry = tail
             carry_is_webtoon = True
         else:
-            emitted, _ = _slice_array(
+            emitted, _, _, _, _ = _slice_array(
                 img,
                 out_dir,
                 f"{idx:03d}",
@@ -275,7 +348,7 @@ def slice_image(
         logger.warning("Skipping undecodable image {}", image_path)
         return []
 
-    meta, _ = _slice_array(
+    meta, _, _, _, _ = _slice_array(
         image, out_dir, prefix, text_detector=text_detector, start_index=0, hold_tail=False
     )
     if return_metadata:
