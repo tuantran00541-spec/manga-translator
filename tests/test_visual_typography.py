@@ -144,3 +144,136 @@ def test_series_prior_requires_matching_local_style_and_target_glyphs(monkeypatc
     monkeypatch.setattr(matcher, "ink_profile", lambda _: profile)
     monkeypatch.setattr(matcher, "font_draws_text", lambda *_: False)
     assert matcher.match_series_prior(None, {}, "Chào", prior) is None
+
+
+def test_multiline_bubble_crawls_and_matches_exact_core_font():
+    from app.render.visual_font_matcher import CORE_AUTO_MATCH_FONTS, match_font
+
+    catalog = {r.id: r for r in load_font_catalog().records}
+    for fid in ("narration.mac-dinh-2", "emphasis.anton", "sfx.baloo-2", "skill.playfair-display-sc"):
+        font = ImageFont.truetype(str(catalog[fid].path), 40)
+        image = Image.new("RGB", (460, 220), "white")
+        draw = ImageDraw.Draw(image)
+        lines = ["YOU'VE ONLY", "GOT THREE", "POINTS?!"]
+        for idx, ln in enumerate(lines):
+            draw.text((24, 18 + idx * 58), ln, font=font, fill="black")
+        raw = np.asarray(image)[:, :, ::-1].copy()
+        obj = {
+            "region": {"x1": 10, "y1": 10, "x2": 450, "y2": 210},
+            "source_read": "YOU'VE ONLY GOT THREE POINTS?!",
+        }
+        result = match_font(raw, obj, "Cậu chỉ còn ba điểm thôi sao?!")
+        assert result is not None, f"expected match for {fid}"
+        winner, meta = result
+        assert winner in CORE_AUTO_MATCH_FONTS
+        assert winner == fid, f"expected {fid}, got {winner} ({meta})"
+        assert meta["reason"] == "source_glyph_match"
+        assert meta["score"] >= 0.75
+        assert meta["crawled_words"] >= 2
+
+
+def test_saturated_blue_ui_panel_matches_anton_and_never_picks_pruned_fonts():
+    from app.render.visual_font_matcher import CORE_AUTO_MATCH_FONTS, match_font
+
+    record = next(r for r in load_font_catalog().records if r.id == "emphasis.anton")
+    font = ImageFont.truetype(str(record.path), 44)
+    # Bright blue UI panel with white text (failed flat_background_ink in legacy matcher)
+    image = Image.new("RGB", (520, 170), (24, 132, 232))
+    draw = ImageDraw.Draw(image)
+    draw.rectangle([12, 12, 508, 158], outline=(255, 255, 255), width=3)
+    draw.text((34, 30), "CASH EXCHANGES", font=font, fill=(255, 255, 255))
+    draw.text((34, 92), "REGISTERED", font=font, fill=(255, 255, 255))
+    raw = np.asarray(image)[:, :, ::-1].copy()
+    obj = {
+        "region": {"x1": 10, "y1": 10, "x2": 510, "y2": 160},
+        "source_read": "CASH EXCHANGES REGISTERED",
+    }
+    result = match_font(raw, obj, "Điểm trao đổi đã đăng ký")
+    assert result is not None
+    winner, meta = result
+    assert winner == "emphasis.anton"
+    assert winner in CORE_AUTO_MATCH_FONTS
+    assert meta["reason"] == "source_glyph_match"
+
+
+def test_italicized_dialogue_sets_source_italic_without_bangers_hijack():
+    from app.render.visual_font_matcher import CORE_AUTO_MATCH_FONTS, match_font
+
+    record = next(r for r in load_font_catalog().records if r.id == "narration.mac-dinh-2")
+    font = ImageFont.truetype(str(record.path), 42)
+    image = Image.new("RGB", (540, 170), "white")
+    draw = ImageDraw.Draw(image)
+    draw.text((55, 24), "PREPARED", font=font, fill="black")
+    draw.text((55, 88), "CONTROVERSY", font=font, fill="black")
+    # Shear right (~12 deg italic slant) just like italic comic lettering
+    slanted = image.transform(image.size, Image.Transform.AFFINE, (1.0, 0.22, -16.0, 0.0, 1.0, 0.0), fillcolor="white")
+    raw = np.asarray(slanted)[:, :, ::-1].copy()
+    obj = {
+        "region": {"x1": 10, "y1": 10, "x2": 530, "y2": 160},
+        "source_read": "PREPARED CONTROVERSY",
+    }
+    result = match_font(raw, obj, "Tranh cãi đã chuẩn bị sẵn")
+    assert result is not None
+    winner, meta = result
+    assert winner == "narration.mac-dinh-2"
+    assert winner in CORE_AUTO_MATCH_FONTS
+    assert meta["source_italic"] is True
+    assert meta["source_shear"] >= 0.09
+
+
+def test_mismatched_ocr_text_abstains_cleanly():
+    from app.render.visual_font_matcher import match_font
+
+    record = next(r for r in load_font_catalog().records if r.id == "emphasis.anton")
+    raw, obj = _source(record, "ULTIMATE SWORD")
+    # Short / grossly mismatched OCR text for the rendered pixels -> must abstain instead of guessing
+    obj["source_read"] = "XYZ"
+    obj["ocr_text"] = ""
+    assert match_font(raw, obj, "Xin chào") is None
+    obj["source_read"] = "SUPERLONGCOMPLETELYWRONGTEXTSTRING"
+    assert match_font(raw, obj, "Xin chào") is None
+    # Non-text geometric bars with plausible OCR text -> must abstain instead of guessing
+    bars = np.full((120, 420, 3), 255, dtype=np.uint8)
+    for x in range(30, 390, 45):
+        bars[25:95, x:x + 14] = 0
+    assert match_font(bars, {"region": {"x1": 5, "y1": 5, "x2": 415, "y2": 115}, "source_read": "HELLO WORLD"}, "Xin chào") is None
+
+
+def test_mixed_script_source_routes_to_style_match(monkeypatch):
+    from app.render import visual_font_matcher as matcher
+
+    raw = np.zeros((100, 100, 3), dtype=np.uint8)
+    ink = np.ones((20, 30), dtype=np.uint8)
+    monkeypatch.setattr(matcher, "source_ink", lambda *_: ink)
+    monkeypatch.setattr(matcher, "ink_profile", lambda _: (0.5, 0.5, 0.06, 1.5, 0.0))
+    monkeypatch.setattr(matcher, "_style_match", lambda profile, obj, text: ("narration.mac-dinh-2", {"reason": "source_style_match"}))
+    # Mixed Korean + English ("SKILL: 파이어볼" has 5 Latin chars out of 9 alpha chars -> not Latin-dominant)
+    obj = {"source_read": "SKILL: 파이어볼", "region": {"x1": 0, "y1": 0, "x2": 100, "y2": 100}}
+    result = matcher.match_font(raw, obj, "Kỹ năng cầu lửa")
+    assert result is not None and result[1]["reason"] == "source_style_match"
+
+
+def test_glyph_cache_stores_only_thread_safe_primitives():
+    from app.render.font_catalog import font_file_revision
+    from app.render.glyph_crawler import _calibrated_font_metrics
+
+    record = next(r for r in load_font_catalog().records if r.id == "emphasis.anton")
+    metrics = _calibrated_font_metrics(str(record.path), font_file_revision(record.path))
+    assert len(metrics) == 3
+    assert isinstance(metrics[0], int) and isinstance(metrics[1], int) and isinstance(metrics[2], float)
+
+
+def test_source_ink_handles_bgra_four_channel_ui_panel():
+    from app.render.visual_font_matcher import match_font
+
+    record = next(r for r in load_font_catalog().records if r.id == "emphasis.anton")
+    font = ImageFont.truetype(str(record.path), 44)
+    image = Image.new("RGBA", (420, 120), (24, 132, 232, 255))
+    ImageDraw.Draw(image).text((24, 28), "REGISTERED", font=font, fill=(255, 255, 255, 255))
+    bgra = np.asarray(image)[:, :, [2, 1, 0, 3]].copy()
+    obj = {"region": {"x1": 8, "y1": 8, "x2": 412, "y2": 112}, "source_read": "REGISTERED"}
+    result = match_font(bgra, obj, "Đã đăng ký")
+    assert result is not None and result[0] == "emphasis.anton"
+
+
+
