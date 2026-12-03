@@ -46,7 +46,7 @@ Translate the comic into faithful, natural {target}. Read the image directly (OC
 _VIETNAMESE_CORE = """
 <vietnamese>
 - VOICE: Idiomatic Vietnamese with full diacritics, natural character voice, and scene-fitting pronouns. BAD (dịch máy/nhạt): "Điều mà tôi muốn nói là anh không thể thắng tôi được đâu." -> GOOD (có lực): "Anh nghĩ thắng nổi tôi sao?"
-- NAMES & TERMS: Reuse settled glossary/memory spellings verbatim. Keep romanized person names verbatim (e.g. "Cheon Yeo-Un", "Mun Gyu") — never invent Hán Việt from romanized syllables unless Hanja or glossary specifies Hán Việt. Weapons: sword=kiếm, saber/blade=đao.
+- NAMES & TERMS: Reuse settled glossary/memory spellings verbatim. Person names: in murim/cultivation/eastern-historical settings translate every romanized person name into full Hán Việt (e.g. "Lee Yeop" -> "Lý Diệp"); in modern/western settings keep them verbatim (e.g. "Jinwoo" -> "Jinwoo"). Use the settled glossary spelling whenever one exists. Weapons: sword=kiếm, saber/blade=đao.
 - REGISTER: @@REGISTER@@
 </vietnamese>
 """.strip()
@@ -57,9 +57,9 @@ _VIETNAMESE_VISION_ADDON = "- VISUAL CHECK: On a character's first line, glance 
 _VIETNAMESE = _VIETNAMESE_CORE.replace("</vietnamese>", _VIETNAMESE_VISION_ADDON + "\n</vietnamese>")
 
 SETTING_REGISTERS = {
-    "murim": 'Võ lâm / kiếm hiệp: rivals "ta"/"ngươi", peers "tại hạ"/"các hạ" or "huynh"/"đệ", sects "sư phụ"/"đệ tử", "sư huynh"/"sư đệ", "đạo hữu", "bổn tọa"; never "bạn"/"tôi"/"cậu"/"tớ" or "tao"/"mày" here, not even when speaking to an AI/system (modern scenes only). Use Hán Việt for Hanja/glossary person names AND technique/skill names (e.g. "Thiên Ma", "Thái Kiếm Thần").',
-    "cultivation": 'Tu tiên / huyền huyễn: kiếm-hiệp pairs ("ta"/"ngươi", "sư phụ"/"đệ tử", "đạo hữu", "bổn tọa"/"ngươi") + Hán Việt realms (Luyện Khí, Trúc Cơ, Kim Đan…); never "bạn"/"tôi"/"cậu"/"tớ" or "tao"/"mày" here, not even when speaking to an AI/system (modern scenes only). Use Hán Việt for Hanja/glossary person names AND technique/skill names.',
-    "court": 'Cổ trang / cung đình Á Đông: king "trẫm"/"khanh", subject "thần"/"bệ hạ", officials "hạ quan"/"đại nhân", servants "nô tài"/"nô tì".',
+    "murim": 'Võ lâm / kiếm hiệp: rivals "ta"/"ngươi", peers "tại hạ"/"các hạ" or "huynh"/"đệ", sects "sư phụ"/"đệ tử", "sư huynh"/"sư đệ", "đạo hữu", "bổn tọa"; never "bạn"/"tôi"/"cậu"/"tớ" or "tao"/"mày" here, not even when speaking to an AI/system (modern scenes only). Translate ALL person names into full Hán Việt (e.g. "Lee Yeop" -> "Lý Diệp") AND use Hán Việt for technique/skill names (e.g. "Thiên Ma", "Thái Kiếm Thần"); never leave a person name in Latin letters here.',
+    "cultivation": 'Tu tiên / huyền huyễn: kiếm-hiệp pairs ("ta"/"ngươi", "sư phụ"/"đệ tử", "đạo hữu", "bổn tọa"/"ngươi") + Hán Việt realms (Luyện Khí, Trúc Cơ, Kim Đan…); never "bạn"/"tôi"/"cậu"/"tớ" or "tao"/"mày" here, not even when speaking to an AI/system (modern scenes only). Translate ALL person names into full Hán Việt AND use Hán Việt for technique/skill names; never leave a person name in Latin letters here.',
+    "court": 'Cổ trang / cung đình Á Đông: king "trẫm"/"khanh", subject "thần"/"bệ hạ", officials "hạ quan"/"đại nhân", servants "nô tài"/"nô tì". Translate ALL person names into full Hán Việt; never leave a person name in Latin letters here.',
     "western": 'Trung cổ / quý tộc phương Tây (knights, lords): nobles "ta"/"ngươi" or "tôi"/"ngài", knight→lord "thần"/"đức ngài"/"bệ hạ", commoner→noble "tôi"/"ngài" or "cháu"/"lão gia".',
     "modern": 'Hiện đại (đời thường, công sở, học đường, y khoa, cảnh sát): "tôi"/"cậu", "tớ"/"cậu", "anh"/"em", "chú"/"cháu", boss–staff "tôi"/"sếp", doctor–patient "tôi"/"bác sĩ"; close friends/enemies "tao"/"mày" allowed here.',
     "game": 'Game / litRPG / hệ thống (tower, dungeon, hồi quy): keep Level, Skill, Stat, Dungeon, Hệ thống, thức tỉnh; players use their world register; system windows address reader as "bạn".',
@@ -69,7 +69,7 @@ SETTING_REGISTERS = {
     "family": 'Gia đình / lãng mạn: "anh"/"em", "bố"/"mẹ"/"con", "tớ"/"cậu".',
 }
 _GENERAL_REGISTER = ('match the setting: martial-arts/historical worlds use "ta"/"ngươi" (king "trẫm", subject "thần"/"bệ hạ") '
-                     'with Hán Việt titles/techniques; never "bạn"/"tôi"/"cậu"/"tớ" in martial-arts/historical worlds, not even when speaking to an AI/system; '
+                     'with Hán Việt titles/techniques and full Hán Việt person names; never "bạn"/"tôi"/"cậu"/"tớ" in martial-arts/historical worlds, not even when speaking to an AI/system; '
                      'modern worlds use "tôi"/"cậu" or "tớ"/"cậu"; adapt to explicit scene changes.')
 
 
@@ -165,9 +165,9 @@ GLOSSARY_PROMPT = (
     "- names: every person, clan, sect, place, item, and technique name (verify exact source spelling across occurrences). "
     "One entry per entity — never add duplicate entries under alternate spellings.\n"
     "  • Tie-breaker for person names: in modern/western/game/sci-fi stories, keep source spelling (e.g. \"Jinwoo\" -> \"Jinwoo\"); "
-    "in murim/cultivation/eastern-historical worlds, use Hán Việt for titles, sects, and technique names "
-    "(e.g. \"Cheonma\" -> \"Thiên Ma\", \"Iron Sword Pavilion\" -> \"Thiết Kiếm Các\"), and keep romanized person names verbatim "
-    "(e.g. \"Cheon Yeo-Un\" -> \"Cheon Yeo-Un\") unless Hanja/Chinese characters or a settled entry unambiguously establishes a Hán Việt reading (never guess or invent Hán Việt variants).\n"
+    "in murim/cultivation/eastern-historical worlds, use full Hán Việt for person names as well as titles, sects, and technique names "
+    "(e.g. \"Cheonma\" -> \"Thiên Ma\", \"Lee Yeop\" -> \"Lý Diệp\", \"Iron Sword Pavilion\" -> \"Thiết Kiếm Các\"); "
+    "use the Hanja reading or a settled entry when one exists, otherwise transliterate the romanized reading into its standard Hán Việt form — never leave a person name in Latin letters in these worlds.\n"
     "  • Places, organisations, spells, titles, and signs are always translated.\n"
     "- terms: recurring titles, ranks, realms, and genre terms with one fixed {target} equivalent (e.g. sword=\"kiếm\", blade/saber=\"đao\").\n"
     "- address: for each recurring speaker->listener pair (a group like \"disciples\" counts as one speaker), pick one exact self/other pair "
@@ -295,7 +295,7 @@ PROBLEMS = {
 
 REWRITE_PROMPT = (
     "Rewrite only flagged Vietnamese comic lines. Preserve source meaning, emotion, settled glossary terms, and pronouns; "
-    "keep romanized person names verbatim (never invent Hán Việt). "
+    "keep person names exactly as already translated (full Hán Việt in murim/cultivation/eastern-historical settings; verbatim Latin only in modern/western settings); never revert a Hán Việt name back to Latin letters. "
     "Use natural scene-appropriate spoken rhythm, not literal syntax or forced brevity. "
     "Respect max_chars when possible, meaningful punctuation, and sentence case. "
     "Keep a good existing line unchanged. Follow the given before/after context and item IDs; never reorder or move content between IDs. "
@@ -402,21 +402,22 @@ def text_user_prompt(target_name, target_lang, setting, settled, memory_snapshot
 
 _VI_RECENCY_ANCHOR = (
     "\n\n[FINAL CHECK BEFORE JSON]\n"
-    "1. PERSON NAMES: Copy every romanized Korean/Japanese/English person name verbatim in Latin letters "
-    "(e.g. 'Cheon Yeo-Un' -> 'Cheon Yeo-Un', 'Park Jin-Soo' -> 'Park Jin-Soo'); NEVER convert romanized person names into Hán Việt syllables unless glossary specifies it.\n"
+    "1. PERSON NAMES: Translate every romanized person name into full Hán Việt in murim/cultivation/eastern-historical settings "
+    "(e.g. 'Lee Yeop' -> 'Lý Diệp'); use the settled glossary spelling whenever one exists. "
+    "Keep person names verbatim in Latin letters ONLY in modern/western settings. NEVER leave a murim person name in Latin letters.\n"
     "2. OFFICIAL CREDITS: ALWAYS translate official author/artist/studio credits (keep studio/pen names verbatim); "
     "leave empty ONLY for scanlation group ads/URLs (e.g. AsuraScans, Discord).\n"
     "3. CONCISE: Emit compact 1-to-1 JSON immediately without lengthy deliberation."
 )
 
 _VI_FEWSHOT_MURIM_USER = (
-    'Example objects: [{"id":"1","source_text":"ARE YOU REALLY PARK JIN-SOO\'S DISCIPLE?"},'
+    'Example objects: [{"id":"1","source_text":"ARE YOU REALLY LEE YEOP\'S DISCIPLE?"},'
     '{"id":"2","source_text":"AUTHOR · ARTIST MOON STUDIO | ORIGINAL KIM HAN"},'
     '{"id":"3","source_text":"JOIN OUR DISCORD AT SCANS.GG"}]'
 )
 _VI_FEWSHOT_MURIM_ASST = json.dumps({
     "translations": [
-        {"id": "1", "source": "ARE YOU REALLY PARK JIN-SOO'S DISCIPLE?", "translated_text": "Ngươi thật sự là đệ tử của Park Jin-Soo sao?", "role": "dialogue", "container": "bubble"},
+        {"id": "1", "source": "ARE YOU REALLY LEE YEOP'S DISCIPLE?", "translated_text": "Ngươi thật sự là đệ tử của Lý Diệp sao?", "role": "dialogue", "container": "bubble"},
         {"id": "2", "source": "AUTHOR · ARTIST MOON STUDIO | ORIGINAL KIM HAN", "translated_text": "Tác giả · Họa sĩ MOON STUDIO | Nguyên tác KIM HAN", "role": "title", "container": "free"},
         {"id": "3", "source": "JOIN OUR DISCORD AT SCANS.GG", "translated_text": "", "role": "free_text", "container": "free"},
     ],
