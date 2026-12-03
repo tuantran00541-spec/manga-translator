@@ -303,6 +303,7 @@ def _owner(pages: list, page_index: int, obj: dict, *, skip_mirrors: bool = Fals
 
 
 def create_seam_mirrors(manifest: dict) -> list[tuple[int, str]]:
+    from app.region_policy import text_object_in_preserve_region
     from app.text_objects import DEFAULT_TEXT_OBJECT_STYLE, auto_object_id, source_box_ids
 
     pages = manifest.get("pages") or []
@@ -339,6 +340,8 @@ def create_seam_mirrors(manifest: dict) -> list[tuple[int, str]]:
             if found is None:
                 continue
             owner_page, owner = found
+            if owner.get("source_missing") or text_object_in_preserve_region(pages[owner_page], owner):
+                continue
             key = (owner_page, str(owner.get("id")))
             if key in by_owner:
                 prev_region = by_owner[key][2]

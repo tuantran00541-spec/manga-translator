@@ -22,6 +22,35 @@ _cache_lock = threading.Lock()
 _cached: tuple[str, "GlobalRaster | TiledGlobalRaster"] | None = None
 
 
+def _is_suppressed_object(page: dict, obj: dict) -> bool:
+    return bool(
+        obj.get("source_missing")
+        or obj.get("overlap_dropped")
+        or obj.get("joined_into")
+        or text_object_in_preserve_region(page, obj)
+    )
+
+
+def _parse_seam_owner(obj: dict) -> tuple[int, str] | None:
+    mirror = obj.get("seam_owner")
+    if not mirror:
+        return None
+    if not isinstance(mirror, dict) or "page" not in mirror or not mirror.get("id"):
+        raise ValueError("Invalid seam_owner metadata")
+    return int(mirror["page"]), str(mirror["id"])
+
+
+def _collect_suppressed_owners(group, skipped_indices: set[int]) -> set[tuple[int, str]]:
+    suppressed: set[tuple[int, str]] = set()
+    for index, page in group:
+        if index in skipped_indices:
+            continue
+        for obj in page.get("text_objects") or []:
+            if isinstance(obj, dict) and obj.get("id") and _is_suppressed_object(page, obj):
+                suppressed.add((index, str(obj["id"])))
+    return suppressed
+
+
 def group_indices(pages, index):
     page = pages[index]
     source = page.get("source_page")
@@ -39,7 +68,7 @@ def group_indices(pages, index):
             continue
         c = p["stitch_core"]
         for obj in p.get("text_objects") or []:
-            if not isinstance(obj,dict):
+            if not isinstance(obj,dict) or _is_suppressed_object(p, obj):
                 continue
             if obj.get("seam_owner"):
                 return group
@@ -113,7 +142,9 @@ def _shift_record(record, dy):
     return item
 
 
-def build_global_inputs(group, open_image, window=None, *, skipped_indices=None):
+def build_global_inputs(group, open_image, window=None, *, skipped_indices=None, suppressed_owners=None):
+    if not group:
+        raise ValueError("Empty global seam group")
     ordered = sorted(group, key=lambda pair: int(pair[1]["stitch_core"]["core_source_y1"]))
     height = int(ordered[0][1]["stitch_core"]["source_height"])
     top, bottom, first_sequence = window or (0, height, 0)
@@ -127,6 +158,7 @@ def build_global_inputs(group, open_image, window=None, *, skipped_indices=None)
     protected = []
     if skipped_indices is None:
         skipped_indices = {index for index, page in ordered if page.get("skipped")}
+    suppressed = set(suppressed_owners) if suppressed_owners is not None else set()
     expected = top
     for sequence, (index, page) in enumerate(ordered, start=first_sequence):
         skipped = index in skipped_indices
@@ -161,8 +193,11 @@ def build_global_inputs(group, open_image, window=None, *, skipped_indices=None)
             continue
         ranges[index],offsets[index] = (0,offset,w,offset+h),offset-top
         for obj in page.get("text_objects") or []:
-            if isinstance(obj,dict) and obj.get("id") and not obj.get("source_missing") and not text_object_in_preserve_region(page,obj):
+            if isinstance(obj,dict) and obj.get("id"):
                 key = (index,str(obj["id"]))
+                if _is_suppressed_object(page, obj):
+                    suppressed.add(key)
+                    continue
                 if key in records:
                     raise ValueError("Duplicate text object ID")
                 records[key] = obj
@@ -186,10 +221,9 @@ def build_global_inputs(group, open_image, window=None, *, skipped_indices=None)
                 item["id"] = global_id(index,box["id"])
                 synthetic["boxes"].append(item)
     for (index,oid),obj in records.items():
-        mirror = obj.get("seam_owner")
-        if mirror:
-            owner_key = (int(mirror["page"]),str(mirror["id"]))
-            if owner_key[0] in skipped_indices:
+        owner_key = _parse_seam_owner(obj)
+        if owner_key is not None:
+            if owner_key[0] in skipped_indices or owner_key in suppressed:
                 continue
             owner = records.get(owner_key)
             if owner is None or owner.get("seam_owner"):
@@ -262,8 +296,10 @@ class TiledGlobalRaster:
         return image
 
 
-def _safe_tile_windows(group, width):
+def _safe_tile_windows(group, width, *, skipped_indices=None, suppressed_owners=None):
     """Partition only at core boundaries with no dependent lettering across them."""
+    if not group:
+        raise ValueError("Empty global seam group")
     ordered = sorted(group, key=lambda pair: int(pair[1]["stitch_core"]["core_source_y1"]))
     height = int(ordered[0][1]["stitch_core"]["source_height"])
     if width * height <= _MAX_GLOBAL_PIXELS:
@@ -284,7 +320,10 @@ def _safe_tile_windows(group, width):
         raise ValueError("Missing source core pixels")
 
     forbidden = []
-    skipped_indices = {index for index, page in ordered if page.get("skipped")}
+    if skipped_indices is None:
+        skipped_indices = {index for index, page in ordered if page.get("skipped")}
+    if suppressed_owners is None:
+        suppressed_owners = _collect_suppressed_owners(ordered, skipped_indices)
     for index, page in ordered:
         if index in skipped_indices:
             continue
@@ -292,19 +331,17 @@ def _safe_tile_windows(group, width):
         centre = centres[index]
         refs = set()
         active = [o for o in page.get("text_objects") or []
-                  if isinstance(o, dict) and not o.get("source_missing")
-                  and not o.get("overlap_dropped") and not o.get("joined_into")
-                  and not text_object_in_preserve_region(page, o)]
+                  if isinstance(o, dict) and not _is_suppressed_object(page, o)]
         for obj in active:
-            refs.update(source_box_ids(obj))
-            mirror = obj.get("seam_owner")
-            if isinstance(mirror, dict):
-                if mirror.get("page") in skipped_indices:
+            owner_key = _parse_seam_owner(obj)
+            if owner_key is not None:
+                if owner_key[0] in skipped_indices or owner_key in suppressed_owners:
                     continue
-                owner_centre = centres.get(mirror.get("page"))
+                owner_centre = centres.get(owner_key[0])
                 if owner_centre is None:
                     raise ValueError("Seam mirror has no tile owner")
                 forbidden.append((min(centre, owner_centre), max(centre, owner_centre)))
+            refs.update(source_box_ids(obj))
             for field_name in ("region", "auto_geometry", "letter_bounds", "ocr_text_region"):
                 region = obj.get(field_name)
                 if isinstance(region, dict):
@@ -344,28 +381,36 @@ def _copy_colors(colors):
 
 def render_global_once(key,group,open_image,render,metadata_sink=None):
     global _cached
+    if not group:
+        raise ValueError("Empty global seam group")
     with _cache_lock:
         if _cached is not None and _cached[0] == key:
             raster = _cached[1]
             if metadata_sink is not None:
                 # A cache hit skips the render callback; refill the sink from the
                 # raster so font and colour metadata still reach the commit.
-                metadata_sink["resolved_fonts"] = dict(raster.resolved_fonts)
+                metadata_sink["resolved_fonts"] = copy.deepcopy(raster.resolved_fonts)
                 metadata_sink["source_colors"] = _copy_colors(raster.source_colors)
             return raster
         page = group[0][1]
-        sample = open_image(page["original"], True) if page.get("skipped") else open_image(page["clean"], False)
+        sample = open_image(page["original"], True)
         width = sample.width
         del sample
-        windows = _safe_tile_windows(group, width)
+        skipped_indices = {index for index, item in group if item.get("skipped")}
+        suppressed_owners = _collect_suppressed_owners(group, skipped_indices)
+        windows = _safe_tile_windows(
+            group, width, skipped_indices=skipped_indices, suppressed_owners=suppressed_owners
+        )
         if len(windows) > 1:
-            skipped_indices = {index for index, page in group if page.get("skipped")}
             storage = tempfile.TemporaryDirectory(prefix="manga-global-seam-")
             ranges, aliases, issues, skipped, accepted, fonts, colors, tiles = {}, {}, {}, [], set(), {}, {}, []
             try:
                 for sequence, (items, window) in enumerate(windows):
                     clean, raw, synthetic, local_ranges, local_aliases = build_global_inputs(
-                        items, open_image, window, skipped_indices=skipped_indices)
+                        items, open_image, window,
+                        skipped_indices=skipped_indices,
+                        suppressed_owners=suppressed_owners,
+                    )
                     if metadata_sink is not None:
                         metadata_sink.clear()
                     local_issues, local_skipped, local_accepted = render(clean, raw, synthetic)
@@ -393,11 +438,15 @@ def render_global_once(key,group,open_image,render,metadata_sink=None):
             except Exception:
                 storage.cleanup()
                 raise
-        clean,raw,synthetic,ranges,aliases = build_global_inputs(group,open_image)
+        clean,raw,synthetic,ranges,aliases = build_global_inputs(
+            group, open_image,
+            skipped_indices=skipped_indices,
+            suppressed_owners=suppressed_owners,
+        )
         issues,skipped,accepted = render(clean,raw,synthetic)
         result = GlobalRaster(clean.size,clean.tobytes(),tuple(ranges.items()),
                               tuple(aliases.items()),tuple(issues.items()),tuple(skipped),frozenset(accepted),
-                              dict((metadata_sink or {}).get("resolved_fonts") or {}),
+                              copy.deepcopy((metadata_sink or {}).get("resolved_fonts") or {}),
                               _copy_colors((metadata_sink or {}).get("source_colors")))
         _cached = (key,result)
         return result
