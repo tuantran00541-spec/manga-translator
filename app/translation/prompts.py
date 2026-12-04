@@ -60,7 +60,7 @@ SETTING_REGISTERS = {
     "murim": 'Võ lâm / kiếm hiệp: rivals "ta"/"ngươi", peers "tại hạ"/"các hạ" or "huynh"/"đệ", sects "sư phụ"/"đệ tử", "sư huynh"/"sư đệ", "đạo hữu", "bổn tọa"; never "bạn"/"tôi"/"cậu"/"tớ" or "tao"/"mày" here, not even when speaking to an AI/system (modern scenes only). Translate ALL person names into full Hán Việt (e.g. "Lee Yeop" -> "Lý Diệp") AND use Hán Việt for technique/skill names (e.g. "Thiên Ma", "Thái Kiếm Thần"); never leave a person name in Latin letters here.',
     "cultivation": 'Tu tiên / huyền huyễn: kiếm-hiệp pairs ("ta"/"ngươi", "sư phụ"/"đệ tử", "đạo hữu", "bổn tọa"/"ngươi") + Hán Việt realms (Luyện Khí, Trúc Cơ, Kim Đan…); never "bạn"/"tôi"/"cậu"/"tớ" or "tao"/"mày" here, not even when speaking to an AI/system (modern scenes only). Translate ALL person names into full Hán Việt AND use Hán Việt for technique/skill names; never leave a person name in Latin letters here.',
     "court": 'Cổ trang / cung đình Á Đông: king "trẫm"/"khanh", subject "thần"/"bệ hạ", officials "hạ quan"/"đại nhân", servants "nô tài"/"nô tì". Translate ALL person names into full Hán Việt; never leave a person name in Latin letters here.',
-    "western": 'Trung cổ / quý tộc phương Tây (knights, lords): nobles "ta"/"ngươi" or "tôi"/"ngài", knight→lord "thần"/"đức ngài"/"bệ hạ", commoner→noble "tôi"/"ngài" or "cháu"/"lão gia".',
+    "western": 'Trung cổ / quý tộc phương Tây (knights, lords): nobles "ta"/"ngươi" or "tôi"/"ngài", knight→lord "thần"/"đức ngài"/"bệ hạ", commoner→noble "tôi"/"ngài" or "cháu"/"lão gia", family "cha"/"mẹ"/"con" (not modern "bố").',
     "modern": 'Hiện đại (đời thường, công sở, học đường, y khoa, cảnh sát): "tôi"/"cậu", "tớ"/"cậu", "anh"/"em", "chú"/"cháu", boss–staff "tôi"/"sếp", doctor–patient "tôi"/"bác sĩ"; close friends/enemies "tao"/"mày" allowed here.',
     "game": 'Game / litRPG / hệ thống (tower, dungeon, hồi quy): keep Level, Skill, Stat, Dungeon, Hệ thống, thức tỉnh; players use their world register; system windows address reader as "bạn".',
     "scifi": 'Sci-fi / tận thế / cơ giáp: soldiers "ta"/"ngươi" or "tôi"/"cậu" by tone; AI/system "tôi"/"bạn".',
@@ -109,12 +109,12 @@ SETTING_DESCRIPTIONS = {
 
 _OUTPUT = """
 <output>
-JSON: {{"translations":[{{"id":"<id>","source":"<visible text>","translated_text":"<translation>","role":"<role>","container":"<container>"}}],"unboxed":[]}}
+JSON: {{"translations":[{{"id":"<id>","source":"<visible text>","translated_text":"<translation>","speaker":"<name or narration>","role":"<role>","container":"<container>"}}],"characters":[],"address":[],"unboxed":[]}}
 Exactly one entry per requested ID in input order; never split or duplicate an ID.
 role: dialogue, narration, thought, whisper, shout, dark_threat, system_ui, skill_name, title, free_text, sfx. container: bubble, spiky, box, screen, free.
 Optional per-item flags (omit when false/uncertain): review:true, enlarge:true, color:"#rrggbb".
 unboxed: tight 0-1000 xyxy boxes (with slice for multi-slice input) for missed story text; [] if none.
-Optional continuity data only when directly obvious: speakers (ID->name), characters (name,note), address (from,to,self,other), glossary_updates (id,kind,source,target; kind=names|terms, <=6 new entries tied to exact source/translated phrases). Omit empty/unchanged fields; never pause for separate analysis.
+Continuity data (fill whenever characters speak; omit only when unchanged/empty): speakers (ID->character name), characters (name,note with gender/role), address (from,to,self,other for dialogue, self-talk, and 3rd-person), glossary_updates (id,kind,source,target; kind=names|terms, <=6 new entries tied to exact source/translated phrases).
 </output>
 """.strip()
 
@@ -405,9 +405,11 @@ _VI_RECENCY_ANCHOR = (
     "1. PERSON NAMES: Translate every romanized person name into full Hán Việt in murim/cultivation/eastern-historical settings "
     "(e.g. 'Lee Yeop' -> 'Lý Diệp'); use the settled glossary spelling whenever one exists. "
     "Keep person names verbatim in Latin letters ONLY in modern/western settings. NEVER leave a murim person name in Latin letters.\n"
-    "2. OFFICIAL CREDITS: ALWAYS translate official author/artist/studio credits (keep studio/pen names verbatim); "
+    "2. PRONOUNS: Lock each character's pronouns to memory.address and recent_lines — never drift between ta/tôi/mình, cha/bố, "
+    "or 3rd-person ông ấy/hắn/anh ấy/cô ấy for the same person across scenes; keep speakers and address updated.\n"
+    "3. OFFICIAL CREDITS: ALWAYS translate official author/artist/studio credits (keep studio/pen names verbatim); "
     "leave empty ONLY for scanlation group ads/URLs (e.g. AsuraScans, Discord).\n"
-    "3. CONCISE: Emit compact 1-to-1 JSON immediately without lengthy deliberation."
+    "4. CONCISE: Emit compact 1-to-1 JSON immediately without lengthy deliberation."
 )
 
 _VI_FEWSHOT_MURIM_USER = (
@@ -417,10 +419,13 @@ _VI_FEWSHOT_MURIM_USER = (
 )
 _VI_FEWSHOT_MURIM_ASST = json.dumps({
     "translations": [
-        {"id": "1", "source": "ARE YOU REALLY LEE YEOP'S DISCIPLE?", "translated_text": "Ngươi thật sự là đệ tử của Lý Diệp sao?", "role": "dialogue", "container": "bubble"},
-        {"id": "2", "source": "AUTHOR · ARTIST MOON STUDIO | ORIGINAL KIM HAN", "translated_text": "Tác giả · Họa sĩ MOON STUDIO | Nguyên tác KIM HAN", "role": "title", "container": "free"},
-        {"id": "3", "source": "JOIN OUR DISCORD AT SCANS.GG", "translated_text": "", "role": "free_text", "container": "free"},
+        {"id": "1", "source": "ARE YOU REALLY LEE YEOP'S DISCIPLE?", "translated_text": "Ngươi thật sự là đệ tử của Lý Diệp sao?", "speaker": "Lão nhân áo đen", "role": "dialogue", "container": "bubble"},
+        {"id": "2", "source": "AUTHOR · ARTIST MOON STUDIO | ORIGINAL KIM HAN", "translated_text": "Tác giả · Họa sĩ MOON STUDIO | Nguyên tác KIM HAN", "speaker": "narration", "role": "title", "container": "free"},
+        {"id": "3", "source": "JOIN OUR DISCORD AT SCANS.GG", "translated_text": "", "speaker": "", "role": "free_text", "container": "free"},
     ],
+    "speakers": {"1": "Lão nhân áo đen"},
+    "characters": [{"name": "Lão nhân áo đen", "note": "nam, cao thủ võ lâm"}],
+    "address": [{"from": "Lão nhân áo đen", "to": "Đệ tử Lý Diệp", "self": "ta", "other": "ngươi"}],
     "unboxed": [],
 }, ensure_ascii=False, separators=(",", ":"))
 
@@ -431,10 +436,13 @@ _VI_FEWSHOT_MODERN_USER = (
 )
 _VI_FEWSHOT_MODERN_ASST = json.dumps({
     "translations": [
-        {"id": "1", "source": "PARK JIN-SOO, WAIT FOR ME!", "translated_text": "Park Jin-Soo, đợi tôi với!", "role": "dialogue", "container": "bubble"},
-        {"id": "2", "source": "AUTHOR · ARTIST MOON STUDIO | ORIGINAL KIM HAN", "translated_text": "Tác giả · Họa sĩ MOON STUDIO | Nguyên tác KIM HAN", "role": "title", "container": "free"},
-        {"id": "3", "source": "JOIN OUR DISCORD AT SCANS.GG", "translated_text": "", "role": "free_text", "container": "free"},
+        {"id": "1", "source": "PARK JIN-SOO, WAIT FOR ME!", "translated_text": "Park Jin-Soo, đợi tôi với!", "speaker": "Bạn nữ", "role": "dialogue", "container": "bubble"},
+        {"id": "2", "source": "AUTHOR · ARTIST MOON STUDIO | ORIGINAL KIM HAN", "translated_text": "Tác giả · Họa sĩ MOON STUDIO | Nguyên tác KIM HAN", "speaker": "narration", "role": "title", "container": "free"},
+        {"id": "3", "source": "JOIN OUR DISCORD AT SCANS.GG", "translated_text": "", "speaker": "", "role": "free_text", "container": "free"},
     ],
+    "speakers": {"1": "Bạn nữ"},
+    "characters": [{"name": "Bạn nữ", "note": "nữ, bạn của Park Jin-Soo"}],
+    "address": [{"from": "Bạn nữ", "to": "Park Jin-Soo", "self": "tôi", "other": "cậu"}],
     "unboxed": [],
 }, ensure_ascii=False, separators=(",", ":"))
 

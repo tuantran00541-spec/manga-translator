@@ -582,6 +582,7 @@ async def translate_page_in_context(
 
     committed = stale = unreadable = review = 0
     accepted_ids: set[str] = set()
+    settled_blank_ids: set[str] = set()
     language_issue_ids: list[str] = []
     blank_ids: list[str] = []
     story_blank_ids: list[str] = []
@@ -632,6 +633,7 @@ async def translate_page_in_context(
                     unreadable += 1
                     if candidate["id"] not in getattr(translated, "missing_ids", ()):
                         blank_ids.append(candidate["id"])
+                        settled_blank_ids.add(str(candidate["id"]))
                         obj["translation_attempted"] = True
                         if role != "sfx" and duplicate_reason is None:
                             story_blank_ids.append(candidate["id"])
@@ -703,7 +705,10 @@ async def translate_page_in_context(
         # Rejected or fully stale answers must not colour the context of the
         # next request: only committed translations enter chapter memory.
         if committed:
-            deferred_memory.commit({page_number + 1: accepted_ids})
+            deferred_memory.commit(
+                {page_number + 1: accepted_ids},
+                settled_blank={page_number + 1: settled_blank_ids},
+            )
         else:
             deferred_memory.rollback()
 
@@ -938,6 +943,7 @@ async def translate_pages_batch_in_context(
 
     out = dict(empty_results)
     accepted_by_slice: dict[int, set[str]] = {}
+    settled_blank_by_slice: dict[int, set[str]] = {}
     for item in prepared:
         r = item["req"]
         pidx = item["page_index"]
@@ -952,6 +958,7 @@ async def translate_pages_batch_in_context(
 
         committed = stale = unreadable = review = 0
         accepted_ids = accepted_by_slice.setdefault(pidx + 1, set())
+        settled_blank_ids = settled_blank_by_slice.setdefault(pidx + 1, set())
         language_issue_ids: list[str] = []
         blank_ids: list[str] = []
         story_blank_ids: list[str] = []
@@ -1003,6 +1010,7 @@ async def translate_pages_batch_in_context(
                             unreadable += 1
                             if candidate["id"] not in getattr(translated, "missing_ids", ()):
                                 blank_ids.append(candidate["id"])
+                                settled_blank_ids.add(str(candidate["id"]))
                                 obj["translation_attempted"] = True
                                 if role != "sfx" and duplicate_reason is None:
                                     story_blank_ids.append(candidate["id"])
@@ -1094,5 +1102,5 @@ async def translate_pages_batch_in_context(
             }
         }
     if deferred_memory is not None:
-        deferred_memory.commit(accepted_by_slice)
+        deferred_memory.commit(accepted_by_slice, settled_blank=settled_blank_by_slice)
     return out

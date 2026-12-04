@@ -1,7 +1,5 @@
-"""Chapter-first orchestration: one ordered translation pass, then bounded recovery.
-
-No AI scan, per-box judge, sheet judge, glossary probe, setting probe or
-unconditional second translation. Keep established mask/manifest authority.
+"""Chapter-first orchestration: one ordered translation pass, bounded recovery,
+and a single lightweight chapter-wide consistency diff for pronouns & terms.
 """
 from __future__ import annotations
 
@@ -74,6 +72,175 @@ class ChapterFlowMixin:
     def contact_sheet_mode(self):
         return getattr(getattr(self, "settings", None), "execution_mode", "legacy") == "contact_sheet"
 
+    async def _ensure_chapter_setting(self, indices: list[int], pages: list[dict], ledger) -> str | None:
+        """Detect and persist the chapter's primary setting once (1 cheap request) if unset."""
+        from contextvars import copy_context
+        from app.config import RAW_DIR
+        from app.logging_config import logger
+        from app.manifest_utils import get_manifest_lock, load_manifest_raw, save_manifest_raw
+        from app.security import validate_managed_path
+        from app.translation.vision import VisionPageTranslator
+
+        manifest = self._manifest()
+        existing = manifest.get("setting")
+        if existing:
+            self.report["setting"] = existing
+            return existing
+        api_key = getattr(self, "api_key", None)
+        if not indices or not api_key or not ledger.can_send("primary"):
+            return None
+        with_text = [
+            idx for idx in indices
+            if idx < len(pages) and pages[idx].get("original")
+            and (pages[idx].get("text_objects") or pages[idx].get("boxes"))
+        ]
+        pool = with_text or [idx for idx in indices if idx < len(pages) and pages[idx].get("original")]
+        if not pool:
+            return None
+        if len(pool) <= 3:
+            sample_indices = pool
+        else:
+            picks = [pool[0], pool[min(2, max(1, len(pool) // 3))], pool[len(pool) // 2]]
+            sample_indices = list(dict.fromkeys(picks))[:3]
+        try:
+            originals = [
+                validate_managed_path(pages[idx]["original"], RAW_DIR / self.job.chapter_id)
+                for idx in sample_indices
+            ]
+            probe = VisionPageTranslator(self.provider, self.settings.model)
+            with request_lane("primary"):
+                ctx = copy_context()
+                setting = await asyncio.to_thread(
+                    ctx.run, probe.detect_setting, originals, api_key, max_attempts=1,
+                )
+            if setting:
+                with get_manifest_lock(self.job.chapter_id):
+                    stored = load_manifest_raw(self.job.chapter_id)
+                    if not stored.get("setting"):
+                        stored["setting"] = setting
+                        save_manifest_raw(self.job.chapter_id, stored)
+                self.report["setting"] = setting
+                return setting
+        except Exception as exc:
+            logger.warning("Chapter setting detection skipped; falling back to general register: {}", str(exc)[:150])
+        return None
+
+    async def _run_chapter_consistency_pass(
+        self,
+        indices: list[int],
+        memory,
+        ledger,
+        setting: str | None,
+    ) -> int:
+        """One text-only consistency diff across all translated chapter lines (pronouns + terms)."""
+        from contextvars import copy_context
+        from app.ai_mode.job import _append, _detail
+        from app.ai_mode.seams import seam_mirror_ids
+        from app.manifest_utils import (
+            get_manifest_lock,
+            invalidate_page_render,
+            load_manifest_raw,
+            save_manifest_raw,
+        )
+        from app.translation.contact_sheet import ContactSheetTranslator
+        from app.translation.prompts import parse_setting
+
+        api_key = getattr(self, "api_key", None)
+        if not api_key or not ledger.can_send("recovery"):
+            return 0
+        manifest = self._manifest()
+        pages = manifest.get("pages") or []
+        entries: list[dict] = []
+        id_map: dict[str, tuple[int, str]] = {}
+        for pi in indices:
+            if pi >= len(pages):
+                continue
+            page = pages[pi]
+            if page.get("skipped"):
+                continue
+            mirrors = seam_mirror_ids(manifest, pi)
+            for obj in page.get("text_objects") or []:
+                if (
+                    not isinstance(obj, dict) or not obj.get("id")
+                    or obj.get("source_missing") or obj.get("joined_into") or obj.get("overlap_dropped")
+                    or str(obj.get("id")) in mirrors
+                ):
+                    continue
+                vi = str(obj.get("translation") or "").strip()
+                if not vi:
+                    continue
+                oid = str(obj["id"])
+                cid = f"{pi}:{oid}"
+                id_map[cid] = (pi, oid)
+                entries.append({
+                    "id": cid,
+                    "page": pi + 1,
+                    "kind": str(obj.get("typography_role") or "dialogue"),
+                    "speaker": str(obj.get("speaker") or "").strip(),
+                    "src": str(obj.get("source_read") or obj.get("ocr_text") or "").strip(),
+                    "vi": vi,
+                })
+        if len(entries) < 2:
+            return 0
+        mem_snap = memory.snapshot(settled=False) if memory is not None else {}
+        translator = ContactSheetTranslator(self.provider, self.settings.model)
+        try:
+            with request_lane("recovery"):
+                ctx = copy_context()
+                cons = await asyncio.to_thread(
+                    ctx.run,
+                    translator.polish_chapter_consistency,
+                    entries,
+                    api_key=api_key,
+                    target_lang=self.settings.target_lang,
+                    setting=setting or manifest.get("setting"),
+                    story_notes=self.settings.story_notes or (self._series["notes"] if self._series else ""),
+                    characters=mem_snap.get("characters") or None,
+                    address=mem_snap.get("address") or None,
+                )
+        except (HTTPException, RuntimeError, ValueError, OSError) as exc:
+            _append(self.report["translate_errors"], f"Đồng bộ xưng hô/thuật ngữ: {_detail(exc)[:160]}")
+            return 0
+
+        applied = 0
+        touched_pages: set[int] = set()
+        detected = parse_setting(cons.setting)
+        with get_manifest_lock(self.job.chapter_id):
+            latest = load_manifest_raw(self.job.chapter_id)
+            if detected and not latest.get("setting"):
+                latest["setting"] = detected
+                self.report["setting"] = detected
+            for cid, new_vi in cons.fixes.items():
+                loc = id_map.get(cid)
+                if loc is None:
+                    continue
+                pi, oid = loc
+                if pi >= len(latest.get("pages") or []):
+                    continue
+                obj = next(
+                    (o for o in (latest["pages"][pi].get("text_objects") or [])
+                     if isinstance(o, dict) and str(o.get("id")) == oid),
+                    None,
+                )
+                if obj is None or not new_vi.strip():
+                    continue
+                clean_vi = new_vi.strip()
+                if str(obj.get("translation") or "").strip() == clean_vi:
+                    continue
+                obj["translation"] = clean_vi
+                obj["auto_translation"] = clean_vi
+                touched_pages.add(pi)
+                applied += 1
+            for pi in touched_pages:
+                invalidate_page_render(latest, pi)
+            if applied or (detected and latest.get("setting") == detected):
+                save_manifest_raw(self.job.chapter_id, latest)
+        self.report["consistency_fixes_applied"] = applied
+        self.report["pronoun_map"] = list(cons.pronoun_map)
+        if applied:
+            await self._sync_seams()
+        return applied
+
     async def chapter_local_review(self):
         from app.ai_mode.job import _append, _detail
 
@@ -112,7 +279,7 @@ class ChapterFlowMixin:
         self.report["source_lang"] = source
         self.report["execution_mode"] = "chapter"
         self.report["secondary_translation_policy"] = "disabled_in_first_pass_and_recovery"
-        self.report["polish_policy"] = "no_unconditional_polish"
+        self.report["polish_policy"] = "post_translation_consistency_diff"
         indices = self._active_pages()
         key = series_memory.series_key(self.settings.url)
         series = self._series = series_memory.load(key)
@@ -148,6 +315,7 @@ class ChapterFlowMixin:
         ledger.configure_chapter(budget_usd=self.settings.budget_usd, tracks_cost=self.provider.tracks_cost,
                                  cancel_check=lambda: self.job.cancel_requested, provider_id=self.provider.id,
                                  model=self.settings.model, total_requests=request_limit)
+        chapter_setting = await self._ensure_chapter_setting(indices, pages, ledger)
         self.report["chapter_plan"] = {"batches": len(batches), "planned_batches": batches,
                                        "request_limit": request_limit, "request_policy": "shared_waterfall",
                                        "slices": len(indices)}
@@ -165,7 +333,8 @@ class ChapterFlowMixin:
             "recovery_plan": "Lập kế hoạch phục hồi",
             "recovery_translate": "Dịch lại vùng còn thiếu",
             "restore_raw": "Khôi phục vùng raw chưa dịch",
-            "sync_seams": "Đồng bộ seam", "finalize": "Tổng hợp kết quả dịch",
+            "sync_seams": "Đồng bộ seam", "consistency": "Đồng bộ xưng hô và thuật ngữ",
+            "finalize": "Tổng hợp kết quả dịch",
             "done": "Hoàn tất xử lý dịch",
         }
 
@@ -360,6 +529,9 @@ class ChapterFlowMixin:
             phase("restore_raw", restore_done, len(indices))
         phase("sync_seams")
         await self._sync_seams()
+        if getattr(self, "api_key", None):
+            phase("consistency")
+            await self._run_chapter_consistency_pass(indices, memory, ledger, chapter_setting)
         phase("finalize")
         final_pages = self._manifest().get("pages") or []
         unmatched = {}
@@ -560,7 +732,9 @@ class ChapterFlowMixin:
         }
 
         translator = ContactSheetTranslator(self.provider, self.settings.model)
-        existing_setting = manifest.get("setting")
+        existing_setting = await self._ensure_chapter_setting(
+            indices, self._manifest().get("pages") or [], ledger,
+        )
         settled_glossary = [
             {"source": str(g.get("source") or ""), "target": str(g.get("target") or "")}
             for g in (series_memory.settled_glossary(series, {}).get("terms") or [])
@@ -651,6 +825,7 @@ class ChapterFlowMixin:
                 learned_glossary = list(cons.glossary)
                 self.report["consistency_fixes_applied"] = len(consistency_fixes)
                 self.report["person_names_verbatim"] = list(cons.person_names_verbatim)
+                self.report["pronoun_map"] = list(cons.pronoun_map)
             except (HTTPException, RuntimeError, ValueError, OSError) as exc:
                 _append(self.report["translate_errors"], f"Đồng bộ thuật ngữ: {_detail(exc)[:160]}")
 
@@ -694,6 +869,10 @@ class ChapterFlowMixin:
                 obj["translation_model"] = self.settings.model
                 if parsed.src:
                     obj["source_read"] = parsed.src
+                if parsed.scene:
+                    raw_sp = parsed.scene.split("->", 1)[0].split("|", 1)[0].strip()
+                    if raw_sp and raw_sp.lower() not in ("none", "narration", "system", "sfx", "unknown", "?"):
+                        obj["speaker"] = raw_sp[:80]
                 obj["typography_role"] = parsed.role
                 translated_count += 1
                 touched_pages.add(pi)

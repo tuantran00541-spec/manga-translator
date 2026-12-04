@@ -428,3 +428,146 @@ def test_ambiguous_error_is_never_free(monkeypatch, trusted, code, status):
         ledger.record(caller="translation", provider_id="minirouter", model="test",
                       attempt=1, elapsed_ms=1, response=Response(), trusted_gateway=trusted)
     assert ledger.snapshot()["attempts"][0]["cost_usd"] is None
+
+
+def test_deferred_memory_preserves_characters_and_address_when_batch_has_intentional_blanks():
+    from app.translation.context import ChapterMemory, DeferredChapterMemory
+
+    memory = ChapterMemory()
+    deferred = DeferredChapterMemory(memory)
+    # Slice 1 has dialogue + intentionally blanked SFX/watermark + router-blanked duplicate.
+    deferred.update(
+        1,
+        {"speakers": {"d1": "Thiên Ma"}, "translations": [{"id": "d1", "source": "I am here."}]},
+        {"d1": "Ta ở đây.", "sfx1": "", "dup1": "ẦM!"},
+        ["d1", "sfx1", "dup1"],
+    )
+    # Slice 2 (last slice in batch) has ONLY an SFX blank, yet carries batch-level characters & address.
+    deferred.update(
+        2,
+        {
+            "characters": [{"name": "Thiên Ma", "note": "nam, giáo chủ Ma Giáo"}],
+            "address": [{"from": "Thiên Ma", "to": "chính mình", "self": "ta", "other": "-"}],
+        },
+        {"sfx2": ""},
+        ["sfx2"],
+    )
+    deferred.commit({1: {"d1"}, 2: set()}, settled_blank={1: {"sfx1", "dup1"}, 2: {"sfx2"}})
+    snap = memory.snapshot(settled=False)
+    assert [l["text"] for l in snap["recent_lines"]] == ["Ta ở đây."]
+    assert snap["characters"] == [{"name": "Thiên Ma", "note": "nam, giáo chủ Ma Giáo"}]
+    assert snap["address"] == [{"from": "Thiên Ma", "to": "chính mình", "self": "ta", "other": "-"}]
+
+
+def test_fewshot_and_anchor_demonstrate_speakers_address_and_pronoun_lock():
+    import json
+    from app.translation.prompts import system_prompt, vision_fewshot_messages, vision_recency_anchor
+
+    for setting in ("murim", "modern"):
+        sys_txt = system_prompt("Vietnamese", "vi", setting=setting)
+        msgs = vision_fewshot_messages(sys_txt)
+        assert len(msgs) == 2
+        asst = json.loads(msgs[1]["content"])
+        assert asst.get("speakers") and asst.get("characters") and asst.get("address")
+        anchor = vision_recency_anchor(sys_txt)
+        assert "PRONOUNS:" in anchor
+
+
+def test_chapter_setting_detection_and_consistency_sweep(monkeypatch, tmp_path):
+    import asyncio
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from app import manifest_utils
+    from app.ai_mode.chapter_flow import ChapterFlowMixin
+    from app.translation import contact_sheet, vision
+    from app.translation.context import ChapterMemory
+
+    raw_dir = tmp_path / "raw" / "ch_test"
+    raw_dir.mkdir(parents=True)
+    img0 = raw_dir / "p0.png"
+    img0.write_bytes(b"fake")
+    monkeypatch.setattr("app.config.RAW_DIR", tmp_path / "raw")
+
+    manifest_state = {
+        "chapter_id": "ch_test",
+        "source_lang": "en",
+        "pages": [
+            {
+                "original": str(img0),
+                "text_objects": [
+                    {"id": "a", "speaker": "Berik", "source_read": "Dad would be proud.", "translation": "Cha ta sẽ tự hào."},
+                    {"id": "b", "speaker": "Berik", "source_read": "He was a softie.", "translation": "Hắn thật mềm lòng."},
+                ],
+            }
+        ],
+    }
+    synced = []
+
+    class _Runner(ChapterFlowMixin):
+        def __init__(self):
+            self.api_key = "test-key"
+            self.settings = SimpleNamespace(
+                execution_mode="chapter", url="", story_notes="",
+                images_per_request=2, budget_usd=0.30, model="deepseek-chat", target_lang="vi",
+            )
+            self.provider = SimpleNamespace(
+                id="deepseek", label="DeepSeek", tracks_cost=False, protocol="openai", supports_visual_qc=True,
+            )
+            self.job = SimpleNamespace(chapter_id="ch_test", request_ledger=RequestLedger(), cancel_requested=False)
+            self.report = {"translate_errors": []}
+            self._series = None
+
+        def _manifest(self):
+            return manifest_state
+
+        async def _sync_seams(self):
+            synced.append(True)
+
+    monkeypatch.setattr(manifest_utils, "get_manifest_lock", lambda cid: nullcontext())
+    monkeypatch.setattr(manifest_utils, "load_manifest_raw", lambda cid: manifest_state)
+    monkeypatch.setattr(manifest_utils, "save_manifest_raw", lambda cid, m: None)
+    monkeypatch.setattr(manifest_utils, "invalidate_page_render", lambda m, pi: None)
+
+    monkeypatch.setattr(
+        vision.VisionPageTranslator,
+        "detect_setting",
+        lambda self, paths, api_key, **kw: "western",
+    )
+
+    seen_payload = {}
+
+    def fake_consistency(self, entries, **kw):
+        seen_payload["entries"] = entries
+        seen_payload["setting"] = kw.get("setting")
+        seen_payload["characters"] = kw.get("characters")
+        seen_payload["address"] = kw.get("address")
+        return contact_sheet.ConsistencyResult(
+            setting="western",
+            person_names_verbatim=("Berik",),
+            glossary=(),
+            fixes={"0:b": "Ông ấy thật mềm lòng."},
+            pronoun_map=({"character": "Cha Berik", "gender": "nam", "third_person": "ông ấy"},),
+        )
+
+    monkeypatch.setattr(contact_sheet.ContactSheetTranslator, "polish_chapter_consistency", fake_consistency)
+
+    runner = _Runner()
+    ledger = runner.job.request_ledger
+    ledger.configure_chapter(budget_usd=0.30, tracks_cost=False, cancel_check=lambda: False)
+    detected = asyncio.run(runner._ensure_chapter_setting([0], manifest_state["pages"], ledger))
+    assert detected == "western"
+    assert manifest_state["setting"] == "western"
+
+    memory = ChapterMemory()
+    memory.characters["Berik"] = "nam, chiến binh trẻ"
+    memory.address[("Berik", "Cha")] = {"self": "con", "other": "cha"}
+    applied = asyncio.run(runner._run_chapter_consistency_pass([0], memory, ledger, detected))
+    assert applied == 1
+    assert manifest_state["pages"][0]["text_objects"][1]["translation"] == "Ông ấy thật mềm lòng."
+    assert seen_payload["setting"] == "western"
+    assert seen_payload["entries"][0]["speaker"] == "Berik"
+    assert seen_payload["address"] == [{"from": "Berik", "to": "Cha", "self": "con", "other": "cha"}]
+    assert runner.report["consistency_fixes_applied"] == 1
+    assert runner.report["pronoun_map"][0]["third_person"] == "ông ấy"
+    assert synced == [True]
+

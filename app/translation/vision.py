@@ -49,9 +49,9 @@ _TRANSLATIONS_SCHEMA = {
         "translations": {"type": "array", "items": {
             "type": "object",
             "properties": {"id": {"type": "string"}, "source": {"type": "string"}, "translated_text": {"type": "string"},
-                           "role": {"type": "string"}, "container": {"type": "string"},
+                           "speaker": {"type": "string"}, "role": {"type": "string"}, "container": {"type": "string"},
                            "color": {"type": "string"}, "enlarge": {"type": "boolean"}, "review": {"type": "boolean"}},
-            "required": ["id", "translated_text"],
+            "required": ["id", "translated_text", "speaker"],
         }},
         "speakers": {"type": "object"},
         "characters": {"type": "array", "items": {
@@ -70,7 +70,7 @@ _TRANSLATIONS_SCHEMA = {
             "required": ["from", "to"],
         }},
     },
-    "required": ["translations"],
+    "required": ["translations", "characters", "address"],
 }
 
 
@@ -932,8 +932,15 @@ class VisionPageTranslator:
                           {key: collapse_repeated_lines(value) for key, value in result.translations.items()
                            if key not in review},
                           [str(item["id"]) for item in items])
-        speakers = {str(k): " ".join(str(v).split())[:80] for k, v in (data.get("speakers") or {}).items()
-                    if str(k) in ids and isinstance(v, str) and v.strip()} if isinstance(data.get("speakers"), dict) else {}
+        item_speakers = {
+            str(entry["id"]): " ".join(str(entry.get("speaker") or "").split())[:80]
+            for entry in data.get("translations") or []
+            if isinstance(entry, dict) and str(entry.get("id")) in ids
+            and isinstance(entry.get("speaker"), str) and entry["speaker"].strip()
+        }
+        top_speakers = {str(k): " ".join(str(v).split())[:80] for k, v in (data.get("speakers") or {}).items()
+                        if str(k) in ids and isinstance(v, str) and v.strip()} if isinstance(data.get("speakers"), dict) else {}
+        speakers = {**item_speakers, **top_speakers}
         raw_unboxed = data.get("unboxed")
         unboxed_entries = raw_unboxed if isinstance(raw_unboxed, list) else []
         checked_boxes = [_safe_unboxed_box(raw, w, h) for raw in unboxed_entries]
@@ -1099,12 +1106,19 @@ class VisionPageTranslator:
             if src:
                 sources[aid] = src
 
+        item_speakers = {
+            str(entry["id"]): " ".join(str(entry.get("speaker") or "").split())[:80]
+            for entry in data.get("translations") or []
+            if isinstance(entry, dict) and str(entry.get("id")) in ids
+            and isinstance(entry.get("speaker"), str) and entry["speaker"].strip()
+        }
         raw_speakers = data.get("speakers") if isinstance(data.get("speakers"), dict) else {}
-        speakers = {
+        top_speakers = {
             str(k): " ".join(str(v or "").split())[:80]
             for k, v in raw_speakers.items()
             if str(k) in ids and isinstance(v, str) and v.strip()
         }
+        speakers = {**item_speakers, **top_speakers}
         fonts = {
             aid: {"font_id": font_for(roles.get(aid), containers.get(aid), target_lang), "font_mode": "ai"}
             for aid in answered
@@ -1141,7 +1155,7 @@ class VisionPageTranslator:
                     page_data["address"] = memory_data.get("address") or []
                 memory.update(pidx + 1, page_data,
                               {oid: collapse_repeated_lines(result.translations.get(alias, ""))
-                               for alias, oid in page_aliases.items() if alias not in review},
+                               for alias, oid in page_aliases.items() if alias not in review and alias in answered},
                               list(page_aliases.values()))
             out[pidx] = VisionTranslationResult(
                 translations={oid: result.translations.get(a, "") for a, oid in page_aliases.items()},
@@ -1358,7 +1372,10 @@ class VisionPageTranslator:
             "system_instruction": system,
             "input": inputs,
             "response_format": {"type": "text", "mime_type": "application/json", "schema": _TRANSLATIONS_SCHEMA},
-            "generation_config": {"thinking_level": "low", "max_output_tokens": max_tokens},
+            "generation_config": {
+                "thinking_level": "minimal" if str(self.model or "").lower().startswith("gemma-") else "low",
+                "max_output_tokens": max_tokens,
+            },
         }
         response = None
         try:

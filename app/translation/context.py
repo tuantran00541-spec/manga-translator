@@ -29,7 +29,7 @@ from app.translation.retrieval import select_context
 MAX_NOTES_CHARS = 1500
 MAX_CHARACTERS = 40
 MAX_ADDRESS_PAIRS = 80
-RECENT_LINES = 12
+RECENT_LINES = 24
 MAX_FIELD_CHARS = 80
 MAX_LINE_CHARS = 160
 
@@ -124,7 +124,13 @@ class ChapterMemory:
         return [lines[key] for key in sorted(lines, key=lambda key: ranks.get(key, 10**9))]
 
     def update(self, slice_number: int, data: dict, translations: dict[str, str], order: list[str]) -> None:
-        speakers = data.get("speakers") if isinstance(data.get("speakers"), dict) else {}
+        item_speakers = {
+            str(entry.get("id")): entry.get("speaker")
+            for entry in data.get("translations") or []
+            if isinstance(entry, dict) and isinstance(entry.get("speaker"), str) and entry["speaker"].strip()
+        }
+        top_speakers = data.get("speakers") if isinstance(data.get("speakers"), dict) else {}
+        speakers = {**item_speakers, **top_speakers}
         sources = {str(entry.get("id")): entry.get("source") for entry in data.get("translations") or []
                    if isinstance(entry, dict) and isinstance(entry.get("source"), str)}
         with self._lock:
@@ -224,22 +230,39 @@ class DeferredChapterMemory:
         with self._lock:
             self._pending.append((slice_number, data, dict(translations or {}), list(order or [])))
 
-    def commit(self, accepted: dict[int, set[str]] | None = None) -> None:
+    def commit(
+        self,
+        accepted: dict[int, set[str]] | None = None,
+        *,
+        settled_blank: dict[int, set[str]] | None = None,
+    ) -> None:
         """Only learn lines whose exact object IDs survived the manifest commit.
 
-        Unattributed character/address claims are safe to teach only when the
-        complete response was accepted, not when a partial batch succeeded.
+        Unattributed character/address claims are safe to teach when no non-empty
+        translation was rejected (intentionally blanked SFX/ads/duplicates do not
+        invalidate batch-level character and pronoun memory).
         """
         with self._lock:
             pending, self._pending = self._pending, []
-        complete = accepted is None or all(
-            set(order) <= accepted.get(slice_number, set()) and set(order) <= translations.keys()
-            for slice_number, _data, translations, order in pending
-        )
+        if accepted is None:
+            complete = True
+        else:
+            settled_map = settled_blank or {}
+            complete = all(
+                set(order) <= translations.keys()
+                and all(
+                    oid in accepted.get(slice_number, set())
+                    or not translations.get(oid)
+                    or oid in settled_map.get(slice_number, set())
+                    for oid in order
+                )
+                for slice_number, _data, translations, order in pending
+            )
         for slice_number, data, translations, order in sorted(pending, key=lambda args: args[0]):
             allowed = set(order) if accepted is None else accepted.get(slice_number, set())
             kept = {key: value for key, value in translations.items() if key in allowed and value}
-            if not kept:
+            has_metadata = bool(complete and (data.get("characters") or data.get("address")))
+            if not kept and not has_metadata:
                 continue
             filtered = {**data, "translations": [
                 entry for entry in data.get("translations") or []
