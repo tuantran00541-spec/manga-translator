@@ -1,0 +1,60 @@
+name: Moebius trial train (CPU speed probe)
+
+# DRAFT — prepared 2026-11-29, NOT yet pushed (blocked on execution-risk approval).
+# workflow_dispatch ONLY: no push/pull_request triggers, so it never self-fires.
+# One small trial run to MEASURE training step speed on a GitHub CPU runner.
+
+on:
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: "Optimizer steps for the trial"
+        required: false
+        default: "12"
+      batch:
+        description: "Batch size"
+        required: false
+        default: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install deps
+        run: |
+          python -m pip install -U pip
+          # torch 2.15.0+cpu + torchvision 0.29.2 is a broken pair
+          # (torchvision::nms op missing, breaks the diffusers import);
+          # pin torch 2.14.1, which torchvision 0.29.2 is built for.
+          pip install "torch==2.14.1+cpu" torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install "diffusers==0.38.0" transformers accelerate safetensors Pillow pyyaml huggingface_hub einops timm omegaconf
+          # flash-linear-attention is only needed by the GLA fallback UNet
+          # class; best-effort so a failed FLA install cannot kill the run.
+          pip install "flash-linear-attention" triton || echo "FLA install failed (GLA fallback unavailable), continuing"
+          python -c "import torch, diffusers; print('torch', torch.__version__, 'diffusers', diffusers.__version__)"
+
+      - name: Clone Moebius upstream (runner-side only, never vendored)
+        run: git clone --depth 1 https://github.com/hustvl/Moebius.git /tmp/moebius-upstream
+
+      - name: Trial train (measure step speed)
+        run: python scripts/moebius_trial_train.py --steps "${{ inputs.steps }}" --batch "${{ inputs.batch }}" --upstream /tmp/moebius-upstream --data data/moebius-trial --out trial-out
+        timeout-minutes: 90
+
+      - name: Upload trial timings + logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: moebius-trial-timings
+          path: trial-out/
