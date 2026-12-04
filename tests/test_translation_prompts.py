@@ -62,7 +62,7 @@ def test_compact_policy_keeps_translation_as_only_required_task():
                        "in input order", "a blank is never evidence of a watermark",
                        "even with no marked objects", "max_chars is a soft hint",
                        "labels on a map or diagram", "slice for multi-slice input",
-                       "Optional continuity data", "exact source/translated phrases"):
+                       "Continuity data", "exact source/translated phrases"):
             assert phrase in p
         # "VISUAL CHECK:" is no longer forbidden: the Jev restore 2026-12-01
         # brings back one VISUAL CHECK bullet as pronoun guidance inside
