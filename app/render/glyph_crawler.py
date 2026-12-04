@@ -14,10 +14,12 @@ from app.render.font_catalog import font_file_revision
 CRAWL_HEIGHT = 28
 _PAD_Y = 8
 _PAD_LEFT = 16
-_SLANT_THRESHOLD = 0.09
+_SLANT_THRESHOLD = 0.12
 _MIN_SOFT_DICE = 0.68
-_MIN_EXACT_IOU = 0.48
-_MAX_CHAMFER = 0.055
+_MIN_EXACT_IOU = 0.40
+_MAX_CHAMFER = 0.065
+_PREFERRED_FONT_ID = "dialogue.mac-dinh-3"
+_PREFERRED_TIE_MARGIN = 0.05
 _MAX_WORD_ASPECT = 16.0
 _MAX_WORDS = 5
 _DILATE_KERNEL = np.ones((3, 3), dtype=np.uint8)
@@ -517,8 +519,9 @@ def _crawl_font_on_word(
     soft_dice = int((recon_ink & (prep.dil > 0)).sum() + (raw_ink & recon_dil).sum()) / max(1.0, float(recon_ink.sum() + raw_ink.sum()))
     exact_iou = int((recon_ink & raw_ink).sum()) / max(1.0, float((recon_ink | raw_ink).sum()))
     w_err = abs(math.log(max(1.0, nat_w) / max(1.0, float(prep.w))))
+    mass_err = abs(math.log(max(1.0, float(recon_ink.sum())) / max(1.0, float(raw_ink.sum()))))
 
-    loss = 3.0 * sym_chamfer + 0.5 * (1.0 - soft_dice) + 0.3 * (1.0 - exact_iou) + 0.25 * w_err
+    loss = 3.0 * sym_chamfer + 0.5 * (1.0 - soft_dice) + 0.3 * (1.0 - exact_iou) + 0.25 * w_err + 0.25 * mass_err
     return float(loss), float(soft_dice), float(exact_iou), float(sym_chamfer)
 
 
@@ -559,6 +562,9 @@ def crawl_match_font(ink: np.ndarray, text: str, candidates: list, profile) -> t
             font_shear = float(_calibrated_font_metrics(fpath, rev)[2])
         except (OSError, ValueError):
             font_shear = 0.0
+        # Never match an inherently slanted italic font (e.g. bangers) onto upright raw lettering.
+        if not raw_slanted and abs(font_shear) >= _SLANT_THRESHOLD:
+            continue
         use_desheared = raw_slanted and abs(font_shear) < _SLANT_THRESHOLD
         need_italic = use_desheared and bubble_shear >= _SLANT_THRESHOLD
         best_case, best_rows = _evaluate_cases(preps_ds if use_desheared else preps_raw, all_weights, fpath, rev)
@@ -585,18 +591,32 @@ def crawl_match_font(ink: np.ndarray, text: str, candidates: list, profile) -> t
         for fid, cmode, need_it, rows in per_font
     ]
     scored.sort(key=lambda item: item[0])
+    # Prefer the primary comic lettering font on razor-thin ties so noisy short bubbles stay consistent.
+    if scored and scored[0][1] != _PREFERRED_FONT_ID:
+        for idx in range(1, len(scored)):
+            cand = scored[idx]
+            if (
+                cand[1] == _PREFERRED_FONT_ID
+                and cand[0] - scored[0][0] <= _PREFERRED_TIE_MARGIN
+                and cand[4] >= _MIN_SOFT_DICE
+                and cand[5] >= _MIN_EXACT_IOU
+                and cand[6] <= _MAX_CHAMFER
+            ):
+                scored.insert(0, scored.pop(idx))
+                break
     win_loss, win_id, win_case, win_italic, win_dice, win_eiou, win_ch = scored[0]
     if win_dice < _MIN_SOFT_DICE or win_eiou < _MIN_EXACT_IOU or win_ch > _MAX_CHAMFER:
         return None
 
     runner_loss = scored[1][0] if len(scored) > 1 else win_loss
     runner_dice = scored[1][4] if len(scored) > 1 else None
+    margin = max(0.0, runner_loss - win_loss)
     meta = {
         "reason": "source_glyph_match",
         "score": round(win_dice, 3),
         "runner_up": round(runner_dice, 3) if runner_dice is not None else None,
         "loss": round(win_loss, 4),
-        "margin": round(runner_loss - win_loss, 4),
+        "margin": round(margin, 4),
         "chamfer": round(win_ch, 4),
         "exact_iou": round(win_eiou, 3),
         "case": win_case,

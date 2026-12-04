@@ -16,7 +16,7 @@ from app.render.glyph_crawler import crawl_match_font
 # Prunes skinny/thin faces, noisy decorative/script traps, and redundant sans clones
 # while keeping the full 43-font catalog intact for manual editor selection.
 CORE_AUTO_MATCH_FONTS: tuple[str, ...] = (
-    "narration.mac-dinh-2",       # Comic hand-lettered (mixed-case VI, organic)
+    "dialogue.mac-dinh-3",        # Primary comic hand-lettered (aligned with DEFAULT_LETTERING_FONT)
     "dialogue.be-vietnam-pro",    # Clean upright geometric sans
     "emphasis.anton",             # Bold condensed upright (UI boxes, impact titles)
     "emphasis.bangers",           # Bold slanted comic shout (inherently italic)

@@ -150,7 +150,7 @@ def test_multiline_bubble_crawls_and_matches_exact_core_font():
     from app.render.visual_font_matcher import CORE_AUTO_MATCH_FONTS, match_font
 
     catalog = {r.id: r for r in load_font_catalog().records}
-    for fid in ("narration.mac-dinh-2", "emphasis.anton", "sfx.baloo-2", "skill.playfair-display-sc"):
+    for fid in ("dialogue.mac-dinh-3", "emphasis.anton", "sfx.baloo-2", "skill.playfair-display-sc"):
         font = ImageFont.truetype(str(catalog[fid].path), 40)
         image = Image.new("RGB", (460, 220), "white")
         draw = ImageDraw.Draw(image)
@@ -199,7 +199,7 @@ def test_saturated_blue_ui_panel_matches_anton_and_never_picks_pruned_fonts():
 def test_italicized_dialogue_sets_source_italic_without_bangers_hijack():
     from app.render.visual_font_matcher import CORE_AUTO_MATCH_FONTS, match_font
 
-    record = next(r for r in load_font_catalog().records if r.id == "narration.mac-dinh-2")
+    record = next(r for r in load_font_catalog().records if r.id == "dialogue.mac-dinh-3")
     font = ImageFont.truetype(str(record.path), 42)
     image = Image.new("RGB", (540, 170), "white")
     draw = ImageDraw.Draw(image)
@@ -215,10 +215,10 @@ def test_italicized_dialogue_sets_source_italic_without_bangers_hijack():
     result = match_font(raw, obj, "Tranh cãi đã chuẩn bị sẵn")
     assert result is not None
     winner, meta = result
-    assert winner == "narration.mac-dinh-2"
+    assert winner == "dialogue.mac-dinh-3"
     assert winner in CORE_AUTO_MATCH_FONTS
     assert meta["source_italic"] is True
-    assert meta["source_shear"] >= 0.09
+    assert meta["source_shear"] >= 0.12
 
 
 def test_mismatched_ocr_text_abstains_cleanly():
@@ -274,6 +274,36 @@ def test_source_ink_handles_bgra_four_channel_ui_panel():
     obj = {"region": {"x1": 8, "y1": 8, "x2": 412, "y2": 112}, "source_read": "REGISTERED"}
     result = match_font(bgra, obj, "Đã đăng ký")
     assert result is not None and result[0] == "emphasis.anton"
+
+
+def test_page_stabilizer_unifies_soft_dialogue_bubbles_preferring_mac_dinh_3():
+    from app.routers.render_commit import _stabilize_dialogue_bubble_fonts
+
+    objs = [
+        {"id": "b1", "container": "bubble", "typography_role": "dialogue", "translation": "Xin chào."},
+        {"id": "b2", "container": "bubble", "typography_role": "dialogue", "translation": "Đi thôi."},
+        {"id": "b3", "container": "bubble", "typography_role": "dialogue", "translation": "Cẩn thận đấy!"},
+        {"id": "b4", "container": "bubble", "typography_role": "dialogue", "translation": "Tôi chọn tay."},
+    ]
+    resolved = {
+        "b1": {"font": "dialogue.mac-dinh-3", "font_selection_mode": "auto",
+               "font_match": {"reason": "source_glyph_match", "margin": 0.14}},
+        # Low-margin noisy guess -> should stabilize to dominant mac-dinh-3
+        "b2": {"font": "emphasis.anton", "font_selection_mode": "auto",
+               "font_match": {"reason": "source_glyph_match", "margin": 0.015}},
+        # High-margin decisive match (genuinely different raw font) -> preserved!
+        "b3": {"font": "narration.lora", "font_selection_mode": "auto",
+               "font_match": {"reason": "source_glyph_match", "margin": 0.12}},
+        # Explicit user selection -> never touched!
+        "b4": {"font": "emphasis.bangers", "font_selection_mode": "user",
+               "font_match": {"reason": "explicit_user_selection"}},
+    }
+    _stabilize_dialogue_bubble_fonts(objs, resolved)
+    assert resolved["b1"]["font"] == "dialogue.mac-dinh-3"
+    assert resolved["b2"]["font"] == "dialogue.mac-dinh-3"
+    assert resolved["b2"]["font_match"]["reason"] == "page_dialogue_consistency"
+    assert resolved["b3"]["font"] == "narration.lora"
+    assert resolved["b4"]["font"] == "emphasis.bangers"
 
 
 

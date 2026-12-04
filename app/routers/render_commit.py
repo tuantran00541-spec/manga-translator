@@ -111,10 +111,10 @@ def _resolve_snapshot_fonts(page: dict, styles: dict[str, dict], load_raw_bgr=No
 
 
 def _stabilize_dialogue_bubble_fonts(active: list[dict], resolved: dict[str, dict], translations=None) -> None:
-    """Keep ordinary speech bubbles on a page visually unified instead of flipping fonts per bubble."""
+    """Keep ordinary speech bubbles on a page visually unified without overriding decisive visual matches."""
     from collections import Counter
     from app.render.font_catalog import resolve_font_id
-    from app.render.font_guide import font_for
+    from app.render.font_guide import DEFAULT_LETTERING_FONT
     from app.render.font_metrics import font_draws_text
 
     ordinary_roles = {"", "dialogue", "whisper", "thought"}
@@ -122,47 +122,53 @@ def _stabilize_dialogue_bubble_fonts(active: list[dict], resolved: dict[str, dic
         obj for obj in active
         if str(obj.get("container") or "").strip().lower() == "bubble"
         and str(obj.get("typography_role") or "").strip().lower() in ordinary_roles
-        and resolved.get(str(obj.get("id") or ""), {}).get("font_selection_mode") == "auto"
+        and resolved.get(str(obj.get("id") or ""), {}).get("font_selection_mode") in ("auto", "ai")
     ]
     if len(bubble_objs) < 2:
         return
-    # Count fonts from authoritative sources first (auto_guide, exact glyph match, series prior, group).
-    strong_reasons = {"auto_guide", "source_glyph_match", "series_typography_prior", "source_proportions"}
-    strong_counts: Counter[str] = Counter()
+    matched_counts: Counter[str] = Counter()
     all_counts: Counter[str] = Counter()
     for obj in bubble_objs:
-        oid = str(obj["id"])
-        item = resolved[oid]
+        item = resolved[str(obj["id"])]
         fid = str(item.get("font") or "")
         if not fid:
             continue
         all_counts[fid] += 1
         meta = item.get("font_match") or {}
-        if meta.get("typography_group") or meta.get("reason") in strong_reasons:
-            strong_counts[fid] += 1
-    dominant = (
-        strong_counts.most_common(1)[0][0]
-        if strong_counts
-        else (all_counts.most_common(1)[0][0] if all_counts else font_for("dialogue", "bubble"))
-    )
+        if meta.get("reason") in ("source_glyph_match", "series_typography_prior") or meta.get("typography_group"):
+            matched_counts[fid] += 1
+    if not all_counts:
+        return
+    # Prefer fonts backed by real visual matches; break ties in favor of DEFAULT_LETTERING_FONT (dialogue.mac-dinh-3).
+    pool = matched_counts or all_counts
+    dominant = max(pool, key=lambda fid: (pool[fid], all_counts[fid], fid == DEFAULT_LETTERING_FONT))
     try:
         dominant_path = resolve_font_id(dominant)
     except (ValueError, OSError):
         return
+    soft_reasons = {"auto_guide", "ai_selection", "source_style_match"}
     for obj in bubble_objs:
         oid = str(obj["id"])
         item = resolved[oid]
-        meta = item.get("font_match") or {}
-        # Never override exact glyph matches, series priors, or explicit multi-chamber groups.
-        if meta.get("reason") != "source_style_match" or meta.get("typography_group"):
-            continue
         if item.get("font") == dominant:
+            continue
+        meta = item.get("font_match") or {}
+        if meta.get("typography_group"):
+            continue
+        reason = meta.get("reason")
+        # Keep decisive high-margin glyph matches and explicit series priors; unify soft fallbacks / razor-thin ties.
+        if reason == "series_typography_prior":
+            continue
+        if reason == "source_glyph_match" and float(meta.get("margin") or 0.0) >= 0.04:
+            continue
+        if reason not in soft_reasons and reason != "source_glyph_match":
             continue
         text = str(style_get(translations or {}, oid, obj.get("translation", "")) or "")
         if text and not font_draws_text(dominant_path, text):
             continue
         previous = item.get("font")
         item["font"] = dominant
+        item["font_selection_mode"] = "auto"
         item["font_match"] = {**meta, "stabilized_from": previous, "reason": "page_dialogue_consistency"}
 
 
