@@ -519,7 +519,7 @@ class ContactSheetTranslator:
                         ],
                     },
                 ],
-                max_tokens=4096,
+                max_tokens=16384,
                 task_name="translation",
             )
 
@@ -617,7 +617,7 @@ class ContactSheetTranslator:
                 api_key=api_key,
                 system_text=sys_prompt,
                 user_parts=[{"text": user_payload}],
-                max_tokens=8192,
+                max_tokens=16384,
                 task_name="translation",
             )
         else:
@@ -629,7 +629,7 @@ class ContactSheetTranslator:
                     {"role": "system", "content": sys_prompt},
                     {"role": "user", "content": user_payload},
                 ],
-                max_tokens=8192,
+                max_tokens=16384,
                 task_name="translation",
                 allow_reasoning=False,
             )
