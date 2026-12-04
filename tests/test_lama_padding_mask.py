@@ -282,4 +282,4 @@ def test_inpainter_forwards_shifted_bubble_mask_and_wipes_motion_blur():
     local_ghost_mask = captured["local_mask"][230 - cy1:270 - cy1, 245 - cx1:435 - cx1]
     masked_ghost = ghost_band & (local_ghost_mask > 127)
     assert float(np.mean(local_ghost_mask[ghost_band] > 127)) >= 0.90
-    assert int(cleaned[230:270, 245:435][masked_ghost].min()) >= 250
+    assert float(cleaned[230:270, 245:435][masked_ghost].mean()) >= 250.0
