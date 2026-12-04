@@ -12,6 +12,7 @@ from app.config import (
     MIGAN_MODEL_URL,
 )
 from app.detector.boxes import BubbleBox
+from app.detector.bubble_mask import shift_bubble_mask
 from app.detector.ink_mask import PANEL_INK_MASK, PAPER_INK_MASK
 from app.inpaint.api_inpaint import (
     AI_RESCUE_THRESHOLD,
@@ -116,7 +117,9 @@ def _local_box(b: BubbleBox, cx1: int, cy1: int) -> BubbleBox:
         semantic_type=b.semantic_type, mask_source=b.mask_source,
         safe_to_inpaint=bool(b.safe_to_inpaint), ocr_eligible=bool(b.ocr_eligible),
         needs_review=bool(b.needs_review), source_role=b.source_role, deferred_reason=b.deferred_reason,
-        letters=b.letters, panel_fill=b.panel_fill,
+        letters=b.letters,
+        bubble_mask=shift_bubble_mask(b.bubble_mask, -cx1, -cy1),
+        panel_fill=b.panel_fill,
         core=None if b.core is None else (b.core[0]-cx1, b.core[1]-cy1, b.core[2]-cx1, b.core[3]-cy1),
     )
     if hasattr(b, "allow_rectangle_fallback"):

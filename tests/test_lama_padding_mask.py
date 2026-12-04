@@ -182,3 +182,81 @@ def test_dark_surrounding_art_and_bubble_edges_survive_contaminated_ctd_mask():
     assert np.array_equal(cleaned[~mask], image[~mask])
     assert np.array_equal(cleaned[..., 0], original_paper)
     assert not seen
+
+
+def test_motion_blur_shout_halo_inside_bubble_is_captured_without_touching_border():
+    from app.detector.boxes import BubbleBox
+    from app.detector.bubble_mask import derive_bubble_mask
+    from app.detector.mask_builder import build_mask
+
+    canvas = np.full((420, 560, 3), (35, 30, 55), np.uint8)
+    cv2.ellipse(canvas, (280, 210), (235, 165), 0, 0, 360, (255, 255, 255), -1)
+    cv2.ellipse(canvas, (280, 210), (235, 165), 0, 0, 360, (10, 10, 10), 6)
+    border_pixels = (canvas[:, :, 0] < 30) & (canvas[:, :, 1] < 30) & (canvas[:, :, 2] < 30)
+
+    # Simulate vertical motion-blur ghost streaks (gray ~210-230) 45px above & below dark shout text
+    cv2.putText(canvas, "ORGANIZERS", (135, 155), cv2.FONT_HERSHEY_DUPLEX, 1.4, (220, 222, 226), 6, cv2.LINE_AA)
+    cv2.putText(canvas, "ORGANIZERS", (135, 278), cv2.FONT_HERSHEY_DUPLEX, 1.4, (224, 226, 230), 6, cv2.LINE_AA)
+    cv2.putText(canvas, "SHOUT!", (180, 220), cv2.FONT_HERSHEY_DUPLEX, 1.5, (15, 15, 15), 5, cv2.LINE_AA)
+
+    bmask = derive_bubble_mask(canvas, (140, 120, 420, 300))
+    assert bmask["kind"] == "bubble"
+    # Tight detector mask covers only the central dark text, missing the faint motion-blur bands
+    tight = np.zeros((70, 220), np.uint8)
+    tight[10:60, 15:205] = 255
+    box = BubbleBox(165, 175, 385, 245, 0.92, tight, bubble_mask=bmask, safe_to_inpaint=True)
+
+    expanded = build_mask(canvas.shape[:2], [box], canvas)
+    # Both upper and lower motion-blur ghost lines must be masked
+    assert expanded[145, 220] == 255
+    assert expanded[268, 220] == 255
+    # Black bubble outline must remain 100% untouched
+    assert not np.any(expanded[border_pixels] > 0)
+
+
+def test_halo_expansion_ignores_unrelated_dark_sfx_and_textured_bubbles():
+    from app.detector.boxes import BubbleBox
+    from app.detector.bubble_mask import derive_bubble_mask
+    from app.detector.mask_builder import build_mask
+
+    # 1. Flat white bubble with a separate dark standalone SFX/mark -> must NOT swallow dark standalone mark
+    canvas = np.full((420, 560, 3), 25, np.uint8)
+    cv2.ellipse(canvas, (280, 210), (235, 165), 0, 0, 360, (255, 255, 255), -1)
+    cv2.ellipse(canvas, (280, 210), (235, 165), 0, 0, 360, (10, 10, 10), 5)
+    cv2.putText(canvas, "TEXT", (200, 170), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (15, 15, 15), 4, cv2.LINE_AA)
+    cv2.rectangle(canvas, (230, 275), (320, 305), (10, 10, 10), -1)  # standalone dark mark (diff=245 >= 110)
+
+    bmask = derive_bubble_mask(canvas, (150, 110, 410, 240))
+    tight = np.zeros((60, 150), np.uint8)
+    tight[8:52, 8:142] = 255
+    box = BubbleBox(190, 130, 340, 190, 0.9, tight, bubble_mask=bmask, safe_to_inpaint=True)
+    expanded = build_mask(canvas.shape[:2], [box], canvas)
+    assert expanded[290, 275] == 0
+
+    # 2. Heavily textured/art interior -> rim_flat < 0.78 -> abstains completely
+    rng = np.random.default_rng(7)
+    noisy = rng.integers(60, 220, (420, 560, 3), dtype=np.uint8)
+    expanded_noisy = build_mask(noisy.shape[:2], [box], noisy)
+    assert expanded_noisy[290, 275] == 0
+
+
+def test_inpainter_forwards_shifted_bubble_mask_and_wipes_motion_blur():
+    from app.detector.boxes import BubbleBox
+    from app.detector.bubble_mask import derive_bubble_mask
+
+    image = np.full((600, 700, 3), (30, 30, 40), np.uint8)
+    cv2.ellipse(image, (350, 300), (220, 160), 0, 0, 360, (255, 255, 255), -1)
+    cv2.ellipse(image, (350, 300), (220, 160), 0, 0, 360, (10, 10, 10), 6)
+    cv2.putText(image, "GHOST", (250, 235), cv2.FONT_HERSHEY_DUPLEX, 1.4, (218, 220, 224), 6, cv2.LINE_AA)
+    cv2.putText(image, "SHOUT!", (245, 315), cv2.FONT_HERSHEY_DUPLEX, 1.4, (15, 15, 15), 5, cv2.LINE_AA)
+
+    bmask = derive_bubble_mask(image, (200, 200, 500, 400))
+    tight = np.zeros((60, 200), np.uint8)
+    tight[8:52, 8:192] = 255
+    box = BubbleBox(240, 275, 440, 335, 0.95, tight, bubble_mask=bmask, safe_to_inpaint=True)
+
+    inpainter, seen = _inpainter(True)
+    cleaned = inpainter.inpaint(image, [box])
+    # Ghost band above shout must be cleanly filled to white without calling LaMa
+    assert int(cleaned[225, 310].min()) >= 250
+    assert not seen
