@@ -15,6 +15,7 @@ def _inpainter(dynamic: bool):
         return canvas.copy()
 
     inpainter._run_lama = run
+    inpainter._ensure_session = lambda: None
     return inpainter, seen
 
 
@@ -245,8 +246,8 @@ def test_inpainter_forwards_shifted_bubble_mask_and_wipes_motion_blur():
     from app.detector.bubble_mask import derive_bubble_mask
 
     image = np.full((600, 700, 3), (30, 30, 40), np.uint8)
-    cv2.ellipse(image, (350, 300), (220, 160), 0, 0, 360, (255, 255, 255), -1)
-    cv2.ellipse(image, (350, 300), (220, 160), 0, 0, 360, (10, 10, 10), 6)
+    cv2.ellipse(image, (350, 300), (260, 195), 0, 0, 360, (255, 255, 255), -1)
+    cv2.ellipse(image, (350, 300), (260, 195), 0, 0, 360, (10, 10, 10), 6)
     cv2.putText(image, "GHOST", (250, 235), cv2.FONT_HERSHEY_DUPLEX, 1.4, (218, 220, 224), 6, cv2.LINE_AA)
     cv2.putText(image, "SHOUT!", (245, 315), cv2.FONT_HERSHEY_DUPLEX, 1.4, (15, 15, 15), 5, cv2.LINE_AA)
 
