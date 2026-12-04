@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import math
+import statistics
+from collections import Counter, defaultdict
 import os
 import re
 import tempfile
@@ -36,17 +40,44 @@ def _is_unsafe_learned(*values: object) -> bool:
     return contains_secret_token(combined) or bool(_INJECTION_LIKE.search(combined))
 
 
-def series_key(url: str) -> str | None:
+def _series_identity(url: str) -> tuple[str | None, str | None]:
     parsed = urlparse(str(url or "").strip())
     parts = [part for part in parsed.path.split("/") if part]
     while parts and (_CHAPTER_PART.match(parts[-1]) or parts[-1].lower() in {"chapter", "chapters", "episode"}):
         parts.pop()
     if not parsed.hostname or not parts or (len(parts) >= 2 and parts[-2].lower() in {"chapter", "chapters", "episode"}):
-        return None
+        return None, None
     slug = re.sub(r"-[0-9a-f]{6,}$", "", parts[-1].lower())
-    host = parsed.hostname.removeprefix("www.").split(".")[0]
-    key = _KEY.sub("-", f"{host}-{slug}").strip("-")
-    return key[:100] or None
+    # The full hostname must take part in the key: two different sites can share
+    # a first domain label (foo.com vs foo.bar.com) and would silently pool two
+    # series' characters, terms and address forms into one memory.
+    host = parsed.hostname.removeprefix("www.").lower()
+    identity = f"{host}-{slug}"
+    key = _KEY.sub("-", identity).strip("-")
+    if not key:
+        return None, None
+    if len(key) > 100:
+        # A blind 100-char cut can collide on long slugs; keep a digest instead.
+        digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
+        key = f"{key[:87]}-{digest}"
+    legacy = _KEY.sub("-", f"{host.split('.')[0]}-{slug}").strip("-")[:100]
+    return key, legacy
+
+
+def series_key(url: str) -> str | None:
+    key, legacy = _series_identity(url)
+    if key and legacy and legacy != key and _path(legacy).is_file() and not _path(key).exists():
+        # Only migrate when every recorded chapter proves the same canonical
+        # identity. Keep the original file intact; ambiguous legacy data is
+        # quarantined rather than shared between unrelated series.
+        with FileLock(str(_path(legacy)) + ".lock"):
+            old = load(legacy)
+        chapters = old.get("chapters") or []
+        if chapters and all(_series_identity(chapter)[0] == key for chapter in chapters):
+            with FileLock(str(_path(key)) + ".lock"):
+                if not _path(key).exists():
+                    _write(key, old)
+    return key
 
 
 def _path(key: str) -> Path:
@@ -105,6 +136,21 @@ def list_series() -> list[dict]:
     return rows
 
 
+def _entry_key(kind: str, entry: dict) -> str:
+    if kind == "address":
+        return json.dumps([_field(entry.get("from")).lower(), _field(entry.get("to")).lower()],
+                          ensure_ascii=False, separators=(",", ":"))
+    return _field(entry.get("name" if kind == "characters" else "source")).lower()
+
+
+def lock_manual_entries(data: dict) -> dict:
+    """Mark entries explicitly saved in the user-facing series editor."""
+    data = clean(data)
+    data["manual_keys"] = {kind: [_entry_key(kind, entry) for entry in data.get(kind) or []]
+                           for kind in ("names", "terms", "characters", "address")}
+    return data
+
+
 def clean(data: dict) -> dict:
     data = data if isinstance(data, dict) else {}
     out = empty()
@@ -149,12 +195,110 @@ def clean(data: dict) -> dict:
     out["chapters"] = [_field(url, 300) for url in (data.get("chapters") or []) if _field(url, 300)][-200:]
     out["names"], out["terms"] = out["names"][:MAX_NAMES], out["terms"][:MAX_TERMS]
     out["address"], out["characters"] = out["address"][:MAX_ADDRESS], out["characters"][:MAX_CHARACTERS]
+    locks = data.get("manual_keys")
+    if isinstance(locks, dict):
+        valid_locks = {}
+        for kind in ("names", "terms", "characters", "address"):
+            values = locks.get(kind)
+            if isinstance(values, list):
+                available = {_entry_key(kind, entry) for entry in out[kind]}
+                valid_locks[kind] = sorted({value for value in values if isinstance(value, str) and value in available})
+        if any(valid_locks.values()):
+            out["manual_keys"] = valid_locks
+    typography = clean_typography(data.get("typography"))
+    if typography:
+        out["typography"] = typography
     return out
 
 
+def typography_key(obj: dict, target_lang: str = "vi") -> str:
+    return ":".join(str(value or default).lower() for value, default in (
+        (obj.get("translation_target_lang") or target_lang, "vi"),
+        (obj.get("typography_role"), "dialogue"),
+        (obj.get("container"), "bubble"),
+    ))
+
+
+def clean_typography(data) -> dict:
+    result = {}
+    if not isinstance(data, dict):
+        return result
+    for key, item in data.items():
+        if len(result) >= 60:
+            break
+        if not isinstance(key, str) or not re.fullmatch(r"[a-z0-9_-]{1,24}:[a-z0-9_-]{1,24}:[a-z0-9_-]{1,24}", key):
+            continue
+        if not isinstance(item, dict):
+            continue
+        font, profile, count = item.get("font"), item.get("profile"), item.get("samples")
+        if (not isinstance(font, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", font)
+                or not isinstance(profile, (list, tuple)) or len(profile) != 5
+                or not all(isinstance(x, (int, float)) and math.isfinite(x) and abs(x) <= 100 for x in profile)
+                or not isinstance(count, int) or count < 3):
+            continue
+        result[key] = {"font": font, "profile": list(profile), "samples": min(count, 10000)}
+    return result
+
+
+def learn_typography(series: dict, pages: list, target_lang: str) -> dict:
+    """Learn only repeated independent visual matches, not guesses or previous priors."""
+    from app.region_policy import text_object_in_preserve_region
+    from app.render.visual_font_matcher import similar_profiles
+    observations = defaultdict(list)
+    for page in pages:
+        if not isinstance(page, dict) or not page.get("rendered") or page.get("skipped"):
+            continue
+        for obj in page.get("text_objects") or []:
+            if (not isinstance(obj, dict) or obj.get("seam_owner") or obj.get("source_missing")
+                    or text_object_in_preserve_region(page, obj) or not obj.get("translation")
+                    or obj.get("font_selection_mode") != "auto"):
+                continue
+            match = obj.get("font_match") or {}
+            font = (obj.get("style") or {}).get("font")
+            profile = match.get("source_profile")
+            if (match.get("reason") not in ("source_glyph_match", "source_style_match")
+                    or not font or not match.get("actual_fonts")
+                    or match.get("pre_group_font", font) != font
+                    or (match.get("reason") == "source_style_match" and float(match.get("margin") or 0) < .035)
+                    or not isinstance(profile, list) or len(profile) != 5
+                    or not all(isinstance(x, (int, float)) and math.isfinite(x) for x in profile)):
+                continue
+            observations[typography_key(obj, target_lang)].append((font, profile))
+    prior = clean_typography(series.get("typography"))
+    for key, samples in observations.items():
+        font, count = Counter(f for f, _ in samples).most_common(1)[0]
+        if count < 3 or count / len(samples) < .75:
+            continue
+        profiles = [profile for f, profile in samples if f == font]
+        centre = [statistics.median(col) for col in zip(*profiles)]
+        consistent = [profile for profile in profiles if similar_profiles(profile, centre)]
+        if len(consistent) < 3 or len(consistent) / len(samples) < .75:
+            continue
+        previous = prior.get(key)
+        if previous and (previous["font"] != font or not similar_profiles(previous["profile"], centre)):
+            prior.pop(key)
+            continue
+        prior[key] = {"font": font, "profile": centre, "samples": len(consistent)}
+    return clean({**series, "typography": prior})
+
+
 def settled_glossary(series: dict, chapter: dict) -> dict:
-    merged = clean({key: (series.get(key) or []) + (chapter.get(key) or []) for key in ("names", "terms", "address")})
-    return {key: merged[key] for key in ("names", "terms", "address")}
+    # Canonical historical spelling wins on collisions. Reserve space for
+    # every current chapter key and manual lock before optional history.
+    prior, current = clean(series), clean(chapter)
+    result = {}
+    for kind, cap in (("names", MAX_NAMES), ("terms", MAX_TERMS), ("address", MAX_ADDRESS)):
+        canonical = {_entry_key(kind, entry): entry for entry in prior[kind]}
+        for entry in current[kind]:
+            canonical.setdefault(_entry_key(kind, entry), entry)
+        protected = set(prior.get("manual_keys", {}).get(kind, []))
+        protected.update(_entry_key(kind, entry) for entry in current[kind])
+        required = [entry for key, entry in canonical.items() if key in protected]
+        optional = [entry for key, entry in canonical.items() if key not in protected]
+        # If the protected union itself exceeds the usual cap, keep it intact
+        # in this transient prompt; do not mutate persistent series memory.
+        result[kind] = required + optional[:max(0, cap - len(required))]
+    return result
 
 
 def _filter_learned(entries: list, fields: tuple[str, ...]) -> list[dict]:
@@ -178,11 +322,20 @@ def learn(series: dict, chapter_glossary: dict, characters: list[dict], address:
         ("from", "to", "self", "other"),
     )
     safe_chars = _filter_learned(list(characters or []), ("name", "note"))
+    # Human-confirmed entries outrank machine guesses, regardless of chapter age.
+    series = clean(series)
+    locks = series.get("manual_keys") or {}
+    def ordered(kind, learned):
+        previous = series.get(kind) or []
+        confirmed = [entry for entry in previous if _entry_key(kind, entry) in locks.get(kind, ())]
+        return confirmed + learned + previous
     merged = {
-        "names": (series.get("names") or []) + safe_names,
-        "terms": (series.get("terms") or []) + safe_terms,
-        "address": (series.get("address") or []) + safe_addr,
-        "characters": (series.get("characters") or []) + safe_chars,
+        "manual_keys": locks,
+        "typography": series.get("typography", {}),
+        "names": ordered("names", safe_names),
+        "terms": ordered("terms", safe_terms),
+        "address": ordered("address", safe_addr),
+        "characters": ordered("characters", safe_chars),
         "notes": series.get("notes") or ("" if contains_secret_token(str(notes or "")) else notes),
         "chapters": [c for c in (series.get("chapters") or []) if c != url] + ([url] if url else []),
     }
@@ -198,7 +351,8 @@ def to_text(data: dict) -> str:
 
 
 def from_text(text: str, keep: dict) -> dict:
-    data = {**empty(), "notes": keep.get("notes", ""), "chapters": keep.get("chapters", [])}
+    data = {**empty(), "notes": keep.get("notes", ""), "chapters": keep.get("chapters", []),
+            "manual_keys": keep.get("manual_keys", {}), "typography": keep.get("typography", {})}
     for raw in str(text or "").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):

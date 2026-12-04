@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import difflib
 
 from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
@@ -34,11 +33,12 @@ from app.secret_store import (
 from app.security import validate_chapter_id, validate_url, validate_managed_path
 from app.schemas import RenderRequest
 from app.routers.render_commit import render_page
-from app.text_objects import auto_object_id, ensure_page_text_objects
+from app.text_objects import auto_object_id, clear_resolved_untranslated, ensure_page_text_objects, language_retry_required
 from app.region_policy import text_object_in_preserve_region
 from app.translation.cost import preflight_cost_usd
-from app.translation.vision import VisionPageTranslator, collapse_repeated_lines, drawn_in_art
-from app.translation.context import ChapterMemory
+from app.translation.reading_order import z_order
+from app.translation.vision import VisionPageTranslator, _filter_foreign_lines, collapse_repeated_lines, drawn_in_art
+from app.translation.context import ChapterMemory, DeferredChapterMemory
 
 
 def validate_lang_code(value: str) -> str:
@@ -172,11 +172,24 @@ def _resolve_text_provider(provider_id: str):
     return provider
 
 
+def _record_language_validation(obj: dict, value: str, source: str, target_lang: str) -> bool:
+    obj["translation_target_lang"] = target_lang
+    failed = (target_lang.lower() in {"vi", "vie", "vietnamese"}
+              and _filter_foreign_lines(value, source).strip() != value.strip())
+    if failed:
+        obj["translation_language_issue"] = value.strip()
+        obj["needs_review"] = True
+    else:
+        obj.pop("translation_language_issue", None)
+    return failed
+
+
 def _vision_candidates(page: dict, *, force: bool) -> list[dict]:
     from app.ocr.visual_metadata import has_raw_color_profile
 
     candidates: list[dict] = []
     seen: set[str] = set()
+    completed: set[str] = set()
     for obj in page.get("text_objects") or []:
         if not isinstance(obj, dict) or not obj.get("id") or obj.get("source_missing") or obj.get("joined_into"):
             continue
@@ -186,8 +199,8 @@ def _vision_candidates(page: dict, *, force: bool) -> list[dict]:
         if obj_id in seen:
             raise ValueError(f"Duplicate text-object ID: {obj_id}")
         seen.add(obj_id)
-        if not force and str(obj.get("translation") or "").strip():
-            continue
+        if not force and str(obj.get("translation") or "").strip() and not language_retry_required(obj):
+            completed.add(obj_id)
         region = obj.get("region")
         if not isinstance(region, dict):
             continue
@@ -222,10 +235,10 @@ def _vision_candidates(page: dict, *, force: bool) -> list[dict]:
                 fit_region=fit_region, source_cap_px=obj.get("source_cap_px"),
             )
         candidates.append(candidate)
-    if any("balloon_mask" in candidate for candidate in candidates):
-        candidates.sort(key=lambda candidate: ((candidate.get("source_region") or candidate["region"])[1],
-                                              (candidate.get("source_region") or candidate["region"])[0]))
-    return candidates
+    # Assign ranks before filtering completed or explicitly selected objects.
+    return [{**candidate, "_reading_rank": rank}
+            for rank, candidate in enumerate(z_order(candidates))
+            if candidate["id"] not in completed]
 
 
 def prepare_page_balloons(chapter_id: str, page_index: int) -> int:
@@ -297,9 +310,6 @@ def _norm_text(value: str) -> str:
     return " ".join(str(value or "").split()).lower()
 
 
-_DUPLICATE_SOURCE_SIMILARITY = 0.85
-
-
 def _rects_overlap(a: list[int], b: list[int]) -> bool:
     return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
 
@@ -309,12 +319,13 @@ def _duplicate_reason(value: str, source: str, rect: list[int],
     if _norm_text(value) != _norm_text(other_value) or not _norm_text(value):
         return None
     if _rects_overlap(rect, other_rect):
-        return "overlap"
-    a, b = _norm_text(source), _norm_text(other_source)
-    if a and a == b:
-        return "source"
-    if len(a) >= 3 and len(b) >= 3 and difflib.SequenceMatcher(None, a, b).ratio() >= _DUPLICATE_SOURCE_SIMILARITY:
-        return "source"
+        a, b = _norm_text(source), _norm_text(other_source)
+        # Require substantial overlap AND matching source evidence.
+        x1,y1,x2,y2 = rect
+        a1,b1,a2,b2 = other_rect
+        intersection = max(0,min(x2,a2)-max(x1,a1))*max(0,min(y2,b2)-max(y1,b1))
+        if intersection >= .8*min(max(1,(x2-x1)*(y2-y1)), max(1,(a2-a1)*(b2-b1))) and a and a == b:
+            return "overlap"
     return None
 
 
@@ -349,6 +360,17 @@ def _duplicate_translation_ids(candidates: list[dict], translated) -> dict[str, 
                 reason = _duplicate_reason(
                     str(translations.get(other["id"]) or ""), other_source, other_rect,
                     str(translations.get(keeper["id"]) or ""), keeper_source, keeper_rect)
+                if reason is None:
+                    roles = getattr(translated, "roles", {}) or {}
+                    other_role = str(roles.get(other["id"]) or "").strip().lower()
+                    keeper_role = str(roles.get(keeper["id"]) or "").strip().lower()
+                    if (
+                        other_role in _SFX_LIKE_ROLES
+                        and keeper_role in _SFX_LIKE_ROLES
+                        and _norm_text(other_source)
+                        and _norm_text(other_source) == _norm_text(keeper_source)
+                    ):
+                        reason = "source"
                 if reason is not None:
                     break
             if reason is not None:
@@ -365,7 +387,10 @@ def _committed_duplicate(page: dict, candidate: dict, value: str, source: str) -
                 or obj.get("source_missing") or obj.get("joined_into") or obj.get("overlap_dropped")
                 or text_object_in_preserve_region(page, obj)):
             continue
-        if obj.get("verified_balloon") and _independent_balloons(candidate.get("balloon_sources"), obj.get("source_boxes")):
+        if _independent_balloons(candidate.get("balloon_sources"), obj.get("source_boxes")):
+            # Two balloons on disjoint source boxes are independent objects:
+            # identical wording (repeated shouts) is not evidence that one of
+            # them has no content, so both must survive the duplicate check.
             continue
         other_value = str(obj.get("translation") or "")
         if not other_value.strip():
@@ -382,9 +407,18 @@ def _committed_duplicate(page: dict, candidate: dict, value: str, source: str) -
                           if isinstance(region, dict) else None)
         if other_rect is None:
             continue
-        reason = _duplicate_reason(
-            value, source, rect, other_value,
-            str(obj.get("source_read") or obj.get("ocr_text") or ""), other_rect)
+        other_source = str(obj.get("source_read") or obj.get("ocr_text") or "")
+        reason = _duplicate_reason(value, source, rect, other_value, other_source, other_rect)
+        if (
+            reason is None
+            and not candidate.get("balloon_sources")
+            and not obj.get("source_boxes")
+            and _norm_text(value)
+            and _norm_text(value) == _norm_text(other_value)
+            and _norm_text(source)
+            and _norm_text(source) == _norm_text(other_source)
+        ):
+            reason = "source"
         if reason is not None:
             return reason
     return None
@@ -422,6 +456,7 @@ def _add_fit_budgets(original_path, candidates: list[dict]) -> None:
 async def translate_page_in_context(
     req: TranslateVisionPageRequest, memory: ChapterMemory | None = None, slice_total: int | None = None,
     skip_seam_mirrors: bool = False,
+    discover_empty: bool = False, render_after: bool = True,
 ) -> dict:
     validate_chapter_id(req.chapter_id)
     try:
@@ -509,7 +544,7 @@ async def translate_page_in_context(
         from app.dependencies import pipeline
         await run_in_threadpool(pipeline._sync_output_dir, req.chapter_id, manifest, [req.page_index])
 
-    if not candidates:
+    if not candidates and not discover_empty:
         result = urlify_manifest(manifest)
         result["translation_run"] = {
             "translated": 0, "unreadable": 0, "stale": 0, "model": model,
@@ -526,19 +561,29 @@ async def translate_page_in_context(
         provider, model, translate_provider=translate_provider,
         translate_model=translate_model, translate_api_key=translate_api_key,
     )
+    # Buffer memory updates: they may only enter chapter memory after the
+    # commit below accepted the translations they describe.
+    deferred_memory = DeferredChapterMemory(memory, full_context=bool(req.object_ids or req.max_objects or req.force)) if memory is not None else None
     try:
         translated = await run_in_threadpool(
             translator.translate_page, original_path, clean_path, candidates,
             api_key=api_key, source_lang=req.source_lang, target_lang=req.target_lang,
-            memory=memory, slice_number=req.page_index + 1, slice_total=slice_total, elsewhere=elsewhere,
+            memory=deferred_memory, slice_number=req.page_index + 1, slice_total=slice_total, elsewhere=elsewhere,
             setting=manifest.get("setting"),
+            **({"discover_empty": True} if discover_empty else {}),
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except RuntimeError as exc:
-        raise HTTPException(502, str(exc)) from exc
+        failure = HTTPException(502, str(exc))
+        failure.cost = getattr(exc, "cost", None)
+        failure.usage = getattr(exc, "usage", {})
+        raise failure from exc
 
     committed = stale = unreadable = review = 0
+    accepted_ids: set[str] = set()
+    settled_blank_ids: set[str] = set()
+    language_issue_ids: list[str] = []
     blank_ids: list[str] = []
     story_blank_ids: list[str] = []
     art_regions: list[dict] = []
@@ -570,7 +615,7 @@ async def translate_page_in_context(
                 ):
                     stale += 1
                     continue
-                value = collapse_repeated_lines(translated.translations[candidate["id"]])
+                value = collapse_repeated_lines(translated.translations.get(candidate["id"], ""))
                 if isinstance(value, str):
                     value = value.strip()
                 role = getattr(translated, "roles", {}).get(candidate["id"])
@@ -588,6 +633,7 @@ async def translate_page_in_context(
                     unreadable += 1
                     if candidate["id"] not in getattr(translated, "missing_ids", ()):
                         blank_ids.append(candidate["id"])
+                        settled_blank_ids.add(str(candidate["id"]))
                         obj["translation_attempted"] = True
                         if role != "sfx" and duplicate_reason is None:
                             story_blank_ids.append(candidate["id"])
@@ -599,11 +645,13 @@ async def translate_page_in_context(
                             art_regions.append(dict(obj["region"]))
                     continue
                 obj["translation"] = value
+                clear_resolved_untranslated(obj)
                 obj["translation_source"] = provider.id
                 if candidate.get("source_cap_px"):
                     obj["source_cap_px"] = candidate["source_cap_px"]
                 obj["translation_model"] = translated.model
                 obj["translation_input_text"] = candidate["text"]
+                obj.pop("source_read_conflict", None)
                 source_read = getattr(translated, "sources", {}).get(candidate["id"])
                 if source_read:
                     obj["source_read"] = source_read
@@ -611,6 +659,8 @@ async def translate_page_in_context(
                 if speaker:
                     obj["speaker"] = speaker
                 obj["auto_translation"] = value
+                if _record_language_validation(obj, value, source, req.target_lang):
+                    language_issue_ids.append(candidate["id"])
                 if role:
                     obj["typography_role"] = role
                 container = getattr(translated, "containers", {}).get(candidate["id"])
@@ -639,6 +689,7 @@ async def translate_page_in_context(
                 else:
                     obj.pop("enlarge", None)
                 committed += 1
+                accepted_ids.add(str(candidate["id"]))
                 changed = True
             if changed:
                 invalidate_page_render(latest, page_number)
@@ -650,6 +701,17 @@ async def translate_page_in_context(
 
     changed, latest = await run_in_threadpool(commit_snapshot)
 
+    if deferred_memory is not None:
+        # Rejected or fully stale answers must not colour the context of the
+        # next request: only committed translations enter chapter memory.
+        if committed:
+            deferred_memory.commit(
+                {page_number + 1: accepted_ids},
+                settled_blank={page_number + 1: settled_blank_ids},
+            )
+        else:
+            deferred_memory.rollback()
+
     if changed:
         from app.dependencies import pipeline
         await run_in_threadpool(pipeline._sync_output_dir, req.chapter_id, latest, [page_number])
@@ -657,7 +719,7 @@ async def translate_page_in_context(
     rendered_pages: list[int] = []
     render_skipped: list[str] = []
     render_error = None
-    if committed:
+    if committed and render_after:
         try:
             render_res = await run_in_threadpool(
                 render_page, RenderRequest(
@@ -681,6 +743,7 @@ async def translate_page_in_context(
     result["translation_run"] = {
         "translated": committed, "unreadable": unreadable, "stale": stale, "review": review,
         "model": translated.model, "usage": translated.usage,
+        "usage_by_stage": getattr(translated, "usage_by_stage", {}), "cost_by_stage": getattr(translated, "cost_by_stage", {}),
         "estimated_cost_usd": (
             round(translated.estimated_cost_usd, 6)
             if translated.estimated_cost_usd is not None else None
@@ -691,9 +754,11 @@ async def translate_page_in_context(
         ),
         "rendered_pages": rendered_pages, "render_error": render_error,
         "skipped_objects": render_skipped,
+        "coverage_complete": getattr(translated, "coverage_complete", False),
         "missing_ids": sorted(getattr(translated, "missing_ids", ())),
         "blank_ids": blank_ids,
         "story_blank_ids": story_blank_ids,
+        "language_issue_ids": language_issue_ids,
         "art_regions": art_regions,
         "unboxed": [list(box) for box in getattr(translated, "unboxed", ())],
         "remaining": max(0, total_candidates - len(candidates)),
@@ -707,6 +772,7 @@ async def translate_pages_batch_in_context(
     memory: ChapterMemory | None = None,
     slice_total: int | None = None,
     skip_seam_mirrors: bool = False,
+    discover_empty: bool = False, render_after: bool = True,
 ) -> dict[int, dict]:
     """Translate 2..3 consecutive light slices in ONE multi-image Vision LLM call, then commit & render each."""
     if not reqs:
@@ -716,6 +782,7 @@ async def translate_pages_batch_in_context(
         return {
             r.page_index: await translate_page_in_context(
                 r, memory=memory, slice_total=slice_total, skip_seam_mirrors=skip_seam_mirrors,
+                discover_empty=discover_empty, render_after=render_after,
             )
         }
 
@@ -790,7 +857,7 @@ async def translate_pages_batch_in_context(
                     mirrors = seam_mirror_ids(manifest, r.page_index)
                     elsewhere = [c["region"] for c in candidates if c["id"] in mirrors]
                     candidates = [c for c in candidates if c["id"] not in mirrors]
-                if not candidates:
+                if not candidates and not discover_empty:
                     empty_results[r.page_index] = {
                         "translation_run": {
                             "translated": 0, "unreadable": 0, "stale": 0, "model": model,
@@ -832,6 +899,7 @@ async def translate_pages_batch_in_context(
             r = item["req"]
             out[r.page_index] = await translate_page_in_context(
                 r, memory=memory, slice_total=slice_total, skip_seam_mirrors=skip_seam_mirrors,
+                discover_empty=discover_empty, render_after=render_after,
             )
         return out
 
@@ -843,6 +911,9 @@ async def translate_pages_batch_in_context(
         await run_in_threadpool(_add_fit_budgets, item["original_path"], item["candidates"])
 
     translator = VisionPageTranslator(provider, model)
+    # Batch memory updates are buffered too: they only enter chapter memory
+    # after at least one page of the batch survived its commit.
+    deferred_memory = DeferredChapterMemory(memory, full_context=any(r.object_ids or r.max_objects or r.force for r in reqs)) if memory is not None else None
     pages_spec = [
         {
             "page_index": item["page_index"],
@@ -860,14 +931,19 @@ async def translate_pages_batch_in_context(
             api_key=api_key,
             source_lang=first.source_lang,
             target_lang=first.target_lang,
-            memory=memory,
+            memory=deferred_memory,
             slice_total=slice_total,
             setting=setting,
         )
     except (ValueError, RuntimeError) as exc:
-        raise HTTPException(502, str(exc)) from exc
+        failure = HTTPException(502, str(exc))
+        failure.cost = getattr(exc, "cost", None)
+        failure.usage = getattr(exc, "usage", {})
+        raise failure from exc
 
     out = dict(empty_results)
+    accepted_by_slice: dict[int, set[str]] = {}
+    settled_blank_by_slice: dict[int, set[str]] = {}
     for item in prepared:
         r = item["req"]
         pidx = item["page_index"]
@@ -876,10 +952,14 @@ async def translate_pages_batch_in_context(
         if translated is None:
             out[pidx] = await translate_page_in_context(
                 r, memory=memory, slice_total=slice_total, skip_seam_mirrors=skip_seam_mirrors,
+                discover_empty=discover_empty, render_after=render_after,
             )
             continue
 
         committed = stale = unreadable = review = 0
+        accepted_ids = accepted_by_slice.setdefault(pidx + 1, set())
+        settled_blank_ids = settled_blank_by_slice.setdefault(pidx + 1, set())
+        language_issue_ids: list[str] = []
         blank_ids: list[str] = []
         story_blank_ids: list[str] = []
         art_regions: list[dict] = []
@@ -930,6 +1010,7 @@ async def translate_pages_batch_in_context(
                             unreadable += 1
                             if candidate["id"] not in getattr(translated, "missing_ids", ()):
                                 blank_ids.append(candidate["id"])
+                                settled_blank_ids.add(str(candidate["id"]))
                                 obj["translation_attempted"] = True
                                 if role != "sfx" and duplicate_reason is None:
                                     story_blank_ids.append(candidate["id"])
@@ -941,11 +1022,13 @@ async def translate_pages_batch_in_context(
                                     art_regions.append(dict(obj["region"]))
                             continue
                         obj["translation"] = value
+                        clear_resolved_untranslated(obj)
                         obj["translation_source"] = provider.id
                         if candidate.get("source_cap_px"):
                             obj["source_cap_px"] = candidate["source_cap_px"]
                         obj["translation_model"] = translated.model
                         obj["translation_input_text"] = candidate["text"]
+                        obj.pop("source_read_conflict", None)
                         source_read = getattr(translated, "sources", {}).get(candidate["id"])
                         if source_read:
                             obj["source_read"] = source_read
@@ -953,6 +1036,8 @@ async def translate_pages_batch_in_context(
                         if speaker:
                             obj["speaker"] = speaker
                         obj["auto_translation"] = value
+                        if _record_language_validation(obj, value, source, r.target_lang):
+                            language_issue_ids.append(candidate["id"])
                         if role:
                             obj["typography_role"] = role
                         container = getattr(translated, "containers", {}).get(candidate["id"])
@@ -970,6 +1055,7 @@ async def translate_pages_batch_in_context(
                         else:
                             obj.pop("enlarge", None)
                         committed += 1
+                        accepted_ids.add(str(candidate["id"]))
                         changed = True
                     if changed:
                         invalidate_page_render(latest, pidx)
@@ -987,7 +1073,7 @@ async def translate_pages_batch_in_context(
 
         rendered_pages: list[int] = []
         render_error = None
-        if committed:
+        if committed and render_after:
             try:
                 await run_in_threadpool(
                     render_page, RenderRequest(chapter_id=r.chapter_id, page_index=pidx, translations={})
@@ -1002,14 +1088,19 @@ async def translate_pages_batch_in_context(
             "translation_run": {
                 "translated": committed, "unreadable": unreadable, "stale": stale, "review": review,
                 "model": translated.model, "usage": translated.usage,
+                "usage_by_stage": getattr(translated, "usage_by_stage", {}), "cost_by_stage": getattr(translated, "cost_by_stage", {}),
                 "estimated_cost_usd": translated.estimated_cost_usd,
                 "rendered_pages": rendered_pages, "render_error": render_error,
+                "coverage_complete": getattr(translated, "coverage_complete", False),
                 "missing_ids": sorted(getattr(translated, "missing_ids", ())),
                 "blank_ids": blank_ids,
                 "story_blank_ids": story_blank_ids,
+                "language_issue_ids": language_issue_ids,
                 "art_regions": art_regions,
-                "unboxed": [],
+                "unboxed": [list(box) for box in getattr(translated, "unboxed", ())],
                 "remaining": 0,
             }
         }
+    if deferred_memory is not None:
+        deferred_memory.commit(accepted_by_slice, settled_blank=settled_blank_by_slice)
     return out

@@ -14,16 +14,18 @@ from app.config import OUTPUT_DIR
 from app.logging_config import logger
 from app.manifest_utils import (
     bump_page_revision, get_manifest_lock, load_manifest_raw,
-    publish_then_commit, save_manifest_raw,
+    publish_then_commit, publish_group_then_commit, save_manifest_raw,
 )
 from app.ocr.visual_metadata import refresh_page_source_colors, set_source_color
 from app.render.identity import render_input_signature, stamp_render_artifact
+from app.render.global_seam import group_indices, group_key, mirror_style_changed, render_global_once
 from app.render.font_selection import resolve_object_font
 from app.render.page_renderer import cleanup_tmp, render_boxes_legacy, render_text_objects, style_get
 from app.render.size_bands import chapter_size_bands
 from app.schemas import RenderRequest
 from app.security import validate_chapter_id, validate_managed_path
-from app.region_policy import geometry_center_in_regions, page_preserve_regions, text_object_in_preserve_region
+from app.region_policy import geometry_in_preserve_regions, page_preserve_regions, text_object_in_preserve_region
+from app.text_objects import clear_resolved_untranslated
 
 router = APIRouter(prefix="/api", tags=["render"])
 
@@ -35,6 +37,11 @@ _LAYOUT_REASONS = {
     "placement_ambiguous": "Nhiều bản dịch cùng trỏ vào một vùng chữ gốc.",
     "placement_outside_bounds": "Nét chữ vượt vùng đã xác nhận, cần chỉnh bố cục.",
     "placement_overset": "Bản dịch dài hơn vùng chữ gốc có thể dàn ở cỡ đọc được.",
+    "no_visible_ink": "Không có nét chữ hiển thị, cần kiểm tra màu, font hoặc vị trí.",
+    "invalid_geometry": "Vùng chữ không hợp lệ.",
+    "screen_sliver_skipped": "Phần chữ ở đường nối lát chưa được kết xuất.",
+    "below_readable_floor": "Không thể kết xuất chữ ở kích thước đọc được.",
+    "below_source_floor": "Không thể kết xuất chữ ở kích thước phù hợp với nguồn.",
 }
 
 
@@ -64,10 +71,15 @@ def _request_style_maps(req: RenderRequest) -> dict[str, dict]:
     }
 
 
-def _resolve_snapshot_fonts(page: dict, styles: dict[str, dict]) -> None:
+def _resolve_snapshot_fonts(page: dict, styles: dict[str, dict], load_raw_bgr=None, clean=None, translations=None) -> None:
+    from app.render.visual_font_matcher import match_font, match_series_prior
+    from app.render.typography_groups import resolve_groups
+
     resolved = styles.setdefault("resolved_fonts", {})
+    raw = load_raw_bgr() if load_raw_bgr is not None else None
     for obj in page.get("text_objects") or []:
-        if not isinstance(obj, dict) or not obj.get("id"):
+        if (not isinstance(obj, dict) or not obj.get("id") or obj.get("source_missing")
+                or text_object_in_preserve_region(page, obj)):
             continue
         oid = str(obj["id"])
         requested = style_get(styles.get("fonts", {}), oid)
@@ -79,8 +91,85 @@ def _resolve_snapshot_fonts(page: dict, styles: dict[str, dict]) -> None:
             ai_font_id=obj.get("font_ai_id"),
             ai_font_mode="ai" if obj.get("font_ai_id") else None,
         )
-        styles.setdefault("fonts", {})[oid] = font_id
+        original_font, original_mode = font_id, mode
+        if mode in ("auto", "ai") and raw is not None:
+            target = style_get(translations or {}, oid, obj.get("translation", ""))
+            match = match_font(raw, obj, str(target or ""))
+            if match is None and page.get("typography_prior"):
+                match = match_series_prior(raw, obj, str(target or ""), page["typography_prior"])
+            if match is not None:
+                font_id, metadata = match
+                mode = "auto"
+        metadata = {**metadata, "requested_font": original_font, "requested_mode": original_mode}
         resolved[oid] = {"font": font_id, "font_selection_mode": mode, "font_match": metadata}
+    active = [obj for obj in page.get("text_objects") or []
+              if isinstance(obj, dict) and str(obj.get("id") or "") in resolved]
+    resolve_groups(active, resolved, raw, clean, translations)
+    _stabilize_dialogue_bubble_fonts(active, resolved, translations)
+    for oid, item in resolved.items():
+        styles.setdefault("fonts", {})[oid] = item["font"]
+
+
+def _stabilize_dialogue_bubble_fonts(active: list[dict], resolved: dict[str, dict], translations=None) -> None:
+    """Keep ordinary speech bubbles on a page visually unified without overriding decisive visual matches."""
+    from collections import Counter
+    from app.render.font_catalog import resolve_font_id
+    from app.render.font_guide import DEFAULT_LETTERING_FONT
+    from app.render.font_metrics import font_draws_text
+
+    ordinary_roles = {"", "dialogue", "whisper", "thought"}
+    bubble_objs = [
+        obj for obj in active
+        if str(obj.get("container") or "").strip().lower() == "bubble"
+        and str(obj.get("typography_role") or "").strip().lower() in ordinary_roles
+        and resolved.get(str(obj.get("id") or ""), {}).get("font_selection_mode") in ("auto", "ai")
+    ]
+    if len(bubble_objs) < 2:
+        return
+    matched_counts: Counter[str] = Counter()
+    all_counts: Counter[str] = Counter()
+    for obj in bubble_objs:
+        item = resolved[str(obj["id"])]
+        fid = str(item.get("font") or "")
+        if not fid:
+            continue
+        all_counts[fid] += 1
+        meta = item.get("font_match") or {}
+        if meta.get("reason") in ("source_glyph_match", "series_typography_prior") or meta.get("typography_group"):
+            matched_counts[fid] += 1
+    if not all_counts:
+        return
+    # Prefer fonts backed by real visual matches; break ties in favor of DEFAULT_LETTERING_FONT (dialogue.mac-dinh-3).
+    pool = matched_counts or all_counts
+    dominant = max(pool, key=lambda fid: (pool[fid], all_counts[fid], fid == DEFAULT_LETTERING_FONT))
+    try:
+        dominant_path = resolve_font_id(dominant)
+    except (ValueError, OSError):
+        return
+    soft_reasons = {"auto_guide", "ai_selection", "source_style_match"}
+    for obj in bubble_objs:
+        oid = str(obj["id"])
+        item = resolved[oid]
+        if item.get("font") == dominant:
+            continue
+        meta = item.get("font_match") or {}
+        if meta.get("typography_group"):
+            continue
+        reason = meta.get("reason")
+        # Keep decisive high-margin glyph matches and explicit series priors; unify soft fallbacks / razor-thin ties.
+        if reason == "series_typography_prior":
+            continue
+        if reason == "source_glyph_match" and float(meta.get("margin") or 0.0) >= 0.04:
+            continue
+        if reason not in soft_reasons and reason != "source_glyph_match":
+            continue
+        text = str(style_get(translations or {}, oid, obj.get("translation", "")) or "")
+        if text and not font_draws_text(dominant_path, text):
+            continue
+        previous = item.get("font")
+        item["font"] = dominant
+        item["font_selection_mode"] = "auto"
+        item["font_match"] = {**meta, "stabilized_from": previous, "reason": "page_dialogue_consistency"}
 
 
 def _render_snapshot(
@@ -92,11 +181,15 @@ def _render_snapshot(
     size_bands: dict | None = None,
     layout_conflicts: list[str] | None = None,
     layout_issue_types: dict[str, str] | None = None,
+    source_override=None,
+    all_verdicts: list | None = None,
 ) -> tuple[int, list[str]]:
     verdicts: list[dict] = []
 
     @lru_cache(maxsize=1)
     def load_source_image():
+        if source_override is not None:
+            return source_override
         if not page.get("original"):
             return None
         try:
@@ -114,7 +207,7 @@ def _render_snapshot(
     styles["source_colors"] = refresh_page_source_colors(page, load_raw_bgr)
     text_objects = page.get("text_objects") or []
     if text_objects:
-        _resolve_snapshot_fonts(page, styles)
+        _resolve_snapshot_fonts(page, styles, load_raw_bgr, image, req.translations)
         active_text_objects = [
             obj
             for obj in text_objects
@@ -130,6 +223,11 @@ def _render_snapshot(
         sy1 = int(core.get("source_y1") or 0)
         core_y1 = int(core["core_source_y1"]) - sy1 if "core_source_y1" in core else 0
         core_y2 = int(core["core_source_y2"]) - sy1 if "core_source_y2" in core else image.height
+        if not (0 <= core_y1 < core_y2 <= image.height) or any(
+            key in core and int(core[key]) != expected
+            for key, expected in (("core_y1", core_y1), ("core_y2", core_y2))
+        ):
+            raise HTTPException(409, "Inconsistent stitch core geometry")
 
         has_clean = bool(page.get("clean"))
         source_boxes = (
@@ -161,9 +259,8 @@ def _render_snapshot(
         )
     else:
         legacy_page = copy.deepcopy(page)
-        preserve_regions = page_preserve_regions(page)
         for box in legacy_page.get("boxes") or []:
-            if isinstance(box, dict) and geometry_center_in_regions(box, preserve_regions):
+            if isinstance(box, dict) and geometry_in_preserve_regions(page, box):
                 box["removed"] = True
         rendered_count = render_boxes_legacy(
             image,
@@ -181,6 +278,13 @@ def _render_snapshot(
             source_image_loader=load_source_image,
             verdicts=verdicts,
         )
+    for verdict in verdicts:
+        item = (styles.get("resolved_fonts") or {}).get(str(verdict.get("id")))
+        faces = verdict.get("font_faces")
+        if item and not verdict.get("review") and faces:
+            item["font_match"]["actual_fonts"] = faces
+        if item and not verdict.get("review") and verdict.get("sfx_font"):
+            item["font_match"]["actual_fonts"] = [verdict["sfx_font"]]
     skipped = [
         str(v["id"])
         for v in verdicts
@@ -191,6 +295,8 @@ def _render_snapshot(
         layout_conflicts.extend(issues)
     if layout_issue_types is not None:
         layout_issue_types.update(issues)
+    if all_verdicts is not None:
+        all_verdicts.extend(verdicts)
     return rendered_count, skipped
 
 
@@ -212,8 +318,9 @@ def _persist_text_object_state(page: dict, req: RenderRequest, styles: dict[str,
         if not oid:
             continue
         translation = style_get(req.translations, oid)
-        if translation is not None and str(translation).strip():
+        if translation is not None:
             obj["translation"] = str(translation).strip()
+            clear_resolved_untranslated(obj)
 
         style = obj.setdefault("style", {})
         _set_style_value(style, "color", style_get(styles["colors"], oid))
@@ -226,6 +333,8 @@ def _persist_text_object_state(page: dict, req: RenderRequest, styles: dict[str,
         _set_style_value(style, "cornerRadius", style_get(styles["corner_radii"], oid), stringify=True)
         _set_style_value(style, "horizontalAlign", style_get(styles["horizontal_aligns"], oid))
         _set_style_value(style, "verticalAlign", style_get(styles["vertical_aligns"], oid))
+        if styles.get("global_render") and style_get(styles.get("fonts",{}),oid) is not None and not obj.get("seam_owner"):
+            obj["font_selection_mode"] = "auto" if str(style["font"]).lower()=="auto" else "user"
         resolved = (styles.get("resolved_fonts") or {}).get(str(oid))
         if resolved:
             style["font"] = resolved["font"]
@@ -236,7 +345,7 @@ def _persist_text_object_state(page: dict, req: RenderRequest, styles: dict[str,
 def _persist_legacy_drafts(manifest: dict, req: RenderRequest, styles: dict[str, dict]) -> None:
     drafts = manifest.setdefault("drafts", {})
     for box_key, translation in req.translations.items():
-        if not (translation or "").strip():
+        if translation is None:
             continue
         draft = drafts.setdefault(f"{req.page_index}_{box_key}", {})
         draft["text"] = translation.strip()
@@ -256,6 +365,43 @@ def _persist_legacy_drafts(manifest: dict, req: RenderRequest, styles: dict[str,
                 draft[field] = bool(value) if field == "bold" else value
 
 
+def _attach_global_metadata(styles: dict, metadata: dict, page_index: int, aliases) -> None:
+    """Map canonical global-seam ids ("<slice>:<id>") back to this page's ids.
+
+    The global render resolves fonts and upgrades source colours on synthetic
+    objects keyed by canonical ids; without this mapping the commit would persist
+    neither the resolved font selection nor the upgraded source colour for the
+    page being rendered, unlike the per-page render path.
+    """
+    resolved_fonts = metadata.get("resolved_fonts") or {}
+    if resolved_fonts:
+        mapped_fonts = {
+            str(oid): resolved_fonts[canonical]
+            for (index, oid), canonical in aliases
+            if index == page_index and canonical in resolved_fonts
+        }
+        if mapped_fonts:
+            styles["resolved_fonts"] = {**(styles.get("resolved_fonts") or {}), **mapped_fonts}
+    prefix = f"{page_index}:"
+    mapped_colors: dict[str, dict] = {}
+    for collection, profiles in (metadata.get("source_colors") or {}).items():
+        if not isinstance(profiles, dict):
+            continue
+        local = {
+            str(key)[len(prefix):]: profile
+            for key, profile in profiles.items()
+            if str(key).startswith(prefix)
+        }
+        # Mirror objects share the canonical owner's colour profile.
+        for (index, oid), canonical in aliases:
+            if index == page_index and canonical in profiles:
+                local.setdefault(str(oid), profiles[canonical])
+        if local:
+            mapped_colors[str(collection)] = local
+    if mapped_colors:
+        styles["source_colors"] = {**(styles.get("source_colors") or {}), **mapped_colors}
+
+
 def _load_render_snapshot(req: RenderRequest) -> tuple[dict, dict, str, dict]:
     with get_manifest_lock(req.chapter_id):
         manifest = load_manifest_raw(req.chapter_id)
@@ -268,11 +414,31 @@ def _load_render_snapshot(req: RenderRequest) -> tuple[dict, dict, str, dict]:
         if page.get("process_required"):
             raise HTTPException(409, "Cannot render this page before processing")
         drafts = copy.deepcopy(manifest.get("drafts", {}))
-        size_bands = chapter_size_bands(pages)
+        original_bands = chapter_size_bands(pages)
         try:
-            signature = render_input_signature(manifest, req.page_index, size_bands=size_bands)
+            signature = render_input_signature(manifest, req.page_index, size_bands=original_bands)
         except FileNotFoundError as exc:
             raise HTTPException(404, "Base image not found. Hãy chạy xử lý trang trước khi kết xuất.") from exc
+        projected = copy.deepcopy(pages)
+        _persist_text_object_state(projected[req.page_index], req, _request_style_maps(req))
+        group = group_indices(projected,req.page_index)
+        if group:
+            original_objects = {str(obj.get("id")):obj for obj in page.get("text_objects") or [] if isinstance(obj,dict)}
+            for obj in projected[req.page_index].get("text_objects") or []:
+                if not isinstance(obj,dict):
+                    continue
+                if obj.get("seam_owner"):
+                    prior = original_objects.get(str(obj.get("id")), {})
+                    if (str(obj.get("translation") or "") != str(prior.get("translation") or "")
+                            or mirror_style_changed(prior,obj)):
+                        raise HTTPException(409,"Edit the seam owner instead of its mirror")
+                else:
+                    font = style_get(req.fonts,str(obj.get("id")))
+                    if font is not None:
+                        obj["font_selection_mode"] = "auto" if str(font).lower()=="auto" else "user"
+            page["_global_group"] = [(i,projected[i]) for i in group]
+            page["_global_snapshot_key"] = group_key([(i, pages[i]) for i in group], original_bands)
+        size_bands = chapter_size_bands(projected)
     return page, drafts, signature, size_bands
 
 
@@ -329,6 +495,85 @@ def _commit_render(
         return True, target_render_revision
 
 
+def _global_page_result(raster, index):
+    issues = dict(raster.issues)
+    conflicts, skipped, issue_types = [], [], {}
+    count = 0
+    for (page_index, oid), canonical in raster.aliases:
+        if page_index != index:
+            continue
+        if canonical in issues:
+            conflicts.append(oid)
+            issue_types[oid] = issues[canonical]
+        if canonical in raster.skipped:
+            skipped.append(oid)
+        if canonical in raster.accepted:
+            count += 1
+    return count, skipped, conflicts, issue_types
+
+
+def _commit_global_render(req, raster, metadata, group, snapshot_signature, snapshot_group_key):
+    group_indices = tuple(index for index, _ in group)
+    indices = tuple(index for index, page in group if not page.get("skipped"))
+    output_dir = OUTPUT_DIR / req.chapter_id
+    output_dir.mkdir(parents=True, exist_ok=True)
+    generation = uuid.uuid4().hex
+    pairs = [(output_dir / f"page_{index:03d}.rendering.{generation}.tmp",
+              output_dir / f"page_{index:03d}.png") for index in indices]
+    try:
+        # No manifest mutation or publication until every slice was staged.
+        for index, (temp_path, _) in zip(indices, pairs):
+            raster.slice(index).save(temp_path, format="PNG")
+        with get_manifest_lock(req.chapter_id):
+            manifest = load_manifest_raw(req.chapter_id)
+            pages = manifest.get("pages", [])
+            try:
+                if (render_input_signature(manifest, req.page_index) != snapshot_signature
+                        or group_key([(index, pages[index]) for index in group_indices],
+                                     chapter_size_bands(pages)) != snapshot_group_key):
+                    return False, None
+            except (IndexError, OSError, ValueError):
+                return False, None
+            # Apply the renderer's metadata for every slice before computing
+            # any signature. The sibling cannot invalidate an earlier commit.
+            for index in indices:
+                page = pages[index]
+                local_req = req if index == req.page_index else RenderRequest(
+                    chapter_id=req.chapter_id, page_index=index, translations={})
+                styles = _request_style_maps(local_req)
+                styles["global_render"] = True
+                _attach_global_metadata(styles, metadata, index, raster.aliases)
+                for collection, profiles in (styles.get("source_colors") or {}).items():
+                    for record in page.get(collection) or []:
+                        if isinstance(record, dict) and (profile := profiles.get(str(record.get("id")))) is not None:
+                            set_source_color(record, profile)
+                _persist_text_object_state(page, local_req, styles)
+                _, skipped, conflicts, issue_types = _global_page_result(raster, index)
+                for key, value in (("render_skipped_objects", skipped),
+                                   ("render_layout_conflicts", conflicts),
+                                   ("render_layout_issue_types", issue_types)):
+                    if value:
+                        page[key] = value
+                    else:
+                        page.pop(key, None)
+                page["render_global_generation"] = generation
+            bands = chapter_size_bands(pages)
+            signatures = {index: render_input_signature(manifest, index, size_bands=bands) for index in indices}
+
+            def commit_manifest():
+                for index, (_, final_path) in zip(indices, pairs):
+                    page = pages[index]
+                    bump_page_revision(page, "render_revision")
+                    stamp_render_artifact(page, input_signature=signatures[index], output_path=final_path)
+                save_manifest_raw(req.chapter_id, manifest)
+
+            publish_group_then_commit(pairs, commit_manifest)
+            return True, pages[req.page_index]["render_revision"]
+    finally:
+        for temp_path, _ in pairs:
+            cleanup_tmp(temp_path)
+
+
 def _drop_stale_render_output(chapter_id: str, page_index: int, final_path: Path) -> None:
     try:
         with get_manifest_lock(chapter_id):
@@ -336,6 +581,7 @@ def _drop_stale_render_output(chapter_id: str, page_index: int, final_path: Path
             pages = manifest.get("pages", [])
             if 0 <= page_index < len(pages) and pages[page_index].get("rendered"):
                 return
+            final_path.unlink(missing_ok=True)
     except Exception as exc:
         logger.warning(
             "Chapter {} page {} could not verify render state; keeping output {}: {}",
@@ -345,10 +591,6 @@ def _drop_stale_render_output(chapter_id: str, page_index: int, final_path: Path
             exc,
         )
         return
-    try:
-        final_path.unlink(missing_ok=True)
-    except OSError as exc:
-        logger.warning("Could not remove stale output {}: {}", final_path, exc)
 
 
 @router.post(
@@ -388,9 +630,59 @@ def render_page(req: RenderRequest) -> dict:
     styles = _request_style_maps(req)
     layout_conflicts: list[str] = []
     layout_issue_types: dict[str, str] = {}
-    rendered_count, skipped_objects = _render_snapshot(
-        image, req, page, drafts, styles, size_bands=size_bands,
-        layout_conflicts=layout_conflicts, layout_issue_types=layout_issue_types)
+    group = page.get("_global_group")
+    if group:
+        styles["global_render"] = True
+        global_metadata: dict = {}
+        def open_slice(value, raw):
+            root = _app_config.RAW_DIR if raw else _app_config.PROCESSED_DIR
+            path = validate_managed_path(value, root / req.chapter_id)
+            with Image.open(path) as source:
+                return source.convert("RGB")
+        def draw_global(clean, raw, synthetic):
+            global_req = RenderRequest(chapter_id=req.chapter_id,page_index=0,translations={})
+            issues, conflicts, verdicts = {}, [], []
+            global_styles = _request_style_maps(global_req)
+            _, skipped = _render_snapshot(clean,global_req,synthetic,{},global_styles,
+                                           size_bands=size_bands,layout_conflicts=conflicts,
+                                           layout_issue_types=issues,source_override=raw,all_verdicts=verdicts)
+            # Keep the resolved fonts and upgraded source colours so the commit
+            # can persist them for this page, as the per-page render path does.
+            global_metadata["resolved_fonts"] = dict(global_styles.get("resolved_fonts") or {})
+            global_metadata["source_colors"] = {
+                str(collection): dict(profiles)
+                for collection, profiles in (global_styles.get("source_colors") or {}).items()
+                if isinstance(profiles, dict)
+            }
+            accepted = {str(v["id"]) for v in verdicts if not v.get("review")}
+            return issues,skipped,accepted
+        try:
+            raster = render_global_once(group_key(group,size_bands),group,open_slice,draw_global,
+                                        metadata_sink=global_metadata)
+        except (KeyError,TypeError,ValueError,OSError) as exc:
+            raise HTTPException(409,f"Global seam render unavailable: {exc}") from exc
+        rendered_count, skipped_objects, layout_conflicts, layout_issue_types = _global_page_result(raster, req.page_index)
+        try:
+            committed, render_revision = _commit_global_render(
+                req, raster, global_metadata, group, snapshot_signature, page["_global_snapshot_key"])
+        except (OSError, ValueError, RuntimeError) as exc:
+            logger.opt(exception=True).error("Global render group commit failed: {}", exc)
+            raise HTTPException(500, "Cannot save global seam render generation") from exc
+        if not committed:
+            raise HTTPException(409, "Dữ liệu nhóm ảnh đã thay đổi trong lúc kết xuất. Vui lòng kết xuất lại.")
+        result = {
+            "output": f"/api/image/{req.chapter_id}/{req.page_index}/rendered",
+            "committed": True, "render_revision": render_revision,
+            "skipped_objects": skipped_objects, "layout_conflicts": layout_conflicts,
+            "layout_issue_types": layout_issue_types,
+        }
+        if layout_conflicts:
+            result["warning"] = f"Còn {len(layout_conflicts)} vùng chữ cần xem lại bố cục hoặc ảnh gốc."
+        return result
+    else:
+        rendered_count, skipped_objects = _render_snapshot(
+            image, req, page, drafts, styles, size_bands=size_bands,
+            layout_conflicts=layout_conflicts, layout_issue_types=layout_issue_types)
 
     out_dir = OUTPUT_DIR / req.chapter_id
     out_dir.mkdir(parents=True, exist_ok=True)

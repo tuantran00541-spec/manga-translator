@@ -150,9 +150,31 @@ def _rows_from_spans(spans: list[tuple[int, int, list[tuple[int, int]]]],
     return rows
 
 
-def _mask_spans(mask: dict) -> list[tuple[int, int, list[tuple[int, int]]]]:
+def _exact_spans(spans, bbox, *, inset=0):
+    """Compact, bbox-local run-length rows preserving actual contour detail."""
+    x1, y1, x2, y2 = bbox
+    rows = []
+    for top, bottom, intervals in spans:
+        a, b = max(y1, top)-y1, min(y2, bottom)-y1
+        runs = [[max(0, left-x1+inset), min(x2-x1, right-x1-inset)]
+                for left, right in intervals if right-left > 2*inset]
+        if a >= b or not runs:
+            continue
+        if rows and rows[-1][1] == a and rows[-1][2] == runs:
+            rows[-1][1] = b
+        else:
+            rows.append([a, b, runs])
+    return rows
+
+
+def _mask_spans(mask: dict, *, exact_rows: bool = False) -> list[tuple[int, int, list[tuple[int, int]]]]:
     x1, y1, x2, y2 = (int(v) for v in mask["bbox"])
     height = max(1, y2 - y1)
+    exact = mask.get("pixel_spans")
+    if exact_rows and isinstance(exact, list):
+        return [(y1 + max(0, int(a)), y1 + min(height, int(b)),
+                 [(x1 + max(0, int(p)), x1 + min(x2-x1, int(q))) for p, q in intervals])
+                for a, b, intervals in exact if 0 <= int(a) < int(b) <= height]
     spans = []
     for i, intervals in enumerate(mask["rows"]):
         if not intervals:
@@ -371,6 +393,7 @@ def _derive_from_crop(image, box, seed, letters, crop=None, margin_share=None,
         "cx": seed[0],
         "cy": seed[1],
         "rows": rows,
+        "pixel_spans": _exact_spans(spans, (bx1, by1, bx2, by2), inset=MASK_INSET_PX),
         "kind": "bubble",
     }
 
@@ -397,13 +420,8 @@ def mask_row_spans(mask: dict | None, y: int) -> list[list[int]]:
     return [[x1 + int(a), x1 + int(b)] for a, b in rows[index]]
 
 
-def _widest_interval(row: list[list[int]]) -> tuple[int, int] | None:
-    if not row:
-        return None
-    return max(((int(a), int(b)) for a, b in row), key=lambda ab: ab[1] - ab[0])
-
-
 def mask_inscribed_rect(mask: dict | None) -> tuple[int, int, int, int]:
+    """Largest supported rectangle across every interval, not only the widest per band."""
     if not isinstance(mask, dict):
         return (0, 0, 0, 0)
     try:
@@ -411,33 +429,36 @@ def mask_inscribed_rect(mask: dict | None) -> tuple[int, int, int, int]:
         rows = mask["rows"]
     except (KeyError, TypeError, ValueError):
         return (0, 0, 0, 0)
-    if y2 <= y1 or len(rows) != MASK_ROWS:
-        return (x1, y1, x2, y2)
-    widest = [_widest_interval(row) for row in rows]
-    if all(w is None for w in widest):
-        return (x1, y1, x2, y2)
+    if x2 <= x1 or y2 <= y1 or len(rows) != MASK_ROWS:
+        return (x1, y1, x1, y1)
+    height, width = y2 - y1, x2 - x1
+    clean = []
+    for row in rows:
+        intervals = sorted((max(0, int(a)), min(width, int(b))) for a, b in row if int(a) < int(b))
+        merged = []
+        for left, right in intervals:
+            if left >= right:
+                continue
+            if merged and left <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(right, merged[-1][1]))
+            else:
+                merged.append((left, right))
+        clean.append(merged)
     best = None
     for top in range(MASK_ROWS):
-        if widest[top] is None:
-            continue
-        left, right = widest[top]
+        common = clean[top]
         for bottom in range(top, MASK_ROWS):
-            if widest[bottom] is None:
+            if bottom != top:
+                common = [(max(l, a), min(r, b)) for l, r in common for a, b in clean[bottom]
+                          if max(l, a) < min(r, b)]
+            if not common:
                 break
-            left = max(left, widest[bottom][0])
-            right = min(right, widest[bottom][1])
-            if right - left <= 0:
-                break
-            area = (right - left) * (bottom - top + 1)
-            key = (area, bottom - top, right - left)
-            if best is None or key > best[0]:
-                best = (key, (left, top, right, bottom))
-    if best is None:
-        return (x1, y1, x2, y2)
-    _, (left, top, right, bottom) = best
-    height = y2 - y1
-    return (x1 + left, y1 + (top * height) // MASK_ROWS,
-            x1 + right, y1 + ((bottom + 1) * height) // MASK_ROWS)
+            ytop, ybottom = top * height // MASK_ROWS, (bottom + 1) * height // MASK_ROWS
+            for left, right in common:
+                key = ((right-left)*(ybottom-ytop), ybottom-ytop, right-left)
+                if best is None or key > best[0]:
+                    best = (key, (x1+left, y1+ytop, x1+right, y1+ybottom))
+    return best[1] if best is not None else (x1, y1, x1, y1)
 
 
 def find_waist(mask: dict | None, letters=None, box=None) -> dict | None:
@@ -857,7 +878,8 @@ def _mask_from_spans(spans: list[tuple[int, int, list[tuple[int, int]]]],
     except (KeyError, TypeError, ValueError):
         pass
     return {"bbox": [bbox[0], bbox[1], bbox[2], bbox[3]],
-            "cx": cx, "cy": cy, "rows": rows, "kind": "bubble"}
+            "cx": cx, "cy": cy, "rows": rows, "kind": "bubble",
+            "pixel_spans": _exact_spans(spans, bbox)}
 
 
 def shift_bubble_mask(mask: dict | None, dx: int = 0, dy: int = 0) -> dict | None:
@@ -884,7 +906,7 @@ def clip_bubble_mask(mask: dict | None, box: tuple[int, int, int, int]) -> dict 
     if bx2 <= bx1 or by2 <= by1:
         return None
     spans: list[tuple[int, int, list[tuple[int, int]]]] = []
-    for a, b, intervals in _mask_spans(mask):
+    for a, b, intervals in _mask_spans(mask, exact_rows=True):
         top, bottom = max(a, by1), min(b, by2)
         if bottom <= top:
             continue
@@ -928,7 +950,7 @@ def merge_bubble_masks(masks: list[dict | None]) -> dict | None:
         return copy.deepcopy(usable[0])
     spans: list[tuple[int, int, list[tuple[int, int]]]] = []
     for mask in usable:
-        spans.extend(_mask_spans(mask))
+        spans.extend(_mask_spans(mask, exact_rows=True))
     xs = [v for _, _, intervals in spans for p, q in intervals for v in (p, q)]
     ys = [v for a, b, _ in spans for v in (a, b)]
     if not xs or not ys:
@@ -948,4 +970,5 @@ def merge_bubble_masks(masks: list[dict | None]) -> dict | None:
             seeds.append((mx, my))
     cx, cy = seeds[0] if seeds else ((bbox[0] + bbox[2]) // 2, (bbox[1] + bbox[3]) // 2)
     return {"bbox": [bbox[0], bbox[1], bbox[2], bbox[3]],
-            "cx": cx, "cy": cy, "rows": rows, "kind": kind}
+            "cx": cx, "cy": cy, "rows": rows, "kind": kind,
+            "pixel_spans": _exact_spans(spans, bbox)}

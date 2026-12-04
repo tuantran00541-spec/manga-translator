@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+from app.translation.prompts import DISCOVER_TEXT_PROMPT
+from app.translation.request_ledger import RequestLedger, active_ledger
+from app.ai_mode.chapter_flow import ChapterFlowMixin
+from contextvars import copy_context
+
 import asyncio
 import copy
 import functools
@@ -21,7 +26,7 @@ from app.ai_mode.page_scan import scan_slices
 from app.config import OUTPUT_DIR, PROCESSED_DIR, RAW_DIR
 from app.image_io import read_image
 from app.logging_config import logger
-from app.manifest_utils import get_manifest_lock, load_manifest_raw, save_manifest_raw
+from app.manifest_utils import get_manifest_lock, get_page_lock, load_manifest_raw, save_manifest_raw
 from app.parameters import PIPELINE_DEFAULT_WORKERS
 from app.security import validate_managed_path
 __all__ = ["OUTPUT_DIR"]
@@ -39,7 +44,7 @@ STAGES: tuple[tuple[str, str], ...] = (
 )
 SCAN_CONCURRENCY = 1
 SCAN_MIN_INTERVAL_SECONDS = 4.0
-GLOSSARY_TEXT_SLICES = 40
+GLOSSARY_TEXT_SLICES = 12
 CREDIT_MAX_SHARE = 0.25
 CREDIT_MAX_ABSOLUTE = 3
 TEXTLESS_MAX_SHARE = 0.5
@@ -108,6 +113,7 @@ class AIModeSettings:
     translate_provider: str | None = None
     translate_model: str | None = None
     chapter_id: str | None = None
+    execution_mode: str = "legacy"
 
 
 @dataclass
@@ -125,6 +131,7 @@ class AIModeJob:
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     task: asyncio.Task | None = field(default=None, repr=False)
+    request_ledger: RequestLedger = field(default_factory=RequestLedger, repr=False)
 
 
 def _detail(exc: Exception) -> str:
@@ -134,8 +141,10 @@ def _detail(exc: Exception) -> str:
     return str(exc) or type(exc).__name__
 
 
-async def _ai_call(fn, *args):
-    return await asyncio.get_running_loop().run_in_executor(_AI_CALLS, functools.partial(fn, *args))
+async def _ai_call(fn, *args, **kwargs):
+    context = copy_context()
+    return await asyncio.get_running_loop().run_in_executor(
+        _AI_CALLS, context.run, functools.partial(fn, *args, **kwargs))
 
 
 async def _cancel_and_wait(task: asyncio.Task | None) -> None:
@@ -146,16 +155,6 @@ async def _cancel_and_wait(task: asyncio.Task | None) -> None:
         await task
     except (asyncio.CancelledError, Exception):
         pass
-
-
-def _object_has_text_evidence(obj: dict) -> bool:
-    if str(obj.get("ocr_text") or "").strip():
-        return True
-    if str(obj.get("source_read") or "").strip():
-        return True
-    return bool(str(obj.get("typography_role") or "").strip()
-                or str(obj.get("role") or "").strip()
-                or str(obj.get("container") or "").strip())
 
 
 def _append(items: list, value) -> None:
@@ -173,13 +172,14 @@ def pipeline_fix(chapter_id: str, page_index: int, rects: list) -> None:
     pipeline.apply_review_fixes(chapter_id, page_index, repaint=list(rects))
 
 
-class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
+class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
 
     def __init__(self, job: AIModeJob, provider, api_key: str):
         self.job = job
         self.provider = provider
         self.api_key = api_key
         self._cost_lock = threading.Lock()
+        self._reserved_usd = 0.0
         self.settings = job.settings
         self.report = job.report
         self.report.update({
@@ -232,12 +232,77 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
             elif self.job.cost_usd is not None:
                 self.job.cost_usd += float(cost)
 
+    def _reserve_budget(self, cap: float | None) -> float | None:
+        """Atomically reserve budget before a paid request is sent.
+
+        Checking the remaining budget and adding the cost afterwards let two
+        concurrent requests both see the same remainder and spend it twice.
+        A reservation makes the window safe: the amount is deducted from the
+        visible remainder while the request is in flight.
+        """
+        with self._cost_lock:
+            if not self.provider.tracks_cost:
+                return cap
+            if self.job.cost_usd is None:
+                return None
+            ledger = getattr(self.job, "request_ledger", None)
+            remaining = self.settings.budget_usd - max(self.job.cost_usd, ledger.known_cost() if ledger else 0.0) - self._reserved_usd
+            if remaining < 0.001:
+                return None
+            amount = min(float(cap), remaining)
+            self._reserved_usd += amount
+            return amount
+
+    def _settle_reservation(self, reserved: float | None) -> None:
+        if reserved is None:
+            return
+        with self._cost_lock:
+            self._reserved_usd = max(0.0, self._reserved_usd - reserved)
+
+    async def _wait_for_budget(self, cap: float) -> float | None:
+        """A fully reserved budget is not an exhausted budget."""
+        while True:
+            self._check_cancel()
+            amount = self._reserve_budget(cap)
+            if amount is not None:
+                return amount
+            with self._cost_lock:
+                pending = self._reserved_usd > 0 and self.job.cost_usd is not None
+            if not pending:
+                return None
+            await asyncio.sleep(0.05)
+
+    def _settle_paid_request(self, reserved: float, costs: list[float | None]) -> None:
+        """Release the reservation and account for the entire response atomically."""
+        if not self.provider.tracks_cost:
+            return
+        with self._cost_lock:
+            if any(cost is None for cost in costs):
+                self.job.cost_usd = None
+            elif self.job.cost_usd is not None:
+                self.job.cost_usd += sum(float(cost) for cost in costs)
+            self._reserved_usd = max(0.0, self._reserved_usd - reserved)
+
+    def _record_translation_stages(self, run: dict) -> None:
+        from app.ai_mode.vision_json import sum_usage_dicts
+
+        totals = self.report.setdefault("translation_stage_usage", {})
+        costs = self.report.setdefault("translation_stage_cost_usd", {})
+        for stage, values in (run.get("usage_by_stage") or {}).items():
+            sum_usage_dicts(totals.setdefault(stage, {}), values)
+        for stage, value in (run.get("cost_by_stage") or {}).items():
+            previous = costs.get(stage, 0.0)
+            costs[stage] = previous + value if previous is not None and value is not None else None
+
     def _remaining_budget(self) -> float | None:
         if not self.provider.tracks_cost:
             return None
-        if self.job.cost_usd is None:
-            return 0.0
-        return max(0.0, self.settings.budget_usd - self.job.cost_usd)
+        with self._cost_lock:
+            if self.job.cost_usd is None:
+                return 0.0
+            ledger = getattr(self.job, "request_ledger", None)
+            return max(0.0, self.settings.budget_usd -
+                       max(self.job.cost_usd, ledger.known_cost() if ledger else 0.0) - self._reserved_usd)
 
     def _manifest(self) -> dict:
         with get_manifest_lock(self.job.chapter_id):
@@ -266,6 +331,9 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         self._progress(1, 1, f"{len(manifest.get('pages') or [])} lát")
 
     async def scan(self) -> None:
+        if self.chapter_first:
+            self._progress(0, 0, "Đọc toàn bộ chapter trong lượt dịch chính")
+            return
         from app.dependencies import pipeline
         from app.routers.chapters import _set_page_preserve_regions
         from app.schemas import RegionModel
@@ -404,18 +472,21 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
             scan_textless,
             storyless_set, chances, len(active),
         )
-        self.report["judge"] = {**judge_status, "single_judge_skips": _one_based(decision["single_judge_skips"])}
+        self.report["judge"] = {**judge_status, "single_judge_skips": [],
+                                "single_judge_candidates": _one_based(decision["single_judge_skips"])}
         self.report["skip_kept"] = _one_based(decision["skip_kept"])
         self.report["skip_unjudged"] = _one_based(decision["skip_unjudged"])
         self.report["skip_vetoed"] = _one_based(decision["skip_vetoed"])
-        self.report["single_judge_skips"] = _one_based(decision["single_judge_skips"])
+        self.report["single_judge_skips"] = []
+        self.report["single_judge_candidates"] = _one_based(decision["single_judge_skips"])
         self.report["credit_rejected"] = _one_based(decision["credit_rejected"])
-        credits = decision["credits"]
+        # Thumbnail-only predictions cannot irrevocably remove story content.
+        credits = decision["credits"] if storyless is not None else []
         if credits:
             await asyncio.to_thread(pipeline.mark_skipped, chapter_id, credits, True)
         self.report["credit_pages"] = _one_based(credits)
 
-        textless = decision["textless"]
+        textless = decision["textless"] if storyless is not None else []
         self.report["textless_rejected"] = _one_based(decision["textless_rejected"])
         if textless:
             await asyncio.to_thread(pipeline.mark_skipped, chapter_id, textless, True)
@@ -438,33 +509,40 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
 
     async def clean(self) -> None:
         from app.routers.chapters import chapter_processing_jobs
+        from app.page_processing_jobs import ChapterProcessingJobManager
 
         indices = self._active_pages()
-        self._glossary_task = asyncio.create_task(self._read_glossary(indices))
+        if not self.chapter_first:
+            self._glossary_task = asyncio.create_task(self._read_glossary(indices))
         try:
             if not indices:
                 self._progress(0, 0, "Không có lát nào cần tẩy nền")
                 return
-            screen = self._art_screen()
+            screen = None if self.chapter_first else self._art_screen()
             snapshot = chapter_processing_jobs.start(
                 self.job.chapter_id, page_indices=indices, workers=self.settings.workers,
                 **({"screen": screen} if screen is not None else {}),
+                **({"cancel_check": lambda: self.job.cancel_requested}
+                   if isinstance(chapter_processing_jobs, ChapterProcessingJobManager) else {}),
             )
             job_id = snapshot["job_id"]
-            self._start_review(len(indices))
+            if not self.chapter_first:
+                self._start_review(len(indices))
             wanted, fed = set(indices), 0
             while True:
                 snapshot = chapter_processing_jobs.snapshot(job_id)
                 self._progress(snapshot["completed"], snapshot["total"])
                 done = snapshot.get("done_indices") or []
                 for page_index in done[fed:]:
-                    if page_index in wanted:
+                    if page_index in wanted and self._review_queue is not None:
                         self._review_queue.put_nowait(page_index)
                 fed = len(done)
-                self._check_cancel()
-                if snapshot["status"] in {"completed", "failed"}:
+                # Wait for the child worker to quiesce before exposing a terminal
+                # cancelled status; it may have an ONNX/API call already in flight.
+                if snapshot["status"] in {"completed", "failed", "cancelled"}:
                     break
                 await asyncio.sleep(POLL_SECONDS)
+            self._check_cancel()
             if snapshot["status"] == "failed":
                 errors = "; ".join(str(item.get("message")) for item in snapshot.get("errors") or [])
                 raise AIModeFailed(f"Tẩy nền thất bại: {errors or 'lỗi không xác định'}")
@@ -473,7 +551,8 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
             await _cancel_and_wait(self._glossary_task)
             await _cancel_and_wait(self._review_task)
             raise
-        self._review_queue.put_nowait(None)
+        if self._review_queue is not None:
+            self._review_queue.put_nowait(None)
 
     def _art_screen(self):
         from app.ai_mode.decider import screen_for
@@ -492,7 +571,11 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         lock = threading.Lock()
 
         def counted(image, boxes) -> set[int]:
-            art = screen(image, boxes)
+            token = active_ledger.set(self.job.request_ledger)
+            try:
+                art = screen(image, boxes)
+            finally:
+                active_ledger.reset(token)
             with lock:
                 self.report["art_kept"] += len(art)
             return art
@@ -517,16 +600,30 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                                  images)
 
         async def read(batch: list[int]) -> dict:
+            from app.translation.token_budget import ContextOverflow, OutputTruncated
+
+            retry = False
             async with gate:
                 if self.job.cancel_requested:
                     return {}
+                reserved = await self._wait_for_budget(0.10)
+                if reserved is None:
+                    return {}
+                cost = None
                 try:
                     data, cost = await _ai_call(read_batch, batch)
+                    return data
                 except (RuntimeError, ValueError, OSError) as exc:
-                    _append(self.report["translate_errors"], f"Bảng thuật ngữ lát {batch[0] + 1}: {_detail(exc)[:150]}")
-                    return {}
-                self._add_cost(cost)
-                return data
+                    cost = getattr(exc, "cost", None)
+                    retry = isinstance(exc, (OutputTruncated, ContextOverflow)) and len(batch) > 1
+                    if not retry:
+                        _append(self.report["translate_errors"], f"Bảng thuật ngữ lát {batch[0] + 1}: {_detail(exc)[:150]}")
+                finally:
+                    self._settle_paid_request(reserved, [cost])
+            if retry:
+                mid = len(batch) // 2
+                return merge_glossaries([await read(batch[:mid]), await read(batch[mid:])])
+            return {}
 
         known = [index for index in indices if index in self._transcripts]
         unknown = [index for index in indices if index not in self._transcripts]
@@ -558,10 +655,22 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         return tuple(box for box in boxes if top <= (box[1] + box[3]) / 2 < bottom)
 
     def _page_boxes(self, page_index: int, *, for_repaint: bool = False) -> list[tuple[int, int, int, int]]:
-        boxes = self._manifest()["pages"][page_index].get("boxes") or []
+        from app.region_policy import geometry_in_preserve_regions, page_preserve_regions
+        page = self._manifest()["pages"][page_index]
+        boxes = page.get("boxes") or []
+        preserve_check_page = page
+        if for_repaint and self._scan_logos.get(page_index):
+            scan_logos = {tuple(int(v) for v in rect) for rect in self._scan_logos[page_index]}
+            non_logo = [
+                r for r in page_preserve_regions(page)
+                if (int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"])) not in scan_logos
+            ]
+            preserve_check_page = {"preserve_regions": non_logo}
         return [(int(b["x1"]), int(b["y1"]), int(b["x2"]), int(b["y2"])) for b in boxes
                 if isinstance(b, dict) and not b.get("removed")
-                and not (for_repaint and b.get("deferred_reason"))
+                and not (for_repaint and self.chapter_first and not b.get("safe_to_inpaint"))
+                and not (for_repaint and (b.get("deferred_reason") or b.get("safe_to_inpaint") is False
+                     or b.get("overlap_context_only") or geometry_in_preserve_regions(preserve_check_page, b)))
                 and all(k in b for k in ("x1", "y1", "x2", "y2"))]
 
     def _start_review(self, total: int) -> None:
@@ -591,18 +700,36 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         gate = asyncio.Semaphore(REVIEW_CONCURRENCY)
 
         async def check(sheet, placed) -> list:
+            from app.translation.token_budget import ContextOverflow, OutputTruncated
+
+            retry = False
             async with gate:
                 remaining = self._remaining_budget()
                 if self.job.cancel_requested or (remaining is not None and remaining < 0.001):
                     return []
+                reserved = await self._wait_for_budget(0.10)
+                if reserved is None:
+                    return []
+                cost = None
                 try:
                     found, cost = await _ai_call(clean_review.review_sheet, self.provider, self.settings.model,
                                                  self.api_key, sheet, placed)
+                    return found
                 except (RuntimeError, ValueError, OSError) as exc:
-                    _append(self.report["qc_errors"], f"Bảng ảnh đối chiếu: {_detail(exc)[:200]}")
-                    return []
-                self._add_cost(cost)
-                return found
+                    cost = getattr(exc, "cost", None)
+                    retry = isinstance(exc, (OutputTruncated, ContextOverflow)) and len(placed) > 1
+                    if not retry:
+                        _append(self.report["qc_errors"], f"Bảng ảnh đối chiếu: {_detail(exc)[:200]}")
+                finally:
+                    self._settle_paid_request(reserved, [cost])
+            if retry:
+                mid = len(placed) // 2
+                recovered = []
+                for chunk in (placed[:mid], placed[mid:]):
+                    for sub_sheet, sub_crops in await asyncio.to_thread(clean_review.pack, chunk):
+                        recovered.extend(await check(sub_sheet, sub_crops))
+                return recovered
+            return []
 
         flagged = [crop for found in await asyncio.gather(*(check(s, p) for s, p in sheets)) for crop in found]
         self.report["review_sheets"] = len(sheets)
@@ -633,13 +760,53 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         return [rect for rect in rects if still_reads(clean, tuple(int(v) for v in rect))]
 
     async def _verify_repaint(self, page_index: int, rects: list) -> None:
-        left = await asyncio.to_thread(self._still_reading, page_index, rects)
+        from app.inpaint.cleanup_verification import verify_cleanup
+
+        chapter_id = self.job.chapter_id
+        coord_keys = ("x1", "y1", "x2", "y2")
+
+        def inspect(targets):
+            with get_page_lock(chapter_id, page_index):
+                page = self._manifest()["pages"][page_index]
+                revision = int(page.get("clean_revision") or 0)
+                return self._still_reading(page_index, targets), revision
+
+        left, revision = await asyncio.to_thread(inspect, rects)
         if left:
             self.report["repaint_retried"] += len(left)
-            await asyncio.to_thread(pipeline_fix, self.job.chapter_id, page_index, left)
-            left = await asyncio.to_thread(self._still_reading, page_index, left)
-        for rect in left:
-            self._append_page_capped(self.report["residue_left"], {"page": page_index + 1, "rect": [int(v) for v in rect]})
+            await asyncio.to_thread(pipeline_fix, chapter_id, page_index, left)
+            left, revision = await asyncio.to_thread(inspect, rects)
+
+        def persist():
+            with get_page_lock(chapter_id, page_index), get_manifest_lock(chapter_id):
+                manifest = load_manifest_raw(chapter_id)
+                page = manifest["pages"][page_index]
+                if int(page.get("clean_revision") or 0) != revision:
+                    raise RuntimeError("Clean image changed during residue verification")
+                original = read_image(validate_managed_path(page["original"], RAW_DIR / chapter_id))
+                clean = read_image(validate_managed_path(page["clean"], PROCESSED_DIR / chapter_id))
+                checked = {tuple(map(int, rect)) for rect in rects}
+                evidence = dict(page, residue_regions=[])
+                compared = verify_cleanup(evidence, original, clean, page.get("preserve_regions") or [])
+                remaining = {}
+                for rect in left:
+                    remaining[tuple(map(int, rect))] = {
+                        **dict(zip(coord_keys, map(int, rect))), "reason": "post_repaint_residue"}
+                for region in page.get("residue_regions") or []:
+                    coords = tuple(region.get(k) for k in coord_keys)
+                    if (coords not in checked or not evidence["residue_checked"]
+                            or (region.get("reason") == "retained_source_ink" and coords not in compared)):
+                        remaining[coords] = region
+                for region in evidence["residue_regions"]:
+                    remaining[tuple(region[k] for k in coord_keys)] = region
+                page.update(residue_regions=list(remaining.values()), residue_checked=evidence["residue_checked"],
+                            cleanup_verified=evidence["cleanup_verified"] and not remaining,
+                            needs_review=bool(evidence["needs_review"] or remaining))
+                save_manifest_raw(chapter_id, manifest)
+                return [coords for coords in remaining if coords in checked]
+
+        for rect in await asyncio.to_thread(persist):
+            self._append_page_capped(self.report["residue_left"], {"page": page_index + 1, "rect": list(rect)})
 
     def _free_logos_with_text(self, page_index: int, residue) -> None:
         freed = [logo for logo in self._scan_logos[page_index] if _covered(logo, list(residue))]
@@ -657,6 +824,9 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
         self.report["logos_freed"] = self.report.get("logos_freed", 0) + len(freed)
 
     async def review(self) -> None:
+        if self.chapter_first:
+            await self.chapter_local_review()
+            return
         indices = self._active_pages()
         if self._review_task is None:
             self._start_review(len(indices))
@@ -669,6 +839,9 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                        f"{self.report.get('review_sheets', 0)} bảng đối chiếu, đã vá nền {self.report['repainted_regions']} vùng")
 
     async def translate(self) -> None:
+        if self.chapter_first:
+            await self.chapter_translate()
+            return
         from app.ocr.language_detect import site_language_hint
         from app.routers import translation as translation_router
         from app.routers.translation import TranslateVisionPageRequest, translate_page_in_context, translate_pages_batch_in_context
@@ -697,7 +870,15 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                     for idx in sample_indices
                 ]
                 probe = VisionPageTranslator(self.provider, self.settings.model)
-                setting = await asyncio.to_thread(probe.detect_setting, originals, self.api_key)
+                reserved = await self._wait_for_budget(0.10)
+                setting = None
+                if reserved is not None:
+                    costs = []
+                    try:
+                        setting = await asyncio.to_thread(probe.detect_setting, originals, self.api_key,
+                                                          on_cost=costs.append, max_attempts=1)
+                    finally:
+                        self._settle_paid_request(reserved, costs or [None])
                 if setting:
                     with get_manifest_lock(self.job.chapter_id):
                         stored = load_manifest_raw(self.job.chapter_id)
@@ -714,8 +895,23 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
             glossary = {}
         key = series_memory.series_key(self.settings.url)
         series = self._series = series_memory.load(key)
-        glossary = series_memory.settled_glossary(series, glossary or {})
-        memory = self._memory = ChapterMemory(self.settings.story_notes or series["notes"], glossary)
+        if series.get("typography") or any(page.get("typography_prior") for page in manifest.get("pages", [])):
+            with get_manifest_lock(self.job.chapter_id):
+                stored = load_manifest_raw(self.job.chapter_id)
+                for page in stored.get("pages", []):
+                    if series.get("typography"):
+                        page["typography_prior"] = series["typography"]
+                    else:
+                        page.pop("typography_prior", None)
+                save_manifest_raw(self.job.chapter_id, stored)
+        from app.translation.retrieval import protected_glossary_sources
+
+        protected = protected_glossary_sources(glossary or {}, series.get("manual_keys"))
+        # A chapter-wide scan has no per-slice provenance for address changes.
+        # Keep it in the report, but let accepted scene observations update address.
+        glossary = series_memory.settled_glossary(series, {**(glossary or {}), "address": []})
+        memory = self._memory = ChapterMemory(self.settings.story_notes or series["notes"], glossary,
+                                             protected_sources=protected)
         for character in series["characters"]:
             memory.characters[character["name"]] = character["note"]
         self.report["series"] = {"key": key, **{k: len(series[k]) for k in ("names", "terms", "address", "characters", "chapters")}}
@@ -729,37 +925,41 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
             async with gate:
                 if self.job.cancel_requested or out_of_budget:
                     return
-                remaining = self._remaining_budget()
-                if remaining is not None and remaining < 0.001:
+                reservation = await self._wait_for_budget(0.25)
+                if reservation is None:
                     out_of_budget = True
                     return
+                run = None
+                failed_cost = None
                 try:
                     data = await translate_page_in_context(TranslateVisionPageRequest(
                         chapter_id=self.job.chapter_id, page_index=page_index,
                         source_lang=source_lang, target_lang=self.settings.target_lang,
-                        budget_usd=0.25 if remaining is None else max(0.001, min(0.25, remaining)),
+                        budget_usd=max(0.001, reservation),
                         provider=self.provider.id, model=self.settings.model,
                         translate_provider=self.settings.translate_provider,
                         translate_model=self.settings.translate_model,
                     ), memory=memory, slice_total=slice_total, skip_seam_mirrors=True)
                     run = data.get("translation_run") or {}
                 except HTTPException as exc:
+                    failed_cost = getattr(exc, "cost", None)
                     _append(self.report["translate_errors"], f"Lát {page_index + 1}: {_detail(exc)[:200]}")
-                    run = None
+                finally:
+                    self._settle_paid_request(reservation, [run.get("estimated_cost_usd")] if run is not None else [failed_cost])
                 if run is not None:
+                    self._record_translation_stages(run)
                     await self._keep_art(page_index, run)
                     self.report["translated"] += int(run.get("translated") or 0)
                     self.report["unreadable"] += max(
                         0, int(run.get("unreadable") or 0) - len(run.get("blank_ids") or []))
                     self.report["review_flags"] += int(run.get("review") or 0)
-                    self._add_cost(run.get("estimated_cost_usd") if self.provider.tracks_cost else None)
                     if run.get("render_error"):
                         _append(self.report["render_errors"], f"Lát {page_index + 1}: {run['render_error']}")
                 if run is not None and run.get("unboxed"):
                     await self._add_unboxed(page_index, run["unboxed"], source_lang)
-                if run is None or run.get("remaining") or run.get("missing_ids") or run.get("story_blank_ids") or run.get("stale"):
+                if run is None or run.get("remaining") or run.get("missing_ids") or run.get("story_blank_ids") or run.get("language_issue_ids") or run.get("stale"):
                     only = None if run is None or run.get("remaining") or run.get("stale") else (
-                        set(run.get("missing_ids") or []) | set(run.get("story_blank_ids") or []))
+                        set(run.get("missing_ids") or []) | set(run.get("story_blank_ids") or []) | set(run.get("language_issue_ids") or []))
                     await self._retry_untranslated(page_index, source_lang, only)
                 finished += 1
                 self._progress(finished, len(indices))
@@ -780,6 +980,36 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
             return len([b for b in (p.get("boxes") or []) if isinstance(b, dict) and not b.get("removed") and not b.get("deferred_reason")])
 
         non_empty = [idx for idx in indices if (_page_box_count(idx) is None or (_page_box_count(idx) or 0) > 0)]
+        # Empty detection output is not negative proof. Ask Vision to discover
+        # story text on the raw slice without relying on detector box IDs.
+        from app.ai_mode.vision_json import request_vision_json
+        from app.translation.vision import _safe_unboxed_box
+        for pidx in (idx for idx in indices if idx not in non_empty):
+            self._check_cancel()
+            if not pages_now[pidx].get("clean"):
+                continue
+            reserved = await self._wait_for_budget(0.10)
+            if reserved is None:
+                out_of_budget = True
+                break
+            cost = None
+            boxes = []
+            try:
+                raw = await asyncio.to_thread(read_image, validate_managed_path(
+                    pages_now[pidx]["original"], RAW_DIR / self.job.chapter_id))
+                result = await _ai_call(request_vision_json, self.provider, self.settings.model, self.api_key,
+                    DISCOVER_TEXT_PROMPT,
+                    [("RAW", raw)], max_tokens=2048, stage="translate")
+                cost = result.estimated_cost_usd
+                boxes = [box for entry in result.data.get("unboxed") or []
+                         if (box := _safe_unboxed_box(entry, raw.shape[1], raw.shape[0])) is not None]
+            except (RuntimeError, ValueError, OSError) as exc:
+                cost = getattr(exc, "cost", None)
+                _append(self.report["translate_errors"], f"Lát {pidx + 1}: tìm chữ sót: {_detail(exc)[:150]}")
+            finally:
+                self._settle_paid_request(reserved, [cost])
+            if boxes:
+                await self._add_unboxed(pidx, boxes, source_lang)
         finished = len(indices) - len(non_empty)
         self._progress(finished, len(indices))
 
@@ -813,44 +1043,55 @@ class AIModeRunner(AIModeSeamsMixin, AIModeRenderingMixin):
                 async with gate:
                     if self.job.cancel_requested or out_of_budget:
                         return
-                    remaining = self._remaining_budget()
-                    if remaining is not None and remaining < 0.001:
+                    # The batch router enforces a single shared request budget.
+                    reservation = await self._wait_for_budget(0.25)
+                    if reservation is None:
                         out_of_budget = True
                         return
-                    reqs = [
-                        TranslateVisionPageRequest(
-                            chapter_id=self.job.chapter_id, page_index=pidx,
-                            source_lang=source_lang, target_lang=self.settings.target_lang,
-                            budget_usd=0.25 if remaining is None else max(0.001, min(0.25, remaining)),
-                            provider=self.provider.id, model=self.settings.model,
-                            translate_provider=self.settings.translate_provider,
-                            translate_model=self.settings.translate_model,
-                        )
-                        for pidx in batch
-                    ]
+                    results_map = {}
+                    failed_cost = None
                     try:
-                        results_map = await translate_pages_batch_in_context(
-                            reqs, memory=memory, slice_total=slice_total, skip_seam_mirrors=True,
-                        )
-                    except HTTPException as exc:
-                        for pidx in batch:
-                            _append(self.report["translate_errors"], f"Lát {pidx + 1}: {_detail(exc)[:200]}")
-                        results_map = {}
+                        reqs = [
+                            TranslateVisionPageRequest(
+                                chapter_id=self.job.chapter_id, page_index=pidx,
+                                source_lang=source_lang, target_lang=self.settings.target_lang,
+                                budget_usd=max(0.001, min(0.25, reservation)),
+                                provider=self.provider.id, model=self.settings.model,
+                                translate_provider=self.settings.translate_provider,
+                                translate_model=self.settings.translate_model,
+                            )
+                            for pidx in batch
+                        ]
+                        try:
+                            results_map = await translate_pages_batch_in_context(
+                                reqs, memory=memory, slice_total=slice_total, skip_seam_mirrors=True,
+                            )
+                        except HTTPException as exc:
+                            failed_cost = getattr(exc, "cost", None)
+                            for pidx in batch:
+                                _append(self.report["translate_errors"], f"Lát {pidx + 1}: {_detail(exc)[:200]}")
+                            results_map = {}
+                    finally:
+                        costs = [(data.get("translation_run") or {}).get("estimated_cost_usd")
+                                 for data in results_map.values() if data.get("translation_run") is not None]
+                        self._settle_paid_request(reservation, costs or [failed_cost])
                     for pidx in batch:
                         data = results_map.get(pidx) or {}
                         run = data.get("translation_run")
                         if run is not None:
+                            self._record_translation_stages(run)
                             await self._keep_art(pidx, run)
                             self.report["translated"] += int(run.get("translated") or 0)
                             self.report["unreadable"] += max(
                                 0, int(run.get("unreadable") or 0) - len(run.get("blank_ids") or []))
                             self.report["review_flags"] += int(run.get("review") or 0)
-                            self._add_cost(run.get("estimated_cost_usd") if self.provider.tracks_cost else None)
                             if run.get("render_error"):
                                 _append(self.report["render_errors"], f"Lát {pidx + 1}: {run['render_error']}")
-                        if run is None or run.get("remaining") or run.get("missing_ids") or run.get("story_blank_ids") or run.get("stale"):
+                        if run is not None and run.get("unboxed"):
+                            await self._add_unboxed(pidx, run["unboxed"], source_lang)
+                        if run is None or run.get("remaining") or run.get("missing_ids") or run.get("story_blank_ids") or run.get("language_issue_ids") or run.get("stale"):
                             only = None if run is None or run.get("remaining") or run.get("stale") else (
-                                set(run.get("missing_ids") or []) | set(run.get("story_blank_ids") or []))
+                                set(run.get("missing_ids") or []) | set(run.get("story_blank_ids") or []) | set(run.get("language_issue_ids") or []))
                             await self._retry_untranslated(pidx, source_lang, only)
                         finished += 1
                         self._progress(finished, len(indices))
@@ -884,6 +1125,18 @@ class AIModeJobManager:
                       for key, label in STAGES}
         if not provider.tracks_cost:
             job.cost_usd = None
+        if getattr(settings, "execution_mode", "legacy") in ("chapter", "contact_sheet"):
+            job.request_ledger.seal_until_plan()
+            is_sheet = getattr(settings, "execution_mode", "legacy") == "contact_sheet"
+            labels = {
+                "scan": "Chuẩn bị chapter",
+                "clean": "Detector và tẩy nền",
+                "review": "QC nền cục bộ",
+                "translate": "Dịch Contact Sheet song song & đồng bộ thuật ngữ" if is_sheet else "Dịch chapter và phục hồi có giới hạn",
+                "polish": "Đồng bộ thuật ngữ cấp chapter" if is_sheet else "Không hiệu đính dư thừa",
+            }
+            for key, label in labels.items():
+                job.stages[key]["label"] = label
         self._jobs[job.job_id] = job
         runner = self._runner_factory(job, provider, api_key)
         job.task = asyncio.get_running_loop().create_task(self._run(job, runner, on_finish))
@@ -891,6 +1144,7 @@ class AIModeJobManager:
 
     async def _run(self, job: AIModeJob, runner, on_finish=None) -> None:
         job.status = "running"
+        ledger_token = active_ledger.set(job.request_ledger)
         try:
             for key, _label in STAGES:
                 if job.cancel_requested:
@@ -905,7 +1159,13 @@ class AIModeJobManager:
                 job.stages[key]["status"] = "done"
             report = runner.__dict__.get("report") or {}
             job.status = ("completed_with_blockers"
-                          if report.get("editorial_blockers") or report.get("translate_out_of_budget")
+                          if (report.get("editorial_blockers") or report.get("render_layout_blockers")
+                              or report.get("translate_out_of_budget")
+                              or report.get("chapter_billing_blocker")
+                              or report.get("chapter_budget_exceeded")
+                              or report.get("chapter_unchecked_slices")
+                              or report.get("chapter_recovery_pending")
+                              or report.get("chapter_local_qc_pending"))
                           else "completed")
         except (AIModeCancelled, asyncio.CancelledError) as exc:
             job.cancel_requested = True
@@ -921,7 +1181,15 @@ class AIModeJobManager:
             if job.stage:
                 job.stages[job.stage]["status"] = "failed"
         finally:
+            if getattr(job.settings, "execution_mode", "legacy") in ("chapter", "contact_sheet"):
+                job.request_ledger.close_chapter()
+            active_ledger.reset(ledger_token)
             job.updated_at = time.time()
+            if getattr(job.settings, "execution_mode", "legacy") in ("chapter", "contact_sheet"):
+                ledger = job.request_ledger.snapshot()
+                job.cost_usd = ledger["total_cost_usd"] if ledger["requests"] else 0.0
+            elif job.cost_usd is not None:
+                job.cost_usd = max(job.cost_usd, job.request_ledger.known_cost())
             if on_finish is not None:
                 try:
                     await asyncio.to_thread(on_finish, job)
@@ -936,6 +1204,20 @@ class AIModeJobManager:
 
     def snapshot(self, job_id: str) -> dict:
         job = self._get(job_id)
+        ledger = job.request_ledger.snapshot()
+        cost = job.cost_usd
+        if getattr(job.settings, "execution_mode", "legacy") in ("chapter", "contact_sheet"):
+            cost = ledger["total_cost_usd"] if ledger["requests"] else 0.0
+        report = copy.deepcopy(job.report)
+        progress = report.get("chapter_progress")
+        if isinstance(progress, dict) and progress.get("phase") != "done":
+            # Include time spent inside an ongoing request or local operation,
+            # even while the last completed unit counter stays unchanged.
+            phase = progress["phase"]
+            timings = progress.setdefault("elapsed_by_phase_s", {})
+            if job.stage == "translate":
+                until = time.time() if job.status == "running" else job.updated_at
+                timings[phase] = round(timings.get(phase, 0.0) + max(0.0, until - progress["sampled_at"]), 3)
         return {
             "job_id": job.job_id,
             "status": job.status,
@@ -946,11 +1228,13 @@ class AIModeJobManager:
             "provider": job.settings.provider,
             "model": job.settings.model,
             "target_lang": job.settings.target_lang,
-            "cost_usd": None if job.cost_usd is None else round(job.cost_usd, 6),
+            "cost_usd": None if cost is None else round(cost, 6),
             "budget_usd": job.settings.budget_usd,
+            "request_ledger": ledger,
+            "execution_mode": getattr(job.settings, "execution_mode", "legacy"),
             "cancel_requested": job.cancel_requested,
             "error": job.error,
-            "report": copy.deepcopy(job.report),
+            "report": report,
             "created_at": job.created_at,
             "updated_at": job.updated_at,
         }

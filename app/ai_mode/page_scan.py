@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.translation.prompts import SCAN_PROMPT
+
 import math
 from dataclasses import dataclass
 
@@ -7,7 +9,7 @@ import cv2
 import numpy as np
 
 from app.ai_mode.vision_json import request_vision_json
-from app.box_format import BOX_KEYS, BOX_RULE, scaled_box
+from app.box_format import BOX_KEYS, scaled_box
 
 CREDIT_MIN_CONFIDENCE = 0.75
 TEXTLESS_MIN_CONFIDENCE = 0.85
@@ -60,27 +62,6 @@ SCAN_SCHEMA = {
     },
     "required": ["slices"],
 }
-
-SCAN_PROMPT = (
-    "IMAGES: each image is one slice of a manga, manhwa or webtoon chapter, labelled SLICE <number>.\n"
-    "QUESTION: for each slice, is it a credit slice, does it have no lettering at all, where are logos drawn "
-    "as artwork, and what does its lettering say?\n"
-    "- is_credit: true only when the whole slice was added by the uploader or scanlation group (credits, staff "
-    "list, recruitment, Discord or Patreon ads, 'read at <site>' banners, end notices). A story slice with a small "
-    "watermark is not one, nor is a blank slice, nor is a title page carrying the series title — staff credits "
-    "printed by the publisher on such a page are not uploader credits.\n"
-    "- no_text: true only when the slice has no lettering at all, not even a sound effect.\n"
-    "- logos: boxes round the series title logo or a publisher or studio logo drawn as artwork; they are kept. "
-    "Never box bubbles, captions, sound effects, plain text, watermarks, group logos or site names.\n"
-    "- lines: every bubble, caption and sign in reading order, sound effects left out. \"who\" is how the speaker "
-    "looks (\"old bearded man\", \"young woman in armour\") or narration or sign; \"text\" is exactly what is "
-    "written.\n"
-    + BOX_RULE.replace("the image", "that slice's image")
-    + "Confidences are 0-1.\nANSWER with JSON only: "
-    '{"slices":[{"slice":<number>,"is_credit":false,"credit_confidence":0.0,"no_text":false,"no_text_confidence":0.0,'
-    '"logos":[{"x1":0,"y1":0,"x2":0,"y2":0,"confidence":0.0}],"lines":[{"who":"","text":""}],"reason":"short"}]}'
-)
-
 
 @dataclass(frozen=True)
 class SliceScan:
@@ -187,11 +168,12 @@ def scan_slices(
 ) -> tuple[list[SliceScan], float | None, list[dict]]:
     if not slices:
         return [], 0.0, []
+    slices = sorted(slices, key=lambda entry: entry[0])
     sizes = {index: (image.shape[1], image.shape[0]) for index, image in slices}
     images = [(f"SLICE {index}", _thumbnail(image)) for index, image in slices]
     result = request_vision_json(
         provider, model, api_key, SCAN_PROMPT, images,
-        schema=SCAN_SCHEMA, max_tokens=1000000, stage="scan",
+        schema=SCAN_SCHEMA, max_tokens=8192, stage="scan",
     )
     errors: list[dict] = []
     return parse_scan(result.data, sizes, errors=errors), result.estimated_cost_usd, errors

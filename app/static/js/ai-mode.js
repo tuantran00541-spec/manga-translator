@@ -615,6 +615,13 @@
       const pages = [...new Set((r.blocker_samples || []).map((b) => b.page))].slice(0, 8);
       lines.push(`${r.editorial_blockers} vị trí cần kiểm tra thủ công${pages.length ? ` (ví dụ lát ${pages.join(", ")})` : ""}`);
     }
+    if (r.chapter_billing_blocker === "missing_attempt_cost_bound") {
+      lines.push("Chưa cấu hình mức phí tối đa đã xác minh cho model trả phí.");
+    } else if (r.chapter_billing_blocker === "attempt_cost_bound_exceeded" || r.chapter_budget_exceeded) {
+      lines.push("Phí nhà cung cấp báo về vượt mức đã cấu hình. Đã dừng gửi yêu cầu trả phí.");
+    } else if (r.chapter_billing_blocker === "unknown_charge") {
+      lines.push("Đã dừng gửi yêu cầu trả phí vì còn phí chưa xác định.");
+    }
     const errors = [
       ["quét trang giới thiệu/biểu trưng", r.scan_errors], ["đối chiếu ảnh gốc và nền sạch", r.qc_errors],
       ["dịch thuật", r.translate_errors], ["kết xuất", r.render_errors], ["hiệu đính câu", polish.errors],
@@ -639,9 +646,12 @@
       const label = document.createElement("strong");
       label.textContent = stage.label;
       const state = document.createElement("span");
-      const count = stage.status === "running" && stage.total ? ` ${stage.done}/${stage.total}` : "";
+      const phase = stage.key === "translate" ? job.report?.chapter_progress : null;
+      const count = stage.status === "running" && stage.total && !phase ? ` ${stage.done}/${stage.total}` : "";
       const elapsed = stage.status === "done" && stage.elapsed_s != null ? ` · ${formatSeconds(stage.elapsed_s)}` : "";
-      state.textContent = (STATUS_TEXT[stage.status] || stage.status) + count + (stage.detail ? ` · ${stage.detail}` : "") + elapsed;
+      const phaseSeconds = phase?.elapsed_by_phase_s?.[phase.phase];
+      const liveElapsed = stage.status === "running" && phaseSeconds != null ? ` · ${formatSeconds(phaseSeconds)}` : "";
+      state.textContent = (STATUS_TEXT[stage.status] || stage.status) + count + (stage.detail ? ` · ${stage.detail}` : "") + elapsed + liveElapsed;
       item.append(label, state);
       return item;
     }));
@@ -658,12 +668,31 @@
     renderStageList(job);
 
     const running = job.status === "pending" || job.status === "running";
-    const cost = job.cost_usd == null ? "" : ` · chi phí ~$${Number(job.cost_usd).toFixed(4)}`;
+    const ledger = job.request_ledger;
+    const known = ledger?.known_cost_usd;
+    const reserved = (ledger?.reserved_unknown_usd || 0) + (ledger?.reserved_estimated_usd || 0);
+    const limit = ledger?.limits?.total;
+    const requests = job.execution_mode === "chapter" && limit != null
+      ? ` · request ${ledger.admitted_requests}/${limit} (xong ${ledger.requests})` : "";
+    const cost = job.cost_usd != null ? ` · chi phí ~${Number(job.cost_usd).toFixed(4)}`
+      : known != null && ledger?.requests ? ` · đã xác định ~${Number(known).toFixed(4)}; tổng phí chưa rõ` : "";
+    const budget = reserved ? ` · dự phòng ~${Number(reserved).toFixed(4)}` : "";
+    const pending = job.execution_mode === "chapter" && ledger?.unknown_cost_requests ? ` · ${ledger.unknown_cost_requests} request chưa rõ phí` : "";
+    const liveUsage = Object.values(ledger?.stages || {}).reduce((a, stage) => {
+      const v = stage.usage || {};
+      a.input += v.prompt_tokens ?? v.input_tokens ?? 0;
+      a.output += v.completion_tokens ?? v.output_tokens ?? 0;
+      a.reasoning += v.completion_tokens_details?.reasoning_tokens ?? v.output_tokens_details?.reasoning_tokens ?? v.reasoning_tokens ?? 0;
+      return a;
+    }, {input: 0, output: 0, reasoning: 0});
+    const tokens = liveUsage.input || liveUsage.output ? ` · token in/out ${liveUsage.input}/${liveUsage.output} · reasoning ${liveUsage.reasoning}` : "";
+    const accounting = cost + requests + budget + pending + tokens;
     const summary = $("ai-mode-summary");
-    if (running) summary.textContent = (job.cancel_requested ? "Đang hủy sau bước hiện tại…" : "AI đang xử lý, bạn có thể giữ trang này mở hoặc quay lại sau.") + cost;
-    else if (job.status === "completed") summary.textContent = "Hoàn tất! Chương đã được chèn chữ và sẵn sàng để kiểm tra, chỉnh sửa và xuất bản." + cost;
-    else if (job.status === "cancelled") summary.textContent = "Đã hủy. Kết quả đã thực hiện vẫn được lưu trong chương." + cost;
-    else summary.textContent = `Dừng do lỗi: ${job.error || "không xác định"}` + cost;
+    if (running) summary.textContent = (job.cancel_requested ? "Đang hủy sau bước hiện tại…" : "AI đang xử lý, bạn có thể giữ trang này mở hoặc quay lại sau.") + accounting;
+    else if (job.status === "completed") summary.textContent = "Hoàn tất! Chương đã được chèn chữ và sẵn sàng để kiểm tra, chỉnh sửa và xuất bản." + accounting;
+    else if (job.status === "completed_with_blockers") summary.textContent = "Đã xử lý chương, còn vùng cần kiểm tra." + accounting;
+    else if (job.status === "cancelled") summary.textContent = "Đã hủy. Kết quả đã thực hiện vẫn được lưu trong chương." + accounting;
+    else summary.textContent = `Dừng do lỗi: ${job.error || "không xác định"}` + accounting;
 
     const open = $("ai-mode-open");
     open.hidden = running || !job.chapter_id;

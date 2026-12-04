@@ -107,8 +107,11 @@ def test_packed_rotated_aux_catches_vertical_sign_even_when_upright_text_exists(
     cv2.putText(sign, "SIGN", (40, 90), cv2.FONT_HERSHEY_DUPLEX, 2.2, (10, 10, 10), 6)
     img[700:1060, 620:740] = cv2.rotate(sign, cv2.ROTATE_90_COUNTERCLOCKWISE)
 
-    # Primary returns only the upright box
-    primary = _MockFixedSession([1, 3, 1280, 1280], lambda _c, _b: [(60, 130, 320, 230, 0.90)])
+    # Primary returns only the upright box (on native tile call 2; call 1 is the scaled overview)
+    primary = _MockFixedSession(
+        [1, 3, 1280, 1280],
+        lambda c, _b: [(60, 130, 320, 230, 0.90)] if c == 2 else [],
+    )
     # Aux returns the rotated sign on the packed rotated canvas
     rot_scale = min(1.0, 1280 / 1200, ((1280 - kd.COLUMN_GAP) // 2) / 800)
     ox = (1280 - int(round(1200 * rot_scale))) // 2
@@ -321,6 +324,134 @@ def test_reach_cut_letters_expands_by_large_text_size(monkeypatch):
     box, seed, _ = ctd_mask._reach_cut_letters(image, first, (48, 48))
     assert box[1] <= 80, f"expected reach expansion up to y<=80, got {box}"
     assert seed[max(0, 80 - box[1]):max(1, 260 - box[1]), :].any()
+
+
+def test_letter_preserving_clamp_keeps_connected_glyphs_while_clamping_bloat():
+    # Box extends far outside core (100..200, 100..200):
+    # - Connected glyph starts inside core at x=180 and crosses core right edge out to x=214.
+    # - Disconnected background bloat sits way out at x=250..275.
+    mask = np.zeros((200, 200), np.uint8)
+    letters = np.zeros((200, 200), bool)
+    # Local coords: box=(80, 80, 280, 280), core=(100, 100, 200, 200) -> core local=(20..120, 20..120)
+    letters[50:90, 100:134] = True  # crosses right core edge x=120 by 14px (world x=214)
+    mask[46:94, 96:138] = 255
+    mask[50:90, 170:195] = 255  # disconnected runaway bloat 50px outside core
+
+    box = kd._text_box(80, 80, 280, 280, 0.85, mask, "kiuyha", letters, core=(100, 100, 200, 200))
+    clamped = kd._clamp_to_core(box, (100, 100, 200, 200))
+    # Connected glyph out to world x=214 (+halo) MUST NOT be guillotined at core x=200
+    assert clamped.x2 >= 214
+    # Disconnected bloat at world x=250..275 MUST still be clamped out
+    assert clamped.x2 <= 226
+
+
+def test_anti_junk_rejects_door_studs_sparse_art_and_speckles_but_keeps_ellipses_and_tilted_cards():
+    from app.detector.boxes import BubbleBox
+
+    # 1. Row of 6 uniform circular door studs on textured brown wood -> REJECTED
+    wood = np.full((120, 320, 3), (45, 70, 110), np.uint8)
+    wood[::3, :] = (35, 55, 90)
+    stud_l = np.zeros((40, 240), bool)
+    for cx in range(20, 220, 36):
+        cv2.circle(stud_l.view(np.uint8), (cx, 20), 9, 1, -1)
+    stud_box = BubbleBox(40, 40, 280, 80, 0.35, stud_l.astype(np.uint8) * 255, letters=stud_l, mask_source="text_segmenter")
+    assert not kd._passes_anti_junk(stud_box, image=wood)
+
+    # 2. Small 6-dot speech ellipsis "......" on flat bright white paper -> KEPT
+    paper = np.full((120, 320, 3), 255, np.uint8)
+    ell_l = np.zeros((30, 140), bool)
+    for cx in range(15, 130, 20):
+        cv2.circle(ell_l.view(np.uint8), (cx, 15), 5, 1, -1)
+    ell_box = BubbleBox(40, 40, 180, 70, 0.26, ell_l.astype(np.uint8) * 255, letters=ell_l, mask_source="text_segmenter")
+    assert kd._passes_anti_junk(ell_box, image=paper)
+
+    # 3. Sparse artwork patch (fill=0.04, lpx=400) -> REJECTED
+    sparse_l = np.zeros((100, 100), bool)
+    sparse_l[10:30, 10:30] = True
+    sparse_box = BubbleBox(0, 0, 100, 100, 0.45, sparse_l.astype(np.uint8) * 255, letters=sparse_l, mask_source="text_segmenter")
+    assert not kd._passes_anti_junk(sparse_box, image=wood)
+
+    # 4. Steeply tilted dense text strip (low AABB fill, high minAreaRect fill) -> KEPT
+    tilt_l = np.zeros((220, 220), bool)
+    cv2.line(tilt_l.view(np.uint8), (30, 20), (190, 200), 1, 24)
+    tilt_box = BubbleBox(0, 0, 220, 220, 0.50, tilt_l.astype(np.uint8) * 255, letters=tilt_l, mask_source="text_segmenter")
+    assert kd._passes_anti_junk(tilt_box, image=wood)
+
+    # 5. Tiny 1-CC speckle -> REJECTED
+    dot_l = np.zeros((30, 36), bool)
+    dot_l[8:20, 10:22] = True
+    dot_box = BubbleBox(10, 10, 46, 40, 0.50, dot_l.astype(np.uint8) * 255, letters=dot_l, mask_source="text_segmenter")
+    assert not kd._passes_anti_junk(dot_box, image=paper)
+
+
+def test_jigsaw_16spike_separates_perpendicular_sfx_and_computes_contact_pivoted_obb():
+    from app.detector.boxes import BubbleBox
+
+    img = np.full((360, 420, 3), 240, np.uint8)
+    # 1. Vertical SFX right beside horizontal text -> MUST NOT merge (angle diff ~90 deg > 35 deg)
+    v_l = np.zeros((160, 40), bool)
+    v_l[10:150, 8:32] = True
+    h_l = np.zeros((40, 180), bool)
+    h_l[8:32, 10:170] = True
+    b_vert = BubbleBox(40, 40, 80, 200, 0.85, v_l.astype(np.uint8) * 255, letters=v_l, mask_source="text_segmenter")
+    b_horiz = BubbleBox(82, 100, 262, 140, 0.85, h_l.astype(np.uint8) * 255, letters=h_l, mask_source="text_segmenter")
+    sep = kd._join_grown([b_vert, b_horiz], image=img)
+    assert len(sep) == 2
+
+    # 2. Two collinear tilted 60-deg segments touching along reading axis -> merge + tilted OBB!
+    t1 = np.zeros((140, 100), bool)
+    cv2.line(t1.view(np.uint8), (20, 15), (75, 125), 1, 18)
+    t2 = np.zeros((140, 100), bool)
+    cv2.line(t2.view(np.uint8), (20, 15), (75, 125), 1, 18)
+    bt1 = BubbleBox(60, 40, 160, 180, 0.85, t1.astype(np.uint8) * 255, letters=t1, mask_source="text_segmenter")
+    bt2 = BubbleBox(118, 156, 218, 296, 0.85, t2.astype(np.uint8) * 255, letters=t2, mask_source="text_segmenter")
+    merged = kd._join_grown([bt1, bt2], image=img)
+    assert len(merged) == 1
+    assert merged[0].obb is not None and len(merged[0].obb) == 4
+    assert abs(merged[0].angle_deg) >= 40.0
+
+
+def test_ui_braille_canvas_blindfolds_neutral_bg_to_black_and_embosses_saturated_ui():
+    # 1. Plain B&W page -> early exit None (zero overhead on normal manga!)
+    bw = np.full((400, 400, 3), 245, np.uint8)
+    cv2.putText(bw, "NORMAL", (80, 200), cv2.FONT_HERSHEY_DUPLEX, 1.5, (15, 15, 15), 4)
+    assert kd._build_ui_braille_canvas(bw) is None
+
+    # 2. Saturated cyan UI card on warm neutral/wooden background -> neutral area is exact (0,0,0),
+    # while white text inside the cyan card becomes dark ink on bright white!
+    page = np.full((600, 600, 3), (120, 140, 155), np.uint8)  # low-chroma neutral/wood bg
+    cv2.rectangle(page, (100, 150), (500, 400), (235, 175, 20), -1)  # bright cyan hologram card
+    cv2.putText(page, "SYSTEM", (170, 290), cv2.FONT_HERSHEY_DUPLEX, 2.0, (252, 252, 252), 5)
+
+    built = kd._build_ui_braille_canvas(page)
+    assert built is not None
+    canvas, ui_mask = built
+    # Neutral region far outside cyan card MUST be blindfolded to exact pure black (0, 0, 0)
+    assert int(canvas[10:60, 10:60].max()) == 0
+    assert not bool(ui_mask[10:60, 10:60].any())
+    # Inside cyan card: card bg becomes bright (>200) and white text becomes dark ink (<40)
+    inside = canvas[180:360, 140:460, 0]
+    assert float(np.percentile(inside, 90)) >= 200.0
+    assert float(np.percentile(inside, 2)) <= 40.0
+
+
+def test_opponent_letter_mask_recovers_white_text_on_cyan_hologram(monkeypatch):
+    # InkModel(dark_below=100) only sees dark strokes -> completely blind to white-on-cyan RGB!
+    monkeypatch.setattr(ctd_mask, "_session", InkModel(dark_below=100))
+    page = np.full((400, 500, 3), (235, 175, 20), np.uint8)
+    cv2.putText(page, "ALERT", (110, 220), cv2.FONT_HERSHEY_DUPLEX, 2.2, (252, 252, 252), 6)
+    core = (90, 140, 400, 250)
+
+    _, _, orig_letters = ctd_mask.letter_mask(page, core, with_letters=True)
+    assert int(np.count_nonzero(orig_letters)) == 0
+
+    opp = kd._opponent_letter_mask(page, core)
+    assert opp is not None
+    _, opp_mask, opp_letters = opp
+    assert int(np.count_nonzero(opp_letters)) >= 500
+    assert int(np.count_nonzero(opp_mask)) >= 500
+
+
 
 
 

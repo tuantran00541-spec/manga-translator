@@ -92,6 +92,8 @@ class BubbleBox:
     bubble_mask: dict | None = field(default=None, compare=False)
     core: tuple[int, int, int, int] | None = None
     panel_fill: np.ndarray | None = field(default=None, compare=False, repr=False)
+    obb: list[tuple[int, int]] | None = field(default=None, compare=False, repr=False)
+    angle_deg: float = field(default=0.0, compare=False, repr=False)
 
     @property
     def verified_mask(self) -> bool:
@@ -117,6 +119,10 @@ def box_iou(a: BubbleBox, b: BubbleBox) -> float:
 
 
 def _merge_mask_evidence(boxes: list[BubbleBox]) -> BubbleBox:
+    # Never transfer destructive permission from one detection to another.
+    authorized = [box for box in boxes if box.safe_to_inpaint and box.verified_mask]
+    if authorized:
+        boxes = authorized
     paper_boxes = [box for box in boxes if box.mask_source == PAPER_INK_MASK and box.verified_mask]
     if paper_boxes:
         boxes = paper_boxes
@@ -205,8 +211,9 @@ def _nms_group(members: list[BubbleBox], iou_threshold: float) -> list[BubbleBox
 
 
 def apply_final_nms(boxes: list[BubbleBox], iou_threshold: float = DETECTOR_FINAL_NMS_IOU) -> list[BubbleBox]:
-    groups: dict[tuple[str, str], list[BubbleBox]] = {}
+    groups: dict[tuple, list[BubbleBox]] = {}
     for b in boxes:
-        groups.setdefault((b.source_model, b.semantic_type), []).append(b)
+        groups.setdefault((b.source_model, b.semantic_type, bool(b.safe_to_inpaint),
+                           b.mask_source == PAPER_INK_MASK), []).append(b)
     result = [kept for members in groups.values() for kept in _nms_group(members, iou_threshold)]
     return sorted(result, key=lambda b: b.confidence, reverse=True)

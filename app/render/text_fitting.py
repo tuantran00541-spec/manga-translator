@@ -5,6 +5,7 @@ import hashlib
 import math
 import re
 import threading
+import unicodedata
 from collections import OrderedDict
 from collections.abc import Sequence
 from functools import lru_cache
@@ -601,10 +602,34 @@ def _actual_block_height(draw, lines: Sequence[str], font, line_height: int, str
     return max(nominal_h, ink_h)
 
 
+def _preserves_wrapped_text(text: str, lines: list[str], *, split_tokens: bool = True) -> bool:
+    if "".join("".join(line.split()) for line in lines) != "".join(text.split()):
+        return False
+    words = text.split()
+    if [word for line in lines for word in line.split()] == words:
+        return True
+    # CJK has no mandatory spaces. For Latin words allow emergency wrapping,
+    # but do not turn one indivisible word into dozens of fragments.
+    boundaries = set()
+    offset = 0
+    for line in lines[:-1]:
+        offset += len("".join(line.split()))
+        boundaries.add(offset)
+    start = 0
+    for word in words:
+        end = start + len(word)
+        if not re.search(r"[\u2e80-\u9fff\uac00-\ud7af]", word):
+            breaks = sum(start < point < end for point in boundaries)
+            if breaks > (3 if split_tokens else 0):
+                return False
+        start = end
+    return True
+
+
 def _fits(
     draw, text: str, box_w: int, box_h: int, font_path_str: str, size: int, stroke_w: int,
     curved: bool = False, bands=None, anchor_y: int | None = None,
-    keep_compounds: bool = False, bold_extra: int = 0,
+    keep_compounds: bool = False, bold_extra: int = 0, split_tokens: bool = True,
 ) -> tuple[bool, list[str]]:
     if box_w <= 0 or box_h <= 0 or not str(text or "").strip():
         return False, []
@@ -620,7 +645,7 @@ def _fits(
         return False, lines
     total_h = _actual_block_height(draw, lines, font, line_height, stroke_w=stroke_w, bold_extra=bold_extra)
     widths = [_measured_width(draw, line, font, stroke_w=stroke_w, bold_extra=bold_extra) for line in lines]
-    whole = [word for line in lines for word in line.split()] == text.split()
+    whole = _preserves_wrapped_text(text, lines, split_tokens=split_tokens)
     fits = whole and total_h <= box_h and max(widths) <= box_w
     if fits:
         if bands is not None:
@@ -656,7 +681,7 @@ def _fits(
             fits = len(limits) == len(lines) and all(
                 w <= limit for w, limit in zip(widths, limits)
             )
-    return fits, lines
+    return fits and _preserves_wrapped_text(text, lines, split_tokens=split_tokens), lines
 
 
 def _scan_sizes(hi: int, lo: int, limit: int = 200):
@@ -687,6 +712,7 @@ def _fit_text(
     anchor_y: int | None = None,
     keep_compounds: bool = False,
     bold_extra: int = 0,
+    _split_tokens: bool = False,
 ) -> tuple[int, list[str], bool]:
     minimum_size = max(MIN_FONT_SIZE, int(minimum_size))
     hi_max = max(minimum_size, min(SOURCE_MATCH_MAX_FONT_SIZE, int(maximum_size)))
@@ -698,7 +724,7 @@ def _fit_text(
     while lo <= hi:
         mid = (lo + hi) // 2
         ok, lines = _fits(draw, text, box_w, box_h, font_path_str, mid, stroke_w,
-                          keep_compounds=keep_compounds, bold_extra=bold_extra)
+                          keep_compounds=keep_compounds, bold_extra=bold_extra, split_tokens=_split_tokens)
         if ok:
             best_size = mid
             best_lines = lines
@@ -712,7 +738,7 @@ def _fit_text(
     misses = 0
     for size in range(best_size + 1, hi_max + 1):
         ok, lines = _fits(draw, text, box_w, box_h, font_path_str, size, stroke_w,
-                          keep_compounds=keep_compounds, bold_extra=bold_extra)
+                          keep_compounds=keep_compounds, bold_extra=bold_extra, split_tokens=_split_tokens)
         if ok:
             best_size = size
             best_lines = lines
@@ -728,10 +754,15 @@ def _fit_text(
             ok, lines = _fits(
                 draw, text, box_w, box_h, font_path_str, size, stroke_w,
                 curved=curved, bands=bands, anchor_y=anchor_y, keep_compounds=keep_compounds,
-                bold_extra=bold_extra,
+                bold_extra=bold_extra, split_tokens=_split_tokens,
             )
             if ok:
                 return size, lines, True
+        if not _split_tokens:
+            return _fit_text(draw, text, box_w, box_h, font_path_str, stroke_w=stroke_w,
+                             minimum_size=minimum_size, maximum_size=minimum_size,
+                             curved=curved, bands=bands, anchor_y=anchor_y,
+                             keep_compounds=keep_compounds, bold_extra=bold_extra, _split_tokens=True)
         min_font = get_font_object(font_path_str, minimum_size)
         return minimum_size, _wrap_text(
             draw, text, min_font, box_w, keep_compounds=keep_compounds,
@@ -744,6 +775,11 @@ def _fit_text(
             draw, text, min_font, box_w, keep_compounds=keep_compounds,
             stroke_w=stroke_w, bold_extra=bold_extra,
         )
+    if not found_fit and not _split_tokens:
+        return _fit_text(draw, text, box_w, box_h, font_path_str, stroke_w=stroke_w,
+                         minimum_size=minimum_size, maximum_size=minimum_size,
+                         curved=curved, bands=bands, anchor_y=anchor_y,
+                         keep_compounds=keep_compounds, bold_extra=bold_extra, _split_tokens=True)
     return best_size, best_lines, found_fit
 
 
@@ -854,7 +890,14 @@ def _wrap_text(
                 if current:
                     all_wrapped.append(current)
                     current = ""
+                clusters: list[str] = []
                 for char in word:
+                    # Keep combining accents, variation selectors and ZWJ sequences together.
+                    if clusters and (unicodedata.category(char).startswith("M") or char == "\u200d" or clusters[-1].endswith("\u200d")):
+                        clusters[-1] += char
+                    else:
+                        clusters.append(char)
+                for char in clusters:
                     candidate = f"{current}{char}"
                     if _measured_width(draw, candidate, font, stroke_w=stroke_w, bold_extra=bold_extra) <= box_w or not current:
                         current = candidate

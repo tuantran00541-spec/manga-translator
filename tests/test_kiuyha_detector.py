@@ -711,11 +711,11 @@ def test_a_small_box_with_no_letter_mask_is_kept_for_review(monkeypatch):
                         lambda _image: [(100, 100, 220, 180, 0.9), (100, 300, 700, 600, 0.9)])
     monkeypatch.setattr(detector, "_rescue_boxes", lambda _image, kept: [])
     boxes = detector.text_boxes(image)
-    assert [(b.x1, b.y1, b.x2, b.y2) for b in boxes] == [(100, 100, 220, 180)]
-    (box,) = boxes
-    assert box.needs_review and not box.ocr_eligible and not box.safe_to_inpaint
-    assert box.deferred_reason == "missing_glyph_mask"
-    assert box.mask is None
+    assert {(b.x1, b.y1, b.x2, b.y2) for b in boxes} == {(100, 100, 220, 180), (100, 300, 700, 600)}
+    for box in boxes:
+        assert box.needs_review and box.ocr_eligible and not box.safe_to_inpaint
+        assert box.deferred_reason in {"missing_glyph_mask", "insufficient_glyph_components"}
+        assert box.mask is None
 
 
 def test_a_detection_without_a_glyph_mask_keeps_textured_art_for_review(monkeypatch):

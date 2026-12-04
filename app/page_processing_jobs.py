@@ -15,7 +15,7 @@ from app.logging_config import logger
 MAX_RETAINED_PROCESS_JOBS = 32
 MAX_PROCESS_JOB_ERRORS = 10
 _ACTIVE_STATUSES = {"pending", "running"}
-_TERMINAL_STATUSES = {"completed", "failed"}
+_TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
 
 
 @dataclass
@@ -30,6 +30,7 @@ class ChapterProcessingJob:
     current_batch: list[int] = field(default_factory=list)
     errors: list[dict] = field(default_factory=list)
     screen: Callable | None = field(default=None, repr=False)
+    cancel_check: Callable[[], bool] | None = field(default=None, repr=False)
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
 
@@ -59,6 +60,7 @@ class ChapterProcessingJobManager:
         page_indices: list[int],
         workers: int,
         screen: Callable | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> dict:
         planned = list(dict.fromkeys(int(index) for index in page_indices))
         if not planned:
@@ -78,7 +80,7 @@ class ChapterProcessingJobManager:
                 chapter_id=chapter_id,
                 page_indices=planned,
                 workers=max(1, min(8, int(workers))),
-                screen=screen,
+                screen=screen, cancel_check=cancel_check,
             )
             self._jobs[job.job_id] = job
             self._latest_by_chapter[chapter_id] = job.job_id
@@ -145,15 +147,19 @@ class ChapterProcessingJobManager:
                 job.workers,
                 on_page_done,
                 **({"screen": job.screen} if job.screen is not None else {}),
+                **({"cancel_check": job.cancel_check} if job.cancel_check is not None else {}),
             )
             with self._lock:
                 job.completed = min(len(completed_indices), total)
                 job.current_batch = []
                 job.updated_at = time.time()
 
-            if self._on_completed is not None:
-                self._on_completed(job.chapter_id)
-            self._complete_job(job)
+            if job.cancel_check is not None and job.cancel_check():
+                self._complete_job(job, status="cancelled")
+            else:
+                if self._on_completed is not None:
+                    self._on_completed(job.chapter_id)
+                self._complete_job(job)
         except Exception as exc:
             logger.opt(exception=True).error(
                 "Chapter {} background processing job {} failed: {}",
@@ -173,9 +179,9 @@ class ChapterProcessingJobManager:
             job.status = "running"
             job.updated_at = time.time()
 
-    def _complete_job(self, job: ChapterProcessingJob) -> None:
+    def _complete_job(self, job: ChapterProcessingJob, *, status: str = "completed") -> None:
         with self._lock:
-            job.status = "completed"
+            job.status = status
             job.current_batch = []
             job.updated_at = time.time()
             if self._active_by_chapter.get(job.chapter_id) == job.job_id:

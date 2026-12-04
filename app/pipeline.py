@@ -1,5 +1,4 @@
 import copy
-import os
 import shutil
 import threading
 import time
@@ -11,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import numpy as np
 from fastapi import HTTPException
 from app.downloader.registry import download_chapter as fetch_chapter_images
-from app.downloader.slicer import slice_image
+from app.downloader.slicer import slice_image, slice_webtoon_sequence
 from app.detector.boxes import BubbleBox, apply_final_nms
 from app.detector.bubble_mask import shift_bubble_mask
 from app.detector.kiuyha_detector import KiuyhaTextDetector
@@ -26,7 +25,6 @@ from app.mask_store import decode_mask_value
 from app.parameters import (
     DETECTOR_FINAL_NMS_IOU,
     PIPELINE_DEFAULT_WORKERS,
-    PIPELINE_SLICE_WORKER_LIMIT,
     SLICE_OVERLAP_CONTEXT,
 )
 from app.manifest_utils import (
@@ -240,32 +238,28 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         sliced_dir.mkdir(parents=True, exist_ok=True)
         processed_dir.mkdir(parents=True, exist_ok=True)
 
-        slice_results: dict[int, list] = {}
-        if raw_paths:
-            max_workers = max(
-                1,
-                min(
-                    max(int(workers or PIPELINE_DEFAULT_WORKERS), os.cpu_count() or 1),
-                    PIPELINE_SLICE_WORKER_LIMIT,
-                    len(raw_paths),
-                ),
-            )
+        text_detector = None
+        if KIUYHA_TEXT_MODEL.is_file():
+            try:
+                text_detector = self.detector
+            except (OSError, RuntimeError, ValueError) as exc:
+                logger.warning("Kiuyha slicer guard unavailable: {}", exc)
 
-            def _slice_one(item):
-                idx, raw_path = item
-                return idx, slice_image(raw_path, sliced_dir, f"{idx:03d}", return_metadata=True)
-
-            with ThreadPoolExecutor(max_workers=max_workers) as pool:
-                futures = {
-                    pool.submit(_slice_one, (i, p)): i for i, p in enumerate(raw_paths)
-                }
-                for future in as_completed(futures):
-                    idx, slice_paths = future.result()
-                    slice_results[idx] = slice_paths
+        if len(raw_paths) == 1:
+            sequenced = [
+                (0, slice_image(raw_paths[0], sliced_dir, "000", return_metadata=True, text_detector=text_detector))
+            ]
+        elif raw_paths:
+            sequenced = slice_webtoon_sequence(raw_paths, sliced_dir, text_detector=text_detector)
+        else:
+            sequenced = []
 
         pages = []
-        for source_index in range(len(raw_paths)):
-            for slice_index, slice_item in enumerate(slice_results[source_index]):
+        slice_counters: dict[int, int] = {}
+        for source_index, slice_items in sequenced:
+            for slice_item in slice_items:
+                slice_index = slice_counters.get(source_index, 0)
+                slice_counters[source_index] = slice_index + 1
                 if isinstance(slice_item, dict):
                     slice_path = Path(slice_item["path"])
                     stitch_core = {
@@ -371,6 +365,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
             mask=clipped_mask,
             letters=clipped_letters,
             core=clipped_core,
+            bubble_mask=shift_bubble_mask(box.bubble_mask, 0, int(seam_source_y1) - int(page_source_y1)),
         )
 
     @staticmethod
@@ -632,6 +627,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         workers: int = PIPELINE_DEFAULT_WORKERS,
         progress_callback: Callable[[int], None] | None = None,
         screen=None,
+        cancel_check=None,
     ) -> dict:
         run_started_at = time.perf_counter()
         processed_dir = PROCESSED_DIR / chapter_id
@@ -696,6 +692,8 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         pending_ai_pages: list[tuple[int, dict, dict | None]] = []
 
         def _process_one(item) -> tuple[int, dict, dict | None]:
+            if cancel_check is not None and cancel_check():
+                return item[0], {}, item[-1]
             (
                 idx,
                 img_path,
@@ -735,6 +733,9 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 deferred_for_ai = False
                 try:
                     page_idx, page_data, snapshot = future.result()
+                    if cancel_check is not None and cancel_check():
+                        self._discard_page_temporaries(page_data)
+                        continue
                     if chapter_hybrid_batch and page_data.get("_deferred_ai"):
                         pending_ai_pages.append((page_idx, page_data, snapshot))
                         deferred_for_ai = True
@@ -760,6 +761,10 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                     if progress_callback is not None and not deferred_for_ai:
                         progress_callback(idx)
 
+        if cancel_check is not None and cancel_check():
+            for _, data, _ in pending_ai_pages:
+                self._discard_page_temporaries(data)
+            return load_manifest_raw(chapter_id)
         if pending_ai_pages:
             self._finalize_chapter_ai_batch(
                 chapter_id,
@@ -770,7 +775,10 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 discarded_stale_indices,
                 errors,
                 progress_callback,
+                **({"cancel_check": cancel_check} if cancel_check is not None else {}),
             )
+        if cancel_check is not None and cancel_check():
+            return load_manifest_raw(chapter_id)
 
         failed_indices = [item[0] for item in errors]
         discarded_stale_indices = sorted(set(discarded_stale_indices))
@@ -881,6 +889,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         discarded_stale_indices: list[int],
         errors: list[tuple[int, Exception]],
         progress_callback: Callable[[int], None] | None,
+        cancel_check=None,
     ) -> None:
         from app.inpaint.api_inpaint import composite_api_region, inpaint_regions_via_api
 
@@ -901,7 +910,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         max_calls = max(1, int(api_cfg.get("max_api_calls_per_chapter", 3)))
 
         api_outputs: list[np.ndarray | None] | None = None
-        if global_entries:
+        if global_entries and not (cancel_check is not None and cancel_check()):
             try:
                 regions_payload = [
                     {"crop": e["item"]["crop"], "mask": e["item"]["local_mask"]}
@@ -929,6 +938,9 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
             resolved_by_key[(entry["slot_idx"], entry["item_idx"])] = ai_crop
 
         for slot_idx, (page_idx, page_data, snapshot) in enumerate(pending_ai_pages):
+            if cancel_check is not None and cancel_check():
+                self._discard_page_temporaries(page_data)
+                continue
             deferred_items = page_data.pop("_deferred_ai", None) or []
             img_path_str = page_data.pop("_img_path", None)
             preserve_regions = page_data.pop("_preserve_regions", None) or []
@@ -943,6 +955,8 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 for item_idx, item in enumerate(deferred_items):
                     ai_crop = resolved_by_key.get((slot_idx, item_idx))
                     if ai_crop is not None:
+                        x1,y1,x2,y2 = item["crop_box"]
+                        previous = clean_image[y1:y2,x1:x2].copy()
                         clean_image = composite_api_region(
                             clean_image,
                             ai_crop,
@@ -950,8 +964,10 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                             item["crop_box"],
                             feather=False,
                         )
-                        api_applied += 1
-                    elif not item.get("already_local"):
+                        if not np.array_equal(clean_image[y1:y2,x1:x2], previous):
+                            api_applied += 1
+                            continue
+                    if not item.get("already_local"):
                         clean_image = self.inpainter._smart_paint_region(
                             clean_image,
                             item["local_mask"],
@@ -969,6 +985,8 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 auto_metrics = page_data.setdefault("processing_metrics", {}).setdefault("auto_inpaint", {})
                 auto_metrics["api_inpaint_regions"] = int(auto_metrics.get("api_inpaint_regions", 0)) + api_applied
 
+                if cancel_check is not None and cancel_check():
+                    continue
                 if self._commit_processed_page(
                     chapter_id,
                     processed_dir,

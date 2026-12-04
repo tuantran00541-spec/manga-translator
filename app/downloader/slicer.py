@@ -34,8 +34,313 @@ def _horizontal_kernel_width(width: int) -> int:
     return max(1, min(max_odd, max(3, (width // 12) | 1)))
 
 
+def _detect_text_forbidden_rows(
+    image: np.ndarray | None,
+    y_lo: int,
+    y_hi: int,
+    text_detector,
+    *,
+    pad_y: int = 24,
+    context_y: int = 320,
+) -> np.ndarray | None:
+    """Ask Kiuyha detector for text boxes in [y_lo, y_hi] and mark their y-spans forbidden to cut."""
+    if image is None or text_detector is None or image.ndim < 2:
+        return None
+    h = image.shape[0]
+    band_y1 = max(0, int(y_lo) - context_y)
+    band_y2 = min(h, int(y_hi) + context_y)
+    if band_y2 - band_y1 < 16:
+        return None
+    band = image[band_y1:band_y2]
+    try:
+        detect_fn = getattr(text_detector, "raw_boxes", None) or text_detector.detect_slice
+        boxes = detect_fn(band)
+    except Exception as exc:
+        logger.debug("Slicer text guard skipped: {}", exc)
+        return None
+    if not boxes:
+        return None
+    forbidden = np.zeros(h, dtype=bool)
+    for box in boxes:
+        if len(box) < 4:
+            continue
+        by1 = max(0, band_y1 + int(box[1]) - pad_y)
+        by2 = min(h, band_y1 + int(box[3]) + pad_y)
+        if by2 > by1:
+            forbidden[by1:by2] = True
+    return forbidden
+
+
+def _is_webtoon_strip(h: int, w: int) -> bool:
+    return w > 0 and (h >= SLICE_MAX_HEIGHT or (h / float(w)) >= 2.2)
+
+
+def _slice_array(
+    image: np.ndarray,
+    out_dir: Path,
+    prefix: str,
+    *,
+    text_detector=None,
+    start_index: int = 0,
+    hold_tail: bool = False,
+    global_y_offset: int = 0,
+    leading_context: int = 0,
+    leading_unsafe: bool = False,
+) -> tuple[list[dict], np.ndarray | None, int, int, bool]:
+    """Slice an in-memory BGR image into clean slices while preserving global stitched coordinates.
+
+    `image` may start with `leading_context` overlap rows immediately preceding `global_y_offset`.
+    Returns `(emitted_meta, tail_buffer, next_global_y, next_leading_context, next_leading_unsafe)`.
+    """
+    h_buf, w = image.shape[:2]
+    leading_context = max(0, min(int(leading_context), max(0, h_buf - 1)))
+    core_h = h_buf - leading_context
+    core_image = image[leading_context:, :] if leading_context > 0 else image
+    ext = ".png"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    if core_h <= SLICE_MAX_HEIGHT:
+        if hold_tail:
+            return [], image, global_y_offset, leading_context, leading_unsafe
+        unsafe_before = bool(leading_unsafe and global_y_offset > 0)
+        comb_core_start = leading_context
+        comb_core_end = h_buf
+        comb_src_start = max(0, comb_core_start - SLICE_OVERLAP_CONTEXT) if unsafe_before else comb_core_start
+        comb_src_end = comb_core_end
+        segment = image[comb_src_start:comb_src_end, :]
+        out_path = out_dir / f"{prefix}_{start_index:02d}{ext}"
+        write_image(out_path, segment)
+        global_core_y1 = global_y_offset
+        global_core_y2 = global_y_offset + core_h
+        global_src_y1 = global_core_y1 - (comb_core_start - comb_src_start)
+        global_src_y2 = global_core_y2
+        return [
+            {
+                "path": out_path,
+                "width": w,
+                "height": comb_src_end - comb_src_start,
+                "source_y1": global_src_y1,
+                "source_y2": global_src_y2,
+                "core_y1": comb_core_start - comb_src_start,
+                "core_y2": comb_core_end - comb_src_start,
+                "core_source_y1": global_core_y1,
+                "core_source_y2": global_core_y2,
+                "unsafe_before": unsafe_before,
+                "unsafe_after": False,
+                "source_height": global_core_y2,
+            }
+        ], None, global_core_y2, 0, False
+
+    gray = cv2.cvtColor(core_image, cv2.COLOR_BGR2GRAY)
+    occupied = _get_content_row_mask(gray, core_h, w, color=core_image)
+    cut_rows = _find_cut_rows(
+        gray, core_h, w, unsafe_rows=occupied, color=core_image, text_detector=text_detector
+    )
+    safe_cuts = set(map(int, _safe_cut_rows(occupied)))
+    del gray, occupied
+
+    if hold_tail and cut_rows:
+        # Emit all slices before the final cut; carry the final segment (plus overlap context if
+        # the carry cut was unsafe) forward so consecutive webtoon strips stitch with exact global coords.
+        last_cut = int(cut_rows[-1])
+        next_leading_unsafe = last_cut not in safe_cuts
+        comb_last = leading_context + last_cut
+        next_leading_context = min(comb_last, SLICE_OVERLAP_CONTEXT) if next_leading_unsafe else 0
+        tail = image[comb_last - next_leading_context:, :].copy()
+        emit_boundaries = [0] + cut_rows
+        next_global_y = global_y_offset + last_cut
+    elif hold_tail:
+        return [], image, global_y_offset, leading_context, leading_unsafe
+    else:
+        tail = None
+        emit_boundaries = [0] + cut_rows + [core_h]
+        next_global_y = global_y_offset + core_h
+        next_leading_context = 0
+        next_leading_unsafe = False
+
+    meta = []
+    provisional_height = global_y_offset + core_h
+    for i in range(len(emit_boundaries) - 1):
+        c_start, c_end = int(emit_boundaries[i]), int(emit_boundaries[i + 1])
+        if c_end <= c_start:
+            continue
+        global_core_y1 = global_y_offset + c_start
+        global_core_y2 = global_y_offset + c_end
+        unsafe_before = (
+            bool(leading_unsafe and global_core_y1 > 0)
+            if c_start == 0
+            else (c_start not in safe_cuts)
+        )
+        unsafe_after = c_end < core_h and c_end not in safe_cuts
+        comb_core_y1 = leading_context + c_start
+        comb_core_y2 = leading_context + c_end
+        comb_src_y1 = max(0, comb_core_y1 - SLICE_OVERLAP_CONTEXT) if unsafe_before else comb_core_y1
+        comb_src_y2 = min(h_buf, comb_core_y2 + SLICE_OVERLAP_CONTEXT) if unsafe_after else comb_core_y2
+        global_src_y1 = global_core_y1 - (comb_core_y1 - comb_src_y1)
+        global_src_y2 = global_core_y2 + (comb_src_y2 - comb_core_y2)
+        segment = image[comb_src_y1:comb_src_y2, :]
+        out_path = out_dir / f"{prefix}_{start_index + len(meta):02d}{ext}"
+        write_image(out_path, segment)
+        meta.append(
+            {
+                "path": out_path,
+                "width": w,
+                "height": comb_src_y2 - comb_src_y1,
+                "source_y1": global_src_y1,
+                "source_y2": global_src_y2,
+                "core_y1": comb_core_y1 - comb_src_y1,
+                "core_y2": comb_core_y2 - comb_src_y1,
+                "core_source_y1": global_core_y1,
+                "core_source_y2": global_core_y2,
+                "unsafe_before": unsafe_before,
+                "unsafe_after": unsafe_after,
+                "source_height": provisional_height,
+            }
+        )
+    return meta, tail, next_global_y, next_leading_context, next_leading_unsafe
+
+
+def slice_webtoon_sequence(
+    raw_paths: list[Path],
+    out_dir: Path,
+    *,
+    text_detector=None,
+) -> list[tuple[int, list[dict]]]:
+    """Slice a chapter's raw images while streaming-stitching consecutive same-width webtoon strips.
+
+    Eliminates mid-bubble chops caused by webtoon hosts hard-splitting at WebP's 16,000px ceiling
+    (e.g. 900x16000 + 900x695) and preserves canonical contiguous global coordinates and a single
+    shared `source_height` per stitched `source_page` group so `global_seam.build_global_inputs`
+    renders seamlessly across every cut.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    grouped: list[tuple[int, list[dict]]] = []
+    carry: np.ndarray | None = None
+    carry_source_index: int = 0
+    carry_emitted: list[dict] = []
+    carry_global_y: int = 0
+    carry_leading_context: int = 0
+    carry_leading_unsafe: bool = False
+    carry_total_height: int = 0
+    carry_is_webtoon: bool = False
+
+    def _flush_carry() -> None:
+        nonlocal carry, carry_emitted, carry_global_y
+        nonlocal carry_leading_context, carry_leading_unsafe, carry_total_height, carry_is_webtoon
+        final_height = carry_total_height
+        if carry is not None:
+            emitted, _, next_y, _, _ = _slice_array(
+                carry,
+                out_dir,
+                f"{carry_source_index:03d}",
+                text_detector=text_detector,
+                start_index=len(carry_emitted),
+                hold_tail=False,
+                global_y_offset=carry_global_y,
+                leading_context=carry_leading_context,
+                leading_unsafe=carry_leading_unsafe,
+            )
+            carry_emitted.extend(emitted)
+            final_height = next_y
+        if carry_emitted:
+            for item in carry_emitted:
+                item["source_height"] = final_height
+            grouped.append((carry_source_index, carry_emitted))
+        carry = None
+        carry_emitted = []
+        carry_global_y = 0
+        carry_leading_context = 0
+        carry_leading_unsafe = False
+        carry_total_height = 0
+        carry_is_webtoon = False
+
+    for idx, raw_path in enumerate(raw_paths):
+        try:
+            img = read_image(raw_path)
+        except (OSError, ValueError):
+            logger.warning("Skipping undecodable image {}", raw_path)
+            continue
+        h, w = img.shape[:2]
+        img_is_webtoon = _is_webtoon_strip(h, w)
+
+        if carry is not None:
+            same_width = carry.shape[1] == w
+            # Stitch consecutive same-width strips whenever either side is a vertical webtoon
+            # (catches 900x16000 followed by 900x695 host leftovers!).
+            if same_width and (carry_is_webtoon or img_is_webtoon):
+                combined = np.vstack([carry, img])
+                carry_total_height += h
+                del carry, img
+                (
+                    emitted,
+                    tail,
+                    carry_global_y,
+                    carry_leading_context,
+                    carry_leading_unsafe,
+                ) = _slice_array(
+                    combined,
+                    out_dir,
+                    f"{carry_source_index:03d}",
+                    text_detector=text_detector,
+                    start_index=len(carry_emitted),
+                    hold_tail=True,
+                    global_y_offset=carry_global_y,
+                    leading_context=carry_leading_context,
+                    leading_unsafe=carry_leading_unsafe,
+                )
+                carry_emitted.extend(emitted)
+                carry = tail
+                carry_is_webtoon = True
+                continue
+            _flush_carry()
+
+        if img_is_webtoon:
+            carry_source_index = idx
+            carry_emitted = []
+            carry_total_height = h
+            (
+                emitted,
+                tail,
+                carry_global_y,
+                carry_leading_context,
+                carry_leading_unsafe,
+            ) = _slice_array(
+                img,
+                out_dir,
+                f"{idx:03d}",
+                text_detector=text_detector,
+                start_index=0,
+                hold_tail=True,
+                global_y_offset=0,
+                leading_context=0,
+                leading_unsafe=False,
+            )
+            carry_emitted.extend(emitted)
+            carry = tail
+            carry_is_webtoon = True
+        else:
+            emitted, _, _, _, _ = _slice_array(
+                img,
+                out_dir,
+                f"{idx:03d}",
+                text_detector=text_detector,
+                start_index=0,
+                hold_tail=False,
+            )
+            if emitted:
+                grouped.append((idx, emitted))
+
+    _flush_carry()
+    return grouped
+
+
 def slice_image(
-    image_path: Path, out_dir: Path, prefix: str, *, return_metadata: bool = False
+    image_path: Path,
+    out_dir: Path,
+    prefix: str,
+    *,
+    return_metadata: bool = False,
+    text_detector=None,
 ):
     try:
         image = read_image(image_path)
@@ -43,74 +348,22 @@ def slice_image(
         logger.warning("Skipping undecodable image {}", image_path)
         return []
 
-    h, w = image.shape[:2]
-    ext = ".png"
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    if h <= SLICE_MAX_HEIGHT:
-        out_path = out_dir / f"{prefix}_00{ext}"
-        write_image(out_path, image)
-        if not return_metadata:
-            return [out_path]
-        return [
-            {
-                "path": out_path,
-                "width": w,
-                "height": h,
-                "source_y1": 0,
-                "source_y2": h,
-                "core_y1": 0,
-                "core_y2": h,
-                "core_source_y1": 0,
-                "core_source_y2": h,
-                "unsafe_before": False,
-                "unsafe_after": False,
-                "source_height": h,
-            }
-        ]
-
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    occupied = _get_content_row_mask(gray, h, w, color=image)
-    cut_rows = _find_cut_rows(gray, h, w, unsafe_rows=occupied)
-    safe_cuts = set(map(int, _safe_cut_rows(occupied)))
-    del gray, occupied
-
-    boundaries = [0] + cut_rows + [h]
-    paths = []
-    meta = []
-    for i in range(len(boundaries) - 1):
-        core_start, core_end = int(boundaries[i]), int(boundaries[i + 1])
-        if core_end <= core_start:
-            continue
-        unsafe_before = core_start > 0 and core_start not in safe_cuts
-        unsafe_after = core_end < h and core_end not in safe_cuts
-        source_start = max(0, core_start - SLICE_OVERLAP_CONTEXT) if unsafe_before else core_start
-        source_end = min(h, core_end + SLICE_OVERLAP_CONTEXT) if unsafe_after else core_end
-        segment = image[source_start:source_end, :]
-        out_path = out_dir / f"{prefix}_{i:02d}{ext}"
-        write_image(out_path, segment)
-        paths.append(out_path)
-        meta.append(
-            {
-                "path": out_path,
-                "width": w,
-                "height": source_end - source_start,
-                "source_y1": source_start,
-                "source_y2": source_end,
-                "core_y1": core_start - source_start,
-                "core_y2": core_end - source_start,
-                "core_source_y1": core_start,
-                "core_source_y2": core_end,
-                "unsafe_before": unsafe_before,
-                "unsafe_after": unsafe_after,
-                "source_height": h,
-            }
-        )
-    return meta if return_metadata else paths
+    meta, _, _, _, _ = _slice_array(
+        image, out_dir, prefix, text_detector=text_detector, start_index=0, hold_tail=False
+    )
+    if return_metadata:
+        return meta
+    return [item["path"] for item in meta]
 
 
 def _find_cut_rows(
-    gray: np.ndarray, h: int, w: int, *, unsafe_rows: np.ndarray | None = None
+    gray: np.ndarray,
+    h: int,
+    w: int,
+    *,
+    unsafe_rows: np.ndarray | None = None,
+    color: np.ndarray | None = None,
+    text_detector=None,
 ) -> list[int]:
     if h <= SLICE_MAX_HEIGHT:
         return []
@@ -148,7 +401,35 @@ def _find_cut_rows(
             )
 
         if (cut is None or cut - y > SLICE_MAX_HEIGHT + SLICE_OVERLAP_CONTEXT * 2) and remaining > SLICE_MAX_HEIGHT + SLICE_OVERLAP_CONTEXT * 2:
-            cut = _find_low_content_cut(scores, lo, hi, target, unsafe_rows=unsafe_rows)
+            forbidden = _detect_text_forbidden_rows(color, allowed_lo, allowed_hi, text_detector)
+            cut = _find_low_content_cut(
+                scores, lo, hi, target, unsafe_rows=unsafe_rows, forbidden_rows=forbidden
+            )
+            if forbidden is not None and cut is not None and forbidden[cut]:
+                # Search full allowed range for a non-text row before accepting a cut.
+                wider = _find_low_content_cut(
+                    scores, allowed_lo, allowed_hi, target, unsafe_rows=unsafe_rows, forbidden_rows=forbidden
+                )
+                if wider is not None and not forbidden[wider]:
+                    cut = wider
+        elif cut is not None and text_detector is not None and color is not None:
+            # Skip Kiuyha on pure solid blank gutters; verify whenever non-flat content is near cut.
+            near_lo = max(0, cut - 24)
+            near_hi = min(h, cut + 25)
+            if float(np.max(scores[near_lo:near_hi])) >= 2.0:
+                local_forbidden = _detect_text_forbidden_rows(color, cut - 40, cut + 40, text_detector)
+                if local_forbidden is not None and local_forbidden[cut]:
+                    filtered_safe = safe_rows[~local_forbidden[safe_rows]]
+                    alt = (
+                        _find_safe_cut(filtered_safe, scores, lo, hi, target)
+                        or _find_safe_cut(filtered_safe, scores, allowed_lo, allowed_hi, target)
+                        or _find_low_content_cut(
+                            scores, allowed_lo, allowed_hi, target,
+                            unsafe_rows=unsafe_rows, forbidden_rows=local_forbidden,
+                        )
+                    )
+                    if alt is not None:
+                        cut = alt
 
         if cut is None or cut <= y:
             break
@@ -277,6 +558,7 @@ def _find_low_content_cut(
     hi: int,
     target: int,
     unsafe_rows: np.ndarray | None = None,
+    forbidden_rows: np.ndarray | None = None,
 ) -> int | None:
     if lo > hi or len(scores) == 0:
         return None
@@ -295,16 +577,25 @@ def _find_low_content_cut(
     width = 2 * radius + 1
     band_score = (integral[width:] - integral[:-width]) / float(width)
 
-    best = float(np.min(band_score))
+    # Strictly avoid rows containing Kiuyha-detected text whenever ANY non-text row exists.
+    allowed_mask = np.ones(rows.size, dtype=bool)
+    if forbidden_rows is not None and len(forbidden_rows) > hi:
+        non_text = ~np.asarray(forbidden_rows, dtype=bool)[rows]
+        if np.any(non_text):
+            allowed_mask = non_text
+
+    cand_rows = rows[allowed_mask]
+    cand_scores = band_score[allowed_mask]
+    best = float(np.min(cand_scores))
     tolerance = max(1.0, abs(best) * SLICE_FALLBACK_TOLERANCE_RATIO)
-    low_content = rows[band_score <= best + tolerance]
+    low_content = cand_rows[cand_scores <= best + tolerance]
     if unsafe_rows is not None and low_content.size:
         unsafe_bool = np.asarray(unsafe_rows, dtype=bool)
         safe_candidates = low_content[~unsafe_bool[low_content]]
         if safe_candidates.size:
             low_content = safe_candidates
     if low_content.size == 0:
-        return int(rows[int(np.argmin(band_score))])
+        return int(cand_rows[int(np.argmin(cand_scores))])
 
     distance = np.abs(low_content - int(target))
     nearest = low_content[distance == distance.min()]

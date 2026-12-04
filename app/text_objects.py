@@ -2,7 +2,27 @@ from __future__ import annotations
 
 import copy
 
-from app.region_policy import geometry_center_in_regions, overlap_share, page_preserve_regions
+from app.region_policy import geometry_in_preserve_regions, overlap_share, page_preserve_regions
+
+
+UNTRANSLATED_DISPOSITION = "untranslated"
+
+
+def language_retry_required(obj: dict) -> bool:
+    """Retry only machine text that failed language validation, not user edits."""
+    value = str(obj.get("translation") or "").strip()
+    return bool(value and obj.get("translation_language_issue") == value
+                and value == str(obj.get("auto_translation") or "").strip()
+                and not obj.get("script_reviewed") and not obj.get("manual")
+                and obj.get("origin") != "manual")
+
+
+def clear_resolved_untranslated(obj: dict) -> bool:
+    if (str(obj.get("editorial_disposition") or "").strip().lower() != UNTRANSLATED_DISPOSITION
+            or not str(obj.get("translation") or "").strip()):
+        return False
+    obj.pop("editorial_disposition", None)
+    return True
 
 
 DEFAULT_TEXT_OBJECT_STYLE = {
@@ -90,13 +110,30 @@ def invalidate_stale_machine_translation(obj: dict, source_text: str) -> bool:
     if not obj.get("translation_source") or "auto_translation" not in obj:
         return False
     translation_input = str(obj.get("translation_input_text") or "").strip()
-    if translation_input == str(source_text or "").strip():
-        return False
+    new_source = str(source_text or "").strip()
+    vision_source = str(obj.get("source_read") or "").strip()
+    normalize = lambda value: "".join(value.split()).casefold()
+    if translation_input == new_source or (vision_source and normalize(vision_source) == normalize(new_source)):
+        return obj.pop("source_read_conflict", None) is not None
+    if vision_source and not translation_input:
+        # Preserve a vision-grounded translation when OCR later disagrees;
+        # retain both readings for explicit review rather than deleting text.
+        obj["needs_review"] = True
+        obj["source_read_conflict"] = new_source
+        return True
     current_translation = str(obj.get("translation") or "")
     auto_translation = str(obj.get("auto_translation") or "")
     if current_translation != auto_translation:
         return False
+    if current_translation.strip():
+        obj["previous_machine_translation"] = {
+            "text": current_translation,
+            "source_text": translation_input,
+            "provider": obj.get("translation_source"),
+            "model": obj.get("translation_model"),
+        }
     obj["translation"] = ""
+    obj.pop("source_read_conflict", None)
     for key in TRANSLATION_MACHINE_FIELDS:
         obj.pop(key, None)
     return True
@@ -336,6 +373,7 @@ def ensure_page_text_objects(page: dict, *, regroup_machine: bool = False) -> tu
     boxes = page.get("boxes") or []
     preserve_regions = page_preserve_regions(page)
     active_box_ids: set[str] = set()
+    preserved_box_ids: set[str] = set()
     active_boxes: dict[str, dict] = {}
     covered: dict[str, dict] = {}
     for obj in objects:
@@ -358,7 +396,8 @@ def ensure_page_text_objects(page: dict, *, regroup_machine: bool = False) -> tu
         region = _region_from_box(box)
         if region is None:
             continue
-        if geometry_center_in_regions(region, preserve_regions):
+        if geometry_in_preserve_regions(page, region):
+            preserved_box_ids.add(box_id)
             continue
         active_box_ids.add(box_id)
         active_boxes[box_id] = box
@@ -390,8 +429,17 @@ def ensure_page_text_objects(page: dict, *, regroup_machine: bool = False) -> tu
         if not isinstance(obj, dict) or not obj.get("auto_generated"):
             continue
         refs = source_box_ids(obj)
-        missing = bool(refs) and (refs.isdisjoint(active_box_ids)
-                                  or (len(refs) > 1 and not refs.issubset(active_box_ids)))
+        available_box_ids = active_box_ids | preserved_box_ids
+        missing_refs = refs - available_box_ids
+        partial = sorted(missing_refs) if missing_refs and not refs.isdisjoint(available_box_ids) else []
+        if obj.get("partially_missing", []) != partial:
+            if partial:
+                obj["partially_missing"] = partial
+                obj["needs_review"] = True
+            else:
+                obj.pop("partially_missing", None)
+            changed = True
+        missing = bool(refs) and refs.isdisjoint(available_box_ids)
         if bool(obj.get("source_missing")) != missing:
             if missing:
                 obj["source_missing"] = True
@@ -400,19 +448,3 @@ def ensure_page_text_objects(page: dict, *, regroup_machine: bool = False) -> tu
             changed = True
 
     return created, changed
-
-
-def clear_page_object_translations(page: dict, object_ids: set[str]) -> bool:
-    """Clear translations on restored objects so re-renders never paint over original pixels."""
-    if not object_ids or not isinstance(page, dict):
-        return False
-    changed = False
-    for item in page.get("text_objects") or []:
-        if not (isinstance(item, dict) and str(item.get("id")) in object_ids):
-            continue
-        if str(item.get("translation") or "").strip() or "auto_translation" in item:
-            item["translation"] = ""
-            item.pop("auto_translation", None)
-            item["translation_attempted"] = True
-            changed = True
-    return changed

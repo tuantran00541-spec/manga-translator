@@ -140,6 +140,10 @@ def test_verified_group_keeps_full_geometry_and_ocr_when_one_fragment_updates():
     assert obj["source_boxes"] == ["box_a", "box_b"]
     boxes[1]["removed"] = True
     ensure_page_text_objects(page)
+    assert obj["partially_missing"] == ["box_b"]
+    assert not obj.get("source_missing")
+    boxes[0]["removed"] = True
+    ensure_page_text_objects(page)
     assert obj["source_missing"]
 
 
@@ -203,3 +207,112 @@ def test_a_short_phrase_stays_on_one_line_when_it_fits_at_a_reading_size():
                        preferred=92, floor=12, stroke=2, bold=False, mask=mask, verified_balloon=True)
     assert fit is not None and fit.size >= DEFAULT_BODY_FONT_SIZE
     assert [line for _, _, line in fit.lines] == ["Một tiếng nữa!"]
+
+
+def test_wide_neck_offset_double_bubble_splits_into_two_balloons():
+    from app.render.balloon_layout import balloon_chambers
+
+    clean = Image.new("RGB", (700, 720), "black")
+    draw = ImageDraw.Draw(clean)
+    # Slightly offset vertically stacked ovals with a wide neck (~73% of upper lobe width)
+    draw.ellipse((160, 50, 620, 340), fill="white")
+    draw.ellipse((80, 285, 560, 635), fill="white")
+    image = cv2.cvtColor(np.asarray(clean), cv2.COLOR_RGB2BGR)
+    mask = derive_bubble_mask(image, (130, 90, 570, 590))
+    chambers = balloon_chambers(mask)
+    assert len(chambers) == 2
+    assert chambers[0]["bbox"][3] < 380
+    assert chambers[1]["bbox"][1] > 260
+
+    boxes = [
+        {"id": "box_top", **_region((250, 120, 520, 250)), "bubble_mask": mask},
+        {"id": "box_bot", **_region((160, 360, 480, 550)), "bubble_mask": mask},
+    ]
+    plans = plan_balloon_regions(image, image, boxes)
+    assert [p["source_order"] for p in plans] == [["box_top"], ["box_bot"]]
+
+
+def test_unequal_diagonal_double_bubble_splits_into_two_balloons():
+    from app.render.balloon_layout import balloon_chambers
+
+    clean = Image.new("RGB", (760, 700), "black")
+    draw = ImageDraw.Draw(clean)
+    # Smaller upper-left oval connected diagonally to larger lower-right oval
+    draw.ellipse((45, 45, 385, 315), fill="white")
+    draw.ellipse((235, 225, 705, 650), fill="white")
+    image = cv2.cvtColor(np.asarray(clean), cv2.COLOR_RGB2BGR)
+    mask = derive_bubble_mask(image, (100, 100, 640, 590))
+    chambers = balloon_chambers(mask)
+    assert len(chambers) == 2
+
+    boxes = [
+        {"id": "box_top", **_region((105, 115, 315, 245)), "bubble_mask": mask},
+        {"id": "box_bot", **_region((325, 330, 625, 555)), "bubble_mask": mask},
+    ]
+    plans = plan_balloon_regions(image, image, boxes)
+    assert [p["source_order"] for p in plans] == [["box_top"], ["box_bot"]]
+
+
+def test_wide_neck_horizontal_double_bubble_splits_into_two_balloons():
+    from app.render.balloon_layout import balloon_chambers
+
+    clean = Image.new("RGB", (720, 700), "black")
+    draw = ImageDraw.Draw(clean)
+    draw.ellipse((50, 120, 355, 580), fill="white")
+    draw.ellipse((295, 100, 635, 600), fill="white")
+    image = cv2.cvtColor(np.asarray(clean), cv2.COLOR_RGB2BGR)
+    mask = derive_bubble_mask(image, (100, 160, 580, 540))
+    chambers = balloon_chambers(mask)
+    assert len(chambers) == 2
+
+    boxes = [
+        {"id": "box_left", **_region((105, 220, 275, 470)), "bubble_mask": mask},
+        {"id": "box_right", **_region((375, 220, 575, 480)), "bubble_mask": mask},
+    ]
+    plans = plan_balloon_regions(image, image, boxes)
+    assert [p["source_order"] for p in plans] == [["box_left"], ["box_right"]]
+
+
+def test_single_spiky_tailed_and_notched_balloons_stay_unsplit():
+    import math
+    from app.render.balloon_layout import balloon_chambers
+
+    def _mask_for(draw_fn, seed_box, size=(700, 700)):
+        im = Image.new("RGB", size, "black")
+        draw_fn(ImageDraw.Draw(im))
+        bgr = cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2BGR)
+        return derive_bubble_mask(bgr, seed_box), bgr
+
+    # 1. Single oval with long speech tail
+    m_tail, _ = _mask_for(
+        lambda d: (d.ellipse((100, 80, 600, 440), fill="white"),
+                   d.polygon([(300, 420), (360, 420), (260, 620)], fill="white")),
+        (150, 120, 550, 400),
+    )
+    assert balloon_chambers(m_tail) == ()
+
+    # 2. Single oval with a one-sided dent
+    m_dent, _ = _mask_for(
+        lambda d: (d.ellipse((100, 80, 600, 580), fill="white"),
+                   d.ellipse((490, 250, 660, 410), fill="black")),
+        (150, 150, 480, 500),
+    )
+    assert balloon_chambers(m_dent) == ()
+
+    # 3. Single spiky shout starburst
+    def _star(d):
+        pts = [
+            (350 + (240 if k % 2 == 0 else 170) * math.cos(k * 2 * math.pi / 28),
+             350 + (240 if k % 2 == 0 else 170) * 0.8 * math.sin(k * 2 * math.pi / 28))
+            for k in range(28)
+        ]
+        d.polygon(pts, fill="white")
+
+    m_star, star_bgr = _mask_for(_star, (200, 200, 500, 500))
+    assert balloon_chambers(m_star) == ()
+    # Two text lines inside one spiky shout must still merge into one verified balloon
+    plans = plan_balloon_regions(star_bgr, star_bgr, [
+        {"id": "l1", **_region((245, 250, 455, 325)), "bubble_mask": m_star},
+        {"id": "l2", **_region((245, 345, 455, 425)), "bubble_mask": m_star},
+    ])
+    assert len(plans) == 1 and plans[0]["source_order"] == ["l1", "l2"]

@@ -5,8 +5,8 @@ import asyncio
 import requests
 from fastapi import HTTPException
 
-from app.ai_mode.clean_review import _covered
 from app.ai_mode.job_compat import _j
+from app.text_objects import clear_resolved_untranslated, language_retry_required
 from app.manifest_utils import (
     get_manifest_lock,
     invalidate_page_render,
@@ -19,6 +19,9 @@ class AIModeSeamsMixin:
     """Polish, seam synchronization, unboxed recovery, and retry helpers for AIModeRunner."""
 
     async def polish(self) -> None:
+        if self.chapter_first:
+            self._progress(0, 0, "Chỉ sửa lỗi xác định trong lượt phục hồi")
+            return
         from app.ai_mode import polish
 
         stats = self.report["polish"]
@@ -35,6 +38,15 @@ class AIModeSeamsMixin:
             if (line.page_index, line.id) not in mirrors
         ]
         memory = self._memory.snapshot() if self._memory is not None else {}
+        scene_memory = {}
+        if self._memory is not None and hasattr(self._memory, "snapshot_for"):
+            for page_index in {line.page_index for line in lines}:
+                settled, recent = self._memory.snapshot_for(page_index + 1, [], full=True)
+                scene_memory[page_index] = {**(settled or {}), **(recent or {})}
+
+        def context_for(line):
+            return scene_memory.get(line.page_index, memory)
+
         from app.translation.cost import language_name
 
         language = language_name(self.settings.target_lang)
@@ -53,10 +65,12 @@ class AIModeSeamsMixin:
                 try:
                     return await ai_call(
                         polish.judge_batch, self.provider, self.api_key,
-                        [(polish.line_state(line, text, memory, language), polish.questions(line, memory, language))
+                        [(polish.line_state(line, text, context_for(line), language), polish.questions(line, context_for(line), language))
                          for line, text in candidates], self.settings.model, self._add_cost,
                     )
                 except (RuntimeError, ValueError, OSError, requests.RequestException) as exc:
+                    if self.provider.tracks_cost and hasattr(exc, "cost"):
+                        self._add_cost(exc.cost)
                     append_fn(stats["errors"], detail_fn(exc)[:200])
                     unavailable = unavailable or " 404" in detail_fn(exc)
                     return [None] * len(candidates)
@@ -90,7 +104,13 @@ class AIModeSeamsMixin:
             flagged = [line for line, _ in judged if polish.problems(line.scores)]
             if not flagged or self.job.cancel_requested:
                 break
-            batches = [flagged[i:i + polish.REWRITE_BATCH] for i in range(0, len(flagged), polish.REWRITE_BATCH)]
+            # Keep rewrite context tied to one scene rather than leaking a later address state.
+            by_page = {}
+            for line in flagged:
+                by_page.setdefault(line.page_index, []).append(line)
+            batches = [page_lines[i:i + polish.REWRITE_BATCH]
+                       for page_lines in by_page.values()
+                       for i in range(0, len(page_lines), polish.REWRITE_BATCH)]
             kept, approved = [], []
             for batch in batches:
                 remaining = self._remaining_budget()
@@ -99,9 +119,11 @@ class AIModeSeamsMixin:
                 try:
                     texts, cost = await ai_call(
                         polish.rewrite, self.provider, self.settings.model, self.api_key,
-                        batch, memory, language,
+                        batch, context_for(batch[0]), language,
                     )
                 except (RuntimeError, ValueError, OSError) as exc:
+                    if self.provider.tracks_cost and hasattr(exc, "cost"):
+                        self._add_cost(exc.cost)
                     append_fn(stats["errors"], detail_fn(exc)[:200])
                     continue
                 self._add_cost(cost if self.provider.tracks_cost else None)
@@ -158,6 +180,13 @@ class AIModeSeamsMixin:
                 )
                 if obj is None:
                     continue
+                current = str(obj.get("translation") or "").strip()
+                machine = obj.get("auto_translation")
+                if ((line.original_text is not None and current != line.original_text)
+                        or (machine is not None and current != str(machine).strip())
+                        or obj.get("origin") == "manual"):
+                    line.text = current
+                    continue
                 text = collapse_repeated_lines(line.text).strip()
                 probe = VisionTranslationResult(
                     translations={line.id: text}, model="",
@@ -180,8 +209,10 @@ class AIModeSeamsMixin:
                     )
                     continue
                 line.text = filtered
+                line.original_text = filtered
                 obj.setdefault("polished_from", obj.get("translation"))
                 obj["translation"] = obj["auto_translation"] = filtered
+                clear_resolved_untranslated(obj)
                 invalidate_page_render(manifest, line.page_index)
                 touched.add(line.page_index)
                 committed.add(line.id)
@@ -190,13 +221,20 @@ class AIModeSeamsMixin:
                 pipeline._sync_output_dir(self.job.chapter_id, manifest, sorted(touched))
         return (committed, dropped)
 
-    async def _add_unboxed(self, page_index: int, boxes: list, source_lang: str) -> None:
+    async def _add_unboxed(self, page_index: int, boxes: list, source_lang: str, *, retry: bool = True) -> None:
         from app.ai_mode.clean_review import MARGIN_PX, MAX_AREA_RATIO, MIN_SIDE_PX
         from app.dependencies import pipeline
 
         page = self._manifest()["pages"][page_index]
         width, height = int(page.get("width") or 0), int(page.get("height") or 0)
-        existing = self._page_boxes(page_index)
+        # Ignore deferred/unreadable proposals when looking for already handled regions.
+        existing = [(int(b["x1"]), int(b["y1"]), int(b["x2"]), int(b["y2"]))
+                    for b in page.get("boxes") or [] if not b.get("removed")
+                    and not b.get("deferred_reason") and b.get("ocr_eligible") is not False]
+        def covered(rect, others):
+            x1,y1,x2,y2 = rect
+            return any(max(0,min(x2,c)-max(x1,a))*max(0,min(y2,d)-max(y1,b))
+                       >= .8*max(1,(x2-x1)*(y2-y1)) for a,b,c,d in others)
         fresh = []
         for x1, y1, x2, y2 in self._in_core(page_index, [tuple(map(int, box)) for box in boxes]):
             if (x2 - x1 < MIN_SIDE_PX or y2 - y1 < MIN_SIDE_PX
@@ -205,15 +243,23 @@ class AIModeSeamsMixin:
             bx2 = min(width, x2 + MARGIN_PX) if width > 0 else x2 + MARGIN_PX
             by2 = min(height, y2 + MARGIN_PX) if height > 0 else y2 + MARGIN_PX
             box = (max(0, x1 - MARGIN_PX), max(0, y1 - MARGIN_PX), bx2, by2)
-            if not _covered(box, existing + fresh):
+            if not covered(box, existing + fresh):
                 fresh.append(box)
         if not fresh:
             return
+        import inspect
+
         before = {str(obj.get("id")) for obj in page.get("text_objects") or [] if isinstance(obj, dict)}
+        fix_kwargs: dict = {"boxes": fresh, "skip_covered": True}
+        try:
+            if "ai_recovery" in inspect.signature(pipeline.apply_review_fixes).parameters:
+                fix_kwargs["ai_recovery"] = True
+        except (TypeError, ValueError):
+            pass
         try:
             await asyncio.to_thread(
                 pipeline.apply_review_fixes, self.job.chapter_id, page_index,
-                boxes=fresh, skip_covered=True,
+                **fix_kwargs,
             )
         except (HTTPException, RuntimeError, ValueError, OSError) as exc:
             _j("_append")(
@@ -226,10 +272,13 @@ class AIModeSeamsMixin:
             str(obj.get("id")) for obj in self._manifest()["pages"][page_index].get("text_objects") or []
             if isinstance(obj, dict)
         }
-        if now - before:
-            self.report["missed_added"] += len(now - before)
+        added_ids = now - before
+        if added_ids:
+            self.report["missed_added"] += len(added_ids)
             _j("_append")(self.report["unboxed_pages"], page_index + 1)
-            await self._retry_untranslated(page_index, source_lang, now - before)
+        # Existing deferred IDs may have been promoted without creating a new ID.
+        if now and retry:
+            await self._retry_untranslated(page_index, source_lang, added_ids or None)
 
     async def _create_seam_mirrors(self) -> list[tuple[int, str]]:
         from app.ai_mode.seams import create_seam_mirrors
@@ -298,14 +347,38 @@ class AIModeSeamsMixin:
     async def _translate_retry(self, page_index: int, source_lang: str, object_ids: list[str] | None) -> dict:
         from app.routers.translation import TranslateVisionPageRequest, translate_page_in_context
 
-        remaining = self._remaining_budget()
-        if remaining is not None and remaining < 0.001:
+        if self.chapter_first:
+            ledger = self.job.request_ledger
+            if not ledger.can_send("recovery"):
+                raise HTTPException(409, "Chapter recovery limit reached")
+            remaining = self.settings.budget_usd - ledger.known_cost() if self.provider.tracks_cost else self.settings.budget_usd
+            data = await translate_page_in_context(
+                TranslateVisionPageRequest(
+                    chapter_id=self.job.chapter_id, page_index=page_index,
+                    source_lang=source_lang, target_lang=self.settings.target_lang,
+                    budget_usd=max(.001, min(.25, remaining)),
+                    provider=self.provider.id, model=self.settings.model,
+                    max_objects=_j("RETRY_BATCH", 4), object_ids=object_ids,
+                ),
+                memory=self._memory, slice_total=self._slice_total,
+                skip_seam_mirrors=True, render_after=False,
+            )
+            run = data.get("translation_run") or {}
+            self._record_translation_stages(run)
+            self.report["translated"] += int(run.get("translated") or 0)
+            await self._keep_art(page_index, run)
+            return run
+        reservation = await self._wait_for_budget(0.25)
+        if reservation is None:
             raise HTTPException(409, "Translation budget exhausted")
-        data = await translate_page_in_context(
-            TranslateVisionPageRequest(
+        run = None
+        failed_cost = None
+        try:
+            data = await translate_page_in_context(
+                TranslateVisionPageRequest(
                 chapter_id=self.job.chapter_id, page_index=page_index,
                 source_lang=source_lang, target_lang=self.settings.target_lang,
-                budget_usd=0.25 if remaining is None else max(0.001, min(0.25, remaining)),
+                budget_usd=max(0.001, reservation),
                 provider=self.provider.id, model=self.settings.model,
                 translate_provider=self.settings.translate_provider,
                 translate_model=self.settings.translate_model,
@@ -313,9 +386,14 @@ class AIModeSeamsMixin:
             ),
             memory=self._memory, slice_total=self._slice_total, skip_seam_mirrors=True,
         )
-        run = data.get("translation_run") or {}
+            run = data.get("translation_run") or {}
+        except HTTPException as exc:
+            failed_cost = getattr(exc, "cost", None)
+            raise
+        finally:
+            self._settle_paid_request(reservation, [run.get("estimated_cost_usd")] if run is not None else [failed_cost])
+        self._record_translation_stages(run)
         self.report["translated"] += int(run.get("translated") or 0)
-        self._add_cost(run.get("estimated_cost_usd") if self.provider.tracks_cost else None)
         await self._keep_art(page_index, run)
         return run
 
@@ -326,9 +404,7 @@ class AIModeSeamsMixin:
 
         def corroborated(obj: dict) -> bool:
             source = str(obj.get("source_read") or obj.get("ocr_text") or "")
-            if drawn_in_art(source):
-                return True
-            return str(obj.get("container") or "").strip().lower() == "free"
+            return bool(drawn_in_art(source))
 
         art_regions = list(run.get("art_regions") or [])
         regions = list(art_regions)
@@ -439,12 +515,12 @@ class AIModeSeamsMixin:
             obj for obj in page.get("text_objects") or []
             if isinstance(obj, dict) and obj.get("id") and not obj.get("source_missing")
             and not obj.get("overlap_dropped") and not obj.get("joined_into")
-            and not str(obj.get("translation") or "").strip()
+            and (not str(obj.get("translation") or "").strip() or language_retry_required(obj))
             and (only is None or str(obj["id"]) in only) and str(obj["id"]) not in blank
             and isinstance(obj.get("region"), dict) and not text_object_in_preserve_region(page, obj)
         ]
 
-    async def _retry_untranslated(self, page_index: int, source_lang: str, only: set[str] | None) -> None:
+    async def _retry_untranslated(self, page_index: int, source_lang: str, only: set[str] | None, *, allow_requests: bool = True) -> None:
         from app.dependencies import pipeline
 
         await asyncio.to_thread(self._ensure_objects, page_index)
@@ -453,10 +529,11 @@ class AIModeSeamsMixin:
         fruitless = 0
         retry_rounds = _j("RETRY_ROUNDS", 3)
         retry_batch = _j("RETRY_BATCH", 4)
-        while fruitless < retry_rounds and not self.job.cancel_requested:
+        while allow_requests and fruitless < retry_rounds and not self.job.cancel_requested:
+            if self.chapter_first and not self.job.request_ledger.can_send("recovery"):
+                break
             targets = self._untranslated(page_index, only, blank)
-            remaining = self._remaining_budget()
-            if not targets or (remaining is not None and remaining < 0.001):
+            if not targets:
                 break
             batch = [str(obj["id"]) for obj in targets[:retry_batch]]
             try:
@@ -471,18 +548,22 @@ class AIModeSeamsMixin:
         unresolved = self._untranslated(page_index, only, blank)
         if not unresolved:
             return
-        regions = [dict(obj["region"]) for obj in unresolved]
+        # Keep a flagged non-empty candidate for editing; only restore truly blank regions.
+        regions = [dict(obj["region"]) for obj in unresolved if not str(obj.get("translation") or "").strip()]
         restored = True
         try:
-            await asyncio.to_thread(pipeline.preserve_and_reinpaint, self.job.chapter_id, page_index, regions)
-            self.report["restored_regions"] += len(regions)
+            if regions:
+                await asyncio.to_thread(pipeline.preserve_and_reinpaint, self.job.chapter_id, page_index, regions,
+                                        review_reason="translation_failure")
+                self.report["restored_regions"] += len(regions)
         except (ValueError, RuntimeError, OSError) as exc:
             restored = False
             _j("_append")(self.report["translate_errors"], f"Lát {page_index + 1}: khôi phục thất bại: {_j('_detail')(exc)[:150]}")
         for obj in unresolved:
             self._append_page_capped(self.report["review_list"], {
                 "page": page_index + 1, "id": obj["id"],
-                "reason": ("AI không dịch được sau khi thử lại; đã giữ ảnh gốc" if restored
+                "reason": ("Bản dịch chưa đạt kiểm tra ngôn ngữ; cần chỉnh sửa" if str(obj.get("translation") or "").strip()
+                           else "AI không dịch được sau khi thử lại; đã giữ ảnh gốc" if restored
                            else "AI không dịch được sau khi thử lại; giữ ảnh gốc thất bại — vùng này vẫn trống"),
             })
 
@@ -492,7 +573,6 @@ class AIModeSeamsMixin:
 
         chapter_id = self.job.chapter_id
         settled = 0
-        has_evidence = _j("_object_has_text_evidence")
         with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
             manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
             for page in manifest.get("pages") or []:
@@ -504,12 +584,8 @@ class AIModeSeamsMixin:
                             or obj.get("seam_owner")
                             or str(obj.get("translation") or "").strip() or text_object_in_preserve_region(page, obj)):
                         continue
-                    if obj.get("translation_attempted"):
-                        obj["editorial_disposition"], obj["editorial_reviewed"] = "non_story", True
-                    elif not has_evidence(obj):
-                        obj["editorial_disposition"], obj["editorial_reviewed"] = "non_story", True
-                    else:
-                        obj["editorial_disposition"] = UNTRANSLATED_DISPOSITION
+                    obj["editorial_disposition"] = UNTRANSLATED_DISPOSITION
+                    obj["needs_review"] = True
                     settled += 1
             if settled:
                 _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)

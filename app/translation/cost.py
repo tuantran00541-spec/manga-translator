@@ -34,8 +34,24 @@ def language_name(code: str) -> str:
     return names.get((code or "").lower(), code or "auto-detected")
 
 
+_COST_HEADERS = (
+    "x-minirouter-cost-usd",
+    "x-openrouter-cost-usd",
+    "x-cost-usd",
+    "x-request-cost-usd",
+)
+_USAGE_COST_FIELDS = ("cost", "total_cost", "cost_usd")
+
+
+def has_authoritative_token_pricing(provider_id: str) -> bool:
+    """Return True when built-in token pricing matches the provider's direct billing."""
+    return str(provider_id or "").strip().lower() == "deepseek"
+
+
 def usage_cost_usd(usage: dict, provider_id: str = "deepseek") -> float | None:
-    if provider_id != "deepseek":
+    if not has_authoritative_token_pricing(provider_id) or not isinstance(usage, dict):
+        return None
+    if not all(key in usage and usage[key] is not None for key in ("prompt_tokens", "completion_tokens")):
         return None
     prompt = max(0, int(usage.get("prompt_tokens") or 0))
     hit = max(0, int(usage.get("prompt_cache_hit_tokens") or 0))
@@ -69,20 +85,33 @@ def _configured_price_usd(usage: dict, model: str) -> float | None:
     out_rate = _settled_cost(entry.get("output"))
     if in_rate is None or out_rate is None:
         return None
+    if not all(key in usage and usage[key] is not None for key in ("prompt_tokens", "completion_tokens")):
+        return None
     prompt = max(0, int(usage.get("prompt_tokens") or 0))
     completion = max(0, int(usage.get("completion_tokens") or 0))
     return (prompt * in_rate + completion * out_rate) / 1_000_000.0
 
 
+def reported_response_cost_usd(usage: dict, headers) -> float | None:
+    if headers is not None:
+        lowered = {str(k).lower(): v for k, v in headers.items()} if hasattr(headers, "items") else {}
+        for header in _COST_HEADERS:
+            cost = _settled_cost(lowered.get(header) if lowered else headers.get(header))
+            if cost is not None:
+                return cost
+    if isinstance(usage, dict):
+        for field in _USAGE_COST_FIELDS:
+            cost = _settled_cost(usage.get(field))
+            if cost is not None:
+                return cost
+    return None
+
+
 def response_cost_usd(usage: dict, provider_id: str, model: str, headers) -> float | None:
-    cost = usage_cost_usd(usage, provider_id)
+    cost = reported_response_cost_usd(usage, headers)
     if cost is not None:
         return cost
-    if headers is not None:
-        cost = _settled_cost(headers.get("x-minirouter-cost-usd"))
-        if cost is not None:
-            return cost
-    cost = _settled_cost((usage or {}).get("cost"))
+    cost = usage_cost_usd(usage, provider_id)
     if cost is not None:
         return cost
     return _configured_price_usd(usage or {}, model)

@@ -96,6 +96,124 @@ def _chamber_mask(interior, frame):
             "cx": ox + round(float(xs.mean())), "cy": oy + round(float(ys.mean())), "rows": rows}
 
 
+def _pinch_chord_chambers(interior, distance, frame, peak, area):
+    """Split a wide-neck figure-8 outline along the chord joining two opposite concavity pinches."""
+    k_rad = max(3, int(round(peak * 0.16)))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k_rad + 1, 2 * k_rad + 1))
+    core = cv2.morphologyEx(interior, cv2.MORPH_OPEN, kernel)
+    contours, _ = cv2.findContours(core, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return ()
+    cnt = max(contours, key=cv2.contourArea)
+    if len(cnt) < 4:
+        return ()
+    core_area = float(cv2.contourArea(cnt))
+    if core_area < 0.40 * area:
+        return ()
+    hull_idx = cv2.convexHull(cnt, returnPoints=False)
+    if hull_idx is None or len(hull_idx) < 3:
+        return ()
+    try:
+        defects = cv2.convexityDefects(cnt, hull_idx)
+    except cv2.error:
+        return ()
+    if defects is None or len(defects) < 2:
+        return ()
+
+    min_depth = max(12.0, 0.22 * peak)
+    pinches = []
+    for row in defects.reshape(-1, 4):
+        depth = float(row[3]) / 256.0
+        if depth >= min_depth:
+            pt = cnt[int(row[2])].ravel()
+            pinches.append((depth, int(pt[0]), int(pt[1])))
+    if len(pinches) < 2:
+        return ()
+    pinches.sort(reverse=True)
+    pinches = pinches[:6]
+
+    core_mask = np.zeros_like(interior)
+    cv2.drawContours(core_mask, [cnt], -1, 1, thickness=-1)
+    h, w = interior.shape
+    ext = max(6, k_rad // 2 + 2)
+    best = None
+
+    for i in range(len(pinches)):
+        d1, x1, y1 = pinches[i]
+        for j in range(i + 1, len(pinches)):
+            d2, x2, y2 = pinches[j]
+            chord_len = math.hypot(x2 - x1, y2 - y1)
+            if chord_len < max(16.0, 0.35 * peak):
+                continue
+            dx, dy = (x2 - x1) / chord_len, (y2 - y1) / chord_len
+            steps = max(12, int(chord_len // 4))
+            xs = np.clip(np.round(np.linspace(x1, x2, steps)).astype(int), 0, w - 1)
+            ys = np.clip(np.round(np.linspace(y1, y2, steps)).astype(int), 0, h - 1)
+            if float(np.count_nonzero(core_mask[ys, xs])) / steps < 0.78:
+                continue
+
+            cut_img = core_mask.copy()
+            cv2.line(
+                cut_img,
+                (int(round(x1 - dx * ext)), int(round(y1 - dy * ext))),
+                (int(round(x2 + dx * ext)), int(round(y2 + dy * ext))),
+                0,
+                thickness=3,
+            )
+            n_cc, cc_lbl, cc_stats, _ = cv2.connectedComponentsWithStats(cut_img, connectivity=4)
+            if n_cc < 3:
+                continue
+            order = sorted(range(1, n_cc), key=lambda k: cc_stats[k, cv2.CC_STAT_AREA], reverse=True)
+            la, lb = order[0], order[1]
+            area_a, area_b = int(cc_stats[la, cv2.CC_STAT_AREA]), int(cc_stats[lb, cv2.CC_STAT_AREA])
+            if min(area_a, area_b) < 0.16 * core_area or (area_a + area_b) < 0.88 * core_area:
+                continue
+
+            pa_mask, pb_mask = (cc_lbl == la), (cc_lbl == lb)
+            ya, xa = np.nonzero(pa_mask)
+            yb, xb = np.nonzero(pb_mask)
+            w_a = float((xa * dx + ya * dy).max() - (xa * dx + ya * dy).min())
+            w_b = float((xb * dx + yb * dy).max() - (xb * dx + yb * dy).min())
+            lobe_w = min(w_a, w_b)
+            if lobe_w <= 0 or chord_len > 0.78 * lobe_w:
+                continue
+
+            n_a = (xa - x1) * (-dy) + (ya - y1) * dx
+            n_b = (xb - x1) * (-dy) + (yb - y1) * dx
+            if float(np.median(n_a)) * float(np.median(n_b)) >= 0:
+                continue
+            if min(float(np.percentile(np.abs(n_a), 98)), float(np.percentile(np.abs(n_b), 98))) < 0.65 * peak:
+                continue
+
+            da, db = distance * pa_mask, distance * pb_mask
+            pya, pxa = np.unravel_index(np.argmax(da), da.shape)
+            pyb, pxb = np.unravel_index(np.argmax(db), db.shape)
+            peak_a, peak_b = float(da[pya, pxa]), float(db[pyb, pxb])
+            if min(peak_a, peak_b) < 0.45 * peak:
+                continue
+            if float(distance[ys, xs].max()) > 0.94 * min(peak_a, peak_b):
+                continue
+            if math.hypot(pxa - pxb, pya - pyb) < 0.42 * (peak_a + peak_b):
+                continue
+
+            score = (1.0 - chord_len / lobe_w, min(d1, d2))
+            if best is None or score > best[0]:
+                dists = [
+                    cv2.distanceTransform((cc_lbl != lid).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+                    for lid in (la, lb)
+                ]
+                owners = np.argmin(dists, axis=0)
+                best = (score, (owners == 0) & (interior != 0), (owners == 1) & (interior != 0))
+
+    if best is None:
+        return ()
+    _, mask_a, mask_b = best
+    chambers = (_chamber_mask(mask_a, frame), _chamber_mask(mask_b, frame))
+    if not all(chambers):
+        return ()
+    return tuple(sorted(chambers, key=lambda c: (c["bbox"][1], c["bbox"][0])))
+
+
 def balloon_chambers(mask):
     """Split a connected outline when it has two or more distinct interior cores."""
     frame = tuple(map(int, mask["bbox"]))
@@ -107,7 +225,7 @@ def balloon_chambers(mask):
     if peak < 12:
         return ()
     area = np.count_nonzero(interior)
-    for ratio in (0.35, 0.48, 0.60, 0.68, 0.75):
+    for ratio in (0.35, 0.42, 0.48, 0.54, 0.60, 0.66, 0.72, 0.78, 0.22, 0.28):
         level = peak * ratio
         count, labels, stats, centres = cv2.connectedComponentsWithStats(
             (distance > level).astype(np.uint8), connectivity=8)
@@ -115,12 +233,13 @@ def balloon_chambers(mask):
             continue
         cores = []
         for label in range(1, count):
-            if stats[label, cv2.CC_STAT_AREA] < 0.022 * area:
+            if stats[label, cv2.CC_STAT_AREA] < (0.012 if ratio < .35 else 0.022) * area:
                 continue
             radius = float(distance[labels == label].max())
-            if radius >= max(0.53 * peak, level + 0.12 * peak):
+            min_radius = max(12, .34 * peak, level + .10 * peak) if ratio < .35 else max(.53 * peak, level + .12 * peak)
+            if radius >= min_radius:
                 cores.append((label, radius))
-        if len(cores) != count - 1 or len(cores) < 2:
+        if len(cores) < 2 or len(cores) > 4 or (ratio >= .35 and len(cores) != count - 1):
             continue
         if any(math.dist(centres[a], centres[b]) < 0.73 * (ra + rb)
                for i, (a, ra) in enumerate(cores) for b, rb in cores[i + 1:]):
@@ -134,12 +253,12 @@ def balloon_chambers(mask):
             return chambers
     if _mask_has_narrow_waist(mask):
         return split_bubble_mask(mask, find_waist(mask)) or ()
-    return ()
+    return _pinch_chord_chambers(interior, distance, frame, peak, area)
 
 
 def owning_chamber(chambers, anchor):
     shares = sorted(((anchor_coverage(mask, anchor), i) for i, mask in enumerate(chambers)), reverse=True)
-    if shares and shares[0][0] >= 0.64:
+    if shares and shares[0][0] >= 0.64 and (len(shares) == 1 or shares[0][0] - shares[1][0] >= .15):
         return shares[0][1]
     return None
 

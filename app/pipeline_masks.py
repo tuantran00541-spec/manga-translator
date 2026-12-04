@@ -640,7 +640,6 @@ class PipelineMasksMixin:
             explicit_manual = bool(
                 box.get("manual")
                 or box.get("origin") == "manual"
-                or confidence >= 1.0
             )
             safe_to_inpaint = bool(box.get("safe_to_inpaint"))
             overlap_context_only = bool(box.get("overlap_context_only"))
@@ -657,11 +656,7 @@ class PipelineMasksMixin:
             mask_arr = _ed("decode_mask_value", decode_mask_value)(box.get("mask"))
             if mask_arr is not None and mask_arr.shape != (box_h, box_w):
                 try:
-                    mask_arr = cv2.resize(
-                        mask_arr,
-                        (box_w, box_h),
-                        interpolation=cv2.INTER_NEAREST,
-                    )
+                    mask_arr = None
                 except Exception:
                     mask_arr = None
 
@@ -683,8 +678,11 @@ class PipelineMasksMixin:
                 source_role=str(box.get("source_role") or "unknown"),
                 deferred_reason=box.get("deferred_reason"),
             )
-            if geometry_overridden or explicit_manual:
-                box_object.allow_rectangle_fallback = True
+            box_object.letters = _ed("decode_mask_value", decode_mask_value)(box.get("letters_mask"))
+            box_object.bubble_mask = box.get("bubble_mask")
+            box_object.allow_rectangle_fallback = explicit_manual and not box.get("ai_recovered")
+            if geometry_overridden and mask_arr is not None and np.any(mask_arr):
+                box_object.safe_to_inpaint = True
             boxes_objects.append(box_object)
 
         clean_image = None

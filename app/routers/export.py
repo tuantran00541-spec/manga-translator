@@ -29,6 +29,8 @@ BLOCKER_LABELS = {
     "untranslated_story_object": "chưa dịch",
     "story_object_missing_ocr": "chưa có chữ gốc",
     "unaccounted_story_candidate": "chữ chưa có vùng",
+    "chapter_coverage_unchecked": "chưa rà chữ sót",
+    "chapter_discovered_text": "phát hiện thêm chữ chưa xử lý",
 }
 
 
@@ -162,8 +164,9 @@ def _normalized_core_range(height: int, core: tuple[int, int] | None) -> tuple[i
     if core is None:
         return 0, height
     y1, y2 = core
-    y1 = max(0, min(int(y1), height))
-    y2 = max(y1, min(int(y2), height))
+    y1, y2 = int(y1), int(y2)
+    if not 0 <= y1 < y2 <= height:
+        raise ValueError("Physical stitch core is outside the image")
     return y1, y2
 
 
@@ -340,6 +343,9 @@ def _validate_stitch_group(source_page: int, items: list[dict]) -> None:
                 f"Source page {source_page + 1} has inconsistent physical/source core lengths "
                 f"(slice {int(item['page_index']) + 1}).",
             )
+        offset = item.get("source_y1")
+        if offset is not None and (core_y1, core_y2) != (source_y1 - offset, source_y2 - offset):
+            raise HTTPException(409, f"Source page {source_page + 1} has inconsistent stitch core offsets")
         expected_source_y = source_y2
 
     if expected_source_y != source_height:
@@ -359,6 +365,9 @@ def _snapshot_export_inputs(chapter_id: str, force: bool = False) -> list[dict]:
                 continue
             ensure_page_text_objects(page)
         _editorial_gate_or_409(manifest, require_final_approval=True, force=force)
+        conflicts = layout_conflict_reviews(manifest)
+        if conflicts and not force:
+            raise HTTPException(409, {"code": "render_incomplete", "blocker_count": len(conflicts), "reviews": conflicts[:20]})
         snapshot: list[dict] = []
         for page_index, page in enumerate(manifest.get("pages", [])):
             path = _export_path_for_page(chapter_id, page_index, page, manifest)
@@ -380,6 +389,7 @@ def _snapshot_export_inputs(chapter_id: str, force: bool = False) -> list[dict]:
                     "revision": revision,
                     "core_range": _core_range(page),
                     "source_core_range": source_core_range,
+                    "source_y1": _safe_int((page.get("stitch_core") or {}).get("source_y1"), 0) if isinstance(page.get("stitch_core"), dict) and "source_y1" in page["stitch_core"] else None,
                     "source_height": source_height,
                     "stitch_malformed": ("stitch_core" in page
                                          and source_core_range is None and source_height is None),
@@ -404,6 +414,7 @@ def _export_snapshot_is_current(chapter_id: str, snapshot: list[dict]) -> bool:
             or _safe_int(page.get("slice_index"), 0) != int(item["slice_index"])
             or _core_range(page) != item["core_range"]
             or source_core_range != item["source_core_range"]
+            or (_safe_int((page.get("stitch_core") or {}).get("source_y1"), 0) if isinstance(page.get("stitch_core"), dict) and "source_y1" in page["stitch_core"] else None) != item.get("source_y1")
             or source_height != item["source_height"]
         ):
             return False
@@ -442,21 +453,16 @@ def _restore_skipped_and_rerender(
                 and isinstance(item.get("region"), dict)
             ]
             regions = [dict(item["region"]) for item in matched]
-            matched_ids = {str(item["id"]) for item in matched}
         if not regions:
             return total_restored, [], None
         try:
-            pipeline.preserve_and_reinpaint(chapter_id, page_index, regions)
+            pipeline.preserve_and_reinpaint(chapter_id, page_index, regions, review_reason="render_failure")
         except (ValueError, RuntimeError, OSError) as exc:
             return total_restored, pending, str(exc)[:150]
         total_restored += len(regions)
         with get_manifest_lock(chapter_id):
-            from app.text_objects import clear_page_object_translations
-
             manifest = load_manifest_raw(chapter_id)
             page = manifest["pages"][page_index]
-            if clear_page_object_translations(page, matched_ids):
-                save_manifest_raw(chapter_id, manifest)
             request = _render_request_from_page(chapter_id, page_index, page)
         rerender = render_page(request)
         pending = [str(oid) for oid in (rerender.get("skipped_objects") or [])]
@@ -520,17 +526,18 @@ def render_chapter(chapter_id: str, force: bool = False) -> dict:
                 for oid in skipped_ids:
                     review_list.append({
                         "page": page_index + 1, "id": oid,
-                        "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc",
+                        "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc và bản dịch để chỉnh sửa",
                     })
             for oid in rerender_skipped:
                 review_list.append({
                     "page": page_index + 1, "id": oid,
-                    "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc",
+                    "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc và bản dịch để chỉnh sửa",
                 })
 
     latest = load_manifest_raw(chapter_id)
     layout_reviews = layout_conflict_reviews(latest)
     review_list.extend(layout_reviews)
+    preflight = _preflight_copy(latest, require_final_approval=False)
     result = urlify_manifest(latest)
     result["chapter_render"] = {
         "rendered": rendered,
@@ -593,11 +600,20 @@ def write_chapter_archive(chapter_id: str, force: bool = False, options: ExportO
                     f"page_{output_index:03d}.export.{uuid.uuid4().hex[:12]}.png"
                 )
                 try:
-                    _stitch_png_to_file(
-                        [item["path"] for item in items],
-                        page_tmp,
-                        [item["core_range"] for item in items],
-                    )
+                    try:
+                        _stitch_png_to_file(
+                            [item["path"] for item in items],
+                            page_tmp,
+                            [item["core_range"] for item in items],
+                        )
+                    except ValueError as exc:
+                        # Physical cores are validated against the real image here, after
+                        # _validate_stitch_group checked manifest self-consistency; a
+                        # mismatch means stale geometry and must surface as a clean 409.
+                        raise HTTPException(
+                            409,
+                            f"Source page {source_page + 1} could not be stitched: {exc}",
+                        ) from exc
                     if options.default:
                         archive.write(page_tmp, arcname=f"page_{output_index:03d}.png")
                     else:
@@ -619,7 +635,11 @@ def write_chapter_archive(chapter_id: str, force: bool = False, options: ExportO
                     409,
                     "Chapter changed while export was running. Export again to include the latest edits.",
                 )
-            _editorial_gate_or_409(load_manifest_raw(chapter_id), require_final_approval=True, force=force)
+            current_manifest = load_manifest_raw(chapter_id)
+            _editorial_gate_or_409(current_manifest, require_final_approval=True, force=force)
+            conflicts = layout_conflict_reviews(current_manifest)
+            if conflicts and not force:
+                raise HTTPException(409, {"code": "render_incomplete", "blocker_count": len(conflicts), "reviews": conflicts[:20]})
             atomic_replace(tmp_archive, final_archive)
     finally:
         if tmp_archive.exists():

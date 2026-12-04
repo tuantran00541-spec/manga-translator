@@ -377,7 +377,7 @@ def main() -> int:
     (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({k: report.get(k) for k in ("status", "error", "wall_s", "gateway_job", "transport", "per_chapter", "per_slice", "readability", "scorecard")},
                      ensure_ascii=False, indent=1))
-    return 0 if job["status"] in {"completed", "completed_with_blockers"} else 1
+    return 0 if job["status"] == "completed" and exported is not None and exported.ok else 1
 
 
 if __name__ == "__main__":

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import io
+import json
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -12,30 +15,63 @@ from app.parameters import (
     RENDER_AUTO_TEXT_DARK_BG_THRESHOLD,
     RENDER_LINE_HEIGHT_FACTOR,
 )
-from app.render.font_catalog import list_font_records, resolve_font_id
+from app.render.font_catalog import list_font_records, resolve_font_id, load_font_catalog, font_file_revision
+from app.render.font_cascade import CascadeFont, choose_faces, graphemes
+
+
+MAX_RASTER_FONT_PX = 2048
+_CASCADE_PREFIX = "@font-cascade:"
+
+
+def _font_revision(spec: str) -> tuple:
+    if spec.startswith(_CASCADE_PREFIX):
+        return tuple(font_file_revision(path) for path in json.loads(spec[len(_CASCADE_PREFIX):]))
+    return font_file_revision(spec)
+
+
+def get_font_object(font_path_str: str, size: int) -> ImageFont.FreeTypeFont:
+    spec = str(font_path_str)
+    return _cached_font_object(spec, max(1, int(size)), _font_revision(spec))
 
 
 @lru_cache(maxsize=FONT_CACHE_SIZE)
-def get_font_object(font_path_str: str, size: int) -> ImageFont.FreeTypeFont:
+def _cached_font_object(font_path_str: str, size: int, revision: tuple) -> ImageFont.FreeTypeFont:
     size = max(1, int(size))
+    if size > MAX_RASTER_FONT_PX:
+        raise ValueError("minimum readable layout: font allocation exceeds safe raster limit")
+    font_path_str = str(font_path_str)
+    if font_path_str.startswith(_CASCADE_PREFIX):
+        paths = tuple(json.loads(font_path_str[len(_CASCADE_PREFIX):]))
+        return CascadeFont(paths, size, get_font_object, _covers_grapheme)
     try:
-        return ImageFont.truetype(font_path_str, size)
+        data = Path(font_path_str).read_bytes()
+        return ImageFont.truetype(io.BytesIO(data), size)
     except OSError as e:
         raise OSError(f"Cannot load font '{font_path_str}' size={size}: {e}") from e
 
+
+get_font_object.cache_clear = _cached_font_object.cache_clear
 
 _PROBE_SIZE = 32
 _UNASSIGNED = "\U0010FFFD"
 
 
-@lru_cache(maxsize=FONT_CACHE_SIZE)
 def _missing_glyph_mask(font_path_str: str) -> tuple:
+    return _cached_missing_glyph_mask(font_path_str, _font_revision(font_path_str))
+
+
+@lru_cache(maxsize=FONT_CACHE_SIZE)
+def _cached_missing_glyph_mask(font_path_str: str, revision: tuple) -> tuple:
     mask = get_font_object(font_path_str, _PROBE_SIZE).getmask(_UNASSIGNED)
     return mask.size, bytes(mask)
 
 
-@lru_cache(maxsize=8192)
 def _draws_char(font_path_str: str, char: str) -> bool:
+    return _cached_draws_char(font_path_str, char, _font_revision(font_path_str))
+
+
+@lru_cache(maxsize=8192)
+def _cached_draws_char(font_path_str: str, char: str, revision: tuple) -> bool:
     mask = get_font_object(font_path_str, _PROBE_SIZE).getmask(char)
     return (mask.size, bytes(mask)) != _missing_glyph_mask(font_path_str)
 
@@ -56,21 +92,62 @@ def _plain_punctuation(font_path, text: str) -> str:
     )
 
 
-def drawable(font_path, text: str) -> tuple[Path, str]:
-    font_path = Path(font_path)
-    if font_draws_text(font_path, text):
-        return font_path, text
-    plain = _plain_punctuation(font_path, text)
-    if font_draws_text(font_path, plain):
-        return font_path, plain
-    if font_draws_text(DEFAULT_FONT, text):
-        return DEFAULT_FONT, text
-    return font_path, text
+def _covers_grapheme(font_path_str: str, cluster: str) -> bool:
+    return _cached_covers_grapheme(font_path_str, cluster, _font_revision(font_path_str))
+
+
+@lru_cache(maxsize=8192)
+def _cached_covers_grapheme(font_path_str: str, cluster: str, revision: tuple) -> bool:
+    # Joiners and variation selectors are shaping controls, not standalone glyphs.
+    chars = [ch for ch in cluster if not ch.isspace() and ch not in ("\u200c","\u200d")
+             and not (0xfe00 <= ord(ch) <= 0xfe0f or 0xe0100 <= ord(ch) <= 0xe01ef)
+             and unicodedata.category(ch) != "Cf"]
+    try:
+        return all(_draws_char(font_path_str,ch) for ch in chars)
+    except OSError:
+        return False
 
 
 def font_draws_text(font_path, text: str) -> bool:
-    font_path_str = str(font_path)
-    return all(_draws_char(font_path_str, char) for char in set(str(text or "")) if not char.isspace())
+    path = str(font_path)
+    if path.startswith(_CASCADE_PREFIX):
+        candidates = tuple(json.loads(path[len(_CASCADE_PREFIX):]))
+        return choose_faces(str(text or ""), candidates, _covers_grapheme) is not None
+    revision = _font_revision(path)
+    return all(_cached_covers_grapheme(path, cluster, revision)
+               for cluster in graphemes(str(text or "")))
+
+
+def font_face_ids(spec: str) -> list[str]:
+    paths = json.loads(spec[len(_CASCADE_PREFIX):]) if spec.startswith(_CASCADE_PREFIX) else [spec]
+    names = {str(record.path.resolve()): record.id for record in load_font_catalog().records}
+    names[str(DEFAULT_FONT.resolve())] = "default"
+    return [names.get(str(Path(path).resolve()), Path(path).name) for path in paths]
+
+
+def drawable(font_path, text: str) -> tuple[Path | str, str]:
+    font_path = Path(font_path)
+    if font_draws_text(font_path,text):
+        return font_path,text
+    from app.render.visual_font_matcher import rank_fallbacks
+    fallbacks = tuple(dict.fromkeys(str(path) for path in
+        (DEFAULT_FONT, *(record.path for record in load_font_catalog().records if record.path.is_file()))
+        if str(path) != str(font_path)))
+    candidates = (str(font_path), *rank_fallbacks(font_path, fallbacks))
+    paths = choose_faces(text,candidates,_covers_grapheme)
+    if paths is not None:
+        # For a mixed RTL paragraph prefer a face that can shape the whole paragraph.
+        if len(paths)>1 and any(unicodedata.bidirectional(ch) in ("R","AL","AN") for ch in text):
+            whole = next((path for path in candidates if font_draws_text(path,text)),None)
+            if whole is None:
+                raise ValueError("minimum readable layout: mixed RTL font shaping requires a complete face")
+            return Path(whole),text
+        return (Path(paths[0]) if len(paths)==1 else _CASCADE_PREFIX+json.dumps(paths)),text
+    # Preserve the legacy punctuation normalization only as a last resort.
+    plain = _plain_punctuation(font_path,text)
+    if font_draws_text(font_path,plain):
+        return font_path,plain
+    raise ValueError("minimum readable layout: no installed font covers all graphemes")
 
 
 def parse_color(color_input, default=(0, 0, 0)) -> tuple[int, int, int]:

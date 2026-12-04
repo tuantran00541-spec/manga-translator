@@ -12,6 +12,7 @@ from app.config import (
     MIGAN_MODEL_URL,
 )
 from app.detector.boxes import BubbleBox
+from app.detector.bubble_mask import shift_bubble_mask
 from app.detector.ink_mask import PANEL_INK_MASK, PAPER_INK_MASK
 from app.inpaint.api_inpaint import (
     AI_RESCUE_THRESHOLD,
@@ -116,9 +117,13 @@ def _local_box(b: BubbleBox, cx1: int, cy1: int) -> BubbleBox:
         semantic_type=b.semantic_type, mask_source=b.mask_source,
         safe_to_inpaint=bool(b.safe_to_inpaint), ocr_eligible=bool(b.ocr_eligible),
         needs_review=bool(b.needs_review), source_role=b.source_role, deferred_reason=b.deferred_reason,
+        letters=b.letters,
+        bubble_mask=shift_bubble_mask(b.bubble_mask, -cx1, -cy1),
+        panel_fill=b.panel_fill,
+        core=None if b.core is None else (b.core[0]-cx1, b.core[1]-cy1, b.core[2]-cx1, b.core[3]-cy1),
     )
-    if bool(getattr(b, "allow_rectangle_fallback", False)):
-        local.allow_rectangle_fallback = True
+    if hasattr(b, "allow_rectangle_fallback"):
+        local.allow_rectangle_fallback = b.allow_rectangle_fallback
     return local
 
 
@@ -544,6 +549,8 @@ class Inpainter:
             for idx, item in enumerate(ai_candidates):
                 ai_crop = api_outputs[idx] if api_outputs is not None and idx < len(api_outputs) else None
                 if ai_crop is not None:
+                    x1,y1,x2,y2 = item["crop_box"]
+                    previous = result[y1:y2,x1:x2].copy()
                     result = composite_api_region(
                         result,
                         ai_crop,
@@ -551,8 +558,10 @@ class Inpainter:
                         item["crop_box"],
                         feather=False,
                     )
-                    self._metric_add("api_inpaint_regions")
-                elif not item.get("already_local"):
+                    if not np.array_equal(result[y1:y2,x1:x2], previous):
+                        self._metric_add("api_inpaint_regions")
+                        continue
+                if not item.get("already_local"):
                     result = self._smart_paint_region(
                         result,
                         item["local_mask"],
@@ -730,14 +739,19 @@ class Inpainter:
             if ai_crop is None:
                 result = self._smart_paint_region(result, entry["mask"], entry["crop_box"], feather=True)
                 continue
+            x1,y1,x2,y2 = entry["crop_box"]
+            before = result[y1:y2,x1:x2].copy()
             result = composite_api_region(
                 result,
                 ai_crop,
                 entry["mask"],
                 entry["crop_box"],
-                feather=True,
+                feather=False,
             )
-            self._metric_add("api_inpaint_regions")
+            if np.array_equal(before, result[y1:y2,x1:x2]):
+                result = self._smart_paint_region(result, entry["mask"], entry["crop_box"], feather=False)
+            else:
+                self._metric_add("api_inpaint_regions")
 
         return result
 
@@ -861,8 +875,9 @@ class Inpainter:
         if not np.any(mask_bool):
             return image
 
-        fill_color = None if force_lama else self._smart_fill_color(crop, local_mask)
-        if fill_color is None and not force_lama:
+        has_neighbor_hole = bool(hole is not None and np.any((hole > 127) & ~mask_bool))
+        fill_color = None if force_lama or has_neighbor_hole else self._smart_fill_color(crop, local_mask)
+        if fill_color is None and not force_lama and not has_neighbor_hole:
             fill_color = self._ring_fill_color(crop, local_mask)
         if fill_color is not None:
             self._metric_add("smart_fill_regions")
@@ -1322,10 +1337,3 @@ class Inpainter:
         if has_after:
             weight[-len(ramp):] = np.minimum(weight[-len(ramp):], ramp[::-1])
         return weight
-
-
-
-
-
-
-

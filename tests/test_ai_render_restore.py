@@ -49,7 +49,8 @@ def test_render_chapter_restores_an_unletterable_object(tmp_path: Path, monkeypa
     manifests.save_manifest_raw(chapter, {"chapter_id": chapter, "pages": [{
         "original": img_path.as_posix(), "clean": clean, "boxes": boxes,
         "text_objects": [{"id": "tiny", "region": {"x1": 10, "y1": 10, "x2": 30, "y2": 20},
-                          "translation": long_line, "source_boxes": ["b1"], "style": {},
+                          "translation": long_line, "auto_translation": long_line,
+                          "source_boxes": ["b1"], "style": {},
                           "auto_generated": True, "auto_geometry": {"x1": 10, "y1": 10, "x2": 30, "y2": 20}}],
         "preserve_regions": [], "skipped": False, "process_required": False, "source_page": 0, "slice_index": 0,
         "source_revision": 1, "clean_revision": 1, "render_revision": 0, "rendered": False,
@@ -61,11 +62,24 @@ def test_render_chapter_restores_an_unletterable_object(tmp_path: Path, monkeypa
     assert result["chapter_render"]["restored_regions"] == 1, result["chapter_render"]
     assert result["chapter_render"]["restore_failures"] == [], result["chapter_render"]
     manifest = manifests.load_manifest_raw(chapter)
+    obj = manifest["pages"][0]["text_objects"][0]
+    assert obj["translation"].strip() == obj["auto_translation"].strip() == long_line.strip()
+    assert not obj.get("source_missing")
+    assert manifest["pages"][0]["preserve_regions"]
     assert image_router._current_rendered_path(chapter, 0, manifest) is not None, "the slice must be rendered"
     with Image.open(output / chapter / "page_000.png") as image:
         crop = np.asarray(image.convert("L").crop((10, 10, 30, 20)))
     assert float(crop.mean()) < 100, (
         f"the skipped region must show the dark original, not the clean image (mean {crop.mean():.1f})")
+
+    import app.routers.chapters as chapters
+
+    monkeypatch.setattr(chapters, "pipeline", pipeline)
+    chapters._set_page_preserve_regions(chapter, 0, [])
+    reopened = manifests.load_manifest_raw(chapter)["pages"][0]
+    assert reopened["process_required"]
+    assert reopened["text_objects"][0]["translation"] == long_line.strip()
+    assert reopened["text_objects"][0]["auto_translation"].strip() == long_line.strip()
 
 
 def test_render_stage_leaves_a_slice_rendered_before_the_chapter_finishes_alone(tmp_path: Path, monkeypatch):
@@ -154,7 +168,7 @@ def test_render_stage_leaves_a_slice_rendered_before_the_chapter_finishes_alone(
     assert dots_ink() == small, "the dots must render identically"
 
 
-def test_render_stage_restores_an_unletterable_object_and_the_slice_exports(tmp_path: Path, monkeypatch):
+def test_render_stage_restores_an_unletterable_object_and_requires_export_review(tmp_path: Path, monkeypatch):
     import app.config as config
     import app.dependencies as deps
     import app.manifest_utils as manifests
@@ -204,7 +218,12 @@ def test_render_stage_restores_an_unletterable_object_and_the_slice_exports(tmp_
     manifest = manifests.load_manifest_raw(chapter)
     assert runner.report["restored_regions"] == 1, runner.report["render_errors"]
     assert image_router._current_rendered_path(chapter, 0, manifest) is not None, "the slice must be rendered"
-    snapshot = export_router._snapshot_export_inputs(chapter)
+    import pytest
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as blocked:
+        export_router._snapshot_export_inputs(chapter)
+    assert blocked.value.status_code == 409
+    snapshot = export_router._snapshot_export_inputs(chapter, force=True)
     assert [item["page_index"] for item in snapshot] == [0]
 
 
@@ -291,4 +310,3 @@ def test_render_stage_restores_skipped_object_even_after_translate_auto_rendered
     with Image.open(output / chapter / "page_000.png") as image:
         crop = np.asarray(image.convert("L").crop((10, 10, 30, 20)))
     assert float(crop.mean()) < 100
-

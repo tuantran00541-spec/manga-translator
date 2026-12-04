@@ -315,12 +315,13 @@ class TestCExportGate:
         assert b1["editorial_disposition"] == "untranslated"
         assert b1.get("editorial_reviewed") is not True
 
-    def test_attempted_blank_stays_non_story(self, runner):
+    def test_attempted_blank_requires_review(self, runner):
         r, manifest, _ = runner
         r._settle_blanks()
         b2 = self._objs(manifest)["b2"]
-        assert b2["editorial_disposition"] == "non_story"
-        assert b2["editorial_reviewed"] is True
+        assert b2["editorial_disposition"] == "untranslated"
+        assert b2["needs_review"] is True
+        assert not b2.get("editorial_reviewed")
 
     def test_translated_object_untouched(self, runner):
         r, manifest, _ = runner

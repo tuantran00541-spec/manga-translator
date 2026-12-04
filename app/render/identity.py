@@ -7,15 +7,21 @@ from pathlib import Path
 
 from app.region_policy import page_preserve_regions
 from app.render.size_bands import chapter_size_bands, uses_dialogue_size
+from app.render.global_seam import group_indices, group_key
 from app.text_objects import source_box_ids
 
 
-RENDER_IDENTITY_VERSION = "phase45-v11-source-color"
+RENDER_IDENTITY_VERSION = "phase45-v15-font-generation"
 
 
 def file_revision(path: Path) -> tuple[int, int, int]:
     st = path.stat()
     return (int(st.st_size), int(st.st_mtime_ns), int(st.st_ctime_ns))
+
+
+def _font_files_revision() -> tuple:
+    from app.render.font_catalog import font_library_revision
+    return font_library_revision()
 
 
 def _normalized_box(box: dict) -> dict:
@@ -82,11 +88,14 @@ def _normalized_text_object(obj: dict) -> dict:
         "letters_mask": copy.deepcopy(obj.get("letters_mask")),
         "source_cap_px": float(cap) if isinstance(cap, (int, float)) else None,
         "typography_role": str(obj.get("typography_role") or ""),
+        "translation_target_lang": obj.get("translation_target_lang"),
+        "source_read": obj.get("source_read"),
         "role": str(obj.get("role") or ""),
         "container": str(obj.get("container") or ""),
         "speaker": obj.get("speaker"),
         "enlarge": bool(obj.get("enlarge")),
         "lettering_color": obj.get("lettering_color"),
+        **({"ocr_text": str(obj["ocr_text"])} if obj.get("ocr_text") else {}),
         "ocr_font_size": obj.get("ocr_font_size"),
         "ocr_orientation": obj.get("ocr_orientation"),
         "ocr_text_color": obj.get("ocr_text_color"),
@@ -168,14 +177,20 @@ def render_input_signature(manifest: dict, page_index: int, *, size_bands=None) 
         "clean_revision": int(page.get("clean_revision") or 0),
         "skipped": bool(page.get("skipped", False)),
         "process_required": bool(page.get("process_required", False)),
-        "stitch_core": {key: core.get(key) for key in ("source_y1", "core_source_y1", "core_source_y2")}
+        "stitch_core": {key: core.get(key) for key in ("source_y1", "source_y2", "core_y1", "core_y2", "core_source_y1", "core_source_y2", "source_height")}
         if isinstance(core, dict) else None,
         "preserve_regions": [
             {k: int(region.get(k, 0)) for k in ("x1", "y1", "x2", "y2")}
             for region in page_preserve_regions(page) if isinstance(region, dict)
         ],
+        "fonts_revision": _font_files_revision(),
+        "typography_prior": page.get("typography_prior") or {},
         "content": render_content,
     }
+    group = group_indices(pages,page_index)
+    if group:
+        payload["global_seam_dependency"] = group_key([(i,pages[i]) for i in group],
+                                                      size_bands if size_bands is not None else chapter_size_bands(pages))
     encoded = json.dumps(
         payload,
         ensure_ascii=False,

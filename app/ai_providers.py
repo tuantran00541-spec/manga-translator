@@ -16,8 +16,93 @@ _PROVIDER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _ALLOWED_PROTOCOLS = frozenset({"openai", "gemini"})
 
 
+_VALID_REASONING_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high"})
+_REASONING_MODEL_RE = re.compile(
+    r"(?:^|/)(?:deepseek-(?:v4|r1)|qwen-?3|gpt-[56]|o[134](?:[-.]|$)|gemini-(?:2\.5|3)|gemma-4|agnes-)",
+    re.I,
+)
+_QWEN3_MODEL_RE = re.compile(r"(?:^|/)qwen-?3(?:\b|[-.])", re.I)
+_AUX_MINIMAL_STAGES = frozenset({"scan", "review", "setting", "discover"})
+_QWEN3_DEFAULT_REASONING_MAX_TOKENS = 256
+_QWEN3_AUX_REASONING_MAX_TOKENS = 128
+_COST_TRACKING_PROVIDERS = frozenset({"deepseek", "minirouter", "openrouter"})
+_COST_TRACKING_HOSTS = frozenset({"api.minirouter.sh", "openrouter.ai", "api.deepseek.com"})
+
+
 def is_deepseek_v41_model(model: str | None) -> bool:
     return "deepseek-v4.1" in str(model or "").strip().lower()
+
+
+def is_reasoning_model(model: str | None) -> bool:
+    name = str(model or "").strip().lower()
+    if not name:
+        return False
+    return is_deepseek_v41_model(name) or bool(_REASONING_MODEL_RE.search(name))
+
+
+def default_reasoning_effort(model: str | None = None, *, stage: str | None = None) -> str | None:
+    """Bound reasoning tokens on reasoning-capable models without collapsing quality.
+
+    Benchmark probes showed unbounded default reasoning burns 75-93% of output
+    tokens, while 'none' degrades terminology on fast models. Classification
+    stages default to 'minimal'; translation stages default to 'low'.
+    Operators can override via MANGA_TRANSLATION_REASONING_EFFORT.
+    """
+    override = os.getenv("MANGA_TRANSLATION_REASONING_EFFORT", "").strip().lower()
+    if override in _VALID_REASONING_EFFORTS:
+        return override
+    if is_reasoning_model(model):
+        if str(stage or "").strip().lower() in _AUX_MINIMAL_STAGES:
+            return "minimal"
+        return "low"
+    return None
+
+
+def reasoning_payload_fields(
+    model: str | None,
+    *,
+    stage: str | None = None,
+    reasoning_effort: str | None = None,
+) -> dict:
+    """Build provider-agnostic reasoning control fields for OpenAI-compatible payloads.
+
+    Live gateway tests showed Qwen3 models expand reasoning_effort='low'/'minimal'
+    to 1024+ reasoning tokens, whereas reasoning.max_tokens=256 caps thinking
+    precisely without causing language leaks seen at 'none'.
+    """
+    explicit_effort = str(reasoning_effort or "").strip().lower()
+    env_effort = os.getenv("MANGA_TRANSLATION_REASONING_EFFORT", "").strip().lower()
+    cap_raw = os.getenv("MANGA_TRANSLATION_REASONING_MAX_TOKENS", "").strip()
+    explicit_cap = 0
+    if cap_raw and is_reasoning_model(model):
+        try:
+            explicit_cap = max(0, int(cap_raw))
+        except ValueError:
+            explicit_cap = 0
+
+    if explicit_effort in _VALID_REASONING_EFFORTS:
+        fields: dict = {"reasoning_effort": explicit_effort}
+        if explicit_cap > 0:
+            fields["reasoning"] = {"max_tokens": explicit_cap}
+        return fields
+
+    if env_effort in _VALID_REASONING_EFFORTS:
+        fields = {"reasoning_effort": env_effort}
+        if explicit_cap > 0:
+            fields["reasoning"] = {"max_tokens": explicit_cap}
+        return fields
+
+    if explicit_cap > 0:
+        return {"reasoning": {"max_tokens": explicit_cap}}
+
+    name = str(model or "").strip()
+    if _QWEN3_MODEL_RE.search(name):
+        is_aux = str(stage or "").strip().lower() in _AUX_MINIMAL_STAGES
+        cap = _QWEN3_AUX_REASONING_MAX_TOKENS if is_aux else _QWEN3_DEFAULT_REASONING_MAX_TOKENS
+        return {"reasoning": {"max_tokens": cap}}
+
+    effort = default_reasoning_effort(model, stage=stage)
+    return {"reasoning_effort": effort} if effort else {}
 
 
 @dataclass(frozen=True)
@@ -299,11 +384,13 @@ def resolve_provider(
         raise ValueError(
             "Custom providers must use the OpenAI-compatible protocol"
         )
+    validated_base = validate_api_base(api_base)
+    host = (urlparse(validated_base).hostname or "").lower()
     return AIProvider(
         id=normalized,
         label=validate_provider_label(label, default=normalized),
         protocol="openai",
-        api_base=validate_api_base(api_base),
+        api_base=validated_base,
         default_qc_model="",
         default_translation_model="",
         env_names=(),
@@ -311,7 +398,7 @@ def resolve_provider(
         image_transport="data_url",
         supports_visual_qc=True,
         supports_translation=True,
-        tracks_cost=False,
+        tracks_cost=(normalized in _COST_TRACKING_PROVIDERS or host in _COST_TRACKING_HOSTS),
         builtin=False,
     )
 

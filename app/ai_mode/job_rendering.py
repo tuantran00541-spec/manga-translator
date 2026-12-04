@@ -7,7 +7,7 @@ from fastapi import HTTPException
 
 from app.ai_mode.job_compat import _j
 from app import series_memory
-from app.config import OUTPUT_DIR, PROCESSED_DIR
+from app.config import OUTPUT_DIR
 from app.manifest_utils import (
     get_manifest_lock,
     invalidate_page_render,
@@ -34,6 +34,8 @@ class AIModeRenderingMixin:
         from app.routers.image import _current_rendered_path
 
         chapter_id = self.job.chapter_id
+        if not self.chapter_first:
+            await self._recover_unaccounted_story()
         self.report["blanks_settled"] = await asyncio.to_thread(self._settle_blanks)
         indices = self._active_pages()
         total = len(indices)
@@ -61,25 +63,34 @@ class AIModeRenderingMixin:
         await asyncio.gather(*(_run_page(page_index) for page_index in indices))
         self._progress(total, total)
 
-    def _clear_restored_translations(self, page_index: int, object_ids: set[str]) -> None:
-        if not object_ids:
-            return
-        from app.text_objects import clear_page_object_translations
+    async def _recover_unaccounted_story(self) -> None:
+        from app.editorial_gate import editorial_preflight
 
-        mem_manifest = self._manifest()
-        mem_pages = mem_manifest.get("pages") or [] if isinstance(mem_manifest, dict) else []
-        if 0 <= page_index < len(mem_pages):
-            clear_page_object_translations(mem_pages[page_index], object_ids)
-
-        chapter_id = self.job.chapter_id
-        processed_dir = _j("PROCESSED_DIR", PROCESSED_DIR)
-        if not (processed_dir / chapter_id / "manifest.json").exists():
+        source_lang = self.report.get("source_lang")
+        if not source_lang or self._memory is None or self.job.cancel_requested:
             return
-        with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
-            manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
-            pages = manifest.get("pages") or []
-            if 0 <= page_index < len(pages) and clear_page_object_translations(pages[page_index], object_ids):
-                _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
+        manifest = self._manifest()
+        preflight = editorial_preflight(manifest, require_final_approval=False)
+        grouped = {}
+        for blocker in preflight.get("blockers") or []:
+            if blocker.get("kind") not in {"unaccounted_story_candidate", "implicit_drop_without_disposition", "promote_missing_object"}:
+                continue
+            region = blocker.get("region")
+            try:
+                rect = tuple(int(region[key]) for key in ("x1", "y1", "x2", "y2"))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if rect[0] < rect[2] and rect[1] < rect[3]:
+                grouped.setdefault(int(blocker["page_index"]), []).append(rect)
+        self.report["unaccounted_recovery_pages"] = []
+        for page_index, boxes in sorted(grouped.items()):
+            self._check_cancel()
+            remaining = self._remaining_budget()
+            if remaining is not None and remaining < 0.001:
+                break
+            # One bounded pass using the evidence-gated missed-text path.
+            self.report["unaccounted_recovery_pages"].append(page_index + 1)
+            await self._add_unboxed(page_index, list(dict.fromkeys(boxes)), source_lang)
 
     async def _render_one(self, page_index: int) -> None:
         from app.dependencies import pipeline
@@ -105,16 +116,15 @@ class AIModeRenderingMixin:
             if not regions:
                 return True, []
             try:
-                await asyncio.to_thread(pipeline.preserve_and_reinpaint, chapter_id, page_index, regions)
+                await asyncio.to_thread(pipeline.preserve_and_reinpaint, chapter_id, page_index, regions, review_reason="render_failure")
             except (ValueError, RuntimeError, OSError) as exc:
                 append_fn(self.report["render_errors"], f"Lát {page_index + 1}: khôi phục thất bại: {detail_fn(exc)[:150]}")
                 return False, objs
-            await asyncio.to_thread(self._clear_restored_translations, page_index, {str(o["id"]) for o in objs})
             self.report["restored_regions"] += len(regions)
             for obj in objs:
                 self._append_page_capped(self.report["review_list"], {
                     "page": page_index + 1, "id": obj["id"],
-                    "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc",
+                    "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc và bản dịch để chỉnh sửa",
                 })
             return True, objs
 
@@ -194,19 +204,19 @@ class AIModeRenderingMixin:
                 if obj is None or attempt == restore_attempts:
                     return
             try:
-                await asyncio.to_thread(pipeline.preserve_and_reinpaint, chapter_id, page_index, [dict(obj["region"])])
+                await asyncio.to_thread(pipeline.preserve_and_reinpaint, chapter_id, page_index, [dict(obj["region"])], review_reason="render_failure")
             except (ValueError, RuntimeError, OSError) as exc:
                 append_fn(self.report["render_errors"], f"Lát {page_index + 1}: khôi phục thất bại: {detail_fn(exc)[:150]}")
                 return
-            await asyncio.to_thread(self._clear_restored_translations, page_index, {str(obj["id"])})
             self.report["restored_regions"] += 1
             attempt += 1
             self._append_page_capped(self.report["review_list"], {
                 "page": page_index + 1, "id": obj["id"],
-                "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc",
+                "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc và bản dịch để chỉnh sửa",
             })
 
     async def finish(self) -> None:
+        from app.editorial_gate import record_chapter_coverage
         from app.routers.export import _preflight_copy
         from app.routers.render_commit import layout_conflict_reviews
 
@@ -214,25 +224,53 @@ class AIModeRenderingMixin:
         with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
             manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
             manifest["workflow"] = {"stage": "review", "page_index": 0}
+            if self.chapter_first:
+                record_chapter_coverage(manifest, self.report)
             _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
-        for review in layout_conflict_reviews(manifest):
+        layout_reviews = layout_conflict_reviews(manifest)
+        self.report["render_layout_blockers"] = len(layout_reviews)
+        for review in layout_reviews:
             self._append_page_capped(self.report["review_list"], review)
         preflight = _preflight_copy(manifest, require_final_approval=False)
         self.report["editorial_blockers"] = int(preflight.get("blocker_count") or 0)
+        blockers = preflight.get("blockers") or []
         self.report["blocker_samples"] = [
             {"kind": item.get("kind"), "page": int(item.get("page_index", 0)) + 1, "reason": item.get("reason")}
-            for item in (preflight.get("blockers") or [])[:10]
+            for item in blockers[:10]
         ]
+        # Keep exact actionable IDs and geometry instead of losing everything
+        # after the tenth sample. Never auto-approve an unresolved region.
+        self.report["editorial_blocker_details"] = blockers
+        self.report["render_layout_details"] = layout_reviews
+        if self.chapter_first:
+            # Finalization has no paid work. Close before writing the final
+            # report so even a delayed worker cannot consume leftover quota.
+            self.job.request_ledger.close_chapter()
+        self.report["request_ledger"] = self.job.request_ledger.snapshot()
         key = series_memory.series_key(self.settings.url)
-        if key and self._memory is not None:
+        # A chapter that failed the editorial preflight must not teach the series:
+        # its translations can be blank, dropped or still unresolved, and memory
+        # learned from an unapproved chapter propagates to every later chapter.
+        if (self.report.get("editorial_blockers") or layout_reviews
+                or self.report.get("chapter_unchecked_slices") or self.report.get("chapter_recovery_pending")
+                or self.report.get("chapter_billing_blocker") or self.report.get("chapter_budget_exceeded")
+                or self.report.get("translate_out_of_budget") or self.report.get("chapter_local_qc_pending")):
+            self.report["series_memory_deferred"] = (
+                f"Chưa học bộ nhớ truyện: {int(self.report['editorial_blockers'])} blocker "
+                f"editorial và {len(layout_reviews)} lỗi layout; "
+                f"{len(self.report.get('chapter_unchecked_slices') or [])} lát chưa kiểm tra coverage, "
+                f"{len(self.report.get('chapter_recovery_pending') or [])} lát chưa phục hồi xong."
+            )
+        elif key and self._memory is not None:
             snapshot = self._memory.snapshot(settled=False)
             glossary = self.report.get("glossary") or {}
 
             def learn_current(current: dict) -> dict:
-                return series_memory.learn(
+                learned = series_memory.learn(
                     current, glossary, snapshot["characters"], snapshot["address"],
                     self.settings.url, self.settings.story_notes,
                 )
+                return series_memory.learn_typography(learned, manifest.get("pages", []), self.settings.target_lang)
 
             series_memory.update(key, learn_current)
         output_dir = _j("OUTPUT_DIR", OUTPUT_DIR)

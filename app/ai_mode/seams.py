@@ -303,6 +303,7 @@ def _owner(pages: list, page_index: int, obj: dict, *, skip_mirrors: bool = Fals
 
 
 def create_seam_mirrors(manifest: dict) -> list[tuple[int, str]]:
+    from app.region_policy import text_object_in_preserve_region
     from app.text_objects import DEFAULT_TEXT_OBJECT_STYLE, auto_object_id, source_box_ids
 
     pages = manifest.get("pages") or []
@@ -339,6 +340,8 @@ def create_seam_mirrors(manifest: dict) -> list[tuple[int, str]]:
             if found is None:
                 continue
             owner_page, owner = found
+            if owner.get("source_missing") or text_object_in_preserve_region(pages[owner_page], owner):
+                continue
             key = (owner_page, str(owner.get("id")))
             if key in by_owner:
                 prev_region = by_owner[key][2]
@@ -461,7 +464,6 @@ def seam_mirror_ids(manifest: dict, page_index: int) -> set[str]:
 
 def sync_seam_mirrors(manifest: dict) -> list[int]:
     from app.detector.bubble_mask import shift_bubble_mask
-    from app.translation.vision import VisionTranslationResult, _drop_foreign_script
 
     pages = manifest.get("pages") or []
     changed: list[int] = []
@@ -478,20 +480,11 @@ def sync_seam_mirrors(manifest: dict) -> list[int]:
             owner_page, owner = found
             shift = _core(pages[owner_page])[0] - core[0]
             region = _shifted(owner["region"], shift)
+            # Mirror the owner's lettering verbatim. A synchronisation pass must
+            # not re-filter content: the translation stage already gated the
+            # owner's text, and rewriting it here can drop names, terms or
+            # manually edited lines without any language gate applying.
             update = {key: copy.deepcopy(owner[key]) for key in LETTERING_KEYS if key in owner}
-            owner_id = str(owner.get("id"))
-            probe = VisionTranslationResult(
-                {owner_id: str(owner.get("translation") or "")}, "", {}, None)
-            probe_data = {"translations": [{"id": owner_id,
-                                            "source": str(owner.get("source_read") or owner.get("ocr_text") or ""),
-                                            "translated_text": str(owner.get("translation") or "")}]}
-            gated = _drop_foreign_script(probe, probe_data)[0].translations.get(owner_id, "")
-            if not gated.strip():
-                continue
-            if gated != str(owner.get("translation") or ""):
-                update["translation"] = gated
-                if "auto_translation" in update:
-                    update["auto_translation"] = gated
             if isinstance(owner.get("letter_bounds"), dict):
                 try:
                     update["letter_bounds"] = _shifted(owner["letter_bounds"], shift)
@@ -540,16 +533,6 @@ def _fold_words(text: str) -> list[str]:
     return folded.split()
 
 
-def _lcs_len(a: list[str], b: list[str]) -> int:
-    previous = [0] * (len(b) + 1)
-    for word in a:
-        current = [0] * (len(b) + 1)
-        for j, other in enumerate(b, 1):
-            current[j] = previous[j - 1] + 1 if word == other else max(previous[j], current[j - 1])
-        previous = current
-    return previous[-1]
-
-
 def _translations_duplicate(a: str, b: str) -> bool:
     words_a, words_b = _fold_words(a), _fold_words(b)
     if not words_a or not words_b:
@@ -558,10 +541,12 @@ def _translations_duplicate(a: str, b: str) -> bool:
     n = len(short)
     if short == long:
         return n >= 3
-    if long[:n] == short:
-        return n >= 4
-    shared = _lcs_len(short, long)
-    return shared >= 5 and shared / n >= 0.8
+    # Only a contiguous containment proves a repeated line. A subsequence match
+    # can drop a negation ("sẽ không tha" vs "sẽ tha") and delete a sentence
+    # whose meaning is the opposite of the keeper's.
+    if n >= 4 and any(long[i:i + n] == short for i in range(len(long) - n + 1)):
+        return True
+    return False
 
 
 def _union_rect(a: dict | None, b: dict | None) -> dict | None:
@@ -610,6 +595,8 @@ def drop_overlapping_letters(manifest: dict) -> list[tuple[int, str]]:
                            if _translations_duplicate(str(obj.get("translation") or ""),
                                                       str(other.get("translation") or ""))), None)
             if dup_of is not None:
+                obj["overlap_dropped_translation"] = obj["translation"]
+                obj["overlap_keeper_id"] = str(dup_of["id"])
                 obj["translation"] = ""
                 obj["overlap_dropped"] = True
                 dropped.append((page_index, str(obj.get("id"))))
@@ -731,6 +718,12 @@ def join_stacked_lines(manifest: dict, page_indices: list[int]) -> int:
             ))
             if merged_sources:
                 top["source_boxes"] = merged_sources
+            ocr_parts = [str(obj.get("ocr_text") or "").strip() for obj in block if str(obj.get("ocr_text") or "").strip()]
+            if ocr_parts:
+                top["ocr_text"] = "\n".join(ocr_parts)
+            auto_ocr_parts = [str(obj.get("auto_ocr_text") or "").strip() for obj in block if str(obj.get("auto_ocr_text") or "").strip()]
+            if auto_ocr_parts:
+                top["auto_ocr_text"] = "\n".join(auto_ocr_parts)
             top.pop("ocr_text_region", None)
             _apply_merged_masks(top, block, letter_items, merged_region)
             bounds = [obj.get("letter_bounds") for obj in block]

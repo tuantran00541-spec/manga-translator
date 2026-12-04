@@ -120,6 +120,7 @@ def _process_job_plan(
     workers: int,
     progress_callback,
     screen=None,
+    cancel_check=None,
 ):
     logger.info(
         "Chapter {} background job: processing {} pages in one queue (workers={})",
@@ -133,6 +134,7 @@ def _process_job_plan(
         workers=workers,
         progress_callback=progress_callback,
         screen=screen,
+        **({"cancel_check": cancel_check} if cancel_check is not None else {}),
     )
 
 

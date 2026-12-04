@@ -29,7 +29,7 @@ from app.parameters import (
     OCR_IMAGE_CACHE_MB,
 )
 from app.image_io import read_image
-from app.region_policy import geometry_center_in_regions, page_preserve_regions, text_object_in_preserve_region
+from app.region_policy import geometry_in_preserve_regions, text_object_in_preserve_region
 from app.security import validate_chapter_id, validate_managed_path
 from app.text_objects import (
     invalidate_stale_machine_translation,
@@ -93,6 +93,10 @@ class OCRService:
         self._image_cache_lock = threading.RLock()
         self._result_local = threading.local()
 
+    def _engine_identity(self, lang: str) -> str:
+        identity = getattr(self.ocr, "engine_identity", None)
+        return identity(lang) if callable(identity) else engine_identity(lang)
+
     def plan_chapter(self, chapter_id: str) -> list[tuple[int, str]]:
         validate_chapter_id(chapter_id)
         with get_manifest_lock(chapter_id):
@@ -101,13 +105,12 @@ class OCRService:
             for page_index, page in enumerate(manifest.get("pages", [])):
                 if page.get("skipped") or page.get("process_required"):
                     continue
-                preserve_regions = page_preserve_regions(page)
                 for box in page.get("boxes", []) or []:
                     if not isinstance(box, dict) or box.get("removed"):
                         continue
                     if box.get("ocr_eligible") is False:
                         continue
-                    if geometry_center_in_regions(box, preserve_regions):
+                    if geometry_in_preserve_regions(page, box):
                         continue
                     if ocr_target_skip_reason(box):
                         continue
@@ -164,7 +167,7 @@ class OCRService:
         self._result_local.metadata = None
         try:
             validate_chapter_id(chapter_id)
-            engine = engine_identity(lang)
+            engine = self._engine_identity(lang)
             box_snapshot, original_value, source_revision = self._snapshot_box(
                 chapter_id, page_index, box_id
             )
@@ -236,7 +239,7 @@ class OCRService:
                 raise ValueError(f"OCR target box not found: {box_id}")
             if box.get("ocr_eligible") is False:
                 raise ValueError(f"OCR target box is not eligible: {box_id}")
-            if geometry_center_in_regions(box, page_preserve_regions(page)):
+            if geometry_in_preserve_regions(page, box):
                 raise ValueError(f"OCR target box is inside a preserve region: {box_id}")
             original_value = page.get("original")
             if not original_value:
@@ -624,7 +627,7 @@ class OCRService:
             if page.get("skipped") or page.get("process_required"):
                 raise OCRResultStale("Page became unavailable while OCR was running")
             target = _find_box(page, box_id)
-            if target is not None and geometry_center_in_regions(target, page_preserve_regions(page)):
+            if target is not None and geometry_in_preserve_regions(page, target):
                 raise OCRResultStale("OCR target entered a preserve region while OCR was running")
             if self._box_changed(target, box_snapshot):
                 raise OCRResultStale("OCR target box changed while OCR was running")
@@ -689,7 +692,7 @@ class OCRService:
         lang: str,
     ) -> dict:
         validate_chapter_id(chapter_id)
-        engine = engine_identity(lang)
+        engine = self._engine_identity(lang)
         snapshot = self._snapshot_group(chapter_id, page_index, text_object_id)
         original_path, original_revision = self._source_identity(snapshot["original_value"])
 

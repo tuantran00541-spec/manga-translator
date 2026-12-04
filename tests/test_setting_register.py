@@ -36,7 +36,8 @@ def test_text_retranslate_gets_the_same_single_register():
 def test_murim_and_cultivation_letter_names_in_han_viet():
     for key in ("murim", "cultivation"):
         assert "Hán Việt" in SETTING_REGISTERS[key]
-        assert "person names AND technique/skill names" in SETTING_REGISTERS[key]
+        assert "Translate ALL person names into full Hán Việt" in SETTING_REGISTERS[key]
+        assert "technique/skill names" in SETTING_REGISTERS[key]
     assert "Hán Việt" not in SETTING_REGISTERS["modern"]
 
 

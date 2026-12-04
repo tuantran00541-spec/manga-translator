@@ -6,7 +6,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from app.detector.bubble_mask import mask_inscribed_rect
-from app.render.composition import compose_text
+from app.render.layout_plan import LayoutPlan, RasterLayer
+from app.render.composition import compose_text, _interior, _exclude_art
 from app.parameters import (
     MAX_FONT_SIZE,
     MIN_FONT_SIZE,
@@ -20,6 +21,7 @@ from app.parameters import (
 )
 from app.render.font_metrics import (
     LOW_CONTRAST_RATIO,
+    MAX_RASTER_FONT_PX,
     LOW_CONTRAST_STROKE_WIDTH,
     _calc_line_height,
     _contrast,
@@ -50,6 +52,7 @@ from app.render.text_fitting import (
     _derived_mask,
     _fit_text,
     _fits,
+    _preserves_wrapped_text,
     _lines_fit_ellipse,
     _lines_fit_spans,
     _mask_bands,
@@ -363,8 +366,9 @@ def _mask_frame_coherent(
     if mx2 - mx1 < 16 or my2 - my1 < 16:
         return None
     bx1, by1, bx2, by2 = box
-    # Reject only if the box and mask are completely disjoint (stale mask).
-    if min(mx2, bx2) <= max(mx1, bx1) or min(my2, by2) <= max(my1, by1):
+    overlap = max(0, min(mx2, bx2) - max(mx1, bx1)) * max(0, min(my2, by2) - max(my1, by1))
+    smaller = min((mx2 - mx1) * (my2 - my1), max(0, bx2 - bx1) * max(0, by2 - by1))
+    if not smaller or overlap < .35 * smaller:
         return None
     return (mx1, my1, mx2, my2)
 
@@ -405,6 +409,7 @@ def render_text_in_box(
     typography_role: str | None = None,
     verified_balloon: bool = False,
     lock_frame: bool = False,
+    safe_surface=None,
 ) -> Image.Image:
     x1, y1, x2, y2 = (int(box[0]), int(box[1]), int(box[2]), int(box[3]))
     if x2 < x1:
@@ -519,10 +524,12 @@ def render_text_in_box(
     draw = ImageDraw.Draw(image)
 
     target_size = None
-    if isinstance(font_size, (int, float)) and font_size > 0:
+    if isinstance(font_size, (int, float)) and math.isfinite(font_size) and 0 < font_size <= MAX_RASTER_FONT_PX:
         target_size = int(font_size)
-    elif isinstance(font_size, str) and font_size.isdigit() and int(font_size) > 0:
-        target_size = int(font_size)
+    elif isinstance(font_size, str) and len(font_size) <= 10 and font_size.isdigit():
+        parsed = int(font_size)
+        if 0 < parsed <= MAX_RASTER_FONT_PX:
+            target_size = parsed
 
     font_path_str = str(font_path)
 
@@ -590,7 +597,7 @@ def render_text_in_box(
             stroke_w=stroke_w, bold_extra=int(is_bold),
         )
         _bold_extra = 1 if is_bold else 0
-        _whole_words = [w for ln in _fixed_lines for w in ln.split()] == text.split()
+        _whole_words = _preserves_wrapped_text(text, _fixed_lines, split_tokens=False)
         _fixed_lh = _calc_line_height(draw, _fixed_font, stroke_w=stroke_w)
         _max_line_w = max(
             (measure_line_ink(draw, line, _fixed_font, stroke_w=stroke_w, bold=is_bold)[4] for line in _fixed_lines),
@@ -642,7 +649,8 @@ def render_text_in_box(
             letters=letters, letters_box=letters_box, keep_compounds=keep_compounds,
             compose_layout=compose_layout, optical_size_hint=optical_size_hint,
             bold=is_bold, glow=profile_glow_radius * 3, reserved_boxes=reserved_boxes,
-            typography_role=typography_role, verified_balloon=verified_balloon, lock_frame=lock_frame)
+            typography_role=typography_role, verified_balloon=verified_balloon, lock_frame=lock_frame,
+            safe_surface=safe_surface)
         raw_w, raw_h = x2 - x1, y2 - y1
         pad = max(2, min(padding, int(min(raw_w, raw_h) * RENDER_PADDING_RATIO_MAX)))
         box_w, box_h = raw_w - pad * 2, raw_h - pad * 2
@@ -657,10 +665,10 @@ def render_text_in_box(
         positioned = fit_stats.get("composition")
         if fit_stats.get("omit_glow"):
             profile_glow_radius = 0
-        lines = fitted_lines if positioned else _wrap_text(
+        lines = fitted_lines if fitted_lines else _wrap_text(
             draw, text, font, box_w, balance=True, keep_compounds=keep_compounds,
             stroke_w=stroke_w, bold_extra=int(is_bold))
-        lines_source = "balanced"
+        lines_source = "fitted" if lines is fitted_lines else "balanced"
         draw_spans = spans_holder if spans_holder else None
         _lh_check = _calc_line_height(draw, font, stroke_w=stroke_w)
         _bold_extra = 1 if is_bold else 0
@@ -726,14 +734,23 @@ def render_text_in_box(
     if shape not in ("rectangle", "ellipse"):
         shape = "rectangle"
     bg_bbox = None
+    background_layer = None
+    output_image = image
     if bg_color and bg_color not in ("transparent", "none", ""):
         box_bg_c = parse_color(bg_color, default=(255, 255, 255))
         bg_bbox = (x1, y1, x2 - 1, y2 - 1)
+        background = Image.new("RGBA", (raw_w, raw_h))
+        background_draw = ImageDraw.Draw(background)
+        local_box = (0, 0, raw_w-1, raw_h-1)
         if shape == "ellipse":
-            draw.ellipse(bg_bbox, fill=box_bg_c)
+            background_draw.ellipse(local_box, fill=box_bg_c + (255,))
         else:
             r = max(0, min(int(corner_radius), int((min(raw_w, raw_h) - 1) // 2)))
-            draw.rounded_rectangle(bg_bbox, radius=r, fill=box_bg_c)
+            background_draw.rounded_rectangle(local_box, radius=r, fill=box_bg_c + (255,))
+        background_layer = RasterLayer.from_image("background", (x1,y1), background)
+        image = image.copy()
+        background_layer.paint(image)
+        draw = ImageDraw.Draw(image)
 
     line_height = _calc_line_height(draw, font, stroke_w=stroke_w)
     total_h = line_height * len(lines)
@@ -806,7 +823,7 @@ def render_text_in_box(
             elif ix2 > x2:
                 nudge_x = x2 - ix2
         else:
-            nudge_x = round(((x1 + x2) - (ix1 + ix2)) / 2.0)
+            raise ValueError("minimum readable layout: glyph block wider than frame")
         nudge_y = 0
         if iy2 - iy1 <= (y2 - y1):
             if iy1 < y1:
@@ -814,7 +831,7 @@ def render_text_in_box(
             elif iy2 > y2:
                 nudge_y = y2 - iy2
         else:
-            nudge_y = round(((y1 + y2) - (iy1 + iy2)) / 2.0)
+            raise ValueError("minimum readable layout: glyph block taller than frame")
         if nudge_x or nudge_y:
             line_layouts = [(sx + nudge_x, sy + nudge_y, ln) for sx, sy, ln in line_layouts]
             glyph_layouts = [(sx + nudge_x, sy + nudge_y, ln) for sx, sy, ln in glyph_layouts]
@@ -874,60 +891,113 @@ def render_text_in_box(
                 and all((_local_contrast(rgb, backgrounds) >= threshold).all() for rgb in adjusted)):
             stroke_w = 0
 
-    draw_box = ink_box
-    if profile_glow_rgb is not None and profile_glow_radius > 0 and ink_box is not None:
-        draw_box = _draw_outer_glow(
-            image,
-            line_layouts,
-            ink_box,
-            font,
-            offsets,
-            profile_glow_rgb,
-            profile_glow_radius,
-            stroke_w,
-        )
-
+    # Validate the actual raster footprint, not just a colour difference.
+    # The mask is local to the ink bounds, so this does not allocate a full-page layer.
+    if ink_box is None:
+        raise ValueError("minimum readable layout: no drawable glyphs")
+    gx0, gy0, gx1, gy1 = ink_box
+    extra = max(0, stroke_w) + (max(4, 3 * profile_glow_radius + stroke_w + 2) if profile_glow_radius else 0) + 2
+    footprint_box = (gx0 - extra, gy0 - extra, gx1 + extra, gy1 + extra)
+    fx0, fy0, fx1, fy1 = footprint_box
+    alpha = Image.new("L", (fx1 - fx0, fy1 - fy0), 0)
+    alpha_draw = ImageDraw.Draw(alpha)
+    for sx, sy, line in line_layouts:
+        for dx, dy in offsets:
+            alpha_draw.text((sx - fx0 + dx, sy - fy0 + dy), line, font=font,
+                            fill=255, stroke_width=stroke_w, stroke_fill=255)
+    glyph = np.asarray(alpha) > 0
+    if not glyph.any():
+        raise ValueError("minimum readable layout: no drawable glyphs")
+    inside = np.zeros(glyph.shape, dtype=bool)
+    left, top, right, bottom = max(x1, fx0), max(y1, fy0), min(x2, fx1), min(y2, fy1)
+    if left < right and top < bottom:
+        inside[top-fy0:bottom-fy0, left-fx0:right-fx0] = True
+    if verified_balloon and _mask is not None and _mask.get("kind") == "bubble":
+        inside &= _interior(footprint_box, _mask, False).astype(bool)
+    if compose_layout and not positioned and _mask is not None and _mask.get("kind") == "bubble" and bg_bbox is None:
+        # Reuse the composition artwork exclusion on the same frame. A fallback
+        # can change the layout search, not the protected artwork.
+        frame = (x1, y1, x2, y2)
+        art_inside = _interior(frame, _mask, False)
+        if np.count_nonzero(art_inside) >= .1 * art_inside.size:
+            art_safe = art_inside.astype(bool)
+            if _exclude_art(art_safe, art_inside, image, frame, 0):
+                if left < right and top < bottom:
+                    inside[top-fy0:bottom-fy0, left-fx0:right-fx0] &= art_safe[top-y1:bottom-y1, left-x1:right-x1]
+    if safe_surface is not None:
+        (sx0, sy0, sx1, sy1), surface = safe_surface
+        clipped = np.zeros(glyph.shape, dtype=bool)
+        ax0, ay0, ax1, ay1 = max(sx0, fx0), max(sy0, fy0), min(sx1, fx1), min(sy1, fy1)
+        if ax0 < ax1 and ay0 < ay1:
+            clipped[ay0-fy0:ay1-fy0, ax0-fx0:ax1-fx0] = surface[ay0-sy0:ay1-sy0, ax0-sx0:ax1-sx0]
+        inside &= clipped
+    for bx1, by1, bx2, by2 in reserved_boxes:
+        a, b = max(0, bx1-fx0), min(fx1-fx0, bx2-fx0)
+        c, d = max(0, by1-fy0), min(fy1-fy0, by2-fy0)
+        if a < b and c < d:
+            inside[c:d, a:b] = False
+    if np.any(glyph & ~inside):
+        raise ValueError("minimum readable layout: raster glyph outside safe frame")
+    if profile_glow_radius:
+        radius = max(2, min(12, int(profile_glow_radius)))
+        effect = np.asarray(alpha.filter(ImageFilter.GaussianBlur(radius=radius))) > 0
+        if np.any(effect & ~inside):
+            profile_glow_radius = 0
+            if stats is not None:
+                stats["glow_omitted_for_containment"] = True
+    # Use the same footprint to verify actual visible lettering after rasterisation.
+    # Caption background alone must not count as successful lettering.
+    visible_box = (max(0, fx0), max(0, fy0), min(image.width, fx1), min(image.height, fy1))
+    vx0, vy0, vx1, vy1 = visible_box
+    before_ink = np.asarray(image.crop(visible_box)).copy() if vx0 < vx1 and vy0 < vy1 else None
+    layers = [background_layer] if background_layer is not None else []
+    if profile_glow_rgb is not None and profile_glow_radius > 0:
+        effect_canvas = Image.new("RGBA", alpha.size)
+        local_lines = [(x-fx0,y-fy0,line) for x,y,line in line_layouts]
+        _draw_outer_glow(effect_canvas, local_lines,
+                         (gx0-fx0,gy0-fy0,gx1-fx0,gy1-fy0),
+                         font, offsets, profile_glow_rgb, profile_glow_radius, stroke_w)
+        layers.append(RasterLayer.from_image("effect", (fx0,fy0), effect_canvas))
+    if stroke_w:
+        layers.append(RasterLayer.from_alpha("stroke", (fx0,fy0), alpha, stroke_c))
     use_gradient = bool(profile_grad_dir and profile_grad_stops and len(profile_grad_stops) >= 2)
+    fill_canvas = Image.new("RGBA", alpha.size)
+    fill_draw = ImageDraw.Draw(fill_canvas)
     gradient_box = None
     if measured_palette and use_gradient and glyph_boxes:
-        gradient_box = (min(g[0] for g in glyph_boxes) + stroke_w, min(g[1] for g in glyph_boxes) + stroke_w,
-                        max(g[2] for g in glyph_boxes) - stroke_w, max(g[3] for g in glyph_boxes) - stroke_w)
-    for start_x, cur_y, line in line_layouts:
-        if use_gradient:
-            if stroke_w > 0:
-                for dx, dy in offsets:
-                    draw.text(
-                        (start_x + dx, cur_y + dy),
-                        line,
-                        font=font,
-                        fill=stroke_c,
-                        stroke_width=stroke_w,
-                        stroke_fill=stroke_c,
-                    )
-            _draw_gradient_line(
-                image,
-                draw,
-                start_x,
-                cur_y,
-                line,
-                font,
-                offsets,
-                is_bold,
-                profile_grad_dir,
-                profile_grad_stops,
-                gradient_box,
-            )
-        else:
-            for dx, dy in offsets:
-                draw.text(
-                    (start_x + dx, cur_y + dy),
-                    line,
-                    font=font,
-                    fill=text_color,
-                    stroke_width=stroke_w,
-                    stroke_fill=stroke_c,
-                )
+        gradient_box = (min(g[0] for g in glyph_boxes) + stroke_w - fx0,
+                        min(g[1] for g in glyph_boxes) + stroke_w - fy0,
+                        max(g[2] for g in glyph_boxes) - stroke_w - fx0,
+                        max(g[3] for g in glyph_boxes) - stroke_w - fy0)
+    if use_gradient:
+        for start_x,cur_y,line in line_layouts:
+            _draw_gradient_line(fill_canvas, fill_draw, start_x-fx0, cur_y-fy0,
+                                line, font, offsets, is_bold, profile_grad_dir, profile_grad_stops, gradient_box)
+    else:
+        fill_alpha = Image.new("L", alpha.size)
+        fill_mask = ImageDraw.Draw(fill_alpha)
+        for start_x,cur_y,line in line_layouts:
+            for dx,dy in offsets:
+                fill_mask.text((start_x-fx0+dx,cur_y-fy0+dy), line, font=font, fill=255)
+        fill_canvas = Image.new("RGBA", alpha.size, text_color + (0,))
+        fill_canvas.putalpha(fill_alpha)
+    layers.append(RasterLayer.from_image("glyph", (fx0,fy0), fill_canvas))
+    plan = LayoutPlan(font_path_str, actual_size, tuple(line_layouts), (x1,y1,x2,y2), tuple(layers))
+    # Compare lettering against the caption background, not the original canvas.
+    plan.paint(image, background=False)
+    if background_layer is not None:
+        plan.paint(output_image)
+        image = output_image
+    draw_box = footprint_box
     if stats is not None:
+        stats["layout_plan"] = plan
+        stats["raster_footprint"] = plan.footprint()
+        if before_ink is not None:
+            after_ink = np.asarray(image.crop(visible_box))
+            visible = np.any(before_ink != after_ink, axis=2)
+            stats["visible_glyph"] = bool(np.any(visible & glyph[vy0-fy0:vy1-fy0, vx0-fx0:vx1-fx0]))
+        else:
+            stats["visible_glyph"] = False
         if ink_box is not None:
             stats["ink_box"] = ink_box
         if bg_bbox is not None:
@@ -959,7 +1029,7 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
              keep_compounds: bool = False, compose_layout: bool = False,
              optical_size_hint: int | None = None, bold: bool = False, glow: int = 0,
              reserved_boxes: tuple = (), typography_role: str | None = None, verified_balloon: bool = False,
-             lock_frame: bool = False):
+             lock_frame: bool = False, safe_surface=None):
     x1, y1, x2, y2 = (int(v) for v in box)
     raw_w, raw_h = x2 - x1, y2 - y1
     pad = max(2, min(padding, int(min(raw_w, raw_h) * RENDER_PADDING_RATIO_MAX)))
@@ -968,11 +1038,11 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
 
     scale = max(1.0, image_size[0] / REFERENCE_PAGE_WIDTH)
     readable = int(RENDER_MIN_READABLE_FONT_SIZE * scale)
-    maximum_size = int(MAX_FONT_SIZE * scale)
+    maximum_size = min(MAX_RASTER_FONT_PX, SOURCE_MATCH_MAX_FONT_SIZE, int(MAX_FONT_SIZE * scale))
     enlarged_min = int(ENLARGED_MIN_FONT_SIZE * scale)
 
     source_match = None
-    if source_cap_px:
+    if isinstance(source_cap_px, (int, float)) and math.isfinite(source_cap_px) and source_cap_px > 0:
         from app.render.source_size import matching_font_px
         source_match = matching_font_px(font_path_str, int(source_cap_px))
     if enlarge:
@@ -1055,17 +1125,31 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
     if compose_layout and centered and image is not None:
         size_hint = optical_size_hint if isinstance(optical_size_hint, (int, float)) and math.isfinite(optical_size_hint) else None
         preferred = int(source_match or size_hint or (DEFAULT_BODY_FONT_SIZE * scale))
-        if container == "box" and typography_role == "title" and frame_source in ("mask", "box_rules"):
+        container_key = str(container or "").lower()
+        role_key = str(typography_role or "").lower()
+        if container_key == "box" and role_key == "title" and frame_source in ("mask", "box_rules"):
             preferred = max(preferred, min(round(32 * scale), round(0.12 * min(raw_w, raw_h))))
+        elif (container_key in ("bubble", "spiky", "box", "screen")
+              and role_key != "whisper"
+              and len(text.strip()) >= 2
+              and raw_w >= round(120 * scale) and raw_h >= round(75 * scale)):
+            # Guard against noisy/tiny source_cap_px (e.g. scanline-textured alert boxes
+            # or low-contrast panels) shrinking text to unreadable ant-size inside large frames.
+            min_box_preferred = min(
+                round(DEFAULT_BODY_FONT_SIZE * 0.78 * scale),
+                round(0.15 * min(raw_w, raw_h)),
+            )
+            if preferred < min_box_preferred:
+                preferred = max(preferred, min_box_preferred)
         if enlarge:
             preferred = round(preferred * 1.25)
         image_w, image_h = image_size
         inner_frame = (max(0, x1), max(0, y1), min(image_w, x2), min(image_h, y2))
-        options = dict(preferred=min(preferred, maximum_size * 2), floor=floor, stroke=stroke_w,
+        options = dict(preferred=min(preferred, SOURCE_MATCH_MAX_FONT_SIZE, maximum_size * 2, MAX_RASTER_FONT_PX), floor=floor, stroke=stroke_w,
                        bold=bold, mask=mask if use_mask else None, ellipse=curved and not use_mask,
                        anchor=source_letter_box, reserved_boxes=reserved_boxes,
                        preserve_paragraph_shape=verified_balloon and container == "box" and typography_role == "title",
-                       verified_balloon=verified_balloon and use_mask)
+                       verified_balloon=verified_balloon and use_mask, safe_surface=safe_surface)
         plan = compose_text(image, text, inner_frame, font_path_str, glow=glow, **options)
         omit_glow = plan is None and glow > 0
         if omit_glow:

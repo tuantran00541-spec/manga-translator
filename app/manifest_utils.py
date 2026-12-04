@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from PIL import Image
 from filelock import FileLock, Timeout
 
-from app.config import PROCESSED_DIR
+from app.config import OUTPUT_DIR, PROCESSED_DIR
 from app.inpaint.mask_geometry import reconcile_detector_geometry_override
 from app.logging_config import logger
 from app.mask_store import externalize_page_masks, prune_page_masks
@@ -27,7 +27,7 @@ from app.parameters import (
     PAGE_LOCK_TIMEOUT_SECONDS,
     STALE_TEMP_MAX_AGE_SECONDS,
 )
-from app.security import validate_chapter_id
+from app.security import validate_chapter_id, validate_managed_path
 
 MANIFEST_SCHEMA_VERSION = 4
 
@@ -104,6 +104,46 @@ def publish_then_commit(src: Path | str, dst: Path | str, commit_callback) -> No
     finally:
         if committed and rollback is not None:
             rollback.unlink(missing_ok=True)
+
+
+def publish_group_then_commit(pairs: list[tuple[Path, Path]], commit_callback) -> None:
+    """Publish a source-page generation; rollback every replaced file on failure.
+
+    The caller holds the manifest lock, stages all PNGs before entering, and
+    commits all artifact identities in one atomic manifest save. A hard crash
+    before the manifest save cannot make a partial generation current because
+    output revisions are checked against the old manifest.
+    """
+    backups: dict[Path, Path | None] = {}
+    published: list[Path] = []
+    committed = False
+    try:
+        for src, dst in pairs:
+            if dst in backups or dst.is_symlink():
+                raise ValueError(f"Invalid group publication target: {dst}")
+            backup = None
+            if dst.is_file():
+                backup = dst.with_name(f".{dst.name}.{uuid.uuid4().hex}.publish-rollback")
+                _copy_rollback_snapshot(dst, backup)
+            backups[dst] = backup
+            atomic_replace(src, dst)
+            published.append(dst)
+        commit_callback()
+        committed = True
+    except Exception:
+        for dst in reversed(published):
+            backup = backups[dst]
+            if backup is not None and backup.is_file():
+                atomic_replace(backup, dst)
+                backups[dst] = None
+            else:
+                dst.unlink(missing_ok=True)
+        raise
+    finally:
+        if committed:
+            for backup in backups.values():
+                if backup is not None:
+                    backup.unlink(missing_ok=True)
 
 
 def _artifact_path_under(root: Path, value: str | Path) -> Path:
@@ -640,6 +680,8 @@ def assign_stable_detector_box_ids(
                 continue
             match_geometry = old.get("detector_anchor") if isinstance(old.get("detector_anchor"), dict) else old
             score = _box_iou(box, match_geometry)
+            if old.get("removed") and (old.get("screened_art") or score < 0.90):
+                continue
             if score >= best_iou:
                 best_iou = score
                 best = old
@@ -684,6 +726,16 @@ def load_manifest_raw(chapter_id: str) -> dict:
         raise HTTPException(404, f"Chapter {chapter_id} not found")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     normalize_manifest_schema(manifest)
+    if not manifest.get("chapter_coverage_recorded"):
+        try:
+            report_dir = (OUTPUT_DIR / chapter_id).resolve()
+            report_path = validate_managed_path(report_dir / "ai_mode_report.json", report_dir)
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            report = None
+        if isinstance(report, dict) and report.get("execution_mode") in ("chapter", "contact_sheet"):
+            from app.editorial_gate import record_chapter_coverage
+            record_chapter_coverage(manifest, report)
     return manifest
 
 

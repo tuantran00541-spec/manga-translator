@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from app.translation.prompts import GENERIC_OVERLAPPING_STRIPS
+from app.translation.token_budget import BillableResponseError, ContextOverflow, OutputTruncated
+
 import copy
 import json
 from dataclasses import dataclass
@@ -9,10 +12,17 @@ import requests
 from fastapi import HTTPException
 
 from app import api_proxy
-from app.ai_providers import CLOUD_PROVIDER_ID, PROVIDERS, AIProvider, auth_headers, is_deepseek_v41_model
+from app.ai_providers import (
+    CLOUD_PROVIDER_ID,
+    PROVIDERS,
+    AIProvider,
+    auth_headers,
+    is_reasoning_model,
+    reasoning_payload_fields,
+)
 from app.parameters import TRANSLATION_CONNECT_TIMEOUT_SECONDS, TRANSLATION_READ_TIMEOUT_SECONDS
 from app.security import validate_url
-from app.translation.cost import usage_cost_usd
+from app.translation.cost import response_cost_usd
 from app.visual_qc.deepseek_region_client import _extract_output_text, _safe_error_detail
 from app.visual_qc.gemini import encode_image_strips
 from app.visual_qc.gemini_interactions import (
@@ -105,7 +115,7 @@ def _merge_vision_results(parts: list[VisionJSONResult]) -> VisionJSONResult:
     return VisionJSONResult(
         _merge_json_dicts([part.data for part in parts]),
         usage,
-        round(sum(costs), 6) if costs else None,
+        round(sum(costs), 6) if len(costs) == len(parts) and costs else None,
     )
 
 
@@ -157,7 +167,7 @@ def request_vision_json(
     try:
         encoded = [part for label, image in images for part in encode_image_strips(image, label)]
         if len(encoded) > len(images):
-            prompt += "\nSome images are overlapping vertical strips. All coordinates refer to the full original image."
+            prompt += GENERIC_OVERLAPPING_STRIPS
         if provider.protocol == "gemini":
             return _gemini(model, key, prompt, encoded, schema=schema, max_tokens=max_tokens)
         return _openai(
@@ -214,8 +224,12 @@ def _openai(provider, model, api_key, prompt, encoded, *, max_tokens, reasoning_
         "stream": False,
     }
     payload.update(provider.chat_completion_extras(model))
-    if reasoning_effort and (provider.id == CLOUD_PROVIDER_ID or is_deepseek_v41_model(model)):
-        payload["reasoning_effort"] = reasoning_effort
+    if provider.id == CLOUD_PROVIDER_ID or is_reasoning_model(model):
+        if reasoning_effort or stage in {"scan", "review", "glossary", "setting", "polish", "retranslate"}:
+            fields = reasoning_payload_fields(model, stage=stage, reasoning_effort=reasoning_effort)
+            if not fields:
+                fields = {"reasoning_effort": reasoning_effort or "low"}
+            payload.update(fields)
     response = None
     try:
         try:
@@ -240,17 +254,35 @@ def _openai(provider, model, api_key, prompt, encoded, *, max_tokens, reasoning_
         if 300 <= status < 400:
             raise RuntimeError(f"{provider.label} redirected the image request")
         if not api_proxy.is_success_response(response):
-            raise RuntimeError(
-                f"{provider.label} HTTP {status}: {_safe_error_detail(response, api_key)}"
-            )
+            detail = _safe_error_detail(response, api_key)
+            if api_proxy.CONTEXT_OVERFLOW_RE.search(detail):
+                raise ContextOverflow(f"{provider.label} context overflow", {}, None)
+            raise RuntimeError(f"{provider.label} HTTP {status}: {detail}")
+        body = None
         try:
             body = response.json()
             answer = _extract_output_text(body)
         except (TypeError, KeyError, ValueError) as exc:
-            raise RuntimeError(f"{provider.label} returned no text") from exc
+            choices = body.get("choices") if isinstance(body, dict) else None
+            first = choices[0] if isinstance(choices, list) and choices else None
+            if isinstance(first, dict) and first.get("finish_reason") == "length":
+                usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+                cost = response_cost_usd(usage, provider.id, model, getattr(response, "headers", None)) if provider.tracks_cost else None
+                raise OutputTruncated(f"{provider.label} finish_reason=length", usage, cost) from exc
+            usage = body.get("usage") if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}
+            cost = response_cost_usd(usage, provider.id, model, getattr(response, "headers", None)) if provider.tracks_cost else None
+            raise BillableResponseError(f"{provider.label} returned no text", usage, cost) from exc
         usage = body.get("usage") if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}
-        cost = usage_cost_usd(usage) if provider.tracks_cost else None
-        return VisionJSONResult(parse_json_object(answer), usage, cost)
+        cost = response_cost_usd(usage, provider.id, model, getattr(response, "headers", None)) if provider.tracks_cost else None
+        choices = body.get("choices") or []
+        first = choices[0] if isinstance(choices, list) and choices else {}
+        if isinstance(first, dict) and first.get("finish_reason") == "length":
+            raise OutputTruncated(f"{provider.label} finish_reason=length", usage, cost)
+        try:
+            data = parse_json_object(answer)
+        except (RuntimeError, ValueError) as exc:
+            raise BillableResponseError(str(exc), usage, cost) from exc
+        return VisionJSONResult(data, usage, cost)
     finally:
         if response is not None and hasattr(response, "close"):
             response.close()

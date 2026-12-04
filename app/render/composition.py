@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-from app.detector.bubble_mask import mask_row_spans
+from app.detector.bubble_mask import _mask_spans
 from app.render.font_metrics import get_font_object
 from app.render.text_fitting import DEFAULT_BODY_FONT_SIZE, REFERENCE_PAGE_WIDTH, _word_units
 
@@ -81,11 +81,15 @@ def _interior(frame, mask, ellipse):
     inside = np.ones((h, w), dtype=np.uint8)
     if mask is not None:
         inside.fill(0)
-        for row in range(h):
-            for left, right in mask_row_spans(mask, y1 + row):
-                a, b = max(0, left - x1), min(w, right - x1)
-                if a < b:
-                    inside[row, a:b] = 1
+        if mask.get("kind") != "none" and isinstance(mask.get("rows"), list):
+            for top, bottom, intervals in _mask_spans(mask, exact_rows=True):
+                ya, yb = max(0, top-y1), min(h, bottom-y1)
+                if ya >= yb:
+                    continue
+                for left, right in intervals:
+                    a, b = max(0, left-x1), min(w, right-x1)
+                    if a < b:
+                        inside[ya:yb, a:b] = 1
     elif ellipse:
         inside.fill(0)
         cv2.ellipse(inside, (w // 2, h // 2), (max(1, w // 2 - 1), max(1, h // 2 - 1)),
@@ -206,20 +210,27 @@ def _track_tops(reference, minimum, maximum, height, step, lines, window_widths,
 
 def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bold,
                  glow=0, mask=None, ellipse=False, anchor=None, reserved_boxes=(),
-                 verified_balloon=False, preserve_paragraph_shape=False) -> Composition | None:
+                 verified_balloon=False, preserve_paragraph_shape=False, safe_surface=None) -> Composition | None:
     x1, y1, x2, y2 = frame
     w, h = x2 - x1, y2 - y1
     if min(w, h) < 8:
         return None
     text = unicodedata.normalize("NFC", str(text))
     text, words, ends = _word_spans(text)
-    if not words:
+    if not words or len(words) > 350:
         return None
     break_cost = _break_costs(text, words, ends, balloon=verified_balloon)
     inside = _interior(frame, mask, ellipse)
     distance = _edge_distances(inside)
     gap = max(2, round(0.065 * min(w, h)))
     safe = distance > gap
+    if safe_surface is not None:
+        (sx0, sy0, sx1, sy1), surface = safe_surface
+        clipped = np.zeros(safe.shape, dtype=bool)
+        ax0, ay0, ax1, ay1 = max(x1,sx0), max(y1,sy0), min(x2,sx1), min(y2,sy1)
+        if ax0 < ax1 and ay0 < ay1:
+            clipped[ay0-y1:ay1-y1, ax0-x1:ax1-x1] = surface[ay0-sy0:ay1-sy0, ax0-sx0:ax1-sx0]
+        safe &= clipped
     if mask is not None:
         seed = (int(mask.get("cx", x1)), int(mask.get("cy", y1)))
         safe = _source_chamber(safe, frame, anchor, seed)
@@ -290,6 +301,8 @@ def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bol
         if one_line:
             sizes.add(probe_size)
     best = None
+    transitions = 0
+    transition_limit = 180_000
 
     for size in sorted(sizes, reverse=True):
         size_cost = 1.15 * math.log(preferred / size) ** 2
@@ -300,8 +313,6 @@ def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bol
         ink_height = max(1, desc - asc + int(bold))
         step = max(round(size * 1.02), ink_height + max(2, round(size * 0.12)))
         max_lines = min(len(words), 1 + (maximum_height - ink_height) // step)
-        if one_line:
-            max_lines = min(max_lines, 1)
         if paragraph_count > max_lines:
             continue
         window_widths = np.lib.stride_tricks.sliding_window_view(row_widths, ink_height).min(axis=1)
@@ -365,6 +376,9 @@ def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bol
                             continue
                         stop = min(ends[start], len(words) - remaining)
                         for end in range(start + 1 if remaining else len(words), stop + 1):
+                            transitions += 1
+                            if transitions > transition_limit:
+                                return best
                             line, bearing, width, ink_top, ink_h = measure(start, end)
                             if width > limit:
                                 break

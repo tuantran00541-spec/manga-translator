@@ -2,6 +2,7 @@ import numpy as np
 import cv2
 
 from app.detector.boxes import BubbleBox
+from app.detector.bubble_mask import mask_row_spans
 from app.detector.ink_mask import PRECISE_INK_MASK_SOURCES, expand_local_ink, fills_rectangle, flat_background_ink
 from app.parameters import DETECTOR_CONFIDENCE_MAX
 from app.logging_config import logger
@@ -185,6 +186,134 @@ def is_destructive_box_authorized(box: BubbleBox) -> bool:
     )
 
 
+def _rasterize_bubble_interior(shape: tuple[int, int], bmask: dict) -> np.ndarray:
+    h, w = shape
+    out = np.zeros((h, w), dtype=np.uint8)
+    try:
+        _, y1, _, y2 = (int(v) for v in bmask["bbox"])
+    except (KeyError, TypeError, ValueError):
+        return out
+    for y in range(max(0, y1), min(h, y2)):
+        for a, b in mask_row_spans(bmask, y):
+            aa, bb = max(0, int(a)), min(w, int(b))
+            if bb > aa:
+                out[y, aa:bb] = 1
+    return out
+
+
+def _expand_bubble_blur_halo(
+    mask: np.ndarray,
+    crop_img: np.ndarray | None,
+    bubble_masks: list[dict],
+) -> np.ndarray:
+    """Capture faint motion-blur / drop-shadow ghosting strictly inside flat bubble interiors."""
+    if crop_img is None or not bubble_masks or not np.any(mask > 127):
+        return mask
+    h, w = mask.shape[:2]
+    if crop_img.shape[:2] != (h, w):
+        return mask
+
+    seen_bboxes: set[tuple[int, int, int, int]] = set()
+    erode_11 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
+    erode_17 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (17, 17))
+    dilate_9 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    dilate_7 = np.ones((7, 7), np.uint8)
+    dilate_5 = np.ones((5, 5), np.uint8)
+
+    for bmask in bubble_masks:
+        if not isinstance(bmask, dict) or bmask.get("kind") != "bubble":
+            continue
+        try:
+            key = tuple(int(v) for v in bmask["bbox"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if len(key) != 4 or key in seen_bboxes:
+            continue
+        seen_bboxes.add(key)
+
+        interior = _rasterize_bubble_interior((h, w), bmask)
+        if int(interior.sum()) < 200:
+            continue
+        safe_interior = cv2.erode(interior, erode_11, borderType=cv2.BORDER_CONSTANT, borderValue=0) > 0
+        if int(safe_interior.sum()) < 120:
+            continue
+
+        seed = (mask > 127) & safe_interior
+        if not seed.any():
+            continue
+
+        inner_core = cv2.erode(safe_interior.astype(np.uint8), erode_17, borderType=cv2.BORDER_CONSTANT, borderValue=0) > 0
+        rim = safe_interior & ~inner_core & ~(cv2.dilate(seed.astype(np.uint8), dilate_7) > 0)
+        if int(rim.sum()) < 40:
+            continue
+
+        if crop_img.ndim == 3:
+            rim_px = crop_img[rim].astype(np.int16)
+            bg = np.rint(np.median(rim_px, axis=0)).astype(np.int16)
+            rim_diff = np.max(np.abs(rim_px - bg), axis=1)
+            diff_map = np.max(np.abs(crop_img.astype(np.int16) - bg), axis=2)
+        else:
+            rim_px = crop_img[rim].astype(np.int16)
+            bg = int(round(float(np.median(rim_px))))
+            rim_diff = np.abs(rim_px - bg)
+            diff_map = np.abs(crop_img.astype(np.int16) - bg)
+
+        non_seed = safe_interior & ~seed
+        if int(non_seed.sum()) < 40:
+            continue
+        if float(np.mean(rim_diff <= 14)) < 0.78 or float(np.mean(diff_map[non_seed] <= 14)) < 0.40:
+            continue
+
+        # Protect any border/artwork pixels connected to outside safe_interior.
+        strong = (diff_map >= 65) | ~safe_interior
+        _, lbl_s = cv2.connectedComponents(strong.astype(np.uint8), connectivity=8)
+        outside_labels = np.unique(lbl_s[~safe_interior])
+        outside_labels = outside_labels[outside_labels > 0]
+        if outside_labels.size:
+            border_art = np.isin(lbl_s, outside_labels)
+            protected = cv2.dilate(border_art.astype(np.uint8), dilate_9) > 0
+        else:
+            protected = ~safe_interior
+
+        writable = safe_interior & ~protected
+        if not writable.any():
+            continue
+
+        ys, xs = np.nonzero(seed)
+        seed_h = max(24, int(ys.max()) - int(ys.min()) + 1)
+        pad_y = max(72, min(160, int(round(seed_h * 2.2))))
+        pad_x = max(48, min(120, int(round(seed_h * 1.2))))
+        corridor = np.zeros((h, w), dtype=bool)
+        corridor[
+            max(0, int(ys.min()) - pad_y):min(h, int(ys.max()) + pad_y + 1),
+            max(0, int(xs.min()) - pad_x):min(w, int(xs.max()) + pad_x + 1),
+        ] = True
+
+        faint = (diff_map >= 8) & writable & corridor
+        if not faint.any():
+            continue
+
+        near_seed = cv2.dilate(seed.astype(np.uint8), dilate_5) > 0
+        n_cc, lbl, st, _ = cv2.connectedComponentsWithStats(faint.astype(np.uint8), connectivity=8)
+        halo = np.zeros((h, w), dtype=np.uint8)
+        for lid in range(1, n_cc):
+            if int(st[lid, cv2.CC_STAT_AREA]) < 8:
+                continue
+            comp = lbl == lid
+            # Accept faint motion-blur/glow blobs (median diff < 110) or fringes attached to confirmed text;
+            # leave unrelated dark standalone ink/SFX untouched.
+            if float(np.median(diff_map[comp])) < 110.0 or np.any(comp & near_seed):
+                halo[comp] = 255
+        if not halo.any():
+            continue
+
+        halo = cv2.dilate(halo, dilate_9)
+        halo[~writable] = 0
+        mask = np.maximum(mask, halo)
+
+    return mask
+
+
 def build_mask(
     image_shape: tuple[int, int],
     boxes: list[BubbleBox],
@@ -197,6 +326,7 @@ def build_mask(
     mask = np.zeros((h, w), dtype=np.uint8)
     precise_mask = None
     box_rects: list[tuple[int, int, int, int]] = []
+    bubble_masks: list[dict] = []
 
     for box in boxes:
         box_w = box.x2 - box.x1
@@ -218,7 +348,7 @@ def build_mask(
         if box.mask is not None:
             if box.mask.shape != (box_h, box_w):
                 logger.warning(
-                    "Resizing mismatched box mask from {} to ({}, {}) at ({}, {}, {}, {})",
+                    "Rejecting mismatched box mask from {} to ({}, {}) at ({}, {}, {}, {})",
                     box.mask.shape,
                     box_h,
                     box_w,
@@ -227,11 +357,8 @@ def build_mask(
                     box.x2,
                     box.y2,
                 )
-                try:
-                    box.mask = cv2.resize(box.mask, (box_w, box_h), interpolation=cv2.INTER_NEAREST)
-                except Exception as exc:
-                    logger.error("Failed to resize box mask at ({}, {}, {}, {}): {}", box.x1, box.y1, box.x2, box.y2, exc)
-                    box.mask = None
+                # An unknown coordinate transform must never stretch destructive evidence.
+                continue
 
         if box.mask is not None:
             x1 = max(0, box.x1)
@@ -268,6 +395,9 @@ def build_mask(
             dest = mask[y1:y2, x1:x2]
             mask[y1:y2, x1:x2] = np.maximum(dest, src)
             box_rects.append((max(0, box.x1), max(0, box.y1), min(w, box.x2), min(h, box.y2)))
+            bmask = getattr(box, "bubble_mask", None)
+            if isinstance(bmask, dict) and bmask.get("kind") == "bubble":
+                bubble_masks.append(bmask)
         else:
             if not _rectangle_fallback_allowed(box):
                 logger.warning(
@@ -300,6 +430,8 @@ def build_mask(
         crop_img,
         force_max_dilation=force_max_dilation,
     )
+    if repair_ink and bubble_masks:
+        mask = _expand_bubble_blur_halo(mask, crop_img, bubble_masks)
     if precise_mask is not None:
         np.maximum(mask, precise_mask, out=mask)
     return mask

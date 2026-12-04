@@ -32,6 +32,7 @@ class _AIModeBaseRequest(BaseModel):
     workers: int = Field(default=PIPELINE_DEFAULT_WORKERS, ge=1, le=8)
     story_notes: str = Field(default="", max_length=1500)
     polish: bool = False
+    execution_mode: str = Field(default="chapter", pattern="^(chapter|contact_sheet|legacy)$")
     images_per_request: int = Field(default=2, ge=1, le=8)
     translate_provider: str | None = None
     translate_model: str | None = None
@@ -210,6 +211,7 @@ def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIM
         story_notes=req.story_notes,
         polish=req.polish,
         images_per_request=req.images_per_request,
+        execution_mode=req.execution_mode,
         translate_provider=translate_provider_id,
         translate_model=translate_model_name,
     )
@@ -279,6 +281,7 @@ async def start_ai_mode(req: AIModeStartRequest) -> dict:
             story_notes=base_settings.story_notes,
             polish=base_settings.polish,
             images_per_request=base_settings.images_per_request,
+            execution_mode=base_settings.execution_mode,
             translate_provider=base_settings.translate_provider,
             translate_model=base_settings.translate_model,
         )
@@ -414,7 +417,7 @@ def save_series_memory(req: SeriesMemoryRequest) -> dict:
         data = series_memory.from_text(req.text if req.text is not None else series_memory.to_text(current), current)
         if req.notes is not None:
             data["notes"] = req.notes
-        return data
+        return series_memory.lock_manual_entries(data) if req.text is not None else data
 
     data = series_memory.update(key, edit)
     return {"key": key, "text": series_memory.to_text(data), "notes": data["notes"], "chapters": len(data["chapters"])}

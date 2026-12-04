@@ -44,7 +44,7 @@ def _mask_from_widths(widths: list[int], bbox: tuple[int, int, int, int], kind: 
     return {"bbox": [x1, y1, x2, y2], "cx": cx, "cy": cy, "rows": rows, "kind": kind}
 
 
-def test_render_one_restores_on_final_attempt_and_clears_translation(monkeypatch):
+def test_render_one_restores_on_final_attempt_and_keeps_translation(monkeypatch):
     from app.dependencies import pipeline
     import app.routers.export as export_router
     import app.routers.render_commit as render_commit
@@ -83,7 +83,7 @@ def test_render_one_restores_on_final_attempt_and_clears_translation(monkeypatch
     monkeypatch.setattr(
         pipeline,
         "preserve_and_reinpaint",
-        lambda chapter_id, index, regions: preserved.append((index, regions)),
+        lambda chapter_id, index, regions, **_kwargs: preserved.append((index, regions)),
         raising=False,
     )
 
@@ -103,12 +103,11 @@ def test_render_one_restores_on_final_attempt_and_clears_translation(monkeypatch
     assert len(preserved) == RENDER_RESTORE_ATTEMPTS + 1
     assert len(calls) == RENDER_RESTORE_ATTEMPTS + 2
     restored_obj = manifest["pages"][0]["text_objects"][1]
-    assert restored_obj["translation"] == ""
-    assert "auto_translation" not in restored_obj
-    assert restored_obj["translation_attempted"] is True
+    assert restored_obj["translation"] == "Rất dài"
+    assert restored_obj["auto_translation"] == "Rất dài"
 
 
-def test_export_restore_skipped_and_rerender_loops_and_clears_translation(monkeypatch, tmp_path):
+def test_export_restore_skipped_and_rerender_loops_and_keeps_translation(monkeypatch, tmp_path):
     import app.config as config
     import app.dependencies as deps
     import app.manifest_utils as manifests
@@ -140,7 +139,7 @@ def test_export_restore_skipped_and_rerender_loops_and_clears_translation(monkey
     monkeypatch.setattr(
         deps.pipeline,
         "preserve_and_reinpaint",
-        lambda cid, idx, regs: preserved.append((idx, regs)),
+        lambda cid, idx, regs, **_kwargs: preserved.append((idx, regs)),
         raising=False,
     )
 
@@ -157,9 +156,8 @@ def test_export_restore_skipped_and_rerender_loops_and_clears_translation(monkey
     assert restored == 2
     saved = json.loads((chap_dir / "manifest.json").read_text(encoding="utf-8"))
     obj = saved["pages"][0]["text_objects"][0]
-    assert obj["translation"] == ""
-    assert "auto_translation" not in obj
-    assert rerender_calls[0].get("text_long", "") == ""
+    assert obj["translation"] == "Dài"
+    assert obj["auto_translation"] == "Dài"
 
 
 def test_set_letter_bounds_preserves_multigroup_rect_and_cuts_double_lobe_only():
@@ -630,7 +628,7 @@ def test_ai_render_restores_overset_machine_translation_but_keeps_user_edit(monk
     monkeypatch.setattr(render_commit, "render_page", render)
     monkeypatch.setattr(export, "_render_request_from_page", lambda *_: None)
     monkeypatch.setattr(pipeline, "preserve_and_reinpaint",
-                        lambda _chapter, _index, regions: preserved.extend(regions))
+                        lambda _chapter, _index, regions, **_kwargs: preserved.extend(regions))
     job = AIModeJob(job_id="j", settings=AIModeSettings(url="https://x", provider="openai", model="m"),
                     chapter_id="a1b2c3d6", stage="render",
                     stages={"render": {"done": 0, "total": 0, "detail": ""}})
@@ -639,5 +637,5 @@ def test_ai_render_restores_overset_machine_translation_but_keeps_user_edit(monk
     monkeypatch.setattr(runner, "_ensure_objects", lambda _: None)
     asyncio.run(runner._render_one(0))
     assert preserved == [region]
-    assert manifest["pages"][0]["text_objects"][0]["translation"] == ""
+    assert manifest["pages"][0]["text_objects"][0]["translation"] == "Dài"
     assert manifest["pages"][0]["text_objects"][1]["translation"] == "Tự sửa"

@@ -35,7 +35,9 @@ def test_processed_chapter_closes_render_export_loop():
         clean = processed_page_dir / "clean_000.png"
         image = np.full((120, 180, 3), 245, dtype=np.uint8)
         cv2.rectangle(image, (20, 30), (160, 90), (255, 255, 255), -1)
-        assert cv2.imwrite(str(original), image)
+        raw_image = image.copy()
+        cv2.putText(raw_image, "Hello", (48, 65), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 0, 0), 2)
+        assert cv2.imwrite(str(original), raw_image)
         assert cv2.imwrite(str(clean), image)
 
         patchers = [

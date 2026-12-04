@@ -4,6 +4,7 @@ import base64
 import copy
 import json
 import re
+import random
 import threading
 import time
 import uuid
@@ -665,11 +666,6 @@ def _shrink_b64_image_with_mime(raw_b64: str, max_side: int, quality: int) -> tu
         return None
 
 
-def _shrink_b64_image(raw_b64: str, max_side: int, quality: int) -> str | None:
-    result = _shrink_b64_image_with_mime(raw_b64, max_side, quality)
-    return result[0] if result else None
-
-
 def _image_parts(payload: dict, is_gemini: bool):
     if is_gemini:
         return [part for part in payload.get("input") or []
@@ -1110,8 +1106,12 @@ def proxy_post(
     pending_refused: set[str] = set()
     pending_found_url: str | None = None
 
+    from app.translation.request_ledger import observe_attempt, request_admission, active_ledger, RequestLimitReached
+    from app.translation.provider_faults import trusted_minirouter, fault_metadata, retry_after_seconds
+
     for attempt in range(1, MAX_RESCUES_PER_CALL + 2):
         response = None
+        attempt_started = time.monotonic()
         try:
             post_kwargs = {
                 "headers": headers,
@@ -1121,7 +1121,21 @@ def proxy_post(
             }
             if current_stream:
                 post_kwargs["stream"] = True
-            response = sender(current_url, **post_kwargs)
+            attempt_model = str(current_payload.get("model") or model_name)
+            with request_admission(caller, provider_id=provider_id, model=attempt_model):
+                attempt_started = time.monotonic()
+                try:
+                    response = sender(current_url, **post_kwargs)
+                except BaseException as error:
+                    observe_attempt(caller=caller, provider_id=provider_id, model=attempt_model,
+                                    attempt=attempt, elapsed_ms=round((time.monotonic() - attempt_started) * 1000),
+                                    response=getattr(error, "response", None), stream=current_stream,
+                                    trusted_gateway=trusted_minirouter(provider_id, current_url))
+                    raise
+                observe_attempt(caller=caller, provider_id=provider_id, model=attempt_model,
+                                attempt=attempt, elapsed_ms=round((time.monotonic() - attempt_started) * 1000),
+                                response=response, stream=current_stream,
+                                trusted_gateway=trusted_minirouter(provider_id, current_url))
         except requests.RequestException as exc:
             detail = f"{provider_label} {type(exc).__name__}: {redact_secret(str(exc), api_key)[:180]}"
             errors_seen.append({"attempt": attempt, "status": 0, "category": "network_error", "detail": detail})
@@ -1199,6 +1213,18 @@ def proxy_post(
 
         detail = _safe_error_detail(response, api_key)
         category = classify_http_error(status_code, detail, current_payload, is_gemini=is_gemini)
+        trusted = trusted_minirouter(provider_id, current_url)
+        error_body = {}
+        if trusted and not current_stream:
+            try:
+                parsed = response.json()
+                error_body = parsed if isinstance(parsed, dict) else {}
+            except Exception:
+                pass
+        _, _, gateway_retryable = fault_metadata(
+            status_code, error_body, getattr(response, "headers", None), trusted=trusted)
+        if gateway_retryable:
+            category = "transient_5xx"
         errors_seen.append({"attempt": attempt, "status": status_code, "category": category, "detail": detail[:240]})
 
         if category == "quota_or_limit":
@@ -1313,7 +1339,12 @@ def proxy_post(
                 if isinstance(cap_val, int):
                     wrap_kwargs["token_cap"] = cap_val
             else:
-                new_payload, did = compact_payload_context(current_payload, is_gemini=is_gemini)
+                # Translation/AI-mode requests contain atomic policy and structured inputs, not disposable chat history.
+                # A partial prompt can silently lose output contracts or safety rules.
+                if caller.startswith(("translation", "ai_mode")):
+                    new_payload, did = current_payload, False
+                else:
+                    new_payload, did = compact_payload_context(current_payload, is_gemini=is_gemini)
                 if did:
                     current_payload = new_payload
                     rescued_desc = "Nén lịch sử ngữ cảnh vượt giới hạn"
@@ -1342,10 +1373,20 @@ def proxy_post(
             rescued_desc = "Chuẩn hóa tên model (bỏ tiền tố models/)"
             rescue_types.append("model_not_found")
         elif category == "transient_5xx" and transient_attempts < 2:
-            transient_attempts += 1
-            time.sleep(min(2.0, 0.7 * transient_attempts))
-            rescued_desc = f"Thử lại lỗi HTTP {status_code} (lần {transient_attempts})"
-            rescue_types.append("transient_5xx")
+            delay = retry_after_seconds(getattr(response, "headers", None))
+            # Do not retry earlier than requested; leave long cooldowns for
+            # later chapter recovery rather than sleeping indefinitely.
+            if delay is None or delay <= 60:
+                transient_attempts += 1
+                delay = max(delay or 0.0, min(8.0, 0.7 * 2 ** (transient_attempts - 1)))
+                delay += random.uniform(0.0, 0.25)
+                ledger = active_ledger.get()
+                if ledger is not None and not ledger.can_send():
+                    raise RequestLimitReached("Chapter request stopped: " + str(ledger.stop_reason()))
+                # Check admission again at the actual send boundary.
+                time.sleep(delay)
+                rescued_desc = f"Thử lại lỗi HTTP {status_code} (lần {transient_attempts})"
+                rescue_types.append("transient_5xx")
         if rescued_desc:
             rescues_applied.append(rescued_desc)
             if wrap_kwargs:

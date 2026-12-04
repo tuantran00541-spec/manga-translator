@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from app.translation.prompts import LETTERING, STORY
+
 import functools
+from contextvars import copy_context
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
@@ -17,18 +20,6 @@ WORKERS = 2
 MAX_SIDE = 768
 _VISION_SEMAPHORE = threading.Semaphore(WORKERS)
 _BUBBLE_SKIP_CONFIDENCE = 0.80
-LETTERING = (
-    'Classify the candidate inside the marked rectangle. Ignore lettering outside it. '
-    'Return a JSON object with one field "kind", one of "text", "art", "uncertain". Count letters, words and parts of letters, '
-    'even if faint or smeared, as text. Choose art only for a confident non-lettering drawing.'
-)
-STORY = (
-    'Return a JSON object with "kind" set to "story", "credit", "none" or "uncertain". Dialogue, narration, thoughts, '
-    'signs, game/system windows and the series title are story. Choose credit only for scanlator '
-    'credits, recruitment notices or uploader URLs. Choose none for no lettering or only drawn sound effects.'
-)
-
-
 def judge_status(provider, api_key: str) -> dict:
     reason = None
     if not provider.supports_visual_qc:
@@ -50,9 +41,11 @@ def _classify(provider, model, api_key, image, prompt, stage, add_cost):
         try:
             with _VISION_SEMAPHORE:
                 reply = request_vision_json(provider, model, api_key, prompt, [("Candidate", image)],
-                                            stage=stage, max_tokens=512)
+                                            stage=stage, max_tokens=2048)
             break
         except (RuntimeError, ValueError, OSError, HTTPException, requests.RequestException) as exc:
+            if add_cost is not None and hasattr(exc, "cost"):
+                add_cost(exc.cost)
             msg = str(exc).lower()
             if attempt == 0 and ("429" in msg or "rate limit" in msg or "too many requests" in msg):
                 import time
@@ -106,14 +99,18 @@ def art_boxes(provider, model, api_key, image, boxes, *, add_cost=None, can_call
             return _classify(provider, model, api_key, crop, LETTERING, "review", add_cost)
 
     art = set()
-    with ThreadPoolExecutor(WORKERS) as pool:
-        for index, kind in enumerate(pool.map(classify, boxes)):
+    # Budget-gated calls must be deterministic in input order, not lock acquisition order.
+    with ThreadPoolExecutor(1 if can_call is not None else WORKERS) as pool:
+        futures = [pool.submit(copy_context().run, classify, box) for box in boxes]
+        for index, future in enumerate(futures):
+            kind = future.result()
             if kind == "art":
                 art.add(index)
             elif kind != "text":
                 box = boxes[index]
                 box.safe_to_inpaint = False
-                box.ocr_eligible = False
+                # Classification uncertainty removes write authority, not read authority.
+                box.ocr_eligible = True
                 box.needs_review = True
                 box.deferred_reason = box.deferred_reason or "lettering_unconfirmed"
     return art
@@ -141,5 +138,6 @@ def storyless_slices(provider, api_key, indices, load, model, add_cost=None, can
             return None
 
     with ThreadPoolExecutor(1 if can_call is not None else WORKERS) as pool:
-        chances = dict(zip(indices, pool.map(judge, indices)))
+        futures = [pool.submit(copy_context().run, judge, index) for index in indices]
+        chances = dict(zip(indices, (future.result() for future in futures)))
     return sorted(index for index, chance in chances.items() if chance == 0.0), chances

@@ -4,6 +4,7 @@ from app.editorial_gate import (
     apply_script_review,
     editorial_preflight,
     is_story_candidate,
+    record_chapter_coverage,
 )
 
 
@@ -65,6 +66,34 @@ def _kinds(preflight):
 
 def test_real_p004_detector_candidate_is_high_risk_story_text():
     assert is_story_candidate(_root_box())
+
+
+def test_unchecked_coverage_and_multiple_unboxed_regions_block_until_resolved():
+    page = {"boxes": [], "text_objects": [], "rendered": True, "render_revision": 1}
+    manifest = {"pages": [page]}
+    record_chapter_coverage(manifest, {"chapter_unchecked_slices": [1],
+        "chapter_unresolved_discovery": {"1": [[0, 0, 10, 10], [20, 20, 30, 30]]}})
+    assert editorial_preflight(manifest)["blocker_count"] == 3
+
+    assert apply_final_review(page, approved=True)
+    assert editorial_preflight(manifest)["blocker_count"] == 2
+    page["text_objects"].append(_object(source_boxes=[], semantic_type="text",
+        region={"x1": 0, "y1": 0, "x2": 10, "y2": 10}))
+    assert editorial_preflight(manifest)["blocker_count"] == 1
+    page["preserve_regions"] = [{"x1": 20, "y1": 20, "x2": 30, "y2": 30}]
+    assert editorial_preflight(manifest)["ok"]
+    page["render_revision"] += 1
+    assert _kinds(editorial_preflight(manifest)) == {"chapter_coverage_unchecked"}
+
+
+def test_vision_ocr_conflict_requires_current_script_review():
+    obj = _object(source_read="Vision text", source_read_conflict="OCR text")
+    manifest = _manifest(_root_box(safe_to_inpaint=True, needs_review=False, deferred_reason=None), [obj])
+    assert _kinds(editorial_preflight(manifest)) == {"source_read_conflict"}
+    assert apply_script_review(manifest["pages"][0], obj["id"], reviewed=True)
+    assert editorial_preflight(manifest)["ok"]
+    obj["source_read"] = "Another reading"
+    assert "source_read_conflict" in _kinds(editorial_preflight(manifest))
 
 
 def test_real_p004_cannot_disappear_between_detector_and_final_gate():
@@ -170,9 +199,84 @@ def test_overlap_dropped_duplicate_does_not_block_final_export_preflight():
         needs_review=False,
         deferred_reason=None,
     )
-    obj = _object(translation="", overlap_dropped=True)
+    keeper = _object(translation="Ta sẽ không tha cho ngươi.")
+    dropped = _object(
+        id="text_dropped",
+        translation="",
+        overlap_dropped=True,
+        auto_translation="Ta sẽ không tha cho ngươi.",
+    )
 
-    preflight = editorial_preflight(_manifest(box, [obj]))
+    preflight = editorial_preflight(_manifest(box, [keeper, dropped]))
+
+    assert preflight["status"] == "PASS"
+    assert preflight["blocker_count"] == 0
+
+
+def test_an_overlap_drop_without_a_surviving_keeper_blocks_the_preflight():
+    box = _root_box(
+        safe_to_inpaint=True,
+        needs_review=False,
+        deferred_reason=None,
+    )
+    dropped = _object(translation="", overlap_dropped=True)
+
+    preflight = editorial_preflight(_manifest(box, [dropped]))
+
+    assert "overlap_drop_unaccounted" in _kinds(preflight)
+
+
+def test_a_joined_object_whose_target_lost_its_content_blocks_the_preflight():
+    box = _root_box(
+        safe_to_inpaint=True,
+        needs_review=False,
+        deferred_reason=None,
+    )
+    keeper = _object(translation="Chào mừng trở lại.")
+    joined = _object(
+        id="text_joined",
+        joined_into="text_5232e98aed3a4e1b",
+        source_boxes=["box_joined_source"],
+        ocr_text="half a line",
+        translation="",
+    )
+
+    preflight = editorial_preflight(_manifest(box, [keeper, joined]))
+
+    assert "join_content_unaccounted" in _kinds(preflight)
+
+
+def test_a_seam_mirror_without_a_live_owner_blocks_the_preflight():
+    box = _root_box(
+        safe_to_inpaint=True,
+        needs_review=False,
+        deferred_reason=None,
+    )
+    mirror = _object(
+        id="text_mirror",
+        seam_owner={"page": 0, "id": "text_gone"},
+        translation="",
+    )
+
+    preflight = editorial_preflight(_manifest(box, [mirror]))
+
+    assert "seam_mirror_unaccounted" in _kinds(preflight)
+
+
+def test_a_seam_mirror_with_a_live_independent_owner_passes_the_preflight():
+    box = _root_box(
+        safe_to_inpaint=True,
+        needs_review=False,
+        deferred_reason=None,
+    )
+    owner = _object(id="text_owner", translation="Xin chào")
+    mirror = _object(
+        id="text_mirror",
+        seam_owner={"page": 0, "id": "text_owner"},
+        translation="Xin chào",
+    )
+
+    preflight = editorial_preflight(_manifest(box, [owner, mirror]))
 
     assert preflight["status"] == "PASS"
     assert preflight["blocker_count"] == 0
@@ -295,3 +399,28 @@ def test_a_blank_the_reviewer_marked_non_story_does_not_block_export():
     assert "story_object_missing_ocr" not in _kinds(editorial_preflight(_manifest(box, [blank])))
     unreviewed = _object(ocr_text="", translation="")
     assert "story_object_missing_ocr" in _kinds(editorial_preflight(_manifest(box, [unreviewed])))
+
+
+def test_legacy_untranslated_marker_does_not_block_after_translation():
+    box = _root_box(cleanup_disposition="manual_cleaned", cleanup_reviewed=True)
+    obj = _object(editorial_disposition="untranslated", translation="Bản dịch đã có")
+    preflight = editorial_preflight(_manifest(box, [obj]))
+    assert "untranslated_object" not in _kinds(preflight)
+    assert obj["editorial_disposition"] == "untranslated"
+
+
+def test_untranslated_marker_still_blocks_empty_translation():
+    box = _root_box(cleanup_disposition="manual_cleaned", cleanup_reviewed=True)
+    obj = _object(editorial_disposition="untranslated", translation=" ")
+    assert "untranslated_object" in _kinds(editorial_preflight(_manifest(box, [obj])))
+
+
+def test_translation_state_cleanup_does_not_clear_unrelated_dispositions():
+    from app.text_objects import clear_resolved_untranslated
+
+    blank = {"translation": "  ", "editorial_disposition": "untranslated"}
+    reviewed = {"translation": "Bản dịch", "editorial_disposition": "non_story", "editorial_reviewed": True}
+    assert not clear_resolved_untranslated(blank)
+    assert blank["editorial_disposition"] == "untranslated"
+    assert not clear_resolved_untranslated(reviewed)
+    assert reviewed["editorial_disposition"] == "non_story"

@@ -76,7 +76,7 @@ def test_vision_client_sends_original_and_clean_with_short_ids(tmp_path, monkeyp
     assert "<task>" in system["content"] and "<vietnamese>" in system["content"]
     assert "font_choices" not in system["content"] and "emphasis.anton" not in system["content"], "fonts are not the model's"
     assert answer.font_choices == {"text_1": {"font_id": "dialogue.mac-dinh-3", "font_mode": "ai"}}, "no role: base font"
-    content = payload["messages"][1]["content"]
+    content = payload["messages"][-1]["content"]
     images = [item for item in content if item.get("type") == "image_url"]
     assert len(images) == 1, "only the raw slice with its boxes drawn on"
     assert content[0]["text"] == "RAW SLICE WITH TEXT BOXES"
@@ -225,7 +225,7 @@ def test_chapter_memory_carries_characters_address_and_recent_lines_to_the_next_
             return {"choices": [{"message": {"content": self.content}}], "usage": {}}
 
     def post(url, **kwargs):
-        prompts.append(kwargs["json"]["messages"][1]["content"][-1]["text"])
+        prompts.append(kwargs["json"]["messages"][-1]["content"][-1]["text"])
         systems.append(kwargs["json"]["messages"][0]["content"])
         return Response(next(answers))
 
@@ -324,7 +324,7 @@ def test_vision_reply_tells_unanswered_from_deliberately_blank_objects(tmp_path,
 
 
 
-def test_vietnamese_line_with_cjk_letters_is_retried_and_kept_out_of_memory(tmp_path, monkeypatch):
+def test_vietnamese_line_with_cjk_letters_is_flagged_and_kept_out_of_memory(tmp_path, monkeypatch):
     original = tmp_path / "original.png"
     clean = tmp_path / "clean.png"
     Image.new("RGB", (400, 600), "white").save(original)
@@ -348,8 +348,8 @@ def test_vietnamese_line_with_cjk_letters_is_retried_and_kept_out_of_memory(tmp_
     item = lambda item_id: {"id": item_id, "text": "", "region": [1, 2, 30, 40]}
     result = VisionPageTranslator(PROVIDERS["openai"], "vision-test").translate_page(
         original, clean, [item("a"), item("b")], api_key="k", source_lang="en", target_lang="vi", memory=memory)
-    assert result.translations == {"a": "Chào", "b": ""}
-    assert result.missing_ids == {"b"}
+    assert result.translations == {"a": "Chào", "b": "Tôi 发现自己 kẹt rồi"}
+    assert "b" in result.review_ids
     assert [c["name"] for c in memory.snapshot()["characters"]] == ["Angper"]
 
 
@@ -597,7 +597,7 @@ def test_other_gates_also_judge_per_line_not_per_value():
     assert filtered("FFR") == "FFR"
 
 
-def test_translate_page_keeps_the_vietnamese_line_of_a_mixed_return(tmp_path, monkeypatch):
+def test_translate_page_preserves_and_flags_mixed_language_return(tmp_path, monkeypatch):
     original = tmp_path / "original.png"
     clean = tmp_path / "clean.png"
     Image.new("RGB", (400, 600), "white").save(original)
@@ -616,7 +616,8 @@ def test_translate_page_keeps_the_vietnamese_line_of_a_mixed_return(tmp_path, mo
     item = lambda item_id: {"id": item_id, "text": "", "region": [1, 2, 30, 40]}
     result = VisionPageTranslator(PROVIDERS["openai"], "vision-test").translate_page(
         original, clean, [item("a"), item("b")], api_key="k", source_lang="en", target_lang="vi")
-    assert result.translations == {"a": "Đúng vậy", "b": "Anh ơi"}
+    assert result.translations == {"a": "Đúng vậy\nSENIOR BROTHER!", "b": "Anh ơi SENIOR BROTHER"}
+    assert result.review_ids == {"a", "b"}
     assert result.missing_ids == set()
 
 
@@ -828,7 +829,7 @@ def test_text_lettered_by_the_next_slice_is_shown_but_kept_out_of_every_translat
     VisionPageTranslator(PROVIDERS["openai"], "vision-test").translate_page(
         original, clean, [{"id": "top", "text": "", "region": [20, 20, 200, 120]}], api_key="k",
         source_lang="en", target_lang="vi", elsewhere=[[20, 400, 380, 560]])
-    parts = sent[0]["messages"][1]["content"]
+    parts = sent[0]["messages"][-1]["content"]
     prompt = next(part["text"] for part in parts if part["type"] == "text" and "objects" in part["text"])
     assert '"lettered_elsewhere":[[20,400,380,560]]' in prompt and "never fold its words" in prompt
     marked = cv2.imdecode(np.frombuffer(base64.b64decode(parts[-2]["image_url"]["url"].split(",", 1)[1]), np.uint8),
@@ -1006,3 +1007,79 @@ def test_manifest_lock_wait_does_not_block_event_loop(monkeypatch, batch):
             assert exc.value.status_code == 404
 
     asyncio.run(exercise())
+
+
+def test_translation_filter_flags_instead_of_removing_mixed_language_text():
+    from app.translation.vision import _flag_untranslated_lines
+
+    original = "Sư phụ!\nSenior Brother!"
+    result = VisionTranslationResult({"a": original}, "model", {}, None)
+    data = {"translations": [{"id": "a", "source": "Master! Senior Brother!", "translated_text": original}]}
+    flagged, metadata = _flag_untranslated_lines(result, data)
+    assert flagged.translations["a"] == original
+    assert flagged.review_ids == frozenset({"a"})
+    assert metadata["translations"][0]["translated_text"] == original
+    assert metadata["translations"][0]["review"] is True
+
+
+def test_translation_filter_keeps_short_vietnamese_reaction():
+    from app.translation.vision import _flag_untranslated_lines
+
+    result = VisionTranslationResult({"a": "A!"}, "model", {}, None)
+    flagged, data = _flag_untranslated_lines(
+        result, {"translations": [{"id": "a", "source": "Ah!", "translated_text": "A!"}]}
+    )
+    assert flagged.translations["a"] == "A!"
+    assert data["translations"][0]["translated_text"] == "A!"
+
+
+def test_successful_vision_translation_clears_old_untranslated_marker(saved_chapter, monkeypatch):
+    manifest = manifests.load_manifest_raw(CHAPTER)
+    obj = manifest["pages"][0]["text_objects"][0]
+    obj.update(editorial_disposition="untranslated", needs_review=True)
+    manifests.save_manifest_raw(CHAPTER, manifest)
+    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *args, **kwargs: "test-key")
+    monkeypatch.setattr(
+        "app.translation.vision.VisionPageTranslator.translate_page",
+        lambda self, *args, **kwargs: VisionTranslationResult({"obj_1": "Xin chào"}, self.model, {}, None),
+    )
+    request = translation_router.TranslateVisionPageRequest(
+        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test",
+        source_lang="en", target_lang="vi",
+    )
+    result = asyncio.run(translation_router.translate_page_in_context(request))
+    obj = manifests.load_manifest_raw(CHAPTER)["pages"][0]["text_objects"][0]
+    assert result["translation_run"]["translated"] == 1
+    assert obj["translation"] == "Xin chào"
+    assert "editorial_disposition" not in obj
+    assert obj["needs_review"] is True
+
+
+def test_batch_translation_clears_untranslated_marker_for_each_page(saved_chapter, monkeypatch):
+    manifest = manifests.load_manifest_raw(CHAPTER)
+    first = manifest["pages"][0]
+    first["text_objects"][0].update(editorial_disposition="untranslated", needs_review=True)
+    second = copy.deepcopy(first)
+    second["text_objects"][0]["id"] = "obj_2"
+    second["source_page"] = 1
+    manifest["pages"].append(second)
+    manifests.save_manifest_raw(CHAPTER, manifest)
+    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *args, **kwargs: "test-key")
+    monkeypatch.setattr(
+        "app.translation.vision.VisionPageTranslator.translate_pages_batch",
+        lambda self, *args, **kwargs: {
+            0: VisionTranslationResult({"obj_1": "Xin chào"}, self.model, {}, None),
+            1: VisionTranslationResult({"obj_2": "Tạm biệt"}, self.model, {}, None),
+        },
+    )
+    req = translation_router.TranslateVisionPageRequest(
+        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test",
+        source_lang="en", target_lang="vi",
+    )
+    result = asyncio.run(translation_router.translate_pages_batch_in_context([req, req.model_copy(update={"page_index": 1})]))
+    assert result[0]["translation_run"]["translated"] == result[1]["translation_run"]["translated"] == 1
+    for page in manifests.load_manifest_raw(CHAPTER)["pages"]:
+        obj = page["text_objects"][0]
+        assert obj["translation"]
+        assert "editorial_disposition" not in obj
+        assert obj["needs_review"] is True
