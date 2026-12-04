@@ -147,13 +147,12 @@ def test_minirouter_pre_dispatch_route_503_is_confirmed_free(monkeypatch):
     assert ledger.can_send("primary")
 
 
-def test_vietnamese_murim_prompt_forbids_invented_han_viet_for_romanized_names():
+def test_vietnamese_murim_prompt_uses_full_han_viet_for_person_names():
     for setting in ("murim", "cultivation", None):
         p = prompts.system_prompt("Vietnamese", "vi", setting=setting)
         assert len(p) < 4300
         assert "Hán Việt" in p
-        assert "romanized person names" in p
-        assert "Cheon Yeo-Un" in p
+        assert "person names" in p
 
 
 def test_recovery_targets_prioritizes_story_boxes_and_caps_speculative_proposals():
