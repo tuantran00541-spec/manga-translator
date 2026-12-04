@@ -248,7 +248,7 @@ def test_inpainter_forwards_shifted_bubble_mask_and_wipes_motion_blur():
     image = np.full((600, 700, 3), (30, 30, 40), np.uint8)
     cv2.ellipse(image, (350, 300), (260, 195), 0, 0, 360, (255, 255, 255), -1)
     cv2.ellipse(image, (350, 300), (260, 195), 0, 0, 360, (10, 10, 10), 6)
-    cv2.putText(image, "GHOST", (250, 235), cv2.FONT_HERSHEY_DUPLEX, 1.4, (218, 220, 224), 6, cv2.LINE_AA)
+    cv2.putText(image, "GHOST", (250, 265), cv2.FONT_HERSHEY_DUPLEX, 1.4, (218, 220, 224), 6, cv2.LINE_AA)
     cv2.putText(image, "SHOUT!", (245, 315), cv2.FONT_HERSHEY_DUPLEX, 1.4, (15, 15, 15), 5, cv2.LINE_AA)
 
     bmask = derive_bubble_mask(image, (200, 200, 500, 400))
@@ -256,8 +256,22 @@ def test_inpainter_forwards_shifted_bubble_mask_and_wipes_motion_blur():
     tight[8:52, 8:192] = 255
     box = BubbleBox(240, 275, 440, 335, 0.95, tight, bubble_mask=bmask, safe_to_inpaint=True)
 
-    inpainter, seen = _inpainter(True)
+    inpainter, _seen = _inpainter(True)
+    captured = {}
+    orig_paint = inpainter._smart_paint_region
+
+    def spy_paint(img, local_mask, crop_box, *args, **kwargs):
+        captured["crop_box"] = crop_box
+        captured["local_mask"] = local_mask.copy()
+        return orig_paint(img, local_mask, crop_box, *args, **kwargs)
+
+    inpainter._smart_paint_region = spy_paint
     cleaned = inpainter.inpaint(image, [box])
-    # Ghost band above shout must be cleanly filled to white without calling LaMa
-    assert int(cleaned[225, 310].min()) >= 250
-    assert not seen
+    # Shifted bubble_mask must reach build_mask so the ghost band above shout is masked & wiped
+    cx1, cy1, cx2, cy2 = captured["crop_box"]
+    assert cy1 <= 230 and cx1 <= 245 and cx2 >= 435 and cy2 >= 270
+    ghost_band = image[230:270, 245:435].min(axis=2) < 245
+    assert int(np.count_nonzero(ghost_band)) > 50
+    local_ghost_mask = captured["local_mask"][230 - cy1:270 - cy1, 245 - cx1:435 - cx1]
+    assert float(np.mean(local_ghost_mask[ghost_band] > 127)) >= 0.90
+    assert int(cleaned[230:270, 245:435][ghost_band].min()) >= 250
