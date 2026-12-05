@@ -951,14 +951,25 @@ class Inpainter:
         ctx_edge_density = float(np.mean(crop_edges[ctx_mask] > 0)) if np.any(ctx_mask) else 0.0
         textured_art = ctx_edge_density >= 0.035
         ys, xs = np.where(local_mask > 127)
-        if len(ys):
+        if len(ys) and not feather:
             side = min(int(ys.max()) - int(ys.min()) + 1, int(xs.max()) - int(xs.min()) + 1)
             # Keep model context dilation tight over detailed artwork even on multi-box crops so
             # anti-aliased text fringes never leak inward as ghost halos while write_mask stays exact.
             max_ctx_radius = min(LAMA_MASK_DILATE_MAX, 6 if textured_art else 10)
             radius = int(np.clip(round(side * LAMA_MASK_DILATE_SCALE), LAMA_MASK_DILATE_MIN, max_ctx_radius))
             kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (radius * 2 + 1, radius * 2 + 1))
-            model_mask = cv2.dilate(local_mask, kernel, iterations=1)
+            candidate = cv2.dilate(local_mask, kernel, iterations=1)
+            collar = (candidate > 127) & (local_mask <= 127)
+            if hole is not None:
+                collar &= hole <= 127
+            # Skip extra dilation when the outer collar already crosses a sharp high-contrast wall
+            # (e.g. a white oval/bubble rim bordering black background) so LaMa won't bleed across it.
+            high_contrast_rim = (
+                int(np.count_nonzero(collar)) >= 24
+                and float(crop_gray[collar].std()) >= 55.0
+            )
+            if not high_contrast_rim:
+                model_mask = candidate
         self._ensure_session()
         cx1, cy1, cx2, cy2 = crop_box
         crop_h, crop_w = crop.shape[:2]

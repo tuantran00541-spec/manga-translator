@@ -283,3 +283,31 @@ def test_inpainter_forwards_shifted_bubble_mask_and_wipes_motion_blur():
     masked_ghost = ghost_band & (local_ghost_mask > 127)
     assert float(np.mean(local_ghost_mask[ghost_band] > 127)) >= 0.90
     assert float(cleaned[230:270, 245:435][masked_ghost].mean()) >= 250.0
+
+
+def test_lama_fill_skips_model_dilation_on_pre_dilated_or_high_contrast_rim():
+    inpainter, _ = _inpainter(True)
+    seen_masks = []
+    inpainter._lama_fill_single = lambda c, m: (seen_masks.append(m.copy()), c.copy())[1]
+
+    # 1. Pre-dilated manual feather path -> must NOT double-dilate model_mask past local_mask
+    img = np.full((200, 220, 3), 130, np.uint8)
+    rect_mask = np.zeros((200, 220), np.uint8)
+    rect_mask[60:140, 50:170] = 255
+    inpainter._lama_fill(img, img.copy(), rect_mask, (0, 0, 220, 200), feather=True)
+    assert int(np.count_nonzero(seen_masks[-1] > 127)) == int(np.count_nonzero(rect_mask > 127))
+
+    # 2. Automatic mask whose outer collar crosses a sharp white-vs-black border -> must NOT dilate
+    oval_panel = np.zeros((200, 220, 3), np.uint8)
+    cv2.ellipse(oval_panel, (110, 100), (62, 42), 0, 0, 360, (255, 255, 255), -1)
+    oval_mask = np.zeros((200, 220), np.uint8)
+    cv2.ellipse(oval_mask, (110, 100), (61, 41), 0, 0, 360, 255, -1)
+    inpainter._lama_fill(oval_panel, oval_panel.copy(), oval_mask, (0, 0, 220, 200))
+    assert int(np.count_nonzero(seen_masks[-1] > 127)) == int(np.count_nonzero(oval_mask > 127))
+
+    # 3. Tight text-stroke mask on smooth/low-contrast textured background -> MUST keep dilation
+    art = np.full((200, 220, 3), 130, np.uint8)
+    text_mask = np.zeros((200, 220), np.uint8)
+    cv2.putText(text_mask, "HEY", (45, 115), cv2.FONT_HERSHEY_DUPLEX, 1.5, 255, 5)
+    inpainter._lama_fill(art, art.copy(), text_mask, (0, 0, 220, 200))
+    assert int(np.count_nonzero(seen_masks[-1] > 127)) > int(np.count_nonzero(text_mask > 127))
