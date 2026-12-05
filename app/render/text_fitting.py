@@ -325,7 +325,7 @@ def _box_frame(image: Image.Image, box):
     width, height = image.size
     cx1, cy1 = max(0, x1), max(0, y1)
     cx2, cy2 = min(width, x2), min(height, y2)
-    if cx2 - cx1 < 40 or cy2 - cy1 < 40:
+    if cx2 - cx1 < 24 or cy2 - cy1 < 24:
         return None
     ex1, ex2 = max(0, x1 - BOX_RULE_EXPAND), min(width, x2 + BOX_RULE_EXPAND)
     ey1, ey2 = max(0, y1 - BOX_RULE_EXPAND), min(height, y2 + BOX_RULE_EXPAND)
@@ -356,7 +356,7 @@ def _box_frame(image: Image.Image, box):
     fx1, fx2 = cx1, cx2
     if len(col_groups) >= 2:
         left, right = col_groups[0], col_groups[-1]
-        if left[1] < box_w // 2 < right[0] and right[0] - left[1] >= max(40, box_w // 2):
+        if left[1] < box_w // 2 < right[0] and right[0] - left[1] >= max(16, box_w // 2):
             fx1, fx2 = cx1 + left[1], cx1 + right[0]
     row_share = dark.mean(axis=1)
     row_groups = rule_groups(row_share)

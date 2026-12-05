@@ -92,7 +92,10 @@ def _resolve_snapshot_fonts(page: dict, styles: dict[str, dict], load_raw_bgr=No
             ai_font_mode="ai" if obj.get("font_ai_id") else None,
         )
         original_font, original_mode = font_id, mode
-        if mode in ("auto", "ai") and raw is not None:
+        container_key = str(obj.get("container") or "").strip().lower()
+        role_key = str(obj.get("typography_role") or "").strip().lower()
+        ordinary_speech = container_key in ("bubble", "spiky") and role_key in ("", "dialogue", "thought", "whisper")
+        if mode in ("auto", "ai") and raw is not None and not ordinary_speech:
             target = style_get(translations or {}, oid, obj.get("translation", ""))
             match = match_font(raw, obj, str(target or ""))
             if match is None and page.get("typography_prior"):
@@ -120,7 +123,7 @@ def _stabilize_dialogue_bubble_fonts(active: list[dict], resolved: dict[str, dic
     ordinary_roles = {"", "dialogue", "whisper", "thought"}
     bubble_objs = [
         obj for obj in active
-        if str(obj.get("container") or "").strip().lower() == "bubble"
+        if str(obj.get("container") or "").strip().lower() in ("bubble", "spiky")
         and str(obj.get("typography_role") or "").strip().lower() in ordinary_roles
         and resolved.get(str(obj.get("id") or ""), {}).get("font_selection_mode") in ("auto", "ai")
     ]
@@ -139,9 +142,8 @@ def _stabilize_dialogue_bubble_fonts(active: list[dict], resolved: dict[str, dic
             matched_counts[fid] += 1
     if not all_counts:
         return
-    # Prefer fonts backed by real visual matches; break ties in favor of DEFAULT_LETTERING_FONT (dialogue.mac-dinh-3).
-    pool = matched_counts or all_counts
-    dominant = max(pool, key=lambda fid: (pool[fid], all_counts[fid], fid == DEFAULT_LETTERING_FONT))
+    # Use page majority across all dialogue bubbles; break ties by visual match count then DEFAULT_LETTERING_FONT.
+    dominant = max(all_counts, key=lambda fid: (all_counts[fid], matched_counts[fid], fid == DEFAULT_LETTERING_FONT))
     try:
         dominant_path = resolve_font_id(dominant)
     except (ValueError, OSError):

@@ -184,7 +184,11 @@ def _source_chamber(safe, frame, anchor, seed):
                           max(0, ax1 - x1):min(x2, ax2) - x1]
         if ink_area.size and ax2 > x1 and ay2 > y1 and ax1 < x2 and ay1 < y2:
             hits = np.bincount(ink_area.ravel(), minlength=count)[1:]
-            if hits.any():
+            total_hits = int(hits.sum())
+            if total_hits > 0:
+                significant = [i + 1 for i, h in enumerate(hits) if h >= 0.15 * total_hits]
+                if len(significant) > 1:
+                    return np.isin(labels, significant)
                 return labels == int(hits.argmax()) + 1
     if seed is not None:
         sx, sy = seed
@@ -210,7 +214,8 @@ def _track_tops(reference, minimum, maximum, height, step, lines, window_widths,
 
 def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bold,
                  glow=0, mask=None, ellipse=False, anchor=None, reserved_boxes=(),
-                 verified_balloon=False, preserve_paragraph_shape=False, safe_surface=None) -> Composition | None:
+                 verified_balloon=False, preserve_paragraph_shape=False, safe_surface=None,
+                 exclude_box_art=False) -> Composition | None:
     x1, y1, x2, y2 = frame
     w, h = x2 - x1, y2 - y1
     if min(w, h) < 8:
@@ -240,7 +245,7 @@ def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bol
     weight = (distance[rows, cols] - gap) ** 2
     anchor_x = float(np.average(cols, weights=weight))
     anchor_y = float(np.average(rows, weights=weight))
-    if anchor is not None and not verified_balloon:
+    if anchor is not None:
         ax1, ay1, ax2, ay2 = anchor
         anchor_area = max(1, (ax2 - ax1) * (ay2 - ay1))
         safe_area = int(rows.size)
@@ -254,7 +259,7 @@ def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bol
             anchor_x = float(cols[best_idx])
             anchor_y = float(rows[best_idx])
     art_excluded = False
-    if mask is not None:
+    if mask is not None or exclude_box_art:
         art_excluded = _exclude_art(safe, inside, image, frame, gap)
     has_reserved = False
     for ox1, oy1, ox2, oy2 in reserved_boxes:

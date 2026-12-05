@@ -1091,8 +1091,13 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
         pad = max(2, min(padding, int(min(raw_w, raw_h) * RENDER_PADDING_RATIO_MAX)))
         box_w, box_h = raw_w - pad * 2, raw_h - pad * 2
 
-    if not lock_frame and not use_mask and str(container or "").lower() == "box" and not curved and image is not None:
+    if not use_mask and str(container or "").lower() == "box" and not curved and image is not None:
         measured = _box_frame(image, (x1, y1, x2, y2))
+        if measured is not None:
+            if lock_frame:
+                mx1, my1, mx2, my2 = measured
+                clamped = (max(x1, mx1), max(y1, my1), min(x2, mx2), min(y2, my2))
+                measured = clamped if (clamped[2] - clamped[0] >= 16 and clamped[3] - clamped[1] >= 16) else None
         if measured is not None:
             frame = measured
             frame_source = "box_rules"
@@ -1100,7 +1105,7 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
             raw_w, raw_h = x2 - x1, y2 - y1
             pad = max(2, min(padding, int(min(raw_w, raw_h) * RENDER_PADDING_RATIO_MAX)))
             box_w, box_h = raw_w - pad * 2, raw_h - pad * 2
-        else:
+        elif not lock_frame:
             fallbacks.append("frame_unmeasured")
 
     def clamp_growth(bx1, by1, bx2, by2):
@@ -1149,7 +1154,8 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                        bold=bold, mask=mask if use_mask else None, ellipse=curved and not use_mask,
                        anchor=source_letter_box, reserved_boxes=reserved_boxes,
                        preserve_paragraph_shape=verified_balloon and container == "box" and typography_role == "title",
-                       verified_balloon=verified_balloon and use_mask, safe_surface=safe_surface)
+                       verified_balloon=verified_balloon and use_mask, safe_surface=safe_surface,
+                       exclude_box_art=(container_key == "box" and not use_mask))
         plan = compose_text(image, text, inner_frame, font_path_str, glow=glow, **options)
         omit_glow = plan is None and glow > 0
         if omit_glow:

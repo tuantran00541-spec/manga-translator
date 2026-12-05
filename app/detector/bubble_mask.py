@@ -317,10 +317,10 @@ def _derive_from_crop(image, box, seed, letters, crop=None, margin_share=None,
                 _state["crop_edge_leak"] = True
             continue
         fx, fy, fw, fh = rect
-        if retval > 5.5 * box_area:
+        if retval > 2.8 * box_area:
             fcx = ox1 + fx + fw / 2.0
             fcy = oy1 + fy + fh / 2.0
-            if max(abs(fcx - seed[0]), abs(fcy - seed[1])) > 1.1 * box_diag:
+            if max(abs(fcx - seed[0]), abs(fcy - seed[1])) > 0.95 * box_diag:
                 continue
         interior = flooded_mask
         if float((gray[interior] < 100).mean()) >= 0.5:
