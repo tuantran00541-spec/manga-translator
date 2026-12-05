@@ -597,6 +597,7 @@ class ChapterFlowMixin:
             ContactSheetItem,
             ContactSheetTranslator,
             build_contact_sheet,
+            build_overview_sheet,
             crop_bubble_with_context,
             filter_geometry_fragments,
         )
@@ -732,9 +733,53 @@ class ChapterFlowMixin:
         }
 
         translator = ContactSheetTranslator(self.provider, self.settings.model)
-        existing_setting = await self._ensure_chapter_setting(
-            indices, self._manifest().get("pages") or [], ledger,
-        )
+        # Pre-sheet 1-call Visual Cast & Pronoun Bible: inspect up to 8 evenly spaced full pages
+        # so every parallel sheet shares grounded character gender, age, canonical names, and pronoun pairs.
+        cast_bible: dict[str, Any] = {}
+        manifest_pages = self._manifest().get("pages") or []
+        existing_setting = str(self._manifest().get("setting") or "").strip().lower() or None
+        if indices and ledger.can_send("primary"):
+            def _build_overview() -> bytes | None:
+                valid = [pi for pi in indices if 0 <= pi < len(manifest_pages)
+                         and not manifest_pages[pi].get("skipped") and manifest_pages[pi].get("original")]
+                if not valid:
+                    return None
+                n_sample = min(8, len(valid))
+                sample_idxs = [valid[int(round(i * (len(valid) - 1) / max(1, n_sample - 1)))] for i in range(n_sample)]
+                page_imgs = []
+                for pi in dict.fromkeys(sample_idxs):
+                    try:
+                        p = validate_managed_path(manifest_pages[pi]["original"], RAW_DIR / self.job.chapter_id)
+                        im = read_image(p)
+                        if im is not None:
+                            page_imgs.append((pi + 1, im))
+                    except (ValueError, OSError):
+                        continue
+                return build_overview_sheet(page_imgs) if page_imgs else None
+
+            try:
+                overview_jpg = await asyncio.to_thread(_build_overview)
+                if overview_jpg:
+                    with request_lane("primary"):
+                        ctx = copy_context()
+                        cast_bible = await asyncio.to_thread(
+                            ctx.run,
+                            translator.extract_cast_bible,
+                            overview_jpg,
+                            api_key=self.api_key,
+                            target_lang=self.settings.target_lang,
+                            story_notes=self.settings.story_notes or series["notes"],
+                            existing_setting=existing_setting,
+                        )
+                    if cast_bible.get("setting") and not existing_setting:
+                        existing_setting = cast_bible["setting"]
+                    self.report["cast_bible"] = cast_bible
+            except (HTTPException, RuntimeError, ValueError, OSError):
+                cast_bible = {}
+        if not existing_setting:
+            existing_setting = await self._ensure_chapter_setting(
+                indices, manifest_pages, ledger,
+            )
         settled_glossary = [
             {"source": str(g.get("source") or ""), "target": str(g.get("target") or "")}
             for g in (series_memory.settled_glossary(series, {}).get("terms") or [])
@@ -771,6 +816,7 @@ class ChapterFlowMixin:
                             setting=existing_setting,
                             story_notes=self.settings.story_notes or series["notes"],
                             glossary=settled_glossary or None,
+                            cast_bible=cast_bible or None,
                         )
                     sheet_results.update(res.items)
                 except (HTTPException, RuntimeError, ValueError, OSError) as exc:
@@ -783,19 +829,59 @@ class ChapterFlowMixin:
         if sheets:
             await asyncio.gather(*(_run_sheet(sh) for sh in sheets))
 
-        # Flatten item lookup for Stage 2 Phase 2.
+        # Flatten item lookup and run 1 compact retry round for any missing/failed IDs.
         all_meta = [it for sh in sheets for it in sh["items"]]
         meta_by_aid = {it["aid"]: it for it in all_meta}
+        missing_meta = [it for it in all_meta if it["aid"] not in sheet_results]
+        if missing_meta and ledger.can_send("primary"):
+            def _build_retry_sheets() -> list[dict]:
+                cur = self._manifest()
+                cur_pages = cur.get("pages") or []
+                img_cache: dict[int, Any] = {}
+                retry_crops: list[dict] = []
+                for it in missing_meta:
+                    pi = it["page_index"]
+                    if pi not in img_cache:
+                        try:
+                            p = validate_managed_path(cur_pages[pi]["original"], RAW_DIR / self.job.chapter_id)
+                            img_cache[pi] = read_image(p)
+                        except (ValueError, OSError, IndexError, KeyError):
+                            img_cache[pi] = None
+                    im = img_cache[pi]
+                    if im is None:
+                        continue
+                    retry_crops.append({
+                        **it,
+                        "crop": crop_bubble_with_context(im, it["region"], f"#{it['aid']} (S{pi + 1})"),
+                    })
+                out: list[dict] = []
+                for start in range(0, len(retry_crops), 8):
+                    chunk = retry_crops[start : start + 8]
+                    out.append({
+                        "sheet_num": len(sheets) + len(out) + 1,
+                        "items": [{k: v for k, v in c.items() if k != "crop"} for c in chunk],
+                        "jpg": build_contact_sheet([c["crop"] for c in chunk]),
+                    })
+                return out
+
+            retry_sheets = await asyncio.to_thread(_build_retry_sheets)
+            if retry_sheets:
+                await asyncio.gather(*(_run_sheet(sh) for sh in retry_sheets))
 
         # Stage 2 Phase 2: One lightweight Post-Vision Consistency Diff over clean Vision-read lines.
         consistency_entries = []
         for it in all_meta:
             parsed = sheet_results.get(it["aid"])
             if parsed is not None and parsed.translation:
+                raw_sp = parsed.scene.split("->", 1)[0].split("|", 1)[0].strip() if parsed.scene else ""
+                speaker_val = raw_sp[:80] if (
+                    raw_sp and raw_sp.lower() not in ("none", "narration", "system", "sfx", "unknown", "?")
+                ) else ""
                 consistency_entries.append({
                     "id": it["aid"],
                     "page": it["page_index"] + 1,
                     "kind": parsed.kind,
+                    "speaker": speaker_val,
                     "scene": parsed.scene,
                     "pronouns": parsed.pronouns,
                     "src": parsed.src,
@@ -818,6 +904,8 @@ class ChapterFlowMixin:
                         target_lang=self.settings.target_lang,
                         setting=existing_setting,
                         story_notes=self.settings.story_notes or series["notes"],
+                        characters=cast_bible.get("characters") or None,
+                        address=cast_bible.get("pairs") or None,
                     )
                 if not detected_setting and cons.setting:
                     detected_setting = cons.setting
@@ -859,7 +947,10 @@ class ChapterFlowMixin:
                     if parsed.src:
                         obj["source_read"] = parsed.src
                     blank_count += 1
-                    if isinstance(obj.get("region"), dict):
+                    # Never paste raw foreign dialogue back into a verified speech bubble if misclassified as fragment.
+                    if isinstance(obj.get("region"), dict) and not (
+                        obj.get("verified_balloon") and parsed.kind == "fragment"
+                    ):
                         art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
                     continue
                 obj["translation"] = final_vi
