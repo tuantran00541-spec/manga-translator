@@ -792,10 +792,12 @@ class ChapterFlowMixin:
         sheet_results: dict[str, ContactSheetItem] = {}
         failed_sheets: list[int] = []
         completed_sheets = 0
+        completed_sheets = 0
+        retry_completed = 0
         self._progress(0, max(1, len(sheets)), "Dịch Contact Sheet song song")
 
-        async def _run_sheet(sheet: dict) -> None:
-            nonlocal completed_sheets
+        async def _run_sheet(sheet: dict, *, is_retry: bool = False, retry_total: int = 0) -> None:
+            nonlocal completed_sheets, retry_completed
             async with gate:
                 self._check_cancel()
                 if not ledger.can_send("primary"):
@@ -823,8 +825,14 @@ class ChapterFlowMixin:
                     failed_sheets.append(sheet["sheet_num"])
                     _append(self.report["translate_errors"], f"Sheet {sheet['sheet_num']}: {_detail(exc)[:160]}")
                 finally:
-                    completed_sheets += 1
-                    self._progress(completed_sheets, max(1, len(sheets)), f"Contact Sheet {completed_sheets}/{len(sheets)}")
+                    if is_retry:
+                        retry_completed += 1
+                        total = max(1, retry_total)
+                        self._progress(retry_completed, total, f"Retry Contact Sheet {retry_completed}/{total}")
+                    else:
+                        completed_sheets += 1
+                        total = max(1, len(sheets))
+                        self._progress(completed_sheets, total, f"Contact Sheet {completed_sheets}/{total}")
 
         if sheets:
             await asyncio.gather(*(_run_sheet(sh) for sh in sheets))
@@ -866,7 +874,10 @@ class ChapterFlowMixin:
 
             retry_sheets = await asyncio.to_thread(_build_retry_sheets)
             if retry_sheets:
-                await asyncio.gather(*(_run_sheet(sh) for sh in retry_sheets))
+                await asyncio.gather(*(
+                    _run_sheet(sh, is_retry=True, retry_total=len(retry_sheets))
+                    for sh in retry_sheets
+                ))
 
         # Stage 2 Phase 2: One lightweight Post-Vision Consistency Diff over clean Vision-read lines.
         consistency_entries = []
@@ -973,9 +984,11 @@ class ChapterFlowMixin:
                 invalidate_page_render(latest, pi)
             self.report["translated"] = translated_count
             self.report["intentional_blanks"] = blank_count
-            self.report["chapter_unchecked_slices"] = [] if not failed_sheets else sorted(
-                {it["page_index"] + 1 for sh in sheets if sh["sheet_num"] in failed_sheets for it in sh["items"]}
-            )
+            self.report["chapter_unchecked_slices"] = sorted({
+                it["page_index"] + 1
+                for it in all_meta
+                if it["aid"] not in sheet_results
+            })
             self.report["chapter_recovery_pending"] = []
             record_chapter_coverage(latest, self.report)
             save_manifest_raw(self.job.chapter_id, latest)

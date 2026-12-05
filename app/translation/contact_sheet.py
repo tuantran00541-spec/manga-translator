@@ -808,17 +808,20 @@ class ContactSheetTranslator:
                 if fid not in orig_by_id or not fvi or fvi == orig_by_id[fid]:
                     continue
                 # Guardrail: reject any fix that deletes a character name present in both src and original vi,
-                # UNLESS the fix replaces a misread variant with another canonical name in name_tokens
-                # (e.g. 'Kildoi-san' -> 'Kudou-san').
+                # UNLESS each deleted name is matched 1-to-1 by another canonical name in name_tokens
+                # (e.g. 'Kildoi-san' -> 'Kudou-san' is allowed, but 'Eiyu gặp Kildoi' -> 'Kudou gặp' is rejected).
                 orig_lo = orig_by_id[fid].lower()
                 src_lo = src_by_id[fid].lower()
                 new_lo = fvi.lower()
-                erased_name = any(
-                    tok in src_lo and tok in orig_lo and tok not in new_lo
-                    and not any(other in new_lo and other not in orig_lo for other in name_tokens)
-                    for tok in name_tokens
+                missing_names = sum(
+                    1 for tok in name_tokens
+                    if tok in src_lo and tok in orig_lo and tok not in new_lo
                 )
-                if erased_name:
+                added_names = sum(
+                    1 for tok in name_tokens
+                    if tok in new_lo and tok not in orig_lo
+                )
+                if missing_names > 0 and missing_names > added_names:
                     continue
                 fixes[fid] = fvi
 

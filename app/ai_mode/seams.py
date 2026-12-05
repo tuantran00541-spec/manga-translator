@@ -429,22 +429,42 @@ def drop_duplicated_leading_text(manifest: dict) -> list[int]:
             if len(lower_words) < 4:
                 continue
             lower_rect = _rect(lower, 0)
+            lower_speaker = str(lower.get("speaker") or "").strip().lower()
+            lower_verified = bool(lower.get("verified_balloon"))
             for upper in objs[:lower_index]:
+                upper_speaker = str(upper.get("speaker") or "").strip().lower()
+                if lower_speaker and upper_speaker and lower_speaker != upper_speaker:
+                    continue
                 upper_words = _norm_words(upper.get("translation"))
                 if len(upper_words) < 3:
                     continue
                 upper_rect = _rect(upper, 0)
                 stacked = _dup_stacked(upper_rect, lower_rect)
                 if not stacked:
-                    # Also allow adjacent/diagonal double-lobe bubbles within 48px
+                    # Allow adjacent/diagonal double-lobe bubbles within tight proximity.
                     dx = max(0, max(upper_rect[0], lower_rect[0]) - min(upper_rect[2], lower_rect[2]))
                     dy = max(0, max(upper_rect[1], lower_rect[1]) - min(upper_rect[3], lower_rect[3]))
-                    if max(dx, dy) > 48:
+                    if max(dx, dy) > (20 if lower_verified else 48):
                         continue
+                if lower_verified:
+                    u_bmask = upper.get("bubble_mask")
+                    l_bmask = lower.get("bubble_mask")
+                    if (
+                        isinstance(u_bmask, dict) and u_bmask.get("kind") == "bubble"
+                        and isinstance(l_bmask, dict) and l_bmask.get("kind") == "bubble"
+                        and isinstance(u_bmask.get("bbox"), (list, tuple)) and len(u_bmask["bbox"]) == 4
+                        and isinstance(l_bmask.get("bbox"), (list, tuple)) and len(l_bmask["bbox"]) == 4
+                    ):
+                        ux1, uy1, ux2, uy2 = (int(v) for v in u_bmask["bbox"])
+                        lx1, ly1, lx2, ly2 = (int(v) for v in l_bmask["bbox"])
+                        bdx = max(0, max(ux1, lx1) - min(ux2, lx2))
+                        bdy = max(0, max(uy1, ly1) - min(uy2, ly2))
+                        if max(bdx, bdy) > 16:
+                            continue
                 # Match either full prefix of upper or longest suffix-prefix overlap.
                 # For verified_balloon lobes, require >= 5 repeated words so legitimate short
                 # repeated sentences (e.g. "Tôi hiểu rồi.") across separate lobes stay intact.
-                min_overlap = 5 if lower.get("verified_balloon") else 3
+                min_overlap = 5 if lower_verified else 3
                 overlap_n = 0
                 if len(upper_words) < len(lower_words) and lower_words[:len(upper_words)] == upper_words:
                     overlap_n = len(upper_words)
