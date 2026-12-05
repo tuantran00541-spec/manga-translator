@@ -1341,7 +1341,7 @@ def render_text_objects(
                     shared_frame = False
                     for placed_frame, placed_words in placed_frames:
                         if _frame_iou(cand_frame, placed_frame) >= 0.9:
-                            if placed_words == translation.strip() and not verified_balloon:
+                            if placed_words == translation.strip():
                                 dedup_frame = True
                             else:
                                 shared_frame = True

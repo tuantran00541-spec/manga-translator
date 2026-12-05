@@ -879,6 +879,17 @@ class Inpainter:
         fill_color = None if force_lama or has_neighbor_hole else self._smart_fill_color(crop, local_mask)
         if fill_color is None and not force_lama and not has_neighbor_hole:
             fill_color = self._ring_fill_color(crop, local_mask)
+        if fill_color is None and not force_lama:
+            # Tight unmasked white-paper ring fallback: prevents LaMa from pulling outside hair/speedlines
+            # into flat white speech bubbles when a nearby box sets has_neighbor_hole=True or 3x context crosses the border.
+            hidden_bool = mask_bool if hole is None else (mask_bool | (hole > 127))
+            ring_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13))
+            tight_ring = (cv2.dilate(mask_bool.astype(np.uint8), ring_k) > 0) & ~hidden_bool
+            if int(np.count_nonzero(tight_ring)) >= 40:
+                crop_gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+                ring_gray = crop_gray[tight_ring]
+                if float(np.mean(ring_gray >= 235)) >= 0.92 and float(np.std(ring_gray)) <= 12.0:
+                    fill_color = np.clip(np.rint(np.median(crop[tight_ring], axis=0)), 0, 255).astype(np.uint8)
         if fill_color is not None:
             self._metric_add("smart_fill_regions")
             filled = crop.copy()

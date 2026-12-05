@@ -425,20 +425,38 @@ def drop_duplicated_leading_text(manifest: dict) -> list[int]:
                 and _rect(obj, 0) is not None]
         objs.sort(key=lambda obj: (_rect(obj, 0)[1], _rect(obj, 0)[0]))
         for lower_index, lower in enumerate(objs):
-            if lower.get("verified_balloon"):
-                continue
             lower_words = _norm_words(lower.get("translation"))
             if len(lower_words) < 4:
                 continue
+            lower_rect = _rect(lower, 0)
             for upper in objs[:lower_index]:
                 upper_words = _norm_words(upper.get("translation"))
-                if len(upper_words) < 3 or len(upper_words) >= len(lower_words):
+                if len(upper_words) < 3:
                     continue
-                if lower_words[:len(upper_words)] != upper_words:
+                upper_rect = _rect(upper, 0)
+                stacked = _dup_stacked(upper_rect, lower_rect)
+                if not stacked:
+                    # Also allow adjacent/diagonal double-lobe bubbles within 48px
+                    dx = max(0, max(upper_rect[0], lower_rect[0]) - min(upper_rect[2], lower_rect[2]))
+                    dy = max(0, max(upper_rect[1], lower_rect[1]) - min(upper_rect[3], lower_rect[3]))
+                    if max(dx, dy) > 48:
+                        continue
+                # Match either full prefix of upper or longest suffix-prefix overlap.
+                # For verified_balloon lobes, require >= 5 repeated words so legitimate short
+                # repeated sentences (e.g. "Tôi hiểu rồi.") across separate lobes stay intact.
+                min_overlap = 5 if lower.get("verified_balloon") else 3
+                overlap_n = 0
+                if len(upper_words) < len(lower_words) and lower_words[:len(upper_words)] == upper_words:
+                    overlap_n = len(upper_words)
+                else:
+                    max_k = min(len(upper_words), len(lower_words) - 1)
+                    for k in range(max_k, min_overlap - 1, -1):
+                        if upper_words[-k:] == lower_words[:k]:
+                            overlap_n = k
+                            break
+                if overlap_n < min_overlap:
                     continue
-                if not _dup_stacked(_rect(upper, 0), _rect(lower, 0)):
-                    continue
-                trimmed = _trim_leading_words(str(lower.get("translation")), len(upper_words))
+                trimmed = _trim_leading_words(str(lower.get("translation")), overlap_n)
                 if not trimmed or _norm_words(trimmed) == lower_words:
                     continue
                 old = str(lower.get("translation") or "")
@@ -585,15 +603,54 @@ def drop_overlapping_letters(manifest: dict) -> list[tuple[int, str]]:
         objects.sort(key=lambda obj: (not obj.get("verified_balloon"), -_area(_letter_rect(obj))))
         kept: list[dict] = []
         for obj in objects:
-            if obj.get("verified_balloon"):
-                kept.append(obj)
-                continue
             rect = _letter_rect(obj)
+            if obj.get("verified_balloon"):
+                # Drop exact duplicates occupying the same spot on the same bubble (not separate lobes).
+                exact_dup = next(
+                    (other for other in kept
+                     if _shared(rect, _letter_rect(other)) >= 0.75
+                     and not _separate_lobes(obj, other)
+                     and _norm_words(obj.get("translation")) == _norm_words(other.get("translation"))),
+                    None,
+                )
+                if exact_dup is not None:
+                    obj["overlap_dropped_translation"] = obj["translation"]
+                    obj["overlap_keeper_id"] = str(exact_dup["id"])
+                    obj["translation"] = ""
+                    obj["overlap_dropped"] = True
+                    dropped.append((page_index, str(obj.get("id"))))
+                else:
+                    kept.append(obj)
+                continue
             overlapped = [other for other in kept
                           if _shared(rect, _letter_rect(other)) >= OVERLAP_KEEP]
             dup_of = next((other for other in overlapped
                            if _translations_duplicate(str(obj.get("translation") or ""),
                                                       str(other.get("translation") or ""))), None)
+            if dup_of is None:
+                # Drop tiny non-balloon stray boxes sitting within 32px of a much larger verified bubble
+                # with exact matching text (or >= 3-word exact phrase containment).
+                obj_area = _area(rect)
+                obj_words = _norm_words(obj.get("translation"))
+                if obj_words:
+                    for other in kept:
+                        if not other.get("verified_balloon"):
+                            continue
+                        o_rect = _letter_rect(other)
+                        if _area(o_rect) < 4 * obj_area:
+                            continue
+                        dx = max(0, max(rect[0], o_rect[0]) - min(rect[2], o_rect[2]))
+                        dy = max(0, max(rect[1], o_rect[1]) - min(rect[3], o_rect[3]))
+                        if max(dx, dy) > 32:
+                            continue
+                        other_words = _norm_words(other.get("translation"))
+                        if obj_words == other_words or (
+                            len(obj_words) >= 3 and len(obj_words) <= len(other_words)
+                            and any(other_words[i:i + len(obj_words)] == obj_words
+                                    for i in range(len(other_words) - len(obj_words) + 1))
+                        ):
+                            dup_of = other
+                            break
             if dup_of is not None:
                 obj["overlap_dropped_translation"] = obj["translation"]
                 obj["overlap_keeper_id"] = str(dup_of["id"])

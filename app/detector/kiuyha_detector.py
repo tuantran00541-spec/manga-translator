@@ -2970,7 +2970,11 @@ class KiuyhaTextDetector:
         boxes = []
         for t in targets:
             source = getattr(t, "mask_source", "")
-            if source in PRECISE_INK_MASK_SOURCES or source == "border_protected_display":
+            bmask = getattr(t, "bubble_mask", None)
+            has_verified_bubble = isinstance(bmask, dict) and bmask.get("kind") == "bubble" and bool(bmask.get("rows"))
+            if source in PRECISE_INK_MASK_SOURCES:
+                continue
+            if source == "border_protected_display" and not has_verified_bubble:
                 continue
             if still_reads(clean, (t.x1, t.y1, t.x2, t.y2)):
                 (x1, y1, x2, y2), mask = letter_mask(clean, (t.x1, t.y1, t.x2, t.y2))
@@ -2987,6 +2991,17 @@ class KiuyhaTextDetector:
                         (target_mask > 0).astype(np.uint8),
                         cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)),
                     ) > 0
+                    if has_verified_bubble:
+                        # Also allow pass-2 recovery anywhere inside the eroded bubble interior
+                        # (catches missed upper/edge lines in large spiky shout bubbles).
+                        from app.detector.bubble_mask import bubble_mask_crop
+                        b_crop = bubble_mask_crop(bmask, (t.x1, t.y1, t.x2, t.y2))
+                        if b_crop is not None and b_crop.shape == (target_h, target_w):
+                            eroded = cv2.erode(
+                                (b_crop > 0).astype(np.uint8),
+                                cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)),
+                            ) > 0
+                            support |= eroded
                     limited = np.zeros_like(mask, dtype=bool)
                     ix1, iy1 = max(x1, t.x1), max(y1, t.y1)
                     ix2, iy2 = min(x2, t.x2), min(y2, t.y2)
