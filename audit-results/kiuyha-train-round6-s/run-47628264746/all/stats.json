@@ -1,0 +1,30 @@
+{
+ "miss_hunt_added": 801,
+ "miss_hunt_replaced": 0,
+ "overlay_tiles": 583,
+ "overlay_boxes": 802,
+ "overlay_boxes_by_type": {
+  "other": 153,
+  "narration": 36,
+  "sfx": 475,
+  "dialogue": 47,
+  "single": 10,
+  "glow": 69,
+  "small": 12
+ },
+ "overlay_copies_total": 2615,
+ "train": 15418,
+ "empty_total": 2209,
+ "empty_kept": 290,
+ "empty_dropped": 1919,
+ "realval": 190,
+ "synth": 190,
+ "hardneg_tiles": 110,
+ "hardneg_boxes": 165,
+ "hardneg_kept_empty": 63,
+ "hardneg_stripped": 2,
+ "webval": 300,
+ "art": 300,
+ "train_hard_added": 4256,
+ "train_nano_miss_r6_slices": 79
+}
