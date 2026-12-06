@@ -1,0 +1,130 @@
+name: Kiuyha train round-6 S
+# Round-6 S (2026-12-06, s-only per user order 2026-12-06 12:57; m/l dropped).
+# Fresh manga-tuned yolo26s.pt, DATA_RUN 46826126840 (REUSED -- see note below,
+# expires 2026-12-09T07:13:45Z), nano-miss-r6 injection (79 slices), time=5.0
+# epochs=12 (time cap binds; train-s.yml's epochs=40 changed to 12 for
+# uniformity across S/M/L -- the cap, not epochs, is the equalizer).
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - ".github/workflows/kiuyha-train-round6-s.yml"
+      - ".github/kiuyha/**"
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  OUT: audit-results/kiuyha-train-round6-s/run-${{ github.run_id }}
+  PYTHONPATH: "."
+  PYTHONUNBUFFERED: "1"
+  # DATA_RUN 46826126840 REUSED (dispatch decision 2026-12-06): no plan-chapter
+  # misses were found, so miss_hunt.json / plan.json are untouched and a fresh
+  # data build would reproduce the round-5 gate numbers exactly; the r6 misses
+  # land via the nano-miss-r6 injection below, not via the data build. Artifact
+  # kiuyha-data live until 2026-12-09T07:13:45Z (verified via gh api).
+  DATA_RUN: "46826126840"
+  START_RUN: ""
+
+jobs:
+  tune:
+    # UNGATED for the round-6 S dispatch (2026-12-06). RE-GATE after this run
+    # completes (restore `if: false`) -- do not leave ungated on the branch.
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [all]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: kiuyha-data
+          path: .
+          run-id: ${{ env.DATA_RUN }}
+          github-token: ${{ github.token }}
+      - name: Fetch the base yolo26s weights
+        run: curl --proto '=https' --tlsv1.2 -sSfL -o yolo26s.pt https://huggingface.co/Kiuyha/Manga-Bubble-YOLO/resolve/main/weights/yolo26s.pt
+      - name: Fetch the previous tuned-s weights
+        if: env.START_RUN != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: kiuyha-tuned-s
+          path: start
+          run-id: ${{ env.START_RUN }}
+          github-token: ${{ github.token }}
+      - name: Pick the starting weights
+        run: |
+          if [ -n "$START_RUN" ]; then cp start/kiuyha-tuned-s.pt start.pt; else cp yolo26s.pt start.pt; fi
+          ls -la start.pt
+      - name: Install Ultralytics on CPU torch
+        run: |
+          python -m pip install --only-binary :all: torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --only-binary :all: ultralytics==8.4.164 onnx==1.23.2 onnxslim==0.1.98
+      - name: Add hard-case data (Total-Text hard + webtoon + AnimeText hard)
+        run: python .github/kiuyha/fetch_hard.py kiuyha-data
+      - name: Add round-6 mined misses (Nano Machine, full-slice labels, 5x)
+        run: |
+          # Release kiuyha-nano-miss-r6 (2026-12-06): 79 clean slices x5 + FULL
+          # labels (base yolo26s @0.4 + 97 merged misses). sha256 pinned below.
+          curl --proto '=https' --tlsv1.2 -sSfL -o kiuyha-nano-miss-r6.zip "https://github.com/tuantran00541-spec/manga-translator/releases/download/kiuyha-nano-miss-r6/kiuyha-nano-miss-r6.zip"
+          echo "b6024a1ff245cf3484629d482e1439e65532061a5e6baf0b93babf5cade6e0b9  kiuyha-nano-miss-r6.zip" | sha256sum -c -
+          unzip -q -o kiuyha-nano-miss-r6.zip -d kiuyha-data
+          rm kiuyha-nano-miss-r6.zip
+          python -c "import json, pathlib; p=pathlib.Path('kiuyha-data/stats.json'); s=json.loads(p.read_text()); n=len(list(pathlib.Path('kiuyha-data/images/train').glob('nano-miss-r6-*.jpg'))); assert n == 5 * 79, (n, 79); s['train']=len(list(pathlib.Path('kiuyha-data/images/train').glob('*.jpg'))); s['train_nano_miss_r6_slices']=79; p.write_text(json.dumps(s, indent=1)); print('train images after r6 injection:', s['train'])"
+      - name: Tune
+        run: |
+          sed -i "s#^path: .*#path: $PWD/kiuyha-data#" kiuyha-data/data.yaml
+          yolo detect train model=start.pt data=kiuyha-data/data.yaml imgsz=1024 batch=8 workers=3 device=cpu \
+            time=5.0 epochs=12 patience=100 freeze=0 optimizer=AdamW lr0=0.0005 cos_lr=True \
+            degrees=5 fliplr=0.0 plots=False project=$PWD/runs name=tune exist_ok=True 2>&1 | grep -v "it/s\]\|s/it\]" | tee train.log
+      - name: Keep the weights
+        if: always()
+        run: |
+          best=$(find "$PWD/runs" / -path '*/tune/weights/best.pt' 2>/dev/null | head -1)
+          [ -n "$best" ] || best=$(find "$PWD/runs" / -path '*/tune/weights/last.pt' 2>/dev/null | head -1)
+          cp "$best" kiuyha-tuned-s.pt && cp "$(dirname "$(dirname "$best")")/results.csv" . 2>/dev/null || true
+          ls -la kiuyha-tuned-s.pt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kiuyha-tuned-s
+          path: |
+            kiuyha-tuned-s.pt
+            results.csv
+          retention-days: 30
+      - name: Export to ONNX at the app's size
+        run: |
+          yolo export model=kiuyha-tuned-s.pt format=onnx imgsz=1280 opset=17
+          ls -la kiuyha-tuned-s.onnx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kiuyha-tuned-s-onnx
+          path: kiuyha-tuned-s.onnx
+          retention-days: 30
+      - name: Score base against tuned on the held-out checks
+        run: python .github/kiuyha/evaluate.py kiuyha-data "$OUT/${{ matrix.arm }}" yolo26s.pt kiuyha-tuned-s.pt
+      - name: Keep the logs
+        if: always()
+        run: |
+          mkdir -p "$OUT/${{ matrix.arm }}"
+          cp train.log results.csv kiuyha-data/stats.json "$OUT/${{ matrix.arm }}/" 2>/dev/null || true
+      - name: Give git access only now
+        if: always()
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+      - uses: ./.github/actions/save-evidence
+        if: always()
+        with:
+          paths: ${{ env.OUT }}/${{ matrix.arm }}
+          message: "audit: Kiuyha tuned round-6 S (${{ matrix.arm }}, run ${{ github.run_id }})"
