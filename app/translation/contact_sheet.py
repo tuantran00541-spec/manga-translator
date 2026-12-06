@@ -561,10 +561,31 @@ def _contact_sheet_reasoning_fields(model: str, *, allow_reasoning: bool = False
     return {}
 
 
+def _extract_cached_tokens(usage: dict[str, Any] | None) -> int:
+    """Normalize provider-specific cached input token counts across DeepSeek, OpenAI, OpenRouter, Anthropic, and Gemini."""
+    if not isinstance(usage, dict):
+        return 0
+    for key in ("cached_tokens", "prompt_cache_hit_tokens", "cache_read_input_tokens", "cachedContentTokenCount"):
+        val = usage.get(key)
+        if isinstance(val, (int, float)) and val > 0:
+            return int(val)
+    details = usage.get("prompt_tokens_details")
+    if isinstance(details, dict):
+        val = details.get("cached_tokens")
+        if isinstance(val, (int, float)) and val > 0:
+            return int(val)
+    return 0
+
+
 def _strip_rejected_openai_params(payload: dict[str, Any], detail: str) -> bool:
     """Adaptively strip optional OpenAI payload parameters rejected with HTTP 400 by any model/gateway."""
     lo = (detail or "").lower()
     changed = False
+    if "prompt_cache_key" in payload and (
+        "prompt_cache_key" in lo or "cache_key" in lo or "extra_forbidden" in lo or "unrecognized" in lo or "unknown" in lo
+    ):
+        payload.pop("prompt_cache_key", None)
+        changed = True
     if "temperature" in payload and "temperature" in lo:
         payload.pop("temperature", None)
         changed = True
@@ -599,6 +620,7 @@ class ContactSheetTranslator:
         task_name: str,
         allow_reasoning: bool = False,
         temperature: float | None = None,
+        prompt_cache_key: str | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any], float | None]:
         url = str(self.provider.chat_url)
         validate_url(url)
@@ -609,6 +631,8 @@ class ContactSheetTranslator:
             "max_tokens": max_tokens,
             "stream": False,
         }
+        if prompt_cache_key and str(prompt_cache_key).strip():
+            payload["prompt_cache_key"] = str(prompt_cache_key).strip()[:64]
         extras = dict(self.provider.chat_completion_extras(self.model))
         r_fields = _contact_sheet_reasoning_fields(self.model, allow_reasoning=allow_reasoning)
         if "thinking" in r_fields:
@@ -643,7 +667,9 @@ class ContactSheetTranslator:
                 continue
             raise RuntimeError(f"HTTP {status}: {detail}")
         body = response.json()
-        usage = body.get("usage") if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}
+        usage = dict(body.get("usage")) if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}
+        if usage:
+            usage["cached_tokens"] = _extract_cached_tokens(usage)
         cost = response_cost_usd(usage, self.provider.id, self.model, getattr(response, "headers", None))
         content = _extract_output_text(body)
         return _parse_json_object(content), usage, cost
@@ -653,16 +679,18 @@ class ContactSheetTranslator:
         *,
         api_key: str,
         system_text: str,
-        user_parts: list[dict[str, Any]],
+        user_parts: list[dict[str, Any]] | None = None,
+        contents: list[dict[str, Any]] | None = None,
         max_tokens: int,
         task_name: str,
         temperature: float = 0.1,
     ) -> tuple[dict[str, Any], dict[str, Any], float | None]:
         url = f"{self.provider.api_base.rstrip('/')}/models/{self.model}:generateContent"
         validate_url(url)
+        req_contents = contents if contents is not None else [{"role": "user", "parts": user_parts or []}]
         payload: dict[str, Any] = {
             "systemInstruction": {"parts": [{"text": system_text}]},
-            "contents": [{"role": "user", "parts": user_parts}],
+            "contents": req_contents,
             "generationConfig": {
                 "responseMimeType": "application/json",
                 "maxOutputTokens": max_tokens,
@@ -701,6 +729,7 @@ class ContactSheetTranslator:
         usage = {
             "prompt_tokens": int(usage_meta.get("promptTokenCount") or 0),
             "completion_tokens": int(usage_meta.get("candidatesTokenCount") or 0),
+            "cached_tokens": int(usage_meta.get("cachedContentTokenCount") or 0),
         } if isinstance(usage_meta, dict) else {}
         cost = response_cost_usd(usage, self.provider.id, self.model, getattr(response, "headers", None))
         candidates = body.get("candidates") or []
@@ -808,14 +837,15 @@ class ContactSheetTranslator:
         b64 = base64.b64encode(sheet_jpg).decode("ascii")
         ids_payload = json.dumps({"ids": item_ids}, ensure_ascii=False, separators=(",", ":"))
 
+        # Image-First layout: keep static system + image bytes BEFORE variable IDs
+        # so same-sheet retries hit ~80%+ KV cache (including image tokens).
         if self.provider.protocol == "gemini":
             parsed, usage, cost = self._post_gemini_json(
                 api_key=api_key,
                 system_text=sys_prompt,
                 user_parts=[
-                    {"text": f"CONTACT SHEET #{sheet_num} ({len(item_ids)} red-boxed regions):"},
                     {"inlineData": {"mimeType": "image/jpeg", "data": b64}},
-                    {"text": ids_payload},
+                    {"text": f"Read red-boxed regions: {ids_payload}"},
                 ],
                 max_tokens=16384,
                 task_name="translation",
@@ -829,9 +859,8 @@ class ContactSheetTranslator:
                     {
                         "role": "user",
                         "content": [
-                            {"type": "text", "text": f"CONTACT SHEET #{sheet_num} ({len(item_ids)} red-boxed regions):"},
                             {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
-                            {"type": "text", "text": ids_payload},
+                            {"type": "text", "text": f"Read red-boxed regions: {ids_payload}"},
                         ],
                     },
                 ],
@@ -839,6 +868,7 @@ class ContactSheetTranslator:
                 task_name="translation",
                 allow_reasoning=False,
                 temperature=0.0,
+                prompt_cache_key=f"manga:read:{self.model}",
             )
 
         raw_list = parsed.get("items") if isinstance(parsed, dict) else None
@@ -895,8 +925,14 @@ class ContactSheetTranslator:
         cast_bible: dict[str, Any] | None = None,
         glossary: list[dict[str, str]] | None = None,
         chunk_size: int | None = None,
+        series_cache_key: str | None = None,
     ) -> ScriptTranslateResult:
-        """Stage 2 (Text-Only): translate the entire ordered Vision-read chapter script coherently."""
+        """Stage 2 (Text-Only): translate the entire ordered Vision-read chapter script coherently.
+
+        Uses strict prefix stratification (invariant system prompt per language+setting -> canonical sorted
+        SERIES CONTEXT -> chapter lines) and Multi-turn Append-Only across chunks > 1 or missing-ID retries
+        to maximize KV cache hits and cut redundant reasoning tokens while keeping <=60-line chapters 1-sweep.
+        """
         translations: dict[str, str] = {}
         speakers: dict[str, str] = {}
         active_entries: list[dict[str, Any]] = []
@@ -953,60 +989,115 @@ class ContactSheetTranslator:
                 missing_ids=frozenset(),
             )
 
+        # Keep setting inside system prompt (locks genre/Hán Việt rules), but place variable story_notes,
+        # cast_bible, and glossary into a canonical sorted SERIES CONTEXT block at Turn 1 for prefix caching.
         sys_prompt = build_script_translate_prompt(
-            target_lang=target_lang, setting=setting, story_notes=story_notes,
+            target_lang=target_lang, setting=setting, story_notes="",
         )
+        static_series_obj: dict[str, Any] = {}
+        if story_notes and story_notes.strip():
+            static_series_obj["story_notes"] = story_notes.strip()
+        if cast_bible and (cast_bible.get("characters") or cast_bible.get("pairs")):
+            static_series_obj["cast_bible"] = {
+                "characters": cast_bible.get("characters", []),
+                "pairs": cast_bible.get("pairs", []),
+            }
+        if glossary_map:
+            static_series_obj["glossary"] = [
+                {"source": k, "target": glossary_map[k]} for k in sorted(glossary_map.keys())[:35]
+            ]
+        series_prefix = (
+            "SERIES CONTEXT (IMMUTABLE):\n"
+            + json.dumps(static_series_obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            + "\n\n"
+            if static_series_obj
+            else ""
+        )
+        cache_key = (
+            str(series_cache_key).strip()[:64]
+            if series_cache_key and str(series_cache_key).strip()
+            else f"manga:s2:{target_lang}:{detected_setting or 'auto'}"
+        )
+
+        # Multi-turn append-only history (capped at 4 turns before compacting to prevent context bloat).
+        mt_turns: list[tuple[str, str]] = []
+        max_mt_turns = 4
 
         def _invoke_chunk(
             chunk_lines: list[dict[str, Any]],
             prev_context: list[dict[str, Any]] | None = None,
+            *,
+            is_retry: bool = False,
         ) -> None:
             nonlocal detected_setting, total_cost
-            payload_obj: dict[str, Any] = {}
-            if cast_bible and (cast_bible.get("characters") or cast_bible.get("pairs")):
-                payload_obj["cast_bible"] = {
-                    "characters": cast_bible.get("characters", []),
-                    "pairs": cast_bible.get("pairs", []),
-                }
-            if cast_list:
-                payload_obj["locked_cast"] = cast_list[:20]
-            if pairs_list:
-                payload_obj["locked_pairs"] = pairs_list[:30]
-            if glossary_map:
-                payload_obj["glossary"] = [
-                    {"source": k, "target": v} for k, v in list(glossary_map.items())[:35]
-                ]
-            if prev_context:
-                payload_obj["prev_context"] = prev_context
-            payload_obj["lines"] = chunk_lines
-            user_payload = json.dumps(payload_obj, ensure_ascii=False, separators=(",", ":"))
+            if len(mt_turns) >= max_mt_turns:
+                mt_turns.clear()
+
+            if mt_turns:
+                header = (
+                    "RETRY MISSING LINES (continue with 100% locked cast, pairs, and glossary from previous turns):\n"
+                    if is_retry
+                    else "CHAPTER LINES (NEXT CHUNK — continue with 100% locked cast, pairs, and glossary from previous turns):\n"
+                )
+                user_payload = header + json.dumps({"lines": chunk_lines}, ensure_ascii=False, separators=(",", ":"))
+            else:
+                payload_obj: dict[str, Any] = {}
+                if cast_list:
+                    payload_obj["locked_cast"] = cast_list[:20]
+                if pairs_list:
+                    payload_obj["locked_pairs"] = pairs_list[:30]
+                if prev_context:
+                    payload_obj["prev_context"] = prev_context
+                payload_obj["lines"] = chunk_lines
+                user_payload = (
+                    f"{series_prefix}CHAPTER LINES:\n"
+                    + json.dumps(payload_obj, ensure_ascii=False, separators=(",", ":"))
+                )
 
             try:
                 if self.provider.protocol == "gemini":
-                    parsed, usage, cost = self._post_gemini_json(
-                        api_key=api_key,
-                        system_text=sys_prompt,
-                        user_parts=[{"text": user_payload}],
-                        max_tokens=24576,
-                        task_name="translation",
-                        temperature=0.4,
-                    )
+                    if mt_turns:
+                        gem_contents: list[dict[str, Any]] = []
+                        for prev_u, prev_a in mt_turns:
+                            gem_contents.append({"role": "user", "parts": [{"text": prev_u}]})
+                            gem_contents.append({"role": "model", "parts": [{"text": prev_a}]})
+                        gem_contents.append({"role": "user", "parts": [{"text": user_payload}]})
+                        parsed, usage, cost = self._post_gemini_json(
+                            api_key=api_key,
+                            system_text=sys_prompt,
+                            contents=gem_contents,
+                            max_tokens=24576,
+                            task_name="translation",
+                            temperature=0.4,
+                        )
+                    else:
+                        parsed, usage, cost = self._post_gemini_json(
+                            api_key=api_key,
+                            system_text=sys_prompt,
+                            user_parts=[{"text": user_payload}],
+                            max_tokens=24576,
+                            task_name="translation",
+                            temperature=0.4,
+                        )
                 else:
+                    oa_messages: list[dict[str, Any]] = [{"role": "system", "content": sys_prompt}]
+                    for prev_u, prev_a in mt_turns:
+                        oa_messages.append({"role": "user", "content": prev_u})
+                        oa_messages.append({"role": "assistant", "content": prev_a})
+                    oa_messages.append({"role": "user", "content": user_payload})
                     parsed, usage, cost = self._post_openai_json(
                         api_key=api_key,
-                        messages=[
-                            {"role": "system", "content": sys_prompt},
-                            {"role": "user", "content": user_payload},
-                        ],
+                        messages=oa_messages,
                         max_tokens=24576,
                         task_name="translation",
                         allow_reasoning=True,
                         temperature=0.4,
+                        prompt_cache_key=cache_key,
                     )
             except ValueError as exc:
                 if "truncated" in str(exc).lower() and len(chunk_lines) >= 4:
                     mid = len(chunk_lines) // 2
-                    _invoke_chunk(chunk_lines[:mid], prev_context)
+                    _invoke_chunk(chunk_lines[:mid], prev_context, is_retry=is_retry)
                     half_ctx = [
                         {
                             "id": r["id"],
@@ -1017,9 +1108,11 @@ class ContactSheetTranslator:
                         for r in chunk_lines[:mid][-10:]
                         if translations.get(r["id"])
                     ]
-                    _invoke_chunk(chunk_lines[mid:], half_ctx or prev_context)
+                    _invoke_chunk(chunk_lines[mid:], half_ctx or prev_context, is_retry=is_retry)
                     return
                 raise
+
+            mt_turns.append((user_payload, json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))))
 
             if isinstance(usage, dict):
                 for uk, uv in usage.items():
@@ -1094,7 +1187,7 @@ class ContactSheetTranslator:
         missing_rows = [r for r in active_entries if r["id"] not in translations]
         if missing_rows:
             try:
-                _invoke_chunk(missing_rows, prev_ctx[-10:] or None)
+                _invoke_chunk(missing_rows, prev_ctx[-10:] or None, is_retry=True)
             except (RuntimeError, ValueError):
                 pass
 

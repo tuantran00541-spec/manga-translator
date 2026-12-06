@@ -773,11 +773,13 @@ class ChapterFlowMixin:
         failed_sheets: list[int] = []
         completed_sheets = 0
         retry_completed = 0
+        stage1_prompt_tokens = 0
+        stage1_cached_tokens = 0
         if sheets:
             self._progress(0, max(1, len(sheets)), "Đọc kịch bản Contact Sheet song song")
 
         async def _run_read_sheet(sheet: dict, *, is_retry: bool = False, retry_total: int = 0) -> None:
-            nonlocal completed_sheets, retry_completed
+            nonlocal completed_sheets, retry_completed, stage1_prompt_tokens, stage1_cached_tokens
             async with gate:
                 self._check_cancel()
                 if not ledger.can_send("primary"):
@@ -796,6 +798,9 @@ class ChapterFlowMixin:
                             api_key=self.api_key,
                         )
                     read_results.update(res.items)
+                    if isinstance(res.usage, dict):
+                        stage1_prompt_tokens += int(res.usage.get("prompt_tokens") or 0)
+                        stage1_cached_tokens += int(res.usage.get("cached_tokens") or 0)
                 except (HTTPException, RuntimeError, ValueError, OSError) as exc:
                     failed_sheets.append(sheet["sheet_num"])
                     _append(self.report["translate_errors"], f"Sheet {sheet['sheet_num']}: {_detail(exc)[:160]}")
@@ -965,6 +970,8 @@ class ChapterFlowMixin:
         )
         if script_entries and ledger.can_send("primary"):
             self._progress(max(1, len(sheets)), max(1, len(sheets)), "Dịch trọn mạch kịch bản toàn chapter")
+            series_scope = str(series.get("id") or self.job.chapter_id).strip()
+            series_cache_key = f"manga:s2:{series_scope}:{self.settings.target_lang}"
             try:
                 with request_lane("primary"):
                     ctx = copy_context()
@@ -978,6 +985,7 @@ class ChapterFlowMixin:
                         story_notes=self.settings.story_notes or series["notes"],
                         cast_bible=cast_bible or None,
                         glossary=settled_glossary or None,
+                        series_cache_key=series_cache_key,
                     )
                 if not detected_setting and script_res.setting:
                     detected_setting = script_res.setting
@@ -986,6 +994,19 @@ class ChapterFlowMixin:
                 self.report["script_pairs"] = list(script_res.pairs)
             except (HTTPException, RuntimeError, ValueError, OSError) as exc:
                 _append(self.report["translate_errors"], f"Dịch kịch bản: {_detail(exc)[:160]}")
+        stage2_prompt_tokens = int((script_res.usage or {}).get("prompt_tokens") or 0)
+        stage2_cached_tokens = int((script_res.usage or {}).get("cached_tokens") or 0)
+        total_pt = stage1_prompt_tokens + stage2_prompt_tokens
+        total_cached = stage1_cached_tokens + stage2_cached_tokens
+        self.report["prompt_cache"] = {
+            "stage1_prompt_tokens": stage1_prompt_tokens,
+            "stage1_cached_tokens": stage1_cached_tokens,
+            "stage2_prompt_tokens": stage2_prompt_tokens,
+            "stage2_cached_tokens": stage2_cached_tokens,
+            "prompt_tokens": total_pt,
+            "cached_tokens": total_cached,
+            "hit_pct": round((total_cached / total_pt) * 100.0, 1) if total_pt > 0 else 0.0,
+        }
         learned_glossary = list(script_res.glossary)
 
         # Commit translations + roles + preserve raw art for blanked SFX/ads/fragments.

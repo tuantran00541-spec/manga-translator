@@ -467,11 +467,13 @@ def test_two_stage_read_sheet_and_script_translate_chunk_carryover(monkeypatch):
     assert read_res.items["1"].font_style == "comic"
     assert read_res.items["2"].kind == "sfx"
 
-    captured_payloads = []
+    captured_msgs = []
 
     def fake_script_post(**kw):
-        body = _json.loads(kw["messages"][1]["content"])
-        captured_payloads.append(body)
+        msgs = list(kw["messages"])
+        captured_msgs.append(msgs)
+        last_text = msgs[-1]["content"]
+        body = _json.loads(last_text.splitlines()[-1])
         chunk_ids = [r["id"] for r in body["lines"]]
         return (
             {
@@ -489,7 +491,7 @@ def test_two_stage_read_sheet_and_script_translate_chunk_carryover(monkeypatch):
                     for cid in chunk_ids
                 ],
             },
-            {"prompt_tokens": 300, "completion_tokens": 90},
+            {"prompt_tokens": 300, "completion_tokens": 90, "cached_tokens": 128},
             0.0001,
         )
 
@@ -504,10 +506,15 @@ def test_two_stage_read_sheet_and_script_translate_chunk_carryover(monkeypatch):
         api_key="test-key",
         chunk_size=2,
     )
-    assert len(captured_payloads) == 2
-    assert "locked_cast" in captured_payloads[1]
-    assert "locked_pairs" in captured_payloads[1]
-    assert "prev_context" in captured_payloads[1]
+    assert len(captured_msgs) == 2
+    # Turn 1: [system, user(chunk1)]; Turn 2: [system, user(chunk1), assistant(resp1), user(chunk2)]
+    assert len(captured_msgs[0]) == 2
+    assert len(captured_msgs[1]) == 4
+    assert captured_msgs[1][0] == captured_msgs[0][0]
+    assert captured_msgs[1][1] == captured_msgs[0][1]
+    assert captured_msgs[1][2]["role"] == "assistant"
+    assert '"cast":[{"name":"Koki"' in captured_msgs[1][2]["content"]
+    assert res.usage["cached_tokens"] == 256
     assert res.translations["1"] == "Chào nhé 1"
     assert res.translations["2"] == ""
     assert res.translations["3"] == "Dòng 1\nDòng 2"
@@ -648,7 +655,7 @@ def test_contact_sheet_unknown_model_adapts_on_http_400_and_bisects_on_truncatio
     chunk_calls = []
 
     def bisect_post(**kw):
-        body = _json.loads(kw["messages"][1]["content"])
+        body = _json.loads(kw["messages"][-1]["content"].splitlines()[-1])
         ids = [r["id"] for r in body["lines"]]
         chunk_calls.append(ids)
         if len(ids) >= 4:
@@ -666,5 +673,70 @@ def test_contact_sheet_unknown_model_adapts_on_http_400_and_bisects_on_truncatio
     )
     assert chunk_calls == [["1", "2", "3", "4"], ["1", "2"], ["3", "4"]]
     assert [res2.translations[str(i)] for i in range(1, 5)] == ["Dịch 1", "Dịch 2", "Dịch 3", "Dịch 4"]
+
+
+def test_prompt_cache_image_first_series_prefix_and_telemetry(monkeypatch):
+    from app.ai_providers import PROVIDERS
+    from app.translation.contact_sheet import (
+        ContactSheetTranslator,
+        _extract_cached_tokens,
+        _strip_rejected_openai_params,
+        build_contact_sheet,
+        crop_bubble_with_context,
+    )
+
+    # 1. Normalized cached_tokens extraction across all providers
+    assert _extract_cached_tokens({"prompt_cache_hit_tokens": 512}) == 512
+    assert _extract_cached_tokens({"prompt_tokens_details": {"cached_tokens": 1024}}) == 1024
+    assert _extract_cached_tokens({"cache_read_input_tokens": 768}) == 768
+    assert _extract_cached_tokens({"cachedContentTokenCount": 2048}) == 2048
+    assert _extract_cached_tokens({}) == 0
+
+    # 2. Adaptive stripping of prompt_cache_key when an unknown gateway rejects it with HTTP 400
+    payload = {"model": "x", "prompt_cache_key": "manga:s2:series-1", "temperature": 0.4}
+    assert _strip_rejected_openai_params(payload, "Unknown parameter: prompt_cache_key") is True
+    assert "prompt_cache_key" not in payload and "temperature" in payload
+
+    # 3. Stage 1 read_sheet places image BEFORE variable IDs (Image-First prefix)
+    img = np.full((240, 240, 3), 255, dtype=np.uint8)
+    jpg = build_contact_sheet([crop_bubble_with_context(img, {"x1": 20, "y1": 20, "x2": 120, "y2": 80}, "#1")])
+    translator = ContactSheetTranslator(PROVIDERS["deepseek"], "deepseek/deepseek-v4.1-flash-1017")
+    seen_vision = []
+
+    def fake_vision_post(**kw):
+        seen_vision.append(kw)
+        return {"items": [{"id": "1", "kind": "dialogue", "font_style": "comic", "cue": "man", "src": "Hi"}]}, {"prompt_tokens": 1600, "cached_tokens": 512}, 0.001
+
+    monkeypatch.setattr(translator, "_post_openai_json", fake_vision_post)
+    translator.read_sheet(jpg, sheet_num=7, item_ids=["1"], api_key="k")
+    user_parts = seen_vision[0]["messages"][1]["content"]
+    assert user_parts[0]["type"] == "image_url"
+    assert user_parts[1]["type"] == "text"
+    assert "CONTACT SHEET #7" not in user_parts[1]["text"]
+
+    # 4. Stage 2 keeps setting inside system prompt while moving story_notes + cast_bible + glossary to canonical SERIES CONTEXT
+    seen_s2 = []
+
+    def fake_s2_post(**kw):
+        seen_s2.append(kw)
+        return {"translations": [{"id": "1", "sp": "Ma Tôn", "vi": "Chào"}]}, {"prompt_tokens": 1200, "cached_tokens": 896}, 0.001
+
+    monkeypatch.setattr(translator, "_post_openai_json", fake_s2_post)
+    translator.translate_script(
+        [{"id": "1", "page": 1, "kind": "dialogue", "cue": "man", "src": "Hello"}],
+        api_key="k",
+        setting="murim",
+        story_notes="Demon Sovereign returns.",
+        glossary=[{"source": "Z", "target": "Z_vi"}, {"source": "A", "target": "A_vi"}],
+        series_cache_key="manga:s2:murim-series-9",
+    )
+    sys_msg = seen_s2[0]["messages"][0]["content"]
+    user_msg = seen_s2[0]["messages"][1]["content"]
+    assert "Hán Việt" in sys_msg
+    assert "Demon Sovereign returns." not in sys_msg
+    assert user_msg.startswith("SERIES CONTEXT (IMMUTABLE):\n")
+    assert '"story_notes":"Demon Sovereign returns."' in user_msg
+    assert user_msg.index('"source":"A"') < user_msg.index('"source":"Z"')
+    assert seen_s2[0]["prompt_cache_key"] == "manga:s2:murim-series-9"
 
 
