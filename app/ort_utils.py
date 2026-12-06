@@ -8,8 +8,11 @@ import time
 
 import onnxruntime as ort
 
+from app.logging_config import logger
 from app.parameters import ORT_INTER_OP_THREADS
-from app.runtime_responsiveness import recommended_ort_intra_threads
+from app.runtime_responsiveness import detect_hardware_profile, recommended_ort_intra_threads
+
+_PROFILE_LOGGED = False
 
 
 _THREAD_ENV = "MANGA_ORT_INTRA_OP_THREADS"
@@ -188,7 +191,11 @@ def make_session(
     enable_mem_pattern: bool | None = None,
     serialize_inference: bool | None = None,
 ):
+    global _PROFILE_LOGGED
     providers, use_openvino = _provider_stack(model_path)
+    hw_profile = detect_hardware_profile()
+    default_arena = bool(use_openvino or hw_profile["enable_cpu_mem_arena"])
+    default_pattern = bool(use_openvino or hw_profile["enable_mem_pattern"])
 
     opts = ort.SessionOptions()
     opts.graph_optimization_level = (
@@ -199,12 +206,12 @@ def make_session(
     opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
 
     opts.enable_cpu_mem_arena = (
-        _env_flag(_CPU_ARENA_ENV, use_openvino)
+        _env_flag(_CPU_ARENA_ENV, default_arena)
         if enable_cpu_mem_arena is None
         else bool(enable_cpu_mem_arena)
     )
     opts.enable_mem_pattern = (
-        _env_flag(_MEM_PATTERN_ENV, use_openvino)
+        _env_flag(_MEM_PATTERN_ENV, default_pattern)
         if enable_mem_pattern is None
         else bool(enable_mem_pattern)
     )
@@ -216,6 +223,20 @@ def make_session(
         else _configured_intra_op_threads(),
     )
     opts.inter_op_num_threads = ORT_INTER_OP_THREADS
+
+    if not _PROFILE_LOGGED:
+        _PROFILE_LOGGED = True
+        logger.info(
+            "ORT auto hardware profile: cpu={} ram_gb={} low_mem={} -> "
+            "workers={} intra_threads={} cpu_mem_arena={} mem_pattern={}",
+            hw_profile["cpu_count"],
+            hw_profile["memory_gb"],
+            hw_profile["low_memory"],
+            hw_profile["workers"],
+            opts.intra_op_num_threads,
+            opts.enable_cpu_mem_arena,
+            opts.enable_mem_pattern,
+        )
 
     session = ort.InferenceSession(
         str(model_path),
