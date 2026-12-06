@@ -1045,6 +1045,8 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
     if isinstance(source_cap_px, (int, float)) and math.isfinite(source_cap_px) and source_cap_px > 0:
         from app.render.source_size import matching_font_px
         source_match = matching_font_px(font_path_str, int(source_cap_px))
+        # Never force a readable floor larger than the actual detected source lettering size.
+        readable = min(readable, max(8, int(round(float(source_cap_px) * 0.85))))
     if enlarge:
         floor = max(readable, enlarged_min)
     else:

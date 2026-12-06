@@ -17,8 +17,8 @@ from app.render.composition import _interior
 from app.render.display_lettering import render_source_sfx
 from app.render.font_metrics import parse_color
 from app.render.placement import (
-    anchor_union, covers_source_ink, detector_anchors, detector_position, ink_window, source_ink_bounds,
-    user_position, free_text_surface,
+    anchor_union, bubble_mask_is_clean, covers_source_ink, detector_anchors, detector_position,
+    ink_window, source_ink_bounds, user_position, free_text_surface,
 )
 from app.render.size_bands import preferred_dialogue_cap, uses_dialogue_size
 from app.ocr.visual_metadata import has_manual_color_profile, has_raw_color_profile
@@ -204,6 +204,9 @@ def _placement_outline(clean, anchors, mask, source_loader, verified, search_reg
         return None
     bounds = _bubble_outline(outline, anchor)
     if bounds is None or not (core[0] <= bounds[1] < bounds[3] <= core[1]):
+        return None
+    raw_img = source_loader() if source_loader is not None else None
+    if not bubble_mask_is_clean(outline, anchor, raw_img):
         return None
     chambers = balloon_chambers(outline)
     if not chambers:

@@ -104,6 +104,21 @@ SETTING_GUIDES: dict[str, str] = {
 }
 
 
+# Visual typeface style of the ORIGINAL RAW lettering -> matching Vietnamese-capable app font.
+RAW_FONT_STYLE_TO_FONT: dict[str, str] = {
+    "comic": "dialogue.mac-dinh-3",
+    "handwritten": "thought.patrick-hand",
+    "sans": "dialogue.be-vietnam-pro",
+    "serif": "narration.lora",
+    "serif_display": "skill.playfair-display-sc",
+    "tech": "skill.chakra-petch",
+    "impact": "emphasis.anton",
+    "shout": "emphasis.bangers",
+    "brush": "skill.protest-revolution",
+    "rounded": "sfx.baloo-2",
+}
+
+
 @dataclass(frozen=True)
 class ContactSheetItem:
     item_id: str
@@ -114,6 +129,7 @@ class ContactSheetItem:
     role: str
     scene: str = ""
     pronouns: str = ""
+    font_style: str = ""
 
 
 @dataclass(frozen=True)
@@ -352,7 +368,9 @@ def build_sheet_system_prompt(target_lang: str = "vi", setting: str | None = Non
         'Output JSON ONLY with fields IN THIS EXACT ORDER per item:\n'
         '{"translations":[{"id":"<id>","kind":"<dialogue|thought|system_ui|cry|title|author_credit|uploader_ad|sfx|fragment>",'
         '"scene":"<who->whom | emotion | context>","pronouns":"<self->other or none>",'
-        '"src":"<exact text inside bright red box ONLY>","verbatim_names":["<exact Latin names to preserve>"],"vi":"<translation or empty>"}]}\n'
+        '"src":"<exact text inside bright red box ONLY>","verbatim_names":["<exact Latin names to preserve>"],'
+        '"font_style":"<comic|handwritten|sans|serif|serif_display|tech|impact|shout|brush|rounded>","vi":"<translation or empty>"}]}\n'
+        "For `font_style`, classify ONLY the visual typeface of the RAW text inside the box: use 'comic' for ordinary comic speech/thought bubbles (including slightly slanted comic thought bubbles — do NOT mark ordinary thought bubbles as 'shout' or 'impact'), 'handwritten' for casual/margin notes, 'sans' for clean modern sans/chat/credits, 'serif'/'serif_display' for serif narration/titles, 'tech' for squared game/system UI, 'impact'/'shout' for truly heavy bold display/extreme screams, 'brush' for rough brush/horror titles/threats, 'rounded' for thick rounded SFX/display.\n"
         "Every pronoun in `pronouns` (when dialogue) and every name in `verbatim_names` MUST match `vi` (when non-empty). Exactly 1 entry per requested ID in order."
     )
 
@@ -692,6 +710,8 @@ class ContactSheetTranslator:
             # Deterministic kind enforcement: NEVER render uploader ads, drawn art SFX, or speck fragments.
             if kind in BLANK_KINDS:
                 vi = ""
+            raw_style = str(entry.get("font_style") or "").strip().lower()
+            font_style = raw_style if raw_style in RAW_FONT_STYLE_TO_FONT else ""
             items[iid] = ContactSheetItem(
                 item_id=iid,
                 kind=kind,
@@ -701,6 +721,7 @@ class ContactSheetTranslator:
                 role=KIND_TO_ROLE.get(kind, "dialogue"),
                 scene=str(entry.get("scene") or "").strip(),
                 pronouns=str(entry.get("pronouns") or "").strip(),
+                font_style=font_style,
             )
 
         missing = frozenset(iid for iid in item_ids if iid not in items)

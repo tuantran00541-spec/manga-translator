@@ -94,8 +94,14 @@ def _resolve_snapshot_fonts(page: dict, styles: dict[str, dict], load_raw_bgr=No
         original_font, original_mode = font_id, mode
         container_key = str(obj.get("container") or "").strip().lower()
         role_key = str(obj.get("typography_role") or "").strip().lower()
-        ordinary_speech = container_key in ("bubble", "spiky") and role_key in ("", "dialogue", "thought", "whisper")
-        if mode in ("auto", "ai") and raw is not None and not ordinary_speech:
+        is_bubble_obj = (
+            container_key in ("bubble", "spiky")
+            or bool(obj.get("verified_balloon"))
+            or (isinstance(obj.get("bubble_mask"), dict) and obj["bubble_mask"].get("kind") == "bubble")
+        )
+        ordinary_speech = is_bubble_obj and role_key in ("", "dialogue", "thought", "whisper")
+        has_raw_style = metadata.get("reason") == "raw_font_style"
+        if mode in ("auto", "ai") and raw is not None and not ordinary_speech and not has_raw_style:
             target = style_get(translations or {}, oid, obj.get("translation", ""))
             match = match_font(raw, obj, str(target or ""))
             if match is None and page.get("typography_prior"):
@@ -123,7 +129,11 @@ def _stabilize_dialogue_bubble_fonts(active: list[dict], resolved: dict[str, dic
     ordinary_roles = {"", "dialogue", "whisper", "thought"}
     bubble_objs = [
         obj for obj in active
-        if str(obj.get("container") or "").strip().lower() in ("bubble", "spiky")
+        if (
+            str(obj.get("container") or "").strip().lower() in ("bubble", "spiky")
+            or bool(obj.get("verified_balloon"))
+            or (isinstance(obj.get("bubble_mask"), dict) and obj["bubble_mask"].get("kind") == "bubble")
+        )
         and str(obj.get("typography_role") or "").strip().lower() in ordinary_roles
         and resolved.get(str(obj.get("id") or ""), {}).get("font_selection_mode") in ("auto", "ai")
     ]
@@ -166,7 +176,7 @@ def _stabilize_dialogue_bubble_fonts(active: list[dict], resolved: dict[str, dic
         if reason not in soft_reasons and reason != "source_glyph_match":
             continue
         text = str(style_get(translations or {}, oid, obj.get("translation", "")) or "")
-        if text and not font_draws_text(dominant_path, text):
+        if text and not font_draws_text(dominant_path, text.replace("\u2026", "...")):
             continue
         previous = item.get("font")
         item["font"] = dominant

@@ -252,7 +252,8 @@ def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bol
         if safe_area > 1.8 * anchor_area:
             acx = max(0.0, min(float(w - 1), (ax1 + ax2) / 2.0 - x1))
             acy = max(0.0, min(float(h - 1), (ay1 + ay2) / 2.0 - y1))
-            blend = min(0.75, 1.0 - (1.8 * anchor_area / safe_area))
+            max_pull = 0.25 if (verified_balloon and mask is not None) else 0.75
+            blend = min(max_pull, 1.0 - (1.8 * anchor_area / safe_area))
             cand_x = anchor_x * (1.0 - blend) + acx * blend
             cand_y = anchor_y * (1.0 - blend) + acy * blend
             best_idx = int(np.argmin((cols - cand_x) ** 2 + (rows - cand_y) ** 2))
@@ -271,6 +272,13 @@ def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bol
     rows, cols = np.nonzero(safe)
     if not rows.size:
         return None
+    if art_excluded or has_reserved:
+        ay_i = max(0, min(h - 1, int(round(anchor_y))))
+        ax_i = max(0, min(w - 1, int(round(anchor_x))))
+        if art_excluded or not safe[ay_i, ax_i]:
+            weight = np.maximum(1.0, (distance[rows, cols] - gap) ** 2)
+            anchor_x = float(np.average(cols, weights=weight))
+            anchor_y = float(np.average(rows, weights=weight))
     row_widths = safe.sum(axis=1)
     runs = None
     if verified_balloon:

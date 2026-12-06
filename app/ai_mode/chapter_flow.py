@@ -594,6 +594,7 @@ class ChapterFlowMixin:
         from app.translation.contact_sheet import (
             BLANK_KINDS,
             DEFAULT_BOXES_PER_SHEET,
+            RAW_FONT_STYLE_TO_FONT,
             ContactSheetItem,
             ContactSheetTranslator,
             build_contact_sheet,
@@ -931,6 +932,7 @@ class ChapterFlowMixin:
         # Commit translations + roles + preserve raw art for blanked SFX/ads/fragments.
         art_preserve_by_page: dict[int, list[dict]] = {}
         translated_regions_by_page: dict[int, list[dict]] = {}
+        uncleaned_proposals_by_page: dict[int, list[dict]] = {}
         translated_count = 0
         blank_count = 0
         touched_pages: set[int] = set()
@@ -976,10 +978,27 @@ class ChapterFlowMixin:
                     if raw_sp and raw_sp.lower() not in ("none", "narration", "system", "sfx", "unknown", "?"):
                         obj["speaker"] = raw_sp[:80]
                 obj["typography_role"] = parsed.role
+                if parsed.font_style and parsed.font_style in RAW_FONT_STYLE_TO_FONT:
+                    obj["raw_font_style"] = parsed.font_style
+                    if str(obj.get("font_selection_mode") or "").lower() != "user":
+                        obj["font_ai_id"] = RAW_FONT_STYLE_TO_FONT[parsed.font_style]
                 translated_count += 1
                 touched_pages.add(pi)
                 if isinstance(obj.get("region"), dict):
                     translated_regions_by_page.setdefault(pi, []).append(dict(obj["region"]))
+                # Sync clean <-> render: if any source_box was a text_proposal skipped at clean
+                # (safe_to_inpaint is False) but LLM confirmed and translated it, queue targeted inpaint.
+                page_boxes_by_id = {
+                    str(b.get("id")): b for b in (page.get("boxes") or [])
+                    if isinstance(b, dict) and b.get("id")
+                }
+                for ref in (obj.get("source_boxes") or []):
+                    sb = page_boxes_by_id.get(str(ref))
+                    if sb is not None and sb.get("safe_to_inpaint") is False and not sb.get("removed"):
+                        uncleaned_proposals_by_page.setdefault(pi, []).append({
+                            "id": str(ref),
+                            "x1": sb["x1"], "y1": sb["y1"], "x2": sb["x2"], "y2": sb["y2"],
+                        })
             for pi in touched_pages:
                 invalidate_page_render(latest, pi)
             self.report["translated"] = translated_count
@@ -1038,6 +1057,61 @@ class ChapterFlowMixin:
                 write_image(clean_p, clean_im)
                 invalidate_page_render(cur, pi)
                 save_manifest_raw(self.job.chapter_id, cur)
+
+        def _inpaint_uncleaned_proposals(pi: int, proposal_rects: list[dict]) -> None:
+            from app.config import PROCESSED_DIR
+            from app.detector.boxes import BubbleBox
+            from app.image_io import write_image
+
+            with get_manifest_lock(self.job.chapter_id):
+                cur = load_manifest_raw(self.job.chapter_id)
+                page = cur["pages"][pi]
+                if not page.get("clean"):
+                    return
+                clean_p = validate_managed_path(page["clean"], PROCESSED_DIR / self.job.chapter_id)
+                clean_im = read_image(clean_p)
+                if clean_im is None:
+                    return
+                h_im, w_im = clean_im.shape[:2]
+                dedup_ids: set[str] = set()
+                inpaint_boxes: list[BubbleBox] = []
+                for item in proposal_rects:
+                    bid = str(item.get("id") or "")
+                    if bid and bid in dedup_ids:
+                        continue
+                    try:
+                        x1 = max(0, min(w_im, int(item["x1"])))
+                        y1 = max(0, min(h_im, int(item["y1"])))
+                        x2 = max(0, min(w_im, int(item["x2"])))
+                        y2 = max(0, min(h_im, int(item["y2"])))
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                    if x2 <= x1 or y2 <= y1:
+                        continue
+                    if bid:
+                        dedup_ids.add(bid)
+                    inpaint_boxes.append(
+                        BubbleBox(x1=x1, y1=y1, x2=x2, y2=y2, confidence=0.8, safe_to_inpaint=True)
+                    )
+                if not inpaint_boxes:
+                    return
+                updated = pipeline.inpainter.inpaint(
+                    clean_im,
+                    inpaint_boxes,
+                    protected_regions=page.get("preserve_regions") or None,
+                )
+                write_image(clean_p, updated)
+                for b in page.get("boxes") or []:
+                    if isinstance(b, dict) and str(b.get("id") or "") in dedup_ids:
+                        b["safe_to_inpaint"] = True
+                invalidate_page_render(cur, pi)
+                save_manifest_raw(self.job.chapter_id, cur)
+
+        for pi, proposal_rects in uncleaned_proposals_by_page.items():
+            try:
+                await asyncio.to_thread(_inpaint_uncleaned_proposals, pi, proposal_rects)
+            except (ValueError, RuntimeError, OSError):
+                pass
 
         for pi, regions in art_preserve_by_page.items():
             active_regs = translated_regions_by_page.get(pi) or []

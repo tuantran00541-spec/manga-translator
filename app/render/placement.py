@@ -60,18 +60,32 @@ def source_ink_bounds(record, original, clean):
         if anchor is not None:
             return anchor if original is None or _visible_ink(original, anchor) else None
     if original is None or min(right - left, bottom - top) < 8:
+        if (right - left >= 4 and bottom - top >= 4
+                and (record.get("source_role") in ("text_segmenter", "text_proposal")
+                     or bool(record.get("source_model")))
+                and (original is None or _visible_ink(original, visible))):
+            return visible
         return None
 
     raw = np.asarray(original.crop(visible).convert("RGB"))
     delta = cv2.absdiff(raw, np.asarray(clean.crop(visible).convert("RGB"))).max(axis=2)
     changed = delta >= 20
-    if np.count_nonzero(changed) > .55 * changed.size:
-        return None
-    _, labels, pieces, _ = cv2.connectedComponentsWithStats(changed.astype(np.uint8), connectivity=8)
-    keep = (pieces[:, cv2.CC_STAT_AREA] >= 12) & (pieces[:, cv2.CC_STAT_HEIGHT] >= 5)
-    keep[0] = False
-    anchor = _pixel_bounds(keep[labels], (left, top))
-    return anchor if anchor is not None and _visible_ink(original, anchor) else None
+    if np.count_nonzero(changed) <= .55 * changed.size:
+        _, labels, pieces, _ = cv2.connectedComponentsWithStats(changed.astype(np.uint8), connectivity=8)
+        keep = (pieces[:, cv2.CC_STAT_AREA] >= 12) & (pieces[:, cv2.CC_STAT_HEIGHT] >= 5)
+        keep[0] = False
+        anchor = _pixel_bounds(keep[labels], (left, top))
+        if anchor is not None and _visible_ink(original, anchor):
+            return anchor
+
+    # Rule 1: trust verified detector boxes directly (e.g. blurred text_proposal or small boxes
+    # where inpainting covers >55% of the box) whenever original image has visible contrast there.
+    if (right - left >= 4 and bottom - top >= 4
+            and (record.get("source_role") in ("text_segmenter", "text_proposal")
+                 or bool(record.get("source_model")))
+            and _visible_ink(original, visible)):
+        return visible
+    return None
 
 
 def detector_anchors(obj, source_boxes, original, clean):
@@ -147,3 +161,78 @@ def free_text_surface(clean, region, anchor):
         safe |= np.isin(labels, touching[touching != 0])
     safe.setflags(write=False)
     return (region, safe)
+
+
+def bubble_mask_is_clean(bmask: dict | None, kbox: tuple[int, int, int, int], source_image=None) -> bool:
+    """Rule 2: accept a flood-filled bubble_mask only when it is clean and non-leaked around kbox.
+
+    When rejected (e.g. flood-fill leaked onto panel art, characters, or dense starburst rays),
+    render falls back directly to the saved Kiuyha detector box.
+    """
+    if not isinstance(bmask, dict) or bmask.get("kind") != "bubble":
+        return False
+    bbox = bmask.get("bbox")
+    if not (isinstance(bbox, (list, tuple)) and len(bbox) == 4):
+        return False
+    try:
+        bx1, by1, bx2, by2 = (int(v) for v in bbox)
+        kx1, ky1, kx2, ky2 = (int(v) for v in kbox)
+    except (TypeError, ValueError):
+        return False
+    bw, bh = bx2 - bx1, by2 - by1
+    kw, kh = kx2 - kx1, ky2 - ky1
+    if bw <= 0 or bh <= 0 or kw <= 0 or kh <= 0:
+        return False
+
+    # 1. Extreme horizontal expansion (panel leak) — exempt tiny 1-2 glyph boxes (kw <= 80) like "!?".
+    if kw > 80 and bw > 2.4 * kw:
+        return False
+
+    # 2. Strong 1-sided shift pulling bubble center far away from the detected text box.
+    bcx, bcy = (bx1 + bx2) / 2.0, (by1 + by2) / 2.0
+    kcx, kcy = (kx1 + kx2) / 2.0, (ky1 + ky2) / 2.0
+    b_diag = max(1.0, (bw * bw + bh * bh) ** 0.5)
+    shift = ((bcx - kcx) ** 2 + (bcy - kcy) ** 2) ** 0.5
+    if shift > 0.24 * b_diag and shift > 45.0:
+        return False
+
+    # 3. Hollow/L-shaped mask wrapping around characters (only when polygon/span geometry exists).
+    inter = None
+    if bmask.get("pixel_spans") or bmask.get("rows"):
+        from app.render.composition import _interior
+        try:
+            inter = _interior((bx1, by1, bx2, by2), bmask, False)
+            if inter is not None and inter.size > 0:
+                if float(np.count_nonzero(inter)) / float(inter.size) < 0.42:
+                    return False
+        except (TypeError, ValueError):
+            inter = None
+
+    # 4. Artwork edge density inside the extra bubble interior outside kbox (clean bubble interiors are blank).
+    if source_image is not None:
+        arr = np.asarray(source_image.convert("RGB")) if hasattr(source_image, "convert") else np.asarray(source_image)
+        if arr.ndim == 3 and arr.shape[0] > 0 and arr.shape[1] > 0:
+            h, w = arr.shape[:2]
+            cx1, cy1, cx2, cy2 = max(0, bx1), max(0, by1), min(w, bx2), min(h, by2)
+            if cx2 - cx1 > 12 and cy2 - cy1 > 12:
+                patch = cv2.cvtColor(arr[cy1:cy2, cx1:cx2], cv2.COLOR_RGB2GRAY)
+                m = np.ones(patch.shape, dtype=bool)
+                if inter is not None and inter.shape == (bh, bw):
+                    sub_inter = (inter[cy1 - by1:cy2 - by1, cx1 - bx1:cx2 - bx1] > 0).astype(np.uint8)
+                    eroded = cv2.erode(sub_inter, np.ones((7, 7), np.uint8)) > 0
+                    if int(np.count_nonzero(eroded)) >= 250:
+                        m &= eroded
+                lx1, ly1 = max(0, kx1 - cx1), max(0, ky1 - cy1)
+                lx2, ly2 = min(cx2 - cx1, kx2 - cx1), min(cy2 - cy1, ky2 - cy1)
+                if lx2 > lx1 and ly2 > ly1:
+                    m[ly1:ly2, lx1:lx2] = False
+                m[:5, :] = False
+                m[-5:, :] = False
+                m[:, :5] = False
+                m[:, -5:] = False
+                if int(np.count_nonzero(m)) >= 250:
+                    edges = cv2.Canny(patch, 80, 180) > 0
+                    if float(edges[m].mean()) > 0.08:
+                        return False
+
+    return True

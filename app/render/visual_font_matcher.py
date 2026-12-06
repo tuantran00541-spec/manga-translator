@@ -189,10 +189,11 @@ def _candidate_records(target: str) -> list:
     by_id = {rec.id: rec for rec in all_records if rec.path.is_file()}
     core = [by_id[fid] for fid in CORE_AUTO_MATCH_FONTS if fid in by_id]
     if target:
-        drawable_core = [rec for rec in core if font_draws_text(rec.path, target)]
+        probe_target = target.replace("\u2026", "...")
+        drawable_core = [rec for rec in core if font_draws_text(rec.path, probe_target)]
         if drawable_core:
             return drawable_core
-        return [rec for rec in all_records if rec.path.is_file() and font_draws_text(rec.path, target)]
+        return [rec for rec in all_records if rec.path.is_file() and font_draws_text(rec.path, probe_target)]
     return core or [rec for rec in all_records if rec.path.is_file()]
 
 

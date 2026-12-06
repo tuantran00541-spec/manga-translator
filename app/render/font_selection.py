@@ -57,6 +57,14 @@ def resolve_object_font(
             return style_font, "user", {"reason": "explicit_user_selection"}
         return "default", "default", {"reason": "user_selection_rejected", "requested": style_font}
 
+    raw_style = str(obj.get("raw_font_style") or "").strip().lower()
+    if raw_style:
+        from app.translation.contact_sheet import RAW_FONT_STYLE_TO_FONT
+
+        mapped = RAW_FONT_STYLE_TO_FONT.get(raw_style)
+        if mapped and _valid_font_id(mapped):
+            return mapped, "ai", {"reason": "raw_font_style", "raw_font_style": raw_style, "font_id": mapped}
+
     if str(ai_font_id or "").strip().lower() == "auto":
         ai_font_id = None
         style_font = "auto"
