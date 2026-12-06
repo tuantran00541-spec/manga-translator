@@ -277,7 +277,7 @@ def test_seams_dedup_preserves_intentional_repeat_across_distinct_bubbles():
     assert page_separate_bubbles["text_objects"][1]["translation"] == "Đây là câu chuyện của tôi. Còn cậu thì sao?"
 
 
-def _run_contact_sheet_flow(monkeypatch, tmp_path, translate_sheet_fn):
+def _run_contact_sheet_flow(monkeypatch, tmp_path, read_sheet_fn, translate_script_fn=None):
     import asyncio
     from contextlib import nullcontext
     from types import SimpleNamespace
@@ -323,14 +323,19 @@ def _run_contact_sheet_flow(monkeypatch, tmp_path, translate_sheet_fn):
     monkeypatch.setattr("app.series_memory.settled_glossary", lambda s, m: {"terms": []})
 
     monkeypatch.setattr(contact_sheet.ContactSheetTranslator, "extract_cast_bible", lambda *a, **kw: {})
-    monkeypatch.setattr(contact_sheet.ContactSheetTranslator, "translate_sheet", translate_sheet_fn)
-    monkeypatch.setattr(
-        contact_sheet.ContactSheetTranslator,
-        "polish_chapter_consistency",
-        lambda self, entries, **kw: contact_sheet.ConsistencyResult(
-            setting="modern", person_names_verbatim=(), glossary=(), fixes={}, pronoun_map=()
-        ),
-    )
+    monkeypatch.setattr(contact_sheet.ContactSheetTranslator, "read_sheet", read_sheet_fn)
+    if translate_script_fn is None:
+        translate_script_fn = lambda self, entries, **kw: contact_sheet.ScriptTranslateResult(
+            setting="modern",
+            person_names_verbatim=(),
+            cast=(),
+            pairs=(),
+            glossary=(),
+            translations={str(e["id"]): "Xin chào" for e in entries},
+            speakers={},
+            missing_ids=frozenset(),
+        )
+    monkeypatch.setattr(contact_sheet.ContactSheetTranslator, "translate_script", translate_script_fn)
 
     progress_log = []
 
@@ -383,18 +388,18 @@ def _run_contact_sheet_flow(monkeypatch, tmp_path, translate_sheet_fn):
 
 
 def test_contact_sheet_retry_success_clears_unchecked_and_keeps_progress_bounded(monkeypatch, tmp_path):
-    from app.translation.contact_sheet import ContactSheetItem, ContactSheetResult
+    from app.translation.contact_sheet import ContactSheetReadItem, ContactSheetReadResult
 
     calls = {"n": 0}
 
-    def fake_translate_sheet(self, jpg, *, sheet_num, item_ids, **kw):
+    def fake_read_sheet(self, jpg, *, sheet_num, item_ids, **kw):
         calls["n"] += 1
         if calls["n"] == 1:
             raise RuntimeError("transient sheet error")
-        return ContactSheetResult(
+        return ContactSheetReadResult(
             items={
-                aid: ContactSheetItem(
-                    item_id=aid, kind="dialogue", src="hi", verbatim_names=(), translation="Xin chào", role="dialogue"
+                aid: ContactSheetReadItem(
+                    item_id=aid, kind="dialogue", font_style="comic", cue="person | calm", src="hi", role="dialogue"
                 )
                 for aid in item_ids
             },
@@ -403,23 +408,24 @@ def test_contact_sheet_retry_success_clears_unchecked_and_keeps_progress_bounded
             cost_usd=0.0,
         )
 
-    report, progress_log, _ = _run_contact_sheet_flow(monkeypatch, tmp_path, fake_translate_sheet)
+    report, progress_log, manifest_state = _run_contact_sheet_flow(monkeypatch, tmp_path, fake_read_sheet)
     assert calls["n"] == 2
     assert report["chapter_unchecked_slices"] == []
     assert all(done <= total for done, total, _ in progress_log)
     assert any("Retry Contact Sheet 1/1" in detail for _, _, detail in progress_log)
+    assert manifest_state["pages"][0]["text_objects"][0]["script_cache_sig"] == "20,20,120,80"
 
 
 def test_contact_sheet_missing_id_after_retry_marks_unchecked_slice(monkeypatch, tmp_path):
-    from app.translation.contact_sheet import ContactSheetItem, ContactSheetResult
+    from app.translation.contact_sheet import ContactSheetReadItem, ContactSheetReadResult
 
-    def fake_translate_sheet(self, jpg, *, sheet_num, item_ids, **kw):
+    def fake_read_sheet(self, jpg, *, sheet_num, item_ids, **kw):
         # Never throws, but consistently omits item #2 (on page 2)
         kept = [aid for aid in item_ids if aid == item_ids[0]] if len(item_ids) > 1 else []
-        return ContactSheetResult(
+        return ContactSheetReadResult(
             items={
-                aid: ContactSheetItem(
-                    item_id=aid, kind="dialogue", src="hi", verbatim_names=(), translation="Xin chào", role="dialogue"
+                aid: ContactSheetReadItem(
+                    item_id=aid, kind="dialogue", font_style="comic", cue="person | calm", src="hi", role="dialogue"
                 )
                 for aid in kept
             },
@@ -428,6 +434,237 @@ def test_contact_sheet_missing_id_after_retry_marks_unchecked_slice(monkeypatch,
             cost_usd=0.0,
         )
 
-    report, progress_log, _ = _run_contact_sheet_flow(monkeypatch, tmp_path, fake_translate_sheet)
+    report, progress_log, _ = _run_contact_sheet_flow(monkeypatch, tmp_path, fake_read_sheet)
     assert report["chapter_unchecked_slices"] == [2]
     assert all(done <= total for done, total, _ in progress_log)
+
+
+def test_two_stage_read_sheet_and_script_translate_chunk_carryover(monkeypatch):
+    import json as _json
+    from app.ai_providers import PROVIDERS
+    from app.translation.contact_sheet import ContactSheetTranslator, build_contact_sheet, crop_bubble_with_context
+
+    img = np.full((300, 300, 3), 255, dtype=np.uint8)
+    jpg = build_contact_sheet([crop_bubble_with_context(img, {"x1": 40, "y1": 40, "x2": 180, "y2": 100}, "#1")])
+    translator = ContactSheetTranslator(PROVIDERS["deepseek"], "deepseek/deepseek-v4.1-flash-1017")
+
+    monkeypatch.setattr(
+        translator,
+        "_post_openai_json",
+        lambda **_kw: (
+            {
+                "items": [
+                    {"id": "1", "kind": "dialogue", "font_style": "comic", "cue": "man | calm", "src": "HELLO\nTHERE"},
+                    {"id": "2", "kind": "sfx", "font_style": "brush", "cue": "sfx", "src": "BOOM"},
+                ]
+            },
+            {"prompt_tokens": 500, "completion_tokens": 80},
+            0.0002,
+        ),
+    )
+    read_res = translator.read_sheet(jpg, sheet_num=1, item_ids=["1", "2"], api_key="test-key")
+    assert read_res.items["1"].src == "HELLO THERE"
+    assert read_res.items["1"].font_style == "comic"
+    assert read_res.items["2"].kind == "sfx"
+
+    captured_payloads = []
+
+    def fake_script_post(**kw):
+        body = _json.loads(kw["messages"][1]["content"])
+        captured_payloads.append(body)
+        chunk_ids = [r["id"] for r in body["lines"]]
+        return (
+            {
+                "setting": "modern",
+                "person_names_verbatim": ["Koki"],
+                "cast": [{"name": "Koki", "gender": "nam", "self": "tớ"}],
+                "pairs": [{"from": "Eiyu", "to": "Koki", "self": "tớ", "other": "cậu"}],
+                "glossary": [{"source": "Reset", "target": "Tái lập"}],
+                "translations": [
+                    {
+                        "id": cid,
+                        "sp": "Koki",
+                        "vi": "Dòng 1 / Dòng 2" if cid == "3" else f"Chào\nnhé {cid}",
+                    }
+                    for cid in chunk_ids
+                ],
+            },
+            {"prompt_tokens": 300, "completion_tokens": 90},
+            0.0001,
+        )
+
+    monkeypatch.setattr(translator, "_post_openai_json", fake_script_post)
+    res = translator.translate_script(
+        [
+            {"id": "1", "page": 1, "kind": "dialogue", "cue": "man", "src": "Hi"},
+            {"id": "2", "page": 1, "kind": "sfx", "cue": "sfx", "src": "BAM"},
+            {"id": "3", "page": 2, "kind": "system_ui", "cue": "window", "src": "L1\nL2"},
+            {"id": "4", "page": 3, "kind": "dialogue", "cue": "man", "src": "Bye"},
+        ],
+        api_key="test-key",
+        chunk_size=2,
+    )
+    assert len(captured_payloads) == 2
+    assert "locked_cast" in captured_payloads[1]
+    assert "locked_pairs" in captured_payloads[1]
+    assert "prev_context" in captured_payloads[1]
+    assert res.translations["1"] == "Chào nhé 1"
+    assert res.translations["2"] == ""
+    assert res.translations["3"] == "Dòng 1\nDòng 2"
+    assert res.translations["4"] == "Chào nhé 4"
+    assert res.speakers["1"] == "Koki"
+
+
+def test_contact_sheet_uses_stage1_script_cache_and_skips_vision_calls(monkeypatch, tmp_path):
+    import asyncio
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from app.ai_mode import chapter_flow
+    from app.ai_providers import resolve_provider
+    from app.translation import contact_sheet
+    from app.translation.contact_sheet import ScriptTranslateResult
+    from app.translation.request_ledger import RequestLedger
+
+    raw_dir = tmp_path / "raw" / "ch-cache"
+    raw_dir.mkdir(parents=True)
+    img = np.full((300, 300, 3), 255, dtype=np.uint8)
+    Image.fromarray(img).save(raw_dir / "p1.png")
+
+    manifest_state = {
+        "setting": "modern",
+        "cast_bible": {"setting": "modern", "characters": [{"name": "A", "gender": "nam"}], "pairs": []},
+        "pages": [
+            {
+                "original": str(raw_dir / "p1.png"),
+                "text_objects": [
+                    {
+                        "id": "o1",
+                        "region": {"x1": 20, "y1": 20, "x2": 140, "y2": 90},
+                        "script_cache_sig": "20,20,140,90",
+                        "vision_kind": "dialogue",
+                        "vision_cue": "young man | calm",
+                        "raw_font_style": "comic",
+                        "source_read": "HELLO WORLD",
+                        "translation": "",
+                    }
+                ],
+            }
+        ],
+    }
+
+    read_calls = {"n": 0}
+    monkeypatch.setattr("app.config.RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr("app.manifest_utils.get_manifest_lock", lambda cid: nullcontext())
+    monkeypatch.setattr("app.manifest_utils.load_manifest_raw", lambda cid: manifest_state)
+    monkeypatch.setattr("app.manifest_utils.save_manifest_raw", lambda cid, m: None)
+    monkeypatch.setattr("app.manifest_utils.invalidate_page_render", lambda m, pi: None)
+    monkeypatch.setattr("app.editorial_gate.record_chapter_coverage", lambda m, r: None)
+    monkeypatch.setattr("app.series_memory.load", lambda key: {"notes": "", "glossary": [], "characters": {}, "address": {}})
+    monkeypatch.setattr("app.series_memory.settled_glossary", lambda s, m: {"terms": []})
+
+    def fail_if_read(*a, **kw):
+        read_calls["n"] += 1
+        raise AssertionError("read_sheet should not be called when Stage 1 cache hits")
+
+    monkeypatch.setattr(contact_sheet.ContactSheetTranslator, "read_sheet", fail_if_read)
+    monkeypatch.setattr(
+        contact_sheet.ContactSheetTranslator,
+        "translate_script",
+        lambda self, entries, **kw: ScriptTranslateResult(
+            setting="modern", person_names_verbatim=(), cast=(), pairs=(), glossary=(),
+            translations={entries[0]["id"]: "Chào thế giới"}, speakers={entries[0]["id"]: "A"},
+        ),
+    )
+
+    class _Runner(chapter_flow.ChapterFlowMixin):
+        def __init__(self):
+            self.job = SimpleNamespace(chapter_id="ch-cache", cancel_requested=False, request_ledger=RequestLedger(), detail="")
+            self.provider = resolve_provider("openai")
+            self.settings = SimpleNamespace(url="", model="test-model", target_lang="vi", story_notes="", budget_usd=1.0)
+            self.api_key = "dummy"
+            self.report = {"translate_errors": []}
+        def _manifest(self): return manifest_state
+        def _active_pages(self): return [0]
+        def _check_cancel(self): return None
+        def _progress(self, done, total, detail): return None
+        async def _sync_seams(self): return None
+        async def _create_seam_mirrors(self): return None
+        def _join_stacked_lines(self, indices): return None
+
+    runner = _Runner()
+    asyncio.run(runner.chapter_contact_sheet_translate())
+    assert read_calls["n"] == 0
+    assert runner.report["script_cache_hits"] == 1
+    assert manifest_state["pages"][0]["text_objects"][0]["translation"] == "Chào thế giới"
+
+
+def test_contact_sheet_unknown_model_adapts_on_http_400_and_bisects_on_truncation(monkeypatch):
+    import json as _json
+    from app import api_proxy
+    from app.ai_providers import resolve_provider
+    from app.translation.contact_sheet import ContactSheetTranslator
+
+    provider = resolve_provider("custom", protocol="openai", api_base="https://example.com/v1")
+    translator = ContactSheetTranslator(provider, "brand-new-unknown-model-x")
+
+    seen_payloads = []
+
+    class _FakeResp:
+        def __init__(self, status_code, body):
+            self.status_code = status_code
+            self._body = body
+            self.headers = {}
+            self.text = _json.dumps(body)
+
+        def json(self):
+            return self._body
+
+    def fake_proxy_post(**kw):
+        p = dict(kw["payload"])
+        seen_payloads.append(p)
+        if "temperature" in p:
+            return _FakeResp(400, {"error": {"message": "Unsupported parameter: temperature"}}), None, None
+        return _FakeResp(
+            200,
+            {
+                "choices": [{"finish_reason": "stop", "message": {"content": '{"translations":[{"id":"1","sp":"A","vi":"Xin chào"}]}'}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 10},
+            },
+        ), None, None
+
+    monkeypatch.setattr(api_proxy, "proxy_post", fake_proxy_post)
+    monkeypatch.setattr(api_proxy, "is_success_response", lambda r: r.status_code == 200)
+
+    res = translator.translate_script(
+        [{"id": "1", "page": 1, "kind": "dialogue", "cue": "man", "src": "Hello"}],
+        api_key="dummy",
+    )
+    assert len(seen_payloads) == 2
+    assert "reasoning_effort" not in seen_payloads[0] and "thinking" not in seen_payloads[0]
+    assert "temperature" in seen_payloads[0] and "temperature" not in seen_payloads[1]
+    assert res.translations["1"] == "Xin chào"
+
+    # Also verify automatic bisection when an unknown model hits response truncation
+    chunk_calls = []
+
+    def bisect_post(**kw):
+        body = _json.loads(kw["messages"][1]["content"])
+        ids = [r["id"] for r in body["lines"]]
+        chunk_calls.append(ids)
+        if len(ids) >= 4:
+            raise ValueError("Structured response was truncated")
+        return (
+            {"translations": [{"id": i, "sp": "A", "vi": f"Dịch {i}"} for i in ids]},
+            {"prompt_tokens": 10, "completion_tokens": 10},
+            0.0,
+        )
+
+    monkeypatch.setattr(translator, "_post_openai_json", bisect_post)
+    res2 = translator.translate_script(
+        [{"id": str(i), "page": 1, "kind": "dialogue", "cue": "", "src": f"Line {i}"} for i in range(1, 5)],
+        api_key="dummy",
+    )
+    assert chunk_calls == [["1", "2", "3", "4"], ["1", "2"], ["3", "4"]]
+    assert [res2.translations[str(i)] for i in range(1, 5)] == ["Dịch 1", "Dịch 2", "Dịch 3", "Dịch 4"]
+
+

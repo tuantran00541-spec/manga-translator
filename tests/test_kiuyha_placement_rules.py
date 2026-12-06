@@ -102,7 +102,11 @@ def test_contact_sheet_inpaints_uncleaned_text_proposal_when_translated(monkeypa
     from app.ai_mode import chapter_flow
     from app.ai_providers import resolve_provider
     from app.translation import contact_sheet
-    from app.translation.contact_sheet import ContactSheetItem, ContactSheetResult
+    from app.translation.contact_sheet import (
+        ContactSheetReadItem,
+        ContactSheetReadResult,
+        ScriptTranslateResult,
+    )
     from app.translation.request_ledger import RequestLedger
 
     raw_dir = tmp_path / "raw" / "ch-prop"
@@ -160,11 +164,11 @@ def test_contact_sheet_inpaints_uncleaned_text_proposal_when_translated(monkeypa
     monkeypatch.setattr(contact_sheet.ContactSheetTranslator, "extract_cast_bible", lambda *a, **kw: {})
     monkeypatch.setattr(
         contact_sheet.ContactSheetTranslator,
-        "translate_sheet",
-        lambda self, jpg, *, sheet_num, item_ids, **kw: ContactSheetResult(
+        "read_sheet",
+        lambda self, jpg, *, sheet_num, item_ids, **kw: ContactSheetReadResult(
             items={
-                aid: ContactSheetItem(
-                    item_id=aid, kind="dialogue", src="EIYU.", verbatim_names=("Eiyu",), translation="Eiyu!", role="dialogue"
+                aid: ContactSheetReadItem(
+                    item_id=aid, kind="dialogue", font_style="comic", cue="off-screen", src="EIYU.", role="dialogue"
                 )
                 for aid in item_ids
             },
@@ -173,9 +177,16 @@ def test_contact_sheet_inpaints_uncleaned_text_proposal_when_translated(monkeypa
     )
     monkeypatch.setattr(
         contact_sheet.ContactSheetTranslator,
-        "polish_chapter_consistency",
-        lambda self, entries, **kw: contact_sheet.ConsistencyResult(
-            setting="modern", person_names_verbatim=(), glossary=(), fixes={}, pronoun_map=()
+        "translate_script",
+        lambda self, entries, **kw: ScriptTranslateResult(
+            setting="modern",
+            person_names_verbatim=("Eiyu",),
+            cast=(),
+            pairs=(),
+            glossary=(),
+            translations={str(e["id"]): "Eiyu!" for e in entries},
+            speakers={},
+            missing_ids=frozenset(),
         ),
     )
 

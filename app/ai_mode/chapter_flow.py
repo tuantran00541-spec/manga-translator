@@ -572,7 +572,7 @@ class ChapterFlowMixin:
         phase("done")
 
     async def chapter_contact_sheet_translate(self):
-        """End-to-end Vision-First Contact-Sheet translation + Post-Vision Consistency Diff."""
+        """End-to-end 2-Stage Contact-Sheet Pipeline: Vision Read-Only (cached) -> Full-Script Translate."""
         from contextvars import copy_context
         from app import series_memory
         from app.ai_mode.job import _append, _detail
@@ -594,9 +594,12 @@ class ChapterFlowMixin:
         from app.translation.contact_sheet import (
             BLANK_KINDS,
             DEFAULT_BOXES_PER_SHEET,
+            KIND_TO_ROLE,
             RAW_FONT_STYLE_TO_FONT,
-            ContactSheetItem,
+            VALID_KINDS,
+            ContactSheetReadItem,
             ContactSheetTranslator,
+            ScriptTranslateResult,
             build_contact_sheet,
             build_overview_sheet,
             crop_bubble_with_context,
@@ -605,12 +608,15 @@ class ChapterFlowMixin:
         from app.translation.context import ChapterMemory
         from app.translation.retrieval import protected_glossary_sources
 
+        def _region_sig(reg: dict) -> str:
+            return f"{int(reg['x1'])},{int(reg['y1'])},{int(reg['x2'])},{int(reg['y2'])}"
+
         manifest = self._manifest()
         source = manifest.get("source_lang") or site_language_hint(manifest.get("source_url")) or "auto"
         self.report["source_lang"] = source
         self.report["execution_mode"] = "contact_sheet"
-        self.report["secondary_translation_policy"] = "post_vision_consistency_diff"
-        self.report["polish_policy"] = "post_vision_consistency_diff"
+        self.report["secondary_translation_policy"] = "two_stage_script_translate"
+        self.report["polish_policy"] = "full_script_single_sweep"
         indices = self._active_pages()
         key = series_memory.series_key(self.settings.url)
         series = self._series = series_memory.load(key)
@@ -637,11 +643,13 @@ class ChapterFlowMixin:
         await asyncio.to_thread(self._join_stacked_lines, indices)
         await self._create_seam_mirrors()
 
-        # Stage 1: Deterministic geometry pre-filter + bubble cropping with surrounding context.
-        def _prepare_sheets() -> tuple[list[dict], dict[int, list[str]], int]:
+        # Stage 1: Deterministic geometry pre-filter + Stage 1 script cache lookup + bubble cropping.
+        def _prepare_sheets() -> tuple[list[dict], dict[int, list[str]], list[dict], dict[str, ContactSheetReadItem]]:
             cur = self._manifest()
             pages = cur.get("pages") or []
-            items: list[dict] = []
+            all_items: list[dict] = []
+            uncached_crops: list[dict] = []
+            cached_reads: dict[str, ContactSheetReadItem] = {}
             dropped_by_page: dict[int, list[str]] = {}
             gid = 1
             for pi in indices:
@@ -665,38 +673,62 @@ class ChapterFlowMixin:
                     dropped_by_page[pi] = [str(o["id"]) for o in dropped_objs]
                 if not kept_objs:
                     continue
-                orig_path = validate_managed_path(page["original"], RAW_DIR / self.job.chapter_id)
-                img = read_image(orig_path)
-                if img is None:
-                    continue
+                img = None
                 for obj in kept_objs:
                     reg = obj.get("region")
                     if not isinstance(reg, dict):
                         continue
                     aid = str(gid)
                     gid += 1
-                    items.append({
+                    sig = _region_sig(reg)
+                    meta = {
                         "aid": aid,
                         "page_index": pi,
                         "obj_id": str(obj["id"]),
                         "region": dict(reg),
+                        "sig": sig,
+                    }
+                    all_items.append(meta)
+                    ckind = str(obj.get("vision_kind") or "").strip().lower()
+                    csrc = str(obj.get("source_read") or "").strip()
+                    if obj.get("script_cache_sig") == sig and ckind in VALID_KINDS and (ckind in BLANK_KINDS or csrc):
+                        cached_reads[aid] = ContactSheetReadItem(
+                            item_id=aid,
+                            kind=ckind,
+                            font_style=str(obj.get("raw_font_style") or "").strip().lower(),
+                            cue=str(obj.get("vision_cue") or "").strip(),
+                            src=csrc,
+                            role=KIND_TO_ROLE.get(ckind, "dialogue"),
+                        )
+                        continue
+                    if img is None:
+                        orig_path = validate_managed_path(page["original"], RAW_DIR / self.job.chapter_id)
+                        img = read_image(orig_path)
+                        if img is None:
+                            all_items.pop()
+                            continue
+                    uncached_crops.append({
+                        **meta,
                         "crop": crop_bubble_with_context(img, reg, f"#{aid} (S{pi + 1})"),
                     })
             built: list[dict] = []
-            for start in range(0, len(items), DEFAULT_BOXES_PER_SHEET):
-                chunk = items[start : start + DEFAULT_BOXES_PER_SHEET]
+            for start in range(0, len(uncached_crops), DEFAULT_BOXES_PER_SHEET):
+                chunk = uncached_crops[start : start + DEFAULT_BOXES_PER_SHEET]
                 jpg = build_contact_sheet([c["crop"] for c in chunk])
                 built.append({
                     "sheet_num": len(built) + 1,
                     "items": [{k: v for k, v in c.items() if k != "crop"} for c in chunk],
                     "jpg": jpg,
                 })
-            return built, dropped_by_page, len(items)
+            return built, dropped_by_page, all_items, cached_reads
 
-        sheets, dropped_by_page, total_boxes = await asyncio.to_thread(_prepare_sheets)
+        sheets, dropped_by_page, all_meta, read_results = await asyncio.to_thread(_prepare_sheets)
+        total_boxes = len(all_meta)
+        meta_by_aid = {it["aid"]: it for it in all_meta}
         dropped_count = sum(len(v) for v in dropped_by_page.values())
         self.report["geometry_fragments_dropped"] = dropped_count
         self.report["contact_sheets_total"] = len(sheets)
+        self.report["script_cache_hits"] = len(read_results)
 
         # Mark geometry speck fragments dropped & preserved in manifest before translation.
         if dropped_by_page:
@@ -714,7 +746,7 @@ class ChapterFlowMixin:
                                 preserves.append(dict(obj["region"]))
                 save_manifest_raw(self.job.chapter_id, latest)
 
-        request_limit = chapter_request_limit(len(indices), max(1, len(sheets) + 2))
+        request_limit = chapter_request_limit(len(indices), max(1, len(sheets) + 3))
         ledger = self.job.request_ledger
         ledger.configure_chapter(
             budget_usd=self.settings.budget_usd,
@@ -728,76 +760,23 @@ class ChapterFlowMixin:
             "batches": len(sheets),
             "sheets": len(sheets),
             "active_boxes": total_boxes,
+            "cached_boxes": len(read_results),
             "request_limit": request_limit,
-            "request_policy": "contact_sheet_parallel",
+            "request_policy": "two_stage_contact_sheet",
             "slices": len(indices),
         }
 
         translator = ContactSheetTranslator(self.provider, self.settings.model)
-        # Pre-sheet 1-call Visual Cast & Pronoun Bible: inspect up to 8 evenly spaced full pages
-        # so every parallel sheet shares grounded character gender, age, canonical names, and pronoun pairs.
-        cast_bible: dict[str, Any] = {}
-        manifest_pages = self._manifest().get("pages") or []
-        existing_setting = str(self._manifest().get("setting") or "").strip().lower() or None
-        if indices and ledger.can_send("primary"):
-            def _build_overview() -> bytes | None:
-                valid = [pi for pi in indices if 0 <= pi < len(manifest_pages)
-                         and not manifest_pages[pi].get("skipped") and manifest_pages[pi].get("original")]
-                if not valid:
-                    return None
-                n_sample = min(8, len(valid))
-                sample_idxs = [valid[int(round(i * (len(valid) - 1) / max(1, n_sample - 1)))] for i in range(n_sample)]
-                page_imgs = []
-                for pi in dict.fromkeys(sample_idxs):
-                    try:
-                        p = validate_managed_path(manifest_pages[pi]["original"], RAW_DIR / self.job.chapter_id)
-                        im = read_image(p)
-                        if im is not None:
-                            page_imgs.append((pi + 1, im))
-                    except (ValueError, OSError):
-                        continue
-                return build_overview_sheet(page_imgs) if page_imgs else None
-
-            try:
-                overview_jpg = await asyncio.to_thread(_build_overview)
-                if overview_jpg:
-                    with request_lane("primary"):
-                        ctx = copy_context()
-                        cast_bible = await asyncio.to_thread(
-                            ctx.run,
-                            translator.extract_cast_bible,
-                            overview_jpg,
-                            api_key=self.api_key,
-                            target_lang=self.settings.target_lang,
-                            story_notes=self.settings.story_notes or series["notes"],
-                            existing_setting=existing_setting,
-                        )
-                    if cast_bible.get("setting") and not existing_setting:
-                        existing_setting = cast_bible["setting"]
-                    self.report["cast_bible"] = cast_bible
-            except (HTTPException, RuntimeError, ValueError, OSError):
-                cast_bible = {}
-        if not existing_setting:
-            existing_setting = await self._ensure_chapter_setting(
-                indices, manifest_pages, ledger,
-            )
-        settled_glossary = [
-            {"source": str(g.get("source") or ""), "target": str(g.get("target") or "")}
-            for g in (series_memory.settled_glossary(series, {}).get("terms") or [])
-            if isinstance(g, dict) and g.get("source") and g.get("target")
-        ]
-
-        # Stage 2 Phase 1: Parallel Vision-First Contact Sheets.
+        # Stage 1 Phase A: Parallel Vision Read-Only on uncached Contact Sheets.
         worker_limit = min(5, max(2, int(getattr(self.settings, "workers", 4) or 4)))
         gate = asyncio.Semaphore(worker_limit)
-        sheet_results: dict[str, ContactSheetItem] = {}
         failed_sheets: list[int] = []
         completed_sheets = 0
-        completed_sheets = 0
         retry_completed = 0
-        self._progress(0, max(1, len(sheets)), "Dịch Contact Sheet song song")
+        if sheets:
+            self._progress(0, max(1, len(sheets)), "Đọc kịch bản Contact Sheet song song")
 
-        async def _run_sheet(sheet: dict, *, is_retry: bool = False, retry_total: int = 0) -> None:
+        async def _run_read_sheet(sheet: dict, *, is_retry: bool = False, retry_total: int = 0) -> None:
             nonlocal completed_sheets, retry_completed
             async with gate:
                 self._check_cancel()
@@ -810,18 +789,13 @@ class ChapterFlowMixin:
                         ctx = copy_context()
                         res = await asyncio.to_thread(
                             ctx.run,
-                            translator.translate_sheet,
+                            translator.read_sheet,
                             sheet["jpg"],
                             sheet_num=sheet["sheet_num"],
                             item_ids=ids,
                             api_key=self.api_key,
-                            target_lang=self.settings.target_lang,
-                            setting=existing_setting,
-                            story_notes=self.settings.story_notes or series["notes"],
-                            glossary=settled_glossary or None,
-                            cast_bible=cast_bible or None,
                         )
-                    sheet_results.update(res.items)
+                    read_results.update(res.items)
                 except (HTTPException, RuntimeError, ValueError, OSError) as exc:
                     failed_sheets.append(sheet["sheet_num"])
                     _append(self.report["translate_errors"], f"Sheet {sheet['sheet_num']}: {_detail(exc)[:160]}")
@@ -836,12 +810,10 @@ class ChapterFlowMixin:
                         self._progress(completed_sheets, total, f"Contact Sheet {completed_sheets}/{total}")
 
         if sheets:
-            await asyncio.gather(*(_run_sheet(sh) for sh in sheets))
+            await asyncio.gather(*(_run_read_sheet(sh) for sh in sheets))
 
-        # Flatten item lookup and run 1 compact retry round for any missing/failed IDs.
-        all_meta = [it for sh in sheets for it in sh["items"]]
-        meta_by_aid = {it["aid"]: it for it in all_meta}
-        missing_meta = [it for it in all_meta if it["aid"] not in sheet_results]
+        # Run 1 compact retry round for any missing/failed IDs from Stage 1.
+        missing_meta = [it for it in all_meta if it["aid"] not in read_results]
         if missing_meta and ledger.can_send("primary"):
             def _build_retry_sheets() -> list[dict]:
                 cur = self._manifest()
@@ -876,58 +848,145 @@ class ChapterFlowMixin:
             retry_sheets = await asyncio.to_thread(_build_retry_sheets)
             if retry_sheets:
                 await asyncio.gather(*(
-                    _run_sheet(sh, is_retry=True, retry_total=len(retry_sheets))
+                    _run_read_sheet(sh, is_retry=True, retry_total=len(retry_sheets))
                     for sh in retry_sheets
                 ))
 
-        # Stage 2 Phase 2: One lightweight Post-Vision Consistency Diff over clean Vision-read lines.
-        consistency_entries = []
+        # Persist Stage 1 read cache to manifest immediately so re-translations skip Vision calls.
+        if sheets and read_results:
+            with get_manifest_lock(self.job.chapter_id):
+                latest = load_manifest_raw(self.job.chapter_id)
+                for aid, meta in meta_by_aid.items():
+                    parsed_read = read_results.get(aid)
+                    if parsed_read is None:
+                        continue
+                    page = latest["pages"][meta["page_index"]]
+                    obj = next(
+                        (o for o in (page.get("text_objects") or []) if isinstance(o, dict) and str(o.get("id")) == meta["obj_id"]),
+                        None,
+                    )
+                    if obj is None:
+                        continue
+                    obj["source_read"] = parsed_read.src
+                    obj["vision_cue"] = parsed_read.cue
+                    obj["vision_kind"] = parsed_read.kind
+                    obj["typography_role"] = parsed_read.role
+                    obj["script_cache_sig"] = meta["sig"]
+                    if parsed_read.font_style and parsed_read.font_style in RAW_FONT_STYLE_TO_FONT:
+                        obj["raw_font_style"] = parsed_read.font_style
+                        if str(obj.get("font_selection_mode") or "").lower() != "user":
+                            obj["font_ai_id"] = RAW_FONT_STYLE_TO_FONT[parsed_read.font_style]
+                save_manifest_raw(self.job.chapter_id, latest)
+
+        # Stage 1.5: Pre-translation Visual Cast & Pronoun Bible (reused from manifest cache if present).
+        manifest_snapshot = self._manifest()
+        manifest_pages = manifest_snapshot.get("pages") or []
+        existing_setting = str(manifest_snapshot.get("setting") or "").strip().lower() or None
+        cached_bible = manifest_snapshot.get("cast_bible")
+        cast_bible: dict[str, Any] = dict(cached_bible) if isinstance(cached_bible, dict) and cached_bible.get("characters") else {}
+        if not cast_bible and indices and ledger.can_send("primary"):
+            def _build_overview() -> bytes | None:
+                valid = [pi for pi in indices if 0 <= pi < len(manifest_pages)
+                         and not manifest_pages[pi].get("skipped") and manifest_pages[pi].get("original")]
+                if not valid:
+                    return None
+                n_sample = min(8, len(valid))
+                sample_idxs = [valid[int(round(i * (len(valid) - 1) / max(1, n_sample - 1)))] for i in range(n_sample)]
+                page_imgs = []
+                for pi in dict.fromkeys(sample_idxs):
+                    try:
+                        p = validate_managed_path(manifest_pages[pi]["original"], RAW_DIR / self.job.chapter_id)
+                        im = read_image(p)
+                        if im is not None:
+                            page_imgs.append((pi + 1, im))
+                    except (ValueError, OSError):
+                        continue
+                return build_overview_sheet(page_imgs) if page_imgs else None
+
+            try:
+                overview_jpg = await asyncio.to_thread(_build_overview)
+                if overview_jpg:
+                    with request_lane("primary"):
+                        ctx = copy_context()
+                        cast_bible = await asyncio.to_thread(
+                            ctx.run,
+                            translator.extract_cast_bible,
+                            overview_jpg,
+                            api_key=self.api_key,
+                            target_lang=self.settings.target_lang,
+                            story_notes=self.settings.story_notes or series["notes"],
+                            existing_setting=existing_setting,
+                        )
+                    if cast_bible.get("setting") and not existing_setting:
+                        existing_setting = cast_bible["setting"]
+                    if cast_bible:
+                        with get_manifest_lock(self.job.chapter_id):
+                            latest = load_manifest_raw(self.job.chapter_id)
+                            latest["cast_bible"] = cast_bible
+                            save_manifest_raw(self.job.chapter_id, latest)
+            except (HTTPException, RuntimeError, ValueError, OSError):
+                cast_bible = {}
+        if cast_bible:
+            self.report["cast_bible"] = cast_bible
+        if not existing_setting:
+            existing_setting = await self._ensure_chapter_setting(
+                indices, manifest_pages, ledger,
+            )
+        settled_glossary = [
+            {"source": str(g.get("source") or ""), "target": str(g.get("target") or "")}
+            for g in (series_memory.settled_glossary(series, {}).get("terms") or [])
+            if isinstance(g, dict) and g.get("source") and g.get("target")
+        ]
+
+        # Stage 2: Text-Only Full-Script Translation in one coherent chapter sweep.
+        script_entries: list[dict[str, Any]] = []
         for it in all_meta:
-            parsed = sheet_results.get(it["aid"])
-            if parsed is not None and parsed.translation:
-                raw_sp = parsed.scene.split("->", 1)[0].split("|", 1)[0].strip() if parsed.scene else ""
-                speaker_val = raw_sp[:80] if (
-                    raw_sp and raw_sp.lower() not in ("none", "narration", "system", "sfx", "unknown", "?")
-                ) else ""
-                consistency_entries.append({
-                    "id": it["aid"],
-                    "page": it["page_index"] + 1,
-                    "kind": parsed.kind,
-                    "speaker": speaker_val,
-                    "scene": parsed.scene,
-                    "pronouns": parsed.pronouns,
-                    "src": parsed.src,
-                    "vi": parsed.translation,
-                })
+            parsed_read = read_results.get(it["aid"])
+            if parsed_read is None:
+                continue
+            script_entries.append({
+                "id": it["aid"],
+                "page": it["page_index"] + 1,
+                "kind": parsed_read.kind,
+                "cue": parsed_read.cue,
+                "src": parsed_read.src,
+            })
 
         detected_setting = existing_setting
-        consistency_fixes: dict[str, str] = {}
-        learned_glossary: list[dict[str, str]] = []
-        if consistency_entries and ledger.can_send("primary"):
-            self._progress(len(sheets), max(1, len(sheets)), "Đồng bộ thuật ngữ toàn chapter")
+        script_res = ScriptTranslateResult(
+            setting=existing_setting or "modern",
+            person_names_verbatim=(),
+            cast=(),
+            pairs=(),
+            glossary=tuple(settled_glossary),
+            translations={},
+            speakers={},
+            missing_ids=frozenset(),
+        )
+        if script_entries and ledger.can_send("primary"):
+            self._progress(max(1, len(sheets)), max(1, len(sheets)), "Dịch trọn mạch kịch bản toàn chapter")
             try:
                 with request_lane("primary"):
                     ctx = copy_context()
-                    cons = await asyncio.to_thread(
+                    script_res = await asyncio.to_thread(
                         ctx.run,
-                        translator.polish_chapter_consistency,
-                        consistency_entries,
+                        translator.translate_script,
+                        script_entries,
                         api_key=self.api_key,
                         target_lang=self.settings.target_lang,
                         setting=existing_setting,
                         story_notes=self.settings.story_notes or series["notes"],
-                        characters=cast_bible.get("characters") or None,
-                        address=cast_bible.get("pairs") or None,
+                        cast_bible=cast_bible or None,
+                        glossary=settled_glossary or None,
                     )
-                if not detected_setting and cons.setting:
-                    detected_setting = cons.setting
-                consistency_fixes = cons.fixes
-                learned_glossary = list(cons.glossary)
-                self.report["consistency_fixes_applied"] = len(consistency_fixes)
-                self.report["person_names_verbatim"] = list(cons.person_names_verbatim)
-                self.report["pronoun_map"] = list(cons.pronoun_map)
+                if not detected_setting and script_res.setting:
+                    detected_setting = script_res.setting
+                self.report["person_names_verbatim"] = list(script_res.person_names_verbatim)
+                self.report["pronoun_map"] = list(script_res.cast)
+                self.report["script_pairs"] = list(script_res.pairs)
             except (HTTPException, RuntimeError, ValueError, OSError) as exc:
-                _append(self.report["translate_errors"], f"Đồng bộ thuật ngữ: {_detail(exc)[:160]}")
+                _append(self.report["translate_errors"], f"Dịch kịch bản: {_detail(exc)[:160]}")
+        learned_glossary = list(script_res.glossary)
 
         # Commit translations + roles + preserve raw art for blanked SFX/ads/fragments.
         art_preserve_by_page: dict[int, list[dict]] = {}
@@ -936,6 +995,7 @@ class ChapterFlowMixin:
         translated_count = 0
         blank_count = 0
         touched_pages: set[int] = set()
+        unchecked_aids: set[str] = set()
         with get_manifest_lock(self.job.chapter_id):
             latest = load_manifest_raw(self.job.chapter_id)
             if detected_setting and not latest.get("setting"):
@@ -949,21 +1009,33 @@ class ChapterFlowMixin:
                 )
                 if obj is None:
                     continue
-                parsed = sheet_results.get(aid)
-                if parsed is None:
+                parsed_read = read_results.get(aid)
+                if parsed_read is None:
+                    unchecked_aids.add(aid)
                     continue
-                final_vi = consistency_fixes.get(aid, parsed.translation).strip()
-                if parsed.kind in BLANK_KINDS or not final_vi:
+                final_vi = str(script_res.translations.get(aid) or "").strip()
+                if parsed_read.kind in BLANK_KINDS:
                     obj["translation"] = ""
                     obj["translation_attempted"] = True
-                    obj["typography_role"] = parsed.role
-                    if parsed.src:
-                        obj["source_read"] = parsed.src
+                    obj["typography_role"] = parsed_read.role
+                    if parsed_read.src:
+                        obj["source_read"] = parsed_read.src
                     blank_count += 1
                     # Never paste raw foreign dialogue back into a verified speech bubble if misclassified as fragment.
                     if isinstance(obj.get("region"), dict) and not (
-                        obj.get("verified_balloon") and parsed.kind == "fragment"
+                        obj.get("verified_balloon") and parsed_read.kind == "fragment"
                     ):
+                        art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
+                    continue
+                if aid not in script_res.translations:
+                    unchecked_aids.add(aid)
+                    continue
+                if not final_vi:
+                    obj["translation"] = ""
+                    obj["translation_attempted"] = True
+                    obj["typography_role"] = parsed_read.role
+                    blank_count += 1
+                    if isinstance(obj.get("region"), dict) and not obj.get("verified_balloon"):
                         art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
                     continue
                 obj["translation"] = final_vi
@@ -971,17 +1043,16 @@ class ChapterFlowMixin:
                 clear_resolved_untranslated(obj)
                 obj["translation_source"] = self.provider.id
                 obj["translation_model"] = self.settings.model
-                if parsed.src:
-                    obj["source_read"] = parsed.src
-                if parsed.scene:
-                    raw_sp = parsed.scene.split("->", 1)[0].split("|", 1)[0].strip()
-                    if raw_sp and raw_sp.lower() not in ("none", "narration", "system", "sfx", "unknown", "?"):
-                        obj["speaker"] = raw_sp[:80]
-                obj["typography_role"] = parsed.role
-                if parsed.font_style and parsed.font_style in RAW_FONT_STYLE_TO_FONT:
-                    obj["raw_font_style"] = parsed.font_style
+                if parsed_read.src:
+                    obj["source_read"] = parsed_read.src
+                sp = script_res.speakers.get(aid) or ""
+                if sp:
+                    obj["speaker"] = sp
+                obj["typography_role"] = parsed_read.role
+                if parsed_read.font_style and parsed_read.font_style in RAW_FONT_STYLE_TO_FONT:
+                    obj["raw_font_style"] = parsed_read.font_style
                     if str(obj.get("font_selection_mode") or "").lower() != "user":
-                        obj["font_ai_id"] = RAW_FONT_STYLE_TO_FONT[parsed.font_style]
+                        obj["font_ai_id"] = RAW_FONT_STYLE_TO_FONT[parsed_read.font_style]
                 translated_count += 1
                 touched_pages.add(pi)
                 if isinstance(obj.get("region"), dict):
@@ -1004,9 +1075,9 @@ class ChapterFlowMixin:
             self.report["translated"] = translated_count
             self.report["intentional_blanks"] = blank_count
             self.report["chapter_unchecked_slices"] = sorted({
-                it["page_index"] + 1
-                for it in all_meta
-                if it["aid"] not in sheet_results
+                meta_by_aid[aid]["page_index"] + 1
+                for aid in unchecked_aids
+                if aid in meta_by_aid
             })
             self.report["chapter_recovery_pending"] = []
             record_chapter_coverage(latest, self.report)
