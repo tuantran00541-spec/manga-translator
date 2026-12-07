@@ -53,20 +53,49 @@ def _get_session():
 
 def _prob(img: np.ndarray, scale: float) -> np.ndarray:
     h, w = img.shape[:2]
-    im = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale != 1 else img
+    if scale != 1:
+        interp = cv2.INTER_CUBIC if scale > 1.0 else cv2.INTER_AREA
+        im = cv2.resize(img, None, fx=scale, fy=scale, interpolation=interp)
+    else:
+        im = img
     ih, iw = im.shape[:2]
-    im = cv2.copyMakeBorder(im, 0, (-ih) % STRIDE, 0, (-iw) % STRIDE, cv2.BORDER_REFLECT)
+    im = cv2.copyMakeBorder(im, 0, (-ih) % STRIDE, 0, (-iw) % STRIDE, cv2.BORDER_REPLICATE)
     x = (cv2.cvtColor(im, cv2.COLOR_BGR2RGB).transpose(2, 0, 1)[None] / 255).astype(np.float32)
     p = _get_session().run(None, {"images": x})[0][0, 0][:ih, :iw]
-    return cv2.resize(p, (w, h)) if scale != 1 else p
+    return cv2.resize(p, (w, h), interpolation=cv2.INTER_LINEAR) if scale != 1 else p
+
+
+def _merge_coarse_prob(sharp: np.ndarray, coarse: np.ndarray, *, min_coarse: float = 0.38) -> np.ndarray:
+    """Keep high-res stroke edges crisp while never dropping letters that only coarse scale sees."""
+    # 1. If sharp already has faint evidence (>= 0.08) and coarse confirms (>= THRESHOLD), keep coarse.
+    # 2. If sharp is completely blind (< 0.08), require stronger coarse confidence (>= min_coarse)
+    #    so blurry 2x-upsampled outer halos (0.30-0.37) do not bloat crisp stroke edges.
+    fill = (sharp < THRESHOLD) & (
+        (coarse >= min_coarse)
+        | ((coarse >= THRESHOLD) & (sharp >= 0.08))
+    )
+    return np.where(fill, coarse, sharp)
 
 
 def probability(img: np.ndarray) -> np.ndarray:
     h, w = img.shape[:2]
-    prob = np.max([_prob(img, s) for s in SCALES], axis=0)
+    # Short strips (including wide single-line small text): skip blurry 0.5x and upscale 1.5x if needed.
+    if min(h, w) < 96:
+        prob = _prob(img, 1.0)
+        if float((prob > CORE).mean()) < 0.02 and max(h, w) <= 1024:
+            prob = np.maximum(prob, _prob(img, 1.5))
+        return prob
+    # Huge SFX / display crops: 1.0x sees only solid ink interiors and is slow; fuse 0.5x + 0.25x.
+    if min(h, w) >= 480 and h * w >= 350_000:
+        p05 = _prob(img, 0.5)
+        p25 = _prob(img, 0.25)
+        return _merge_coarse_prob(p05, p25, min_coarse=0.45)
+    p1 = _prob(img, 1.0)
+    p05 = _prob(img, 0.5)
+    prob = _merge_coarse_prob(p1, p05, min_coarse=0.35)
     if min(h, w) >= 360 and max(h, w) >= 560:
         p25 = _prob(img, 0.25)
-        prob = np.maximum(prob, np.where(p25 >= 0.48, p25, 0.0))
+        prob = _merge_coarse_prob(prob, p25, min_coarse=0.45)
     elif min(h, w) < 120 and max(h, w) < 320 and float((prob > CORE).mean()) < 0.015:
         prob = np.maximum(prob, _prob(img, 1.5))
     return prob
@@ -410,11 +439,9 @@ def _faint_letters(seed: np.ndarray, prob: np.ndarray) -> np.ndarray:
     faint = (prob > FAINT) & ~seed
     if not faint.any() or size < 4:
         return seed
-    rows = np.zeros(seed.shape, bool)
-    rows[seed.any(axis=1)] = True
     near = cv2.dilate(seed.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * max(3, int(CHAIN * size)) + 1,) * 2)) > 0
     _, labels, stats, _ = cv2.connectedComponentsWithStats(faint.astype(np.uint8))
-    keep = np.unique(labels[faint & near & rows])
+    keep = np.unique(labels[faint & near])
     keep = keep[(keep > 0) & (stats[keep, cv2.CC_STAT_HEIGHT] <= 2 * size) & (stats[keep, cv2.CC_STAT_WIDTH] <= 2 * size)]
     return seed | np.isin(labels, keep)
 

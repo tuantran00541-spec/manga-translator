@@ -73,11 +73,11 @@ MASKLESS_DARK_DROP = 25
 MASKLESS_SMALL_BOX_AREA = 15000
 MASKLESS_MIN_COVERAGE = 0.02
 ROTATED_MIN_SCORE = PAGE_CONFIDENCE
-ROTATED_AUX_MIN_SCORE = 0.50
+ROTATED_AUX_MIN_SCORE = 0.45
 NATIVE_AUX_CONFIDENCE = 0.25
 NATIVE_AUX_STRICT_CONF = 0.32
-ENHANCED_CTD_MIN_SCORE = 0.35
-ENHANCED_CTD_AUX_MIN_SCORE = 0.50
+ENHANCED_CTD_MIN_SCORE = 0.25
+ENHANCED_CTD_AUX_MIN_SCORE = 0.45
 RESCUE_MIN_SCORE = 0.10
 RESCUE_WORD_MAX_W = 80
 RESCUE_WORD_MAX_H = 35
@@ -376,6 +376,9 @@ def _box_iou(a, b) -> float:
 def _dedupe_raw_boxes(
     boxes: list[tuple[int, int, int, int, float]],
     iou_threshold: float = PRE_CTD_DEDUPE_IOU,
+    *,
+    preserve_any: tuple[set[tuple[int, int, int, int]], ...] = (),
+    preserve_all: tuple[set[tuple[int, int, int, int]], ...] = (),
 ) -> list[tuple[int, int, int, int, float]]:
     if len(boxes) <= 1:
         return list(boxes)
@@ -389,6 +392,8 @@ def _dedupe_raw_boxes(
                 break
         if matched_idx is not None:
             prev = kept[matched_idx]
+            prev_core = prev[:4]
+            box_core = box[:4]
             if box[4] >= 0.65 * prev[4]:
                 ux1 = min(prev[0], box[0])
                 uy1 = min(prev[1], box[1])
@@ -396,7 +401,14 @@ def _dedupe_raw_boxes(
                 uy2 = max(prev[3], box[3])
                 prev_area = max(1, (prev[2] - prev[0]) * (prev[3] - prev[1]))
                 if (ux2 - ux1) * (uy2 - uy1) <= 1.25 * prev_area:
-                    kept[matched_idx] = (ux1, uy1, ux2, uy2, max(prev[4], box[4]))
+                    merged_core = (ux1, uy1, ux2, uy2)
+                    kept[matched_idx] = (*merged_core, max(prev[4], box[4]))
+                    for tag_set in preserve_any:
+                        if prev_core in tag_set or box_core in tag_set:
+                            tag_set.add(merged_core)
+                    for tag_set in preserve_all:
+                        if prev_core in tag_set and box_core in tag_set:
+                            tag_set.add(merged_core)
             continue
         kept.append(box)
     return kept
@@ -1272,7 +1284,11 @@ def _white_bubble_display_mask(
         if touches_edge and area > 2000:
             protect_local[roi] |= comp_roi
             continue
-        if fill < 0.28 and (outer_touch >= 0.40 or (outer_touch >= 0.22 and ctd_high < 0.70)):
+        if (
+            fill < 0.28
+            and (area >= 400 or max(bw, bh) >= 60 or (ctd_high < 0.10 and ctd_mean < 0.14))
+            and (outer_touch >= 0.40 or (outer_touch >= 0.22 and ctd_high < 0.70))
+        ):
             protect_local[roi] |= comp_roi
             if ctd_high >= .70:
                 outline_candidates.append(cid)
@@ -1359,9 +1375,20 @@ def _has_letter_piece(image: np.ndarray, box: tuple[int, int, int, int], *, allo
     if np.count_nonzero(ink) > ink.size / 2:
         ink = 255 - ink
     _, _, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    img_h, img_w = image.shape[:2]
     height, width = ink.shape[:2]
+    at_left, at_top = x1 <= 0, y1 <= 0
+    at_right, at_bottom = x2 >= img_w, y2 >= img_h
     for x, y, w, h, area in stats[1:]:
-        if area >= 12 and h >= 5 and (allow_wide or w <= 3 * h) and x > 0 and y > 0 and x + w < width and y + h < height:
+        if (
+            area >= 12
+            and h >= 5
+            and (allow_wide or w <= 3 * h)
+            and (at_left or x > 0)
+            and (at_top or y > 0)
+            and (at_right or x + w < width)
+            and (at_bottom or y + h < height)
+        ):
             return True
     return False
 
@@ -1515,7 +1542,7 @@ def _passes_anti_junk(box: BubbleBox, image: np.ndarray | None = None) -> bool:
         fill_obb = fill_tight
 
     # 1. Sparse artwork FP (uses OBB fill + lpx guard so tilted cards & large SFX are never dropped).
-    if score < 0.66 and fill_box < 0.105 and fill_obb < 0.14 and (lpx < 1500 or box_area > 150_000):
+    if score < 0.66 and fill_box < 0.105 and fill_obb < 0.14 and lpx < 1500:
         return False
 
     # 2. Periodic circular studs / rivets (palace gates, beads) while preserving white-paper ellipses.
@@ -1526,9 +1553,18 @@ def _passes_anti_junk(box: BubbleBox, image: np.ndarray | None = None) -> bool:
     valid_stats = stats[1:][stats[1:, cv2.CC_STAT_AREA] >= 6]
     ncc = len(valid_stats)
 
-    # 3. Tiny single-component speckle inside empty space.
+    # 3. Tiny single-component speckle inside empty space (keep non-solid single-glyph bubbles on flat white paper).
     if max(lbw, lbh) <= 44 and min(lbw, lbh) <= 34 and ncc <= 1 and lpx < 460 and score < 0.62:
-        return False
+        white_bubble_glyph = False
+        if score >= 0.45 and fill_tight < 0.72 and max(lbw, lbh) >= 18 and image is not None:
+            crop = image[max(0, box.y1):max(1, box.y2), max(0, box.x1):max(1, box.x2)]
+            if crop.size and crop.shape[:2] == arr.shape:
+                gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+                bg_px = gray[~arr]
+                if bg_px.size >= 16 and float(np.median(bg_px)) >= 225.0 and float(np.std(bg_px)) <= 12.0:
+                    white_bubble_glyph = True
+        if not white_bubble_glyph:
+            return False
 
     # 4. Large solid filled artwork blob (non-hollow shape like a fist/face misread at low score).
     if score < 0.45 and fill_tight > 0.56 and ncc >= 1 and min(lbw, lbh) >= 64 and max(lbw, lbh) <= 2.2 * min(lbw, lbh):
@@ -1663,7 +1699,7 @@ def _clamp_to_core(box: BubbleBox, core: tuple[int, int, int, int]) -> BubbleBox
     if h <= 0 or w <= 0:
         return box
 
-    max_relief = min(26, max(10, int(0.28 * min(cw, ch))))
+    max_relief = min(64, max(12, int(0.32 * min(cw, ch))))
     halo = 6
     tx1, ty1, tx2, ty2 = cx1 - halo, cy1 - halo, cx2 + halo, cy2 + halo
 
@@ -1892,6 +1928,40 @@ def _rotated_letter_mask(
         if core_px > best_px:
             best_px = core_px
             best_pair = (back_m, back_l)
+            if best_px >= max(160, int(0.18 * bw * bh)):
+                break
+
+    # Diagonal (+/-45 deg) fallback for slanted SFX/text when +/-90 deg still misses.
+    if (best_pair is None or best_px < 120) and 0.55 <= bh / max(1.0, float(bw)) <= 1.85 and min(bw, bh) >= 36:
+        cx_c, cy_c = cw * 0.5, ch * 0.5
+        for deg in (-45.0, 45.0):
+            mat = cv2.getRotationMatrix2D((cx_c, cy_c), deg, 1.0)
+            inv_mat = cv2.getRotationMatrix2D((cx_c, cy_c), -deg, 1.0)
+            rot_img = cv2.warpAffine(crop, mat, (cw, ch), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            corners = np.array([[lx1, ly1, 1.0], [lx2, ly1, 1.0], [lx2, ly2, 1.0], [lx1, ly2, 1.0]], dtype=np.float32)
+            rc = (mat @ corners.T).T
+            rcx1 = max(0, int(np.floor(rc[:, 0].min())))
+            rcy1 = max(0, int(np.floor(rc[:, 1].min())))
+            rcx2 = min(cw, int(np.ceil(rc[:, 0].max())))
+            rcy2 = min(ch, int(np.ceil(rc[:, 1].max())))
+            if rcx2 - rcx1 < 12 or rcy2 - rcy1 < 12:
+                continue
+            rrect, rmask, rletters = letter_mask(rot_img, (rcx1, rcy1, rcx2, rcy2), with_letters=True)
+            if not rmask.size or rletters is None or not rletters.any():
+                continue
+            full_m = np.zeros((ch, cw), dtype=np.uint8)
+            full_l = np.zeros((ch, cw), dtype=np.uint8)
+            rx1, ry1, rx2, ry2 = rrect
+            full_m[ry1:ry2, rx1:rx2] = (rmask > 0).astype(np.uint8) * 255
+            full_l[ry1:ry2, rx1:rx2] = (rletters > 0).astype(np.uint8) * 255
+            back_m = cv2.warpAffine(full_m, inv_mat, (cw, ch), flags=cv2.INTER_NEAREST)
+            back_l = cv2.warpAffine(full_l, inv_mat, (cw, ch), flags=cv2.INTER_NEAREST)
+            core_px = int(np.count_nonzero(back_l[ly1:ly2, lx1:lx2]))
+            if core_px > best_px:
+                best_px = core_px
+                best_pair = (back_m, back_l)
+                if best_px >= max(160, int(0.18 * bw * bh)):
+                    break
 
     if best_pair is None or best_px < 120:
         return None
@@ -2248,11 +2318,24 @@ class KiuyhaTextDetector:
         size_h, size_w = self._aux_fixed
         tile_w = min(w, size_w)
         tile_h = min(h, size_h)
-        step_x = max(1, int(tile_w * 0.80))
-        step_y = max(1, int(tile_h * 0.80))
-        xs = [0] if w <= tile_w else list(range(0, w - tile_w, step_x)) + [w - tile_w]
-        ys = [0] if h <= tile_h else list(range(0, h - tile_h, step_y)) + [h - tile_h]
-        tiles = [(x0, y0, tile_w, tile_h) for y0 in ys for x0 in xs]
+
+        def _even_starts(length: int, tile: int) -> list[int]:
+            if length <= tile:
+                return [0]
+            min_ov = int(tile * 0.12)
+            max_step = max(1, tile - min_ov)
+            count = max(2, math.ceil((length - tile) / max_step) + 1)
+            return [int(round(i * (length - tile) / (count - 1))) for i in range(count)]
+
+        xs = _even_starts(w, tile_w)
+        ys = _even_starts(h, tile_h)
+        # Skip blank solid-color webtoon gutter tiles before paying for a 1280x1280 ONNX pass.
+        tiles = [
+            (x0, y0, tile_w, tile_h)
+            for y0 in ys
+            for x0 in xs
+            if float(image[y0:y0 + tile_h:8, x0:x0 + tile_w:8].std()) >= 3.0
+        ]
 
         raw_found: list[tuple[int, int, int, int, float]] = []
         # Pack multiple narrow tiles side-by-side when 2+ tiles fit inside one canvas width.
@@ -2373,7 +2456,15 @@ class KiuyhaTextDetector:
         low: list[tuple[int, int, int, int, float]] = []
         medium_aux: set[tuple[int, int, int, int]] = set()
         found = self._coarse_boxes(image, low_out=low)
-        if self.fixed is not None:
+        h, w = image.shape[:2]
+        # When aux overview (440/315/225px) is active and the slice fits inside a single 400px page window,
+        # page_boxes() duplicates _coarse_boxes + _overview_boxes with ~69% dead padding.
+        single_page_window = (
+            self.fixed is not None
+            and self._aux_session is not None
+            and h <= int(self.fixed[0] / min(1.0, PAGE_WIDTH / max(1, w)))
+        )
+        if self.fixed is not None and not single_page_window:
             found = found + self.page_boxes(image, low_out=low)
         found = found + self._overview_boxes(image, found, medium_out=medium_aux)
         found = found + self._native_aux_boxes(image, found, medium_out=medium_aux)
@@ -2851,7 +2942,11 @@ class KiuyhaTextDetector:
                 core=core, mask_source=source,
             ))
 
-        for x1, y1, x2, y2, score in _dedupe_raw_boxes(raw_boxes):
+        for x1, y1, x2, y2, score in _dedupe_raw_boxes(
+            raw_boxes,
+            preserve_any=(braille_cores,),
+            preserve_all=(medium_aux,),
+        ):
             core = (x1, y1, x2, y2)
             is_medium_aux = core in medium_aux
             bw, bh = x2 - x1, y2 - y1
@@ -2869,15 +2964,24 @@ class KiuyhaTextDetector:
                     ))
                     continue
             (x1, y1, x2, y2), mask, letters = letter_mask(image, core, with_letters=True)
-            # Kiuyha YOLO detects +/-90-deg rotated text via _rotated_boxes(), but upright CTD
-            # letter_mask misses or chops steeply tilted English text on tall boxes.
+            # Kiuyha YOLO detects +/-90-deg and diagonal rotated text, where upright CTD
+            # letter_mask misses or chops steeply tilted glyphs.
             normal_lpx = int(np.count_nonzero(letters)) if letters is not None and letters.size else 0
             is_braille_core = core in braille_cores
+            sparse_ctd = not mask.size or normal_lpx < int(0.16 * bw * bh)
+            blind_diagonal = (
+                (not mask.size or normal_lpx < 40)
+                and min(bw, bh) >= 36
+                and 0.55 <= bh / max(1.0, float(bw)) <= 1.85
+            )
             if (
-                not is_medium_aux
-                and (score >= self.conf_threshold or is_braille_core)
-                and bh > bw * 1.15
-                and (not mask.size or normal_lpx < int(0.16 * bw * bh))
+                ((not is_medium_aux and score >= self.conf_threshold)
+                 or (is_medium_aux and score >= 0.50)
+                 or is_braille_core)
+                and (
+                    (bh > bw * 1.15 and sparse_ctd)
+                    or blind_diagonal
+                )
             ):
                 rotated = _rotated_letter_mask(image, core)
                 if rotated is not None:
@@ -2911,6 +3015,26 @@ class KiuyhaTextDetector:
                 continue
             coverage = np.count_nonzero(mask) / mask.size
             dense = fills_rectangle(mask)
+            # Proactive dark-background probe: if raw CTD barely caught 2-6% on dark art,
+            # try inverted/CLAHE enhancement and keep whichever recovers substantially more letters.
+            if (
+                MASKLESS_MIN_COVERAGE <= coverage < 0.06
+                and not dense
+                and (
+                    (not is_medium_aux and score >= ENHANCED_CTD_MIN_SCORE)
+                    or (is_medium_aux and score >= ENHANCED_CTD_AUX_MIN_SCORE)
+                )
+            ):
+                core_crop = image[core[1]:core[3], core[0]:core[2]]
+                if core_crop.size and float(np.median(cv2.cvtColor(core_crop, cv2.COLOR_BGR2GRAY))) < 105.0:
+                    enhanced = _enhanced_letter_mask(image, core)
+                    if enhanced is not None:
+                        erect, emask, eletters = enhanced
+                        base_lpx = int(np.count_nonzero(letters)) if letters is not None else 0
+                        if int(np.count_nonzero(eletters)) >= max(80, int(base_lpx * 1.4)):
+                            (x1, y1, x2, y2), mask, letters = erect, emask, eletters
+                            coverage = np.count_nonzero(mask) / max(1, mask.size)
+                            dense = fills_rectangle(mask)
             if coverage >= MASKLESS_MIN_COVERAGE and not dense:
                 if is_medium_aux and score < NATIVE_AUX_STRICT_CONF and not _has_strong_aux_letter_evidence(letters, mask.size):
                     continue

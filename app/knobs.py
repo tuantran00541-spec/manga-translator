@@ -44,7 +44,7 @@ _ALL = (
     Knob("mask.speck", 0.35, 0.15, 0.6, "letters shorter than this share of the text size never lead growth"),
     Knob("mask.speck_hops", 3, 0, 6, "specks past the letter a run of specks may reach"),
     Knob("mask.dot", 0.15, 0.05, 0.3, "smallest side of a dot in a run of dots, as a share of the text size"),
-    Knob("fill.lama_side", 512, 256, 1280, "longest side LaMa fills a crop at"),
+    Knob("fill.lama_side", 640, 256, 1280, "longest side LaMa fills a crop at"),
     Knob("fill.crop_padding", 48, 16, 128, "context round a cluster given to LaMa"),
     Knob("fill.cluster_padding", 35, 0, 96, "holes this close are filled in one LaMa crop"),
     Knob("fill.cluster_max_dim", 600, 256, 1200, "largest cluster before it is split"),

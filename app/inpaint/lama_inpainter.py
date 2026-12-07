@@ -890,6 +890,12 @@ class Inpainter:
                 ring_gray = crop_gray[tight_ring]
                 if float(np.mean(ring_gray >= 235)) >= 0.92 and float(np.std(ring_gray)) <= 12.0:
                     fill_color = np.clip(np.rint(np.median(crop[tight_ring], axis=0)), 0, 255).astype(np.uint8)
+                elif crop.ndim == 3:
+                    ring_px = crop[tight_ring].astype(np.float32)
+                    med = np.median(ring_px, axis=0)
+                    max_dist = np.max(np.abs(ring_px - med), axis=1)
+                    if float(np.mean(max_dist <= 10.0)) >= 0.94 and float(np.max(np.std(ring_px, axis=0))) <= 7.0:
+                        fill_color = np.clip(np.rint(med), 0, 255).astype(np.uint8)
         if fill_color is not None:
             self._metric_add("smart_fill_regions")
             filled = crop.copy()
@@ -953,13 +959,15 @@ class Inpainter:
         ys, xs = np.where(local_mask > 127)
         if len(ys) and not feather:
             side = min(int(ys.max()) - int(ys.min()) + 1, int(xs.max()) - int(xs.min()) + 1)
-            # Keep model context dilation tight over detailed artwork even on multi-box crops so
-            # anti-aliased text fringes never leak inward as ghost halos while write_mask stays exact.
-            max_ctx_radius = min(LAMA_MASK_DILATE_MAX, 6 if textured_art else 10)
-            radius = int(np.clip(round(side * LAMA_MASK_DILATE_SCALE), LAMA_MASK_DILATE_MIN, max_ctx_radius))
+            # build_mask already applies 7x7-9x9 dilation; keep extra model_mask dilation tight
+            # (1-2px on textured art, 1-4px on smoother regions) so real boundary strokes anchor LaMa.
+            max_ctx_radius = min(LAMA_MASK_DILATE_MAX, 2 if textured_art else 4)
+            radius = int(np.clip(round(side * 0.015), 1, max_ctx_radius))
             kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (radius * 2 + 1, radius * 2 + 1))
             candidate = cv2.dilate(local_mask, kernel, iterations=1)
-            collar = (candidate > 127) & (local_mask <= 127)
+            probe_r = max(3, radius)
+            probe_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (probe_r * 2 + 1, probe_r * 2 + 1))
+            collar = (cv2.dilate(local_mask, probe_kernel, iterations=1) > 127) & (local_mask <= 127)
             if hole is not None:
                 collar &= hole <= 127
             # Skip extra dilation when the outer collar already crosses a sharp high-contrast wall
@@ -1124,8 +1132,18 @@ class Inpainter:
                 (width, height),
                 interpolation=cv2.INTER_AREA,
             )
-            return (coverage > 0.0).astype(np.uint8) * 255
+            return (coverage >= 64.0).astype(np.uint8) * 255
         return cv2.resize(source, (width, height), interpolation=cv2.INTER_NEAREST)
+
+    _FFT_SMOOTH_DIMS = (64, 80, 96, 112, 128, 144, 160, 192, 224, 240, 256, 288, 320, 384, 432, 480, 512, 576, 640)
+
+    @classmethod
+    def _snap_fft_dim(cls, size: int) -> int:
+        n = max(16, int(size))
+        for bucket in cls._FFT_SMOOTH_DIMS:
+            if n <= bucket:
+                return bucket
+        return ((n + 15) // 16) * 16
 
     def _lama_fill_single(self, crop: np.ndarray, local_mask: np.ndarray) -> np.ndarray:
         if self.dynamic_lama:
@@ -1142,12 +1160,12 @@ class Inpainter:
         context = local_mask <= 127
         if np.any(context):
             edge_density = float(np.mean(edges[context] > 0))
-            if edge_density < 0.025:
+            if edge_density < 0.008:
                 gray_f = gray.astype(np.float32)
                 hp = gray_f - cv2.GaussianBlur(gray_f, (5, 5), 1.0)
                 ctx_hp = hp[context]
                 hp_mad = 1.4826 * float(np.median(np.abs(ctx_hp - float(np.median(ctx_hp)))))
-                if hp_mad >= 3.5:
+                if hp_mad >= 1.5:
                     return max_dim
                 kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21))
                 safe = cv2.erode(context.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
@@ -1175,8 +1193,8 @@ class Inpainter:
             crop_resized = crop
             mask_resized = local_mask
 
-        canvas_h = max(16, ((new_h + 15) // 16) * 16)
-        canvas_w = max(16, ((new_w + 15) // 16) * 16)
+        canvas_h = self._snap_fft_dim(new_h)
+        canvas_w = self._snap_fft_dim(new_w)
         pad_y = (canvas_h - new_h) // 2
         pad_x = (canvas_w - new_w) // 2
         pad_bottom = canvas_h - new_h - pad_y
@@ -1353,9 +1371,19 @@ class Inpainter:
         weight = np.ones(length, dtype=np.float32)
         if overlap <= 0:
             return weight
-        ramp = 0.5 - 0.5 * np.cos(np.pi * np.linspace(0.0, 1.0, min(overlap, length), dtype=np.float32))
+        ov = min(overlap, length)
+        # Keep a narrow 24px cosine seam centered in the overlap band so adjacent tiles
+        # don't average two different predictions across 64-128px (which causes double-line ghosting).
+        band = min(24, max(4, ov // 2))
+        mid = ov // 2
+        start = max(0, mid - band // 2)
+        end = min(ov, start + band)
+        ramp = np.zeros(ov, dtype=np.float32)
+        ramp[end:] = 1.0
+        if end > start:
+            ramp[start:end] = 0.5 - 0.5 * np.cos(np.pi * np.linspace(0.0, 1.0, end - start, dtype=np.float32))
         if has_before:
-            weight[:len(ramp)] = np.minimum(weight[:len(ramp)], ramp)
+            weight[:ov] = np.minimum(weight[:ov], ramp)
         if has_after:
-            weight[-len(ramp):] = np.minimum(weight[-len(ramp):], ramp[::-1])
+            weight[-ov:] = np.minimum(weight[-ov:], ramp[::-1])
         return weight

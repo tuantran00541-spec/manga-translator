@@ -107,10 +107,10 @@ def test_packed_rotated_aux_catches_vertical_sign_even_when_upright_text_exists(
     cv2.putText(sign, "SIGN", (40, 90), cv2.FONT_HERSHEY_DUPLEX, 2.2, (10, 10, 10), 6)
     img[700:1060, 620:740] = cv2.rotate(sign, cv2.ROTATE_90_COUNTERCLOCKWISE)
 
-    # Primary returns only the upright box (on native tile call 2; call 1 is the scaled overview)
+    # Primary returns only the upright box (on coarse call 1; single-window page_boxes is skipped when aux is present)
     primary = _MockFixedSession(
         [1, 3, 1280, 1280],
-        lambda c, _b: [(60, 130, 320, 230, 0.90)] if c == 2 else [],
+        lambda c, _b: [(60, 130, 320, 230, 0.90)] if c == 1 else [],
     )
     # Aux returns the rotated sign on the packed rotated canvas
     rot_scale = min(1.0, 1280 / 1200, ((1280 - kd.COLUMN_GAP) // 2) / 800)
@@ -256,7 +256,7 @@ def test_probability_upscales_15x_on_tiny_low_seed_crop(monkeypatch):
     monkeypatch.setattr(ctd_mask, "_prob", fake_prob)
     tiny = np.full((80, 160, 3), 240, np.uint8)
     prob = ctd_mask.probability(tiny)
-    assert seen_scales == [1.0, 0.5, 1.5]
+    assert seen_scales == [1.0, 1.5]
     assert float(prob.max()) >= 0.8
 
 
@@ -343,6 +343,27 @@ def test_letter_preserving_clamp_keeps_connected_glyphs_while_clamping_bloat():
     assert clamped.x2 >= 214
     # Disconnected bloat at world x=250..275 MUST still be clamped out
     assert clamped.x2 <= 226
+
+
+def test_white_bubble_display_mask_does_not_drop_thin_letters_in_open_top_bubble(monkeypatch):
+    img = np.full((320, 520, 3), 255, np.uint8)
+    # Bubble side borders (open at top so outer_margin reaches inside the bubble)
+    cv2.line(img, (25, 0), (25, 319), (10, 10, 10), 6)
+    cv2.line(img, (495, 0), (495, 319), (10, 10, 10), 6)
+    # Thin T and Y letters inside the bubble (fill < 0.28)
+    cv2.putText(img, "TY", (340, 95), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (10, 10, 10), 2)
+    cv2.putText(img, "SOCIETY", (120, 95), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (10, 10, 10), 3)
+    # Stub CTD probability to confirm all dark letters inside the bubble
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    monkeypatch.setattr(kd, "probability", lambda crop: np.where(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) < 120, 0.85, 0.0).astype(np.float32))
+    res = kd._white_bubble_display_mask(img, (45, 20, 475, 280))
+    assert res is not None
+    rect, mask, _ = res
+    ox, oy = 340 - rect[0], 65 - rect[1]
+    ty_dark = gray[65:100, 340:395] < 120
+    ty_masked = mask[oy:oy + 35, ox:ox + 55] > 0
+    assert ty_dark.any()
+    assert not np.any(ty_dark & ~ty_masked)
 
 
 def test_anti_junk_rejects_door_studs_sparse_art_and_speckles_but_keeps_ellipses_and_tilted_cards():
