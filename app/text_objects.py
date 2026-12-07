@@ -190,6 +190,14 @@ def _sync_existing_auto_object(obj: dict, box: dict, region: dict) -> bool:
                 changed = True
         elif obj.pop("letters_mask", None) is not None:
             changed = True
+        for geom_key in ("angle_deg", "obb"):
+            if box.get(geom_key) is not None:
+                value = copy.deepcopy(box[geom_key])
+                if obj.get(geom_key) != value:
+                    obj[geom_key] = value
+                    changed = True
+            elif obj.pop(geom_key, None) is not None:
+                changed = True
 
     if obj.pop("source_missing", None) is not None:
         changed = True
@@ -229,7 +237,7 @@ def _new_auto_object(box_id, box, region):
         "origin": "detector", "auto_generated": True, "auto_geometry": copy.deepcopy(region),
         "auto_ocr_text": text,
     }
-    for key in OCR_METADATA_FIELDS + ("bubble_mask", "letters_mask"):
+    for key in OCR_METADATA_FIELDS + ("bubble_mask", "letters_mask", "angle_deg", "obb"):
         if box.get(key) is not None:
             obj[key] = copy.deepcopy(box[key])
     return obj
@@ -350,6 +358,16 @@ def _apply_balloon_plans(page, objects, active_boxes, covered, preserve_regions,
             updates["letters_mask"] = members[0]["letters_mask"]
         elif obj.pop("letters_mask", None) is not None:
             changed = True
+        if len(ids) == 1:
+            for geom_key in ("angle_deg", "obb"):
+                if members[0].get(geom_key) is not None:
+                    updates[geom_key] = members[0][geom_key]
+                elif obj.pop(geom_key, None) is not None:
+                    changed = True
+        else:
+            for geom_key in ("angle_deg", "obb"):
+                if obj.pop(geom_key, None) is not None:
+                    changed = True
         changed = _update_fields(obj, updates) or changed
         translation_meta = {key: obj[key] for key in ("translation_source", "translation_model") if key in obj}
         changed = _sync_balloon_ocr(obj, members) or changed

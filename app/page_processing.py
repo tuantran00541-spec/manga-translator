@@ -286,6 +286,18 @@ class PageProcessingMixin:
                 "mask_source": b.mask_source, "safe_to_inpaint": bool(b.safe_to_inpaint),
                 "ocr_eligible": bool(b.ocr_eligible), "needs_review": bool(b.needs_review),
                 "source_role": b.source_role, "deferred_reason": b.deferred_reason,
+                **(
+                    {
+                        "angle_deg": round(float(b.angle_deg), 2),
+                        **(
+                            {"obb": [[int(p[0]), int(p[1])] for p in b.obb]}
+                            if getattr(b, "obb", None) and len(b.obb) == 4
+                            else {}
+                        ),
+                    }
+                    if abs(float(getattr(b, "angle_deg", 0.0) or 0.0)) > 1.0
+                    else {}
+                ),
             }
             for b in detected
         ]

@@ -373,6 +373,233 @@ def _mask_frame_coherent(
     return (mx1, my1, mx2, my2)
 
 
+def _normalize_render_angle(angle_deg: float | None) -> float:
+    if not angle_deg:
+        return 0.0
+    try:
+        val = float(angle_deg)
+    except (TypeError, ValueError):
+        return 0.0
+    if not math.isfinite(val):
+        return 0.0
+    norm = ((val + 90.0) % 180.0) - 90.0
+    if abs(norm) <= 2.0 or abs(norm) > 75.0:
+        return 0.0
+    return norm
+
+
+def _rotated_virtual_frame(
+    box: tuple[int, int, int, int],
+    norm_deg: float,
+    obb: list | tuple | None,
+    letters=None,
+    letters_box: tuple[int, int, int, int] | None = None,
+) -> tuple[float, float, int, int] | None:
+    """Return (ocx, ocy, obb_w, obb_h) for upright rendering inside a tilted region."""
+    x1, y1, x2, y2 = box
+    raw_w, raw_h = x2 - x1, y2 - y1
+    theta = math.radians(norm_deg)
+    c, s = abs(math.cos(theta)), abs(math.sin(theta))
+    ocx, ocy = (x1 + x2) * 0.5, (y1 + y2) * 0.5
+    obb_w = 0.0
+    obb_h = 0.0
+
+    if isinstance(obb, (list, tuple)) and len(obb) == 4:
+        try:
+            pts = [(float(p[0]), float(p[1])) for p in obb]
+            obb_w = math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
+            obb_h = math.hypot(pts[3][0] - pts[0][0], pts[3][1] - pts[0][1])
+            ocx = sum(p[0] for p in pts) * 0.25
+            ocy = sum(p[1] for p in pts) * 0.25
+            ocx = max(float(x1 + 4), min(float(x2 - 4), ocx))
+            ocy = max(float(y1 + 4), min(float(y2 - 4), ocy))
+        except (TypeError, ValueError, IndexError):
+            obb_w = obb_h = 0.0
+
+    if (obb_w < 16.0 or obb_h < 12.0) and letters is not None and letters_box is not None:
+        arr = np.asarray(letters) > 0
+        if arr.ndim == 2 and arr.any():
+            ys, xs = np.nonzero(arr)
+            px = xs.astype(np.float64) + float(letters_box[0])
+            py = ys.astype(np.float64) + float(letters_box[1])
+            ct, st = math.cos(theta), math.sin(theta)
+            ocx = max(float(x1 + 4), min(float(x2 - 4), float(px.mean())))
+            ocy = max(float(y1 + 4), min(float(y2 - 4), float(py.mean())))
+            dx, dy = px - ocx, py - ocy
+            u = dx * ct + dy * st
+            v = -dx * st + dy * ct
+            obb_w = float(np.percentile(u, 99.5) - np.percentile(u, 0.5)) + 8.0
+            obb_h = float(np.percentile(v, 99.5) - np.percentile(v, 0.5)) + 8.0
+
+    if obb_w < 16.0 or obb_h < 12.0:
+        max_h = min(raw_w / max(2.0 * s, 1e-6), raw_h / max(2.0 * c, 1e-6))
+        obb_h = max(16.0, min(min(raw_w, raw_h) * 0.48, max_h))
+        obb_w = min(
+            (raw_w - obb_h * s) / max(c, 1e-6),
+            (raw_h - obb_h * c) / max(s, 1e-6),
+        )
+
+    avail_x = max(1.0, min(ocx - x1, x2 - ocx) - 1.0)
+    avail_y = max(1.0, min(ocy - y1, y2 - ocy) - 1.0)
+    half_aabb_w = 0.5 * (obb_w * c + obb_h * s)
+    half_aabb_h = 0.5 * (obb_w * s + obb_h * c)
+    if half_aabb_w > avail_x or half_aabb_h > avail_y:
+        scale = min(
+            1.0,
+            avail_x / max(half_aabb_w, 1e-6),
+            avail_y / max(half_aabb_h, 1e-6),
+        )
+        obb_w *= scale
+        obb_h *= scale
+
+    iw, ih = int(round(obb_w)), int(round(obb_h))
+    if iw < 16 or ih < 12:
+        return None
+    return ocx, ocy, iw, ih
+
+
+def _render_rotated_text_in_box(
+    image: Image.Image,
+    text: str,
+    box: tuple[int, int, int, int],
+    norm_deg: float,
+    obb: list | tuple | None,
+    kwargs: dict,
+) -> Image.Image:
+    x1, y1, x2, y2 = box
+    frame = _rotated_virtual_frame(
+        box, norm_deg, obb,
+        letters=kwargs.get("letters"),
+        letters_box=kwargs.get("letters_box"),
+    )
+    if frame is None:
+        return render_text_in_box(image, text, box, **{**kwargs, "angle_deg": 0.0, "obb": None})
+
+    ocx, ocy, iw, ih = frame
+    theta = math.radians(norm_deg)
+    ct, st = math.cos(theta), math.sin(theta)
+    affine = (
+        ct, -st, ocx - (iw * 0.5) * ct + (ih * 0.5) * st,
+        st, ct, ocy - (iw * 0.5) * st - (ih * 0.5) * ct,
+    )
+    patch = image.transform((iw, ih), Image.Transform.AFFINE, affine, resample=Image.Resampling.BILINEAR)
+
+    inner_stats: dict = {}
+    inner_kwargs = {
+        **kwargs,
+        "angle_deg": 0.0,
+        "obb": None,
+        "bubble_mask": None,
+        "letters": None,
+        "letters_box": None,
+        "source_letter_box": None,
+        "safe_surface": None,
+        "reserved_boxes": (),
+        "verified_balloon": False,
+        "lock_frame": False,
+        "compose_layout": False,
+        "stats": inner_stats,
+    }
+    render_text_in_box(patch, text, (0, 0, iw, ih), **inner_kwargs)
+    inner_plan = inner_stats.get("layout_plan")
+    if inner_plan is None or not inner_plan.layers:
+        raise ValueError("minimum readable layout: no drawable glyphs")
+
+    margin = 0
+    for layer in inner_plan.layers:
+        lx0, ly0, lx1, ly1 = layer.box
+        margin = max(margin, -lx0, -ly0, lx1 - iw, ly1 - ih)
+    pad_w, pad_h = iw + 2 * margin, ih + 2 * margin
+
+    rotated_layers: list[RasterLayer] = []
+    for layer in inner_plan.layers:
+        stage = Image.new("RGBA", (pad_w, pad_h), (0, 0, 0, 0))
+        stage.paste(layer.image(), (layer.box[0] + margin, layer.box[1] + margin))
+        rot_img = stage.rotate(-norm_deg, resample=Image.Resampling.BICUBIC, expand=True)
+        bbox = rot_img.getbbox()
+        if bbox is None:
+            continue
+        bx0, by0, bx1, by1 = bbox
+        ox = int(round(ocx - rot_img.width * 0.5)) + bx0
+        oy = int(round(ocy - rot_img.height * 0.5)) + by0
+        rotated_layers.append(RasterLayer.from_image(layer.kind, (ox, oy), rot_img.crop(bbox)))
+
+    if not rotated_layers:
+        raise ValueError("minimum readable layout: no drawable glyphs")
+
+    plan = LayoutPlan(inner_plan.font, inner_plan.size, inner_plan.lines, (x1, y1, x2, y2), tuple(rotated_layers))
+    fp = plan.footprint()
+    if fp is None:
+        raise ValueError("minimum readable layout: no drawable glyphs")
+    (fx0, fy0, fx1, fy1), glyph = fp
+    if not glyph.any():
+        raise ValueError("minimum readable layout: no drawable glyphs")
+
+    # Tiny 1-3px bicubic anti-alias nudge into (x1, y1, x2, y2) if needed.
+    nudge_x = 0
+    if fx1 - fx0 <= (x2 - x1):
+        if fx0 < x1:
+            nudge_x = x1 - fx0
+        elif fx1 > x2:
+            nudge_x = x2 - fx1
+    nudge_y = 0
+    if fy1 - fy0 <= (y2 - y1):
+        if fy0 < y1:
+            nudge_y = y1 - fy0
+        elif fy1 > y2:
+            nudge_y = y2 - fy1
+    if nudge_x or nudge_y:
+        plan = plan.shifted(nudge_x, nudge_y)
+        (fx0, fy0, fx1, fy1), glyph = plan.footprint()
+
+    inside = np.zeros(glyph.shape, dtype=bool)
+    left, top, right, bottom = max(x1, fx0), max(y1, fy0), min(x2, fx1), min(y2, fy1)
+    if left < right and top < bottom:
+        inside[top - fy0:bottom - fy0, left - fx0:right - fx0] = True
+    verified_balloon = bool(kwargs.get("verified_balloon"))
+    bubble_mask = kwargs.get("bubble_mask")
+    if verified_balloon and isinstance(bubble_mask, dict) and bubble_mask.get("kind") == "bubble":
+        inside &= _interior((fx0, fy0, fx1, fy1), bubble_mask, False).astype(bool)
+    safe_surface = kwargs.get("safe_surface")
+    if safe_surface is not None:
+        (sx0, sy0, sx1, sy1), surface = safe_surface
+        clipped = np.zeros(glyph.shape, dtype=bool)
+        ax0, ay0, ax1, ay1 = max(sx0, fx0), max(sy0, fy0), min(sx1, fx1), min(sy1, fy1)
+        if ax0 < ax1 and ay0 < ay1:
+            clipped[ay0 - fy0:ay1 - fy0, ax0 - fx0:ax1 - fx0] = surface[ay0 - sy0:ay1 - sy0, ax0 - sx0:ax1 - sx0]
+        inside &= clipped
+    for bx1, by1, bx2, by2 in kwargs.get("reserved_boxes") or ():
+        a, b = max(0, bx1 - fx0), min(fx1 - fx0, bx2 - fx0)
+        c_y, d_y = max(0, by1 - fy0), min(fy1 - fy0, by2 - fy0)
+        if a < b and c_y < d_y:
+            inside[c_y:d_y, a:b] = False
+    if np.any(glyph & ~inside):
+        raise ValueError("minimum readable layout: raster glyph outside safe frame")
+
+    visible_box = (max(0, fx0), max(0, fy0), min(image.width, fx1), min(image.height, fy1))
+    vx0, vy0, vx1, vy1 = visible_box
+    before_ink = np.asarray(image.crop(visible_box)).copy() if vx0 < vx1 and vy0 < vy1 else None
+    plan.paint(image)
+
+    stats = kwargs.get("stats")
+    if isinstance(stats, dict):
+        stats.update(inner_stats)
+        stats["layout_plan"] = plan
+        stats["raster_footprint"] = ((fx0, fy0, fx1, fy1), glyph)
+        stats["ink_box"] = (fx0, fy0, fx1, fy1)
+        stats["draw_box"] = (fx0, fy0, fx1, fy1)
+        stats["fit_box"] = (x1, y1, x2, y2)
+        stats["frame"] = (x1, y1, x2, y2)
+        stats["angle_deg"] = round(norm_deg, 1)
+        if before_ink is not None:
+            after_ink = np.asarray(image.crop(visible_box))
+            visible = np.any(before_ink != after_ink, axis=2)
+            stats["visible_glyph"] = bool(np.any(visible & glyph[vy0 - fy0:vy1 - fy0, vx0 - fx0:vx1 - fx0]))
+        else:
+            stats["visible_glyph"] = False
+    return image
+
+
 def render_text_in_box(
     image: Image.Image,
     text: str,
@@ -410,6 +637,8 @@ def render_text_in_box(
     verified_balloon: bool = False,
     lock_frame: bool = False,
     safe_surface=None,
+    angle_deg: float = 0.0,
+    obb: list | tuple | None = None,
 ) -> Image.Image:
     x1, y1, x2, y2 = (int(box[0]), int(box[1]), int(box[2]), int(box[3]))
     if x2 < x1:
@@ -420,6 +649,50 @@ def render_text_in_box(
     raw_h = y2 - y1
     if raw_w <= 0 or raw_h <= 0 or not text or not str(text).strip():
         return image
+    norm_deg = _normalize_render_angle(angle_deg)
+    if norm_deg != 0.0:
+        return _render_rotated_text_in_box(
+            image,
+            text,
+            (x1, y1, x2, y2),
+            norm_deg,
+            obb,
+            dict(
+                font_path=font_path,
+                padding=padding,
+                fill=fill,
+                font_size=font_size,
+                is_bold=is_bold,
+                font_name=font_name,
+                stroke_width=stroke_width,
+                stroke_color=stroke_color,
+                bg_color=bg_color,
+                corner_radius=corner_radius,
+                shape=shape,
+                horizontal_align=horizontal_align,
+                vertical_align=vertical_align,
+                source_cap_px=source_cap_px,
+                enlarge=enlarge,
+                min_source_share=min_source_share,
+                container=container,
+                source_letter_box=source_letter_box,
+                stats=stats,
+                size_band_hi_cap=size_band_hi_cap,
+                bubble_mask=bubble_mask,
+                letters=letters,
+                letters_box=letters_box,
+                color_profile=color_profile,
+                adapt_contrast=adapt_contrast,
+                keep_compounds=keep_compounds,
+                compose_layout=compose_layout,
+                optical_size_hint=optical_size_hint,
+                reserved_boxes=reserved_boxes,
+                typography_role=typography_role,
+                verified_balloon=verified_balloon,
+                lock_frame=lock_frame,
+                safe_surface=safe_surface,
+            ),
+        )
     text = unicodedata.normalize("NFC", str(text).strip())
 
     pad = max(

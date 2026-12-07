@@ -610,6 +610,9 @@ def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, i
     if top and style.get("reserved_boxes"):
         padded_style = {**padded_style, "reserved_boxes":
                         tuple((a, b + top, c, d + top) for a, b, c, d in style["reserved_boxes"])}
+    if top and style.get("obb"):
+        padded_style = {**padded_style, "obb":
+                        [(int(p[0]), int(p[1]) + top) for p in style["obb"]]}
     canvas = render_text_in_box(canvas, text, (x1, box[1] + top, x2, box[3] + top), **padded_style)
     stats = style.get("stats")
     if isinstance(stats, dict):
@@ -1111,6 +1114,8 @@ def render_text_objects(
             optical_size_hint=ocr_size_default,
             verified_balloon=verified_balloon,
             reserved_boxes=protected_boxes,
+            angle_deg=float(obj.get("angle_deg") or 0.0),
+            obb=obj.get("obb"),
         )
         bounds = obj.get("letter_bounds")
         if _valid_region(bounds):
@@ -1158,9 +1163,9 @@ def render_text_objects(
         moved_by_user = user_position(original)
         if moved_by_user:
             style.update(bubble_mask=None, container=None, source_letter_box=None,
-                         letters=None, letters_box=None)
+                         letters=None, letters_box=None, obb=None)
         if oid in chambers and not moved_by_user:
-            style.update(bubble_mask=chambers[oid], letters=None, letters_box=None)
+            style.update(bubble_mask=chambers[oid], letters=None, letters_box=None, obb=None)
         mask = style["bubble_mask"]
         outline_box = _bubble_outline(mask, coords_raw)
         stale_outline = (isinstance(mask, dict) and mask.get("kind") == "bubble" and outline_box is None

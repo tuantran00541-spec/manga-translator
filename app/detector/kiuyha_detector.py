@@ -713,14 +713,41 @@ def _contact_pivoted_obb(
     return corners, float(norm_deg)
 
 
+def _attach_solo_obb(
+    box: BubbleBox,
+    inf: tuple[np.ndarray, float, bool, tuple[int, int, int, int], np.ndarray] | None,
+) -> BubbleBox:
+    """Attach a tilted OBB and angle_deg to a single slanted box when it is clearly elongated and saves >=20% area."""
+    if inf is None or not inf[2] or box.obb is not None:
+        return box
+    _, ang, _, lrect, pts = inf
+    cx = (lrect[0] + lrect[2]) * 0.5
+    cy = (lrect[1] + lrect[3]) * 0.5
+    obb_corners, obb_angle = _contact_pivoted_obb([pts], (cx, cy), ang)
+    if obb_corners is None:
+        return box
+    obb_w = math.hypot(obb_corners[1][0] - obb_corners[0][0], obb_corners[1][1] - obb_corners[0][1])
+    obb_h = math.hypot(obb_corners[3][0] - obb_corners[0][0], obb_corners[3][1] - obb_corners[0][1])
+    if max(obb_w, obb_h) < 2.2 * max(1.0, min(obb_w, obb_h)):
+        return box
+    ax1, ay1 = float(pts[:, 0].min()) - 6.0, float(pts[:, 1].min()) - 6.0
+    ax2, ay2 = float(pts[:, 0].max()) + 6.0, float(pts[:, 1].max()) + 6.0
+    aabb_area = max(1.0, (ax2 - ax1) * (ay2 - ay1))
+    if (obb_w * obb_h) > 0.80 * aabb_area:
+        return box
+    box.obb = obb_corners
+    box.angle_deg = obb_angle
+    return box
+
+
 def _jigsaw_16spike_join(
     boxes: list[BubbleBox],
     cores: list[tuple[int, int, int, int]] | None,
     image: np.ndarray,
 ) -> list[BubbleBox]:
     """Merge boxes using oriented 16-spike interlocking stars + first-contact-pivoted OBB."""
-    if len(boxes) <= 1:
-        return list(boxes)
+    if not boxes:
+        return []
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
     n = len(boxes)
     info: list[tuple[np.ndarray, float, bool, tuple[int, int, int, int], np.ndarray] | None] = []
@@ -732,6 +759,8 @@ def _jigsaw_16spike_join(
         lrect, pts = lp
         poly, ang, is_dir = _make_oriented_16spike(lrect, pts, gray)
         info.append((poly, ang, is_dir, lrect, pts))
+    if n == 1:
+        return [_attach_solo_obb(boxes[0], info[0])]
 
     parent = list(range(n))
     first_hits: dict[int, tuple[float, float]] = {}
@@ -808,13 +837,15 @@ def _jigsaw_16spike_join(
         clusters.setdefault(find(i), []).append(i)
 
     if len(clusters) == n:
-        return list(boxes)
+        return [_attach_solo_obb(boxes[i], info[i]) for i in range(n)]
 
     joined: list[BubbleBox] = []
     for root, idxs in clusters.items():
         if len(idxs) == 1:
-            # Solo survivor expands cleanly back to its exact original rectangle.
-            joined.append(boxes[idxs[0]])
+            # Solo survivor expands cleanly back to its exact original rectangle,
+            # while still keeping its tilted OBB/angle if the letters are slanted.
+            k = idxs[0]
+            joined.append(_attach_solo_obb(boxes[k], info[k]))
             continue
         cboxes = [boxes[k] for k in idxs]
         x1 = min(b.x1 for b in cboxes)
@@ -868,7 +899,7 @@ def _join_grown(
     cores: list[tuple[int, int, int, int]] | None = None,
     image: np.ndarray | None = None,
 ) -> list[BubbleBox]:
-    if image is not None and len(boxes) > 1:
+    if image is not None and boxes:
         return _jigsaw_16spike_join(boxes, cores=cores, image=image)
     groups = [[[b.x1, b.y1, b.x2, b.y2, b.confidence],
                _letter_geometry(b, cores[i] if cores is not None else None),
