@@ -311,7 +311,7 @@ def balloon_chambers(mask, *, _depth: int = 0):
     if peak < 12:
         return ()
     area = np.count_nonzero(interior)
-    for ratio in (0.35, 0.42, 0.48, 0.54, 0.60, 0.66, 0.72, 0.78, 0.22, 0.28):
+    for ratio in (0.35, 0.42, 0.48, 0.54, 0.60, 0.66, 0.72, 0.78, 0.22, 0.28, 0.16):
         level = peak * ratio
         count, labels, stats, centres = cv2.connectedComponentsWithStats(
             (distance > level).astype(np.uint8), connectivity=8)
@@ -319,15 +319,22 @@ def balloon_chambers(mask, *, _depth: int = 0):
             continue
         cores = []
         for label in range(1, count):
-            if stats[label, cv2.CC_STAT_AREA] < (0.012 if ratio < .35 else 0.022) * area:
+            min_area_share = 0.008 if ratio < .20 else (0.012 if ratio < .35 else 0.022)
+            if stats[label, cv2.CC_STAT_AREA] < min_area_share * area:
                 continue
             radius = float(distance[labels == label].max())
-            min_radius = max(12, .34 * peak, level + .10 * peak) if ratio < .35 else max(.53 * peak, level + .12 * peak)
+            if ratio < .20:
+                min_radius = max(12, .25 * peak, level + .08 * peak)
+            elif ratio < .35:
+                min_radius = max(12, .34 * peak, level + .10 * peak)
+            else:
+                min_radius = max(.53 * peak, level + .12 * peak)
             if radius >= min_radius:
                 cores.append((label, radius))
         if len(cores) < 2 or len(cores) > 4 or (ratio >= .35 and len(cores) != count - 1):
             continue
-        if any(math.dist(centres[a], centres[b]) < 0.73 * (ra + rb)
+        min_sep = 0.80 if ratio < .20 else 0.73
+        if any(math.dist(centres[a], centres[b]) < min_sep * (ra + rb)
                for i, (a, ra) in enumerate(cores) for b, rb in cores[i + 1:]):
             continue
         # Assign every part of the outline to its nearest interior core.
