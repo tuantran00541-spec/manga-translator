@@ -65,11 +65,8 @@ def _prob(img: np.ndarray, scale: float) -> np.ndarray:
     return cv2.resize(p, (w, h), interpolation=cv2.INTER_LINEAR) if scale != 1 else p
 
 
-def _merge_coarse_prob(sharp: np.ndarray, coarse: np.ndarray, *, min_coarse: float = 0.38) -> np.ndarray:
-    """Keep high-res stroke edges crisp while never dropping letters that only coarse scale sees."""
-    # 1. If sharp already has faint evidence (>= 0.08) and coarse confirms (>= THRESHOLD), keep coarse.
-    # 2. If sharp is completely blind (< 0.08), require stronger coarse confidence (>= min_coarse)
-    #    so blurry 2x-upsampled outer halos (0.30-0.37) do not bloat crisp stroke edges.
+def _merge_coarse_prob(sharp: np.ndarray, coarse: np.ndarray, *, min_coarse: float = 0.32) -> np.ndarray:
+    """Keep high-res stroke edges crisp while never dropping letters or faded SFX strokes seen by coarse scale."""
     fill = (sharp < THRESHOLD) & (
         (coarse >= min_coarse)
         | ((coarse >= THRESHOLD) & (sharp >= 0.08))
