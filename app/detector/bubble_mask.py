@@ -924,6 +924,33 @@ def clip_bubble_mask(mask: dict | None, box: tuple[int, int, int, int]) -> dict 
     return clipped_mask
 
 
+def bubble_mask_crop(mask: dict | None, box: tuple[int, int, int, int]) -> np.ndarray | None:
+    """Rasterize a verified bubble mask dict onto a uint8 (H, W) array aligned to `box`."""
+    if (
+        not isinstance(mask, dict)
+        or mask.get("kind") != "bubble"
+        or not _valid_mask_bbox(mask)
+        or not (isinstance(mask.get("rows"), list) or isinstance(mask.get("pixel_spans"), list))
+    ):
+        return None
+    try:
+        bx1, by1, bx2, by2 = (int(v) for v in box)
+    except (TypeError, ValueError):
+        return None
+    if bx2 <= bx1 or by2 <= by1:
+        return None
+    out = np.zeros((by2 - by1, bx2 - bx1), dtype=np.uint8)
+    for a, b, intervals in _mask_spans(mask, exact_rows=True):
+        top, bottom = max(a, by1), min(b, by2)
+        if bottom <= top:
+            continue
+        for p, q in intervals:
+            left, right = max(p, bx1), min(q, bx2)
+            if right > left:
+                out[top - by1:bottom - by1, left - bx1:right - bx1] = 255
+    return out if out.any() else None
+
+
 def _valid_mask_bbox(mask: dict) -> bool:
     bbox = mask.get("bbox")
     if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:

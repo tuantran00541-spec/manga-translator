@@ -473,6 +473,47 @@ def test_opponent_letter_mask_recovers_white_text_on_cyan_hologram(monkeypatch):
     assert int(np.count_nonzero(opp_mask)) >= 500
 
 
+def test_bubble_mask_crop_rasterizes_dict_and_recovers_shout_bubble_leftover(monkeypatch):
+    from app.detector.boxes import BubbleBox
+    from app.detector.bubble_mask import MASK_ROWS, bubble_mask_crop
+
+    bmask = {
+        "kind": "bubble",
+        "bbox": [10, 20, 110, 120],
+        "rows": [[[10, 90]] for _ in range(MASK_ROWS)],
+    }
+    crop = bubble_mask_crop(bmask, (10, 20, 110, 120))
+    assert crop is not None
+    assert crop.shape == (100, 100)
+    assert crop.dtype == np.uint8
+    assert int(crop[50, 50]) == 255
+    assert int(crop[50, 2]) == 0
+
+    # Non-overlapping or invalid mask returns None cleanly
+    assert bubble_mask_crop(bmask, (200, 200, 250, 250)) is None
+    assert bubble_mask_crop({"kind": "none", "bbox": [0, 0, 10, 10], "rows": []}, (0, 0, 10, 10)) is None
+
+    # End-to-end check on KiuyhaTextDetector.leftover_boxes with verified shout bubble:
+    # target_mask only covers bottom half, while leftover ink sits in top half of bubble interior.
+    det = kd.KiuyhaTextDetector.__new__(kd.KiuyhaTextDetector)
+    det.source_model = "test"
+    target_mask = np.zeros((100, 100), dtype=np.uint8)
+    target_mask[70:90, 30:70] = 255
+    target = BubbleBox(10, 20, 110, 120, 0.9, target_mask, bubble_mask=bmask, mask_source="text_segmenter")
+
+    leftover = np.zeros((100, 100), dtype=bool)
+    leftover[15:30, 30:70] = True  # upper line missed in pass-1, well inside eroded bubble interior
+
+    monkeypatch.setattr(kd, "still_reads", lambda clean, rect: True)
+    monkeypatch.setattr(kd, "letter_mask", lambda clean, rect: ((10, 20, 110, 120), leftover))
+
+    clean = np.full((150, 150, 3), 255, dtype=np.uint8)
+    recovered = det.leftover_boxes(clean, [target])
+    assert len(recovered) == 1
+    assert recovered[0].y1 == 35 and recovered[0].y2 == 50
+
+
+
 
 
 
