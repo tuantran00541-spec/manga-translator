@@ -4,36 +4,46 @@
 
 1. [Kiuyha/Manga-Bubble-YOLO](https://huggingface.co/Kiuyha/Manga-Bubble-YOLO)
    (YOLO26n, 2.4 M parameters, trained at 1280 on manga incl. English and
-   Vietnamese fan translations) finds text boxes in three passes: the slice
-   as its top and bottom halves side by side, near-native bands for small
-   text, and windows shrunk to page scale (400 px wide, packed as columns in
-   one input), where the model scores big stylised captions 0.8–0.9 that the
-   other passes miss. A page-scale box needs a score of 0.45, which drawn
-   sound effects stay under. Boxes are padded 16 px and merged across passes.
+   Vietnamese fan translations) finds text boxes in packed passes: evenly spaced
+   near-native tiles (skipping blank tiles and redundant single-window
+   `page_boxes` passes when aux tiles cover the slice), page-scale columns for
+   big stylised captions, plus targeted recall probes for dark-background
+   inverted text, UI braille / opponent-color hologram cards, and ±45°/90°
+   rotated lettering. Boxes are padded and merged across passes.
 2. Each padded box goes through the mask head of
-   [comic-text-detector](https://github.com/dmMaze/comic-text-detector) at
-   full and half size (the half pass catches very large lettering). The
-   letters it reads are grown by a thin outline (12 % of the letter height,
-   so a white stroke round the letters goes too) and then, pixel by pixel,
-   into smooth pixels unlike the colours round the box: glow and shadow.
+   [comic-text-detector](https://github.com/dmMaze/comic-text-detector) with
+   adaptive scale gating (skipping redundant 0.5× on tiny `< 96 px` strips and
+   1.0× on huge `>= 480 px` crops), `INTER_CUBIC` upscaling, `BORDER_REPLICATE`
+   padding, and coarse-probability merging (`min_coarse=0.32`) to preserve faded
+   SFX strokes. The letters it reads are grown by a thin outline (12 % of the
+   letter height, so a white stroke round the letters goes too) and then, pixel
+   by pixel, into smooth pixels unlike the colours round the box: glow and
+   shadow.
    The letter height is the median line height of the model's surest pixels,
    so glowing captions whose letters weld into one blob still get a reach as
    tall as their letters. A blur fading from the letters into a flat
    background is followed until it stops fading, and a mark the model reads
-   faintly on the text's own line (a thin blurred "!") joins the letters.
+   faintly (horizontal or vertical) joins the letters.
    Letters on a small dark plate closed inside the box, such as a scanlator
    badge, are erased with the plate; paper-light plates (bubbles, caption
    boxes) are never taken.
    Growth that runs off the box or keeps going is art touching the letters
-   and is dropped. A run of dots such as "..." stays with the text it follows,
-   and a box holding two separate captions becomes two texts.
+   and is dropped. Connected double/triple bubbles and stepped rectangular boxes
+   are recursively split via `find_waist` (verified across 19 bubble shapes),
+   and collinear slanted text blocks are joined by a 16-spike PCA-oriented star
+   with wall-stop to attach a tilted OBB (`angle_deg`) for rotated rendering.
 3. After inpainting, the same model looks inside every erased block; a block
-   where it still reads letters gets one more pass with a fresh mask.
+   where it still reads letters gets one more pass with a fresh mask. For
+   verified speech/shout bubbles, pass-2 recovery also checks inside the eroded
+   bubble interior via `bubble_mask_crop` to catch missed upper/edge lines.
    Kiuyha does not run again.
 
-LaMa fills each crop in one pass at a 512 px long side: on labelled art the
-fill error is the same as at full size and the model runs 2–3× faster. A hole
-ringed by one colour, of any shade, is filled flat instead of by LaMa.
+LaMa fills each crop in one dynamic pass up to a **640 px** long side (`fill.lama_side = 640`)
+with 5-smooth FFT dimension bucketing, texture-aware dilation (`1–2 px` on textured
+artwork, `1–4 px` on smooth fills), and a narrowed `24 px` tile seam band. A hole
+ringed by one colour, of any shade (white or non-white), is filled flat instead of
+by LaMa. On Windows with `onnxruntime-directml`, Kiuyha, CTD, and LaMa automatically
+run on DirectML GPU/iGPU with identical FP32 output.
 
 One image always gives one mask: the background colours are clustered with
 k-means++, whose random draws are seeded, so a page cleaned twice gives the same

@@ -25,24 +25,24 @@ A page cleaned twice gives the same pixels, on any CPU: the sampled slices of a 
 
 ### It is fast where it matters
 
-- A 2.4 M-parameter detector finds the text of a slice in a few packed passes (halves side by side, near-native bands, page-scale columns for big captions), on the OpenVINO runtime when available.
-- The letter-mask model runs about 40× faster than the released one with identical masks.
-- LaMa fills each region in one downscaled pass (512 px long side), and only where a fill is needed: a hole ringed by one colour, of any shade, is filled flat with no model run.
+- A 2.4 M-parameter detector finds the text of a slice in packed passes (skipping blank tiles and redundant single-window passes), running on DirectML GPU (Windows) or OpenVINO/CPU when available.
+- The letter-mask model runs about 40× faster than the released one with identical masks, using adaptive scale gating (`INTER_CUBIC` upscale + `BORDER_REPLICATE`) and coarse-probability preservation for faded SFX strokes.
+- LaMa fills each region in one dynamic pass (up to **640 px** long side with 5-smooth FFT dimension bucketing and texture-aware dilation), and only where a fill is needed: a hole ringed by one colour, of any shade, is filled flat with no model run.
 
 ### The whole chapter runs on a laptop
 
-Everything on the cleanup path is a small ONNX model on the CPU. Nothing needs a GPU or a cloud account; OCR and AI translation are optional layers around that.
+Everything on the cleanup path is a small ONNX model that runs on any laptop CPU out of the box — and automatically accelerates **1.7–3.2×** with pixel-identical FP32 output when `onnxruntime-directml` is installed on a DirectX 12 Windows GPU/iGPU. Nothing requires a cloud account; OCR and AI translation are optional layers around that.
 
 ## Two ways to work
 
 **By hand.** Import a chapter and clean it, then correct, OCR, translate and letter it in the browser workbench. Every step can be redone.
 
-**A.I mode.** Paste a single chapter URL or scan a series table of contents to run a sequential multi-chapter queue (up to 500 chapters, with skip-on-error) using your own AI key or Manga Cloud, choosing any supported vision model from a searchable per-provider picker and target language (Vietnamese, English, Indonesian, Spanish, Portuguese, French or German). Four checkpoints run the chapter, and the lettered result opens in the same editor:
+**A.I mode.** Paste a single chapter URL or scan a series table of contents to run a sequential multi-chapter queue (up to 500 chapters, with skip-on-error) using your own AI key or Manga Cloud, choosing any supported vision model from a searchable per-provider picker and target language (**Vietnamese, English, Korean, Japanese, Chinese, Indonesian, Spanish, Portuguese, French, or German**, with JA/ZH registers and CJK font fallback). **Crash-safe disk checkpoints** persist progress across restarts for 1-click resume. Four main phases run the chapter, and the lettered result opens in the same editor:
 
 1. **Scan** the raw slices: skip credit and textless slices, keep series logos untouched.
-2. **Clean** the text (Kiuyha + LaMa). Meanwhile the chapter's names and terms are read into a glossary.
+2. **Clean** the text (Kiuyha + CTD + LaMa, with seam handling across webtoon cuts and shout-bubble leftover ink recovery).
 3. **Review** each raw and clean slice pair: erase missed text, repaint leftovers, restore art erased by mistake.
-4. **Translate** each slice from its raw image with the glossary, naming each text's role and container; the font follows them, so one kind of text always looks the same.
+4. **Translate** via **Contact Sheet 2-stage** (Stage 1 Image-First Vision read cache with automatic 502 split-retry → Stage 2 full-script translation with a multilingual `cast_bible` and chapter consistency pass), naming each text's role and container so fonts and pronouns stay consistent across the entire chapter.
 
 The selected vision model checks candidate regions before cleaning. Inconclusive regions stay available for review. Optional translation polish uses the selected model for direct providers. Manga Cloud uses its configured text judge when available.
 
@@ -77,20 +77,22 @@ Across five chapters of five series, A.I mode cost about **$0.07** of model call
 
 The Kiuyha ONNX text detector (`models/kiuyha-tuned-1023.onnx` by default; optional `kiuyha-tuned-transient-1024.onnx` selectable via `MANGA_KIUYHA_MODEL` and validated against the `[1, 3, 1280, 1280]` → `[1, 5, anchors]` contract) finds the text blocks of a slice. Each block gets an erase mask:
 
-- letters read by the mask head of comic-text-detector (`models/ctd_seg.onnx`), at full and half size
+- letters read by the mask head of comic-text-detector (`models/ctd_seg.onnx`), with adaptive scale gating, `INTER_CUBIC` upscaling, `BORDER_REPLICATE` padding, and coarse-probability preservation for faded SFX strokes
+- proactive recall probes for hard regions: dark-background inversion, UI braille canvas and opponent-color masking for white text on cyan/hologram cards, and ±45°/90° rotated-letter masks
 - a thin outline round every letter, even one the same colour as the background
 - glow and shadow: smooth pixels unlike the colours round the block, grown out from the letters
 - art touching the letters stays: growth that runs off the block is dropped
-- a box holding two separate captions becomes two texts
+- recursive waist splitting (`find_waist`) separates connected double/triple speech bubbles and stepped rectangular boxes (verified across 19 bubble shapes)
+- 16-spike PCA-oriented star joining merges collinear slanted segments and computes tilted OBBs (`angle_deg`) for rotated lettering
 - text across a slice seam is detected once on a strip over the cut and joins the block it belongs to
 
 Detection records keep their source model and review state. [detection.md](detection.md) explains how and why.
 
 ### Artwork-safe cleanup
 
-- LaMa inpainting with a zeroed hole, and nearby text not erased yet hidden from its context
-- leftover passes only where the letter model still reads text after cleanup
-- flat fill instead of LaMa where a hole is ringed by one colour
+- Dynamic LaMa inpainting up to **640 px** long side (5-smooth FFT dimension bucketing, texture-aware dilation, 24 px seam feathering), with a zeroed hole and nearby unerased text hidden from its context
+- leftover passes only where the letter model still reads text after cleanup, including eroded bubble-interior recovery (`bubble_mask_crop`) for shout bubbles
+- flat/gradient fill instead of LaMa where a hole is ringed by one colour (including non-white flat backgrounds)
 - dynamic and fixed LaMa backends, with tiling for the fixed 512 model
 - manual repaint, mask reset, and preserve/skip regions
 - a restore brush that puts the original page back where the cleanup went too far; the page keeps it through later repaints
@@ -118,7 +120,7 @@ The browser workbench edits translated text, font, size, weight, stroke, backgro
 - **Proofreading panel** (Ctrl+F, Ctrl+H): every source line and translation of the chapter in reading order, editable in place, with find, replace-all and an untranslated-only filter.
 - **Style presets**: save a text object's look as "Dialogue", "Narration" or "SFX", apply it with keys 1-9 or to many checked rows at once. Presets are kept in `data/style_presets.json`.
 
-The renderer bundles **43 comic fonts** across dialogue, emphasis, thought, narration, skill, SFX, horror and romance. A.I mode letters each text in the font for its role and container (speech, narration, shouts, screens, SFX); every font choice is validated against the installed catalog rather than accepted as a file path. Wrapped lines are balanced so a line never leaves one word alone. See [comic-fonts.md](comic-fonts.md).
+The renderer bundles **43 comic fonts** across dialogue, emphasis, thought, narration, skill, SFX, horror and romance (plus CJK font fallback for KO/JA/ZH targets). A.I mode letters each text in the font for its role and container (speech, narration, shouts, screens, SFX); every font choice is validated against the installed catalog rather than accepted as a file path. Tilted detections with a valid OBB (`2° < |angle_deg| <= 75°`) render upright into a rotated virtual frame and composite back along the source reading angle. Wrapped lines are balanced so a line never leaves one word alone. See [comic-fonts.md](comic-fonts.md).
 
 ### AI providers, API Rescue Proxy & Chaos Agent
 
@@ -132,13 +134,13 @@ Built in: Google Gemini, DeepSeek, OpenAI and OpenRouter. The settings layer als
 
 Rendered pages and chapter exports are tied to the canonical editorial state. If the editor changes relevant content while a render or export runs, the stale artifact is rejected instead of becoming the published result. Long webtoon slices are stitched back into their source pages on export.
 
-## CPU-first design
+## CPU-first design & optional GPU acceleration
 
-The supported baseline is CPU execution, tuned for bounded desktop-class workloads instead of a GPU:
+The supported baseline is CPU execution, tuned automatically via hardware profiling (`detect_hardware_profile`) for bounded desktop-class and low-RAM workloads:
 
-- two page workers by default, small enough that heavy inference kernels do not fight for the same memory bandwidth
-- conservative ONNX Runtime threading
-- OpenVINO for the text detector on x86-64 Windows and Linux; standard ONNX Runtime elsewhere and for the letter mask and LaMa, whose input sizes vary
+- automatic worker count, intra-op thread count, and memory arena tuning based on host CPU cores and RAM (protecting low-RAM hosts from OOM)
+- **DirectML GPU/iGPU auto-acceleration** on Windows when `onnxruntime-directml` is installed (1.7–3.2× faster across Kiuyha, CTD, and LaMa on NVIDIA, AMD, and Intel Iris Xe/Arc with pixel-identical FP32 output, dynamic-shape safe, and automatic fallback to CPU)
+- OpenVINO support for the text detector when available on x86-64 Windows and Linux
 - decoded-page caching for repeated OCR work
 - bounded downloads with transient retries
 - short manifest lock windows

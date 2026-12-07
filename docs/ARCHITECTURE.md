@@ -27,12 +27,13 @@ flowchart TB
         SEC["security.py — SSRF / path traversal / size limits"]
     end
 
-    subgraph AI["AI modules (CPU / ONNX Runtime)"]
-        DET["detector/kiuyha_detector.py — KiuyhaTextDetector"]
+    subgraph AI["AI modules (ONNX Runtime: CPU / DirectML GPU / OpenVINO)"]
+        DET["detector/kiuyha_detector.py — KiuyhaTextDetector<br/>(16-spike OBB · waist split · multi-pass recall)"]
+        CTD["detector/ctd_mask.py + bubble_mask.py<br/>(adaptive CTD · bubble_mask_crop)"]
         MC["model_contracts.py — LaMa & Kiuyha I/O contracts"]
-        BOX["detector/boxes.py — BubbleBox, NMS"]
+        BOX["detector/boxes.py — BubbleBox (angle_deg, obb), NMS"]
         MB["detector/mask_builder.py"]
-        LAMA["inpaint/lama_inpainter.py — Inpainter"]
+        LAMA["inpaint/lama_inpainter.py — Inpainter (640px FFT + smart_fill)"]
     end
 
     subgraph DL["Downloader"]
@@ -180,11 +181,12 @@ sequenceDiagram
 ```mermaid
 flowchart TD
     A["Ảnh page (BGR)"] --> B["KiuyhaTextDetector.detect()"]
-    B --> C["1 lần forward kiuyha-tuned-1023.onnx<br/>(2 nửa lát đặt cạnh nhau trong khung 1280)"]
-    C --> D["Mỗi box → mask chữ từ comic-text-detector (2 cỡ),<br/>nới viền mỏng + lan vào quầng sáng khác màu nền"]
-    D --> E["page_processing: bỏ box trong vùng giữ nguyên,<br/>apply_final_nms (IoU 0.35)"]
-    E --> F["Inpaint"]
-    F --> G["leftover_boxes: CTD đọc lại từng box đã xóa,<br/>còn chữ → xóa thêm một lượt bằng mask mới"]
+    B --> C["Đa pass kiuyha-tuned-1023.onnx (DirectML/CPU)<br/>(bỏ ô trống, tối ưu single-window, đảo nền tối, UI braille)"]
+    C --> D["CTD mask (ctd_seg.onnx, adaptive scale, INTER_CUBIC,<br/>BORDER_REPLICATE, coarse prob >= 0.32) + fallback ±45°/90°"]
+    D --> E["Tách đệ quy bong bóng đôi/ba (find_waist, 19 shape)<br/>+ gộp 16-spike star theo PCA gắn OBB & angle_deg"]
+    E --> F["page_processing: bỏ box trong vùng giữ nguyên,<br/>lưu angle_deg/obb, apply_final_nms (IoU 0.35)"]
+    F --> G["Inpaint"]
+    G --> H["leftover_boxes: CTD đọc lại từng box đã xóa +<br/>bubble_mask_crop (shout bubble) → xóa nốt nét sót"]
 ```
 
 ## 7. Inpaint chi tiết
@@ -192,18 +194,14 @@ flowchart TD
 ```mermaid
 flowchart TD
     A["Inpainter.inpaint(image, boxes)"] --> B["clustering.cluster_boxes: gom box gần nhau<br/>(padding 35px, giới hạn cluster ≤600px)"]
-    B --> C["clustering.compute_crop_region: padding 35, vuông hóa crop"]
-    C --> D["mask_builder.build_mask: mask học được từng box,<br/>rect fallback nếu thiếu, adaptive_dilate (kernel 7–9)"]
+    B --> C["clustering.compute_crop_region: padding 35, ẩn lỗ hàng xóm"]
+    C --> D["mask_builder.build_mask: mask học được từng box,<br/>dilate thích nghi (1–2px nền texture, 1–4px nền mịn)"]
     D --> E["_smart_paint_region"]
-    E --> F{"Crop đơn sắc?"}
-    F -->|"trắng >70%"| G["fill màu median của vùng trắng"]
-    F -->|"đen >70%"| H["fill màu median của vùng đen"]
-    F -->|"std < 12"| I["fill màu median tổng"]
-    F -->|"phức tạp"| J["_lama_fill → ONNX LaMa 512×512<br/>(tiled + feather cho vùng tô tay lớn)"]
-    G --> K["Ảnh sạch (clean)"]
-    H --> K
-    I --> K
-    J --> K
+    E --> F{"Nền đơn sắc / gradient?"}
+    F -->|"phẳng / gradient sạch"| G["smart_fill (màu phẳng kể cả nền khác trắng / mặt bậc 2)"]
+    F -->|"phức tạp"| H["_lama_fill → Dynamic LaMa ≤640px (5-smooth FFT,<br/>DirectML GPU / CPU, seam band 24px, khôi phục độ nét)"]
+    G --> I["Ảnh sạch (clean)"]
+    H --> I
 ```
 
 ## 8. OCR
@@ -257,7 +255,7 @@ sequenceDiagram
         RT->>TR: _render_boxes_legacy — translations + drafts theo box index
     end
     TR->>TR: auto font-size (binary search 6–48px), màu tự động theo nền,
-    TR->>TR: stroke, bg, corner radius, wrap text, align
+    TR->>TR: stroke, bg, corner radius, wrap text, align, xoay BICUBIC theo OBB angle_deg (2°–75°)
     RT->>OUT: lưu tmp → kiểm tra state → os.replace → rendered = true
     RT->>RT: ghi lại drafts / translations vào manifest
     RT-->>UI: {output: "/api/image/{id}/{page}/rendered"}
@@ -315,13 +313,15 @@ flowchart TD
     E --> F["is_processing_state_current: sau khi xử lý xong<br/>so lại snapshot → discard nếu stale"]
 ```
 
-## 13. API Rescue Proxy, A.I Queue, Chaos Agent & i18n
+## 13. A.I Mode (Contact Sheet 2-stage & Checkpoints), API Rescue Proxy, Chaos Agent & i18n
 
+- **A.I Mode (`app/ai_mode/*`, `app/routers/ai_mode.py`)**: Hỗ trợ 3 chế độ (`contact_sheet`, `chapter`, `legacy`) và hàng đợi đa chap (`queue.py`, tới 500 chương, dùng `_START_LOCK`). Luồng `contact_sheet` chạy 2 tầng: **Stage 1** gom ảnh thành Contact Sheet (Image-First prefix + prompt cache telemetry + tự split-retry khi 502) để Vision đọc thoại & style, lưu cache; **Stage 2** dịch trọn kịch bản cả chap theo `cast_bible` đa ngôn ngữ (hỗ trợ cả KO/JA/ZH với register và CJK fallback) kèm `_run_chapter_consistency_pass`, sau đó qua `clean_review.py`, `seams.py`, `polish.py` và `job_rendering.py`. Toàn bộ tiến độ được lưu qua **crash-safe disk checkpoints** (`checkpoint.py`) để resume 1 cú click xuyên restart.
+- **ONNX Runtime & DirectML (`app/ort_utils.py`, `app/runtime_responsiveness.py`)**: Tự nhận diện CPU/RAM để chọn worker, số thread và memory arena; khi có `onnxruntime-directml` trên Windows sẽ tự bật `DmlExecutionProvider` (tắt `mem_pattern` cho dynamic shape và serialize GPU queue) và fallback êm về OpenVINO/CPU trên máy khác.
 - **API Rescue Proxy (`app/api_proxy.py`, `app/routers/api_proxy.py`, `proxy-monitor.js`)**: Mọi lời gọi AI nội bộ và endpoint local `/api/proxy/v1/chat/completions` đều đi qua `proxy_post()`. Khi gặp lỗi (rate limit 429/quota bỏ qua ngay, vượt số tool/ảnh, 413 nén ảnh, stream không hỗ trợ, context overflow, trường tùy chọn bị từ chối, 404/405 endpoint chat, JSON lỗi), proxy tự phục hồi và chỉ ghi nhớ quy tắc auto-wrap per `(api_base, model)` sau khi retry đạt HTTP 2xx (`MAX_LEARNED_ENTRIES = 256`). Non-local request dùng `_PublicOnlyAdapter` pin IP chống DNS rebinding; target tường minh (`X-Target-Base-URL` / `base_url`) bắt buộc `Authorization: Bearer` của caller và không bao giờ đọc keyring nội bộ; các route `/api/proxy/*` chặn cross-origin (`Origin`/`Referer`/`Sec-Fetch-Site`/JSON `Content-Type`) và redacting secret trước khi log.
-- **A.I Mode Queue (`app/ai_mode/queue.py`, `app/routers/ai_mode.py`)**: Quét mục lục series và chạy tuần tự tới 500 chương, dùng `_START_LOCK` chống start song song và thu hồi trạng thái `cancelled` an toàn khi task bị hủy.
 - **Chaos Agent (`app/agent/*`, `app/routers/agent.py`)**: Agent viết/kiểm thử code cục bộ trong sandbox (`read-only`, `workspace-write`, `full-access` qua OS hoặc Docker), lưu/khôi phục phiên nguyên tử kèm kiểm tra symlink và khóa resume theo phiên.
 - **Đa ngôn ngữ giao diện (`app/static/js/i18n.js`)**: Hỗ trợ chuyển `VI` ↔ `EN` trực tiếp cho toàn bộ chrome, Settings, AI Mode, Proxy Monitor và Chaos UI qua `MutationObserver` (tự ngắt khi ở `VI`) mà không làm biến đổi nội dung truyện/ô soát chữ.
 
 ## Ghi chú phát hiện khi rà soát
 
 - Luồng ảnh: `data/raw/{id}` (gốc + sliced) → `data/processed/{id}` (clean, manifest) → `data/output/{id}` (render cuối). Tất cả đều git-ignored.
+- Bộ kiểm thử tự động hiện tại gồm **1.672 test** phủ detector, inpainting, render (gồm chữ nghiêng OBB), balloon splitting (19 dạng), AI Mode checkpoints, ORT/DirectML và bảo mật.

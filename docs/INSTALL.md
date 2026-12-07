@@ -61,6 +61,17 @@ python -m pip install -r requirements.txt
 playwright install chromium
 ~~~
 
+### Optional: Windows GPU / iGPU acceleration (DirectML)
+
+The app runs on CPU out of the box, with no GPU required. On Windows 10/11 with any DirectX 12 GPU or integrated graphics (NVIDIA, AMD, or Intel Iris Xe / Arc), you can swap `onnxruntime` for `onnxruntime-directml` to accelerate Kiuyha (~1.7×), CTD (~2.0×), and 640 px LaMa (~1.7–3.2×) with identical FP32 output:
+
+~~~powershell
+python -m pip uninstall -y onnxruntime
+python -m pip install onnxruntime-directml
+~~~
+
+`app/ort_utils.py` detects `DmlExecutionProvider` automatically (disabling `mem_pattern` for dynamic shapes and serializing GPU calls safely). To force CPU execution without uninstalling, set `MANGA_ORT_PROVIDER=cpu` (see [CONFIGURATION.md](CONFIGURATION.md)).
+
 ## Models
 
 Place these files in `models/`:

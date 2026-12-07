@@ -43,15 +43,17 @@ Signed-in users see their balance and every top-up and chapter charge, and can s
 
 ## Runtime settings
 
-Detection, inpainting, OCR and rendering thresholds are fixed constants in `app/parameters.py`. Only operational settings read environment variables:
+Detection, inpainting, OCR and rendering thresholds are fixed constants in `app/parameters.py` and `app/knobs.py` (for example, dynamic LaMa runs up to `fill.lama_side = 640` with 5-smooth FFT dimension bucketing). Only operational settings read environment variables:
 
 | Area | Variables |
 | --- | --- |
 | Models & Processing | `MANGA_KIUYHA_MODEL` (default `kiuyha-tuned-1023.onnx`; also supports `kiuyha-tuned-transient-1024.onnx`), `MANGA_PIPELINE_DEFAULT_WORKERS`, `MANGA_PIPELINE_SLICE_WORKER_LIMIT`, `MANGA_USE_DYNAMIC_LAMA`, `MANGA_INPAINT`, `MANGA_INPAINT_PRELOAD`, `MANGA_FIXED_LAMA_*` |
-| ONNX Runtime | `MANGA_ORT_PROVIDER`, `MANGA_ORT_REQUIRE_PROVIDER`, `MANGA_ORT_INTRA_OP_THREADS`, `MANGA_ORT_OPENVINO_*`, `MANGA_ORT_CPU_MEM_ARENA`, `MANGA_ORT_MEM_PATTERN`, `MANGA_ORT_SERIALIZE_INFERENCE` |
+| ONNX Runtime & GPU | `MANGA_ORT_PROVIDER` (`auto` \| `dml` \| `directml` \| `openvino` \| `cpu`), `MANGA_ORT_DIRECTML_SCOPE` (`all` default \| `lama` \| `detectors` \| `off`), `MANGA_ORT_DIRECTML_DEVICE_ID` (GPU index on multi-GPU Windows machines), `MANGA_ORT_REQUIRE_PROVIDER`, `MANGA_ORT_INTRA_OP_THREADS`, `MANGA_ORT_OPENVINO_*`, `MANGA_ORT_CPU_MEM_ARENA`, `MANGA_ORT_MEM_PATTERN`, `MANGA_ORT_SERIALIZE_INFERENCE` |
 | OCR | `MANGA_PPOCRV6_TIER`, `MANGA_PPOCRV6_TEXTLINE_ORIENTATION`, `MANGA_OCR_TARGET_SELECTION`, `MANGA_OCR_IMAGE_CACHE_MB`, `MANGA_OCR_JOB_CONCURRENCY_LIMIT`, `MANGA_OCR_JOB_ACTIVE_LIMIT` |
 | AI Models & Timeouts | `GEMINI_VISUAL_QC_MODEL`, `GEMINI_VISUAL_QC_TIMEOUT_SECONDS`, `DEEPSEEK_VISUAL_QC_MODEL`, `MANGA_DEEPSEEK_TRANSLATION_MODEL`, `MANGA_MODEL_PRICES_JSON`, `MANGA_TRANSLATION_CONNECT_TIMEOUT_SECONDS`, `MANGA_TRANSLATION_READ_TIMEOUT_SECONDS` |
 | Chapter AI request budget | `MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON` maps `provider:model` to a verified maximum USD charge per request. The chapter job pauses paid translation when the bound is missing or exceeds the remaining budget. |
 | Chaos Agent | `MANGA_AGENT_MODE` (set `0`/`off` to disable), `MANGA_AGENT_SANDBOX`, `AGENT_STATE` |
 | Access & Server | `HOST`, `PORT`, `WORKERS`, `RELOAD`, `MANGA_ALLOWED_HOSTS` (extra host names, comma separated; loopback always works) |
 | Network & Downloads | `MANGA_DOWNLOAD_WORKERS`, `MANGA_DOWNLOAD_JS_NAVIGATION_TIMEOUT_MS`, `MANGA_REMOTE_CONNECT_TIMEOUT_SECONDS` |
+
+> **Auto hardware profile & DirectML:** `app/ort_utils.py` automatically detects CPU cores and RAM to pick worker count, intra-op threads, and memory arena settings safely (disabling arena/pattern on low-RAM hosts). When `onnxruntime-directml` is installed on Windows, `MANGA_ORT_PROVIDER=auto` enables `DmlExecutionProvider` automatically with `enable_mem_pattern=False` and serialized GPU execution, falling back cleanly to OpenVINO or CPU elsewhere.
