@@ -1,12 +1,12 @@
-# Sơ đồ luồng & Kiến trúc — Manga Translator
+# Architecture & Data Flow — Manga Translator
 
-> Các sơ đồ dùng [Mermaid](https://mermaid.js.org/) — xem trực tiếp trên GitHub hoặc dán vào editor có hỗ trợ Mermaid preview (VS Code + extension "Markdown Preview Mermaid Support", Typora, ...).
+> Diagrams use [Mermaid](https://mermaid.js.org/) — view directly on GitHub or in any Markdown editor with Mermaid preview support.
 
-## 1. Tổng quan kiến trúc
+## 1. Architecture Overview
 
 ```mermaid
 flowchart TB
-    subgraph Client["Trình duyệt (SPA vanilla JS)"]
+    subgraph Client["Browser (Vanilla JS SPA)"]
         UI["templates/index.html<br/>static/js/*: shell + stage modules + editor core/inspector/persistence"]
     end
 
@@ -15,10 +15,10 @@ flowchart TB
         RTR["Routers (15)<br/>chapters · automation · translation · ocr · editor<br/>render_commit · render · image · export · visual_qc<br/>ai_mode · account · agent · api_proxy · extension"]
     end
 
-    subgraph Core["Core business"]
-        DEP["dependencies.py — singleton"]
+    subgraph Core["Core Business Logic"]
+        DEP["dependencies.py — singletons"]
         PL["pipeline.py — ChapterPipeline (orchestrator)"]
-        PAGE["page_processing.py — detection/inpaint per page"]
+        PAGE["page_processing.py — per-page detection & inpainting"]
         EDIT["pipeline_editing.py — review/editor mutations"]
         OCR["ocr/multi_lang_ocr.py — MultiLangOCR"]
         PRX["api_proxy.py — error rescue & auto-wrap"]
@@ -27,7 +27,7 @@ flowchart TB
         SEC["security.py — SSRF / path traversal / size limits"]
     end
 
-    subgraph AI["AI modules (ONNX Runtime: CPU / DirectML GPU / OpenVINO)"]
+    subgraph AI["AI Modules (ONNX Runtime: CPU / DirectML GPU / OpenVINO)"]
         DET["detector/kiuyha_detector.py — KiuyhaTextDetector<br/>(16-spike OBB · waist split · multi-pass recall)"]
         CTD["detector/ctd_mask.py + bubble_mask.py<br/>(adaptive CTD · bubble_mask_crop)"]
         MC["model_contracts.py — LaMa & Kiuyha I/O contracts"]
@@ -47,11 +47,11 @@ flowchart TB
         TR["render/text_renderer.py"]
     end
 
-    subgraph Data["Dữ liệu trên đĩa"]
+    subgraph Data["On-Disk Data"]
         RAW["data/raw/{chapter}/sliced/"]
         PROC["data/processed/{chapter}/<br/>manifest.json · clean_*.png · manual_mask_*"]
         OUT["data/output/{chapter}/page_XXX.png"]
-        MOD["models/ — Kiuyha + LaMa ONNX"]
+        MOD["models/ — Kiuyha + CTD + LaMa ONNX"]
     end
 
     UI -->|HTTP /api/*| MW --> RTR
@@ -79,23 +79,23 @@ flowchart TB
     LAMA --> MOD
 ```
 
-## 2. Khởi động (startup)
+## 2. Startup Sequence
 
 ```mermaid
 flowchart TD
-    A["run.py"] --> B["config.ensure_directories() — tạo data/, models/, logs/"]
-    A --> C["config.check_models() — cảnh báo nếu thiếu 3 model ONNX"]
+    A["run.py"] --> B["config.ensure_directories() — create data/, models/, logs/"]
+    A --> C["config.check_models() — warn if any ONNX models are missing"]
     A --> D["uvicorn.run('app.main:app')"]
     D --> E["main.py: lifespan"]
-    E --> F["check_models() → log trạng thái"]
+    E --> F["check_models() → log status"]
     E --> G["mount /static → app/static/"]
     E --> H["include_router × 15: chapters · automation · translation · ocr · editor · render_commit · render · image · export · visual_qc · ai_mode · account · agent · api_proxy · extension"]
-    E --> I["thêm RequestSizeLimitMiddleware"]
+    E --> I["attach RequestSizeLimitMiddleware"]
     E --> J["GET /health → {status, models_missing}"]
     E --> K["GET / → app/templates/index.html"]
 ```
 
-## 3. Tạo chapter từ URL (Import / Crawl)
+## 3. Chapter Import from URL (Crawl)
 
 ```mermaid
 sequenceDiagram
@@ -110,37 +110,37 @@ sequenceDiagram
     participant MAN as manifest_utils (locks)
 
     UI->>RT: {url, workers}
-    RT->>SEC: chặn SSRF: scheme http(s), private/loopback/link-local IP
+    RT->>SEC: SSRF guard: http(s) only, block private/loopback/link-local IPs
     RT->>PL: download_chapter(url, chapter_id = os.urandom(4).hex())
-    PL->>REG: tải ảnh → data/raw/{id}/
-    alt static parse được ảnh
-        REG->>ST: đọc <img> (data-src/src) → tải từng ảnh
-    else static thất bại / rỗng
-        REG->>JS: Playwright: mở trang, cuộn, lọc ảnh ≥ 400px → tải
+    PL->>REG: download images → data/raw/{id}/
+    alt static HTML contains images
+        REG->>ST: parse <img> (data-src/src) → download images
+    else static fails or empty
+        REG->>JS: Playwright: open page, scroll, filter images ≥ 400px → download
     end
-    PL->>SL: slice_image từng ảnh → data/raw/{id}/sliced/ (chia webtoon dài)
-    PL->>MAN: get_manifest_lock → save_manifest_raw(manifest khởi tạo)
-    RT-->>UI: manifest (urlify_manifest: đường ảnh → /api/image/...)
+    PL->>SL: slice_image per image → data/raw/{id}/sliced/ (cut long webtoons)
+    PL->>MAN: get_manifest_lock → save_manifest_raw (initial manifest)
+    RT-->>UI: manifest (urlify_manifest: file paths → /api/image/...)
     UI->>UI: renderPreview()
 ```
 
-## 4. Tạo chapter từ upload (ảnh / ZIP / CBZ)
+## 4. Chapter Import from Upload (Images / ZIP / CBZ)
 
 ```mermaid
 flowchart TD
-    A["POST /api/chapter/upload — multipart"] --> B["RequestSizeLimitMiddleware: tổng ≤ 500MB"]
-    B --> C["≤ 300 file, mỗi file ≤ 100MB"]
-    C --> D{"File có phải ZIP/CBZ?"}
-    D -->|"có"| E["Giải nén, tự nhiên-sort tên, bỏ __MACOSX/, file ẩn"]
-    D -->|"không"| F["Giữ nguyên"]
-    E --> G["validate_upload_image: PIL verify + format PNG/JPEG/WEBP/BMP"]
+    A["POST /api/chapter/upload — multipart"] --> B["RequestSizeLimitMiddleware: total ≤ 500MB"]
+    B --> C["≤ 300 files, each ≤ 100MB"]
+    C --> D{"Is file ZIP/CBZ?"}
+    D -->|"yes"| E["Extract, natural-sort names, skip __MACOSX/ and hidden files"]
+    D -->|"no"| F["Keep as-is"]
+    E --> G["validate_upload_image: PIL verify + PNG/JPEG/WEBP/BMP"]
     F --> G
-    G --> H["Ghi ảnh ra data/raw/{id}/000.ext ... (rename theo thứ tự)"]
-    H --> I["_build_chapter_from_raw_paths: slice + tạo manifest"]
-    I --> J["urlify_manifest → trả về cho UI"]
+    G --> H["Write ordered files to data/raw/{id}/000.ext ..."]
+    H --> I["_build_chapter_from_raw_paths: slice + initialize manifest"]
+    I --> J["urlify_manifest → return to UI"]
 ```
 
-## 5. Xử lý trang — process_pages (luồng chính)
+## 5. Page Processing — `process_pages` (Main Pipeline)
 
 ```mermaid
 sequenceDiagram
@@ -148,59 +148,59 @@ sequenceDiagram
     participant RT as POST /api/process_pages
     participant PL as pipeline.process_pages()
     participant LK as manifest_utils (lock + snapshot)
-    participant PP as _process_page() (worker thread ×2–8)
+    participant PP as _process_page() (worker threads ×2–8)
     participant DET as KiuyhaTextDetector
     participant LAMA as Inpainter (LaMa)
     participant MAN as save_manifest_raw
 
     UI->>RT: {chapter_id, page_indices, workers}
-    RT->>RT: validate_chapter_id + kiểm tra index hợp lệ
+    RT->>RT: validate_chapter_id + check page indices
     RT->>PL: process_pages()
     PL->>LK: get_manifest_lock → load manifest
-    PL->>LK: capture_processing_state() — snapshot từng page (original, excluded, boxes, manual_mask)
+    PL->>LK: capture_processing_state() — snapshot per page (original, excluded, boxes, manual_mask)
     PL->>PP: ThreadPoolExecutor(max 2–8)
-    PP->>PP: read_image (chống ảnh quá lớn)
+    PP->>PP: read_image (bounded pixel limit)
     PP->>DET: detect(image) → list[BubbleBox]
-    PP->>PP: lọc bỏ box nằm trong excluded_regions
+    PP->>PP: drop boxes inside excluded_regions
     PP->>LAMA: inpaint(image, boxes)
-    PP->>LAMA: nếu có manual_mask → inpaint_mask() bổ sung
-    PP-->>PL: {tmp_clean, boxes (kèm mask base64), manual_mask}
-    PL->>LK: is_processing_state_current() — chống ghi đè stale
-    alt state không đổi
-        PL->>MAN: os.replace(tmp → clean_{name}.png), merge boxes mới + manual boxes
+    PP->>LAMA: if manual_mask exists → run inpaint_mask()
+    PP-->>PL: {tmp_clean, boxes (with base64 masks), manual_mask}
+    PL->>LK: is_processing_state_current() — stale-write guard
+    alt state unchanged
+        PL->>MAN: os.replace(tmp → clean_{name}.png), merge new + manual boxes
         PL->>MAN: invalidate_page_render (rendered = false) → save manifest
-        PL->>PL: _sync_output_dir → copy ảnh sạch ra data/output
-    else state đã đổi trong lúc xử lý
-        PL-->>PL: hủy output cũ (discard), giữ nguyên manifest
+        PL->>PL: _sync_output_dir → copy clean image to data/output
+    else state changed mid-run
+        PL-->>PL: discard stale output, preserve current manifest
     end
-    RT-->>UI: manifest mới → renderReview()
+    RT-->>UI: updated manifest → renderReview()
 ```
 
-## 6. Detection chi tiết
+## 6. Detection Details
 
 ```mermaid
 flowchart TD
-    A["Ảnh page (BGR)"] --> B["KiuyhaTextDetector.detect()"]
-    B --> C["Đa pass kiuyha-tuned-1023.onnx (DirectML/CPU)<br/>(bỏ ô trống, tối ưu single-window, đảo nền tối, UI braille)"]
-    C --> D["CTD mask (ctd_seg.onnx, adaptive scale, INTER_CUBIC,<br/>BORDER_REPLICATE, coarse prob >= 0.32) + fallback ±45°/90°"]
-    D --> E["Tách đệ quy bong bóng đôi/ba (find_waist, 19 shape)<br/>+ gộp 16-spike star theo PCA gắn OBB & angle_deg"]
-    E --> F["page_processing: bỏ box trong vùng giữ nguyên,<br/>lưu angle_deg/obb, apply_final_nms (IoU 0.35)"]
+    A["Page image (BGR)"] --> B["KiuyhaTextDetector.detect()"]
+    B --> C["Multi-pass kiuyha-tuned-1023.onnx (DirectML/CPU)<br/>(skip blank tiles, single-window shortcut, dark-bg invert, UI braille)"]
+    C --> D["CTD mask (ctd_seg.onnx, adaptive scale, INTER_CUBIC,<br/>BORDER_REPLICATE, coarse prob ≥ 0.32) + ±45°/90° fallback"]
+    D --> E["Recursive multi-bubble split (find_waist, 19 shapes)<br/>+ 16-spike PCA star join attaching tilted OBB & angle_deg"]
+    E --> F["page_processing: filter excluded regions,<br/>persist angle_deg/obb, apply_final_nms (IoU 0.35)"]
     F --> G["Inpaint"]
-    G --> H["leftover_boxes: CTD đọc lại từng box đã xóa +<br/>bubble_mask_crop (shout bubble) → xóa nốt nét sót"]
+    G --> H["leftover_boxes: CTD re-checks erased blocks +<br/>bubble_mask_crop (shout bubbles) → second pass for missed ink"]
 ```
 
-## 7. Inpaint chi tiết
+## 7. Inpainting Details
 
 ```mermaid
 flowchart TD
-    A["Inpainter.inpaint(image, boxes)"] --> B["clustering.cluster_boxes: gom box gần nhau<br/>(padding 35px, giới hạn cluster ≤600px)"]
-    B --> C["clustering.compute_crop_region: padding 35, ẩn lỗ hàng xóm"]
-    C --> D["mask_builder.build_mask: mask học được từng box,<br/>dilate thích nghi (1–2px nền texture, 1–4px nền mịn)"]
+    A["Inpainter.inpaint(image, boxes)"] --> B["clustering.cluster_boxes: group nearby boxes<br/>(35px padding, ≤600px cluster cap)"]
+    B --> C["clustering.compute_crop_region: 35px padding, hide neighbor holes"]
+    C --> D["mask_builder.build_mask: learned letter masks,<br/>texture-aware dilation (1–2px textured, 1–4px smooth)"]
     D --> E["_smart_paint_region"]
-    E --> F{"Nền đơn sắc / gradient?"}
-    F -->|"phẳng / gradient sạch"| G["smart_fill (màu phẳng kể cả nền khác trắng / mặt bậc 2)"]
-    F -->|"phức tạp"| H["_lama_fill → Dynamic LaMa ≤640px (5-smooth FFT,<br/>DirectML GPU / CPU, seam band 24px, khôi phục độ nét)"]
-    G --> I["Ảnh sạch (clean)"]
+    E --> F{"Flat or smooth gradient?"}
+    F -->|"flat / clean gradient"| G["smart_fill (flat color incl. non-white / quadratic surface)"]
+    F -->|"complex artwork"| H["_lama_fill → Dynamic LaMa ≤640px (5-smooth FFT,<br/>DirectML GPU / CPU, 24px seam band, sharpness restore)"]
+    G --> I["Clean image"]
     H --> I
 ```
 
@@ -208,9 +208,9 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A["POST /api/ocr_box hoặc chapter OCR job"] --> B["OCRService: snapshot source/file/box geometry<br/>+ kiểm machine cache"]
-    B -->|"cache hợp lệ"| C["trả ocr_text + confidence/model/orientation/<br/>region_count/quality metadata"]
-    B -->|"cache miss"| D["_ocr_crop_bounds: page context quanh segmentation mask<br/>fallback bbox + padding"]
+    A["POST /api/ocr_box or chapter OCR job"] --> B["OCRService: snapshot source/file/box geometry<br/>+ check machine cache"]
+    B -->|"cache hit"| C["return ocr_text + confidence/model/orientation/<br/>region_count/quality metadata"]
+    B -->|"cache miss"| D["_ocr_crop_bounds: page context around segmentation mask<br/>fallback bbox + padding"]
     D --> E["MultiLangOCR.read_detailed(image, lang)"]
     E --> F{"lang?"}
     F -->|"ja"| G["MangaOCR primary<br/>lazy load + lock"]
@@ -218,23 +218,23 @@ flowchart TD
     F -->|"ko / korean"| I["PP-OCRv6 detector +<br/>korean_PP-OCRv5_mobile_rec"]
     H --> J["reconstruct_reading_order"]
     I --> J
-    J --> K["centered target selection mặc định<br/>rollback: MANGA_OCR_TARGET_SELECTION=all"]
+    J --> K["centered target selection (default)<br/>rollback: MANGA_OCR_TARGET_SELECTION=all"]
     G --> L["classify_ocr_quality"]
     K --> L
-    L --> M["OCRService commit dưới manifest lock:<br/>kiểm lại source/file/geometry stale"]
+    L --> M["OCRService commit under manifest lock:<br/>re-verify source/file/geometry staleness"]
     M --> N["stamp machine cache + metadata<br/>sync auto text object + translation ownership"]
     N --> O["invalidate render → save manifest → sync output"]
 ```
 
-Production routing và knobs:
+Production routing and knobs:
 
-- Japanese luôn đi MangaOCR primary; không dùng confidence để fallback sang MangaOCR.
-- English/Chinese dùng PP-OCRv6; Korean dùng recognizer Korean PP-OCRv5 mobile với detector PP-OCRv6.
-- `MANGA_PPOCRV6_TIER=small|medium`, mặc định `small`.
-- `MANGA_PPOCRV6_TEXTLINE_ORIENTATION=1` bật model orientation bổ sung; mặc định tắt để giảm cold-start/CPU/memory.
-- `MANGA_OCR_TARGET_SELECTION=centered|all`, mặc định `centered`; `all` là rollback nhanh nếu crop đặc biệt cần toàn bộ region.
-- OCR `review` vẫn được phép dịch; chỉ kết quả machine OCR `reject` chưa bị người dùng sửa mới bị chặn translation.
-- Paddle detector polygon chỉ phục vụ localization/reading order OCR, không trở thành erase/inpaint mask.
+- Japanese always routes to MangaOCR primary; confidence never triggers a fallback to MangaOCR.
+- English/Chinese use PP-OCRv6; Korean uses the Korean PP-OCRv5 mobile recognizer with the PP-OCRv6 detector.
+- `MANGA_PPOCRV6_TIER=small|medium`, default `small`.
+- `MANGA_PPOCRV6_TEXTLINE_ORIENTATION=1` enables the optional orientation classifier; off by default to reduce cold-start/CPU/memory overhead.
+- `MANGA_OCR_TARGET_SELECTION=centered|all`, default `centered`; set `all` as a quick rollback when unusual crops need every detected region.
+- OCR `review` results remain eligible for translation; only unedited machine `reject` results are blocked.
+- Paddle detector polygons are used strictly for OCR localization and reading order, never as erase/inpaint masks.
 
 ## 9. Render / Typeset
 
@@ -246,22 +246,22 @@ sequenceDiagram
     participant TR as text_renderer.render_text_in_box()
     participant OUT as data/output/{id}/page_{n}.png
 
-    UI->>RT: translations + styles (per text_object hoặc per box + drafts)
+    UI->>RT: translations + styles (per text_object or per box + drafts)
     RT->>LK: snapshot: boxes, text_objects, clean, drafts
-    RT->>RT: mở ảnh base (clean → original nếu skip)
-    alt page có text_objects
-        RT->>TR: _render_text_objects — shape (rect/ellipse), align, style từng object
-    else legacy (chỉ có boxes)
-        RT->>TR: _render_boxes_legacy — translations + drafts theo box index
+    RT->>RT: open base image (clean → original if skipped)
+    alt page has text_objects
+        RT->>TR: _render_text_objects — shape (rect/ellipse), align, per-object style
+    else legacy (boxes only)
+        RT->>TR: _render_boxes_legacy — translations + drafts by box index
     end
-    TR->>TR: auto font-size (binary search 6–48px), màu tự động theo nền,
-    TR->>TR: stroke, bg, corner radius, wrap text, align, xoay BICUBIC theo OBB angle_deg (2°–75°)
-    RT->>OUT: lưu tmp → kiểm tra state → os.replace → rendered = true
-    RT->>RT: ghi lại drafts / translations vào manifest
+    TR->>TR: auto font-size (binary search 6–48px), background-aware text color,
+    TR->>TR: stroke, bg, corner radius, balanced wrap, align, BICUBIC rotation along OBB angle_deg (2°–75°)
+    RT->>OUT: write tmp → re-verify state → os.replace → rendered = true
+    RT->>RT: persist drafts / translations to manifest
     RT-->>UI: {output: "/api/image/{id}/{page}/rendered"}
 ```
 
-## 10. Sửa tay (Manual repair) — brush / magic wand
+## 10. Manual Repair — Brush / Magic Wand
 
 ```mermaid
 sequenceDiagram
@@ -271,57 +271,57 @@ sequenceDiagram
     participant LK as page_lock + manifest_lock
     participant LAMA as Inpainter.inpaint_mask()
 
-    UI->>UI: người dùng tô vùng cần xóa trên canvas
+    UI->>UI: user paints area to erase on canvas
     UI->>RT: form-data {chapter_id, page_index, mask PNG}
-    RT->>RT: decode mask (kênh alpha / gray), resize đúng kích thước page
+    RT->>RT: decode mask (alpha / gray), resize to page dimensions
     RT->>PL: repaint_mask()
-    PL->>LK: page lock (chống 2 người sửa cùng trang) + manifest lock
-    PL->>PL: gộp mask mới + manual_mask cũ (accumulate, resize nếu lệch)
-    PL->>LAMA: connectedComponents → dilate từng cụm (kernel 9–15)
-    PL->>LAMA: crop quanh cụm (padding 72) → LaMa → blend feather
-    PL->>LK: lưu manual_mask_{name}.png, cập nhật clean, invalidate render
-    RT-->>UI: manifest mới (ảnh clean mới)
+    PL->>LK: page lock (prevent concurrent edits) + manifest lock
+    PL->>PL: merge new mask + existing manual_mask (accumulate, resize if needed)
+    PL->>LAMA: connectedComponents → dilate each cluster (kernel 9–15)
+    PL->>LAMA: crop around cluster (72px padding) → LaMa → feathered blend
+    PL->>LK: save manual_mask_{name}.png, update clean image, invalidate render
+    RT-->>UI: updated manifest (fresh clean image)
 ```
 
-## 11. Frontend — luồng màn hình
+## 11. Frontend Screen Flow
 
 ```mermaid
 flowchart LR
-    A["index.html — nạp 4 CSS + 34 JS:<br/>icons · toast · theme · api · ui-shell · upload · preview · brush<br/>review · review-workspace · editor* · ai-mode · agent* · proxy-monitor · i18n · main"] --> B["main.js bootstrap:<br/>gán nút Tải chapter, initUpload, loadRecentChapters, loadFonts"]
-    B --> C["api.js — lớp gọi /api/*"]
-    C --> D["preview.js — renderPreview():<br/>xem các trang sau slice, chọn trang để xử lý"]
-    D --> E["review.js — renderReview():<br/>kiểm tra/điều chỉnh box + brush/magic wand"]
-    E --> F["editor.js — renderEditor():<br/>dịch + chỉnh font/size/màu/stroke/align"]
-    F --> G["editor-geometry.js —<br/>kéo/thả, resize text object"]
+    A["index.html — loads 4 CSS + 34 JS:<br/>icons · toast · theme · api · ui-shell · upload · preview · brush<br/>review · review-workspace · editor* · ai-mode · agent* · proxy-monitor · i18n · main"] --> B["main.js bootstrap:<br/>bind Load Chapter, initUpload, loadRecentChapters, loadFonts"]
+    B --> C["api.js — /api/* client"]
+    C --> D["preview.js — renderPreview():<br/>inspect sliced pages, choose pages to process"]
+    D --> E["review.js — renderReview():<br/>inspect/adjust boxes + brush/magic wand"]
+    E --> F["editor.js — renderEditor():<br/>translate + style font/size/color/stroke/align"]
+    F --> G["editor-geometry.js —<br/>drag/drop and resize text objects"]
     G -->|"flush → /api/text_object/*"| C
     C -->|"/api/process_pages"| D
     C -->|"/api/repaint_mask / reset_manual_mask"| E
     C -->|"/api/render"| F
-    F --> H["preview.js — showRenderResult():<br/>hiển thị ảnh đã chèn chữ"]
-    C -->|"GET /api/chapters — hồi phục chapter dở"| B
+    F --> H["preview.js — showRenderResult():<br/>display final lettered page"]
+    C -->|"GET /api/chapters — resume existing chapters"| B
 ```
 
-## 12. Concurrency & an toàn dữ liệu
+## 12. Concurrency & Data Safety
 
 ```mermaid
 flowchart TD
-    A["Nhiều request cùng chapter/page"] --> B["get_manifest_lock()<br/>filelock: manifest.lock (timeout 30s)"]
-    A --> C["get_page_lock()<br/>filelock: page_XXX.lock (timeout 60s)"]
-    B --> D["save_manifest_raw: ghi tmp + os.replace (atomic)"]
+    A["Concurrent requests on same chapter/page"] --> B["get_manifest_lock()<br/>filelock: manifest.lock (30s timeout)"]
+    A --> C["get_page_lock()<br/>filelock: page_XXX.lock (60s timeout)"]
+    B --> D["save_manifest_raw: write tmp + os.replace (atomic)"]
     C --> D
     A --> E["capture_processing_state → snapshot canonical inputs<br/>(original, skipped, excluded_regions, boxes, manual_mask)"]
-    E --> F["is_processing_state_current: sau khi xử lý xong<br/>so lại snapshot → discard nếu stale"]
+    E --> F["is_processing_state_current: compare snapshot on completion<br/>→ discard stale result if inputs changed"]
 ```
 
-## 13. A.I Mode (Contact Sheet 2-stage & Checkpoints), API Rescue Proxy, Chaos Agent & i18n
+## 13. A.I Mode (Contact Sheet 2-Stage & Checkpoints), API Rescue Proxy, Chaos Agent & i18n
 
-- **A.I Mode (`app/ai_mode/*`, `app/routers/ai_mode.py`)**: Hỗ trợ 3 chế độ (`contact_sheet`, `chapter`, `legacy`) và hàng đợi đa chap (`queue.py`, tới 500 chương, dùng `_START_LOCK`). Luồng `contact_sheet` chạy 2 tầng: **Stage 1** gom ảnh thành Contact Sheet (Image-First prefix + prompt cache telemetry + tự split-retry khi 502) để Vision đọc thoại & style, lưu cache; **Stage 2** dịch trọn kịch bản cả chap theo `cast_bible` đa ngôn ngữ (hỗ trợ cả KO/JA/ZH với register và CJK fallback) kèm `_run_chapter_consistency_pass`, sau đó qua `clean_review.py`, `seams.py`, `polish.py` và `job_rendering.py`. Toàn bộ tiến độ được lưu qua **crash-safe disk checkpoints** (`checkpoint.py`) để resume 1 cú click xuyên restart.
-- **ONNX Runtime & DirectML (`app/ort_utils.py`, `app/runtime_responsiveness.py`)**: Tự nhận diện CPU/RAM để chọn worker, số thread và memory arena; khi có `onnxruntime-directml` trên Windows sẽ tự bật `DmlExecutionProvider` (tắt `mem_pattern` cho dynamic shape và serialize GPU queue) và fallback êm về OpenVINO/CPU trên máy khác.
-- **API Rescue Proxy (`app/api_proxy.py`, `app/routers/api_proxy.py`, `proxy-monitor.js`)**: Mọi lời gọi AI nội bộ và endpoint local `/api/proxy/v1/chat/completions` đều đi qua `proxy_post()`. Khi gặp lỗi (rate limit 429/quota bỏ qua ngay, vượt số tool/ảnh, 413 nén ảnh, stream không hỗ trợ, context overflow, trường tùy chọn bị từ chối, 404/405 endpoint chat, JSON lỗi), proxy tự phục hồi và chỉ ghi nhớ quy tắc auto-wrap per `(api_base, model)` sau khi retry đạt HTTP 2xx (`MAX_LEARNED_ENTRIES = 256`). Non-local request dùng `_PublicOnlyAdapter` pin IP chống DNS rebinding; target tường minh (`X-Target-Base-URL` / `base_url`) bắt buộc `Authorization: Bearer` của caller và không bao giờ đọc keyring nội bộ; các route `/api/proxy/*` chặn cross-origin (`Origin`/`Referer`/`Sec-Fetch-Site`/JSON `Content-Type`) và redacting secret trước khi log.
-- **Chaos Agent (`app/agent/*`, `app/routers/agent.py`)**: Agent viết/kiểm thử code cục bộ trong sandbox (`read-only`, `workspace-write`, `full-access` qua OS hoặc Docker), lưu/khôi phục phiên nguyên tử kèm kiểm tra symlink và khóa resume theo phiên.
-- **Đa ngôn ngữ giao diện (`app/static/js/i18n.js`)**: Hỗ trợ chuyển `VI` ↔ `EN` trực tiếp cho toàn bộ chrome, Settings, AI Mode, Proxy Monitor và Chaos UI qua `MutationObserver` (tự ngắt khi ở `VI`) mà không làm biến đổi nội dung truyện/ô soát chữ.
+- **A.I Mode (`app/ai_mode/*`, `app/routers/ai_mode.py`)**: Supports three execution modes (`contact_sheet`, `chapter`, `legacy`) and sequential multi-chapter queues (`queue.py`, up to 500 chapters, guarded by `_START_LOCK`). The `contact_sheet` pipeline runs in two stages: **Stage 1** packs crops/pages into Contact Sheets (Image-First prefix + prompt cache telemetry + automatic 502 split-retry) to read dialogue and lettering styles into a read cache; **Stage 2** translates the full chapter script with a multilingual `cast_bible` (including KO/JA/ZH targets, registers, and CJK font fallback) plus `_run_chapter_consistency_pass`, followed by `clean_review.py`, `seams.py`, `polish.py`, and `job_rendering.py`. Progress is persisted via **crash-safe disk checkpoints** (`checkpoint.py`) for 1-click resume across restarts.
+- **ONNX Runtime & DirectML (`app/ort_utils.py`, `app/runtime_responsiveness.py`)**: Auto-detects host CPU/RAM to configure worker count, intra-op threads, and memory arena safely; when `onnxruntime-directml` is installed on Windows, automatically activates `DmlExecutionProvider` (`enable_mem_pattern=False` for dynamic shapes + serialized GPU queue) and falls back cleanly to OpenVINO/CPU elsewhere.
+- **API Rescue Proxy (`app/api_proxy.py`, `app/routers/api_proxy.py`, `proxy-monitor.js`)**: Internal AI calls and `/api/proxy/v1/chat/completions` route through `proxy_post()`. Transient failures (413 image compression, tool/image/token limits, unsupported `stream`/optional fields, context overflow, 404/405 alternate chat paths, malformed JSON) are auto-recovered while skipping 429/quota errors cleanly, learning auto-wrap rules per `(api_base, model)` only after a 2xx retry (`MAX_LEARNED_ENTRIES = 256`). Non-local traffic pins the validated public IP via `_PublicOnlyAdapter` against DNS rebinding; explicit targets (`X-Target-Base-URL` / `base_url`) require the caller's own `Authorization: Bearer` token and never read the internal secret store; `/api/proxy/*` enforces same-origin loopback checks and redacts secrets from logs.
+- **Chaos Agent (`app/agent/*`, `app/routers/agent.py`)**: Sandboxed local coding/workflow agent (`read-only`, `workspace-write`, `full-access` via OS or Docker) with atomic session persistence, symlink checks, and per-session resume locks.
+- **UI Localization (`app/static/js/i18n.js`)**: Live `VI` ↔ `EN` switching for all application chrome, Settings, AI Mode, Proxy Monitor, and Chaos UI without altering chapter source or translated bubble text.
 
-## Ghi chú phát hiện khi rà soát
+## Notes
 
-- Luồng ảnh: `data/raw/{id}` (gốc + sliced) → `data/processed/{id}` (clean, manifest) → `data/output/{id}` (render cuối). Tất cả đều git-ignored.
-- Bộ kiểm thử tự động hiện tại gồm **1.672 test** phủ detector, inpainting, render (gồm chữ nghiêng OBB), balloon splitting (19 dạng), AI Mode checkpoints, ORT/DirectML và bảo mật.
+- Image storage flow: `data/raw/{id}` (raw + sliced) → `data/processed/{id}` (clean, manifest) → `data/output/{id}` (final rendered pages). All runtime data directories are git-ignored.
+- Automated test suite: **1,672 passing tests** covering detection, inpainting, rendering (including rotated OBB text), 19-shape bubble splitting, AI Mode checkpoints, ORT/DirectML, and security invariants.

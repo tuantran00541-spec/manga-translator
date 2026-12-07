@@ -8,10 +8,10 @@ The application is a creative workstation, not a dashboard. Once a chapter is op
 
 Stages remain:
 
-1. **Nhập nội dung** — URL, local files, recent chapters.
-2. **Xử lý ảnh** — page/slice selection, exclusions, automatic processing.
-3. **Kiểm tra chất lượng** — manual correction of cleaned pages.
-4. **Biên tập bản dịch** — text regions, OCR, translation, styling, rendering/export.
+1. **Import** — URL, local files, recent chapters.
+2. **Clean** — page/slice selection, exclusions, automatic processing.
+3. **Review** — manual correction of cleaned pages.
+4. **Edit** — text regions, OCR, translation, styling, rendering/export.
 
 Stage semantics are stable; their old horizontal presentation is not.
 
@@ -161,9 +161,9 @@ or event-binding mechanism.
 
 ## Product language
 
-Use neutral, professional Vietnamese. Internal names may remain English in code/API; user-facing copy should avoid unnecessary implementation vocabulary.
+Both **English (`EN`)** and **Vietnamese (`VI`)** UI modes should use neutral, concise, professional copy. Internal names may remain English in code/API; user-facing copy should avoid unnecessary implementation vocabulary.
 
-Preferred terms:
+Preferred Vietnamese localization terms (`VI` mode):
 
 - chapter → **chương**
 - text object → **vùng chữ**

@@ -1,74 +1,74 @@
 # Security Changelog
 
-Thay đổi bảo mật cho `manga-translator`. Nếu bạn fork từ phiên bản trước commit này, **bắt buộc áp dụng các patch dưới đây** trước khi public repo hoặc deploy lên VPS.
+Security hardening history for `manga-translator`. If you forked from a commit prior to these patches, **apply all fixes below** before exposing the repository publicly or deploying on a VPS.
 
 ## [security-1] — 2026-07-31
 
-### Vấn đề nghiêm trọng đã vá
+### Critical Issues Patched
 
-| CVE ref (không chính thức) | Mô tả | File |
+| Ref (informal) | Description | Files |
 |---|---|---|
-| SSRF | `POST /api/chapter` chấp nhận mọi URL → có thể fetch `file://`, `http://169.254.169.254/`, IP private, scan mạng nội bộ | `app/security.py` (mới), `app/main.py`, `app/downloader/registry.py` |
-| Path Traversal | `chapter_id` nối thẳng vào `Path / chapter_id` → `..%2F..%2Fetc%2Fpasswd` đọc file ngoài thư mục dự án | `app/security.py` (mới), `app/main.py` |
-| Race condition | 2 request cùng thao tác trên `manifest.json` → request sau ghi đè request trước, mất dữ liệu dịch | `app/pipeline.py` (dùng `filelock`) |
-| Thread-unsafe OCR init | 2 thread cùng init PaddleOCR/MangaOCR → leak memory + race | `app/ocr/multi_lang_ocr.py` |
-| DoS qua upload | `/api/repaint_mask` không giới hạn size PNG upload → có thể gửi 500MB crash server | `app/main.py` (middleware `RequestSizeLimitMiddleware`) |
+| SSRF | `POST /api/chapter` accepted arbitrary URLs → could fetch `file://`, `http://169.254.169.254/`, private IPs, or scan internal networks | `app/security.py` (new), `app/main.py`, `app/downloader/registry.py` |
+| Path Traversal | `chapter_id` was joined directly into `Path / chapter_id` → `..%2F..%2Fetc%2Fpasswd` could read files outside the project directory | `app/security.py` (new), `app/main.py` |
+| Race Condition | Concurrent requests mutating `manifest.json` could overwrite each other and lose translation data | `app/pipeline.py` (using `filelock`) |
+| Thread-Unsafe OCR Init | Concurrent threads initializing PaddleOCR/MangaOCR caused memory leaks and race conditions | `app/ocr/multi_lang_ocr.py` |
+| Upload DoS | `/api/repaint_mask` had no PNG upload size cap → a 500 MB payload could crash the server | `app/main.py` (`RequestSizeLimitMiddleware`) |
 
-### File mới
+### New Files
 
-- `app/security.py` — Module tập trung các hàm validation:
-  - `validate_url(url)` — block scheme không hợp lệ + IP private/loopback/link-local/CGNAT/multicast
-  - `validate_chapter_id(id)` — regex `^[a-f0-9]{8}$`
-  - `MAX_REQUEST_BYTES = 50 MB` — hằng số giới hạn upload
+- `app/security.py` — Centralized validation module:
+  - `validate_url(url)` — blocks disallowed schemes and private/loopback/link-local/CGNAT/multicast IPs
+  - `validate_chapter_id(id)` — enforces `^[a-f0-9]{8}$`
+  - `MAX_REQUEST_BYTES = 50 MB` — upload size limit constant
 
-### File sửa đổi
+### Modified Files
 
-- `app/main.py` — middleware size limit, validate chapter_id/url, safe image endpoints, generic 500 handler
+- `app/main.py` — request size middleware, `chapter_id`/URL validation, safe image endpoints, generic 500 error handler
 - `app/downloader/registry.py` — defense-in-depth URL checks
-- `app/pipeline.py` — filelock per-chapter, atomic manifest writes
-- `app/ocr/multi_lang_ocr.py` — thread-safe OCR init
+- `app/pipeline.py` — per-chapter `filelock`, atomic manifest writes
+- `app/ocr/multi_lang_ocr.py` — thread-safe OCR initialization
 
-### Cách kiểm tra
+### Verification
 
 ```bash
 curl "http://127.0.0.1:8000/api/chapter/..%2F..%2Fetc%2Fpasswd"
-# Kỳ vọng: 400 Invalid chapter_id
+# Expected: 400 Invalid chapter_id
 
 curl -X POST http://127.0.0.1:8000/api/chapter \
   -H "Content-Type: application/json" \
   -d '{"url": "http://169.254.169.254/latest/meta-data/"}'
-# Kỳ vọng: 400 blocked IP
+# Expected: 400 blocked IP
 ```
 
 ## [security-2] — 2026-07-31
 
-### Vấn đề P0 còn lại đã vá
+### Remaining P0 Issues Patched
 
-| Ref | Mô tả | File |
+| Ref | Description | Files |
 |---|---|---|
-| A3 | `cv2.imdecode` không tuân thủ `PIL.MAX_IMAGE_PIXELS` | `app/pipeline.py` |
-| A4 | `RenderRequest.translations` không giới hạn size | `app/main.py` (Pydantic validators) |
-| A5 | `manifest.json` ghi trực tiếp → crash giữa chừng hỏng file | atomic write `*.tmp` + `os.replace()` |
-| A6 | `uvicorn.run(reload=True)` hardcode | `run.py` đọc env `RELOAD` |
-| A7 | Playwright Chromium sandbox | `generic_js.py` |
-| A8 | `StaticFiles` mount `/data` expose path traversal | bỏ mount, dùng `/api/image/...` |
-| A10 | Stack trace 500 leak | exception handler trả 500 chung |
+| A3 | `cv2.imdecode` did not enforce `PIL.MAX_IMAGE_PIXELS` | `app/pipeline.py` |
+| A4 | `RenderRequest.translations` had no size limit | `app/main.py` (Pydantic validators) |
+| A5 | Direct writes to `manifest.json` risked corruption on crash | atomic write `*.tmp` + `os.replace()` |
+| A6 | `uvicorn.run(reload=True)` was hardcoded | `run.py` reads `RELOAD` env var |
+| A7 | Playwright Chromium sandbox hardening | `generic_js.py` |
+| A8 | `StaticFiles` mounting `/data` exposed path traversal | removed mount, serve via `/api/image/...` |
+| A10 | Stack trace leaked on HTTP 500 | generic 500 exception handler |
 
-### Còn lại (P1/P2)
+### Follow-ups (P1/P2)
 
 - [x] Dockerfile + docker-compose
-- [ ] Auth (nếu public): HTTP Basic Auth qua reverse proxy hoặc JWT
+- [ ] Auth (if exposed publicly): HTTP Basic Auth via reverse proxy or JWT
 
-> Dự án này **chỉ chạy CPU** (hardcoded `CPUExecutionProvider`). Không hỗ trợ GPU/CUDA — giữ project nhẹ cho máy cá nhân.
+> Note: At the time of this 2026-07-31 audit, inference was CPU-only (`CPUExecutionProvider`). Optional Windows DirectML GPU/iGPU acceleration (`onnxruntime-directml`) was added later with automatic CPU fallback.
 
 ## [quality-1] — 2026-07-31
 
-### Tinh chỉnh code quality
+### Code Quality Improvements
 
-- Logging structured (`loguru`), toast UX, tách editor modules, type hints
-- Dependency mới: `loguru`, `filelock`
+- Structured logging (`loguru`), toast UX, modularized editor scripts, type hints
+- New dependencies: `loguru`, `filelock`
 
 ---
 
-Người vá: security audit  
-Ngày: 2026-07-31
+Author: security audit  
+Date: 2026-07-31

@@ -1,44 +1,44 @@
-# Ghi chú bàn giao (21/10/2026)
+# Handoff Notes (2026-10-21)
 
-## Trạng thái
-- Main có đủ app, A.I mode, hướng dẫn cài tiện ích và tab Chaos (PR #85, merge 5393d57f).
-- Bản phát hành mới nhất vẫn là V0.3.1. V0.4.0 chưa phát hành.
-- Models lấy từ release `models-v1` (xem `scripts/install.py`).
-- SonarCloud đỏ trên main từ trước. Phần lớn cảnh báo ở `app/agent/` là chủ ý: agent chạy lệnh và đọc đường dẫn do model chọn, router chỉ nhận yêu cầu từ máy này.
+## Status
+- `main` includes the full app, A.I mode, browser extension setup guide, and the Chaos tab (PR #85, merged at `5393d57f`).
+- Latest tagged release is still `V0.3.1`; `V0.4.0` has not been tagged yet.
+- Models are fetched from the `models-v1` release (see `scripts/install.py`).
+- SonarCloud was already red on `main`. Most warnings in `app/agent/` are intentional: the agent executes commands and reads paths chosen by the model, and the router accepts loopback requests only.
 
-## Terminal-Bench 2.1 (harness hiện tại, 89 bài)
-"Sạch" không tính bài mà agent chạm tới nguồn của benchmark.
+## Terminal-Bench 2.1 (current harness, 89 tasks)
+"Clean" excludes tasks where the agent accessed benchmark source files.
 
-| Model | Đạt | Sạch | Harness cũ |
+| Model | Passed | Clean | Old harness |
 |---|---|---|---|
 | DeepSeek V4.1 Flash (River) | 72 | 71 | 71 |
 | Beam (CommandCode) | 64 | 61 | 42/59 |
-| DeepSeek, bản cắt/bàn giao/1M | 71 | 71 | 71 |
-| DeepSeek, prompt tiếng Anh mới | 72 | 71 | |
+| DeepSeek, trimmed/handoff/1M | 71 | 71 | 71 |
+| DeepSeek, new English prompt | 72 | 71 | |
 
-A/B trên Beam (2 lượt mỗi nhánh): đủ công cụ 64/61 và 64/63; chỉ shell 60/60 và 67/67; shell kèm danh sách lệnh 64/61 và 65/61. Chênh lệch nằm trong nhiễu nên tùy chọn `shell_only` đã bị xóa.
-Thêm 3 skill bên ngoài (karpathy-guidelines, systematic-debugging, verification-before-completion): 63/59 và 63/61, nhưng agent không đọc SKILL.md nào trong cả 2 lượt, nên danh sách skill trong prompt không đổi gì.
-Bật hẳn 3 skill đó vào system prompt (như người dùng gõ /skill): 66/63 và 62/60, tốn thêm khoảng 20% token đầu vào, tức không hơn nhánh gốc.
+A/B tests on Beam (2 runs per branch): full toolset `64/61` and `64/63`; shell-only `60/60` and `67/67`; shell with command list `64/61` and `65/61`. Differences were within noise, so the `shell_only` option was removed.
+Adding 3 external skills (`karpathy-guidelines`, `systematic-debugging`, `verification-before-completion`): `63/59` and `63/61`, and the agent never read any `SKILL.md` in either run, so listing skills in the prompt had no effect.
+Inlining those 3 skills directly into the system prompt (as if the user invoked `/skill`): `66/63` and `62/60`, costing ~20% more input tokens with no net gain over baseline.
 
-Kết quả nằm ở `audit-results/terminal-bench-2-1/` trên nhánh `audit-evidence`. Mỗi trial có `events.jsonl.gz`, `result.json` và `verifier/`.
+Artifacts live in `audit-results/terminal-bench-2-1/` on the `audit-evidence` branch. Each trial contains `events.jsonl.gz`, `result.json`, and `verifier/`.
 
-## Chi phí River
-| Lượt | USD |
+## River Cost
+| Run | USD |
 |---|---|
 | 39404992762 | 5.35 |
-| 39430009322 (shard 1 chạy lại) | 5.42 |
+| 39430009322 (shard 1 rerun) | 5.42 |
 | 39441430048 | 6.00 |
-| 39521835269 (prompt mới) | 6.30 |
+| 39521835269 (new prompt) | 6.30 |
 
-Tổng River: 23,07 USD; số dư còn khoảng 1,9 USD. `max_usd` giờ là giới hạn cho cả lượt, chia đều cho các shard.
+Total River spend: `$23.07`; remaining balance ~`$1.90`. `max_usd` now caps the entire run, split evenly across shards.
 
-## Lỗi đã biết
-- Quota tuần của CommandCode hết lúc 21/10 01:21Z, reset 24/10 23:23Z; lượt Muse Spark 1.3 bị hủy vì thế.
-- Bài `sanitize-git-repo` có token giả nên push protection chặn lưu. `save-evidence` đã che token từ commit 6523f472; các lượt cũ hơn mất shard 1.
-- Runner GitHub đôi khi không bật Docker, khiến shard đó ra 0 bài. Chạy lại job đó là được.
-- `/etc/hosts` không chặn github.com, nên agent vẫn có thể mở repo của benchmark trên GitHub.
-- Popup của tiện ích bật lại sau 120 giây.
+## Known Issues
+- CommandCode weekly quota exhausted at `2026-10-21 01:21Z`, resetting `2026-10-24 23:23Z`; the Muse Spark 1.3 run was cancelled as a result.
+- Task `sanitize-git-repo` contains dummy tokens that triggered GitHub push protection. `save-evidence` has redacted tokens since commit `6523f472`; older runs are missing shard 1.
+- GitHub runners occasionally start without Docker enabled, causing that shard to score 0 tasks. Re-running the job resolves it.
+- `/etc/hosts` does not block `github.com`, so the agent can still reach the benchmark repository on GitHub.
+- The browser extension popup re-enables after 120 seconds.
 
-## Ý tưởng chưa làm
-- Adapter `dsh` cho harness của DeepSeek.
-- Relay giảm tốc dần khi gặp 429 (AIMD), chưa được duyệt.
+## Backlog Ideas
+- `dsh` adapter for the DeepSeek harness.
+- AIMD backoff relay for HTTP 429 responses (not yet approved).

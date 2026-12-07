@@ -1,168 +1,168 @@
-# Chaos mở — bản thiết kế
+# Open Chaos — Design Document
 
-Mục tiêu: lõi giữ nhỏ như hiện tại, mọi thứ thêm vào đi qua ba cửa mở:
+Goal: keep the core small as it is today, and route all extensibility through three open doors:
 
-1. **MCP**: người dùng gắn server nào cũng được.
-2. **Plugin**: người dùng hoặc chính model viết.
-3. **Provider**: chạy với model nào cũng được.
+1. **MCP**: users can attach any MCP server.
+2. **Plugins**: written by users or by the model itself.
+3. **Providers**: run against any model or endpoint.
 
-## 1. Lõi (không đổi)
+## 1. Core (Unchanged)
 
-**Lõi gồm:**
-- Vòng lặp phiên.
-- Tool có sẵn: file, sửa, lệnh, web, subagent.
-- 3 chế độ duyệt.
+**The core contains:**
+- Session loop.
+- Built-in tools: file read/edit, shell command, web, subagent.
+- Three approval modes.
 - Sandbox.
-- Lưu phiên.
-- Tóm tắt ngữ cảnh.
-- Skill.
+- Session persistence.
+- Context summarization.
+- Skills.
 
-**Lõi không biết gì về plugin cụ thể nào.** Plugin không được:
-- đổi chế độ duyệt;
-- đọc key;
-- tắt sandbox;
-- sửa một lệnh đã được duyệt.
+**The core knows nothing about any specific plugin.** Plugins must never be able to:
+- change the approval mode;
+- read API keys;
+- disable the sandbox;
+- mutate an already-approved command.
 
-Đây là các test bảo mật hiện có và giữ nguyên.
+These existing security tests remain unchanged.
 
-## 2. MCP tùy ý
+## 2. Arbitrary MCP Servers
 
-**Đã có:**
-- stdio và http.
-- Dán JSON kiểu Claude Code hoặc Cursor.
-- Bật/tắt và thử kết nối.
-- `.mcp.json` của dự án phải được tin cậy theo digest.
-- Mục `replace` để thay tool có sẵn bằng tool MCP.
+**Already implemented:**
+- `stdio` and `http` transports.
+- Paste Claude Code or Cursor style JSON config.
+- Enable/disable toggles and connection testing.
+- Project `.mcp.json` requires trust-by-digest.
+- `replace` field to substitute a built-in tool with an MCP tool.
 
-**Thêm:**
+**Planned additions:**
 
-| Mục | Cách làm |
+| Item | Design |
 |---|---|
-| Lọc tool theo server | `"tools": {"allow": [...], "deny": [...]}` trong cấu hình. Tool bị lọc không gửi cho model, nên tiết kiệm ngữ cảnh. |
-| Kiểu tool → chế độ duyệt | `"kinds": {"search_docs": "read", "deploy": "exec"}`. Tool không khai báo kiểu thì coi là `exec` (luôn qua duyệt như lệnh). |
-| Prompts của server | Mỗi prompt thành một lệnh `/mcp:server:prompt`. |
-| Resources của server | Tool `mcp_resource(server, uri)` đọc resource. Resource được coi là nội dung ngoài, nên vẫn qua taint guard. |
-| Ảnh trả về | Trả cho model nếu model nhìn được ảnh; nếu không thì ghi "[image omitted]" như hiện nay. |
-| `notifications/tools/list_changed` | Tải lại danh sách tool của server đó, không phải khởi động lại. |
-| Timeout và khởi động lại | `"timeout"` cho từng server. Server chết giữa phiên thì tự khởi động lại một lần, sau đó báo lỗi. |
-| UI | Bảng MCP hiện danh sách tool của từng server, mỗi tool có công tắc riêng. Bấm công tắc thì ghi vào `allow`/`deny`. |
+| Per-server tool filtering | `"tools": {"allow": [...], "deny": [...]}` in config. Filtered tools are not sent to the model, saving context tokens. |
+| Tool kind → approval mode | `"kinds": {"search_docs": "read", "deploy": "exec"}`. Undeclared tools default to `exec` (always gated like shell commands). |
+| Server prompts | Each prompt becomes a `/mcp:server:prompt` command. |
+| Server resources | `mcp_resource(server, uri)` tool reads resources. Resources are treated as untrusted external content and pass through the taint guard. |
+| Returned images | Passed to the model if it supports vision; otherwise replaced with `"[image omitted]"` as today. |
+| `notifications/tools/list_changed` | Reloads that server's tool list live without restarting the session. |
+| Timeout & restart | Per-server `"timeout"`. If a server crashes mid-session, restart it once automatically before reporting an error. |
+| UI | MCP panel lists each server's tools with per-tool switches that write back to `allow`/`deny`. |
 
-## 3. Plugin — hai tầng
+## 3. Plugins — Two Tiers
 
-Quyết định chính: tầng 1 **chính là `create`**, giữ nguyên cách dùng, chỉ mở rộng thêm.
+Key decision: Tier 1 **is `create`**—keep the existing ergonomics and extend it.
 
-### Tầng 1: `create` (model viết thoải mái)
+### Tier 1: `create` (Model-Authored Tools)
 
-**Đang có:**
-- Model viết một hàm Python, rồi gọi nó như một tool.
-- Bên trong, `tools.<tên>(...)` gọi được mọi tool khác: có sẵn, đã create, plugin, MCP. Nhờ vậy một lần gọi chạy được cả chuỗi bước.
-- Chạy trong sandbox, duyệt như một lệnh.
-- Tool được lưu ở `~/.manga-agent/tools/` để dùng ở các phiên sau.
-- Có kiểu một lần (`keep: false`).
+**Already implemented:**
+- The model writes a Python function and invokes it like a normal tool.
+- Inside, `tools.<name>(...)` can call any other tool (built-in, created, plugin, or MCP), enabling multi-step workflows in a single call.
+- Runs inside the sandbox and requires approval like a command.
+- Saved to `~/.manga-agent/tools/` for reuse across sessions.
+- Supports one-shot mode (`keep: false`).
 
-**Thêm:**
+**Planned additions:**
 
-| Mục | Cách làm |
+| Item | Design |
 |---|---|
-| `kind` | `create(..., kind="read")` khai báo tool chỉ đọc. Harness kiểm lại: tool `read` mà gọi tool sửa hoặc lệnh thì bị chặn, nên khai `read` không lách được duyệt. Mặc định là `exec`, như hiện nay. |
-| `scope` | `user` (mặc định, như hiện nay) hoặc `workspace`. Workspace lưu ở `.agents/tools/`, commit chung với dự án. Người khác mở dự án thì phải tin cậy theo digest, giống `.mcp.json`. |
-| Thư viện | Tool đã create gọi lẫn nhau như module (đang có). Cài thêm gói thì model tự chạy `pip install` qua `run_command` (có duyệt); chưa làm `requires` riêng. |
-| Danh sách | `/tools` liệt kê, xem code, xóa. Giao diện có bảng tương ứng. |
-| Xuất ra MCP | `/tools export <tên>` gói tool thành MCP server, để Claude Code hoặc Cursor dùng lại. |
+| `kind` | `create(..., kind="read")` declares a read-only tool. The harness enforces this: if a `read` tool attempts to invoke a write or exec tool, it is blocked so `read` cannot bypass approval. Defaults to `exec`. |
+| `scope` | `user` (default) or `workspace`. Workspace tools live in `.agents/tools/` and can be committed with the repo; opening someone else's workspace requires trust-by-digest, matching `.mcp.json`. |
+| Dependencies | Created tools can import one another as modules (already supported). Extra packages can be installed via `run_command` (`pip install`, gated by approval); no separate `requires` field yet. |
+| Management | `/tools` lists, inspects, and deletes created tools, mirrored in the UI. |
+| Export to MCP | `/tools export <name>` packages a tool as an MCP server for reuse in Claude Code or Cursor. |
 
-**Duyệt:** như hiện nay, chạy tool thì duyệt theo `kind`. Tạo hoặc sửa tool không hỏi, vì code chạy trong sandbox; riêng tool workspace của người khác thì phải tin cậy trước.
+**Approval:** running a tool follows its `kind`. Creating or editing a tool does not prompt because execution is sandboxed; workspace tools authored by others require trust first.
 
-### Tầng 2: plugin trong tiến trình (`register(api)`)
+### Tier 2: In-Process Plugins (`register(api)`)
 
-**Dùng khi nào:** cần móc vào harness, chứ không chỉ thêm tool:
-- hook;
-- lệnh `/`;
-- thêm prompt;
-- provider model mới;
-- vòng lặp riêng.
+**When to use:** hooking into the harness itself rather than only adding a tool:
+- lifecycle hooks;
+- `/` slash commands;
+- system prompt extensions;
+- custom model providers;
+- custom agent loops.
 
-**Nguồn và tin cậy:**
-- Nằm ở `~/.manga-agent/plugins/` hoặc `.agents/plugins/`, như hiện nay.
-- Chỉ chạy khi bạn tin cậy đúng digest.
+**Location & trust:**
+- Located in `~/.manga-agent/plugins/` or `.agents/plugins/`.
+- Executes only after explicit trust-by-digest.
 
-**Đổi:** plugin không nhận `session` thô nữa mà nhận một đối tượng `api` cố định, có `api.version = 1`.
+**API change:** plugins no longer receive the raw `session`; they receive a stable `api` object with `api.version = 1`:
 
 ```python
 def register(api):
     api.tool(spec, handler, kind="read")          # handler(ctx, args) -> str
-    api.command("name", "mô tả", handler)          # /name
-    api.on("pre_tool", fn)    # chặn: trả chuỗi lý do
-    api.on("post_tool", fn)   # thêm chữ vào kết quả
+    api.command("name", "description", handler)   # /name
+    api.on("pre_tool", fn)    # block by returning a reason string
+    api.on("post_tool", fn)   # append text to tool output
     api.on("session_start" | "turn_end" | "before_model" | "after_model", fn)
-    api.prompt(fn)                                 # thêm đoạn vào system prompt
-    api.provider("protocol_name", adapter)         # xem mục 4
+    api.prompt(fn)                                # append section to system prompt
+    api.provider("protocol_name", adapter)        # see section 4
     api.loop("name", fn)
-    api.config     # mục "plugins": {"<tên>": {...}} trong profile.json
-    api.state      # kho JSON riêng của plugin
+    api.config     # "plugins": {"<name>": {...}} entry in profile.json
+    api.state      # plugin-private JSON store
     api.log(msg)
 ```
 
-**`ctx` mà handler nhận.** `ctx` là API ổn định chứ không phải sandbox, vì code trong tiến trình vẫn với tới được mọi thứ; ranh giới an toàn thật là bước tin cậy theo digest. `ctx` chỉ gồm những thứ đọc được:
+**Handler `ctx`:** `ctx` is a stable API surface, not a sandbox (in-process code can reach the process; the real security boundary is trust-by-digest). `ctx` exposes only clean capabilities:
 - workspace root;
-- `ctx.call(tool, args)`: gọi bất kỳ tool nào như model gọi, qua đúng bước duyệt và hook;
-- `ctx.run(cmd)`: chạy lệnh qua sandbox và qua duyệt;
+- `ctx.call(tool, args)`: invoke any tool through normal approval and hooks;
+- `ctx.run(cmd)`: run a command through the sandbox and approval;
 - `ctx.read(path)`;
 - `ctx.ask_user(q)`;
 - `ctx.emit(kind, data)`;
-- cho vòng lặp riêng: `ctx.turn()`, `ctx.run_calls(calls)`, `ctx.append(msg)`, `ctx.default_loop(n)`.
+- custom loop primitives: `ctx.turn()`, `ctx.run_calls(calls)`, `ctx.append(msg)`, `ctx.default_loop(n)`.
 
-`ctx` không có key, không có `mode` và không có `registry`.
+`ctx` does not expose API keys, `mode`, or `registry`.
 
-**Model viết plugin tầng 2:**
-- **Được viết:** qua tool `plugin_write`, tách riêng khỏi `create` để không lẫn hai mức quyền.
-- **Luôn hỏi bạn,** ở mọi chế độ, kể cả Không duyệt.
-- **Card duyệt cảnh báo rõ** rằng code này chạy với quyền của harness.
-- **Duyệt xong:** digest được ghi lại và plugin nạp nóng (`/plugins reload`).
+**Model-authored Tier 2 plugins:**
+- **Authored via `plugin_write`**, separated from `create` so the two privilege levels never blur.
+- **Always prompts for approval** in every mode, including auto-approve.
+- **Approval card clearly warns** that the code runs with harness privileges.
+- **Once approved:** digest is recorded and the plugin hot-reloads (`/plugins reload`).
 
-**Lỗi nạp:** harness trả về traceback cho model.
+**Load errors:** the harness returns the traceback to the model.
 
-## 4. Mọi model
+## 4. Any Model
 
-**Đã có:**
-- Giao thức kiểu OpenAI. Cái này phủ Ollama, LM Studio, vLLM, llama.cpp, OpenRouter, DeepSeek, Groq...
-- Giao thức Gemini.
-- Tự lùi về text tool call khi model không hỗ trợ tool native.
-- Nhiều key, fallback model.
+**Already implemented:**
+- OpenAI-compatible protocol (covers Ollama, LM Studio, vLLM, llama.cpp, OpenRouter, DeepSeek, Groq, etc.).
+- Gemini protocol.
+- Automatic fallback to text tool calls when a model lacks native tool calling.
+- Multiple keys and fallback models.
 
-**Thêm:**
+**Planned additions:**
 
-| Mục | Cách làm |
+| Item | Design |
 |---|---|
-| Một giao thức | Chỉ dùng chat completions kiểu OpenAI, vì gần như mọi model và server đều hỗ trợ: OpenAI, Gemini, Claude (lớp tương thích), Ollama, LM Studio, vLLM, OpenRouter, DeepSeek... Không viết adapter riêng cho từng hãng. |
-| Tự dò đường dẫn | Bạn dán URL nào cũng được: host trơn, `/v1`, hay endpoint đầy đủ. Chat trả 404 thì thử lần lượt `{base}/chat/completions`, `/v1/chat/completions`, `/api/v1/...`, `/openai/v1/...`, `/v1beta/openai/...`, rồi nhớ đường nào chạy được. Hiện mới dò khi thêm provider và chỉ qua `/models`, nên server không có `/models` sẽ thiếu. |
-| Dự phòng cho giao thức lạ | `api.provider(name, adapter)` trong plugin, với `adapter(ctx, request) -> {"text", "calls", "usage"}`; `request` có `model`, `messages`, `tools`, `api_key`, `api_base`. Dùng cho provider có id trùng tên, hoặc khi `profile.json` ghi `"adapters": {"<provider id>": "<tên>"}`. |
-| Bảng năng lực model | `profile.json` → `models."<regex tên model>"` khai báo: `tools` (`native`/`text`), `vision`, `context_window`, `max_output`, `direct_tools`, cùng chỗ với `request` và `prompt_extra` đã có. Mục nào thiếu thì đoán như cũ, và đoán sai thì tự sửa theo lỗi lần đầu. |
-| Tool gửi cho model | Mặc định đã gọn: read, edit, run, create; tool MCP và plugin gọi qua code của `create` (tìm bằng `tools._search`). Model gọi tool tốt nhưng viết code kém thì đặt `direct_tools: true` để nhận thẳng tool MCP và plugin. |
-| Prompt trung lập | System prompt không giả định hãng. Hướng dẫn riêng cho từng model đặt ở `models.<id>.prompt` hoặc trong plugin. |
+| Single protocol | Standardize on OpenAI-style chat completions since nearly every model/server supports it (OpenAI, Gemini, Claude compatibility layer, Ollama, LM Studio, vLLM, OpenRouter, DeepSeek, etc.) instead of maintaining per-vendor adapters. |
+| Path auto-discovery | Accept any pasted URL (bare host, `/v1`, or full endpoint). On HTTP 404, probe `{base}/chat/completions`, `/v1/chat/completions`, `/api/v1/...`, `/openai/v1/...`, `/v1beta/openai/...` in sequence and cache the working path (works even for servers without `/models`). |
+| Custom protocol escape hatch | `api.provider(name, adapter)` in plugins, where `adapter(ctx, request) -> {"text", "calls", "usage"}` and `request` contains `model`, `messages`, `tools`, `api_key`, `api_base`. Activated by matching provider ID or `"adapters": {"<provider id>": "<name>"}` in `profile.json`. |
+| Model capability table | `profile.json` → `models."<model regex>"` declares `tools` (`native`/`text`), `vision`, `context_window`, `max_output`, `direct_tools` alongside existing `request` and `prompt_extra`. Missing entries are inferred and self-corrected on the first error. |
+| Tool exposure to models | Compact default toolset (`read`, `edit`, `run`, `create`); MCP and plugin tools are invoked via `create` code (discovered with `tools._search`). Models strong at tool calling but weak at coding can set `direct_tools: true` to receive MCP/plugin tools directly. |
+| Vendor-neutral prompt | System prompt makes no vendor assumptions; model-specific guidance lives in `models.<id>.prompt` or a plugin. |
 
-## 5. Thứ tự làm
+## 5. Implementation Order
 
-Mỗi bước có test, 4 script sanity và ảnh chụp UI, rồi mới sang bước sau.
+Each step ships with tests, 4 sanity scripts, and UI screenshots before moving on:
 
-1. **API plugin v1:**
-   - Đối tượng `api`/`ctx` thay cho `session` thô.
-   - Thêm 4 sự kiện mới.
-   - `api.config` và `api.state`.
-   - Test bảo mật: plugin không với tới key, mode, registry.
-2. **Mở rộng `create`:** `kind` có kiểm tra, `scope` workspace kèm tin cậy, lệnh `/tools`, xuất ra MCP.
-3. **MCP thêm:** lọc tool, kinds, prompts, resources, ảnh, `list_changed`, tự khởi động lại, công tắc cho từng tool trên UI.
-4. **Provider:**
-   - Dò đường dẫn chat khi gặp 404, và nhớ đường chạy được.
+1. **Plugin API v1:**
+   - Replace raw `session` with `api`/`ctx`.
+   - Add the 4 new lifecycle events.
+   - Add `api.config` and `api.state`.
+   - Security tests verifying plugins cannot reach keys, `mode`, or `registry`.
+2. **Extend `create`:** enforced `kind`, workspace `scope` with trust, `/tools` command, MCP export.
+3. **MCP additions:** tool filtering, kinds, prompts, resources, image returns, `list_changed`, auto-restart, per-tool UI switches.
+4. **Providers:**
+   - Chat path probing on 404 with caching.
    - `api.provider`.
-   - Bảng năng lực và `direct_tools`.
-5. **Tầng 2 do model viết:** `plugin_write`, luôn hỏi bạn, nạp nóng.
-6. **UI "Mở rộng":** một bảng chung cho MCP, tool đã create và plugin, gồm trạng thái, tin cậy, công tắc và lỗi.
+   - Capability table and `direct_tools`.
+5. **Model-authored Tier 2:** `plugin_write`, mandatory approval, hot reload.
+6. **Extensions UI:** unified panel for MCP servers, created tools, and plugins showing status, trust, toggles, and errors.
 
-## 6. Đã chốt
+## 6. Decisions Locked In
 
-1. Tầng 1 là `create`, mở rộng như bảng ở mục 3.
-2. **Duyệt:**
-   - `create`: không hỏi khi tạo hoặc sửa tool.
-   - `plugin_write`: luôn hỏi, vì plugin model viết chạy trong harness và chưa rõ nó sẽ kết nối tới đâu.
-3. Đổi sang bộ API mới và không giữ lớp tương thích.
-4. Chỉ dùng một giao thức chat completions kiểu OpenAI, kèm tự dò đường dẫn. Giao thức khác thì đi qua plugin.
+1. Tier 1 is `create`, extended per section 3.
+2. **Approvals:**
+   - `create`: no prompt when creating or editing a tool.
+   - `plugin_write`: always prompts, since in-process plugins run with harness privileges.
+3. Migrate cleanly to the new API without keeping a legacy compatibility shim.
+4. Standardize on OpenAI-style chat completions with path probing; non-standard protocols go through plugins.
