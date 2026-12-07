@@ -1083,3 +1083,55 @@ def test_batch_translation_clears_untranslated_marker_for_each_page(saved_chapte
         assert obj["translation"]
         assert "editorial_disposition" not in obj
         assert obj["needs_review"] is True
+
+
+def test_omitted_or_oversized_unboxed_keeps_coverage_complete(monkeypatch, tmp_path):
+    from app.translation.vision import _TRANSLATIONS_SCHEMA
+
+    assert "unboxed" in _TRANSLATIONS_SCHEMA["required"]
+    translator = VisionPageTranslator(PROVIDERS["openai"], "deepseek/deepseek-v4.1-flash-1017-free")
+    img_path = tmp_path / "slice.png"
+    Image.new("RGB", (300, 400), "white").save(img_path)
+
+    # 1. Single-page response omitting "unboxed" (common with OpenAI json_object mode)
+    data_omitted = {
+        "translations": [{"id": "1", "translated_text": "Xin chào", "speaker": "A"}],
+        "characters": [], "address": [],
+    }
+    monkeypatch.setattr(
+        translator, "_request_with_budget",
+        lambda *a, **kw: (VisionTranslationResult({"1": "Xin chào"}, translator.model, {}, None), data_omitted),
+    )
+    res = translator.translate_page(
+        img_path, img_path,
+        [{"id": "t1", "text": "Hello", "region": [20, 20, 180, 80]}],
+        api_key="k", source_lang="en", target_lang="vi",
+    )
+    assert res.coverage_complete is True
+    assert res.unboxed == ()
+
+    # 2. Batch response with one oversized unboxed box + omitted unboxed on another slice
+    data_batch = {
+        "translations": [
+            {"id": "s1_1", "translated_text": "Một", "speaker": "A"},
+            {"id": "s2_1", "translated_text": "Hai", "speaker": "A"},
+        ],
+        "unboxed": [{"slice": 1, "x1": 0, "y1": 0, "x2": 1000, "y2": 1000}],
+        "characters": [], "address": [],
+    }
+    monkeypatch.setattr(
+        translator, "_request_with_budget",
+        lambda *a, **kw: (VisionTranslationResult({"s1_1": "Một", "s2_1": "Hai"}, translator.model, {}, None), data_batch),
+    )
+    out = translator.translate_pages_batch(
+        [
+            {"page_index": 0, "slice_number": 1, "original_path": img_path, "cleaned_path": img_path,
+             "items": [{"id": "t1", "text": "One", "region": [20, 20, 180, 80]}]},
+            {"page_index": 1, "slice_number": 2, "original_path": img_path, "cleaned_path": img_path,
+             "items": [{"id": "t1", "text": "Two", "region": [20, 20, 180, 80]}]},
+        ],
+        api_key="k", source_lang="en", target_lang="vi",
+    )
+    assert out[0].coverage_complete is True
+    assert out[1].coverage_complete is True
+    assert out[0].unboxed == ()

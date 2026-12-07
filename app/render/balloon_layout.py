@@ -214,6 +214,87 @@ def _pinch_chord_chambers(interior, distance, frame, peak, area):
     return tuple(sorted(chambers, key=lambda c: (c["bbox"][1], c["bbox"][0])))
 
 
+def _stepped_rect_split_axis(binary):
+    """Find a horizontal cut splitting an L-shaped union of two overlapping rectangles."""
+    h, w = binary.shape
+    if h < 40 or w < 40:
+        return None
+    total = int(np.count_nonzero(binary))
+    if total / (h * w) >= 0.91:
+        return None
+    rows_on = np.any(binary != 0, axis=1)
+    if not np.all(rows_on[2:-2]):
+        return None
+    lefts = np.argmax(binary != 0, axis=1)
+    rights = w - 1 - np.argmax(binary[:, ::-1] != 0, axis=1)
+    min_h = max(16, int(round(0.10 * h)))
+    min_step = max(12, int(round(0.10 * w)))
+
+    candidates = set()
+    for y in range(min_h, h - min_h + 1):
+        y0 = max(0, y - 2)
+        y1 = min(h - 1, y + 1)
+        if max(abs(int(lefts[y1]) - int(lefts[y0])), abs(int(rights[y1]) - int(rights[y0]))) >= min_step:
+            for dy in (-1, 0, 1):
+                cy = y + dy
+                if min_h <= cy <= h - min_h:
+                    candidates.add(cy)
+    if not candidates:
+        return None
+
+    best = None
+    for cut in sorted(candidates):
+        top = binary[:cut, :]
+        bot = binary[cut:, :]
+        ty, tx = np.nonzero(top)
+        by, bx = np.nonzero(bot)
+        if not len(tx) or not len(bx):
+            continue
+        tx1, tx2 = int(tx.min()), int(tx.max()) + 1
+        ty1, ty2 = int(ty.min()), int(ty.max()) + 1
+        bx1, bx2 = int(bx.min()), int(bx.max()) + 1
+        by1, by2 = int(by.min()), int(by.max()) + 1
+        tw, th = tx2 - tx1, ty2 - ty1
+        bw, bh = bx2 - bx1, by2 - by1
+        if min(tw, bw) < 20 or min(th, bh) < 16:
+            continue
+        if max(abs(tx1 - bx1), abs(tx2 - bx2)) < min_step:
+            continue
+        fill_top = len(tx) / (tw * th)
+        fill_bot = len(bx) / (bw * bh)
+        if fill_top < 0.90 or fill_bot < 0.90:
+            continue
+        score = (min(fill_top, fill_bot), fill_top + fill_bot)
+        if best is None or score > best[0]:
+            best = (score, cut)
+    return best
+
+
+def _stepped_rect_chambers(interior, frame):
+    """Split a stepped / L-shaped union of two overlapping rectangular narration boxes."""
+    binary = (interior != 0).astype(np.uint8)
+    best_h = _stepped_rect_split_axis(binary)
+    best_v = _stepped_rect_split_axis(binary.T)
+    if best_h is None and best_v is None:
+        return ()
+    if best_v is None or (best_h is not None and best_h[0] >= best_v[0]):
+        cut = best_h[1]
+        mask_a = np.zeros_like(binary)
+        mask_b = np.zeros_like(binary)
+        mask_a[:cut, :] = binary[:cut, :]
+        mask_b[cut:, :] = binary[cut:, :]
+    else:
+        cut = best_v[1]
+        mask_a = np.zeros_like(binary)
+        mask_b = np.zeros_like(binary)
+        mask_a[:, :cut] = binary[:, :cut]
+        mask_b[:, cut:] = binary[:, cut:]
+    chambers = (_chamber_mask(mask_a, frame), _chamber_mask(mask_b, frame))
+    if not all(chambers):
+        return ()
+    return tuple(sorted(chambers, key=lambda c: (c["bbox"][1], c["bbox"][0])))
+
+
 def balloon_chambers(mask):
     """Split a connected outline when it has two or more distinct interior cores."""
     frame = tuple(map(int, mask["bbox"]))
@@ -253,7 +334,7 @@ def balloon_chambers(mask):
             return chambers
     if _mask_has_narrow_waist(mask):
         return split_bubble_mask(mask, find_waist(mask)) or ()
-    return _pinch_chord_chambers(interior, distance, frame, peak, area)
+    return _pinch_chord_chambers(interior, distance, frame, peak, area) or _stepped_rect_chambers(interior, frame)
 
 
 def owning_chamber(chambers, anchor):

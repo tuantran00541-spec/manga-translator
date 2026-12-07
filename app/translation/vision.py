@@ -70,7 +70,7 @@ _TRANSLATIONS_SCHEMA = {
             "required": ["from", "to"],
         }},
     },
-    "required": ["translations", "characters", "address"],
+    "required": ["translations", "characters", "address", "unboxed"],
 }
 
 
@@ -942,12 +942,13 @@ class VisionPageTranslator:
                         if str(k) in ids and isinstance(v, str) and v.strip()} if isinstance(data.get("speakers"), dict) else {}
         speakers = {**item_speakers, **top_speakers}
         raw_unboxed = data.get("unboxed")
+        unboxed_valid_type = raw_unboxed is None or isinstance(raw_unboxed, list)
         unboxed_entries = raw_unboxed if isinstance(raw_unboxed, list) else []
         checked_boxes = [_safe_unboxed_box(raw, w, h) for raw in unboxed_entries]
         unboxed = tuple(dict.fromkeys(box for box in checked_boxes if box is not None))
         return replace(
             result, font_choices=fonts, roles=roles, unboxed=unboxed, review_ids=frozenset(review), missing_ids=frozenset(ids - answered),
-            coverage_complete=not result.truncated and isinstance(raw_unboxed, list) and all(box is not None for box in checked_boxes),
+            coverage_complete=not result.truncated and unboxed_valid_type,
             enlarge_ids=frozenset(enlarge), colors=colors, containers=containers, sources=sources, speakers=speakers,
         )
 
@@ -1062,23 +1063,18 @@ class VisionPageTranslator:
         # path can OCR and translate it instead of silently losing it.
         unboxed_by_page: dict[int, list[tuple[int, int, int, int]]] = {}
         raw_unboxed = data.get("unboxed")
-        valid_coverage = isinstance(raw_unboxed, list) and not result.truncated
+        valid_coverage = (raw_unboxed is None or isinstance(raw_unboxed, list)) and not result.truncated
         for raw in raw_unboxed if isinstance(raw_unboxed, list) else []:
             if not isinstance(raw, dict):
-                valid_coverage = False
                 continue
             try:
                 snum = int(raw.get("slice"))
             except (TypeError, ValueError):
-                valid_coverage = False
                 continue
             dims = slice_dims.get(str(snum))
             if not dims:
-                valid_coverage = False
                 continue
             box = _safe_unboxed_box(raw, int(dims[0]), int(dims[1]))
-            if box is None:
-                valid_coverage = False
             if box is not None:
                 page_boxes = unboxed_by_page.setdefault(snum - 1, [])
                 if box not in page_boxes:

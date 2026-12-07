@@ -316,3 +316,34 @@ def test_single_spiky_tailed_and_notched_balloons_stay_unsplit():
         {"id": "l2", **_region((245, 345, 455, 425)), "bubble_mask": m_star},
     ])
     assert len(plans) == 1 and plans[0]["source_order"] == ["l1", "l2"]
+
+
+def test_stepped_l_shaped_double_rectangle_splits_into_two_boxes():
+    from app.render.balloon_layout import balloon_chambers
+
+    # Small upper-left square box (~1/5 area) joined seamlessly to a large central rectangular box
+    clean = Image.new("RGB", (800, 700), "black")
+    draw = ImageDraw.Draw(clean)
+    draw.rectangle((40, 30, 320, 200), fill="white")
+    draw.rectangle((140, 200, 760, 620), fill="white")
+    image = cv2.cvtColor(np.asarray(clean), cv2.COLOR_RGB2BGR)
+    mask = derive_bubble_mask(image, (80, 60, 700, 580))
+
+    chambers = balloon_chambers(mask)
+    assert len(chambers) == 2
+    assert chambers[0]["bbox"][3] == chambers[1]["bbox"][1]
+
+    boxes = [
+        {"id": "box_small", **_region((70, 65, 290, 165)), "bubble_mask": mask},
+        {"id": "box_main", **_region((210, 260, 690, 540)), "bubble_mask": mask},
+    ]
+    plans = plan_balloon_regions(image, image, boxes)
+    assert [p["source_order"] for p in plans] == [["box_small"], ["box_main"]]
+    assert [p["container"] for p in plans] == ["box", "box"]
+
+    # A single plain rectangle must NOT be split
+    single = Image.new("RGB", (600, 400), "black")
+    ImageDraw.Draw(single).rectangle((60, 50, 540, 350), fill="white")
+    single_bgr = cv2.cvtColor(np.asarray(single), cv2.COLOR_RGB2BGR)
+    single_mask = derive_bubble_mask(single_bgr, (100, 90, 500, 310))
+    assert balloon_chambers(single_mask) == ()
