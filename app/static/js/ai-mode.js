@@ -1020,6 +1020,80 @@
     }
   }
 
+  function renderResumableBanner(items) {
+    const containers = [$("ai-mode-resumable"), $("ai-mode-panel-resumable")].filter(Boolean);
+    const list = Array.isArray(items) ? items : [];
+    for (const box of containers) {
+      box.replaceChildren();
+      box.hidden = !list.length;
+      if (!list.length) continue;
+      const head = document.createElement("div");
+      head.style.cssText = "display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-weight:600;";
+      head.textContent = "Phiên Chế độ AI đang làm dở (tự lưu khi tắt máy)";
+      box.appendChild(head);
+      for (const item of list) {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid var(--border,#333);border-radius:10px;margin-bottom:8px;background:var(--surface-2,rgba(255,255,255,0.04));";
+        const info = document.createElement("div");
+        const title = document.createElement("div");
+        title.style.fontWeight = "600";
+        const statusLabel = item.status === "interrupted" ? "Tạm dừng" : item.status === "failed" ? "Bị lỗi" : "Đã hủy";
+        title.textContent = `${item.progress?.title || item.chapter_id} · ${statusLabel}`;
+        const sub = document.createElement("div");
+        sub.style.cssText = "font-size:12px;opacity:0.8;margin-top:2px;";
+        const p = item.progress || {};
+        sub.textContent = `Đã tẩy nền ${p.cleaned_slices || 0}/${p.total_slices || 0} · Đã dịch ${p.translated_slices || 0}/${p.total_slices || 0} · Đã kết xuất ${p.rendered_slices || 0}/${p.total_slices || 0}`;
+        info.append(title, sub);
+        const actions = document.createElement("div");
+        actions.style.cssText = "display:flex;gap:8px;align-items:center;";
+        const resumeBtn = document.createElement("button");
+        resumeBtn.type = "button";
+        resumeBtn.className = "ui-btn ui-btn-primary ui-btn-compact";
+        resumeBtn.textContent = "Tiếp tục";
+        resumeBtn.addEventListener("click", async () => {
+          resumeBtn.disabled = true;
+          try {
+            const job = await postJson(`/api/ai_mode/resumable/${encodeURIComponent(item.chapter_id)}/resume`, {});
+            storage("remove", QUEUE_KEY);
+            storage("set", JOB_KEY, job.job_id);
+            document.querySelector("[data-open-import]")?.click();
+            setRunning(true, { isQueue: false });
+            renderResumableBanner([]);
+            render(job);
+            poll(job.job_id);
+          } catch (err) {
+            resumeBtn.disabled = false;
+            window.showToast?.("Không thể tiếp tục phiên AI: " + err.message, "error");
+          }
+        });
+        const dismissBtn = document.createElement("button");
+        dismissBtn.type = "button";
+        dismissBtn.className = "ui-btn ui-btn-ghost ui-btn-compact";
+        dismissBtn.textContent = "Bỏ qua";
+        dismissBtn.addEventListener("click", async () => {
+          dismissBtn.disabled = true;
+          try {
+            await requestJson(`/api/ai_mode/resumable/${encodeURIComponent(item.chapter_id)}`, { method: "DELETE" });
+            loadResumable();
+          } catch (err) {
+            dismissBtn.disabled = false;
+            window.showToast?.("Không thể ẩn phiên: " + err.message, "error");
+          }
+        });
+        actions.append(resumeBtn, dismissBtn);
+        row.append(info, actions);
+        box.appendChild(row);
+      }
+    }
+  }
+
+  async function loadResumable() {
+    try {
+      const data = await requestJson("/api/ai_mode/resumable");
+      renderResumableBanner(data.items || []);
+    } catch (_) {}
+  }
+
   async function restore() {
     try {
       const active = await requestJson("/api/ai_mode/active");
@@ -1030,7 +1104,12 @@
         return;
       }
       const jobId = active.job?.job_id || storage("get", JOB_KEY);
-      if (jobId) poll(jobId);
+      if (jobId) {
+        poll(jobId);
+      }
+      if (!active.job?.job_id && !active.queue?.queue_id) {
+        loadResumable();
+      }
     } catch (_) {}
   }
 

@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from fastapi import HTTPException
 
 from app.ai_mode import decider
+from app.ai_mode.checkpoint import save_job_checkpoint
 from app.ai_mode.clean_review import _covered
 from app.ai_mode.job_rendering import AIModeRenderingMixin
 from app.ai_mode.job_seams import AIModeSeamsMixin
@@ -518,20 +519,35 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             if not indices:
                 self._progress(0, 0, "Không có lát nào cần tẩy nền")
                 return
+            manifest = self._manifest()
+            pages = manifest.get("pages") or []
+            pending_indices = [
+                idx for idx in indices
+                if not (
+                    0 <= idx < len(pages)
+                    and pages[idx].get("clean")
+                    and not pages[idx].get("process_required")
+                    and (PROCESSED_DIR / self.job.chapter_id / str(pages[idx]["clean"])).is_file()
+                )
+            ]
+            if not pending_indices:
+                self._progress(len(indices), len(indices), f"Đã giữ lại {len(indices)} lát đã tẩy nền")
+                return
+            already_clean = len(indices) - len(pending_indices)
             screen = None if self.chapter_first else self._art_screen()
             snapshot = chapter_processing_jobs.start(
-                self.job.chapter_id, page_indices=indices, workers=self.settings.workers,
+                self.job.chapter_id, page_indices=pending_indices, workers=self.settings.workers,
                 **({"screen": screen} if screen is not None else {}),
                 **({"cancel_check": lambda: self.job.cancel_requested}
                    if isinstance(chapter_processing_jobs, ChapterProcessingJobManager) else {}),
             )
             job_id = snapshot["job_id"]
             if not self.chapter_first:
-                self._start_review(len(indices))
-            wanted, fed = set(indices), 0
+                self._start_review(len(pending_indices))
+            wanted, fed = set(pending_indices), 0
             while True:
                 snapshot = chapter_processing_jobs.snapshot(job_id)
-                self._progress(snapshot["completed"], snapshot["total"])
+                self._progress(already_clean + snapshot["completed"], len(indices))
                 done = snapshot.get("done_indices") or []
                 for page_index in done[fed:]:
                     if page_index in wanted and self._review_queue is not None:
@@ -1152,11 +1168,14 @@ class AIModeJobManager:
                 job.stage = key
                 job.stages[key]["status"] = "running"
                 started = job.updated_at = time.time()
+                save_job_checkpoint(job)
                 try:
                     await getattr(runner, key)()
                 finally:
                     job.stages[key]["elapsed_s"] = round(time.time() - started, 1)
                 job.stages[key]["status"] = "done"
+                job.updated_at = time.time()
+                save_job_checkpoint(job)
             report = runner.__dict__.get("report") or {}
             job.status = ("completed_with_blockers"
                           if (report.get("editorial_blockers") or report.get("render_layout_blockers")
@@ -1190,6 +1209,7 @@ class AIModeJobManager:
                 job.cost_usd = ledger["total_cost_usd"] if ledger["requests"] else 0.0
             elif job.cost_usd is not None:
                 job.cost_usd = max(job.cost_usd, job.request_ledger.known_cost())
+            save_job_checkpoint(job)
             if on_finish is not None:
                 try:
                     await asyncio.to_thread(on_finish, job)

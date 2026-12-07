@@ -351,6 +351,53 @@ async def active_ai_mode_job() -> dict:
     }
 
 
+@router.get("/resumable")
+async def list_resumable_ai_mode_jobs() -> dict:
+    from app.ai_mode.checkpoint import list_resumable_jobs
+
+    active = ai_mode_jobs.active_job()
+    active_ids = {active.chapter_id} if (active and active.chapter_id) else set()
+    items = await run_in_threadpool(list_resumable_jobs, active_chapter_ids=active_ids)
+    return {"items": items}
+
+
+@router.post("/resumable/{chapter_id}/resume")
+async def resume_ai_mode_job(chapter_id: str) -> dict:
+    from app.ai_mode.checkpoint import load_job_checkpoint
+
+    await run_in_threadpool(validate_chapter_id, chapter_id)
+    await run_in_threadpool(load_manifest_raw, chapter_id)
+    checkpoint = await run_in_threadpool(load_job_checkpoint, chapter_id)
+    if not checkpoint or not isinstance(checkpoint.get("settings"), dict):
+        raise HTTPException(404, "Không tìm thấy điểm lưu Chế độ AI cho chương này.")
+    saved = checkpoint["settings"]
+    req = AIModeStartRequest(
+        url=str(saved.get("url") or "") or None,
+        chapter_id=chapter_id,
+        provider=str(saved.get("provider") or "gemini"),
+        model=str(saved.get("model") or ""),
+        target_lang=str(saved.get("target_lang") or "vi"),
+        budget_usd=float(saved.get("budget_usd") or 0.30),
+        workers=int(saved.get("workers") or 2),
+        story_notes=str(saved.get("story_notes") or ""),
+        polish=bool(saved.get("polish") or False),
+        images_per_request=int(saved.get("images_per_request") or 2),
+        execution_mode=str(saved.get("execution_mode") or "contact_sheet"),
+        translate_provider=saved.get("translate_provider") or None,
+        translate_model=saved.get("translate_model") or None,
+    )
+    return await start_ai_mode(req)
+
+
+@router.delete("/resumable/{chapter_id}")
+async def dismiss_resumable_ai_mode_job(chapter_id: str) -> dict:
+    from app.ai_mode.checkpoint import clear_job_checkpoint
+
+    await run_in_threadpool(validate_chapter_id, chapter_id)
+    removed = await run_in_threadpool(clear_job_checkpoint, chapter_id)
+    return {"ok": True, "removed": removed}
+
+
 @router.get("/queue/{queue_id}")
 async def ai_mode_queue_status(queue_id: str) -> dict:
     return _queue_snapshot_or_404(queue_id)

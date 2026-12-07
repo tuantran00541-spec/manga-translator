@@ -248,8 +248,14 @@ class ChapterFlowMixin:
         self.report["review_strategy"] = "local_mask_and_ctd"
         self.report["review_sheets"] = 0
         self.report["chapter_local_qc_pending"] = []
+        manifest = self._manifest()
+        pages = manifest.get("pages") or []
         for done, index in enumerate(indices, 1):
             self._check_cancel()
+            page = pages[index] if 0 <= index < len(pages) else {}
+            if page.get("cleanup_verified") is True:
+                self._progress(done, len(indices), "Kiểm tra nền cục bộ")
+                continue
             try:
                 boxes = self._in_core(index, self._page_boxes(index, for_repaint=True))
                 if boxes:
@@ -778,6 +784,36 @@ class ChapterFlowMixin:
         if sheets:
             self._progress(0, max(1, len(sheets)), "Đọc kịch bản Contact Sheet song song")
 
+        def _persist_stage1_reads(chunk_items: dict[str, Any]) -> None:
+            if not chunk_items:
+                return
+            with get_manifest_lock(self.job.chapter_id):
+                latest = load_manifest_raw(self.job.chapter_id)
+                changed = False
+                for aid, parsed_read in chunk_items.items():
+                    meta = meta_by_aid.get(aid)
+                    if meta is None or parsed_read is None:
+                        continue
+                    page = latest["pages"][meta["page_index"]]
+                    obj = next(
+                        (o for o in (page.get("text_objects") or []) if isinstance(o, dict) and str(o.get("id")) == meta["obj_id"]),
+                        None,
+                    )
+                    if obj is None:
+                        continue
+                    obj["source_read"] = parsed_read.src
+                    obj["vision_cue"] = parsed_read.cue
+                    obj["vision_kind"] = parsed_read.kind
+                    obj["typography_role"] = parsed_read.role
+                    obj["script_cache_sig"] = meta["sig"]
+                    if parsed_read.font_style and parsed_read.font_style in RAW_FONT_STYLE_TO_FONT:
+                        obj["raw_font_style"] = parsed_read.font_style
+                        if str(obj.get("font_selection_mode") or "").lower() != "user":
+                            obj["font_ai_id"] = RAW_FONT_STYLE_TO_FONT[parsed_read.font_style]
+                    changed = True
+                if changed:
+                    save_manifest_raw(self.job.chapter_id, latest)
+
         async def _run_read_sheet(sheet: dict, *, is_retry: bool = False, retry_total: int = 0) -> None:
             nonlocal completed_sheets, retry_completed, stage1_prompt_tokens, stage1_cached_tokens
             async with gate:
@@ -798,6 +834,7 @@ class ChapterFlowMixin:
                             api_key=self.api_key,
                         )
                     read_results.update(res.items)
+                    await asyncio.to_thread(_persist_stage1_reads, res.items)
                     if isinstance(res.usage, dict):
                         stage1_prompt_tokens += int(res.usage.get("prompt_tokens") or 0)
                         stage1_cached_tokens += int(res.usage.get("cached_tokens") or 0)
@@ -857,31 +894,7 @@ class ChapterFlowMixin:
                     for sh in retry_sheets
                 ))
 
-        # Persist Stage 1 read cache to manifest immediately so re-translations skip Vision calls.
-        if sheets and read_results:
-            with get_manifest_lock(self.job.chapter_id):
-                latest = load_manifest_raw(self.job.chapter_id)
-                for aid, meta in meta_by_aid.items():
-                    parsed_read = read_results.get(aid)
-                    if parsed_read is None:
-                        continue
-                    page = latest["pages"][meta["page_index"]]
-                    obj = next(
-                        (o for o in (page.get("text_objects") or []) if isinstance(o, dict) and str(o.get("id")) == meta["obj_id"]),
-                        None,
-                    )
-                    if obj is None:
-                        continue
-                    obj["source_read"] = parsed_read.src
-                    obj["vision_cue"] = parsed_read.cue
-                    obj["vision_kind"] = parsed_read.kind
-                    obj["typography_role"] = parsed_read.role
-                    obj["script_cache_sig"] = meta["sig"]
-                    if parsed_read.font_style and parsed_read.font_style in RAW_FONT_STYLE_TO_FONT:
-                        obj["raw_font_style"] = parsed_read.font_style
-                        if str(obj.get("font_selection_mode") or "").lower() != "user":
-                            obj["font_ai_id"] = RAW_FONT_STYLE_TO_FONT[parsed_read.font_style]
-                save_manifest_raw(self.job.chapter_id, latest)
+        # Stage 1 reads were persisted incrementally after each sheet above.
 
         # Stage 1.5: Pre-translation Visual Cast & Pronoun Bible (reused from manifest cache if present).
         manifest_snapshot = self._manifest()
@@ -968,7 +981,38 @@ class ChapterFlowMixin:
             speakers={},
             missing_ids=frozenset(),
         )
-        if script_entries and ledger.can_send("primary"):
+        # Skip Stage 2 if every non-blank entry already has a persisted translation for this target_lang.
+        existing_translations: dict[str, str] = {}
+        stored_target_lang = str(manifest_snapshot.get("translation_target_lang") or "").strip().lower()
+        target_lang_matches = (not stored_target_lang) or (stored_target_lang == str(self.settings.target_lang or "").strip().lower())
+        all_already_translated = bool(script_entries) and target_lang_matches
+        if all_already_translated:
+            for entry in script_entries:
+                if str(entry.get("kind") or "").lower() in BLANK_KINDS:
+                    continue
+                meta = meta_by_aid.get(entry["id"])
+                if meta is None:
+                    all_already_translated = False
+                    break
+                page = manifest_pages[meta["page_index"]]
+                obj = next(
+                    (o for o in (page.get("text_objects") or []) if isinstance(o, dict) and str(o.get("id")) == meta["obj_id"]),
+                    None,
+                )
+                tr = str((obj or {}).get("translation") or "").strip()
+                if not tr:
+                    all_already_translated = False
+                    break
+                existing_translations[entry["id"]] = tr
+
+        if all_already_translated:
+            self.report["stage2_skipped_cached"] = True
+            self.report["translated"] = len(existing_translations)
+            self.report["chapter_unchecked_slices"] = []
+            self.report["chapter_recovery_pending"] = []
+            self._progress(max(1, len(sheets)), max(1, len(sheets)), "Đã có sẵn bản dịch toàn chapter (bỏ qua dịch lại)")
+            return
+        elif script_entries and ledger.can_send("primary"):
             self._progress(max(1, len(sheets)), max(1, len(sheets)), "Dịch trọn mạch kịch bản toàn chapter")
             series_scope = str(series.get("id") or self.job.chapter_id).strip()
             series_cache_key = f"manga:s2:{series_scope}:{self.settings.target_lang}"
@@ -1021,6 +1065,8 @@ class ChapterFlowMixin:
             latest = load_manifest_raw(self.job.chapter_id)
             if detected_setting and not latest.get("setting"):
                 latest["setting"] = detected_setting
+            if script_res.translations:
+                latest["translation_target_lang"] = self.settings.target_lang
             for aid, meta in meta_by_aid.items():
                 pi = meta["page_index"]
                 page = latest["pages"][pi]

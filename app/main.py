@@ -89,6 +89,11 @@ async def lifespan(app: FastAPI):
     if removed_temp_artifacts:
         logger.info("Removed {} stale temporary artifact(s) from previous runs", removed_temp_artifacts)
 
+    from app.ai_mode.checkpoint import mark_interrupted_jobs
+    interrupted_jobs = mark_interrupted_jobs()
+    if interrupted_jobs:
+        logger.warning("Marked {} interrupted A.I mode job(s) as resumable", interrupted_jobs)
+
     missing = check_models()
     if missing:
         logger.warning(
