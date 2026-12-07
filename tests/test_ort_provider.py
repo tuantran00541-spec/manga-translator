@@ -32,3 +32,39 @@ def test_hardware_auto_profile_enables_arena_on_desktop_and_protects_low_ram():
     assert workstation["workers"] == 4
     assert workstation["ort_intra_op_threads"] == 4
     assert workstation["workers"] * workstation["ort_intra_op_threads"] <= 16
+
+
+def test_directml_auto_selection_and_scope(monkeypatch):
+    monkeypatch.setenv("MANGA_ORT_PROVIDER", "auto")
+    monkeypatch.delenv("MANGA_ORT_DIRECTML_SCOPE", raising=False)
+    monkeypatch.setattr(
+        ort_utils.ort,
+        "get_available_providers",
+        lambda: ["DmlExecutionProvider", "CPUExecutionProvider"],
+    )
+    providers, backend = ort_utils._provider_stack("models/lama-manga-dynamic.onnx")
+    assert backend == "directml"
+    assert providers == ["DmlExecutionProvider", "CPUExecutionProvider"]
+
+    monkeypatch.setenv("MANGA_ORT_DIRECTML_SCOPE", "lama")
+    assert ort_utils._directml_selected("models/lama-manga-dynamic.onnx")
+    assert not ort_utils._directml_selected("models/kiuyha-tuned-1023.onnx")
+
+    # CPU override disables DirectML cleanly
+    monkeypatch.setenv("MANGA_ORT_PROVIDER", "cpu")
+    providers_cpu, backend_cpu = ort_utils._provider_stack("models/lama-manga-dynamic.onnx")
+    assert backend_cpu == "cpu"
+    assert providers_cpu == ["CPUExecutionProvider"]
+
+
+def test_directml_fallback_when_unavailable(monkeypatch):
+    monkeypatch.setenv("MANGA_ORT_PROVIDER", "auto")
+    monkeypatch.setattr(
+        ort_utils.ort,
+        "get_available_providers",
+        lambda: ["CPUExecutionProvider"],
+    )
+    providers, backend = ort_utils._provider_stack("models/lama-manga-dynamic.onnx")
+    assert backend == "cpu"
+    assert providers == ["CPUExecutionProvider"]
+

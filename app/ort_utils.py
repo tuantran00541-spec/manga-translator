@@ -25,6 +25,8 @@ _OPENVINO_SCOPE_ENV = "MANGA_ORT_OPENVINO_SCOPE"
 _OPENVINO_THREADS_ENV = "MANGA_ORT_OPENVINO_THREADS"
 _OPENVINO_STREAMS_ENV = "MANGA_ORT_OPENVINO_STREAMS"
 _OPENVINO_CACHE_ENV = "MANGA_ORT_OPENVINO_CACHE_DIR"
+_DIRECTML_SCOPE_ENV = "MANGA_ORT_DIRECTML_SCOPE"
+_DIRECTML_DEVICE_ENV = "MANGA_ORT_DIRECTML_DEVICE_ID"
 _ORT_INFERENCE_LOCK = threading.RLock()
 
 
@@ -90,6 +92,38 @@ def _is_detector_model(model_path) -> bool:
     return "kiuyha" in Path(model_path).name.lower()
 
 
+def _is_lama_model(model_path) -> bool:
+    return "lama" in Path(model_path).name.lower()
+
+
+def _directml_selected(model_path) -> bool:
+    provider = os.environ.get(_PROVIDER_ENV, "auto").strip().lower()
+    if provider in {"cpu", "ort", "onnxruntime", "openvino", "ov"}:
+        return False
+    if provider not in {"auto", "dml", "directml"}:
+        return False
+
+    scope = os.environ.get(_DIRECTML_SCOPE_ENV, "all").strip().lower()
+    if scope in {"", "all"}:
+        return True
+    if scope in {"lama", "inpaint", "inpainter"}:
+        return _is_lama_model(model_path)
+    if scope in {"detector", "detectors"}:
+        return _is_detector_model(model_path)
+    return False
+
+
+def _directml_provider_entry():
+    raw_dev = os.environ.get(_DIRECTML_DEVICE_ENV, "").strip()
+    if raw_dev:
+        try:
+            dev_id = max(0, int(raw_dev))
+            return ("DmlExecutionProvider", {"device_id": dev_id})
+        except ValueError:
+            pass
+    return "DmlExecutionProvider"
+
+
 def _openvino_selected(model_path) -> bool:
     provider = os.environ.get(_PROVIDER_ENV, "auto").strip().lower()
     if provider in {"cpu", "ort", "onnxruntime"}:
@@ -130,11 +164,26 @@ def _openvino_provider_options() -> dict[str, str]:
 
 
 def _provider_stack(model_path):
+    available = set(ort.get_available_providers())
+
+    if _directml_selected(model_path):
+        if "DmlExecutionProvider" in available:
+            return [_directml_provider_entry(), "CPUExecutionProvider"], "directml"
+        explicit_dml = os.environ.get(_PROVIDER_ENV, "auto").strip().lower() in {
+            "dml",
+            "directml",
+        }
+        if explicit_dml and _env_flag(_REQUIRE_PROVIDER_ENV, False):
+            raise RuntimeError(
+                "MANGA_ORT_PROVIDER=directml requested, but "
+                "DmlExecutionProvider is unavailable; "
+                f"providers={sorted(available)}"
+            )
+
     use_openvino = _openvino_selected(model_path)
     if not use_openvino:
-        return ["CPUExecutionProvider"], False
+        return ["CPUExecutionProvider"], "cpu"
 
-    available = set(ort.get_available_providers())
     if "OpenVINOExecutionProvider" not in available:
         explicit = os.environ.get(_PROVIDER_ENV, "auto").strip().lower() in {
             "openvino",
@@ -146,12 +195,12 @@ def _provider_stack(model_path):
                 "OpenVINOExecutionProvider is unavailable; "
                 f"providers={sorted(available)}"
             )
-        return ["CPUExecutionProvider"], False
+        return ["CPUExecutionProvider"], "cpu"
 
     return [
         ("OpenVINOExecutionProvider", _openvino_provider_options()),
         "CPUExecutionProvider",
-    ], True
+    ], "openvino"
 
 
 class _SerializedSession:
@@ -192,10 +241,16 @@ def make_session(
     serialize_inference: bool | None = None,
 ):
     global _PROFILE_LOGGED
-    providers, use_openvino = _provider_stack(model_path)
+    providers, backend = _provider_stack(model_path)
+    use_openvino = backend == "openvino"
+    use_directml = backend == "directml"
     hw_profile = detect_hardware_profile()
     default_arena = bool(use_openvino or hw_profile["enable_cpu_mem_arena"])
-    default_pattern = bool(use_openvino or hw_profile["enable_mem_pattern"])
+    default_pattern = (
+        False
+        if use_directml
+        else bool(use_openvino or hw_profile["enable_mem_pattern"])
+    )
 
     opts = ort.SessionOptions()
     opts.graph_optimization_level = (
@@ -210,10 +265,15 @@ def make_session(
         if enable_cpu_mem_arena is None
         else bool(enable_cpu_mem_arena)
     )
+    # DirectML requires mem_pattern disabled for dynamic shapes (LaMa / CTD).
     opts.enable_mem_pattern = (
-        _env_flag(_MEM_PATTERN_ENV, default_pattern)
-        if enable_mem_pattern is None
-        else bool(enable_mem_pattern)
+        False
+        if use_directml
+        else (
+            _env_flag(_MEM_PATTERN_ENV, default_pattern)
+            if enable_mem_pattern is None
+            else bool(enable_mem_pattern)
+        )
     )
 
     opts.intra_op_num_threads = max(
@@ -227,8 +287,9 @@ def make_session(
     if not _PROFILE_LOGGED:
         _PROFILE_LOGGED = True
         logger.info(
-            "ORT auto hardware profile: cpu={} ram_gb={} low_mem={} -> "
+            "ORT auto hardware profile: backend={} cpu={} ram_gb={} low_mem={} -> "
             "workers={} intra_threads={} cpu_mem_arena={} mem_pattern={}",
+            backend,
             hw_profile["cpu_count"],
             hw_profile["memory_gb"],
             hw_profile["low_memory"],
@@ -245,8 +306,10 @@ def make_session(
     )
     _drop_model_file_cache_hint(model_path)
 
+    # DirectML sessions share one GPU command queue; serialize runs by default
+    # unless explicitly overridden to prevent concurrent DML device races.
     should_serialize = (
-        _env_flag(_SERIALIZE_ENV, False)
+        _env_flag(_SERIALIZE_ENV, use_directml)
         if serialize_inference is None
         else bool(serialize_inference)
     )
