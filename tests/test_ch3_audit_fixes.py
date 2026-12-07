@@ -17,12 +17,13 @@ def test_multilingual_script_prompt_and_adaptive_split_on_502(monkeypatch):
     assert "Hán Việt" in vi_prompt
     assert '"vi":' in vi_prompt
 
-    # Korean prompt uses Korean register rules and "tr" field, without Vietnamese hard-coding
+    # Korean, Japanese, Chinese prompts use target-specific register rules and "tr" field, without Vietnamese hard-coding
     ko_prompt = build_script_translate_prompt("ko", setting="game")
-    assert "Korean" in ko_prompt
-    assert "반말" in ko_prompt
-    assert '"tr":' in ko_prompt
-    assert "Vietnamese" not in ko_prompt
+    assert "Korean" in ko_prompt and "반말" in ko_prompt and '"tr":' in ko_prompt and "Vietnamese" not in ko_prompt
+    ja_prompt = build_script_translate_prompt("ja", setting="modern")
+    assert "Japanese" in ja_prompt and "敬語" in ja_prompt and "Vietnamese" not in ja_prompt
+    zh_prompt = build_script_translate_prompt("zh", setting="cultivation")
+    assert "Chinese" in zh_prompt and "在下" in zh_prompt and "Vietnamese" not in zh_prompt
 
     # Stage 2 splits chunk in half on transient HTTP 502 instead of failing the whole chapter
     translator = ContactSheetTranslator(PROVIDERS["openai"], "deepseek/deepseek-v4.1-flash-1017-free")
