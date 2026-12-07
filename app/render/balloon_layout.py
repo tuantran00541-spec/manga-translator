@@ -214,8 +214,8 @@ def _pinch_chord_chambers(interior, distance, frame, peak, area):
     return tuple(sorted(chambers, key=lambda c: (c["bbox"][1], c["bbox"][0])))
 
 
-def _stepped_rect_split_axis(binary):
-    """Find a horizontal cut splitting an L-shaped union of two overlapping rectangles."""
+def _stepped_rect_split_axis(binary, *, _depth: int = 0):
+    """Find a horizontal cut splitting a stepped union of 2+ overlapping rectangles."""
     h, w = binary.shape
     if h < 40 or w < 40:
         return None
@@ -262,9 +262,14 @@ def _stepped_rect_split_axis(binary):
             continue
         fill_top = len(tx) / (tw * th)
         fill_bot = len(bx) / (bw * bh)
-        if fill_top < 0.90 or fill_bot < 0.90:
+        if fill_top >= 0.90 and fill_bot >= 0.90:
+            score = (1, min(fill_top, fill_bot), fill_top + fill_bot)
+        elif _depth < 2 and fill_top >= 0.90 and _stepped_rect_split_axis(bot[by1:by2, bx1:bx2], _depth=_depth + 1) is not None:
+            score = (0, fill_top, fill_top + fill_bot)
+        elif _depth < 2 and fill_bot >= 0.90 and _stepped_rect_split_axis(top[ty1:ty2, tx1:tx2], _depth=_depth + 1) is not None:
+            score = (0, fill_bot, fill_top + fill_bot)
+        else:
             continue
-        score = (min(fill_top, fill_bot), fill_top + fill_bot)
         if best is None or score > best[0]:
             best = (score, cut)
     return best
@@ -295,7 +300,7 @@ def _stepped_rect_chambers(interior, frame):
     return tuple(sorted(chambers, key=lambda c: (c["bbox"][1], c["bbox"][0])))
 
 
-def balloon_chambers(mask):
+def balloon_chambers(mask, *, _depth: int = 0):
     """Split a connected outline when it has two or more distinct interior cores."""
     frame = tuple(map(int, mask["bbox"]))
     if min(frame[2] - frame[0], frame[3] - frame[1]) < 48:
@@ -331,10 +336,23 @@ def balloon_chambers(mask):
         owners = np.argmin(distances, axis=0)
         chambers = tuple(_chamber_mask((owners == i) & (interior != 0), frame) for i in range(len(cores)))
         if all(chambers):
-            return chambers
-    if _mask_has_narrow_waist(mask):
-        return split_bubble_mask(mask, find_waist(mask)) or ()
-    return _pinch_chord_chambers(interior, distance, frame, peak, area) or _stepped_rect_chambers(interior, frame)
+            break
+    else:
+        if _mask_has_narrow_waist(mask):
+            chambers = split_bubble_mask(mask, find_waist(mask)) or ()
+        else:
+            chambers = _pinch_chord_chambers(interior, distance, frame, peak, area) or _stepped_rect_chambers(interior, frame)
+    if chambers and _depth < 2:
+        expanded = []
+        for chamber in chambers:
+            sub = balloon_chambers(chamber, _depth=_depth + 1)
+            if sub and len(expanded) + len(sub) <= 4:
+                expanded.extend(sub)
+            else:
+                expanded.append(chamber)
+        if len(expanded) > len(chambers):
+            return tuple(sorted(expanded, key=lambda c: (c["bbox"][1], c["bbox"][0])))
+    return chambers
 
 
 def owning_chamber(chambers, anchor):

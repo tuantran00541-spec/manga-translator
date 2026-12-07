@@ -347,3 +347,43 @@ def test_stepped_l_shaped_double_rectangle_splits_into_two_boxes():
     single_bgr = cv2.cvtColor(np.asarray(single), cv2.COLOR_RGB2BGR)
     single_mask = derive_bubble_mask(single_bgr, (100, 90, 500, 310))
     assert balloon_chambers(single_mask) == ()
+
+
+def test_triple_stacked_stepped_rectangles_and_triple_bubbles_split_into_three():
+    from app.render.balloon_layout import balloon_chambers
+
+    # 1. Three overlapping stepped rectangular boxes (staircase of 3)
+    clean_rect = Image.new("RGB", (900, 900), "black")
+    draw_r = ImageDraw.Draw(clean_rect)
+    draw_r.rectangle((40, 30, 340, 220), fill="white")
+    draw_r.rectangle((180, 220, 620, 520), fill="white")
+    draw_r.rectangle((380, 520, 840, 820), fill="white")
+    bgr_r = cv2.cvtColor(np.asarray(clean_rect), cv2.COLOR_RGB2BGR)
+    mask_r = derive_bubble_mask(bgr_r, (80, 60, 800, 780))
+    chambers_r = balloon_chambers(mask_r)
+    assert len(chambers_r) == 3
+
+    plans_r = plan_balloon_regions(bgr_r, bgr_r, [
+        {"id": "r1", **_region((80, 70, 290, 180)), "bubble_mask": mask_r},
+        {"id": "r2", **_region((230, 270, 560, 470)), "bubble_mask": mask_r},
+        {"id": "r3", **_region((430, 570, 780, 770)), "bubble_mask": mask_r},
+    ])
+    assert [p["source_order"] for p in plans_r] == [["r1"], ["r2"], ["r3"]]
+
+    # 2. Three overlapping round speech bubbles in a chain
+    clean_ov = Image.new("RGB", (900, 900), "black")
+    draw_o = ImageDraw.Draw(clean_ov)
+    draw_o.ellipse((40, 40, 380, 340), fill="white")
+    draw_o.ellipse((240, 250, 640, 590), fill="white")
+    draw_o.ellipse((460, 500, 860, 850), fill="white")
+    bgr_o = cv2.cvtColor(np.asarray(clean_ov), cv2.COLOR_RGB2BGR)
+    mask_o = derive_bubble_mask(bgr_o, (100, 100, 800, 790))
+    chambers_o = balloon_chambers(mask_o)
+    assert len(chambers_o) == 3
+
+    plans_o = plan_balloon_regions(bgr_o, bgr_o, [
+        {"id": "o1", **_region((100, 110, 310, 260)), "bubble_mask": mask_o},
+        {"id": "o2", **_region((310, 330, 560, 510)), "bubble_mask": mask_o},
+        {"id": "o3", **_region((530, 580, 780, 760)), "bubble_mask": mask_o},
+    ])
+    assert [p["source_order"] for p in plans_o] == [["o1"], ["o2"], ["o3"]]
