@@ -675,8 +675,15 @@ def render_page(req: RenderRequest) -> dict:
             raise HTTPException(409,f"Global seam render unavailable: {exc}") from exc
         rendered_count, skipped_objects, layout_conflicts, layout_issue_types = _global_page_result(raster, req.page_index)
         try:
-            committed, render_revision = _commit_global_render(
-                req, raster, global_metadata, group, snapshot_signature, page["_global_snapshot_key"])
+            for _attempt in range(2):
+                try:
+                    committed, render_revision = _commit_global_render(
+                        req, raster, global_metadata, group, snapshot_signature, page["_global_snapshot_key"])
+                    break
+                except RuntimeError as exc:
+                    if "Manifest lock timeout" in str(exc) and _attempt == 0:
+                        continue
+                    raise
         except (OSError, ValueError, RuntimeError) as exc:
             logger.opt(exception=True).error("Global render group commit failed: {}", exc)
             raise HTTPException(500, "Cannot save global seam render generation") from exc

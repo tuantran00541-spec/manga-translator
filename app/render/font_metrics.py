@@ -125,15 +125,40 @@ def font_face_ids(spec: str) -> list[str]:
     return [names.get(str(Path(path).resolve()), Path(path).name) for path in paths]
 
 
+_SYSTEM_CJK_FALLBACK_CANDIDATES: tuple[str, ...] = (
+    # Windows (Korean / Japanese / Chinese)
+    r"C:\Windows\Fonts\malgun.ttf",
+    r"C:\Windows\Fonts\malgunbd.ttf",
+    r"C:\Windows\Fonts\YuGothR.ttc",
+    r"C:\Windows\Fonts\msgothic.ttc",
+    r"C:\Windows\Fonts\msyh.ttc",
+    # Linux (Noto CJK / Nanum / WenQuanYi)
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansKR-Regular.ttf",
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    # macOS
+    "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+    "/System/Library/Fonts/Supplemental/AppleGothic.ttf",
+)
+
+
+@lru_cache(maxsize=1)
+def _system_cjk_fallback_fonts() -> tuple[str, ...]:
+    return tuple(p for p in _SYSTEM_CJK_FALLBACK_CANDIDATES if Path(p).is_file())
+
+
 def drawable(font_path, text: str) -> tuple[Path | str, str]:
     font_path = Path(font_path)
     if font_draws_text(font_path,text):
         return font_path,text
     from app.render.visual_font_matcher import rank_fallbacks
-    fallbacks = tuple(dict.fromkeys(str(path) for path in
+    bundled = tuple(dict.fromkeys(str(path) for path in
         (DEFAULT_FONT, *(record.path for record in load_font_catalog().records if record.path.is_file()))
         if str(path) != str(font_path)))
-    candidates = (str(font_path), *rank_fallbacks(font_path, fallbacks))
+    system_cjk = tuple(p for p in _system_cjk_fallback_fonts() if p != str(font_path) and p not in bundled)
+    candidates = (str(font_path), *rank_fallbacks(font_path, bundled), *system_cjk)
     paths = choose_faces(text,candidates,_covers_grapheme)
     if paths is not None:
         # For a mixed RTL paragraph prefer a face that can shape the whole paragraph.

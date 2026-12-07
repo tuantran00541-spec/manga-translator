@@ -451,9 +451,12 @@ def _seam_mirror_accounted_for(pages: list, obj: dict) -> str | None:
     )
     if owner is None:
         return "seam mirror owner is missing"
+    if (text_object_in_preserve_region(owner_page_dict, owner)
+            or _reviewed_disposition({}, [owner]) in EDITORIAL_DROP_DISPOSITIONS
+            or str(owner.get("vision_kind") or "").lower() in {"sfx", "uploader_ad", "fragment"}):
+        return None
     if (owner.get("seam_owner") or owner.get("source_missing") or owner.get("overlap_dropped")
-            or owner.get("joined_into") or text_object_in_preserve_region(owner_page_dict, owner)
-            or _reviewed_disposition({}, [owner]) in EDITORIAL_DROP_DISPOSITIONS):
+            or owner.get("joined_into")):
         return "seam mirror owner is itself inactive"
     value = str(owner.get("translation") or "").strip()
     mirror_value = str(obj.get("translation") or "").strip()
