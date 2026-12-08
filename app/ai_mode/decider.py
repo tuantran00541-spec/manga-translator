@@ -41,7 +41,7 @@ def _classify(provider, model, api_key, image, prompt, stage, add_cost):
         try:
             with _VISION_SEMAPHORE:
                 reply = request_vision_json(provider, model, api_key, prompt, [("Candidate", image)],
-                                            stage=stage, max_tokens=2048)
+                                            stage=stage, max_tokens=33000)
             break
         except (RuntimeError, ValueError, OSError, HTTPException, requests.RequestException) as exc:
             if add_cost is not None and hasattr(exc, "cost"):

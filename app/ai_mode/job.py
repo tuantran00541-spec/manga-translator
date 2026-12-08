@@ -1015,7 +1015,7 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
                     pages_now[pidx]["original"], RAW_DIR / self.job.chapter_id))
                 result = await _ai_call(request_vision_json, self.provider, self.settings.model, self.api_key,
                     DISCOVER_TEXT_PROMPT,
-                    [("RAW", raw)], max_tokens=2048, stage="translate")
+                    [("RAW", raw)], max_tokens=33000, stage="translate")
                 cost = result.estimated_cost_usd
                 boxes = [box for entry in result.data.get("unboxed") or []
                          if (box := _safe_unboxed_box(entry, raw.shape[1], raw.shape[0])) is not None]

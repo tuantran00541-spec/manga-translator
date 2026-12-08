@@ -178,7 +178,7 @@ def judge(provider, api_key: str, state: str, asked: dict, model: str, add_cost=
         if scores is not None:
             return scores
     prompt = judge_prompt(state, asked)
-    reply = request_vision_json(provider, model, api_key, prompt, [], stage="polish", max_tokens=512)
+    reply = request_vision_json(provider, model, api_key, prompt, [], stage="polish", max_tokens=33000)
     if add_cost is not None:
         add_cost(reply.estimated_cost_usd)
     if not isinstance(reply.data, dict):
