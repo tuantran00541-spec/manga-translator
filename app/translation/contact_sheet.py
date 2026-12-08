@@ -829,7 +829,7 @@ class ContactSheetTranslator:
                     {"text": "CHAPTER OVERVIEW PAGES (extract setting, characters, and locked pronoun pairs):"},
                     {"inlineData": {"mimeType": "image/jpeg", "data": b64}},
                 ],
-                max_tokens=25576,
+                max_tokens=33000,
                 task_name="translation",
                 temperature=0.0,
             )
@@ -846,7 +846,7 @@ class ContactSheetTranslator:
                         ],
                     },
                 ],
-                max_tokens=25576,
+                max_tokens=33000,
                 task_name="translation",
                 allow_reasoning=False,
                 temperature=0.0,
@@ -900,7 +900,7 @@ class ContactSheetTranslator:
                     {"inlineData": {"mimeType": "image/jpeg", "data": b64}},
                     {"text": f"Read red-boxed regions: {ids_payload}"},
                 ],
-                max_tokens=25576,
+                max_tokens=33000,
                 task_name="translation",
                 temperature=0.0,
             )
@@ -917,7 +917,7 @@ class ContactSheetTranslator:
                         ],
                     },
                 ],
-                max_tokens=25576,
+                max_tokens=33000,
                 task_name="translation",
                 allow_reasoning=False,
                 temperature=0.0,
@@ -1119,7 +1119,7 @@ class ContactSheetTranslator:
                             api_key=api_key,
                             system_text=sys_prompt,
                             contents=gem_contents,
-                            max_tokens=24576,
+                            max_tokens=33000,
                             task_name="translation",
                             temperature=0.4,
                         )
@@ -1128,7 +1128,7 @@ class ContactSheetTranslator:
                             api_key=api_key,
                             system_text=sys_prompt,
                             user_parts=[{"text": user_payload}],
-                            max_tokens=24576,
+                            max_tokens=33000,
                             task_name="translation",
                             temperature=0.4,
                         )
@@ -1141,7 +1141,7 @@ class ContactSheetTranslator:
                     parsed, usage, cost = self._post_openai_json(
                         api_key=api_key,
                         messages=oa_messages,
-                        max_tokens=24576,
+                        max_tokens=33000,
                         task_name="translation",
                         allow_reasoning=True,
                         temperature=0.4,
@@ -1329,7 +1329,7 @@ class ContactSheetTranslator:
                     {"inlineData": {"mimeType": "image/jpeg", "data": b64}},
                     {"text": ids_json},
                 ],
-                max_tokens=25576,
+                max_tokens=33000,
                 task_name="translation",
             )
         else:
@@ -1346,7 +1346,7 @@ class ContactSheetTranslator:
                         ],
                     },
                 ],
-                max_tokens=25576,
+                max_tokens=33000,
                 task_name="translation",
             )
 
@@ -1447,7 +1447,7 @@ class ContactSheetTranslator:
                 api_key=api_key,
                 system_text=sys_prompt,
                 user_parts=[{"text": user_payload}],
-                max_tokens=25576,
+                max_tokens=33000,
                 task_name="translation",
             )
         else:
@@ -1457,7 +1457,7 @@ class ContactSheetTranslator:
                     {"role": "system", "content": sys_prompt},
                     {"role": "user", "content": user_payload},
                 ],
-                max_tokens=25576,
+                max_tokens=33000,
                 task_name="translation",
                 allow_reasoning=True,
             )
