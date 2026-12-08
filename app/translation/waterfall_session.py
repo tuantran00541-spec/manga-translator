@@ -133,6 +133,7 @@ class WaterfallItem:
     vi_before_qa: str = ""
     vi_text: str = ""
     qa_reason: str = ""
+    l1_done: bool = False
 
 
 @dataclass
@@ -784,6 +785,7 @@ class WaterfallSessionClient:
                 t, k = sanitize_l1_item(cached.get("t", ""), cached.get("k", "skip"), it.verified_balloon)
                 it.raw_text = t
                 it.kind = k
+                it.l1_done = True
             else:
                 pending_l1.append(it)
 
@@ -884,6 +886,7 @@ class WaterfallSessionClient:
                             t, k = sanitize_l1_item(rec.get("t", ""), rec.get("k", "skip"), it.verified_balloon)
                             it.raw_text = t
                             it.kind = k
+                            it.l1_done = True
                             l1_cache[it.obj_id] = {"sig": it.sig, "t": t, "k": k}
                     done_l1 += 1
                     self._save_state(state)
@@ -1223,12 +1226,20 @@ class WaterfallSessionClient:
 
             session_messages.append({"role": "user", "content": turn_prompt})
             try:
-                res, raw, u4, c4 = self._call_chat_json(
-                    session_messages,
-                    reasoning_effort="none",
-                    max_tokens=2400,
-                    stage_tag="l4_session",
-                )
+                try:
+                    res, raw, u4, c4 = self._call_chat_json(
+                        session_messages,
+                        reasoning_effort="none",
+                        max_tokens=4096,
+                        stage_tag="l4_session",
+                    )
+                except OutputTruncated:
+                    res, raw, u4, c4 = self._call_chat_json(
+                        session_messages,
+                        reasoning_effort="none",
+                        max_tokens=8192,
+                        stage_tag="l4_session",
+                    )
                 self._record_usage(l4_bucket, u4, c4)
                 session_messages.append({"role": "assistant", "content": raw or "{}"})
                 l4_turn_pairs += 1
@@ -1245,30 +1256,40 @@ class WaterfallSessionClient:
                 session_messages.pop()  # drop failed user turn cleanly
             self._emit_progress(ci, len(l4_chunks), f"L4 Dịch phiên {ci}/{len(l4_chunks)}")
 
-        # Single bounded cleanup turn inside the same session if any IDs were missed.
+        # Bounded chunked cleanup inside the same session if any IDs were missed.
         missing_l4 = [it for it in l1_kept if str(it.seq) not in translations]
         if missing_l4 and not self.cancel_check():
-            m_str = ", ".join(f"#{it.seq}" for it in missing_l4)
-            session_messages.append({
-                "role": "user",
-                "content": f"Translate these missed IDs into compact {lang_label} JSON {{\"id\":\"translation\"}}: {m_str}",
-            })
-            try:
-                res, raw, um, cm = self._call_chat_json(
-                    session_messages, reasoning_effort="none", max_tokens=2000, stage_tag="l4_session",
-                )
-                self._record_usage(l4_bucket, um, cm)
-                session_messages.append({"role": "assistant", "content": raw or "{}"})
-                for it in missing_l4:
-                    k = str(it.seq)
-                    val = res.get(k) or res.get(f"#{k}")
-                    if isinstance(val, str) and val.strip():
-                        clean_tr = unescape_ui_text(val, it.kind)
-                        translations[k] = clean_tr
-                        l4_cache[it.obj_id] = clean_tr
-                self._save_state(state)
-            except Exception as exc:
-                errors.append(f"L4 missing cleanup: {str(exc)[:140]}")
+            for m_start in range(0, len(missing_l4), L4_CHUNK_SIZE):
+                if self.cancel_check():
+                    break
+                m_chunk = missing_l4[m_start:m_start + L4_CHUNK_SIZE]
+                m_str = ", ".join(f"#{it.seq}" for it in m_chunk)
+                session_messages.append({
+                    "role": "user",
+                    "content": f"Translate these missed IDs into compact {lang_label} JSON {{\"id\":\"translation\"}}: {m_str}",
+                })
+                try:
+                    try:
+                        res, raw, um, cm = self._call_chat_json(
+                            session_messages, reasoning_effort="none", max_tokens=4096, stage_tag="l4_session",
+                        )
+                    except OutputTruncated:
+                        res, raw, um, cm = self._call_chat_json(
+                            session_messages, reasoning_effort="none", max_tokens=8192, stage_tag="l4_session",
+                        )
+                    self._record_usage(l4_bucket, um, cm)
+                    session_messages.append({"role": "assistant", "content": raw or "{}"})
+                    for it in m_chunk:
+                        k = str(it.seq)
+                        val = res.get(k) or res.get(f"#{k}")
+                        if isinstance(val, str) and val.strip():
+                            clean_tr = unescape_ui_text(val, it.kind)
+                            translations[k] = clean_tr
+                            l4_cache[it.obj_id] = clean_tr
+                    self._save_state(state)
+                except Exception as exc:
+                    errors.append(f"L4 missing cleanup: {str(exc)[:140]}")
+                    session_messages.pop()
 
         for it in l1_kept:
             it.vi_before_qa = translations.get(str(it.seq), "")

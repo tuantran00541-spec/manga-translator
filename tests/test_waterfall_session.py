@@ -492,6 +492,28 @@ def test_request_ledger_parallel_admission_enforces_in_flight_budget():
     assert ledger.can_send()
 
 
+def test_request_ledger_covers_global_model_families_and_keeps_unknown_zero():
+    ledger = RequestLedger()
+    samples = [
+        ("minirouter", "anthropic/claude-sonnet-5.5", 0.25),
+        ("minirouter", "anthropic/claude-opus-5.5", 0.50),
+        ("minirouter", "openai/gpt-5.5-pro", 1.00),
+        ("minirouter", "openai/gpt-5.4-mini", 0.03),
+        ("minirouter", "google/gemini-4-neon", 0.25),
+        ("minirouter", "alibaba/qwen3.8-max-prime", 0.20),
+        ("minirouter", "zai/glm-5.3", 0.20),
+        ("minirouter", "moonshotai/kimi-k3", 0.30),
+        ("minirouter", "mistral/mistral-large-4", 0.15),
+        ("minirouter", "spacexai/grok-4.6", 0.20),
+        ("minirouter", "minimax/minimax-m4", 0.15),
+        ("minirouter", "bytedance/seed-2.1-turbo", 0.15),
+        ("minirouter", "xiaomi/mimo-v2.6-flash", 0.05),
+        ("minirouter", "synthetic/unknown-model-xyz", 0.0),
+    ]
+    for prov, model, expected in samples:
+        assert ledger._attempt_bound(prov, model) == expected, f"{model} expected {expected}"
+
+
 def test_page_renderer_source_cap_fallback_for_dark_shout_bubble(monkeypatch):
     import cv2
     import numpy as np

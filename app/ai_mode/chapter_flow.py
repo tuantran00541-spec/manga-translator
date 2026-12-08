@@ -1496,6 +1496,9 @@ class ChapterFlowMixin:
                     continue
                 role = KIND_TO_TYPOGRAPHY_ROLE.get(it.kind, "dialogue")
                 if it.kind == "skip" or not it.raw_text:
+                    if not it.l1_done:
+                        unchecked_pages.add(pi + 1)
+                        continue
                     obj["translation"] = ""
                     obj["translation_attempted"] = True
                     obj["vision_kind"] = "fragment" if obj.get("verified_balloon") else "sfx"

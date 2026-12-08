@@ -128,12 +128,37 @@ class RequestLedger:
     # gets fail-safe admission and transient-503 reservation without hardcoding
     # one gateway or exact snapshot date. Unknown/synthetic models still return 0.
     _MODEL_FAMILY_ATTEMPT_BOUNDS = (
+        # Ultra-budget / Flash / Nano / Mini tiers (specific patterns BEFORE family catch-alls)
         (re.compile(r"(?:^|/)qwen-?3(?:\.\d+)?-?flash\b", re.I), 0.01),
-        (re.compile(r"(?:^|/)gemini-(?:2\.5|3(?:\.\d+)?)-flash\b", re.I), 0.02),
-        (re.compile(r"(?:^|/)gemma-4\b", re.I), 0.02),
-        (re.compile(r"(?:^|/)gpt-(?:4o|5)-mini\b", re.I), 0.03),
-        (re.compile(r"(?:^|/)deepseek-(?:v4|chat|reasoner|r1)", re.I), 0.05),
-        (re.compile(r"(?:^|/)gpt-[56](?:\b|[-.])", re.I), 0.05),
+        (re.compile(r"(?:^|/)gemini-(?:2\.5|3(?:\.\d+)?|4(?:\.\d+)?)-flash\b", re.I), 0.02),
+        (re.compile(r"(?:^|/)gemma-?[234]\b", re.I), 0.02),
+        (re.compile(r"(?:^|/)gpt-(?:4o|4\.1|5(?:\.\d+)?|6(?:\.\d+)?)-(?:mini|nano)\b", re.I), 0.03),
+        (re.compile(r"(?:^|/)o[134]-mini\b", re.I), 0.03),
+        (re.compile(r"(?:^|/)deepseek-(?:v[34]|chat|reasoner|r1)", re.I), 0.05),
+        (re.compile(r"(?:^|/)claude-haiku", re.I), 0.05),
+        (re.compile(r"(?:^|/)(?:glm|kimi|minimax|step|seed|mimo|ling|hy\d+)-.*(?:flash|lite|air|mini|nano)\b", re.I), 0.05),
+        (re.compile(r"(?:^|/)(?:ministral|mistral-small|mistral-nemo|nova-(?:micro|lite)|nemotron-.*nano|phi-\d|mercury|lfm)", re.I), 0.05),
+        # Ultra-flagship / Pro-tier models (BEFORE general family rules)
+        (re.compile(r"(?:^|/)gpt-[56](?:\.\d+)?-pro\b", re.I), 1.00),
+        (re.compile(r"(?:^|/)(?:minirouter/fusion|sakana/fugu-ultra|fugu-ultra)", re.I), 0.80),
+        (re.compile(r"(?:^|/)claude-(?:opus|fable)", re.I), 0.50),
+        (re.compile(r"(?:^|/)(?:moonshotai/kimi|kimi-k\d|moonshot-)", re.I), 0.30),
+        # Major US / Global flagship & mid-tier families
+        (re.compile(r"(?:^|/)gpt-4(?:\.1|o)\b", re.I), 0.20),
+        (re.compile(r"(?:^|/)gpt-[56](?:\b|[-.])", re.I), 0.25),
+        (re.compile(r"(?:^|/)o[134](?:\b|-)", re.I), 0.25),
+        (re.compile(r"(?:^|/)claude-sonnet", re.I), 0.25),
+        (re.compile(r"(?:^|/)gemini-", re.I), 0.25),
+        (re.compile(r"(?:^|/)(?:spacexai/|x-ai/)?grok-", re.I), 0.20),
+        (re.compile(r"(?:^|/)(?:meta/|meta-llama/)?(?:llama|muse)-", re.I), 0.20),
+        # China families (Alibaba Qwen, Z.ai GLM, MiniMax, ByteDance Seed/Doubao, StepFun, Tencent Hunyuan/HY, Xiaomi MiMo, InclusionAI Ling, Meituan LongCat, Yi, InternVL, Baichuan, Ernie)
+        (re.compile(r"(?:^|/)(?:alibaba/|qwen/)?qwen", re.I), 0.20),
+        (re.compile(r"(?:^|/)(?:zai/|zhipu/)?glm-", re.I), 0.20),
+        (re.compile(r"(?:^|/)(?:minimax/|bytedance/|stepfun/|tencent/|xiaomi/|inclusionai/|meituan/)?(?:minimax|seed|doubao|step|hunyuan|hy[34]|mimo|ling|longcat|yi-|internvl|baichuan|ernie)", re.I), 0.15),
+        # France / EU families (Mistral, Pixtral, Codestral, Mixtral)
+        (re.compile(r"(?:^|/)(?:mistral/|mistralai/)?(?:mistral|pixtral|codestral|mixtral)", re.I), 0.15),
+        # Other global model providers (NVIDIA, Amazon, Cohere, Perplexity, Sakana, ThinkingMachines, Fireworks, Microsoft, Morph)
+        (re.compile(r"(?:^|/)(?:nvidia/|amazon/|cohere/|perplexity/|sakana/|thinkingmachines/|fireworks/|microsoft/|morph/)?(?:nemotron|nova-|command-|sonar|pplx-|namazu|inkling|ember-|mai-|morph-)", re.I), 0.15),
     )
 
     def _attempt_bound(self, provider_id, model):
