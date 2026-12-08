@@ -87,6 +87,7 @@ class RequestLedger:
         self._unbounded_unknown = 0
         self._reserved_unknown = 0.0
         self._reserved_estimated = 0.0
+        self._in_flight_reserved = 0.0
         self._attempt_bound_exceeded = False
         try:
             table = json.loads(os.getenv("MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON", "{}"))
@@ -185,7 +186,7 @@ class RequestLedger:
             bound = self._attempt_bound(*(target or self._planned_target))
             if not bound:
                 return "missing_attempt_cost_bound"
-            committed = self._known_cost + self._reserved_unknown + self._reserved_estimated
+            committed = self._known_cost + self._reserved_unknown + self._reserved_estimated + self._in_flight_reserved
             if committed + bound > self._limits["budget_usd"] + 1e-12:
                 return "budget_exhausted"
         return None
@@ -203,17 +204,26 @@ class RequestLedger:
         if self._limits is None and not self._sealed and not self._closed:
             yield
             return
-        # Serialize attempts so the next send sees the previous charge or reserve.
-        with self._send_lock:
-            lane = active_lane.get()
-            with self._lock:
-                target = (provider_id, model) if provider_id is not None and model is not None else None
-                denied = self._denial(caller, lane, target)
-                if denied:
-                    self._denials[denied] = self._denials.get(denied, 0) + 1
-                    raise RequestLimitReached("Chapter request stopped: " + denied)
-                self._lanes[lane] += 1
+        # Atomically check limits and reserve an in-flight bound under _lock,
+        # then release _lock during network I/O so parallel workers run concurrently.
+        lane = active_lane.get()
+        in_flight_bound = 0.0
+        with self._lock:
+            target = (provider_id, model) if provider_id is not None and model is not None else None
+            denied = self._denial(caller, lane, target)
+            if denied:
+                self._denials[denied] = self._denials.get(denied, 0) + 1
+                raise RequestLimitReached("Chapter request stopped: " + denied)
+            self._lanes[lane] += 1
+            if self._limits["tracks_cost"]:
+                in_flight_bound = self._attempt_bound(*(target or self._planned_target))
+                self._in_flight_reserved += in_flight_bound
+        try:
             yield
+        finally:
+            if in_flight_bound:
+                with self._lock:
+                    self._in_flight_reserved = max(0.0, self._in_flight_reserved - in_flight_bound)
 
     def record(self, *, caller, provider_id, model, attempt, elapsed_ms, response=None, stream=False, trusted_gateway=False):
         status = getattr(response, "status_code", 0)

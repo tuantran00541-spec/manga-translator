@@ -3114,6 +3114,8 @@ class KiuyhaTextDetector:
             if _passes_anti_junk(rb, image=image)
         ]
         final = kept + rescued
+        from app.detector.bubble_refine import refine_bubble_boxes
+        final = refine_bubble_boxes(image, final)
         _attach_bubble_masks(image, final)
         filtered_proposals = [
             prop for prop in apply_final_nms(proposals)

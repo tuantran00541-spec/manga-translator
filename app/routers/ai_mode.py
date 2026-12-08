@@ -32,7 +32,7 @@ class _AIModeBaseRequest(BaseModel):
     workers: int = Field(default=PIPELINE_DEFAULT_WORKERS, ge=1, le=8)
     story_notes: str = Field(default="", max_length=1500)
     polish: bool = False
-    execution_mode: str = Field(default="chapter", pattern="^(chapter|contact_sheet|legacy)$")
+    execution_mode: str = Field(default="waterfall", pattern="^(waterfall|chapter|contact_sheet|legacy)$")
     images_per_request: int = Field(default=2, ge=1, le=8)
     translate_provider: str | None = None
     translate_model: str | None = None
@@ -382,7 +382,7 @@ async def resume_ai_mode_job(chapter_id: str) -> dict:
         story_notes=str(saved.get("story_notes") or ""),
         polish=bool(saved.get("polish") or False),
         images_per_request=int(saved.get("images_per_request") or 2),
-        execution_mode=str(saved.get("execution_mode") or "contact_sheet"),
+        execution_mode=str(saved.get("execution_mode") or "waterfall"),
         translate_provider=saved.get("translate_provider") or None,
         translate_model=saved.get("translate_model") or None,
     )

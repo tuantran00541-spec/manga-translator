@@ -1,0 +1,1453 @@
+"""Waterfall V2.5 + Hybrid Agent Session translation pipeline.
+
+Architecture validated empirically on live chapters (MiniRouter / DeepSeek V4.1 Flash):
+  Phase 0 (L0 · Local CV, 0 tokens):
+    - Drops out-of-core overlap duplicates via `stitch_core`, excludes preserve/seam
+      mirrors, deduplicates overlapping boxes in-page (IoU >= 0.70, preferring
+      verified_balloon), and assigns immutable global `#seq` IDs in reading order.
+  Phase 1 (Stateless Parallel Vision Workers · images discarded afterwards):
+    - L1 (Micro-Vision OCR & Classifier, reasoning=none): 8-crop grid tagged with
+      global `[#seq]` + `[BALLOON]`. Reads verbatim text, classifies `kind`, merges
+      soft line breaks for speech/narration (keeping real `\\n` for UI/title),
+      filters short standalone katakana/hangul SFX & scanlator watermarks, and runs
+      a bounded single retry for any missing ID or falsely-skipped `[BALLOON]`.
+    - L2 (Adaptive Scene Grounding, 2-3 pages/call, 512px): identifies visual
+      `{spk, to, tone, cue, conf}`. Uses `reasoning=low` + T1 recency budget steer
+      (<120 words) ONLY on batches with multi-bubble dialogue; pure UI/narration/
+      single-bubble batches run at `reasoning=none` to slash output cost.
+  Phase 2 (Stateful Text Agent Session · 1 growing conversation, KV-cache 85-95%):
+    - Turn 1 (L3 Director, 1 call, reasoning=low + T1 <200 words): reads the full
+      text script + series memory and locks `CHAPTER_BIBLE` (setting, characters,
+      address_matrix with strict impersonal System/UI rule, glossary, 100%
+      speaker_map) plus up to 4 ambiguous `inspect_pages`.
+    - Turn 1.5 (On-Demand Tool `peek_page`, reasoning=low + T1 <100 words): feeds
+      crisp 768px annotated pages ONLY for `inspect_pages`, applies speaker/address
+      updates, and immediately compacts the image payload out of session history.
+    - Turn 2..K (L4 Sequential Growing Session, reasoning=none, 24-28 IDs/turn):
+      sends only ID lists (no re-sending source text). Each turn inherits the full
+      chapter script + bible + prior translated turns through KV-cache for seamless
+      cross-batch dialogue flow. Auto-compacts old L4 turns on huge chapters (>300).
+    - Fork (L5 Parallel QA, ~30 lines/chunk, reasoning=low + Few-Shot
+      `reasoning_content`): warms a shared prefix with CHAPTER_BIBLE and a 1-line
+      `reasoning_content` anchor, then audits chunks in parallel with near-zero
+      false positives and strict code guardrails.
+
+Important protocol guardrail:
+  - NEVER uses trailing `assistant` prefill (closes EOS on MiniRouter/DeepSeek-1017).
+  - Every HTTP call passes through `api_proxy.proxy_post(caller="ai_mode:translate")`
+    so RequestLedger accounting, budget enforcement, cancel checks, and live UI
+    progress telemetry work seamlessly.
+"""
+from __future__ import annotations
+
+import base64
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
+from dataclasses import dataclass, field
+import json
+import re
+import time
+from typing import Any, Callable
+
+import cv2
+import numpy as np
+from fastapi import HTTPException
+import requests
+
+from app import api_proxy
+from app.ai_mode.vision_json import parse_json_object, stage_headers, sum_usage_dicts
+from app.ai_providers import (
+    CLOUD_PROVIDER_ID,
+    PROVIDERS,
+    AIProvider,
+    auth_headers,
+    is_reasoning_model,
+    reasoning_payload_fields,
+)
+from app.logging_config import logger
+from app.parameters import TRANSLATION_CONNECT_TIMEOUT_SECONDS, TRANSLATION_READ_TIMEOUT_SECONDS
+from app.region_policy import text_object_in_preserve_region
+from app.security import validate_url
+from app.translation.cost import language_name, response_cost_usd
+from app.translation.token_budget import BillableResponseError, ContextOverflow, OutputTruncated
+from app.visual_qc.deepseek_region_client import _extract_output_text, _safe_error_detail
+from app.visual_qc.gemini_interactions import (
+    GEMINI_INTERACTIONS_URL,
+    extract_output_text as gemini_output_text,
+    safe_error_detail as gemini_safe_error,
+)
+
+WATERFALL_CHECKPOINT_VERSION = 1
+L1_GRID_BATCH_SIZE = 8
+L2_MAX_PAGES_PER_CALL = 2
+L2_MAX_ITEMS_PER_CALL = 14
+L4_TURN_SIZE = 26
+L4_COMPACT_AFTER_TURNS = 10
+L4_COMPACT_KEEP_TAIL_TURNS = 2
+L5_CHUNK_SIZE = 26
+MAX_PEEK_PAGES = 4
+PROXY_SAFE_READ_TIMEOUT_S = 120
+PROXY_SAFE_DIRECTOR_TIMEOUT_S = 150
+
+VALID_L1_KINDS: frozenset[str] = frozenset({
+    "speech", "thought", "shout", "narration", "ui", "title", "skip",
+})
+DIALOGUE_KINDS: frozenset[str] = frozenset({"speech", "thought", "shout"})
+KIND_TO_TYPOGRAPHY_ROLE: dict[str, str] = {
+    "speech": "dialogue",
+    "thought": "thought",
+    "shout": "shout",
+    "narration": "narration",
+    "ui": "system_ui",
+    "title": "title",
+    "skip": "sfx",
+}
+
+_SFX_ONLY_RE = re.compile(
+    r"^[\s\u30A0-\u30FF\u3040-\u309F\uAC00-\uD7AF\u3130-\u318F!?.~ー\-…·•]+$"
+)
+_WATERMARK_RE = re.compile(
+    r"(?:asura\s*scans?|reaper\s*scans?|flame\s*comics?|flame\s*scans?|"
+    r"luminous\s*scans?|void\s*scans?|hive\s*scans?|mangadex\.org|"
+    r"newtoki|manhwa\d+|toonkor|blacktoon|\.com/\w+)",
+    re.I,
+)
+
+
+@dataclass
+class WaterfallItem:
+    seq: int
+    page_index: int
+    obj_id: str
+    region: dict[str, int]
+    sig: str
+    verified_balloon: bool = False
+    container_hint: str = "box"
+    raw_text: str = ""
+    kind: str = "skip"
+    spk: str = "?"
+    to: str = "?"
+    tone: str = ""
+    cue: str = ""
+    conf: str = "high"
+    vi_before_qa: str = ""
+    vi_text: str = ""
+    qa_reason: str = ""
+
+
+@dataclass
+class WaterfallResult:
+    setting: str
+    director: dict[str, Any]
+    peek_pages: list[int]
+    items: list[WaterfallItem]
+    applied_fixes: dict[str, dict[str, str]]
+    dropped_by_page: dict[int, list[str]]
+    stage_stats: dict[str, dict[str, Any]] = field(default_factory=dict)
+    prompt_cache: dict[str, Any] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+
+
+def region_signature(reg: dict[str, Any]) -> str:
+    return f"{int(reg['x1'])},{int(reg['y1'])},{int(reg['x2'])},{int(reg['y2'])}"
+
+
+def overlap_share(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> float:
+    ix1, iy1 = max(a[0], b[0]), max(a[1], b[1])
+    ix2, iy2 = min(a[2], b[2]), min(a[3], b[3])
+    if ix2 <= ix1 or iy2 <= iy1:
+        return 0.0
+    inter = (ix2 - ix1) * (iy2 - iy1)
+    area_a = max(1, (a[2] - a[0]) * (a[3] - a[1]))
+    area_b = max(1, (b[2] - b[0]) * (b[3] - b[1]))
+    return inter / min(area_a, area_b)
+
+
+def dedup_chapter_items(
+    pages: list[dict[str, Any]],
+    indices: list[int],
+    *,
+    seam_mirrors_by_page: dict[int, set[str]] | None = None,
+) -> tuple[list[WaterfallItem], dict[int, list[str]], dict[str, int]]:
+    """Phase 0 (L0): Local CV + stitch_core + in-page IoU deduplication (0 AI tokens)."""
+    items: list[WaterfallItem] = []
+    dropped_by_page: dict[int, list[str]] = {}
+    stats = {"raw_objects": 0, "core_dropped": 0, "iou_dropped": 0, "speck_dropped": 0}
+    mirrors_map = seam_mirrors_by_page or {}
+
+    for pi in indices:
+        if pi < 0 or pi >= len(pages):
+            continue
+        page = pages[pi]
+        if not isinstance(page, dict) or page.get("skipped") or not page.get("original"):
+            continue
+        sc = page.get("stitch_core") if isinstance(page.get("stitch_core"), dict) else {}
+        pg_h = int(page.get("height") or 0)
+        core_y1 = int(sc["core_y1"]) if sc.get("core_y1") is not None else 0
+        core_y2 = int(sc["core_y2"]) if sc.get("core_y2") is not None else (pg_h or 10**9)
+        mirrors = mirrors_map.get(pi) or set()
+
+        raw_objs = [
+            o for o in (page.get("text_objects") or [])
+            if isinstance(o, dict) and o.get("id") and isinstance(o.get("region"), dict)
+            and not o.get("source_missing")
+            and not o.get("joined_into")
+            and not o.get("overlap_dropped")
+            and not o.get("removed")
+            and str(o.get("id")) not in mirrors
+            and not text_object_in_preserve_region(page, o)
+        ]
+        stats["raw_objects"] += len(raw_objs)
+        sorted_objs = sorted(
+            raw_objs,
+            key=lambda o: (int(o["region"]["y1"]) // 40, int(o["region"]["x1"])),
+        )
+        kept_on_page: list[WaterfallItem] = []
+        for obj in sorted_objs:
+            reg = obj["region"]
+            try:
+                x1, y1, x2, y2 = int(reg["x1"]), int(reg["y1"]), int(reg["x2"]), int(reg["y2"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if x2 <= x1 or y2 <= y1:
+                continue
+            oid = str(obj["id"])
+            vb = bool(obj.get("verified_balloon"))
+            cy = (y1 + y2) * 0.5
+            # Drop out-of-core overlap duplicates cleanly using slice stitch_core.
+            if sc:
+                if core_y1 > 0 and cy < core_y1:
+                    stats["core_dropped"] += 1
+                    continue
+                if pg_h > 0 and core_y2 < pg_h and cy >= core_y2:
+                    stats["core_dropped"] += 1
+                    continue
+            # Filter tiny unverified detector specks (<12px side).
+            if not vb and ((x2 - x1) < 12 or (y2 - y1) < 12):
+                stats["speck_dropped"] += 1
+                dropped_by_page.setdefault(pi, []).append(oid)
+                continue
+            rect = (x1, y1, x2, y2)
+            dup_idx = next(
+                (
+                    i for i, k in enumerate(kept_on_page)
+                    if overlap_share(
+                        rect,
+                        (k.region["x1"], k.region["y1"], k.region["x2"], k.region["y2"]),
+                    ) >= 0.70
+                ),
+                None,
+            )
+            if dup_idx is not None:
+                if vb and not kept_on_page[dup_idx].verified_balloon:
+                    kept_on_page[dup_idx].verified_balloon = True
+                stats["iou_dropped"] += 1
+                dropped_by_page.setdefault(pi, []).append(oid)
+                continue
+            item = WaterfallItem(
+                seq=len(items) + 1,
+                page_index=pi,
+                obj_id=oid,
+                region={"x1": x1, "y1": y1, "x2": x2, "y2": y2},
+                sig=region_signature({"x1": x1, "y1": y1, "x2": x2, "y2": y2}),
+                verified_balloon=vb,
+                container_hint=str(obj.get("container") or ("bubble" if vb else "box")),
+            )
+            kept_on_page.append(item)
+            items.append(item)
+
+    stats["kept"] = len(items)
+    return items, dropped_by_page, stats
+
+
+def sanitize_l1_item(raw_t: str, kind: str, verified_balloon: bool) -> tuple[str, str]:
+    """Normalize L1 OCR text & enforce deterministic SFX/watermark/line-break rules."""
+    text = str(raw_t or "").strip()
+    norm_kind = str(kind or "speech").strip().lower()
+    if norm_kind not in VALID_L1_KINDS:
+        norm_kind = "speech"
+    if not text or norm_kind == "skip":
+        return "", "skip"
+    if _WATERMARK_RE.search(text):
+        return "", "skip"
+    # Standalone short katakana/hangul SFX outside verified balloons -> skip.
+    if not verified_balloon and len(text) <= 8 and _SFX_ONLY_RE.match(text):
+        return "", "skip"
+    # Merge soft line breaks for fluent dialogue/narration; preserve real \n for UI/title.
+    if norm_kind in ("speech", "thought", "shout", "narration"):
+        text = re.sub(r"\s*\n+\s*", " ", text)
+        text = re.sub(r"\s{2,}", " ", text).strip()
+    else:
+        lines = [re.sub(r"\s{2,}", " ", ln).strip() for ln in text.splitlines()]
+        text = "\n".join(ln for ln in lines if ln)
+    return text, norm_kind
+
+
+def build_l1_crop_grid(
+    batch_items: list[WaterfallItem],
+    image_loader: Callable[[int], np.ndarray | None],
+    *,
+    cols: int = 4,
+    cell_w: int = 340,
+    jpeg_quality: int = 86,
+) -> bytes:
+    """Build a numbered 8-crop grid tagged with global [#seq] and [BALLOON]."""
+    cells: list[np.ndarray] = []
+    for it in batch_items:
+        img = image_loader(it.page_index)
+        if img is None or img.size == 0:
+            crop = np.full((120, cell_w, 3), 240, dtype=np.uint8)
+        else:
+            h_im, w_im = img.shape[:2]
+            x1, y1 = it.region["x1"], it.region["y1"]
+            x2, y2 = it.region["x2"], it.region["y2"]
+            pad_x = max(14, int((x2 - x1) * 0.16))
+            pad_y = max(14, int((y2 - y1) * 0.18))
+            cx1, cy1 = max(0, x1 - pad_x), max(0, y1 - pad_y)
+            cx2, cy2 = min(w_im, x2 + pad_x), min(h_im, y2 + pad_y)
+            crop = img[cy1:cy2, cx1:cx2]
+            if crop.size == 0:
+                crop = np.full((120, cell_w, 3), 240, dtype=np.uint8)
+        ch, cw = crop.shape[:2]
+        scale = min(cell_w / max(cw, 1), 380 / max(ch, 1))
+        nw, nh = max(32, int(round(cw * scale))), max(32, int(round(ch * scale)))
+        resized = cv2.resize(
+            crop, (nw, nh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC,
+        )
+        header = np.full((28, cell_w, 3), (30, 30, 30), dtype=np.uint8)
+        tag = f"[#{it.seq}]" + (" [BALLOON]" if it.verified_balloon else "")
+        cv2.putText(header, tag, (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (0, 255, 255), 2)
+        canvas = np.full((nh + 8, cell_w, 3), 245, dtype=np.uint8)
+        x_off = (cell_w - nw) // 2
+        canvas[4 : 4 + nh, x_off : x_off + nw] = resized
+        cells.append(np.vstack([header, canvas]))
+
+    eff_cols = max(1, min(cols, len(cells)))
+    rows: list[np.ndarray] = []
+    for r_start in range(0, len(cells), eff_cols):
+        row_cells = cells[r_start : r_start + eff_cols]
+        while len(row_cells) < eff_cols:
+            row_cells.append(np.full((100, cell_w, 3), 255, dtype=np.uint8))
+        max_h = max(c.shape[0] for c in row_cells)
+        padded = []
+        for c in row_cells:
+            if c.shape[0] < max_h:
+                c = np.vstack([c, np.full((max_h - c.shape[0], cell_w, 3), 255, dtype=np.uint8)])
+            padded.append(cv2.copyMakeBorder(c, 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=(180, 180, 180)))
+        rows.append(np.hstack(padded))
+    grid = np.vstack(rows)
+    ok, buf = cv2.imencode(".jpg", grid, [int(cv2.IMWRITE_JPEG_QUALITY), jpeg_quality])
+    if not ok:
+        raise RuntimeError("Failed to encode L1 crop grid JPEG")
+    return buf.tobytes()
+
+
+def encode_annotated_page(
+    img: np.ndarray,
+    pg_items: list[WaterfallItem],
+    *,
+    max_w: int = 512,
+    max_h: int = 1400,
+    jpeg_quality: int = 78,
+) -> bytes:
+    """Draw red bounding boxes + global #seq tags on a downscaled page for L2 or peek_page."""
+    canvas = img.copy()
+    h_im, w_im = canvas.shape[:2]
+    for it in pg_items:
+        x1, y1 = it.region["x1"], it.region["y1"]
+        x2, y2 = it.region["x2"], it.region["y2"]
+        cv2.rectangle(canvas, (x1, y1), (x2, y2), (0, 0, 255), 3)
+        tag = f"#{it.seq}"
+        ty = max(24, y1 - 6)
+        cv2.rectangle(canvas, (x1, ty - 22), (x1 + 14 * len(tag) + 10, ty + 4), (0, 0, 220), -1)
+        cv2.putText(canvas, tag, (x1 + 4, ty - 2), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+    scale = min(max_w / max(w_im, 1), max_h / max(h_im, 1))
+    nw, nh = max(256, int(round(w_im * scale))), max(64, int(round(h_im * scale)))
+    small = cv2.resize(canvas, (nw, nh), interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", small, [int(cv2.IMWRITE_JPEG_QUALITY), jpeg_quality])
+    if not ok:
+        raise RuntimeError("Failed to encode annotated page JPEG")
+    return buf.tobytes()
+
+
+def group_l2_batches(
+    by_page: dict[int, list[WaterfallItem]],
+    *,
+    max_pages: int = L2_MAX_PAGES_PER_CALL,
+    max_items: int = L2_MAX_ITEMS_PER_CALL,
+) -> list[list[int]]:
+    """Group consecutive non-empty pages into 2-3 page batches to cut L2 cost & latency."""
+    batches: list[list[int]] = []
+    cur: list[int] = []
+    cur_n = 0
+    for pi in sorted(by_page):
+        n = len(by_page[pi])
+        if cur and (len(cur) >= max_pages or cur_n + n > max_items):
+            batches.append(cur)
+            cur = []
+            cur_n = 0
+        cur.append(pi)
+        cur_n += n
+    if cur:
+        batches.append(cur)
+    return batches
+
+
+def should_use_l2_reasoning(batch_items: list[WaterfallItem]) -> bool:
+    """Adaptive L2 reasoning: only enable low+T1 when batch has multi-bubble dialogue."""
+    dialogue_count = sum(1 for it in batch_items if it.kind in DIALOGUE_KINDS)
+    return dialogue_count >= 2
+
+
+def escape_script_text(text: str) -> str:
+    """Encode line breaks safely as literal '\\n' (never ' / ', which leaks into UI translations)."""
+    return str(text or "").replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\\n")
+
+
+def unescape_ui_text(text: str, kind: str) -> str:
+    """Convert any literal '\\n' returned for UI/title back to real newlines."""
+    s = str(text or "").strip()
+    if kind in ("ui", "title"):
+        return s.replace("\\n", "\n")
+    return re.sub(r"\s*(?:\\n|\n)+\s*", " ", s).strip()
+
+
+L1_SYSTEM_PROMPT = (
+    "You read comic/webtoon text crops arranged in a numbered grid tagged [#ID] (some also tagged [BALLOON]).\n"
+    "Output ONLY compact JSON mapping EACH exact numeric ID string (without '#') to {\"t\":\"exact text\",\"k\":\"kind\"}.\n"
+    "Allowed kinds:\n"
+    "- speech: normal dialogue bubble\n"
+    "- thought: thought bubble\n"
+    "- shout: angry/spiky shout bubble\n"
+    "- narration: rectangular narration box or caption\n"
+    "- ui: game/system window, status panel, or nameplate card\n"
+    "- title: chapter title\n"
+    "- skip: watermark/promo (ASURASCANS, etc.), standalone katakana/hangul SFX on art (e.g. ブルル, 휘이잉, 웃즐), "
+    "tiny illegible/blurred decorative background text, or empty box with no readable letters.\n"
+    "CRITICAL RULES:\n"
+    "1. NEVER skip a crop tagged [BALLOON] if it contains ANY readable letters.\n"
+    "2. ALWAYS read ALL clearly legible English/source story words — including stylized muttering/obsession text walls (e.g. repeated OVERTIME / UNPAID WORK) and screams (e.g. AAGH!, WAIT!).\n"
+    "3. Read EVERY crop in the grid — do NOT omit any ID.\n"
+    "4. For speech/thought/shout/narration, merge soft line wraps into spaces so each bubble is one fluent sentence. Keep '\\n' ONLY for distinct UI rows/headings.\n"
+    "5. If kind is skip, set \"t\":\"\". Output compact JSON only, no markdown fences."
+)
+
+L2_SYSTEM_PROMPT = (
+    "Identify WHO speaks to WHOM for each numbered box (#ID) using bubble tails, faces, gender, age, posture, and UI panels.\n"
+    "Output compact JSON mapping each numeric ID string to:\n"
+    "{\"spk\":\"visual speaker\",\"to\":\"listener\",\"tone\":\"short emotion\",\"cue\":\"brief visual cue\",\"conf\":\"high|low\"}\n"
+    "Set conf='low' ONLY if speaker/listener gender or identity is genuinely unclear from these slices. Do NOT translate."
+)
+
+L2_T1_TAIL = (
+    "\n\n[CRITICAL RUNTIME CONSTRAINT — STRICT THINKING BUDGET]\n"
+    "Keep internal thinking under 120 words total (1 short phrase per panel ONLY — check tails, faces, gender).\n"
+    "FORBIDDEN: Do NOT analyze text meaning or draft JSON inside thinking. End thinking immediately and emit JSON."
+)
+
+L3_T1_TAIL = (
+    "\n\n[CRITICAL RUNTIME CONSTRAINT — STRICT THINKING BUDGET]\n"
+    "Your internal thinking MUST stay under 200 words total (max 5 short bullets: setting, cast, key addressing rules, any ambiguous page).\n"
+    "FORBIDDEN: Do NOT iterate line-by-line or draft speaker_map inside thinking. End thinking immediately and output JSON."
+)
+
+
+class WaterfallSessionClient:
+    """Multi-tier Waterfall V2.5 + Hybrid Agent Session engine over any AIProvider."""
+
+    def __init__(
+        self,
+        provider: AIProvider,
+        model: str,
+        api_key: str,
+        *,
+        target_lang: str = "vi",
+        workers: int = 4,
+        cancel_check: Callable[[], bool] | None = None,
+        progress_cb: Callable[[int, int, str], None] | None = None,
+        checkpoint_save_cb: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
+        self.provider = provider
+        self.model = str(model or provider.default_qc_model or "").strip()
+        self.api_key = str(api_key or "").strip()
+        self.target_lang = str(target_lang or "vi").strip().lower()
+        self.target_lang_name = language_name(self.target_lang)
+        self.workers = max(1, min(6, int(workers or 4)))
+        self.cancel_check = cancel_check or (lambda: False)
+        self.progress_cb = progress_cb
+        self.checkpoint_save_cb = checkpoint_save_cb
+
+    def _check_cancel(self) -> None:
+        if self.cancel_check():
+            raise RuntimeError("Waterfall job cancelled")
+
+    def _emit_progress(self, done: int, total: int, detail: str) -> None:
+        if self.progress_cb is not None:
+            try:
+                self.progress_cb(done, total, detail)
+            except Exception:
+                pass
+
+    def _save_state(self, state: dict[str, Any]) -> None:
+        if self.checkpoint_save_cb is not None:
+            try:
+                self.checkpoint_save_cb(state)
+            except Exception as exc:
+                logger.warning("Waterfall checkpoint save skipped: {}", str(exc)[:120])
+
+    def _resolve_api_key(self) -> str:
+        key = self.api_key
+        if self.provider.id != CLOUD_PROVIDER_ID and key:
+            try:
+                from app.secret_store import get_provider_api_key, get_provider_api_keys
+
+                pool = get_provider_api_keys(self.provider.id, provider_label=self.provider.label)
+                if len(pool) > 1 and key in pool:
+                    rotated = get_provider_api_key(self.provider.id, provider_label=self.provider.label)
+                    if rotated:
+                        return rotated.strip()
+            except Exception:
+                pass
+        return key
+
+    def _call_chat_json(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        reasoning_effort: str = "none",
+        max_tokens: int = 2048,
+        read_timeout_s: int = PROXY_SAFE_READ_TIMEOUT_S,
+        stage_tag: str = "translate",
+        retries: int = 2,
+    ) -> tuple[dict[str, Any], str, dict[str, Any], float | None]:
+        """Send multi-turn messages via api_proxy.proxy_post so RequestLedger tracks everything."""
+        if not messages or messages[-1].get("role") == "assistant":
+            raise ValueError("Waterfall transport forbids trailing assistant prefill")
+        key = self._resolve_api_key()
+        if not key:
+            raise ValueError(f"{self.provider.label} API key is not configured")
+
+        last_exc: Exception | None = None
+        for attempt in range(retries + 1):
+            self._check_cancel()
+            try:
+                if self.provider.protocol == "gemini":
+                    return self._call_gemini_messages(
+                        messages,
+                        api_key=key,
+                        max_tokens=max_tokens,
+                        read_timeout_s=read_timeout_s,
+                    )
+                return self._call_openai_messages(
+                    messages,
+                    api_key=key,
+                    reasoning_effort=reasoning_effort,
+                    max_tokens=max_tokens,
+                    read_timeout_s=read_timeout_s,
+                    stage_tag=stage_tag,
+                )
+            except (ContextOverflow, OutputTruncated):
+                raise
+            except (RuntimeError, ValueError, OSError, HTTPException, requests.RequestException) as exc:
+                last_exc = exc
+                if attempt < retries and not self.cancel_check():
+                    time.sleep(min(3.0, 1.0 * (attempt + 1)))
+                    continue
+                raise
+        raise last_exc or RuntimeError("Waterfall LLM call failed")
+
+    def _call_openai_messages(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        api_key: str,
+        reasoning_effort: str,
+        max_tokens: int,
+        read_timeout_s: int,
+        stage_tag: str,
+    ) -> tuple[dict[str, Any], str, dict[str, Any], float | None]:
+        url = str(self.provider.chat_url or "")
+        if not url:
+            raise ValueError("Provider does not have chat completions")
+        if not self.provider.builtin:
+            validate_url(url)
+
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "temperature": 0.0,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "stream": False,
+        }
+        # Only request json_object when not using few-shot reasoning_content on strict gateways,
+        # or always safe on OpenAI-compatible gateways.
+        payload["response_format"] = {"type": "json_object"}
+        payload.update(self.provider.chat_completion_extras(self.model))
+        if self.provider.id == CLOUD_PROVIDER_ID or is_reasoning_model(self.model):
+            fields = reasoning_payload_fields(
+                self.model, stage=stage_tag, reasoning_effort=reasoning_effort,
+            )
+            if not fields:
+                fields = {"reasoning_effort": reasoning_effort}
+            # Explicit waterfall reasoning policy always wins over default provider extras.
+            payload.pop("thinking", None)
+            payload.pop("reasoning", None)
+            payload.update(fields)
+            if reasoning_effort == "none":
+                payload["reasoning_effort"] = "none"
+
+        has_images = any(
+            isinstance(m.get("content"), list)
+            and any(isinstance(p, dict) and p.get("type") == "image_url" for p in m["content"])
+            for m in messages
+        )
+        timeout_read = min(int(TRANSLATION_READ_TIMEOUT_SECONDS), int(read_timeout_s))
+        response = None
+        try:
+            try:
+                response, _, _ = api_proxy.proxy_post(
+                    url=url,
+                    headers={
+                        **auth_headers(self.provider, api_key),
+                        "Content-Type": "application/json",
+                        **stage_headers(self.provider, "translate"),
+                    },
+                    payload=payload,
+                    provider=self.provider,
+                    api_key=api_key,
+                    caller="ai_mode:translate",
+                    timeout=(TRANSLATION_CONNECT_TIMEOUT_SECONDS, timeout_read),
+                    stream=False,
+                    is_gemini=False,
+                    raise_on_image_split=False,
+                    allow_image_strip=not has_images,
+                    allow_local=self.provider.builtin,
+                )
+            except (requests.RequestException, HTTPException) as exc:
+                raise RuntimeError(f"{self.provider.label} waterfall request failed: {exc}") from exc
+
+            status = int(getattr(response, "status_code", 0) or 0)
+            if 300 <= status < 400:
+                raise RuntimeError(f"{self.provider.label} redirected waterfall request")
+            if not api_proxy.is_success_response(response):
+                detail = _safe_error_detail(response, api_key)
+                if api_proxy.CONTEXT_OVERFLOW_RE.search(detail):
+                    raise ContextOverflow(f"{self.provider.label} context overflow", {}, None)
+                raise RuntimeError(f"{self.provider.label} HTTP {status}: {detail}")
+
+            body = response.json()
+            usage = body.get("usage") if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}
+            cost = (
+                response_cost_usd(usage, self.provider.id, self.model, getattr(response, "headers", None))
+                if self.provider.tracks_cost
+                else None
+            )
+            choices = body.get("choices") if isinstance(body, dict) else None
+            first = choices[0] if isinstance(choices, list) and choices else {}
+            try:
+                answer = _extract_output_text(body)
+            except (TypeError, KeyError, ValueError) as exc:
+                if isinstance(first, dict) and first.get("finish_reason") == "length":
+                    raise OutputTruncated(f"{self.provider.label} finish_reason=length", usage, cost) from exc
+                raise BillableResponseError(f"{self.provider.label} returned no text", usage, cost) from exc
+            if isinstance(first, dict) and first.get("finish_reason") == "length":
+                raise OutputTruncated(f"{self.provider.label} finish_reason=length", usage, cost)
+            try:
+                parsed = parse_json_object(answer)
+            except (RuntimeError, ValueError) as exc:
+                raise BillableResponseError(str(exc), usage, cost) from exc
+            return parsed, answer, usage, cost
+        finally:
+            if response is not None and hasattr(response, "close"):
+                response.close()
+
+    def _call_gemini_messages(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        api_key: str,
+        max_tokens: int,
+        read_timeout_s: int,
+    ) -> tuple[dict[str, Any], str, dict[str, Any], float | None]:
+        """Flatten multi-turn messages cleanly for Gemini Interactions API."""
+        inputs: list[dict[str, Any]] = []
+        for msg in messages:
+            role = str(msg.get("role") or "user").upper()
+            content = msg.get("content")
+            if isinstance(content, str):
+                inputs.append({"type": "text", "text": f"[{role}]\n{content}"})
+            elif isinstance(content, list):
+                inputs.append({"type": "text", "text": f"[{role}]"})
+                for part in content:
+                    if not isinstance(part, dict):
+                        continue
+                    if part.get("type") == "text":
+                        inputs.append({"type": "text", "text": str(part.get("text") or "")})
+                    elif part.get("type") == "image_url":
+                        url_str = str((part.get("image_url") or {}).get("url") or "")
+                        if ";base64," in url_str:
+                            b64_data = url_str.split(";base64,", 1)[1]
+                            inputs.append({"type": "image", "data": b64_data, "mime_type": "image/jpeg"})
+        payload = {
+            "model": self.model,
+            "store": False,
+            "input": inputs,
+            "response_format": {"type": "text", "mime_type": "application/json"},
+            "generation_config": {"thinking_level": "low", "max_output_tokens": max_tokens},
+        }
+        timeout_read = min(int(TRANSLATION_READ_TIMEOUT_SECONDS), int(read_timeout_s))
+        response = None
+        try:
+            response, _, _ = api_proxy.proxy_post(
+                url=GEMINI_INTERACTIONS_URL,
+                headers={"Content-Type": "application/json", "x-goog-api-key": api_key, "Api-Revision": "2026-05-20"},
+                payload=payload,
+                provider=PROVIDERS["gemini"],
+                api_key=api_key,
+                caller="ai_mode:translate",
+                timeout=(TRANSLATION_CONNECT_TIMEOUT_SECONDS, timeout_read),
+                stream=False,
+                is_gemini=True,
+                raise_on_image_split=False,
+                allow_image_strip=False,
+                allow_local=True,
+            )
+            status = int(getattr(response, "status_code", 0) or 0)
+            if not api_proxy.is_success_response(response):
+                raise RuntimeError(f"Gemini HTTP {status}: {gemini_safe_error(response, api_key)}")
+            body = response.json()
+            answer = gemini_output_text(body)
+            usage = body.get("usage") if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}
+            return parse_json_object(answer), answer, usage, None
+        finally:
+            if response is not None and hasattr(response, "close"):
+                response.close()
+
+    @staticmethod
+    def _record_usage(bucket: dict[str, Any], usage: dict[str, Any], cost: float | None) -> None:
+        bucket["calls"] = bucket.get("calls", 0) + 1
+        sum_usage_dicts(bucket.setdefault("usage", {}), usage)
+        if cost is not None:
+            bucket["cost_usd"] = round(float(bucket.get("cost_usd") or 0.0) + float(cost), 6)
+
+    @staticmethod
+    def _extract_cache_counts(usage: dict[str, Any]) -> tuple[int, int]:
+        pt = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
+        cached = int(
+            usage.get("cached_tokens")
+            or (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+            or usage.get("prompt_cache_hit_tokens")
+            or 0
+        )
+        return pt, cached
+
+    def run_chapter(
+        self,
+        items: list[WaterfallItem],
+        *,
+        image_loader: Callable[[int], np.ndarray | None],
+        dropped_by_page: dict[int, list[str]] | None = None,
+        story_notes: str = "",
+        existing_setting: str | None = None,
+        series_characters: dict[str, str] | None = None,
+        series_glossary: list[dict[str, str]] | None = None,
+        checkpoint_state: dict[str, Any] | None = None,
+    ) -> WaterfallResult:
+        """Execute full Waterfall V2.5 + Hybrid Agent Session on deduplicated chapter items."""
+        state: dict[str, Any] = (
+            dict(checkpoint_state)
+            if isinstance(checkpoint_state, dict)
+            and checkpoint_state.get("version") == WATERFALL_CHECKPOINT_VERSION
+            and checkpoint_state.get("target_lang") == self.target_lang
+            else {
+                "version": WATERFALL_CHECKPOINT_VERSION,
+                "target_lang": self.target_lang,
+                "l1": {},
+                "l2": {},
+                "l3": None,
+                "peek": None,
+                "l4": {},
+                "l5": None,
+            }
+        )
+        stage_stats: dict[str, dict[str, Any]] = {}
+        errors: list[str] = []
+
+        # ------------------------------------------------------------------
+        # PHASE 1A (L1): Micro-Vision OCR & Kind Classifier (parallel, none)
+        # ------------------------------------------------------------------
+        l1_cache: dict[str, dict[str, Any]] = state.setdefault("l1", {})
+        pending_l1: list[WaterfallItem] = []
+        for it in items:
+            cached = l1_cache.get(it.obj_id)
+            if isinstance(cached, dict) and cached.get("sig") == it.sig:
+                t, k = sanitize_l1_item(cached.get("t", ""), cached.get("k", "skip"), it.verified_balloon)
+                it.raw_text = t
+                it.kind = k
+            else:
+                pending_l1.append(it)
+
+        l1_bucket = stage_stats.setdefault("l1_ocr", {"calls": 0, "usage": {}, "cost_usd": 0.0})
+        l1_batches = [
+            pending_l1[i : i + L1_GRID_BATCH_SIZE]
+            for i in range(0, len(pending_l1), L1_GRID_BATCH_SIZE)
+        ]
+        self._emit_progress(0, max(1, len(l1_batches)), f"L1 OCR ({len(pending_l1)} vùng)")
+
+        def _exec_l1_batch(batch: list[WaterfallItem]) -> tuple[dict[str, dict[str, Any]], list[tuple[dict, float | None]], str | None]:
+            self._check_cancel()
+            grid_jpg = build_l1_crop_grid(batch, image_loader, cols=min(4, len(batch)))
+            b64 = "data:image/jpeg;base64," + base64.b64encode(grid_jpg).decode("ascii")
+            id_list = ", ".join(str(it.seq) for it in batch)
+            msgs = [
+                {"role": "system", "content": L1_SYSTEM_PROMPT},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": f"Read ALL these IDs and return compact JSON for every ID: {id_list}"},
+                        {"type": "image_url", "image_url": {"url": b64}},
+                    ],
+                },
+            ]
+            usages: list[tuple[dict, float | None]] = []
+            results: dict[str, dict[str, Any]] = {}
+            err_msg: str | None = None
+            try:
+                parsed, _, u, c = self._call_chat_json(
+                    msgs, reasoning_effort="none", max_tokens=1600, stage_tag="l1_ocr",
+                )
+                usages.append((u, c))
+                for it in batch:
+                    k = str(it.seq)
+                    val = parsed.get(k) or parsed.get(f"#{k}")
+                    if isinstance(val, dict):
+                        results[k] = val
+            except Exception as exc:
+                err_msg = f"L1 batch {batch[0].seq}..{batch[-1].seq}: {str(exc)[:140]}"
+
+            # Deterministic missing-ID or falsely-skipped [BALLOON] retry (bounded to 1 retry).
+            retry_items: list[WaterfallItem] = []
+            for it in batch:
+                k = str(it.seq)
+                v = results.get(k)
+                if v is None:
+                    retry_items.append(it)
+                elif it.verified_balloon and (str(v.get("k") or "").lower() == "skip" or not str(v.get("t") or "").strip()):
+                    retry_items.append(it)
+            if retry_items and not self.cancel_check():
+                try:
+                    r_jpg = build_l1_crop_grid(
+                        retry_items, image_loader, cols=min(2, len(retry_items)), cell_w=420,
+                    )
+                    r_b64 = "data:image/jpeg;base64," + base64.b64encode(r_jpg).decode("ascii")
+                    r_ids = ", ".join(str(it.seq) for it in retry_items)
+                    r_msgs = [
+                        {"role": "system", "content": L1_SYSTEM_PROMPT},
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": f"RETRY — carefully read these specific crops (do NOT skip readable bubbles or UI cards): {r_ids}"},
+                                {"type": "image_url", "image_url": {"url": r_b64}},
+                            ],
+                        },
+                    ]
+                    r_parsed, _, ru, rc = self._call_chat_json(
+                        r_msgs, reasoning_effort="none", max_tokens=1000, stage_tag="l1_ocr",
+                    )
+                    usages.append((ru, rc))
+                    for it in retry_items:
+                        k = str(it.seq)
+                        val = r_parsed.get(k) or r_parsed.get(f"#{k}")
+                        if isinstance(val, dict):
+                            results[k] = val
+                    if all(str(it.seq) in results for it in batch):
+                        err_msg = None
+                except Exception as exc:
+                    if not err_msg:
+                        err_msg = f"L1 retry: {str(exc)[:120]}"
+            return results, usages, err_msg
+
+        if l1_batches:
+            done_l1 = 0
+            with ThreadPoolExecutor(max_workers=self.workers) as pool:
+                futs = {pool.submit(copy_context().run, _exec_l1_batch, b): b for b in l1_batches}
+                for fut in as_completed(futs):
+                    batch = futs[fut]
+                    res_map, usages, err = fut.result()
+                    for u, c in usages:
+                        self._record_usage(l1_bucket, u, c)
+                    if err:
+                        errors.append(err)
+                    for it in batch:
+                        rec = res_map.get(str(it.seq))
+                        if rec is not None:
+                            t, k = sanitize_l1_item(rec.get("t", ""), rec.get("k", "skip"), it.verified_balloon)
+                            it.raw_text = t
+                            it.kind = k
+                            l1_cache[it.obj_id] = {"sig": it.sig, "t": t, "k": k}
+                    done_l1 += 1
+                    self._save_state(state)
+                    self._emit_progress(done_l1, len(l1_batches), f"L1 OCR {done_l1}/{len(l1_batches)}")
+
+        l1_kept = [it for it in items if it.kind != "skip" and it.raw_text]
+        if not l1_kept:
+            return WaterfallResult(
+                setting=existing_setting or "modern",
+                director={},
+                peek_pages=[],
+                items=items,
+                applied_fixes={},
+                dropped_by_page=dropped_by_page or {},
+                stage_stats=stage_stats,
+                prompt_cache={"prompt_tokens": 0, "cached_tokens": 0, "hit_pct": 0.0},
+                errors=errors,
+            )
+
+        # ------------------------------------------------------------------
+        # PHASE 1B (L2): Adaptive Scene Grounding (2-3 pages/call, 512px)
+        # ------------------------------------------------------------------
+        l2_cache: dict[str, dict[str, Any]] = state.setdefault("l2", {})
+        by_page: dict[int, list[WaterfallItem]] = {}
+        pending_l2_by_page: dict[int, list[WaterfallItem]] = {}
+        for it in l1_kept:
+            by_page.setdefault(it.page_index, []).append(it)
+            cached = l2_cache.get(it.obj_id)
+            if isinstance(cached, dict) and cached.get("sig") == it.sig:
+                it.spk = str(cached.get("spk") or "?")
+                it.to = str(cached.get("to") or "?")
+                it.tone = str(cached.get("tone") or "")
+                it.cue = str(cached.get("cue") or "")
+                it.conf = str(cached.get("conf") or "high")
+            else:
+                pending_l2_by_page.setdefault(it.page_index, []).append(it)
+
+        l2_bucket = stage_stats.setdefault("l2_grounding", {"calls": 0, "usage": {}, "cost_usd": 0.0})
+        l2_batches = group_l2_batches(pending_l2_by_page)
+        self._emit_progress(0, max(1, len(l2_batches)), f"L2 Soi ngữ cảnh ({len(l2_batches)} đợt)")
+
+        def _exec_l2_batch(page_group: list[int]) -> tuple[dict[str, dict[str, Any]], dict, float | None, str | None]:
+            self._check_cancel()
+            batch_items = [it for pi in page_group for it in pending_l2_by_page[pi]]
+            use_reason = should_use_l2_reasoning(batch_items)
+            lines = [
+                f"#{it.seq} [p{it.page_index + 1}|{it.kind}]: {escape_script_text(it.raw_text)}"
+                for it in batch_items
+            ]
+            text_part = "Tags:\n" + "\n".join(lines) + (L2_T1_TAIL if use_reason else "")
+            usr_content: list[dict[str, Any]] = [{"type": "text", "text": text_part}]
+            for pi in page_group:
+                im = image_loader(pi)
+                if im is None:
+                    continue
+                jpg = encode_annotated_page(im, by_page[pi], max_w=512, max_h=1400, jpeg_quality=78)
+                usr_content.append({
+                    "type": "image_url",
+                    "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode("ascii")},
+                })
+            msgs = [
+                {"role": "system", "content": L2_SYSTEM_PROMPT},
+                {"role": "user", "content": usr_content},
+            ]
+            try:
+                parsed, _, u, c = self._call_chat_json(
+                    msgs,
+                    reasoning_effort="low" if use_reason else "none",
+                    max_tokens=3072,
+                    stage_tag="l2_grounding",
+                )
+                return parsed, u, c, None
+            except OutputTruncated:
+                if use_reason and not self.cancel_check():
+                    try:
+                        msgs_none = [
+                            {"role": "system", "content": L2_SYSTEM_PROMPT},
+                            {"role": "user", "content": [{"type": "text", "text": "Tags:\n" + "\n".join(lines)}, *usr_content[1:]]},
+                        ]
+                        parsed, _, u, c = self._call_chat_json(
+                            msgs_none,
+                            reasoning_effort="none",
+                            max_tokens=2048,
+                            stage_tag="l2_grounding",
+                        )
+                        return parsed, u, c, None
+                    except Exception as exc2:
+                        return {}, {}, None, f"L2 pages {[p + 1 for p in page_group]} (fallback): {str(exc2)[:120]}"
+                return {}, {}, None, f"L2 pages {[p + 1 for p in page_group]}: finish_reason=length"
+            except Exception as exc:
+                return {}, {}, None, f"L2 pages {[p + 1 for p in page_group]}: {str(exc)[:140]}"
+
+        if l2_batches:
+            done_l2 = 0
+            with ThreadPoolExecutor(max_workers=self.workers) as pool:
+                futs = {pool.submit(copy_context().run, _exec_l2_batch, grp): grp for grp in l2_batches}
+                for fut in as_completed(futs):
+                    grp = futs[fut]
+                    parsed, u, c, err = fut.result()
+                    if u or c is not None:
+                        self._record_usage(l2_bucket, u, c)
+                    if err:
+                        errors.append(err)
+                    for pi in grp:
+                        for it in pending_l2_by_page[pi]:
+                            rec = parsed.get(str(it.seq)) or parsed.get(f"#{it.seq}") or {}
+                            if isinstance(rec, dict) and rec:
+                                it.spk = str(rec.get("spk") or "?")
+                                it.to = str(rec.get("to") or "?")
+                                it.tone = str(rec.get("tone") or "")
+                                it.cue = str(rec.get("cue") or "")
+                                it.conf = "low" if str(rec.get("conf") or "").lower() == "low" else "high"
+                                l2_cache[it.obj_id] = {
+                                    "sig": it.sig,
+                                    "spk": it.spk,
+                                    "to": it.to,
+                                    "tone": it.tone,
+                                    "cue": it.cue,
+                                    "conf": it.conf,
+                                }
+                    done_l2 += 1
+                    self._save_state(state)
+                    self._emit_progress(done_l2, len(l2_batches), f"L2 Soi ngữ cảnh {done_l2}/{len(l2_batches)}")
+
+        # ------------------------------------------------------------------
+        # PHASE 2: STATEFUL TEXT AGENT SESSION (L3 -> peek_page -> Sequential L4)
+        # ------------------------------------------------------------------
+        self._check_cancel()
+        lang_label = self.target_lang_name
+        vi_specific = (
+            "1. System / UI notifications are ALWAYS impersonal (use passive voice or 'bạn'/'người chơi', NEVER 1st-person 'ta'/'tôi').\n"
+            "2. Keep Vietnamese natural, punchy, manga-idiomatic, and 100% consistent with your CHAPTER_BIBLE and earlier translated turns.\n"
+            "3. ALWAYS localize English interjections/screams/SFX words into natural Vietnamese (e.g. AAGH!->ÁÁÁ!, WOW.->CHÀ., HURL!->ỌE!, HM?->HỬM?) — NEVER leave English interjections untranslated.\n"
+            "4. Match social register accurately: polite job applicants/subordinates NEVER use hostile 'các người' (use 'bên cô'/'các vị'); sympathetic characters feeling pity NEVER call the protagonist villainous 'hắn' (use 'cậu ấy'/'cậu ta').\n"
+            if self.target_lang == "vi"
+            else f"1. System / UI notifications stay strictly impersonal and crisp in {lang_label}.\n"
+            f"2. Keep {lang_label} natural, manga-idiomatic, and 100% consistent with your CHAPTER_BIBLE and earlier turns.\n"
+            f"3. ALWAYS localize English interjections/screams into natural {lang_label}.\n"
+        )
+        agent_sys = (
+            f"You are a stateful {lang_label} Manhwa Localization Agent working through one chapter in a continuous session.\n"
+            "Global unbreakable rules across ALL turns:\n"
+            f"{vi_specific}"
+            "5. Literal '\\n' in UI/title source means a line break; keep '\\n' ONLY for multi-row UI/title and NEVER insert '/'.\n"
+            "6. Output ONLY compact valid JSON with no markdown fences."
+        )
+
+        context_notes: list[str] = []
+        if story_notes:
+            context_notes.append(f"STORY_NOTES: {story_notes.strip()[:1200]}")
+        if existing_setting:
+            context_notes.append(f"EXISTING_SETTING: {existing_setting}")
+        if series_characters:
+            context_notes.append(
+                "SERIES_CHARACTERS: "
+                + json.dumps(series_characters, ensure_ascii=False, separators=(",", ":"))[:1000]
+            )
+        if series_glossary:
+            context_notes.append(
+                "SERIES_GLOSSARY: "
+                + json.dumps(series_glossary[:40], ensure_ascii=False, separators=(",", ":"))[:1000]
+            )
+        context_block = ("\n".join(context_notes) + "\n\n") if context_notes else ""
+
+        script_lines = [
+            f"#{it.seq} [p{it.page_index}|{it.kind}|{it.spk}->{it.to}|conf={it.conf}|{it.cue[:40]}] {escape_script_text(it.raw_text)}"
+            for it in l1_kept
+        ]
+        turn1_user = (
+            f"TURN 1 (DIRECTOR): Analyze the full chapter script below and output canonical CHAPTER_BIBLE JSON:\n"
+            "{\"setting\":\"modern|game|murim|cultivation|court|western|military|scifi\","
+            f"\"characters\":{{\"name\":\"role/gender/age in {lang_label}\"}},"
+            "\"address_matrix\":{\"Speaker -> Listener\":\"pronoun pair (self - other)\"},"
+            f"\"glossary\":{{\"term\":\"{lang_label}\"}},"
+            "\"speaker_map\":{\"id\":\"Speaker -> Listener\"},"
+            f"\"inspect_pages\":[up to {MAX_PEEK_PAGES} integer page indices from [pN|...] ONLY if speaker gender/identity is genuinely ambiguous, else []]}}\n"
+            "IDENTITY RULE: MERGE visual aliases with named characters (e.g. if the male protagonist has a ponytail, NEVER create both a named MC and a separate 'ponytail man' entry — unify them under his real name & locked gender across ALL scenes).\n\n"
+            f"{context_block}SCRIPT:\n" + "\n".join(script_lines) + L3_T1_TAIL
+        )
+        session_messages: list[dict[str, Any]] = [
+            {"role": "system", "content": agent_sys},
+            {"role": "user", "content": turn1_user},
+        ]
+
+        l3_bucket = stage_stats.setdefault("l3_director", {"calls": 0, "usage": {}, "cost_usd": 0.0})
+        self._emit_progress(0, 1, "L3 Đạo diễn chốt nhân vật & xưng hô")
+        if isinstance(state.get("l3"), dict) and state["l3"].get("raw"):
+            l3_parsed = dict(state["l3"].get("parsed") or {})
+            l3_raw = str(state["l3"]["raw"])
+        else:
+            try:
+                l3_parsed, l3_raw, u3, c3 = self._call_chat_json(
+                    session_messages,
+                    reasoning_effort="low",
+                    max_tokens=8192,
+                    read_timeout_s=PROXY_SAFE_DIRECTOR_TIMEOUT_S,
+                    stage_tag="l3_director",
+                )
+                self._record_usage(l3_bucket, u3, c3)
+                state["l3"] = {"parsed": l3_parsed, "raw": l3_raw}
+                self._save_state(state)
+            except Exception as exc:
+                errors.append(f"L3 director (low) failed, retrying none: {str(exc)[:120]}")
+                l3_parsed, l3_raw, u3, c3 = self._call_chat_json(
+                    session_messages,
+                    reasoning_effort="none",
+                    max_tokens=8192,
+                    read_timeout_s=PROXY_SAFE_DIRECTOR_TIMEOUT_S,
+                    stage_tag="l3_director",
+                )
+                self._record_usage(l3_bucket, u3, c3)
+                state["l3"] = {"parsed": l3_parsed, "raw": l3_raw}
+                self._save_state(state)
+
+        session_messages.append({"role": "assistant", "content": l3_raw})
+        detected_setting = str(l3_parsed.get("setting") or existing_setting or "modern").strip().lower()
+
+        # Turn 1.5: On-Demand Agentic peek_page escalation (up to MAX_PEEK_PAGES, 2 pages/call)
+        peek_bucket = stage_stats.setdefault("t15_peek_page", {"calls": 0, "usage": {}, "cost_usd": 0.0})
+        raw_peek = l3_parsed.get("inspect_pages") or []
+        peek_pages: list[int] = []
+        for val in raw_peek:
+            if isinstance(val, bool):
+                continue
+            try:
+                pi = int(val)
+            except (TypeError, ValueError):
+                continue
+            if pi in by_page and pi not in peek_pages:
+                peek_pages.append(pi)
+            if len(peek_pages) >= MAX_PEEK_PAGES:
+                break
+
+        if peek_pages:
+            if isinstance(state.get("peek"), dict) and state["peek"].get("pages") == peek_pages:
+                pk_raw = str(state["peek"].get("raw") or "{}")
+                pk_updates = state["peek"].get("updates") or {}
+                session_messages.append({
+                    "role": "user",
+                    "content": f"TOOL RESULT peek_page({peek_pages}): [high-res pages inspected and closed to save context]. Confirm updates.",
+                })
+                session_messages.append({"role": "assistant", "content": pk_raw})
+                if isinstance(pk_updates.get("speaker_updates"), dict):
+                    l3_parsed.setdefault("speaker_map", {}).update(pk_updates["speaker_updates"])
+                if isinstance(pk_updates.get("address_updates"), dict):
+                    l3_parsed.setdefault("address_matrix", {}).update(pk_updates["address_updates"])
+            else:
+                self._emit_progress(0, len(peek_pages), f"Agent soi ảnh nét {len(peek_pages)} trang mơ hồ")
+                merged_pk_updates: dict[str, dict] = {"speaker_updates": {}, "address_updates": {}}
+                for start in range(0, len(peek_pages), 2):
+                    self._check_cancel()
+                    sub_pages = peek_pages[start : start + 2]
+                    peek_usr: list[dict[str, Any]] = [{
+                        "type": "text",
+                        "text": (
+                            f"TOOL RESULT peek_page({sub_pages}): Inspect these crisp 768px pages and output ONLY compact JSON "
+                            "{\"speaker_updates\":{\"id\":\"Speaker -> Listener\"},\"address_updates\":{\"A -> B\":\"pronoun pair\"}}.\n"
+                            "[BUDGET] Keep thinking under 100 words. Output JSON immediately."
+                        ),
+                    }]
+                    for pi in sub_pages:
+                        im = image_loader(pi)
+                        if im is not None:
+                            jpg = encode_annotated_page(im, by_page[pi], max_w=768, max_h=2000, jpeg_quality=84)
+                            peek_usr.append({
+                                "type": "image_url",
+                                "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode("ascii")},
+                            })
+                    session_messages.append({"role": "user", "content": peek_usr})
+                    try:
+                        pk_parsed, pk_raw, upk, cpk = self._call_chat_json(
+                            session_messages,
+                            reasoning_effort="low",
+                            max_tokens=1500,
+                            stage_tag="peek_page",
+                        )
+                        self._record_usage(peek_bucket, upk, cpk)
+                        if isinstance(pk_parsed.get("speaker_updates"), dict):
+                            merged_pk_updates["speaker_updates"].update(pk_parsed["speaker_updates"])
+                        if isinstance(pk_parsed.get("address_updates"), dict):
+                            merged_pk_updates["address_updates"].update(pk_parsed["address_updates"])
+                    except Exception as exc:
+                        errors.append(f"peek_page {sub_pages}: {str(exc)[:120]}")
+                        pk_raw = "{}"
+                    # Context hygiene: compact image out immediately, keep text ruling!
+                    session_messages[-1] = {
+                        "role": "user",
+                        "content": f"TOOL RESULT peek_page({sub_pages}): [high-res pages inspected and closed to save context]. Confirm updates.",
+                    }
+                    session_messages.append({"role": "assistant", "content": pk_raw or "{}"})
+                l3_parsed.setdefault("speaker_map", {}).update(merged_pk_updates["speaker_updates"])
+                l3_parsed.setdefault("address_matrix", {}).update(merged_pk_updates["address_updates"])
+                state["peek"] = {
+                    "pages": peek_pages,
+                    "updates": merged_pk_updates,
+                    "raw": json.dumps(merged_pk_updates, ensure_ascii=False, separators=(",", ":")),
+                }
+                self._save_state(state)
+
+        # Anchor index right after Turn 1 (+ optional Turn 1.5) for safe auto-compaction on huge chapters.
+        session_anchor_len = len(session_messages)
+
+        # Turns 2..K: Sequential Growing Agent Session L4 (24-28 lines/turn, reasoning=none)
+        l4_bucket = stage_stats.setdefault("l4_session", {"calls": 0, "usage": {}, "cost_usd": 0.0})
+        l4_cache: dict[str, str] = state.setdefault("l4", {})
+        l4_chunks = [l1_kept[i : i + L4_TURN_SIZE] for i in range(0, len(l1_kept), L4_TURN_SIZE)]
+        translations: dict[str, str] = {}
+        l4_turn_pairs = 0
+
+        for ci, chunk in enumerate(l4_chunks, start=1):
+            self._check_cancel()
+            ids_str = ", ".join(f"#{it.seq}" for it in chunk)
+            turn_prompt = (
+                f"TURN {ci + 1} (TRANSLATE BATCH {ci}/{len(l4_chunks)}): Translate ONLY these {len(chunk)} IDs into natural "
+                f"{lang_label} JSON {{\"id\":\"translation\"}} matching your CHAPTER_BIBLE and flowing smoothly from your prior "
+                f"translated turns (keep UI/System impersonal, keep '\\n' ONLY for multi-row UI/title): {ids_str}"
+            )
+            # Check if every item in this turn is already cached from checkpoint!
+            if all(it.obj_id in l4_cache and l4_cache[it.obj_id] for it in chunk):
+                cached_turn_json = {str(it.seq): l4_cache[it.obj_id] for it in chunk}
+                for it in chunk:
+                    translations[str(it.seq)] = l4_cache[it.obj_id]
+                session_messages.append({"role": "user", "content": turn_prompt})
+                session_messages.append({
+                    "role": "assistant",
+                    "content": json.dumps(cached_turn_json, ensure_ascii=False, separators=(",", ":")),
+                })
+                l4_turn_pairs += 1
+                self._emit_progress(ci, len(l4_chunks), f"L4 Dịch phiên {ci}/{len(l4_chunks)} (cache)")
+                continue
+
+            # Auto-compact oldest translated turns on very long chapters (>260-300 lines).
+            if l4_turn_pairs >= L4_COMPACT_AFTER_TURNS:
+                tail_msgs = session_messages[-(L4_COMPACT_KEEP_TAIL_TURNS * 2):]
+                session_messages = session_messages[:session_anchor_len] + tail_msgs
+                l4_turn_pairs = L4_COMPACT_KEEP_TAIL_TURNS
+
+            session_messages.append({"role": "user", "content": turn_prompt})
+            try:
+                res, raw, u4, c4 = self._call_chat_json(
+                    session_messages,
+                    reasoning_effort="none",
+                    max_tokens=2400,
+                    stage_tag="l4_session",
+                )
+                self._record_usage(l4_bucket, u4, c4)
+                session_messages.append({"role": "assistant", "content": raw or "{}"})
+                l4_turn_pairs += 1
+                for it in chunk:
+                    k = str(it.seq)
+                    val = res.get(k) or res.get(f"#{k}")
+                    if isinstance(val, str) and val.strip():
+                        clean_tr = unescape_ui_text(val, it.kind)
+                        translations[k] = clean_tr
+                        l4_cache[it.obj_id] = clean_tr
+                self._save_state(state)
+            except Exception as exc:
+                errors.append(f"L4 turn {ci}: {str(exc)[:140]}")
+                session_messages.pop()  # drop failed user turn cleanly
+            self._emit_progress(ci, len(l4_chunks), f"L4 Dịch phiên {ci}/{len(l4_chunks)}")
+
+        # Single bounded cleanup turn inside the same session if any IDs were missed.
+        missing_l4 = [it for it in l1_kept if str(it.seq) not in translations]
+        if missing_l4 and not self.cancel_check():
+            m_str = ", ".join(f"#{it.seq}" for it in missing_l4)
+            session_messages.append({
+                "role": "user",
+                "content": f"Translate these missed IDs into compact {lang_label} JSON {{\"id\":\"translation\"}}: {m_str}",
+            })
+            try:
+                res, raw, um, cm = self._call_chat_json(
+                    session_messages, reasoning_effort="none", max_tokens=2000, stage_tag="l4_session",
+                )
+                self._record_usage(l4_bucket, um, cm)
+                session_messages.append({"role": "assistant", "content": raw or "{}"})
+                for it in missing_l4:
+                    k = str(it.seq)
+                    val = res.get(k) or res.get(f"#{k}")
+                    if isinstance(val, str) and val.strip():
+                        clean_tr = unescape_ui_text(val, it.kind)
+                        translations[k] = clean_tr
+                        l4_cache[it.obj_id] = clean_tr
+                self._save_state(state)
+            except Exception as exc:
+                errors.append(f"L4 missing cleanup: {str(exc)[:140]}")
+
+        for it in l1_kept:
+            it.vi_before_qa = translations.get(str(it.seq), "")
+            it.vi_text = it.vi_before_qa
+
+        # ------------------------------------------------------------------
+        # PHASE 2B (L5): Parallel QA Fork (~30 lines/chunk, low + Few-Shot reasoning_content)
+        # ------------------------------------------------------------------
+        l5_bucket = stage_stats.setdefault("l5_qa", {"calls": 0, "usage": {}, "cost_usd": 0.0})
+        applied_fixes: dict[str, dict[str, str]] = {}
+        translated_items = [it for it in l1_kept if it.vi_before_qa]
+
+        if isinstance(state.get("l5"), dict) and state["l5"].get("done"):
+            raw_fixes = state["l5"].get("fixes") or {}
+        elif translated_items and not self.cancel_check():
+            bible_compact = json.dumps(
+                {k: l3_parsed.get(k) for k in ("setting", "characters", "address_matrix", "glossary") if k in l3_parsed},
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            l5_sys = (
+                f"Strict {lang_label} manhwa QA proofreader. Inspect ONLY the requested chunk.\n"
+                "Fix ONLY genuine errors:\n"
+                "1. Pronoun/addressing violating character gender/rank or social register (e.g. misgendering a male MC as 'cô', polite applicant using 'các người', sympathetic character calling MC hostile 'hắn').\n"
+                "   CRITICAL: Always verify who is ACTUALLY being addressed from surrounding dialogue & SRC — NEVER blindly flip a valid pronoun just because a speaker_map tag guessed the wrong listener!\n"
+                "2. System/UI mistakenly using 1st-person pronouns.\n"
+                "3. Untranslated English interjections/words (e.g. AAGH!, WOW.), unnatural Vietnamese typos/calques (e.g. 'đường đột nhập', 'hự ra'), or clear mistranslations vs SRC.\n"
+                "4. Glossary drift ONLY if clearly contradicting the established chapter term.\n"
+                "Do NOT rewrite lines that are already accurate and natural.\n"
+                f"Output compact JSON: {{\"fixes\":{{\"id\":{{\"reason\":\"short reason\",\"vi\":\"corrected {lang_label}\"}}}}}}."
+            )
+            if self.target_lang == "vi":
+                fs_user = (
+                    f"CHAPTER_BIBLE={bible_compact}\n\n"
+                    "Example check (3 lines):\n"
+                    "#901 [ui|System->Hero] SRC: YOU WILL BE DELETED => VI: TA SẼ BỊ XÓA BỎ\n"
+                    "#902 [speech|Hero->Friend] SRC: RUN! => VI: CHẠY ĐI!\n"
+                    "#903 [speech|Maid->Butler] SRC: DON'T YOU KNOW? => VI: CÔ KHÔNG BIẾT SAO?"
+                )
+                fs_assistant: dict[str, Any] = {
+                    "role": "assistant",
+                    "content": '{"fixes":{"901":{"reason":"System/UI phải vô nhân xưng","vi":"BẠN SẼ BỊ XÓA BỎ"},"903":{"reason":"Quản gia là nam, phải gọi ông/ngài","vi":"ÔNG KHÔNG BIẾT SAO?"}}}',
+                }
+                if self.provider.protocol == "openai" and is_reasoning_model(self.model):
+                    fs_assistant["reasoning_content"] = (
+                        "#901 System tự xưng 'ta' sai -> vô nhân xưng. #902 đúng. "
+                        "#903 hầu gái gọi quản gia nam 'cô' sai -> 'ông/ngài'. Xong."
+                    )
+            else:
+                fs_user = (
+                    f"CHAPTER_BIBLE={bible_compact}\n\n"
+                    "Example check (2 lines):\n"
+                    "#901 [ui|System->Hero] SRC: YOU WILL BE DELETED => TR: I WILL BE DELETED\n"
+                    "#902 [speech|Hero->Friend] SRC: RUN! => TR: RUN!"
+                )
+                fs_assistant = {
+                    "role": "assistant",
+                    "content": '{"fixes":{"901":{"reason":"System notification must stay impersonal","vi":"YOU WILL BE DELETED"}}}',
+                }
+                if self.provider.protocol == "openai" and is_reasoning_model(self.model):
+                    fs_assistant["reasoning_content"] = "#901 System wrong subject. #902 OK. Done."
+
+            l5_prefix = [
+                {"role": "system", "content": l5_sys},
+                {"role": "user", "content": fs_user},
+                fs_assistant,
+            ]
+            spk_map = l3_parsed.get("speaker_map") if isinstance(l3_parsed.get("speaker_map"), dict) else {}
+            l5_chunks = [
+                translated_items[i : i + L5_CHUNK_SIZE]
+                for i in range(0, len(translated_items), L5_CHUNK_SIZE)
+            ]
+            self._emit_progress(0, len(l5_chunks), f"L5 Soát lỗi ({len(l5_chunks)} cụm)")
+
+            def _exec_l5_chunk(ci: int, chunk: list[WaterfallItem]) -> tuple[dict[str, Any], dict, float | None, str | None]:
+                self._check_cancel()
+                lines = []
+                for it in chunk:
+                    k = str(it.seq)
+                    sp = spk_map.get(k) or f"{it.spk}->{it.to}"
+                    lines.append(
+                        f"#{k} [{it.kind}|{sp}] SRC: {escape_script_text(it.raw_text)} => VI: {escape_script_text(it.vi_before_qa)}"
+                    )
+                usr = (
+                    f"Check these {len(chunk)} lines (chunk {ci}):\n" + "\n".join(lines) + "\n\n"
+                    "[BUDGET] Keep thinking concise (<120 words, mention ONLY broken IDs like the example above). Output JSON."
+                )
+                try:
+                    parsed, _, u5, c5 = self._call_chat_json(
+                        l5_prefix + [{"role": "user", "content": usr}],
+                        reasoning_effort="low",
+                        max_tokens=4096,
+                        stage_tag="l5_qa",
+                    )
+                    fx = parsed.get("fixes") if isinstance(parsed.get("fixes"), dict) else {}
+                    return fx, u5, c5, None
+                except OutputTruncated:
+                    if not self.cancel_check():
+                        try:
+                            parsed, _, u5, c5 = self._call_chat_json(
+                                l5_prefix + [{"role": "user", "content": usr}],
+                                reasoning_effort="none",
+                                max_tokens=2048,
+                                stage_tag="l5_qa",
+                            )
+                            fx = parsed.get("fixes") if isinstance(parsed.get("fixes"), dict) else {}
+                            return fx, u5, c5, None
+                        except Exception as exc2:
+                            return {}, {}, None, f"L5 chunk {ci} (fallback): {str(exc2)[:120]}"
+                    return {}, {}, None, f"L5 chunk {ci}: finish_reason=length"
+                except Exception as exc:
+                    return {}, {}, None, f"L5 chunk {ci}: {str(exc)[:120]}"
+
+            raw_fixes = {}
+            # Warm prefix cache on chunk 1 first, then run remaining chunks in parallel!
+            fx0, u0, c0, e0 = _exec_l5_chunk(1, l5_chunks[0])
+            if u0 or c0 is not None:
+                self._record_usage(l5_bucket, u0, c0)
+            if e0:
+                errors.append(e0)
+            raw_fixes.update(fx0)
+            done_l5 = 1
+            self._emit_progress(done_l5, len(l5_chunks), f"L5 Soát lỗi {done_l5}/{len(l5_chunks)}")
+            if len(l5_chunks) > 1 and not self.cancel_check():
+                with ThreadPoolExecutor(max_workers=min(5, self.workers)) as pool:
+                    futs = {
+                        pool.submit(copy_context().run, _exec_l5_chunk, ci, ch): ci
+                        for ci, ch in enumerate(l5_chunks[1:], start=2)
+                    }
+                    for fut in as_completed(futs):
+                        fxk, uk, ck, ek = fut.result()
+                        if uk or ck is not None:
+                            self._record_usage(l5_bucket, uk, ck)
+                        if ek:
+                            errors.append(ek)
+                        raw_fixes.update(fxk)
+                        done_l5 += 1
+                        self._emit_progress(done_l5, len(l5_chunks), f"L5 Soát lỗi {done_l5}/{len(l5_chunks)}")
+            state["l5"] = {"done": True, "fixes": raw_fixes}
+            self._save_state(state)
+        else:
+            raw_fixes = {}
+
+        # Deterministic guardrail on L5 fixes
+        kept_by_seq = {str(it.seq): it for it in l1_kept}
+        for raw_k, fix in raw_fixes.items():
+            k = str(raw_k).lstrip("#").strip()
+            if k not in kept_by_seq or not isinstance(fix, dict):
+                continue
+            it = kept_by_seq[k]
+            new_vi = unescape_ui_text(str(fix.get("vi") or ""), it.kind)
+            reason = str(fix.get("reason") or "").strip()
+            if not new_vi or not reason or new_vi == it.vi_before_qa:
+                continue
+            it.vi_text = new_vi
+            it.qa_reason = reason
+            applied_fixes[k] = {"old": it.vi_before_qa, "new": new_vi, "reason": reason}
+
+        # Aggregate prompt cache summary across all phases
+        tot_prompt = 0
+        tot_cached = 0
+        for st in stage_stats.values():
+            pt, ct = self._extract_cache_counts(st.get("usage") or {})
+            tot_prompt += pt
+            tot_cached += ct
+        prompt_cache = {
+            "prompt_tokens": tot_prompt,
+            "cached_tokens": tot_cached,
+            "hit_pct": round((100.0 * tot_cached / tot_prompt), 1) if tot_prompt > 0 else 0.0,
+        }
+
+        return WaterfallResult(
+            setting=detected_setting,
+            director=l3_parsed,
+            peek_pages=peek_pages,
+            items=items,
+            applied_fixes=applied_fixes,
+            dropped_by_page=dropped_by_page or {},
+            stage_stats=stage_stats,
+            prompt_cache=prompt_cache,
+            errors=errors,
+        )

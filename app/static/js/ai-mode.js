@@ -672,12 +672,13 @@
     const known = ledger?.known_cost_usd;
     const reserved = (ledger?.reserved_unknown_usd || 0) + (ledger?.reserved_estimated_usd || 0);
     const limit = ledger?.limits?.total;
-    const requests = job.execution_mode === "chapter" && limit != null
+    const chapterTracked = job.execution_mode === "chapter" || job.execution_mode === "waterfall";
+    const requests = chapterTracked && limit != null
       ? ` · request ${ledger.admitted_requests}/${limit} (xong ${ledger.requests})` : "";
     const cost = job.cost_usd != null ? ` · chi phí ~${Number(job.cost_usd).toFixed(4)}`
       : known != null && ledger?.requests ? ` · đã xác định ~${Number(known).toFixed(4)}; tổng phí chưa rõ` : "";
     const budget = reserved ? ` · dự phòng ~${Number(reserved).toFixed(4)}` : "";
-    const pending = job.execution_mode === "chapter" && ledger?.unknown_cost_requests ? ` · ${ledger.unknown_cost_requests} request chưa rõ phí` : "";
+    const pending = chapterTracked && ledger?.unknown_cost_requests ? ` · ${ledger.unknown_cost_requests} request chưa rõ phí` : "";
     const liveUsage = Object.values(ledger?.stages || {}).reduce((a, stage) => {
       const v = stage.usage || {};
       a.input += v.prompt_tokens ?? v.input_tokens ?? 0;

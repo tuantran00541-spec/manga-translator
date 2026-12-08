@@ -15,12 +15,54 @@ import app.config as config
 import app.manifest_utils as manifests
 
 CHECKPOINT_FILENAME = "ai_mode_job.json"
+WATERFALL_STATE_FILENAME = "waterfall_state.json"
 RESUMABLE_STATUSES = frozenset({"interrupted", "failed", "cancelled"})
 ACTIVE_STATUSES = frozenset({"pending", "running"})
 
 
 def checkpoint_path(chapter_id: str) -> Path:
     return config.PROCESSED_DIR / chapter_id / CHECKPOINT_FILENAME
+
+
+def waterfall_state_path(chapter_id: str) -> Path:
+    return config.PROCESSED_DIR / chapter_id / WATERFALL_STATE_FILENAME
+
+
+def save_waterfall_state(chapter_id: str, state: dict[str, Any]) -> Path | None:
+    if not chapter_id or not isinstance(state, dict):
+        return None
+    chapter_dir = config.PROCESSED_DIR / str(chapter_id)
+    if not chapter_dir.is_dir():
+        return None
+    path = waterfall_state_path(str(chapter_id))
+    try:
+        _atomic_write_json(path, state)
+        return path
+    except OSError as exc:
+        logger.warning("Failed to persist waterfall state for {}: {}", chapter_id, exc)
+        return None
+
+
+def load_waterfall_state(chapter_id: str) -> dict[str, Any] | None:
+    path = waterfall_state_path(chapter_id)
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def clear_waterfall_state(chapter_id: str) -> bool:
+    path = waterfall_state_path(chapter_id)
+    try:
+        if path.is_file():
+            path.unlink()
+            return True
+    except OSError:
+        pass
+    return False
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -116,6 +158,7 @@ def load_job_checkpoint(chapter_id: str) -> dict[str, Any] | None:
 
 
 def clear_job_checkpoint(chapter_id: str) -> bool:
+    clear_waterfall_state(chapter_id)
     path = checkpoint_path(chapter_id)
     try:
         if path.is_file():

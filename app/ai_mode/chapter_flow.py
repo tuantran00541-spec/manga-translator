@@ -66,11 +66,19 @@ def recovery_targets(objects, attempts, *, max_attempts=3, max_objects=16):
 class ChapterFlowMixin:
     @property
     def chapter_first(self):
-        return getattr(getattr(self, "settings", None), "execution_mode", "legacy") in ("chapter", "contact_sheet")
+        return getattr(getattr(self, "settings", None), "execution_mode", "legacy") in (
+            "waterfall",
+            "chapter",
+            "contact_sheet",
+        )
 
     @property
     def contact_sheet_mode(self):
         return getattr(getattr(self, "settings", None), "execution_mode", "legacy") == "contact_sheet"
+
+    @property
+    def waterfall_mode(self):
+        return getattr(getattr(self, "settings", None), "execution_mode", "legacy") == "waterfall"
 
     async def _ensure_chapter_setting(self, indices: list[int], pages: list[dict], ledger) -> str | None:
         """Detect and persist the chapter's primary setting once (1 cheap request) if unset."""
@@ -268,6 +276,9 @@ class ChapterFlowMixin:
             self._progress(done, len(indices), "Kiểm tra nền cục bộ")
 
     async def chapter_translate(self):
+        if self.waterfall_mode:
+            await self.chapter_waterfall_translate()
+            return
         if self.contact_sheet_mode:
             await self.chapter_contact_sheet_translate()
             return
@@ -1273,3 +1284,409 @@ class ChapterFlowMixin:
         self.report["chapter_requests_remaining"] = summary["remaining_requests"]
         self.job.cost_usd = summary["total_cost_usd"] if summary["requests"] else 0.0
         self._progress(len(indices), max(1, len(indices)), f"Hoàn tất Contact Sheet · {translated_count} vùng đã dịch")
+
+    async def chapter_waterfall_translate(self):
+        """Waterfall V2.5 + Hybrid Agent Session (L0->L5) chapter translation."""
+        import threading
+        from contextvars import copy_context
+        from app import series_memory
+        from app.ai_mode.checkpoint import load_waterfall_state, save_waterfall_state
+        from app.ai_mode.job import _append, _detail
+        from app.ai_mode.seams import seam_mirror_ids
+        from app.config import PROCESSED_DIR, RAW_DIR
+        from app.dependencies import pipeline
+        from app.detector.boxes import BubbleBox
+        from app.editorial_gate import record_chapter_coverage
+        from app.image_io import read_image, write_image
+        from app.manifest_utils import (
+            get_manifest_lock,
+            invalidate_page_render,
+            load_manifest_raw,
+            save_manifest_raw,
+        )
+        from app.ocr.language_detect import site_language_hint
+        from app.security import validate_managed_path
+        from app.text_objects import clear_resolved_untranslated, ensure_page_text_objects
+        from app.translation.context import ChapterMemory
+        from app.translation.retrieval import protected_glossary_sources
+        from app.translation.waterfall_session import (
+            KIND_TO_TYPOGRAPHY_ROLE,
+            L1_GRID_BATCH_SIZE,
+            L2_MAX_PAGES_PER_CALL,
+            L4_TURN_SIZE,
+            L5_CHUNK_SIZE,
+            WaterfallSessionClient,
+            dedup_chapter_items,
+        )
+
+        manifest = self._manifest()
+        source = manifest.get("source_lang") or site_language_hint(manifest.get("source_url")) or "auto"
+        self.report["source_lang"] = source
+        self.report["execution_mode"] = "waterfall"
+        self.report["secondary_translation_policy"] = "waterfall_v2_5_hybrid_agent"
+        self.report["polish_policy"] = "l5_fewshot_qa_fork"
+        indices = self._active_pages()
+
+        key = series_memory.series_key(self.settings.url)
+        series = self._series = series_memory.load(key)
+        self._memory = ChapterMemory(
+            self.settings.story_notes or series["notes"],
+            series_memory.settled_glossary(series, {}),
+            protected_sources=protected_glossary_sources({}, series.get("manual_keys")),
+        )
+        for entry in series["characters"]:
+            self._memory.characters[entry["name"]] = entry["note"]
+
+        with get_manifest_lock(self.job.chapter_id):
+            latest = load_manifest_raw(self.job.chapter_id)
+            record_chapter_coverage(latest, {"chapter_unchecked_slices": [i + 1 for i in indices]})
+            for index in indices:
+                latest["pages"][index].pop("chapter_coverage_approved_render_revision", None)
+                ensure_page_text_objects(latest["pages"][index])
+            if series.get("typography"):
+                for page in latest.get("pages", []):
+                    page["typography_prior"] = series["typography"]
+            save_manifest_raw(self.job.chapter_id, latest)
+
+        self._slice_total = len(manifest.get("pages") or [])
+        await asyncio.to_thread(self._join_stacked_lines, indices)
+        await self._create_seam_mirrors()
+
+        # Phase 0 (L0): Local CV + stitch_core + IoU deduplication (0 AI tokens)
+        cur_manifest = self._manifest()
+        cur_pages = cur_manifest.get("pages") or []
+        seam_mirrors_by_page = {pi: seam_mirror_ids(cur_manifest, pi) for pi in indices}
+        items, dropped_by_page, l0_stats = await asyncio.to_thread(
+            dedup_chapter_items,
+            cur_pages,
+            indices,
+            seam_mirrors_by_page=seam_mirrors_by_page,
+        )
+        self.report["waterfall_l0"] = l0_stats
+        self.report["geometry_fragments_dropped"] = sum(len(v) for v in dropped_by_page.values())
+
+        if dropped_by_page:
+            with get_manifest_lock(self.job.chapter_id):
+                latest = load_manifest_raw(self.job.chapter_id)
+                for pi, oids in dropped_by_page.items():
+                    oid_set = set(oids)
+                    for obj in latest["pages"][pi].get("text_objects") or []:
+                        if isinstance(obj, dict) and str(obj.get("id")) in oid_set:
+                            obj["translation"] = ""
+                            obj["translation_attempted"] = True
+                            obj["vision_kind"] = "fragment"
+                            obj["typography_role"] = "sfx"
+                save_manifest_raw(self.job.chapter_id, latest)
+
+        # Configure shared RequestLedger with enough headroom for Waterfall micro-calls.
+        ledger = self.job.request_ledger
+        est_l1 = max(1, math.ceil(len(items) / L1_GRID_BATCH_SIZE))
+        est_l2 = max(1, math.ceil(len(indices) / L2_MAX_PAGES_PER_CALL))
+        est_l4 = max(1, math.ceil(len(items) / L4_TURN_SIZE))
+        est_l5 = max(1, math.ceil(len(items) / L5_CHUNK_SIZE))
+        planned_calls = est_l1 + est_l2 + est_l4 + est_l5 + 10
+        if ledger._limits is None:
+            ledger.configure_chapter(
+                budget_usd=self.settings.budget_usd,
+                tracks_cost=self.provider.tracks_cost,
+                cancel_check=lambda: self.job.cancel_requested,
+                provider_id=self.provider.id,
+                model=self.settings.model,
+                total_requests=chapter_request_limit(len(indices), planned_calls),
+            )
+
+        if not items:
+            with get_manifest_lock(self.job.chapter_id):
+                latest = load_manifest_raw(self.job.chapter_id)
+                self.report["translated"] = 0
+                self.report["chapter_unchecked_slices"] = []
+                self.report["chapter_recovery_pending"] = []
+                record_chapter_coverage(latest, self.report)
+                save_manifest_raw(self.job.chapter_id, latest)
+            self._progress(len(indices), max(1, len(indices)), "Không có vùng chữ cần dịch")
+            return
+
+        # Thread-safe lazy image loader for L1/L2/peek_page
+        img_lock = threading.Lock()
+        img_cache: dict[int, Any] = {}
+
+        def _load_page_image(pi: int):
+            with img_lock:
+                if pi in img_cache:
+                    return img_cache[pi]
+            try:
+                orig_rel = cur_pages[pi].get("original")
+                if not orig_rel:
+                    return None
+                orig_path = validate_managed_path(orig_rel, RAW_DIR / self.job.chapter_id)
+                im = read_image(orig_path)
+            except (ValueError, OSError, IndexError, KeyError):
+                im = None
+            with img_lock:
+                img_cache[pi] = im
+            return im
+
+        settled_glossary = [
+            {"source": str(g.get("source") or ""), "target": str(g.get("target") or "")}
+            for g in (series_memory.settled_glossary(series, {}).get("terms") or [])
+            if isinstance(g, dict) and g.get("source") and g.get("target")
+        ]
+        existing_setting = str(cur_manifest.get("setting") or "").strip().lower() or None
+        saved_state = await asyncio.to_thread(load_waterfall_state, self.job.chapter_id)
+
+        client = WaterfallSessionClient(
+            self.provider,
+            self.settings.model,
+            self.api_key,
+            target_lang=self.settings.target_lang,
+            workers=max(1, min(6, int(self.settings.workers or 4))),
+            cancel_check=lambda: self.job.cancel_requested,
+            progress_cb=lambda done, total, detail: self._progress(done, total, detail),
+            checkpoint_save_cb=lambda st: save_waterfall_state(self.job.chapter_id, st),
+        )
+
+        with request_lane("primary"):
+            ctx = copy_context()
+            wf_res = await asyncio.to_thread(
+                ctx.run,
+                client.run_chapter,
+                items,
+                image_loader=_load_page_image,
+                dropped_by_page=dropped_by_page,
+                story_notes=self.settings.story_notes or series["notes"],
+                existing_setting=existing_setting,
+                series_characters=dict(self._memory.characters) or None,
+                series_glossary=settled_glossary or None,
+                checkpoint_state=saved_state,
+            )
+
+        for err_msg in wf_res.errors:
+            _append(self.report["translate_errors"], err_msg)
+
+        # Commit Waterfall translations, roles, speakers, and skip dispositions to manifest.
+        spk_map = (wf_res.director.get("speaker_map") or {}) if isinstance(wf_res.director, dict) else {}
+        art_preserve_by_page: dict[int, list[dict]] = {}
+        translated_regions_by_page: dict[int, list[dict]] = {}
+        uncleaned_proposals_by_page: dict[int, list[dict]] = {}
+        translated_count = 0
+        blank_count = 0
+        touched_pages: set[int] = set()
+        unchecked_pages: set[int] = set()
+
+        with get_manifest_lock(self.job.chapter_id):
+            latest = load_manifest_raw(self.job.chapter_id)
+            if wf_res.setting and not latest.get("setting"):
+                latest["setting"] = wf_res.setting
+            if wf_res.director:
+                latest["cast_bible"] = {
+                    k: wf_res.director[k]
+                    for k in ("setting", "characters", "address_matrix", "glossary")
+                    if k in wf_res.director
+                }
+            latest["translation_target_lang"] = self.settings.target_lang
+
+            for it in wf_res.items:
+                pi = it.page_index
+                page = latest["pages"][pi]
+                obj = next(
+                    (o for o in (page.get("text_objects") or []) if isinstance(o, dict) and str(o.get("id")) == it.obj_id),
+                    None,
+                )
+                if obj is None:
+                    continue
+                role = KIND_TO_TYPOGRAPHY_ROLE.get(it.kind, "dialogue")
+                if it.kind == "skip" or not it.raw_text:
+                    obj["translation"] = ""
+                    obj["translation_attempted"] = True
+                    obj["vision_kind"] = "fragment" if obj.get("verified_balloon") else "sfx"
+                    obj["typography_role"] = "sfx"
+                    blank_count += 1
+                    if isinstance(obj.get("region"), dict) and not obj.get("verified_balloon"):
+                        art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
+                    continue
+                if not it.vi_text:
+                    unchecked_pages.add(pi + 1)
+                    continue
+                obj["translation"] = it.vi_text
+                obj["auto_translation"] = it.vi_text
+                clear_resolved_untranslated(obj)
+                obj["translation_source"] = self.provider.id
+                obj["translation_model"] = self.settings.model
+                obj["source_read"] = it.raw_text
+                obj["vision_kind"] = it.kind
+                obj["typography_role"] = role
+                if str(obj.get("font_selection_mode") or "").lower() != "user":
+                    obj["font_selection_mode"] = "auto"
+                    obj.pop("font_ai_id", None)
+                sp = str(spk_map.get(str(it.seq)) or it.spk or "").strip()
+                if sp and sp != "?":
+                    obj["speaker"] = sp
+                translated_count += 1
+                touched_pages.add(pi)
+                if isinstance(obj.get("region"), dict):
+                    translated_regions_by_page.setdefault(pi, []).append(dict(obj["region"]))
+                page_boxes_by_id = {
+                    str(b.get("id")): b for b in (page.get("boxes") or [])
+                    if isinstance(b, dict) and b.get("id")
+                }
+                for ref in (obj.get("source_boxes") or []):
+                    sb = page_boxes_by_id.get(str(ref))
+                    if sb is not None and sb.get("safe_to_inpaint") is False and not sb.get("removed"):
+                        uncleaned_proposals_by_page.setdefault(pi, []).append({
+                            "id": str(ref),
+                            "x1": sb["x1"], "y1": sb["y1"], "x2": sb["x2"], "y2": sb["y2"],
+                        })
+
+            for pi in touched_pages:
+                invalidate_page_render(latest, pi)
+            self.report["setting"] = wf_res.setting
+            self.report["translated"] = translated_count
+            self.report["intentional_blanks"] = blank_count
+            self.report["chapter_unchecked_slices"] = sorted(unchecked_pages)
+            self.report["chapter_recovery_pending"] = []
+            record_chapter_coverage(latest, self.report)
+            save_manifest_raw(self.job.chapter_id, latest)
+
+        def _overlaps_any_wf(reg: dict, others: list[dict]) -> bool:
+            try:
+                ax1, ay1, ax2, ay2 = (int(reg[k]) for k in ("x1", "y1", "x2", "y2"))
+            except (KeyError, TypeError, ValueError):
+                return True
+            for o in others:
+                try:
+                    bx1, by1, bx2, by2 = (int(o[k]) for k in ("x1", "y1", "x2", "y2"))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if ax1 < bx2 and bx1 < ax2 and ay1 < by2 and by1 < ay2:
+                    return True
+            return False
+
+        def _fast_paste_preserve_wf(pi: int, regions: list[dict]) -> None:
+            with get_manifest_lock(self.job.chapter_id):
+                cur = load_manifest_raw(self.job.chapter_id)
+                page = cur["pages"][pi]
+                if not page.get("original") or not page.get("clean"):
+                    return
+                orig_p = validate_managed_path(page["original"], RAW_DIR / self.job.chapter_id)
+                clean_p = validate_managed_path(page["clean"], PROCESSED_DIR / self.job.chapter_id)
+                orig_im = read_image(orig_p)
+                clean_im = read_image(clean_p)
+                if orig_im is None or clean_im is None or orig_im.shape != clean_im.shape:
+                    return
+                h_im, w_im = clean_im.shape[:2]
+                preserves = page.setdefault("preserve_regions", [])
+                for reg in regions:
+                    x1 = max(0, min(w_im, int(reg["x1"])))
+                    y1 = max(0, min(h_im, int(reg["y1"])))
+                    x2 = max(0, min(w_im, int(reg["x2"])))
+                    y2 = max(0, min(h_im, int(reg["y2"])))
+                    if x2 > x1 and y2 > y1:
+                        clean_im[y1:y2, x1:x2] = orig_im[y1:y2, x1:x2]
+                        preserves.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2})
+                write_image(clean_p, clean_im)
+                invalidate_page_render(cur, pi)
+                save_manifest_raw(self.job.chapter_id, cur)
+
+        def _inpaint_proposals_wf(pi: int, proposal_rects: list[dict]) -> None:
+            with get_manifest_lock(self.job.chapter_id):
+                cur = load_manifest_raw(self.job.chapter_id)
+                page = cur["pages"][pi]
+                if not page.get("clean"):
+                    return
+                clean_p = validate_managed_path(page["clean"], PROCESSED_DIR / self.job.chapter_id)
+                clean_im = read_image(clean_p)
+                if clean_im is None:
+                    return
+                h_im, w_im = clean_im.shape[:2]
+                dedup_ids: set[str] = set()
+                inpaint_boxes: list[BubbleBox] = []
+                for item in proposal_rects:
+                    bid = str(item.get("id") or "")
+                    if bid and bid in dedup_ids:
+                        continue
+                    try:
+                        x1 = max(0, min(w_im, int(item["x1"])))
+                        y1 = max(0, min(h_im, int(item["y1"])))
+                        x2 = max(0, min(w_im, int(item["x2"])))
+                        y2 = max(0, min(h_im, int(item["y2"])))
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                    if x2 <= x1 or y2 <= y1:
+                        continue
+                    if bid:
+                        dedup_ids.add(bid)
+                    inpaint_boxes.append(
+                        BubbleBox(x1=x1, y1=y1, x2=x2, y2=y2, confidence=0.8, safe_to_inpaint=True)
+                    )
+                if not inpaint_boxes:
+                    return
+                updated = pipeline.inpainter.inpaint(
+                    clean_im,
+                    inpaint_boxes,
+                    protected_regions=page.get("preserve_regions") or None,
+                )
+                write_image(clean_p, updated)
+                for b in page.get("boxes") or []:
+                    if isinstance(b, dict) and str(b.get("id") or "") in dedup_ids:
+                        b["safe_to_inpaint"] = True
+                invalidate_page_render(cur, pi)
+                save_manifest_raw(self.job.chapter_id, cur)
+
+        for pi, proposal_rects in uncleaned_proposals_by_page.items():
+            try:
+                await asyncio.to_thread(_inpaint_proposals_wf, pi, proposal_rects)
+            except (ValueError, RuntimeError, OSError):
+                pass
+
+        for pi, regions in art_preserve_by_page.items():
+            active_regs = translated_regions_by_page.get(pi) or []
+            overlapping = [r for r in regions if _overlaps_any_wf(r, active_regs)]
+            isolated = [r for r in regions if not _overlaps_any_wf(r, active_regs)]
+            if isolated:
+                try:
+                    await asyncio.to_thread(_fast_paste_preserve_wf, pi, isolated)
+                except (ValueError, RuntimeError, OSError):
+                    overlapping.extend(isolated)
+            if overlapping:
+                try:
+                    await asyncio.to_thread(pipeline.preserve_and_reinpaint, self.job.chapter_id, pi, overlapping)
+                except (ValueError, RuntimeError, OSError):
+                    pass
+
+        await self._sync_seams()
+
+        # Sync learned cast/glossary/addressing back into ChapterMemory & report.
+        director = wf_res.director if isinstance(wf_res.director, dict) else {}
+        dir_chars = director.get("characters") if isinstance(director.get("characters"), dict) else {}
+        dir_addr = director.get("address_matrix") if isinstance(director.get("address_matrix"), dict) else {}
+        dir_gloss = director.get("glossary") if isinstance(director.get("glossary"), dict) else {}
+        if self._memory is not None:
+            for cname, cnote in dir_chars.items():
+                if str(cname).strip() and str(cnote).strip():
+                    self._memory.characters[str(cname).strip()] = str(cnote).strip()
+        learned_terms = [
+            {"source": str(k).strip(), "target": str(v).strip()}
+            for k, v in dir_gloss.items()
+            if str(k).strip() and str(v).strip()
+        ]
+        self.report["glossary"] = {"names": [], "terms": learned_terms}
+        self.report["characters"] = [{"name": str(k), "note": str(v)} for k, v in dir_chars.items()]
+        self.report["address"] = [{"pair": str(k), "pronouns": str(v)} for k, v in dir_addr.items()]
+        self.report["prompt_cache"] = wf_res.prompt_cache
+        self.report["waterfall"] = {
+            "peek_pages": [p + 1 for p in wf_res.peek_pages],
+            "l5_fixes": len(wf_res.applied_fixes),
+            "l5_fix_samples": list(wf_res.applied_fixes.items())[:10],
+            "stages": wf_res.stage_stats,
+        }
+        summary = ledger.snapshot()
+        self.report["chapter_requests_used"] = summary["admitted_requests"]
+        self.report["chapter_requests_remaining"] = summary["remaining_requests"]
+        self.job.cost_usd = summary["total_cost_usd"] if summary["requests"] else 0.0
+        if self.provider.tracks_cost:
+            self.report["chapter_budget_exceeded"] = ledger.known_cost() > self.settings.budget_usd + 1e-12
+        self._progress(
+            len(indices),
+            max(1, len(indices)),
+            f"Hoàn tất Thác nước V2.5 · {translated_count} vùng đã dịch · {len(wf_res.applied_fixes)} sửa lỗi L5",
+        )

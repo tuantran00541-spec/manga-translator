@@ -306,11 +306,16 @@ def make_session(
     )
     _drop_model_file_cache_hint(model_path)
 
-    # DirectML sessions share one GPU command queue; serialize runs by default
-    # unless explicitly overridden to prevent concurrent DML device races.
+    # DirectML sessions share one GPU command queue; always serialize runs
+    # (ignoring CPU-oriented caller serialize_inference=False) unless explicitly
+    # disabled via ORT_SERIALIZE_INFERENCE=0 to prevent native DML device races.
     should_serialize = (
-        _env_flag(_SERIALIZE_ENV, use_directml)
-        if serialize_inference is None
-        else bool(serialize_inference)
+        _env_flag(_SERIALIZE_ENV, True)
+        if use_directml
+        else (
+            _env_flag(_SERIALIZE_ENV, False)
+            if serialize_inference is None
+            else bool(serialize_inference)
+        )
     )
     return _SerializedSession(session) if should_serialize else session
