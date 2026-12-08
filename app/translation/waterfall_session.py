@@ -816,7 +816,7 @@ class WaterfallSessionClient:
             err_msg: str | None = None
             try:
                 parsed, _, u, c = self._call_chat_json(
-                    msgs, reasoning_effort="none", max_tokens=16384, stage_tag="l1_ocr",
+                    msgs, reasoning_effort="none", max_tokens=17384, stage_tag="l1_ocr",
                 )
                 usages.append((u, c))
                 for it in batch:
@@ -854,7 +854,7 @@ class WaterfallSessionClient:
                         },
                     ]
                     r_parsed, _, ru, rc = self._call_chat_json(
-                        r_msgs, reasoning_effort="none", max_tokens=16384, stage_tag="l1_ocr",
+                        r_msgs, reasoning_effort="none", max_tokens=17384, stage_tag="l1_ocr",
                     )
                     usages.append((ru, rc))
                     for it in retry_items:
@@ -955,7 +955,7 @@ class WaterfallSessionClient:
                 parsed, _, u, c = self._call_chat_json(
                     msgs,
                     reasoning_effort="low" if use_reason else "none",
-                    max_tokens=16384,
+                    max_tokens=17384,
                     stage_tag="l2_grounding",
                 )
                 return parsed, u, c, None
@@ -969,7 +969,7 @@ class WaterfallSessionClient:
                         parsed, _, u, c = self._call_chat_json(
                             msgs_none,
                             reasoning_effort="none",
-                            max_tokens=16384,
+                            max_tokens=17384,
                             stage_tag="l2_grounding",
                         )
                         return parsed, u, c, None
@@ -1230,7 +1230,7 @@ class WaterfallSessionClient:
                     res, raw, u4, c4 = self._call_chat_json(
                         session_messages,
                         reasoning_effort="none",
-                        max_tokens=8192,
+                        max_tokens=9192,
                         stage_tag="l4_session",
                     )
                 except OutputTruncated:
@@ -1271,7 +1271,7 @@ class WaterfallSessionClient:
                 try:
                     try:
                         res, raw, um, cm = self._call_chat_json(
-                            session_messages, reasoning_effort="none", max_tokens=8192, stage_tag="l4_session",
+                            session_messages, reasoning_effort="none", max_tokens=9192, stage_tag="l4_session",
                         )
                     except OutputTruncated:
                         res, raw, um, cm = self._call_chat_json(
@@ -1392,7 +1392,7 @@ class WaterfallSessionClient:
                             parsed, _, u5, c5 = self._call_chat_json(
                                 l5_prefix + [{"role": "user", "content": usr}],
                                 reasoning_effort="none",
-                                max_tokens=4096,
+                                max_tokens=5096,
                                 stage_tag="l5_qa",
                             )
                             fx = parsed.get("fixes") if isinstance(parsed.get("fixes"), dict) else {}
