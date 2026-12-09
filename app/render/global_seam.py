@@ -261,6 +261,20 @@ class GlobalRaster:
             raise ValueError("Global raster must be full width")
         return Image.frombytes("RGB",(width,y2-y1),self.pixels[y1*width*3:y2*width*3])
 
+    def stage_slices(self, items: list[tuple[int, Path]], *, compress_level: int = 1) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        def _save(item: tuple[int, Path]) -> None:
+            idx, tp = item
+            self.slice(idx).save(tp, format="PNG", compress_level=compress_level)
+
+        if len(items) > 1:
+            with ThreadPoolExecutor(max_workers=min(8, len(items))) as pool:
+                list(pool.map(_save, items))
+        else:
+            for item in items:
+                _save(item)
+
 
 @dataclass(frozen=True)
 class TiledGlobalRaster:
@@ -294,6 +308,41 @@ class TiledGlobalRaster:
         if expected != y2:
             raise ValueError("Missing tile pixels")
         return image
+
+    def stage_slices(self, items: list[tuple[int, Path]], *, compress_level: int = 1) -> None:
+        """Open each scratch tile ONCE (instead of once per slice) and save slices in parallel."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        range_map = dict(self.ranges)
+        width = self.size[0]
+        by_tile: dict[int, list[tuple[int, Path, int, int]]] = {}
+        multi_tile: list[tuple[int, Path]] = []
+        for idx, tp in items:
+            x1, y1, x2, y2 = range_map[idx]
+            if x1 != 0 or x2 != width:
+                raise ValueError("Global raster must be full width")
+            hit_tiles = [
+                ti for ti, (top, bottom, _path) in enumerate(self.tiles)
+                if max(top, y1) < min(bottom, y2)
+            ]
+            if len(hit_tiles) == 1:
+                by_tile.setdefault(hit_tiles[0], []).append((idx, tp, y1, y2))
+            else:
+                multi_tile.append((idx, tp))
+
+        def _save_tile_group(tile_idx: int, group_items: list[tuple[int, Path, int, int]]) -> None:
+            top, _bottom, path = self.tiles[tile_idx]
+            with Image.open(path) as tile:
+                tile.load()
+                for _idx, tp, y1, y2 in group_items:
+                    tile.crop((0, y1 - top, width, y2 - top)).save(tp, format="PNG", compress_level=compress_level)
+
+        with ThreadPoolExecutor(max_workers=min(6, max(1, len(by_tile) + len(multi_tile)))) as pool:
+            futs = [pool.submit(_save_tile_group, ti, g) for ti, g in by_tile.items()]
+            for idx, tp in multi_tile:
+                futs.append(pool.submit(lambda i=idx, p=tp: self.slice(i).save(p, format="PNG", compress_level=compress_level)))
+            for fut in futs:
+                fut.result()
 
 
 def _safe_tile_windows(group, width, *, skipped_indices=None, suppressed_owners=None):

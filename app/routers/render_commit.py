@@ -534,19 +534,13 @@ def _commit_global_render(req, raster, metadata, group, snapshot_signature, snap
               output_dir / f"page_{index:03d}.png") for index in indices]
     try:
         # No manifest mutation or publication until every slice was staged.
-        # Stage PNGs in parallel with fast zlib level 1 (4-5x faster than default level 6).
-        from concurrent.futures import ThreadPoolExecutor
-
-        def _stage_one(item: tuple[int, Path]) -> None:
-            idx, tp = item
-            raster.slice(idx).save(tp, format="PNG", compress_level=1)
-
-        if len(indices) > 1:
-            with ThreadPoolExecutor(max_workers=min(8, len(indices))) as pool:
-                list(pool.map(_stage_one, ((idx, tp) for idx, (tp, _) in zip(indices, pairs))))
+        # Stage PNGs using tile-grouped I/O (opens each tile once) + fast zlib level 1.
+        stage_items = [(idx, tp) for idx, (tp, _) in zip(indices, pairs)]
+        if hasattr(raster, "stage_slices"):
+            raster.stage_slices(stage_items, compress_level=1)
         else:
-            for idx, (tp, _) in zip(indices, pairs):
-                _stage_one((idx, tp))
+            for idx, tp in stage_items:
+                raster.slice(idx).save(tp, format="PNG", compress_level=1)
         with get_manifest_lock(req.chapter_id):
             manifest = load_manifest_raw(req.chapter_id)
             pages = manifest.get("pages", [])
@@ -581,7 +575,19 @@ def _commit_global_render(req, raster, metadata, group, snapshot_signature, snap
                         page.pop(key, None)
                 page["render_global_generation"] = generation
             bands = chapter_size_bands(pages)
-            signatures = {index: render_input_signature(manifest, index, size_bands=bands) for index in indices}
+            from app.render.identity import _font_files_revision
+            shared_gkey = group_key([(index, pages[index]) for index in group_indices], bands)
+            shared_frev = _font_files_revision()
+            signatures = {
+                index: render_input_signature(
+                    manifest,
+                    index,
+                    size_bands=bands,
+                    precomputed_group_key=shared_gkey,
+                    precomputed_fonts_rev=shared_frev,
+                )
+                for index in indices
+            }
 
             def commit_manifest():
                 for index, (_, final_path) in zip(indices, pairs):

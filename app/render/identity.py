@@ -114,7 +114,14 @@ def _page_drafts(manifest: dict, page_index: int) -> dict:
     }
 
 
-def render_input_signature(manifest: dict, page_index: int, *, size_bands=None) -> str:
+def render_input_signature(
+    manifest: dict,
+    page_index: int,
+    *,
+    size_bands=None,
+    precomputed_group_key: str | None = None,
+    precomputed_fonts_rev: list | None = None,
+) -> str:
     pages = manifest.get("pages", [])
     if page_index < 0 or page_index >= len(pages):
         raise IndexError(page_index)
@@ -183,14 +190,18 @@ def render_input_signature(manifest: dict, page_index: int, *, size_bands=None) 
             {k: int(region.get(k, 0)) for k in ("x1", "y1", "x2", "y2")}
             for region in page_preserve_regions(page) if isinstance(region, dict)
         ],
-        "fonts_revision": _font_files_revision(),
+        "fonts_revision": precomputed_fonts_rev if precomputed_fonts_rev is not None else _font_files_revision(),
         "typography_prior": page.get("typography_prior") or {},
         "content": render_content,
     }
-    group = group_indices(pages,page_index)
-    if group:
-        payload["global_seam_dependency"] = group_key([(i,pages[i]) for i in group],
-                                                      size_bands if size_bands is not None else chapter_size_bands(pages))
+    if precomputed_group_key is not None:
+        if precomputed_group_key:
+            payload["global_seam_dependency"] = precomputed_group_key
+    else:
+        group = group_indices(pages,page_index)
+        if group:
+            payload["global_seam_dependency"] = group_key([(i,pages[i]) for i in group],
+                                                          size_bands if size_bands is not None else chapter_size_bands(pages))
     encoded = json.dumps(
         payload,
         ensure_ascii=False,

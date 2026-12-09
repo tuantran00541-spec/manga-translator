@@ -135,7 +135,15 @@ def _candidate_footprint(base, candidate, stats):
         a, b, c, d = max(0, x1), max(0, y1), min(base.width, x2), min(base.height, y2)
         if a < c and b < d:
             changed[b:d, a:c] |= alpha[b-y1:d-y1, a-x1:c-x1]
-        box = _mask_bbox(changed)
+            # Restrict bbox scan to the union of prior diff box and footprint (avoids scanning 20M+ full-tile pixels)
+            ux1 = min(box[0], a) if box is not None else a
+            uy1 = min(box[1], b) if box is not None else b
+            ux2 = max(box[2], c) if box is not None else c
+            uy2 = max(box[3], d) if box is not None else d
+            sub = _mask_bbox(changed[uy1:uy2, ux1:ux2])
+            box = (ux1 + sub[0], uy1 + sub[1], ux1 + sub[2], uy1 + sub[3]) if sub is not None else None
+        elif box is None:
+            box = None
     return changed, box
 
 
