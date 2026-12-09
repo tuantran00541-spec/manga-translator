@@ -396,7 +396,7 @@ LEAN_CREATE = (
     "- Compose multi-step work in Python via `create` instead of 1-step loops. Core library under `tools.<name>(...)`: "
     "read_file, edit_file, write_file, search, glob, list_dir, symbols, run_command, web_search, web_fetch, skill, agent, fan_out, checkpoint, memory, todo_write, ask_user, plugins, MCP. "
     "Discover tools via `tools.search(words)` and inspect params via `tools.describe(name)`{script}.\n"
-    "- Manga Translator app tools (via `tools.*`): app_chapters, app_page, app_preflight, app_update_text, app_render_page, app_skip_pages, app_series, app_series_save, app_providers, app_ai_mode_status, app_ai_mode_start, app_ai_mode_cancel (pair app_page + view_image for visual checks).\n"
+    "- Manga Translator app tools (via `tools.*`): app_chapters, app_page, app_preflight, app_crop_inspect, app_update_text, app_edit_text_object, app_edit_boxes, app_repaint_region, app_restore_region, app_reset_manual_clean, app_render_page, app_skip_pages, app_series, app_series_save, app_providers, app_ai_mode_status, app_ai_mode_start, app_ai_mode_cancel (pair app_crop_inspect + view_image for crisp visual QA & post-processing).\n"
     "- Session state: `builtins.memo` (dict) persists across `create` calls — cache parsed files/lists there.\n"
     "- Reusable checks: save verification helpers (`create name='check', args={{}}`) without `keep=false`; use `keep=false` for one-off exploration or batch edits.\n"
     "- Parallel hypotheses: call `branch(branches={{'a': code_a, 'b': code_b}}, check=check_code)` (or `tools.branch(...)`) on isolated copies without touching the live workspace; apply the winner with `adopt(name='a')`.\n"

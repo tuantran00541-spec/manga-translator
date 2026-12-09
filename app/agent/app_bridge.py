@@ -109,16 +109,42 @@ def _page(_session, args: dict) -> str:
             "editorial_reviewed": bool(obj.get("editorial_reviewed")),
             "source_missing": bool(obj.get("source_missing")),
         })
+    boxes_out = []
+    for b_idx, box in enumerate(page.get("boxes") or []):
+        if not isinstance(box, dict):
+            continue
+        boxes_out.append({
+            "index": b_idx,
+            "id": str(box.get("id") or ""),
+            "x1": box.get("x1"),
+            "y1": box.get("y1"),
+            "x2": box.get("x2"),
+            "y2": box.get("y2"),
+            "confidence": round(float(box.get("confidence") or 0.0), 3),
+            "manual": bool(box.get("manual")),
+            "removed": bool(box.get("removed")),
+            "overlap_context_only": bool(box.get("overlap_context_only")),
+        })
+    from app.config import OUTPUT_DIR
+    rend_val = page.get("rendered")
+    if isinstance(rend_val, str) and rend_val.strip():
+        rend_rel = _rel(rend_val)
+    else:
+        rend_file = OUTPUT_DIR / chapter_id / f"page_{page_index:03d}.png"
+        rend_rel = _rel(str(rend_file)) if rend_file.is_file() else ""
     return _json({
         "chapter_id": chapter_id,
         "page_index": page_index,
         "width": page.get("width"),
         "height": page.get("height"),
         "skipped": bool(page.get("skipped")),
-        "original_path": _rel(page.get("original")),
-        "cleaned_path": _rel(page.get("cleaned")),
-        "rendered_path": _rel(page.get("rendered")),
+        "original_path": _rel(page.get("original") if isinstance(page.get("original"), str) else ""),
+        "cleaned_path": _rel((page.get("clean") or page.get("cleaned")) if isinstance(page.get("clean") or page.get("cleaned"), str) else ""),
+        "rendered_path": rend_rel,
         "render_skipped_objects": list(page.get("render_skipped_objects") or []),
+        "preserve_regions": list(page.get("preserve_regions") or []),
+        "residue_regions": list(page.get("residue_regions") or []),
+        "boxes": boxes_out,
         "text_objects": objects,
     })
 
@@ -462,6 +488,89 @@ def _ai_mode_cancel(_session, args: dict) -> str:
     return _json({"cancelled": False, "message": "No active AI Mode job or queue."})
 
 
+def _run_shared_postprocess_tool(args: dict, tool_name: str, mapped_args: dict) -> str:
+    from app.ai_mode.postprocess_tools import execute_postprocess_tool
+
+    chapter_id = str(args.get("chapter_id") or "").strip()
+    res = execute_postprocess_tool(chapter_id, tool_name, mapped_args)
+    res.pop("_crop_abs_path", None)
+    if not res.get("ok"):
+        # Return structured Hybrid Clean disable/quota notice so the model can switch modes cleanly.
+        if res.get("reason") in {"hybrid_clean_disabled", "hybrid_clean_quota_reached"}:
+            return _json(res)
+        raise ToolError(str(res.get("message") or res.get("error") or "post-processing tool failed"))
+    return _json(res)
+
+
+def _repaint_region(_session, args: dict) -> str:
+    mapped = {
+        "page_index": args.get("page_index"),
+        "mode": str(args.get("mode") or "standard").strip().lower(),
+        "regions": args.get("regions"),
+        "region": args.get("region"),
+        "provider_id": args.get("provider_id"),
+        "model": args.get("model"),
+        "quality": args.get("quality"),
+    }
+    return _run_shared_postprocess_tool(args, "clean_region", mapped)
+
+
+def _restore_region(_session, args: dict) -> str:
+    action = str(args.get("action") or ("add" if args.get("preserve", True) else "restore_only")).strip().lower()
+    mapped = {
+        "page_index": args.get("page_index"),
+        "action": action,
+        "regions": args.get("regions"),
+        "region": args.get("region"),
+    }
+    return _run_shared_postprocess_tool(args, "preserve_region", mapped)
+
+
+def _reset_manual_clean(_session, args: dict) -> str:
+    return _run_shared_postprocess_tool(args, "clean_region", {"page_index": args.get("page_index"), "mode": "reset"})
+
+
+def _edit_boxes(_session, args: dict) -> str:
+    action = str(args.get("action") or "").strip().lower()
+    if action == "update":
+        action = "resize"
+    mapped = {
+        "page_index": args.get("page_index"),
+        "action": action,
+        "box_index": args.get("box_index"),
+        "region": args.get("region"),
+        "regions": args.get("regions"),
+    }
+    return _run_shared_postprocess_tool(args, "edit_box", mapped)
+
+
+def _edit_text_object(_session, args: dict) -> str:
+    mapped = {
+        "page_index": args.get("page_index"),
+        "action": args.get("action"),
+        "obj_id": args.get("id") or args.get("obj_id"),
+        "shape": args.get("shape"),
+        "region": args.get("region"),
+        "translation": args.get("translation"),
+        "style": args.get("style"),
+        "font_selection_mode": args.get("font_selection_mode"),
+        "rerender": bool(args.get("rerender", False)),
+    }
+    return _run_shared_postprocess_tool(args, "edit_text_layout", mapped)
+
+
+def _crop_inspect(_session, args: dict) -> str:
+    mapped = {
+        "page_index": args.get("page_index"),
+        "region": args.get("region"),
+        "obj_id": args.get("obj_id"),
+        "box_index": args.get("box_index"),
+        "kind": args.get("kind") or "compare",
+        "pad": args.get("pad"),
+    }
+    return _run_shared_postprocess_tool(args, "inspect_region", mapped)
+
+
 def register(reg) -> None:
     """Register built-in Manga Translator app management tools under group 'app'."""
     tools = [
@@ -620,6 +729,156 @@ def register(reg) -> None:
                 },
             },
             _ai_mode_cancel, "exec", False,
+        ),
+        (
+            {
+                "name": "app_crop_inspect",
+                "description": "Crop a region {x1,y1,x2,y2} of a page from original, clean, rendered, or a 3-panel side-by-side 'compare' image, returning crop_path for tools.view_image.",
+                "parameters": {
+                    "type": "object", "required": ["chapter_id", "page_index", "region"],
+                    "properties": {
+                        "chapter_id": {"type": "string"},
+                        "page_index": {"type": "integer"},
+                        "region": {
+                            "type": "object", "required": ["x1", "y1", "x2", "y2"],
+                            "properties": {
+                                "x1": {"type": "integer"}, "y1": {"type": "integer"},
+                                "x2": {"type": "integer"}, "y2": {"type": "integer"},
+                            },
+                        },
+                        "kind": {"type": "string", "enum": ["compare", "original", "clean", "rendered"]},
+                        "pad": {"type": "integer"},
+                    },
+                },
+            },
+            _crop_inspect, "read", False,
+        ),
+        (
+            {
+                "name": "app_repaint_region",
+                "description": "Repaint (clean/inpaint) one or more rectangular regions on a page to remove leftover text residue. Modes: 'standard' (smart-fill/screentone/lama), 'lama' (force LaMa), or 'ai' (external image inpaint API).",
+                "parameters": {
+                    "type": "object", "required": ["chapter_id", "page_index", "regions"],
+                    "properties": {
+                        "chapter_id": {"type": "string"},
+                        "page_index": {"type": "integer"},
+                        "regions": {
+                            "type": "array",
+                            "items": {
+                                "type": "object", "required": ["x1", "y1", "x2", "y2"],
+                                "properties": {
+                                    "x1": {"type": "integer"}, "y1": {"type": "integer"},
+                                    "x2": {"type": "integer"}, "y2": {"type": "integer"},
+                                },
+                            },
+                        },
+                        "mode": {"type": "string", "enum": ["standard", "lama", "ai"]},
+                        "provider_id": {"type": "string"},
+                        "model": {"type": "string"},
+                        "quality": {"type": "string"},
+                    },
+                },
+            },
+            _repaint_region, "edit", False,
+        ),
+        (
+            {
+                "name": "app_restore_region",
+                "description": "Restore original raw pixels in one or more rectangular regions (e.g. over-cleaned SFX or artwork). When preserve=true (default), also locks preserve_regions and re-inpaints adjacent boxes.",
+                "parameters": {
+                    "type": "object", "required": ["chapter_id", "page_index", "regions"],
+                    "properties": {
+                        "chapter_id": {"type": "string"},
+                        "page_index": {"type": "integer"},
+                        "regions": {
+                            "type": "array",
+                            "items": {
+                                "type": "object", "required": ["x1", "y1", "x2", "y2"],
+                                "properties": {
+                                    "x1": {"type": "integer"}, "y1": {"type": "integer"},
+                                    "x2": {"type": "integer"}, "y2": {"type": "integer"},
+                                },
+                            },
+                        },
+                        "preserve": {"type": "boolean"},
+                    },
+                },
+            },
+            _restore_region, "edit", False,
+        ),
+        (
+            {
+                "name": "app_reset_manual_clean",
+                "description": "Reset all manual repaint/restore brush edits on a page back to the automatic clean result.",
+                "parameters": {
+                    "type": "object", "required": ["chapter_id", "page_index"],
+                    "properties": {
+                        "chapter_id": {"type": "string"},
+                        "page_index": {"type": "integer"},
+                    },
+                },
+            },
+            _reset_manual_clean, "edit", False,
+        ),
+        (
+            {
+                "name": "app_edit_boxes",
+                "description": "Add missed detection boxes (action='add' with regions), resize a box (action='update' with box_index + region), or remove a false-positive box (action='remove' with box_index); automatically re-inpaints the page.",
+                "parameters": {
+                    "type": "object", "required": ["chapter_id", "page_index", "action"],
+                    "properties": {
+                        "chapter_id": {"type": "string"},
+                        "page_index": {"type": "integer"},
+                        "action": {"type": "string", "enum": ["add", "update", "remove"]},
+                        "box_index": {"type": "integer"},
+                        "region": {
+                            "type": "object",
+                            "properties": {
+                                "x1": {"type": "integer"}, "y1": {"type": "integer"},
+                                "x2": {"type": "integer"}, "y2": {"type": "integer"},
+                            },
+                        },
+                        "regions": {
+                            "type": "array",
+                            "items": {
+                                "type": "object", "required": ["x1", "y1", "x2", "y2"],
+                                "properties": {
+                                    "x1": {"type": "integer"}, "y1": {"type": "integer"},
+                                    "x2": {"type": "integer"}, "y2": {"type": "integer"},
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+            _edit_boxes, "edit", False,
+        ),
+        (
+            {
+                "name": "app_edit_text_object",
+                "description": "Create, update (region/shape/translation/style/font_selection_mode), or delete a text object on a page to fix off-center text, font size, alignment, or missing bubbles.",
+                "parameters": {
+                    "type": "object", "required": ["chapter_id", "page_index", "action"],
+                    "properties": {
+                        "chapter_id": {"type": "string"},
+                        "page_index": {"type": "integer"},
+                        "action": {"type": "string", "enum": ["create", "update", "delete"]},
+                        "id": {"type": "string"},
+                        "shape": {"type": "string", "enum": ["rectangle", "ellipse"]},
+                        "region": {
+                            "type": "object",
+                            "properties": {
+                                "x1": {"type": "integer"}, "y1": {"type": "integer"},
+                                "x2": {"type": "integer"}, "y2": {"type": "integer"},
+                            },
+                        },
+                        "translation": {"type": "string"},
+                        "style": {"type": "object"},
+                        "font_selection_mode": {"type": "string"},
+                    },
+                },
+            },
+            _edit_text_object, "edit", False,
         ),
     ]
     for spec, handler, kind, always_ask in tools:

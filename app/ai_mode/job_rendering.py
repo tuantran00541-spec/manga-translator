@@ -61,7 +61,39 @@ class AIModeRenderingMixin:
             self._progress(done, total)
 
         await asyncio.gather(*(_run_page(page_index) for page_index in indices))
+        await self._run_postprocess_repair()
         self._progress(total, total)
+
+    async def _run_postprocess_repair(self) -> None:
+        """Shared AI Mode post-processing tool loop (Legacy, Contact Sheet, Waterfall)."""
+        from app.ai_mode.postprocess_tools import (
+            _flagged_repair_pages,
+            run_postprocess_repair_for_pages,
+        )
+
+        if self.job.cancel_requested or not getattr(self, "api_key", None):
+            return
+        manifest = self._manifest()
+        flagged = _flagged_repair_pages(manifest)
+        if not flagged:
+            return
+        remaining = self._remaining_budget()
+        if remaining is not None and remaining < 0.005:
+            return
+        ledger = getattr(self.job, "request_ledger", None)
+        if ledger is not None and not ledger.can_send("recovery"):
+            return
+        stats = await asyncio.to_thread(
+            run_postprocess_repair_for_pages,
+            self.job.chapter_id,
+            self.provider,
+            self.settings.model,
+            self.api_key,
+            flagged,
+            ledger=ledger,
+            cancel_check=lambda: bool(self.job.cancel_requested),
+        )
+        self.report["postprocess_tools"] = stats
 
     async def _recover_unaccounted_story(self) -> None:
         from app.editorial_gate import editorial_preflight

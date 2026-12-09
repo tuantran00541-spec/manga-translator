@@ -193,9 +193,16 @@ class RequestLedger:
             return None
         if self._cancel_check():
             return "cancelled"
-        if caller not in {"translation", "translation:gemini", "ai_mode:translate", "ai_mode:retranslate", "ai_mode:setting"}:
+        if caller not in {
+            "translation",
+            "translation:gemini",
+            "ai_mode:translate",
+            "ai_mode:retranslate",
+            "ai_mode:setting",
+            "ai_mode:postprocess",
+        }:
             return "task_not_in_chapter_plan"
-        if caller == "ai_mode:retranslate" and lane != "recovery":
+        if caller in {"ai_mode:retranslate", "ai_mode:postprocess"} and lane != "recovery":
             return "secondary_requires_recovery"
         if lane not in self._lanes:
             return "unknown_request_lane"

@@ -1,0 +1,397 @@
+from __future__ import annotations
+
+import json
+from contextlib import nullcontext
+from pathlib import Path
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+import pytest
+
+from app.agent import app_bridge
+from app.agent.tools import ToolError
+from app.ai_mode import postprocess_tools as ppt
+
+
+class _FakeRegistry:
+    def __init__(self):
+        self.tools = {}
+        self.reserved = set()
+        self.meta = {}
+
+    def tool(self, spec, handler, *, kind="read", group="app", always_ask=False):
+        name = spec["name"]
+        self.tools[name] = handler
+        self.meta[name] = {"spec": spec, "kind": kind, "group": group, "always_ask": always_ask}
+
+
+def _make_chapter_fixture(tmp_path: Path, monkeypatch):
+    raw_dir = tmp_path / "raw"
+    proc_dir = tmp_path / "processed"
+    cid = "deadbeef"
+    (raw_dir / cid).mkdir(parents=True)
+    (proc_dir / cid).mkdir(parents=True)
+
+    orig_path = raw_dir / cid / "001.png"
+    clean_path = proc_dir / cid / "clean_001.png"
+    rend_path = proc_dir / cid / "rendered_001.png"
+    img_orig = np.full((300, 240, 3), (240, 240, 240), dtype=np.uint8)
+    img_clean = np.full((300, 240, 3), (200, 220, 240), dtype=np.uint8)
+    img_rend = np.full((300, 240, 3), (180, 240, 200), dtype=np.uint8)
+    cv2.imwrite(str(orig_path), img_orig)
+    cv2.imwrite(str(clean_path), img_clean)
+    cv2.imwrite(str(rend_path), img_rend)
+
+    manifest = {
+        "chapter_id": cid,
+        "pages": [
+            {
+                "original": str(orig_path),
+                "clean": str(clean_path),
+                "rendered": str(rend_path),
+                "width": 240,
+                "height": 300,
+                "skipped": False,
+                "boxes": [
+                    {"id": "b0", "x1": 20, "y1": 30, "x2": 120, "y2": 90, "confidence": 0.91},
+                ],
+                "text_objects": [
+                    {
+                        "id": "t0",
+                        "region": {"x1": 20, "y1": 30, "x2": 120, "y2": 90},
+                        "translation": "Xin chào",
+                    }
+                ],
+                "preserve_regions": [{"x1": 10, "y1": 200, "x2": 60, "y2": 260}],
+                "residue_regions": [{"x1": 25, "y1": 35, "x2": 80, "y2": 60}],
+            }
+        ],
+    }
+
+    import app.config as app_cfg
+    import app.manifest_utils as m_utils
+
+    monkeypatch.setattr(app_cfg, "RAW_DIR", raw_dir)
+    monkeypatch.setattr(app_cfg, "PROCESSED_DIR", proc_dir)
+    monkeypatch.setattr(ppt, "RAW_DIR", raw_dir)
+    monkeypatch.setattr(ppt, "PROCESSED_DIR", proc_dir)
+    monkeypatch.setattr(ppt, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(app_bridge, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(m_utils, "load_manifest_raw", lambda c: manifest)
+    monkeypatch.setattr(m_utils, "save_manifest_raw", lambda c, m: None)
+    monkeypatch.setattr(m_utils, "get_manifest_lock", lambda c: nullcontext())
+    return cid, manifest, raw_dir, proc_dir
+
+
+def test_inspect_region_handles_boolean_rendered_flag_from_output_dir(tmp_path, monkeypatch):
+    cid, manifest, _, _ = _make_chapter_fixture(tmp_path, monkeypatch)
+    out_dir = tmp_path / "output"
+    (out_dir / cid).mkdir(parents=True)
+    rend_img = np.full((300, 240, 3), (120, 200, 250), dtype=np.uint8)
+    cv2.imwrite(str(out_dir / cid / "page_000.png"), rend_img)
+    manifest["pages"][0]["rendered"] = True  # real manifest stores bool True
+    monkeypatch.setattr(ppt, "OUTPUT_DIR", out_dir)
+
+    res = ppt.execute_postprocess_tool(cid, "inspect_region", {
+        "page_index": 0, "region": {"x1": 20, "y1": 30, "x2": 120, "y2": 90}, "kind": "compare", "pad": 10,
+    })
+    assert res["ok"] is True
+    assert res["size"] == [368, 104]
+
+
+def test_app_bridge_registers_all_post_processing_tools():
+    reg = _FakeRegistry()
+    app_bridge.register(reg)
+    expected = {
+        "app_crop_inspect",
+        "app_repaint_region",
+        "app_restore_region",
+        "app_reset_manual_clean",
+        "app_edit_boxes",
+        "app_edit_text_object",
+    }
+    assert expected.issubset(reg.tools.keys())
+    assert reg.meta["app_crop_inspect"]["kind"] == "read"
+    for name in expected - {"app_crop_inspect"}:
+        assert reg.meta[name]["kind"] == "edit"
+
+
+def test_app_page_exposes_clean_path_boxes_and_residue(tmp_path, monkeypatch):
+    cid, _manifest, _, _ = _make_chapter_fixture(tmp_path, monkeypatch)
+    out = json.loads(app_bridge._page(None, {"chapter_id": cid, "page_index": 0}))
+    assert out["cleaned_path"].endswith("clean_001.png")
+    assert len(out["boxes"]) == 1
+    assert out["boxes"][0]["index"] == 0
+    assert out["boxes"][0]["id"] == "b0"
+    assert len(out["preserve_regions"]) == 1
+    assert len(out["residue_regions"]) == 1
+
+
+def test_inspect_region_supports_obj_id_box_index_and_3panel_compare(tmp_path, monkeypatch):
+    cid, _manifest, _, _ = _make_chapter_fixture(tmp_path, monkeypatch)
+    out = json.loads(
+        app_bridge._crop_inspect(
+            None,
+            {
+                "chapter_id": cid,
+                "page_index": 0,
+                "obj_id": "t0",
+                "kind": "compare",
+                "pad": 10,
+            },
+        )
+    )
+    assert out["kind"] == "compare"
+    assert out["crop_box"] == [10, 20, 130, 100]
+    crop_file = tmp_path / out["crop_path"]
+    assert crop_file.is_file()
+    im = cv2.imread(str(crop_file))
+    # 3 panels of width 120 + two 4px separators = 368px wide; height 80 + 24px header = 104px
+    assert im.shape[:2] == (104, 368)
+
+
+def test_hybrid_clean_gate_blocks_ai_mode_when_disabled_and_allows_when_enabled(tmp_path, monkeypatch):
+    cid, manifest, _, _ = _make_chapter_fixture(tmp_path, monkeypatch)
+    import app.dependencies as deps
+    import app.inpaint.api_inpaint as api_inp
+
+    ai_calls = []
+
+    class _FakePipeline:
+        def repaint_mask_ai(self, c, pi, mask, *, provider_id=None, model=None, quality=None):
+            ai_calls.append((c, pi, model))
+            return manifest
+
+    monkeypatch.setattr(deps, "pipeline", _FakePipeline())
+
+    # 1. Disabled -> structured notice returned (not crashing, never calls repaint_mask_ai)
+    monkeypatch.setattr(api_inp, "load_inpaint_settings", lambda: {"enabled": False, "hybrid_auto": False, "max_api_calls_per_chapter": 3})
+    blocked = json.loads(app_bridge._repaint_region(None, {
+        "chapter_id": cid, "page_index": 0, "mode": "ai",
+        "regions": [{"x1": 10, "y1": 10, "x2": 50, "y2": 50}],
+    }))
+    assert blocked["ok"] is False
+    assert blocked["reason"] == "hybrid_clean_disabled"
+    assert len(ai_calls) == 0
+
+    # 2. Enabled + hybrid_auto=True -> allowed up to max_api_calls_per_chapter=1
+    monkeypatch.setattr(api_inp, "load_inpaint_settings", lambda: {"enabled": True, "hybrid_auto": True, "max_api_calls_per_chapter": 1})
+    state = {"used": 0}
+    ok_res = ppt.execute_postprocess_tool(cid, "clean_region", {
+        "page_index": 0, "mode": "ai", "model": "img-1",
+        "regions": [{"x1": 10, "y1": 10, "x2": 50, "y2": 50}],
+    }, ai_calls_state=state)
+    assert ok_res["ok"] is True
+    assert state["used"] == 1
+    assert len(ai_calls) == 1
+
+    # 3. Second call hits quota -> blocked cleanly
+    quota_res = ppt.execute_postprocess_tool(cid, "clean_region", {
+        "page_index": 0, "mode": "ai",
+        "regions": [{"x1": 10, "y1": 10, "x2": 50, "y2": 50}],
+    }, ai_calls_state=state)
+    assert quota_res["ok"] is False
+    assert quota_res["reason"] == "hybrid_clean_quota_reached"
+    assert len(ai_calls) == 1
+
+
+def test_app_repaint_restore_preserve_remove_and_box_text_tools(tmp_path, monkeypatch):
+    cid, manifest, _, _ = _make_chapter_fixture(tmp_path, monkeypatch)
+    calls = []
+
+    class _FakePipeline:
+        def repaint_mask(self, c, pi, mask, *, force_lama=False):
+            calls.append(("repaint_mask", c, pi, int(mask.sum() > 0), force_lama))
+            return manifest
+
+        def preserve_and_reinpaint(self, c, pi, regions):
+            calls.append(("preserve_and_reinpaint", c, pi, len(regions)))
+            return manifest
+
+        def restore_mask(self, c, pi, mask):
+            calls.append(("restore_mask", c, pi, int(mask.sum() > 0)))
+            return manifest
+
+        def reset_manual_mask(self, c, pi):
+            calls.append(("reset_manual_mask", c, pi))
+            return manifest
+
+        def add_manual_boxes(self, c, pi, rects):
+            calls.append(("add_manual_boxes", c, pi, rects))
+            return manifest
+
+        def update_box(self, c, pi, bi, x1, y1, x2, y2):
+            calls.append(("update_box", c, pi, bi, (x1, y1, x2, y2)))
+            return manifest
+
+        def remove_box(self, c, pi, bi):
+            calls.append(("remove_box", c, pi, bi))
+            return manifest
+
+        def create_text_object(self, c, pi, shape, region):
+            calls.append(("create_text_object", c, pi, shape, region))
+            manifest["pages"][pi]["text_objects"].append({"id": "t_new", "region": region})
+            return manifest
+
+        def update_text_object(self, c, pi, oid, changes):
+            calls.append(("update_text_object", c, pi, oid, changes))
+            return manifest
+
+        def delete_text_object(self, c, pi, oid):
+            calls.append(("delete_text_object", c, pi, oid))
+            return manifest
+
+        def mark_skipped(self, c, indices, *, skipped=True):
+            calls.append(("mark_skipped", c, indices, skipped))
+
+    import app.dependencies as deps
+
+    monkeypatch.setattr(deps, "pipeline", _FakePipeline())
+
+    # Empty args must fail cleanly (never silently succeed if a tool call is truncated)
+    bad = ppt.execute_postprocess_tool(cid, "edit_box", {})
+    assert bad["ok"] is False
+
+    r1 = json.loads(app_bridge._repaint_region(None, {
+        "chapter_id": cid, "page_index": 0, "mode": "lama",
+        "regions": [{"x1": 10, "y1": 10, "x2": 50, "y2": 50}],
+    }))
+    assert r1["mode"] == "lama"
+
+    json.loads(app_bridge._restore_region(None, {
+        "chapter_id": cid, "page_index": 0, "preserve": True,
+        "regions": [{"x1": 5, "y1": 5, "x2": 40, "y2": 40}],
+    }))
+    json.loads(app_bridge._restore_region(None, {
+        "chapter_id": cid, "page_index": 0, "preserve": False,
+        "regions": [{"x1": 5, "y1": 5, "x2": 40, "y2": 40}],
+    }))
+    # Remove mistaken preserve_region
+    rem_res = ppt.execute_postprocess_tool(cid, "preserve_region", {
+        "page_index": 0, "action": "remove",
+        "regions": [{"x1": 10, "y1": 200, "x2": 60, "y2": 260}],
+    })
+    assert rem_res["ok"] is True and rem_res["removed_count"] == 1
+    assert manifest["pages"][0]["preserve_regions"] == []
+
+    # skip_pages
+    sk_res = ppt.execute_postprocess_tool(cid, "skip_pages", {"page_indices": [0], "skipped": True})
+    assert sk_res["ok"] is True
+
+    json.loads(app_bridge._reset_manual_clean(None, {"chapter_id": cid, "page_index": 0}))
+
+    json.loads(app_bridge._edit_boxes(None, {
+        "chapter_id": cid, "page_index": 0, "action": "add",
+        "regions": [{"x1": 10, "y1": 10, "x2": 90, "y2": 70}],
+    }))
+    json.loads(app_bridge._edit_boxes(None, {
+        "chapter_id": cid, "page_index": 0, "action": "update", "box_index": 0,
+        "region": {"x1": 15, "y1": 15, "x2": 95, "y2": 75},
+    }))
+    json.loads(app_bridge._edit_boxes(None, {
+        "chapter_id": cid, "page_index": 0, "action": "remove", "box_index": 0,
+    }))
+
+    c_res = json.loads(app_bridge._edit_text_object(None, {
+        "chapter_id": cid, "page_index": 0, "action": "create", "shape": "ellipse",
+        "region": {"x1": 20, "y1": 20, "x2": 120, "y2": 80},
+        "translation": "Ồ, xin lỗi.", "style": {"font_size": 24},
+    }))
+    assert c_res["id"] == "t_new"
+    json.loads(app_bridge._edit_text_object(None, {
+        "chapter_id": cid, "page_index": 0, "action": "update", "id": "t_new",
+        "style": {"horizontal_align": "left"},
+    }))
+    json.loads(app_bridge._edit_text_object(None, {
+        "chapter_id": cid, "page_index": 0, "action": "delete", "id": "t_new",
+    }))
+
+    with pytest.raises(ToolError, match="API keys"):
+        app_bridge._edit_text_object(None, {
+            "chapter_id": cid, "page_index": 0, "action": "update", "id": "t0",
+            "translation": "sk-proj-1234567890abcdefghijklmnop",
+        })
+
+    assert [c[0] for c in calls] == [
+        "repaint_mask",
+        "preserve_and_reinpaint",
+        "restore_mask",
+        "mark_skipped",
+        "reset_manual_mask",
+        "add_manual_boxes",
+        "update_box",
+        "remove_box",
+        "create_text_object",
+        "update_text_object",
+        "update_text_object",
+        "delete_text_object",
+    ]
+
+
+def test_run_postprocess_repair_uses_33k_max_tokens_and_handles_hybrid_fallback(tmp_path, monkeypatch):
+    cid, manifest, _, _ = _make_chapter_fixture(tmp_path, monkeypatch)
+    import app.api_proxy as ap
+    import app.dependencies as deps
+    import app.inpaint.api_inpaint as api_inp
+
+    monkeypatch.setattr(api_inp, "load_inpaint_settings", lambda: {"enabled": False, "hybrid_auto": False, "max_api_calls_per_chapter": 3})
+
+    lama_calls = []
+
+    class _FakePipeline:
+        def repaint_mask(self, c, pi, mask, *, force_lama=False):
+            lama_calls.append((pi, force_lama))
+            return manifest
+
+    monkeypatch.setattr(deps, "pipeline", _FakePipeline())
+    monkeypatch.setattr(ppt, "_rerender_single_page", lambda c, pi: {"rendered_path": "ok"})
+
+    sent_max_tokens = []
+    turn_idx = {"n": 0}
+
+    def _fake_proxy_post(*, url, headers, payload, **kwargs):
+        sent_max_tokens.append(payload.get("max_tokens"))
+        assert kwargs.get("allow_tool_strip") is False
+        turn_idx["n"] += 1
+        if turn_idx["n"] == 1:
+            body = {"choices": [{"message": {
+                "role": "assistant", "content": "",
+                "tool_calls": [{
+                    "id": "tc1", "type": "function",
+                    "function": {"name": "clean_region", "arguments": json.dumps({
+                        "page_index": 0, "mode": "ai",
+                        "regions": [{"x1": 25, "y1": 35, "x2": 80, "y2": 60}],
+                    })},
+                }],
+            }}]}
+        elif turn_idx["n"] == 2:
+            body = {"choices": [{"message": {
+                "role": "assistant", "content": "",
+                "tool_calls": [{
+                    "id": "tc2", "type": "function",
+                    "function": {"name": "clean_region", "arguments": json.dumps({
+                        "page_index": 0, "mode": "lama",
+                        "regions": [{"x1": 25, "y1": 35, "x2": 80, "y2": 60}],
+                    })},
+                }],
+            }}]}
+        else:
+            body = {"choices": [{"message": {"role": "assistant", "content": "Done."}}]}
+        return SimpleNamespace(status_code=200, json=lambda b=body: b), payload, {}
+
+    monkeypatch.setattr(ap, "proxy_post", _fake_proxy_post)
+
+    from app.ai_providers import resolve_provider
+
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    flagged = ppt._flagged_repair_pages(manifest)
+    assert len(flagged) == 1
+    stats = ppt.run_postprocess_repair_for_pages(
+        cid, provider, "deepseek/deepseek-v4.1-flash-1017", "k", flagged,
+    )
+    assert sent_max_tokens == [33000, 33000, 33000]
+    assert stats["hybrid_clean_blocked"] == 1
+    assert stats["tool_calls"] == 2
+    assert stats["repaired_pages"] == [1]
+    assert lama_calls == [(0, True)]
