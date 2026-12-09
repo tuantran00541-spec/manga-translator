@@ -86,8 +86,9 @@ L4_COMPACT_AFTER_TURNS = 10
 L4_COMPACT_KEEP_TAIL_TURNS = 2
 L5_CHUNK_SIZE = 26
 MAX_PEEK_PAGES = 4
-PROXY_SAFE_READ_TIMEOUT_S = 120
-PROXY_SAFE_DIRECTOR_TIMEOUT_S = 150
+PROXY_SAFE_READ_TIMEOUT_S = 180
+PROXY_SAFE_DIRECTOR_TIMEOUT_S = 210
+_REJECTED_NONE_EFFORT_MODELS: set[tuple[str, str]] = set()
 
 VALID_L1_KINDS: frozenset[str] = frozenset({
     "speech", "thought", "shout", "narration", "ui", "title", "skip",
@@ -585,18 +586,25 @@ class WaterfallSessionClient:
         payload["response_format"] = {"type": "json_object"}
         payload.update(self.provider.chat_completion_extras(self.model))
         if self.provider.id == CLOUD_PROVIDER_ID or is_reasoning_model(self.model):
-            fields = reasoning_payload_fields(
-                self.model, stage=stage_tag, reasoning_effort=reasoning_effort,
-            )
-            if not fields:
-                fields = {"reasoning_effort": reasoning_effort}
-            # Explicit waterfall reasoning policy always wins over default provider extras.
-            payload.pop("thinking", None)
-            payload.pop("reasoning", None)
-            payload.update(fields)
-            if reasoning_effort == "none":
-                payload["reasoning_effort"] = "none"
+            model_key = (str(self.provider.id or ""), str(self.model or ""))
+            if reasoning_effort == "none" and model_key in _REJECTED_NONE_EFFORT_MODELS:
+                payload.pop("thinking", None)
+                payload.pop("reasoning", None)
+                payload.pop("reasoning_effort", None)
+            else:
+                fields = reasoning_payload_fields(
+                    self.model, stage=stage_tag, reasoning_effort=reasoning_effort,
+                )
+                if not fields:
+                    fields = {"reasoning_effort": reasoning_effort}
+                # Explicit waterfall reasoning policy always wins over default provider extras.
+                payload.pop("thinking", None)
+                payload.pop("reasoning", None)
+                payload.update(fields)
+                if reasoning_effort == "none":
+                    payload["reasoning_effort"] = "none"
 
+        sent_none_effort = payload.get("reasoning_effort") == "none"
         has_images = any(
             isinstance(m.get("content"), list)
             and any(isinstance(p, dict) and p.get("type") == "image_url" for p in m["content"])
@@ -606,7 +614,7 @@ class WaterfallSessionClient:
         response = None
         try:
             try:
-                response, _, _ = api_proxy.proxy_post(
+                response, final_payload, _ = api_proxy.proxy_post(
                     url=url,
                     headers={
                         **auth_headers(self.provider, api_key),
@@ -624,6 +632,13 @@ class WaterfallSessionClient:
                     allow_image_strip=not has_images,
                     allow_local=self.provider.builtin,
                 )
+                if (
+                    sent_none_effort
+                    and api_proxy.is_success_response(response)
+                    and isinstance(final_payload, dict)
+                    and final_payload.get("reasoning_effort") != "none"
+                ):
+                    _REJECTED_NONE_EFFORT_MODELS.add((str(self.provider.id or ""), str(self.model or "")))
             except (requests.RequestException, HTTPException) as exc:
                 raise RuntimeError(f"{self.provider.label} waterfall request failed: {exc}") from exc
 
@@ -1198,11 +1213,13 @@ class WaterfallSessionClient:
 
         for ci, chunk in enumerate(l4_chunks, start=1):
             self._check_cancel()
-            ids_str = ", ".join(f"#{it.seq}" for it in chunk)
+            batch_lines = "\n".join(
+                f"#{it.seq} [{it.kind}]: {it.raw_text}" for it in chunk
+            )
             turn_prompt = (
                 f"TURN {ci + 1} (TRANSLATE BATCH {ci}/{len(l4_chunks)}): Translate ONLY these {len(chunk)} IDs into natural "
                 f"{lang_label} JSON {{\"id\":\"translation\"}} matching your CHAPTER_BIBLE and flowing smoothly from your prior "
-                f"translated turns (keep UI/System impersonal, keep '\\n' ONLY for multi-row UI/title): {ids_str}"
+                f"translated turns (keep UI/System impersonal, keep '\\n' ONLY for multi-row UI/title):\n{batch_lines}"
             )
             # Check if every item in this turn is already cached from checkpoint!
             if all(it.obj_id in l4_cache and l4_cache[it.obj_id] for it in chunk):
@@ -1259,14 +1276,16 @@ class WaterfallSessionClient:
         # Bounded chunked cleanup inside the same session if any IDs were missed.
         missing_l4 = [it for it in l1_kept if str(it.seq) not in translations]
         if missing_l4 and not self.cancel_check():
-            for m_start in range(0, len(missing_l4), L4_CHUNK_SIZE):
+            for m_start in range(0, len(missing_l4), L4_TURN_SIZE):
                 if self.cancel_check():
                     break
-                m_chunk = missing_l4[m_start:m_start + L4_CHUNK_SIZE]
-                m_str = ", ".join(f"#{it.seq}" for it in m_chunk)
+                m_chunk = missing_l4[m_start:m_start + L4_TURN_SIZE]
+                m_lines = "\n".join(
+                    f"#{it.seq} [{it.kind}]: {it.raw_text}" for it in m_chunk
+                )
                 session_messages.append({
                     "role": "user",
-                    "content": f"Translate these missed IDs into compact {lang_label} JSON {{\"id\":\"translation\"}}: {m_str}",
+                    "content": f"Translate these missed IDs into compact {lang_label} JSON {{\"id\":\"translation\"}}:\n{m_lines}",
                 })
                 try:
                     try:

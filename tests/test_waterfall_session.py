@@ -564,3 +564,151 @@ def test_page_renderer_source_cap_fallback_for_dark_shout_bubble(monkeypatch):
     assert captured and captured[0] is not None and captured[0] >= 40
 
 
+def test_page_renderer_overrides_tiny_mask_cap_with_raw_source_cap(monkeypatch):
+    import base64
+    import io
+    import cv2
+    import numpy as np
+    from PIL import Image
+    import app.render.page_renderer as pr
+    from app.schemas import RenderRequest
+
+    # Original image has big display letters ("LOGOUT / DONE")
+    orig_bgr = np.full((300, 320, 3), 245, dtype=np.uint8)
+    cv2.putText(orig_bgr, "LOGOUT", (20, 120), cv2.FONT_HERSHEY_SIMPLEX, 2.0, (10, 10, 10), 8)
+    cv2.putText(orig_bgr, "DONE.", (45, 220), cv2.FONT_HERSHEY_SIMPLEX, 2.0, (10, 10, 10), 8)
+    orig_pil = Image.fromarray(cv2.cvtColor(orig_bgr, cv2.COLOR_BGR2RGB))
+    clean_pil = Image.new("RGB", (320, 300), (245, 245, 245))
+
+    # Letters mask has 1 huge merged blob (>0.9*h, filtered out by source_cap_from_mask)
+    # plus 3 tiny 12px noise specks so source_cap_from_mask returns ~12px!
+    mask = np.zeros((230, 270), dtype=np.uint8)
+    mask[5:225, 25:250] = 255
+    mask[20:32, 5:14] = 255
+    mask[60:72, 5:14] = 255
+    mask[100:112, 5:14] = 255
+    buf = io.BytesIO()
+    Image.fromarray(mask, mode="L").save(buf, format="PNG")
+    mask_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    captured: list[int | None] = []
+    real_draw = pr.render_text_in_box
+
+    def _spy_draw(*args, **kwargs):
+        captured.append(kwargs.get("source_cap_px"))
+        return real_draw(*args, **kwargs)
+
+    monkeypatch.setattr(pr, "render_text_in_box", _spy_draw)
+
+    obj = {
+        "id": "text_d5_blob",
+        "shape": "rectangle",
+        "region": {"x1": 25, "y1": 35, "x2": 295, "y2": 265},
+        "letter_bounds": {"x1": 25, "y1": 35, "x2": 295, "y2": 265},
+        "letters_mask": mask_b64,
+        "translation": "ĐĂNG XUẤT HOÀN TẤT.",
+        "auto_translation": "ĐĂNG XUẤT HOÀN TẤT.",
+        "auto_generated": True,
+        "origin": "detector",
+        "auto_geometry": {"x1": 25, "y1": 35, "x2": 295, "y2": 265},
+        "style": {"color": "auto", "font": "emphasis.anton", "fontSize": "auto"},
+        "ocr_text_color": "#010101",
+        "typography_role": "shout",
+    }
+    req = RenderRequest(chapter_id="test", page_index=0, translations={})
+    empty = [{} for _ in range(10)]
+    pr.render_text_objects(
+        clean_pil,
+        req,
+        [obj],
+        *empty,
+        source_image_loader=lambda: orig_pil,
+        size_bands={"dialogue": (22.0, 52.0)},
+    )
+    assert captured and captured[0] is not None and captured[0] >= 40
+
+
+def test_waterfall_l4_includes_source_text_and_handles_missing_cleanup(monkeypatch):
+    client = WaterfallSessionClient(
+        provider=_dummy_provider(),
+        api_key="test-key",
+        model="deepseek/deepseek-v4.1-flash-1017",
+        target_lang="vi",
+    )
+    items = [
+        WaterfallItem(seq=1, page_index=0, obj_id="o1", region={"x1": 0, "y1": 0, "x2": 100, "y2": 50}, sig="0,0,100,50"),
+        WaterfallItem(seq=2, page_index=1, obj_id="o2", region={"x1": 0, "y1": 0, "x2": 100, "y2": 50}, sig="0,0,100,50"),
+    ]
+    seen_l4_prompts: list[str] = []
+
+    def fake_chat(self, messages, *, reasoning_effort="none", max_tokens=33000, read_timeout_s=180, stage_tag="translate", retries=2):
+        if stage_tag == "l1_ocr":
+            return {"1": {"t": "LOGOUT COMPLETE.", "k": "ui"}, "2": {"t": "UGH...", "k": "speech"}}, "{}", {}, 0.0
+        if stage_tag == "l2_grounding":
+            return {"1": {"spk": "System", "to": "?", "tone": "", "cue": "", "conf": "high"}, "2": {"spk": "Hero", "to": "?", "tone": "", "cue": "", "conf": "high"}}, "{}", {}, 0.0
+        if stage_tag == "l3_director":
+            return {"setting": "modern", "characters": {}, "address_matrix": {}, "glossary": {}, "speaker_map": {}, "inspect_pages": []}, "{}", {}, 0.0
+        if stage_tag == "l4_session":
+            user_txt = str(messages[-1]["content"])
+            seen_l4_prompts.append(user_txt)
+            if len(seen_l4_prompts) == 1:
+                # Deliberately miss #2 to exercise chunked missing_l4 cleanup (previously NameError: L4_CHUNK_SIZE)
+                return {"1": "ĐĂNG XUẤT HOÀN TẤT."}, '{"1":"ĐĂNG XUẤT HOÀN TẤT."}', {}, 0.0
+            return {"2": "HỰ..."}, '{"2":"HỰ..."}', {}, 0.0
+        return {"fixes": []}, '{"fixes":[]}', {}, 0.0
+
+    monkeypatch.setattr(WaterfallSessionClient, "_call_chat_json", fake_chat)
+    dummy_img = np.full((200, 200, 3), 255, dtype=np.uint8)
+    res = client.run_chapter(items, image_loader=lambda _pi: dummy_img)
+    assert len(seen_l4_prompts) == 2
+    assert "#1 [ui]: LOGOUT COMPLETE." in seen_l4_prompts[0]
+    assert "#2 [speech]: UGH..." in seen_l4_prompts[0]
+    assert "#2 [speech]: UGH..." in seen_l4_prompts[1]
+    assert res.items[0].vi_text == "ĐĂNG XUẤT HOÀN TẤT."
+    assert res.items[1].vi_text == "HỰ..."
+
+
+def test_waterfall_caches_rejected_none_reasoning_effort_and_raises_timeout(monkeypatch):
+    import app.api_proxy as api_proxy
+    import app.translation.waterfall_session as ws
+
+    assert ws.PROXY_SAFE_READ_TIMEOUT_S >= 180
+    ws._REJECTED_NONE_EFFORT_MODELS.clear()
+
+    sent_payloads: list[dict] = []
+
+    class _FakeResp:
+        status_code = 200
+        headers = {}
+
+        def json(self):
+            return {"choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}], "usage": {}}
+
+        def close(self):
+            pass
+
+    def fake_proxy_post(**kwargs):
+        sent_payloads.append(dict(kwargs["payload"]))
+        # Simulate api_proxy stripping reasoning_effort="none" after HTTP 400 on call 1
+        final_p = dict(kwargs["payload"])
+        final_p.pop("reasoning_effort", None)
+        return _FakeResp(), final_p, {}
+
+    monkeypatch.setattr(api_proxy, "proxy_post", fake_proxy_post)
+
+    client = WaterfallSessionClient(
+        provider=_dummy_provider(),
+        api_key="test-key",
+        model="deepseek/deepseek-v4.1-flash-1017",
+        target_lang="vi",
+    )
+    msgs = [{"role": "user", "content": "hi"}]
+    client._call_chat_json(msgs, reasoning_effort="none", stage_tag="l1_ocr")
+    client._call_chat_json(msgs, reasoning_effort="none", stage_tag="l1_ocr")
+
+    assert sent_payloads[0].get("reasoning_effort") == "none"
+    assert "reasoning_effort" not in sent_payloads[1]
+    ws._REJECTED_NONE_EFFORT_MODELS.clear()
+
+
+

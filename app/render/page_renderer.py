@@ -1160,24 +1160,26 @@ def render_text_objects(
                     cap = source_cap_from_mask(decoded_letters, min_pieces=1 if len("".join(translation.split())) <= 2 else 3)
                     if cap is not None:
                         style["source_cap_px"] = cap
-        if (style.get("source_cap_px") is None and auto_text
+        if (effective_source_cap is None and auto_text
                 and _uses_auto_geometry(obj) and _is_auto_style(requested_size)
                 and not crosses_core and source_image_loader is not None):
-            source = source_image_loader()
-            if source is not None:
-                sx1, sy1, sx2, sy2 = style.get("source_letter_box") or (x1, y1, x2, y2)
-                sx1 = max(0, min(source.width, int(sx1)))
-                sy1 = max(0, min(source.height, int(sy1)))
-                sx2 = max(0, min(source.width, int(sx2)))
-                sy2 = max(0, min(source.height, int(sy2)))
-                if sx2 > sx1 and sy2 > sy1:
-                    bgr = np.asarray(source.crop((sx1, sy1, sx2, sy2)).convert("RGB"))[:, :, ::-1]
-                    cap = source_cap_px(
-                        bgr, (0, 0, sx2 - sx1, sy2 - sy1),
-                        min_pieces=1 if len("".join(translation.split())) <= 2 else 3,
-                    )
-                    if cap is not None:
-                        style["source_cap_px"] = cap
+            mask_cap = style.get("source_cap_px")
+            if mask_cap is None or mask_cap < 48:
+                source = source_image_loader()
+                if source is not None:
+                    sx1, sy1, sx2, sy2 = style.get("source_letter_box") or (x1, y1, x2, y2)
+                    sx1 = max(0, min(source.width, int(sx1)))
+                    sy1 = max(0, min(source.height, int(sy1)))
+                    sx2 = max(0, min(source.width, int(sx2)))
+                    sy2 = max(0, min(source.height, int(sy2)))
+                    if sx2 > sx1 and sy2 > sy1:
+                        bgr = np.asarray(source.crop((sx1, sy1, sx2, sy2)).convert("RGB"))[:, :, ::-1]
+                        raw_cap = source_cap_px(
+                            bgr, (0, 0, sx2 - sx1, sy2 - sy1),
+                            min_pieces=1 if len("".join(translation.split())) <= 2 else 3,
+                        )
+                        if raw_cap is not None and (mask_cap is None or mask_cap < 0.5 * raw_cap):
+                            style["source_cap_px"] = raw_cap
         moved_by_user = user_position(original)
         if moved_by_user:
             style.update(bubble_mask=None, container=None, source_letter_box=None,
