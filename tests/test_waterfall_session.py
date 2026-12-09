@@ -789,6 +789,42 @@ def test_bubble_mask_rejects_hollow_ui_frame_around_artwork():
     assert mask["bbox"][3] <= 210
 
 
+def test_request_ledger_waits_for_in_flight_reservation_instead_of_false_budget_exhausted():
+    import threading
+    import time
+    from app.translation.request_ledger import RequestLedger
+
+    ledger = RequestLedger()
+    ledger.configure_chapter(
+        budget_usd=0.06,  # fits 1 in-flight deepseek reservation ($0.05) at a time, not 2 simultaneously
+        tracks_cost=True,
+        cancel_check=lambda: False,
+        provider_id="minirouter",
+        model="deepseek/deepseek-v4.1-flash-1017",
+        total_requests=10,
+    )
+    started = threading.Event()
+    results = []
+
+    def worker(wid):
+        with ledger.admission("ai_mode:translate", provider_id="minirouter", model="deepseek/deepseek-v4.1-flash-1017"):
+            if wid == 1:
+                started.set()
+                time.sleep(0.15)
+            results.append(wid)
+
+    t1 = threading.Thread(target=worker, args=(1,))
+    t2 = threading.Thread(target=worker, args=(2,))
+    t1.start()
+    assert started.wait(timeout=2.0)
+    t2.start()
+    t1.join(timeout=5.0)
+    t2.join(timeout=5.0)
+    assert sorted(results) == [1, 2]
+    assert ledger.snapshot()["denied_requests"] == {}
+
+
+
 
 
 

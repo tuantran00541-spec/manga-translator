@@ -75,6 +75,7 @@ def _add_usage(target, source):
 class RequestLedger:
     def __init__(self):
         self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
         self._records = []
         self._known_cost = 0.0
         self._send_lock = threading.Lock()
@@ -240,9 +241,22 @@ class RequestLedger:
         # then release _lock during network I/O so parallel workers run concurrently.
         lane = active_lane.get()
         in_flight_bound = 0.0
-        with self._lock:
+        with self._cond:
             target = (provider_id, model) if provider_id is not None and model is not None else None
-            denied = self._denial(caller, lane, target)
+            while True:
+                denied = self._denial(caller, lane, target)
+                if (
+                    denied == "budget_exhausted"
+                    and self._in_flight_reserved > 0.0
+                    and not self._closed
+                    and not self._cancel_check()
+                ):
+                    # Real budget may still be available once an in-flight sibling settles; wait instead of dropping the batch.
+                    if not self._cond.wait(timeout=30.0):
+                        denied = self._denial(caller, lane, target)
+                        break
+                    continue
+                break
             if denied:
                 self._denials[denied] = self._denials.get(denied, 0) + 1
                 raise RequestLimitReached("Chapter request stopped: " + denied)
@@ -254,8 +268,9 @@ class RequestLedger:
             yield
         finally:
             if in_flight_bound:
-                with self._lock:
+                with self._cond:
                     self._in_flight_reserved = max(0.0, self._in_flight_reserved - in_flight_bound)
+                    self._cond.notify_all()
 
     def record(self, *, caller, provider_id, model, attempt, elapsed_ms, response=None, stream=False, trusted_gateway=False):
         status = getattr(response, "status_code", 0)
