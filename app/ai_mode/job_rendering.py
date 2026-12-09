@@ -31,6 +31,7 @@ class AIModeRenderingMixin:
             pipeline._sync_output_dir(self.job.chapter_id, manifest, indices)
 
     async def render(self) -> None:
+        from app.render.global_seam import group_indices as _seam_group_indices
         from app.routers.image import _current_rendered_path
 
         chapter_id = self.job.chapter_id
@@ -43,24 +44,60 @@ class AIModeRenderingMixin:
         gate = asyncio.Semaphore(min(4, max(1, int(getattr(self.settings, "workers", 2) or 2))))
         done = 0
 
-        async def _run_page(page_index: int) -> None:
+        # Group slices that share a global_seam render so we invoke _render_one ONCE per group
+        # instead of N concurrent workers colliding and re-writing all group PNGs repeatedly.
+        manifest_snap = self._manifest()
+        pages_snap = manifest_snap.get("pages") or []
+        seen_in_group: set[int] = set()
+        primary_reps: list[tuple[int, list[int]]] = []
+        for page_index in indices:
+            if page_index in seen_in_group:
+                continue
+            grp = _seam_group_indices(pages_snap, page_index) if page_index < len(pages_snap) else ()
+            members = [i for i in grp if i in indices] if grp else [page_index]
+            if not members:
+                members = [page_index]
+            for m in members:
+                seen_in_group.add(m)
+            primary_reps.append((members[0], members))
+
+        async def _run_group(rep_index: int, members: list[int]) -> None:
             nonlocal done
             async with gate:
                 self._check_cancel()
                 manifest = self._manifest()
-                page = manifest["pages"][page_index]
-                if not (
-                    page.get("skipped")
-                    or (
-                        not page.get("render_skipped_objects")
-                        and _current_rendered_path(chapter_id, page_index, manifest) is not None
+                need_rep = any(
+                    not (
+                        manifest["pages"][m].get("skipped")
+                        or (
+                            not manifest["pages"][m].get("render_skipped_objects")
+                            and _current_rendered_path(chapter_id, m, manifest) is not None
+                        )
                     )
-                ):
-                    await self._render_one(page_index)
-            done += 1
-            self._progress(done, total)
+                    for m in members
+                )
+                if need_rep:
+                    await self._render_one(rep_index)
+                # Catch any individual member that still needs rendering (e.g. skipped-object restore)
+                if len(members) > 1:
+                    manifest_after = self._manifest()
+                    for m in members:
+                        if m == rep_index:
+                            continue
+                        self._check_cancel()
+                        pg = manifest_after["pages"][m]
+                        if not (
+                            pg.get("skipped")
+                            or (
+                                not pg.get("render_skipped_objects")
+                                and _current_rendered_path(chapter_id, m, manifest_after) is not None
+                            )
+                        ):
+                            await self._render_one(m)
+            done += len(members)
+            self._progress(min(done, total), total)
 
-        await asyncio.gather(*(_run_page(page_index) for page_index in indices))
+        await asyncio.gather(*(_run_group(rep, members) for rep, members in primary_reps))
         await self._run_postprocess_repair()
         self._progress(total, total)
 

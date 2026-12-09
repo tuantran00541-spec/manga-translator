@@ -423,7 +423,7 @@ def render_global_once(key,group,open_image,render,metadata_sink=None):
                     for collection, profiles in _copy_colors((metadata_sink or {}).get("source_colors")).items():
                         colors.setdefault(collection, {}).update(profiles)
                     path = Path(storage.name) / f"tile-{sequence:04d}.png"
-                    clean.save(path, format="PNG")
+                    clean.save(path, format="PNG", compress_level=0)
                     tiles.append((window[0], window[1], path))
                     del clean, raw, synthetic
                 height = windows[-1][1][1]

@@ -534,8 +534,19 @@ def _commit_global_render(req, raster, metadata, group, snapshot_signature, snap
               output_dir / f"page_{index:03d}.png") for index in indices]
     try:
         # No manifest mutation or publication until every slice was staged.
-        for index, (temp_path, _) in zip(indices, pairs):
-            raster.slice(index).save(temp_path, format="PNG")
+        # Stage PNGs in parallel with fast zlib level 1 (4-5x faster than default level 6).
+        from concurrent.futures import ThreadPoolExecutor
+
+        def _stage_one(item: tuple[int, Path]) -> None:
+            idx, tp = item
+            raster.slice(idx).save(tp, format="PNG", compress_level=1)
+
+        if len(indices) > 1:
+            with ThreadPoolExecutor(max_workers=min(8, len(indices))) as pool:
+                list(pool.map(_stage_one, ((idx, tp) for idx, (tp, _) in zip(indices, pairs))))
+        else:
+            for idx, (tp, _) in zip(indices, pairs):
+                _stage_one((idx, tp))
         with get_manifest_lock(req.chapter_id):
             manifest = load_manifest_raw(req.chapter_id)
             pages = manifest.get("pages", [])
@@ -708,7 +719,7 @@ def render_page(req: RenderRequest) -> dict:
     final_path = out_dir / f"page_{req.page_index:03d}.png"
     tmp_path = out_dir / f"page_{req.page_index:03d}.rendering.{uuid.uuid4().hex[:12]}.tmp"
     try:
-        image.save(tmp_path, format="PNG")
+        image.save(tmp_path, format="PNG", compress_level=1)
         committed, render_revision = _commit_render(
             req,
             styles,
