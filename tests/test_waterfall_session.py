@@ -711,4 +711,85 @@ def test_waterfall_caches_rejected_none_reasoning_effort_and_raises_timeout(monk
     ws._REJECTED_NONE_EFFORT_MODELS.clear()
 
 
+def test_jigsaw_drops_superset_bridge_box_spanning_two_bubbles():
+    import cv2
+    from app.detector.boxes import BubbleBox
+    from app.detector.kiuyha_detector import _jigsaw_16spike_join
+
+    # Dark stairs background with two distinct white bubbles positioned diagonally ("WELL..." + shout)
+    img = np.full((600, 500, 3), 85, dtype=np.uint8)
+    cv2.ellipse(img, (130, 150), (90, 60), 0, 0, 360, (255, 255, 255), -1)
+    cv2.ellipse(img, (130, 150), (90, 60), 0, 0, 360, (15, 15, 15), 4)
+    cv2.ellipse(img, (320, 440), (140, 90), 0, 0, 360, (255, 255, 255), -1)
+    cv2.ellipse(img, (320, 440), (140, 90), 0, 0, 360, (15, 15, 15), 4)
+
+    def _make_box(x1, y1, x2, y2, conf):
+        m = np.zeros((y2 - y1, x2 - x1), dtype=np.uint8)
+        m[6:-6, 6:-6] = 255
+        b = BubbleBox(x1=x1, y1=y1, x2=x2, y2=y2, confidence=conf, mask=m)
+        b.letters = m > 0
+        return b
+
+    b_well = _make_box(70, 125, 190, 175, 0.74)
+    b_shout = _make_box(210, 385, 430, 495, 0.84)
+    b_bridge = _make_box(60, 80, 440, 510, 0.33)
+
+    out = _jigsaw_16spike_join([b_well, b_shout, b_bridge], cores=None, image=img)
+    assert len(out) == 2
+    rects = sorted((b.x1, b.y1, b.x2, b.y2) for b in out)
+    assert rects[0][3] < 220  # "WELL..." stays separate
+    assert rects[1][1] > 340  # shout bubble stays separate
+
+
+def test_glossary_names_from_cast_populates_names_and_syncs_series_memory():
+    from app import series_memory
+    from app.ai_mode.chapter_flow import glossary_names_from_cast
+
+    dir_chars = {
+        "Kan": "nhân vật chính nam, chiến binh tóc đen",
+        "Raul": "thợ săn rồng đã khuất",
+        "Goblin Lord": "trùm quái vật",
+    }
+    learned_terms = [
+        {"source": "Goblin Lord", "target": "Chúa Tể Goblin"},
+        {"source": "Labyrinth Tower", "target": "Tháp Mê Cung"},
+    ]
+    names = glossary_names_from_cast(dir_chars, learned_terms)
+    assert len(names) == 3
+    by_src = {e["source"]: e for e in names}
+    assert by_src["Kan"] == {"source": "Kan", "target": "Kan", "note": "nhân vật chính nam, chiến binh tóc đen"}
+    assert by_src["Goblin Lord"]["target"] == "Chúa Tể Goblin"
+
+    # Must survive series_memory.learn() intact
+    learned = series_memory.learn(
+        series_memory.empty(),
+        {"names": names, "terms": learned_terms},
+        [{"name": k, "note": v} for k, v in dir_chars.items()],
+        [],
+        "https://example.com/comic/ch5",
+    )
+    assert len(learned["names"]) == 3
+    assert {e["source"] for e in learned["names"]} == {"Kan", "Raul", "Goblin Lord"}
+
+
+def test_bubble_mask_rejects_hollow_ui_frame_around_artwork():
+    import cv2
+    from app.detector.bubble_mask import derive_bubble_mask
+
+    # Simulate p01 forum post card: light-gray header + U-shaped gray frame around a dark character thumbnail.
+    img = np.full((700, 600, 3), 30, dtype=np.uint8)
+    cv2.rectangle(img, (40, 40), (560, 640), (210, 210, 210), -1)  # gray card background
+    cv2.rectangle(img, (80, 220), (520, 600), (45, 70, 120), -1)   # embedded character artwork thumbnail
+    cv2.putText(img, "GENERAL DISCUSSION", (70, 110), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (20, 20, 20), 3)
+    cv2.putText(img, "RECOMMENDED POST", (70, 165), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (20, 20, 20), 3)
+
+    mask = derive_bubble_mask(img, (60, 65, 500, 195))
+    # Must NOT swallow the thumbnail down to y=640; should fall back to tight rect around the header text.
+    assert mask["kind"] == "rect"
+    assert mask["bbox"][3] <= 210
+
+
+
+
+
 

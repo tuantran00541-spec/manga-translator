@@ -43,6 +43,43 @@ def covers_region(rect, region):
     return max(0, min(x2,c)-max(x1,a))*max(0,min(y2,d)-max(y1,b)) >= .8*max(1,(x2-x1)*(y2-y1))
 
 
+def glossary_names_from_cast(cast_chars, learned_terms=None) -> list[dict[str, str]]:
+    """Build report/series_memory glossary.names entries from cast_bible characters."""
+    gloss_lookup: dict[str, str] = {}
+    for item in learned_terms or []:
+        if isinstance(item, dict):
+            s = str(item.get("source") or "").strip()
+            t = str(item.get("target") or "").strip()
+            if s and t:
+                gloss_lookup[s.lower()] = t
+    names: list[dict[str, str]] = []
+    seen: set[str] = set()
+    if isinstance(cast_chars, dict):
+        items = [(k, v) for k, v in cast_chars.items()]
+    elif isinstance(cast_chars, list):
+        items = [
+            (
+                entry.get("name") or entry.get("source"),
+                entry.get("note") or entry.get("role") or entry.get("description") or "",
+            )
+            for entry in cast_chars
+            if isinstance(entry, dict)
+        ]
+    else:
+        items = []
+    for raw_name, raw_note in items:
+        src = str(raw_name or "").strip()
+        if not src or src.lower() in seen:
+            continue
+        seen.add(src.lower())
+        names.append({
+            "source": src,
+            "target": gloss_lookup.get(src.lower()) or src,
+            "note": str(raw_note or "").strip(),
+        })
+    return names
+
+
 def _is_speculative_proposal(obj: dict) -> bool:
     return (
         str(obj.get("source_role") or "").strip().lower() == "text_proposal"
@@ -1278,7 +1315,9 @@ class ChapterFlowMixin:
                     pass
 
         await self._sync_seams()
-        self.report["glossary"] = {"names": [], "terms": learned_glossary}
+        raw_cast_chars = (cast_bible or {}).get("characters") if isinstance(cast_bible, dict) else None
+        learned_names = glossary_names_from_cast(raw_cast_chars, learned_glossary)
+        self.report["glossary"] = {"names": learned_names, "terms": learned_glossary}
         summary = ledger.snapshot()
         self.report["chapter_requests_used"] = summary["admitted_requests"]
         self.report["chapter_requests_remaining"] = summary["remaining_requests"]
@@ -1672,7 +1711,8 @@ class ChapterFlowMixin:
             for k, v in dir_gloss.items()
             if str(k).strip() and str(v).strip()
         ]
-        self.report["glossary"] = {"names": [], "terms": learned_terms}
+        learned_names = glossary_names_from_cast(dir_chars, learned_terms)
+        self.report["glossary"] = {"names": learned_names, "terms": learned_terms}
         self.report["characters"] = [{"name": str(k), "note": str(v)} for k, v in dir_chars.items()]
         self.report["address"] = [{"pair": str(k), "pronouns": str(v)} for k, v in dir_addr.items()]
         self.report["prompt_cache"] = wf_res.prompt_cache

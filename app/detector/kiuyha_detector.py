@@ -222,6 +222,40 @@ def _split_shared_union_masks(boxes: list[BubbleBox]) -> None:
             box.letters = _clip_letters_to_cut(letters, box, waist, keep_first)
 
 
+def _downgrade_ui_container_masks(boxes: list[BubbleBox]) -> None:
+    """Downgrade bubble_mask to rect when it swallows >=2 other distinct boxes (e.g. chat window)."""
+    from app.detector.bubble_mask import _rect_mask
+
+    for idx, box in enumerate(boxes):
+        mask = getattr(box, "bubble_mask", None)
+        if not isinstance(mask, dict) or mask.get("kind") != "bubble":
+            continue
+        bbox = mask.get("bbox")
+        if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+            continue
+        mx1, my1, mx2, my2 = (int(v) for v in bbox)
+        mask_area = max(1, (mx2 - mx1) * (my2 - my1))
+        box_area = max(1, (box.x2 - box.x1) * (box.y2 - box.y1))
+        if box_area >= 0.28 * mask_area:
+            continue
+        others_inside = 0
+        for j, other in enumerate(boxes):
+            if j == idx:
+                continue
+            ix = max(0, min(box.x2, other.x2) - max(box.x1, other.x1))
+            iy = max(0, min(box.y2, other.y2) - max(box.y1, other.y1))
+            o_area = max(1, (other.x2 - other.x1) * (other.y2 - other.y1))
+            if ix * iy >= 0.15 * min(box_area, o_area):
+                continue
+            ocx = (other.x1 + other.x2) * 0.5
+            ocy = (other.y1 + other.y2) * 0.5
+            if mx1 <= ocx <= mx2 and my1 <= ocy <= my2:
+                others_inside += 1
+                if others_inside >= 2:
+                    box.bubble_mask = _rect_mask((box.x1, box.y1, box.x2, box.y2))
+                    break
+
+
 def _attach_bubble_masks(image: np.ndarray, boxes: list[BubbleBox]) -> None:
     for box in boxes:
         box.bubble_mask = derive_bubble_mask(
@@ -229,6 +263,7 @@ def _attach_bubble_masks(image: np.ndarray, boxes: list[BubbleBox]) -> None:
             letters=getattr(box, "letters", None))
         _trim_bubble_mask(box)
     _split_shared_union_masks(boxes)
+    _downgrade_ui_container_masks(boxes)
 
 
 def _split_waist_box(box: BubbleBox) -> list[BubbleBox]:
@@ -668,7 +703,7 @@ def _separated_by_border_wall(
     ra: tuple[int, int, int, int],
     rb: tuple[int, int, int, int],
 ) -> bool:
-    """Block merging two letter bboxes when a dark bubble border or panel divider sits between them."""
+    """Block merging two letter bboxes when a bubble border, gutter, or foreign background sits between them."""
     hgap = max(rb[0] - ra[2], ra[0] - rb[2])
     vgap = max(rb[1] - ra[3], ra[1] - rb[3])
     if hgap >= 3 and vgap < 0:
@@ -681,6 +716,33 @@ def _separated_by_border_wall(
         gy1, gy2 = min(ra[3], rb[3]), max(ra[1], rb[1])
         if _has_border_wall(image, gy1, gy2, ox1, ox2, vertical=False):
             return True
+    # Diagonal / wide-gap ray check between box centers: blocks merging two distinct
+    # bubbles separated by a dark outline, panel gutter, or non-bubble background (e.g. stairs/artwork).
+    if image is not None and (hgap >= 3 or vgap >= 3):
+        h_im, w_im = image.shape[:2]
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+        cxa, cya = (ra[0] + ra[2]) * 0.5, (ra[1] + ra[3]) * 0.5
+        cxb, cyb = (rb[0] + rb[2]) * 0.5, (rb[1] + rb[3]) * 0.5
+        # Sample strictly in the gap outside both rects along the center-to-center ray.
+        ts = np.linspace(0.0, 1.0, 48)
+        xs = np.clip(np.round(cxa + ts * (cxb - cxa)).astype(int), 0, w_im - 1)
+        ys = np.clip(np.round(cya + ts * (cyb - cya)).astype(int), 0, h_im - 1)
+        in_a = (xs >= ra[0]) & (xs <= ra[2]) & (ys >= ra[1]) & (ys <= ra[3])
+        in_b = (xs >= rb[0]) & (xs <= rb[2]) & (ys >= rb[1]) & (ys <= rb[3])
+        gap_mask = ~(in_a | in_b)
+        if int(gap_mask.sum()) >= 3:
+            gap_vals = gray[ys[gap_mask], xs[gap_mask]]
+            # Any solid dark outline/gutter pixel along the gap separates two bubbles.
+            if int((gap_vals < 95).sum()) >= 2:
+                return True
+            # If both boxes sit on bright white bubbles, a darker mid-gap (stairs/panel art) separates them.
+            pa = gray[max(0, ra[1]):min(h_im, ra[3]), max(0, ra[0]):min(w_im, ra[2])]
+            pb = gray[max(0, rb[1]):min(h_im, rb[3]), max(0, rb[0]):min(w_im, rb[2])]
+            if pa.size > 0 and pb.size > 0:
+                bg_a = float(np.percentile(pa, 85))
+                bg_b = float(np.percentile(pb, 85))
+                if bg_a >= 210.0 and bg_b >= 210.0 and float(gap_vals.min()) < 175.0:
+                    return True
     return False
 
 
@@ -774,6 +836,59 @@ def _jigsaw_16spike_join(
     if n == 1:
         return [_attach_solo_obb(boxes[0], info[0])]
 
+    # Superset bridge-box suppression: a low-confidence / bloated giant box (often from
+    # a coarse/overview pass) that spans 2+ mutually disjoint, higher-confidence child boxes
+    # would otherwise bridge them into one giant union-box via Union-Find. Drop the bridge
+    # so the clean child bubbles survive independently.
+    drop_bridge: set[int] = set()
+    for i in range(n):
+        bi = boxes[i]
+        area_i = max(1, (bi.x2 - bi.x1) * (bi.y2 - bi.y1))
+        children: list[int] = []
+        for j in range(n):
+            if i == j:
+                continue
+            bj = boxes[j]
+            area_j = max(1, (bj.x2 - bj.x1) * (bj.y2 - bj.y1))
+            if area_j >= 0.75 * area_i:
+                continue
+            ix = max(0, min(bi.x2, bj.x2) - max(bi.x1, bj.x1))
+            iy = max(0, min(bi.y2, bj.y2) - max(bi.y1, bj.y1))
+            if ix * iy >= 0.65 * area_j and bj.confidence >= bi.confidence - 0.05:
+                children.append(j)
+        if len(children) >= 2:
+            # Check if at least two covered children are mutually disjoint (separate bubbles/buttons).
+            has_disjoint_pair = False
+            for a_idx in range(len(children)):
+                ba = boxes[children[a_idx]]
+                for b_idx in range(a_idx + 1, len(children)):
+                    bb = boxes[children[b_idx]]
+                    ix = max(0, min(ba.x2, bb.x2) - max(ba.x1, bb.x1))
+                    iy = max(0, min(ba.y2, bb.y2) - max(ba.y1, bb.y1))
+                    if ix * iy == 0:
+                        has_disjoint_pair = True
+                        break
+                if has_disjoint_pair:
+                    break
+            if has_disjoint_pair:
+                sum_child_area = sum(
+                    max(1, (boxes[c].x2 - boxes[c].x1) * (boxes[c].y2 - boxes[c].y1))
+                    for c in children
+                )
+                if area_i > 1.35 * sum_child_area or bi.confidence < max(boxes[c].confidence for c in children) - 0.10:
+                    drop_bridge.add(i)
+    if drop_bridge:
+        keep_indices = [i for i in range(n) if i not in drop_bridge]
+        boxes = [boxes[i] for i in keep_indices]
+        info = [info[i] for i in keep_indices]
+        if cores is not None:
+            cores = [cores[i] for i in keep_indices]
+        n = len(boxes)
+        if n == 0:
+            return []
+        if n == 1:
+            return [_attach_solo_obb(boxes[0], info[0])]
+
     parent = list(range(n))
     first_hits: dict[int, tuple[float, float]] = {}
 
@@ -835,6 +950,18 @@ def _jigsaw_16spike_join(
             # Anti-bridge area-ratio guard: stops giant boxes from swallowing distant small boxes.
             if larger > 7.0 * smaller and inter < 0.30 * smaller:
                 continue
+
+            # Disjoint diagonal & empty-space bloat guard: never union two non-overlapping boxes
+            # that sit diagonally across empty space/artwork or whose bounding union bloats >1.85x.
+            if inter < 0.15 * smaller:
+                hgap = max(rb[0] - ra[2], ra[0] - rb[2])
+                vgap = max(rb[1] - ra[3], ra[1] - rb[3])
+                if hgap > 4 and vgap > 4:
+                    continue
+                u_w = max(ra[2], rb[2]) - min(ra[0], rb[0])
+                u_h = max(ra[3], rb[3]) - min(ra[1], rb[1])
+                if u_w * u_h > 1.85 * (area_a + area_b):
+                    continue
 
             # Dark bubble-border / panel-gutter wall guard.
             if _separated_by_border_wall(image, ra, rb):
@@ -2053,7 +2180,7 @@ def _union_coherent(image: np.ndarray, boxes: list[tuple[int, int, int, int, flo
         for i in range(len(groups)):
             for j in range(i + 1, len(groups)):
                 if _overlaps(groups[i][0], groups[j][0]) and (
-                        _letters_coherent(groups[i][1], groups[j][1])
+                        _letters_coherent(groups[i][1], groups[j][1], image=image)
                         or _same_detection(groups[i][0], groups[j][0])
                         or (groups[i][1] is None and groups[j][1] is None
                             and _unlettered_duplicate(groups[i][0], groups[j][0]))):

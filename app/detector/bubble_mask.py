@@ -335,6 +335,24 @@ def _derive_from_crop(image, box, seed, letters, crop=None, margin_share=None,
         # Bridge thin (<=5px) horizontal text slits touching the outline without expanding outer curved walls.
         filled = cv2.morphologyEx(filled, cv2.MORPH_CLOSE, np.ones((7, 1), np.uint8))
         interior = filled > 0
+        filled_area = int(np.count_nonzero(interior))
+        if filled_area > _FLOOD_MAX_BOX_SHARE * box_area:
+            if _state is not None:
+                _state["crop_edge_leak"] = True
+            continue
+        # Reject hollow UI frames / borders that flood around embedded artwork/thumbnails:
+        # a single giant contiguous hole outside the text box is artwork, not letters in a second lobe.
+        holes_outside = interior & ~flooded_mask
+        bx0 = max(0, x1 - ox1 - 12)
+        by0 = max(0, y1 - oy1 - 12)
+        bx1_c = min(cw, x2 - ox1 + 12)
+        by1_c = min(ch, y2 - oy1 + 12)
+        holes_outside[by0:by1_c, bx0:bx1_c] = False
+        if int(np.count_nonzero(holes_outside)) > max(0.20 * filled_area, 0.30 * box_area):
+            num_h, _, h_stats, _ = cv2.connectedComponentsWithStats(holes_outside.astype(np.uint8), connectivity=8)
+            max_hole = int(h_stats[1:, cv2.CC_STAT_AREA].max()) if num_h > 1 else 0
+            if max_hole > max(0.18 * filled_area, 0.28 * box_area):
+                continue
         coverage = 1.0
         if letter_points is not None:
             lx, ly = letter_points
