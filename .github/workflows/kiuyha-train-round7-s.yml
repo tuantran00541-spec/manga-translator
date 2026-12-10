@@ -31,8 +31,9 @@ env:
 
 jobs:
   tune:
-    # UNGATED for the round-7 S dispatch (2026-12-10). RE-GATE after this run
-    # completes (restore `if: false`) -- do not leave ungated on the branch.
+    # RE-GATED 2026-12-11 after run 48552195255 completed/success.
+    # Do not re-run without a new dispatch decision.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 345
     strategy:
