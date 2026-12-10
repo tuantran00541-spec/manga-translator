@@ -485,7 +485,10 @@ def plan_balloon_regions(original, clean, boxes, *, core=None, preserve_regions=
         polygons = [[items[i][2][:2], items[i][2][2:]] for i in indices]
         order = reconstruct_reading_order(["x"] * len(indices), [], polygons, lang="")
         fragments = [items[indices[i]] for i in order["ordered_indices"]]
-        caps = [cap for _, bounds, _, _ in fragments if (cap := source_cap_px(original, bounds)) is not None]
+        caps = [
+            cap for _, bounds, _, _ in fragments
+            if (cap := (source_cap_px(original, bounds) or source_cap_px(original, bounds, min_pieces=1))) is not None
+        ]
         plans.append({
             "sources": {oid: list(bounds) for oid, bounds, _, _ in fragments},
             "source_order": [oid for oid, _, _, _ in fragments],

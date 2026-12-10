@@ -644,14 +644,20 @@ def drop_overlapping_letters(manifest: dict) -> list[tuple[int, str]]:
                 continue
             overlapped = [other for other in kept
                           if _shared(rect, _letter_rect(other)) >= OVERLAP_KEEP]
+            obj_words = _norm_words(obj.get("translation"))
             dup_of = next((other for other in overlapped
                            if _translations_duplicate(str(obj.get("translation") or ""),
-                                                      str(other.get("translation") or ""))), None)
+                                                      str(other.get("translation") or ""))
+                           or (
+                               bool(obj_words)
+                               and _rect_iou(rect, _letter_rect(other)) >= 0.55
+                               and not _separate_lobes(obj, other)
+                               and obj_words == _norm_words(other.get("translation"))
+                           )), None)
             if dup_of is None:
                 # Drop tiny non-balloon stray boxes sitting within 32px of a much larger verified bubble
                 # with exact matching text (or >= 3-word exact phrase containment).
                 obj_area = _area(rect)
-                obj_words = _norm_words(obj.get("translation"))
                 if obj_words:
                     for other in kept:
                         if not other.get("verified_balloon"):
@@ -671,6 +677,21 @@ def drop_overlapping_letters(manifest: dict) -> list[tuple[int, str]]:
                         ):
                             dup_of = other
                             break
+            if dup_of is None and len(obj_words) >= 5 and not str(obj.get("ocr_text") or "").strip():
+                # Guard against D2 ghost duplicates where a long (>=5-word) translation is copied onto
+                # a disjoint false-positive box with no OCR text inside the same slice.
+                for other in kept:
+                    if _norm_words(other.get("translation")) != obj_words:
+                        continue
+                    keeper_has_evidence = (
+                        bool(other.get("verified_balloon"))
+                        or bool(str(other.get("ocr_text") or "").strip())
+                        or str(other.get("container") or "").lower() in ("box", "bubble", "screen")
+                        or _area(_letter_rect(other)) >= 1.5 * _area(rect)
+                    )
+                    if keeper_has_evidence:
+                        dup_of = other
+                        break
             if dup_of is not None:
                 obj["overlap_dropped_translation"] = obj["translation"]
                 obj["overlap_keeper_id"] = str(dup_of["id"])
@@ -709,6 +730,16 @@ def _shared(a, b) -> float:
     ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
     iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
     return ix * iy / min(_area(a), _area(b))
+
+
+def _rect_iou(a, b) -> float:
+    ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    if inter <= 0:
+        return 0.0
+    union = _area(a) + _area(b) - inter
+    return inter / max(1, union)
 
 
 STACK_GAP = 0.2

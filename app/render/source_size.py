@@ -17,8 +17,28 @@ def _letter_pieces(ink: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     count, labels, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
     height, width = ink.shape[:2]
     x, y, w, h, area = (stats[:, i] for i in range(5))
-    keep = ((area >= 12) & (h >= 5) & (h <= 0.9 * height) & (w <= 3 * h)
-            & (x > 0) & (y > 0) & (x + w < width) & (y + h < height))
+    bbox_area = np.maximum(1, w * h)
+    fill_ratio = area / bbox_area
+    borders_touched = (
+        (x == 0).astype(np.int32)
+        + (y == 0).astype(np.int32)
+        + ((x + w) >= width).astype(np.int32)
+        + ((y + h) >= height).astype(np.int32)
+    )
+    # Reject border/frame outlines and monolithic full-crop merged blobs,
+    # while preserving legitimate giant display glyphs hugging tight letter_bounds.
+    is_frame_outline = (w >= 0.92 * width) & (h >= 0.92 * height) & (fill_ratio < 0.35)
+    is_wrapping_border = (borders_touched >= 3) & (area > 0.30 * ink.size)
+    is_monolithic_blob = (w > 0.75 * width) & (h > 0.90 * height) & (fill_ratio >= 0.85)
+    keep = (
+        (area >= 12)
+        & (h >= 5)
+        & (h <= 0.97 * height)
+        & (w <= 3 * h)
+        & ~is_frame_outline
+        & ~is_wrapping_border
+        & ~is_monolithic_blob
+    )
     keep[0] = False
     return labels, np.where(keep[:, None], stats, -1)
 
@@ -91,6 +111,9 @@ def source_cap_from_mask(ink: np.ndarray, min_pieces: int = 3) -> int | None:
         rest_med = rest[int(np.searchsorted(rest_ink, rest_ink[-1] / 2))][0]
         if pieces[-1][0] <= 3 * max(1, rest_med):
             break
+        # Never strip genuine large lettering if the remainder collapses to tiny dots/specks (<16px).
+        if pieces[-1][0] >= 20 and rest_med < 16 and sum(1 for h_val, _a in rest if h_val >= 16) < 3:
+            break
         pieces = rest
     if len(pieces) > 1:
         groups: list[list[tuple[int, int]]] = [[pieces[0]]]
@@ -107,8 +130,21 @@ def source_cap_from_mask(ink: np.ndarray, min_pieces: int = 3) -> int | None:
         tallest = max(_median_height(group) for group in groups)
         groups = [group for group in groups if _median_height(group) * 8 >= tallest]
         if groups:
-            group = max(groups, key=lambda g: (len(g), sum(a for _h, a in g)))
-            pieces = group
+            # Prefer larger ink-area groups when a giant glyph clearly outweighs stray specks,
+            # while still letting cohesive multi-letter dialogue groups beat tiny outliers.
+            best_area_group = max(groups, key=lambda g: sum(a for _h, a in g))
+            best_len_group = max(groups, key=lambda g: (len(g), sum(a for _h, a in g)))
+            area_best = sum(a for _h, a in best_area_group)
+            area_len = sum(a for _h, a in best_len_group)
+            if (
+                best_area_group is not best_len_group
+                and (len(best_len_group) <= 2 or _median_height(best_len_group) < 16)
+                and _median_height(best_area_group) >= 2.0 * max(1, _median_height(best_len_group))
+                and area_best >= 2.5 * max(1, area_len)
+            ):
+                pieces = best_area_group
+            else:
+                pieces = best_len_group
     ink = np.cumsum([area for _h, area in pieces])
     return pieces[int(np.searchsorted(ink, ink[-1] / 2))][0]
 

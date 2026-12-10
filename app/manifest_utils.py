@@ -719,12 +719,35 @@ def get_page_lock(chapter_id: str, page_index: int):
         raise RuntimeError(f"Page lock timeout for chapter {chapter_id} page {page_index}")
 
 
+def _load_valid_manifest_json(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    if isinstance(data, dict) and isinstance(data.get("pages"), list):
+        return data
+    return None
+
+
 def load_manifest_raw(chapter_id: str) -> dict:
     validate_chapter_id(chapter_id)
-    manifest_path = PROCESSED_DIR / chapter_id / "manifest.json"
+    chapter_dir = PROCESSED_DIR / chapter_id
+    manifest_path = chapter_dir / "manifest.json"
+    backup_path = chapter_dir / "manifest.json.bak"
     if not manifest_path.exists():
+        if backup_path.is_file():
+            manifest = _load_valid_manifest_json(backup_path)
+            if manifest is not None:
+                logger.warning("Chapter {} manifest.json missing; recovered from manifest.json.bak", chapter_id)
+                normalize_manifest_schema(manifest)
+                return manifest
         raise HTTPException(404, f"Chapter {chapter_id} not found")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest = _load_valid_manifest_json(manifest_path)
+    if manifest is None:
+        manifest = _load_valid_manifest_json(backup_path) if backup_path.is_file() else None
+        if manifest is None:
+            raise HTTPException(500, f"Chapter {chapter_id} manifest is corrupted and has no valid backup")
+        logger.warning("Chapter {} manifest.json corrupted; falling back to manifest.json.bak", chapter_id)
     normalize_manifest_schema(manifest)
     if not manifest.get("chapter_coverage_recorded"):
         try:
@@ -740,12 +763,16 @@ def load_manifest_raw(chapter_id: str) -> dict:
 
 
 def save_manifest_raw(chapter_id: str, manifest: dict) -> None:
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("pages"), list):
+        raise ValueError("Manifest must be a dict containing a 'pages' list")
     normalize_manifest_schema(manifest)
     processed_dir = PROCESSED_DIR / chapter_id
     processed_dir.mkdir(parents=True, exist_ok=True)
 
     tmp_path = processed_dir / f"manifest.json.{uuid.uuid4().hex}.tmp"
     final_path = processed_dir / "manifest.json"
+    backup_path = processed_dir / "manifest.json.bak"
+    backup_tmp = processed_dir / f"manifest.json.bak.{uuid.uuid4().hex[:10]}.tmp"
     created_sidecars: set[Path] = set()
     pages = manifest.get("pages", [])
     try:
@@ -766,10 +793,19 @@ def save_manifest_raw(chapter_id: str, manifest: dict) -> None:
                 ensure_ascii=False,
                 indent=2,
             )
+        if final_path.is_file():
+            existing_valid = _load_valid_manifest_json(final_path)
+            if existing_valid is not None:
+                backup_tmp.write_bytes(final_path.read_bytes())
+                atomic_replace(backup_tmp, backup_path)
         atomic_replace(tmp_path, final_path)
     except Exception:
         try:
             tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        try:
+            backup_tmp.unlink(missing_ok=True)
         except OSError:
             pass
         for sidecar in created_sidecars:

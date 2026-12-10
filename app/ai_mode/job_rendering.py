@@ -14,6 +14,41 @@ from app.manifest_utils import (
     load_manifest_raw,
     save_manifest_raw,
 )
+from app.region_policy import geometry_in_preserve_regions, overlap_share
+
+
+def _has_pending_overset_restore(page: dict) -> bool:
+    issues = page.get("render_layout_issue_types")
+    if not isinstance(issues, dict) or not issues:
+        return False
+    for obj in page.get("text_objects") or []:
+        if not isinstance(obj, dict):
+            continue
+        oid = str(obj.get("id") or "")
+        if (
+            issues.get(oid) in ("balloon_overset", "placement_overset")
+            and obj.get("auto_generated")
+            and obj.get("translation")
+            and obj.get("translation") == obj.get("auto_translation")
+            and isinstance(obj.get("region"), dict)
+            and not geometry_in_preserve_regions(page, obj.get("region"))
+        ):
+            return True
+    return False
+
+
+def _page_needs_render(chapter_id: str, page_index: int, manifest: dict) -> bool:
+    from app.routers.image import _current_rendered_path
+
+    pages = manifest.get("pages") or []
+    if not 0 <= page_index < len(pages):
+        return False
+    pg = pages[page_index]
+    if pg.get("skipped"):
+        return False
+    if pg.get("render_skipped_objects") or _has_pending_overset_restore(pg):
+        return True
+    return _current_rendered_path(chapter_id, page_index, manifest) is None
 
 
 class AIModeRenderingMixin:
@@ -32,7 +67,6 @@ class AIModeRenderingMixin:
 
     async def render(self) -> None:
         from app.render.global_seam import group_indices as _seam_group_indices
-        from app.routers.image import _current_rendered_path
 
         chapter_id = self.job.chapter_id
         if not self.chapter_first:
@@ -66,33 +100,16 @@ class AIModeRenderingMixin:
             async with gate:
                 self._check_cancel()
                 manifest = self._manifest()
-                need_rep = any(
-                    not (
-                        manifest["pages"][m].get("skipped")
-                        or (
-                            not manifest["pages"][m].get("render_skipped_objects")
-                            and _current_rendered_path(chapter_id, m, manifest) is not None
-                        )
-                    )
-                    for m in members
-                )
-                if need_rep:
+                if any(_page_needs_render(chapter_id, m, manifest) for m in members):
                     await self._render_one(rep_index)
-                # Catch any individual member that still needs rendering (e.g. skipped-object restore)
+                # Catch any individual member that still needs rendering (e.g. skipped-object or overset restore)
                 if len(members) > 1:
                     manifest_after = self._manifest()
                     for m in members:
                         if m == rep_index:
                             continue
                         self._check_cancel()
-                        pg = manifest_after["pages"][m]
-                        if not (
-                            pg.get("skipped")
-                            or (
-                                not pg.get("render_skipped_objects")
-                                and _current_rendered_path(chapter_id, m, manifest_after) is not None
-                            )
-                        ):
+                        if _page_needs_render(chapter_id, m, manifest_after):
                             await self._render_one(m)
             done += len(members)
             self._progress(min(done, total), total)
@@ -101,6 +118,139 @@ class AIModeRenderingMixin:
         await self._run_postprocess_repair()
         self._progress(total, total)
 
+    def _recover_uncleaned_translated_regions(self, page_index: int) -> None:
+        """Before rendering, rescue deferred/uncleaned translated regions via Hybrid Clean API (if enabled) or LaMa."""
+        import cv2
+        import numpy as np
+        from app.config import PROCESSED_DIR, RAW_DIR
+        from app.dependencies import pipeline
+        from app.image_io import read_image
+        from app.inpaint.api_inpaint import load_inpaint_settings
+        from app.inpaint.cleanup_verification import retained_source_ink_stats, verify_cleanup
+        from app.security import validate_managed_path
+        from app.text_objects import source_box_ids
+
+        chapter_id = self.job.chapter_id
+        manifest = self._manifest()
+        pages = manifest.get("pages") or []
+        if not 0 <= page_index < len(pages):
+            return
+        page = pages[page_index]
+        if page.get("skipped") or page.get("process_required"):
+            return
+        orig_str, clean_str = page.get("original"), page.get("clean")
+        if not isinstance(orig_str, str) or not isinstance(clean_str, str) or not orig_str or not clean_str:
+            return
+        try:
+            orig_path = validate_managed_path(orig_str, RAW_DIR / chapter_id)
+            clean_path = validate_managed_path(clean_str, PROCESSED_DIR / chapter_id)
+            if not orig_path.is_file() or not clean_path.is_file():
+                return
+            raw_im = read_image(orig_path)
+            clean_im = read_image(clean_path)
+        except Exception:
+            return
+        if raw_im is None or clean_im is None or raw_im.shape != clean_im.shape:
+            return
+
+        h, w = raw_im.shape[:2]
+        boxes_by_id = {
+            str(b.get("id")): b for b in (page.get("boxes") or [])
+            if isinstance(b, dict) and b.get("id")
+        }
+        preserves = page.get("preserve_regions") or []
+        residue_list = [r for r in (page.get("residue_regions") or []) if isinstance(r, dict)]
+        rescue_mask = np.zeros((h, w), dtype=np.uint8)
+        dilate_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+
+        for obj in page.get("text_objects") or []:
+            if not isinstance(obj, dict) or not str(obj.get("translation") or "").strip():
+                continue
+            if obj.get("joined_into") or obj.get("overlap_dropped") or obj.get("source_missing") or obj.get("seam_owner"):
+                continue
+            reg = obj.get("letter_bounds") if isinstance(obj.get("letter_bounds"), dict) else obj.get("region")
+            if not isinstance(reg, dict):
+                continue
+            try:
+                rect = (int(reg["x1"]), int(reg["y1"]), int(reg["x2"]), int(reg["y2"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if geometry_in_preserve_regions(page, reg):
+                continue
+            src_ids = source_box_ids(obj)
+            has_deferred = any(
+                isinstance(boxes_by_id.get(sid), dict)
+                and (boxes_by_id[sid].get("deferred_reason") or boxes_by_id[sid].get("safe_to_inpaint") is False)
+                for sid in src_ids
+            )
+            overlaps_residue = any(overlap_share(reg, r) >= 0.25 for r in residue_list)
+            ink_stats = retained_source_ink_stats(raw_im, clean_im, rect, preserve_regions=preserves)
+            if ink_stats is None:
+                continue
+            (rx1, ry1, rx2, ry2), fg_mask, ink_cnt, ret_cnt, mean_diff = ink_stats
+            uncleaned_failed = ink_cnt >= 24 and (ret_cnt / ink_cnt >= 0.50) and mean_diff < 12.0
+            if not (has_deferred or overlaps_residue or uncleaned_failed):
+                continue
+            sub = rescue_mask[ry1:ry2, rx1:rx2]
+            grown = cv2.dilate((fg_mask.astype(np.uint8) * 255), dilate_k)
+            rescue_mask[ry1:ry2, rx1:rx2] = np.maximum(sub, grown)
+
+        if int(np.count_nonzero(rescue_mask > 0)) < 24:
+            return
+
+        cfg = load_inpaint_settings()
+        use_hybrid = bool(cfg.get("enabled") and cfg.get("hybrid_auto"))
+        max_calls = int(cfg.get("max_api_calls_per_chapter") or 0)
+        try_hybrid = False
+        if use_hybrid:
+            import threading
+            lock = getattr(self, "_rescue_lock", None)
+            if lock is None:
+                lock = threading.Lock()
+                self._rescue_lock = lock
+            with lock:
+                used = int(getattr(self, "_hybrid_rescue_calls", 0))
+                if max_calls <= 0 or used < max_calls:
+                    self._hybrid_rescue_calls = used + 1
+                    try_hybrid = True
+
+        rescued = False
+        if try_hybrid:
+            try:
+                updated = pipeline.repaint_mask_ai(
+                    chapter_id,
+                    page_index,
+                    rescue_mask,
+                    provider_id=cfg.get("provider_id") or None,
+                    model=cfg.get("model") or None,
+                    quality=cfg.get("quality") or None,
+                )
+                after_clean = read_image(clean_path)
+                if after_clean is not None and not np.array_equal(clean_im, after_clean):
+                    self.report["clean_rescue_ai"] = int(self.report.get("clean_rescue_ai") or 0) + 1
+                    rescued = True
+            except Exception as exc:
+                from app.logging_config import logger
+                logger.warning("Pre-render Hybrid Clean rescue failed on p{}, falling back to LaMa: {}", page_index + 1, exc)
+
+        if not rescued:
+            try:
+                pipeline.repaint_mask(chapter_id, page_index, rescue_mask, force_lama=True)
+                self.report["clean_rescue_lama"] = int(self.report.get("clean_rescue_lama") or 0) + 1
+            except Exception:
+                return
+
+        try:
+            with get_manifest_lock(chapter_id):
+                cur = load_manifest_raw(chapter_id)
+                cur_page = (cur.get("pages") or [])[page_index]
+                cur_clean = read_image(clean_path)
+                if cur_clean is not None and cur_clean.shape == raw_im.shape:
+                    verify_cleanup(cur_page, raw_im, cur_clean, cur_page.get("preserve_regions") or [])
+                    save_manifest_raw(chapter_id, cur)
+        except Exception:
+            pass
+
     async def _run_postprocess_repair(self) -> None:
         """Shared AI Mode post-processing tool loop (Legacy, Contact Sheet, Waterfall)."""
         from app.ai_mode.postprocess_tools import (
@@ -108,17 +258,43 @@ class AIModeRenderingMixin:
             run_postprocess_repair_for_pages,
         )
 
-        if self.job.cancel_requested or not getattr(self, "api_key", None):
+        def _skip_report(reason: str, flagged_count: int = 0) -> dict:
+            return {
+                "status": "skipped",
+                "stop_reason": reason,
+                "flagged_pages": flagged_count,
+                "visited_pages": [],
+                "repaired_pages": [],
+                "noop_pages": [],
+                "turn_capped_pages": [],
+                "skipped_pages_updated": [],
+                "tool_calls": 0,
+                "tool_breakdown": {},
+                "hybrid_clean_blocked": 0,
+                "clean_changed_pixels": 0,
+                "render_changed_pixels": 0,
+                "resolved_flags": 0,
+                "errors": [],
+            }
+
+        if self.job.cancel_requested:
+            self.report["postprocess_tools"] = _skip_report("cancelled")
+            return
+        if not getattr(self, "api_key", None):
+            self.report["postprocess_tools"] = _skip_report("missing_api_key")
             return
         manifest = self._manifest()
         flagged = _flagged_repair_pages(manifest)
         if not flagged:
+            self.report["postprocess_tools"] = _skip_report("no_flagged_pages", 0)
             return
         remaining = self._remaining_budget()
         if remaining is not None and remaining < 0.005:
+            self.report["postprocess_tools"] = _skip_report("budget_exhausted", len(flagged))
             return
         ledger = getattr(self.job, "request_ledger", None)
         if ledger is not None and not ledger.can_send("recovery"):
+            self.report["postprocess_tools"] = _skip_report("ledger_denied", len(flagged))
             return
         stats = await asyncio.to_thread(
             run_postprocess_repair_for_pages,
@@ -168,6 +344,7 @@ class AIModeRenderingMixin:
 
         chapter_id = self.job.chapter_id
         await asyncio.to_thread(self._ensure_objects, page_index)
+        await asyncio.to_thread(self._recover_uncleaned_translated_regions, page_index)
         append_fn = _j("_append")
         detail_fn = _j("_detail")
         restore_attempts = _j("RENDER_RESTORE_ATTEMPTS", 3)

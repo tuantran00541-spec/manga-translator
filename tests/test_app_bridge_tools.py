@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 from contextlib import nullcontext
 from pathlib import Path
@@ -342,10 +343,14 @@ def test_run_postprocess_repair_uses_33k_max_tokens_and_handles_hybrid_fallback(
     class _FakePipeline:
         def repaint_mask(self, c, pi, mask, *, force_lama=False):
             lama_calls.append((pi, force_lama))
+            clean_p = Path(manifest["pages"][pi]["clean"])
+            im = cv2.imread(str(clean_p))
+            im[mask > 0] = (255, 255, 255)
+            cv2.imwrite(str(clean_p), im)
             return manifest
 
     monkeypatch.setattr(deps, "pipeline", _FakePipeline())
-    monkeypatch.setattr(ppt, "_rerender_single_page", lambda c, pi: {"rendered_path": "ok"})
+    monkeypatch.setattr(ppt, "_rerender_single_page", lambda c, pi: {"ok": True, "rendered_path": "ok"})
 
     sent_max_tokens = []
     turn_idx = {"n": 0}
@@ -355,6 +360,9 @@ def test_run_postprocess_repair_uses_33k_max_tokens_and_handles_hybrid_fallback(
         assert kwargs.get("allow_tool_strip") is False
         turn_idx["n"] += 1
         if turn_idx["n"] == 1:
+            # Verify Turn 1 always carries an initial compare image
+            user_parts = payload["messages"][1]["content"]
+            assert any(isinstance(p, dict) and p.get("type") == "image_url" for p in user_parts)
             body = {"choices": [{"message": {
                 "role": "assistant", "content": "",
                 "tool_calls": [{
@@ -377,6 +385,11 @@ def test_run_postprocess_repair_uses_33k_max_tokens_and_handles_hybrid_fallback(
                 }],
             }}]}
         else:
+            # Auto-verification compare crop was attached automatically after clean_region changed pixels
+            last_msg = payload["messages"][-1]
+            assert last_msg["role"] == "user"
+            assert any(isinstance(p, dict) and p.get("type") == "image_url" for p in last_msg["content"])
+            assert any(isinstance(p, dict) and "Sau khi chạy clean_region" in str(p.get("text") or "") for p in last_msg["content"])
             body = {"choices": [{"message": {"role": "assistant", "content": "Done."}}]}
         return SimpleNamespace(status_code=200, json=lambda b=body: b), payload, {}
 
@@ -390,8 +403,183 @@ def test_run_postprocess_repair_uses_33k_max_tokens_and_handles_hybrid_fallback(
     stats = ppt.run_postprocess_repair_for_pages(
         cid, provider, "deepseek/deepseek-v4.1-flash-1017", "k", flagged,
     )
+    assert ppt.DEFAULT_POSTPROCESS_MAX_TURNS == 5
     assert sent_max_tokens == [33000, 33000, 33000]
     assert stats["hybrid_clean_blocked"] == 1
     assert stats["tool_calls"] == 2
+    assert stats["tool_breakdown"] == {"clean_region": 2}
     assert stats["repaired_pages"] == [1]
+    assert stats["clean_changed_pixels"] > 0
+    assert stats["resolved_flags"] == 1
+    assert manifest["pages"][0]["residue_regions"] == []
     assert lama_calls == [(0, True)]
+
+
+def test_postprocess_noop_detection_unique_crops_and_no_ghost_repairs(tmp_path, monkeypatch):
+    cid, manifest, _, _ = _make_chapter_fixture(tmp_path, monkeypatch)
+    # Add a second box already removed and a second page to test skip_pages isolation
+    manifest["pages"][0]["boxes"].append({"id": "b_rem", "x1": 10, "y1": 10, "x2": 50, "y2": 50, "removed": True})
+    manifest["pages"].append({
+        "original": manifest["pages"][0]["original"],
+        "clean": manifest["pages"][0]["clean"],
+        "rendered": manifest["pages"][0]["rendered"],
+        "width": 240, "height": 300, "skipped": False,
+        "boxes": [], "text_objects": [],
+    })
+
+    import app.dependencies as deps
+    reinpaint_sync_calls = []
+
+    class _FakePipeline:
+        def reset_manual_mask(self, c, pi):
+            return manifest
+
+        def add_manual_boxes(self, c, pi, rects):
+            return manifest  # simulates clipped/no box added
+
+        def remove_box(self, c, pi, bi):
+            raise AssertionError("already_removed box must short-circuit without LaMa call")
+
+        def reinpaint_page_clean(self, c, pi):
+            reinpaint_sync_calls.append(pi)
+            return manifest
+
+        def mark_skipped(self, c, indices, *, skipped=True):
+            for idx in indices:
+                manifest["pages"][idx]["skipped"] = skipped
+
+    monkeypatch.setattr(deps, "pipeline", _FakePipeline())
+
+    # 1. Repeated inspect_region crops do not overwrite prior crop file
+    c1 = ppt.execute_postprocess_tool(cid, "inspect_region", {"page_index": 0, "region": {"x1": 20, "y1": 30, "x2": 80, "y2": 80}})
+    c2 = ppt.execute_postprocess_tool(cid, "inspect_region", {"page_index": 0, "region": {"x1": 20, "y1": 30, "x2": 80, "y2": 80}})
+    assert c1["crop_path"] != c2["crop_path"]
+    assert (tmp_path / c1["crop_path"]).is_file() and (tmp_path / c2["crop_path"]).is_file()
+
+    # 2. All no-op paths report changed=False accurately
+    assert ppt.execute_postprocess_tool(cid, "clean_region", {"page_index": 0, "mode": "reset"})["changed"] is False
+    assert ppt.execute_postprocess_tool(cid, "edit_box", {"page_index": 0, "action": "add", "region": {"x1": 10, "y1": 10, "x2": 50, "y2": 50}})["changed"] is False
+    assert ppt.execute_postprocess_tool(cid, "edit_box", {"page_index": 0, "action": "remove", "box_index": 1})["changed"] is False
+    assert ppt.execute_postprocess_tool(cid, "preserve_region", {"page_index": 0, "action": "remove", "region": {"x1": 150, "y1": 10, "x2": 200, "y2": 40}})["changed"] is False
+    sk_oob = ppt.execute_postprocess_tool(cid, "skip_pages", {"page_indices": [99], "skipped": True})
+    assert sk_oob["changed"] is False and sk_oob["out_of_range_indices"] == [99]
+
+    # 3. Real preserve_region(remove) triggers reinpaint_page_clean
+    rem_ok = ppt.execute_postprocess_tool(cid, "preserve_region", {
+        "page_index": 0, "action": "remove", "region": {"x1": 10, "y1": 200, "x2": 60, "y2": 260},
+    })
+    assert rem_ok["changed"] is True and reinpaint_sync_calls == [0]
+
+    # 4. In loop: 0-pixel clean + skip_pages on page 1 must NOT add page 1 to repaired_pages (goes to noop_pages / skipped_pages_updated)
+    import app.api_proxy as ap
+    from app.ai_providers import resolve_provider
+
+    class _NoopRepaintPipeline(_FakePipeline):
+        def repaint_mask(self, c, pi, mask, *, force_lama=False):
+            return manifest  # deliberately 0 pixel change
+
+    monkeypatch.setattr(deps, "pipeline", _NoopRepaintPipeline())
+    monkeypatch.setattr(ppt, "_rerender_single_page", lambda c, pi: {"ok": True, "rendered_path": "ok"})
+    turn = {"n": 0}
+
+    def _proxy(*, url, headers, payload, **kwargs):
+        turn["n"] += 1
+        if turn["n"] == 1:
+            body = {"choices": [{"message": {
+                "role": "assistant", "content": "",
+                "tool_calls": [
+                    {"id": "a", "type": "function", "function": {"name": "clean_region", "arguments": json.dumps({"page_index": 0, "mode": "lama", "regions": [{"x1": 25, "y1": 35, "x2": 80, "y2": 60}]})}},
+                    {"id": "b", "type": "function", "function": {"name": "skip_pages", "arguments": json.dumps({"page_indices": [1], "skipped": True})}},
+                ],
+            }}]}
+        else:
+            body = {"choices": [{"message": {"role": "assistant", "content": "Done."}}]}
+        return SimpleNamespace(status_code=200, json=lambda b=body: b), payload, {}
+
+    monkeypatch.setattr(ap, "proxy_post", _proxy)
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    flagged = ppt._flagged_repair_pages(manifest)
+    stats = ppt.run_postprocess_repair_for_pages(cid, provider, "m", "k", flagged)
+    assert stats["repaired_pages"] == []
+    assert stats["noop_pages"] == [1]
+    assert stats["skipped_pages_updated"] == [2]
+
+
+def test_flagged_pages_severity_sorting_and_style_preserve_and_remove_box_sync(tmp_path, monkeypatch):
+    cid, manifest, _, _ = _make_chapter_fixture(tmp_path, monkeypatch)
+    # Build 3 pages: p0 art-only detection_issue (lowest severity), p1 render_failure_restores, p2 skipped object (highest)
+    p0 = dict(manifest["pages"][0])
+    p0["boxes"] = []
+    p0["text_objects"] = []
+    p0["residue_regions"] = []
+    p0["detection_issues"] = [{"reason": "textless_warning"}]
+    p1 = copy.deepcopy(manifest["pages"][0])
+    p1["residue_regions"] = []
+    p1["auto_restore_reviews"] = [{"region": {"x1": 20, "y1": 30, "x2": 120, "y2": 90}, "reason": "render_failure"}]
+    p2 = copy.deepcopy(manifest["pages"][0])
+    p2["render_skipped_objects"] = ["t0"]
+    manifest["pages"] = [p0, p1, p2]
+
+    flagged = ppt._flagged_repair_pages(manifest)
+    assert [f["page_index"] for f in flagged] == [2, 1, 0]
+    assert all(f["focus_region"] is not None for f in flagged)
+
+    # Real ChapterPipeline (PipelineEditingMixin): style merge preserves prior keys + remove_box updates source_missing
+    from app.pipeline import ChapterPipeline
+    import app.pipeline_editing as pe
+
+    m_file = copy.deepcopy(manifest["pages"][1])
+    m_file["text_objects"] = [{
+        "id": "obj1",
+        "auto_generated": True,
+        "source_boxes": ["b0"],
+        "region": {"x1": 20, "y1": 30, "x2": 120, "y2": 90},
+        "style": {"color": "#FF0000", "fontSize": 32, "horizontalAlign": "center"},
+    }]
+    test_manifest = {"chapter_id": cid, "pages": [m_file]}
+    monkeypatch.setattr(pe, "load_manifest_raw", lambda c: test_manifest)
+    monkeypatch.setattr(pe, "save_manifest_raw", lambda c, m: None)
+    monkeypatch.setattr(pe, "invalidate_page_render", lambda m, i: None)
+    monkeypatch.setattr(pe, "PROCESSED_DIR", Path(tmp_path / "processed"))
+
+    pipe = ChapterPipeline()
+    pipe.update_text_object(cid, 0, "obj1", {"style": ppt._normalize_style_dict({"horizontal_align": "left"})})
+    updated_style = test_manifest["pages"][0]["text_objects"][0]["style"]
+    assert updated_style["color"] == "#FF0000"
+    assert updated_style["fontSize"] == 32
+    assert updated_style["horizontalAlign"] == "left"
+
+    # Real remove_box reconciles source_missing via ensure_page_text_objects
+    monkeypatch.setattr(pe, "get_page_lock", lambda c, i: nullcontext())
+    monkeypatch.setattr(pe, "get_manifest_lock", lambda c: nullcontext())
+    monkeypatch.setattr(pe, "read_image", lambda p: np.zeros((300, 240, 3), dtype=np.uint8))
+    monkeypatch.setattr(pipe, "_page_artifact_transaction", lambda *a, **kw: nullcontext(SimpleNamespace(mark_manifest_commit=lambda p: None, commit=lambda: None)))
+    monkeypatch.setattr(pipe, "_do_reinpaint", lambda *a, **kw: str(manifest["pages"][0]["clean"]))
+    monkeypatch.setattr(pipe, "_sync_output_dir", lambda *a, **kw: None)
+    pipe.remove_box(cid, 0, 0)
+    assert test_manifest["pages"][0]["boxes"][0]["removed"] is True
+    assert test_manifest["pages"][0]["text_objects"][0].get("source_missing") is True
+
+
+def test_job_rendering_skip_sets_structured_postprocess_status(monkeypatch):
+    import asyncio
+    from app.ai_mode.job_rendering import AIModeRenderingMixin
+
+    class _Dummy(AIModeRenderingMixin):
+        def __init__(self):
+            self.job = SimpleNamespace(chapter_id="deadbeef", cancel_requested=False, request_ledger=None)
+            self.settings = SimpleNamespace(model="m")
+            self.provider = None
+            self.api_key = "k"
+            self.report = {}
+
+        def _manifest(self):
+            return {"pages": []}
+
+        def _remaining_budget(self):
+            return 1.0
+
+    d = _Dummy()
+    asyncio.run(d._run_postprocess_repair())
+    assert d.report["postprocess_tools"]["status"] == "skipped"
+    assert d.report["postprocess_tools"]["stop_reason"] == "no_flagged_pages"

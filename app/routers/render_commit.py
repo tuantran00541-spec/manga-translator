@@ -42,6 +42,7 @@ _LAYOUT_REASONS = {
     "screen_sliver_skipped": "Phần chữ ở đường nối lát chưa được kết xuất.",
     "below_readable_floor": "Không thể kết xuất chữ ở kích thước đọc được.",
     "below_source_floor": "Không thể kết xuất chữ ở kích thước phù hợp với nguồn.",
+    "uncleaned_source_box": "Vùng chữ gốc chưa được tẩy sạch nên tạm bỏ qua kết xuất đè, cần tẩy lại hoặc giữ ảnh gốc.",
 }
 
 

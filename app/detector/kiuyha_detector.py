@@ -698,6 +698,44 @@ def _first_spike_contact(pa: np.ndarray, pb: np.ndarray) -> tuple[float, float] 
     return float(ux1 + xs.mean()), float(uy1 + ys.mean())
 
 
+def _has_curved_boundary_contour(
+    image: np.ndarray | None,
+    y1: int,
+    y2: int,
+    x1: int,
+    x2: int,
+    *,
+    vertical: bool,
+) -> bool:
+    """Detect a continuous dark bubble border curve sitting slightly inside either adjacent rect."""
+    if image is None or x2 <= x1 or y2 <= y1:
+        return False
+    h, w = image.shape[:2]
+    ry1, ry2 = max(0, int(y1)), min(h, int(y2))
+    rx1, rx2 = max(0, int(x1)), min(w, int(x2))
+    if ry2 - ry1 < 4 or rx2 - rx1 < 4:
+        return False
+    span = (ry2 - ry1) if vertical else (rx2 - rx1)
+    if span < 32:
+        return False
+    patch = image[ry1:ry2, rx1:rx2]
+    gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY) if patch.ndim == 3 else patch
+    dark = (gray < 95).astype(np.uint8)
+    count, _labels, stats, _ = cv2.connectedComponentsWithStats(dark, connectivity=8)
+    if count <= 1:
+        return False
+    min_axis = max(32, int(round(0.58 * span)))
+    for i in range(1, count):
+        cw, ch, area = int(stats[i, cv2.CC_STAT_WIDTH]), int(stats[i, cv2.CC_STAT_HEIGHT]), int(stats[i, cv2.CC_STAT_AREA])
+        if area < 24:
+            continue
+        if vertical and ch >= min_axis and ch >= cw:
+            return True
+        if not vertical and cw >= min_axis and cw >= ch:
+            return True
+    return False
+
+
 def _separated_by_border_wall(
     image: np.ndarray,
     ra: tuple[int, int, int, int],
@@ -711,10 +749,22 @@ def _separated_by_border_wall(
         gx1, gx2 = min(ra[2], rb[2]), max(ra[0], rb[0])
         if _has_border_wall(image, oy1, oy2, gx1, gx2, vertical=True):
             return True
+        mid_xa = int(round((ra[0] + ra[2]) * 0.5))
+        mid_xb = int(round((rb[0] + rb[2]) * 0.5))
+        band_x1 = max(min(mid_xa, mid_xb), gx1 - 16)
+        band_x2 = min(max(mid_xa, mid_xb), gx2 + 16)
+        if _has_curved_boundary_contour(image, oy1, oy2, band_x1, band_x2, vertical=True):
+            return True
     if vgap >= 3 and hgap < 0:
         ox1, ox2 = max(ra[0], rb[0]), min(ra[2], rb[2])
         gy1, gy2 = min(ra[3], rb[3]), max(ra[1], rb[1])
         if _has_border_wall(image, gy1, gy2, ox1, ox2, vertical=False):
+            return True
+        mid_ya = int(round((ra[1] + ra[3]) * 0.5))
+        mid_yb = int(round((rb[1] + rb[3]) * 0.5))
+        band_y1 = max(min(mid_ya, mid_yb), gy1 - 16)
+        band_y2 = min(max(mid_ya, mid_yb), gy2 + 16)
+        if _has_curved_boundary_contour(image, band_y1, band_y2, ox1, ox2, vertical=False):
             return True
     # Diagonal / wide-gap ray check between box centers: blocks merging two distinct
     # bubbles separated by a dark outline, panel gutter, or non-bubble background (e.g. stairs/artwork).

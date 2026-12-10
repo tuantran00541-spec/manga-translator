@@ -8,6 +8,57 @@ from app.mask_store import decode_mask_value
 from app.region_policy import geometry_in_preserve_regions
 
 
+def retained_source_ink_stats(
+    raw: np.ndarray,
+    clean: np.ndarray,
+    rect: tuple[int, int, int, int],
+    *,
+    preserve_regions=(),
+    min_std: float = 12.0,
+) -> tuple[tuple[int, int, int, int], np.ndarray, int, int, float] | None:
+    """Inspect whether raw foreground letter ink inside `rect` remains uncleaned in `clean`.
+
+    Returns `(clamped_rect, ink_mask, ink_count, retained_count, mean_abs_diff)` or `None`
+    when dimensions mismatch or `raw` lacks foreground contrast.
+    """
+    if raw is None or clean is None or raw.shape != clean.shape or raw.ndim < 3:
+        return None
+    h, w = raw.shape[:2]
+    x1 = max(0, min(w, int(rect[0])))
+    y1 = max(0, min(h, int(rect[1])))
+    x2 = max(0, min(w, int(rect[2])))
+    y2 = max(0, min(h, int(rect[3])))
+    if x2 - x1 < 8 or y2 - y1 < 8:
+        return None
+    before = raw[y1:y2, x1:x2]
+    after = clean[y1:y2, x1:x2]
+    raw_gray = cv2.cvtColor(before, cv2.COLOR_BGR2GRAY)
+    if float(raw_gray.std()) < min_std:
+        return None
+
+    from app.render.source_size import _foreground_ink
+
+    fg = _foreground_ink(raw_gray) > 0
+    for region in preserve_regions or ():
+        if not isinstance(region, dict):
+            continue
+        try:
+            a, b = max(x1, int(region["x1"])), max(y1, int(region["y1"]))
+            c, d = min(x2, int(region["x2"])), min(y2, int(region["y2"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if c > a and d > b:
+            fg[b - y1:d - y1, a - x1:c - x1] = False
+
+    ink_count = int(np.count_nonzero(fg))
+    if ink_count <= 0:
+        return None
+    delta = np.max(np.abs(before.astype(np.int16) - after.astype(np.int16)), axis=2)
+    retained_count = int(np.count_nonzero(fg & (delta <= 8)))
+    mean_diff = float(np.mean(np.abs(before.astype(np.float32) - after.astype(np.float32))))
+    return (x1, y1, x2, y2), fg, ink_count, retained_count, mean_diff
+
+
 def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regions=()) -> set[tuple[int, int, int, int]]:
     """Find retained source strokes without attempting destructive recovery.
 
@@ -32,22 +83,36 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
             seed = decode_mask_value(box.get("mask"))
         if seed is None or seed.shape != (y2-y1, x2-x1):
             continue
+        before, after = raw[y1:y2, x1:x2], clean[y1:y2, x1:x2]
         selected = seed > 0
+        raw_gray = cv2.cvtColor(before, cv2.COLOR_BGR2GRAY)
+        raw_std = float(raw_gray.std())
+        if raw_std < 8.0:
+            continue
+        # Letters masks can miss large strokes (8-37% coverage in D4 audits); expand slightly onto nearby foreground ink.
+        if raw_std >= 12.0:
+            from app.render.source_size import _foreground_ink
+
+            fg_ink = _foreground_ink(raw_gray) > 0
+            halo = cv2.dilate(selected.astype(np.uint8) * 255, np.ones((7, 7), np.uint8)) > 0
+            fg_near_seed = fg_ink & halo
+            fg_count = int(np.count_nonzero(fg_near_seed))
+            seed_count = int(np.count_nonzero(selected))
+            if fg_count >= 16 and seed_count < 0.45 * fg_count:
+                selected = selected | fg_near_seed
         for region in preserve_regions or []:
             a, b = max(x1, int(region["x1"])), max(y1, int(region["y1"]))
             c, d = min(x2, int(region["x2"])), min(y2, int(region["y2"]))
             if c > a and d > b:
                 selected[b-y1:d-y1, a-x1:c-x1] = False
-        if np.count_nonzero(selected) < 8:
-            continue
-        before, after = raw[y1:y2, x1:x2], clean[y1:y2, x1:x2]
-        # Uniform pixels need not change. Check contrast and retained source ink.
-        if float(cv2.cvtColor(before, cv2.COLOR_BGR2GRAY).std()) < 8.0:
+        sel_count = int(np.count_nonzero(selected))
+        if sel_count < 8:
             continue
         checked.add((x1, y1, x2, y2))
         delta = np.max(np.abs(before.astype(np.int16) - after.astype(np.int16)), axis=2)
         retained = selected & (delta <= 8)
-        if np.count_nonzero(retained) / np.count_nonzero(selected) >= .75:
+        retain_threshold = 0.55 if (raw_std >= 12.0 and sel_count >= 16) else 0.75
+        if np.count_nonzero(retained) / sel_count >= retain_threshold:
             issues.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2,
                            "box_id": box.get("id"), "reason": "retained_source_ink"})
     page["residue_regions"] = issues

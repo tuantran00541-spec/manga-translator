@@ -445,6 +445,8 @@ def _add_fit_budgets(original_path, candidates: list[dict]) -> None:
         cap_bounds = source_region if candidate.get("balloon_mask") else candidate.get("fit_region")
         cap = candidate.get("source_cap_px") or source_cap_px(
             raw, candidate["region"], min_pieces=1 if short else 3, bounds=cap_bounds,
+        ) or source_cap_px(
+            raw, candidate["region"], min_pieces=1, bounds=cap_bounds,
         )
         if cap:
             candidate["source_cap_px"] = cap

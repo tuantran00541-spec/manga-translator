@@ -1037,6 +1037,7 @@ def render_text_objects(
         container = str(obj.get("container") or "").lower()
         verified_balloon = bool(obj.get("verified_balloon") and _uses_auto_geometry(obj))
         effective_source_cap = obj.get("source_cap_px")
+        band_cap_applied = False
         role_key = str(obj.get("typography_role") or "").lower()
         requested_size = style_get(font_sizes_dict, oid, obj_style.get("fontSize", "auto"))
         # Crossing a core boundary must not use a chapter preference on only the owner.
@@ -1044,6 +1045,7 @@ def render_text_objects(
         if (not crosses_core and _is_auto_style(requested_size) and uses_dialogue_size(obj)
                 and isinstance(size_bands, dict) and "dialogue" in size_bands):
             effective_source_cap = preferred_dialogue_cap(size_bands["dialogue"])
+            band_cap_applied = True
         elif not crosses_core and effective_source_cap is None and isinstance(size_bands, dict) and role_key in size_bands:
             band = size_bands[role_key]
             if isinstance(band, (list, tuple)) and len(band) == 2:
@@ -1163,16 +1165,17 @@ def render_text_objects(
                     )
                 else:
                     style["letters_box"] = coords_raw
-                if effective_source_cap is None and _is_auto_style(requested_size) and not crosses_core and decoded_letters.shape == (coords_raw[3]-coords_raw[1], coords_raw[2]-coords_raw[0]):
+                if not band_cap_applied and _is_auto_style(requested_size) and not crosses_core and decoded_letters.shape == (coords_raw[3]-coords_raw[1], coords_raw[2]-coords_raw[0]):
                     from app.render.source_size import source_cap_from_mask
-                    cap = source_cap_from_mask(decoded_letters, min_pieces=1 if len("".join(translation.split())) <= 2 else 3)
-                    if cap is not None:
+                    min_p = 1 if len("".join(translation.split())) <= 2 else 3
+                    cap = source_cap_from_mask(decoded_letters, min_pieces=min_p) or source_cap_from_mask(decoded_letters, min_pieces=1)
+                    if cap is not None and (effective_source_cap is None or cap >= max(20, 1.65 * float(effective_source_cap))):
                         style["source_cap_px"] = cap
-        if (effective_source_cap is None and auto_text
+        if (not band_cap_applied and auto_text
                 and _uses_auto_geometry(obj) and _is_auto_style(requested_size)
                 and not crosses_core and source_image_loader is not None):
-            mask_cap = style.get("source_cap_px")
-            if mask_cap is None or mask_cap < 48:
+            current_cap = style.get("source_cap_px")
+            if current_cap is None or float(current_cap) < 48:
                 source = source_image_loader()
                 if source is not None:
                     sx1, sy1, sx2, sy2 = style.get("source_letter_box") or (x1, y1, x2, y2)
@@ -1182,11 +1185,17 @@ def render_text_objects(
                     sy2 = max(0, min(source.height, int(sy2)))
                     if sx2 > sx1 and sy2 > sy1:
                         bgr = np.asarray(source.crop((sx1, sy1, sx2, sy2)).convert("RGB"))[:, :, ::-1]
+                        ocr_compact = "".join(str(obj.get("ocr_text") or "").split())
+                        short_text = len("".join(translation.split())) <= 2 or (0 < len(ocr_compact) <= 3)
                         raw_cap = source_cap_px(
                             bgr, (0, 0, sx2 - sx1, sy2 - sy1),
-                            min_pieces=1 if len("".join(translation.split())) <= 2 else 3,
+                            min_pieces=1 if short_text else 3,
                         )
-                        if raw_cap is not None and (mask_cap is None or mask_cap < 0.5 * raw_cap):
+                        if raw_cap is None and not short_text:
+                            raw_cap = source_cap_px(bgr, (0, 0, sx2 - sx1, sy2 - sy1), min_pieces=1)
+                        if raw_cap is not None and (
+                            current_cap is None or raw_cap >= max(20, 1.65 * float(current_cap))
+                        ):
                             style["source_cap_px"] = raw_cap
         moved_by_user = user_position(original)
         if moved_by_user:
@@ -1290,6 +1299,37 @@ def render_text_objects(
             if probe_stats.get("lines", 0) and probe_stats["lines"] < len(render_text.splitlines()):
                 render_text = joined
         try:
+            if (
+                auto_text
+                and source_boxes is not None
+                and source_image_loader is not None
+            ):
+                src_ids = source_box_ids(obj)
+                has_deferred_box = any(
+                    isinstance(source_boxes.get(sid), dict)
+                    and (source_boxes[sid].get("deferred_reason") or source_boxes[sid].get("safe_to_inpaint") is False)
+                    for sid in src_ids
+                )
+                if has_deferred_box:
+                    raw_src = source_image_loader()
+                    if raw_src is not None and raw_src.size == clean.size:
+                        from app.inpaint.cleanup_verification import retained_source_ink_stats
+
+                        check_rect = style.get("source_letter_box") or coords
+                        raw_bgr = np.asarray(raw_src.convert("RGB"))[:, :, ::-1]
+                        clean_bgr = np.asarray(clean.convert("RGB"))[:, :, ::-1]
+                        ink_stats = retained_source_ink_stats(
+                            raw_bgr,
+                            clean_bgr,
+                            tuple(int(v) for v in check_rect),
+                            preserve_regions=protected_regions,
+                        )
+                        if ink_stats is not None:
+                            _, _, ink_cnt, ret_cnt, mean_diff = ink_stats
+                            if ink_cnt >= 24 and ret_cnt / ink_cnt >= 0.75 and mean_diff < 2.5:
+                                if verdicts is not None:
+                                    verdicts.append({"id": oid, "guard": "uncleaned_source_box", "review": True})
+                                continue
             rendered = []
             last_error = None
             floor_only = True

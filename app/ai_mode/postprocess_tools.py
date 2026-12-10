@@ -6,7 +6,7 @@ Provides 6 focused, strictly validated tools:
   2. clean_region     — repaint brush (standard | lama | ai [Hybrid Clean gated] | reset)
   3. preserve_region  — add/remove/clear preserve_regions or raw-restore brush
   4. edit_box         — add / resize / remove detection boxes with auto re-inpaint
-  5. edit_text_layout — create / update / delete text objects (optional auto re-render)
+  5. edit_text_layout — create / update / delete text objects (auto re-render supported)
   6. skip_pages       — mark / unmark credit/ad/cover pages as skipped
 """
 from __future__ import annotations
@@ -14,8 +14,8 @@ from __future__ import annotations
 import base64
 import copy
 import hashlib
+import itertools
 import json
-import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -29,18 +29,60 @@ from app.logging_config import logger
 from app.security import contains_secret_token, validate_chapter_id, validate_managed_path
 
 DEFAULT_POSTPROCESS_MAX_TOKENS = 33000
-DEFAULT_POSTPROCESS_MAX_TURNS = 3
+DEFAULT_POSTPROCESS_MAX_TURNS = 5
 DEFAULT_POSTPROCESS_MAX_PAGES = 12
+_MAX_IMAGES_PER_TURN = 4
+_MAX_KEEP_VERIFY_IMAGE_TURNS = 2
+
+_CROP_SEQ = itertools.count(1)
+
+_STYLE_ALIAS_MAP = {
+    "font_size": "fontSize",
+    "stroke_width": "strokeWidth",
+    "stroke_color": "strokeColor",
+    "bg_color": "bgColor",
+    "corner_radius": "cornerRadius",
+    "horizontal_align": "horizontalAlign",
+    "vertical_align": "verticalAlign",
+}
+
+# Single source of truth for tool descriptions shared between AI Mode loop and app_bridge.
+POSTPROCESS_TOOL_DOCS: dict[str, str] = {
+    "inspect_region": (
+        "Crop a crisp image around a target (region {x1,y1,x2,y2}, obj_id, or box_index) "
+        "from original, clean, rendered, or a 3-panel side-by-side 'compare' view."
+    ),
+    "clean_region": (
+        "Clean/inpaint leftover text residue, incomplete erasure, or missed ink in rectangular regions, "
+        "or revert manual clean edits. Modes: 'standard' (smart-fill/screentone/lama), 'lama' (force LaMa), "
+        "'ai' (Hybrid Clean API when enabled by user with remaining chapter quota), or 'reset' (revert manual clean)."
+    ),
+    "preserve_region": (
+        "Manage preserve_regions or restore raw pixels (e.g. over-cleaned SFX/artwork or mistakenly locked bubbles). "
+        "action='add': lock preserve_regions, restore raw pixels, and re-inpaint adjacent boxes; "
+        "action='remove': remove matching preserve_regions and re-inpaint freed clean boxes; "
+        "action='clear': clear all preserve_regions and re-inpaint; "
+        "action='restore_only': restore raw pixels without locking preserve_regions."
+    ),
+    "edit_box": (
+        "Add missed detection boxes (action='add' with region/regions), resize a box (action='resize' with box_index + region), "
+        "or remove a false-positive box (action='remove' with box_index); automatically re-inpaints and syncs text objects."
+    ),
+    "edit_text_layout": (
+        "Create, update (region, shape, translation, style, font_selection_mode), or delete a text object "
+        "to fix tiny/overset text, off-center placement, alignment, duplicates, or missing bubbles. Set rerender=true to re-render immediately."
+    ),
+    "skip_pages": (
+        "Mark or unmark credit/ad/cover/textless slices (page_indices + skipped boolean) so non-story pages are skipped cleanly."
+    ),
+}
 
 POSTPROCESS_TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
             "name": "inspect_region",
-            "description": (
-                "Crop a crisp 1:1 image around a target (obj_id, box_index, or {x1,y1,x2,y2}) "
-                "from original, clean, rendered, or a 3-panel side-by-side 'compare' view."
-            ),
+            "description": POSTPROCESS_TOOL_DOCS["inspect_region"],
             "parameters": {
                 "type": "object",
                 "required": ["page_index"],
@@ -65,12 +107,7 @@ POSTPROCESS_TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "clean_region",
-            "description": (
-                "Clean/inpaint leftover text residue in rectangular regions, or revert manual clean. "
-                "Modes: 'standard' (smart-fill/screentone/lama), 'lama' (force LaMa), "
-                "'ai' (external Clean API — ONLY allowed when user enabled Hybrid Clean), "
-                "or 'reset' (revert manual clean edits on the page)."
-            ),
+            "description": POSTPROCESS_TOOL_DOCS["clean_region"],
             "parameters": {
                 "type": "object",
                 "required": ["page_index", "mode"],
@@ -99,13 +136,7 @@ POSTPROCESS_TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "preserve_region",
-            "description": (
-                "Manage preserve_regions or restore raw pixels. "
-                "action='add': lock preserve_regions, restore raw SFX/artwork, and re-inpaint adjacent boxes; "
-                "action='remove': remove matching preserve_regions (e.g. a mistakenly preserved speech bubble); "
-                "action='clear': clear all preserve_regions on the page; "
-                "action='restore_only': restore raw pixels without locking preserve_regions."
-            ),
+            "description": POSTPROCESS_TOOL_DOCS["preserve_region"],
             "parameters": {
                 "type": "object",
                 "required": ["page_index", "action"],
@@ -131,11 +162,7 @@ POSTPROCESS_TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "edit_box",
-            "description": (
-                "Add missed detection boxes (action='add' with region/regions), "
-                "resize a box (action='resize' with box_index + region), "
-                "or remove a false-positive box (action='remove' with box_index); automatically re-inpaints."
-            ),
+            "description": POSTPROCESS_TOOL_DOCS["edit_box"],
             "parameters": {
                 "type": "object",
                 "required": ["page_index", "action"],
@@ -169,10 +196,7 @@ POSTPROCESS_TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "edit_text_layout",
-            "description": (
-                "Create, update (region, shape, translation, style, font_selection_mode), or delete a text object "
-                "to fix off-center text, font size, alignment, or missing bubbles. Set rerender=true to re-render immediately."
-            ),
+            "description": POSTPROCESS_TOOL_DOCS["edit_text_layout"],
             "parameters": {
                 "type": "object",
                 "required": ["page_index", "action"],
@@ -200,7 +224,7 @@ POSTPROCESS_TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "skip_pages",
-            "description": "Mark or unmark credit/ad/cover slices as skipped.",
+            "description": POSTPROCESS_TOOL_DOCS["skip_pages"],
             "parameters": {
                 "type": "object",
                 "required": ["page_indices", "skipped"],
@@ -296,6 +320,68 @@ def _regions_to_mask(shape: tuple[int, ...], regions: list[dict[str, int]]) -> n
     return mask
 
 
+def _normalize_style_dict(style: dict[str, Any]) -> dict[str, Any]:
+    return {_STYLE_ALIAS_MAP.get(k, k): v for k, v in style.items()}
+
+
+def _union_regions(regions: list[dict[str, Any]]) -> dict[str, int] | None:
+    xs1, ys1, xs2, ys2 = [], [], [], []
+    for r in regions:
+        if not isinstance(r, dict):
+            continue
+        try:
+            x1, y1, x2, y2 = int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if x2 > x1 and y2 > y1:
+            xs1.append(x1)
+            ys1.append(y1)
+            xs2.append(x2)
+            ys2.append(y2)
+    if not xs1:
+        return None
+    return {"x1": min(xs1), "y1": min(ys1), "x2": max(xs2), "y2": max(ys2)}
+
+
+def _load_page_image_safe(chapter_id: str, page_index: int, page: dict, role: str) -> np.ndarray | None:
+    from app.image_io import read_image
+
+    def _read_key(key: str, root_dir: Path) -> np.ndarray | None:
+        p = page.get(key)
+        if not isinstance(p, str) or not p.strip():
+            return None
+        try:
+            mp = validate_managed_path(p, root_dir / chapter_id)
+            return read_image(mp) if mp.is_file() else None
+        except HTTPException:
+            return None
+
+    if role == "original":
+        return _read_key("original", RAW_DIR)
+    if role == "clean":
+        im = _read_key("clean", PROCESSED_DIR)
+        return im if im is not None else _read_key("cleaned", PROCESSED_DIR)
+    if role == "rendered":
+        im = _read_key("rendered", PROCESSED_DIR)
+        if im is not None:
+            return im
+        cand = OUTPUT_DIR / chapter_id / f"page_{page_index:03d}.png"
+        return read_image(cand) if cand.is_file() else None
+    return None
+
+
+def _image_diff_pixel_count(img_a: np.ndarray | None, img_b: np.ndarray | None) -> int:
+    if img_a is None and img_b is None:
+        return 0
+    if img_a is None or img_b is None:
+        return -1
+    if img_a.shape != img_b.shape:
+        return int(max(img_b.shape[0] * img_b.shape[1], 1))
+    if img_a.ndim == 2:
+        return int(np.count_nonzero(img_a != img_b))
+    return int(np.count_nonzero(np.any(img_a != img_b, axis=2)))
+
+
 def _resolve_target_region(page: dict, args: dict) -> dict[str, int]:
     if isinstance(args.get("region"), dict):
         return _normalize_regions(None, args["region"], max_regions=1)[0]
@@ -323,11 +409,13 @@ def _rerender_single_page(chapter_id: str, page_index: int) -> dict[str, Any]:
     manifest = load_manifest_raw(chapter_id)
     page = (manifest.get("pages") or [])[page_index]
     if page.get("skipped"):
-        return {"skipped": True}
+        return {"skipped": True, "ok": True}
     res = render_page(_render_request_from_page(chapter_id, page_index, page))
     return {
+        "ok": True,
         "rendered_path": _rel_path(res.get("rendered") if isinstance(res, dict) else None),
         "skipped_objects": list(res.get("skipped_objects") or []) if isinstance(res, dict) else [],
+        "layout_issue_types": dict(res.get("layout_issue_types") or {}) if isinstance(res, dict) else {},
     }
 
 
@@ -346,6 +434,121 @@ def _rect_iou(a: dict, b: dict) -> float:
     return inter / union
 
 
+def _refresh_resolved_page_flags(
+    chapter_id: str,
+    page_index: int,
+    initial_clean: np.ndarray | None,
+) -> int:
+    """Clear residue_regions that are now preserved or visibly altered in clean PNG; returns count cleared."""
+    from app.manifest_utils import get_manifest_lock, load_manifest_raw, save_manifest_raw
+
+    with get_manifest_lock(chapter_id):
+        manifest = load_manifest_raw(chapter_id)
+        pages = manifest.get("pages") or []
+        if not 0 <= page_index < len(pages):
+            return 0
+        page = pages[page_index]
+        residue = list(page.get("residue_regions") or [])
+        if not residue:
+            return 0
+        preserves = [p for p in (page.get("preserve_regions") or []) if isinstance(p, dict)]
+        final_clean = _load_page_image_safe(chapter_id, page_index, page, "clean")
+
+        kept: list[dict] = []
+        cleared = 0
+        for reg in residue:
+            if not isinstance(reg, dict):
+                cleared += 1
+                continue
+            if any(_rect_iou(reg, p) >= 0.25 for p in preserves):
+                cleared += 1
+                continue
+            resolved_by_clean = False
+            if (
+                initial_clean is not None
+                and final_clean is not None
+                and initial_clean.shape == final_clean.shape
+            ):
+                h, w = final_clean.shape[:2]
+                try:
+                    rx1 = max(0, min(w, int(reg["x1"])))
+                    ry1 = max(0, min(h, int(reg["y1"])))
+                    rx2 = max(0, min(w, int(reg["x2"])))
+                    ry2 = max(0, min(h, int(reg["y2"])))
+                except (KeyError, TypeError, ValueError):
+                    rx1 = ry1 = rx2 = ry2 = 0
+                if rx2 > rx1 and ry2 > ry1:
+                    sub_a = initial_clean[ry1:ry2, rx1:rx2]
+                    sub_b = final_clean[ry1:ry2, rx1:rx2]
+                    area = max(1, (rx2 - rx1) * (ry2 - ry1))
+                    changed_px = int(np.count_nonzero(np.max(np.abs(sub_a.astype(np.int16) - sub_b.astype(np.int16)), axis=2) > 8))
+                    if changed_px >= max(12, int(area * 0.03)):
+                        resolved_by_clean = True
+            if resolved_by_clean:
+                cleared += 1
+            else:
+                kept.append(reg)
+
+        if cleared > 0:
+            page["residue_regions"] = kept
+            page["cleanup_verified"] = (not kept) and not page.get("detection_issues")
+            page["needs_review"] = bool(kept or page.get("detection_issues") or page.get("render_skipped_objects"))
+            save_manifest_raw(chapter_id, manifest)
+        return cleared
+
+
+def _build_compare_image(chapter_id: str, page_index: int, page: dict, region: dict[str, int], *, kind: str, pad: int) -> tuple[Path, list[int], list[int]]:
+    from app.image_io import write_image
+
+    orig = _load_page_image_safe(chapter_id, page_index, page, "original")
+    clean = _load_page_image_safe(chapter_id, page_index, page, "clean")
+    rend = _load_page_image_safe(chapter_id, page_index, page, "rendered")
+    ref = orig if orig is not None else (clean if clean is not None else rend)
+    if ref is None:
+        raise ValueError("no page images found on disk")
+    h, w = ref.shape[:2]
+    cx1, cy1 = max(0, region["x1"] - pad), max(0, region["y1"] - pad)
+    cx2, cy2 = min(w, region["x2"] + pad), min(h, region["y2"] + pad)
+    if cx2 <= cx1 or cy2 <= cy1:
+        raise ValueError("crop region falls outside page bounds")
+
+    def _crop_of(im):
+        if im is None:
+            return None
+        if im.shape[:2] != (h, w):
+            im = cv2.resize(im, (w, h), interpolation=cv2.INTER_AREA)
+        return im[cy1:cy2, cx1:cx2].copy()
+
+    if kind == "compare":
+        panels = []
+        for label, im in (("Original", orig), ("Clean", clean), ("Rendered", rend)):
+            c = _crop_of(im)
+            if c is None:
+                continue
+            hdr = np.full((24, c.shape[1], 3), (32, 36, 44), dtype=np.uint8)
+            cv2.putText(hdr, label, (6, 17), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (240, 240, 240), 1, cv2.LINE_AA)
+            panels.append(np.vstack([hdr, c]))
+        if not panels:
+            raise ValueError("no available images to compare")
+        sep = np.full((panels[0].shape[0], 4, 3), (120, 120, 120), dtype=np.uint8)
+        out_img = panels[0]
+        for p_img in panels[1:]:
+            out_img = np.hstack([out_img, sep, p_img])
+    else:
+        src_map = {"original": orig, "clean": clean, "rendered": rend}
+        out_img = _crop_of(src_map[kind])
+        if out_img is None:
+            raise ValueError(f"{kind} image is not available for page {page_index}")
+
+    crops_dir = PROCESSED_DIR / chapter_id / "_agent_crops"
+    crops_dir.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha1(f"{page_index}:{kind}:{cx1},{cy1},{cx2},{cy2}".encode()).hexdigest()[:8]
+    seq = next(_CROP_SEQ)
+    out_path = crops_dir / f"p{page_index:03d}_{kind}_{digest}_{seq}.png"
+    write_image(out_path, out_img)
+    return out_path, [cx1, cy1, cx2, cy2], [int(out_img.shape[1]), int(out_img.shape[0])]
+
+
 def execute_postprocess_tool(
     chapter_id: str,
     name: str,
@@ -355,7 +558,7 @@ def execute_postprocess_tool(
 ) -> dict[str, Any]:
     """Execute one of the 6 unified post-processing tools safely and return a structured JSON dict."""
     from app.dependencies import pipeline
-    from app.image_io import read_image, write_image
+    from app.image_io import read_image
     from app.manifest_utils import (
         get_manifest_lock,
         invalidate_page_render,
@@ -379,8 +582,58 @@ def execute_postprocess_tool(
         try:
             parsed = [int(i) for i in raw_indices]
             skipped = bool(args["skipped"])
-            pipeline.mark_skipped(chapter_id, parsed, skipped=skipped)
-            return {"ok": True, "tool": name, "page_indices": parsed, "skipped": skipped}
+            manifest_before = load_manifest_raw(chapter_id)
+            pages_before = manifest_before.get("pages") or []
+            total = len(pages_before)
+            valid = [i for i in parsed if 0 <= i < total]
+            out_of_range = [i for i in parsed if not 0 <= i < total]
+            if not valid:
+                return {
+                    "ok": True,
+                    "tool": name,
+                    "page_indices": parsed,
+                    "valid_indices": [],
+                    "out_of_range_indices": out_of_range,
+                    "changed_pages": [],
+                    "changed": False,
+                    "skipped": skipped,
+                    "reason": "all_indices_out_of_range",
+                    "message": f"All page_indices {parsed} are out of range (0..{total - 1}); nothing changed.",
+                }
+            snap_before = {
+                i: (
+                    bool(pages_before[i].get("skipped", False)),
+                    pages_before[i].get("clean") is not None,
+                    len(pages_before[i].get("boxes") or []),
+                )
+                for i in valid
+            }
+            pipeline.mark_skipped(chapter_id, valid, skipped=skipped)
+            manifest_after = load_manifest_raw(chapter_id)
+            pages_after = manifest_after.get("pages") or []
+            changed_pages = [
+                i for i in valid
+                if i < len(pages_after)
+                and (
+                    bool(pages_after[i].get("skipped", False)),
+                    pages_after[i].get("clean") is not None,
+                    len(pages_after[i].get("boxes") or []),
+                ) != snap_before[i]
+            ]
+            res: dict[str, Any] = {
+                "ok": True,
+                "tool": name,
+                "page_indices": parsed,
+                "valid_indices": valid,
+                "out_of_range_indices": out_of_range,
+                "changed_pages": changed_pages,
+                "changed": bool(changed_pages),
+                "skipped": skipped,
+            }
+            if not changed_pages:
+                res["reason"] = "already_in_requested_state"
+                res["message"] = f"Valid pages {valid} already had skipped={skipped}; nothing changed."
+            return res
         except (HTTPException, ValueError, TypeError, RuntimeError, OSError) as exc:
             return {"ok": False, "error": "skip_failed", "message": str(getattr(exc, "detail", exc))}
 
@@ -403,81 +656,15 @@ def execute_postprocess_tool(
                 raise ValueError("kind must be 'original', 'clean', 'rendered', or 'compare'")
             pad = max(0, min(200, int(args.get("pad") if args.get("pad") is not None else 40)))
             r = _resolve_target_region(page, args)
-
-            def _load_im(key: str, root_dir: Path):
-                p = page.get(key)
-                if not isinstance(p, str) or not p.strip():
-                    return None
-                try:
-                    mp = validate_managed_path(p, root_dir / chapter_id)
-                    return read_image(mp) if mp.is_file() else None
-                except HTTPException:
-                    return None
-
-            def _load_rendered():
-                im = _load_im("rendered", PROCESSED_DIR)
-                if im is not None:
-                    return im
-                cand = OUTPUT_DIR / chapter_id / f"page_{page_index:03d}.png"
-                if cand.is_file():
-                    return read_image(cand)
-                return None
-
-            orig = _load_im("original", RAW_DIR)
-            clean = _load_im("clean", PROCESSED_DIR)
-            if clean is None:
-                clean = _load_im("cleaned", PROCESSED_DIR)
-            rend = _load_rendered()
-            ref = orig if orig is not None else (clean if clean is not None else rend)
-            if ref is None:
-                raise ValueError("no page images found on disk")
-            h, w = ref.shape[:2]
-            cx1, cy1 = max(0, r["x1"] - pad), max(0, r["y1"] - pad)
-            cx2, cy2 = min(w, r["x2"] + pad), min(h, r["y2"] + pad)
-            if cx2 <= cx1 or cy2 <= cy1:
-                raise ValueError("crop region falls outside page bounds")
-
-            def _crop_of(im):
-                if im is None:
-                    return None
-                if im.shape[:2] != (h, w):
-                    im = cv2.resize(im, (w, h), interpolation=cv2.INTER_AREA)
-                return im[cy1:cy2, cx1:cx2].copy()
-
-            if kind == "compare":
-                panels = []
-                for label, im in (("Original", orig), ("Clean", clean), ("Rendered", rend)):
-                    c = _crop_of(im)
-                    if c is None:
-                        continue
-                    hdr = np.full((24, c.shape[1], 3), (32, 36, 44), dtype=np.uint8)
-                    cv2.putText(hdr, label, (6, 17), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (240, 240, 240), 1, cv2.LINE_AA)
-                    panels.append(np.vstack([hdr, c]))
-                if not panels:
-                    raise ValueError("no available images to compare")
-                sep = np.full((panels[0].shape[0], 4, 3), (120, 120, 120), dtype=np.uint8)
-                out_img = panels[0]
-                for p_img in panels[1:]:
-                    out_img = np.hstack([out_img, sep, p_img])
-            else:
-                src_map = {"original": orig, "clean": clean, "rendered": rend}
-                out_img = _crop_of(src_map[kind])
-                if out_img is None:
-                    raise ValueError(f"{kind} image is not available for page {page_index}")
-
-            crops_dir = PROCESSED_DIR / chapter_id / "_agent_crops"
-            crops_dir.mkdir(parents=True, exist_ok=True)
-            digest = hashlib.sha1(f"{page_index}:{kind}:{cx1},{cy1},{cx2},{cy2}".encode()).hexdigest()[:10]
-            out_path = crops_dir / f"p{page_index:03d}_{kind}_{digest}.png"
-            write_image(out_path, out_img)
+            out_path, crop_box, size = _build_compare_image(chapter_id, page_index, page, r, kind=kind, pad=pad)
             return {
                 "ok": True,
                 "tool": name,
                 "chapter_id": chapter_id,
                 "page_index": page_index,
                 "kind": kind,
-                "crop_box": [cx1, cy1, cx2, cy2],
-                "size": [int(out_img.shape[1]), int(out_img.shape[0])],
+                "crop_box": crop_box,
+                "size": size,
                 "crop_path": _rel_path(str(out_path)),
                 "_crop_abs_path": str(out_path),
             }
@@ -486,13 +673,26 @@ def execute_postprocess_tool(
             mode = str(args.get("mode") or "").strip().lower()
             if mode not in {"standard", "lama", "ai", "reset"}:
                 raise ValueError("mode must be 'standard', 'lama', 'ai', or 'reset'")
+            before_clean = _load_page_image_safe(chapter_id, page_index, page, "clean")
             if mode == "reset":
+                had_manual_state = any(
+                    bool(page.get(k))
+                    for k in ("manual_mask", "manual_lama_mask", "manual_ai_applied", "restore_mask")
+                )
                 updated = pipeline.reset_manual_mask(chapter_id, page_index)
                 out_page = (updated.get("pages") or [])[page_index]
-                return {
+                after_clean = _load_page_image_safe(chapter_id, page_index, out_page, "clean")
+                changed_px = max(0, _image_diff_pixel_count(before_clean, after_clean))
+                changed = bool(changed_px > 0 or had_manual_state)
+                res = {
                     "ok": True, "tool": name, "page_index": page_index, "mode": "reset",
+                    "changed": changed, "changed_pixels": changed_px,
                     "cleaned_path": _rel_path(out_page.get("clean") or out_page.get("cleaned")),
                 }
+                if not changed:
+                    res["reason"] = "no_manual_state"
+                    res["message"] = "No manual clean edits existed on this page; nothing reset."
+                return res
             if page.get("skipped") or page.get("process_required"):
                 raise ValueError("page must be active and processed before clean_region")
             regions = _normalize_regions(args.get("regions"), args.get("region"))
@@ -500,7 +700,7 @@ def execute_postprocess_tool(
                 used = int((ai_calls_state or {}).get("used", 0))
                 gate = check_hybrid_clean_available(used)
                 if not gate.get("ok"):
-                    return {"ok": False, "tool": name, "page_index": page_index, **gate}
+                    return {"ok": False, "tool": name, "page_index": page_index, "changed": False, **gate}
             img_path = validate_managed_path(page["original"], RAW_DIR / chapter_id)
             image = read_image(img_path)
             mask = _regions_to_mask(image.shape, regions)
@@ -516,11 +716,29 @@ def execute_postprocess_tool(
             else:
                 updated = pipeline.repaint_mask(chapter_id, page_index, mask, force_lama=(mode == "lama"))
             out_page = (updated.get("pages") or [])[page_index]
-            return {
+            after_clean = _load_page_image_safe(chapter_id, page_index, out_page, "clean")
+            changed_px = _image_diff_pixel_count(before_clean, after_clean)
+            if changed_px < 0 and after_clean is not None:
+                changed = True
+                changed_px = 0
+            else:
+                changed_px = max(0, changed_px)
+                changed = changed_px > 0
+            res = {
                 "ok": True, "tool": name, "page_index": page_index, "mode": mode,
                 "regions_count": len(regions),
+                "changed": changed,
+                "changed_pixels": changed_px,
                 "cleaned_path": _rel_path(out_page.get("clean") or out_page.get("cleaned")),
+                "_focus_region": _union_regions(regions),
             }
+            if not changed:
+                res["reason"] = "no_pixel_change"
+                res["message"] = (
+                    f"clean_region(mode='{mode}') produced 0 changed pixels. "
+                    "Try tighter region, mode='lama', mode='ai' (if Hybrid Clean enabled), or verify preserve_regions."
+                )
+            return res
 
         if name == "preserve_region":
             action = str(args.get("action") or "").strip().lower()
@@ -528,15 +746,28 @@ def execute_postprocess_tool(
                 raise ValueError("action must be 'add', 'remove', 'clear', or 'restore_only'")
             if page.get("skipped") or page.get("process_required"):
                 raise ValueError("page must be active and processed before preserve_region")
+            before_clean = _load_page_image_safe(chapter_id, page_index, page, "clean")
             if action == "add":
                 regions = _normalize_regions(args.get("regions"), args.get("region"))
+                before_preserves = copy.deepcopy(page.get("preserve_regions") or [])
                 updated = pipeline.preserve_and_reinpaint(chapter_id, page_index, regions)
                 out_page = (updated.get("pages") or [])[page_index]
-                return {
+                after_preserves = out_page.get("preserve_regions") or []
+                after_clean = _load_page_image_safe(chapter_id, page_index, out_page, "clean")
+                changed_px = max(0, _image_diff_pixel_count(before_clean, after_clean))
+                manifest_changed = after_preserves != before_preserves
+                changed = bool(changed_px > 0 or manifest_changed)
+                res = {
                     "ok": True, "tool": name, "page_index": page_index, "action": "add",
                     "regions_count": len(regions),
+                    "changed": changed, "changed_pixels": changed_px, "manifest_changed": manifest_changed,
                     "cleaned_path": _rel_path(out_page.get("clean") or out_page.get("cleaned")),
+                    "_focus_region": _union_regions(regions),
                 }
+                if not changed:
+                    res["reason"] = "no_regions_added"
+                    res["message"] = "preserve_region(add) clipped outside bounds or made no changes."
+                return res
             if action == "restore_only":
                 regions = _normalize_regions(args.get("regions"), args.get("region"))
                 img_path = validate_managed_path(page["original"], RAW_DIR / chapter_id)
@@ -544,34 +775,69 @@ def execute_postprocess_tool(
                 mask = _regions_to_mask(image.shape, regions)
                 updated = pipeline.restore_mask(chapter_id, page_index, mask)
                 out_page = (updated.get("pages") or [])[page_index]
-                return {
+                after_clean = _load_page_image_safe(chapter_id, page_index, out_page, "clean")
+                changed_px = max(0, _image_diff_pixel_count(before_clean, after_clean))
+                changed = changed_px > 0
+                res = {
                     "ok": True, "tool": name, "page_index": page_index, "action": "restore_only",
                     "regions_count": len(regions),
+                    "changed": changed, "changed_pixels": changed_px,
                     "cleaned_path": _rel_path(out_page.get("clean") or out_page.get("cleaned")),
+                    "_focus_region": _union_regions(regions),
                 }
+                if not changed:
+                    res["reason"] = "no_pixel_change"
+                    res["message"] = "Clean pixels already matched original inside target region."
+                return res
+
             # action == "remove" or "clear"
             targets = _normalize_regions(args.get("regions"), args.get("region")) if action == "remove" else []
             removed_count = 0
+            removed_rects: list[dict[str, Any]] = []
             with get_manifest_lock(chapter_id):
                 cur = load_manifest_raw(chapter_id)
                 pg = cur["pages"][page_index]
                 existing = list(pg.get("preserve_regions") or [])
                 if action == "clear":
                     removed_count = len(existing)
+                    removed_rects = [r for r in existing if isinstance(r, dict)]
                     pg["preserve_regions"] = []
                 else:
                     kept = []
                     for reg in existing:
                         if isinstance(reg, dict) and any(_rect_iou(reg, t) >= 0.35 for t in targets):
                             removed_count += 1
+                            removed_rects.append(reg)
                         else:
                             kept.append(reg)
                     pg["preserve_regions"] = kept
-                invalidate_page_render(cur, page_index)
-                save_manifest_raw(chapter_id, cur)
+                if removed_count > 0:
+                    invalidate_page_render(cur, page_index)
+                    save_manifest_raw(chapter_id, cur)
+
+            if removed_count == 0:
+                return {
+                    "ok": True, "tool": name, "page_index": page_index, "action": action,
+                    "removed_count": 0, "changed": False, "changed_pixels": 0,
+                    "reason": "no_matching_preserve_regions",
+                    "message": "No matching preserve_regions found; nothing changed.",
+                }
+
+            sync_fn = getattr(pipeline, "reinpaint_page_clean", None)
+            if callable(sync_fn):
+                updated = sync_fn(chapter_id, page_index)
+                out_page = (updated.get("pages") or [])[page_index]
+            else:
+                out_page = load_manifest_raw(chapter_id)["pages"][page_index]
+            after_clean = _load_page_image_safe(chapter_id, page_index, out_page, "clean")
+            changed_px = max(0, _image_diff_pixel_count(before_clean, after_clean))
             return {
                 "ok": True, "tool": name, "page_index": page_index, "action": action,
                 "removed_count": removed_count,
+                "changed": True,
+                "changed_pixels": changed_px,
+                "cleaned_path": _rel_path(out_page.get("clean") or out_page.get("cleaned")),
+                "_focus_region": _union_regions(removed_rects) or _union_regions(targets),
             }
 
         if name == "edit_box":
@@ -580,24 +846,92 @@ def execute_postprocess_tool(
                 action = "resize"
             if action not in {"add", "resize", "remove"}:
                 raise ValueError("action must be 'add', 'resize', or 'remove'")
+            before_clean = _load_page_image_safe(chapter_id, page_index, page, "clean")
+            before_boxes = copy.deepcopy(page.get("boxes") or [])
+            focus_r: dict[str, int] | None = None
+
             if action == "add":
                 regions = _normalize_regions(args.get("regions"), args.get("region"))
                 rects = [(r["x1"], r["y1"], r["x2"], r["y2"]) for r in regions]
                 updated = pipeline.add_manual_boxes(chapter_id, page_index, rects)
+                out_page = (updated.get("pages") or [])[page_index]
+                after_boxes = out_page.get("boxes") or []
+                added_count = max(0, len(after_boxes) - len(before_boxes))
+                after_clean = _load_page_image_safe(chapter_id, page_index, out_page, "clean")
+                changed_px = max(0, _image_diff_pixel_count(before_clean, after_clean))
+                if added_count == 0 and changed_px == 0:
+                    return {
+                        "ok": True, "tool": name, "page_index": page_index, "action": action,
+                        "boxes_total": len(after_boxes), "added_count": 0,
+                        "changed": False, "changed_pixels": 0,
+                        "reason": "regions_clipped_outside_bounds",
+                        "message": "All regions clipped outside page bounds or were empty; no box added.",
+                    }
+                focus_r = _union_regions(regions)
             elif action == "resize":
                 if args.get("box_index") is None:
                     raise ValueError("box_index is required for action='resize'")
+                bi = int(args["box_index"])
                 r = _normalize_regions(args.get("regions"), args.get("region"), max_regions=1)[0]
-                updated = pipeline.update_box(chapter_id, page_index, int(args["box_index"]), r["x1"], r["y1"], r["x2"], r["y2"])
+                old_r = before_boxes[bi] if 0 <= bi < len(before_boxes) and isinstance(before_boxes[bi], dict) else {}
+                updated = pipeline.update_box(chapter_id, page_index, bi, r["x1"], r["y1"], r["x2"], r["y2"])
+                out_page = (updated.get("pages") or [])[page_index]
+                after_clean = _load_page_image_safe(chapter_id, page_index, out_page, "clean")
+                changed_px = max(0, _image_diff_pixel_count(before_clean, after_clean))
+                after_b = (out_page.get("boxes") or [])[bi] if 0 <= bi < len(out_page.get("boxes") or []) else {}
+                coords_changed = any(old_r.get(k) != after_b.get(k) for k in ("x1", "y1", "x2", "y2"))
+                if not coords_changed and changed_px == 0:
+                    return {
+                        "ok": True, "tool": name, "page_index": page_index, "action": action,
+                        "boxes_total": len(out_page.get("boxes") or []),
+                        "changed": False, "changed_pixels": 0,
+                        "reason": "no_geometry_change",
+                        "message": "Box coordinates and clean pixels did not change.",
+                    }
+                focus_r = _union_regions([old_r, r]) or r
             else:
                 if args.get("box_index") is None:
                     raise ValueError("box_index is required for action='remove'")
-                updated = pipeline.remove_box(chapter_id, page_index, int(args["box_index"]))
-            out_page = (updated.get("pages") or [])[page_index]
+                bi = int(args["box_index"])
+                if not 0 <= bi < len(before_boxes) or not isinstance(before_boxes[bi], dict):
+                    raise ValueError(f"box_index {bi} out of range")
+                target_box = before_boxes[bi]
+                if target_box.get("removed"):
+                    return {
+                        "ok": True, "tool": name, "page_index": page_index, "action": action,
+                        "boxes_total": len(before_boxes),
+                        "changed": False, "changed_pixels": 0,
+                        "reason": "already_removed",
+                        "message": f"Box {bi} is already removed; clean image unchanged.",
+                    }
+                updated = pipeline.remove_box(chapter_id, page_index, bi)
+                out_page = (updated.get("pages") or [])[page_index]
+                after_clean = _load_page_image_safe(chapter_id, page_index, out_page, "clean")
+                changed_px = max(0, _image_diff_pixel_count(before_clean, after_clean))
+                focus_r = _union_regions([target_box])
+                res = {
+                    "ok": True, "tool": name, "page_index": page_index, "action": action,
+                    "boxes_total": len(out_page.get("boxes") or []),
+                    "changed": True,
+                    "manifest_changed": True,
+                    "changed_pixels": changed_px,
+                    "cleaned_path": _rel_path(out_page.get("clean") or out_page.get("cleaned")),
+                    "_focus_region": focus_r,
+                }
+                if changed_px == 0:
+                    res["note"] = (
+                        "Box marked removed in manifest, but clean image pixels did not change "
+                        "(deferred or previously cleaned box). Call clean_region if visible ink residue remains."
+                    )
+                return res
+
             return {
                 "ok": True, "tool": name, "page_index": page_index, "action": action,
                 "boxes_total": len(out_page.get("boxes") or []),
+                "changed": True,
+                "changed_pixels": changed_px,
                 "cleaned_path": _rel_path(out_page.get("clean") or out_page.get("cleaned")),
+                "_focus_region": focus_r,
             }
 
         if name == "edit_text_layout":
@@ -608,6 +942,22 @@ def execute_postprocess_tool(
             if translation is not None and contains_secret_token(str(translation)):
                 raise ValueError("translation must not contain API keys or credentials")
             rerender = bool(args.get("rerender", False))
+
+            def _do_rerender_with_diff(before_rend_im: np.ndarray | None) -> dict[str, Any]:
+                try:
+                    rr = _rerender_single_page(chapter_id, page_index)
+                    after_pg = (load_manifest_raw(chapter_id).get("pages") or [])[page_index]
+                    after_rend_im = _load_page_image_safe(chapter_id, page_index, after_pg, "rendered")
+                    diff_px = _image_diff_pixel_count(before_rend_im, after_rend_im)
+                    if diff_px < 0 and after_rend_im is not None:
+                        diff_px = int(after_rend_im.shape[0] * after_rend_im.shape[1])
+                    rr["render_changed_pixels"] = max(0, diff_px)
+                    return rr
+                except Exception as exc:
+                    return {"ok": False, "error": str(exc), "render_changed_pixels": 0}
+
+            before_rend = _load_page_image_safe(chapter_id, page_index, page, "rendered") if rerender else None
+
             if action == "create":
                 r = _normalize_regions(args.get("regions"), args.get("region"), max_regions=1)[0]
                 shape = str(args.get("shape") or "rectangle").strip().lower()
@@ -620,22 +970,37 @@ def execute_postprocess_tool(
                 if translation is not None:
                     changes["translation"] = str(translation)
                 if isinstance(args.get("style"), dict):
-                    changes["style"] = args["style"]
+                    changes["style"] = _normalize_style_dict(args["style"])
+                if args.get("font_selection_mode") is not None:
+                    changes["font_selection_mode"] = str(args["font_selection_mode"]).strip().lower()
                 if changes and obj_id:
                     pipeline.update_text_object(chapter_id, page_index, obj_id, changes)
-                res: dict[str, Any] = {"ok": True, "tool": name, "page_index": page_index, "action": "create", "id": obj_id}
+                res: dict[str, Any] = {
+                    "ok": True, "tool": name, "page_index": page_index, "action": "create",
+                    "id": obj_id, "changed": bool(obj_id), "_focus_region": r,
+                }
                 if rerender:
-                    res["render"] = _rerender_single_page(chapter_id, page_index)
+                    res["render"] = _do_rerender_with_diff(before_rend)
                 return res
+
             obj_id = str(args.get("obj_id") or args.get("id") or "").strip()
             if not obj_id:
                 raise ValueError("obj_id is required for action='update' or 'delete'")
+            old_obj = next(
+                (copy.deepcopy(o) for o in (page.get("text_objects") or []) if isinstance(o, dict) and str(o.get("id") or "") == obj_id),
+                None,
+            )
             if action == "delete":
                 pipeline.delete_text_object(chapter_id, page_index, obj_id)
-                res = {"ok": True, "tool": name, "page_index": page_index, "action": "delete", "id": obj_id}
+                res = {
+                    "ok": True, "tool": name, "page_index": page_index, "action": "delete",
+                    "id": obj_id, "changed": True,
+                    "_focus_region": _union_regions([old_obj.get("region")]) if old_obj else None,
+                }
                 if rerender:
-                    res["render"] = _rerender_single_page(chapter_id, page_index)
+                    res["render"] = _do_rerender_with_diff(before_rend)
                 return res
+
             changes = {}
             if isinstance(args.get("region"), dict):
                 changes["region"] = _normalize_regions(None, args["region"], max_regions=1)[0]
@@ -644,25 +1009,40 @@ def execute_postprocess_tool(
             if translation is not None:
                 changes["translation"] = str(translation)
             if isinstance(args.get("style"), dict):
-                changes["style"] = args["style"]
+                changes["style"] = _normalize_style_dict(args["style"])
             if args.get("font_selection_mode") is not None:
                 changes["font_selection_mode"] = str(args["font_selection_mode"]).strip().lower()
             if not changes:
                 raise ValueError("provide at least one of region, shape, translation, style, or font_selection_mode")
-            pipeline.update_text_object(chapter_id, page_index, obj_id, changes)
-            res = {"ok": True, "tool": name, "page_index": page_index, "action": "update", "id": obj_id}
+            updated = pipeline.update_text_object(chapter_id, page_index, obj_id, changes)
+            new_page = (updated.get("pages") or [])[page_index]
+            new_obj = next(
+                (o for o in (new_page.get("text_objects") or []) if isinstance(o, dict) and str(o.get("id") or "") == obj_id),
+                None,
+            )
+            manifest_changed = (old_obj != new_obj) if (old_obj is not None and new_obj is not None) else True
+            focus_r = _union_regions([r for r in (old_obj.get("region") if old_obj else None, new_obj.get("region") if new_obj else None) if r])
+            res = {
+                "ok": True, "tool": name, "page_index": page_index, "action": "update",
+                "id": obj_id, "changed": manifest_changed, "_focus_region": focus_r,
+            }
             if rerender:
-                res["render"] = _rerender_single_page(chapter_id, page_index)
+                res["render"] = _do_rerender_with_diff(before_rend)
+                if res["render"].get("ok") and res["render"].get("render_changed_pixels") == 0 and manifest_changed:
+                    res["note"] = (
+                        "Object updated in manifest, but rendered pixels did not change "
+                        "(e.g. fontSize may be constrained by box size or source_cap_px; try enlarging region if text looks too small)."
+                    )
             return res
 
         return {"ok": False, "error": "unknown_tool", "message": f"Unknown post-processing tool: {name!r}"}
     except HTTPException as exc:
         return {"ok": False, "error": f"http_{exc.status_code}", "message": str(exc.detail)}
-    except (KeyError, TypeError, ValueError, RuntimeError, OSError) as exc:
+    except Exception as exc:
         return {"ok": False, "error": "tool_error", "message": str(exc)}
 
 
-def _file_to_data_url(path: Path, max_dim: int = 960) -> str | None:
+def _file_to_data_url(path: Path, max_dim: int = 1280) -> str | None:
     if not path.is_file():
         return None
     im = cv2.imread(str(path))
@@ -672,14 +1052,21 @@ def _file_to_data_url(path: Path, max_dim: int = 960) -> str | None:
     if max(h, w) > max_dim:
         s = max_dim / float(max(h, w))
         im = cv2.resize(im, (max(1, int(w * s)), max(1, int(h * s))), interpolation=cv2.INTER_AREA)
-    ok, buf = cv2.imencode(".jpg", im, [int(cv2.IMWRITE_JPEG_QUALITY), 86])
+        h, w = im.shape[:2]
+    # Keep smaller crops lossless PNG so tiny glyphs (~8-12px) don't suffer JPEG ringing.
+    if h * w <= 640 * 480:
+        ok, buf = cv2.imencode(".png", im)
+        mime = "image/png"
+    else:
+        ok, buf = cv2.imencode(".jpg", im, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+        mime = "image/jpeg"
     if not ok:
         return None
-    return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
+    return f"data:{mime};base64," + base64.b64encode(buf.tobytes()).decode("ascii")
 
 
 def _flagged_repair_pages(manifest: dict) -> list[dict[str, Any]]:
-    """Collect active pages with concrete, non-preserved mechanical defect signals (0 AI tokens)."""
+    """Collect active pages with concrete mechanical defect signals, ranked by severity (0 AI tokens)."""
     flagged: list[dict[str, Any]] = []
     for idx, page in enumerate(manifest.get("pages") or []):
         if not isinstance(page, dict) or page.get("skipped") or page.get("process_required"):
@@ -690,36 +1077,141 @@ def _flagged_repair_pages(manifest: dict) -> list[dict[str, Any]]:
             r for r in (page.get("residue_regions") or [])
             if isinstance(r, dict) and not any(_rect_iou(r, p) >= 0.25 for p in preserves)
         ]
-        skipped_objs = list(page.get("render_skipped_objects") or [])
+        skipped_objs = [str(x) for x in (page.get("render_skipped_objects") or []) if x]
+        issues_map = page.get("render_layout_issue_types") if isinstance(page.get("render_layout_issue_types"), dict) else {}
+        uncleaned_objs = [
+            str(oid) for oid, guard in issues_map.items()
+            if guard == "uncleaned_source_box" and str(oid) not in skipped_objs
+        ]
+        render_failures = [
+            dict(rv["region"])
+            for rv in (page.get("auto_restore_reviews") or [])
+            if isinstance(rv, dict) and rv.get("reason") == "render_failure" and isinstance(rv.get("region"), dict)
+        ]
+        det_issues = list(page.get("detection_issues") or [])
         if residue:
             reasons.append(f"residue_regions={len(residue)}")
         if skipped_objs:
             reasons.append(f"render_skipped_objects={len(skipped_objs)}")
-        if page.get("detection_issues"):
-            reasons.append(f"detection_issues={len(page.get('detection_issues') or [])}")
+        if uncleaned_objs:
+            reasons.append(f"uncleaned_source_box={len(uncleaned_objs)}")
+        if render_failures:
+            reasons.append(f"render_failure_restores={len(render_failures)}")
+        if det_issues:
+            reasons.append(f"detection_issues={len(det_issues)}")
         if not reasons:
             continue
-        focus_region = None
-        if residue:
-            xs1 = [int(r["x1"]) for r in residue if "x1" in r]
-            ys1 = [int(r["y1"]) for r in residue if "y1" in r]
-            xs2 = [int(r["x2"]) for r in residue if "x2" in r]
-            ys2 = [int(r["y2"]) for r in residue if "y2" in r]
-            if xs1 and ys1 and xs2 and ys2:
-                focus_region = {"x1": min(xs1), "y1": min(ys1), "x2": max(xs2), "y2": max(ys2)}
-        elif skipped_objs:
-            for obj in page.get("text_objects") or []:
-                if isinstance(obj, dict) and str(obj.get("id")) in skipped_objs and isinstance(obj.get("region"), dict):
-                    focus_region = dict(obj["region"])
-                    break
+
+        active_boxes = [
+            b for b in (page.get("boxes") or [])
+            if isinstance(b, dict) and not b.get("removed") and not b.get("overlap_context_only")
+        ]
+        active_objs = [
+            o for o in (page.get("text_objects") or [])
+            if isinstance(o, dict) and not o.get("joined_into") and not o.get("overlap_dropped")
+        ]
+        det_weight = 3 if (active_boxes or active_objs) else 1
+        severity = (
+            len(skipped_objs) * 20
+            + len(render_failures) * 15
+            + (len(residue) + len(uncleaned_objs)) * 10
+            + len(det_issues) * det_weight
+        )
+
+        skipped_regions = [
+            dict(obj["region"])
+            for obj in active_objs
+            if str(obj.get("id") or "") in (skipped_objs + uncleaned_objs) and isinstance(obj.get("region"), dict)
+        ]
+        det_regions = [
+            d for d in det_issues if isinstance(d, dict) and all(k in d for k in ("x1", "y1", "x2", "y2"))
+        ]
+        focus_region = (
+            _union_regions(residue)
+            or _union_regions(skipped_regions + render_failures)
+            or _union_regions(det_regions)
+            or _union_regions(active_boxes or active_objs)
+        )
+        if focus_region is None:
+            w, h = int(page.get("width") or 0), int(page.get("height") or 0)
+            if w > 0 and h > 0:
+                focus_region = {"x1": 0, "y1": 0, "x2": w, "y2": h}
+
         flagged.append({
             "page_index": idx,
+            "severity": severity,
             "reasons": reasons,
             "residue_regions": residue[:10],
             "render_skipped_objects": skipped_objs[:10],
+            "render_failure_regions": render_failures[:10],
+            "detection_issues": det_issues[:10],
             "focus_region": focus_region,
         })
+    flagged.sort(key=lambda item: (-int(item.get("severity") or 0), int(item["page_index"])))
     return flagged
+
+
+def _prune_old_verify_images(messages: list[dict[str, Any]], *, keep_latest: int = _MAX_KEEP_VERIFY_IMAGE_TURNS) -> None:
+    """Keep Turn 1 initial compare image intact and retain at most `keep_latest` subsequent verification image turns."""
+    verify_indices = [
+        idx for idx in range(2, len(messages))
+        if messages[idx].get("role") == "user"
+        and isinstance(messages[idx].get("content"), list)
+        and any(isinstance(p, dict) and p.get("type") == "image_url" for p in messages[idx]["content"])
+    ]
+    if len(verify_indices) <= keep_latest:
+        return
+    for idx in verify_indices[:-keep_latest]:
+        text_labels = [
+            p.get("text", "")
+            for p in messages[idx]["content"]
+            if isinstance(p, dict) and p.get("type") == "text"
+        ]
+        summary = " | ".join(t for t in text_labels if t) or "Ảnh kiểm chứng trước"
+        messages[idx]["content"] = f"[Ảnh kiểm chứng lượt trước đã thu gọn: {summary[:180]}]"
+
+
+def _post_with_retry(
+    proxy_post_fn,
+    *,
+    url: str,
+    headers: dict[str, str],
+    payload: dict[str, Any],
+    provider,
+    api_key: str,
+    cancel_check=None,
+) -> tuple[Any, dict[str, Any], dict[str, Any]]:
+    last_exc: Exception | None = None
+    last_resp = None
+    for attempt in range(2):
+        if cancel_check is not None and cancel_check():
+            raise RuntimeError("cancelled")
+        try:
+            resp, final_payload, meta = proxy_post_fn(
+                url=url,
+                headers=headers,
+                payload=payload,
+                provider=provider,
+                api_key=api_key,
+                caller="ai_mode:postprocess",
+                timeout=(15, 180),
+                allow_tool_strip=False,
+            )
+            code = getattr(resp, "status_code", 0) if resp is not None else 0
+            if code in {429, 502, 503, 504} and attempt == 0:
+                last_resp = resp
+                time.sleep(0.8)
+                continue
+            return resp, final_payload, meta
+        except Exception as exc:
+            last_exc = exc
+            if attempt == 0 and not (cancel_check is not None and cancel_check()):
+                time.sleep(0.8)
+                continue
+            raise
+    if last_exc is not None:
+        raise last_exc
+    return last_resp, payload, {}
 
 
 def run_postprocess_repair_for_pages(
@@ -742,10 +1234,20 @@ def run_postprocess_repair_for_pages(
     from app.translation.request_ledger import request_lane
 
     stats: dict[str, Any] = {
+        "status": "no_flagged_pages" if not flagged_pages else "completed",
+        "stop_reason": None,
         "flagged_pages": len(flagged_pages),
+        "visited_pages": [],
         "repaired_pages": [],
+        "noop_pages": [],
+        "turn_capped_pages": [],
+        "skipped_pages_updated": [],
         "tool_calls": 0,
+        "tool_breakdown": {},
         "hybrid_clean_blocked": 0,
+        "clean_changed_pixels": 0,
+        "render_changed_pixels": 0,
+        "resolved_flags": 0,
         "errors": [],
     }
     if not flagged_pages:
@@ -754,28 +1256,62 @@ def run_postprocess_repair_for_pages(
     ai_calls_state = {"used": 0}
     sys_prompt = (
         "Bạn là Manga Post-Processing Agent của AI Mode. "
-        "Chỉ dùng các tool được cung cấp để sửa đúng các lỗi cặn clean, SFX xóa lố, sót box, hoặc lệch bố cục chữ. "
-        "Ảnh so sánh Original | Clean | Rendered đã được đính kèm sẵn ở lượt đầu nếu có; chỉ gọi inspect_region khi cần soi vùng khác hoặc kiểm chứng sau sửa. "
-        "Nếu gọi clean_region(mode='ai') bị báo hybrid_clean_disabled hoặc hybrid_clean_quota_reached, hãy chuyển ngay sang mode='lama' hoặc 'standard'. "
-        "Khi sửa xong, đặt rerender=true ở edit_text_layout (nếu chỉnh chữ) và dừng gọn."
+        "Dùng các tool được cung cấp để sửa dứt điểm lỗi thực tế trên trang: cặn chữ chưa tẩy sạch (`residue_regions`), "
+        "SFX/tranh bị xóa lố (`preserve_region`), sót box hoặc box giả (`edit_box`), chữ bị bỏ qua / khôi phục tiếng Anh gốc / quá bé / lệch tâm / trùng lặp (`edit_text_layout`), "
+        "hoặc trang credit/quảng cáo cần bỏ qua (`skip_pages`). "
+        "Lượt 1 luôn đính sẵn ảnh so sánh Original | Clean | Rendered vùng trọng tâm; sau mỗi lần bạn gọi tool sửa có hiệu lực, hệ thống cũng tự re-render và đính ảnh compare mới để bạn kiểm chứng ngay. "
+        "Vì vậy CHỈ gọi `inspect_region` khi cần soi vùng khác hoặc phóng đại góc khác. "
+        "Chú ý trường `changed` và `changed_pixels` trong kết quả tool: nếu `changed=false` hoặc `changed_pixels=0`, lần sửa vừa rồi chưa tạo ra thay đổi thực sự trên ảnh — hãy đổi cách tiếp cận (vd: đổi `mode='lama'` hoặc `'ai'`, nới box trong `edit_text_layout` trước khi tăng `fontSize`, hoặc bỏ `preserve_region` bị khóa nhầm). "
+        "Nếu `clean_region(mode='ai')` báo `hybrid_clean_disabled` hoặc `hybrid_clean_quota_reached`, hãy chuyển ngay sang `mode='lama'` hoặc `'standard'`. "
+        "Khi thấy kết quả ảnh compare sau sửa đã sạch và đọc rõ, hãy dừng gọn."
     )
 
-    for item in flagged_pages[:max_pages]:
+    selected = flagged_pages[:max_pages]
+    if len(flagged_pages) > max_pages:
+        stats["stop_reason"] = "max_pages_cap"
+
+    for item in selected:
         if cancel_check is not None and cancel_check():
+            stats["status"] = "partial_stopped"
+            stats["stop_reason"] = "cancelled"
             break
         pi = int(item["page_index"])
         if ledger is not None and not ledger.can_send("recovery"):
+            stats["status"] = "partial_stopped"
+            stats["stop_reason"] = "ledger_denied"
             break
 
+        stats["visited_pages"].append(pi + 1)
         manifest = load_manifest_raw(chapter_id)
         page = (manifest.get("pages") or [])[pi]
+        init_clean = _load_page_image_safe(chapter_id, pi, page, "clean")
+        init_rend = _load_page_image_safe(chapter_id, pi, page, "rendered")
+        init_skipped = bool(page.get("skipped"))
+
+        skipped_set = set(str(x) for x in (item.get("render_skipped_objects") or []))
         boxes_brief = [
-            {"index": i, "x1": b.get("x1"), "y1": b.get("y1"), "x2": b.get("x2"), "y2": b.get("y2")}
+            {
+                "index": i,
+                "x1": b.get("x1"), "y1": b.get("y1"), "x2": b.get("x2"), "y2": b.get("y2"),
+                "confidence": round(float(b.get("confidence")), 3) if b.get("confidence") is not None else None,
+                "safe_to_inpaint": bool(b.get("safe_to_inpaint")),
+                "deferred_reason": b.get("deferred_reason"),
+                "semantic_type": b.get("semantic_type"),
+            }
             for i, b in enumerate(page.get("boxes") or [])
             if isinstance(b, dict) and not b.get("removed") and not b.get("overlap_context_only")
         ][:25]
         objs_brief = [
-            {"id": str(o.get("id") or ""), "region": o.get("region"), "translation": str(o.get("translation") or "")[:60]}
+            {
+                "id": str(o.get("id") or ""),
+                "region": o.get("region"),
+                "ocr_text": str(o.get("ocr_text") or "")[:40],
+                "translation": str(o.get("translation") or "")[:60],
+                "source_cap_px": o.get("source_cap_px"),
+                "container": o.get("container"),
+                "typography_role": o.get("typography_role"),
+                "render_skipped": str(o.get("id") or "") in skipped_set,
+            }
             for o in (page.get("text_objects") or [])
             if isinstance(o, dict) and not o.get("joined_into") and not o.get("overlap_dropped")
         ][:25]
@@ -788,34 +1324,54 @@ def run_postprocess_repair_for_pages(
                     f"Lý do cắm cờ: {', '.join(item.get('reasons') or [])}\n"
                     f"residue_regions: {json.dumps(item.get('residue_regions') or [], ensure_ascii=False)}\n"
                     f"render_skipped_objects: {json.dumps(item.get('render_skipped_objects') or [], ensure_ascii=False)}\n"
+                    f"render_failure_regions: {json.dumps(item.get('render_failure_regions') or [], ensure_ascii=False)}\n"
+                    f"detection_issues: {json.dumps(item.get('detection_issues') or [], ensure_ascii=False)}\n"
                     f"boxes: {json.dumps(boxes_brief, ensure_ascii=False)}\n"
                     f"text_objects: {json.dumps(objs_brief, ensure_ascii=False)}"
                 ),
             }
         ]
-        # Attach initial 3-panel compare crop on Turn 1 so the model sees the issue immediately.
-        if item.get("focus_region"):
+        # Always attach an initial 3-panel compare crop on Turn 1 when page images exist.
+        focus = item.get("focus_region")
+        if focus is None:
+            pw, ph = int(page.get("width") or 0), int(page.get("height") or 0)
+            if pw > 0 and ph > 0:
+                focus = {"x1": 0, "y1": 0, "x2": pw, "y2": ph}
+            elif init_clean is not None:
+                focus = {"x1": 0, "y1": 0, "x2": int(init_clean.shape[1]), "y2": int(init_clean.shape[0])}
+        if focus is not None:
             init_crop = execute_postprocess_tool(
                 chapter_id,
                 "inspect_region",
-                {"page_index": pi, "region": item["focus_region"], "kind": "compare", "pad": 48},
+                {"page_index": pi, "region": focus, "kind": "compare", "pad": 48},
                 ai_calls_state=ai_calls_state,
             )
             if init_crop.get("ok") and init_crop.get("_crop_abs_path"):
                 durl = _file_to_data_url(Path(init_crop["_crop_abs_path"]))
                 if durl:
+                    user_content.append({
+                        "type": "text",
+                        "text": f"[Ảnh compare lượt 1: page={pi} crop_box={init_crop.get('crop_box')}]",
+                    })
                     user_content.append({"type": "image_url", "image_url": {"url": durl}})
 
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": sys_prompt},
             {"role": "user", "content": user_content},
         ]
-        page_touched = False
+        any_edit_attempted = False
+        pending_rerender = False
+        pi_skipped_changed = False
+        finished_naturally = False
 
         for _turn in range(max_turns_per_page):
             if cancel_check is not None and cancel_check():
+                stats["status"] = "partial_stopped"
+                stats["stop_reason"] = "cancelled"
                 break
             if ledger is not None and not ledger.can_send("recovery"):
+                stats["status"] = "partial_stopped"
+                stats["stop_reason"] = "ledger_denied"
                 break
             payload = {
                 "model": model,
@@ -834,15 +1390,14 @@ def run_postprocess_repair_for_pages(
                 url = f"{base_url}/chat/completions"
                 headers = auth_headers(provider, api_key) if provider is not None else {"Authorization": f"Bearer {api_key}"}
                 with request_lane("recovery"):
-                    resp, _final_payload, _meta = proxy_post(
+                    resp, _final_payload, _meta = _post_with_retry(
+                        proxy_post,
                         url=url,
                         headers=headers,
                         payload=payload,
                         provider=provider,
                         api_key=api_key,
-                        caller="ai_mode:postprocess",
-                        timeout=(15, 180),
-                        allow_tool_strip=False,
+                        cancel_check=cancel_check,
                     )
             except Exception as exc:
                 stats["errors"].append(f"p{pi + 1}: {str(exc)[:140]}")
@@ -860,9 +1415,13 @@ def run_postprocess_repair_for_pages(
 
             tool_calls = msg.get("tool_calls") or []
             if not tool_calls:
+                finished_naturally = True
                 break
             messages.append(msg)
-            pending_images: list[str] = []
+            pending_labeled_images: list[tuple[str, str]] = []
+            turn_edited_regions: list[dict[str, int]] = []
+            turn_edited_names: list[str] = []
+            turn_needs_rerender = False
 
             for tc in tool_calls:
                 fn_name = str((tc.get("function") or {}).get("name") or "")
@@ -877,32 +1436,129 @@ def run_postprocess_repair_for_pages(
                         chapter_id, fn_name, parsed_args, ai_calls_state=ai_calls_state,
                     )
                 stats["tool_calls"] += 1
+                stats["tool_breakdown"][fn_name] = stats["tool_breakdown"].get(fn_name, 0) + 1
                 if result.get("reason") in {"hybrid_clean_disabled", "hybrid_clean_quota_reached"}:
                     stats["hybrid_clean_blocked"] += 1
-                if result.get("ok") and fn_name != "inspect_region":
-                    page_touched = True
+
+                focus_edit = result.pop("_focus_region", None)
                 abs_crop = result.pop("_crop_abs_path", None)
                 if abs_crop:
                     durl = _file_to_data_url(Path(abs_crop))
                     if durl:
-                        pending_images.append(durl)
+                        pending_labeled_images.append((
+                            f"[inspect_region p{pi} kind={result.get('kind')} crop_box={result.get('crop_box')}]",
+                            durl,
+                        ))
+
+                if fn_name == "skip_pages":
+                    changed_pages = [int(x) for x in (result.get("changed_pages") or [])]
+                    for cp in changed_pages:
+                        if (cp + 1) not in stats["skipped_pages_updated"]:
+                            stats["skipped_pages_updated"].append(cp + 1)
+                    if pi in changed_pages:
+                        any_edit_attempted = True
+                        pi_skipped_changed = True
+                elif fn_name != "inspect_region" and result.get("ok"):
+                    any_edit_attempted = True
+                    if result.get("changed", True):
+                        if fn_name in {"clean_region", "preserve_region", "edit_box"}:
+                            pending_rerender = True
+                            turn_needs_rerender = True
+                        elif fn_name == "edit_text_layout":
+                            rr = result.get("render")
+                            if isinstance(rr, dict) and rr.get("ok"):
+                                pending_rerender = False
+                                turn_needs_rerender = False
+                            else:
+                                pending_rerender = True
+                                turn_needs_rerender = True
+                        if isinstance(focus_edit, dict):
+                            turn_edited_regions.append(focus_edit)
+                        turn_edited_names.append(fn_name)
+
                 messages.append({
                     "role": "tool",
                     "tool_call_id": str(tc.get("id") or ""),
                     "content": json.dumps(result, ensure_ascii=False),
                 })
 
-            if pending_images:
-                img_parts: list[dict[str, Any]] = [{"type": "text", "text": "Ảnh crop từ inspect_region:"}]
-                for durl in pending_images[:3]:
-                    img_parts.append({"type": "image_url", "image_url": {"url": durl}})
-                messages.append({"role": "user", "content": img_parts})
+            # Auto-rerender and attach fresh visual compare crop after mutating edits so the model sees pixel results immediately.
+            cur_after_turn = (load_manifest_raw(chapter_id).get("pages") or [])[pi]
+            if turn_edited_names and not cur_after_turn.get("skipped"):
+                if turn_needs_rerender:
+                    try:
+                        _rerender_single_page(chapter_id, pi)
+                        pending_rerender = False
+                    except Exception as exc:
+                        stats["errors"].append(f"p{pi + 1}: mid-loop rerender failed ({str(exc)[:100]})")
+                verify_r = _union_regions(turn_edited_regions) or focus
+                if verify_r is not None:
+                    after_crop = execute_postprocess_tool(
+                        chapter_id,
+                        "inspect_region",
+                        {"page_index": pi, "region": verify_r, "kind": "compare", "pad": 48},
+                        ai_calls_state=ai_calls_state,
+                    )
+                    if after_crop.get("ok") and after_crop.get("_crop_abs_path"):
+                        durl = _file_to_data_url(Path(after_crop["_crop_abs_path"]))
+                        if durl:
+                            pending_labeled_images.append((
+                                f"[Sau khi chạy {', '.join(dict.fromkeys(turn_edited_names))} tại page={pi} crop_box={after_crop.get('crop_box')}]",
+                                durl,
+                            ))
 
-        if page_touched:
+            if pending_labeled_images:
+                img_parts: list[dict[str, Any]] = []
+                shown = pending_labeled_images[:_MAX_IMAGES_PER_TURN]
+                for label_txt, durl in shown:
+                    img_parts.append({"type": "text", "text": label_txt})
+                    img_parts.append({"type": "image_url", "image_url": {"url": durl}})
+                if len(pending_labeled_images) > _MAX_IMAGES_PER_TURN:
+                    img_parts.append({
+                        "type": "text",
+                        "text": f"(Chỉ hiển thị {_MAX_IMAGES_PER_TURN}/{len(pending_labeled_images)} ảnh crop mới nhất; thu hẹp số inspect mỗi lượt nếu cần xem hết.)",
+                    })
+                messages.append({"role": "user", "content": img_parts})
+                _prune_old_verify_images(messages)
+
+        if not finished_naturally and stats["stop_reason"] not in {"cancelled", "ledger_denied"}:
+            # Record hit turn cap when loop ended due to exhausting max_turns_per_page without natural stop.
+            if (pi + 1) not in stats["turn_capped_pages"]:
+                stats["turn_capped_pages"].append(pi + 1)
+
+        rerender_ok = True
+        cur_end_page = (load_manifest_raw(chapter_id).get("pages") or [])[pi]
+        if pending_rerender and not cur_end_page.get("skipped"):
             try:
                 _rerender_single_page(chapter_id, pi)
             except Exception as exc:
+                rerender_ok = False
                 logger.warning("Post-process final rerender failed on p{}: {}", pi + 1, exc)
+                stats["errors"].append(f"p{pi + 1}: final rerender failed ({str(exc)[:100]})")
+
+        cleared_flags = _refresh_resolved_page_flags(chapter_id, pi, init_clean)
+        stats["resolved_flags"] += cleared_flags
+
+        final_page = (load_manifest_raw(chapter_id).get("pages") or [])[pi]
+        final_clean = _load_page_image_safe(chapter_id, pi, final_page, "clean")
+        final_rend = _load_page_image_safe(chapter_id, pi, final_page, "rendered")
+        clean_diff = _image_diff_pixel_count(init_clean, final_clean)
+        rend_diff = _image_diff_pixel_count(init_rend, final_rend)
+        stats["clean_changed_pixels"] += max(0, clean_diff)
+        stats["render_changed_pixels"] += max(0, rend_diff)
+
+        visually_changed = (
+            clean_diff > 0
+            or (init_clean is None and final_clean is not None)
+            or rend_diff > 0
+            or (init_rend is None and final_rend is not None)
+            or (bool(final_page.get("skipped")) != init_skipped)
+            or pi_skipped_changed
+            or cleared_flags > 0
+        )
+        if any_edit_attempted and rerender_ok and visually_changed:
             stats["repaired_pages"].append(pi + 1)
+        elif any_edit_attempted:
+            stats["noop_pages"].append(pi + 1)
 
     return stats

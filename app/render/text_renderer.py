@@ -1315,11 +1315,16 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
     enlarged_min = int(ENLARGED_MIN_FONT_SIZE * scale)
 
     source_match = None
+    is_punct_only = bool(text.strip()) and not any(ch.isalnum() for ch in text)
     if isinstance(source_cap_px, (int, float)) and math.isfinite(source_cap_px) and source_cap_px > 0:
         from app.render.source_size import matching_font_px
-        source_match = matching_font_px(font_path_str, int(source_cap_px))
+        effective_match_cap = float(source_cap_px)
+        # Dots ("..." / "...?") are ~1/3 the height of capital "H"; avoid collapsing dot bubbles to 1px.
+        if is_punct_only and effective_match_cap < 16 and len(text.strip()) <= 8 and raw_h >= 36:
+            effective_match_cap = min(28.0, effective_match_cap * 3.0)
+        source_match = matching_font_px(font_path_str, int(round(effective_match_cap)))
         # Never force a readable floor larger than the actual detected source lettering size.
-        readable = min(readable, max(8, int(round(float(source_cap_px) * 0.85))))
+        readable = min(readable, max(8, int(round(effective_match_cap * 0.85))))
     if enlarge:
         floor = max(readable, enlarged_min)
     else:
@@ -1409,15 +1414,21 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
         role_key = str(typography_role or "").lower()
         if container_key == "box" and role_key == "title" and frame_source in ("mask", "box_rules"):
             preferred = max(preferred, min(round(32 * scale), round(0.12 * min(raw_w, raw_h))))
-        elif (container_key in ("bubble", "spiky", "box", "screen")
-              and role_key != "whisper"
-              and len(text.strip()) >= 2
-              and raw_w >= round(120 * scale) and raw_h >= round(75 * scale)):
+        elif (
+            container_key in ("bubble", "spiky", "box", "screen")
+            and role_key != "whisper"
+            and len(text.strip()) >= 2
+            and (
+                (raw_w >= round(120 * scale) and raw_h >= round(75 * scale))
+                or (is_punct_only and raw_w >= round(48 * scale) and raw_h >= round(36 * scale))
+            )
+        ):
             # Guard against noisy/tiny source_cap_px (e.g. scanline-textured alert boxes
-            # or low-contrast panels) shrinking text to unreadable ant-size inside large frames.
+            # or low-contrast dot-only bubbles) shrinking text to unreadable ant-size inside frames.
+            ratio_cap = 0.24 if is_punct_only else 0.15
             min_box_preferred = min(
                 round(DEFAULT_BODY_FONT_SIZE * 0.78 * scale),
-                round(0.15 * min(raw_w, raw_h)),
+                round(ratio_cap * min(raw_w, raw_h)),
             )
             if preferred < min_box_preferred:
                 preferred = max(preferred, min_box_preferred)

@@ -112,15 +112,22 @@ def invalidate_stale_machine_translation(obj: dict, source_text: str) -> bool:
     translation_input = str(obj.get("translation_input_text") or "").strip()
     new_source = str(source_text or "").strip()
     vision_source = str(obj.get("source_read") or "").strip()
+    prior_ocr = str(obj.get("auto_ocr_text") or obj.get("ocr_text") or "").strip()
     normalize = lambda value: "".join(value.split()).casefold()
-    if translation_input == new_source or (vision_source and normalize(vision_source) == normalize(new_source)):
+    if (
+        translation_input == new_source
+        or (vision_source and normalize(vision_source) == normalize(new_source))
+        or (not translation_input and normalize(prior_ocr) == normalize(new_source))
+    ):
         return obj.pop("source_read_conflict", None) is not None
-    if vision_source and not translation_input:
-        # Preserve a vision-grounded translation when OCR later disagrees;
-        # retain both readings for explicit review rather than deleting text.
-        obj["needs_review"] = True
-        obj["source_read_conflict"] = new_source
-        return True
+    if (vision_source or not translation_input) and not translation_input:
+        # Preserve a vision/OCR translation when no translation_input_text was recorded yet;
+        # retain both readings for explicit review rather than silently deleting text (R10).
+        if str(obj.get("source_read_conflict") or "") != new_source or not obj.get("needs_review"):
+            obj["needs_review"] = True
+            obj["source_read_conflict"] = new_source
+            return True
+        return False
     current_translation = str(obj.get("translation") or "")
     auto_translation = str(obj.get("auto_translation") or "")
     if current_translation != auto_translation:

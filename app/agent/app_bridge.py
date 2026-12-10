@@ -573,6 +573,8 @@ def _crop_inspect(_session, args: dict) -> str:
 
 def register(reg) -> None:
     """Register built-in Manga Translator app management tools under group 'app'."""
+    from app.ai_mode.postprocess_tools import POSTPROCESS_TOOL_DOCS
+
     tools = [
         (
             {
@@ -733,12 +735,14 @@ def register(reg) -> None:
         (
             {
                 "name": "app_crop_inspect",
-                "description": "Crop a region {x1,y1,x2,y2} of a page from original, clean, rendered, or a 3-panel side-by-side 'compare' image, returning crop_path for tools.view_image.",
+                "description": POSTPROCESS_TOOL_DOCS["inspect_region"] + " Returns crop_path for tools.view_image.",
                 "parameters": {
-                    "type": "object", "required": ["chapter_id", "page_index", "region"],
+                    "type": "object", "required": ["chapter_id", "page_index"],
                     "properties": {
                         "chapter_id": {"type": "string"},
                         "page_index": {"type": "integer"},
+                        "obj_id": {"type": "string"},
+                        "box_index": {"type": "integer"},
                         "region": {
                             "type": "object", "required": ["x1", "y1", "x2", "y2"],
                             "properties": {
@@ -756,12 +760,19 @@ def register(reg) -> None:
         (
             {
                 "name": "app_repaint_region",
-                "description": "Repaint (clean/inpaint) one or more rectangular regions on a page to remove leftover text residue. Modes: 'standard' (smart-fill/screentone/lama), 'lama' (force LaMa), or 'ai' (external image inpaint API).",
+                "description": POSTPROCESS_TOOL_DOCS["clean_region"],
                 "parameters": {
-                    "type": "object", "required": ["chapter_id", "page_index", "regions"],
+                    "type": "object", "required": ["chapter_id", "page_index"],
                     "properties": {
                         "chapter_id": {"type": "string"},
                         "page_index": {"type": "integer"},
+                        "region": {
+                            "type": "object", "required": ["x1", "y1", "x2", "y2"],
+                            "properties": {
+                                "x1": {"type": "integer"}, "y1": {"type": "integer"},
+                                "x2": {"type": "integer"}, "y2": {"type": "integer"},
+                            },
+                        },
                         "regions": {
                             "type": "array",
                             "items": {
@@ -772,7 +783,7 @@ def register(reg) -> None:
                                 },
                             },
                         },
-                        "mode": {"type": "string", "enum": ["standard", "lama", "ai"]},
+                        "mode": {"type": "string", "enum": ["standard", "lama", "ai", "reset"]},
                         "provider_id": {"type": "string"},
                         "model": {"type": "string"},
                         "quality": {"type": "string"},
@@ -784,12 +795,20 @@ def register(reg) -> None:
         (
             {
                 "name": "app_restore_region",
-                "description": "Restore original raw pixels in one or more rectangular regions (e.g. over-cleaned SFX or artwork). When preserve=true (default), also locks preserve_regions and re-inpaints adjacent boxes.",
+                "description": POSTPROCESS_TOOL_DOCS["preserve_region"] + " (Shortcut: preserve=true/false maps to action='add'/'restore_only'.)",
                 "parameters": {
-                    "type": "object", "required": ["chapter_id", "page_index", "regions"],
+                    "type": "object", "required": ["chapter_id", "page_index"],
                     "properties": {
                         "chapter_id": {"type": "string"},
                         "page_index": {"type": "integer"},
+                        "action": {"type": "string", "enum": ["add", "remove", "clear", "restore_only"]},
+                        "region": {
+                            "type": "object", "required": ["x1", "y1", "x2", "y2"],
+                            "properties": {
+                                "x1": {"type": "integer"}, "y1": {"type": "integer"},
+                                "x2": {"type": "integer"}, "y2": {"type": "integer"},
+                            },
+                        },
                         "regions": {
                             "type": "array",
                             "items": {
@@ -823,13 +842,13 @@ def register(reg) -> None:
         (
             {
                 "name": "app_edit_boxes",
-                "description": "Add missed detection boxes (action='add' with regions), resize a box (action='update' with box_index + region), or remove a false-positive box (action='remove' with box_index); automatically re-inpaints the page.",
+                "description": POSTPROCESS_TOOL_DOCS["edit_box"],
                 "parameters": {
                     "type": "object", "required": ["chapter_id", "page_index", "action"],
                     "properties": {
                         "chapter_id": {"type": "string"},
                         "page_index": {"type": "integer"},
-                        "action": {"type": "string", "enum": ["add", "update", "remove"]},
+                        "action": {"type": "string", "enum": ["add", "update", "resize", "remove"]},
                         "box_index": {"type": "integer"},
                         "region": {
                             "type": "object",
@@ -856,7 +875,7 @@ def register(reg) -> None:
         (
             {
                 "name": "app_edit_text_object",
-                "description": "Create, update (region/shape/translation/style/font_selection_mode), or delete a text object on a page to fix off-center text, font size, alignment, or missing bubbles.",
+                "description": POSTPROCESS_TOOL_DOCS["edit_text_layout"],
                 "parameters": {
                     "type": "object", "required": ["chapter_id", "page_index", "action"],
                     "properties": {
@@ -864,6 +883,7 @@ def register(reg) -> None:
                         "page_index": {"type": "integer"},
                         "action": {"type": "string", "enum": ["create", "update", "delete"]},
                         "id": {"type": "string"},
+                        "obj_id": {"type": "string"},
                         "shape": {"type": "string", "enum": ["rectangle", "ellipse"]},
                         "region": {
                             "type": "object",
@@ -875,6 +895,7 @@ def register(reg) -> None:
                         "translation": {"type": "string"},
                         "style": {"type": "object"},
                         "font_selection_mode": {"type": "string"},
+                        "rerender": {"type": "boolean"},
                     },
                 },
             },

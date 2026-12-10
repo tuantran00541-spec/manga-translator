@@ -569,12 +569,57 @@ class PipelineEditingMixin(PipelineMasksMixin):
                         raise ValueError("Invalid box index")
 
                     target_boxes[box_index]["removed"] = True
+                    ensure_page_text_objects(target_page)
                     target_page["clean"] = clean_path_posix
                     clean_revision = bump_page_revision(
                         target_page, "clean_revision"
                     )
                     if clean_revision != target_clean_revision:
                         raise RuntimeError("Page clean revision changed during repaint")
+                    invalidate_page_render(manifest, page_index)
+                    artifact_tx.mark_manifest_commit(target_page)
+                    save_manifest_raw(chapter_id, manifest)
+                    artifact_tx.commit()
+                    self._sync_output_dir(chapter_id, manifest, [page_index])
+            return manifest
+
+    def reinpaint_page_clean(self, chapter_id: str, page_index: int) -> dict:
+        """Re-run automatic clean inpaint using current boxes and preserve_regions."""
+        processed_dir = PROCESSED_DIR / chapter_id
+        with get_page_lock(chapter_id, page_index):
+            with get_manifest_lock(chapter_id):
+                manifest = load_manifest_raw(chapter_id)
+                if page_index < 0 or page_index >= len(manifest.get("pages", [])):
+                    raise ValueError("Invalid page index")
+                page = manifest["pages"][page_index]
+                if page.get("skipped") or page.get("process_required") or not page.get("clean"):
+                    return manifest
+                img_path = validate_managed_path(page["original"], _app_config.RAW_DIR / chapter_id)
+                preserve_regions = copy.deepcopy(page.get("preserve_regions", []))
+                boxes_snapshot = copy.deepcopy(page.get("boxes", []))
+                manual_mask_posix = page.get("manual_mask")
+                manual_lama_mask_posix = page.get("manual_lama_mask")
+                target_clean_revision = int(page.get("clean_revision") or 0) + 1
+            image = read_image(img_path)
+            with self._page_artifact_transaction(
+                processed_dir, img_path, page_index, target_clean_revision
+            ) as artifact_tx:
+                clean_path_posix = self._do_reinpaint(
+                    processed_dir,
+                    img_path,
+                    image,
+                    boxes_snapshot,
+                    manual_mask_posix=manual_mask_posix,
+                    manual_lama_mask_posix=manual_lama_mask_posix,
+                    preserve_regions=preserve_regions,
+                )
+                with get_manifest_lock(chapter_id):
+                    manifest = load_manifest_raw(chapter_id)
+                    target_page = manifest["pages"][page_index]
+                    target_page["clean"] = clean_path_posix
+                    ensure_page_text_objects(target_page)
+                    if bump_page_revision(target_page, "clean_revision") != target_clean_revision:
+                        raise RuntimeError("Page clean revision changed during clean sync")
                     invalidate_page_render(manifest, page_index)
                     artifact_tx.mark_manifest_commit(target_page)
                     save_manifest_raw(chapter_id, manifest)
@@ -709,7 +754,9 @@ class PipelineEditingMixin(PipelineMasksMixin):
                         cleaned[k] = v
                     else:
                         cleaned[k] = v
+                existing_style = obj.get("style") if isinstance(obj.get("style"), dict) else {}
                 merged = dict(DEFAULT_TEXT_OBJECT_STYLE)
+                merged.update({k: v for k, v in existing_style.items() if k in _TEXT_OBJECT_STYLE_KEYS})
                 merged.update(cleaned)
                 obj["style"] = merged
 

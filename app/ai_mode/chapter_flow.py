@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
 import time
 
 from fastapi import HTTPException
@@ -32,6 +33,190 @@ def plan_batches(items, *, max_pages=3, max_boxes=16):
     if batch:
         batches.append(batch)
     return batches
+
+
+_SCANLATOR_WATERMARK_RE = re.compile(
+    r"^(?:https?://)?(?:www\.)?(?:asura|reaper|flame|luminous|void|omega|astral|leviatan|zero|kunmanga|toonily|manhuaplus)[a-z0-9-]*"
+    r"(?:scans?|comics?)?(?:\.[a-z]{2,6})?(?:/\S*)?$",
+    re.IGNORECASE,
+)
+
+
+def _is_scanlator_watermark(text: str) -> bool:
+    compact = re.sub(r"\s+", "", str(text or "").strip())
+    if not compact or len(compact) > 64:
+        return False
+    return bool(_SCANLATOR_WATERMARK_RE.match(compact))
+
+
+def _hallucination_or_watermark_reason(
+    chapter_id: str,
+    pi: int,
+    obj: dict,
+    page: dict,
+    raw_src: str,
+    vi_text: str,
+    raw_cache: dict[int, object],
+) -> str | None:
+    if obj.get("verified_balloon"):
+        return None
+    if _is_scanlator_watermark(raw_src) or _is_scanlator_watermark(vi_text):
+        return "watermark"
+    if str(obj.get("ocr_text") or "").strip():
+        return None
+    if len(str(vi_text or "").split()) < 3 and len(str(raw_src or "").split()) < 3:
+        return None
+    refs = [str(x) for x in (obj.get("source_boxes") or []) if x]
+    if not refs:
+        return None
+    boxes_by_id = {
+        str(b.get("id")): b for b in (page.get("boxes") or [])
+        if isinstance(b, dict) and b.get("id")
+    }
+    linked = [boxes_by_id[r] for r in refs if r in boxes_by_id]
+    if not linked or any(b.get("manual") or b.get("origin") == "manual" for b in linked):
+        return None
+    if not all(
+        b.get("deferred_reason") or b.get("safe_to_inpaint") is False or float(b.get("confidence", 1.0)) < 0.72
+        for b in linked
+    ):
+        return None
+    if obj.get("letters_mask"):
+        from app.mask_store import decode_mask_value
+        decoded = decode_mask_value(obj.get("letters_mask"))
+        if decoded is not None and int(decoded.astype(bool).sum()) >= 12:
+            return None
+    reg = obj.get("region")
+    if not isinstance(reg, dict):
+        return None
+    try:
+        rect = (int(reg["x1"]), int(reg["y1"]), int(reg["x2"]), int(reg["y2"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+    if rect[2] <= rect[0] or rect[3] <= rect[1]:
+        return None
+
+    if pi not in raw_cache:
+        orig_im = None
+        orig_p = page.get("original")
+        if isinstance(orig_p, str) and orig_p.strip():
+            try:
+                from app.config import RAW_DIR
+                from app.image_io import read_image
+                from app.security import validate_managed_path
+
+                mp = validate_managed_path(orig_p, RAW_DIR / chapter_id)
+                if mp.is_file():
+                    orig_im = read_image(mp)
+            except Exception:
+                orig_im = None
+        raw_cache[pi] = orig_im
+    raw_im = raw_cache.get(pi)
+    if raw_im is None:
+        return None
+    from app.render.source_size import source_cap_px
+    if source_cap_px(raw_im, rect, min_pieces=2) is None:
+        return "no_glyph_hallucination"
+    return None
+
+
+def _region_overlaps_any(reg: dict, others: list[dict]) -> bool:
+    try:
+        ax1, ay1, ax2, ay2 = (int(reg[k]) for k in ("x1", "y1", "x2", "y2"))
+    except (KeyError, TypeError, ValueError):
+        return True
+    for o in others:
+        try:
+            bx1, by1, bx2, by2 = (int(o[k]) for k in ("x1", "y1", "x2", "y2"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if ax1 < bx2 and bx1 < ax2 and ay1 < by2 and by1 < ay2:
+            return True
+    return False
+
+
+def _fast_paste_preserve_page(chapter_id: str, pi: int, regions: list[dict]) -> None:
+    from app.config import PROCESSED_DIR, RAW_DIR
+    from app.image_io import read_image, write_image
+    from app.manifest_utils import get_manifest_lock, invalidate_page_render, load_manifest_raw, save_manifest_raw
+    from app.security import validate_managed_path
+
+    with get_manifest_lock(chapter_id):
+        cur = load_manifest_raw(chapter_id)
+        page = cur["pages"][pi]
+        if not page.get("original") or not page.get("clean"):
+            return
+        orig_p = validate_managed_path(page["original"], RAW_DIR / chapter_id)
+        clean_p = validate_managed_path(page["clean"], PROCESSED_DIR / chapter_id)
+        orig_im = read_image(orig_p)
+        clean_im = read_image(clean_p)
+        if orig_im is None or clean_im is None or orig_im.shape != clean_im.shape:
+            return
+        h_im, w_im = clean_im.shape[:2]
+        preserves = page.setdefault("preserve_regions", [])
+        for reg in regions:
+            x1 = max(0, min(w_im, int(reg["x1"])))
+            y1 = max(0, min(h_im, int(reg["y1"])))
+            x2 = max(0, min(w_im, int(reg["x2"])))
+            y2 = max(0, min(h_im, int(reg["y2"])))
+            if x2 > x1 and y2 > y1:
+                clean_im[y1:y2, x1:x2] = orig_im[y1:y2, x1:x2]
+                preserves.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2})
+        write_image(clean_p, clean_im)
+        invalidate_page_render(cur, pi)
+        save_manifest_raw(chapter_id, cur)
+
+
+def _inpaint_proposal_regions(chapter_id: str, pi: int, proposal_rects: list[dict], pipeline) -> None:
+    from app.config import PROCESSED_DIR
+    from app.detector.boxes import BubbleBox
+    from app.image_io import read_image, write_image
+    from app.manifest_utils import get_manifest_lock, invalidate_page_render, load_manifest_raw, save_manifest_raw
+    from app.security import validate_managed_path
+
+    with get_manifest_lock(chapter_id):
+        cur = load_manifest_raw(chapter_id)
+        page = cur["pages"][pi]
+        if not page.get("clean"):
+            return
+        clean_p = validate_managed_path(page["clean"], PROCESSED_DIR / chapter_id)
+        clean_im = read_image(clean_p)
+        if clean_im is None:
+            return
+        h_im, w_im = clean_im.shape[:2]
+        dedup_ids: set[str] = set()
+        inpaint_boxes: list[BubbleBox] = []
+        for item in proposal_rects:
+            bid = str(item.get("id") or "")
+            if bid and bid in dedup_ids:
+                continue
+            try:
+                x1 = max(0, min(w_im, int(item["x1"])))
+                y1 = max(0, min(h_im, int(item["y1"])))
+                x2 = max(0, min(w_im, int(item["x2"])))
+                y2 = max(0, min(h_im, int(item["y2"])))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if x2 <= x1 or y2 <= y1:
+                continue
+            if bid:
+                dedup_ids.add(bid)
+            inpaint_boxes.append(
+                BubbleBox(x1=x1, y1=y1, x2=x2, y2=y2, confidence=0.8, safe_to_inpaint=True)
+            )
+        if not inpaint_boxes:
+            return
+        updated = pipeline.inpainter.inpaint(
+            clean_im,
+            inpaint_boxes,
+            protected_regions=page.get("preserve_regions") or None,
+        )
+        write_image(clean_p, updated)
+        for b in page.get("boxes") or []:
+            if isinstance(b, dict) and str(b.get("id") or "") in dedup_ids:
+                b["safe_to_inpaint"] = True
+        invalidate_page_render(cur, pi)
+        save_manifest_raw(chapter_id, cur)
 
 
 def covers_region(rect, region):
@@ -849,6 +1034,11 @@ class ChapterFlowMixin:
                     )
                     if obj is None:
                         continue
+                    if not obj.get("verified_balloon") and _is_scanlator_watermark(parsed_read.src):
+                        obj["vision_kind"] = "skip"
+                        obj["hallucination_blocked"] = "watermark"
+                        changed = True
+                        continue
                     obj["source_read"] = parsed_read.src
                     obj["vision_cue"] = parsed_read.cue
                     obj["vision_kind"] = parsed_read.kind
@@ -1115,6 +1305,7 @@ class ChapterFlowMixin:
                 latest["setting"] = detected_setting
             if script_res.translations:
                 latest["translation_target_lang"] = self.settings.target_lang
+            raw_cache_cs: dict[int, object] = {}
             for aid, meta in meta_by_aid.items():
                 pi = meta["page_index"]
                 page = latest["pages"][pi]
@@ -1129,11 +1320,17 @@ class ChapterFlowMixin:
                     unchecked_aids.add(aid)
                     continue
                 final_vi = str(script_res.translations.get(aid) or "").strip()
-                if parsed_read.kind in BLANK_KINDS:
+                hall_reason = _hallucination_or_watermark_reason(
+                    self.job.chapter_id, pi, obj, page, parsed_read.src, final_vi, raw_cache_cs,
+                )
+                if parsed_read.kind in BLANK_KINDS or hall_reason:
                     obj["translation"] = ""
                     obj["translation_attempted"] = True
                     obj["typography_role"] = parsed_read.role
-                    if parsed_read.src:
+                    if hall_reason:
+                        obj["hallucination_blocked"] = hall_reason
+                        self.report["hallucinations_blocked"] = int(self.report.get("hallucinations_blocked") or 0) + 1
+                    elif parsed_read.src:
                         obj["source_read"] = parsed_read.src
                     blank_count += 1
                     # Never paste raw foreign dialogue back into a verified speech bubble if misclassified as fragment.
@@ -1160,6 +1357,7 @@ class ChapterFlowMixin:
                 obj["translation_model"] = self.settings.model
                 if parsed_read.src:
                     obj["source_read"] = parsed_read.src
+                obj["translation_input_text"] = str(obj.get("source_read") or obj.get("ocr_text") or "").strip()
                 sp = script_res.speakers.get(aid) or ""
                 if sp:
                     obj["speaker"] = sp
@@ -1198,114 +1396,19 @@ class ChapterFlowMixin:
             record_chapter_coverage(latest, self.report)
             save_manifest_raw(self.job.chapter_id, latest)
 
-        # Fast-path restore raw pixels on non-overlapping SFX/ad/fragment regions (~5ms/page)
-        # instead of re-running LaMa across dozens of pages; fall back to preserve_and_reinpaint
-        # only when a preserved region overlaps an active translated box.
-        def _overlaps_any(reg: dict, others: list[dict]) -> bool:
-            try:
-                ax1, ay1, ax2, ay2 = (int(reg[k]) for k in ("x1", "y1", "x2", "y2"))
-            except (KeyError, TypeError, ValueError):
-                return True
-            for o in others:
-                try:
-                    bx1, by1, bx2, by2 = (int(o[k]) for k in ("x1", "y1", "x2", "y2"))
-                except (KeyError, TypeError, ValueError):
-                    continue
-                if ax1 < bx2 and bx1 < ax2 and ay1 < by2 and by1 < ay2:
-                    return True
-            return False
-
-        def _fast_paste_preserve(pi: int, regions: list[dict]) -> None:
-            from app.config import PROCESSED_DIR
-            from app.image_io import write_image
-
-            with get_manifest_lock(self.job.chapter_id):
-                cur = load_manifest_raw(self.job.chapter_id)
-                page = cur["pages"][pi]
-                if not page.get("original") or not page.get("clean"):
-                    return
-                orig_p = validate_managed_path(page["original"], RAW_DIR / self.job.chapter_id)
-                clean_p = validate_managed_path(page["clean"], PROCESSED_DIR / self.job.chapter_id)
-                orig_im = read_image(orig_p)
-                clean_im = read_image(clean_p)
-                if orig_im is None or clean_im is None or orig_im.shape != clean_im.shape:
-                    return
-                h_im, w_im = clean_im.shape[:2]
-                preserves = page.setdefault("preserve_regions", [])
-                for reg in regions:
-                    x1 = max(0, min(w_im, int(reg["x1"])))
-                    y1 = max(0, min(h_im, int(reg["y1"])))
-                    x2 = max(0, min(w_im, int(reg["x2"])))
-                    y2 = max(0, min(h_im, int(reg["y2"])))
-                    if x2 > x1 and y2 > y1:
-                        clean_im[y1:y2, x1:x2] = orig_im[y1:y2, x1:x2]
-                        preserves.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2})
-                write_image(clean_p, clean_im)
-                invalidate_page_render(cur, pi)
-                save_manifest_raw(self.job.chapter_id, cur)
-
-        def _inpaint_uncleaned_proposals(pi: int, proposal_rects: list[dict]) -> None:
-            from app.config import PROCESSED_DIR
-            from app.detector.boxes import BubbleBox
-            from app.image_io import write_image
-
-            with get_manifest_lock(self.job.chapter_id):
-                cur = load_manifest_raw(self.job.chapter_id)
-                page = cur["pages"][pi]
-                if not page.get("clean"):
-                    return
-                clean_p = validate_managed_path(page["clean"], PROCESSED_DIR / self.job.chapter_id)
-                clean_im = read_image(clean_p)
-                if clean_im is None:
-                    return
-                h_im, w_im = clean_im.shape[:2]
-                dedup_ids: set[str] = set()
-                inpaint_boxes: list[BubbleBox] = []
-                for item in proposal_rects:
-                    bid = str(item.get("id") or "")
-                    if bid and bid in dedup_ids:
-                        continue
-                    try:
-                        x1 = max(0, min(w_im, int(item["x1"])))
-                        y1 = max(0, min(h_im, int(item["y1"])))
-                        x2 = max(0, min(w_im, int(item["x2"])))
-                        y2 = max(0, min(h_im, int(item["y2"])))
-                    except (KeyError, TypeError, ValueError):
-                        continue
-                    if x2 <= x1 or y2 <= y1:
-                        continue
-                    if bid:
-                        dedup_ids.add(bid)
-                    inpaint_boxes.append(
-                        BubbleBox(x1=x1, y1=y1, x2=x2, y2=y2, confidence=0.8, safe_to_inpaint=True)
-                    )
-                if not inpaint_boxes:
-                    return
-                updated = pipeline.inpainter.inpaint(
-                    clean_im,
-                    inpaint_boxes,
-                    protected_regions=page.get("preserve_regions") or None,
-                )
-                write_image(clean_p, updated)
-                for b in page.get("boxes") or []:
-                    if isinstance(b, dict) and str(b.get("id") or "") in dedup_ids:
-                        b["safe_to_inpaint"] = True
-                invalidate_page_render(cur, pi)
-                save_manifest_raw(self.job.chapter_id, cur)
-
         for pi, proposal_rects in uncleaned_proposals_by_page.items():
             try:
-                await asyncio.to_thread(_inpaint_uncleaned_proposals, pi, proposal_rects)
+                await asyncio.to_thread(_inpaint_proposal_regions, self.job.chapter_id, pi, proposal_rects, pipeline)
             except (ValueError, RuntimeError, OSError):
                 pass
 
         for pi, regions in art_preserve_by_page.items():
             active_regs = translated_regions_by_page.get(pi) or []
-            overlapping = [r for r in regions if _overlaps_any(r, active_regs)]
-            isolated = [r for r in regions if not _overlaps_any(r, active_regs)]
+            overlapping = [r for r in regions if _region_overlaps_any(r, active_regs)]
+            isolated = [r for r in regions if not _region_overlaps_any(r, active_regs)]
             if isolated:
                 try:
-                    await asyncio.to_thread(_fast_paste_preserve, pi, isolated)
+                    await asyncio.to_thread(_fast_paste_preserve_page, self.job.chapter_id, pi, isolated)
                 except (ValueError, RuntimeError, OSError):
                     overlapping.extend(isolated)
             if overlapping:
@@ -1524,6 +1627,7 @@ class ChapterFlowMixin:
                 }
             latest["translation_target_lang"] = self.settings.target_lang
 
+            raw_cache_wf: dict[int, object] = {}
             for it in wf_res.items:
                 pi = it.page_index
                 page = latest["pages"][pi]
@@ -1534,14 +1638,20 @@ class ChapterFlowMixin:
                 if obj is None:
                     continue
                 role = KIND_TO_TYPOGRAPHY_ROLE.get(it.kind, "dialogue")
-                if it.kind == "skip" or not it.raw_text:
-                    if not it.l1_done:
+                hall_reason = _hallucination_or_watermark_reason(
+                    self.job.chapter_id, pi, obj, page, it.raw_text, it.vi_text, raw_cache_wf,
+                )
+                if it.kind == "skip" or not it.raw_text or hall_reason:
+                    if not it.l1_done and not hall_reason:
                         unchecked_pages.add(pi + 1)
                         continue
                     obj["translation"] = ""
                     obj["translation_attempted"] = True
                     obj["vision_kind"] = "fragment" if obj.get("verified_balloon") else "sfx"
                     obj["typography_role"] = "sfx"
+                    if hall_reason:
+                        obj["hallucination_blocked"] = hall_reason
+                        self.report["hallucinations_blocked"] = int(self.report.get("hallucinations_blocked") or 0) + 1
                     blank_count += 1
                     if isinstance(obj.get("region"), dict) and not obj.get("verified_balloon"):
                         art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
@@ -1555,6 +1665,7 @@ class ChapterFlowMixin:
                 obj["translation_source"] = self.provider.id
                 obj["translation_model"] = self.settings.model
                 obj["source_read"] = it.raw_text
+                obj["translation_input_text"] = str(it.raw_text or obj.get("ocr_text") or "").strip()
                 obj["vision_kind"] = it.kind
                 obj["typography_role"] = role
                 if str(obj.get("font_selection_mode") or "").lower() != "user":
@@ -1589,104 +1700,19 @@ class ChapterFlowMixin:
             record_chapter_coverage(latest, self.report)
             save_manifest_raw(self.job.chapter_id, latest)
 
-        def _overlaps_any_wf(reg: dict, others: list[dict]) -> bool:
-            try:
-                ax1, ay1, ax2, ay2 = (int(reg[k]) for k in ("x1", "y1", "x2", "y2"))
-            except (KeyError, TypeError, ValueError):
-                return True
-            for o in others:
-                try:
-                    bx1, by1, bx2, by2 = (int(o[k]) for k in ("x1", "y1", "x2", "y2"))
-                except (KeyError, TypeError, ValueError):
-                    continue
-                if ax1 < bx2 and bx1 < ax2 and ay1 < by2 and by1 < ay2:
-                    return True
-            return False
-
-        def _fast_paste_preserve_wf(pi: int, regions: list[dict]) -> None:
-            with get_manifest_lock(self.job.chapter_id):
-                cur = load_manifest_raw(self.job.chapter_id)
-                page = cur["pages"][pi]
-                if not page.get("original") or not page.get("clean"):
-                    return
-                orig_p = validate_managed_path(page["original"], RAW_DIR / self.job.chapter_id)
-                clean_p = validate_managed_path(page["clean"], PROCESSED_DIR / self.job.chapter_id)
-                orig_im = read_image(orig_p)
-                clean_im = read_image(clean_p)
-                if orig_im is None or clean_im is None or orig_im.shape != clean_im.shape:
-                    return
-                h_im, w_im = clean_im.shape[:2]
-                preserves = page.setdefault("preserve_regions", [])
-                for reg in regions:
-                    x1 = max(0, min(w_im, int(reg["x1"])))
-                    y1 = max(0, min(h_im, int(reg["y1"])))
-                    x2 = max(0, min(w_im, int(reg["x2"])))
-                    y2 = max(0, min(h_im, int(reg["y2"])))
-                    if x2 > x1 and y2 > y1:
-                        clean_im[y1:y2, x1:x2] = orig_im[y1:y2, x1:x2]
-                        preserves.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2})
-                write_image(clean_p, clean_im)
-                invalidate_page_render(cur, pi)
-                save_manifest_raw(self.job.chapter_id, cur)
-
-        def _inpaint_proposals_wf(pi: int, proposal_rects: list[dict]) -> None:
-            with get_manifest_lock(self.job.chapter_id):
-                cur = load_manifest_raw(self.job.chapter_id)
-                page = cur["pages"][pi]
-                if not page.get("clean"):
-                    return
-                clean_p = validate_managed_path(page["clean"], PROCESSED_DIR / self.job.chapter_id)
-                clean_im = read_image(clean_p)
-                if clean_im is None:
-                    return
-                h_im, w_im = clean_im.shape[:2]
-                dedup_ids: set[str] = set()
-                inpaint_boxes: list[BubbleBox] = []
-                for item in proposal_rects:
-                    bid = str(item.get("id") or "")
-                    if bid and bid in dedup_ids:
-                        continue
-                    try:
-                        x1 = max(0, min(w_im, int(item["x1"])))
-                        y1 = max(0, min(h_im, int(item["y1"])))
-                        x2 = max(0, min(w_im, int(item["x2"])))
-                        y2 = max(0, min(h_im, int(item["y2"])))
-                    except (KeyError, TypeError, ValueError):
-                        continue
-                    if x2 <= x1 or y2 <= y1:
-                        continue
-                    if bid:
-                        dedup_ids.add(bid)
-                    inpaint_boxes.append(
-                        BubbleBox(x1=x1, y1=y1, x2=x2, y2=y2, confidence=0.8, safe_to_inpaint=True)
-                    )
-                if not inpaint_boxes:
-                    return
-                updated = pipeline.inpainter.inpaint(
-                    clean_im,
-                    inpaint_boxes,
-                    protected_regions=page.get("preserve_regions") or None,
-                )
-                write_image(clean_p, updated)
-                for b in page.get("boxes") or []:
-                    if isinstance(b, dict) and str(b.get("id") or "") in dedup_ids:
-                        b["safe_to_inpaint"] = True
-                invalidate_page_render(cur, pi)
-                save_manifest_raw(self.job.chapter_id, cur)
-
         for pi, proposal_rects in uncleaned_proposals_by_page.items():
             try:
-                await asyncio.to_thread(_inpaint_proposals_wf, pi, proposal_rects)
+                await asyncio.to_thread(_inpaint_proposal_regions, self.job.chapter_id, pi, proposal_rects, pipeline)
             except (ValueError, RuntimeError, OSError):
                 pass
 
         for pi, regions in art_preserve_by_page.items():
             active_regs = translated_regions_by_page.get(pi) or []
-            overlapping = [r for r in regions if _overlaps_any_wf(r, active_regs)]
-            isolated = [r for r in regions if not _overlaps_any_wf(r, active_regs)]
+            overlapping = [r for r in regions if _region_overlaps_any(r, active_regs)]
+            isolated = [r for r in regions if not _region_overlaps_any(r, active_regs)]
             if isolated:
                 try:
-                    await asyncio.to_thread(_fast_paste_preserve_wf, pi, isolated)
+                    await asyncio.to_thread(_fast_paste_preserve_page, self.job.chapter_id, pi, isolated)
                 except (ValueError, RuntimeError, OSError):
                     overlapping.extend(isolated)
             if overlapping:
