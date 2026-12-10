@@ -10,8 +10,7 @@ MODELS_DIR = BASE_DIR / "models"
 LOGS_DIR = BASE_DIR / "logs"
 
 KIUYHA_TEXT_MODELS = (
-    "kiuyha-tuned-1023.onnx",
-    "kiuyha-tuned-transient-1024.onnx",
+    "kiuyha-tuned-new5.onnx",
 )
 _kiuyha_override = os.getenv("MANGA_KIUYHA_MODEL", "").strip()
 KIUYHA_TEXT_MODEL = (
