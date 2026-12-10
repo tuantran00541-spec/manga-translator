@@ -1692,6 +1692,185 @@ def _is_periodic_circular_ornament(
     return True
 
 
+def _axis_bar_indices(fill: np.ndarray, size: int, *, min_fill: float = 0.48) -> tuple[list[int], np.ndarray]:
+    active = fill >= min_fill
+    max_thick = max(24, int(0.14 * size))
+    bars: list[int] = []
+    bar_mask = np.zeros(size, dtype=bool)
+    i = 0
+    while i < size:
+        if not active[i]:
+            i += 1
+            continue
+        j = i
+        while j < size and active[j]:
+            j += 1
+        if (j - i) <= max_thick:
+            bars.append((i + j - 1) // 2)
+            bar_mask[i:j] = True
+        i = j
+    return bars, bar_mask
+
+
+def _axis_shift_periodic(arr: np.ndarray, axis: int, *, allow_low_cycles: bool = False) -> bool:
+    """Return True if arr repeats cleanly across uniform cycles along axis."""
+    h, w = arr.shape
+    length = w if axis == 1 else h
+    other_dim = h if axis == 1 else w
+    if length < 32 or other_dim < 48:
+        return False
+    prof = arr.mean(axis=0 if axis == 1 else 1).astype(np.float32)
+    centered = prof - float(np.mean(prof))
+    energy = float(np.dot(centered, centered))
+    if energy <= 1e-6:
+        return False
+    max_lag = max(5, length // 5)
+    best_lag = 0
+    best_ac = 0.0
+    for lag in range(4, max_lag + 1):
+        sub_a = centered[:-lag]
+        sub_b = centered[lag:]
+        denom = float(np.sqrt(np.dot(sub_a, sub_a) * np.dot(sub_b, sub_b)))
+        if denom <= 1e-6:
+            continue
+        ac = float(np.dot(sub_a, sub_b)) / denom
+        if ac > best_ac:
+            best_ac = ac
+            best_lag = lag
+    if best_ac < 0.52 or best_lag < 4 or (length / float(best_lag)) < 5.0:
+        return False
+    thresh = float(np.mean(prof)) + 0.15 * float(np.std(prof))
+    peaks = 0
+    in_peak = False
+    first_peak = last_peak = -1
+    for idx, val in enumerate(prof):
+        if val > thresh:
+            if not in_peak:
+                peaks += 1
+                if first_peak < 0:
+                    first_peak = idx
+                last_peak = idx
+                in_peak = True
+        else:
+            in_peak = False
+    if peaks < 5 or (last_peak - first_peak) < int(0.60 * length):
+        return False
+    if not allow_low_cycles and peaks < 8 and float(np.mean(prof)) > 0.35:
+        return False
+    if axis == 1:
+        a, b = arr[:, :-best_lag], arr[:, best_lag:]
+    else:
+        a, b = arr[:-best_lag, :], arr[best_lag:, :]
+    n1 = int(np.count_nonzero(a))
+    n2 = int(np.count_nonzero(b))
+    if n1 == 0 or n2 == 0:
+        return False
+    dice = (2.0 * int(np.count_nonzero(a & b))) / float(n1 + n2)
+    return dice >= 0.60
+
+
+def _is_periodic_diagonal_lines(arr: np.ndarray) -> bool:
+    """Detect >= 5 parallel diagonal stripes/speed-lines across arr."""
+    h, w = arr.shape
+    lpx = int(np.count_nonzero(arr))
+    if min(h, w) < 40 or lpx < 200 or lpx > 0.65 * h * w:
+        return False
+    u8 = arr.astype(np.uint8) * 255
+    gx = cv2.Sobel(u8, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(u8, cv2.CV_32F, 0, 1, ksize=3)
+    mag = np.hypot(gx, gy)
+    edge_mask = mag > 20.0
+    if int(np.count_nonzero(edge_mask)) < 80:
+        return False
+    angles = np.mod(np.arctan2(gy[edge_mask], gx[edge_mask]), math.pi)
+    weights = mag[edge_mask]
+    hist, _ = np.histogram(angles, bins=18, range=(0.0, math.pi), weights=weights)
+    total_w = float(hist.sum())
+    if total_w <= 1e-6:
+        return False
+    best_bin = int(np.argmax(hist))
+    cone = sum(float(hist[(best_bin + d) % 18]) for d in (-1, 0, 1))
+    if cone / total_w < 0.80:
+        return False
+    # Project foreground pixels onto dominant normal direction.
+    theta = (best_bin + 0.5) * (math.pi / 18.0)
+    ys, xs = np.nonzero(arr)
+    proj = xs.astype(np.float32) * math.cos(theta) + ys.astype(np.float32) * math.sin(theta)
+    pmin, pmax = float(proj.min()), float(proj.max())
+    span = int(math.ceil(pmax - pmin)) + 1
+    if span < 36:
+        return False
+    prof, _ = np.histogram(proj, bins=span, range=(pmin, pmin + span))
+    prof = prof.astype(np.float32)
+    centered = prof - float(np.mean(prof))
+    if float(np.dot(centered, centered)) <= 1e-6:
+        return False
+    best_ac = 0.0
+    best_lag = 0
+    for lag in range(4, max(5, span // 5) + 1):
+        sa, sb = centered[:-lag], centered[lag:]
+        denom = float(np.sqrt(np.dot(sa, sa) * np.dot(sb, sb)))
+        if denom > 1e-6:
+            ac = float(np.dot(sa, sb)) / denom
+            if ac > best_ac:
+                best_ac = ac
+                best_lag = lag
+    if best_ac < 0.50 or best_lag < 4 or (span / float(best_lag)) < 5.0:
+        return False
+    thresh = float(np.mean(prof)) + 0.15 * float(np.std(prof))
+    peaks = 0
+    in_p = False
+    for v in prof:
+        if v > thresh:
+            if not in_p:
+                peaks += 1
+                in_p = True
+        else:
+            in_p = False
+    return peaks >= 5
+
+
+def _is_periodic_pattern_texture(letters: np.ndarray | None) -> bool:
+    """Detect periodic dot grids, window lattices, fabric weaves, and speed-lines."""
+    if letters is None or not np.any(letters):
+        return False
+    arr = np.asarray(letters, dtype=bool)
+    ys, xs = np.nonzero(arr)
+    if xs.size < 40:
+        return False
+    sub = arr[int(ys.min()):int(ys.max()) + 1, int(xs.min()):int(xs.max()) + 1]
+    sh, sw = sub.shape
+    lpx = int(xs.size)
+    if _is_periodic_screentone_letters(sub):
+        return True
+    # 1. Rectilinear window / fence grid (intersecting internal horizontal + vertical bars).
+    if sh >= 40 and sw >= 40 and (lpx / float(sh * sw)) < 0.55:
+        row_fill = sub.mean(axis=1)
+        col_fill = sub.mean(axis=0)
+        hbars, hmask = _axis_bar_indices(row_fill, sh)
+        vbars, vmask = _axis_bar_indices(col_fill, sw)
+        if len(hbars) >= 2 and len(vbars) >= 2:
+            has_interior_cross = (
+                len(hbars) >= 3
+                or len(vbars) >= 3
+                or (
+                    any(0.15 * sh <= r <= 0.85 * sh for r in hbars)
+                    and any(0.15 * sw <= c <= 0.85 * sw for c in vbars)
+                )
+            )
+            if has_interior_cross:
+                bar_grid = hmask[:, None] | vmask[None, :]
+                bar_ink = int(np.count_nonzero(sub & bar_grid))
+                if bar_ink >= int(0.58 * lpx):
+                    return True
+    # 2. Periodic 1D/2D stripes, fabric weave, or speed-lines (axis-aligned or diagonal).
+    if _axis_shift_periodic(sub, 0, allow_low_cycles=True) and _axis_shift_periodic(sub, 1, allow_low_cycles=True):
+        return True
+    if _axis_shift_periodic(sub, 0) or _axis_shift_periodic(sub, 1):
+        return True
+    return _is_periodic_diagonal_lines(sub)
+
+
 def _passes_anti_junk(box: BubbleBox, image: np.ndarray | None = None) -> bool:
     """Reject high-confidence artwork FPs (door studs, sparse patches, tiny specks, low-conf noise)."""
     score = float(box.confidence)
@@ -1722,7 +1901,10 @@ def _passes_anti_junk(box: BubbleBox, image: np.ndarray | None = None) -> bool:
     if score < 0.66 and fill_box < 0.105 and fill_obb < 0.14 and lpx < 1500:
         return False
 
-    # 2. Periodic circular studs / rivets (palace gates, beads) while preserving white-paper ellipses.
+    # 2. Periodic textures (dot screentones, window grids, fabric weaves, speed-lines)
+    # and periodic circular studs / rivets (palace gates, beads) while preserving white-paper ellipses.
+    if score < 0.85 and _is_periodic_pattern_texture(arr):
+        return False
     if _is_periodic_circular_ornament(arr, score, image=image, rect=(box.x1, box.y1, box.x2, box.y2)):
         return False
 
@@ -1801,7 +1983,7 @@ def _passes_glyph_plausibility(
     if score < 0.65 or is_aux:
         if letter_px < 12:
             return False
-    if score < 0.45 and _is_periodic_screentone_letters(letters):
+    if score < 0.85 and _is_periodic_pattern_texture(letters):
         return False
     return True
 
@@ -3237,6 +3419,10 @@ class KiuyhaTextDetector:
                 letters = flat_background_ink(crop)
             local_mask = expand_local_ink(letters) if letters is not None else None
             if local_mask is not None and not fills_rectangle(local_mask):
+                if not _passes_glyph_plausibility(
+                    image.shape[:2], (x1, y1, x2, y2), local_mask, letters, score, is_aux=is_medium_aux,
+                ):
+                    continue
                 add_box(_text_box(
                     x1, y1, x2, y2, score, local_mask, self.source_model, letters, core=core, mask_source=LOCAL_INK_MASK,
                 ))

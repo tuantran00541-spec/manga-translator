@@ -6,6 +6,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from loguru import logger
 
 import app.config as _app_config
 from app.config import PROCESSED_DIR
@@ -313,7 +314,15 @@ class PipelineEditingMixin(PipelineMasksMixin):
                     self._sync_output_dir(chapter_id, manifest, [page_index])
             return manifest
 
-    def preserve_and_reinpaint(self, chapter_id: str, page_index: int, regions: list[dict], *, review_reason: str | None = None) -> dict:
+    def preserve_and_reinpaint(
+        self,
+        chapter_id: str,
+        page_index: int,
+        regions: list[dict],
+        *,
+        review_reason: str | None = None,
+        review_guards: dict[str, str] | None = None,
+    ) -> dict:
         added = [
             {key: int(region[key]) for key in ("x1", "y1", "x2", "y2")}
             for region in regions
@@ -329,12 +338,32 @@ class PipelineEditingMixin(PipelineMasksMixin):
             plan = seam_preserve_plan(manifest, page_index, added)
         if not plan:
             return manifest
+        logger.info(
+            "preserve_and_reinpaint chapter={} page={} regions={} plan_pages={} reason={}",
+            chapter_id,
+            page_index,
+            len(added),
+            sorted(plan.keys()),
+            review_reason or "none",
+        )
         for idx, regs in plan.items():
-            manifest = (self._preserve_one_page(chapter_id, idx, regs, review_reason=review_reason)
-                        if review_reason else self._preserve_one_page(chapter_id, idx, regs))
+            kwargs: dict = {}
+            if review_reason:
+                kwargs["review_reason"] = review_reason
+            if review_guards:
+                kwargs["review_guards"] = review_guards
+            manifest = self._preserve_one_page(chapter_id, idx, regs, **kwargs)
         return manifest
 
-    def _preserve_one_page(self, chapter_id: str, page_index: int, regions: list[dict], *, review_reason: str | None = None) -> dict:
+    def _preserve_one_page(
+        self,
+        chapter_id: str,
+        page_index: int,
+        regions: list[dict],
+        *,
+        review_reason: str | None = None,
+        review_guards: dict[str, str] | None = None,
+    ) -> dict:
         processed_dir = PROCESSED_DIR / chapter_id
         added = [
             {key: int(region[key]) for key in ("x1", "y1", "x2", "y2")}
@@ -383,6 +412,10 @@ class PipelineEditingMixin(PipelineMasksMixin):
                                          if isinstance(obj, dict) and obj.get("id")
                                          and geometry_in_preserve_regions({"preserve_regions": [region]}, obj.get("region")))
                             record = {"region": region, "object_ids": ids, "reason": review_reason}
+                            if review_guards:
+                                guards = {oid: str(review_guards[oid]) for oid in ids if review_guards.get(oid)}
+                                if guards:
+                                    record["guards"] = guards
                             if record not in reviews:
                                 reviews.append(record)
                     ensure_page_text_objects(target_page)

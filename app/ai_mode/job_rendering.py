@@ -350,7 +350,10 @@ class AIModeRenderingMixin:
         restore_attempts = _j("RENDER_RESTORE_ATTEMPTS", 3)
         failed_pattern = _j("RENDER_FAILED_OBJECT")
 
-        async def restore_skipped(skipped_ids: list[str]) -> tuple[bool, list[dict]]:
+        async def restore_skipped(
+            skipped_ids: list[str],
+            issue_types: dict[str, str] | None = None,
+        ) -> tuple[bool, list[dict]]:
             page = self._manifest()["pages"][page_index]
             regions = []
             objs = []
@@ -361,16 +364,39 @@ class AIModeRenderingMixin:
                     objs.append(item)
             if not regions:
                 return True, []
+            guards = {
+                str(obj["id"]): str(issue_types[str(obj["id"])])
+                for obj in objs
+                if isinstance(issue_types, dict) and issue_types.get(str(obj["id"]))
+            }
             try:
-                await asyncio.to_thread(pipeline.preserve_and_reinpaint, chapter_id, page_index, regions, review_reason="render_failure")
+                if guards:
+                    await asyncio.to_thread(
+                        pipeline.preserve_and_reinpaint,
+                        chapter_id,
+                        page_index,
+                        regions,
+                        review_reason="render_failure",
+                        review_guards=guards,
+                    )
+                else:
+                    await asyncio.to_thread(
+                        pipeline.preserve_and_reinpaint,
+                        chapter_id,
+                        page_index,
+                        regions,
+                        review_reason="render_failure",
+                    )
             except (ValueError, RuntimeError, OSError) as exc:
                 append_fn(self.report["render_errors"], f"Lát {page_index + 1}: khôi phục thất bại: {detail_fn(exc)[:150]}")
                 return False, objs
             self.report["restored_regions"] += len(regions)
             for obj in objs:
+                oid = str(obj["id"])
+                guard = guards.get(oid) or "render_failure"
                 self._append_page_capped(self.report["review_list"], {
-                    "page": page_index + 1, "id": obj["id"],
-                    "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc và bản dịch để chỉnh sửa",
+                    "page": page_index + 1, "id": obj["id"], "guard": guard,
+                    "reason": f"Bản dịch không vừa vùng chữ ({guard}); đã giữ ảnh gốc và bản dịch để chỉnh sửa",
                 })
             return True, objs
 
@@ -410,7 +436,7 @@ class AIModeRenderingMixin:
                 skipped = restore_candidates(result)
                 if not skipped:
                     return
-                ok, objs = await restore_skipped(skipped)
+                ok, objs = await restore_skipped(skipped, (result or {}).get("layout_issue_types"))
                 if not ok or not objs:
                     return
                 if attempt == restore_attempts:
@@ -419,21 +445,25 @@ class AIModeRenderingMixin:
                     rerender_skipped = restore_candidates(rerender)
                     if not rerender_skipped:
                         return
-                    final_ok, final_objs = await restore_skipped(rerender_skipped)
+                    rerender_issues = (rerender or {}).get("layout_issue_types") or {}
+                    final_ok, final_objs = await restore_skipped(rerender_skipped, rerender_issues)
                     if final_ok and final_objs:
                         page = self._manifest()["pages"][page_index]
                         final_res = await render_current_page()
                         rem = restore_candidates(final_res)
+                        final_issues = (final_res or {}).get("layout_issue_types") or {}
                         for oid in rem:
+                            guard = str(final_issues.get(str(oid)) or "render_failure")
                             self._append_page_capped(self.report["review_list"], {
-                                "page": page_index + 1, "id": str(oid),
-                                "reason": "Bản dịch không vừa vùng chữ; đã hết lần thử lại — chưa giữ ảnh gốc",
+                                "page": page_index + 1, "id": str(oid), "guard": guard,
+                                "reason": f"Bản dịch không vừa vùng chữ ({guard}); đã hết lần thử lại — chưa giữ ảnh gốc",
                             })
                     elif not final_ok:
                         for oid in rerender_skipped:
+                            guard = str(rerender_issues.get(str(oid)) or "render_failure")
                             self._append_page_capped(self.report["review_list"], {
-                                "page": page_index + 1, "id": str(oid),
-                                "reason": "Bản dịch không vừa vùng chữ; đã hết lần thử lại — chưa giữ ảnh gốc",
+                                "page": page_index + 1, "id": str(oid), "guard": guard,
+                                "reason": f"Bản dịch không vừa vùng chữ ({guard}); đã hết lần thử lại — chưa giữ ảnh gốc",
                             })
                     return
                 attempt += 1
@@ -450,15 +480,22 @@ class AIModeRenderingMixin:
                 if obj is None or attempt == restore_attempts:
                     return
             try:
-                await asyncio.to_thread(pipeline.preserve_and_reinpaint, chapter_id, page_index, [dict(obj["region"])], review_reason="render_failure")
+                await asyncio.to_thread(
+                    pipeline.preserve_and_reinpaint,
+                    chapter_id,
+                    page_index,
+                    [dict(obj["region"])],
+                    review_reason="render_failure",
+                    review_guards={str(obj["id"]): "render_http_error"},
+                )
             except (ValueError, RuntimeError, OSError) as exc:
                 append_fn(self.report["render_errors"], f"Lát {page_index + 1}: khôi phục thất bại: {detail_fn(exc)[:150]}")
                 return
             self.report["restored_regions"] += 1
             attempt += 1
             self._append_page_capped(self.report["review_list"], {
-                "page": page_index + 1, "id": obj["id"],
-                "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc và bản dịch để chỉnh sửa",
+                "page": page_index + 1, "id": obj["id"], "guard": "render_http_error",
+                "reason": "Bản dịch không vừa vùng chữ (render_http_error); đã giữ ảnh gốc và bản dịch để chỉnh sửa",
             })
 
     async def finish(self) -> None:

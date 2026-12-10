@@ -460,7 +460,7 @@ class AIModeSeamsMixin:
         regions = unique
         art_unique = len({region_key(region) for region in art_regions})
         try:
-            await asyncio.to_thread(pipeline.preserve_and_reinpaint, self.job.chapter_id, page_index, regions)
+            await asyncio.to_thread(pipeline.preserve_and_reinpaint, self.job.chapter_id, page_index, regions, review_reason="kept_art")
             self.report["sfx_kept"] += len(art_regions)
             self.report["restored_regions"] += len(regions) - art_unique
             for obj in restored:

@@ -1410,6 +1410,7 @@ class ContactSheetTranslator:
         story_notes: str = "",
         characters: list[dict[str, Any]] | None = None,
         address: list[dict[str, Any]] | None = None,
+        _depth: int = 0,
     ) -> ConsistencyResult:
         """Single lightweight text-only pass over clean Vision-read lines across the whole chapter."""
         if not entries:
@@ -1442,24 +1443,67 @@ class ContactSheetTranslator:
         if address:
             payload_obj["address"] = address[:60]
         user_payload = json.dumps(payload_obj, ensure_ascii=False, separators=(",", ":"))
-        if self.provider.protocol == "gemini":
-            parsed, usage, cost = self._post_gemini_json(
-                api_key=api_key,
-                system_text=sys_prompt,
-                user_parts=[{"text": user_payload}],
-                max_tokens=33000,
-                task_name="translation",
+        try:
+            if self.provider.protocol == "gemini":
+                parsed, usage, cost = self._post_gemini_json(
+                    api_key=api_key,
+                    system_text=sys_prompt,
+                    user_parts=[{"text": user_payload}],
+                    max_tokens=33000,
+                    task_name="translation",
+                )
+            else:
+                parsed, usage, cost = self._post_openai_json(
+                    api_key=api_key,
+                    messages=[
+                        {"role": "system", "content": sys_prompt},
+                        {"role": "user", "content": user_payload},
+                    ],
+                    max_tokens=33000,
+                    task_name="translation",
+                    allow_reasoning=True,
+                )
+        except ValueError as exc:
+            if "truncated" not in str(exc).lower() or len(entries) < 20 or _depth >= 2:
+                raise
+            mid = len(entries) // 2
+            left = self.polish_chapter_consistency(
+                entries[:mid], api_key=api_key, target_lang=target_lang, setting=setting,
+                story_notes=story_notes, characters=characters, address=address, _depth=_depth + 1,
             )
-        else:
-            parsed, usage, cost = self._post_openai_json(
-                api_key=api_key,
-                messages=[
-                    {"role": "system", "content": sys_prompt},
-                    {"role": "user", "content": user_payload},
-                ],
-                max_tokens=33000,
-                task_name="translation",
-                allow_reasoning=True,
+            right = self.polish_chapter_consistency(
+                entries[mid:], api_key=api_key, target_lang=target_lang, setting=setting or left.setting,
+                story_notes=story_notes, characters=characters, address=address, _depth=_depth + 1,
+            )
+            merged_names = tuple(dict.fromkeys([*left.person_names_verbatim, *right.person_names_verbatim]))
+            merged_glossary: list[dict[str, str]] = []
+            seen_g: set[str] = set()
+            for g in (*left.glossary, *right.glossary):
+                k = str(g.get("source") or "").strip().lower()
+                if k and k not in seen_g:
+                    seen_g.add(k)
+                    merged_glossary.append(dict(g))
+            merged_pm: list[dict[str, Any]] = []
+            seen_pm: set[tuple[str, str]] = set()
+            for row in (*left.pronoun_map, *right.pronoun_map):
+                pk = (str(row.get("character") or "").strip().lower(), str(row.get("role") or "").strip().lower())
+                if pk[0] and pk not in seen_pm:
+                    seen_pm.add(pk)
+                    merged_pm.append(dict(row))
+            merged_usage: dict[str, int] = {}
+            for u in (left.usage, right.usage):
+                for k, v in (u or {}).items():
+                    if isinstance(v, (int, float)):
+                        merged_usage[k] = int(merged_usage.get(k, 0) + v)
+            merged_cost = (left.cost_usd or 0.0) + (right.cost_usd or 0.0) if (left.cost_usd is not None or right.cost_usd is not None) else None
+            return ConsistencyResult(
+                setting=left.setting or right.setting or setting or "modern",
+                person_names_verbatim=merged_names,
+                glossary=tuple(merged_glossary),
+                fixes={**left.fixes, **right.fixes},
+                usage=merged_usage,
+                cost_usd=merged_cost,
+                pronoun_map=tuple(merged_pm[:40]),
             )
 
         orig_by_id = {row["id"]: row["vi"] for row in compact_lines}

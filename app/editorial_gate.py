@@ -529,6 +529,8 @@ def editorial_preflight(
         for recovery in page.get("auto_restore_reviews") or []:
             if not isinstance(recovery, dict) or not geometry_in_preserve_regions(page, recovery.get("region")):
                 continue
+            if str(recovery.get("reason") or "") == "kept_art":
+                continue
             ids = set(map(str, recovery.get("object_ids") or []))
             matched = [obj for obj in objects if str(obj.get("id")) in ids]
             if (ids and ids == {str(obj.get("id")) for obj in matched}

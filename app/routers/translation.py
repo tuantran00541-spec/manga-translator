@@ -455,6 +455,42 @@ def _add_fit_budgets(original_path, candidates: list[dict]) -> None:
             candidate["max_chars"] = char_budget(font_path, candidate.get("fit_region") or candidate["region"], preferred)
 
 
+def _guard_and_evaluate_vision_candidate(
+    chapter_id: str,
+    page_index: int,
+    page: dict,
+    obj: dict,
+    candidate: dict,
+    translated,
+    duplicate_ids: dict,
+    raw_cache: dict[int, object],
+) -> tuple[str, str | None, str, str | None, str | None]:
+    """Evaluate hallucination/watermark, SFX-in-art, and duplicate guards for a committed vision candidate."""
+    from app.ai_mode.chapter_flow import _hallucination_or_watermark_reason
+
+    value = collapse_repeated_lines(translated.translations.get(candidate["id"], ""))
+    if isinstance(value, str):
+        value = value.strip()
+    role = getattr(translated, "roles", {}).get(candidate["id"])
+    source = getattr(translated, "sources", {}).get(candidate["id"]) or candidate["text"]
+    hall_reason = _hallucination_or_watermark_reason(
+        chapter_id, page_index, obj, page, source, value or "", raw_cache
+    )
+    if hall_reason:
+        obj["hallucination_blocked"] = hall_reason
+        value = ""
+    elif role == "sfx" and not obj.get("verified_balloon") and drawn_in_art(source):
+        value = ""
+    duplicate_reason = duplicate_ids.get(candidate["id"])
+    if duplicate_reason is not None:
+        value = ""
+    elif value:
+        duplicate_reason = _committed_duplicate(page, candidate, value, source)
+        if duplicate_reason is not None:
+            value = ""
+    return value, role, source, duplicate_reason, hall_reason
+
+
 async def translate_page_in_context(
     req: TranslateVisionPageRequest, memory: ChapterMemory | None = None, slice_total: int | None = None,
     skip_seam_mirrors: bool = False,
@@ -582,7 +618,7 @@ async def translate_page_in_context(
         failure.usage = getattr(exc, "usage", {})
         raise failure from exc
 
-    committed = stale = unreadable = review = 0
+    committed = stale = unreadable = review = hallucinations_blocked = 0
     accepted_ids: set[str] = set()
     settled_blank_ids: set[str] = set()
     language_issue_ids: list[str] = []
@@ -590,8 +626,9 @@ async def translate_page_in_context(
     story_blank_ids: list[str] = []
     art_regions: list[dict] = []
     duplicate_ids = _duplicate_translation_ids(candidates, translated)
+    raw_cache: dict[int, object] = {}
     def commit_snapshot():
-        nonlocal committed, stale, unreadable, review
+        nonlocal committed, stale, unreadable, review, hallucinations_blocked
         with get_manifest_lock(req.chapter_id):
             latest = load_manifest_raw(req.chapter_id)
             pages = latest.get("pages", [])
@@ -617,33 +654,27 @@ async def translate_page_in_context(
                 ):
                     stale += 1
                     continue
-                value = collapse_repeated_lines(translated.translations.get(candidate["id"], ""))
-                if isinstance(value, str):
-                    value = value.strip()
-                role = getattr(translated, "roles", {}).get(candidate["id"])
-                source = getattr(translated, "sources", {}).get(candidate["id"]) or candidate["text"]
-                if role == "sfx" and not obj.get("verified_balloon") and drawn_in_art(source):
-                    value = ""
-                duplicate_reason = duplicate_ids.get(candidate["id"])
-                if duplicate_reason is not None:
-                    value = ""
-                elif value:
-                    duplicate_reason = _committed_duplicate(page, candidate, value, source)
-                    if duplicate_reason is not None:
-                        value = ""
+                value, role, source, duplicate_reason, hall_reason = _guard_and_evaluate_vision_candidate(
+                    req.chapter_id, page_number, page, obj, candidate, translated, duplicate_ids, raw_cache
+                )
                 if not value:
                     unreadable += 1
+                    if hall_reason:
+                        hallucinations_blocked += 1
                     if candidate["id"] not in getattr(translated, "missing_ids", ()):
                         blank_ids.append(candidate["id"])
                         settled_blank_ids.add(str(candidate["id"]))
                         obj["translation_attempted"] = True
-                        if role != "sfx" and duplicate_reason is None:
+                        if role != "sfx" and duplicate_reason is None and not hall_reason:
                             story_blank_ids.append(candidate["id"])
                         manual = {str(box.get("id")) for box in page.get("boxes") or []
                                   if isinstance(box, dict) and box.get("manual")}
                         if ((duplicate_reason == "source" and str(role or "").strip().lower() in _SFX_LIKE_ROLES)
                                 or (role == "sfx" and drawn_in_art(source)
-                                    and not set(map(str, obj.get("source_boxes") or [])) & manual)):
+                                    and not set(map(str, obj.get("source_boxes") or [])) & manual)
+                                or (hall_reason and hall_reason != "watermark"
+                                    and not set(map(str, obj.get("source_boxes") or [])) & manual
+                                    and isinstance(obj.get("region"), dict))):
                             art_regions.append(dict(obj["region"]))
                     continue
                 obj["translation"] = value
@@ -756,6 +787,7 @@ async def translate_page_in_context(
         ),
         "rendered_pages": rendered_pages, "render_error": render_error,
         "skipped_objects": render_skipped,
+        "hallucinations_blocked": hallucinations_blocked,
         "coverage_complete": getattr(translated, "coverage_complete", False),
         "missing_ids": sorted(getattr(translated, "missing_ids", ())),
         "blank_ids": blank_ids,
@@ -958,7 +990,7 @@ async def translate_pages_batch_in_context(
             )
             continue
 
-        committed = stale = unreadable = review = 0
+        committed = stale = unreadable = review = hallucinations_blocked = 0
         accepted_ids = accepted_by_slice.setdefault(pidx + 1, set())
         settled_blank_ids = settled_blank_by_slice.setdefault(pidx + 1, set())
         language_issue_ids: list[str] = []
@@ -966,8 +998,9 @@ async def translate_pages_batch_in_context(
         story_blank_ids: list[str] = []
         art_regions: list[dict] = []
         duplicate_ids = _duplicate_translation_ids(candidates, translated)
+        raw_cache: dict[int, object] = {}
         def commit_snapshot():
-            nonlocal committed, stale, unreadable, review
+            nonlocal committed, stale, unreadable, review, hallucinations_blocked
             with get_manifest_lock(r.chapter_id):
                 latest = load_manifest_raw(r.chapter_id)
                 pages = latest.get("pages", [])
@@ -994,33 +1027,27 @@ async def translate_pages_batch_in_context(
                         ):
                             stale += 1
                             continue
-                        value = collapse_repeated_lines(translated.translations.get(candidate["id"], ""))
-                        if isinstance(value, str):
-                            value = value.strip()
-                        role = getattr(translated, "roles", {}).get(candidate["id"])
-                        source = getattr(translated, "sources", {}).get(candidate["id"]) or candidate["text"]
-                        if role == "sfx" and not obj.get("verified_balloon") and drawn_in_art(source):
-                            value = ""
-                        duplicate_reason = duplicate_ids.get(candidate["id"])
-                        if duplicate_reason is not None:
-                            value = ""
-                        elif value:
-                            duplicate_reason = _committed_duplicate(page, candidate, value, source)
-                            if duplicate_reason is not None:
-                                value = ""
+                        value, role, source, duplicate_reason, hall_reason = _guard_and_evaluate_vision_candidate(
+                            r.chapter_id, pidx, page, obj, candidate, translated, duplicate_ids, raw_cache
+                        )
                         if not value:
                             unreadable += 1
+                            if hall_reason:
+                                hallucinations_blocked += 1
                             if candidate["id"] not in getattr(translated, "missing_ids", ()):
                                 blank_ids.append(candidate["id"])
                                 settled_blank_ids.add(str(candidate["id"]))
                                 obj["translation_attempted"] = True
-                                if role != "sfx" and duplicate_reason is None:
+                                if role != "sfx" and duplicate_reason is None and not hall_reason:
                                     story_blank_ids.append(candidate["id"])
                                 manual = {str(box.get("id")) for box in page.get("boxes") or []
                                           if isinstance(box, dict) and box.get("manual")}
                                 if ((duplicate_reason == "source" and str(role or "").strip().lower() in _SFX_LIKE_ROLES)
                                         or (role == "sfx" and drawn_in_art(source)
-                                            and not set(map(str, obj.get("source_boxes") or [])) & manual)):
+                                            and not set(map(str, obj.get("source_boxes") or [])) & manual)
+                                        or (hall_reason and hall_reason != "watermark"
+                                            and not set(map(str, obj.get("source_boxes") or [])) & manual
+                                            and isinstance(obj.get("region"), dict))):
                                     art_regions.append(dict(obj["region"]))
                             continue
                         obj["translation"] = value
@@ -1093,6 +1120,7 @@ async def translate_pages_batch_in_context(
                 "usage_by_stage": getattr(translated, "usage_by_stage", {}), "cost_by_stage": getattr(translated, "cost_by_stage", {}),
                 "estimated_cost_usd": translated.estimated_cost_usd,
                 "rendered_pages": rendered_pages, "render_error": render_error,
+                "hallucinations_blocked": hallucinations_blocked,
                 "coverage_complete": getattr(translated, "coverage_complete", False),
                 "missing_ids": sorted(getattr(translated, "missing_ids", ())),
                 "blank_ids": blank_ids,

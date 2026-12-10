@@ -120,7 +120,7 @@ def invalidate_stale_machine_translation(obj: dict, source_text: str) -> bool:
         or (not translation_input and normalize(prior_ocr) == normalize(new_source))
     ):
         return obj.pop("source_read_conflict", None) is not None
-    if (vision_source or not translation_input) and not translation_input:
+    if not translation_input:
         # Preserve a vision/OCR translation when no translation_input_text was recorded yet;
         # retain both readings for explicit review rather than silently deleting text (R10).
         if str(obj.get("source_read_conflict") or "") != new_source or not obj.get("needs_review"):
@@ -394,6 +394,7 @@ def ensure_page_text_objects(page: dict, *, regroup_machine: bool = False) -> tu
     if not isinstance(objects, list):
         objects = []
         page["text_objects"] = objects
+    before_objects = copy.deepcopy(objects)
 
     boxes = page.get("boxes") or []
     preserve_regions = page_preserve_regions(page)
@@ -472,4 +473,6 @@ def ensure_page_text_objects(page: dict, *, regroup_machine: bool = False) -> tu
                 obj.pop("source_missing", None)
             changed = True
 
+    if changed and objects == before_objects:
+        changed = False
     return created, changed

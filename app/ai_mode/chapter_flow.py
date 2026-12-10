@@ -36,8 +36,11 @@ def plan_batches(items, *, max_pages=3, max_boxes=16):
 
 
 _SCANLATOR_WATERMARK_RE = re.compile(
-    r"^(?:https?://)?(?:www\.)?(?:asura|reaper|flame|luminous|void|omega|astral|leviatan|zero|kunmanga|toonily|manhuaplus)[a-z0-9-]*"
-    r"(?:scans?|comics?)?(?:\.[a-z]{2,6})?(?:/\S*)?$",
+    r"^(?:https?://)?(?:www\.)?(?:"
+    r"(?:asura|reaper|flame|luminous|void|omega|astral|leviatan|zero|kunmanga|toonily|manhuaplus|newtoki|thunder|vortex|rizz|demonic|night|hive)[a-z0-9-]*"
+    r"(?:scans?|comics?|toons?)?(?:\.[a-z]{2,6})?"
+    r"|[a-z0-9-]+(?:scans?|comics?|toons?)\.[a-z]{2,6}"
+    r")(?:/\S*)?$",
     re.IGNORECASE,
 )
 
@@ -467,6 +470,8 @@ class ChapterFlowMixin:
                 save_manifest_raw(self.job.chapter_id, latest)
         self.report["consistency_fixes_applied"] = applied
         self.report["pronoun_map"] = list(cons.pronoun_map)
+        self._consistency_names = list(cons.person_names_verbatim)
+        self._consistency_glossary = list(cons.glossary)
         if applied:
             await self._sync_seams()
         return applied
@@ -618,6 +623,10 @@ class ChapterFlowMixin:
             self.report["translated"] += int(run.get("translated") or 0)
             self.report["unreadable"] += max(0, int(run.get("unreadable") or 0) - len(run.get("blank_ids") or []))
             self.report["review_flags"] += int(run.get("review") or 0)
+            if run.get("hallucinations_blocked"):
+                self.report["hallucinations_blocked"] = (
+                    int(self.report.get("hallucinations_blocked") or 0) + int(run["hallucinations_blocked"])
+                )
             if not run.get("stale"):
                 blanks = {str(oid) for oid in (run.get("blank_ids") or []) if oid}
                 story_blanks = {str(oid) for oid in (run.get("story_blank_ids") or []) if oid}
@@ -793,8 +802,36 @@ class ChapterFlowMixin:
             record_chapter_coverage(latest, self.report)
             save_manifest_raw(self.job.chapter_id, latest)
         self.report["chapter_stop_reasons"] = {"primary": primary_stop, "recovery": ledger.stop_reason("recovery")}
-        self.report["glossary"] = memory.learned_glossary()
         snapshot = memory.snapshot(settled=False)
+        glossary = memory.learned_glossary()
+        cons_names = getattr(self, "_consistency_names", None) or []
+        cons_terms = getattr(self, "_consistency_glossary", None) or []
+        merged_terms = list(glossary.get("terms") or [])
+        seen_terms = {
+            str(t.get("source") or "").strip().lower()
+            for t in merged_terms if isinstance(t, dict)
+        }
+        for entry in cons_terms:
+            if not isinstance(entry, dict):
+                continue
+            src_key = str(entry.get("source") or "").strip().lower()
+            if src_key and src_key not in seen_terms:
+                seen_terms.add(src_key)
+                merged_terms.append(dict(entry))
+        cast_inputs = list(snapshot.get("characters") or []) + [
+            {"name": str(name).strip(), "note": ""}
+            for name in cons_names if str(name).strip()
+        ]
+        existing_names = list(glossary.get("names") or [])
+        seen_names = {
+            str(n.get("source") or "").strip().lower()
+            for n in existing_names if isinstance(n, dict)
+        }
+        for derived in glossary_names_from_cast(cast_inputs, merged_terms):
+            if derived["source"].lower() not in seen_names:
+                seen_names.add(derived["source"].lower())
+                existing_names.append(derived)
+        self.report["glossary"] = {"names": existing_names, "terms": merged_terms}
         self.report["characters"] = snapshot["characters"]
         self.report["address"] = snapshot["address"]
         summary = ledger.snapshot()
