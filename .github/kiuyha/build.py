@@ -29,6 +29,7 @@ TILE = 1024
 # either. Measured shares (stage-1b verification, 3807 tiles total): x5 puts
 # blind-spot tiles at 6.2% of the train split (235/3805 tile-instances).
 OVERLAY_DUP = 5
+SFX_ONLY_DUP = 2  # sfx-only overlay tiles repeat less (round-7 rebalance)
 
 
 def save(root, split, name, image, boxes):
@@ -83,12 +84,13 @@ def load_hard_negatives():
             for name, boxes in data.get("tiles", {}).items()}
 
 
-def overlay_copies(name, has_overlay):
+def overlay_copies(name, has_overlay, sfx_only=False):
     """Tile instance names for one tile: OVERLAY_DUP copies if it carries
     eye-verified blind-spot boxes, else exactly one."""
     if not has_overlay:
         return [name]
-    return [name] + [f"{name}-o{i}" for i in range(1, OVERLAY_DUP)]
+    dup = SFX_ONLY_DUP if sfx_only else OVERLAY_DUP
+    return [name] + [f"{name}-o{i}" for i in range(1, dup)]
 
 
 def _iou(a, b):
@@ -198,7 +200,9 @@ def chapters(model, root, plan, stats):
                 real, synth_split = ("train", "train") if split == "train" else ("realval", "synth")
                 # Blind-spot oversampling, TRAIN tiles only (see OVERLAY_DUP
                 # comment): validation tiles are emitted exactly once.
-                names = overlay_copies(name, bool(extra) and split == "train")
+                sfx_only = bool(extra) and bool(overlay_types.get(name)) and \
+                    set(overlay_types.get(name)) == {"sfx"}
+                names = overlay_copies(name, bool(extra) and split == "train", sfx_only)
                 if extra:
                     stats["overlay_copies_total"] = stats.get("overlay_copies_total", 0) + len(names)
                 # Round-3 empty-tile filter (train split only): drop tiles whose

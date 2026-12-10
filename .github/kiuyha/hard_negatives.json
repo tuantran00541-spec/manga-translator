@@ -1,6 +1,6 @@
 {
  "version": 1,
- "source": "Space Marine ch1 (asurascans), NEW4/OLD per-slice head-to-head; eye-verified FP. SLICE basis: tile names are {slug}-{slice_ordinal:03d}-{top} over the pipeline's 151 slices.",
+ "source": "Space Marine ch1 hard negatives (round 5) + round-7 append: 6 tiles / 9 NEGs (Worker B, eye-verified)",
  "tiles": {
   "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-009-675": [
    [
@@ -1154,6 +1154,12 @@
     707,
     797,
     786
+   ],
+   [
+    420,
+    248,
+    499,
+    281
    ]
   ],
   "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-043-2025": [
@@ -1211,12 +1217,70 @@
     140,
     84
    ]
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-042-675": [
+   [
+    274,
+    443,
+    367,
+    616
+   ]
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-052-2700": [
+   [
+    81,
+    290,
+    197,
+    477
+   ],
+   [
+    348,
+    428,
+    424,
+    510
+   ]
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-083-3375": [
+   [
+    448,
+    72,
+    481,
+    256
+   ]
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-094-0": [
+   [
+    333,
+    733,
+    341,
+    740
+   ],
+   [
+    422,
+    798,
+    431,
+    809
+   ]
+  ],
+  "a-space-marine-gets-a-status-windows-ce13e3a9-chapter-1-094-675": [
+   [
+    342,
+    180,
+    402,
+    240
+   ],
+   [
+    553,
+    44,
+    660,
+    231
+   ]
   ]
  },
  "stats": {
-  "tiles": 110,
-  "boxes": 165,
-  "expected_tiles": 110,
-  "expected_boxes": 165
+  "tiles": 115,
+  "boxes": 174,
+  "expected_tiles": 115,
+  "expected_boxes": 174
  }
 }
