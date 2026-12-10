@@ -30,8 +30,10 @@ env:
 
 jobs:
   tune:
-    # UNGATED for the round-6 S dispatch (2026-12-06). RE-GATE after this run
-    # completes (restore `if: false`) -- do not leave ungated on the branch.
+    # RE-GATED 2026-12-10 Saigon: round-6 S tune done (run 47628264746).
+    # Prevents an accidental retrain on any future push to this branch.
+    # DATA_RUN 46826126840 (expired 2026-12-09).
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 345
     strategy:
