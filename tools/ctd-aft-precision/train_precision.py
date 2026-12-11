@@ -187,7 +187,7 @@ class TrainSet:
     def batch(self, n):
         xs, ys, ws = [], [], []
         for _ in range(n):
-            cp, mp, typ, w, window = self.rng.choice(self.items)
+            cp, mp, typ, w, window, *_ = self.rng.choice(self.items)
             img, msk = load_pair(cp, mp)
             if window:
                 img, msk = random_window(img, msk, self.rng)
