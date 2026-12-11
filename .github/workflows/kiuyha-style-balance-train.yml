@@ -1,0 +1,133 @@
+name: Kiuyha style-balance train
+
+# Worker B (kiuyha style-balance job, 2026-12-11): longer legs of the
+# k2-ft-sppfcut recipe (SPPF removed, freeze=9, lr0=0.0005, imgsz=1024,
+# batch=8, AdamW cos_lr, degrees=5, fliplr=0.0; t2h was 40 real epochs
+# via ultralytics time=2.0 override). Here `time` is OMITTED so `epochs`
+# is exact. Arms (parallel matrix):
+#   bal-mix   style-balanced mix data, 50 epochs
+#   bal-hn    bal-mix + hard-negative tiles x4, 45 epochs
+#   long-pure pure deepb data, 80 epochs (longer-only control)
+# Data + NEW5 start weights: release kiuyha-style-balance-v1 (md5-checked).
+# Rig: tools/kiuyha-style-balance/deepb_prep.py (sppfcut arm from job #17).
+# Manual dispatch only; never runs on push/PR. No app code touched.
+# Export ONNX imgsz=1280 opset=17 (best + last).
+
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "train seed"
+        type: number
+        default: 0
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  RELEASE: kiuyha-style-balance-v1
+  NEW5_PT_MD5: d521b31ab2d941ea822483dd6e4dbe44
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: bal-mix
+            data_zip: balmix-data.zip
+            data_dir: balmix-data
+            data_md5: "f7c304013bbb0d975a82e1bc39aff668"
+            train_images: 766
+            epochs: 50
+          - arm: bal-hn
+            data_zip: balmix-data.zip
+            data_dir: balmix-data
+            data_md5: "f7c304013bbb0d975a82e1bc39aff668"
+            train_images: 864
+            epochs: 45
+          - arm: long-pure
+            data_zip: kiuyha-deepb-data.zip
+            data_dir: deepb-data
+            data_md5: 3e170cbc6d3ddb1c6a198aa307aa6ecc
+            train_images: 438
+            epochs: 80
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ultralytics on CPU torch
+        run: |
+          python -m pip install --only-binary :all: torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --only-binary :all: ultralytics==8.4.164 onnx==1.23.2 onnxslim==0.1.98
+          python -c "import torch, ultralytics; print('torch', torch.__version__, '| ultralytics', ultralytics.__version__)"
+
+      - name: Fetch data + NEW5 start weights (md5-checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$RELEASE" --repo "$GITHUB_REPOSITORY" \
+            --pattern '${{ matrix.data_zip }}' --pattern 'new5-start.pt'
+          echo "${{ matrix.data_md5 }}  ${{ matrix.data_zip }}" | md5sum -c -
+          echo "$NEW5_PT_MD5  new5-start.pt" | md5sum -c -
+          unzip -q -o '${{ matrix.data_zip }}'
+          if [ '${{ matrix.arm }}' = 'bal-hn' ]; then
+            for f in balmix-data/images/train/bal-hn-*-x1.jpg balmix-data/images/train/bal-hn-*-x2.jpg; do
+              b=$(basename "$f" .jpg); n=${b##*-x}; cp "$f" "balmix-data/images/train/${b%-x*}-x$((n+2)).jpg"
+              cp "balmix-data/labels/train/$b.txt" "balmix-data/labels/train/${b%-x*}-x$((n+2)).txt"
+            done
+            echo "hn duplicated:"; ls balmix-data/images/train/bal-hn-* | wc -l
+          fi
+          ls '${{ matrix.data_dir }}'
+          python -c "import pathlib; t=len(list(pathlib.Path('${{ matrix.data_dir }}/images/train').glob('*'))); v=len(list(pathlib.Path('${{ matrix.data_dir }}/images/val').glob('*'))); print('train', t, 'val', v); assert t==${{ matrix.train_images }} and v==45, (t, v)"
+
+      - name: Prep sppfcut start weights
+        run: |
+          python tools/kiuyha-style-balance/deepb_prep.py --arm sppfcut --start-pt new5-start.pt --out start.pt --yaml-out yolo26n-sppfcut.yaml
+          ls -la start.pt
+
+      - name: Train (exact epochs, no time override)
+        run: |
+          sed -i "s#^path: .*#path: $PWD/${{ matrix.data_dir }}#" '${{ matrix.data_dir }}/data.yaml'
+          yolo detect train model=start.pt data='${{ matrix.data_dir }}/data.yaml' imgsz=1024 batch=8 workers=3 device=cpu \
+            epochs=${{ matrix.epochs }} patience=100 freeze=9 optimizer=AdamW lr0=0.0005 cos_lr=True \
+            degrees=5 fliplr=0.0 plots=False save_period=10 seed=${{ inputs.seed }} project=$PWD/runs name=${{ matrix.arm }} exist_ok=True 2>&1 | tee train-${{ matrix.arm }}.log
+          echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
+          echo "epochs done:"; wc -l runs/${{ matrix.arm }}/results.csv
+
+      - name: Keep best + last weights
+        if: always()
+        run: |
+          cp runs/${{ matrix.arm }}/weights/best.pt ${{ matrix.arm }}-best.pt
+          cp runs/${{ matrix.arm }}/weights/last.pt ${{ matrix.arm }}-last.pt
+          cp runs/${{ matrix.arm }}/results.csv .
+          md5sum ${{ matrix.arm }}-best.pt ${{ matrix.arm }}-last.pt | tee md5.txt
+          ls -la *.pt results.csv
+
+      - name: Export ONNX at the app's size (best + last)
+        run: |
+          yolo export model=${{ matrix.arm }}-best.pt format=onnx imgsz=1280 opset=17
+          yolo export model=${{ matrix.arm }}-last.pt format=onnx imgsz=1280 opset=17
+          md5sum ${{ matrix.arm }}-best.onnx ${{ matrix.arm }}-last.onnx | tee -a md5.txt
+          ls -la *.onnx
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stylebal-${{ matrix.arm }}-${{ github.run_id }}
+          path: |
+            ${{ matrix.arm }}-best.pt
+            ${{ matrix.arm }}-last.pt
+            ${{ matrix.arm }}-best.onnx
+            ${{ matrix.arm }}-last.onnx
+            results.csv
+            md5.txt
+            train-${{ matrix.arm }}.log
+            runs/${{ matrix.arm }}/weights/epoch*.pt
+          retention-days: 30
