@@ -2,10 +2,12 @@ name: CTD A_FT precision train
 
 # Manual dispatch only; never runs on push/PR.
 # Precision round for the CTD A_FT fine-tune (job #18: held-out ALL 0.733
-# but FP-area 0.447 — over-fire). Trains FROM a_ft.onnx with an
-# FP-penalised loss (neg-weight + far-from-ink multiplier + Tversky
-# alpha>beta) and hard-negative emphasis. Rig: tools/ctd-aft-precision/.
-# Init model + dataset come from release assets (md5-checked), not git.
+# but FP-area 0.447 — over-fire; root cause: synth negatives were ~97%
+# bright, model learned dark=text). Trains FROM V1 (not A_FT) on Worker
+# A's precision dataset. Config A: hard-negative repeat x2, original
+# loss (pos_weight=3 + Dice). Config B: FP-penalised loss (pos_weight=1,
+# BCE + 0.5 Dice + Tversky alpha_FP=0.7/beta_FN=0.3).
+# Rig: tools/ctd-aft-precision/. Dataset from release asset (md5-checked).
 # Artifacts: checkpoint .pt + exported .onnx (+sidecar md5) + train log
 # + parity report. No app code / production model is touched.
 
@@ -15,7 +17,7 @@ on:
       name:
         description: "config name (artifact/variant name)"
         type: string
-        default: p1_hnstrong
+        default: a_hnstrong
       steps:
         description: "train steps"
         type: number
@@ -30,7 +32,7 @@ on:
       lr:
         description: "AdamW lr (cosine to lr/10)"
         type: string
-        default: "5e-5"
+        default: "1e-4"
       pos_weight:
         description: "BCE positive-pixel weight (#18 used 3.0)"
         type: string
@@ -59,6 +61,14 @@ on:
         description: "hard-negative sampling multiplier"
         type: string
         default: "2.0"
+      dice_w:
+        description: "Dice loss weight"
+        type: string
+        default: "1.0"
+      tversky_w:
+        description: "Tversky loss weight"
+        type: string
+        default: "0.0"
       dataset_asset:
         description: "release asset zip name (dataset)"
         type: string
@@ -77,7 +87,7 @@ env:
   OPENBLAS_NUM_THREADS: "2"
   PYTHONUNBUFFERED: "1"
   RELEASE: ctd-aft-precision-v1
-  AFT_MD5: 7278b6e0fd9c08c9cb737d570ba82104
+  V1_MD5: aaa8af9ae07709082f54794b3d7a9918
 
 jobs:
   train:
@@ -101,9 +111,9 @@ jobs:
       - name: Fetch init model + dataset (release assets, md5-checked)
         run: |
           mkdir -p work
-          curl -sL --fail -o work/a_ft.onnx \
-            "https://github.com/${{ github.repository }}/releases/download/${RELEASE}/a_ft.onnx"
-          echo "${AFT_MD5}  work/a_ft.onnx" | md5sum -c -
+          curl -sL --fail -o work/v1.onnx \
+            "https://github.com/${{ github.repository }}/releases/download/models-v1/ctd_seg.onnx"
+          echo "${V1_MD5}  work/v1.onnx" | md5sum -c -
           curl -sL --fail -o work/dataset.zip \
             "https://github.com/${{ github.repository }}/releases/download/${RELEASE}/${{ inputs.dataset_asset }}"
           if [ -n "${{ inputs.dataset_md5 }}" ]; then
@@ -113,7 +123,7 @@ jobs:
           cd work && unzip -q dataset.zip && ls -la
           python -c "
           import json,glob
-          p=glob.glob('work/*/dataset.json')+glob.glob('work/dataset.json')
+          p=glob.glob('*/dataset.json')+glob.glob('dataset.json')
           print('dataset.json:',p)
           m=json.load(open(p[0])); print('entries',len(m['entries']))
           "
@@ -123,7 +133,7 @@ jobs:
           DS=$(dirname "$(find work -name dataset.json | head -1)")
           echo "dataset dir: $DS"
           python tools/ctd-aft-precision/parity_check.py \
-            --onnx work/a_ft.onnx --data "$DS" --n-crops 12 \
+            --onnx work/v1.onnx --data "$DS" --n-crops 12 \
             --out work/parity_init.json
 
       - name: Train
@@ -132,7 +142,7 @@ jobs:
           LR_MIN=$(python -c "print(float('${{ inputs.lr }}')/10)")
           python tools/ctd-aft-precision/train_precision.py \
             --name "${{ inputs.name }}" \
-            --init work/a_ft.onnx --data "$DS" \
+            --init work/v1.onnx --data "$DS" \
             --out "work/runs/${{ inputs.name }}" \
             --seed ${{ inputs.seed }} --steps ${{ inputs.steps }} \
             --batch ${{ inputs.batch }} --lr "${{ inputs.lr }}" --lr-min "$LR_MIN" \
@@ -141,7 +151,9 @@ jobs:
             --far-mult "${{ inputs.far_mult }}" --far-px ${{ inputs.far_px }} \
             --tversky-alpha "${{ inputs.tversky_alpha }}" \
             --tversky-beta "${{ inputs.tversky_beta }}" \
-            --hn-repeat "${{ inputs.hn_repeat }}" --threads 2
+            --hn-repeat "${{ inputs.hn_repeat }}" \
+            --dice-w "${{ inputs.dice_w }}" \
+            --tversky-w "${{ inputs.tversky_w }}" --threads 2
 
       - name: Export ONNX + verify
         run: |

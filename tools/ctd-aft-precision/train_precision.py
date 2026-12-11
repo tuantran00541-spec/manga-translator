@@ -87,7 +87,7 @@ def tversky_loss(logits, target, alpha, beta, eps=1e-6):
 
 
 def precision_loss(logits, y, w_sample, pos_w, neg_w, far_mult, far_px,
-                   tv_alpha, tv_beta, tv_w, focal_gamma):
+                   tv_alpha, tv_beta, tv_w, focal_gamma, dice_w=0.0):
     # per-pixel weight map
     wmap = torch.where(y > 0.5,
                        torch.full_like(y, pos_w),
@@ -104,7 +104,8 @@ def precision_loss(logits, y, w_sample, pos_w, neg_w, far_mult, far_px,
         bce = bce * (1 - pt) ** focal_gamma
     bce = ((bce * wmap).mean(dim=(1, 2, 3)) * w_sample).mean()
     tv = tversky_loss(logits, y, tv_alpha, tv_beta)
-    return bce + tv_w * tv, bce.detach(), tv.detach()
+    dice = tversky_loss(logits, y, 0.5, 0.5) if dice_w else torch.zeros((), device=logits.device)
+    return bce + tv_w * tv + dice_w * dice, bce.detach(), tv.detach()
 
 
 def load_pair(crop_path, mask_path):
@@ -229,6 +230,7 @@ def main():
     ap.add_argument("--tversky-beta", type=float, default=0.4)
     ap.add_argument("--tversky-w", type=float, default=1.0)
     ap.add_argument("--focal-gamma", type=float, default=0.0)
+    ap.add_argument("--dice-w", type=float, default=0.0)
     ap.add_argument("--hn-repeat", type=float, default=1.0)
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--log-every", type=int, default=20)
@@ -299,7 +301,7 @@ def main():
             loss, bce, tv = precision_loss(
                 logits, y, w, args.pos_weight, args.neg_weight,
                 args.far_mult, args.far_px, args.tversky_alpha,
-                args.tversky_beta, args.tversky_w, args.focal_gamma)
+                args.tversky_beta, args.tversky_w, args.focal_gamma, args.dice_w)
             opt.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(params, 1.0)
