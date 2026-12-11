@@ -507,11 +507,24 @@ def compute_loss(out, gt, mask, w_fft):
     m_gt = torch.fft.rfft2(cg - cg.mean()).abs()
     # eps mirrors fft_mag_sum_ratio_np in [0,1] intensity scale:
     # mean-magnitude floor 1/255.
-    l_fft = (m_out - m_gt).abs().sum() / (m_gt.sum() + m_out.numel() / 255.0)
+    l_fft_raw = (m_out - m_gt).abs().sum() / (
+        m_gt.sum() + m_out.numel() / 255.0)
+    # Smoke run 48757466819 exposed a flat-hole pathology: a constant GT
+    # has ~zero spectral energy, so even the sum-ratio reached 23.8-33.1
+    # and swamped every other term. The lattice term is only meaningful
+    # when the GT hole actually carries texture; gate near-flat holes to
+    # L1/wavelet/edge, and cap pathological low-energy cases at 5.
+    fft_gated = bool(float(cg.detach().std()) < 0.01)
+    if fft_gated:
+        l_fft = torch.zeros_like(l_fft_raw)
+    else:
+        l_fft = torch.clamp(l_fft_raw, max=5.0)
     total = l_hole + l_valid + l_wave + l_edge + w_fft * l_fft
     comps = {"hole": float(l_hole), "valid": float(l_valid),
              "wavelet": float(l_wave), "edge": float(l_edge),
-             "fft_sum_ratio": float(l_fft), "w_fft": w_fft,
+             "fft_sum_ratio": float(l_fft),
+             "fft_sum_ratio_raw": float(l_fft_raw),
+             "fft_gated_flat": fft_gated, "w_fft": w_fft,
              "total": float(total)}
     return total, comps
 
