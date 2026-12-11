@@ -1,0 +1,46 @@
+{
+ "release": "https://github.com/tuantran00541-spec/manga-translator/releases/tag/data-train-v1",
+ "date": "2026-12-11",
+ "assets": [
+  {
+   "name": "kiuyha-round7-data.zip",
+   "files": 31,
+   "bytes": 1789220,
+   "md5": "5448af6f41ac9f33338224d21c13a332",
+   "model": "kiuyha",
+   "desc": "Round-7 heavy data: 67 eye-verified positives (single7/small10/glow12/SFX19/free9/union10), 22 hard negatives/19 tiles, manifests+tiles"
+  },
+  {
+   "name": "kiuyha-single-char-dataset.zip",
+   "files": 949,
+   "bytes": 280030494,
+   "md5": "7fbbd7ce7c1025df50960a96870d3cd4",
+   "model": "kiuyha",
+   "desc": "Single-char harvest dataset (70 singles eye-verified) train NEW7 run 48552195255"
+  },
+  {
+   "name": "ctd-precision-dataset.zip",
+   "files": 4455,
+   "bytes": 84484142,
+   "md5": "a0ae0ebaa1767adfbcbf9944f0bfd559",
+   "model": "ctd",
+   "desc": "Precision dataset 2106 samples: 361 hard negatives + 640 synth precision + credits pseudo-GT polarity-aware; manifest.json inside"
+  },
+  {
+   "name": "ctd-deep-data-eval.zip",
+   "files": 2118,
+   "bytes": 116937121,
+   "md5": "6c9fa1c096dca02fb3cede7e3d902b97",
+   "model": "ctd",
+   "desc": "CTD deep #18 data+eval: synth 900 + real 53x4 train A_FT, held-out22 GT"
+  },
+  {
+   "name": "hayai-dataset-v1v2.zip",
+   "files": 2534,
+   "bytes": 300919967,
+   "md5": "b458befd78bd2765d07c5ef2bb6242e1",
+   "model": "hayai",
+   "desc": "844 clean pairs v1 324+v2 520 (input/mask/gt triplets), judge rubric v1.3"
+  }
+ ]
+}
