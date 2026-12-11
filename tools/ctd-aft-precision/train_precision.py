@@ -216,7 +216,7 @@ def val_probe(model, ds: TrainSet, n_per_type=8):
     out = {}
     for typ, recs in sorted(by_type.items()):
         covs, fps = [], []
-        for cp, mp, _, _, window in recs[:n_per_type]:
+        for cp, mp, _, _, window, *_ in recs[:n_per_type]:
             img, msk = load_pair(cp, mp)
             if window or img.shape[:2] != (256, 256):
                 img, msk = random_window(img, msk, random.Random(7))
