@@ -136,28 +136,50 @@ def random_window(img, msk, rng, size=256):
     return img[y:y + size, x:x + size], msk[y:y + size, x:x + size]
 
 
+def parse_repeat_spec(spec):
+    """'group:type:mult;...' with * wildcards -> list of (group,type,mult)."""
+    out = []
+    for part in (spec or "").split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        g, t, m = part.rsplit(":", 2)
+        out.append((g, t, float(m)))
+    return out
+
+
 class TrainSet:
-    def __init__(self, data_dir: Path, seed=0, hn_repeat=1.0):
+    def __init__(self, data_dir: Path, seed=0, hn_repeat=1.0,
+                 hn_weight_mult=1.0, repeat_spec=""):
         self.rng = random.Random(1234 + seed)
         self.dir = data_dir
         man = json.loads((data_dir / "dataset.json").read_text())
         self.items = []   # (crop, mask, type, weight, window)
         self.val = []
+        spec = parse_repeat_spec(repeat_spec)
         for e in man["entries"]:
+            w = float(e.get("weight", 1.0))
+            if e["type"] == "hard_negative":
+                w *= hn_weight_mult
             rec = (data_dir / e["crop"], data_dir / e["mask"], e["type"],
-                   float(e.get("weight", 1.0)), bool(e.get("window", False)))
+                   w, bool(e.get("window", False)), e.get("group", ""))
             if e.get("split", "train") == "val":
                 self.val.append(rec)
                 continue
             rep = float(e.get("repeat", 1))
             if e["type"] in HN_TYPES:
                 rep *= hn_repeat
+            for g, t, m in spec:
+                if g in ("*", e.get("group", "")) and t in ("*", e["type"]):
+                    rep *= m
             # fractional repeat -> probabilistic extra copy, deterministic rng
             n = int(rep) + (1 if self.rng.random() < rep - int(rep) else 0)
             self.items.extend([rec] * max(n, 0))
         from collections import Counter
         print("train items:", len(self.items),
               dict(Counter(i[2] for i in self.items)), flush=True)
+        print("train items by group:type:",
+              dict(Counter(f"{i[5]}:{i[2]}" for i in self.items)), flush=True)
         print("val items:", len(self.val),
               dict(Counter(i[2] for i in self.val)), flush=True)
         assert self.items, "empty train set"
@@ -232,6 +254,12 @@ def main():
     ap.add_argument("--focal-gamma", type=float, default=0.0)
     ap.add_argument("--dice-w", type=float, default=0.0)
     ap.add_argument("--hn-repeat", type=float, default=1.0)
+    ap.add_argument("--hn-weight-mult", type=float, default=1.0,
+                    help="multiplier on hard_negative sample weight "
+                         "(dataset bakes weight=2, so 0.5 -> effective 1)")
+    ap.add_argument("--repeat-spec", default="",
+                    help="'group:type:mult;...' extra sampling repeat, "
+                         "* wildcards (dark-positive oversample)")
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--log-every", type=int, default=20)
     ap.add_argument("--val-every", type=int, default=200)
@@ -273,7 +301,9 @@ def main():
             sched.step()
         print(f"resumed {args.resume} at step {start_step}", flush=True)
 
-    ds = TrainSet(Path(args.data), seed=args.seed, hn_repeat=args.hn_repeat)
+    ds = TrainSet(Path(args.data), seed=args.seed, hn_repeat=args.hn_repeat,
+                  hn_weight_mult=args.hn_weight_mult,
+                  repeat_spec=args.repeat_spec)
     print("config:", json.dumps(cfg), flush=True)
     log_path = out / "train_log.jsonl"
     t0 = time.perf_counter()

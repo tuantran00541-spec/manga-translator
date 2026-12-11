@@ -3,10 +3,9 @@ name: CTD A_FT precision train
 # Manual dispatch only; never runs on push/PR.
 # Precision round for the CTD A_FT fine-tune (job #18: held-out ALL 0.733
 # but FP-area 0.447 — over-fire; root cause: synth negatives were ~97%
-# bright, model learned dark=text). Trains FROM V1 (not A_FT) on Worker
-# A's precision dataset. Config A: hard-negative repeat x2, original
-# loss (pos_weight=3 + Dice). Config B: FP-penalised loss (pos_weight=1,
-# BCE + 0.5 Dice + Tversky alpha_FP=0.7/beta_FN=0.3).
+# bright, model learned dark=text). Balance round (2026-12-11): init
+# selectable V1|A_FT, hn_weight_mult scales hard_negative sample weight
+# (dataset bakes 2), repeat_spec oversamples group:type (dark positives).
 # Rig: tools/ctd-aft-precision/. Dataset from release asset (md5-checked).
 # Artifacts: checkpoint .pt + exported .onnx (+sidecar md5) + train log
 # + parity report. No app code / production model is touched.
@@ -69,6 +68,18 @@ on:
         description: "Tversky loss weight"
         type: string
         default: "0.0"
+      init:
+        description: "init model: v1 or aft"
+        type: string
+        default: "v1"
+      hn_weight_mult:
+        description: "hard_negative sample-weight multiplier (baked 2 x mult)"
+        type: string
+        default: "1.0"
+      repeat_spec:
+        description: "'group:type:mult;...' extra sampling repeat"
+        type: string
+        default: ""
       dataset_asset:
         description: "release asset zip name (dataset)"
         type: string
@@ -88,6 +99,7 @@ env:
   PYTHONUNBUFFERED: "1"
   RELEASE: ctd-aft-precision-v1
   V1_MD5: aaa8af9ae07709082f54794b3d7a9918
+  AFT_MD5: 7278b6e0fd9c08c9cb737d570ba82104
 
 jobs:
   train:
@@ -111,9 +123,15 @@ jobs:
       - name: Fetch init model + dataset (release assets, md5-checked)
         run: |
           mkdir -p work
-          curl -sL --fail -o work/v1.onnx \
-            "https://github.com/${{ github.repository }}/releases/download/models-v1/ctd_seg.onnx"
-          echo "${V1_MD5}  work/v1.onnx" | md5sum -c -
+          if [ "${{ inputs.init }}" = "aft" ]; then
+            curl -sL --fail -o work/init.onnx \
+              "https://github.com/${{ github.repository }}/releases/download/${RELEASE}/a_ft.onnx"
+            echo "${AFT_MD5}  work/init.onnx" | md5sum -c -
+          else
+            curl -sL --fail -o work/init.onnx \
+              "https://github.com/${{ github.repository }}/releases/download/models-v1/ctd_seg.onnx"
+            echo "${V1_MD5}  work/init.onnx" | md5sum -c -
+          fi
           curl -sL --fail -o work/dataset.zip \
             "https://github.com/${{ github.repository }}/releases/download/${RELEASE}/${{ inputs.dataset_asset }}"
           if [ -n "${{ inputs.dataset_md5 }}" ]; then
@@ -133,7 +151,7 @@ jobs:
           DS=$(dirname "$(find work -name dataset.json | head -1)")
           echo "dataset dir: $DS"
           python tools/ctd-aft-precision/parity_check.py \
-            --onnx work/v1.onnx --data "$DS" --n-crops 12 \
+            --onnx work/init.onnx --data "$DS" --n-crops 12 \
             --out work/parity_init.json
 
       - name: Train
@@ -142,7 +160,7 @@ jobs:
           LR_MIN=$(python -c "print(float('${{ inputs.lr }}')/10)")
           python tools/ctd-aft-precision/train_precision.py \
             --name "${{ inputs.name }}" \
-            --init work/v1.onnx --data "$DS" \
+            --init work/init.onnx --data "$DS" \
             --out "work/runs/${{ inputs.name }}" \
             --seed ${{ inputs.seed }} --steps ${{ inputs.steps }} \
             --batch ${{ inputs.batch }} --lr "${{ inputs.lr }}" --lr-min "$LR_MIN" \
@@ -152,6 +170,8 @@ jobs:
             --tversky-alpha "${{ inputs.tversky_alpha }}" \
             --tversky-beta "${{ inputs.tversky_beta }}" \
             --hn-repeat "${{ inputs.hn_repeat }}" \
+            --hn-weight-mult "${{ inputs.hn_weight_mult }}" \
+            --repeat-spec "${{ inputs.repeat_spec }}" \
             --dice-w "${{ inputs.dice_w }}" \
             --tversky-w "${{ inputs.tversky_w }}" --threads 2
 
