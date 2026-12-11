@@ -22,7 +22,11 @@ OUTLINE = knob("mask.outline")
 EDGE = knob("mask.edge")
 RING = knob("mask.ring")
 LEFT_SHARE = knob("mask.left_share")
-REACH_ROUNDS = knob("mask.reach_rounds")
+# Deploy combo CTD (2026-12-11): reach-rounds OFF. knob("mask.reach_rounds")
+# has no settings-override path -- app/knobs.py:knob() returns the registry
+# default (3) only -- so 0 is pinned here, keeping this deploy to one file.
+# Restore the knob() call to re-enable.
+REACH_ROUNDS = 0
 CHAIN = knob("mask.chain")
 KMEANS_SEED = 1234
 FRINGE = knob("mask.fringe")
@@ -88,6 +92,12 @@ def probability(img: np.ndarray) -> np.ndarray:
         p25 = _prob(img, 0.25)
         return _merge_coarse_prob(p05, p25, min_coarse=0.45)
     p1 = _prob(img, 1.0)
+    # V6-fixed (deploy combo): scale-adaptive. No box type reaches
+    # probability(), so "1.0x is blind" is the proxy for "needs 0.5x"
+    # (SFX/narration signal lives at 0.5x). Clear at 1.0x -> 1 forward;
+    # blind -> fuse 0.5x as before, so coverage can only grow vs 1.0x alone.
+    if float((p1 > CORE).mean()) >= 0.015:
+        return p1
     p05 = _prob(img, 0.5)
     prob = _merge_coarse_prob(p1, p05, min_coarse=0.35)
     if min(h, w) >= 360 and max(h, w) >= 560:
