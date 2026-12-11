@@ -1,0 +1,133 @@
+name: LaMa GitHub train (manga weights, targeted fine-tune)
+
+# Manual dispatch only; never runs on push/PR.
+# Trains the MANGA LaMa weights (production ONNX from HF, sha256-verified)
+# rebuilt as a torch replica: model.17.conv2 + blocks 20-22 trainable,
+# rest frozen, model.eval(). Data is synthetic-only for this leg
+# (see tools/lama-github-train/train_lama.py docstring).
+# Model code: public advimman/lama repo, cloned at runtime (ffc.py only).
+# Legs chain via artifacts: dispatch with resume_run_id=<previous run id>
+# to continue from that run's checkpoint_latest.pt.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke = timing probe (fwd512 x2 + train512 + train256); train = real leg"
+        type: choice
+        options: [smoke, train]
+        default: smoke
+      steps:
+        description: "smoke: train512 steps; train: steps this leg"
+        type: number
+        default: 10
+      steps256:
+        description: "smoke only: train256 steps"
+        type: number
+        default: 5
+      threads:
+        description: "CPU threads (torch + OMP/MKL/OPENBLAS)"
+        type: number
+        default: 2
+      lr:
+        description: "AdamW lr (cosine -> lr_min 1e-5; keep low on resume legs to avoid restart shock)"
+        type: string
+        default: "3e-5"
+      w_fft:
+        description: "weight of FFT-mag sum-ratio hole-only term"
+        type: string
+        default: "0.08"
+      checkpoint_every:
+        description: "train only: checkpoint every N steps (0 = final only)"
+        type: number
+        default: 100
+      seed:
+        description: "data seed (eval set is fixed-seed regardless)"
+        type: number
+        default: 0
+      resume_run_id:
+        description: "optional: previous run id whose artifact checkpoint to resume from"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  OMP_NUM_THREADS: ${{ inputs.threads }}
+  MKL_NUM_THREADS: ${{ inputs.threads }}
+  OPENBLAS_NUM_THREADS: ${{ inputs.threads }}
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps (torch CPU pinned as scripts/install.py)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 onnx==1.17.0 Pillow==11.1.0
+          python -c "import torch; print('torch', torch.__version__, 'threads', torch.get_num_threads())"
+          free -m
+          nproc
+
+      - name: Fetch model code + manga weights (sha256-verified)
+        run: |
+          git clone --depth 1 https://github.com/advimman/lama.git lama-repo
+          curl -L --fail -o lama-manga-dynamic.onnx \
+            https://huggingface.co/ogkalu/lama-manga-onnx-dynamic/resolve/main/lama-manga-dynamic.onnx
+          echo "de31ffa5ba26916b8ea35319f6c12151ff9654d4261bccf0583a69bb095315f9  lama-manga-dynamic.onnx" | sha256sum -c -
+          ls -la lama-manga-dynamic.onnx
+
+      - name: Download resume checkpoint from previous leg
+        if: inputs.resume_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: lama-github-train-${{ inputs.resume_run_id }}
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: resume-artifact
+
+      - name: Run LaMa rig (${{ inputs.mode }})
+        run: |
+          RESUME_ARGS=""
+          if [ -n "${{ inputs.resume_run_id }}" ]; then
+            CKPT="$(find resume-artifact -name checkpoint_latest.pt | head -n 1)"
+            if [ -z "$CKPT" ]; then
+              echo "checkpoint_latest.pt not found in resume artifact" >&2
+              find resume-artifact -type f >&2
+              exit 1
+            fi
+            RESUME_ARGS="--resume $CKPT"
+          fi
+          python tools/lama-github-train/train_lama.py \
+            --mode "${{ inputs.mode }}" \
+            --onnx lama-manga-dynamic.onnx \
+            --lama-repo lama-repo \
+            --steps "${{ inputs.steps }}" \
+            --steps256 "${{ inputs.steps256 }}" \
+            --threads "${{ inputs.threads }}" \
+            --lr "${{ inputs.lr }}" \
+            --w-fft "${{ inputs.w_fft }}" \
+            --checkpoint-every "${{ inputs.checkpoint_every }}" \
+            --seed "${{ inputs.seed }}" \
+            --out lama-train-out \
+            $RESUME_ARGS
+
+      - name: Upload results + checkpoint
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lama-github-train-${{ github.run_id }}
+          path: lama-train-out/
+          retention-days: 30
+          if-no-files-found: warn
