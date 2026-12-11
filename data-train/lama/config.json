@@ -1,0 +1,11 @@
+{
+ "run": "48758271239",
+ "steps": 1000,
+ "seed": 0,
+ "lr": "3e-5 cosine->1e-5",
+ "w_fft": 0.08,
+ "loss": "L1 hole+valid + Haar wavelet + Scharr edge + FFT-mag sum-ratio hole-only",
+ "target": "model.17.conv2 + blocks 20-22 (9.30M/50.95M params)",
+ "generator": "tools/lama-github-train/train_lama.py on main",
+ "checkpoint_md5": "63a11b5d21245be73a3a799096b4d914"
+}
