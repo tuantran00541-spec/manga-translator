@@ -1,0 +1,171 @@
+name: CTD A_FT precision train
+
+# Manual dispatch only; never runs on push/PR.
+# Precision round for the CTD A_FT fine-tune (job #18: held-out ALL 0.733
+# but FP-area 0.447 — over-fire). Trains FROM a_ft.onnx with an
+# FP-penalised loss (neg-weight + far-from-ink multiplier + Tversky
+# alpha>beta) and hard-negative emphasis. Rig: tools/ctd-aft-precision/.
+# Init model + dataset come from release assets (md5-checked), not git.
+# Artifacts: checkpoint .pt + exported .onnx (+sidecar md5) + train log
+# + parity report. No app code / production model is touched.
+
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: "config name (artifact/variant name)"
+        type: string
+        default: p1_hnstrong
+      steps:
+        description: "train steps"
+        type: number
+        default: 1000
+      seed:
+        description: "seed"
+        type: number
+        default: 0
+      batch:
+        type: number
+        default: 4
+      lr:
+        description: "AdamW lr (cosine to lr/10)"
+        type: string
+        default: "5e-5"
+      pos_weight:
+        description: "BCE positive-pixel weight (#18 used 3.0)"
+        type: string
+        default: "1.5"
+      neg_weight:
+        description: "BCE negative-pixel weight (FP penalty)"
+        type: string
+        default: "2.0"
+      far_mult:
+        description: "extra multiplier for negatives far from ink"
+        type: string
+        default: "2.0"
+      far_px:
+        description: "far = outside dilate(mask, far_px)"
+        type: number
+        default: 3
+      tversky_alpha:
+        description: "Tversky FP weight"
+        type: string
+        default: "0.6"
+      tversky_beta:
+        description: "Tversky FN weight"
+        type: string
+        default: "0.4"
+      hn_repeat:
+        description: "hard-negative sampling multiplier"
+        type: string
+        default: "2.0"
+      dataset_asset:
+        description: "release asset zip name (dataset)"
+        type: string
+        default: dataset-v1.zip
+      dataset_md5:
+        description: "expected md5 of dataset asset (empty = skip check)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  OMP_NUM_THREADS: "2"
+  MKL_NUM_THREADS: "2"
+  OPENBLAS_NUM_THREADS: "2"
+  PYTHONUNBUFFERED: "1"
+  RELEASE: ctd-aft-precision-v1
+  AFT_MD5: 7278b6e0fd9c08c9cb737d570ba82104
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps (torch CPU-only)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install onnx onnxruntime numpy pillow opencv-python-headless
+          python -c "import torch; print('torch', torch.__version__, 'threads', torch.get_num_threads())"
+          nproc; free -m | head -2
+
+      - name: Fetch init model + dataset (release assets, md5-checked)
+        run: |
+          mkdir -p work
+          curl -sL --fail -o work/a_ft.onnx \
+            "https://github.com/${{ github.repository }}/releases/download/${RELEASE}/a_ft.onnx"
+          echo "${AFT_MD5}  work/a_ft.onnx" | md5sum -c -
+          curl -sL --fail -o work/dataset.zip \
+            "https://github.com/${{ github.repository }}/releases/download/${RELEASE}/${{ inputs.dataset_asset }}"
+          if [ -n "${{ inputs.dataset_md5 }}" ]; then
+            echo "${{ inputs.dataset_md5 }}  work/dataset.zip" | md5sum -c -
+          fi
+          md5sum work/dataset.zip
+          cd work && unzip -q dataset.zip && ls -la
+          python -c "
+          import json,glob
+          p=glob.glob('work/*/dataset.json')+glob.glob('work/dataset.json')
+          print('dataset.json:',p)
+          m=json.load(open(p[0])); print('entries',len(m['entries']))
+          "
+
+      - name: Parity gate (torch-from-ONNX vs ORT, init model)
+        run: |
+          DS=$(dirname "$(find work -name dataset.json | head -1)")
+          echo "dataset dir: $DS"
+          python tools/ctd-aft-precision/parity_check.py \
+            --onnx work/a_ft.onnx --data "$DS" --n-crops 12 \
+            --out work/parity_init.json
+
+      - name: Train
+        run: |
+          DS=$(dirname "$(find work -name dataset.json | head -1)")
+          LR_MIN=$(python -c "print(float('${{ inputs.lr }}')/10)")
+          python tools/ctd-aft-precision/train_precision.py \
+            --name "${{ inputs.name }}" \
+            --init work/a_ft.onnx --data "$DS" \
+            --out "work/runs/${{ inputs.name }}" \
+            --seed ${{ inputs.seed }} --steps ${{ inputs.steps }} \
+            --batch ${{ inputs.batch }} --lr "${{ inputs.lr }}" --lr-min "$LR_MIN" \
+            --pos-weight "${{ inputs.pos_weight }}" \
+            --neg-weight "${{ inputs.neg_weight }}" \
+            --far-mult "${{ inputs.far_mult }}" --far-px ${{ inputs.far_px }} \
+            --tversky-alpha "${{ inputs.tversky_alpha }}" \
+            --tversky-beta "${{ inputs.tversky_beta }}" \
+            --hn-repeat "${{ inputs.hn_repeat }}" --threads 2
+
+      - name: Export ONNX + verify
+        run: |
+          LAST="work/runs/${{ inputs.name }}/${{ inputs.name }}_step${{ inputs.steps }}.pt"
+          test -f "$LAST" || { echo "missing $LAST"; ls -R work/runs; exit 1; }
+          mkdir -p work/models
+          python tools/ctd-aft-precision/export_onnx.py --ckpt "$LAST" \
+            --out "work/models/${{ inputs.name }}.onnx"
+
+      - name: Parity gate (exported variant)
+        run: |
+          DS=$(dirname "$(find work -name dataset.json | head -1)")
+          python tools/ctd-aft-precision/parity_check.py \
+            --onnx "work/models/${{ inputs.name }}.onnx" --data "$DS" \
+            --n-crops 12 --out "work/models/${{ inputs.name }}_parity.json"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctd-aft-${{ inputs.name }}-s${{ inputs.seed }}
+          path: |
+            work/runs/${{ inputs.name }}/
+            work/models/${{ inputs.name }}.onnx
+            work/models/${{ inputs.name }}.json
+            work/models/${{ inputs.name }}_parity.json
+            work/parity_init.json
+          retention-days: 30
