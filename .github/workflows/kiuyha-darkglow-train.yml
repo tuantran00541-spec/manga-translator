@@ -9,6 +9,9 @@ name: Kiuyha dark-glow train
 # Rig: tools/kiuyha-style-balance/deepb_prep.py (already on main).
 
 on:
+  push:
+    branches: [kiuyha-darkglow-track1]
+    paths: [".github/workflows/kiuyha-darkglow-train.yml"]
   workflow_dispatch:
 
 permissions:
