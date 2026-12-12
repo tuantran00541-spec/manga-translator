@@ -865,8 +865,8 @@ def test_translate_prompt_lists_map_labels_and_place_signs_as_unboxed():
 
     prompt = system_prompt("Vietnamese", "vi")
     assert "labels on a map or diagram" in prompt
-    assert "a legible sign naming a place" in prompt
-    assert "A sign is only scenery when it is illegible or purely decorative" in prompt
+    assert "legible place signs" in prompt
+    assert "scenery only if illegible/decorative" in prompt
 
 
 def test_an_object_ids_request_on_a_101_object_page_is_not_rejected(saved_chapter, monkeypatch):
