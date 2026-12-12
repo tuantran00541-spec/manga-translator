@@ -1,0 +1,206 @@
+name: Hayai bulk train
+
+# Bulk fine-tune leg for Hayai Inpaint Nano: resume ft2_step4000.pt on the
+# Agnes-clean bulk dataset (Release data-train-v1 / hayai-bulk-train-v1.zip,
+# triplets <id>_input/_gt/_mask under dataset/train + dataset/val).
+# Recipe: LR 3e-5 -> 1e-5 cosine, w_fft=0 (FFT-mag banned — confirmed
+# screentone residual culprit; ft2 itself trained FFT-free), batch 1,
+# crop 512, EMA 0.995, ALWAYS 2 threads. Checkpoints every save_every
+# steps (default 500/1000/1500/2000), each eval'd with train/hayai-bulk/
+# eval.py (8 standard cases incl. screentone s40/s80) against the ft2
+# baseline. Manual dispatch only; never runs on push/PR. No app deploy:
+# output is checkpoints + eval CSVs + train log as a run artifact.
+
+on:
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: "training steps this leg"
+        type: number
+        default: 2000
+      lr:
+        description: "initial LR (cosine -> lr_min)"
+        type: string
+        default: "3e-5"
+      lr_min:
+        description: "final LR for the cosine schedule"
+        type: string
+        default: "1e-5"
+      w_fft:
+        description: "FFT-magnitude loss weight (bulk leg: keep 0)"
+        type: string
+        default: "0"
+      save_every:
+        description: "checkpoint every N steps"
+        type: number
+        default: 500
+      dataset_release:
+        description: "release tag holding the dataset zip"
+        type: string
+        default: "data-train-v1"
+      dataset_asset:
+        description: "dataset zip asset name in that release"
+        type: string
+        default: "hayai-bulk-train-v1.zip"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hayai-bulk-train
+  cancel-in-progress: false
+
+env:
+  OMP_NUM_THREADS: "2"
+  MKL_NUM_THREADS: "2"
+  OPENBLAS_NUM_THREADS: "2"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps (torch CPU, pinned as lama-github-train)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 onnx==1.17.0 Pillow==11.1.0 onnxruntime==1.19.2 opencv-python-headless==4.9.0.80
+          python -c "import torch, cv2; print('torch', torch.__version__, 'cv2', cv2.__version__)"
+          free -m
+          nproc
+
+      - name: Download dataset zip from release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.dataset_release }}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "${{ inputs.dataset_asset }}" \
+            --dir dataset_dl || {
+              echo "::error::asset ${{ inputs.dataset_asset }} not found in release ${{ inputs.dataset_release }} — coordinator must upload it first"
+              gh release view "${{ inputs.dataset_release }}" --repo "$GITHUB_REPOSITORY" || true
+              exit 1
+            }
+          ls -lh dataset_dl/
+          unzip -q -o "dataset_dl/${{ inputs.dataset_asset }}" -d dataset_dl/unpacked
+          find dataset_dl/unpacked -maxdepth 3 -type d | sort
+
+      - name: Locate train/val dirs + verify triplet counts
+        run: |
+          TRAIN_DIR="$(find dataset_dl/unpacked -type d -name train | head -n 1)"
+          VAL_DIR="$(find dataset_dl/unpacked -type d -name val | head -n 1)"
+          if [ -z "$TRAIN_DIR" ]; then
+            echo "::error::no train/ dir inside dataset zip"
+            find dataset_dl/unpacked | head -n 50
+            exit 1
+          fi
+          echo "TRAIN_DIR=$TRAIN_DIR" >> "$GITHUB_ENV"
+          echo "VAL_DIR=$VAL_DIR" >> "$GITHUB_ENV"
+          python - "$TRAIN_DIR" "$VAL_DIR" <<'PY'
+          import sys
+          from pathlib import Path
+
+          def count(root):
+              if not root:
+                  return (0, 0, 0, 0)
+              p = Path(root)
+              stems = [f.stem.lower() for f in p.rglob("*") if f.suffix.lower() in (".png", ".jpg", ".jpeg")]
+              gt = {s[:-3] for s in stems if s.endswith("_gt")}
+              mask = {s.split("_mask", 1)[0] for s in stems if "_mask" in s}
+              inp = {s[:-6] for s in stems if s.endswith("_input")}
+              return len(gt), len(mask), len(inp), len(gt & mask)
+
+          for label, root in (("train", sys.argv[1]), ("val", sys.argv[2])):
+              g, m, i, pairs = count(root)
+              print(f"{label}: gt={g} mask={m} input={i} complete_gt_mask_pairs={pairs} dir={root}")
+              if label == "train" and pairs == 0:
+                  raise SystemExit("ERROR: zero gt/mask pairs in train dir")
+          PY
+          find dataset_dl/unpacked -maxdepth 2 -iname "*manifest*" -exec sh -c 'echo "== $1"; head -c 2000 "$1"' _ {} \; || true
+
+      - name: Smoke — compile, help, 3-step synthetic resume from ft2
+        run: |
+          python -m py_compile train/hayai-bulk/train.py train/hayai-bulk/model.py train/hayai-bulk/eval.py
+          python train/hayai-bulk/train.py --help > /dev/null
+          python train/hayai-bulk/eval.py --help > /dev/null
+          python train/hayai-bulk/train.py --synthetic 8 --steps 3 --batch 1 --crop 256 \
+            --resume train/hayai-bulk/ft2_step4000.pt \
+            --lr "${{ inputs.lr }}" --lr-min "${{ inputs.lr_min }}" --w-fft "${{ inputs.w_fft }}" \
+            --threads 2 --log-every 1 --save-every 3 --out /tmp/smoke_resume
+
+      - name: Eval ft2 baseline (8 standard cases)
+        run: |
+          mkdir -p eval runs
+          python train/hayai-bulk/eval.py \
+            --weights train/hayai-bulk/ft2_step4000.pt \
+            --out eval/eval_ft2_baseline.csv --threads 2
+          cat eval/eval_ft2_baseline.csv
+
+      - name: Train — resume ft2 on bulk dataset
+        run: |
+          set -o pipefail
+          python train/hayai-bulk/train.py \
+            --data "$TRAIN_DIR" \
+            --resume train/hayai-bulk/ft2_step4000.pt \
+            --steps "${{ inputs.steps }}" --batch 1 --crop 512 \
+            --lr "${{ inputs.lr }}" --lr-min "${{ inputs.lr_min }}" \
+            --w-fft "${{ inputs.w_fft }}" --ema-decay 0.995 \
+            --threads 2 --log-every 20 --save-every "${{ inputs.save_every }}" \
+            --out runs/hayai-bulk 2>&1 | tee runs/train.log
+          ls -lh runs/hayai-bulk/
+
+      - name: Eval checkpoints (500/1000/1500/2000 + any saved)
+        run: |
+          shopt -s nullglob
+          CKPTS=(runs/hayai-bulk/ckpt_step*.pt)
+          if [ "${#CKPTS[@]}" -eq 0 ]; then
+            echo "::error::no ckpt_step*.pt produced by training"
+            ls -la runs/hayai-bulk/ || true
+            exit 1
+          fi
+          for ckpt in "${CKPTS[@]}"; do
+            step="$(basename "$ckpt" .pt | sed 's/ckpt_step//')"
+            echo "== eval $ckpt"
+            python train/hayai-bulk/eval.py \
+              --weights "$ckpt" \
+              --out "eval/eval_step${step}.csv" --threads 2
+          done
+
+      - name: Eval summary (screentone s40/s80 across checkpoints)
+        if: always()
+        run: |
+          python - <<'PY'
+          import csv
+          from pathlib import Path
+
+          files = sorted(Path("eval").glob("*.csv"))
+          if not files:
+              print("no eval CSVs found")
+              raise SystemExit(0)
+          keys = ("screentone_s40_mtight", "screentone_s80_mtight")
+          for f in files:
+              print(f"== {f.name}")
+              for row in csv.DictReader(f.open()):
+                  if row["case"] in keys:
+                      print(f"   {row['case']}: mae={row['mae']} pt_mae={row['pt_mae']} "
+                            f"fft_rel={row['fft_mag_rel_l1']} bad25={row['bad25_pct']} "
+                            f"outside={row['outside_mae']}")
+          PY
+
+      - name: Upload checkpoints + eval CSVs + train log
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hayai-bulk-train-${{ github.run_id }}
+          path: |
+            runs/
+            eval/
+          retention-days: 30
+          if-no-files-found: warn
