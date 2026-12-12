@@ -1,0 +1,102 @@
+name: Kiuyha dark-glow train
+
+# Track 1 evidence-opt-round (2026-12-12): darkmix3 = balmix2 pseudo labels
+# un-padded (shrink16) + dark-glow supplement (SM/ch124 train-half eye-verified
+# dup x2, harvest dark dup). SPPF-cut recipe as k2-ft-t2h/k2bal-a: freeze=9,
+# lr0=0.0005 AdamW cos, imgsz1024 batch8, degrees5 fliplr0. `time` OMITTED so
+# epochs=10 exact. 3 seeds parallel. Manual dispatch only.
+# Data + NEW5 start: release kiuyha-darkglow-v1 (md5-checked).
+# Rig: tools/kiuyha-style-balance/deepb_prep.py (already on main).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  RELEASE: kiuyha-darkglow-v1
+  NEW5_PT_MD5: d521b31ab2d941ea822483dd6e4dbe44
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: dark-s0
+            seed: 0
+          - arm: dark-s1
+            seed: 1
+          - arm: dark-s2
+            seed: 2
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ultralytics on CPU torch
+        run: |
+          python -m pip install --only-binary :all: torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --only-binary :all: ultralytics==8.4.164 onnx==1.23.2 onnxslim==0.1.98
+          python -c "import torch, ultralytics; print('torch', torch.__version__, '| ultralytics', ultralytics.__version__)"
+
+      - name: Fetch data + NEW5 start weights (md5-checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$RELEASE" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'darkmix3-data.zip' --pattern 'new5-start.pt'
+          echo "4238e925eb76b7042e3bc259f8ebb945  darkmix3-data.zip" | md5sum -c -
+          echo "$NEW5_PT_MD5  new5-start.pt" | md5sum -c -
+          unzip -q -o darkmix3-data.zip
+          python -c "import pathlib; t=len(list(pathlib.Path('darkmix3-data/images/train').glob('*'))); v=len(list(pathlib.Path('darkmix3-data/images/val').glob('*'))); print('train', t, 'val', v); assert t==992 and v==45, (t, v)"
+
+      - name: Prep sppfcut start weights
+        run: |
+          python tools/kiuyha-style-balance/deepb_prep.py --arm sppfcut --start-pt new5-start.pt --out start.pt --yaml-out yolo26n-sppfcut.yaml
+          ls -la start.pt
+
+      - name: Train (exact epochs=10, no time override)
+        run: |
+          sed -i "s#^path: .*#path: $PWD/darkmix3-data#" darkmix3-data/data.yaml
+          yolo detect train model=start.pt data=darkmix3-data/data.yaml imgsz=1024 batch=8 workers=3 device=cpu \
+            epochs=10 patience=100 freeze=9 optimizer=AdamW lr0=0.0005 cos_lr=True \
+            degrees=5 fliplr=0.0 plots=False save_period=2 seed=${{ matrix.seed }} project=$PWD/runs name=${{ matrix.arm }} exist_ok=True 2>&1 | tee train-${{ matrix.arm }}.log
+          echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
+          echo "epochs done:"; wc -l runs/${{ matrix.arm }}/results.csv
+
+      - name: Keep best + last + epoch checkpoints
+        if: always()
+        run: |
+          cp runs/${{ matrix.arm }}/weights/best.pt ${{ matrix.arm }}-best.pt
+          cp runs/${{ matrix.arm }}/weights/last.pt ${{ matrix.arm }}-last.pt
+          for f in runs/${{ matrix.arm }}/weights/epoch*.pt; do cp "$f" "${{ matrix.arm }}-$(basename $f)"; done
+          cp runs/${{ matrix.arm }}/results.csv .
+          md5sum ${{ matrix.arm }}-*.pt | tee md5.txt
+          ls -la *.pt results.csv
+
+      - name: Export ONNX at the app's size (best + last + epochs)
+        run: |
+          for f in ${{ matrix.arm }}-best.pt ${{ matrix.arm }}-last.pt ${{ matrix.arm }}-epoch*.pt; do
+            yolo export model=$f format=onnx imgsz=1280 opset=17
+          done
+          md5sum ${{ matrix.arm }}-*.onnx | tee -a md5.txt
+          ls -la *.onnx
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: darkglow-${{ matrix.arm }}-${{ github.run_id }}
+          path: |
+            ${{ matrix.arm }}-*.pt
+            ${{ matrix.arm }}-*.onnx
+            results.csv
+            md5.txt
+            train-${{ matrix.arm }}.log
+          retention-days: 30
