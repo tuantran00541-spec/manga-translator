@@ -10,6 +10,9 @@ name: Kiuyha wudang-hard train
 
 on:
   workflow_dispatch:
+  push:
+    branches: [kiuyha-wudang-hard-r8]
+    paths: ['.github/workflows/kiuyha-wudang-hard-train.yml']
 
 permissions:
   contents: read
