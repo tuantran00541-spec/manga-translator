@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -28,6 +29,34 @@ def waterfall_state_path(chapter_id: str) -> Path:
     return config.PROCESSED_DIR / chapter_id / WATERFALL_STATE_FILENAME
 
 
+def state_fingerprint(payload: Any) -> str:
+    """Stable content hash for checkpoint/cache invalidation.
+
+    Callers build ``payload`` from everything that must invalidate cached
+    work when it changes (chapter content, provider/model, prompt text or
+    prompt version, story notes, glossary/characters, target language).
+    Any difference produces a different fingerprint, so stale state is
+    discarded instead of replayed.
+    """
+    canonical = json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def is_state_fresh(state: Any, expected_fingerprint: str | None) -> bool:
+    """True only if ``state`` was written for exactly this fingerprint.
+
+    Legacy state without a fingerprint, state marked completed, and state
+    from different content/model/prompt/notes are all stale.
+    """
+    if not isinstance(state, dict) or not expected_fingerprint:
+        return False
+    if state.get("completed"):
+        return False
+    return str(state.get("fingerprint") or "") == str(expected_fingerprint)
+
+
 def save_waterfall_state(chapter_id: str, state: dict[str, Any]) -> Path | None:
     if not chapter_id or not isinstance(state, dict):
         return None
@@ -36,22 +65,39 @@ def save_waterfall_state(chapter_id: str, state: dict[str, Any]) -> Path | None:
         return None
     path = waterfall_state_path(str(chapter_id))
     try:
-        _atomic_write_json(path, state)
+        _atomic_write_json(path, {**state, "saved_at": time.time()})
         return path
     except OSError as exc:
         logger.warning("Failed to persist waterfall state for {}: {}", chapter_id, exc)
         return None
 
 
-def load_waterfall_state(chapter_id: str) -> dict[str, Any] | None:
+def load_waterfall_state(
+    chapter_id: str, *, expected_fingerprint: str | None = None,
+) -> dict[str, Any] | None:
+    """Load waterfall checkpoint state.
+
+    When ``expected_fingerprint`` is given, state written for different
+    content/model/prompt/notes (or legacy state with no fingerprint, or
+    completed state) is expired: the file is removed and None returned,
+    so a rerun can never replay stale stage results.
+    """
     path = waterfall_state_path(chapter_id)
     if not path.is_file():
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else None
     except (OSError, ValueError):
         return None
+    if not isinstance(data, dict):
+        return None
+    if expected_fingerprint is not None and not is_state_fresh(data, expected_fingerprint):
+        logger.warning(
+            "Expiring stale waterfall state for {} (fingerprint mismatch)", chapter_id,
+        )
+        clear_waterfall_state(chapter_id)
+        return None
+    return data
 
 
 def clear_waterfall_state(chapter_id: str) -> bool:
@@ -63,6 +109,17 @@ def clear_waterfall_state(chapter_id: str) -> bool:
     except OSError:
         pass
     return False
+
+
+def expire_waterfall_state(chapter_id: str) -> bool:
+    """Drop the waterfall checkpoint after a job completes successfully.
+
+    Callers should invoke this once results are committed (job done), so
+    the next run starts clean instead of replaying the finished chapter.
+    Kept separate from clear_waterfall_state so the intent is explicit at
+    the call site; state is only ever kept for crash/failure resume.
+    """
+    return clear_waterfall_state(chapter_id)
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:

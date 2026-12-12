@@ -62,8 +62,13 @@ _TRANSLATIONS_SCHEMA = {
         "glossary_updates": {"type": "array", "items": {"type": "object",
             "properties": {k: {"type": "string"} for k in ("id", "kind", "source", "target")},
             "required": ["id", "kind", "source", "target"]}},
+        # Corners are required by name: without this, models reported missed
+        # text as {"box": [...]} / {"box": "x1,y1,x2,y2"} and the parser
+        # dropped it. scaled_box still accepts the box forms as a fallback
+        # for lanes that do not enforce this schema.
         "unboxed": {"type": "array", "items": {"type": "object", "properties": {
-            k: {"type": "number"} for k in ("x1", "y1", "x2", "y2", "slice")}}},
+            k: {"type": "number"} for k in ("x1", "y1", "x2", "y2", "slice")},
+            "required": ["x1", "y1", "x2", "y2"]}},
         "address": {"type": "array", "items": {
             "type": "object",
             "properties": {k: {"type": "string"} for k in ("from", "to", "self", "other")},

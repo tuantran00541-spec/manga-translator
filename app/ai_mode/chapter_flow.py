@@ -312,10 +312,12 @@ class ChapterFlowMixin:
         from app.logging_config import logger
         from app.manifest_utils import get_manifest_lock, load_manifest_raw, save_manifest_raw
         from app.security import validate_managed_path
+        from app.translation.prompts import parse_setting
         from app.translation.vision import VisionPageTranslator
 
         manifest = self._manifest()
-        existing = manifest.get("setting")
+        # An unparseable stored setting must not lock the register forever.
+        existing = parse_setting(manifest.get("setting"))
         if existing:
             self.report["setting"] = existing
             return existing
@@ -349,7 +351,7 @@ class ChapterFlowMixin:
             if setting:
                 with get_manifest_lock(self.job.chapter_id):
                     stored = load_manifest_raw(self.job.chapter_id)
-                    if not stored.get("setting"):
+                    if parse_setting(stored.get("setting")) is None:
                         stored["setting"] = setting
                         save_manifest_raw(self.job.chapter_id, stored)
                 self.report["setting"] = setting
@@ -440,7 +442,7 @@ class ChapterFlowMixin:
         detected = parse_setting(cons.setting)
         with get_manifest_lock(self.job.chapter_id):
             latest = load_manifest_raw(self.job.chapter_id)
-            if detected and not latest.get("setting"):
+            if detected and parse_setting(latest.get("setting")) is None:
                 latest["setting"] = detected
                 self.report["setting"] = detected
             for cid, new_vi in cons.fixes.items():
@@ -878,9 +880,14 @@ class ChapterFlowMixin:
             ScriptTranslateResult,
             build_contact_sheet,
             build_overview_sheet,
+            cast_bible_is_fresh,
+            contact_cache_fingerprint,
+            contact_stage2_skip_allowed,
             crop_bubble_with_context,
             filter_geometry_fragments,
+            stamp_cast_bible,
         )
+        from app.translation.prompts import parse_setting
         from app.translation.context import ChapterMemory
         from app.translation.retrieval import protected_glossary_sources
 
@@ -1171,12 +1178,58 @@ class ChapterFlowMixin:
 
         # Stage 1 reads were persisted incrementally after each sheet above.
 
-        # Stage 1.5: Pre-translation Visual Cast & Pronoun Bible (reused from manifest cache if present).
+        # Stage 1.5: Pre-translation Visual Cast & Pronoun Bible. Cached bible
+        # is reused only while fresh for the current content/model/prompt/
+        # notes fingerprint; a stale/legacy bible is re-extracted, never
+        # locked in forever.
         manifest_snapshot = self._manifest()
         manifest_pages = manifest_snapshot.get("pages") or []
-        existing_setting = str(manifest_snapshot.get("setting") or "").strip().lower() or None
+        existing_setting = parse_setting(manifest_snapshot.get("setting"))
+        settled_glossary = [
+            {"source": str(g.get("source") or ""), "target": str(g.get("target") or "")}
+            for g in (series_memory.settled_glossary(series, {}).get("terms") or [])
+            if isinstance(g, dict) and g.get("source") and g.get("target")
+        ]
+        script_entries: list[dict[str, Any]] = []
+        for it in all_meta:
+            parsed_read = read_results.get(it["aid"])
+            if parsed_read is None:
+                continue
+            script_entries.append({
+                "id": it["aid"],
+                "page": it["page_index"] + 1,
+                "kind": parsed_read.kind,
+                "cue": parsed_read.cue,
+                "src": parsed_read.src,
+            })
+
+        def _bible_fingerprint(setting_value: str | None) -> str:
+            # Bible fingerprint excludes the bible itself (and glossary, which
+            # extract_cast_bible never sees); Stage-2 fingerprint below is the
+            # full one translate_script computes, bible included.
+            return contact_cache_fingerprint(
+                entries=script_entries,
+                model=self.settings.model,
+                target_lang=self.settings.target_lang,
+                setting=setting_value,
+                story_notes=self.settings.story_notes or series["notes"],
+                cast_bible=None,
+                glossary=None,
+                provider_id=self.provider.id,
+            )
+
         cached_bible = manifest_snapshot.get("cast_bible")
-        cast_bible: dict[str, Any] = dict(cached_bible) if isinstance(cached_bible, dict) and cached_bible.get("characters") else {}
+        cast_bible: dict[str, Any] = {}
+        if cast_bible_is_fresh(cached_bible, _bible_fingerprint(existing_setting)):
+            cast_bible = dict(cached_bible)
+        elif (
+            existing_setting is None
+            and isinstance(cached_bible, dict)
+            and cast_bible_is_fresh(cached_bible, _bible_fingerprint(parse_setting(cached_bible.get("setting"))))
+        ):
+            # Manifest setting lost but bible stamped under its own setting.
+            cast_bible = dict(cached_bible)
+            existing_setting = parse_setting(cached_bible.get("setting"))
         if not cast_bible and indices and ledger.can_send("primary"):
             def _build_overview() -> bytes | None:
                 valid = [pi for pi in indices if 0 <= pi < len(manifest_pages)
@@ -1210,8 +1263,16 @@ class ChapterFlowMixin:
                             story_notes=self.settings.story_notes or series["notes"],
                             existing_setting=existing_setting,
                         )
-                    if cast_bible.get("setting") and not existing_setting:
-                        existing_setting = cast_bible["setting"]
+                    if cast_bible:
+                        # Stamp under the setting the next run will see, so a
+                        # first-run bible (existing_setting=None) stays fresh
+                        # once its detected setting is persisted.
+                        cast_bible = stamp_cast_bible(
+                            cast_bible,
+                            _bible_fingerprint(existing_setting or parse_setting(cast_bible.get("setting"))),
+                        )
+                    if parse_setting(cast_bible.get("setting")) and not existing_setting:
+                        existing_setting = parse_setting(cast_bible.get("setting"))
                     if cast_bible:
                         with get_manifest_lock(self.job.chapter_id):
                             latest = load_manifest_raw(self.job.chapter_id)
@@ -1225,26 +1286,7 @@ class ChapterFlowMixin:
             existing_setting = await self._ensure_chapter_setting(
                 indices, manifest_pages, ledger,
             )
-        settled_glossary = [
-            {"source": str(g.get("source") or ""), "target": str(g.get("target") or "")}
-            for g in (series_memory.settled_glossary(series, {}).get("terms") or [])
-            if isinstance(g, dict) and g.get("source") and g.get("target")
-        ]
-
         # Stage 2: Text-Only Full-Script Translation in one coherent chapter sweep.
-        script_entries: list[dict[str, Any]] = []
-        for it in all_meta:
-            parsed_read = read_results.get(it["aid"])
-            if parsed_read is None:
-                continue
-            script_entries.append({
-                "id": it["aid"],
-                "page": it["page_index"] + 1,
-                "kind": parsed_read.kind,
-                "cue": parsed_read.cue,
-                "src": parsed_read.src,
-            })
-
         detected_setting = existing_setting
         script_res = ScriptTranslateResult(
             setting=existing_setting or "modern",
@@ -1256,7 +1298,20 @@ class ChapterFlowMixin:
             speakers={},
             missing_ids=frozenset(),
         )
-        # Skip Stage 2 if every non-blank entry already has a persisted translation for this target_lang.
+        # Skip Stage 2 only if every non-blank entry already has a persisted
+        # translation cached under the exact current fingerprint (content/
+        # model/prompt/notes/setting/bible/glossary). Legacy cache without a
+        # fingerprint never skips. This must mirror translate_script's inputs.
+        current_cache_fingerprint = contact_cache_fingerprint(
+            entries=script_entries,
+            model=self.settings.model,
+            target_lang=self.settings.target_lang,
+            setting=existing_setting,
+            story_notes=self.settings.story_notes or series["notes"],
+            cast_bible=cast_bible or None,
+            glossary=settled_glossary or None,
+            provider_id=self.provider.id,
+        )
         existing_translations: dict[str, str] = {}
         stored_target_lang = str(manifest_snapshot.get("translation_target_lang") or "").strip().lower()
         target_lang_matches = (not stored_target_lang) or (stored_target_lang == str(self.settings.target_lang or "").strip().lower())
@@ -1280,8 +1335,13 @@ class ChapterFlowMixin:
                     break
                 existing_translations[entry["id"]] = tr
 
-        if all_already_translated:
+        if contact_stage2_skip_allowed(
+            manifest_snapshot.get("contact_cache_fingerprint"),
+            current_cache_fingerprint,
+            all_translated=all_already_translated,
+        ):
             self.report["stage2_skipped_cached"] = True
+            self.report["contact_cache_fingerprint"] = current_cache_fingerprint
             self.report["translated"] = len(existing_translations)
             self.report["chapter_unchecked_slices"] = []
             self.report["chapter_recovery_pending"] = []
@@ -1338,10 +1398,13 @@ class ChapterFlowMixin:
         unchecked_aids: set[str] = set()
         with get_manifest_lock(self.job.chapter_id):
             latest = load_manifest_raw(self.job.chapter_id)
-            if detected_setting and not latest.get("setting"):
+            if detected_setting and parse_setting(latest.get("setting")) is None:
                 latest["setting"] = detected_setting
             if script_res.translations:
                 latest["translation_target_lang"] = self.settings.target_lang
+                if script_res.cache_fingerprint:
+                    latest["contact_cache_fingerprint"] = script_res.cache_fingerprint
+                    self.report["contact_cache_fingerprint"] = script_res.cache_fingerprint
             raw_cache_cs: dict[int, object] = {}
             for aid, meta in meta_by_aid.items():
                 pi = meta["page_index"]
@@ -1469,7 +1532,7 @@ class ChapterFlowMixin:
         import threading
         from contextvars import copy_context
         from app import series_memory
-        from app.ai_mode.checkpoint import load_waterfall_state, save_waterfall_state
+        from app.ai_mode.checkpoint import expire_waterfall_state, load_waterfall_state, save_waterfall_state
         from app.ai_mode.job import _append, _detail
         from app.ai_mode.seams import seam_mirror_ids
         from app.config import PROCESSED_DIR, RAW_DIR
@@ -1488,6 +1551,7 @@ class ChapterFlowMixin:
         from app.text_objects import clear_resolved_untranslated, ensure_page_text_objects
         from app.translation.context import ChapterMemory
         from app.translation.retrieval import protected_glossary_sources
+        from app.translation.prompts import parse_setting
         from app.translation.waterfall_session import (
             KIND_TO_TYPOGRAPHY_ROLE,
             L1_GRID_BATCH_SIZE,
@@ -1610,7 +1674,7 @@ class ChapterFlowMixin:
             for g in (series_memory.settled_glossary(series, {}).get("terms") or [])
             if isinstance(g, dict) and g.get("source") and g.get("target")
         ]
-        existing_setting = str(cur_manifest.get("setting") or "").strip().lower() or None
+        existing_setting = parse_setting(cur_manifest.get("setting"))
         saved_state = await asyncio.to_thread(load_waterfall_state, self.job.chapter_id)
 
         client = WaterfallSessionClient(
@@ -1622,6 +1686,9 @@ class ChapterFlowMixin:
             cancel_check=lambda: self.job.cancel_requested,
             progress_cb=lambda done, total, detail: self._progress(done, total, detail),
             checkpoint_save_cb=lambda st: save_waterfall_state(self.job.chapter_id, st),
+            # Clean run expires its checkpoint so the next run cannot replay
+            # finished stage results; failed runs keep state for resume.
+            checkpoint_clear_cb=lambda: expire_waterfall_state(self.job.chapter_id),
         )
 
         with request_lane("primary"):
@@ -1641,6 +1708,7 @@ class ChapterFlowMixin:
 
         for err_msg in wf_res.errors:
             _append(self.report["translate_errors"], err_msg)
+        self.report["waterfall_blockers"] = list(wf_res.blockers)
 
         # Commit Waterfall translations, roles, speakers, and skip dispositions to manifest.
         spk_map = (wf_res.director.get("speaker_map") or {}) if isinstance(wf_res.director, dict) else {}
@@ -1654,8 +1722,8 @@ class ChapterFlowMixin:
 
         with get_manifest_lock(self.job.chapter_id):
             latest = load_manifest_raw(self.job.chapter_id)
-            if wf_res.setting and not latest.get("setting"):
-                latest["setting"] = wf_res.setting
+            if parse_setting(wf_res.setting) and parse_setting(latest.get("setting")) is None:
+                latest["setting"] = parse_setting(wf_res.setting)
             if wf_res.director:
                 latest["cast_bible"] = {
                     k: wf_res.director[k]
@@ -1780,6 +1848,7 @@ class ChapterFlowMixin:
         self.report["address"] = [{"pair": str(k), "pronouns": str(v)} for k, v in dir_addr.items()]
         self.report["prompt_cache"] = wf_res.prompt_cache
         self.report["waterfall"] = {
+            "blockers": list(wf_res.blockers),
             "peek_pages": [p + 1 for p in wf_res.peek_pages],
             "l5_fixes": len(wf_res.applied_fixes),
             "l5_fix_samples": list(wf_res.applied_fixes.items())[:10],

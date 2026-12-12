@@ -54,7 +54,8 @@ SCAN_SCHEMA = {
                             "required": ["who", "text"],
                         },
                     },
-                    "reason": {"type": "string"},
+                    # No "reason": SCAN_PROMPT never asks for it and no
+                    # consumer reads SliceScan.reason; don't invite tokens.
                 },
                 "required": ["slice", "is_credit", "credit_confidence", "logos"],
             },

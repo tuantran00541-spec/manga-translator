@@ -764,6 +764,7 @@ def _complete_once(provider: AIProvider, api_key: str, model: str, messages: lis
         stream=stream_active,
         is_gemini=False,
         allow_image_strip=True,
+        api_key=api_key,
     )
     if wrapped_chat and base_url_key:
         with _CLIENT_LOCK:

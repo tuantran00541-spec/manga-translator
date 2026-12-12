@@ -287,22 +287,21 @@ def _render_page(_session, args: dict) -> str:
 
 
 def _skip_pages(_session, args: dict) -> str:
-    from app.dependencies import pipeline
+    from app.ai_mode.postprocess_tools import execute_postprocess_tool
 
     chapter_id = str(args.get("chapter_id") or "").strip()
-    indices = args.get("page_indices")
-    skipped = bool(args.get("skipped", True))
-    if not isinstance(indices, list) or not indices:
-        raise ToolError("page_indices must be a non-empty list of integers")
-    try:
-        validate_chapter_id(chapter_id)
-        parsed = [int(i) for i in indices]
-        pipeline.mark_skipped(chapter_id, parsed, skipped=skipped)
-    except HTTPException as exc:
-        raise _http_err(exc) from exc
-    except (TypeError, ValueError) as exc:
-        raise ToolError(str(exc)) from exc
-    return _json({"chapter_id": chapter_id, "page_indices": parsed, "skipped": skipped})
+    if "skipped" not in args:
+        raise ToolError("skipped (boolean) is required; there is no default")
+    # Delegate to the shared postprocess tool: strict bool/index parsing,
+    # soft-skip (boxes/clean preserved + backed up), and an echo that only
+    # claims indices actually applied (out-of-range ones are reported apart).
+    res = execute_postprocess_tool(chapter_id, "skip_pages", {
+        "page_indices": args.get("page_indices"),
+        "skipped": args.get("skipped"),
+    })
+    if not res.get("ok"):
+        raise ToolError(str(res.get("message") or res.get("error") or "skip_pages failed"))
+    return _json({"chapter_id": chapter_id, **res})
 
 
 def _series(_session, args: dict) -> str:
@@ -516,7 +515,18 @@ def _repaint_region(_session, args: dict) -> str:
 
 
 def _restore_region(_session, args: dict) -> str:
-    action = str(args.get("action") or ("add" if args.get("preserve", True) else "restore_only")).strip().lower()
+    if args.get("action"):
+        action = str(args["action"]).strip().lower()
+    elif "preserve" in args:
+        from app.ai_mode.postprocess_tools import parse_strict_bool
+
+        try:
+            preserve = parse_strict_bool(args["preserve"], "preserve")
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
+        action = "add" if preserve else "restore_only"
+    else:
+        action = "add"
     mapped = {
         "page_index": args.get("page_index"),
         "action": action,
@@ -554,7 +564,7 @@ def _edit_text_object(_session, args: dict) -> str:
         "translation": args.get("translation"),
         "style": args.get("style"),
         "font_selection_mode": args.get("font_selection_mode"),
-        "rerender": bool(args.get("rerender", False)),
+        "rerender": args.get("rerender", False),
     }
     return _run_shared_postprocess_tool(args, "edit_text_layout", mapped)
 
@@ -573,7 +583,7 @@ def _crop_inspect(_session, args: dict) -> str:
 
 def register(reg) -> None:
     """Register built-in Manga Translator app management tools under group 'app'."""
-    from app.ai_mode.postprocess_tools import POSTPROCESS_TOOL_DOCS
+    from app.ai_mode.postprocess_tools import POSTPROCESS_TOOL_DOCS, close_object_schemas
 
     tools = [
         (
@@ -648,9 +658,9 @@ def register(reg) -> None:
         (
             {
                 "name": "app_skip_pages",
-                "description": "Mark or unmark pages of a chapter as skipped.",
+                "description": "Mark or unmark pages of a chapter as skipped (skipped boolean required; reversible, boxes/clean preserved and backed up).",
                 "parameters": {
-                    "type": "object", "required": ["chapter_id", "page_indices"],
+                    "type": "object", "required": ["chapter_id", "page_indices", "skipped"],
                     "properties": {
                         "chapter_id": {"type": "string"},
                         "page_indices": {"type": "array", "items": {"type": "integer"}},
@@ -851,7 +861,7 @@ def register(reg) -> None:
                         "action": {"type": "string", "enum": ["add", "update", "resize", "remove"]},
                         "box_index": {"type": "integer"},
                         "region": {
-                            "type": "object",
+                            "type": "object", "required": ["x1", "y1", "x2", "y2"],
                             "properties": {
                                 "x1": {"type": "integer"}, "y1": {"type": "integer"},
                                 "x2": {"type": "integer"}, "y2": {"type": "integer"},
@@ -886,7 +896,7 @@ def register(reg) -> None:
                         "obj_id": {"type": "string"},
                         "shape": {"type": "string", "enum": ["rectangle", "ellipse"]},
                         "region": {
-                            "type": "object",
+                            "type": "object", "required": ["x1", "y1", "x2", "y2"],
                             "properties": {
                                 "x1": {"type": "integer"}, "y1": {"type": "integer"},
                                 "x2": {"type": "integer"}, "y2": {"type": "integer"},
@@ -904,4 +914,5 @@ def register(reg) -> None:
     ]
     for spec, handler, kind, always_ask in tools:
         if spec["name"] not in reg.tools and spec["name"] not in reg.reserved:
+            close_object_schemas(spec["parameters"])
             reg.tool(spec, handler, kind=kind, group="app", always_ask=always_ask)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
 import json
 import re
 import random
@@ -24,6 +25,12 @@ from app.security import validate_url
 MAX_LOG_EVENTS = 300
 MAX_RESCUES_PER_CALL = 5
 MAX_LEARNED_ENTRIES = 256
+# Learned rescue rules expire: caps/refused-fields only ever tightened and
+# never healed, so a provider fix or a rotated key stayed broken forever
+# (forensic audit 2026-12-12, step 6). Rules are also scoped per API key
+# (fingerprint only, never the raw key): one key's limits must not throttle
+# another key on the same base+model.
+LEARNED_TTL_SECONDS = 24 * 3600
 TRANSIENT_STATUS_CODES = frozenset({408, 409, 500, 502, 503, 504})
 _ORIGINAL_REQUESTS_POST = requests.post
 _KEY_PARAM_RE = re.compile(r"([?&](?:api_key|key|access_token|token)=)[^&\s\"']+", re.I)
@@ -88,6 +95,18 @@ OPTIONAL_FIELDS = (
     "reasoning",
 )
 
+# Postprocess repair tools outrank generic core tools when trimming: losing
+# edit_box/edit_text_layout silently left the model unable to fix anything
+# while believing it still could (forensic audit 2026-12-12, step 6).
+REPAIR_TOOL_ORDER = (
+    "inspect_region",
+    "edit_box",
+    "edit_text_layout",
+    "clean_region",
+    "preserve_region",
+    "skip_pages",
+)
+
 CORE_TOOL_ORDER = (
     "read_file",
     "edit_file",
@@ -112,9 +131,11 @@ _STATS: dict[str, int] = {
     "failed_calls": 0,
 }
 _RESCUE_COUNTS: dict[str, int] = {}
-_REFUSED_FIELDS: dict[tuple[str, str], set[str]] = {}
-_FOUND_CHAT_URLS: dict[str, str] = {}
-_WRAPPED_TARGETS: dict[tuple[str, str], dict] = {}
+# Learned state, keyed by (api_base, model, key_fingerprint); every entry
+# carries an expiry and is purged lazily on read/write.
+_REFUSED_FIELDS: dict[tuple[str, str, str], dict] = {}
+_FOUND_CHAT_URLS: dict[str, tuple[str, float]] = {}
+_WRAPPED_TARGETS: dict[tuple[str, str, str], dict] = {}
 
 
 def is_success_response(response) -> bool:
@@ -164,6 +185,46 @@ def _base_key(api_base: str, url: str = "") -> str:
     return f"{parsed.scheme}://{parsed.netloc}".rstrip("/") if parsed.scheme and parsed.netloc else url
 
 
+def _key_fingerprint(api_key: str = "") -> str:
+    """Scope learned rules to one API key without ever storing the raw key."""
+    secret = str(api_key or "").strip()
+    return hashlib.sha256(secret.encode("utf-8")).hexdigest()[:16] if secret else ""
+
+
+def _purge_expired_locked(now: float | None = None) -> None:
+    """Drop expired learned rules. Caller must hold _LOCK."""
+    moment = time.time() if now is None else now
+    for key in [k for k, e in _WRAPPED_TARGETS.items() if float(e.get("expires_at") or 0) <= moment]:
+        _WRAPPED_TARGETS.pop(key, None)
+    for key in [k for k, e in _REFUSED_FIELDS.items() if float(e.get("expires_at") or 0) <= moment]:
+        _REFUSED_FIELDS.pop(key, None)
+    for base in [b for b, (_, exp) in _FOUND_CHAT_URLS.items() if exp <= moment]:
+        _FOUND_CHAT_URLS.pop(base, None)
+
+
+def _lookup_learned_locked(mapping: dict, base: str, model_key: str, fingerprint: str):
+    """Exact (base, model, key) entry; caller must hold _LOCK.
+
+    A caller that supplies no key (legacy call sites) only inherits learned
+    rules when exactly one key has rules for the pair — with several keys
+    learned, guessing would re-apply one key's limits to another.
+    """
+    entry = mapping.get((base, model_key, fingerprint))
+    if entry is not None or fingerprint:
+        return entry
+    matches = [e for (b, m, _), e in mapping.items() if b == base and m == model_key]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _store_refused_locked(base: str, model_key: str, fingerprint: str, fields) -> None:
+    """Caller must hold _LOCK."""
+    key = (base, model_key, fingerprint)
+    _bound_dict(_REFUSED_FIELDS, key)
+    entry = _REFUSED_FIELDS.setdefault(key, {"fields": set(), "expires_at": 0.0})
+    entry["fields"].update(fields)
+    entry["expires_at"] = time.time() + LEARNED_TTL_SECONDS
+
+
 def _format_wrap_rules(entry: dict) -> list[str]:
     rules: list[str] = []
     if entry.get("tool_cap"):
@@ -201,13 +262,14 @@ def wrap_target(
     error_detail: str = "",
     rescue_note: str = "",
 ) -> dict | None:
-    """Register or update an auto-wrapped (base_url, model) target after an error occurs."""
+    """Register or update auto-wrapped rules for one (base_url, model, api_key)."""
     base = _base_key(api_base, url)
     model_key = str(model or "").strip()
     if not base or not model_key:
         return None
-    key = (base, model_key)
+    key = (base, model_key, _key_fingerprint(api_key))
     with _LOCK:
+        _purge_expired_locked()
         entry = _WRAPPED_TARGETS.get(key)
         if entry is None:
             entry = {
@@ -224,6 +286,7 @@ def wrap_target(
                 "force_non_stream": False,
                 "fold_system": False,
                 "wrapped_at": round(time.time(), 3),
+                "expires_at": time.time() + LEARNED_TTL_SECONDS,
                 "rescued_count": 0,
                 "last_error": "",
                 "last_rescue": "",
@@ -240,8 +303,7 @@ def wrap_target(
             entry["chat_url"] = chat_url
         if refused_fields:
             entry["refused_fields"].update(refused_fields)
-            _bound_dict(_REFUSED_FIELDS, key)
-            _REFUSED_FIELDS.setdefault(key, set()).update(refused_fields)
+            _store_refused_locked(base, model_key, key[2], refused_fields)
         if tool_cap is not None and tool_cap >= 1:
             prev = entry.get("tool_cap")
             entry["tool_cap"] = min(prev, int(tool_cap)) if prev else int(tool_cap)
@@ -255,6 +317,7 @@ def wrap_target(
             entry["force_non_stream"] = True
         if fold_system is True:
             entry["fold_system"] = True
+        entry["expires_at"] = time.time() + LEARNED_TTL_SECONDS
         entry["rescued_count"] = int(entry.get("rescued_count") or 0) + 1
         if error_detail:
             entry["last_error"] = error_detail[:220]
@@ -263,25 +326,38 @@ def wrap_target(
         return dict(entry)
 
 
-def get_wrapped_image_cap(api_base: str, model: str) -> int | None:
-    """Return learned image-count cap for a wrapped (api_base, model), if any."""
+def get_wrapped_image_cap(api_base: str, model: str, api_key: str = "") -> int | None:
+    """Return learned image-count cap for (api_base, model, api_key), if any."""
     base = str(api_base or "").strip().rstrip("/")
     model_key = str(model or "").strip()
     if not base or not model_key:
         return None
     with _LOCK:
-        entry = _WRAPPED_TARGETS.get((base, model_key))
+        _purge_expired_locked()
+        entry = _lookup_learned_locked(_WRAPPED_TARGETS, base, model_key, _key_fingerprint(api_key))
         cap = entry.get("image_cap") if entry else None
         return int(cap) if isinstance(cap, int) and cap >= 1 else None
 
 
-def unwrap_target(api_base: str, model: str) -> bool:
-    """Remove learned auto-wrap rules for one (api_base, model) pair."""
+def unwrap_target(api_base: str, model: str, api_key: str = "") -> bool:
+    """Remove learned rules for (api_base, model); with api_key, only that key's.
+
+    Without a key (monitor UI) every key's rules for the pair are removed.
+    """
     base = _base_key(api_base)
     model_key = str(model or "").strip()
+    fingerprint = _key_fingerprint(api_key)
     with _LOCK:
-        removed = _WRAPPED_TARGETS.pop((base, model_key), None) is not None
-        refused_removed = _REFUSED_FIELDS.pop((base, model_key), None) is not None
+        _purge_expired_locked()
+        removed = refused_removed = False
+        for mapping in (_WRAPPED_TARGETS, _REFUSED_FIELDS):
+            for key in [k for k in mapping
+                        if k[0] == base and k[1] == model_key and (not fingerprint or k[2] == fingerprint)]:
+                mapping.pop(key, None)
+                if mapping is _WRAPPED_TARGETS:
+                    removed = True
+                else:
+                    refused_removed = True
         url_removed = False
         if base and not any(k[0] == base for k in _WRAPPED_TARGETS):
             url_removed = _FOUND_CHAT_URLS.pop(base, None) is not None
@@ -297,13 +373,21 @@ def apply_wrapped_rules(
     is_gemini: bool = False,
     apply_image_cap: bool = True,
     allow_image_strip: bool = False,
+    api_key: str = "",
 ) -> tuple[dict, bool, list[str], str | None]:
-    """Pre-apply learned auto-wrap fixes so wrapped models skip repeating past errors."""
+    """Pre-apply learned auto-wrap fixes so wrapped models skip repeating past errors.
+
+    Rules are scoped to ``api_key`` and expire after LEARNED_TTL_SECONDS.
+    """
     base = _base_key(api_base)
     model_key = str(model or "").strip()
+    fingerprint = _key_fingerprint(api_key)
     with _LOCK:
-        entry = copy.deepcopy(_WRAPPED_TARGETS.get((base, model_key))) if base and model_key else None
-        learned_fields = set(_REFUSED_FIELDS.get((base, model_key), ())) if base and model_key else set()
+        _purge_expired_locked()
+        found = _lookup_learned_locked(_WRAPPED_TARGETS, base, model_key, fingerprint) if base and model_key else None
+        entry = copy.deepcopy(found) if found else None
+        refused = _lookup_learned_locked(_REFUSED_FIELDS, base, model_key, fingerprint) if base and model_key else None
+        learned_fields = set(refused["fields"]) if refused else set()
 
     if entry and entry.get("refused_fields"):
         learned_fields.update(entry["refused_fields"])
@@ -337,10 +421,16 @@ def apply_wrapped_rules(
                 applied.append("Bọc sẵn — gộp system prompt")
         tool_cap = entry.get("tool_cap")
         if tool_cap and isinstance(updated.get("tools"), list) and len(updated["tools"]) > tool_cap:
-            before = len(updated["tools"])
-            trimmed, _ = trim_openai_tools(updated["tools"], f"max {tool_cap} tools")
+            before_tools = updated["tools"]
+            trimmed, _ = trim_openai_tools(before_tools, f"max {tool_cap} tools")
             updated["tools"] = trimmed
-            applied.append(f"Bọc sẵn — tools {before} -> {len(trimmed)}")
+            dropped = dropped_repair_tools(before_tools, trimmed)
+            if dropped:
+                _note_dropped_repair_tools(updated, dropped)
+            applied.append(
+                f"Bọc sẵn — tools {len(before_tools)} -> {len(trimmed)}"
+                + (f" (mất tool sửa chữa: {', '.join(dropped)})" if dropped else "")
+            )
         token_cap = entry.get("token_cap")
         if token_cap and not is_gemini:
             for k in ("max_tokens", "max_completion_tokens"):
@@ -471,6 +561,7 @@ def record_external_rescue(
 def proxy_snapshot(limit: int = 100) -> dict:
     """Return proxy statistics and recent captured error/rescue events for monitoring UI."""
     with _LOCK:
+        _purge_expired_locked()
         wrapped = [
             {
                 "api_base": row["api_base"],
@@ -480,6 +571,7 @@ def proxy_snapshot(limit: int = 100) -> dict:
                 "key_hint": row["key_hint"],
                 "rules": _format_wrap_rules(row),
                 "wrapped_at": row["wrapped_at"],
+                "expires_at": row.get("expires_at"),
                 "rescued_count": row["rescued_count"],
                 "last_error": row["last_error"],
                 "last_rescue": row["last_rescue"],
@@ -558,23 +650,62 @@ def is_tools_limit_error(detail: str, tool_count: int) -> bool:
     return False
 
 
+def _tool_name(tool: dict) -> str:
+    fn = tool.get("function") if isinstance(tool, dict) else None
+    if isinstance(fn, dict) and fn.get("name"):
+        return str(fn["name"])
+    return str((tool or {}).get("name") or "") if isinstance(tool, dict) else ""
+
+
+def dropped_repair_tools(before: list[dict], after: list[dict]) -> list[str]:
+    """Repair tools present before a trim but gone after, in repair order."""
+    kept = {_tool_name(t) for t in after}
+    present = {_tool_name(t) for t in before}
+    return [name for name in REPAIR_TOOL_ORDER if name in present and name not in kept]
+
+
+def _note_dropped_repair_tools(payload: dict, dropped: list[str]) -> None:
+    """Tell the model which repair tools the provider cap removed.
+
+    Trimming used to drop edit_box/edit_text_layout/skip_pages silently: the
+    model kept planning repairs it could no longer perform.
+    """
+    note = (
+        "[Hệ thống: giới hạn provider đã cắt bớt tools; các tool sửa chữa sau "
+        f"KHÔNG khả dụng trong request này: {', '.join(dropped)}. Đừng gọi chúng; "
+        "nếu việc sửa cần một tool đã bị cắt, hãy báo rõ là không sửa được thay vì giả vờ đã sửa.]"
+    )
+    msgs = payload.get("messages")
+    if not isinstance(msgs, list):
+        payload["messages"] = [{"role": "system", "content": note}]
+        return
+    for msg in msgs:
+        if isinstance(msg, dict) and msg.get("role") in ("system", "developer") and isinstance(msg.get("content"), str):
+            if note not in msg["content"]:
+                msg["content"] = f"{msg['content']}\n\n{note}"
+            return
+    msgs.insert(0, {"role": "system", "content": note})
+
+
 def trim_openai_tools(tools: list[dict], detail: str) -> tuple[list[dict], int]:
-    """Reduce OpenAI tool list to fit provider cap while prioritizing core tools."""
+    """Reduce OpenAI tool list to fit provider cap.
+
+    Repair tools (inspect/edit/clean/preserve/skip) rank first, then generic
+    core tools, then the rest in original order. Dropping a repair tool is
+    logged here and surfaced to the model by callers via
+    dropped_repair_tools()/_note_dropped_repair_tools().
+    """
     total = len(tools)
     cap = extract_limit_number(detail, r"tools?|functions?|declarations?", total)
     target = max(1, cap) if cap and 1 <= cap < total else max(1, total // 2)
-    rank = {name: idx for idx, name in enumerate(CORE_TOOL_ORDER)}
-
-    def _name(tool: dict) -> str:
-        fn = tool.get("function") if isinstance(tool, dict) else None
-        if isinstance(fn, dict) and fn.get("name"):
-            return str(fn["name"])
-        return str((tool or {}).get("name") or "")
-
-    core = [t for t in tools if _name(t) in rank]
-    core.sort(key=lambda t: rank[_name(t)])
-    rest = [t for t in tools if _name(t) not in rank]
+    rank = {name: idx for idx, name in enumerate((*REPAIR_TOOL_ORDER, *CORE_TOOL_ORDER))}
+    core = [t for t in tools if _tool_name(t) in rank]
+    core.sort(key=lambda t: rank[_tool_name(t)])
+    rest = [t for t in tools if _tool_name(t) not in rank]
     trimmed = (core + rest)[:target]
+    dropped = dropped_repair_tools(tools, trimmed)
+    if dropped:
+        logger.warning("API Proxy trim tools {} -> {} dropped repair tools: {}", total, target, ", ".join(dropped))
     return trimmed, target
 
 
@@ -815,6 +946,7 @@ def strip_rejected_fields(
     model: str = "",
     is_gemini: bool = False,
     persist: bool = True,
+    api_key: str = "",
 ) -> tuple[dict, list[str]]:
     """Remove optional payload parameters refused by the model/gateway."""
     updated = copy.deepcopy(payload)
@@ -848,8 +980,8 @@ def strip_rejected_fields(
                     _append_json_hint(updated, is_gemini=False)
     if persist and removed and api_base and model:
         with _LOCK:
-            _bound_dict(_REFUSED_FIELDS, (api_base, model))
-            _REFUSED_FIELDS.setdefault((api_base, model), set()).update(removed)
+            _purge_expired_locked()
+            _store_refused_locked(_base_key(api_base), model, _key_fingerprint(api_key), removed)
     return updated, removed
 
 
@@ -1079,11 +1211,14 @@ def proxy_post(
         is_gemini=is_gemini,
         apply_image_cap=not raise_on_image_split,
         allow_image_strip=allow_image_strip,
+        api_key=api_key,
     )
     cached_url = None
     if not wrapped_chat and api_base and not is_gemini:
         with _LOCK:
-            candidate = _FOUND_CHAT_URLS.get(api_base)
+            _purge_expired_locked()
+            found_url = _FOUND_CHAT_URLS.get(api_base)
+            candidate = found_url[0] if found_url else None
         if candidate:
             if allow_local:
                 cached_url = candidate
@@ -1188,8 +1323,7 @@ def proxy_post(
                 )
             if pending_refused and api_base and model_name:
                 with _LOCK:
-                    _bound_dict(_REFUSED_FIELDS, (api_base, model_name))
-                    _REFUSED_FIELDS.setdefault((api_base, model_name), set()).update(pending_refused)
+                    _store_refused_locked(api_base, model_name, _key_fingerprint(api_key), pending_refused)
             if pending_found_url and api_base and not is_gemini:
                 ok_url = allow_local
                 if not ok_url:
@@ -1201,7 +1335,7 @@ def proxy_post(
                 if ok_url:
                     with _LOCK:
                         _bound_dict(_FOUND_CHAT_URLS, api_base)
-                        _FOUND_CHAT_URLS[api_base] = pending_found_url
+                        _FOUND_CHAT_URLS[api_base] = (pending_found_url, time.time() + LEARNED_TTL_SECONDS)
             final_status = "rescued" if (rescues_applied and len(errors_seen) > 0) or pre_applied else "ok"
             meta = {"errors_seen": errors_seen, "rescues_applied": rescues_applied, "attempts": attempt}
             record_event(
@@ -1247,10 +1381,16 @@ def proxy_post(
         rescued_desc = ""
         wrap_kwargs: dict = {}
         if category == "too_many_tools" and isinstance(current_payload.get("tools"), list) and len(current_payload["tools"]) > 1:
-            before = len(current_payload["tools"])
-            trimmed, target = trim_openai_tools(current_payload["tools"], detail)
+            before_tools = current_payload["tools"]
+            trimmed, target = trim_openai_tools(before_tools, detail)
             current_payload["tools"] = trimmed
-            rescued_desc = f"Cắt tools {before} → {target}"
+            dropped = dropped_repair_tools(before_tools, trimmed)
+            if dropped:
+                _note_dropped_repair_tools(current_payload, dropped)
+            rescued_desc = (
+                f"Cắt tools {len(before_tools)} → {target}"
+                + (f" (mất tool sửa chữa: {', '.join(dropped)})" if dropped else "")
+            )
             rescue_types.append("too_many_tools")
             wrap_kwargs["tool_cap"] = target
         elif category == "tools_unsupported" and allow_tool_strip:
@@ -1351,7 +1491,8 @@ def proxy_post(
                     rescue_types.append("context_overflow")
         elif category == "unsupported_field":
             new_payload, removed = strip_rejected_fields(
-                current_payload, detail, api_base=api_base, model=model_name, is_gemini=is_gemini, persist=False
+                current_payload, detail, api_base=api_base, model=model_name, is_gemini=is_gemini,
+                persist=False, api_key=api_key,
             )
             if removed:
                 current_payload = new_payload

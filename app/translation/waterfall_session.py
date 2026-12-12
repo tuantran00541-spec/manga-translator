@@ -43,7 +43,9 @@ from __future__ import annotations
 import base64
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import copy_context
+import copy
 from dataclasses import dataclass, field
+import hashlib
 import json
 import re
 import time
@@ -55,6 +57,7 @@ from fastapi import HTTPException
 import requests
 
 from app import api_proxy
+from app.ai_mode.checkpoint import is_state_fresh, state_fingerprint
 from app.ai_mode.vision_json import parse_json_object, stage_headers, sum_usage_dicts
 from app.ai_providers import (
     CLOUD_PROVIDER_ID,
@@ -68,6 +71,7 @@ from app.logging_config import logger
 from app.parameters import TRANSLATION_CONNECT_TIMEOUT_SECONDS, TRANSLATION_READ_TIMEOUT_SECONDS
 from app.region_policy import text_object_in_preserve_region
 from app.security import validate_url
+from app.translation import prompts
 from app.translation.cost import language_name, response_cost_usd
 from app.translation.token_budget import BillableResponseError, ContextOverflow, OutputTruncated
 from app.visual_qc.deepseek_region_client import _extract_output_text, _safe_error_detail
@@ -77,7 +81,30 @@ from app.visual_qc.gemini_interactions import (
     safe_error_detail as gemini_safe_error,
 )
 
-WATERFALL_CHECKPOINT_VERSION = 1
+# v2: checkpoint state carries a content/model/prompt/notes fingerprint and
+# is discarded on mismatch. v1 state (version+target_lang only) is expired.
+WATERFALL_CHECKPOINT_VERSION = 2
+# Bump whenever any inline L3/peek/L4/L5 prompt template changes; the L1/L2
+# prompt constants are hashed directly into the fingerprint.
+WATERFALL_PROMPT_VERSION = "2026-12-12-forensic-2"
+# Concrete examples with out-of-band IDs: a placeholder shape like
+# {"id":"translation"} teaches weak models to echo it verbatim (observed
+# 2/2 live), so never show placeholder keys/values in L4 instructions.
+L4_OUTPUT_FORMAT = (
+    'a JSON object mapping each numeric ID string to its translation, '
+    'like {"901":"Chạy đi!","902":"Đợi đã!"} '
+    "(use the real IDs below, never the example IDs or example text)"
+)
+# Rescue uses a deliberately different shape so a model stuck echoing the
+# main format gets a fresh pattern instead of the same trap.
+L4_RESCUE_FORMAT = (
+    'a JSON object like {"lines":[{"id":901,"text":"Chạy đi!"}]} '
+    "(one entry per missed ID, using the real IDs below)"
+)
+_PLACEHOLDER_TRANSLATIONS: frozenset[str] = frozenset({
+    "translation", "<translation>", "translated text", "<translated text>",
+    "bản dịch", "<bản dịch>", "text", "<text>", "vi", "<vi>",
+})
 L1_GRID_BATCH_SIZE = 8
 L2_MAX_PAGES_PER_CALL = 2
 L2_MAX_ITEMS_PER_CALL = 14
@@ -148,6 +175,120 @@ class WaterfallResult:
     stage_stats: dict[str, dict[str, Any]] = field(default_factory=dict)
     prompt_cache: dict[str, Any] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
+    # Stage errors are blockers, not footnotes: a job whose translate stage
+    # errored must not report plain "completed". Callers merge this into
+    # their blocker accounting (same content as errors today).
+    blockers: list[str] = field(default_factory=list)
+
+
+def compute_waterfall_fingerprint(
+    *,
+    items: list[WaterfallItem],
+    provider_id: str,
+    model: str,
+    target_lang: str,
+    story_notes: str = "",
+    existing_setting: str | None = None,
+    series_characters: dict[str, str] | None = None,
+    series_glossary: list[dict[str, str]] | None = None,
+    provider_base: str = "",
+    image_digests: dict[str, str] | None = None,
+) -> str:
+    """Hash everything that must invalidate a waterfall checkpoint.
+
+    Content (items + sampled page-image digests), provider/model, prompt
+    text/version, story notes, setting, series characters/glossary and
+    target language. Changing any of them expires prior stage state
+    instead of replaying results produced under the old inputs.
+    """
+    return state_fingerprint({
+        "checkpoint_version": WATERFALL_CHECKPOINT_VERSION,
+        "prompt_version": WATERFALL_PROMPT_VERSION,
+        "prompts": state_fingerprint([
+            L1_SYSTEM_PROMPT, L2_SYSTEM_PROMPT, L2_T1_TAIL, L3_T1_TAIL,
+            L4_OUTPUT_FORMAT, L4_RESCUE_FORMAT,
+            prompts.shared_rulebook(target_lang, existing_setting),
+        ]),
+        "provider_id": str(provider_id or ""),
+        "provider_base": str(provider_base or ""),
+        "model": str(model or ""),
+        "target_lang": str(target_lang or ""),
+        "story_notes": str(story_notes or "").strip(),
+        "existing_setting": str(existing_setting or ""),
+        "series_characters": series_characters or {},
+        "series_glossary": series_glossary or [],
+        "items": [
+            [it.seq, it.page_index, it.obj_id, it.sig,
+             bool(it.verified_balloon), it.container_hint]
+            for it in items
+        ],
+        "image_digests": image_digests or {},
+    })
+
+
+def page_image_digest(image: Any) -> str:
+    """Cheap sampled digest of a page image for checkpoint invalidation."""
+    if image is None:
+        return "no-image"
+    try:
+        arr = np.asarray(image)
+        sample = arr[::8, ::8] if arr.ndim >= 2 else arr[::64]
+        digest = hashlib.sha256()
+        digest.update(f"{arr.shape}|{arr.dtype}|".encode("utf-8"))
+        digest.update(np.ascontiguousarray(sample).tobytes())
+        return digest.hexdigest()
+    except Exception:
+        return f"unhashable:{type(image).__name__}"
+
+
+def is_placeholder_translation(value: Any) -> bool:
+    """True for echoed format placeholders, which count as missing."""
+    if not isinstance(value, str):
+        return True
+    text = value.strip()
+    if not text:
+        return True
+    if text.lower() in _PLACEHOLDER_TRANSLATIONS:
+        return True
+    return bool(re.fullmatch(r"<[^<>]*>|\{[^<>]*\}", text))
+
+
+def parse_l4_translations(res: Any, chunk: list[WaterfallItem]) -> dict[str, str]:
+    """Extract real translations for ``chunk`` from an L4 reply.
+
+    Accepts the main object shape {"901":"..."} and the rescue shape
+    {"lines":[{"id":901,"text":"..."}]} (or a bare list of such entries).
+    Placeholder echoes ({"id":"translation"}, {"1":"translation"},
+    "<translation>") are treated as missing so the rescue pass re-asks
+    instead of committing the placeholder.
+    """
+    by_seq = {str(it.seq): it for it in chunk}
+    raw: dict[str, Any] = {}
+    if isinstance(res, dict) and any(
+        isinstance(res.get(key), list) for key in ("lines", "translations", "items")
+    ):
+        res = next(
+            res[key] for key in ("lines", "translations", "items")
+            if isinstance(res.get(key), list)
+        )
+    if isinstance(res, dict):
+        for key, val in res.items():
+            seq = str(key).lstrip("#").strip()
+            if seq in by_seq:
+                raw[seq] = val.get("text") or val.get("vi") if isinstance(val, dict) else val
+    elif isinstance(res, list):
+        for entry in res:
+            if not isinstance(entry, dict):
+                continue
+            seq = str(entry.get("id") or "").lstrip("#").strip()
+            if seq in by_seq:
+                raw[seq] = entry.get("text") or entry.get("vi") or entry.get("translation")
+    out: dict[str, str] = {}
+    for seq, val in raw.items():
+        if is_placeholder_translation(val):
+            continue
+        out[seq] = unescape_ui_text(str(val), by_seq[seq].kind)
+    return {seq: text for seq, text in out.items() if text.strip()}
 
 
 def region_signature(reg: dict[str, Any]) -> str:
@@ -454,6 +595,16 @@ L3_T1_TAIL = (
 )
 
 
+def _with_shared_rulebook(base: str, target_lang: str, setting: str | None, mapping: str) -> str:
+    """Append the one shared rulebook (prompts.shared_rulebook) to a layer prompt.
+
+    Waterfall layers must not re-write Hán Việt/register/untrusted/SFX/credits
+    rules; ``mapping`` only states how the rulebook's empty-output field maps
+    onto this layer's own output format, which stays unchanged.
+    """
+    return base + "\n" + prompts.shared_rulebook(target_lang, setting) + "\n" + mapping
+
+
 class WaterfallSessionClient:
     """Multi-tier Waterfall V2.5 + Hybrid Agent Session engine over any AIProvider."""
 
@@ -468,6 +619,7 @@ class WaterfallSessionClient:
         cancel_check: Callable[[], bool] | None = None,
         progress_cb: Callable[[int, int, str], None] | None = None,
         checkpoint_save_cb: Callable[[dict[str, Any]], None] | None = None,
+        checkpoint_clear_cb: Callable[[], None] | None = None,
     ) -> None:
         self.provider = provider
         self.model = str(model or provider.default_qc_model or "").strip()
@@ -478,6 +630,10 @@ class WaterfallSessionClient:
         self.cancel_check = cancel_check or (lambda: False)
         self.progress_cb = progress_cb
         self.checkpoint_save_cb = checkpoint_save_cb
+        # Called only after a fully clean run (no stage errors) so finished
+        # state expires instead of replaying; failed runs keep state for
+        # resume, with failed stages not marked done.
+        self.checkpoint_clear_cb = checkpoint_clear_cb
 
     def _check_cancel(self) -> None:
         if self.cancel_check():
@@ -496,6 +652,14 @@ class WaterfallSessionClient:
                 self.checkpoint_save_cb(state)
             except Exception as exc:
                 logger.warning("Waterfall checkpoint save skipped: {}", str(exc)[:120])
+
+    def _expire_state_after_success(self, errors: list[str]) -> None:
+        if errors or self.checkpoint_clear_cb is None:
+            return
+        try:
+            self.checkpoint_clear_cb()
+        except Exception as exc:
+            logger.warning("Waterfall checkpoint clear skipped: {}", str(exc)[:120])
 
     def _resolve_api_key(self) -> str:
         key = self.api_key
@@ -770,14 +934,44 @@ class WaterfallSessionClient:
         checkpoint_state: dict[str, Any] | None = None,
     ) -> WaterfallResult:
         """Execute full Waterfall V2.5 + Hybrid Agent Session on deduplicated chapter items."""
-        state: dict[str, Any] = (
-            dict(checkpoint_state)
-            if isinstance(checkpoint_state, dict)
+        image_digests: dict[str, str] = {}
+        for page_index in sorted({it.page_index for it in items}):
+            try:
+                image_digests[str(page_index)] = page_image_digest(image_loader(page_index))
+            except Exception:
+                image_digests[str(page_index)] = "load-error"
+        fingerprint = compute_waterfall_fingerprint(
+            items=items,
+            provider_id=str(getattr(self.provider, "id", "") or ""),
+            provider_base=str(getattr(self.provider, "api_base", "") or ""),
+            model=self.model,
+            target_lang=self.target_lang,
+            story_notes=story_notes,
+            existing_setting=existing_setting,
+            series_characters=series_characters,
+            series_glossary=series_glossary,
+            image_digests=image_digests,
+        )
+        # Checkpoint state is only replayed when it was produced from the
+        # exact same content/model/prompt/notes. Anything else (including
+        # legacy v1 state and completed state) is expired, never replayed.
+        state_fresh = (
+            isinstance(checkpoint_state, dict)
             and checkpoint_state.get("version") == WATERFALL_CHECKPOINT_VERSION
             and checkpoint_state.get("target_lang") == self.target_lang
+            and is_state_fresh(checkpoint_state, fingerprint)
+        )
+        if isinstance(checkpoint_state, dict) and checkpoint_state and not state_fresh:
+            logger.warning(
+                "Discarding stale waterfall checkpoint (content/model/prompt/notes changed)",
+            )
+        state: dict[str, Any] = (
+            copy.deepcopy(checkpoint_state)
+            if state_fresh
             else {
                 "version": WATERFALL_CHECKPOINT_VERSION,
                 "target_lang": self.target_lang,
+                "fingerprint": fingerprint,
                 "l1": {},
                 "l2": {},
                 "l3": None,
@@ -786,6 +980,7 @@ class WaterfallSessionClient:
                 "l5": None,
             }
         )
+        state["fingerprint"] = fingerprint
         stage_stats: dict[str, dict[str, Any]] = {}
         errors: list[str] = []
 
@@ -804,6 +999,12 @@ class WaterfallSessionClient:
             else:
                 pending_l1.append(it)
 
+        l1_system_prompt = _with_shared_rulebook(
+            L1_SYSTEM_PROMPT, self.target_lang, existing_setting,
+            "Layer mapping: you READ, you do not translate — transcribe verbatim (foreign words included); "
+            "the rulebook blanking/SFX/credits rules map to kind=skip with \"t\":\"\" here, and official "
+            "author/artist/studio credits are read as narration/title, never skipped.",
+        )
         l1_bucket = stage_stats.setdefault("l1_ocr", {"calls": 0, "usage": {}, "cost_usd": 0.0})
         l1_batches = [
             pending_l1[i : i + L1_GRID_BATCH_SIZE]
@@ -817,7 +1018,7 @@ class WaterfallSessionClient:
             b64 = "data:image/jpeg;base64," + base64.b64encode(grid_jpg).decode("ascii")
             id_list = ", ".join(str(it.seq) for it in batch)
             msgs = [
-                {"role": "system", "content": L1_SYSTEM_PROMPT},
+                {"role": "system", "content": l1_system_prompt},
                 {
                     "role": "user",
                     "content": [
@@ -859,7 +1060,7 @@ class WaterfallSessionClient:
                     r_b64 = "data:image/jpeg;base64," + base64.b64encode(r_jpg).decode("ascii")
                     r_ids = ", ".join(str(it.seq) for it in retry_items)
                     r_msgs = [
-                        {"role": "system", "content": L1_SYSTEM_PROMPT},
+                        {"role": "system", "content": l1_system_prompt},
                         {
                             "role": "user",
                             "content": [
@@ -907,8 +1108,15 @@ class WaterfallSessionClient:
                     self._save_state(state)
                     self._emit_progress(done_l1, len(l1_batches), f"L1 OCR {done_l1}/{len(l1_batches)}")
 
+        l1_missing = [it for it in items if not it.l1_done]
+        if l1_missing:
+            errors.append(
+                f"L1 OCR missing {len(l1_missing)} item(s): "
+                f"{[it.seq for it in l1_missing][:20]}"
+            )
         l1_kept = [it for it in items if it.kind != "skip" and it.raw_text]
         if not l1_kept:
+            self._expire_state_after_success(errors)
             return WaterfallResult(
                 setting=existing_setting or "modern",
                 director={},
@@ -919,6 +1127,7 @@ class WaterfallSessionClient:
                 stage_stats=stage_stats,
                 prompt_cache={"prompt_tokens": 0, "cached_tokens": 0, "hit_pct": 0.0},
                 errors=errors,
+                blockers=list(errors),
             )
 
         # ------------------------------------------------------------------
@@ -939,6 +1148,11 @@ class WaterfallSessionClient:
             else:
                 pending_l2_by_page.setdefault(it.page_index, []).append(it)
 
+        l2_system_prompt = _with_shared_rulebook(
+            L2_SYSTEM_PROMPT, self.target_lang, existing_setting,
+            "Layer mapping: you identify speakers only and never translate or blank anything; "
+            "the rulebook is context for register/names, output format above is unchanged.",
+        )
         l2_bucket = stage_stats.setdefault("l2_grounding", {"calls": 0, "usage": {}, "cost_usd": 0.0})
         l2_batches = group_l2_batches(pending_l2_by_page)
         self._emit_progress(0, max(1, len(l2_batches)), f"L2 Soi ngữ cảnh ({len(l2_batches)} đợt)")
@@ -963,7 +1177,7 @@ class WaterfallSessionClient:
                     "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode("ascii")},
                 })
             msgs = [
-                {"role": "system", "content": L2_SYSTEM_PROMPT},
+                {"role": "system", "content": l2_system_prompt},
                 {"role": "user", "content": usr_content},
             ]
             try:
@@ -978,7 +1192,7 @@ class WaterfallSessionClient:
                 if use_reason and not self.cancel_check():
                     try:
                         msgs_none = [
-                            {"role": "system", "content": L2_SYSTEM_PROMPT},
+                            {"role": "system", "content": l2_system_prompt},
                             {"role": "user", "content": [{"type": "text", "text": "Tags:\n" + "\n".join(lines)}, *usr_content[1:]]},
                         ]
                         parsed, _, u, c = self._call_chat_json(
@@ -1041,12 +1255,16 @@ class WaterfallSessionClient:
             f"2. Keep {lang_label} natural, manga-idiomatic, and 100% consistent with your CHAPTER_BIBLE and earlier turns.\n"
             f"3. ALWAYS localize English interjections/screams into natural {lang_label}.\n"
         )
-        agent_sys = (
+        agent_sys = _with_shared_rulebook(
             f"You are a stateful {lang_label} Manhwa Localization Agent working through one chapter in a continuous session.\n"
             "Global unbreakable rules across ALL turns:\n"
             f"{vi_specific}"
             "5. Literal '\\n' in UI/title source means a line break; keep '\\n' ONLY for multi-row UI/title and NEVER insert '/'.\n"
-            "6. Output ONLY compact valid JSON with no markdown fences."
+            "6. Output ONLY compact valid JSON with no markdown fences.",
+            self.target_lang, existing_setting,
+            "Layer mapping: IDs reaching L4 already passed L1 skip filtering — translate EVERY ID given, "
+            "never return an empty value; the rulebook blanking rules explain L1 skip decisions and must "
+            "not be re-applied here. Hán Việt names + register above lock the CHAPTER_BIBLE and every turn.",
         )
 
         context_notes: list[str] = []
@@ -1104,7 +1322,9 @@ class WaterfallSessionClient:
                 state["l3"] = {"parsed": l3_parsed, "raw": l3_raw}
                 self._save_state(state)
             except Exception as exc:
-                errors.append(f"L3 director (low) failed, retrying none: {str(exc)[:120]}")
+                # Recovered by the retry below: log, don't record a stage
+                # error (errors are blockers; a recovered stage must not block).
+                logger.warning("L3 director (low) failed, retrying none: {}", str(exc)[:120])
                 l3_parsed, l3_raw, u3, c3 = self._call_chat_json(
                     session_messages,
                     reasoning_effort="none",
@@ -1136,7 +1356,11 @@ class WaterfallSessionClient:
                 break
 
         if peek_pages:
-            if isinstance(state.get("peek"), dict) and state["peek"].get("pages") == peek_pages:
+            if (
+                isinstance(state.get("peek"), dict)
+                and state["peek"].get("done")
+                and state["peek"].get("pages") == peek_pages
+            ):
                 pk_raw = str(state["peek"].get("raw") or "{}")
                 pk_updates = state["peek"].get("updates") or {}
                 session_messages.append({
@@ -1150,6 +1374,7 @@ class WaterfallSessionClient:
                     l3_parsed.setdefault("address_matrix", {}).update(pk_updates["address_updates"])
             else:
                 self._emit_progress(0, len(peek_pages), f"Agent soi ảnh nét {len(peek_pages)} trang mơ hồ")
+                peek_failed = False
                 merged_pk_updates: dict[str, dict] = {"speaker_updates": {}, "address_updates": {}}
                 for start in range(0, len(peek_pages), 2):
                     self._check_cancel()
@@ -1185,6 +1410,7 @@ class WaterfallSessionClient:
                             merged_pk_updates["address_updates"].update(pk_parsed["address_updates"])
                     except Exception as exc:
                         errors.append(f"peek_page {sub_pages}: {str(exc)[:120]}")
+                        peek_failed = True
                         pk_raw = "{}"
                     # Context hygiene: compact image out immediately, keep text ruling!
                     session_messages[-1] = {
@@ -1194,7 +1420,9 @@ class WaterfallSessionClient:
                     session_messages.append({"role": "assistant", "content": pk_raw or "{}"})
                 l3_parsed.setdefault("speaker_map", {}).update(merged_pk_updates["speaker_updates"])
                 l3_parsed.setdefault("address_matrix", {}).update(merged_pk_updates["address_updates"])
+                # A failed peek is never persisted as done: rerun re-peeks.
                 state["peek"] = {
+                    "done": not peek_failed,
                     "pages": peek_pages,
                     "updates": merged_pk_updates,
                     "raw": json.dumps(merged_pk_updates, ensure_ascii=False, separators=(",", ":")),
@@ -1218,11 +1446,14 @@ class WaterfallSessionClient:
             )
             turn_prompt = (
                 f"TURN {ci + 1} (TRANSLATE BATCH {ci}/{len(l4_chunks)}): Translate ONLY these {len(chunk)} IDs into natural "
-                f"{lang_label} JSON {{\"id\":\"translation\"}} matching your CHAPTER_BIBLE and flowing smoothly from your prior "
+                f"{lang_label} as {L4_OUTPUT_FORMAT}, matching your CHAPTER_BIBLE and flowing smoothly from your prior "
                 f"translated turns (keep UI/System impersonal, keep '\\n' ONLY for multi-row UI/title):\n{batch_lines}"
             )
             # Check if every item in this turn is already cached from checkpoint!
-            if all(it.obj_id in l4_cache and l4_cache[it.obj_id] for it in chunk):
+            if all(
+                it.obj_id in l4_cache and not is_placeholder_translation(l4_cache[it.obj_id])
+                for it in chunk
+            ):
                 cached_turn_json = {str(it.seq): l4_cache[it.obj_id] for it in chunk}
                 for it in chunk:
                     translations[str(it.seq)] = l4_cache[it.obj_id]
@@ -1258,14 +1489,18 @@ class WaterfallSessionClient:
                         stage_tag="l4_session",
                     )
                 self._record_usage(l4_bucket, u4, c4)
-                session_messages.append({"role": "assistant", "content": raw or "{}"})
+                parsed_chunk = parse_l4_translations(res, chunk)
+                # Don't leave a placeholder echo in session history to
+                # reinforce itself on later turns / the rescue pass.
+                session_messages.append({
+                    "role": "assistant",
+                    "content": (raw or "{}") if parsed_chunk else "{}",
+                })
                 l4_turn_pairs += 1
                 for it in chunk:
-                    k = str(it.seq)
-                    val = res.get(k) or res.get(f"#{k}")
-                    if isinstance(val, str) and val.strip():
-                        clean_tr = unescape_ui_text(val, it.kind)
-                        translations[k] = clean_tr
+                    clean_tr = parsed_chunk.get(str(it.seq))
+                    if clean_tr:
+                        translations[str(it.seq)] = clean_tr
                         l4_cache[it.obj_id] = clean_tr
                 self._save_state(state)
             except Exception as exc:
@@ -1285,7 +1520,10 @@ class WaterfallSessionClient:
                 )
                 session_messages.append({
                     "role": "user",
-                    "content": f"Translate these missed IDs into compact {lang_label} JSON {{\"id\":\"translation\"}}:\n{m_lines}",
+                    "content": (
+                        f"Translate these missed IDs into {lang_label}. "
+                        f"Reply with {L4_RESCUE_FORMAT}:\n{m_lines}"
+                    ),
                 })
                 try:
                     try:
@@ -1297,18 +1535,26 @@ class WaterfallSessionClient:
                             session_messages, reasoning_effort="none", max_tokens=33000, stage_tag="l4_session",
                         )
                     self._record_usage(l4_bucket, um, cm)
-                    session_messages.append({"role": "assistant", "content": raw or "{}"})
+                    parsed_chunk = parse_l4_translations(res, m_chunk)
+                    session_messages.append({
+                        "role": "assistant",
+                        "content": (raw or "{}") if parsed_chunk else "{}",
+                    })
                     for it in m_chunk:
-                        k = str(it.seq)
-                        val = res.get(k) or res.get(f"#{k}")
-                        if isinstance(val, str) and val.strip():
-                            clean_tr = unescape_ui_text(val, it.kind)
-                            translations[k] = clean_tr
+                        clean_tr = parsed_chunk.get(str(it.seq))
+                        if clean_tr:
+                            translations[str(it.seq)] = clean_tr
                             l4_cache[it.obj_id] = clean_tr
                     self._save_state(state)
                 except Exception as exc:
                     errors.append(f"L4 missing cleanup: {str(exc)[:140]}")
                     session_messages.pop()
+        still_missing_l4 = [it for it in l1_kept if str(it.seq) not in translations]
+        if still_missing_l4:
+            errors.append(
+                f"L4 missing translations for {len(still_missing_l4)} ID(s): "
+                f"{[it.seq for it in still_missing_l4][:20]}"
+            )
 
         for it in l1_kept:
             it.vi_before_qa = translations.get(str(it.seq), "")
@@ -1329,7 +1575,7 @@ class WaterfallSessionClient:
                 ensure_ascii=False,
                 separators=(",", ":"),
             )
-            l5_sys = (
+            l5_sys = _with_shared_rulebook(
                 f"Strict {lang_label} manhwa QA proofreader. Inspect ONLY the requested chunk.\n"
                 "Fix ONLY genuine errors:\n"
                 "1. Pronoun/addressing violating character gender/rank or social register (e.g. misgendering a male MC as 'cô', polite applicant using 'các người', sympathetic character calling MC hostile 'hắn').\n"
@@ -1338,7 +1584,10 @@ class WaterfallSessionClient:
                 "3. Untranslated English interjections/words (e.g. AAGH!, WOW.), unnatural Vietnamese typos/calques (e.g. 'đường đột nhập', 'hự ra'), or clear mistranslations vs SRC.\n"
                 "4. Glossary drift ONLY if clearly contradicting the established chapter term.\n"
                 "Do NOT rewrite lines that are already accurate and natural.\n"
-                f"Output compact JSON: {{\"fixes\":{{\"id\":{{\"reason\":\"short reason\",\"vi\":\"corrected {lang_label}\"}}}}}}."
+                f"Output compact JSON: {{\"fixes\":{{\"id\":{{\"reason\":\"short reason\",\"vi\":\"corrected {lang_label}\"}}}}}}.",
+                self.target_lang, detected_setting,
+                "Layer mapping: judge fixes against the rulebook (Hán Việt names, register, credits/SFX); "
+                "never propose an empty \"vi\" — blanking was decided at L1, this layer only corrects text.",
             )
             if self.target_lang == "vi":
                 fs_user = (
@@ -1423,12 +1672,14 @@ class WaterfallSessionClient:
                     return {}, {}, None, f"L5 chunk {ci}: {str(exc)[:120]}"
 
             raw_fixes = {}
+            l5_failed = False
             # Warm prefix cache on chunk 1 first, then run remaining chunks in parallel!
             fx0, u0, c0, e0 = _exec_l5_chunk(1, l5_chunks[0])
             if u0 or c0 is not None:
                 self._record_usage(l5_bucket, u0, c0)
             if e0:
                 errors.append(e0)
+                l5_failed = True
             raw_fixes.update(fx0)
             done_l5 = 1
             self._emit_progress(done_l5, len(l5_chunks), f"L5 Soát lỗi {done_l5}/{len(l5_chunks)}")
@@ -1444,10 +1695,13 @@ class WaterfallSessionClient:
                             self._record_usage(l5_bucket, uk, ck)
                         if ek:
                             errors.append(ek)
+                            l5_failed = True
                         raw_fixes.update(fxk)
                         done_l5 += 1
                         self._emit_progress(done_l5, len(l5_chunks), f"L5 Soát lỗi {done_l5}/{len(l5_chunks)}")
-            state["l5"] = {"done": True, "fixes": raw_fixes}
+            # Any failed chunk keeps L5 not-done so a rerun QA's again;
+            # partial fixes still apply to this run's output.
+            state["l5"] = {"done": not l5_failed, "fixes": raw_fixes}
             self._save_state(state)
         else:
             raw_fixes = {}
@@ -1480,6 +1734,7 @@ class WaterfallSessionClient:
             "hit_pct": round((100.0 * tot_cached / tot_prompt), 1) if tot_prompt > 0 else 0.0,
         }
 
+        self._expire_state_after_success(errors)
         return WaterfallResult(
             setting=detected_setting,
             director=l3_parsed,
@@ -1490,4 +1745,5 @@ class WaterfallSessionClient:
             stage_stats=stage_stats,
             prompt_cache=prompt_cache,
             errors=errors,
+            blockers=list(errors),
         )

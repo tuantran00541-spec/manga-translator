@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass, field
+import hashlib
 import json
 import os
 import re
@@ -29,6 +30,7 @@ import cv2
 import numpy as np
 
 from app import api_proxy
+from app.ai_mode.checkpoint import state_fingerprint
 from app.ai_mode.vision_json import stage_headers
 from app.ai_providers import (
     AIProvider,
@@ -163,6 +165,10 @@ class ScriptTranslateResult:
     usage: dict[str, Any] = field(default_factory=dict)
     cost_usd: float | None = None
     missing_ids: frozenset[str] = frozenset()
+    # Fingerprint of content/model/prompt/notes this result was produced
+    # under; persist it with cached translations so a later Stage-2 skip
+    # can verify freshness instead of trusting any existing translation.
+    cache_fingerprint: str = ""
 
 
 @dataclass(frozen=True)
@@ -196,6 +202,83 @@ class ConsistencyResult:
     usage: dict[str, Any] = field(default_factory=dict)
     cost_usd: float | None = None
     pronoun_map: tuple[dict[str, Any], ...] = ()
+
+
+def contact_cache_fingerprint(
+    *,
+    entries: list[dict[str, Any]],
+    model: str,
+    target_lang: str = "vi",
+    setting: str | None = None,
+    story_notes: str = "",
+    cast_bible: dict[str, Any] | None = None,
+    glossary: list[dict[str, str]] | None = None,
+    provider_id: str = "",
+) -> str:
+    """Hash everything that must invalidate cached contact-sheet results.
+
+    Script content, provider/model, the Stage-2 system prompt (hashed, not
+    edited here), story notes, setting, cast bible and glossary. Cached
+    translations / cast bible from different inputs must expire instead of
+    skipping Stage 2 or being reused forever.
+    """
+    bible = cast_bible or {}
+    return state_fingerprint({
+        "entries": [
+            [str(e.get("id") or ""), e.get("page"), str(e.get("kind") or ""),
+             str(e.get("cue") or ""), str(e.get("src") or "")]
+            for e in entries if isinstance(e, dict)
+        ],
+        "provider_id": str(provider_id or ""),
+        "model": str(model or ""),
+        "target_lang": str(target_lang or ""),
+        "setting": str(setting or ""),
+        "story_notes": str(story_notes or "").strip(),
+        "cast_bible": {
+            "characters": bible.get("characters") or [],
+            "pairs": bible.get("pairs") or [],
+        },
+        "glossary": glossary or [],
+        "prompt": state_fingerprint(
+            build_script_translate_prompt(
+                target_lang=target_lang, setting=setting, story_notes="",
+            )
+        ),
+    })
+
+
+def contact_stage2_skip_allowed(
+    cached_fingerprint: str | None,
+    current_fingerprint: str,
+    *,
+    all_translated: bool,
+) -> bool:
+    """Stage 2 may be skipped only for translations cached under the exact
+    same content/model/prompt/notes fingerprint. Legacy cache entries
+    without a fingerprint never skip."""
+    return bool(
+        all_translated
+        and cached_fingerprint
+        and current_fingerprint
+        and str(cached_fingerprint) == str(current_fingerprint)
+    )
+
+
+def stamp_cast_bible(bible: dict[str, Any], fingerprint: str) -> dict[str, Any]:
+    """Return a copy of ``bible`` carrying its cache fingerprint."""
+    return {**bible, "_fingerprint": str(fingerprint or "")}
+
+
+def cast_bible_is_fresh(bible: Any, current_fingerprint: str) -> bool:
+    """True only if the cached cast bible was stamped for these inputs.
+    Legacy unstamped bibles are stale (first-write-wins must not lock in
+    a wrong setting/cast forever)."""
+    return bool(
+        isinstance(bible, dict)
+        and bible.get("characters")
+        and current_fingerprint
+        and str(bible.get("_fingerprint") or "") == str(current_fingerprint)
+    )
 
 
 def _box_rect(obj: dict) -> tuple[int, int, int, int] | None:
@@ -855,7 +938,20 @@ class ContactSheetTranslator:
             for p in (parsed.get("pairs") if isinstance(parsed.get("pairs"), list) else [])[:24]
             if isinstance(p, dict) and str(p.get("from") or "").strip() and str(p.get("to") or "").strip()
         ]
-        return {"setting": setting_val, "characters": chars, "pairs": pairs}
+        # Stamp with content/model/prompt/notes fingerprint so callers can
+        # expire this bible instead of reusing the first one forever.
+        fingerprint = state_fingerprint({
+            "overview_sha256": hashlib.sha256(overview_jpg or b"").hexdigest(),
+            "provider_id": str(getattr(self.provider, "id", "") or ""),
+            "model": self.model,
+            "target_lang": lang_code,
+            "story_notes": str(story_notes or "").strip(),
+            "existing_setting": str(existing_setting or ""),
+            "prompt": state_fingerprint(sys_prompt),
+        })
+        return stamp_cast_bible(
+            {"setting": setting_val, "characters": chars, "pairs": pairs}, fingerprint,
+        )
 
     def read_sheet(
         self,
@@ -1007,6 +1103,16 @@ class ContactSheetTranslator:
         }
         total_usage: dict[str, int] = {}
         total_cost: float | None = None
+        cache_fingerprint = contact_cache_fingerprint(
+            entries=entries,
+            model=self.model,
+            target_lang=target_lang,
+            setting=setting,
+            story_notes=story_notes,
+            cast_bible=cast_bible,
+            glossary=glossary,
+            provider_id=str(getattr(self.provider, "id", "") or ""),
+        )
 
         if not active_entries:
             return ScriptTranslateResult(
@@ -1020,6 +1126,7 @@ class ContactSheetTranslator:
                 usage={},
                 cost_usd=None,
                 missing_ids=frozenset(),
+                cache_fingerprint=cache_fingerprint,
             )
 
         # Keep setting inside system prompt (locks genre/Hán Việt rules), but place variable story_notes,
@@ -1046,11 +1153,15 @@ class ContactSheetTranslator:
             if static_series_obj
             else ""
         )
-        cache_key = (
-            str(series_cache_key).strip()[:64]
+        # Bind the provider prompt-cache key to the content/model/prompt/
+        # notes fingerprint: changed inputs must not reuse a cache slot
+        # warmed by different content.
+        cache_key_base = (
+            str(series_cache_key).strip()
             if series_cache_key and str(series_cache_key).strip()
             else f"manga:s2:{target_lang}:{detected_setting or 'auto'}"
         )
+        cache_key = f"{cache_key_base[:47]}:{cache_fingerprint[:16]}"
 
         # Multi-turn append-only history (capped at 4 turns before compacting to prevent context bloat).
         mt_turns: list[tuple[str, str]] = []
@@ -1265,6 +1376,7 @@ class ContactSheetTranslator:
             usage=total_usage,
             cost_usd=total_cost,
             missing_ids=still_missing,
+            cache_fingerprint=cache_fingerprint,
         )
 
     def translate_sheet(

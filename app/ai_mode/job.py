@@ -1191,15 +1191,21 @@ class AIModeJobManager:
                 job.updated_at = time.time()
                 save_job_checkpoint(job)
             report = runner.__dict__.get("report") or {}
-            job.status = ("completed_with_blockers"
-                          if (report.get("editorial_blockers") or report.get("render_layout_blockers")
-                              or report.get("translate_out_of_budget")
-                              or report.get("chapter_billing_blocker")
-                              or report.get("chapter_budget_exceeded")
-                              or report.get("chapter_unchecked_slices")
-                              or report.get("chapter_recovery_pending")
-                              or report.get("chapter_local_qc_pending"))
-                          else "completed")
+            waterfall_report = report.get("waterfall") if isinstance(report.get("waterfall"), dict) else {}
+            # Translate-stage errors (incl. waterfall stage blockers) are
+            # blockers, not footnotes on a plain "completed".
+            has_blockers = bool(
+                report.get("editorial_blockers") or report.get("render_layout_blockers")
+                or report.get("translate_errors")
+                or report.get("waterfall_blockers") or waterfall_report.get("blockers")
+                or report.get("translate_out_of_budget")
+                or report.get("chapter_billing_blocker")
+                or report.get("chapter_budget_exceeded")
+                or report.get("chapter_unchecked_slices")
+                or report.get("chapter_recovery_pending")
+                or report.get("chapter_local_qc_pending")
+            )
+            job.status = "completed_with_blockers" if has_blockers else "completed"
         except (AIModeCancelled, asyncio.CancelledError) as exc:
             job.cancel_requested = True
             job.status = "cancelled"

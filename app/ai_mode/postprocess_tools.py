@@ -73,9 +73,41 @@ POSTPROCESS_TOOL_DOCS: dict[str, str] = {
         "to fix tiny/overset text, off-center placement, alignment, duplicates, or missing bubbles. Set rerender=true to re-render immediately."
     ),
     "skip_pages": (
-        "Mark or unmark credit/ad/cover/textless slices (page_indices + skipped boolean) so non-story pages are skipped cleanly."
+        "Mark or unmark credit/ad/cover/textless slices (page_indices + skipped boolean, both required) so non-story pages are skipped. "
+        "Reversible: boxes/clean are preserved and backed up, so skipped=false restores the page as it was."
     ),
 }
+
+
+def _region_schema() -> dict[str, Any]:
+    """One region object. All four corners required: live runs showed models
+    omitting x2 when the schema left corners optional, then looping on the
+    handler error. Fresh dict per call so schemas never share mutable state."""
+    return {
+        "type": "object",
+        "required": ["x1", "y1", "x2", "y2"],
+        "additionalProperties": False,
+        "properties": {
+            "x1": {"type": "integer"}, "y1": {"type": "integer"},
+            "x2": {"type": "integer"}, "y2": {"type": "integer"},
+        },
+    }
+
+
+def close_object_schemas(node: Any) -> Any:
+    """Set additionalProperties=False on every object schema that declares
+    properties, recursively. Property-less objects (free-form `style`) stay
+    open. Shared with the agent bridge so both tool surfaces close the same way."""
+    if isinstance(node, dict):
+        if node.get("type") == "object" and isinstance(node.get("properties"), dict):
+            node.setdefault("additionalProperties", False)
+        for value in node.values():
+            close_object_schemas(value)
+    elif isinstance(node, list):
+        for value in node:
+            close_object_schemas(value)
+    return node
+
 
 POSTPROCESS_TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
@@ -90,13 +122,7 @@ POSTPROCESS_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "page_index": {"type": "integer"},
                     "obj_id": {"type": "string"},
                     "box_index": {"type": "integer"},
-                    "region": {
-                        "type": "object",
-                        "properties": {
-                            "x1": {"type": "integer"}, "y1": {"type": "integer"},
-                            "x2": {"type": "integer"}, "y2": {"type": "integer"},
-                        },
-                    },
+                    "region": _region_schema(),
                     "kind": {"type": "string", "enum": ["compare", "original", "clean", "rendered"]},
                     "pad": {"type": "integer"},
                 },
@@ -114,16 +140,10 @@ POSTPROCESS_TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "properties": {
                     "page_index": {"type": "integer"},
                     "mode": {"type": "string", "enum": ["standard", "lama", "ai", "reset"]},
+                    "region": _region_schema(),
                     "regions": {
                         "type": "array",
-                        "items": {
-                            "type": "object",
-                            "required": ["x1", "y1", "x2", "y2"],
-                            "properties": {
-                                "x1": {"type": "integer"}, "y1": {"type": "integer"},
-                                "x2": {"type": "integer"}, "y2": {"type": "integer"},
-                            },
-                        },
+                        "items": _region_schema(),
                     },
                     "provider_id": {"type": "string"},
                     "model": {"type": "string"},
@@ -143,16 +163,10 @@ POSTPROCESS_TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "properties": {
                     "page_index": {"type": "integer"},
                     "action": {"type": "string", "enum": ["add", "remove", "clear", "restore_only"]},
+                    "region": _region_schema(),
                     "regions": {
                         "type": "array",
-                        "items": {
-                            "type": "object",
-                            "required": ["x1", "y1", "x2", "y2"],
-                            "properties": {
-                                "x1": {"type": "integer"}, "y1": {"type": "integer"},
-                                "x2": {"type": "integer"}, "y2": {"type": "integer"},
-                            },
-                        },
+                        "items": _region_schema(),
                     },
                 },
             },
@@ -170,23 +184,10 @@ POSTPROCESS_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "page_index": {"type": "integer"},
                     "action": {"type": "string", "enum": ["add", "resize", "remove"]},
                     "box_index": {"type": "integer"},
-                    "region": {
-                        "type": "object",
-                        "properties": {
-                            "x1": {"type": "integer"}, "y1": {"type": "integer"},
-                            "x2": {"type": "integer"}, "y2": {"type": "integer"},
-                        },
-                    },
+                    "region": _region_schema(),
                     "regions": {
                         "type": "array",
-                        "items": {
-                            "type": "object",
-                            "required": ["x1", "y1", "x2", "y2"],
-                            "properties": {
-                                "x1": {"type": "integer"}, "y1": {"type": "integer"},
-                                "x2": {"type": "integer"}, "y2": {"type": "integer"},
-                            },
-                        },
+                        "items": _region_schema(),
                     },
                 },
             },
@@ -205,12 +206,10 @@ POSTPROCESS_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "action": {"type": "string", "enum": ["create", "update", "delete"]},
                     "obj_id": {"type": "string"},
                     "shape": {"type": "string", "enum": ["rectangle", "ellipse"]},
-                    "region": {
-                        "type": "object",
-                        "properties": {
-                            "x1": {"type": "integer"}, "y1": {"type": "integer"},
-                            "x2": {"type": "integer"}, "y2": {"type": "integer"},
-                        },
+                    "region": _region_schema(),
+                    "regions": {
+                        "type": "array",
+                        "items": _region_schema(),
                     },
                     "translation": {"type": "string"},
                     "style": {"type": "object"},
@@ -236,6 +235,7 @@ POSTPROCESS_TOOL_SCHEMAS: list[dict[str, Any]] = [
         },
     },
 ]
+close_object_schemas(POSTPROCESS_TOOL_SCHEMAS)
 
 
 def _rel_path(path_str: str | None) -> str:
@@ -298,11 +298,150 @@ def _normalize_regions(raw_regions, single_region=None, *, max_regions: int = 40
     for r in items:
         if not isinstance(r, dict):
             raise ValueError("each region must be an object {x1, y1, x2, y2}")
+        missing = [k for k in ("x1", "y1", "x2", "y2") if r.get(k) is None]
+        if missing:
+            raise ValueError(
+                f"region is missing required field(s): {', '.join(missing)} "
+                f"(need all of x1, y1, x2, y2; got {sorted(r)})"
+            )
         x1, y1, x2, y2 = int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"])
         if x2 <= x1 or y2 <= y1:
             raise ValueError(f"invalid empty region ({x1},{y1},{x2},{y2})")
         out.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2})
     return out
+
+
+def parse_strict_bool(value: Any, field: str) -> bool:
+    """Parse a tool boolean without bool()'s traps: bool("false") is True, so a
+    model asking to un-skip a page used to skip it. Only real booleans and the
+    strings "true"/"false" are accepted; anything else is an error the model
+    can correct, never a guess."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+        return value.strip().lower() == "true"
+    raise ValueError(f"{field} must be a boolean (true/false), got {value!r}")
+
+
+def parse_page_indices(raw: Any) -> list[int]:
+    """Strict page index list: ints only (no bool, no float truncation, no
+    numeric strings), de-duplicated in request order."""
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("page_indices must be a non-empty list of integers")
+    parsed: list[int] = []
+    for item in raw:
+        if isinstance(item, bool) or not isinstance(item, int):
+            raise ValueError(f"page_indices must be integers, got {item!r}")
+        if item not in parsed:
+            parsed.append(item)
+    return parsed
+
+
+_SKIP_BACKUP_KEY = "skip_backup"
+_SKIP_BACKUP_FIELDS = ("clean", "boxes", "balloons", "process_required")
+
+
+def soft_skip_pages(chapter_id: str, page_indices: list[int], skipped: bool) -> dict[str, Any]:
+    """Mark/unmark pages skipped without destroying boxes/clean.
+
+    pipeline.mark_skipped (shared with the UI route and AI-mode credit
+    skipping) sets clean=None, boxes=[] and drops balloons with no backup, so
+    a wrong skip was unrecoverable. This wrapper keeps that call (locks,
+    render invalidation, output-dir sync) but brackets it: back the fields up
+    into page["skip_backup"] first, then restore them in place. The page ends
+    skipped with its boxes/clean intact plus a backup; un-skipping restores
+    from the backup if the fields were destroyed anyway (e.g. by an older
+    destructive skip) and clears the backup.
+    """
+    from app.dependencies import pipeline
+    from app.manifest_utils import get_manifest_lock, load_manifest_raw, save_manifest_raw
+
+    manifest = load_manifest_raw(chapter_id)
+    total = len(manifest.get("pages") or [])
+    valid = [i for i in page_indices if 0 <= i < total]
+    out_of_range = [i for i in page_indices if not 0 <= i < total]
+    result: dict[str, Any] = {
+        "ok": True,
+        "tool": "skip_pages",
+        "page_indices": valid,
+        "requested_indices": list(page_indices),
+        "valid_indices": valid,
+        "out_of_range_indices": out_of_range,
+        "changed_pages": [],
+        "changed": False,
+        "skipped": skipped,
+        "backup_pages": [],
+        "restored_pages": [],
+    }
+    if not valid:
+        result["reason"] = "all_indices_out_of_range"
+        result["message"] = f"All page_indices {list(page_indices)} are out of range (0..{total - 1}); nothing changed."
+        return result
+
+    before = {i: bool((manifest["pages"][i]).get("skipped", False)) for i in valid}
+
+    if skipped:
+        # Persist a backup before the destructive core runs. Never overwrite
+        # an existing backup with emptier state (re-skip after data loss).
+        with get_manifest_lock(chapter_id):
+            manifest = load_manifest_raw(chapter_id)
+            for i in valid:
+                page = manifest["pages"][i]
+                has_data = bool(page.get("clean") or page.get("boxes") or page.get("balloons"))
+                existing = page.get(_SKIP_BACKUP_KEY)
+                existing_has_data = isinstance(existing, dict) and bool(
+                    existing.get("clean") or existing.get("boxes") or existing.get("balloons"))
+                if has_data or not existing_has_data:
+                    page[_SKIP_BACKUP_KEY] = {
+                        k: copy.deepcopy(page.get(k)) for k in _SKIP_BACKUP_FIELDS
+                    }
+                    result["backup_pages"].append(i)
+            save_manifest_raw(chapter_id, manifest)
+
+    pipeline.mark_skipped(chapter_id, valid, skipped=skipped)
+
+    with get_manifest_lock(chapter_id):
+        manifest = load_manifest_raw(chapter_id)
+        for i in valid:
+            page = manifest["pages"][i]
+            backup = page.get(_SKIP_BACKUP_KEY)
+            page["skipped"] = skipped
+            if skipped:
+                page["process_required"] = False
+                if isinstance(backup, dict):
+                    # Undo the destructive part: keep boxes/clean in place.
+                    for k in ("clean", "boxes", "balloons"):
+                        if backup.get(k) is not None:
+                            page[k] = copy.deepcopy(backup[k])
+            else:
+                if before[i]:  # only a real un-skip touches process state
+                    restored = False
+                    if isinstance(backup, dict):
+                        for k in ("clean", "boxes", "balloons"):
+                            if not page.get(k) and backup.get(k):
+                                page[k] = copy.deepcopy(backup[k])
+                                restored = True
+                        if restored:
+                            result["restored_pages"].append(i)
+                        # Back to the pre-skip process state when we have the
+                        # data; otherwise the page genuinely needs reprocessing.
+                        page["process_required"] = (
+                            bool(backup.get("process_required"))
+                            if (page.get("clean") or page.get("boxes"))
+                            else True
+                        )
+                    else:
+                        page["process_required"] = not bool(page.get("clean"))
+                    page.pop(_SKIP_BACKUP_KEY, None)
+            if before[i] != skipped:
+                result["changed_pages"].append(i)
+        save_manifest_raw(chapter_id, manifest)
+
+    result["changed"] = bool(result["changed_pages"])
+    if not result["changed_pages"]:
+        result["reason"] = "already_in_requested_state"
+        result["message"] = f"Valid pages {valid} already had skipped={skipped}; nothing changed."
+    return result
 
 
 def _regions_to_mask(shape: tuple[int, ...], regions: list[dict[str, int]]) -> np.ndarray:
@@ -574,66 +713,15 @@ def execute_postprocess_tool(
         return {"ok": False, "error": f"http_{exc.status_code}", "message": str(exc.detail)}
 
     if name == "skip_pages":
-        raw_indices = args.get("page_indices")
-        if not isinstance(raw_indices, list) or not raw_indices:
-            return {"ok": False, "error": "missing_page_indices", "message": "page_indices must be a non-empty list of integers."}
         if "skipped" not in args:
-            return {"ok": False, "error": "missing_skipped", "message": "skipped (boolean) is required."}
+            return {"ok": False, "error": "missing_skipped", "message": "skipped (boolean) is required; there is no default."}
         try:
-            parsed = [int(i) for i in raw_indices]
-            skipped = bool(args["skipped"])
-            manifest_before = load_manifest_raw(chapter_id)
-            pages_before = manifest_before.get("pages") or []
-            total = len(pages_before)
-            valid = [i for i in parsed if 0 <= i < total]
-            out_of_range = [i for i in parsed if not 0 <= i < total]
-            if not valid:
-                return {
-                    "ok": True,
-                    "tool": name,
-                    "page_indices": parsed,
-                    "valid_indices": [],
-                    "out_of_range_indices": out_of_range,
-                    "changed_pages": [],
-                    "changed": False,
-                    "skipped": skipped,
-                    "reason": "all_indices_out_of_range",
-                    "message": f"All page_indices {parsed} are out of range (0..{total - 1}); nothing changed.",
-                }
-            snap_before = {
-                i: (
-                    bool(pages_before[i].get("skipped", False)),
-                    pages_before[i].get("clean") is not None,
-                    len(pages_before[i].get("boxes") or []),
-                )
-                for i in valid
-            }
-            pipeline.mark_skipped(chapter_id, valid, skipped=skipped)
-            manifest_after = load_manifest_raw(chapter_id)
-            pages_after = manifest_after.get("pages") or []
-            changed_pages = [
-                i for i in valid
-                if i < len(pages_after)
-                and (
-                    bool(pages_after[i].get("skipped", False)),
-                    pages_after[i].get("clean") is not None,
-                    len(pages_after[i].get("boxes") or []),
-                ) != snap_before[i]
-            ]
-            res: dict[str, Any] = {
-                "ok": True,
-                "tool": name,
-                "page_indices": parsed,
-                "valid_indices": valid,
-                "out_of_range_indices": out_of_range,
-                "changed_pages": changed_pages,
-                "changed": bool(changed_pages),
-                "skipped": skipped,
-            }
-            if not changed_pages:
-                res["reason"] = "already_in_requested_state"
-                res["message"] = f"Valid pages {valid} already had skipped={skipped}; nothing changed."
-            return res
+            parsed = parse_page_indices(args.get("page_indices"))
+            skipped = parse_strict_bool(args["skipped"], "skipped")
+        except ValueError as exc:
+            return {"ok": False, "error": "invalid_args", "message": str(exc)}
+        try:
+            return soft_skip_pages(chapter_id, parsed, skipped)
         except (HTTPException, ValueError, TypeError, RuntimeError, OSError) as exc:
             return {"ok": False, "error": "skip_failed", "message": str(getattr(exc, "detail", exc))}
 
@@ -941,7 +1029,7 @@ def execute_postprocess_tool(
             translation = args.get("translation")
             if translation is not None and contains_secret_token(str(translation)):
                 raise ValueError("translation must not contain API keys or credentials")
-            rerender = bool(args.get("rerender", False))
+            rerender = parse_strict_bool(args["rerender"], "rerender") if "rerender" in args else False
 
             def _do_rerender_with_diff(before_rend_im: np.ndarray | None) -> dict[str, Any]:
                 try:

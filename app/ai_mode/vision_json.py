@@ -145,7 +145,7 @@ def request_vision_json(
             pass
     if not key:
         raise ValueError(f"{provider.label} API key is not configured")
-    wrapped_cap = api_proxy.get_wrapped_image_cap(str(provider.api_base or "").rstrip("/"), model)
+    wrapped_cap = api_proxy.get_wrapped_image_cap(str(provider.api_base or "").rstrip("/"), model, api_key=key)
     if wrapped_cap and len(images) > wrapped_cap:
         chunks = [images[idx : idx + wrapped_cap] for idx in range(0, len(images), wrapped_cap)]
         api_proxy.record_external_rescue(
