@@ -25,16 +25,24 @@ Trainable target: model.17.conv2 (whole) + blocks model.20/21/22
 (BN running stats frozen; folded BNs are Identity anyway). AdamW, batch 1,
 512 crop, lr cosine lr -> lr_min over the schedule horizon.
 
-Data: SYNTHETIC ONLY for this first leg, generated in-script, deterministic
-per (seed, step): screentone dot lattices (period 4-8px, several angles and
-levels), gradients, busy shapes/lines, flat; masks are text-line glyph bars,
-SFX strokes and boxes with varied hole fraction. No manga download. The
-Hayai pairs are deliberately NOT used: their target is a LaMa-distill, so
-training LaMa on them would teach it its own output.
+Data: synthetic (in-script, deterministic per (seed, step): screentone dot
+lattices period 4-8px, gradients, busy shapes/lines, flat, dark speed-lines;
+masks are text-line glyph bars, SFX strokes and boxes) MIXED with real
+Agnes-clean pairs when --data-dir is given (gt = Agnes-clean target, mask =
+CTD letters mask; the 844 LaMa-distill pairs are deliberately EXCLUDED --
+their target is LaMa's own output, a low ceiling). Real steps are chosen
+with probability --real-frac; pairs are sampled by manifest weight, random
+512 crop/pad, hflip, and mask-geometry augmentation (dilate / box-fill) so
+the model sees app-like mask geometry, not only tight training masks.
 
 Loss: L1 hole + L1 valid + Haar wavelet detail L1 + Scharr edge L1
       + w_fft * FFT-mag SUM-RATIO on the hole bbox (+padding).
-All components are logged per step.
+FFT-mag is BANNED for the Agnes leg (residual culprit): dispatch w_fft=0;
+the term is then skipped entirely and logged as 0.
+All components are logged per step. Checkpoints: checkpoint_latest.pt plus
+checkpoint_step{N}.pt at every --checkpoint-every (kept, not overwritten).
+Real-val eval (hole MAE + ghost |template_corr|, gate 0.05) runs before,
+at every checkpoint (subset), and after.
 
 Modes:
   smoke  fwd512 x2, train512 x --steps, train256 x --steps256; per-step
@@ -66,7 +74,7 @@ DEFAULT_ONNX_SHA256 = (
 )
 # Screentone is the failure mode being fixed, so it is over-represented.
 TRAIN_KINDS = ["screentone", "screentone", "gradient", "busy", "flat",
-               "screentone"]
+               "screentone", "speedlines"]
 EVAL_CASES = [  # (name, kind, fixed seed) -- never derived from train seed
     ("screentone_a", "screentone", 910001),
     ("screentone_b", "screentone", 910002),
@@ -166,8 +174,29 @@ def _flat(size, rng):
     return gray
 
 
+def _speedlines(size, rng):
+    """Dark gradient + thin speed/rain lines (Wudang SFX-smudge background)."""
+    xx, yy = _coords(size)
+    base = float(rng.uniform(0.05, 0.35))
+    gray = np.clip(base + 0.25 * (yy / size) * float(rng.uniform(-1, 1))
+                   + 0.15 * (xx / size) * float(rng.uniform(-1, 1)), 0, 1)
+    gray = gray.astype(np.float32)
+    ang = float(rng.uniform(-0.4, 0.4)) + (math.pi / 2 if rng.random() < 0.7 else 0.0)
+    ca, sa = math.cos(ang), math.sin(ang)
+    u = xx * ca + yy * sa
+    spacing = float(rng.uniform(6.0, 18.0))
+    phase = float(rng.uniform(0, spacing))
+    lines = ((u + phase) % spacing) < float(rng.uniform(0.8, 1.8))
+    gray[lines] = np.clip(gray[lines] + float(rng.uniform(0.25, 0.6)), 0, 1)
+    if rng.random() < 0.5:  # warm glow patch
+        cx, cy = rng.uniform(0, size, 2)
+        r = float(rng.uniform(0.2, 0.5)) * size
+        gray = np.clip(gray + 0.3 * np.exp(-(((xx - cx) ** 2 + (yy - cy) ** 2) / r ** 2)), 0, 1)
+    return gray.astype(np.float32)
+
+
 _BACKGROUNDS = {"screentone": _screentone, "gradient": _gradient,
-                "busy": _busy, "flat": _flat}
+                "busy": _busy, "flat": _flat, "speedlines": _speedlines}
 
 
 def _mask_text_lines(size, rng):
@@ -240,6 +269,118 @@ def train_sample(step, size, seed):
     kind = TRAIN_KINDS[(step + seed) % len(TRAIN_KINDS)]
     img, mask = make_sample(kind, size, rng)
     return kind, img, mask
+
+
+# --------------------------------------------------------------------------
+# Real pairs (Agnes-clean): manifest.jsonl with gt/mask paths + weight
+# --------------------------------------------------------------------------
+class RealPairs:
+    def __init__(self, data_dir):
+        self.root = data_dir
+        man_path = None
+        for dirpath, _dirs, files in os.walk(data_dir):
+            if "manifest.jsonl" in files:
+                man_path = os.path.join(dirpath, "manifest.jsonl")
+                break
+        assert man_path, f"manifest.jsonl not found under {data_dir}"
+        self.base = os.path.dirname(man_path)
+        rows = [json.loads(l) for l in open(man_path) if l.strip()]
+        self.train = [r for r in rows if r.get("split", "train") == "train"]
+        self.val = [r for r in rows if r.get("split") == "val"]
+        assert self.train, "no train pairs in manifest"
+        w = np.array([float(r.get("weight", 1.0)) for r in self.train])
+        self.probs = w / w.sum()
+        print(f"real pairs: train={len(self.train)} val={len(self.val)} "
+              f"manifest={man_path}", flush=True)
+
+    def _load(self, row):
+        from PIL import Image
+        gt = np.asarray(Image.open(os.path.join(self.base, row["gt"])).convert("RGB"),
+                        dtype=np.float32) / 255.0
+        mk = np.asarray(Image.open(os.path.join(self.base, row["mask"])).convert("L"))
+        mask = (mk > 127).astype(np.float32)
+        if mask.shape != gt.shape[:2]:
+            mask = np.asarray(Image.fromarray((mask * 255).astype(np.uint8)).resize(
+                (gt.shape[1], gt.shape[0]), Image.NEAREST), dtype=np.float32) / 255.0
+        return gt, (mask > 0.5).astype(np.float32)
+
+    @staticmethod
+    def _crop512(img, mask, rng):
+        h, w = mask.shape
+        size = 512
+        if h < size or w < size:
+            ph, pw = max(size - h, 0), max(size - w, 0)
+            top = int(rng.integers(0, ph + 1)); left = int(rng.integers(0, pw + 1))
+            img = np.pad(img, ((top, ph - top), (left, pw - left), (0, 0)), mode="edge")
+            mask = np.pad(mask, ((top, ph - top), (left, pw - left)), mode="constant")
+            h, w = mask.shape
+        y0 = int(rng.integers(0, h - size + 1)); x0 = int(rng.integers(0, w - size + 1))
+        return img[y0:y0 + size, x0:x0 + size], mask[y0:y0 + size, x0:x0 + size]
+
+    @staticmethod
+    def _dilate(mask, it):
+        m = mask.copy()
+        for _ in range(it):
+            p = np.pad(m, 1, mode="constant")
+            m = np.maximum.reduce([p[:-2, :-2], p[:-2, 1:-1], p[:-2, 2:],
+                                   p[1:-1, :-2], p[1:-1, 1:-1], p[1:-1, 2:],
+                                   p[2:, :-2], p[2:, 1:-1], p[2:, 2:]])
+        return m
+
+    def sample(self, step, seed):
+        rng = np.random.default_rng(seed * 7919 + step * 31 + 7)
+        row = self.train[int(rng.choice(len(self.train), p=self.probs))]
+        img, mask = self._load(row)
+        img, mask = self._crop512(img, mask, rng)
+        if rng.random() < 0.5:
+            img = img[:, ::-1].copy(); mask = mask[:, ::-1].copy()
+        r = rng.random()
+        if r < 0.30:  # app-like grown mask
+            mask = self._dilate(mask, int(rng.integers(1, 4)))
+        elif r < 0.42:  # box-fill geometry (app boxfill tier)
+            ys, xs = np.where(mask > 0.5)
+            if len(ys):
+                mask[ys.min():ys.max() + 1, xs.min():xs.max() + 1] = 1.0
+        kind = f"real:{row.get('bg_class', row.get('kind', 'pair'))}"
+        return kind, np.ascontiguousarray(img), np.ascontiguousarray(mask)
+
+    def val_sample(self, idx):
+        row = self.val[idx % len(self.val)]
+        img, mask = self._load(row)
+        rng = np.random.default_rng(4242 + idx)
+        img, mask = self._crop512(img, mask, rng)
+        return row, np.ascontiguousarray(img), np.ascontiguousarray(mask)
+
+
+def _erode_np(m, it):
+    out = m.copy()
+    for _ in range(it):
+        p = np.pad(out, 1, mode="constant")
+        out = np.minimum.reduce([p[:-2, :-2], p[:-2, 1:-1], p[:-2, 2:],
+                                 p[1:-1, :-2], p[1:-1, 1:-1], p[1:-1, 2:],
+                                 p[2:, :-2], p[2:, 1:-1], p[2:, 2:]])
+    return out
+
+
+def ghost_tcorr(out255, gt255, mask):
+    """|template_corr| ghost gate (lama-deep-weights cmetrics definition):
+    pearson(ring_med - gray(out) over hole, glyph core over hole)."""
+    hole = mask > 0.5
+    if hole.sum() < 50:
+        return None
+    gray_o = out255.mean(axis=2).astype(np.float64)
+    gray_g = gt255.mean(axis=2).astype(np.float64)
+    core = _erode_np(hole.astype(np.float32), 4) > 0.5
+    if core.sum() < 10 or core.sum() >= hole.sum():
+        return None
+    ring = (RealPairs._dilate(hole.astype(np.float32), 7) > 0.5) & ~hole
+    if ring.sum() < 50:
+        ring = ~hole
+    ring_med = float(np.median(gray_g[ring]))
+    a = (ring_med - gray_o)[hole]; b = core[hole].astype(np.float64)
+    a = a - a.mean(); b = b - b.mean()
+    d = math.sqrt((a * a).sum() * (b * b).sum())
+    return float(abs((a * b).sum() / d)) if d > 0 else 0.0
 
 
 # --------------------------------------------------------------------------
@@ -500,25 +641,29 @@ def compute_loss(out, gt, mask, w_fft):
          - F.conv2d(F.pad(lg, (1, 1, 1, 1), mode="replicate"), k)).abs().mean()
         for k in (kx, ky))
     # FFT-mag SUM-RATIO, hole bbox + padding only. Never per-bin-mean.
-    y0, y1, x0, x1 = hole_bbox(mask[0, 0].detach().numpy())
-    co = lo[0, 0, y0:y1, x0:x1]
-    cg = lg[0, 0, y0:y1, x0:x1]
-    m_out = torch.fft.rfft2(co - co.mean()).abs()
-    m_gt = torch.fft.rfft2(cg - cg.mean()).abs()
-    # eps mirrors fft_mag_sum_ratio_np in [0,1] intensity scale:
-    # mean-magnitude floor 1/255.
-    l_fft_raw = (m_out - m_gt).abs().sum() / (
-        m_gt.sum() + m_out.numel() / 255.0)
-    # Smoke run 48757466819 exposed a flat-hole pathology: a constant GT
-    # has ~zero spectral energy, so even the sum-ratio reached 23.8-33.1
-    # and swamped every other term. The lattice term is only meaningful
-    # when the GT hole actually carries texture; gate near-flat holes to
-    # L1/wavelet/edge, and cap pathological low-energy cases at 5.
-    fft_gated = bool(float(cg.detach().std()) < 0.01)
-    if fft_gated:
-        l_fft = torch.zeros_like(l_fft_raw)
+    # BANNED for the Agnes leg (residual culprit): w_fft=0 skips it entirely.
+    if w_fft == 0:
+        l_fft = torch.zeros((), dtype=out.dtype)
+        l_fft_raw = l_fft
+        fft_gated = True
     else:
-        l_fft = torch.clamp(l_fft_raw, max=5.0)
+        y0, y1, x0, x1 = hole_bbox(mask[0, 0].detach().numpy())
+        co = lo[0, 0, y0:y1, x0:x1]
+        cg = lg[0, 0, y0:y1, x0:x1]
+        m_out = torch.fft.rfft2(co - co.mean()).abs()
+        m_gt = torch.fft.rfft2(cg - cg.mean()).abs()
+        # eps mirrors fft_mag_sum_ratio_np in [0,1] intensity scale:
+        # mean-magnitude floor 1/255.
+        l_fft_raw = (m_out - m_gt).abs().sum() / (
+            m_gt.sum() + m_out.numel() / 255.0)
+        # Smoke run 48757466819 exposed a flat-hole pathology: a constant GT
+        # has ~zero spectral energy, so even the sum-ratio reached 23.8-33.1
+        # and swamped every other term. Gate near-flat holes, cap at 5.
+        fft_gated = bool(float(cg.detach().std()) < 0.01)
+        if fft_gated:
+            l_fft = torch.zeros_like(l_fft_raw)
+        else:
+            l_fft = torch.clamp(l_fft_raw, max=5.0)
     total = l_hole + l_valid + l_wave + l_edge + w_fft * l_fft
     comps = {"hole": float(l_hole), "valid": float(l_valid),
              "wavelet": float(l_wave), "edge": float(l_edge),
@@ -562,6 +707,43 @@ def run_eval(model, size, out_dir, tag, save_png=True):
                 Image.fromarray((mask * 255).astype(np.uint8)).save(
                     os.path.join(out_dir, f"eval_{name}_mask.png"))
     return results
+
+
+def run_real_eval(model, real, out_dir, tag, limit=60, save_pngs=6):
+    """Real-val: hole MAE (0-255) + ghost |template_corr| (gate 0.05)."""
+    import torch
+    if real is None or not real.val:
+        return {}
+    n = min(limit, len(real.val))
+    maes, tcs, per = [], [], {}
+    for i in range(n):
+        row, img, mask = real.val_sample(i)
+        x, _gt, _mm = make_input(img, mask)
+        with torch.no_grad():
+            out = model(x)
+        out255 = np.clip(out[0].numpy().transpose(1, 2, 0), 0, 1) * 255.0
+        gt255 = img * 255.0
+        hole = mask > 0.5
+        mae = float(np.abs(out255 - gt255)[hole].mean()) if hole.any() else 0.0
+        tc = ghost_tcorr(out255, gt255, mask)
+        maes.append(mae)
+        if tc is not None:
+            tcs.append(tc)
+        per[row["id"]] = {"mae": round(mae, 2),
+                          "abs_tcorr": None if tc is None else round(tc, 4)}
+        if save_pngs and i < save_pngs:
+            from PIL import Image
+            Image.fromarray(np.rint(out255).astype(np.uint8)).save(
+                os.path.join(out_dir, f"realval_{i}_{tag}.png"))
+    res = {"n": n, "mae_mean": round(float(np.mean(maes)), 3),
+           "mae_median": round(float(np.median(maes)), 3),
+           "ghost_flag_gt_0.05": int(sum(1 for t in tcs if t > 0.05)),
+           "ghost_scored": len(tcs),
+           "tcorr_median": round(float(np.median(tcs)), 4) if tcs else None,
+           "per_pair": per}
+    print(f"[real-eval:{tag}] n={n} mae={res['mae_mean']} "
+          f"ghost>0.05: {res['ghost_flag_gt_0.05']}/{len(tcs)}", flush=True)
+    return res
 
 
 def save_checkpoint(path, model, opt, step, config, history):
@@ -614,8 +796,15 @@ def setup_model(args):
                         "target_tensors": len(tgt)}
 
 
-def train_step(model, opt, step, size, seed, w_fft):
-    kind, img, mask = train_sample(step, size, seed)
+def train_step(model, opt, step, size, seed, w_fft, real=None, real_frac=0.0):
+    if real is not None and size == 512:
+        pick = np.random.default_rng(seed * 104729 + step).random()
+        if pick < real_frac:
+            kind, img, mask = real.sample(step, seed)
+        else:
+            kind, img, mask = train_sample(step, size, seed)
+    else:
+        kind, img, mask = train_sample(step, size, seed)
     x, gt, mm = make_input(img, mask)
     t0 = time.perf_counter()
     opt.zero_grad(set_to_none=True)
@@ -698,6 +887,7 @@ def run_train(args):
         print(f"resumed from {args.resume}: step={start_step} "
               f"history_rows={len(history)}", flush=True)
     horizon = args.schedule_steps or (start_step + args.steps)
+    real = RealPairs(args.data_dir) if args.data_dir else None
     config = {"mode": "train", "lr": args.lr, "lr_min": args.lr_min,
               "w_fft": args.w_fft, "seed": args.seed,
               "threads": args.threads, "size": 512, "batch": 1,
@@ -705,12 +895,17 @@ def run_train(args):
               "schedule_horizon": horizon,
               "checkpoint_every": args.checkpoint_every,
               "params": params,
-              "data": "synthetic-only (see module docstring)",
+              "data": (f"real Agnes-clean pairs (train={len(real.train)} "
+                       f"val={len(real.val)}, real_frac={args.real_frac}) "
+                       f"+ synthetic mix" if real else "synthetic-only"),
+              "real_frac": args.real_frac if real else 0.0,
               "target": "model.17.conv2 + model.20/21/22, rest frozen, "
                         "model.eval()"}
     print(f"config: {json.dumps(config)}", flush=True)
 
     eval_before = run_eval(model, 512, args.out, "before")
+    real_before = run_real_eval(model, real, args.out, "before")
+    eval_curve = [{"step": start_step, "real": real_before}]
     metrics_path = os.path.join(args.out, "metrics.jsonl")
     ckpt_path = os.path.join(args.out, "checkpoint_latest.pt")
     rows = []
@@ -720,7 +915,8 @@ def run_train(args):
             lr_now = lr_at(step, horizon, args.lr, args.lr_min)
             for group in opt.param_groups:
                 group["lr"] = lr_now
-            row = train_step(model, opt, step, 512, args.seed, args.w_fft)
+            row = train_step(model, opt, step, 512, args.seed, args.w_fft,
+                             real=real, real_frac=args.real_frac)
             row["lr"] = lr_now
             rows.append(row)
             history.append(row)
@@ -736,14 +932,30 @@ def run_train(args):
             done = step + 1
             if args.checkpoint_every and done % args.checkpoint_every == 0:
                 save_checkpoint(ckpt_path, model, opt, done, config, history)
+                step_path = os.path.join(args.out, f"checkpoint_step{done}.pt")
+                save_checkpoint(step_path, model, opt, done, config, history)
+                if real is not None:
+                    ev = run_real_eval(model, real, args.out, f"step{done}",
+                                       limit=24, save_pngs=0)
+                    eval_curve.append({"step": done, "real": ev})
     final_step = start_step + args.steps
     save_checkpoint(ckpt_path, model, opt, final_step, config, history)
     eval_after = run_eval(model, 512, args.out, "after")
+    real_after = run_real_eval(model, real, args.out, "after")
+    eval_curve.append({"step": final_step, "real": real_after})
     times = [r["time_s"] for r in rows]
+    n_real = sum(1 for r in rows if str(r.get("kind", "")).startswith("real:"))
     summary = {"config": config, "final_step": final_step,
+               "samples_seen_this_leg": len(rows),
+               "samples_seen_real": n_real,
+               "samples_seen_synth": len(rows) - n_real,
+               "real_epochs": (round(n_real / len(real.train), 3)
+                               if real and real.train else None),
                "median_excl_step1_s": median_excl_first(times),
                "peak_rss_mb": round(rss_mb(), 1),
                "eval_before": eval_before, "eval_after": eval_after,
+               "real_eval_before": real_before, "real_eval_after": real_after,
+               "real_eval_curve": eval_curve,
                "loss_first": rows[0]["total"] if rows else None,
                "loss_last": rows[-1]["total"] if rows else None}
     with open(os.path.join(args.out, "train_summary.json"), "w") as fh:
@@ -813,6 +1025,11 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--resume", default="",
                     help="checkpoint .pt from a previous leg")
+    ap.add_argument("--data-dir", default="",
+                    help="real pairs dir containing manifest.jsonl "
+                         "(gt/mask paths + weight + split); empty = synth only")
+    ap.add_argument("--real-frac", type=float, default=0.65,
+                    help="probability a train step uses a real pair")
     ap.add_argument("--out", default="lama-train-out")
     ap.add_argument("--self-test", action="store_true",
                     help="numpy-only loss/data checks, then exit")

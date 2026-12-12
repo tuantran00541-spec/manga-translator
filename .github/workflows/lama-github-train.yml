@@ -3,11 +3,13 @@ name: LaMa GitHub train (manga weights, targeted fine-tune)
 # Manual dispatch only; never runs on push/PR.
 # Trains the MANGA LaMa weights (production ONNX from HF, sha256-verified)
 # rebuilt as a torch replica: model.17.conv2 + blocks 20-22 trainable,
-# rest frozen, model.eval(). Data is synthetic-only for this leg
-# (see tools/lama-github-train/train_lama.py docstring).
+# rest frozen, model.eval(). Data: synthetic mix + real Agnes-clean pairs
+# from a Release asset (dataset_release/dataset_asset inputs; empty asset =
+# synthetic-only). FFT-mag is banned for the Agnes leg: dispatch w_fft=0.
 # Model code: public advimman/lama repo, cloned at runtime (ffc.py only).
 # Legs chain via artifacts: dispatch with resume_run_id=<previous run id>
-# to continue from that run's checkpoint_latest.pt.
+# to continue from that run's checkpoint_latest.pt. Per-step checkpoints
+# (checkpoint_step{N}.pt) are kept alongside checkpoint_latest.pt.
 
 on:
   workflow_dispatch:
@@ -49,6 +51,18 @@ on:
         description: "optional: previous run id whose artifact checkpoint to resume from"
         type: string
         default: ""
+      dataset_release:
+        description: "Release tag holding the real-pairs dataset zip"
+        type: string
+        default: "data-train-v1"
+      dataset_asset:
+        description: "dataset zip asset name (empty = synthetic-only leg)"
+        type: string
+        default: "lama-agnes-train-v1.zip"
+      real_frac:
+        description: "probability a train step uses a real pair"
+        type: string
+        default: "0.65"
 
 permissions:
   contents: read
@@ -97,6 +111,22 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: resume-artifact
 
+      - name: Download real-pairs dataset (Agnes-clean)
+        if: inputs.dataset_asset != '' && inputs.mode == 'train'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "${{ inputs.dataset_release }}" \
+            --repo "${{ github.repository }}" \
+            --pattern "${{ inputs.dataset_asset }}" --dir dataset-dl \
+            || { echo "dataset asset missing; release contents:" >&2; \
+                 gh release view "${{ inputs.dataset_release }}" \
+                   --repo "${{ github.repository }}" >&2; exit 1; }
+          mkdir -p lama-dataset
+          python -c "import zipfile,sys; zipfile.ZipFile('dataset-dl/${{ inputs.dataset_asset }}').extractall('lama-dataset')"
+          find lama-dataset -name manifest.jsonl
+          wc -l "$(find lama-dataset -name manifest.jsonl | head -n 1)"
+
       - name: Run LaMa rig (${{ inputs.mode }})
         run: |
           RESUME_ARGS=""
@@ -108,6 +138,10 @@ jobs:
               exit 1
             fi
             RESUME_ARGS="--resume $CKPT"
+          fi
+          DATA_ARGS=""
+          if [ -n "${{ inputs.dataset_asset }}" ] && [ "${{ inputs.mode }}" = "train" ]; then
+            DATA_ARGS="--data-dir lama-dataset --real-frac ${{ inputs.real_frac }}"
           fi
           python tools/lama-github-train/train_lama.py \
             --mode "${{ inputs.mode }}" \
@@ -121,7 +155,7 @@ jobs:
             --checkpoint-every "${{ inputs.checkpoint_every }}" \
             --seed "${{ inputs.seed }}" \
             --out lama-train-out \
-            $RESUME_ARGS
+            $RESUME_ARGS $DATA_ARGS
 
       - name: Upload results + checkpoint
         uses: actions/upload-artifact@v4
