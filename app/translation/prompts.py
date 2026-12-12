@@ -38,6 +38,7 @@ Translate the comic into faithful, natural {target}. Read the image directly (OC
 - SCOPE: For verified_balloon read all fragments as one block. Never borrow text from adjacent regions or slices.
 - COVERAGE: Translate dialogue, narration, titles, skills, plain lettered SFX, and legible signs. Keep punctuation and cries. max_chars is a soft hint — never drop meaning to fit (the app handles layout).
 - BLANKING: Leave translated_text empty ONLY for scanlation/uploader credits (site URLs, Discord ads), watermarks, drawn art SFX, or unreadable text — NEVER blank official author/artist/studio credits. Mark uncertain/unreadable items review:true; a blank is never evidence of a watermark.
+- FOREIGN WORD: Nếu những câu thoại hoàn toàn bằng tiếng Anh nhưng xuất hiện một từ nào đó khác ngôn ngữ của thoại, hãy bỏ qua và không dịch từ đó dưới mọi hình thức; nếu được hãy tìm vị trí của từ đó và repaint nó về ảnh ban đầu.
 - MISSED TEXT: Report missed story lettering anywhere in each supplied slice, even with no marked objects (titles, system windows, a legible sign naming a place, and labels on a map or diagram). A sign is only scenery when it is illegible or purely decorative. Ignore credits and drawn art SFX; use tight separate 0-1000 xyxy boxes and never invent regions.
 - STYLE: Use sentence case for dialogue even when source is ALL-CAPS (keep uppercase for acronyms like HP/MP/SSS or emphatic titles/banners). Prefer punchy spoken phrasing over literal translationese.
 </rules>
