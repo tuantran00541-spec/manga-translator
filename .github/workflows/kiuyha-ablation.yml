@@ -1,0 +1,81 @@
+name: Kiuyha S4 gate ablation
+
+# S4 gate ablation for the dm5-s2 body-frame candidate (S0 241 -> S4 123).
+# Rig: run_ablation.py harness (release kiuyha-ablation-assets) monkeypatches
+# S4 gates on the PINNED app at 2d160589 (app/ == e36930a62, the code that
+# produced the original S0/S4 numbers). No app code is edited.
+# Audit: 371-GT pack (release kiuyha-eval-v1), conf 0.45; Wudang gate
+# detect_slice conf 0.25, GT v1 letters + v2 body.
+# Deps pinned to the original kiuyha-train eval env (cv2 4.10.0.84,
+# onnxruntime 1.24.1 CPU, numpy 1.26.4) so baselines compare to workflow
+# numbers, not the local cv2 5.1 / ort 1.32 drift.
+# Manual dispatch only. jobs_json: [{"tag","model","aux","disable"}...]
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobs_json:
+        description: "matrix jobs JSON"
+        type: string
+        default: '[{"tag":"dm5-baseline","model":"dm5-s2","aux":"on","disable":""},{"tag":"k2dark-baseline","model":"k2dark-s2","aux":"on","disable":""},{"tag":"dm5-auxoff","model":"dm5-s2","aux":"off","disable":""},{"tag":"dm5-coverage","model":"dm5-s2","aux":"on","disable":"coverage"},{"tag":"dm5-bridge","model":"dm5-s2","aux":"on","disable":"bridge"},{"tag":"dm5-refine-trim","model":"dm5-s2","aux":"on","disable":"refine_trim"},{"tag":"dm5-tighten","model":"dm5-s2","aux":"on","disable":"tighten"},{"tag":"dm5-antijunk","model":"dm5-s2","aux":"on","disable":"antijunk"},{"tag":"dm5-glyph","model":"dm5-s2","aux":"on","disable":"glyph"},{"tag":"dm5-largetext","model":"dm5-s2","aux":"on","disable":"largetext"},{"tag":"dm5-dedupe","model":"dm5-s2","aux":"on","disable":"dedupe"},{"tag":"dm5-join","model":"dm5-s2","aux":"on","disable":"join"},{"tag":"dm5-split","model":"dm5-s2","aux":"on","disable":"split"},{"tag":"dm5-clamp","model":"dm5-s2","aux":"on","disable":"clamp"},{"tag":"dm5-lineart","model":"dm5-s2","aux":"on","disable":"lineart"},{"tag":"dm5-maskless-score","model":"dm5-s2","aux":"on","disable":"maskless_score"},{"tag":"dm5-refine","model":"dm5-s2","aux":"on","disable":"refine"},{"tag":"dm5-ctd-gate","model":"dm5-s2","aux":"on","disable":"ctd_gate"}]'
+
+permissions:
+  contents: read
+
+jobs:
+  ablation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.jobs_json) }}
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      MANGA_ORT_PROVIDER: cpu
+      KIUYHA_APP_COPY: ${{ github.workspace }}
+    steps:
+      - name: Checkout pinned app (2d160589)
+        uses: actions/checkout@v4
+        with:
+          ref: 2d160589df8ce20ea2963470598486ea6ded05e2
+
+      - name: Download rig package + eval pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download kiuyha-ablation-assets --repo ${{ github.repository }} --pattern 'kiuyha-ablation-pkg.zip' --dir .
+          unzip -q kiuyha-ablation-pkg.zip
+          md5sum -c md5sums.txt
+          gh release download kiuyha-eval-v1 --repo ${{ github.repository }} --pattern 'kiuyha-eval-v1.zip' --dir .
+          mkdir -p kiuyha-retrain-a/pack
+          unzip -q kiuyha-eval-v1.zip -d kiuyha-retrain-a/pack
+          ls kiuyha-retrain-a/pack
+          test -f kiuyha-retrain-a/pack/kiuyha-eval-v1/MANIFEST.json || (echo "pack layout unexpected:"; find kiuyha-retrain-a/pack -maxdepth 2 | head -20; exit 1)
+          md5sum models/ctd_seg.onnx models/kiuyha-tuned-new5.onnx
+
+      - name: Install pinned deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet --only-binary :all: numpy==1.26.4 opencv-contrib-python==4.10.0.84 onnxruntime==1.24.1 loguru==0.7.2 psutil==6.1.1 Pillow==10.4.0
+
+      - name: Run ablation (${{ matrix.tag }})
+        run: |
+          mkdir -p out
+          python3 -u ablation/run_ablation.py \
+            --onnx models/${{ matrix.model }}.onnx \
+            --label ${{ matrix.tag }} \
+            --aux ${{ matrix.aux }} \
+            --disable "${{ matrix.disable }}" \
+            --pack kiuyha-retrain-a/pack/kiuyha-eval-v1 \
+            --reuse-s0 \
+            --dump-boxes out/boxes.jsonl \
+            --out out/result.json 2>&1 | tee out/run.log
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiuyha-ablation-${{ matrix.tag }}
+          path: out/
+          if-no-files-found: warn
