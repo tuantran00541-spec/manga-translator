@@ -85,10 +85,14 @@ jobs:
       PYTHONDONTWRITEBYTECODE: "1"
       MANGA_ORT_PROVIDER: cpu
     steps:
-      - name: Checkout app (f4f39e792)
+      - name: Checkout rig (main)
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned app (f4f39e792)
         uses: actions/checkout@v4
         with:
           ref: ${{ env.APP_REF }}
+          path: appcopy-pin
 
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
@@ -138,7 +142,7 @@ jobs:
       - name: Run e2e cell (${{ matrix.arm }} / ${{ matrix.chapter }})
         run: |
           set -o pipefail
-          APP_COPY="${APP_COPY:-$GITHUB_WORKSPACE}"
+          APP_COPY="${APP_COPY:-$GITHUB_WORKSPACE/appcopy-pin}"
           LIMIT_ARG=""
           if [ "${{ inputs.limit }}" != "0" ]; then LIMIT_ARG="--limit ${{ inputs.limit }} --gt-first"; fi
           mkdir -p cell-out
@@ -170,10 +174,14 @@ jobs:
       PYTHONDONTWRITEBYTECODE: "1"
       MANGA_ORT_PROVIDER: cpu
     steps:
-      - name: Checkout app (f4f39e792)
+      - name: Checkout rig (main)
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned app (f4f39e792)
         uses: actions/checkout@v4
         with:
           ref: ${{ env.APP_REF }}
+          path: appcopy-pin
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -202,7 +210,7 @@ jobs:
           ARMS_ARG=""
           if [ -n "${{ inputs.diag_arms }}" ]; then ARMS_ARG="--arms ${{ inputs.diag_arms }}"; fi
           python3 -u tools/kiuyha-f2-e2e/strip_diag.py \
-            --app-copy "$GITHUB_WORKSPACE" \
+            --app-copy "$GITHUB_WORKSPACE/appcopy-pin" \
             --onnx "/tmp/pkg/models/dm5-s2.onnx" \
             --aux-onnx "/tmp/pkg/models/kiuyha-tuned-new5.onnx" \
             --ctd-onnx "$CTD_ONNX" \
@@ -223,8 +231,6 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.APP_REF }}
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
