@@ -49,7 +49,7 @@ permissions:
   contents: read
 
 env:
-  APP_REF: "f4f39e792"
+  APP_REF: "f4f39e792add0825e0721495d37726d9c7ef820c"
   PIP_PACKAGES: "numpy==1.26.4 opencv-contrib-python==4.10.0.84 onnxruntime==1.24.1 loguru==0.7.2 psutil==6.1.1 Pillow==10.4.0 fastapi==0.115.6 requests==2.32.3"
 
 jobs:
