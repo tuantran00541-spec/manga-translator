@@ -19,7 +19,7 @@ Output: SUMMARY.md (paired arm table per chapter + totals), merged.json.
 import json, sys
 from pathlib import Path
 
-EXPECTED_GT = {"wudang": 192, "sm": 119, "kowloon": 114, "ch124": 180}
+EXPECTED_GT = {"wudang": 192, "sm": 118, "kowloon": 114, "ch124": 180}  # sm: 99 text + 18 art + 1 uncertain; total 604
 CHURN_ANCHOR = {"wudang": 0.944, "sm": 0.872, "ch124": 0.916, "kowloon": 0.926}
 ARMS = ["dm5f2", "k2dark_old"]
 CHAPTERS = ["wudang", "sm", "kowloon", "ch124"]
