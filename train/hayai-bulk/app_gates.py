@@ -109,6 +109,7 @@ from app.detector import ctd_mask as cm  # noqa: E402
 from app.detector import kiuyha_detector as kd  # noqa: E402
 from app.detector.boxes import BubbleBox  # noqa: E402
 from app.inpaint import clustering as cl  # noqa: E402
+from app.inpaint import lama_inpainter as li  # noqa: E402
 from app.inpaint.lama_inpainter import Inpainter  # noqa: E402
 from app.model_contracts import LamaModelContract  # noqa: E402
 
@@ -269,6 +270,22 @@ def gate_screentone(models, out_dir):
     rows = []
     inpainters = {k: make_inpainter(p, HayaiNoStretchWrapper)
                   for k, p in models.items()}
+    # The app's synthetic-screentone fill (try_screentone_fill) reconstructs
+    # these perfect periodic tones exactly (MAE 0.0, model never runs),
+    # which makes this gate vacuous. The local rig that produced the ft2
+    # constants 25.83/28.77 ran an app tree without that fill, so disable
+    # it HERE ONLY: this gate measures Hayai in app geometry (pad48/160).
+    # Chapter gates keep production behavior (fill on), matching the
+    # local chapter rigs whose app copies contain the fill.
+    _orig_st_fill = li.try_screentone_fill
+    li.try_screentone_fill = lambda *a, **k: None
+    try:
+        return _gate_screentone_inner(models, out_dir, inpainters, cases, rows)
+    finally:
+        li.try_screentone_fill = _orig_st_fill
+
+
+def _gate_screentone_inner(models, out_dir, inpainters, cases, rows):
     for stem, tag in cases:
         img = cv2.imread(str(HERE / "eval_cases" / "inputs" / f"{stem}.png"))
         tight = cv2.imread(str(HERE / "eval_cases" / "inputs" / f"{stem}_mask_tight.png"),
@@ -295,11 +312,16 @@ def gate_screentone(models, out_dir):
                        "pt_mae": pt["pt_mae"], "fft_mag_rel_l1": pt["fft_mag_rel_l1"],
                        "lama_regions": met.get("lama_regions", 0),
                        "smart_fill_regions": met.get("smart_fill_regions", 0),
+                       "screentone_fill_regions": met.get("screentone_fill_regions", 0),
                        "lama_model_runs": met.get("lama_model_runs", 0),
                        "wall_ms": round((time.perf_counter() - t0) * 1000, 1)}
                 rows.append(row)
                 print(f"screentone {tag} {label} pad{pad}: mae={sc['mae']} "
                       f"pt={pt['pt_mae']} fft={pt['fft_mag_rel_l1']}", flush=True)
+    if rows and all(float(r["mae"]) == 0.0 for r in rows):
+        raise RuntimeError(
+            "screentone gate vacuous: every MAE is 0.0 (model never ran — "
+            "a non-model fill intercepted the cases; check try_screentone_fill patch)")
     with open(out_dir / "app_screentone.csv", "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
         w.writeheader()
@@ -416,7 +438,8 @@ def boxes_from_rec(rec, comp):
 
 
 WUDANG_FIELDS = ["slice", "model", "pad", "clean_sec", "model_runs",
-                 "lama_regions", "smart_fill_regions", "leftover_boxes_total",
+                 "lama_regions", "smart_fill_regions", "screentone_fill_regions",
+                 "leftover_boxes_total",
                  "mask_px", "ink_px", "ghost_pct", "resid_mean", "fringe_pct",
                  "grad_ratio", "art_grad_ratio", "fill_dev", "seam_out", "error"]
 
@@ -486,6 +509,7 @@ def gate_wudang(models, slices_dir, out_dir, pads, max_slices):
                          "model_runs": met.get("lama_model_runs", 0),
                          "lama_regions": met.get("lama_regions", 0),
                          "smart_fill_regions": met.get("smart_fill_regions", 0),
+                         "screentone_fill_regions": met.get("screentone_fill_regions", 0),
                          "leftover_boxes_total": met.get("leftover_boxes_total", 0),
                          **sm, "error": ""})
             print(f"wudang {name} {label} pad{pad}: ghost={sm['ghost_pct']} "
@@ -507,6 +531,7 @@ def gate_wudang(models, slices_dir, out_dir, pads, max_slices):
 
 CH124_FIELDS = ["slice", "model", "pad", "boxes", "safe", "clean_sec",
                 "model_runs", "lama_regions", "smart_fill_regions",
+                "screentone_fill_regions",
                 "leftover_boxes_total", "ink80", "ink160", "rect_px",
                 "mae_rect_vs_ref", "changed25_vs_ref", "ghost_px_vs_ref",
                 "light_px_vs_ref", "outside_changed_vs_ref", "error"]
@@ -575,6 +600,7 @@ def gate_ch124(models, slices_dir, out_dir, pads, max_slices):
                    "model_runs": met.get("lama_model_runs", 0),
                    "lama_regions": met.get("lama_regions", 0),
                    "smart_fill_regions": met.get("smart_fill_regions", 0),
+                   "screentone_fill_regions": met.get("screentone_fill_regions", 0),
                    "leftover_boxes_total": met.get("leftover_boxes_total", 0),
                    "ink80": ink80, "ink160": ink160, "rect_px": int(m.sum()),
                    "error": ""}
