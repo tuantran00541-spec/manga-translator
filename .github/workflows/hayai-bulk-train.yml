@@ -10,6 +10,21 @@ name: Hayai bulk train
 # crop 512, EMA 0.995, ALWAYS 2 threads. Checkpoints every save_every
 # steps (default 500/1000/1500/2000).
 #
+# Leg4 knobs (anti-shock patch after leg3's step500 screentone shock;
+# every input default except mask_pad_loss reproduces the leg2/leg3
+# rig, so an old leg re-dispatches unchanged):
+#   warmup_steps        linear LR warmup 0.2*lr -> lr, then cosine
+#                       (leg4 dispatch: 100; default 0 = plain cosine)
+#   l2sp                L2-SP anchor to the ft2 resume weights
+#                       (leg4 dispatch: small coef, e.g. 1e-4; default 0)
+#   w_wave / w_edge     Haar-HF / Scharr loss weights (leg4: w_wave 1.5)
+#   mask_pad_loss       exclude replicate-pad bands from the loss via
+#                       the dataset valid-region mask (leg4: ON;
+#                       train.py arg default stays off for old rigs)
+#   native_p_screentone native-geometry aug share for screentone-bg
+#                       pairs (leg4: 0.45, crop-context pinned 0.20)
+# The train log also prints per-kind hole_l1 strata every log window.
+#
 # EVAL IS EMBEDDED (user rule 2026-12-13: every train run evals itself in
 # the SAME workflow — no separate eval dispatch). After training, the
 # train artifact is uploaded FIRST (eval can never lose checkpoints),
@@ -43,10 +58,34 @@ on:
         description: "final LR for the cosine schedule"
         type: string
         default: "1e-5"
+      warmup_steps:
+        description: "leg4: linear LR warmup 0.2*lr -> lr over N steps, then cosine (0 = pre-leg4 plain cosine)"
+        type: number
+        default: 0
+      l2sp:
+        description: "leg4: L2-SP anchor coef to ft2 resume weights (0 = off)"
+        type: string
+        default: "0"
+      w_wave:
+        description: "Haar HF wavelet loss weight (leg4: 1.5)"
+        type: string
+        default: "1.0"
+      w_edge:
+        description: "Scharr edge loss weight"
+        type: string
+        default: "1.0"
       w_fft:
         description: "FFT-magnitude loss weight (bulk leg: keep 0)"
         type: string
         default: "0"
+      mask_pad_loss:
+        description: "leg4: exclude replicate-pad bands from hole/valid/wave/edge loss (train.py arg default off; leg4 on)"
+        type: boolean
+        default: true
+      native_p_screentone:
+        description: "leg4: native-geometry aug probability for screentone-bg pairs (crop-context pinned 0.20)"
+        type: string
+        default: "0.45"
       save_every:
         description: "checkpoint every N steps"
         type: number
@@ -143,6 +182,7 @@ jobs:
           echo "TRAIN_DIR=$TRAIN_DIR" >> "$GITHUB_ENV"
           echo "VAL_DIR=$VAL_DIR" >> "$GITHUB_ENV"
           echo "DATASET_ROOT=$DATASET_ROOT" >> "$GITHUB_ENV"
+          echo "MANIFEST=$MANIFEST" >> "$GITHUB_ENV"
           echo "dataset root: $DATASET_ROOT (manifest: ${MANIFEST:-none})"
           python - "$TRAIN_DIR" "$VAL_DIR" <<'PY'
           import sys
@@ -165,11 +205,13 @@ jobs:
                   raise SystemExit("ERROR: zero gt/mask pairs in train dir")
           PY
 
-      - name: Smoke — compile all rig scripts, help, 3-step synthetic resume from ft2
+      - name: Smoke — compile all rig scripts, help, 3-step synthetic resume from ft2 (leg4 knobs on)
         env:
           INPUT_LR: ${{ inputs.lr }}
           INPUT_LR_MIN: ${{ inputs.lr_min }}
           INPUT_W_FFT: ${{ inputs.w_fft }}
+          INPUT_W_WAVE: ${{ inputs.w_wave }}
+          INPUT_W_EDGE: ${{ inputs.w_edge }}
         run: |
           python -m py_compile train/hayai-bulk/train.py train/hayai-bulk/model.py \
             train/hayai-bulk/eval.py train/hayai-bulk/export_onnx.py \
@@ -180,6 +222,8 @@ jobs:
           python train/hayai-bulk/train.py --synthetic 8 --steps 3 --batch 1 --crop 256 \
             --resume train/hayai-bulk/ft2_step4000.pt \
             --lr "$INPUT_LR" --lr-min "$INPUT_LR_MIN" --w-fft "$INPUT_W_FFT" \
+            --w-wave "$INPUT_W_WAVE" --w-edge "$INPUT_W_EDGE" \
+            --warmup-steps 2 --l2sp 1e-4 --mask-pad-loss \
             --threads 2 --log-every 1 --save-every 3 --out /tmp/smoke_resume
 
       - name: Train — resume ft2 on bulk dataset
@@ -188,17 +232,31 @@ jobs:
           INPUT_STEPS: ${{ inputs.steps }}
           INPUT_LR: ${{ inputs.lr }}
           INPUT_LR_MIN: ${{ inputs.lr_min }}
+          INPUT_WARMUP_STEPS: ${{ inputs.warmup_steps }}
+          INPUT_L2SP: ${{ inputs.l2sp }}
+          INPUT_W_WAVE: ${{ inputs.w_wave }}
+          INPUT_W_EDGE: ${{ inputs.w_edge }}
           INPUT_W_FFT: ${{ inputs.w_fft }}
+          INPUT_MASK_PAD_LOSS: ${{ inputs.mask_pad_loss }}
+          INPUT_NATIVE_P_ST: ${{ inputs.native_p_screentone }}
           INPUT_SAVE_EVERY: ${{ inputs.save_every }}
         run: |
           set -o pipefail
           mkdir -p runs
+          EXTRA_FLAGS=()
+          if [ "$INPUT_MASK_PAD_LOSS" = "true" ]; then EXTRA_FLAGS+=(--mask-pad-loss); fi
+          if [ -n "$MANIFEST" ]; then EXTRA_FLAGS+=(--manifest "$MANIFEST"); fi
+          echo "leg4 knobs: warmup_steps=$INPUT_WARMUP_STEPS l2sp=$INPUT_L2SP w_wave=$INPUT_W_WAVE w_edge=$INPUT_W_EDGE mask_pad_loss=$INPUT_MASK_PAD_LOSS native_p_screentone=$INPUT_NATIVE_P_ST manifest=${MANIFEST:-auto}"
           python train/hayai-bulk/train.py \
             --data "$TRAIN_DIR" \
             --resume train/hayai-bulk/ft2_step4000.pt \
             --steps "$INPUT_STEPS" --batch 1 --crop 512 \
             --lr "$INPUT_LR" --lr-min "$INPUT_LR_MIN" \
+            --warmup-steps "$INPUT_WARMUP_STEPS" --l2sp "$INPUT_L2SP" \
+            --w-wave "$INPUT_W_WAVE" --w-edge "$INPUT_W_EDGE" \
             --w-fft "$INPUT_W_FFT" --ema-decay 0.995 \
+            --native-p-screentone "$INPUT_NATIVE_P_ST" \
+            "${EXTRA_FLAGS[@]}" \
             --threads 2 --log-every 20 --save-every "$INPUT_SAVE_EVERY" \
             --out runs/hayai-bulk 2>&1 | tee runs/train.log
           ls -lh runs/hayai-bulk/

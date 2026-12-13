@@ -24,6 +24,23 @@ Synthetic fallback (--synthetic N): N procedurally generated screentone-like
   pairs (dot screens, hatching, panel borders + random box/brush masks), used
   for smoke-testing the loop without any dataset.
 
+Leg4 knobs (every default reproduces the pre-leg4 rig exactly):
+  --warmup-steps N   linear LR warmup 0.2*lr -> lr over N steps, then
+                     cosine -> lr_min (0 = plain cosine, as before).
+  --l2sp C           L2-SP anchor to the start-of-leg (resume) weights:
+                     loss += C * mean per-parameter squared deviation
+                     (0 = off).
+  --native-p / --native-p-screentone
+                     canvas-aug native-geometry probability; screentone-bg
+                     pairs (manifest bg_class) get native 0.45 with
+                     crop-context pinned at 0.20, other pairs keep the
+                     leg2/leg3 draw (native 0.20).
+  --mask-pad-loss    exclude replicate-pad bands from the hole/valid/
+                     wave/edge loss (datasets return a valid-region mask:
+                     1 on real image pixels, 0 on replicate-pad bands).
+  Per-kind hole_l1 strata are logged every --log-every steps when a
+  manifest with kind fields is available.
+
 Init (--init):
   ema    load train/weights/hayai_inpaint_nano_latest_ema.pt (unfolded EMA,
          the checkpoint the author marks "(for fine-tuning)"). Loaded with
@@ -94,24 +111,56 @@ def fft_mag_rel_l1(out, gt, eps=1e-6):
 
 
 def compute_loss(out, gt, mask, w_hole=1.0, w_valid=1.0, w_wave=1.0, w_edge=1.0,
-                 w_fft=1.0, out_raw=None):
-    """Returns (total, dict of components). All terms are per-channel area-normalised means."""
+                 w_fft=1.0, out_raw=None, valid_region=None, mask_pad=False):
+    """Returns (total, dict of components). All terms are per-channel area-normalised means.
+
+    Leg4 pad-band masking: when ``mask_pad`` is set and ``valid_region``
+    is given (1 = real image pixel, 0 = replicate-pad band), the hole,
+    valid, wave and edge terms exclude the pad band — diffs outside the
+    valid region are zeroed and each term is normalised by the valid
+    area at its own resolution (wave: valid-region area-pooled to the
+    Haar HF resolution; edge: valid region eroded by 1px so the 3x3
+    Scharr support cannot mix pad pixels into boundary diffs). The FFT
+    term is global and stays unmasked (it is weight 0 on bulk legs).
+    With ``mask_pad`` off the computation is exactly the pre-leg4 loss.
+    The component dict also carries ``hole_l1_samples`` (per-sample hole
+    L1, same masking) for per-kind strata logging.
+    """
     channels = float(max(1, out.shape[1]))
     diff = (out - gt).abs()
     raw_diff = (out_raw - gt).abs() if out_raw is not None else diff
     hole = mask.clamp(0, 1)
     valid = 1.0 - hole
-    n_hole = (hole.sum() * channels).clamp(min=1.0)
-    n_valid = (valid.sum() * channels).clamp(min=1.0)
-    l_hole = (diff * hole).sum() / n_hole
-    l_valid = (raw_diff * valid).sum() / n_valid
+    if mask_pad and valid_region is not None:
+        vr = valid_region.clamp(0, 1).to(out.dtype)
+        hole_eff = hole * vr
+        valid_eff = valid * vr
+    else:
+        vr = None
+        hole_eff, valid_eff = hole, valid
+    n_hole = (hole_eff.sum() * channels).clamp(min=1.0)
+    n_valid = (valid_eff.sum() * channels).clamp(min=1.0)
+    l_hole = (diff * hole_eff).sum() / n_hole
+    l_valid = (raw_diff * valid_eff).sum() / n_valid
+    # per-sample hole L1 (strata logging; identical masking as l_hole)
+    per_num = (diff * hole_eff).sum(dim=(1, 2, 3))
+    per_den = (hole_eff.sum(dim=(1, 2, 3)) * channels).clamp(min=1.0)
+    hole_per_sample = (per_num / per_den).detach().tolist()
     # high-frequency luma Haar wavelet L1 (HL+LH+HH bands, all channels of luma)
     d_out = haar_dwt2(luma(out))
     d_gt = haar_dwt2(luma(gt))
     c = d_out.shape[1] // 4
     hf_out = torch.cat([d_out[:, c:2 * c], d_out[:, 2 * c:3 * c], d_out[:, 3 * c:4 * c]], dim=1)
     hf_gt = torch.cat([d_gt[:, c:2 * c], d_gt[:, 2 * c:3 * c], d_gt[:, 3 * c:4 * c]], dim=1)
-    l_wave = (hf_out - hf_gt).abs().mean()
+    hf_diff = (hf_out - hf_gt).abs()
+    if vr is not None:
+        # valid-region weight at HF resolution: fraction of each Haar
+        # block that is real image (area pooling), normalised by the
+        # valid area x HF channel count — equals .mean() when vr == 1.
+        vr_h = F.interpolate(vr, size=hf_diff.shape[2:], mode="area")
+        l_wave = (hf_diff * vr_h).sum() / (vr_h.sum() * hf_diff.shape[1]).clamp(min=1.0)
+    else:
+        l_wave = hf_diff.mean()
     # Scharr luma edge L1
     kx = SCHARR_X.to(out.device, out.dtype).view(1, 1, 3, 3)
     ky = SCHARR_Y.to(out.device, out.dtype).view(1, 1, 3, 3)
@@ -120,7 +169,16 @@ def compute_loss(out, gt, mask, w_hole=1.0, w_valid=1.0, w_wave=1.0, w_edge=1.0,
     ey_o = F.conv2d(F.pad(lo, (1, 1, 1, 1), mode="replicate"), ky)
     ex_g = F.conv2d(F.pad(lg, (1, 1, 1, 1), mode="replicate"), kx)
     ey_g = F.conv2d(F.pad(lg, (1, 1, 1, 1), mode="replicate"), ky)
-    l_edge = ((ex_o - ex_g).abs() + (ey_o - ey_g).abs()).mean()
+    edge_diff = (ex_o - ex_g).abs() + (ey_o - ey_g).abs()
+    if vr is not None:
+        # erode the valid region by 1px: a Scharr diff whose 3x3 support
+        # touches the pad band mixes pad pixels in, so boundary pixels
+        # are excluded too. Normalised by the eroded valid area (the
+        # x+y components are already summed per pixel, as in .mean()).
+        vr_e = -F.max_pool2d(-vr, kernel_size=3, stride=1, padding=1)
+        l_edge = (edge_diff * vr_e).sum() / vr_e.sum().clamp(min=1.0)
+    else:
+        l_edge = edge_diff.mean()
     # Skip FFT computation entirely when w_fft == 0 so 0.0 * inf cannot produce NaN.
     l_fft = fft_mag_rel_l1(out, gt) if w_fft > 0.0 else torch.zeros((), device=out.device, dtype=out.dtype)
     total = (w_hole * l_hole + w_valid * l_valid + w_wave * l_wave
@@ -128,7 +186,7 @@ def compute_loss(out, gt, mask, w_hole=1.0, w_valid=1.0, w_wave=1.0, w_edge=1.0,
     return total, {
         "hole_l1": l_hole.detach().item(), "valid_l1": l_valid.detach().item(),
         "wave_l1": l_wave.detach().item(), "edge_l1": l_edge.detach().item(),
-        "fft_l1": l_fft.detach().item(),
+        "fft_l1": l_fft.detach().item(), "hole_l1_samples": hole_per_sample,
     }
 
 
@@ -185,6 +243,57 @@ def find_pairs(data_dir: Path):
     return sorted(pairs, key=lambda t: str(t[0]))
 
 
+def _pair_id(gt_path) -> str:
+    """Manifest id of a pair: GT stem minus the '_gt' suffix (sampler rule)."""
+    stem = Path(gt_path).stem
+    return stem[:-3] if stem.endswith("_gt") else stem
+
+
+def _is_screentone_bg(row) -> bool:
+    """True when a manifest row's background class is a screentone class.
+
+    Balanced manifests carry ``bg_class`` (screentone_dark/_mid/_light,
+    flat_*, gradient_*, busy_*, dark_hard); ``bg`` is accepted as a
+    fallback field name. Unknown/missing bg -> False (pre-leg4 geometry).
+    """
+    if not row:
+        return False
+    bg = str(row.get("bg_class") or row.get("bg") or "")
+    return "screentone" in bg.lower()
+
+
+def find_manifest_path(data_root: Path, explicit=None):
+    """Locate manifest.jsonl: --manifest if given, else the sampler's search.
+
+    The manifest sits next to the split dirs (dataset/manifest.jsonl,
+    --data points at dataset/train), so look in --data, its parent, then
+    anywhere below --data.
+    """
+    if explicit:
+        p = Path(explicit)
+        if p.is_file():
+            return p
+        print(f"manifest: --manifest {explicit} not found — falling back to auto-find",
+              flush=True)
+    for cand in (data_root / "manifest.jsonl",
+                 data_root.parent / "manifest.jsonl"):
+        if cand.is_file():
+            return cand
+    return next(data_root.rglob("manifest.jsonl"), None)
+
+
+def load_manifest_rows(man_path):
+    """manifest.jsonl -> {id: row} (rows without an id are skipped)."""
+    rows = {}
+    with open(man_path) as f:
+        for line in f:
+            if line.strip():
+                row = json.loads(line)
+                if row.get("id") is not None:
+                    rows[str(row["id"])] = row
+    return rows
+
+
 def _dilate_mask(m, iters):
     """Binary dilation by ``iters`` px (3x3 max filter, edge-safe)."""
     import numpy as np
@@ -196,7 +305,7 @@ def _dilate_mask(m, iters):
     return m
 
 
-def _pad_canvas(gt, m, c, rng):
+def _pad_canvas(gt, m, c, rng, v=None):
     """Fit (gt, m) to a c x c canvas the way the app wrapper does.
 
     Per axis: if the axis is longer than c, take a random c-window; if
@@ -205,26 +314,34 @@ def _pad_canvas(gt, m, c, rng):
     appear in the GT as valid context while the mask stays 0 there —
     exactly the app geometry (crop + replicate-pad to 512) where 47-66%
     of the model input can be dot-free replicate bands.
+
+    ``v`` is the valid-region mask (1 = real image, 0 = replicate-pad
+    band) threaded through every geometry transform for --mask-pad-loss:
+    it is cropped with the image and zero-padded wherever the GT is
+    replicate-padded. Returns (gt, m, v).
     """
     import numpy as np
+    if v is None:
+        v = np.ones(gt.shape[:2], dtype=np.float32)
     h, w = gt.shape[:2]
     if h > c:
         y0 = rng.randint(0, h - c)
-        gt, m = gt[y0:y0 + c], m[y0:y0 + c]
+        gt, m, v = gt[y0:y0 + c], m[y0:y0 + c], v[y0:y0 + c]
         h = c
     if w > c:
         x0 = rng.randint(0, w - c)
-        gt, m = gt[:, x0:x0 + c], m[:, x0:x0 + c]
+        gt, m, v = gt[:, x0:x0 + c], m[:, x0:x0 + c], v[:, x0:x0 + c]
         w = c
     if h < c or w < c:
         pt = rng.randint(0, c - h) if h < c else 0
         pl = rng.randint(0, c - w) if w < c else 0
         gt = np.pad(gt, ((pt, c - h - pt), (pl, c - w - pl), (0, 0)), mode="edge")
         m = np.pad(m, ((pt, c - h - pt), (pl, c - w - pl)), mode="constant")
-    return gt, m
+        v = np.pad(v, ((pt, c - h - pt), (pl, c - w - pl)), mode="constant")
+    return gt, m, v
 
 
-def _crop_context_aug(gt, m, c, rng):
+def _crop_context_aug(gt, m, c, rng, v=None):
     """App crop geometry: keep mask bbox + ~48px context, replicate-pad to c.
 
     Mirrors the app's crop_padding=48 cluster crop: context around the
@@ -233,18 +350,21 @@ def _crop_context_aug(gt, m, c, rng):
     from its prior instead of copying a wide context (the raw->app sign
     flip mechanism: step500 drew pale dots exactly in this geometry).
     Context is jittered 36-60px around the app's 48px.
+    Returns (gt, m, v) with v the valid-region mask (see _pad_canvas).
     """
     import numpy as np
+    if v is None:
+        v = np.ones(gt.shape[:2], dtype=np.float32)
     ys, xs = np.where(m > 0.5)
     if len(ys) == 0:
-        return gt, m
+        return gt, m, v
     ctx = rng.randint(36, 60)
     y0, y1 = max(0, int(ys.min()) - ctx), min(c, int(ys.max()) + 1 + ctx)
     x0, x1 = max(0, int(xs.min()) - ctx), min(c, int(xs.max()) + 1 + ctx)
-    return _pad_canvas(gt[y0:y1, x0:x1], m[y0:y1, x0:x1], c, rng)
+    return _pad_canvas(gt[y0:y1, x0:x1], m[y0:y1, x0:x1], c, rng, v[y0:y1, x0:x1])
 
 
-def _upscale_aug(gt, m, c, rng):
+def _upscale_aug(gt, m, c, rng, v=None):
     """App dynamic-canvas upscale: a small region blown up 1.5-3x to c.
 
     The app wrapper scales small cluster crops up to a 512 canvas, so
@@ -252,9 +372,12 @@ def _upscale_aug(gt, m, c, rng):
     only sees native ~3-8px periods; upscale >=2.67x was the second
     sign-flip penalty). Crops a c/u window (centred on the mask when
     present) and resizes it to c: GT bilinear, mask nearest (binary).
+    Returns (gt, m, v) with v resized nearest alongside the mask.
     """
     from PIL import Image
     import numpy as np
+    if v is None:
+        v = np.ones(gt.shape[:2], dtype=np.float32)
     u = rng.uniform(1.5, 3.0)
     ws = max(32, int(round(c / u)))
     ys, xs = np.where(m > 0.5)
@@ -267,24 +390,35 @@ def _upscale_aug(gt, m, c, rng):
         y0, x0 = rng.randint(0, c - ws), rng.randint(0, c - ws)
     gt_w = gt[y0:y0 + ws, x0:x0 + ws]
     m_w = m[y0:y0 + ws, x0:x0 + ws]
+    v_w = v[y0:y0 + ws, x0:x0 + ws]
     gt_r = np.asarray(Image.fromarray((gt_w * 255).astype(np.uint8))
                       .resize((c, c), Image.BILINEAR)).astype(np.float32) / 255.0
     m_r = (np.asarray(Image.fromarray((m_w * 255).astype(np.uint8))
                       .resize((c, c), Image.NEAREST)) > 127).astype(np.float32)
-    return gt_r, m_r
+    v_r = (np.asarray(Image.fromarray((v_w * 255).astype(np.uint8))
+                      .resize((c, c), Image.NEAREST)) > 127).astype(np.float32)
+    return gt_r, m_r, v_r
 
 
-def _scaledown_aug(gt, m, c, rng):
-    """Dynamic-canvas downscale: resize pair by 0.7-1.0, pad back to c."""
+def _scaledown_aug(gt, m, c, rng, v=None):
+    """Dynamic-canvas downscale: resize pair by 0.7-1.0, pad back to c.
+
+    Returns (gt, m, v); the pad back to c replicate-pads the GT, so v
+    gains a zero band there via _pad_canvas.
+    """
     from PIL import Image
     import numpy as np
+    if v is None:
+        v = np.ones(gt.shape[:2], dtype=np.float32)
     s = rng.uniform(0.7, 1.0)
     nh, nw = max(16, int(c * s)), max(16, int(c * s))
     gt_r = np.asarray(Image.fromarray((gt * 255).astype(np.uint8))
                       .resize((nw, nh), Image.BILINEAR)).astype(np.float32) / 255.0
     m_r = (np.asarray(Image.fromarray((m * 255).astype(np.uint8))
                       .resize((nw, nh), Image.NEAREST)) > 127).astype(np.float32)
-    return _pad_canvas(gt_r, m_r, c, rng)
+    v_r = (np.asarray(Image.fromarray((v * 255).astype(np.uint8))
+                      .resize((nw, nh), Image.NEAREST)) > 127).astype(np.float32)
+    return _pad_canvas(gt_r, m_r, c, rng, v_r)
 
 
 class PairDataset(torch.utils.data.Dataset):
@@ -298,46 +432,85 @@ class PairDataset(torch.utils.data.Dataset):
        (CTD grown halo) or box-fill the mask bbox with p=0.12 (app
        boxfill tier).
     2. Canvas geometry (one draw, mutually exclusive): crop-context
-       (mask bbox + ~48px, replicate-pad to c) p=0.35; upscale 1.5-3x
-       (dynamic canvas) p=0.20; downscale 0.7-1.0 + pad p=0.25;
-       native crop otherwise (p=0.20).
+       (mask bbox + ~48px, replicate-pad to c), upscale 1.5-3x
+       (dynamic canvas), downscale 0.7-1.0 + pad, or native crop.
+       Probabilities: leg2/leg3 draw is crop-context 0.35 / upscale
+       0.20 / downscale 0.25 / native 0.20. Leg4 raises the native
+       share for screentone-bg pairs only (native 0.45, crop-context
+       pinned 0.20, upscale/downscale split the rest 20:25) so the
+       dot prior is trained at native geometry instead of on dot-free
+       replicate bands; every other pair keeps the leg2/leg3 draw.
 
     Every transform is applied to GT and mask together; the mask is
-    re-thresholded to {0, 1} before returning.
+    re-thresholded to {0, 1} before returning. Returns
+    (gt, mask, valid_region, pair_idx): valid_region is 1 on real
+    image pixels and 0 on replicate-pad bands (centre-pad, crop-context
+    and downscale pads), for --mask-pad-loss; pair_idx indexes
+    self.pairs (per-kind strata logging).
     """
 
-    def __init__(self, pairs, crop, seed=0):
+    def __init__(self, pairs, crop, seed=0, screentone_flags=None,
+                 native_p=0.20, native_p_screentone=0.45):
         self.pairs = pairs
         self.crop = crop
         self.rng = random.Random(seed)
+        # per-pair screentone-bg flags from the manifest (None = unknown
+        # bg for every pair -> pre-leg4 geometry everywhere)
+        self.screentone_flags = screentone_flags
+        self.native_p = native_p
+        self.native_p_screentone = native_p_screentone
 
     def __len__(self):
         return len(self.pairs)
 
+    def _canvas_probs(self, is_screentone):
+        """(p_crop_context, p_upscale, p_downscale, p_native) for one pair.
+
+        Non-screentone / unknown-bg: native = native_p (default 0.20)
+        and the remaining mass splits crop-context:upscale:downscale =
+        35:20:25 — at the default this is exactly the leg2/leg3 draw
+        (0.35/0.20/0.25/0.20, same single RNG draw).
+        Screentone-bg (leg4): native = native_p_screentone (default
+        0.45), crop-context pinned at 0.20, the remainder splits
+        upscale:downscale = 20:25.
+        """
+        if is_screentone:
+            p_nat = min(max(self.native_p_screentone, 0.0), 1.0)
+            p_cc = min(0.20, max(0.0, 1.0 - p_nat))
+            rest = max(0.0, 1.0 - p_nat - p_cc)
+            return p_cc, rest * 20.0 / 45.0, rest * 25.0 / 45.0, p_nat
+        p_nat = min(max(self.native_p, 0.0), 1.0)
+        rest = 1.0 - p_nat
+        return rest * 35.0 / 80.0, rest * 20.0 / 80.0, rest * 25.0 / 80.0, p_nat
+
     def __getitem__(self, idx):
         from PIL import Image
         import numpy as np
-        gt_p, m_p = self.pairs[idx % len(self.pairs)]
+        pidx = idx % len(self.pairs)
+        gt_p, m_p = self.pairs[pidx]
         gt = np.asarray(Image.open(gt_p).convert("RGB")).astype(np.float32) / 255.0
         m_img = Image.open(m_p).convert("L")
         if m_img.size != (gt.shape[1], gt.shape[0]):  # bulk data safety
             m_img = m_img.resize((gt.shape[1], gt.shape[0]), Image.NEAREST)
         m = (np.asarray(m_img) > 127).astype(np.float32)
         h, w = gt.shape[:2]
+        v = np.ones((h, w), dtype=np.float32)  # valid region: real pixels
         c = self.crop
         if h < c or w < c:  # centre-pad small images by edge replication
             pad_h, pad_w = max(0, c - h), max(0, c - w)
             gt = np.pad(gt, ((0, pad_h), (0, pad_w), (0, 0)), mode="edge")
             m = np.pad(m, ((0, pad_h), (0, pad_w)), mode="constant")
+            v = np.pad(v, ((0, pad_h), (0, pad_w)), mode="constant")
             h, w = gt.shape[:2]
         y = self.rng.randint(0, h - c)
         x = self.rng.randint(0, w - c)
         gt = gt[y:y + c, x:x + c]
         m = m[y:y + c, x:x + c]
+        v = v[y:y + c, x:x + c]
         if self.rng.random() < 0.5:
-            gt, m = gt[:, ::-1].copy(), m[:, ::-1].copy()
+            gt, m, v = gt[:, ::-1].copy(), m[:, ::-1].copy(), v[:, ::-1].copy()
         if self.rng.random() < 0.5:
-            gt, m = gt[::-1].copy(), m[::-1].copy()
+            gt, m, v = gt[::-1].copy(), m[::-1].copy(), v[::-1].copy()
         # --- app-geometry aug stage 1: mask grown / box-fill ---
         r = self.rng.random()
         if r < 0.30:  # grown mask (CTD halo)
@@ -347,16 +520,22 @@ class PairDataset(torch.utils.data.Dataset):
             if len(ys):
                 m[ys.min():ys.max() + 1, xs.min():xs.max() + 1] = 1.0
         # --- app-geometry aug stage 2: canvas geometry (one draw) ---
+        is_st = bool(self.screentone_flags[pidx]) if self.screentone_flags else False
+        p_cc, p_up, p_down, _p_nat = self._canvas_probs(is_st)
         g = self.rng.random()
-        if g < 0.35:  # crop +-48px around mask + replicate-pad (app crop)
-            gt, m = _crop_context_aug(gt, m, c, self.rng)
-        elif g < 0.55:  # upscale small region 1.5-3x (dynamic canvas)
-            gt, m = _upscale_aug(gt, m, c, self.rng)
-        elif g < 0.80:  # downscale 0.7-1.0 + pad (dynamic canvas)
-            gt, m = _scaledown_aug(gt, m, c, self.rng)
+        if g < p_cc:  # crop +-48px around mask + replicate-pad (app crop)
+            gt, m, v = _crop_context_aug(gt, m, c, self.rng, v)
+        elif g < p_cc + p_up:  # upscale small region 1.5-3x (dynamic canvas)
+            gt, m, v = _upscale_aug(gt, m, c, self.rng, v)
+        elif g < p_cc + p_up + p_down:  # downscale 0.7-1.0 + pad (dynamic canvas)
+            gt, m, v = _scaledown_aug(gt, m, c, self.rng, v)
+        # else native crop: v is all-ones except any centre-pad band
         m = (m > 0.5).astype(np.float32)  # mask stays strictly binary
+        v = (v > 0.5).astype(np.float32)  # valid region stays strictly binary
         return (torch.from_numpy(np.ascontiguousarray(gt).transpose(2, 0, 1)),
-                torch.from_numpy(np.ascontiguousarray(m)[None]))
+                torch.from_numpy(np.ascontiguousarray(m)[None]),
+                torch.from_numpy(np.ascontiguousarray(v)[None]),
+                torch.tensor(pidx))
 
 
 def synth_pair(rng: random.Random, size: int):
@@ -407,7 +586,10 @@ class SynthDataset(torch.utils.data.Dataset):
         return self.n
 
     def __getitem__(self, idx):
-        return synth_pair(random.Random(self.seed * 100003 + idx), self.crop)
+        gt, m = synth_pair(random.Random(self.seed * 100003 + idx), self.crop)
+        # synthetic canvases have no replicate-pad band and no manifest
+        # kind: valid_region all-ones, pair_idx -1 (strata logging skips)
+        return gt, m, torch.ones(1, self.crop, self.crop), torch.tensor(-1)
 
 
 # --------------------------------------------------------------------------- #
@@ -458,7 +640,16 @@ def main():
     ap.add_argument("--batch", type=int, default=1)
     ap.add_argument("--lr", type=float, default=3e-5)
     ap.add_argument("--lr-min", type=float, default=1e-5)
+    ap.add_argument("--warmup-steps", type=int, default=0,
+                    help="linear LR warmup from 0.2*lr to lr over N steps, "
+                    "then cosine -> lr_min (leg4 anti-shock; 0 = pre-leg4 "
+                    "plain cosine)")
     ap.add_argument("--wd", type=float, default=0.0)
+    ap.add_argument("--l2sp", type=float, default=0.0,
+                    help="L2-SP anchor coefficient: loss += l2sp * (sum of "
+                    "squared deviations from the start-of-leg weights) / "
+                    "(total parameter count); 0 = off (leg4 uses a small "
+                    "value to keep the ft2 screentone prior)")
     ap.add_argument("--crop", type=int, default=512)
     ap.add_argument("--ema-decay", type=float, default=0.995)
     ap.add_argument("--w-hole", type=float, default=1.0)
@@ -470,6 +661,22 @@ def main():
                     "Bulk leg: 0 (FFT-mag banned — confirmed residual "
                     "culprit on screentone; ft2 itself trained FFT-free). "
                     "The term is still computed and logged as fft_l1.")
+    ap.add_argument("--manifest", type=str, default=None,
+                    help="dataset manifest.jsonl (id/kind/bg_class/weight) "
+                    "for the weighted sampler, screentone-bg geometry and "
+                    "per-kind strata logging; default: auto-find next to "
+                    "--data exactly as the sampler always did")
+    ap.add_argument("--native-p", type=float, default=0.20,
+                    help="native-canvas aug probability for non-screentone "
+                    "and unknown-bg pairs (0.20 = leg2/leg3 draw)")
+    ap.add_argument("--native-p-screentone", type=float, default=0.45,
+                    help="native-canvas aug probability for screentone-bg "
+                    "pairs (leg4: 0.45 with crop-context pinned at 0.20; "
+                    "needs manifest bg_class)")
+    ap.add_argument("--mask-pad-loss", action="store_true",
+                    help="exclude replicate-pad bands from the hole/valid/"
+                    "wave/edge loss via the dataset valid-region mask "
+                    "(leg4; default off = pre-leg4 loss over the full frame)")
     ap.add_argument("--save-every", type=int, default=500)
     ap.add_argument("--log-every", type=int, default=20)
     ap.add_argument("--seed", type=int, default=0)
@@ -484,6 +691,8 @@ def main():
     (out_dir / "config.json").write_text(json.dumps(vars(args), indent=2, default=str))
 
     # --- data ---
+    kind_by_pair = {}  # pair_idx -> manifest kind (strata logging)
+    weights = None
     if args.synthetic > 0:
         ds = SynthDataset(args.synthetic, args.crop, seed=args.seed)
         print(f"data: synthetic x{args.synthetic} @ {args.crop}px")
@@ -491,46 +700,42 @@ def main():
         assert args.data, "--data or --synthetic is required"
         pairs = find_pairs(Path(args.data))
         assert pairs, f"no gt/mask pairs found under {args.data}"
-        ds = PairDataset(pairs, args.crop, seed=args.seed)
+        # Manifest (balanced leg): per-pair weight (kind x bg x tier
+        # balancing computed by the dataset builder), bg_class for the
+        # leg4 screentone native-geometry draw, kind for strata
+        # logging. Falls back to plain shuffle + pre-leg4 geometry when
+        # no manifest/ids match.
+        man_path = find_manifest_path(Path(args.data), args.manifest)
+        man_rows = load_manifest_rows(man_path) if man_path is not None else {}
+        screentone_flags, weights, n_hit = [], [], 0
+        for i, (gt_p, _m_p) in enumerate(pairs):
+            row = man_rows.get(_pair_id(gt_p))
+            if row is not None:
+                n_hit += 1
+            weights.append(float(row.get("weight", 1.0)) if row else 1.0)
+            screentone_flags.append(_is_screentone_bg(row))
+            if row and row.get("kind"):
+                kind_by_pair[i] = str(row["kind"])
+        ds = PairDataset(pairs, args.crop, seed=args.seed,
+                         screentone_flags=screentone_flags,
+                         native_p=args.native_p,
+                         native_p_screentone=args.native_p_screentone)
         print(f"data: {len(pairs)} pairs under {args.data} @ {args.crop}px "
               f"(e.g. gt={pairs[0][0].name} mask={pairs[0][1].name})")
-    # Weighted sampler (balanced leg): per-pair weights from the dataset
-    # manifest (kind x bg x tier balancing computed by the dataset
-    # builder). The manifest sits next to the split dirs
-    # (dataset/manifest.jsonl, --data points at dataset/train), so look
-    # in --data, its parent, then anywhere below --data. Falls back to
-    # plain shuffle when no manifest/weights match (incl. --synthetic).
-    weights = None
-    if args.data and hasattr(ds, "pairs"):
-        data_root = Path(args.data)
-        man = None
-        for cand in (data_root / "manifest.jsonl",
-                     data_root.parent / "manifest.jsonl"):
-            if cand.is_file():
-                man = cand
-                break
-        if man is None:
-            man = next(data_root.rglob("manifest.jsonl"), None)
-        if man is not None:
-            wmap = {}
-            for line in open(man):
-                if line.strip():
-                    row = json.loads(line)
-                    wmap[row["id"]] = float(row.get("weight", 1.0))
-            weights, n_hit = [], 0
-            for gt_p, _m_p in ds.pairs:
-                stem = Path(gt_p).stem
-                pid = stem[:-3] if stem.endswith("_gt") else stem
-                if pid in wmap:
-                    n_hit += 1
-                weights.append(wmap.get(pid, 1.0))
-            print(f"weighted sampler: manifest={man} matched {n_hit}/{len(weights)} "
+        if man_path is not None:
+            print(f"weighted sampler: manifest={man_path} matched {n_hit}/{len(weights)} "
                   f"pairs, weight range {min(weights):.2f}-{max(weights):.2f}",
                   flush=True)
+            print(f"manifest strata: screentone-bg {sum(screentone_flags)}/{len(pairs)} "
+                  f"pairs, kinds {sorted(set(kind_by_pair.values()))}", flush=True)
             if n_hit == 0:
                 print("weighted sampler: no manifest id matched a pair — "
                       "falling back to shuffle", flush=True)
                 weights = None
+        else:
+            print("manifest: none found — shuffle sampler, bg/kind unknown "
+                  "(pre-leg4 geometry, no strata logging)", flush=True)
+            weights = None
     sampler = (torch.utils.data.WeightedRandomSampler(weights, len(weights),
                                                       replacement=True)
                if weights else None)
@@ -587,10 +792,34 @@ def main():
         assert not missing and not unexpected, f"EMA shadow load mismatch: missing={missing[:5]} unexpected={unexpected[:5]}"
         print("resume: EMA shadow restored from checkpoint ema_gen")
 
+    # L2-SP anchor (leg4): snapshot the start-of-leg weights — the ft2
+    # resume weights on bulk legs — before the first optimizer step.
+    # The penalty added per step is
+    #     l2sp * ( sum_i ||theta_i - theta0_i||^2 ) / ( sum_i numel(theta_i) )
+    # i.e. l2sp times the mean squared deviation per parameter
+    # (parameters only; buffers such as BN running stats are excluded).
+    anchor, n_anchor_params = None, 0
+    if args.l2sp > 0.0:
+        anchor = {n: p.detach().clone() for n, p in model.named_parameters()}
+        n_anchor_params = sum(p.numel() for p in anchor.values())
+        print(f"l2sp: anchor = start-of-leg weights ({n_anchor_params} params), "
+              f"coef {args.l2sp:g}", flush=True)
+
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.wd)
-    sched = torch.optim.lr_scheduler.LambdaLR(
-        opt, lambda s: (args.lr_min + 0.5 * (args.lr - args.lr_min)
-                        * (1 + math.cos(math.pi * min(s, args.steps) / args.steps))) / args.lr)
+
+    def lr_factor(s):
+        # LambdaLR factor on args.lr. Warmup (leg4): linear 0.2 -> 1.0
+        # over warmup_steps, then cosine 1.0 -> lr_min/lr over the
+        # remaining steps. warmup_steps=0 reduces to the pre-leg4
+        # cosine min(s, steps)/steps exactly.
+        if args.warmup_steps > 0 and s < args.warmup_steps:
+            return 0.2 + 0.8 * (s / max(1, args.warmup_steps))
+        t = (s - args.warmup_steps) / max(1, args.steps - args.warmup_steps)
+        t = min(max(t, 0.0), 1.0)
+        return (args.lr_min + 0.5 * (args.lr - args.lr_min)
+                * (1 + math.cos(math.pi * t))) / args.lr
+
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_factor)
 
     def save(step):
         path = out_dir / f"ckpt_step{step}.pt"
@@ -602,17 +831,32 @@ def main():
 
     t_start = time.perf_counter()
     loss_hist = []
+    strata = {}  # kind -> [hole_l1 sum, sample count] over the log window
     for step in range(1, args.steps + 1):
         try:
-            imgs, masks = next(it)
+            imgs, masks, vrs, idxs = next(it)
         except StopIteration:
             it = iter(loader)
-            imgs, masks = next(it)
+            imgs, masks, vrs, idxs = next(it)
         pred = model(imgs, masks)
         out = pred["rgb_comp"]
         loss, comp = compute_loss(out, imgs, masks, args.w_hole, args.w_valid,
                                   args.w_wave, args.w_edge, args.w_fft,
-                                  out_raw=pred.get("rgb_raw"))
+                                  out_raw=pred.get("rgb_raw"),
+                                  valid_region=vrs, mask_pad=args.mask_pad_loss)
+        if anchor is not None:
+            msq = (sum(((p - anchor[n]) ** 2).sum()
+                       for n, p in model.named_parameters())
+                   / max(1, n_anchor_params))
+            loss = loss + args.l2sp * msq
+            comp["l2sp_msq"] = msq.detach().item()
+        if kind_by_pair:
+            for s_hole, pidx in zip(comp["hole_l1_samples"], idxs.tolist()):
+                kind = kind_by_pair.get(int(pidx))
+                if kind:
+                    acc = strata.setdefault(kind, [0.0, 0])
+                    acc[0] += s_hole
+                    acc[1] += 1
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -623,12 +867,19 @@ def main():
         if step % args.log_every == 0 or step == 1:
             el = time.perf_counter() - t_start
             rss = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0) if resource is not None else 0.0
+            extra = f" l2sp_msq {comp['l2sp_msq']:.3e}" if anchor is not None else ""
             print(f"step {step}/{args.steps} loss {float(loss):.4f} "
                   f"(hole {comp['hole_l1']:.4f} valid {comp['valid_l1']:.4f} "
                   f"wave {comp['wave_l1']:.4f} edge {comp['edge_l1']:.4f} "
-                  f"fft {comp['fft_l1']:.4f}) "
+                  f"fft {comp['fft_l1']:.4f}{extra}) "
                   f"lr {sched.get_last_lr()[0]:.2e} {el / step:.2f}s/step "
                   f"RSS {rss:.0f}MB", flush=True)
+            if strata:
+                parts = " ".join(
+                    f"{k}={v[0] / max(1, v[1]):.4f}(n={v[1]})"
+                    for k, v in sorted(strata.items()))
+                print(f"  strata hole_l1[{step}]: {parts}", flush=True)
+                strata.clear()
         if step % args.save_every == 0 or step == args.steps:
             p = save(step)
             print(f"saved {p}", flush=True)
