@@ -115,10 +115,10 @@ def run_case(arm, ch, unit, path, out):
         cv2.rectangle(ovl, (r["box"][0], r["box"][1]), (r["box"][2], r["box"][3]), c, 3)
     d = out / f"{arm}__{ch}_{unit}"
     d.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(d / "orig.png"), img)
-    cv2.imwrite(str(d / "mask_overlay.png"), ovl)
-    cv2.imwrite(str(d / "cleaned.png"), clean)
-    cv2.imwrite(str(d / "halo_band.png"), halo_overlay(clean, full_mask))
+    cv2.imwrite(str(d / "orig.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    cv2.imwrite(str(d / "mask_overlay.jpg"), ovl, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    cv2.imwrite(str(d / "cleaned.jpg"), clean, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    cv2.imwrite(str(d / "halo_band.jpg"), halo_overlay(clean, full_mask), [cv2.IMWRITE_JPEG_QUALITY, 85])
     (d / "boxes.json").write_text(json.dumps(
         {"arm": arm, "chapter": ch, "unit": unit, "lm_calls": R.LM_CALLS["n"],
          "mask_px_total": int((full_mask > 127).sum()), "boxes": recs}, indent=1))
