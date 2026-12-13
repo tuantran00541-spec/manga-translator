@@ -331,6 +331,7 @@ def main():
                             clean_b, g, recleaned = rg.gate_and_reclean(
                                 img, clean, rect, inp, mask=full_mask)
                         else:
+                            clean_b = clean
                             g = rg.ghost_check(img, clean, rect,
                                                mask=full_mask)
                             recleaned = False
