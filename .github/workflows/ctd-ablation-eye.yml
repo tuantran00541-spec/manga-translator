@@ -1,0 +1,72 @@
+name: CTD ablation eye export (Worker F)
+
+# Eye-sheet export on runner: per arm candidate + baseline on delta slices,
+# exports orig/mask_overlay/cleaned/halo_band PNG + boxes.json as artifact.
+# Heavy compute (detect/mask/clean/gate) runs here, never on the VM.
+# Manual dispatch only; no app code is touched (pinned appcopy rig).
+
+on:
+  workflow_dispatch:
+
+env:
+  PIP_PACKAGES: "numpy==2.5.5 onnxruntime==1.32.0 opencv-python-headless==5.1.0.95 loguru==0.8.0"
+  PIN_CTD_MASK_MD5: "963199297a447a4d780a06c3494ddc36"
+  K2DARK_MD5: "938d42c0dc5983e15c83861dd6c10f15"
+
+jobs:
+  eye:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps (pinned to local rig versions)
+        run: python -m pip install $PIP_PACKAGES
+      - name: Cache release zips
+        uses: actions/cache@v4
+        with:
+          path: /tmp/dl
+          key: ctd-ablation-dl-v1
+      - name: Download eval package + ablation assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/dl /tmp/pkg /tmp/assets
+          if [ ! -f /tmp/dl/ctd-eval-v1.zip ]; then
+            gh release download ctd-eval-v1 --repo "$GITHUB_REPOSITORY" \
+              --pattern ctd-eval-v1.zip --dir /tmp/dl
+          fi
+          if [ ! -f /tmp/dl/ctd-ablation-assets.zip ]; then
+            gh release download ctd-ablation-assets --repo "$GITHUB_REPOSITORY" \
+              --pattern ctd-ablation-assets.zip --dir /tmp/dl
+          fi
+          unzip -q -o /tmp/dl/ctd-eval-v1.zip -d /tmp/pkg
+          unzip -q -o /tmp/dl/ctd-ablation-assets.zip -d /tmp/assets
+          PKG_DIR="$(dirname "$(find /tmp/pkg -name manifest.json | head -1)")"
+          test -n "$PKG_DIR" && test -f "$PKG_DIR/manifest.json"
+          echo "PKG_DIR=$PKG_DIR" >> "$GITHUB_ENV"
+          echo "ASSETS_DIR=/tmp/assets/ctd-ablation-assets" >> "$GITHUB_ENV"
+      - name: Verify pin + model md5s
+        run: |
+          ACTUAL="$(md5sum tools/ctd-ablation/appcopy-pin/app/detector/ctd_mask.py | cut -d' ' -f1)"
+          test "$ACTUAL" = "$PIN_CTD_MASK_MD5"
+          K2="$(md5sum "$ASSETS_DIR/models/k2dark-s2.onnx" | cut -d' ' -f1)"
+          test "$K2" = "$K2DARK_MD5"
+          echo "md5 checks OK"
+      - name: Run eye export
+        env:
+          CTD_EVAL_PKG: ${{ env.PKG_DIR }}
+          CTD_ABLATION_ASSETS: ${{ env.ASSETS_DIR }}
+          CTD_APPCOPY: ${{ github.workspace }}/tools/ctd-ablation/appcopy-pin
+          MANGA_KIUYHA_AUX_MODEL: "0"
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m py_compile tools/ctd-ablation/eye_export.py
+          python tools/ctd-ablation/eye_export.py --out-dir eye-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eye-export
+          path: eye-out
