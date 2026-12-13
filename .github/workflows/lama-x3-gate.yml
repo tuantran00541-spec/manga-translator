@@ -1,0 +1,70 @@
+name: lama-x3-gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      variants:
+        description: "comma variant list"
+        required: true
+        default: "B0,X3"
+      x3:
+        description: "ABL_X3 env list"
+        required: true
+        default: "ABLATE_MATCH_TONE,ABLATE_GRAIN,ABLATE_LINEWORK,__NOTRIM__,ABLATE_ZEROOUT"
+
+jobs:
+  ch124:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      PKG: ${{ github.workspace }}/gh-pkg
+      ABL_MODEL: stack
+      ABL_X3: ${{ inputs.x3 }}
+      MANGA_ORT_INTRA_OP_THREADS: "2"
+      OMP_NUM_THREADS: "2"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Download eval package
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern 'pkg-code-x3.zip' --dir .
+          unzip -q pkg-code-x3.zip
+          mkdir -p gh-pkg/models gh-pkg/ch124/slices dl
+          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern '*.onnx' --dir gh-pkg/models
+          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern 'c124-*.png' --dir dl
+          python3 - <<'PY'
+          import pathlib, shutil
+          for p in pathlib.Path("dl").iterdir():
+              if p.name.startswith("c124-"):
+                  shutil.move(p, f"gh-pkg/ch124/slices/{p.name[5:]}")
+          PY
+          ls gh-pkg/models; ls gh-pkg/ch124/slices | wc -l
+      - name: Install deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet onnxruntime opencv-python-headless numpy loguru pillow
+      - name: ch124 shard
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          names = sorted(p.stem for p in pathlib.Path("gh-pkg/ch124/slices").glob("*.png"))
+          shard = int("${{ matrix.shard }}")
+          mine = names[shard::4]
+          pathlib.Path("slices.txt").write_text(",".join(mine))
+          print(len(names), len(mine))
+          PY
+          SLICES=$(cat slices.txt)
+          echo "SLICES=$SLICES"
+          python3 -u gh-pkg/rig/run_ch124_gate.py "$SLICES" "${{ inputs.variants }}"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lama-x3-ch124-shard-${{ matrix.shard }}
+          path: gh-pkg/out-stack/
+          if-no-files-found: warn
