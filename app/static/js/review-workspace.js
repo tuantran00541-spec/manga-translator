@@ -79,60 +79,83 @@
     nav.setAttribute("aria-label", "Danh mục cài đặt");
     const contentHost = el("div", "settings-content");
 
-    const tabGeneralBtn = button("", "settings-nav-item");
-    tabGeneralBtn.append(
-      svgIcon(["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"]),
-      el("span", "", "Chung"),
+    const makeNavItem = (paths, title, sub, active = false) => {
+      const btn = button("", `settings-nav-item${active ? " is-active" : ""}`);
+      const copy = el("span", "settings-nav-item-copy");
+      copy.append(el("span", "", title), el("span", "settings-nav-item-sub", sub));
+      btn.append(svgIcon(paths), copy);
+      return btn;
+    };
+
+    const tabGeneralBtn = makeNavItem(
+      ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"],
+      "Chung",
+      "Ngôn ngữ & Giao diện",
     );
-    const tabModelsBtn = button("", "settings-nav-item is-active");
-    tabModelsBtn.append(
-      svgIcon(["M4 6c0 1.66 3.58 3 8 3s8-1.34 8-3-3.58-3-8-3-8 1.34-8 3Z", "M4 6v6c0 1.66 3.58 3 8 3s8-1.34 8-3V6", "M4 12v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"]),
-      el("span", "", "Mô hình AI"),
+    const tabPipelineBtn = makeNavItem(
+      ["M4 6h16M4 12h16M4 18h10", "M17 15l3 3-3 3"],
+      "Pipeline & Clean",
+      "Manhwa / Manga · Hybrid API",
     );
-    const tabProxyBtn = button("", "settings-nav-item");
-    tabProxyBtn.append(
-      svgIcon(["M12 3l7 4v5c0 5-3.5 8.5-7 9-3.5-.5-7-4-7-9V7l7-4Z", "M9 12l2 2 4-4"]),
-      el("span", "", "Proxy API"),
+    const tabModelsBtn = makeNavItem(
+      ["M4 6c0 1.66 3.58 3 8 3s8-1.34 8-3-3.58-3-8-3-8 1.34-8 3Z", "M4 6v6c0 1.66 3.58 3 8 3s8-1.34 8-3V6", "M4 12v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"],
+      "Mô hình AI",
+      "Provider & Danh sách model",
+      true,
     );
-    const tabRotateBtn = button("", "settings-nav-item");
-    tabRotateBtn.append(
-      svgIcon(["M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5", "M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16", "M16 16h5v5"]),
-      el("span", "", "Xoay key"),
+    const tabProxyBtn = makeNavItem(
+      ["M12 3l7 4v5c0 5-3.5 8.5-7 9-3.5-.5-7-4-7-9V7l7-4Z", "M9 12l2 2 4-4"],
+      "Proxy & Xoay key",
+      "Cứu lỗi 429 & Multi-key",
     );
-    nav.append(tabGeneralBtn, tabModelsBtn, tabProxyBtn, tabRotateBtn);
+    const tabAgentBtn = makeNavItem(
+      ["M4 6h16v12H4V6Z", "M8 10l3 2-3 2", "M13 14h3"],
+      "Chaos Agent",
+      "Quyền hạn & Sandbox",
+    );
+    nav.append(tabGeneralBtn, tabPipelineBtn, tabModelsBtn, tabProxyBtn, tabAgentBtn);
 
     const generalPanel = el("section", "settings-panel");
     generalPanel.hidden = true;
+    const pipelinePanel = el("section", "settings-panel");
+    pipelinePanel.hidden = true;
     const modelsPanel = el("section", "settings-panel");
     const proxyPanel = el("section", "settings-panel");
     proxyPanel.hidden = true;
     const proxyMonitorHost = el("div", "proxy-monitor-host");
     proxyMonitorHost.id = "proxy-monitor-host";
-    proxyPanel.append(proxyMonitorHost);
-    const rotatePanel = el("section", "settings-panel key-rotate-panel");
-    rotatePanel.hidden = true;
+    const rotatePanel = el("div", "key-rotate-panel");
+    proxyPanel.append(proxyMonitorHost, rotatePanel);
+    const agentPanel = el("section", "settings-panel");
+    agentPanel.hidden = true;
 
     let refreshKeyRotation = async () => {};
     const switchSettingsTab = (tab) => {
-      const isGeneral = tab === "general";
-      const isModels = tab === "models";
-      const isProxy = tab === "proxy";
-      const isRotate = tab === "rotate";
-      tabGeneralBtn.classList.toggle("is-active", isGeneral);
-      tabModelsBtn.classList.toggle("is-active", isModels);
-      tabProxyBtn.classList.toggle("is-active", isProxy);
-      tabRotateBtn.classList.toggle("is-active", isRotate);
-      generalPanel.hidden = !isGeneral;
-      modelsPanel.hidden = !isModels;
-      proxyPanel.hidden = !isProxy;
-      rotatePanel.hidden = !isRotate;
-      if (isProxy) window.refreshProxyMonitor?.(true);
-      if (isRotate) void refreshKeyRotation();
+      const resolved = ["general", "pipeline", "models", "proxy", "agent"].includes(tab) ? tab : "models";
+      tabGeneralBtn.classList.toggle("is-active", resolved === "general");
+      tabPipelineBtn.classList.toggle("is-active", resolved === "pipeline");
+      tabModelsBtn.classList.toggle("is-active", resolved === "models");
+      tabProxyBtn.classList.toggle("is-active", resolved === "proxy");
+      tabAgentBtn.classList.toggle("is-active", resolved === "agent");
+      generalPanel.hidden = resolved !== "general";
+      pipelinePanel.hidden = resolved !== "pipeline";
+      modelsPanel.hidden = resolved !== "models";
+      proxyPanel.hidden = resolved !== "proxy";
+      agentPanel.hidden = resolved !== "agent";
+      if (resolved === "pipeline") void loadInpaintSettingsUI();
+      if (resolved === "proxy") {
+        window.refreshProxyMonitor?.(true);
+        void refreshKeyRotation();
+      }
     };
     tabGeneralBtn.addEventListener("click", () => switchSettingsTab("general"));
+    tabPipelineBtn.addEventListener("click", () => switchSettingsTab("pipeline"));
     tabModelsBtn.addEventListener("click", () => switchSettingsTab("models"));
     tabProxyBtn.addEventListener("click", () => switchSettingsTab("proxy"));
-    tabRotateBtn.addEventListener("click", () => switchSettingsTab("rotate"));
+    tabAgentBtn.addEventListener("click", () => switchSettingsTab("agent"));
+    document.addEventListener("settings-opened", (e) => {
+      if (e.detail?.tab) switchSettingsTab(e.detail.tab);
+    });
 
     const permSelect = el("select", "ui-select settings-row-select");
     [["ask", "Hỏi trước"], ["edits", "Tự sửa và chạy"], ["bypass", "Tự động"]].forEach(([v, l]) => permSelect.add(new Option(l, v)));
@@ -415,6 +438,7 @@
             body: JSON.stringify(payload),
           });
           if (version === inpaintEditVersion) inpaintStatusEl.textContent = res.ok ? "Đã lưu" : "Lỗi lưu";
+          if (res.ok) document.dispatchEvent(new Event("inpaint-settings-updated"));
         } catch (_err) {
           if (version === inpaintEditVersion) inpaintStatusEl.textContent = "Lỗi kết nối";
         }
@@ -453,12 +477,66 @@
     tabGeneralBtn.addEventListener("click", () => { void loadInpaintSettingsUI(); });
     void loadInpaintSettingsUI();
 
+    // Selectable Pipeline Mode cards (Manhwa / Manga — blue active state)
+    const pipelineModeBlock = el("div", "settings-block");
+    pipelineModeBlock.append(el("strong", "settings-row-title", "Chế độ Pipeline mặc định"));
+    const pipelineCardsGrid = el("div", "pipeline-cards-grid");
+    pipelineCardsGrid.setAttribute("role", "radiogroup");
+    pipelineCardsGrid.setAttribute("aria-label", "Chế độ Pipeline mặc định");
+    const pipelineCardDefs = [
+      {
+        id: "manhwa",
+        title: "Pipeline Manhwa",
+        desc: "Cuộn dọc webtoon: tự cắt lát, ghép Global Seam, đọc trên → dưới và tối ưu tẩy nền màu.",
+        paths: ["M7 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M9 9h6M9 13h6M9 17h4"],
+      },
+      {
+        id: "manga",
+        title: "Pipeline Manga",
+        desc: "Trang đơn / tách spread đôi, đọc phải → trái (RTL), tối ưu chữ dọc JP/CN và tẩy screentone.",
+        paths: ["M4 5a2 2 0 0 1 2-2h5v18H6a2 2 0 0 1-2-2V5Z", "M20 5a2 2 0 0 0-2-2h-5v18h5a2 2 0 0 0 2-2V5Z"],
+      },
+    ];
+    const pipelineCardEls = {};
+    const syncPipelineCards = (fmt) => {
+      const current = fmt || localStorage.getItem("manga_default_comic_format") || "manhwa";
+      Object.entries(pipelineCardEls).forEach(([key, card]) => {
+        const selected = key === current;
+        card.classList.toggle("is-selected", selected);
+        card.setAttribute("aria-checked", String(selected));
+      });
+    };
+    pipelineCardDefs.forEach((def) => {
+      const card = button("", "pipeline-card");
+      card.setAttribute("role", "radio");
+      const icon = svgIcon(def.paths);
+      icon.setAttribute("class", "pipeline-card-icon");
+      card.append(icon, el("span", "pipeline-card-title", def.title), el("p", "pipeline-card-desc", def.desc));
+      card.addEventListener("click", () => {
+        localStorage.setItem("manga_default_comic_format", def.id);
+        syncPipelineCards(def.id);
+        document.dispatchEvent(new CustomEvent("pipeline-settings-updated", { detail: { comic_format: def.id } }));
+      });
+      pipelineCardEls[def.id] = card;
+      pipelineCardsGrid.append(card);
+    });
+    document.addEventListener("pipeline-settings-updated", (e) => {
+      if (e.detail?.comic_format) syncPipelineCards(e.detail.comic_format);
+    });
+    syncPipelineCards();
+    pipelineModeBlock.append(pipelineCardsGrid);
+
     generalPanel.append(
       settingRow("Ngôn ngữ ứng dụng", "Chọn ngôn ngữ hiển thị toàn bộ giao diện ứng dụng", langSelect),
+      themeSection,
+    );
+    pipelinePanel.append(
+      pipelineModeBlock,
+      inpaintSection,
+    );
+    agentPanel.append(
       settingRow("Quyền hạn thực thi", "Chọn chế độ phê duyệt mặc định cho phiên làm việc mới", permSelect),
       settingRow("Phạm vi truy cập tệp (Sandbox)", "Giới hạn thư mục mà các lệnh được phép ghi", sandboxSelect),
-      themeSection,
-      inpaintSection,
       settingRow("Tự động thu gọn bước chạy", "Chọn thời điểm tự đóng chi tiết công cụ trong Chaos", collapseSelect),
       settingRow("Hiệu năng và mức sử dụng", "Mức độ hiển thị thông tin token, bộ nhớ đệm và thời gian thực thi", perfSelect),
     );
@@ -731,7 +809,7 @@
     rotateSaveBtn.addEventListener("click", () => saveKeyRotation(false));
     rotateAppendBtn.addEventListener("click", () => saveKeyRotation(true));
 
-    contentHost.append(generalPanel, modelsPanel, proxyPanel, rotatePanel);
+    contentHost.append(generalPanel, pipelinePanel, modelsPanel, proxyPanel, agentPanel);
     config.append(nav, contentHost);
 
     let selectedProviderId = "";

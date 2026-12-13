@@ -8,7 +8,7 @@
 <link rel="icon" href="/static/favicon.ico" sizes="any">
 <script src="/static/js/theme.js"></script>
 <script src="/static/js/i18n.js?v=2"></script>
-<link rel="stylesheet" href="/static/css/app.css?v=3">
+<link rel="stylesheet" href="/static/css/app.css?v=4">
 </head>
 <body data-app-stage="landing" data-landing-mode="home">
 <div id="app" class="app-shell">
@@ -43,21 +43,38 @@
 
     <section id="landing-view" class="app-stage app-stage-active" data-stage="landing" aria-labelledby="landing-title">
       <div id="home-view" class="landing-page home-view">
-        <div class="home-heading"><div><span class="ui-eyebrow">Không gian làm việc</span><h1 id="landing-title">Xin chào!</h1><p>Chọn một chương gần đây hoặc bắt đầu dự án dịch mới.</p></div></div>
+        <div class="home-toolbar">
+          <h1 id="landing-title" class="home-toolbar-title">Dự án gần đây</h1>
+          <div class="home-filter-row" id="home-filter-bar" role="group" aria-label="Lọc dự án">
+            <button type="button" class="ui-btn ui-btn-compact is-active" data-home-filter="all" aria-pressed="true">Tất cả</button>
+            <button type="button" class="ui-btn ui-btn-compact" data-home-filter="manhwa" aria-pressed="false">Manhwa</button>
+            <button type="button" class="ui-btn ui-btn-compact" data-home-filter="manga" aria-pressed="false">Manga</button>
+          </div>
+          <label class="home-search-wrap" for="home-search-input"><span class="sr-only">Tìm dự án</span><input id="home-search-input" class="ui-input" type="search" placeholder="Tìm tên truyện hoặc mã chương…" autocomplete="off"></label>
+        </div>
         <section id="ai-mode-resumable" class="ai-mode-resumable" aria-label="Phiên AI đang làm dở" hidden></section>
         <section class="recent-panel" aria-label="Chương đang xử lý" hidden><div id="recent-chapters"></div></section>
         <section id="home-empty-state" class="home-empty-state"><h2>Chưa có chương gần đây</h2><p>Nhập liên kết, ảnh hoặc tệp truyện để bắt đầu.</p><button class="ui-btn ui-btn-primary" type="button" data-open-import>Bắt đầu dự án đầu tiên</button></section>
       </div>
 
       <div id="import-view" class="landing-page import-view" hidden>
-        <div class="page-intro"><span class="ui-eyebrow">Dự án mới</span><h1>Nhập nội dung</h1><p>Dán liên kết chương hoặc tải ảnh, ZIP, CBZ từ máy. Ngôn ngữ gốc được tự nhận diện sau khi xử lý ảnh.</p></div>
-        <section class="landing-start" aria-label="Mở chương mới">
+        <section class="landing-start landing-start-unified" aria-label="Mở chương mới">
           <section id="ai-mode-panel" class="landing-panel ai-mode-panel" aria-labelledby="ai-mode-title">
-            <span class="source-index">AI</span><div class="source-copy"><h2 id="ai-mode-title">Chế độ AI</h2><p>Dán liên kết chương, AI tự động xử lý toàn bộ: loại bỏ trang giới thiệu, giữ lại biểu trưng, làm sạch và vá nền vùng còn sót, dịch thuật, chọn phông chữ và kết xuất. Sau khi hoàn tất, chương đã chèn chữ sẽ mở sẵn để bạn kiểm tra, chỉnh sửa và xuất bản.</p></div>
+            <h2 id="ai-mode-title" class="sr-only">Tạo dự án mới</h2>
             <div id="ai-mode-panel-resumable" class="ai-mode-resumable" hidden></div>
             <div id="ai-mode-plan" class="ai-mode-plan" hidden><span id="ai-mode-plan-text"></span><form id="ai-mode-login-form" class="ai-mode-login" hidden><label class="ui-field" for="ai-mode-email"><span class="sr-only">Email</span><input id="ai-mode-email" type="email" placeholder="Email của bạn" autocomplete="email" required></label><label class="ui-field" id="ai-mode-code-field" for="ai-mode-code" hidden><span class="sr-only">Mã 6 số</span><input id="ai-mode-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="Mã 6 số" autocomplete="one-time-code"></label><button id="ai-mode-login-submit" class="ui-btn" type="submit">Gửi mã</button></form><details id="ai-mode-upgrade" class="ai-mode-upgrade" hidden><summary class="ui-btn ui-btn-compact">Nạp tiền</summary><div id="ai-mode-upgrade-options" class="ai-mode-upgrade-options"></div></details><details id="ai-mode-account" class="ai-mode-upgrade" hidden><summary class="ui-btn ui-btn-ghost ui-btn-compact">Tài khoản</summary><div class="ai-mode-upgrade-options"><button id="ai-mode-payments" class="ui-btn ui-btn-compact" type="button">Lịch sử số dư</button><ul id="ai-mode-payment-list" class="ai-mode-payment-list" hidden></ul><button id="ai-mode-signout" class="ui-btn ui-btn-compact" type="button">Đăng xuất</button><button id="ai-mode-signout-all" class="ui-btn ui-btn-compact" type="button">Đăng xuất mọi thiết bị</button><button id="ai-mode-delete-account" class="ui-btn ui-btn-ghost ui-btn-compact" type="button">Xóa tài khoản</button></div></details></div>
+            <div class="unified-top-bar">
+              <div class="ai-mode-scope" role="group" aria-label="Nguồn nhập chương">
+                <button type="button" id="ai-mode-scope-single" class="ui-btn ui-btn-compact is-active" aria-pressed="true">Liên kết (1 chương)</button>
+                <button type="button" id="ai-mode-scope-queue" class="ui-btn ui-btn-compact" aria-pressed="false">Hàng đợi nhiều chương</button>
+                <button type="button" id="ai-mode-scope-upload" class="ui-btn ui-btn-compact" aria-pressed="false">Tải ảnh / ZIP / CBZ</button>
+              </div>
+              <div class="ai-mode-workmode" role="group" aria-label="Chế độ xử lý">
+                <button type="button" id="ai-mode-mode-ai" class="ui-btn ui-btn-compact is-active" aria-pressed="true">Chế độ AI</button>
+                <button type="button" id="ai-mode-mode-manual" class="ui-btn ui-btn-compact" aria-pressed="false">Mở thủ công</button>
+              </div>
+            </div>
             <form id="ai-mode-form" class="ai-mode-form">
-              <div class="ai-mode-scope" role="group" aria-label="Chế độ chạy AI"><button type="button" id="ai-mode-scope-single" class="ui-btn ui-btn-compact is-active" aria-pressed="true">1 chương</button><button type="button" id="ai-mode-scope-queue" class="ui-btn ui-btn-compact" aria-pressed="false">Nhiều chương (Hàng đợi)</button></div>
               <label class="ui-field ai-mode-url" id="ai-mode-single-url-field" for="ai-mode-url"><span class="sr-only">Liên kết chương cho Chế độ AI</span><input type="url" id="ai-mode-url" placeholder="Dán URL chương tại đây" autocomplete="url" required></label>
               <div id="ai-mode-queue-box" class="ai-mode-queue-box" hidden>
                 <div class="ai-mode-toc-row"><label class="ui-field ai-mode-toc-field" for="ai-mode-toc-url"><span class="sr-only">Liên kết mục lục truyện</span><input type="url" id="ai-mode-toc-url" placeholder="Dán URL mục lục truyện để tự quét danh sách chương (tùy chọn)" autocomplete="url"></label><button id="ai-mode-discover-btn" class="ui-btn ui-btn-compact" type="button">Quét chương</button></div>
@@ -65,12 +82,52 @@
                 <label class="ui-field ai-mode-queue-field" for="ai-mode-queue-urls"><span>Danh sách liên kết chương (<span id="ai-mode-queue-count">0</span>/500, mỗi dòng một URL)</span><textarea id="ai-mode-queue-urls" rows="4" spellcheck="false" placeholder="https://example.com/truyen/chuong-1&#10;https://example.com/truyen/chuong-2"></textarea></label>
                 <label class="ai-mode-continue-error" for="ai-mode-continue-on-error" title="Nếu một chương bị lỗi tải liên kết (404/Cloudflare), lỗi tách chữ hoặc lỗi dịch riêng lẻ, hàng đợi sẽ ghi nhận lỗi đó và tự động chuyển sang chương kế tiếp. Lỗi khóa API hoặc hết số dư Manga Cloud vẫn dừng hàng đợi."><input type="checkbox" id="ai-mode-continue-on-error" checked><span>Bỏ qua chương lỗi để chạy tiếp chương sau (lỗi tải trang, xử lý ảnh hoặc dịch từng chương)</span></label>
               </div>
-              <label class="ui-field" for="ai-mode-provider"><span>Nhà cung cấp AI</span><select id="ai-mode-provider" class="ai-mode-provider"></select></label>
-              <div class="ui-field ai-mode-model-field" id="ai-mode-model-field"><span id="ai-mode-model-label">Mô hình thị giác</span><input id="ai-mode-model" type="hidden" value=""><div class="ai-mode-model-wrap"><button id="ai-mode-model-trigger" class="ai-mode-model-trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-labelledby="ai-mode-model-label ai-mode-model-trigger-label"><span id="ai-mode-model-trigger-label">Mặc định</span><svg class="ai-mode-model-caret" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button><div id="ai-mode-model-pop" class="agent-pop agent-model-pop ai-mode-model-pop" role="menu" hidden></div></div></div>
-              <label class="ui-field" for="ai-mode-target"><span>Dịch sang</span><select id="ai-mode-target"><option value="vi">Tiếng Việt</option><option value="en">English</option><option value="ko">한국어 (Korean)</option><option value="ja">日本語 (Japanese)</option><option value="zh">中文 (Chinese)</option><option value="id">Bahasa Indonesia</option><option value="es">Español</option><option value="pt">Português</option><option value="fr">Français</option><option value="de">Deutsch</option></select></label>
-              <label class="ui-field" id="ai-mode-images-field" for="ai-mode-images" title="Số lượng lát ảnh gửi đồng thời trong một lượt quét và trích xuất thuật ngữ. Nếu mô hình hỗ trợ nhiều ảnh, có thể tăng giá trị này để xử lý nhanh và tiết kiệm chi phí hơn."><span>Số ảnh mỗi lần gửi</span><input id="ai-mode-images" type="number" min="1" max="8" step="1" value="2"></label>
-              <label class="ui-field" id="ai-mode-budget-field" for="ai-mode-budget"><span>Giới hạn chi phí (USD)</span><input id="ai-mode-budget" type="number" min="0.01" max="2" step="0.01" value="0.30"></label>
-              <label class="ui-field ai-mode-notes" for="ai-mode-notes"><span>Bối cảnh truyện (tùy chọn)</span><textarea id="ai-mode-notes" rows="2" maxlength="1500" placeholder="Thể loại, nhân vật chính, cách xưng hô. Ví dụ: Hồi quy học viện. Ian (17 tuổi) xưng tôi, gọi thầy Baldur là thầy."></textarea></label><details class="ai-mode-series" id="ai-mode-series"><summary>Bộ nhớ bộ truyện</summary><p class="ai-mode-series-help">Tên riêng, thuật ngữ, cách xưng hô và nhân vật đã thống nhất từ các chương trước để áp dụng đồng bộ cho các chương sau. Mỗi dòng một mục: <code>Tên gốc = Tên dịch</code>, <code>term: từ gốc = bản dịch</code>, <code>A -&gt; B: tôi / anh</code>, <code>char: Tên | ghi chú</code>.</p><textarea id="ai-mode-series-text" rows="8" spellcheck="false" placeholder="Dán liên kết chương rồi mở mục này để xem bộ nhớ của bộ truyện."></textarea><button id="ai-mode-series-save" class="ui-btn" type="button">Lưu bộ nhớ</button></details><label class="ai-mode-polish" id="ai-mode-polish-field" for="ai-mode-polish" hidden><input type="checkbox" id="ai-mode-polish"><span>Nâng cao: hiệu đính câu dịch. Các câu chưa tự nhiên, thiếu mạch lạc hoặc tối nghĩa sẽ được gửi lại để AI biên tập.</span></label><button id="ai-mode-run" class="ui-btn ui-btn-primary" type="submit">Chạy Chế độ AI</button>
+              <div class="ai-mode-format-block" id="ai-mode-format-block">
+                <span class="ai-mode-block-label">Loại truyện &amp; Pipeline xử lý</span>
+                <div class="pipeline-cards-grid is-three" id="ai-mode-format-cards" role="radiogroup" aria-label="Loại truyện">
+                  <button type="button" class="pipeline-card" data-comic-format="auto" role="radio" aria-checked="false">
+                    <div class="pipeline-card-head"><span class="pipeline-card-title">Tự động nhận diện</span></div>
+                    <p class="pipeline-card-desc">Phân tích tỉ lệ ảnh &amp; nguồn tải để tự chọn pipeline phù hợp.</p>
+                  </button>
+                  <button type="button" class="pipeline-card is-selected" data-comic-format="manhwa" role="radio" aria-checked="true">
+                    <div class="pipeline-card-head"><span class="pipeline-card-title">Manhwa / Webtoon</span><span class="format-badge format-badge-manhwa">MANHWA</span></div>
+                    <p class="pipeline-card-desc">Cuộn dọc · Cắt lát &amp; ghép seam · Đọc trên → dưới · Nền màu.</p>
+                  </button>
+                  <button type="button" class="pipeline-card" data-comic-format="manga" role="radio" aria-checked="false">
+                    <div class="pipeline-card-head"><span class="pipeline-card-title">Manga (Trang rời)</span><span class="format-badge format-badge-manga">MANGA · RTL</span></div>
+                    <p class="pipeline-card-desc">Giữ trang đơn/đôi · Đọc phải → trái · Chữ dọc &amp; screentone.</p>
+                  </button>
+                </div>
+              </div>
+              <div class="ai-mode-core-grid">
+                <label class="ui-field" for="ai-mode-exec-mode"><span>Luồng dịch</span><select id="ai-mode-exec-mode"><option value="waterfall">Waterfall (khuyến nghị)</option><option value="contact_sheet">Contact-sheet</option><option value="chapter">Legacy (theo chương)</option></select></label>
+                <label class="ui-field" for="ai-mode-provider"><span>Nhà cung cấp AI</span><select id="ai-mode-provider" class="ai-mode-provider"></select></label>
+                <div class="ui-field ai-mode-model-field" id="ai-mode-model-field"><span id="ai-mode-model-label">Mô hình thị giác</span><input id="ai-mode-model" type="hidden" value=""><div class="ai-mode-model-wrap"><button id="ai-mode-model-trigger" class="ai-mode-model-trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-labelledby="ai-mode-model-label ai-mode-model-trigger-label"><span id="ai-mode-model-trigger-label">Mặc định</span><svg class="ai-mode-model-caret" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button><div id="ai-mode-model-pop" class="agent-pop agent-model-pop ai-mode-model-pop" role="menu" hidden></div></div></div>
+                <label class="ui-field" for="ai-mode-target"><span>Dịch sang</span><select id="ai-mode-target"><option value="vi">Tiếng Việt</option><option value="en">English</option><option value="ko">한국어 (Korean)</option><option value="ja">日本語 (Japanese)</option><option value="zh">中文 (Chinese)</option><option value="id">Bahasa Indonesia</option><option value="es">Español</option><option value="pt">Português</option><option value="fr">Français</option><option value="de">Deutsch</option></select></label>
+              </div>
+              <div class="ai-mode-clean-strip" id="ai-mode-clean-strip">
+                <div class="ai-mode-clean-strip-left">
+                  <span id="ai-mode-clean-pill" class="status-pill status-pill-success">Hybrid Clean: Đang kiểm tra…</span>
+                  <span id="ai-mode-clean-summary" class="ai-mode-clean-summary">Tẩy nền kết hợp cục bộ &amp; API</span>
+                </div>
+                <button type="button" id="ai-mode-open-clean-settings" class="ai-link-btn">Chỉnh trong Cài đặt →</button>
+              </div>
+              <details class="ai-mode-advanced" id="ai-mode-advanced">
+                <summary>Tùy chọn nâng cao (Bối cảnh truyện · Bộ nhớ bộ truyện · Số ảnh/lượt · Trần chi phí · Hiệu đính)</summary>
+                <div class="ai-mode-advanced-body">
+                  <div class="ai-mode-advanced-row">
+                    <label class="ui-field" id="ai-mode-images-field" for="ai-mode-images" title="Số lượng lát ảnh gửi đồng thời trong một lượt quét và trích xuất thuật ngữ. Nếu mô hình hỗ trợ nhiều ảnh, có thể tăng giá trị này để xử lý nhanh và tiết kiệm chi phí hơn."><span>Số ảnh mỗi lần gửi</span><input id="ai-mode-images" type="number" min="1" max="8" step="1" value="2"></label>
+                    <label class="ui-field" id="ai-mode-budget-field" for="ai-mode-budget"><span>Giới hạn chi phí (USD)</span><input id="ai-mode-budget" type="number" min="0.01" max="2" step="0.01" value="0.30"></label>
+                  </div>
+                  <label class="ui-field ai-mode-notes" for="ai-mode-notes"><span>Bối cảnh truyện (tùy chọn)</span><textarea id="ai-mode-notes" rows="2" maxlength="1500" placeholder="Thể loại, nhân vật chính, cách xưng hô. Ví dụ: Hồi quy học viện. Ian (17 tuổi) xưng tôi, gọi thầy Baldur là thầy."></textarea></label>
+                  <details class="ai-mode-series" id="ai-mode-series"><summary>Bộ nhớ bộ truyện</summary><p class="ai-mode-series-help">Tên riêng, thuật ngữ, cách xưng hô và nhân vật đã thống nhất từ các chương trước để áp dụng đồng bộ cho các chương sau. Mỗi dòng một mục: <code>Tên gốc = Tên dịch</code>, <code>term: từ gốc = bản dịch</code>, <code>A -&gt; B: tôi / anh</code>, <code>char: Tên | ghi chú</code>.</p><textarea id="ai-mode-series-text" rows="8" spellcheck="false" placeholder="Dán liên kết chương rồi mở mục này để xem bộ nhớ của bộ truyện."></textarea><button id="ai-mode-series-save" class="ui-btn" type="button">Lưu bộ nhớ</button></details>
+                  <label class="ai-mode-polish" id="ai-mode-polish-field" for="ai-mode-polish" hidden><input type="checkbox" id="ai-mode-polish"><span>Nâng cao: hiệu đính câu dịch. Các câu chưa tự nhiên, thiếu mạch lạc hoặc tối nghĩa sẽ được gửi lại để AI biên tập.</span></label>
+                </div>
+              </details>
+              <div class="ai-mode-footer-bar">
+                <span id="ai-mode-limits-hint" class="ai-mode-limits-hint">Trần ngân sách: $0.30 · Tối đa 33k token/lượt · KV-Cache bật</span>
+                <button id="ai-mode-run" class="ui-btn ui-btn-primary" type="submit">Chạy Chế độ AI</button>
+              </div>
             </form>
             <div id="ai-mode-status" class="ai-mode-status" aria-live="polite" hidden>
               <div id="ai-mode-queue-panel" class="ai-mode-queue-panel" hidden>
@@ -82,16 +139,16 @@
               <div class="ai-mode-actions"><button id="ai-mode-open" class="ui-btn ui-btn-primary" type="button" hidden>Mở chương</button><button id="ai-mode-cancel" class="ui-btn" type="button" hidden>Hủy</button></div>
               <details id="ai-mode-report" class="ai-mode-report" hidden><summary>Báo cáo của AI</summary><ul id="ai-mode-report-list"></ul></details>
             </div>
-          </section>
-          <section class="landing-panel landing-url-source" aria-labelledby="url-source-title">
-            <span class="source-index">01</span><div class="source-copy"><h2 id="url-source-title">Mở từ liên kết</h2><p>Hỗ trợ liên kết chương từ nguồn truyện.</p></div>
-            <div id="chapter-input" class="chapter-input-grid"><label class="ui-field chapter-url-field" for="chapter-url"><span class="sr-only">Liên kết chương</span><input type="url" id="chapter-url" placeholder="Dán URL chương tại đây" autocomplete="url"></label><button id="load-btn" class="ui-btn ui-btn-primary" type="button">Tải chương</button></div>
-            <p id="extension-hint" class="extension-hint">Trang chặn tải tự động (Cloudflare)? <button id="extension-guide-open" class="extension-link" type="button">Dùng tiện ích trình duyệt</button></p>
-          </section>
-          <section class="landing-panel landing-file-source" aria-labelledby="file-source-title">
-            <span class="source-index">02</span><div class="source-copy"><h2 id="file-source-title">Tải tệp lên</h2><p>PNG, JPG, WEBP, BMP, ZIP hoặc CBZ.</p></div>
-            <button id="upload-dropzone" type="button" aria-controls="upload-input"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 14v5h14v-5"/></svg><span class="upload-copy"><strong>Kéo thả tệp vào đây</strong><span>hoặc <span id="upload-browse-text">chọn từ thiết bị</span></span></span><span id="upload-hint">Có thể chọn nhiều ảnh cùng lúc</span></button>
-            <input type="file" id="upload-input" accept="image/png,image/jpeg,image/webp,image/bmp,.zip,.cbz" multiple hidden>
+            <div id="manual-url-pane" class="unified-subpane landing-url-source" aria-labelledby="url-source-title" hidden>
+              <div class="source-copy"><h2 id="url-source-title">Mở thủ công từ liên kết</h2><p>Tải ảnh chương về để tự xem lát cắt, tẩy nền và biên tập trong Studio.</p></div>
+              <div id="chapter-input" class="chapter-input-grid"><label class="ui-field chapter-url-field" for="chapter-url"><span class="sr-only">Liên kết chương</span><input type="url" id="chapter-url" placeholder="Dán URL chương tại đây" autocomplete="url"></label><button id="load-btn" class="ui-btn ui-btn-primary" type="button">Tải chương</button></div>
+              <p id="extension-hint" class="extension-hint">Trang chặn tải tự động (Cloudflare)? <button id="extension-guide-open" class="extension-link" type="button">Dùng tiện ích trình duyệt</button></p>
+            </div>
+            <div id="manual-file-pane" class="unified-subpane landing-file-source" aria-labelledby="file-source-title" hidden>
+              <div class="source-copy"><h2 id="file-source-title">Tải ảnh / ZIP / CBZ từ máy</h2><p>Hỗ trợ PNG, JPG, WEBP, BMP, ZIP hoặc CBZ.</p></div>
+              <button id="upload-dropzone" type="button" aria-controls="upload-input"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 14v5h14v-5"/></svg><span class="upload-copy"><strong>Kéo thả tệp vào đây</strong><span>hoặc <span id="upload-browse-text">chọn từ thiết bị</span></span></span><span id="upload-hint">Có thể chọn nhiều ảnh cùng lúc</span></button>
+              <input type="file" id="upload-input" accept="image/png,image/jpeg,image/webp,image/bmp,.zip,.cbz" multiple hidden>
+            </div>
           </section>
         </section>
       </div>
@@ -132,7 +189,7 @@
             <div id="agent-skills-menu" class="agent-hub-panel" role="tabpanel" aria-labelledby="agent-tab-skills">
               <div class="agent-hub-card">
                 <p class="agent-skill-head">Nạp kỹ năng mới</p>
-                <div class="agent-skill-row"><input id="agent-skill-source" class="agent-skill-input" placeholder="Nhập CHỦ/REPO hoặc CHỦ/REPO/thư-mục trên GitHub…" autocomplete="off" spellcheck="false"><button id="agent-skill-install" class="agent-btn agent-btn-primary" type="button">Cài đặt</button><label class="agent-btn agent-skill-file">Tải lên .zip / SKILL.md<input id="agent-skill-file" type="file" accept=".zip,.md,text/markdown,application/zip" hidden></label></div>
+                <div class="agent-skill-row"><input id="agent-skill-source" class="agent-skill-input" aria-label="Nguồn kỹ năng trên GitHub" placeholder="Nhập CHỦ/REPO hoặc CHỦ/REPO/thư-mục trên GitHub…" autocomplete="off" spellcheck="false"><button id="agent-skill-install" class="agent-btn agent-btn-primary" type="button">Cài đặt</button><label class="agent-btn agent-skill-file">Tải lên .zip / SKILL.md<input id="agent-skill-file" type="file" accept=".zip,.md,text/markdown,application/zip" hidden></label></div>
               </div>
               <details class="agent-hub-group agent-skill-group" open>
                 <summary class="agent-skill-head agent-skill-summary"><span>Đã cài đặt</span><span id="agent-skill-count" class="agent-skill-count">0</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
@@ -244,6 +301,6 @@
   <form method="dialog"><button class="ui-btn" type="submit">Đóng</button></form>
 </dialog>
 <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
-<script src="/static/js/icons.js"></script><script src="/static/js/toast.js"></script><script src="/static/js/api.js"></script><script src="/static/js/source-language.js"></script><script src="/static/js/upload.js"></script><script src="/static/js/preview.js"></script><script src="/static/js/review.js"></script><script src="/static/js/review-workspace.js?v=4"></script><script type="module" src="/static/js/review-stitch/index.js"></script><script src="/static/js/chapter-ocr.js"></script><script src="/static/js/editor.js"></script><script src="/static/js/editor-history.js"></script><script src="/static/js/editor-presets.js"></script><script src="/static/js/editor-inspector.js"></script><script src="/static/js/editor-persistence.js"></script><script src="/static/js/editor-geometry.js"></script><script src="/static/js/ui-shell.js"></script><script src="/static/js/main.js"></script><script src="/static/js/ai-mode.js"></script><script src="/static/js/proxy-monitor.js"></script><script src="/static/js/extension-guide.js"></script><script src="/static/js/agent-render.js"></script><script src="/static/js/agent-panels.js"></script><script src="/static/js/agent.js"></script>
+<script src="/static/js/icons.js"></script><script src="/static/js/toast.js"></script><script src="/static/js/api.js"></script><script src="/static/js/source-language.js"></script><script src="/static/js/upload.js"></script><script src="/static/js/preview.js"></script><script src="/static/js/review.js"></script><script src="/static/js/review-workspace.js?v=5"></script><script type="module" src="/static/js/review-stitch/index.js"></script><script src="/static/js/chapter-ocr.js"></script><script src="/static/js/editor.js"></script><script src="/static/js/editor-history.js"></script><script src="/static/js/editor-presets.js"></script><script src="/static/js/editor-inspector.js"></script><script src="/static/js/editor-persistence.js"></script><script src="/static/js/editor-geometry.js"></script><script src="/static/js/ui-shell.js"></script><script src="/static/js/main.js"></script><script src="/static/js/ai-mode.js"></script><script src="/static/js/proxy-monitor.js"></script><script src="/static/js/extension-guide.js"></script><script src="/static/js/agent-render.js"></script><script src="/static/js/agent-panels.js"></script><script src="/static/js/agent.js"></script>
 </body>
 </html>

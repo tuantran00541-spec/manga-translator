@@ -148,7 +148,6 @@ async function loadRecentChapters() {
 
     setPanelVisible(true);
     container.replaceChildren();
-    appendText(container, "div", "recent-title", "Dự án gần đây");
     const list = document.createElement("div");
     list.className = "recent-list";
     const stageLabels = {
@@ -162,12 +161,19 @@ async function loadRecentChapters() {
       card.className = "recent-card";
       card.type = "button";
       const chapterId = String(ch?.chapter_id || "");
+      const comicFormat = String(ch?.comic_format || "manhwa").toLowerCase();
       card.dataset.chapterId = chapterId;
+      card.dataset.comicFormat = comicFormat;
+      card.dataset.searchText = `${ch?.chapter_name || ""} ${ch?.source_url || ""} ${chapterId}`.toLowerCase();
       card.setAttribute("aria-label", `Mở lại chương ${chapterId || "không rõ"}`);
       card.addEventListener("click", () => resumeChapter(chapterId));
 
       const coverWrap = document.createElement("div");
       coverWrap.className = "recent-cover-wrap";
+      const fmtBadge = document.createElement("span");
+      fmtBadge.className = `format-badge recent-format-badge ${comicFormat === "manga" ? "format-badge-manga" : "format-badge-manhwa"}`;
+      fmtBadge.textContent = comicFormat === "manga" ? "MANGA · RTL" : "MANHWA";
+      coverWrap.appendChild(fmtBadge);
       if (ch?.cover) {
         const cover = document.createElement("img");
         cover.className = "recent-cover";
@@ -222,6 +228,36 @@ async function loadRecentChapters() {
     });
 
     container.appendChild(list);
+
+    const applyHomeFilter = () => {
+      const activeFmt = document.querySelector("#home-filter-bar .is-active")?.dataset.homeFilter || "all";
+      const q = (document.getElementById("home-search-input")?.value || "").trim().toLowerCase();
+      list.querySelectorAll(".recent-card").forEach((card) => {
+        const fmtOk = activeFmt === "all" || (card.dataset.comicFormat || "manhwa") === activeFmt;
+        const textOk = !q || (card.dataset.searchText || "").includes(q);
+        card.hidden = !(fmtOk && textOk);
+      });
+    };
+    const filterBar = document.getElementById("home-filter-bar");
+    if (filterBar && !filterBar.dataset.wired) {
+      filterBar.dataset.wired = "1";
+      filterBar.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-home-filter]");
+        if (!btn) return;
+        filterBar.querySelectorAll("[data-home-filter]").forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle("is-active", active);
+          b.setAttribute("aria-pressed", String(active));
+        });
+        applyHomeFilter();
+      });
+    }
+    const searchInput = document.getElementById("home-search-input");
+    if (searchInput && !searchInput.dataset.wired) {
+      searchInput.dataset.wired = "1";
+      searchInput.addEventListener("input", applyHomeFilter);
+    }
+    applyHomeFilter();
   } catch (err) {
     showToast("Không tải được danh sách chương: " + err.message, "error");
     container.replaceChildren();

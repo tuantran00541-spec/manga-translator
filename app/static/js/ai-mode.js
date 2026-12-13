@@ -537,14 +537,48 @@
     }
   }
 
+  let workMode = "ai";
+  function syncUnifiedPanes() {
+    const formEl = $("ai-mode-form");
+    const manualUrlPane = $("manual-url-pane");
+    const manualFilePane = $("manual-file-pane");
+    const aiBtn = $("ai-mode-mode-ai");
+    const manualBtn = $("ai-mode-mode-manual");
+    const uploadBtn = $("ai-mode-scope-upload");
+    const isUpload = scopeMode === "upload";
+    const isManual = workMode === "manual";
+    if (aiBtn) {
+      aiBtn.classList.toggle("is-active", !isManual);
+      aiBtn.setAttribute("aria-pressed", String(!isManual));
+    }
+    if (manualBtn) {
+      manualBtn.classList.toggle("is-active", isManual);
+      manualBtn.setAttribute("aria-pressed", String(isManual));
+    }
+    if (uploadBtn) {
+      uploadBtn.classList.toggle("is-active", isUpload);
+      uploadBtn.setAttribute("aria-pressed", String(isUpload));
+    }
+    if (formEl) formEl.hidden = isUpload || isManual;
+    if (manualUrlPane) manualUrlPane.hidden = isUpload || !isManual;
+    if (manualFilePane) manualFilePane.hidden = !isUpload;
+  }
+
+  function setWorkMode(next) {
+    workMode = next === "manual" ? "manual" : "ai";
+    if (scopeMode === "upload") scopeMode = "single";
+    setScopeMode(scopeMode);
+  }
+
   function setScopeMode(nextMode) {
-    scopeMode = nextMode === "queue" ? "queue" : "single";
+    scopeMode = nextMode === "queue" ? "queue" : (nextMode === "upload" ? "upload" : "single");
     const isQueue = scopeMode === "queue";
+    const isSingle = scopeMode === "single";
     const singleBtn = $("ai-mode-scope-single");
     const queueBtn = $("ai-mode-scope-queue");
     if (singleBtn) {
-      singleBtn.classList.toggle("is-active", !isQueue);
-      singleBtn.setAttribute("aria-pressed", String(!isQueue));
+      singleBtn.classList.toggle("is-active", isSingle);
+      singleBtn.setAttribute("aria-pressed", String(isSingle));
     }
     if (queueBtn) {
       queueBtn.classList.toggle("is-active", isQueue);
@@ -553,9 +587,10 @@
     const singleField = $("ai-mode-single-url-field");
     const urlInput = $("ai-mode-url");
     const queueBox = $("ai-mode-queue-box");
-    if (singleField) singleField.hidden = isQueue;
-    if (urlInput) urlInput.required = !isQueue;
+    if (singleField) singleField.hidden = !isSingle;
+    if (urlInput) urlInput.required = isSingle && workMode === "ai";
     if (queueBox) queueBox.hidden = !isQueue;
+    syncUnifiedPanes();
     updateQueueCount();
   }
 
@@ -876,6 +911,7 @@
       provider,
       model: $("ai-mode-model").value.trim() || null,
       target_lang: $("ai-mode-target").value,
+      execution_mode: $("ai-mode-exec-mode")?.value || localStorage.getItem("manga_default_execution_mode") || "waterfall",
       budget_usd: Number($("ai-mode-budget").value || 0.3),
       workers: typeof window.getWorkersSetting === "function" ? window.getWorkersSetting() : 2,
       story_notes: $("ai-mode-notes")?.value.trim() || "",
@@ -1131,6 +1167,73 @@
     });
     $("ai-mode-scope-single")?.addEventListener("click", () => setScopeMode("single"));
     $("ai-mode-scope-queue")?.addEventListener("click", () => setScopeMode("queue"));
+    $("ai-mode-scope-upload")?.addEventListener("click", () => setScopeMode("upload"));
+    $("ai-mode-mode-ai")?.addEventListener("click", () => setWorkMode("ai"));
+    $("ai-mode-mode-manual")?.addEventListener("click", () => setWorkMode("manual"));
+
+    const syncFormatCards = (fmt) => {
+      const value = ["auto", "manhwa", "manga"].includes(fmt) ? fmt : (localStorage.getItem("manga_default_comic_format") || "manhwa");
+      document.querySelectorAll("#ai-mode-format-cards [data-comic-format]").forEach((btn) => {
+        const active = btn.dataset.comicFormat === value;
+        btn.classList.toggle("is-selected", active);
+        btn.setAttribute("aria-checked", String(active));
+      });
+    };
+    document.querySelectorAll("#ai-mode-format-cards [data-comic-format]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const val = btn.dataset.comicFormat || "manhwa";
+        localStorage.setItem("manga_default_comic_format", val);
+        syncFormatCards(val);
+        document.dispatchEvent(new CustomEvent("pipeline-settings-updated", { detail: { comic_format: val } }));
+      });
+    });
+    document.addEventListener("pipeline-settings-updated", (e) => {
+      if (e.detail?.comic_format) syncFormatCards(e.detail.comic_format);
+    });
+    syncFormatCards();
+
+    const execSelect = $("ai-mode-exec-mode");
+    if (execSelect) {
+      const savedExec = localStorage.getItem("manga_default_execution_mode");
+      if (savedExec && [...execSelect.options].some((o) => o.value === savedExec)) execSelect.value = savedExec;
+      execSelect.addEventListener("change", () => {
+        localStorage.setItem("manga_default_execution_mode", execSelect.value);
+      });
+    }
+
+    const syncLimitsHint = () => {
+      const hint = $("ai-mode-limits-hint");
+      if (!hint) return;
+      const b = Number($("ai-mode-budget")?.value || 0.3).toFixed(2);
+      hint.textContent = `Trần ngân sách: $${b} · Tối đa 33k token/lượt · KV-Cache bật`;
+    };
+    $("ai-mode-budget")?.addEventListener("input", syncLimitsHint);
+    syncLimitsHint();
+
+    const refreshCleanStrip = async () => {
+      const pill = $("ai-mode-clean-pill");
+      const summary = $("ai-mode-clean-summary");
+      if (!pill || !summary) return;
+      try {
+        const cfg = await requestJson("/api/inpaint/settings");
+        const on = Boolean(cfg?.enabled && cfg?.hybrid_auto);
+        pill.textContent = on ? "Hybrid Clean: Đang bật" : "Hybrid Clean: Đang tắt";
+        pill.className = `status-pill ${on ? "status-pill-success" : "status-pill-warning"}`;
+        if (on) {
+          const model = cfg.model || "mặc định";
+          const qual = cfg.quality || "low";
+          const rescue = cfg.rescue_after_lama ? "AI Rescue bật" : "Gửi trực tiếp";
+          summary.textContent = `${model} (${qual}) · ${rescue} · tối đa ${cfg.max_api_calls_per_chapter ?? 4} lượt/chương`;
+        } else {
+          summary.textContent = "Chỉ dùng LaMa cục bộ miễn phí · Bật Hybrid Clean trong Cài đặt khi cần tẩy SFX phức tạp";
+        }
+      } catch (_) {}
+    };
+    $("ai-mode-open-clean-settings")?.addEventListener("click", () => {
+      window.openSettings?.("pipeline");
+    });
+    document.addEventListener("inpaint-settings-updated", () => { void refreshCleanStrip(); });
+    void refreshCleanStrip();
     $("ai-mode-queue-urls")?.addEventListener("input", updateQueueCount);
     $("ai-mode-discover-btn")?.addEventListener("click", discoverChapters);
     $("ai-mode-range-apply")?.addEventListener("click", () => {

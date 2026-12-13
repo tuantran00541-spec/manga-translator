@@ -194,7 +194,10 @@ export function mount(workspace) {
     }
   }, { signal });
   document.addEventListener("source-lang-changed", syncLang, { signal });
-  document.addEventListener("source-lang-needed", () => { more.open = true; langSelect.focus(); }, { signal });
+  document.addEventListener("source-lang-needed", () => {
+    moreToggle.classList.add("has-alert");
+    moreToggle.title = "Thêm thao tác — chưa nhận diện được ngôn ngữ gốc";
+  }, { signal });
   morePanel.addEventListener("click", (e) => { if (e.target.closest("button")) more.open = false; }, { signal });
   
   const openMenus = () => docbar.querySelectorAll("details[open]");

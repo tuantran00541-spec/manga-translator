@@ -87,7 +87,10 @@
     if (start) start.hidden = resolved !== "home";
     syncSidebar("landing");
     closeSidebar();
-    if (resolved === "import") queueMicrotask(() => document.getElementById("chapter-url")?.focus());
+    if (resolved === "import") {
+      window.scrollTo({ top: 0, behavior: "instant" });
+      queueMicrotask(() => document.getElementById("ai-mode-url")?.focus({ preventScroll: true }));
+    }
   }
 
   function setAppStage(stage) {
@@ -240,7 +243,7 @@
     host.replaceChildren(configEl);
   }
 
-  function openSettings() {
+  function openSettings(tab) {
     const drawer = document.getElementById("settings-drawer");
     const backdrop = document.getElementById("settings-backdrop");
     if (!drawer || !backdrop) return;
@@ -251,7 +254,7 @@
     document.getElementById("app").inert = true;
     document.getElementById("settings-toggle")?.setAttribute("aria-expanded", "true");
     document.getElementById("settings-close")?.focus();
-    document.dispatchEvent(new CustomEvent("settings-opened"));
+    document.dispatchEvent(new CustomEvent("settings-opened", { detail: { tab: tab || null } }));
   }
 
   function closeSettings() {
@@ -316,6 +319,8 @@
   window.setAppStage = setAppStage;
   window.setLandingMode = setLandingMode;
   window.navigateAppStage = navigateAppStage;
+  window.openSettings = openSettings;
+  window.closeSettings = closeSettings;
   window.mountAISettings = mountAISettings;
 
   document.addEventListener("DOMContentLoaded", () => {
