@@ -1,0 +1,104 @@
+name: Kiuyha F2 equivalence
+
+# Equivalence proof for the real F2 knob implementation: f2.patch (env-gated
+# S4 gates + cross-group NMS, tools/kiuyha-f2-e2e/) applied to the PINNED app
+# at 2d160589 (app/ == e36930a62) must reproduce the monkeypatch ablation
+# numbers exactly (REPORT-kiuyha-ablation.md section 4, tolerance zero):
+#   f2 arm       letters S4 88/239, body S4 117/219 prec 0.3431, gate 5/6
+#   baseline arm letters S4 47/123 (MANGA_KIUYHA_F2=0 rollback in same rig)
+# No monkeypatching: the profile comes only from MANGA_KIUYHA_F2* env knobs.
+# The patched app lives only in this rig's checkout; app/ on main is untouched.
+# Deps pinned to the ablation rig env (cv2 4.10.0.84, onnxruntime 1.24.1 CPU,
+# numpy 1.26.4) so numbers compare to runs 49129534542 / 49118933172.
+# Manual dispatch only. jobs_json: [{"tag","arm","f2_env"}...]
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobs_json:
+        description: "matrix jobs JSON"
+        type: string
+        default: '[{"tag":"dm5-f2","arm":"f2","f2_env":"1"},{"tag":"dm5-baseline","arm":"baseline","f2_env":"0"}]'
+
+permissions:
+  contents: read
+
+jobs:
+  equivalence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.jobs_json) }}
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      MANGA_ORT_PROVIDER: cpu
+      MANGA_KIUYHA_F2: ${{ matrix.f2_env }}
+      KIUYHA_APP_COPY: ${{ github.workspace }}/appcopy
+    steps:
+      - name: Checkout rig (main, tools/kiuyha-f2-e2e)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: rig
+
+      - name: Checkout pinned app (2d160589)
+        uses: actions/checkout@v4
+        with:
+          ref: 2d160589df8ce20ea2963470598486ea6ded05e2
+          path: appcopy
+
+      - name: Apply F2 patch to the app copy
+        run: |
+          cd appcopy
+          git apply --check ../rig/tools/kiuyha-f2-e2e/f2.patch
+          git apply ../rig/tools/kiuyha-f2-e2e/f2.patch
+          git diff --stat
+          md5sum models/ctd_seg.onnx models/kiuyha-tuned-new5.onnx
+          echo "c06e98fd6c3ba380f8dd7aaab36f6f2c  models/ctd_seg.onnx" | md5sum -c -
+          echo "95bda2e2851587b3ecdcf218f5b21fff  models/kiuyha-tuned-new5.onnx" | md5sum -c -
+
+      - name: Download models + eval pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download kiuyha-ablation-assets --repo ${{ github.repository }} --pattern 'kiuyha-ablation-pkg.zip' --dir .
+          unzip -q kiuyha-ablation-pkg.zip
+          md5sum -c md5sums.txt
+          echo "5599d1d522591eab71f4627e50fc11e7  models/dm5-s2.onnx" | md5sum -c -
+          gh release download kiuyha-eval-v1 --repo ${{ github.repository }} --pattern 'kiuyha-eval-v1.zip' --dir .
+          mkdir -p kiuyha-retrain-a/pack
+          unzip -q kiuyha-eval-v1.zip -d kiuyha-retrain-a/pack
+          test -f kiuyha-retrain-a/pack/kiuyha-eval-v1/MANIFEST.json || (echo "pack layout unexpected:"; find kiuyha-retrain-a/pack -maxdepth 2 | head -20; exit 1)
+          df -h . | tail -1
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet --only-binary :all: numpy==1.26.4 opencv-contrib-python==4.10.0.84 onnxruntime==1.24.1 loguru==0.7.2 psutil==6.1.1 Pillow==10.4.0
+
+      - name: Run equivalence (${{ matrix.tag }})
+        run: |
+          set -o pipefail
+          mkdir -p out
+          python3 -u rig/tools/kiuyha-f2-e2e/run_f2_equiv.py \
+            --onnx models/dm5-s2.onnx \
+            --arm ${{ matrix.arm }} \
+            --pack kiuyha-retrain-a/pack/kiuyha-eval-v1 \
+            --app-copy appcopy \
+            --dump-boxes out/boxes.jsonl \
+            --out out/result.json 2>&1 | tee out/run.log
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiuyha-f2-e2e-${{ matrix.tag }}
+          path: out/
+          if-no-files-found: warn

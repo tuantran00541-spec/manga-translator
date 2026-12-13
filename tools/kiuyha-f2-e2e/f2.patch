@@ -1,0 +1,237 @@
+diff -ruN '--exclude=__pycache__' /tmp/f2-pristine/app/detector/bubble_refine.py appcopy-f2/app/detector/bubble_refine.py
+--- a/app/detector/bubble_refine.py	2026-12-13 10:03:22.000000000 +0000
++++ b/app/detector/bubble_refine.py	2026-12-13 16:31:55.830372671 +0000
+@@ -22,6 +22,7 @@
+ import numpy as np
+ 
+ from app.detector.boxes import BubbleBox
++from app.parameters import KIUYHA_F2_REFINE
+ 
+ 
+ def _is_white_interior(bgr: np.ndarray, *, min_luma: int = 218, max_sat: int = 28) -> np.ndarray:
+@@ -267,6 +268,10 @@
+ 
+ def refine_bubble_boxes(image: np.ndarray, boxes: list[BubbleBox]) -> list[BubbleBox]:
+     """Apply both local CV bubble refinements safely across a page's detected boxes."""
++    if not KIUYHA_F2_REFINE:
++        # F2 (refine off): trim targets exactly the body-dialogue profile and
++        # expand can crash on an empty dilate source; body frames pass through.
++        return list(boxes)
+     if image is None or image.size == 0 or not boxes:
+         return boxes
+     # Pass 1: Trim oversized bubble+outside-SFX boxes first so sibling lobes have tight bounds.
+diff -ruN '--exclude=__pycache__' /tmp/f2-pristine/app/detector/ctd_mask.py appcopy-f2/app/detector/ctd_mask.py
+--- a/app/detector/ctd_mask.py	2026-12-13 10:03:22.000000000 +0000
++++ b/app/detector/ctd_mask.py	2026-12-13 16:31:51.913372788 +0000
+@@ -8,6 +8,7 @@
+ from app.config import CTD_MODEL
+ from app.knobs import knob
+ from app.ort_utils import _configured_intra_op_threads
++from app.parameters import KIUYHA_F2_LINEART
+ 
+ THRESHOLD = knob("mask.ink_threshold")
+ EDGE_FRAGMENT = 40.0
+@@ -463,6 +464,10 @@
+     at: tuple[int, int],
+     prob: np.ndarray | None = None,
+ ) -> np.ndarray:
++    if not KIUYHA_F2_LINEART:
++        # F2 (lineart off): on a body crop the bubble outline is inside the
++        # crop, so seed parts near the border were deleted as line art.
++        return seed
+     if not seed.any():
+         return seed
+     gray = cv2.cvtColor(around, cv2.COLOR_BGR2GRAY) if around.ndim == 3 else around
+diff -ruN '--exclude=__pycache__' /tmp/f2-pristine/app/detector/kiuyha_detector.py appcopy-f2/app/detector/kiuyha_detector.py
+--- a/app/detector/kiuyha_detector.py	2026-12-13 10:03:22.000000000 +0000
++++ b/app/detector/kiuyha_detector.py	2026-12-13 16:31:36.435373247 +0000
+@@ -34,7 +34,20 @@
+ from app.knobs import knob
+ from app.model_contracts import validate_kiuyha_session
+ from app.ort_utils import make_session
+-from app.parameters import DETECTOR_MAX_BOX_AREA_RATIO
++from app.parameters import (
++    DETECTOR_MAX_BOX_AREA_RATIO,
++    KIUYHA_F2_AJ1,
++    KIUYHA_F2_AJ2,
++    KIUYHA_F2_ALLNMS,
++    KIUYHA_F2_ALLNMS_IOU,
++    KIUYHA_F2_ALLNMS_OVERLAP_SHARE,
++    KIUYHA_F2_DEDUPE,
++    KIUYHA_F2_GL_PERIODIC,
++    KIUYHA_F2_GL_TINY,
++    KIUYHA_F2_JOIN,
++    KIUYHA_F2_LARGETEXT,
++    KIUYHA_F2_TIGHTEN,
++)
+ 
+ LETTERBOX_VALUE = 114
+ STRIDE = 32
+@@ -415,6 +428,10 @@
+     preserve_any: tuple[set[tuple[int, int, int, int]], ...] = (),
+     preserve_all: tuple[set[tuple[int, int, int, int]], ...] = (),
+ ) -> list[tuple[int, int, int, int, float]]:
++    if not KIUYHA_F2_DEDUPE:
++        # F2: pre-CTD dedupe off — body frames from overlapping passes survive
++        # to the cross-group NMS at the end of S4 instead of being merged away.
++        return list(boxes)
+     if len(boxes) <= 1:
+         return list(boxes)
+     ordered = sorted(boxes, key=lambda b: b[4], reverse=True)
+@@ -1088,6 +1105,11 @@
+     cores: list[tuple[int, int, int, int]] | None = None,
+     image: np.ndarray | None = None,
+ ) -> list[BubbleBox]:
++    if not KIUYHA_F2_JOIN:
++        # F2: join off — the jigsaw bridge suppression deleted body frames
++        # that contain disjoint aux children; the cross-group NMS at the end
++        # of S4 now owns duplicate removal. Split still runs after this.
++        return list(boxes)
+     if image is not None and boxes:
+         return _jigsaw_16spike_join(boxes, cores=cores, image=image)
+     groups = [[[b.x1, b.y1, b.x2, b.y2, b.confidence],
+@@ -1898,14 +1920,17 @@
+         fill_obb = fill_tight
+ 
+     # 1. Sparse artwork FP (uses OBB fill + lpx guard so tilted cards & large SFX are never dropped).
+-    if score < 0.66 and fill_box < 0.105 and fill_obb < 0.14 and lpx < 1500:
++    # F2 (aj1 off): fill_box is diluted by the grown body mask, so sparse body
++    # dialogue/SFX died here; sub-gates 3-6 below keep filtering real junk.
++    if KIUYHA_F2_AJ1 and score < 0.66 and fill_box < 0.105 and fill_obb < 0.14 and lpx < 1500:
+         return False
+ 
+     # 2. Periodic textures (dot screentones, window grids, fabric weaves, speed-lines)
+     # and periodic circular studs / rivets (palace gates, beads) while preserving white-paper ellipses.
+-    if score < 0.85 and _is_periodic_pattern_texture(arr):
++    # F2 (aj2 off): screentone inside a body frame reads as periodic texture.
++    if KIUYHA_F2_AJ2 and score < 0.85 and _is_periodic_pattern_texture(arr):
+         return False
+-    if _is_periodic_circular_ornament(arr, score, image=image, rect=(box.x1, box.y1, box.x2, box.y2)):
++    if KIUYHA_F2_AJ2 and _is_periodic_circular_ornament(arr, score, image=image, rect=(box.x1, box.y1, box.x2, box.y2)):
+         return False
+ 
+     n, _, stats, _ = cv2.connectedComponentsWithStats(arr.astype(np.uint8), connectivity=8)
+@@ -1981,9 +2006,11 @@
+         return False
+     letter_px = int(np.count_nonzero(letters))
+     if score < 0.65 or is_aux:
+-        if letter_px < 12:
++        # F2 (gl_tiny off): small real text inside a body frame is not noise.
++        if KIUYHA_F2_GL_TINY and letter_px < 12:
+             return False
+-    if score < 0.85 and _is_periodic_pattern_texture(letters):
++    # F2 (gl_periodic off): screentone body frames read as periodic texture.
++    if KIUYHA_F2_GL_PERIODIC and score < 0.85 and _is_periodic_pattern_texture(letters):
+         return False
+     return True
+ 
+@@ -2334,6 +2361,10 @@
+ 
+ def _tighten_box(box: BubbleBox, *, pad: int = TIGHT_BOX_PAD) -> BubbleBox:
+     """Trim empty zero-padding around a box tightly to its non-zero mask/letters pixels."""
++    if not KIUYHA_F2_TIGHTEN:
++        # F2: tighten is the body->letters converter; body frames keep their
++        # geometry and downstream clean/render consumes the body box.
++        return box
+     from dataclasses import replace
+ 
+     h = box.y2 - box.y1
+@@ -2428,6 +2459,37 @@
+     return [(int(a), int(b), int(c), int(d), float(e)) for a, b, c, d, e in (g[0] for g in groups)]
+ 
+ 
++def _cross_group_nms(boxes: list[BubbleBox]) -> list[BubbleBox]:
++    """F2 cross-group NMS over every S4 box (allnms35xov).
++
++    One suppression layer replaces the dedupe/join/final-NMS trio for
++    body-native output: boxes are visited by descending confidence and a box
++    dies when it overlaps an already-kept box at IoU >= KIUYHA_F2_ALLNMS_IOU
++    or shares >= KIUYHA_F2_ALLNMS_OVERLAP_SHARE of the smaller box's area.
++    The overlap-share rule catches a small letters fragment sitting inside a
++    kept body frame, which plain IoU misses. Output order is the confidence
++    order, matching the ablation harness that proved this configuration.
++    """
++    kept: list[BubbleBox] = []
++    for box in sorted(boxes, key=lambda b: -float(b.confidence)):
++        box_area = max(1, (box.x2 - box.x1) * (box.y2 - box.y1))
++        kill = False
++        for other in kept:
++            inter_w = max(0, min(box.x2, other.x2) - max(box.x1, other.x1))
++            inter_h = max(0, min(box.y2, other.y2) - max(box.y1, other.y1))
++            inter = inter_w * inter_h
++            other_area = max(1, (other.x2 - other.x1) * (other.y2 - other.y1))
++            if inter / max(1, box_area + other_area - inter) >= KIUYHA_F2_ALLNMS_IOU:
++                kill = True
++                break
++            if inter >= KIUYHA_F2_ALLNMS_OVERLAP_SHARE * min(box_area, other_area):
++                kill = True
++                break
++        if not kill:
++            kept.append(box)
++    return kept
++
++
+ class KiuyhaTextDetector:
+     def __init__(
+         self,
+@@ -3281,7 +3343,9 @@
+                 return
+             mask, letters = mask > 0, letters > 0
+             source = "text_segmenter"
+-            if mask.size >= LARGE_TEXT_MASK_AREA:
++            # F2 (largetext off): body crops cross the area threshold and the
++            # anti-art filters then cut valid body extent.
++            if KIUYHA_F2_LARGETEXT and mask.size >= LARGE_TEXT_MASK_AREA:
+                 x1, y1, x2, y2 = rect
+                 gray = cv2.cvtColor(image[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+                 paper = isolated_paper_ink(gray, mask, letters)
+@@ -3549,6 +3613,11 @@
+     def detect(self, image: np.ndarray) -> list[BubbleBox]:
+         started = time.perf_counter()
+         boxes = self.text_boxes(image)
++        if KIUYHA_F2_ALLNMS:
++            # F2: cross-group NMS is the last S4 step, over final boxes and
++            # surviving proposals alike (text_boxes already applied the
++            # paper-box NMS and proposal overlap filter inside).
++            boxes = _cross_group_nms(boxes)
+         self._metrics.value = {"text_model_ms": (time.perf_counter() - started) * 1000.0, "result_boxes": len(boxes)}
+         return boxes
+ 
+diff -ruN '--exclude=__pycache__' /tmp/f2-pristine/app/parameters.py appcopy-f2/app/parameters.py
+--- a/app/parameters.py	2026-12-13 10:03:22.000000000 +0000
++++ b/app/parameters.py	2026-12-13 16:31:06.976374121 +0000
+@@ -114,6 +114,34 @@
+ DETECTOR_FINAL_NMS_IOU = 0.35
+ DETECTOR_STABLE_ID_IOU_MIN = 0.50
+ DETECTOR_MAX_BOX_AREA_RATIO = 0.35
++
++# Kiuyha F2 S4 profile (body-native models, e.g. dm5-s2): the S4 gates that
++# the 2026-12-13 ablation proved kill body frames are OFF by default, and a
++# cross-group NMS over every S4 box replaces dedupe/join/final-NMS duty.
++# Each knob names one gate and holds whether that gate is ACTIVE; the F2
++# default is inactive. Rollback without a commit: MANGA_KIUYHA_F2=0 restores
++# the pre-F2 profile wholesale, or set one gate's env to 1 to revive just it
++# (MANGA_KIUYHA_F2_ALLNMS=0 drops the cross-group NMS). Letters-native
++# models (k2dark-s2) run the rollback profile. Pattern follows the LaMa X3
++# gates: _env_bool constants, new behavior by default, env restores old.
++KIUYHA_F2_PROFILE = _env_bool("MANGA_KIUYHA_F2", True)
++KIUYHA_F2_DEDUPE = _env_bool("MANGA_KIUYHA_F2_DEDUPE", not KIUYHA_F2_PROFILE)
++KIUYHA_F2_GL_TINY = _env_bool("MANGA_KIUYHA_F2_GL_TINY", not KIUYHA_F2_PROFILE)
++KIUYHA_F2_GL_PERIODIC = _env_bool("MANGA_KIUYHA_F2_GL_PERIODIC", not KIUYHA_F2_PROFILE)
++KIUYHA_F2_AJ1 = _env_bool("MANGA_KIUYHA_F2_AJ1", not KIUYHA_F2_PROFILE)
++KIUYHA_F2_AJ2 = _env_bool("MANGA_KIUYHA_F2_AJ2", not KIUYHA_F2_PROFILE)
++KIUYHA_F2_REFINE = _env_bool("MANGA_KIUYHA_F2_REFINE", not KIUYHA_F2_PROFILE)
++KIUYHA_F2_LARGETEXT = _env_bool("MANGA_KIUYHA_F2_LARGETEXT", not KIUYHA_F2_PROFILE)
++KIUYHA_F2_LINEART = _env_bool("MANGA_KIUYHA_F2_LINEART", not KIUYHA_F2_PROFILE)
++KIUYHA_F2_JOIN = _env_bool("MANGA_KIUYHA_F2_JOIN", not KIUYHA_F2_PROFILE)
++KIUYHA_F2_TIGHTEN = _env_bool("MANGA_KIUYHA_F2_TIGHTEN", not KIUYHA_F2_PROFILE)
++KIUYHA_F2_ALLNMS = _env_bool("MANGA_KIUYHA_F2_ALLNMS", KIUYHA_F2_PROFILE)
++KIUYHA_F2_ALLNMS_IOU = _env_float(
++    "MANGA_KIUYHA_F2_ALLNMS_IOU", 0.35, minimum=0.0, maximum=1.0
++)
++KIUYHA_F2_ALLNMS_OVERLAP_SHARE = _env_float(
++    "MANGA_KIUYHA_F2_ALLNMS_OVERLAP_SHARE", 0.5, minimum=0.0, maximum=1.0
++)
+ DETECTOR_CONFIDENCE_MAX = 0.999998
+ EDITORIAL_STORY_CANDIDATE_CONFIDENCE = 0.70
+ DETECTOR_NMS_SCORE_FLOOR = 0.05

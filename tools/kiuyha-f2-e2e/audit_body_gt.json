@@ -1,0 +1,6259 @@
+{
+"cha-000": [
+{
+"box_letters": [
+975,
+180,
+1010,
+285
+],
+"type": "single",
+"body": [
+975,
+180,
+1010,
+285
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+545,
+330,
+905,
+385
+],
+"type": "other",
+"body": [
+545,
+330,
+905,
+385
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+185,
+495,
+345,
+535
+],
+"type": "glow",
+"body": [
+185,
+495,
+345,
+535
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+245,
+590,
+410,
+640
+],
+"type": "glow",
+"body": [
+245,
+590,
+410,
+640
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+265,
+645,
+410,
+690
+],
+"type": "glow",
+"body": [
+265,
+645,
+410,
+690
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+525,
+445,
+755,
+505
+],
+"type": "other",
+"body": [
+525,
+445,
+755,
+505
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+835,
+445,
+1060,
+505
+],
+"type": "other",
+"body": [
+835,
+445,
+1060,
+505
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+540,
+540,
+730,
+600
+],
+"type": "other",
+"body": [
+540,
+540,
+730,
+600
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+755,
+540,
+950,
+600
+],
+"type": "other",
+"body": [
+755,
+540,
+950,
+600
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+545,
+625,
+725,
+690
+],
+"type": "other",
+"body": [
+545,
+625,
+725,
+690
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+835,
+625,
+1020,
+690
+],
+"type": "other",
+"body": [
+835,
+625,
+1020,
+690
+],
+"mode": "letters-kept"
+}
+],
+"cha-006": [
+{
+"box_letters": [
+165,
+110,
+420,
+280
+],
+"type": "dialogue",
+"body": [
+86,
+70,
+546,
+414
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+15,
+380,
+360,
+905
+],
+"type": "sfx",
+"body": [
+15,
+380,
+360,
+905
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+440,
+1180,
+890,
+1760
+],
+"type": "sfx",
+"body": [
+440,
+1180,
+890,
+1760
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+185,
+1940,
+700,
+2200
+],
+"type": "dialogue",
+"body": [
+114,
+1824,
+784,
+2346
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+165,
+2700,
+745,
+2960
+],
+"type": "narration",
+"body": [
+32,
+2440,
+900,
+3075
+],
+"mode": "bubble",
+"btype": "white-on-dark",
+"suspect": false
+},
+{
+"box_letters": [
+40,
+3690,
+410,
+3910
+],
+"type": "narration",
+"body": [
+0,
+3613,
+537,
+3971
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+550,
+4155,
+640,
+4205
+],
+"type": "glow",
+"body": [
+550,
+4155,
+640,
+4205
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+300,
+4300,
+760,
+4480
+],
+"type": "narration",
+"body": [
+243,
+4236,
+791,
+4495
+],
+"mode": "free",
+"btype": "glow-text",
+"suspect": false
+},
+{
+"box_letters": [
+105,
+5820,
+735,
+6260
+],
+"type": "narration",
+"body": [
+0,
+5713,
+900,
+6616
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+190,
+7080,
+620,
+7260
+],
+"type": "dialogue",
+"body": [
+0,
+6168,
+900,
+7648
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+500,
+7810,
+580,
+7865
+],
+"type": "small",
+"body": [
+500,
+7810,
+580,
+7865
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+280,
+8500,
+620,
+8710
+],
+"type": "dialogue",
+"body": [
+140,
+8398,
+824,
+8893
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+265,
+9690,
+415,
+9770
+],
+"type": "dialogue",
+"body": [
+176,
+9639,
+542,
+9949
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+170,
+10850,
+460,
+10970
+],
+"type": "dialogue",
+"body": [
+0,
+10660,
+900,
+11465
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": true
+},
+{
+"box_letters": [
+480,
+11280,
+795,
+11860
+],
+"type": "sfx",
+"body": [
+480,
+11280,
+795,
+11860
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+520,
+13280,
+715,
+13460
+],
+"type": "dialogue",
+"body": [
+448,
+13164,
+867,
+13439
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+190,
+15080,
+390,
+15330
+],
+"type": "sfx",
+"body": [
+190,
+15080,
+390,
+15330
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+0,
+15450,
+780,
+15800
+],
+"type": "other",
+"body": [
+0,
+15450,
+780,
+15800
+],
+"mode": "letters-kept"
+}
+],
+"cha-012": [
+{
+"box_letters": [
+395,
+300,
+785,
+555
+],
+"type": "sfx",
+"body": [
+395,
+300,
+785,
+555
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+2,
+428,
+128,
+452
+],
+"type": "other",
+"body": [
+2,
+428,
+128,
+452
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+195,
+1220,
+295,
+1340
+],
+"type": "sfx",
+"body": [
+195,
+1220,
+295,
+1340
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+595,
+1350,
+705,
+1480
+],
+"type": "sfx",
+"body": [
+595,
+1350,
+705,
+1480
+],
+"mode": "letters-kept"
+}
+],
+"cha-018": [
+{
+"box_letters": [
+95,
+8,
+555,
+130
+],
+"type": "dialogue",
+"body": [
+71,
+0,
+600,
+253
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+365,
+240,
+615,
+360
+],
+"type": "dialogue",
+"body": [
+310,
+90,
+823,
+546
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+20,
+465,
+200,
+560
+],
+"type": "sfx",
+"body": [
+20,
+465,
+200,
+560
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+330,
+770,
+480,
+880
+],
+"type": "sfx",
+"body": [
+330,
+770,
+480,
+880
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+2,
+1365,
+130,
+1390
+],
+"type": "other",
+"body": [
+2,
+1365,
+130,
+1390
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+305,
+1500,
+615,
+1610
+],
+"type": "dialogue",
+"body": [
+198,
+1460,
+621,
+1650
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+}
+],
+"cha-024": [
+{
+"box_letters": [
+255,
+380,
+680,
+660
+],
+"type": "dialogue",
+"body": [
+186,
+296,
+811,
+773
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+110,
+1430,
+410,
+1600
+],
+"type": "dialogue",
+"body": [
+0,
+943,
+900,
+1792
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+2,
+2540,
+130,
+2565
+],
+"type": "other",
+"body": [
+2,
+2540,
+130,
+2565
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+280,
+2670,
+715,
+2910
+],
+"type": "dialogue",
+"body": [
+131,
+2586,
+741,
+2994
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+}
+],
+"cha-029": [
+{
+"box_letters": [
+15,
+1540,
+895,
+2180
+],
+"type": "other",
+"body": [
+15,
+1540,
+895,
+2180
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+690,
+2700,
+870,
+2730
+],
+"type": "small",
+"body": [
+690,
+2700,
+870,
+2730
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+730,
+2770,
+870,
+2800
+],
+"type": "small",
+"body": [
+730,
+2770,
+870,
+2800
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+690,
+2840,
+870,
+2870
+],
+"type": "small",
+"body": [
+690,
+2840,
+870,
+2870
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+760,
+2930,
+870,
+2980
+],
+"type": "other",
+"body": [
+760,
+2930,
+870,
+2980
+],
+"mode": "letters-kept"
+}
+],
+"chc-000": [
+{
+"box_letters": [
+905,
+175,
+1015,
+300
+],
+"type": "other",
+"body": [
+905,
+175,
+1015,
+300
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+545,
+315,
+935,
+410
+],
+"type": "other",
+"body": [
+545,
+315,
+935,
+410
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+190,
+495,
+350,
+540
+],
+"type": "glow",
+"body": [
+190,
+495,
+350,
+540
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+250,
+595,
+415,
+645
+],
+"type": "glow",
+"body": [
+250,
+595,
+415,
+645
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+265,
+650,
+415,
+695
+],
+"type": "glow",
+"body": [
+265,
+650,
+415,
+695
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+190,
+545,
+330,
+590
+],
+"type": "other",
+"body": [
+190,
+545,
+330,
+590
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+530,
+445,
+760,
+505
+],
+"type": "other",
+"body": [
+530,
+445,
+760,
+505
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+840,
+445,
+1080,
+505
+],
+"type": "other",
+"body": [
+840,
+445,
+1080,
+505
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+530,
+540,
+715,
+600
+],
+"type": "other",
+"body": [
+530,
+540,
+715,
+600
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+795,
+540,
+975,
+600
+],
+"type": "other",
+"body": [
+795,
+540,
+975,
+600
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+550,
+630,
+730,
+690
+],
+"type": "other",
+"body": [
+550,
+630,
+730,
+690
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+840,
+630,
+1025,
+690
+],
+"type": "other",
+"body": [
+840,
+630,
+1025,
+690
+],
+"mode": "letters-kept"
+}
+],
+"chc-003": [
+{
+"box_letters": [
+165,
+130,
+455,
+280
+],
+"type": "dialogue",
+"body": [
+161,
+162,
+481,
+272
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+375,
+380,
+680,
+560
+],
+"type": "dialogue",
+"body": [
+383,
+422,
+707,
+588
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+75,
+590,
+400,
+940
+],
+"type": "sfx",
+"body": [
+75,
+590,
+400,
+940
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+295,
+920,
+505,
+1140
+],
+"type": "sfx",
+"body": [
+295,
+920,
+505,
+1140
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+605,
+1430,
+815,
+1620
+],
+"type": "sfx",
+"body": [
+605,
+1430,
+815,
+1620
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+625,
+1750,
+840,
+1960
+],
+"type": "sfx",
+"body": [
+625,
+1750,
+840,
+1960
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+280,
+1900,
+590,
+2080
+],
+"type": "dialogue",
+"body": [
+240,
+1800,
+666,
+2158
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+195,
+2910,
+425,
+3090
+],
+"type": "dialogue",
+"body": [
+0,
+2654,
+900,
+3271
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": true
+},
+{
+"box_letters": [
+370,
+4630,
+730,
+4820
+],
+"type": "dialogue",
+"body": [
+0,
+4443,
+900,
+5328
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+295,
+5790,
+580,
+5900
+],
+"type": "dialogue",
+"body": [
+222,
+5670,
+679,
+6097
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+510,
+5980,
+720,
+6340
+],
+"type": "sfx",
+"body": [
+510,
+5980,
+720,
+6340
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+305,
+6420,
+555,
+6600
+],
+"type": "dialogue",
+"body": [
+343,
+6534,
+553,
+6742
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+325,
+6880,
+470,
+7000
+],
+"type": "sfx",
+"body": [
+325,
+6880,
+470,
+7000
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+215,
+8100,
+330,
+8180
+],
+"type": "dialogue",
+"body": [
+0,
+7569,
+706,
+8365
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+625,
+8190,
+790,
+8400
+],
+"type": "sfx",
+"body": [
+625,
+8190,
+790,
+8400
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+290,
+9930,
+610,
+10300
+],
+"type": "glow",
+"body": [
+290,
+9930,
+610,
+10300
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+400,
+10530,
+870,
+10860
+],
+"type": "sfx",
+"body": [
+400,
+10530,
+870,
+10860
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+55,
+11830,
+345,
+12120
+],
+"type": "sfx",
+"body": [
+55,
+11830,
+345,
+12120
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+490,
+12130,
+720,
+12320
+],
+"type": "dialogue",
+"body": [
+406,
+12022,
+805,
+12417
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+230,
+12410,
+570,
+12610
+],
+"type": "dialogue",
+"body": [
+123,
+12296,
+674,
+12797
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+}
+],
+"chc-007": [
+{
+"box_letters": [
+190,
+10,
+720,
+540
+],
+"type": "dialogue",
+"body": [
+77,
+9,
+840,
+720
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+130,
+1870,
+570,
+2020
+],
+"type": "narration",
+"body": [
+112,
+1828,
+612,
+2000
+],
+"mode": "bubble",
+"btype": "white-on-dark",
+"suspect": false
+},
+{
+"box_letters": [
+245,
+2380,
+745,
+2580
+],
+"type": "narration",
+"body": [
+212,
+2350,
+829,
+2620
+],
+"mode": "bubble",
+"btype": "white-on-dark",
+"suspect": false
+},
+{
+"box_letters": [
+435,
+2900,
+720,
+3000
+],
+"type": "narration",
+"body": [
+450,
+2882,
+738,
+2923
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+120,
+3500,
+730,
+3720
+],
+"type": "narration",
+"body": [
+88,
+3448,
+823,
+3756
+],
+"mode": "bubble",
+"btype": "white-on-dark",
+"suspect": false
+},
+{
+"box_letters": [
+190,
+4000,
+470,
+4580
+],
+"type": "sfx",
+"body": [
+190,
+4000,
+470,
+4580
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+360,
+4750,
+630,
+4860
+],
+"type": "sfx",
+"body": [
+360,
+4750,
+630,
+4860
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+85,
+5580,
+260,
+5830
+],
+"type": "sfx",
+"body": [
+85,
+5580,
+260,
+5830
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+615,
+5880,
+810,
+6080
+],
+"type": "sfx",
+"body": [
+615,
+5880,
+810,
+6080
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+225,
+5980,
+550,
+6120
+],
+"type": "dialogue",
+"body": [
+113,
+5930,
+563,
+6170
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+150,
+7030,
+550,
+7170
+],
+"type": "dialogue",
+"body": [
+91,
+6988,
+553,
+7220
+],
+"mode": "free",
+"btype": "glow-text",
+"suspect": false
+},
+{
+"box_letters": [
+360,
+7260,
+800,
+7980
+],
+"type": "sfx",
+"body": [
+360,
+7260,
+800,
+7980
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+620,
+8020,
+860,
+8360
+],
+"type": "sfx",
+"body": [
+620,
+8020,
+860,
+8360
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+85,
+9280,
+390,
+10300
+],
+"type": "sfx",
+"body": [
+85,
+9280,
+390,
+10300
+],
+"mode": "letters-kept"
+}
+],
+"chc-011": [
+{
+"box_letters": [
+320,
+100,
+660,
+1230
+],
+"type": "sfx",
+"body": [
+320,
+100,
+660,
+1230
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+75,
+2240,
+490,
+2740
+],
+"type": "sfx",
+"body": [
+75,
+2240,
+490,
+2740
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+400,
+3460,
+810,
+3930
+],
+"type": "sfx",
+"body": [
+400,
+3460,
+810,
+3930
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+195,
+4140,
+715,
+4360
+],
+"type": "dialogue",
+"body": [
+0,
+3930,
+900,
+5504
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": true
+},
+{
+"box_letters": [
+180,
+5580,
+720,
+5700
+],
+"type": "dialogue",
+"body": [
+108,
+5325,
+795,
+5955
+],
+"mode": "bubble",
+"btype": "white-on-dark",
+"suspect": false
+},
+{
+"box_letters": [
+455,
+7030,
+735,
+7170
+],
+"type": "dialogue",
+"body": [
+0,
+6975,
+900,
+8891
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+75,
+8160,
+770,
+10150
+],
+"type": "sfx",
+"body": [
+75,
+8160,
+770,
+10150
+],
+"mode": "letters-kept"
+}
+],
+"chc-014": [
+{
+"box_letters": [
+185,
+100,
+405,
+210
+],
+"type": "dialogue",
+"body": [
+130,
+2,
+511,
+353
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+180,
+660,
+240,
+730
+],
+"type": "single",
+"body": [
+180,
+660,
+240,
+730
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+355,
+1070,
+725,
+1240
+],
+"type": "dialogue",
+"body": [
+228,
+1010,
+852,
+1300
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+135,
+2230,
+375,
+2340
+],
+"type": "dialogue",
+"body": [
+0,
+1623,
+538,
+2619
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+465,
+2280,
+580,
+2440
+],
+"type": "sfx",
+"body": [
+465,
+2280,
+580,
+2440
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+0,
+3100,
+75,
+3140
+],
+"type": "single",
+"body": [
+0,
+3100,
+75,
+3140
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+395,
+3390,
+705,
+3560
+],
+"type": "dialogue",
+"body": [
+386,
+3415,
+725,
+3536
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+110,
+4260,
+430,
+4680
+],
+"type": "glow",
+"body": [
+110,
+4260,
+430,
+4680
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+575,
+4450,
+605,
+4650
+],
+"type": "single",
+"body": [
+575,
+4450,
+605,
+4650
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+195,
+6710,
+720,
+6880
+],
+"type": "dialogue",
+"body": [
+196,
+6719,
+724,
+6857
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+150,
+8750,
+585,
+8990
+],
+"type": "dialogue",
+"body": [
+122,
+8682,
+632,
+9120
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+500,
+9090,
+700,
+9210
+],
+"type": "dialogue",
+"body": [
+420,
+8930,
+747,
+9349
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+770,
+9670,
+810,
+9710
+],
+"type": "single",
+"body": [
+770,
+9670,
+810,
+9710
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+355,
+9880,
+520,
+9950
+],
+"type": "other",
+"body": [
+355,
+9880,
+520,
+9950
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+455,
+10350,
+505,
+10400
+],
+"type": "single",
+"body": [
+455,
+10350,
+505,
+10400
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+720,
+10600,
+890,
+10720
+],
+"type": "other",
+"body": [
+720,
+10600,
+890,
+10720
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+270,
+10900,
+410,
+11080
+],
+"type": "dialogue",
+"body": [
+202,
+10725,
+479,
+11213
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+}
+],
+"chc-018": [
+{
+"box_letters": [
+110,
+130,
+410,
+210
+],
+"type": "dialogue",
+"body": [
+52,
+2,
+490,
+406
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+195,
+1340,
+685,
+1620
+],
+"type": "dialogue",
+"body": [
+152,
+1240,
+777,
+1798
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+445,
+2630,
+665,
+2700
+],
+"type": "dialogue",
+"body": [
+386,
+2573,
+727,
+2881
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+160,
+2910,
+590,
+3080
+],
+"type": "dialogue",
+"body": [
+117,
+2783,
+615,
+3237
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+165,
+3930,
+590,
+4100
+],
+"type": "dialogue",
+"body": [
+118,
+3806,
+651,
+4281
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+640,
+4230,
+780,
+4340
+],
+"type": "dialogue",
+"body": [
+535,
+4101,
+900,
+4478
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": true
+},
+{
+"box_letters": [
+430,
+4410,
+540,
+4460
+],
+"type": "small",
+"body": [
+430,
+4410,
+540,
+4460
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+355,
+5130,
+460,
+5160
+],
+"type": "dialogue",
+"body": [
+295,
+5066,
+528,
+5276
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": true
+},
+{
+"box_letters": [
+495,
+5300,
+610,
+5360
+],
+"type": "dialogue",
+"body": [
+414,
+5230,
+677,
+5467
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": true
+},
+{
+"box_letters": [
+330,
+6180,
+430,
+6220
+],
+"type": "dialogue",
+"body": [
+330,
+6180,
+430,
+6220
+],
+"mode": "none"
+},
+{
+"box_letters": [
+350,
+6300,
+700,
+6460
+],
+"type": "dialogue",
+"body": [
+286,
+6281,
+711,
+6517
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+115,
+6600,
+560,
+6820
+],
+"type": "dialogue",
+"body": [
+54,
+6523,
+712,
+6897
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+615,
+6800,
+875,
+6910
+],
+"type": "dialogue",
+"body": [
+488,
+6503,
+900,
+6989
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+470,
+7030,
+860,
+7500
+],
+"type": "sfx",
+"body": [
+470,
+7030,
+860,
+7500
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+375,
+8120,
+750,
+8300
+],
+"type": "dialogue",
+"body": [
+246,
+8056,
+765,
+8364
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+100,
+8620,
+450,
+8760
+],
+"type": "dialogue",
+"body": [
+56,
+8491,
+495,
+8835
+],
+"mode": "bubble",
+"btype": "white-on-dark",
+"suspect": false
+},
+{
+"box_letters": [
+295,
+8800,
+425,
+8880
+],
+"type": "sfx",
+"body": [
+295,
+8800,
+425,
+8880
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+575,
+9020,
+720,
+9120
+],
+"type": "dialogue",
+"body": [
+513,
+8988,
+796,
+9244
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+270,
+9900,
+560,
+10040
+],
+"type": "dialogue",
+"body": [
+0,
+9416,
+900,
+10441
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+435,
+10160,
+785,
+10380
+],
+"type": "dialogue",
+"body": [
+315,
+10083,
+877,
+10457
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+385,
+11300,
+790,
+11530
+],
+"type": "dialogue",
+"body": [
+337,
+11176,
+861,
+11646
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+}
+],
+"surv-000": [
+{
+"box_letters": [
+540,
+440,
+670,
+520
+],
+"type": "dialogue",
+"body": [
+513,
+458,
+717,
+550
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+180,
+1530,
+305,
+1600
+],
+"type": "dialogue",
+"body": [
+166,
+1497,
+392,
+1789
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+520,
+2480,
+660,
+2550
+],
+"type": "dialogue",
+"body": [
+517,
+2483,
+710,
+2577
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+270,
+3880,
+560,
+4020
+],
+"type": "dialogue",
+"body": [
+198,
+3624,
+717,
+4344
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+360,
+5800,
+505,
+5880
+],
+"type": "dialogue",
+"body": [
+358,
+5713,
+593,
+6012
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+425,
+6760,
+640,
+6920
+],
+"type": "dialogue",
+"body": [
+0,
+6297,
+900,
+7118
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+630,
+7660,
+790,
+7960
+],
+"type": "sfx",
+"body": [
+630,
+7660,
+790,
+7960
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+160,
+8500,
+380,
+8660
+],
+"type": "dialogue",
+"body": [
+130,
+8414,
+446,
+8761
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+290,
+11020,
+520,
+11220
+],
+"type": "dialogue",
+"body": [
+260,
+10912,
+649,
+11387
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+425,
+12020,
+675,
+12220
+],
+"type": "dialogue",
+"body": [
+0,
+11559,
+900,
+12427
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+270,
+13840,
+450,
+14020
+],
+"type": "dialogue",
+"body": [
+228,
+13841,
+529,
+14224
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+}
+],
+"surv-001": [
+{
+"box_letters": [
+170,
+360,
+390,
+580
+],
+"type": "dialogue",
+"body": [
+110,
+280,
+461,
+704
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+}
+],
+"surv-002": [
+{
+"box_letters": [
+470,
+600,
+610,
+700
+],
+"type": "dialogue",
+"body": [
+492,
+510,
+739,
+834
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+120,
+540,
+500,
+720
+],
+"type": "other",
+"body": [
+120,
+540,
+500,
+720
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+320,
+1170,
+500,
+1340
+],
+"type": "other",
+"body": [
+320,
+1170,
+500,
+1340
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+540,
+1800,
+800,
+2280
+],
+"type": "sfx",
+"body": [
+540,
+1800,
+800,
+2280
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+0,
+1900,
+900,
+2220
+],
+"type": "other",
+"body": [
+0,
+1900,
+900,
+2220
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+0,
+2460,
+900,
+2820
+],
+"type": "edge",
+"body": [
+0,
+2460,
+900,
+2820
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+5,
+2920,
+280,
+2980
+],
+"type": "other",
+"body": [
+5,
+2920,
+280,
+2980
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+245,
+3260,
+370,
+3340
+],
+"type": "dialogue",
+"body": [
+232,
+3145,
+474,
+3500
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+0,
+3640,
+900,
+3920
+],
+"type": "other",
+"body": [
+0,
+3640,
+900,
+3920
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+70,
+4100,
+450,
+4540
+],
+"type": "glow",
+"body": [
+70,
+4100,
+450,
+4540
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+55,
+4620,
+740,
+4740
+],
+"type": "other",
+"body": [
+55,
+4620,
+740,
+4740
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+120,
+4880,
+720,
+5080
+],
+"type": "other",
+"body": [
+120,
+4880,
+720,
+5080
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+405,
+5880,
+765,
+6300
+],
+"type": "glow",
+"body": [
+405,
+5880,
+765,
+6300
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+170,
+6380,
+340,
+6540
+],
+"type": "dialogue",
+"body": [
+140,
+6274,
+452,
+6754
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+425,
+7140,
+650,
+7280
+],
+"type": "dialogue",
+"body": [
+386,
+7027,
+747,
+7525
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+245,
+7560,
+405,
+7660
+],
+"type": "sfx",
+"body": [
+245,
+7560,
+405,
+7660
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+560,
+7660,
+700,
+7900
+],
+"type": "sfx",
+"body": [
+560,
+7660,
+700,
+7900
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+245,
+7700,
+585,
+7820
+],
+"type": "other",
+"body": [
+245,
+7700,
+585,
+7820
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+270,
+7920,
+560,
+8020
+],
+"type": "other",
+"body": [
+270,
+7920,
+560,
+8020
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+90,
+8020,
+250,
+8440
+],
+"type": "sfx",
+"body": [
+90,
+8020,
+250,
+8440
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+325,
+8480,
+515,
+8580
+],
+"type": "other",
+"body": [
+325,
+8480,
+515,
+8580
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+180,
+8640,
+595,
+8960
+],
+"type": "other",
+"body": [
+180,
+8640,
+595,
+8960
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+90,
+9740,
+585,
+10000
+],
+"type": "other",
+"body": [
+90,
+9740,
+585,
+10000
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+325,
+10540,
+720,
+10720
+],
+"type": "other",
+"body": [
+325,
+10540,
+720,
+10720
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+495,
+11080,
+615,
+11360
+],
+"type": "sfx",
+"body": [
+495,
+11080,
+615,
+11360
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+30,
+11360,
+520,
+11620
+],
+"type": "other",
+"body": [
+30,
+11360,
+520,
+11620
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+460,
+12460,
+730,
+12720
+],
+"type": "dialogue",
+"body": [
+428,
+12300,
+858,
+12852
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+405,
+13460,
+675,
+13700
+],
+"type": "sfx",
+"body": [
+405,
+13460,
+675,
+13700
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+405,
+13660,
+650,
+13900
+],
+"type": "other",
+"body": [
+405,
+13660,
+650,
+13900
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+0,
+13860,
+180,
+14120
+],
+"type": "other",
+"body": [
+0,
+13860,
+180,
+14120
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+630,
+14060,
+810,
+14320
+],
+"type": "other",
+"body": [
+630,
+14060,
+810,
+14320
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+0,
+14140,
+140,
+14400
+],
+"type": "other",
+"body": [
+0,
+14140,
+140,
+14400
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+210,
+14200,
+430,
+14400
+],
+"type": "sfx",
+"body": [
+210,
+14200,
+430,
+14400
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+485,
+14320,
+630,
+14460
+],
+"type": "dialogue",
+"body": [
+501,
+14250,
+754,
+14590
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+0,
+14440,
+340,
+14900
+],
+"type": "other",
+"body": [
+0,
+14440,
+340,
+14900
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+90,
+15020,
+280,
+15310
+],
+"type": "sfx",
+"body": [
+90,
+15020,
+280,
+15310
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+560,
+15275,
+720,
+15355
+],
+"type": "other",
+"body": [
+560,
+15275,
+720,
+15355
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+470,
+15380,
+690,
+15480
+],
+"type": "other",
+"body": [
+470,
+15380,
+690,
+15480
+],
+"mode": "letters-kept"
+}
+],
+"surv-004": [
+{
+"box_letters": [
+470,
+140,
+675,
+320
+],
+"type": "dialogue",
+"body": [
+453,
+76,
+706,
+384
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+340,
+380,
+520,
+460
+],
+"type": "sfx",
+"body": [
+340,
+380,
+520,
+460
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+650,
+500,
+790,
+640
+],
+"type": "other",
+"body": [
+650,
+500,
+790,
+640
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+190,
+1520,
+290,
+1600
+],
+"type": "dialogue",
+"body": [
+182,
+1511,
+360,
+1718
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+560,
+2060,
+790,
+2340
+],
+"type": "sfx",
+"body": [
+560,
+2060,
+790,
+2340
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+335,
+2940,
+440,
+3120
+],
+"type": "single",
+"body": [
+335,
+2940,
+440,
+3120
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+290,
+3540,
+560,
+3820
+],
+"type": "dialogue",
+"body": [
+0,
+3485,
+900,
+4161
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+110,
+3960,
+340,
+4180
+],
+"type": "dialogue",
+"body": [
+84,
+3847,
+471,
+4299
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+440,
+4700,
+710,
+4940
+],
+"type": "dialogue",
+"body": [
+0,
+4220,
+900,
+5045
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+335,
+5060,
+470,
+5120
+],
+"type": "other",
+"body": [
+335,
+5060,
+470,
+5120
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+450,
+5200,
+650,
+5440
+],
+"type": "other",
+"body": [
+450,
+5200,
+650,
+5440
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+505,
+5000,
+600,
+5180
+],
+"type": "sfx",
+"body": [
+505,
+5000,
+600,
+5180
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+650,
+5500,
+820,
+5800
+],
+"type": "sfx",
+"body": [
+650,
+5500,
+820,
+5800
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+300,
+5760,
+430,
+5820
+],
+"type": "other",
+"body": [
+300,
+5760,
+430,
+5820
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+325,
+5860,
+560,
+6040
+],
+"type": "other",
+"body": [
+325,
+5860,
+560,
+6040
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+460,
+6420,
+630,
+6620
+],
+"type": "dialogue",
+"body": [
+440,
+6306,
+781,
+6776
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+155,
+7300,
+440,
+7520
+],
+"type": "dialogue",
+"body": [
+0,
+6851,
+900,
+7665
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+5,
+8660,
+280,
+8720
+],
+"type": "other",
+"body": [
+5,
+8660,
+280,
+8720
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+450,
+9480,
+650,
+9740
+],
+"type": "dialogue",
+"body": [
+380,
+9390,
+662,
+9657
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+260,
+9740,
+450,
+9980
+],
+"type": "dialogue",
+"body": [
+193,
+9656,
+466,
+10064
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+155,
+10540,
+675,
+10700
+],
+"type": "other",
+"body": [
+155,
+10540,
+675,
+10700
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+260,
+11000,
+405,
+11080
+],
+"type": "dialogue",
+"body": [
+214,
+10806,
+479,
+11162
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+450,
+11660,
+650,
+11820
+],
+"type": "dialogue",
+"body": [
+437,
+11603,
+677,
+11877
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+335,
+11680,
+450,
+11980
+],
+"type": "sfx",
+"body": [
+335,
+11680,
+450,
+11980
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+425,
+12020,
+520,
+12280
+],
+"type": "sfx",
+"body": [
+425,
+12020,
+520,
+12280
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+605,
+12260,
+710,
+12540
+],
+"type": "sfx",
+"body": [
+605,
+12260,
+710,
+12540
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+215,
+13060,
+270,
+13120
+],
+"type": "other",
+"body": [
+215,
+13060,
+270,
+13120
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+260,
+13280,
+540,
+13500
+],
+"type": "dialogue",
+"body": [
+278,
+13148,
+628,
+13591
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+170,
+14280,
+450,
+14420
+],
+"type": "dialogue",
+"body": [
+168,
+14102,
+502,
+14568
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+610,
+14420,
+740,
+14600
+],
+"type": "sfx",
+"body": [
+610,
+14420,
+740,
+14600
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+450,
+14520,
+575,
+14580
+],
+"type": "other",
+"body": [
+450,
+14520,
+575,
+14580
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+270,
+14620,
+560,
+14860
+],
+"type": "other",
+"body": [
+270,
+14620,
+560,
+14860
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+80,
+14840,
+225,
+15060
+],
+"type": "sfx",
+"body": [
+80,
+14840,
+225,
+15060
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+440,
+15745,
+700,
+15945
+],
+"type": "dialogue",
+"body": [
+414,
+15655,
+765,
+16000
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+}
+],
+"surv-005": [],
+"surv-006": [
+{
+"box_letters": [
+470,
+0,
+675,
+240
+],
+"type": "sfx",
+"body": [
+470,
+0,
+675,
+240
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+70,
+320,
+630,
+500
+],
+"type": "other",
+"body": [
+70,
+320,
+630,
+500
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+200,
+600,
+340,
+700
+],
+"type": "other",
+"body": [
+200,
+600,
+340,
+700
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+160,
+1600,
+340,
+1840
+],
+"type": "sfx",
+"body": [
+160,
+1600,
+340,
+1840
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+0,
+1880,
+430,
+2620
+],
+"type": "other",
+"body": [
+0,
+1880,
+430,
+2620
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+300,
+2000,
+600,
+2620
+],
+"type": "other",
+"body": [
+300,
+2000,
+600,
+2620
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+700,
+2100,
+900,
+2450
+],
+"type": "other",
+"body": [
+700,
+2100,
+900,
+2450
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+405,
+1960,
+540,
+2240
+],
+"type": "sfx",
+"body": [
+405,
+1960,
+540,
+2240
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+565,
+2360,
+695,
+2620
+],
+"type": "sfx",
+"body": [
+565,
+2360,
+695,
+2620
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+250,
+2760,
+630,
+3060
+],
+"type": "other",
+"body": [
+250,
+2760,
+630,
+3060
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+390,
+3260,
+700,
+3500
+],
+"type": "dialogue",
+"body": [
+360,
+3109,
+788,
+3622
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+235,
+3620,
+425,
+3720
+],
+"type": "dialogue",
+"body": [
+242,
+3457,
+523,
+3816
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+340,
+4300,
+560,
+4540
+],
+"type": "dialogue",
+"body": [
+263,
+4218,
+637,
+4542
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+160,
+4640,
+340,
+4820
+],
+"type": "dialogue",
+"body": [
+120,
+4524,
+466,
+4935
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+470,
+5220,
+575,
+5360
+],
+"type": "sfx",
+"body": [
+470,
+5220,
+575,
+5360
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+120,
+5320,
+325,
+5500
+],
+"type": "other",
+"body": [
+120,
+5320,
+325,
+5500
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+290,
+5380,
+380,
+5520
+],
+"type": "sfx",
+"body": [
+290,
+5380,
+380,
+5520
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+290,
+5420,
+425,
+5560
+],
+"type": "other",
+"body": [
+290,
+5420,
+425,
+5560
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+225,
+5540,
+560,
+5880
+],
+"type": "other",
+"body": [
+225,
+5540,
+560,
+5880
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+520,
+5660,
+765,
+5880
+],
+"type": "other",
+"body": [
+520,
+5660,
+765,
+5880
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+270,
+5660,
+360,
+5860
+],
+"type": "sfx",
+"body": [
+270,
+5660,
+360,
+5860
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+505,
+6000,
+650,
+6080
+],
+"type": "dialogue",
+"body": [
+523,
+5970,
+666,
+6110
+],
+"mode": "free",
+"btype": "free-text",
+"suspect": false
+},
+{
+"box_letters": [
+460,
+6500,
+675,
+6820
+],
+"type": "sfx",
+"body": [
+460,
+6500,
+675,
+6820
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+90,
+6920,
+650,
+7140
+],
+"type": "other",
+"body": [
+90,
+6920,
+650,
+7140
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+585,
+7140,
+700,
+7220
+],
+"type": "other",
+"body": [
+585,
+7140,
+700,
+7220
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+155,
+7220,
+315,
+7360
+],
+"type": "other",
+"body": [
+155,
+7220,
+315,
+7360
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+390,
+8840,
+765,
+9200
+],
+"type": "glow",
+"body": [
+390,
+8840,
+765,
+9200
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+270,
+9000,
+360,
+9120
+],
+"type": "single",
+"body": [
+270,
+9000,
+360,
+9120
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+0,
+9980,
+200,
+10140
+],
+"type": "other",
+"body": [
+0,
+9980,
+200,
+10140
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+135,
+10160,
+315,
+10300
+],
+"type": "other",
+"body": [
+135,
+10160,
+315,
+10300
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+270,
+10260,
+520,
+10600
+],
+"type": "glow",
+"body": [
+270,
+10260,
+520,
+10600
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+505,
+10560,
+685,
+10760
+],
+"type": "dialogue",
+"body": [
+480,
+10415,
+817,
+10861
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+250,
+11180,
+290,
+11260
+],
+"type": "other",
+"body": [
+250,
+11180,
+290,
+11260
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+80,
+11480,
+215,
+11740
+],
+"type": "sfx",
+"body": [
+80,
+11480,
+215,
+11740
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+155,
+11820,
+395,
+11920
+],
+"type": "other",
+"body": [
+155,
+11820,
+395,
+11920
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+485,
+12320,
+665,
+12760
+],
+"type": "sfx",
+"body": [
+485,
+12320,
+665,
+12760
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+160,
+12820,
+650,
+13020
+],
+"type": "other",
+"body": [
+160,
+12820,
+650,
+13020
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+425,
+13620,
+700,
+13840
+],
+"type": "dialogue",
+"body": [
+398,
+13463,
+862,
+14033
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+70,
+13940,
+315,
+14100
+],
+"type": "dialogue",
+"body": [
+50,
+13818,
+410,
+14241
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+650,
+14240,
+740,
+14500
+],
+"type": "sfx",
+"body": [
+650,
+14240,
+740,
+14500
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+145,
+14960,
+300,
+15255
+],
+"type": "sfx",
+"body": [
+145,
+14960,
+300,
+15255
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+180,
+15280,
+585,
+15390
+],
+"type": "other",
+"body": [
+180,
+15280,
+585,
+15390
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+5,
+15390,
+280,
+15450
+],
+"type": "other",
+"body": [
+5,
+15390,
+280,
+15450
+],
+"mode": "letters-kept"
+}
+],
+"surv-008": [
+{
+"box_letters": [
+45,
+60,
+775,
+280
+],
+"type": "glow",
+"body": [
+45,
+60,
+775,
+280
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+70,
+560,
+745,
+800
+],
+"type": "glow",
+"body": [
+70,
+560,
+745,
+800
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+135,
+1040,
+650,
+1200
+],
+"type": "glow",
+"body": [
+135,
+1040,
+650,
+1200
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+425,
+2080,
+630,
+2240
+],
+"type": "dialogue",
+"body": [
+411,
+1956,
+724,
+2376
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+90,
+2940,
+270,
+3440
+],
+"type": "sfx",
+"body": [
+90,
+2940,
+270,
+3440
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+145,
+3540,
+710,
+4120
+],
+"type": "other",
+"body": [
+145,
+3540,
+710,
+4120
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+530,
+4680,
+740,
+4860
+],
+"type": "dialogue",
+"body": [
+111,
+4339,
+900,
+4947
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": true
+},
+{
+"box_letters": [
+475,
+4880,
+565,
+4940
+],
+"type": "other",
+"body": [
+475,
+4880,
+565,
+4940
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+100,
+5180,
+250,
+5400
+],
+"type": "sfx",
+"body": [
+100,
+5180,
+250,
+5400
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+30,
+5240,
+405,
+6000
+],
+"type": "other",
+"body": [
+30,
+5240,
+405,
+6000
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+495,
+6200,
+585,
+6280
+],
+"type": "dialogue",
+"body": [
+495,
+6198,
+720,
+6468
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": true
+},
+{
+"box_letters": [
+550,
+6940,
+695,
+7080
+],
+"type": "dialogue",
+"body": [
+545,
+6847,
+794,
+7194
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+415,
+7140,
+550,
+7340
+],
+"type": "dialogue",
+"body": [
+379,
+7099,
+648,
+7425
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+270,
+7580,
+430,
+7800
+],
+"type": "sfx",
+"body": [
+270,
+7580,
+430,
+7800
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+405,
+7700,
+560,
+7940
+],
+"type": "sfx",
+"body": [
+405,
+7700,
+560,
+7940
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+100,
+8560,
+270,
+8700
+],
+"type": "dialogue",
+"body": [
+78,
+8456,
+368,
+8834
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+440,
+9160,
+630,
+9320
+],
+"type": "dialogue",
+"body": [
+390,
+9058,
+748,
+9591
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+145,
+10340,
+315,
+10800
+],
+"type": "sfx",
+"body": [
+145,
+10340,
+315,
+10800
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+5,
+10920,
+280,
+10980
+],
+"type": "other",
+"body": [
+5,
+10920,
+280,
+10980
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+120,
+12060,
+470,
+12260
+],
+"type": "other",
+"body": [
+120,
+12060,
+470,
+12260
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+235,
+12740,
+695,
+13000
+],
+"type": "other",
+"body": [
+235,
+12740,
+695,
+13000
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+190,
+13525,
+810,
+13970
+],
+"type": "other",
+"body": [
+190,
+13525,
+810,
+13970
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+125,
+14180,
+340,
+14370
+],
+"type": "dialogue",
+"body": [
+94,
+14072,
+468,
+14535
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+}
+],
+"surv-009": [
+{
+"box_letters": [
+485,
+1100,
+640,
+1200
+],
+"type": "dialogue",
+"body": [
+468,
+965,
+798,
+1394
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+125,
+1620,
+655,
+2180
+],
+"type": "dialogue",
+"body": [
+0,
+1544,
+787,
+2376
+],
+"mode": "bubble",
+"btype": "white-on-dark",
+"suspect": false
+},
+{
+"box_letters": [
+155,
+3900,
+335,
+4100
+],
+"type": "dialogue",
+"body": [
+114,
+3753,
+449,
+4218
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+215,
+4640,
+560,
+4860
+],
+"type": "dialogue",
+"body": [
+208,
+4530,
+682,
+5048
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+440,
+6280,
+710,
+6520
+],
+"type": "dialogue",
+"body": [
+0,
+6133,
+832,
+6698
+],
+"mode": "bubble",
+"btype": "white-on-dark",
+"suspect": false
+},
+{
+"box_letters": [
+200,
+7000,
+540,
+7680
+],
+"type": "sfx",
+"body": [
+200,
+7000,
+540,
+7680
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+560,
+8000,
+685,
+8080
+],
+"type": "dialogue",
+"body": [
+511,
+7895,
+816,
+8286
+],
+"mode": "bubble",
+"btype": "white-on-dark",
+"suspect": true
+},
+{
+"box_letters": [
+370,
+8220,
+520,
+8300
+],
+"type": "dialogue",
+"body": [
+357,
+8166,
+689,
+8495
+],
+"mode": "bubble",
+"btype": "white-on-dark",
+"suspect": true
+},
+{
+"box_letters": [
+495,
+11460,
+630,
+11580
+],
+"type": "dialogue",
+"body": [
+451,
+11310,
+770,
+11760
+],
+"mode": "bubble",
+"btype": "white-on-dark",
+"suspect": true
+},
+{
+"box_letters": [
+35,
+12200,
+300,
+12460
+],
+"type": "glow",
+"body": [
+35,
+12200,
+300,
+12460
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+405,
+12400,
+790,
+13140
+],
+"type": "sfx",
+"body": [
+405,
+12400,
+790,
+13140
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+110,
+13100,
+270,
+13420
+],
+"type": "glow",
+"body": [
+110,
+13100,
+270,
+13420
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+495,
+14140,
+765,
+14420
+],
+"type": "sfx",
+"body": [
+495,
+14140,
+765,
+14420
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+5,
+14340,
+280,
+14400
+],
+"type": "other",
+"body": [
+5,
+14340,
+280,
+14400
+],
+"mode": "letters-kept"
+}
+],
+"surv-010": [
+{
+"box_letters": [
+610,
+100,
+640,
+180
+],
+"type": "other",
+"body": [
+610,
+100,
+640,
+180
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+120,
+1000,
+650,
+2220
+],
+"type": "glow",
+"body": [
+120,
+1000,
+650,
+2220
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+70,
+2700,
+125,
+2820
+],
+"type": "sfx",
+"body": [
+70,
+2700,
+125,
+2820
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+100,
+3620,
+340,
+4080
+],
+"type": "sfx",
+"body": [
+100,
+3620,
+340,
+4080
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+470,
+5360,
+605,
+5440
+],
+"type": "dialogue",
+"body": [
+432,
+5250,
+724,
+5625
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": true
+},
+{
+"box_letters": [
+90,
+6060,
+395,
+6460
+],
+"type": "sfx",
+"body": [
+90,
+6060,
+395,
+6460
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+170,
+6760,
+630,
+7160
+],
+"type": "other",
+"body": [
+170,
+6760,
+630,
+7160
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+390,
+7460,
+765,
+7880
+],
+"type": "sfx",
+"body": [
+390,
+7460,
+765,
+7880
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+235,
+8440,
+380,
+8600
+],
+"type": "dialogue",
+"body": [
+200,
+8300,
+487,
+8709
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+430,
+8840,
+810,
+9120
+],
+"type": "other",
+"body": [
+430,
+8840,
+810,
+9120
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+520,
+9320,
+650,
+9580
+],
+"type": "sfx",
+"body": [
+520,
+9320,
+650,
+9580
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+45,
+10000,
+200,
+10340
+],
+"type": "sfx",
+"body": [
+45,
+10000,
+200,
+10340
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+505,
+10280,
+650,
+10400
+],
+"type": "dialogue",
+"body": [
+511,
+10138,
+767,
+10484
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+270,
+11040,
+540,
+11240
+],
+"type": "dialogue",
+"body": [
+269,
+10906,
+639,
+11418
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+100,
+11740,
+340,
+12120
+],
+"type": "glow",
+"body": [
+100,
+11740,
+340,
+12120
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+235,
+12200,
+370,
+12360
+],
+"type": "glow",
+"body": [
+235,
+12200,
+370,
+12360
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+575,
+13180,
+765,
+13500
+],
+"type": "glow",
+"body": [
+575,
+13180,
+765,
+13500
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+250,
+13860,
+565,
+14080
+],
+"type": "dialogue",
+"body": [
+222,
+13666,
+681,
+14242
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+90,
+14740,
+720,
+16000
+],
+"type": "sfx",
+"body": [
+90,
+14740,
+720,
+16000
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+5,
+15040,
+280,
+15100
+],
+"type": "other",
+"body": [
+5,
+15040,
+280,
+15100
+],
+"mode": "letters-kept"
+}
+],
+"surv-012": [
+{
+"box_letters": [
+460,
+440,
+630,
+520
+],
+"type": "dialogue",
+"body": [
+464,
+342,
+749,
+688
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+390,
+1660,
+610,
+2180
+],
+"type": "sfx",
+"body": [
+390,
+1660,
+610,
+2180
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+350,
+2560,
+450,
+2860
+],
+"type": "sfx",
+"body": [
+350,
+2560,
+450,
+2860
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+450,
+3120,
+575,
+3260
+],
+"type": "dialogue",
+"body": [
+446,
+3032,
+685,
+3351
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+80,
+4040,
+630,
+5260
+],
+"type": "sfx",
+"body": [
+80,
+4040,
+630,
+5260
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+475,
+5960,
+630,
+6120
+],
+"type": "dialogue",
+"body": [
+451,
+5890,
+728,
+6253
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+235,
+7900,
+575,
+8100
+],
+"type": "other",
+"body": [
+235,
+7900,
+575,
+8100
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+415,
+8780,
+655,
+8920
+],
+"type": "dialogue",
+"body": [
+413,
+8620,
+776,
+9105
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+65,
+8920,
+290,
+9360
+],
+"type": "sfx",
+"body": [
+65,
+8920,
+290,
+9360
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+470,
+10360,
+730,
+10720
+],
+"type": "sfx",
+"body": [
+470,
+10360,
+730,
+10720
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+145,
+12140,
+640,
+12500
+],
+"type": "other",
+"body": [
+145,
+12140,
+640,
+12500
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+300,
+12720,
+470,
+12780
+],
+"type": "other",
+"body": [
+300,
+12720,
+470,
+12780
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+70,
+12780,
+730,
+12840
+],
+"type": "other",
+"body": [
+70,
+12780,
+730,
+12840
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+495,
+13680,
+610,
+13800
+],
+"type": "dialogue",
+"body": [
+461,
+13594,
+748,
+13995
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": true
+},
+{
+"box_letters": [
+5,
+13860,
+280,
+13920
+],
+"type": "other",
+"body": [
+5,
+13860,
+280,
+13920
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+180,
+15270,
+415,
+15415
+],
+"type": "dialogue",
+"body": [
+166,
+15111,
+515,
+15598
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+}
+],
+"surv-013": [
+{
+"box_letters": [
+360,
+180,
+610,
+320
+],
+"type": "dialogue",
+"body": [
+390,
+57,
+724,
+480
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+180,
+2300,
+380,
+2420
+],
+"type": "dialogue",
+"body": [
+164,
+2210,
+449,
+2571
+],
+"mode": "bubble",
+"btype": "normal-bubble",
+"suspect": false
+},
+{
+"box_letters": [
+505,
+2840,
+685,
+3180
+],
+"type": "sfx",
+"body": [
+505,
+2840,
+685,
+3180
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+450,
+3540,
+610,
+3720
+],
+"type": "dialogue",
+"body": [
+367,
+3524,
+732,
+3875
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+190,
+3860,
+485,
+4060
+],
+"type": "dialogue",
+"body": [
+202,
+3734,
+570,
+4167
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+160,
+4240,
+245,
+4460
+],
+"type": "sfx",
+"body": [
+160,
+4240,
+245,
+4460
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+505,
+4560,
+620,
+4820
+],
+"type": "sfx",
+"body": [
+505,
+4560,
+620,
+4820
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+135,
+5360,
+250,
+5700
+],
+"type": "sfx",
+"body": [
+135,
+5360,
+250,
+5700
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+360,
+6320,
+630,
+6480
+],
+"type": "dialogue",
+"body": [
+371,
+6138,
+771,
+6637
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+190,
+8320,
+340,
+8720
+],
+"type": "sfx",
+"body": [
+190,
+8320,
+340,
+8720
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+70,
+8760,
+360,
+9320
+],
+"type": "other",
+"body": [
+70,
+8760,
+360,
+9320
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+5,
+9800,
+280,
+9860
+],
+"type": "other",
+"body": [
+5,
+9800,
+280,
+9860
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+145,
+10740,
+395,
+10860
+],
+"type": "other",
+"body": [
+145,
+10740,
+395,
+10860
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+55,
+10900,
+520,
+11080
+],
+"type": "other",
+"body": [
+55,
+10900,
+520,
+11080
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+90,
+11160,
+470,
+11280
+],
+"type": "other",
+"body": [
+90,
+11160,
+470,
+11280
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+65,
+11400,
+495,
+11620
+],
+"type": "other",
+"body": [
+65,
+11400,
+495,
+11620
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+450,
+12140,
+595,
+12280
+],
+"type": "dialogue",
+"body": [
+332,
+12039,
+715,
+12390
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+250,
+12340,
+450,
+12600
+],
+"type": "dialogue",
+"body": [
+258,
+12269,
+549,
+12612
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+520,
+13080,
+765,
+13600
+],
+"type": "glow",
+"body": [
+520,
+13080,
+765,
+13600
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+630,
+13920,
+665,
+14100
+],
+"type": "other",
+"body": [
+630,
+13920,
+665,
+14100
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+290,
+15880,
+450,
+16000
+],
+"type": "dialogue",
+"body": [
+210,
+15827,
+530,
+16000
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+}
+],
+"surv-015": [
+{
+"box_letters": [
+70,
+280,
+340,
+340
+],
+"type": "other",
+"body": [
+70,
+280,
+340,
+340
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+120,
+460,
+250,
+740
+],
+"type": "sfx",
+"body": [
+120,
+460,
+250,
+740
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+100,
+1420,
+245,
+1840
+],
+"type": "sfx",
+"body": [
+100,
+1420,
+245,
+1840
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+120,
+2540,
+350,
+2900
+],
+"type": "glow",
+"body": [
+120,
+2540,
+350,
+2900
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+540,
+3220,
+685,
+3380
+],
+"type": "glow",
+"body": [
+540,
+3220,
+685,
+3380
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+530,
+4420,
+655,
+4580
+],
+"type": "glow",
+"body": [
+530,
+4420,
+655,
+4580
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+135,
+5080,
+250,
+5260
+],
+"type": "glow",
+"body": [
+135,
+5080,
+250,
+5260
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+270,
+6580,
+505,
+6760
+],
+"type": "dialogue",
+"body": [
+236,
+6306,
+657,
+6893
+],
+"mode": "bubble",
+"btype": "shout-spiky",
+"suspect": false
+},
+{
+"box_letters": [
+250,
+8160,
+575,
+8250
+],
+"type": "other",
+"body": [
+250,
+8160,
+575,
+8250
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+30,
+8250,
+785,
+8405
+],
+"type": "other",
+"body": [
+30,
+8250,
+785,
+8405
+],
+"mode": "letters-kept"
+},
+{
+"box_letters": [
+190,
+8405,
+640,
+8485
+],
+"type": "other",
+"body": [
+190,
+8405,
+640,
+8485
+],
+"mode": "letters-kept"
+}
+]
+}
