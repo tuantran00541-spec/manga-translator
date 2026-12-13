@@ -9,10 +9,34 @@ name: CTD A_FT precision train
 # Rig: tools/ctd-aft-precision/. Dataset from release asset (md5-checked).
 # Artifacts: checkpoint .pt + exported .onnx (+sidecar md5) + train log
 # + parity report. No app code / production model is touched.
+#
+# EVAL IS EMBEDDED (user rule 2026-12-13: every train run evals itself in
+# the SAME workflow — no separate eval dispatch). After training, the
+# train artifact is uploaded FIRST (eval can never lose checkpoints),
+# then tools/ctd-aft-precision/eval_full.py runs the phe-round gates
+# against the exported ONNX with champion phe_hn06v2_s0 as a paired
+# in-run arm (eval package: release ctd-eval-v1 / ctd-eval-v1.zip —
+# held-out real22+tone5, 424 chapter boxes, ch124 180 boxes, champion
+# ONNX):
+#   raw gate     ALL/FP/SFX/GLOW-recall @0.3 (phe px-weighted agg;
+#                glow = held-out glow cov, n=5 real samples)
+#   chapter gate 424 boxes seed0/grown (Wudang 192 + SM 118 +
+#                Kowloon 114) via app letter_mask RR0+V6
+#   ch124 gate   180 boxes seed0/grown, same letter_mask
+# Champion reference: chapters 15/13,533,456; ch124 6/6,823,539;
+# raw ALL 0.518, FP 0.078, SFX 0.474, glow 0.018. Results:
+# gates.csv/gates.json + markdown table in the step summary.
+# mode=eval-only skips training and evals a release ONNX (smoke /
+# re-eval path; empty candidate_asset = champion self-eval smoke).
 
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: "train = train then eval; eval-only = eval a release ONNX, no training"
+        type: choice
+        options: [train, eval-only]
+        default: train
       name:
         description: "config name (artifact/variant name)"
         type: string
@@ -68,6 +92,10 @@ on:
         description: "Tversky loss weight"
         type: string
         default: "0.0"
+      focal_gamma:
+        description: "focal gamma on BCE term (0 = off)"
+        type: string
+        default: "0"
       init:
         description: "init model: v1 or aft"
         type: string
@@ -80,6 +108,10 @@ on:
         description: "'group:type:mult;...' extra sampling repeat"
         type: string
         default: ""
+      dataset_release:
+        description: "release tag holding the dataset zip"
+        type: string
+        default: ctd-aft-precision-v1
       dataset_asset:
         description: "release asset zip name (dataset)"
         type: string
@@ -88,9 +120,30 @@ on:
         description: "expected md5 of dataset asset (empty = skip check)"
         type: string
         default: ""
+      eval_release:
+        description: "release tag holding the eval package (+ eval-only candidate)"
+        type: string
+        default: ctd-eval-v1
+      eval_asset:
+        description: "eval package zip asset name in that release"
+        type: string
+        default: ctd-eval-v1.zip
+      eval_slices_mode:
+        description: "full = 424+180 boxes; smoke = 40+24 paired subset"
+        type: choice
+        options: [full, smoke]
+        default: full
+      candidate_asset:
+        description: "eval-only: ONNX asset name in eval_release (empty = champion self-eval smoke)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
+
+concurrency:
+  group: ctd-aft-precision-train
+  cancel-in-progress: false
 
 env:
   OMP_NUM_THREADS: "2"
@@ -104,7 +157,7 @@ env:
 jobs:
   train:
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 420
     steps:
       - uses: actions/checkout@v4
 
@@ -112,17 +165,27 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install deps (torch CPU-only)
+      - name: Install deps (torch CPU-only + app-eval light deps)
         run: |
           python -m pip install --upgrade pip
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install onnx onnxruntime numpy pillow opencv-python-headless
+          python -m pip install onnx onnxruntime numpy pillow opencv-python-headless loguru
           python -c "import torch; print('torch', torch.__version__, 'threads', torch.get_num_threads())"
           nproc; free -m | head -2
 
+      - name: Smoke — compile rig scripts
+        run: |
+          python -m py_compile tools/ctd-aft-precision/train_precision.py \
+            tools/ctd-aft-precision/export_onnx.py \
+            tools/ctd-aft-precision/parity_check.py \
+            tools/ctd-aft-precision/eval_full.py
+          python tools/ctd-aft-precision/eval_full.py --help > /dev/null
+
       - name: Fetch init model + dataset (release assets, md5-checked)
+        if: inputs.mode == 'train'
         env:
           INPUT_INIT: ${{ inputs.init }}
+          INPUT_DATASET_RELEASE: ${{ inputs.dataset_release }}
           INPUT_DATASET_ASSET: ${{ inputs.dataset_asset }}
           INPUT_DATASET_MD5: ${{ inputs.dataset_md5 }}
         run: |
@@ -137,7 +200,7 @@ jobs:
             echo "${V1_MD5}  work/init.onnx" | md5sum -c -
           fi
           curl -sL --fail -o work/dataset.zip \
-            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE}/${INPUT_DATASET_ASSET}"
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${INPUT_DATASET_RELEASE}/${INPUT_DATASET_ASSET}"
           if [ -n "$INPUT_DATASET_MD5" ]; then
             echo "${INPUT_DATASET_MD5}  work/dataset.zip" | md5sum -c -
           fi
@@ -151,6 +214,7 @@ jobs:
           "
 
       - name: Parity gate (torch-from-ONNX vs ORT, init model)
+        if: inputs.mode == 'train'
         run: |
           DS=$(dirname "$(find work -name dataset.json | head -1)")
           echo "dataset dir: $DS"
@@ -159,6 +223,7 @@ jobs:
             --out work/parity_init.json
 
       - name: Train
+        if: inputs.mode == 'train'
         env:
           INPUT_NAME: ${{ inputs.name }}
           INPUT_SEED: ${{ inputs.seed }}
@@ -176,6 +241,7 @@ jobs:
           INPUT_REPEAT_SPEC: ${{ inputs.repeat_spec }}
           INPUT_DICE_W: ${{ inputs.dice_w }}
           INPUT_TVERSKY_W: ${{ inputs.tversky_w }}
+          INPUT_FOCAL_GAMMA: ${{ inputs.focal_gamma }}
         run: |
           [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name: $INPUT_NAME" >&2; exit 1; }
           DS=$(dirname "$(find work -name dataset.json | head -1)")
@@ -195,9 +261,11 @@ jobs:
             --hn-weight-mult "$INPUT_HN_WEIGHT_MULT" \
             --repeat-spec "$INPUT_REPEAT_SPEC" \
             --dice-w "$INPUT_DICE_W" \
-            --tversky-w "$INPUT_TVERSKY_W" --threads 2
+            --tversky-w "$INPUT_TVERSKY_W" \
+            --focal-gamma "$INPUT_FOCAL_GAMMA" --threads 2
 
       - name: Export ONNX + verify
+        if: inputs.mode == 'train'
         env:
           INPUT_NAME: ${{ inputs.name }}
           INPUT_STEPS: ${{ inputs.steps }}
@@ -210,6 +278,7 @@ jobs:
             --out "work/models/${INPUT_NAME}.onnx"
 
       - name: Parity gate (exported variant)
+        if: inputs.mode == 'train'
         env:
           INPUT_NAME: ${{ inputs.name }}
         run: |
@@ -219,8 +288,11 @@ jobs:
             --onnx "work/models/${INPUT_NAME}.onnx" --data "$DS" \
             --n-crops 12 --out "work/models/${INPUT_NAME}_parity.json"
 
-      - name: Upload artifacts
+      # Train artifact goes up BEFORE eval: an eval failure can never lose
+      # checkpoints (user rule 2026-12-13).
+      - name: Upload train artifacts (before eval)
         uses: actions/upload-artifact@v4
+        if: always() && inputs.mode == 'train'
         with:
           name: ctd-aft-${{ inputs.name }}-s${{ inputs.seed }}
           path: |
@@ -230,3 +302,120 @@ jobs:
             work/models/${{ inputs.name }}_parity.json
             work/parity_init.json
           retention-days: 30
+          if-no-files-found: warn
+
+      - name: Download eval package (held-out22 + chapter boxes + champion)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVAL_RELEASE: ${{ inputs.eval_release }}
+          EVAL_ASSET: ${{ inputs.eval_asset }}
+        run: |
+          gh release download "$EVAL_RELEASE" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "$EVAL_ASSET" \
+            --dir eval_dl || {
+              echo "::error::asset $EVAL_ASSET not found in release $EVAL_RELEASE — coordinator must upload it first"
+              gh release view "$EVAL_RELEASE" --repo "$GITHUB_REPOSITORY" || true
+              exit 1
+            }
+          ls -lh eval_dl/
+          unzip -q -o "eval_dl/$EVAL_ASSET" -d eval_pkg
+          MANIFEST="$(find eval_pkg -name manifest.json | head -1)"
+          test -n "$MANIFEST" || { echo "::error::no manifest.json in eval package"; find eval_pkg | head -30; exit 1; }
+          PKG_DIR="$(dirname "$MANIFEST")"
+          echo "PKG_DIR=$PKG_DIR" >> "$GITHUB_ENV"
+          echo "eval package dir: $PKG_DIR"
+          python -c "
+          import json,sys
+          m=json.load(open(sys.argv[1]))
+          print('version',m['version'],'raw',len(m['raw']['samples']),
+                'chapter boxes',sum(len(j['boxes']) for j in m['chapters']['jobs']),
+                'ch124 boxes',sum(len(j['boxes']) for j in m['ch124']['jobs']),
+                'champion',m['champion']['name'],m['champion']['md5'])
+          " "$MANIFEST"
+
+      - name: Prepare eval candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_NAME: ${{ inputs.name }}
+          EVAL_RELEASE: ${{ inputs.eval_release }}
+          CANDIDATE_ASSET: ${{ inputs.candidate_asset }}
+        run: |
+          mkdir -p eval_candidate
+          if [ "$INPUT_MODE" = "train" ]; then
+            [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name: $INPUT_NAME" >&2; exit 1; }
+            cp "work/models/${INPUT_NAME}.onnx" eval_candidate/candidate.onnx
+            echo "CAND_NAME=$INPUT_NAME" >> "$GITHUB_ENV"
+            echo "TRAIN_LOG=work/runs/${INPUT_NAME}/train_log.jsonl" >> "$GITHUB_ENV"
+          elif [ -n "$CANDIDATE_ASSET" ]; then
+            gh release download "$EVAL_RELEASE" \
+              --repo "$GITHUB_REPOSITORY" \
+              --pattern "$CANDIDATE_ASSET" \
+              --dir eval_candidate || {
+                echo "::error::candidate asset $CANDIDATE_ASSET not found in release $EVAL_RELEASE"
+                exit 1
+              }
+            mv "eval_candidate/$CANDIDATE_ASSET" eval_candidate/candidate.onnx
+            echo "CAND_NAME=${CANDIDATE_ASSET%.onnx}" >> "$GITHUB_ENV"
+            echo "TRAIN_LOG=" >> "$GITHUB_ENV"
+          else
+            CHAMP="$(python -c "
+          import json,os
+          m=json.load(open(os.path.join(os.environ['PKG_DIR'],'manifest.json')))
+          print(os.path.join(os.environ['PKG_DIR'],m['champion']['file']))
+          ")"
+            cp "$CHAMP" eval_candidate/candidate.onnx
+            echo "CAND_NAME=phe_hn06v2_s0" >> "$GITHUB_ENV"
+            echo "TRAIN_LOG=" >> "$GITHUB_ENV"
+          fi
+          ls -lh eval_candidate/
+          md5sum eval_candidate/candidate.onnx
+
+      - name: Eval — raw gate (incl. glow recall), chapter gate, ch124 gate
+        id: evalfull
+        continue-on-error: true
+        env:
+          EVAL_SLICES_MODE: ${{ inputs.eval_slices_mode }}
+          MANGA_ORT_INTRA_OP_THREADS: "2"
+        run: |
+          EXTRA=""
+          if [ "$EVAL_SLICES_MODE" = "smoke" ]; then
+            EXTRA="--smoke"
+          fi
+          LOGARG=""
+          if [ -n "$TRAIN_LOG" ] && [ -f "$TRAIN_LOG" ]; then
+            LOGARG="--train-log $TRAIN_LOG"
+          fi
+          PYTHONPATH=. python tools/ctd-aft-precision/eval_full.py \
+            --candidate eval_candidate/candidate.onnx \
+            --candidate-name "$CAND_NAME" \
+            --pkg "$PKG_DIR" \
+            --out-dir eval_full $EXTRA $LOGARG
+          if [ -f eval_full/summary.md ]; then
+            cat eval_full/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload eval artifact (gates table + per-gate JSONL)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctd-aft-eval-${{ inputs.name }}-s${{ inputs.seed }}-${{ github.run_id }}
+          path: eval_full/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Eval status (fail job only if no gates table at all)
+        if: always()
+        run: |
+          if [ -f eval_full/gates.csv ] && [ -f eval_full/summary.md ]; then
+            echo "eval table produced:"
+            cat eval_full/gates.csv
+            if [ "${{ steps.evalfull.outcome }}" != "success" ]; then
+              echo "::warning::eval_full exited nonzero but produced a gates table — check per-gate status in the step summary (train checkpoints are safe in the train artifact)"
+            fi
+          else
+            echo "::error::eval produced no gates table — see the eval step log"
+            ls -la eval_full/ 2>/dev/null || true
+            exit 1
+          fi
