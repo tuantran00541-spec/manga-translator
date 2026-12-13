@@ -54,6 +54,11 @@ jobs:
           test -f kiuyha-retrain-a/pack/kiuyha-eval-v1/MANIFEST.json || (echo "pack layout unexpected:"; find kiuyha-retrain-a/pack -maxdepth 2 | head -20; exit 1)
           md5sum models/ctd_seg.onnx models/kiuyha-tuned-new5.onnx
 
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install pinned deps
         run: |
           python3 -m pip install --quiet --upgrade pip
