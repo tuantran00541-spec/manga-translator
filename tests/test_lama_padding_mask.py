@@ -60,7 +60,7 @@ def test_dynamic_lama_uses_384_for_smooth_crops_and_512_for_textured_crops():
     assert max(seen["canvas"].shape[:2]) == 512
 
 
-def test_lama_fill_tightens_sparse_mask_crop_before_inference():
+def test_lama_fill_tightens_sparse_mask_crop_before_inference(monkeypatch):
     inpainter, _ = _inpainter(True)
     inpainter._ensure_session = lambda: None
     seen_shapes = []
@@ -70,8 +70,50 @@ def test_lama_fill_tightens_sparse_mask_crop_before_inference():
     crop = image[100:600, 100:600]
     local_mask = np.zeros((500, 500), np.uint8)
     local_mask[220:260, 200:280] = 255  # small 40x80 mask inside 500x500 crop
+    # X3 default: dead-margin trim is off on the auto path, so the full crop reaches inference.
+    inpainter._lama_fill(image, crop, local_mask, (100, 100, 600, 600))
+    assert seen_shapes and seen_shapes[0] == (500, 500)
+    seen_shapes.clear()
+    # Legacy rollback gate restores the tightening behaviour.
+    monkeypatch.setattr("app.inpaint.lama_inpainter.LAMA_TRIM_DEAD_MARGIN", True)
     inpainter._lama_fill(image, crop, local_mask, (100, 100, 600, 600))
     assert seen_shapes and seen_shapes[0][0] < 250 and seen_shapes[0][1] < 250
+
+
+def test_x3_defaults_skip_tone_finishing_and_gate_restores_it(monkeypatch):
+    from app.parameters import (
+        LAMA_CONTINUE_LINEWORK,
+        LAMA_MATCH_BOUNDARY_TONE,
+        LAMA_RESTORE_AMBIENT_GRAIN,
+        LAMA_TRIM_DEAD_MARGIN,
+        LAMA_ZERO_MASKED_INPUT,
+    )
+
+    assert not any((
+        LAMA_MATCH_BOUNDARY_TONE,
+        LAMA_CONTINUE_LINEWORK,
+        LAMA_RESTORE_AMBIENT_GRAIN,
+        LAMA_TRIM_DEAD_MARGIN,
+        LAMA_ZERO_MASKED_INPUT,
+    ))
+
+    image = np.full((200, 220, 3), 180, np.uint8)
+    mask = np.zeros((200, 220), np.uint8)
+    mask[60:140, 50:170] = 255
+
+    def drifted(c, m):
+        out = c.copy()
+        out[m > 127] = 170
+        return out
+
+    inpainter, _ = _inpainter(True)
+    inpainter._lama_fill_single = drifted
+    out = inpainter._lama_fill(image.copy(), image.copy(), mask, (0, 0, 220, 200))
+    assert int(out[100, 110].mean()) == 170  # X3: no boundary-tone correction
+
+    monkeypatch.setattr("app.inpaint.lama_inpainter.LAMA_MATCH_BOUNDARY_TONE", True)
+    out_legacy = inpainter._lama_fill(image.copy(), image.copy(), mask, (0, 0, 220, 200))
+    assert abs(float(out_legacy[100, 110].mean()) - 180.0) <= 1.0
 
 
 def test_border_protected_display_inpaints_art_notches_per_component():

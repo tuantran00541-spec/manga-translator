@@ -165,6 +165,14 @@ MANUAL_DILATION_SCALE = 0.025
 LAMA_MASK_DILATE_SCALE = 0.03
 LAMA_MASK_DILATE_MIN = 3
 LAMA_MASK_DILATE_MAX = 25
+# LaMa finishing/geometry gates (ablation X3, 2026-12-13): match-tone, linework and grain
+# measured harmful, trim and masked-input zeroing measured dead (REPORT-lama-ablation.md).
+# Default OFF is the X3 production config; rollback needs no code change: set the env to 1.
+LAMA_MATCH_BOUNDARY_TONE = _env_bool("MANGA_LAMA_MATCH_TONE", False)
+LAMA_CONTINUE_LINEWORK = _env_bool("MANGA_LAMA_LINEWORK", False)
+LAMA_RESTORE_AMBIENT_GRAIN = _env_bool("MANGA_LAMA_GRAIN", False)
+LAMA_TRIM_DEAD_MARGIN = _env_bool("MANGA_LAMA_TRIM_DEAD_MARGIN", False)
+LAMA_ZERO_MASKED_INPUT = _env_bool("MANGA_LAMA_ZERO_MASKED_INPUT", False)
 MANUAL_FEATHER_RADIUS = 3
 MANUAL_TILE_OVERLAP = 64
 FIXED_LAMA_TILE_ASPECT = 2.0
