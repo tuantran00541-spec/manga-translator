@@ -17,13 +17,19 @@ candidate ONNX, with the champion phe_hn06v2_s0 as a paired in-run arm
                 (ink_threshold 0.3, reach_rounds 0): seed0 count +
                 grown px total (+ per-chapter split).
   ch124 gate    180 fixed boxes, same letter_mask: seed0 + grown.
+  val glow gate (train mode, --dataset-dir): dataset val split glow
+                subsets under the raw protocol — synth_glow2 pos (80),
+                real Wudang glow (8, slices never CTD-harvested),
+                glow_neg bloom negatives (40, FP), old-style glow val
+                (13, regression guard). Champion paired same subsets.
 
 Reference (champion, measured 2026-12-12/13): chapters 15 / 13,533,456;
 ch124 6 / 6,823,539; raw ALL 0.518, FP 0.078, SFX 0.474, glow 0.018.
 
 Gates (candidate vs in-run champion): chapters seed0 <= champ,
 chapters grown <= champ, ch124 seed0 <= champ, raw FP <= 0.20,
-raw glow >= champ (glow leg must not lose glow; delta reported).
+raw glow >= champ (glow leg must not lose glow; delta reported),
+val glow_real/synth cov >= champ, val glow_neg FP <= champ.
 
 Outputs in --out-dir: raw.jsonl, chapters.jsonl, ch124.jsonl,
 gates.json, gates.csv, summary.md (markdown table for the job summary).
@@ -157,6 +163,78 @@ def agg_raw(rows: list) -> dict:
         d[f"ALL_cov@{thr}"] = _pxw_cov(r22, thr)
         d[f"FP@{thr}"] = _pxw_fp(r22, thr)
     return d
+
+
+# --------------------------------------------------------- val glow gate
+VAL_GLOW_SUBSETS = {
+    "glow_synth": lambda e: e.get("group") == "synth_glow2"
+    and e["type"] == "glow",
+    "glow_real": lambda e: e["type"] == "glow_real",
+    "glow_neg": lambda e: e["type"] == "glow_neg",
+    "glow_old": lambda e: e["type"] == "glow"
+    and e.get("group") != "synth_glow2",
+}
+
+
+def run_val_glow(onnx_path: Path, dataset_dir: Path, arm: str,
+                 out_f) -> dict | None:
+    """Glow recall on the training dataset's val split (raw protocol,
+    full crop). Subsets: synth glow2 pos / real Wudang glow / bloom
+    negatives (FP) / old-style glow (regression guard)."""
+    man_path = dataset_dir / "dataset.json"
+    if not man_path.exists():
+        print(f"val glow {arm}: no dataset.json at {dataset_dir} — skip",
+              flush=True)
+        return None
+    entries = json.loads(man_path.read_text())["entries"]
+    val = [e for e in entries if e.get("split") == "val"]
+    subsets = {name: [e for e in val if pred(e)]
+               for name, pred in VAL_GLOW_SUBSETS.items()}
+    if not any(subsets.values()):
+        print(f"val glow {arm}: no glow val entries — skip", flush=True)
+        return None
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = 2
+    opts.inter_op_num_threads = 1
+    sess = ort.InferenceSession(str(onnx_path), opts,
+                                providers=["CPUExecutionProvider"])
+    result = {}
+    for name, es in subsets.items():
+        rows = []
+        for e in es:
+            img = cv2.imread(str(dataset_dir / e["crop"]),
+                             cv2.IMREAD_COLOR)
+            mask = cv2.imread(str(dataset_dir / e["mask"]),
+                              cv2.IMREAD_GRAYSCALE) > 0
+            assert img is not None and mask.shape == img.shape[:2], e["id"]
+            pmax = np.maximum(prob_at(sess, img, 1.0),
+                              prob_at(sess, img, 0.5))
+            rec = {"arm": arm, "subset": name, "id": e["id"],
+                   "type": e["type"], "group": e.get("group"),
+                   "mask_px": int(mask.sum()),
+                   "crop_px": int(mask.size)}
+            for thr in THRS:
+                rec[f"cov@{thr}"] = (float((pmax[mask] > thr).mean())
+                                     if mask.any() else None)
+                rec[f"fp@{thr}"] = (float((pmax[~mask] > thr).mean())
+                                    if (~mask).any() else None)
+            rows.append(rec)
+            out_f.write(json.dumps(rec) + "\n")
+            out_f.flush()
+        d = {"n": len(rows),
+             "mask_px": sum(r["mask_px"] for r in rows),
+             "cov": _pxw_cov(rows), "FP": _pxw_fp(rows),
+             "cov_persample": _mean([r[f"cov@{HEADLINE_THR}"]
+                                     for r in rows]),
+             "FP_persample": _mean([r[f"fp@{HEADLINE_THR}"]
+                                    for r in rows]),
+             "FP_max": max((r[f"fp@{HEADLINE_THR}"] for r in rows),
+                           default=None)}
+        result[name] = d
+        print(f"val glow {arm} {name}: n={d['n']} cov={d['cov']} "
+              f"FP={d['FP']}", flush=True)
+    del sess
+    return result
 
 
 # ------------------------------------------------------------ chapter gates
@@ -300,6 +378,28 @@ def build_gates(cand: dict, champ: dict, smoke: bool) -> list:
           cand["raw"]["sfx_cov"] >= champ["raw"]["sfx_cov"],
           "informational"),
     ]
+    cv, hv = cand.get("val_glow"), champ.get("val_glow")
+    if cv and hv:
+        gates += [
+            g("val_glow_real_cov>=", round(cv["glow_real"]["cov"], 4),
+              round(hv["glow_real"]["cov"], 4),
+              cv["glow_real"]["cov"] >= hv["glow_real"]["cov"],
+              f"8 real Wudang glow val (pseudo-GT); "
+              f"delta={cv['glow_real']['cov'] - hv['glow_real']['cov']:+.4f}"),
+            g("val_glow_synth_cov>=", round(cv["glow_synth"]["cov"], 4),
+              round(hv["glow_synth"]["cov"], 4),
+              cv["glow_synth"]["cov"] >= hv["glow_synth"]["cov"],
+              f"80 synth glow2 val; "
+              f"delta={cv['glow_synth']['cov'] - hv['glow_synth']['cov']:+.4f}"),
+            g("val_glow_neg_FP<=", round(cv["glow_neg"]["FP"], 4),
+              round(hv["glow_neg"]["FP"], 4),
+              cv["glow_neg"]["FP"] <= hv["glow_neg"]["FP"],
+              "40 bloom negatives — must not fire on bare glow"),
+            g("val_glow_old_cov>=", round(cv["glow_old"]["cov"], 4),
+              round(hv["glow_old"]["cov"], 4),
+              cv["glow_old"]["cov"] >= hv["glow_old"]["cov"] - 0.05,
+              "13 old-style glow val, regression guard (tol 0.05)"),
+        ]
     if smoke:
         for x in gates:
             x["note"] = ("SMOKE subset — paired same-subset comparison, "
@@ -350,6 +450,20 @@ def write_summary(path: Path, cand_name: str, cand: dict, champ: dict,
     ]
     for name, c, h, r in rows:
         L.append(f"| {name} | {fmt(c)} | {fmt(h)} | {fmt(r)} |")
+    cv, hv = cand.get("val_glow"), champ.get("val_glow")
+    if cv and hv:
+        L.append(f"| val glow_real cov@0.3 (n=8) | "
+                 f"{fmt(cv['glow_real']['cov'])} | "
+                 f"{fmt(hv['glow_real']['cov'])} | — |")
+        L.append(f"| val glow_synth cov@0.3 (n=80) | "
+                 f"{fmt(cv['glow_synth']['cov'])} | "
+                 f"{fmt(hv['glow_synth']['cov'])} | — |")
+        L.append(f"| val glow_neg FP@0.3 (n=40) | "
+                 f"{fmt(cv['glow_neg']['FP'])} | "
+                 f"{fmt(hv['glow_neg']['FP'])} | — |")
+        L.append(f"| val glow_old cov@0.3 (n=13) | "
+                 f"{fmt(cv['glow_old']['cov'])} | "
+                 f"{fmt(hv['glow_old']['cov'])} | — |")
     L.append("")
     L.append("Per-chapter seed0/grown (candidate | champion):")
     for ch in ("wudang", "sm", "kowloon"):
@@ -411,6 +525,9 @@ def main():
     ap.add_argument("--raw-only", action="store_true",
                     help="skip chapter gates (local rig check)")
     ap.add_argument("--train-log", default="")
+    ap.add_argument("--dataset-dir", default="",
+                    help="training dataset dir (dataset.json) for the "
+                         "val glow gate; empty = skip")
     args = ap.parse_args()
 
     pkg = Path(args.pkg)
@@ -442,10 +559,16 @@ def main():
 
     with open(out / "raw.jsonl", "w") as rf, \
             open(out / "chapters.jsonl", "w") as cf, \
-            open(out / "ch124.jsonl", "w") as xf:
+            open(out / "ch124.jsonl", "w") as xf, \
+            open(out / "val_glow.jsonl", "w") as vf:
         for arm, path, _name in arms:
             raw_rows = run_raw(path, pkg, samples, arm, rf)
             entry = {"raw": agg_raw(raw_rows)}
+            if args.dataset_dir:
+                entry["val_glow"] = run_val_glow(
+                    path, Path(args.dataset_dir), arm, vf)
+            else:
+                entry["val_glow"] = None
             if args.raw_only:
                 entry["chapters"] = {"n_boxes": 0, "seed0": 0,
                                      "grown_px": 0, "by_chapter": {}}
@@ -496,6 +619,14 @@ def main():
                     champ["ch124"]["seed0"]])
         w.writerow(["ch124_grown", cand["ch124"]["grown_px"],
                     champ["ch124"]["grown_px"]])
+        if cand.get("val_glow") and champ.get("val_glow"):
+            for sub in ("glow_real", "glow_synth", "glow_old"):
+                w.writerow([f"val_{sub}_cov",
+                            cand["val_glow"][sub]["cov"],
+                            champ["val_glow"][sub]["cov"]])
+            w.writerow(["val_glow_neg_FP",
+                        cand["val_glow"]["glow_neg"]["FP"],
+                        champ["val_glow"]["glow_neg"]["FP"]])
     write_summary(out / "summary.md", args.candidate_name, cand, champ,
                   gates, ref, args.smoke, train_val)
     print((out / "summary.md").read_text(), flush=True)
