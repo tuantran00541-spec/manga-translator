@@ -1,0 +1,119 @@
+name: LaMa export winner ONNX (step4500 a1.25 + B-combo)
+
+# Manual dispatch only. Builds the Agnes-leg winner weights
+# (checkpoint_step4500 + alpha1.25 vs ft1000 + B-combo, eval_gate.py
+# formula) and exports ONNX with fixed FFT symbolics (torch 2.5.1
+# opset 17 DFT; eval_gate's export died on the fft_rfftn arity).
+# Parity gates inside export_winner.py: stack_ref s40 == 25.58,
+# winner torch s40 == 24.33, ONNX s40 == 24.33 +/- 0.5.
+# No training, no deploy: artifact only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ckpt_run_id:
+        description: "train run holding checkpoint_step4500.pt"
+        type: string
+        default: "49088403486"
+      base_run_id:
+        description: "run holding the ft1000 checkpoint_latest.pt (alpha moc)"
+        type: string
+        default: "48758271239"
+      step:
+        description: "winner checkpoint step"
+        type: string
+        default: "4500"
+      alpha:
+        description: "extrapolation alpha vs base"
+        type: string
+        default: "1.25"
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  OMP_NUM_THREADS: "4"
+  MKL_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "4"
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps (torch CPU pinned as lama-github-train)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.20.1 Pillow==11.1.0
+          python -c "import torch, onnx, onnxruntime; print(torch.__version__, onnx.__version__, onnxruntime.__version__)"
+          free -m
+          nproc
+
+      - name: Fetch model code + manga weights (sha256-verified)
+        run: |
+          git clone --depth 1 https://github.com/advimman/lama.git lama-repo
+          curl -L --fail -o lama-manga-dynamic.onnx \
+            https://huggingface.co/ogkalu/lama-manga-onnx-dynamic/resolve/main/lama-manga-dynamic.onnx
+          echo "de31ffa5ba26916b8ea35319f6c12151ff9654d4261bccf0583a69bb095315f9  lama-manga-dynamic.onnx" | sha256sum -c -
+
+      - name: Download winner checkpoint artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lama-github-train-${{ inputs.ckpt_run_id }}
+          run-id: ${{ inputs.ckpt_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ckpt-artifact
+
+      - name: Download base (ft1000) artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lama-github-train-${{ inputs.base_run_id }}
+          run-id: ${{ inputs.base_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: base-artifact
+
+      - name: Export winner ONNX + parity gates
+        env:
+          STEP: ${{ inputs.step }}
+          ALPHA: ${{ inputs.alpha }}
+        run: |
+          CKPT="$(find ckpt-artifact -name "checkpoint_step${STEP}.pt" | head -n 1)"
+          BASE="$(find base-artifact -name checkpoint_latest.pt | head -n 1)"
+          echo "ckpt=$CKPT base=$BASE"
+          test -n "$CKPT" && test -n "$BASE"
+          ls -la "$CKPT" "$BASE"
+          python tools/lama-github-train/export_winner.py \
+            --onnx lama-manga-dynamic.onnx \
+            --lama-repo lama-repo \
+            --base-ckpt "$BASE" \
+            --ckpt "$CKPT" \
+            --alpha "$ALPHA" \
+            --threads 4 \
+            --out lama-winner-out 2>&1 | tee export.log
+          {
+            echo "## LaMa winner ONNX export"
+            echo ""
+            echo '```json'
+            cat lama-winner-out/parity.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload winner ONNX + parity
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lama-winner-onnx
+          path: |
+            lama-winner-out/
+            export.log
+          retention-days: 30
+          if-no-files-found: warn
