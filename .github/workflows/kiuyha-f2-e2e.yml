@@ -1,0 +1,246 @@
+name: Kiuyha dm5+F2 e2e chapter gate
+
+# E2E chapter gate: dm5-s2+F2 vs k2dark-s2+old S4.
+# Pipeline: Kiuyha detect() conf 0.25 -> CTD champion phe_hn06v2_s0 live mask
+# (app ctd_mask.letter_mask, current decode, REACH_ROUNDS=0) -> LaMa stack
+# a125-b2 clean, X3 finishing at app defaults (main f4f39e792), force_lama.
+# Metrics (CTD A1 e2e pattern, text-box-weighted on gt604): lost dialogue,
+# seed0 text/art, grown, ghost-risk after clean (ghost_v3 gate), churn
+# cover-retained vs k2dark reference boxes, wall time per stage.
+# App: checkout f4f39e792 (detector identical to ablation pin 2d160589,
+# inpaint carries X3). F2 modes:
+#   monkeypatch: exact ablation F2 spec via tools/kiuyha-f2-e2e/run_ablation.py
+#   app: worker A F2 knobs (MANGA_KIUYHA_F2=1) on appcopy asset
+#        kiuyha-f2-appcopy.zip (release kiuyha-f2-e2e-assets, uploaded after
+#        worker A equivalence PASS; job fails loud if missing).
+# Assets: kiuyha-ablation-assets (models + churn slices), ctd-eval-v1
+# (champion CTD), ctd-a1-e2e-assets (LaMa stack). Manual dispatch only.
+# Smoke: limit=1 gt_first=true (1 GT slice/chapter/arm) + diag subset.
+
+on:
+  workflow_dispatch:
+    inputs:
+      arms:
+        description: "comma list of arms"
+        type: string
+        default: "dm5f2,k2dark_old"
+      chapters:
+        description: "comma list of chapters"
+        type: string
+        default: "wudang,sm,kowloon,ch124"
+      f2_mode:
+        description: "monkeypatch | app"
+        type: string
+        default: "monkeypatch"
+      limit:
+        description: "slices per cell (0 = full chapter)"
+        type: string
+        default: "0"
+      run_diag:
+        description: "run narrow-strip diagnostic job"
+        type: boolean
+        default: false
+      diag_arms:
+        description: "diag arms csv (empty = base,alloff + all remaining gates)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  APP_REF: "f4f39e792"
+  PIP_PACKAGES: "numpy==1.26.4 opencv-contrib-python==4.10.0.84 onnxruntime==1.24.1 loguru==0.7.2 psutil==6.1.1 Pillow==10.4.0 fastapi==0.115.6 requests==2.32.3"
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.mk.outputs.matrix }}
+    steps:
+      - id: mk
+        env:
+          ARMS: ${{ inputs.arms }}
+          CHAPTERS: ${{ inputs.chapters }}
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          arms = [a.strip() for a in os.environ["ARMS"].split(",") if a.strip()]
+          chs = [c.strip() for c in os.environ["CHAPTERS"].split(",") if c.strip()]
+          model = {"dm5f2": "dm5-s2", "k2dark_old": "k2dark-s2"}
+          cells = [{"arm": a, "chapter": h, "model": model[a]} for a in arms for h in chs]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("matrix=" + json.dumps({"include": cells}) + "\n")
+          print(cells)
+          EOF
+
+  cell:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      MANGA_ORT_PROVIDER: cpu
+    steps:
+      - name: Checkout app (f4f39e792)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.APP_REF }}
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet --only-binary :all: $PIP_PACKAGES
+
+      - name: Download assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p /tmp/dl slices
+          gh release download kiuyha-ablation-assets --repo ${{ github.repository }} --pattern 'kiuyha-ablation-pkg.zip' --dir /tmp/dl
+          gh release download kiuyha-ablation-assets --repo ${{ github.repository }} --pattern 'churn-${{ matrix.chapter }}-*.zip' --dir /tmp/dl
+          gh release download ctd-eval-v1 --repo ${{ github.repository }} --pattern 'ctd-eval-v1.zip' --dir /tmp/dl
+          gh release download ctd-a1-e2e-assets --repo ${{ github.repository }} --pattern 'lama-stack-a125-b2.onnx' --dir /tmp/dl
+          unzip -q -o /tmp/dl/kiuyha-ablation-pkg.zip -d /tmp/pkg
+          (cd /tmp/pkg && md5sum -c md5sums.txt)
+          for z in /tmp/dl/churn-${{ matrix.chapter }}-*.zip; do unzip -q -o "$z" -d slices; done
+          unzip -q -o /tmp/dl/ctd-eval-v1.zip -d /tmp/ctdpkg
+          CTD_ONNX="$(find /tmp/ctdpkg -name '*.onnx' | head -1)"
+          test -n "$CTD_ONNX"
+          python3 -c "
+          import json,sys,glob
+          m=json.load(open(glob.glob('/tmp/ctdpkg/**/manifest.json',recursive=True)[0]))
+          print('champion', m['champion']['name'], m['champion']['md5'])"
+          echo "CTD_ONNX=$CTD_ONNX" >> "$GITHUB_ENV"
+          ls slices | wc -l
+          md5sum /tmp/pkg/models/${{ matrix.model }}.onnx /tmp/dl/lama-stack-a125-b2.onnx "$CTD_ONNX"
+
+      - name: App-mode F2 appcopy (worker A asset)
+        if: inputs.f2_mode == 'app'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download kiuyha-f2-e2e-assets --repo ${{ github.repository }} --pattern 'kiuyha-f2-appcopy.zip' --dir /tmp/dl
+          mkdir -p /tmp/appcopy-f2 && unzip -q -o /tmp/dl/kiuyha-f2-appcopy.zip -d /tmp/appcopy-f2
+          test -f /tmp/appcopy-f2/app/parameters.py
+          grep -q "KIUYHA_F2_PROFILE" /tmp/appcopy-f2/app/parameters.py
+          echo "APP_COPY=/tmp/appcopy-f2" >> "$GITHUB_ENV"
+
+      - name: Run e2e cell (${{ matrix.arm }} / ${{ matrix.chapter }})
+        run: |
+          set -o pipefail
+          APP_COPY="${APP_COPY:-$GITHUB_WORKSPACE}"
+          LIMIT_ARG=""
+          if [ "${{ inputs.limit }}" != "0" ]; then LIMIT_ARG="--limit ${{ inputs.limit }} --gt-first"; fi
+          mkdir -p cell-out
+          python3 -u tools/kiuyha-f2-e2e/e2e_gate_rig.py \
+            --arm "${{ matrix.arm }}" \
+            --f2-mode "${{ inputs.f2_mode }}" \
+            --chapter "${{ matrix.chapter }}" \
+            --slices slices \
+            --app-copy "$APP_COPY" \
+            --onnx "/tmp/pkg/models/${{ matrix.model }}.onnx" \
+            --aux-onnx "/tmp/pkg/models/kiuyha-tuned-new5.onnx" \
+            --ctd-onnx "$CTD_ONNX" \
+            --lama-onnx "/tmp/dl/lama-stack-a125-b2.onnx" \
+            --out "cell-out/${{ matrix.arm }}-${{ matrix.chapter }}" \
+            $LIMIT_ARG 2>&1 | tee cell-out/run.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kiuyha-f2-e2e-${{ matrix.arm }}-${{ matrix.chapter }}
+          path: cell-out/
+          retention-days: 14
+
+  diag:
+    if: inputs.run_diag
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      MANGA_ORT_PROVIDER: cpu
+    steps:
+      - name: Checkout app (f4f39e792)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.APP_REF }}
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet --only-binary :all: $PIP_PACKAGES
+      - name: Download assets (wudang slices + models)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/dl slices
+          gh release download kiuyha-ablation-assets --repo ${{ github.repository }} --pattern 'kiuyha-ablation-pkg.zip' --dir /tmp/dl
+          gh release download kiuyha-ablation-assets --repo ${{ github.repository }} --pattern 'churn-wudang-*.zip' --dir /tmp/dl
+          gh release download ctd-eval-v1 --repo ${{ github.repository }} --pattern 'ctd-eval-v1.zip' --dir /tmp/dl
+          unzip -q -o /tmp/dl/kiuyha-ablation-pkg.zip -d /tmp/pkg
+          for z in /tmp/dl/churn-wudang-*.zip; do unzip -q -o "$z" -d slices; done
+          unzip -q -o /tmp/dl/ctd-eval-v1.zip -d /tmp/ctdpkg
+          CTD_ONNX="$(find /tmp/ctdpkg -name '*.onnx' | head -1)"
+          echo "CTD_ONNX=$CTD_ONNX" >> "$GITHUB_ENV"
+          ls slices | wc -l
+      - name: Run strip diagnostic
+        run: |
+          set -o pipefail
+          ARMS_ARG=""
+          if [ -n "${{ inputs.diag_arms }}" ]; then ARMS_ARG="--arms ${{ inputs.diag_arms }}"; fi
+          python3 -u tools/kiuyha-f2-e2e/strip_diag.py \
+            --app-copy "$GITHUB_WORKSPACE" \
+            --onnx "/tmp/pkg/models/dm5-s2.onnx" \
+            --aux-onnx "/tmp/pkg/models/kiuyha-tuned-new5.onnx" \
+            --ctd-onnx "$CTD_ONNX" \
+            --slices slices \
+            --out diag-out $ARMS_ARG 2>&1 | tee diag-out.log
+          cat diag-out/DIAG.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kiuyha-f2-e2e-diag
+          path: diag-out/
+          retention-days: 14
+
+  merge:
+    needs: cell
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.APP_REF }}
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: kiuyha-f2-e2e-*
+          path: cells/
+          merge-multiple: false
+      - name: Merge + verify
+        run: |
+          python3 tools/kiuyha-f2-e2e/merge_cells.py cells merged-out | tee merged-out.log
+          cat merged-out/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kiuyha-f2-e2e-merged
+          path: merged-out/
+          retention-days: 14

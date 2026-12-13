@@ -1,0 +1,111 @@
+[
+ {
+  "slice": "001_37",
+  "box": [
+   54,
+   246,
+   478,
+   589
+  ],
+  "text": "BROTHER!!",
+  "disease": "shout-spiky",
+  "box_v1_letters": [
+   106,
+   382,
+   424,
+   443
+  ]
+ },
+ {
+  "slice": "001_37",
+  "box": [
+   350,
+   566,
+   856,
+   971
+  ],
+  "text": "B-BROTHER!!",
+  "disease": "shout-spiky",
+  "box_v1_letters": [
+   403,
+   737,
+   795,
+   796
+  ]
+ },
+ {
+  "slice": "001_43",
+  "box": [
+   88,
+   793,
+   815,
+   1356
+  ],
+  "text": "YOU'LL ALL DIE.",
+  "disease": "white-on-dark",
+  "box_v1_letters": [
+   165,
+   1032,
+   734,
+   1142
+  ]
+ },
+ {
+  "slice": "001_54",
+  "box": [
+   142,
+   2435,
+   748,
+   2923
+  ],
+  "text": "I'LL NEVER FORGIVE YOU!",
+  "disease": "red-display",
+  "box_v1_letters": [
+   181,
+   2704,
+   697,
+   2900
+  ]
+ },
+ {
+  "slice": "001_70",
+  "box": [
+   106,
+   3602,
+   808,
+   4216
+  ],
+  "text": "NOW, WHO'S NEXT?",
+  "disease": "truncated-redgrad",
+  "box_v1_letters": [
+   196,
+   3832,
+   712,
+   4008
+  ]
+ },
+ {
+  "slice": "001_90",
+  "box": [
+   295,
+   708,
+   869,
+   1080
+  ],
+  "text": "YOU DON'T NEED ANY OF THEM.",
+  "disease": "white-on-dark",
+  "box_v1_letters": [
+   385,
+   836,
+   775,
+   957
+  ],
+  "box_v2_old": [
+   384,
+   832,
+   778,
+   956
+  ],
+  "fix_note": "Body-convention fix 2026-12-13 (worker C): old v2 [384,832,778,956] was letters-tight (bodybox free-mode misclassified the opaque black ink-blob as glow-text glyph core). Fixed body = opaque ink-blob core: max-channel<25 component overlapping letters box, holes filled, morphological opening k=27 (7% of min comp dim, bodybox convention), bbox+4px -> [295,708,869,1080]. Excludes red glow fringe and thin tendril tips, same convention as the other 5 gate cases. Eye-checked on slice 001_90 (sheet /tmp/gate_001_90_body.jpg at fix time). dm5-s2 pred [288,693,879,1093] IoU 0.207 vs old GT -> 0.903 vs fixed GT."
+ }
+]
