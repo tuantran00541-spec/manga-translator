@@ -35,7 +35,7 @@ def test_tiles_holding_only_hidden_text_are_not_painted():
     assert len(runs) == 1
 
 
-def test_lama_never_sees_the_pixels_under_the_hole():
+def test_lama_never_sees_the_pixels_under_the_hole(monkeypatch):
     inpainter = Inpainter()
     inpainter._ensure_session = lambda: None
     inpainter.dynamic_lama = True
@@ -51,6 +51,13 @@ def test_lama_never_sees_the_pixels_under_the_hole():
     canvas = np.full((16, 16, 3), 250, np.uint8)
     mask = np.zeros((16, 16), np.uint8)
     mask[4:12, 4:12] = 255
+    # X3 default (ablation 2026-12-13): masked-input zeroing measured dead on the
+    # dynamic path, so the canvas reaches the model untouched.
+    with pytest.raises(StopIteration):
+        inpainter._run_lama(canvas, mask)
+    assert fed["image"][0, :, 4:12, 4:12].min() > 0.9
+    # Rollback gate restores the never-sees-the-hole guarantee.
+    monkeypatch.setattr("app.inpaint.lama_inpainter.LAMA_ZERO_MASKED_INPUT", True)
     with pytest.raises(StopIteration):
         inpainter._run_lama(canvas, mask)
     assert fed["image"][0, :, 4:12, 4:12].max() == 0 and fed["image"][0, :, 0, 0].min() > 0.9

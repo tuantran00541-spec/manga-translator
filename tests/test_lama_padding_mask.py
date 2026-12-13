@@ -102,9 +102,9 @@ def test_x3_defaults_skip_tone_finishing_and_gate_restores_it(monkeypatch):
     mask[60:140, 50:170] = 255
 
     def drifted(c, m):
-        out = c.copy()
-        out[m > 127] = 170
-        return out
+        # Model output drifted -10 everywhere, context included, so the tone
+        # matcher sees a real ring residual to correct when its gate is on.
+        return np.clip(c.astype(np.int16) - 10, 0, 255).astype(np.uint8)
 
     inpainter, _ = _inpainter(True)
     inpainter._lama_fill_single = drifted
