@@ -1,0 +1,56 @@
+name: Hayai crop160 ch124 eval
+on:
+  workflow_dispatch:
+    inputs:
+      slices:
+        description: "Comma list of slices (matrix overrides per job)"
+        required: false
+        default: "001_37,001_38,001_04,001_80,001_33,001_36,001_73"
+jobs:
+  ch124:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: ["001_37", "001_38", "001_04", "001_80", "001_33", "001_36", "001_73"]
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps (pinned to VM rig versions)
+        run: |
+          python -m pip install --upgrade pip
+          pip install "onnxruntime==1.24.1" "opencv-python-headless==4.10.0.84" "numpy>=2.0,<3" "pillow>=10"
+          python -c "import onnxruntime, cv2, numpy; print(onnxruntime.__version__, cv2.__version__, numpy.__version__)"
+      - name: Download staging data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo mkdir -p /home/hatch
+          sudo chown "$USER" /home/hatch
+          cd /home/hatch
+          gh release download hayai-crop160-ch124-v1 -R tuantran00541-spec/manga-translator -p crop160-ch124-data.tar.gz
+          tar -xzf crop160-ch124-data.tar.gz
+          mkdir -p /home/hatch/workspace/manga-main/.venv/bin
+          ln -sf "$(which python)" /home/hatch/workspace/manga-main/.venv/bin/python
+          ls /home/hatch/workspace/hayai-train-bulk/crop160/out/ch124/
+      - name: Run slice ${{ matrix.slice }}
+        env:
+          HOME: /home/hatch
+        run: |
+          cd /home/hatch/workspace/hayai-train-bulk/crop160
+          bash run_ch124_retry.sh "${{ matrix.slice }}"
+          echo "--- CSV rows for slice ---"
+          grep "^${{ matrix.slice }}," out/ch124/ch124_crop.csv || true
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ch124-${{ matrix.slice }}
+          path: |
+            /home/hatch/workspace/hayai-train-bulk/crop160/out/ch124/ch124_crop.csv
+            /home/hatch/workspace/hayai-train-bulk/crop160/out/ch124/clean-*/${{ matrix.slice }}.jpg
+            /home/hatch/workspace/hayai-train-bulk/crop160/logs/ch124-retry.log
+          if-no-files-found: warn
