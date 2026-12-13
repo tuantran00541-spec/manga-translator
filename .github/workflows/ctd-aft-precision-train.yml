@@ -108,10 +108,6 @@ on:
         description: "'group:type:mult;...' extra sampling repeat"
         type: string
         default: ""
-      dataset_release:
-        description: "release tag holding the dataset zip"
-        type: string
-        default: ctd-aft-precision-v1
       dataset_asset:
         description: "release asset zip name (dataset)"
         type: string
@@ -185,7 +181,6 @@ jobs:
         if: inputs.mode == 'train'
         env:
           INPUT_INIT: ${{ inputs.init }}
-          INPUT_DATASET_RELEASE: ${{ inputs.dataset_release }}
           INPUT_DATASET_ASSET: ${{ inputs.dataset_asset }}
           INPUT_DATASET_MD5: ${{ inputs.dataset_md5 }}
         run: |
@@ -200,7 +195,7 @@ jobs:
             echo "${V1_MD5}  work/init.onnx" | md5sum -c -
           fi
           curl -sL --fail -o work/dataset.zip \
-            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${INPUT_DATASET_RELEASE}/${INPUT_DATASET_ASSET}"
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE}/${INPUT_DATASET_ASSET}"
           if [ -n "$INPUT_DATASET_MD5" ]; then
             echo "${INPUT_DATASET_MD5}  work/dataset.zip" | md5sum -c -
           fi
