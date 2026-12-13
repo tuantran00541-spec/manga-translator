@@ -1,0 +1,49 @@
+name: lama-crop160-eval
+
+on:
+  workflow_dispatch:
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    env:
+      PKG: ${{ github.workspace }}/gh-pkg
+      MANGA_ORT_INTRA_OP_THREADS: "2"
+      OMP_NUM_THREADS: "2"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Download eval package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download lama-crop160-assets --repo ${{ github.repository }} --pattern 'lama-crop160-pkg.zip' --dir .
+          unzip -q lama-crop160-pkg.zip
+          ls gh-pkg
+      - name: Install deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet onnxruntime opencv-python-headless numpy loguru pillow
+      - name: Screentone variants (shard 0)
+        if: matrix.shard == 0
+        run: |
+          python3 -u gh-pkg/rig/run_variants.py screentone base48,pad160,cap512,cap768,padint2,notrim,refineoff,tileov64
+      - name: Wudang shard
+        run: |
+          case ${{ matrix.shard }} in
+            0) SLICES=001_54,001_17,001_25,001_70,001_78,001_84,001_90 ;;
+            1) SLICES=001_18,001_36,001_35,001_48,001_58,001_61,001_75 ;;
+            2) SLICES=001_77,001_91,001_97,001_13,001_10,001_100 ;;
+          esac
+          python3 -u gh-pkg/rig/run_variants.py wudang $SLICES base48,pad160,cap512,cap768,padint2,notrim,refineoff,tileov64
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lama-crop160-shard-${{ matrix.shard }}
+          path: gh-pkg/out/
+          if-no-files-found: warn
