@@ -20,6 +20,9 @@ name: CTD A_FT precision train
 # ONNX):
 #   raw gate     ALL/FP/SFX/GLOW-recall @0.3 (phe px-weighted agg;
 #                glow = held-out glow cov, n=5 real samples)
+#   val glow     dataset val glow subsets (train mode): synth glow2
+#                pos 80 + real Wudang glow 8 + bloom negatives 40 +
+#                old-style glow 13, same raw protocol, paired
 #   chapter gate 424 boxes seed0/grown (Wudang 192 + SM 118 +
 #                Kowloon 114) via app letter_mask RR0+V6
 #   ch124 gate   180 boxes seed0/grown, same letter_mask
@@ -382,11 +385,16 @@ jobs:
           if [ -n "$TRAIN_LOG" ] && [ -f "$TRAIN_LOG" ]; then
             LOGARG="--train-log $TRAIN_LOG"
           fi
+          DSARG=""
+          DS="$(dirname "$(find work -name dataset.json 2>/dev/null | head -1)")"
+          if [ -n "$DS" ] && [ "$DS" != "." ] && [ -f "$DS/dataset.json" ]; then
+            DSARG="--dataset-dir $DS"
+          fi
           PYTHONPATH=. python tools/ctd-aft-precision/eval_full.py \
             --candidate eval_candidate/candidate.onnx \
             --candidate-name "$CAND_NAME" \
             --pkg "$PKG_DIR" \
-            --out-dir eval_full $EXTRA $LOGARG
+            --out-dir eval_full $EXTRA $LOGARG $DSARG
           if [ -f eval_full/summary.md ]; then
             cat eval_full/summary.md >> "$GITHUB_STEP_SUMMARY"
           fi
