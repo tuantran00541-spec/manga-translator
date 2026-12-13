@@ -1,0 +1,161 @@
+name: Kiuyha wudang-hard train
+
+# Kiuyha retrain leg (user-approved 2026-12-13): darkmix4 = darkmix3
+# (992 train, release kiuyha-darkglow-v1) + Wudang ch1 hard-case tiles
+# (82 imgs, release kiuyha-wudang-v1) = 1,074 train / 45 val.
+# Same SPPF-cut recipe as k2dark-s2 / r8: freeze=9, lr0 0.0005 AdamW cos,
+# imgsz1024 batch8, degrees5 fliplr0, epochs=10 exact (no `time`),
+# save_period=2, checkpoint = last (e10). 3 seeds parallel (matrix).
+# IoU loss knob: ciou = stock Ultralytics CIoU (+ normalized L1, YOLO26
+# reg_max=1); siou/eiou patch ONLY the BboxLoss IoU term (see
+# tools/kiuyha-retrain/train.py). Gains stay box=7.5 cls=0.5 dfl=1.5.
+# Embedded eval (train-run rule 2026-12-13): after ONNX export, the SAME
+# run scores the candidate on the 371-GT audit (S0 raw gate + S4 app gate,
+# deploy bar S0>=129 S4>=112 single/small S4>0) and the 6-instance Wudang
+# gate (single-box IoU>=0.5 + signed area error). Results land in the run
+# summary + artifact (eval-<arm>/). Eval-pack: release kiuyha-eval-v1.
+# Manual dispatch only. No deploy, no production weight changes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      iou_loss:
+        description: "IoU loss term (ciou=stock, siou, eiou)"
+        type: choice
+        options: [ciou, siou, eiou]
+        default: ciou
+      epochs:
+        description: "exact epochs (no time override)"
+        type: number
+        default: 10
+      eval_control:
+        description: "also audit production NEW5 as control row (seed-0 job only)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  NEW5_PT_MD5: d521b31ab2d941ea822483dd6e4dbe44
+  DARKMIX3_MD5: 4238e925eb76b7042e3bc259f8ebb945
+  WUDANG_MD5: fe077e2b2440c7b64b2d76c03c5c6f94
+  EVAL_MD5: 007f8b8383b7ccfb10c1615834dfb617
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: wudang-s0
+            seed: 0
+          - arm: wudang-s1
+            seed: 1
+          - arm: wudang-s2
+            seed: 2
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ultralytics on CPU torch
+        run: |
+          python -m pip install --only-binary :all: torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --only-binary :all: ultralytics==8.4.164 onnx==1.23.2 onnxslim==0.1.98
+          python -c "import torch, ultralytics; print('torch', torch.__version__, '| ultralytics', ultralytics.__version__)"
+
+      - name: Fetch data + NEW5 start weights + eval pack (md5-checked)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download kiuyha-darkglow-v1 --repo "$GITHUB_REPOSITORY" --pattern 'darkmix3-data.zip'
+          gh release download kiuyha-wudang-v1 --repo "$GITHUB_REPOSITORY" --pattern 'wudang-hard.zip' --pattern 'new5-start.pt'
+          gh release download kiuyha-eval-v1 --repo "$GITHUB_REPOSITORY" --pattern 'kiuyha-eval-v1.zip'
+          echo "$DARKMIX3_MD5  darkmix3-data.zip" | md5sum -c -
+          echo "$WUDANG_MD5  wudang-hard.zip" | md5sum -c -
+          echo "$NEW5_PT_MD5  new5-start.pt" | md5sum -c -
+          echo "$EVAL_MD5  kiuyha-eval-v1.zip" | md5sum -c -
+          unzip -q -o darkmix3-data.zip
+          unzip -q -o wudang-hard.zip -d darkmix3-data
+          unzip -q -o kiuyha-eval-v1.zip
+          python -c "import pathlib; t=len(list(pathlib.Path('darkmix3-data/images/train').glob('*'))); v=len(list(pathlib.Path('darkmix3-data/images/val').glob('*'))); print('train', t, 'val', v); assert t==1074 and v==45, (t, v)"
+          python -c "import json; m=json.load(open('kiuyha-eval-v1/MANIFEST.json')); print('eval pack:', m['audit_pages'], 'pages,', m['audit_gt_total'], 'GT,', m['wudang_gate_instances'], 'gate'); assert m['audit_gt_total']==371 and m['wudang_gate_instances']==6"
+
+      - name: Prep sppfcut start weights
+        run: |
+          python tools/kiuyha-style-balance/deepb_prep.py --arm sppfcut --start-pt new5-start.pt --out start.pt --yaml-out yolo26n-sppfcut.yaml
+          ls -la start.pt
+
+      - name: IoU-loss smoke (siou/eiou only)
+        if: inputs.iou_loss != 'ciou'
+        run: python tools/kiuyha-retrain/train.py --iou-loss "${{ inputs.iou_loss }}" --smoke
+
+      - name: Train (exact epochs, no time override)
+        run: |
+          sed -i "s#^path: .*#path: $PWD/darkmix3-data#" darkmix3-data/data.yaml
+          python tools/kiuyha-retrain/train.py --iou-loss "${{ inputs.iou_loss }}" \
+            --model start.pt --data darkmix3-data/data.yaml \
+            --epochs "${{ inputs.epochs }}" --seed "${{ matrix.seed }}" \
+            --arm "${{ matrix.arm }}" --project "$PWD/runs" 2>&1 | tee train-${{ matrix.arm }}.log
+          echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
+          echo "epochs done:"; wc -l runs/${{ matrix.arm }}/results.csv
+
+      - name: Keep best + last + epoch checkpoints
+        if: always()
+        run: |
+          cp runs/${{ matrix.arm }}/weights/best.pt ${{ matrix.arm }}-best.pt
+          cp runs/${{ matrix.arm }}/weights/last.pt ${{ matrix.arm }}-last.pt
+          for f in runs/${{ matrix.arm }}/weights/epoch*.pt; do cp "$f" "${{ matrix.arm }}-$(basename $f)"; done
+          cp runs/${{ matrix.arm }}/results.csv .
+          md5sum ${{ matrix.arm }}-*.pt | tee md5.txt
+          ls -la *.pt results.csv
+
+      - name: Export ONNX at the app's size (best + last + epochs)
+        run: |
+          for f in ${{ matrix.arm }}-best.pt ${{ matrix.arm }}-last.pt ${{ matrix.arm }}-epoch*.pt; do
+            yolo export model=$f format=onnx imgsz=1280 opset=17
+          done
+          md5sum ${{ matrix.arm }}-*.onnx | tee -a md5.txt
+          ls -la *.onnx
+
+      - name: Install eval deps (app detector runtime, CPU)
+        run: |
+          python -m pip install --only-binary :all: opencv-contrib-python-headless==4.10.0.84 onnxruntime==1.24.1 loguru==0.7.2 pillow
+          python -c "import cv2, onnxruntime; print('cv2', cv2.__version__, '| ort', onnxruntime.__version__)"
+
+      - name: Embedded eval (S0/S4 audit gates + Wudang gate IoU/signed-area)
+        env:
+          PYTHONPATH: "."
+          MANGA_ORT_PROVIDER: cpu
+          MANGA_KIUYHA_AUX_MODEL: ${{ github.workspace }}/models/kiuyha-tuned-new5.onnx
+        run: |
+          CONTROL=""
+          if [ "${{ matrix.arm }}" = "wudang-s0" ] && [ "${{ inputs.eval_control }}" = "true" ]; then
+            CONTROL="--control-onnx models/kiuyha-tuned-new5.onnx"
+          fi
+          python tools/kiuyha-retrain/embedded_eval.py \
+            --onnx "${{ matrix.arm }}-last.onnx" \
+            --pack kiuyha-eval-v1 \
+            --out "eval-${{ matrix.arm }}" \
+            --arm "${{ matrix.arm }} (${{ inputs.iou_loss }}, e${{ inputs.epochs }})" \
+            $CONTROL 2>&1 | tee eval-${{ matrix.arm }}.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wudanghard-${{ matrix.arm }}-${{ github.run_id }}
+          path: |
+            ${{ matrix.arm }}-*.pt
+            ${{ matrix.arm }}-*.onnx
+            results.csv
+            md5.txt
+            train-${{ matrix.arm }}.log
+            eval-${{ matrix.arm }}.log
+            eval-${{ matrix.arm }}/
+          retention-days: 30

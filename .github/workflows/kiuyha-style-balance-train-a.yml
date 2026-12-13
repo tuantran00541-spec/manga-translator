@@ -94,7 +94,7 @@ jobs:
 
       - name: Train (exact epochs, no time override)
         env:
-          INPUT_SEED: ${{ inputs.seed }}
+          INPUT_SEED: ${{ matrix.seed }}
         run: |
           set -o pipefail
           sed -i "s#^path: .*#path: $PWD/${{ matrix.data_dir }}#" '${{ matrix.data_dir }}/data.yaml'
