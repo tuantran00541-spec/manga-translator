@@ -1,0 +1,163 @@
+name: CTD rescue-layer ablation Tier-2
+
+# App-stage ablation: Kiuyha detect (k2dark-s2) + CTD champion -> build_mask
+# -> Light-clean -> leftover loop -> render gate (sweep/ghost/reclean), one
+# matrix job per arm (26 arms in tools/ctd-ablation/appstage_arms.json).
+# Slices: Wudang 26 (GT + junk set), SM 13, ch124 14, Kowloon 10 = 63.
+# Dialogue verdict: Wudang GT covered (alive-cover >= 0.5) + gate6;
+# ghost/halo from render-gate ghost_check (never still_reads).
+# Imports the PINNED appcopy (tools/ctd-ablation/appcopy-pin), not main app/.
+# Assets: release ctd-eval-v1 (champion + ch124/Kowloon images) and
+# ctd-ablation-assets (k2dark-s2, Wudang/SM slices, GT).
+# Manual dispatch only; no app code is touched.
+
+on:
+  workflow_dispatch:
+    inputs:
+      arms:
+        description: "'all' or comma list of Tier-2 arms"
+        type: string
+        default: "all"
+      units:
+        description: "comma list of units"
+        type: string
+        default: "wudang,sm,ch124,kowloon"
+
+env:
+  PIP_PACKAGES: "numpy==2.5.5 onnxruntime==1.32.0 opencv-python-headless==5.1.0.95 loguru==0.8.0"
+  PIN_CTD_MASK_MD5: "963199297a447a4d780a06c3494ddc36"
+  K2DARK_MD5: "938d42c0dc5983e15c83861dd6c10f15"
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.build.outputs.matrix }}
+    steps:
+      - id: build
+        env:
+          ARMS_INPUT: ${{ inputs.arms }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          ALL = ["baseline","bridge_off","chromatic_off","dilate_off",
+                 "enhanced_off","faint_off","fringe_off","gate60_revert",
+                 "haloexpand_off","join_off","largetext_off","leftover0",
+                 "leftover1","opponent_off","probes_off","reclean_off",
+                 "refine_expand_off","refine_merge_off","refine_trim_off",
+                 "repair_off","rescue_off","rotated_off","split_off",
+                 "sweep_off","waist_off","whitebubble_off"]
+          raw = os.environ["ARMS_INPUT"].strip()
+          arms = ALL if raw == "all" else [a.strip() for a in raw.split(",") if a.strip()]
+          unknown = [a for a in arms if a not in ALL]
+          assert not unknown, f"unknown arms: {unknown}"
+          print("matrix=" + json.dumps({"arm": arms}))
+          PY
+
+  arm:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps (pinned to local rig versions)
+        run: python -m pip install $PIP_PACKAGES
+      - name: Cache release zips
+        uses: actions/cache@v4
+        with:
+          path: /tmp/dl
+          key: ctd-ablation-dl-v1
+      - name: Download eval package + ablation assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/dl /tmp/pkg /tmp/assets
+          if [ ! -f /tmp/dl/ctd-eval-v1.zip ]; then
+            gh release download ctd-eval-v1 --repo "$GITHUB_REPOSITORY" \
+              --pattern ctd-eval-v1.zip --dir /tmp/dl
+          fi
+          if [ ! -f /tmp/dl/ctd-ablation-assets.zip ]; then
+            gh release download ctd-ablation-assets --repo "$GITHUB_REPOSITORY" \
+              --pattern ctd-ablation-assets.zip --dir /tmp/dl
+          fi
+          unzip -q -o /tmp/dl/ctd-eval-v1.zip -d /tmp/pkg
+          unzip -q -o /tmp/dl/ctd-ablation-assets.zip -d /tmp/assets
+          PKG_DIR="$(dirname "$(find /tmp/pkg -name manifest.json | head -1)")"
+          test -n "$PKG_DIR" && test -f "$PKG_DIR/manifest.json"
+          echo "PKG_DIR=$PKG_DIR" >> "$GITHUB_ENV"
+          echo "ASSETS_DIR=/tmp/assets/ctd-ablation-assets" >> "$GITHUB_ENV"
+      - name: Verify pin + model md5s
+        run: |
+          ACTUAL="$(md5sum tools/ctd-ablation/appcopy-pin/app/detector/ctd_mask.py | cut -d' ' -f1)"
+          test "$ACTUAL" = "$PIN_CTD_MASK_MD5"
+          K2="$(md5sum "$ASSETS_DIR/models/k2dark-s2.onnx" | cut -d' ' -f1)"
+          test "$K2" = "$K2DARK_MD5"
+          (cd "$ASSETS_DIR" && md5sum -c md5sums.txt > /dev/null)
+          echo "md5 checks OK"
+      - name: Compile rig scripts
+        run: |
+          python -m py_compile tools/ctd-ablation/app_stage_ablation.py \
+            tools/ctd-ablation/analyze_appstage.py
+      - name: Run app-stage arm ${{ matrix.arm }}
+        env:
+          CTD_EVAL_PKG: ${{ env.PKG_DIR }}
+          CTD_ABLATION_ASSETS: ${{ env.ASSETS_DIR }}
+          CTD_APPCOPY: ${{ github.workspace }}/tools/ctd-ablation/appcopy-pin
+          MANGA_KIUYHA_AUX_MODEL: "0"
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python tools/ctd-ablation/app_stage_ablation.py \
+            --arm "${{ matrix.arm }}" \
+            --out-dir appstage-out \
+            --units "${{ inputs.units }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: appstage-${{ matrix.arm }}
+          path: appstage-out/appstage.jsonl
+
+  analyze:
+    needs: arm
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download ablation assets (GT)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/dl /tmp/assets
+          gh release download ctd-ablation-assets --repo "$GITHUB_REPOSITORY" \
+            --pattern ctd-ablation-assets.zip --dir /tmp/dl
+          unzip -q -o /tmp/dl/ctd-ablation-assets.zip -d /tmp/assets
+          echo "ASSETS_DIR=/tmp/assets/ctd-ablation-assets" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: appstage-*
+          path: artifacts
+      - name: Analyze arms vs baseline
+        env:
+          CTD_ABLATION_ASSETS: ${{ env.ASSETS_DIR }}
+        run: |
+          cat artifacts/*/appstage.jsonl > appstage_all.jsonl
+          wc -l appstage_all.jsonl
+          python tools/ctd-ablation/analyze_appstage.py artifacts/appstage-* \
+            | tee analysis.md
+          cat analysis.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctd-ablation-tier2-analysis
+          path: |
+            analysis.md
+            appstage_all.jsonl

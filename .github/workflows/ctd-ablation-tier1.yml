@@ -1,0 +1,148 @@
+name: CTD rescue-layer ablation Tier-1
+
+# Fixed-box (604 boxes) ablation of the CTD letter_mask rescue layers.
+# Rig: tools/ctd-ablation/ (tier1_multipass.py, 18 arms, shared prob cache).
+# The rig imports the PINNED appcopy in tools/ctd-ablation/appcopy-pin
+# (ctd_mask md5 963199297a447a4d780a06c3494ddc36, REACH_ROUNDS=0, V6-fixed),
+# NOT app/ from main — main ctd_mask differs, so importing main would move
+# the baseline. Champion: phe_hn06v2_s0 (release ctd-eval-v1).
+# Expected baseline: chapters seed0 15 / grown 13,533,409 (localtest-full
+# ref 13,533,456); ch124 seed0 6 / grown 6,823,539; raw FP 0.0783,
+# glow 0.0180. Equivalence vs localtest-full must PASS 604/604.
+# reach3_on (T1-9 reverse test) runs as a parallel job via the legacy
+# single-arm script (rect expands, so it is not single-pass).
+# Manual dispatch only; no app code is touched.
+
+on:
+  workflow_dispatch:
+    inputs:
+      arms:
+        description: "comma list of Tier-1 arms"
+        type: string
+        default: "baseline,faint_off,lineart_off,fringe_off,plate_off,edgefrag_off,grow_off,reach06,reach03,outline0,prune_off,fringe_reach06,prob_10only,prob_max105,prob_025off,prob_15off,prob10_faintoff,pad0"
+      run_reach3:
+        description: "also run reach3_on reverse arm"
+        type: boolean
+        default: true
+
+env:
+  PIP_PACKAGES: "numpy==2.5.5 onnxruntime==1.32.0 opencv-python-headless==5.1.0.95 loguru==0.8.0"
+  PIN_CTD_MASK_MD5: "963199297a447a4d780a06c3494ddc36"
+
+jobs:
+  tier1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps (pinned to local rig versions)
+        run: python -m pip install $PIP_PACKAGES
+      - name: Download eval package + ablation assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/dl /tmp/pkg /tmp/assets
+          gh release download ctd-eval-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern ctd-eval-v1.zip --dir /tmp/dl
+          gh release download ctd-ablation-assets --repo "$GITHUB_REPOSITORY" \
+            --pattern ctd-ablation-assets.zip --dir /tmp/dl
+          unzip -q -o /tmp/dl/ctd-eval-v1.zip -d /tmp/pkg
+          unzip -q -o /tmp/dl/ctd-ablation-assets.zip -d /tmp/assets
+          PKG_DIR="$(dirname "$(find /tmp/pkg -name manifest.json | head -1)")"
+          test -n "$PKG_DIR" && test -f "$PKG_DIR/manifest.json"
+          echo "PKG_DIR=$PKG_DIR" >> "$GITHUB_ENV"
+          echo "ASSETS_DIR=/tmp/assets/ctd-ablation-assets" >> "$GITHUB_ENV"
+          python -c "
+          import json,sys
+          m=json.load(open(sys.argv[1]))
+          print('champion', m['champion']['name'], m['champion']['md5'])
+          print('chapter boxes', sum(len(j['boxes']) for j in m['chapters']['jobs']))
+          print('ch124 boxes', sum(len(j['boxes']) for j in m['ch124']['jobs']))
+          print('raw samples', len(m['raw']['samples']))
+          " "$PKG_DIR/manifest.json"
+      - name: Verify pin + asset md5s
+        run: |
+          ACTUAL="$(md5sum tools/ctd-ablation/appcopy-pin/app/detector/ctd_mask.py | cut -d' ' -f1)"
+          echo "pin ctd_mask md5: $ACTUAL"
+          test "$ACTUAL" = "$PIN_CTD_MASK_MD5"
+          (cd "$ASSETS_DIR" && md5sum -c md5sums.txt)
+      - name: Compile rig scripts
+        run: |
+          python -m py_compile tools/ctd-ablation/tier1_multipass.py \
+            tools/ctd-ablation/ablation_eval.py \
+            tools/ctd-ablation/compare_arms.py \
+            tools/ctd-ablation/validate_equivalence.py \
+            tools/ctd-ablation/eval_full.py
+      - name: Run Tier-1 multipass (all arms, one pass)
+        env:
+          CTD_ABLATION_ASSETS: ${{ env.ASSETS_DIR }}
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python tools/ctd-ablation/tier1_multipass.py \
+            --out-dir tier1-out \
+            --pkg "$PKG_DIR" \
+            --appcopy "$GITHUB_WORKSPACE/tools/ctd-ablation/appcopy-pin" \
+            --arms "${{ inputs.arms }}"
+      - name: Validate baseline equivalence vs localtest-full
+        env:
+          CTD_ABLATION_ASSETS: ${{ env.ASSETS_DIR }}
+        run: |
+          set +e
+          python tools/ctd-ablation/validate_equivalence.py \
+            tier1-out/boxes.jsonl baseline | tee tier1-out/equivalence.txt
+          set -e
+          cat tier1-out/equivalence.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare arms vs baseline
+        run: |
+          python tools/ctd-ablation/compare_arms.py tier1-out tier1-out/comparison.md
+          cat tier1-out/comparison.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctd-ablation-tier1
+          path: tier1-out/
+
+  reach3:
+    if: ${{ inputs.run_reach3 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps (pinned to local rig versions)
+        run: python -m pip install $PIP_PACKAGES
+      - name: Download eval package + ablation assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/dl /tmp/pkg /tmp/assets
+          gh release download ctd-eval-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern ctd-eval-v1.zip --dir /tmp/dl
+          gh release download ctd-ablation-assets --repo "$GITHUB_REPOSITORY" \
+            --pattern ctd-ablation-assets.zip --dir /tmp/dl
+          unzip -q -o /tmp/dl/ctd-eval-v1.zip -d /tmp/pkg
+          unzip -q -o /tmp/dl/ctd-ablation-assets.zip -d /tmp/assets
+          PKG_DIR="$(dirname "$(find /tmp/pkg -name manifest.json | head -1)")"
+          echo "PKG_DIR=$PKG_DIR" >> "$GITHUB_ENV"
+          echo "ASSETS_DIR=/tmp/assets/ctd-ablation-assets" >> "$GITHUB_ENV"
+      - name: Run reach3_on reverse arm (legacy single-arm script)
+        env:
+          CTD_ABLATION_ASSETS: ${{ env.ASSETS_DIR }}
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python tools/ctd-ablation/ablation_eval.py \
+            --arm reach3_on \
+            --out-dir reach3-out \
+            --pkg "$PKG_DIR" \
+            --appcopy "$GITHUB_WORKSPACE/tools/ctd-ablation/appcopy-pin" \
+            --skip-raw
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctd-ablation-reach3
+          path: reach3-out/
