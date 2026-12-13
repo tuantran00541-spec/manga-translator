@@ -191,7 +191,127 @@ def find_pairs(data_dir: Path):
     return sorted(pairs, key=lambda t: str(t[0]))
 
 
+def _dilate_mask(m, iters):
+    """Binary dilation by ``iters`` px (3x3 max filter, edge-safe)."""
+    import numpy as np
+    for _ in range(iters):
+        p = np.pad(m, 1, mode="constant")
+        m = np.maximum.reduce([p[:-2, :-2], p[:-2, 1:-1], p[:-2, 2:],
+                               p[1:-1, :-2], p[1:-1, 1:-1], p[1:-1, 2:],
+                               p[2:, :-2], p[2:, 1:-1], p[2:, 2:]])
+    return m
+
+
+def _pad_canvas(gt, m, c, rng):
+    """Fit (gt, m) to a c x c canvas the way the app wrapper does.
+
+    Per axis: if the axis is longer than c, take a random c-window; if
+    shorter, replicate-pad (edge) the GT and zero-pad the mask, with the
+    pad split randomly between the two sides. Replicate bands therefore
+    appear in the GT as valid context while the mask stays 0 there —
+    exactly the app geometry (crop + replicate-pad to 512) where 47-66%
+    of the model input can be dot-free replicate bands.
+    """
+    import numpy as np
+    h, w = gt.shape[:2]
+    if h > c:
+        y0 = rng.randint(0, h - c)
+        gt, m = gt[y0:y0 + c], m[y0:y0 + c]
+        h = c
+    if w > c:
+        x0 = rng.randint(0, w - c)
+        gt, m = gt[:, x0:x0 + c], m[:, x0:x0 + c]
+        w = c
+    if h < c or w < c:
+        pt = rng.randint(0, c - h) if h < c else 0
+        pl = rng.randint(0, c - w) if w < c else 0
+        gt = np.pad(gt, ((pt, c - h - pt), (pl, c - w - pl), (0, 0)), mode="edge")
+        m = np.pad(m, ((pt, c - h - pt), (pl, c - w - pl)), mode="constant")
+    return gt, m
+
+
+def _crop_context_aug(gt, m, c, rng):
+    """App crop geometry: keep mask bbox + ~48px context, replicate-pad to c.
+
+    Mirrors the app's crop_padding=48 cluster crop: context around the
+    hole is thin and the rest of the 512 canvas is replicate bands with
+    no screentone dots, so the model must synthesise dot ink density
+    from its prior instead of copying a wide context (the raw->app sign
+    flip mechanism: step500 drew pale dots exactly in this geometry).
+    Context is jittered 36-60px around the app's 48px.
+    """
+    import numpy as np
+    ys, xs = np.where(m > 0.5)
+    if len(ys) == 0:
+        return gt, m
+    ctx = rng.randint(36, 60)
+    y0, y1 = max(0, int(ys.min()) - ctx), min(c, int(ys.max()) + 1 + ctx)
+    x0, x1 = max(0, int(xs.min()) - ctx), min(c, int(xs.max()) + 1 + ctx)
+    return _pad_canvas(gt[y0:y1, x0:x1], m[y0:y1, x0:x1], c, rng)
+
+
+def _upscale_aug(gt, m, c, rng):
+    """App dynamic-canvas upscale: a small region blown up 1.5-3x to c.
+
+    The app wrapper scales small cluster crops up to a 512 canvas, so
+    screentone periods reach 21-32px at model input (training otherwise
+    only sees native ~3-8px periods; upscale >=2.67x was the second
+    sign-flip penalty). Crops a c/u window (centred on the mask when
+    present) and resizes it to c: GT bilinear, mask nearest (binary).
+    """
+    from PIL import Image
+    import numpy as np
+    u = rng.uniform(1.5, 3.0)
+    ws = max(32, int(round(c / u)))
+    ys, xs = np.where(m > 0.5)
+    if len(ys):
+        cy = int(ys.mean()) + rng.randint(-ws // 4, ws // 4)
+        cx = int(xs.mean()) + rng.randint(-ws // 4, ws // 4)
+        y0 = min(max(0, cy - ws // 2), c - ws)
+        x0 = min(max(0, cx - ws // 2), c - ws)
+    else:
+        y0, x0 = rng.randint(0, c - ws), rng.randint(0, c - ws)
+    gt_w = gt[y0:y0 + ws, x0:x0 + ws]
+    m_w = m[y0:y0 + ws, x0:x0 + ws]
+    gt_r = np.asarray(Image.fromarray((gt_w * 255).astype(np.uint8))
+                      .resize((c, c), Image.BILINEAR)).astype(np.float32) / 255.0
+    m_r = (np.asarray(Image.fromarray((m_w * 255).astype(np.uint8))
+                      .resize((c, c), Image.NEAREST)) > 127).astype(np.float32)
+    return gt_r, m_r
+
+
+def _scaledown_aug(gt, m, c, rng):
+    """Dynamic-canvas downscale: resize pair by 0.7-1.0, pad back to c."""
+    from PIL import Image
+    import numpy as np
+    s = rng.uniform(0.7, 1.0)
+    nh, nw = max(16, int(c * s)), max(16, int(c * s))
+    gt_r = np.asarray(Image.fromarray((gt * 255).astype(np.uint8))
+                      .resize((nw, nh), Image.BILINEAR)).astype(np.float32) / 255.0
+    m_r = (np.asarray(Image.fromarray((m * 255).astype(np.uint8))
+                      .resize((nw, nh), Image.NEAREST)) > 127).astype(np.float32)
+    return _pad_canvas(gt_r, m_r, c, rng)
+
+
 class PairDataset(torch.utils.data.Dataset):
+    """GT/mask pairs with app-geometry augmentation (balanced leg).
+
+    After the native c x c crop + flips, two augmentation stages mirror
+    the geometry the app actually feeds the model (mechanism: crop
+    +-48px + replicate-pad flipped step500 raw->app on screentone):
+
+    1. Mask geometry (independent draw): dilate 1-3px with p=0.30
+       (CTD grown halo) or box-fill the mask bbox with p=0.12 (app
+       boxfill tier).
+    2. Canvas geometry (one draw, mutually exclusive): crop-context
+       (mask bbox + ~48px, replicate-pad to c) p=0.35; upscale 1.5-3x
+       (dynamic canvas) p=0.20; downscale 0.7-1.0 + pad p=0.25;
+       native crop otherwise (p=0.20).
+
+    Every transform is applied to GT and mask together; the mask is
+    re-thresholded to {0, 1} before returning.
+    """
+
     def __init__(self, pairs, crop, seed=0):
         self.pairs = pairs
         self.crop = crop
@@ -224,8 +344,25 @@ class PairDataset(torch.utils.data.Dataset):
             gt, m = gt[:, ::-1].copy(), m[:, ::-1].copy()
         if self.rng.random() < 0.5:
             gt, m = gt[::-1].copy(), m[::-1].copy()
-        return (torch.from_numpy(gt.transpose(2, 0, 1)),
-                torch.from_numpy(m[None]))
+        # --- app-geometry aug stage 1: mask grown / box-fill ---
+        r = self.rng.random()
+        if r < 0.30:  # grown mask (CTD halo)
+            m = _dilate_mask(m, self.rng.randint(1, 3))
+        elif r < 0.42:  # box-fill mask (app boxfill tier)
+            ys, xs = np.where(m > 0.5)
+            if len(ys):
+                m[ys.min():ys.max() + 1, xs.min():xs.max() + 1] = 1.0
+        # --- app-geometry aug stage 2: canvas geometry (one draw) ---
+        g = self.rng.random()
+        if g < 0.35:  # crop +-48px around mask + replicate-pad (app crop)
+            gt, m = _crop_context_aug(gt, m, c, self.rng)
+        elif g < 0.55:  # upscale small region 1.5-3x (dynamic canvas)
+            gt, m = _upscale_aug(gt, m, c, self.rng)
+        elif g < 0.80:  # downscale 0.7-1.0 + pad (dynamic canvas)
+            gt, m = _scaledown_aug(gt, m, c, self.rng)
+        m = (m > 0.5).astype(np.float32)  # mask stays strictly binary
+        return (torch.from_numpy(np.ascontiguousarray(gt).transpose(2, 0, 1)),
+                torch.from_numpy(np.ascontiguousarray(m)[None]))
 
 
 def synth_pair(rng: random.Random, size: int):
@@ -363,7 +500,48 @@ def main():
         ds = PairDataset(pairs, args.crop, seed=args.seed)
         print(f"data: {len(pairs)} pairs under {args.data} @ {args.crop}px "
               f"(e.g. gt={pairs[0][0].name} mask={pairs[0][1].name})")
-    loader = torch.utils.data.DataLoader(ds, batch_size=args.batch, shuffle=True,
+    # Weighted sampler (balanced leg): per-pair weights from the dataset
+    # manifest (kind x bg x tier balancing computed by the dataset
+    # builder). The manifest sits next to the split dirs
+    # (dataset/manifest.jsonl, --data points at dataset/train), so look
+    # in --data, its parent, then anywhere below --data. Falls back to
+    # plain shuffle when no manifest/weights match (incl. --synthetic).
+    weights = None
+    if args.data and hasattr(ds, "pairs"):
+        data_root = Path(args.data)
+        man = None
+        for cand in (data_root / "manifest.jsonl",
+                     data_root.parent / "manifest.jsonl"):
+            if cand.is_file():
+                man = cand
+                break
+        if man is None:
+            man = next(data_root.rglob("manifest.jsonl"), None)
+        if man is not None:
+            wmap = {}
+            for line in open(man):
+                if line.strip():
+                    row = json.loads(line)
+                    wmap[row["id"]] = float(row.get("weight", 1.0))
+            weights, n_hit = [], 0
+            for gt_p, _m_p in ds.pairs:
+                stem = Path(gt_p).stem
+                pid = stem[:-3] if stem.endswith("_gt") else stem
+                if pid in wmap:
+                    n_hit += 1
+                weights.append(wmap.get(pid, 1.0))
+            print(f"weighted sampler: manifest={man} matched {n_hit}/{len(weights)} "
+                  f"pairs, weight range {min(weights):.2f}-{max(weights):.2f}",
+                  flush=True)
+            if n_hit == 0:
+                print("weighted sampler: no manifest id matched a pair — "
+                      "falling back to shuffle", flush=True)
+                weights = None
+    sampler = (torch.utils.data.WeightedRandomSampler(weights, len(weights),
+                                                      replacement=True)
+               if weights else None)
+    loader = torch.utils.data.DataLoader(ds, batch_size=args.batch,
+                                         shuffle=sampler is None, sampler=sampler,
                                          num_workers=0, drop_last=False)
     it = iter(loader)
 
