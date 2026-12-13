@@ -15,10 +15,18 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "smoke = timing probe (fwd512 x2 + train512 + train256); train = real leg"
+        description: "smoke = timing probe; train = real leg (+ eval gate after); eval = score a finished run's checkpoints only"
         type: choice
-        options: [smoke, train]
+        options: [smoke, train, eval]
         default: smoke
+      eval_run_id:
+        description: "eval only: finished train run id whose lama-github-train-<id> artifact to score"
+        type: string
+        default: ""
+      eval_base_run_id:
+        description: "eval only: run id whose checkpoint_latest.pt is the alpha mốc (ft1000 leg; empty = production weights)"
+        type: string
+        default: "48758271239"
       steps:
         description: "smoke: train512 steps; train: steps this leg"
         type: number
@@ -63,6 +71,11 @@ on:
         description: "probability a train step uses a real pair"
         type: string
         default: "0.65"
+      run_eval_gate:
+        description: "train only: run eval_gate.py after the leg (alpha+B-combo gate vs s40 25.58 / LO09 |t| 0.05)"
+        type: choice
+        options: ["true", "false"]
+        default: "true"
 
 permissions:
   contents: read
@@ -129,7 +142,26 @@ jobs:
           find lama-dataset -name manifest.jsonl
           wc -l "$(find lama-dataset -name manifest.jsonl | head -n 1)"
 
+      - name: Download eval target artifact (mode=eval)
+        if: inputs.mode == 'eval'
+        uses: actions/download-artifact@v4
+        with:
+          name: lama-github-train-${{ inputs.eval_run_id }}
+          run-id: ${{ inputs.eval_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: eval-target
+
+      - name: Download eval base artifact (alpha mốc, mode=eval)
+        if: inputs.mode == 'eval' && inputs.eval_base_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: lama-github-train-${{ inputs.eval_base_run_id }}
+          run-id: ${{ inputs.eval_base_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: eval-base
+
       - name: Run LaMa rig (${{ inputs.mode }})
+        if: inputs.mode != 'eval'
         env:
           INPUT_MODE: ${{ inputs.mode }}
           INPUT_RESUME_RUN_ID: ${{ inputs.resume_run_id }}
@@ -170,11 +202,74 @@ jobs:
             --out lama-train-out \
             "${EXTRA_ARGS[@]}"
 
+      # Checkpoint upload comes FIRST and always runs: an eval failure
+      # below must never cost the trained weights.
       - name: Upload results + checkpoint
         uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && inputs.mode != 'eval'
         with:
           name: lama-github-train-${{ github.run_id }}
           path: lama-train-out/
+          retention-days: 30
+          if-no-files-found: warn
+
+      # Eval gate (user rule 2026-12-13: every train run self-evaluates in
+      # the same workflow; no separate eval dispatch). Per checkpoint:
+      # alpha sweep vs the resume checkpoint + B-combo, raw s40/s80,
+      # LO09 ghost |t|, 5 Wudang eval-only crops; gate vs stack mốc
+      # s40 25.58 / |t| 0.05; winner exported to ONNX (B-combo folded).
+      - name: Eval gate (alpha + B-combo vs stack mốc)
+        if: inputs.mode == 'eval' || (inputs.mode == 'train' && inputs.run_eval_gate == 'true')
+        run: |
+          BASE_ARGS=""
+          ALPHA_ARGS=""
+          if [ "${{ inputs.mode }}" = "eval" ]; then
+            FIRST_CKPT="$(find eval-target -name 'checkpoint_step*.pt' | sort | head -n 1)"
+            if [ -z "$FIRST_CKPT" ]; then
+              FIRST_CKPT="$(find eval-target -name 'checkpoint_latest.pt' | head -n 1)"
+            fi
+            if [ -z "$FIRST_CKPT" ]; then
+              echo "no checkpoints found in eval-target artifact" >&2
+              find eval-target -type f >&2
+              exit 1
+            fi
+            CKPT_DIR="$(dirname "$FIRST_CKPT")"
+            ALPHA_ARGS="--alphas 1.0,1.25,1.375"
+            if [ -n "${{ inputs.eval_base_run_id }}" ]; then
+              BASE_CKPT="$(find eval-base -name checkpoint_latest.pt | head -n 1)"
+              if [ -n "$BASE_CKPT" ]; then
+                BASE_ARGS="--base-ckpt $BASE_CKPT"
+              else
+                echo "base checkpoint not found; alpha mốc = production weights" >&2
+              fi
+            fi
+          else
+            CKPT_DIR="lama-train-out"
+            if [ -n "${{ inputs.resume_run_id }}" ]; then
+              CKPT="$(find resume-artifact -name checkpoint_latest.pt | head -n 1)"
+              if [ -n "$CKPT" ]; then
+                BASE_ARGS="--base-ckpt $CKPT"
+              else
+                echo "resume checkpoint not found; alpha mốc = production weights" >&2
+              fi
+            fi
+          fi
+          echo "eval ckpt_dir=$CKPT_DIR base_args=$BASE_ARGS alpha_args=$ALPHA_ARGS"
+          ls -la "$CKPT_DIR"
+          python tools/lama-github-train/eval_gate.py \
+            --ckpt-dir "$CKPT_DIR" \
+            --onnx lama-manga-dynamic.onnx \
+            --lama-repo lama-repo \
+            --threads "${{ inputs.threads }}" \
+            --out lama-eval-out \
+            $BASE_ARGS $ALPHA_ARGS
+          cat lama-eval-out/eval_gate.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload eval gate results
+        uses: actions/upload-artifact@v4
+        if: always() && (inputs.mode == 'eval' || (inputs.mode == 'train' && inputs.run_eval_gate == 'true'))
+        with:
+          name: lama-eval-gate
+          path: lama-eval-out/
           retention-days: 30
           if-no-files-found: warn
