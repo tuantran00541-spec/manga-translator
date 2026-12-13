@@ -60,6 +60,7 @@ jobs:
 
       - name: Churn detect (${{ matrix.tag }})
         run: |
+          set -o pipefail
           mkdir -p out
           python3 -u ablation/churn_detect.py \
             --onnx models/${{ matrix.model }}.onnx \
