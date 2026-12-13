@@ -1,0 +1,126 @@
+name: lama-ablation-eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "winner or stack"
+        required: true
+        default: "winner"
+      variants:
+        description: "comma variant list"
+        required: true
+        default: "B0,A1-refineoff,A2-toneoff,A3-sharpoff,A4-lineoff,A5-grainoff,A6-finoff,B1-notrim,B2-cap384off,B3-fftsnapoff,B4-reflectoff,B5-zerooutoff,B6-maskpreserveoff,B7-tilepropoff,B8-tileoff,B9-canvasmin384,C1-modeldilateoff,C2-rimguardoff,C3-maskdilateoff,C4-halooff,C5-clusteroff,D1-teleaoff,D2-flatringoff,D3-gradientoff,D4-screentoneoff,D5-panelspecialoff,D6-neighborholeoff"
+      slices:
+        description: "wudang slice set: hard20 or all102"
+        required: true
+        default: "hard20"
+      x1:
+        description: "ABL_X1 env list (optional)"
+        required: false
+        default: ""
+      x2:
+        description: "ABL_X2 env list (optional)"
+        required: false
+        default: ""
+      x3:
+        description: "ABL_X3 env list (optional)"
+        required: false
+        default: ""
+      x4:
+        description: "ABL_X4 env list (optional)"
+        required: false
+        default: ""
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      PKG: ${{ github.workspace }}/gh-pkg
+      ABL_MODEL: ${{ inputs.model }}
+      ABL_X1: ${{ inputs.x1 }}
+      ABL_X2: ${{ inputs.x2 }}
+      ABL_X3: ${{ inputs.x3 }}
+      ABL_X4: ${{ inputs.x4 }}
+      MANGA_ORT_INTRA_OP_THREADS: "2"
+      OMP_NUM_THREADS: "2"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Download eval package
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern 'pkg-code.zip' --dir .
+          unzip -q pkg-code.zip
+          mkdir -p gh-pkg/models gh-pkg/wudang/slices gh-pkg/wudang/runs/arm-v2-a/masks gh-pkg/wudang/runs/arm-v2-a/clean gh-pkg/wudang/runs/arm-v2-b/masks gh-pkg/wudang/runs/arm-v2-b/clean dl
+          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern '*.onnx' --dir gh-pkg/models
+          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern 'slice-*.png' --pattern 'maska-*.png' --pattern 'maskb-*.png' --pattern 'cleana-*.png' --pattern 'cleanb-*.png' --pattern 'ckpt*.jsonl' --dir dl
+          python3 - <<'PY'
+          import pathlib, shutil
+          dl = pathlib.Path("dl")
+          for p in dl.iterdir():
+              n = p.name
+              if n.startswith("slice-"):
+                  shutil.move(p, f"gh-pkg/wudang/slices/{n[6:]}")
+              elif n.startswith("maska-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-a/masks/{n[6:]}")
+              elif n.startswith("maskb-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-b/masks/{n[6:]}")
+              elif n.startswith("cleana-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-a/clean/{n[7:]}")
+              elif n.startswith("cleanb-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-b/clean/{n[7:]}")
+              elif n == "ckpta.jsonl":
+                  shutil.move(p, "gh-pkg/wudang/runs/arm-v2-a/checkpoint.jsonl")
+              elif n == "ckptb.jsonl":
+                  shutil.move(p, "gh-pkg/wudang/runs/arm-v2-b/checkpoint.jsonl")
+          PY
+          ls gh-pkg/models; ls gh-pkg/wudang/slices | wc -l; ls gh-pkg/wudang/runs/arm-v2-a/masks | wc -l
+      - name: Install deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet onnxruntime opencv-python-headless numpy loguru pillow
+      - name: Screentone + LO09 (shard 0)
+        if: matrix.shard == 0
+        run: |
+          python3 -u gh-pkg/rig/run_ablation.py screentone "${{ inputs.variants }}"
+          python3 -u gh-pkg/rig/run_ablation.py lo09 "${{ inputs.variants }}"
+      - name: Wudang shard
+        run: |
+          if [ "${{ inputs.slices }}" = "hard20" ]; then
+            case ${{ matrix.shard }} in
+              0) SLICES=001_54,001_17,001_25,001_70,001_78 ;;
+              1) SLICES=001_84,001_90,001_18,001_36,001_35 ;;
+              2) SLICES=001_48,001_58,001_61,001_75,001_77 ;;
+              3) SLICES=001_91,001_97,001_13,001_10,001_100 ;;
+            esac
+          else
+            python3 - <<'PY'
+          import json, pathlib
+          names = []
+          for arm in ("arm-v2-a", "arm-v2-b"):
+              for line in pathlib.Path(f"gh-pkg/wudang/runs/{arm}/checkpoint.jsonl").read_text().splitlines():
+                  if line.strip():
+                      names.append(json.loads(line)["slice"].replace(".png", ""))
+          names = sorted(set(names))
+          shard = int("${{ matrix.shard }}")
+          mine = names[shard::4]
+          pathlib.Path("slices.txt").write_text(",".join(mine))
+          print(len(names), len(mine))
+          PY
+            SLICES=$(cat slices.txt)
+          fi
+          echo "SLICES=$SLICES"
+          python3 -u gh-pkg/rig/run_ablation.py wudang "$SLICES" "${{ inputs.variants }}"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lama-ablation-${{ inputs.model }}-shard-${{ matrix.shard }}
+          path: gh-pkg/out-${{ inputs.model }}/
+          if-no-files-found: warn
