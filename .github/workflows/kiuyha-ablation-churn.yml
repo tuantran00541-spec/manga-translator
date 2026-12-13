@@ -1,0 +1,79 @@
+name: Kiuyha S4 ablation churn
+
+# Chapter churn for the S4 gate ablation: detect() (full S4 path, conf 0.25)
+# on chapter slices (Wudang/SM/ch124/Kowloon) for baseline vs final S4 gate
+# configurations. Slices: release kiuyha-ablation-assets churn-<chapter>-*.zip
+# (units match the k2dark-s2 reference boxes). Rig package + pinned app as in
+# kiuyha-ablation.yml. Manual dispatch only.
+# jobs_json: [{"tag","chapter","model","disable"}...]
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobs_json:
+        description: "matrix jobs JSON"
+        type: string
+        default: '[{"tag":"wudang-dm5-baseline","chapter":"wudang","model":"dm5-s2","disable":""},{"tag":"sm-dm5-baseline","chapter":"sm","model":"dm5-s2","disable":""},{"tag":"ch124-dm5-baseline","chapter":"ch124","model":"dm5-s2","disable":""},{"tag":"kowloon-dm5-baseline","chapter":"kowloon","model":"dm5-s2","disable":""},{"tag":"wudang-k2dark-baseline","chapter":"wudang","model":"k2dark-s2","disable":""},{"tag":"sm-k2dark-baseline","chapter":"sm","model":"k2dark-s2","disable":""},{"tag":"ch124-k2dark-baseline","chapter":"ch124","model":"k2dark-s2","disable":""},{"tag":"kowloon-k2dark-baseline","chapter":"kowloon","model":"k2dark-s2","disable":""}]'
+
+permissions:
+  contents: read
+
+jobs:
+  churn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.jobs_json) }}
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      MANGA_ORT_PROVIDER: cpu
+      KIUYHA_APP_COPY: ${{ github.workspace }}
+    steps:
+      - name: Checkout pinned app (2d160589)
+        uses: actions/checkout@v4
+        with:
+          ref: 2d160589df8ce20ea2963470598486ea6ded05e2
+
+      - name: Download rig package + chapter slices
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download kiuyha-ablation-assets --repo ${{ github.repository }} --pattern 'kiuyha-ablation-pkg.zip' --dir .
+          unzip -q kiuyha-ablation-pkg.zip
+          md5sum -c md5sums.txt
+          gh release download kiuyha-ablation-assets --repo ${{ github.repository }} --pattern 'churn-${{ matrix.chapter }}-*.zip' --dir .
+          mkdir -p slices
+          for z in churn-${{ matrix.chapter }}-*.zip; do unzip -q -o "$z" -d slices; done
+          ls slices | wc -l
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet --only-binary :all: numpy==1.26.4 opencv-contrib-python==4.10.0.84 onnxruntime==1.24.1 loguru==0.7.2 psutil==6.1.1 Pillow==10.4.0
+
+      - name: Churn detect (${{ matrix.tag }})
+        run: |
+          mkdir -p out
+          python3 -u ablation/churn_detect.py \
+            --onnx models/${{ matrix.model }}.onnx \
+            --slices slices \
+            --glob '*' \
+            --disable "${{ matrix.disable }}" \
+            --aux on \
+            --conf 0.25 \
+            --out out/boxes.jsonl 2>&1 | tee out/run.log
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiuyha-churn-${{ matrix.tag }}
+          path: out/
+          if-no-files-found: warn
