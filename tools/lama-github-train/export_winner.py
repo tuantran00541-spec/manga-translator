@@ -238,13 +238,32 @@ def _register_fft_symbolics():
     def irfftn(g, input, s, dim, normalized):
         norm = _norm(normalized)
         d = g.op("DFT", input, axis_i=-3, onesided_i=0, inverse_i=1)
-        out = g.op("DFT", d, axis_i=-2, onesided_i=1, inverse_i=1)
+        # ORT (<=1.20, the app pin) rejects DFT onesided+inverse together,
+        # so rebuild the full spectrum by conjugate symmetry and run a
+        # plain inverse DFT: full = [X0..X_{W2-1}, conj(X_{W2-2}..X_1)]
+        # along the W axis (even W = 2*(W2-1), true for /16-padded inputs).
+        shape = g.op("Shape", d)
+        w2 = g.op("Gather", shape, _const(g, torch.tensor([3])), axis_i=0)
+        starts = g.op("Sub", w2, _const(g, torch.tensor([2])))
+        rev = g.op("Slice", d, starts, _const(g, torch.tensor([0])),
+                   _const(g, torch.tensor([3])),
+                   _const(g, torch.tensor([-1])))
+        axes = _const(g, torch.tensor([-1], dtype=torch.long))
+        re = g.op("Slice", rev, _const(g, torch.tensor([0])),
+                  _const(g, torch.tensor([1])), axes)
+        im = g.op("Slice", rev, _const(g, torch.tensor([1])),
+                  _const(g, torch.tensor([2])), axes)
+        conj_rev = g.op("Concat", re, g.op("Neg", im), axis_i=-1)
+        full = g.op("Concat", d, conj_rev, axis_i=3)
+        out = g.op("DFT", full, axis_i=-2, onesided_i=0, inverse_i=1)
         if norm == 1:
             out = g.op("Mul", out, g.op("Sqrt", _hw(g, input, True)))
         elif norm == 2:
             out = g.op("Mul", out, _hw(g, input, True))
-        axes = _const(g, torch.tensor([-1], dtype=torch.long))
-        return g.op("Squeeze", out, axes)
+        # plain inverse DFT returns complex (trailing 2, imag ~ 0): take real
+        real = g.op("Slice", out, _const(g, torch.tensor([0])),
+                    _const(g, torch.tensor([1])), axes)
+        return g.op("Squeeze", real, axes)
 
     def _slice_last(g, input, idx):
         starts = _const(g, torch.tensor([idx], dtype=torch.long))
