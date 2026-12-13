@@ -1,8 +1,9 @@
 name: Kiuyha wudang-hard train
 
-# Kiuyha retrain leg (user-approved 2026-12-13): darkmix4 = darkmix3
-# (992 train, release kiuyha-darkglow-v1) + Wudang ch1 hard-case tiles
-# (82 imgs, release kiuyha-wudang-v1) = 1,074 train / 45 val.
+# Kiuyha retrain leg (user-approved 2026-12-13): darkmix5 (worker B relabel,
+# release kiuyha-darkmix5-v1, single asset darkmix5-data.zip) = darkmix4
+# composition (992 base + 82 Wudang hard) with body-convention relabel
+# on shout/red/white-on-dark/glow hard cases = 1,074 train / 45 val.
 # Same SPPF-cut recipe as k2dark-s2 / r8: freeze=9, lr0 0.0005 AdamW cos,
 # imgsz1024 batch8, degrees5 fliplr0, epochs=10 exact (no `time`),
 # save_period=2, checkpoint = last (e10). 3 seeds parallel (matrix).
@@ -39,8 +40,7 @@ permissions:
 env:
   PYTHONUNBUFFERED: "1"
   NEW5_PT_MD5: d521b31ab2d941ea822483dd6e4dbe44
-  DARKMIX3_MD5: 4238e925eb76b7042e3bc259f8ebb945
-  WUDANG_MD5: fe077e2b2440c7b64b2d76c03c5c6f94
+  DARKMIX5_MD5: 95846b6330b62b851034f1f90a129cf4
   EVAL_MD5: 007f8b8383b7ccfb10c1615834dfb617
 
 jobs:
@@ -74,17 +74,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release download kiuyha-darkglow-v1 --repo "$GITHUB_REPOSITORY" --pattern 'darkmix3-data.zip'
-          gh release download kiuyha-wudang-v1 --repo "$GITHUB_REPOSITORY" --pattern 'wudang-hard.zip' --pattern 'new5-start.pt'
+          gh release download kiuyha-darkmix5-v1 --repo "$GITHUB_REPOSITORY" --pattern 'darkmix5-data.zip'
+          gh release download kiuyha-wudang-v1 --repo "$GITHUB_REPOSITORY" --pattern 'new5-start.pt'
           gh release download kiuyha-eval-v1 --repo "$GITHUB_REPOSITORY" --pattern 'kiuyha-eval-v1.zip'
-          echo "$DARKMIX3_MD5  darkmix3-data.zip" | md5sum -c -
-          echo "$WUDANG_MD5  wudang-hard.zip" | md5sum -c -
+          echo "$DARKMIX5_MD5  darkmix5-data.zip" | md5sum -c -
           echo "$NEW5_PT_MD5  new5-start.pt" | md5sum -c -
           echo "$EVAL_MD5  kiuyha-eval-v1.zip" | md5sum -c -
-          unzip -q -o darkmix3-data.zip
-          unzip -q -o wudang-hard.zip -d darkmix3-data
+          unzip -q -o darkmix5-data.zip
           unzip -q -o kiuyha-eval-v1.zip
-          python -c "import pathlib; t=len(list(pathlib.Path('darkmix3-data/images/train').glob('*'))); v=len(list(pathlib.Path('darkmix3-data/images/val').glob('*'))); print('train', t, 'val', v); assert t==1074 and v==45, (t, v)"
+          python -c "import pathlib; t=len(list(pathlib.Path('darkmix5-data/images/train').glob('*'))); v=len(list(pathlib.Path('darkmix5-data/images/val').glob('*'))); print('train', t, 'val', v); assert t==1074 and v==45, (t, v)"
           python -c "import json; m=json.load(open('kiuyha-eval-v1/MANIFEST.json')); print('eval pack:', m['audit_pages'], 'pages,', m['audit_gt_total'], 'GT,', m['wudang_gate_instances'], 'gate'); assert m['audit_gt_total']==371 and m['wudang_gate_instances']==6"
 
       - name: Prep sppfcut start weights
@@ -98,9 +96,9 @@ jobs:
 
       - name: Train (exact epochs, no time override)
         run: |
-          sed -i "s#^path: .*#path: $PWD/darkmix3-data#" darkmix3-data/data.yaml
+          sed -i "s#^path: .*#path: $PWD/darkmix5-data#" darkmix5-data/data.yaml
           python tools/kiuyha-retrain/train.py --iou-loss "${{ inputs.iou_loss }}" \
-            --model start.pt --data darkmix3-data/data.yaml \
+            --model start.pt --data darkmix5-data/data.yaml \
             --epochs "${{ inputs.epochs }}" --seed "${{ matrix.seed }}" \
             --arm "${{ matrix.arm }}" --project "$PWD/runs" 2>&1 | tee train-${{ matrix.arm }}.log
           echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
