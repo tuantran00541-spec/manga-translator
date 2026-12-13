@@ -98,7 +98,7 @@ jobs:
           test "$ACTUAL" = "$PIN_CTD_MASK_MD5"
           K2="$(md5sum "$ASSETS_DIR/models/k2dark-s2.onnx" | cut -d' ' -f1)"
           test "$K2" = "$K2DARK_MD5"
-          (cd "$ASSETS_DIR" && md5sum -c md5sums.txt > /dev/null)
+          (cd "$ASSETS_DIR" && grep -v ' \./md5sums\.txt$' md5sums.txt | md5sum -c - > /dev/null)
           echo "md5 checks OK"
       - name: Compile rig scripts
         run: |
