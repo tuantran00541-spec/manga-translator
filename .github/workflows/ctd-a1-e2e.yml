@@ -1,0 +1,150 @@
+name: CTD A1 e2e chapter gate
+
+# Chapter-stage e2e for the CTD A1 decode verdict: Kiuyha k2dark-s2 boxes
+# (604, from the A1 rig / ctd-eval-v1 package) -> CTD mask under 3 configs
+# -> LaMa stack a125-b2 clean on the grown mask.
+#   a_champ_old : champion phe_hn06v2_s0 + old decode (thr 0.30, T 1.0)
+#   b_v3_a1     : v3_s0 glow_hn06v3_s0 + A1 decode (thr 0.35, T 0.75
+#                 sigmoid(logit(p)/T), rescue Rb, suppressor S3)
+#   c_v3_old    : v3_s0 + old decode (thr 0.30, T 1.0)
+# Rig: tools/ctd-a1-e2e/e2e_rig.py on the pinned appcopy in
+# tools/ctd-a1-e2e/appcopy (ctd_mask md5 06117f9a5b6f70c8738f2da958d35983,
+# the fix-main-gates tree the A1 sweep ran on, REACH_ROUNDS=0).
+# Probs come from the A1 component cache (release ctd-a1-e2e-assets), so
+# seed/grown must reproduce the A1 gate totals exactly; the merge job
+# verifies: champ 13,703,708/15 + 6,949,190/6; v3+A1 11,983,987/13 +
+# 6,840,663/5; v3 old 12,548,291/28 + 6,931,996/8 (chapters/ch124
+# grown/seed0). Clean = app Inpainter.inpaint, LaMa stack, force_lama.
+# Manual dispatch only; no app code is touched, nothing is deployed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      configs:
+        description: "comma list of configs"
+        type: string
+        default: "a_champ_old,b_v3_a1,c_v3_old"
+      chapters:
+        description: "comma list of chapters"
+        type: string
+        default: "wudang,sm,kowloon,ch124"
+
+env:
+  PIP_PACKAGES: "numpy==2.5.5 onnxruntime==1.32.0 opencv-python-headless==5.1.0.95 loguru==0.8.0 fastapi==0.115.6 requests==2.32.3 pillow==11.0.0"
+  PIN_CTD_MASK_MD5: "06117f9a5b6f70c8738f2da958d35983"
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.mk.outputs.matrix }}
+    steps:
+      - id: mk
+        env:
+          CONFIGS: ${{ inputs.configs }}
+          CHAPTERS: ${{ inputs.chapters }}
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          cfgs = [c.strip() for c in os.environ["CONFIGS"].split(",") if c.strip()]
+          chs = [c.strip() for c in os.environ["CHAPTERS"].split(",") if c.strip()]
+          cells = [{"config": c, "chapter": h} for c in cfgs for h in chs]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("matrix=" + json.dumps({"include": cells}) + "\n")
+          print(cells)
+          EOF
+
+  cell:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps (pinned to local rig versions)
+        run: python -m pip install $PIP_PACKAGES
+      - name: Download eval package + e2e assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/dl /tmp/pkg /tmp/assets/cache /tmp/assets/models
+          gh release download ctd-eval-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern ctd-eval-v1.zip --dir /tmp/dl
+          gh release download ctd-a1-e2e-assets --repo "$GITHUB_REPOSITORY" --dir /tmp/dl
+          unzip -q -o /tmp/dl/ctd-eval-v1.zip -d /tmp/pkg
+          for z in /tmp/dl/ctd-a1-e2e-cache-*.zip /tmp/dl/ctd-a1-e2e-wudang-extra.zip; do
+            unzip -q -o "$z" -d /tmp/assets
+          done
+          cp /tmp/dl/meta.json /tmp/assets/cache/meta.json
+          cp /tmp/dl/glow_hn06v3_s0.onnx /tmp/dl/lama-stack-a125-b2.onnx /tmp/assets/models/
+          cp /tmp/dl/md5sums.txt /tmp/assets/md5sums.txt
+          PKG_DIR="$(dirname "$(find /tmp/pkg -name manifest.json | head -1)")"
+          test -n "$PKG_DIR" && test -f "$PKG_DIR/manifest.json"
+          echo "PKG_DIR=$PKG_DIR" >> "$GITHUB_ENV"
+          echo "ASSETS_DIR=/tmp/assets" >> "$GITHUB_ENV"
+          python -c "
+          import json,sys
+          m=json.load(open(sys.argv[1]))
+          print('champion', m['champion']['name'], m['champion']['md5'])
+          print('chapter boxes', sum(len(j['boxes']) for j in m['chapters']['jobs']))
+          print('ch124 boxes', sum(len(j['boxes']) for j in m['ch124']['jobs']))
+          " "$PKG_DIR/manifest.json"
+          ls "$ASSETS_DIR/cache/champ" | wc -l
+          ls "$ASSETS_DIR/cache/v3_s0" | wc -l
+      - name: Verify pin + asset md5s
+        run: |
+          ACTUAL="$(md5sum tools/ctd-a1-e2e/appcopy/app/detector/ctd_mask.py | cut -d' ' -f1)"
+          echo "pin ctd_mask md5: $ACTUAL"
+          test "$ACTUAL" = "$PIN_CTD_MASK_MD5"
+          (cd "$ASSETS_DIR" && md5sum -c md5sums.txt)
+      - name: Compile rig scripts
+        run: |
+          python -m py_compile tools/ctd-a1-e2e/e2e_rig.py tools/ctd-a1-e2e/merge_cells.py
+      - name: Run e2e cell
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python tools/ctd-a1-e2e/e2e_rig.py \
+            --pkg "$PKG_DIR" \
+            --assets "$ASSETS_DIR" \
+            --appcopy "$GITHUB_WORKSPACE/tools/ctd-a1-e2e/appcopy" \
+            --config "${{ matrix.config }}" \
+            --chapter "${{ matrix.chapter }}" \
+            --out "cell-out/${{ matrix.config }}-${{ matrix.chapter }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctd-a1-e2e-${{ matrix.config }}-${{ matrix.chapter }}
+          path: cell-out/
+          retention-days: 14
+
+  merge:
+    needs: cell
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ctd-a1-e2e-*
+          path: cells/
+          merge-multiple: false
+      - name: Merge + verify A1 gate totals
+        run: |
+          python tools/ctd-a1-e2e/merge_cells.py cells merged-out | tee merged-out.log
+          cat merged-out/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctd-a1-e2e-merged
+          path: merged-out/
+          retention-days: 14
