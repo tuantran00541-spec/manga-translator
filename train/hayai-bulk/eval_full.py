@@ -99,7 +99,19 @@ def load_val_rows(dataset_root: Path):
     man = dataset_root / "manifest.jsonl"
     if man.exists():
         rows = [json.loads(l) for l in man.read_text().splitlines() if l.strip()]
-        val = [r for r in rows if r.get("split") == "val"]
+        val = []
+        for r in rows:
+            if r.get("split") != "val":
+                continue
+            # Balanced-dataset manifests (v2/v3) carry gt/mask paths, no
+            # "files" dict and no _input files: the model input is the GT
+            # with the hole zeroed (train.py pairs (_gt, _mask) the same
+            # way, and val_gate applies img * (1 - m) before inference).
+            files = r.get("files") or {"input": r.get("gt"), "gt": r.get("gt"),
+                                       "mask": r.get("mask")}
+            if not files.get("gt") or not files.get("mask"):
+                continue
+            val.append({**r, "files": files})
         if val:
             return val, "manifest"
     # fallback: scan val/ triplets (old/new split unavailable)
@@ -115,9 +127,12 @@ def load_val_rows(dataset_root: Path):
             stem = gt.name[: -len("_gt" + gt.suffix)]
             inp = gt.with_name(stem + "_input" + gt.suffix)
             masks = sorted(gt.parent.glob(stem + "_mask*"))
-            if inp.exists() and masks:
+            if masks:
+                # _input is optional: without it the GT doubles as input
+                # (val_gate zeroes the hole before inference).
                 rows.append({"id": stem, "source": "unknown", "kind": "unknown",
-                             "files": {"input": str(inp.relative_to(dataset_root)),
+                             "files": {"input": str((inp if inp.exists() else gt)
+                                                    .relative_to(dataset_root)),
                                        "gt": str(gt.relative_to(dataset_root)),
                                        "mask": str(masks[0].relative_to(dataset_root))}})
     return rows, "scan"
@@ -139,9 +154,13 @@ def val_gate(onnx_path, val_rows, dataset_root, out_csv, val_max):
         w = csv.DictWriter(fh, fieldnames=fields)
         w.writeheader()
         for i, r in enumerate(rows):
-            inp = cv2.imread(str(dataset_root / r["files"]["input"]))
-            gt = cv2.imread(str(dataset_root / r["files"]["gt"]))
-            mk = cv2.imread(str(dataset_root / r["files"]["mask"]), cv2.IMREAD_GRAYSCALE)
+            files = r.get("files") or {"input": r.get("gt"), "gt": r.get("gt"),
+                                       "mask": r.get("mask")}
+            if not files.get("gt") or not files.get("mask"):
+                continue
+            inp = cv2.imread(str(dataset_root / (files.get("input") or files["gt"])))
+            gt = cv2.imread(str(dataset_root / files["gt"]))
+            mk = cv2.imread(str(dataset_root / files["mask"]), cv2.IMREAD_GRAYSCALE)
             if inp is None or gt is None or mk is None:
                 continue
             h0, w0 = inp.shape[:2]

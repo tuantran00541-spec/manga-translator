@@ -1,8 +1,10 @@
 name: Hayai bulk train
 
 # Bulk fine-tune leg for Hayai Inpaint Nano: resume ft2_step4000.pt on the
-# Agnes-clean bulk dataset (Release data-train-v1 / hayai-bulk-train-v1.zip,
-# triplets <id>_input/_gt/_mask under dataset/train + dataset/val).
+# Agnes-clean bulk dataset (Release data-train-v1; balanced zips store
+# <id>_gt + <id>_mask pairs under dataset/train + dataset/val with a
+# manifest.jsonl carrying gt/mask paths — no _input files; the model
+# input is the GT with the hole zeroed, in train.py and the val gate).
 # Recipe: LR 3e-5 -> 1e-5 cosine, w_fft=0 (FFT-mag banned — confirmed
 # screentone residual culprit; ft2 itself trained FFT-free), batch 1,
 # crop 512, EMA 0.995, ALWAYS 2 threads. Checkpoints every save_every
