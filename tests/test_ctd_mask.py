@@ -24,9 +24,16 @@ def test_the_model_sees_the_padded_box_at_full_and_half_size(ink_model):
     cv2.putText(image, "HELLO", (120, 180), cv2.FONT_HERSHEY_DUPLEX, 2.0, (20, 20, 20), 5)
     box, mask = ctd_mask.letter_mask(image, (110, 120, 420, 200))
     assert box[0] < 110 and box[1] < 120 and box[2] > 420 and box[3] > 200, "the box is padded for cut letters"
-    assert len(ink_model.shapes) == 2 and all(s[2] % 64 == 0 and s[3] % 64 == 0 for s in ink_model.shapes)
+    # V6-fixed scale-adaptive: clear normal bubbles finish in 1 forward at 1.0x (stride-64 padded).
+    assert len(ink_model.shapes) == 1 and all(s[2] % 64 == 0 and s[3] % 64 == 0 for s in ink_model.shapes)
     ink = image.max(axis=2) < 60
     assert (_full(image, box, mask) & ink).sum() >= 0.98 * ink.sum()
+
+    # Blank/blind crop still falls back to fusing 0.5x (2 forwards).
+    ink_model.shapes.clear()
+    blank = np.full((300, 700, 3), 235, np.uint8)
+    ctd_mask.probability(blank[80:240, 100:460])
+    assert len(ink_model.shapes) == 2 and all(s[2] % 64 == 0 and s[3] % 64 == 0 for s in ink_model.shapes)
 
 
 def test_an_outline_the_model_misses_is_erased_with_the_letters():
@@ -87,7 +94,8 @@ def test_an_erased_block_is_passed_again_only_while_letters_remain():
     assert ctd_mask.still_reads(clean, (50, 50, 350, 150))
 
 
-def test_letters_the_box_cuts_are_erased_up_to_the_end_of_the_line():
+def test_letters_the_box_cuts_are_erased_up_to_the_end_of_the_line(monkeypatch):
+    monkeypatch.setattr(ctd_mask, "REACH_ROUNDS", 3)
     image = np.full((420, 1600, 3), 245, np.uint8)
     cv2.putText(image, "BY OVERCOMING TRIALS", (330, 180), cv2.FONT_HERSHEY_DUPLEX, 2.2, (15, 15, 15), 6)
     cv2.putText(image, "INSIDE THE NIGHTMARE...", (330, 290), cv2.FONT_HERSHEY_DUPLEX, 2.2, (15, 15, 15), 6)

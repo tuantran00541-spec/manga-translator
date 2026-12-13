@@ -37,13 +37,15 @@ def _names(tools: list[dict]) -> list[str]:
 
 def test_foreign_word_rule_verbatim_everywhere():
     expected = (
-        "Nếu những câu thoại hoàn toàn bằng tiếng Anh nhưng xuất hiện một từ nào đó "
-        "khác ngôn ngữ của thoại, hãy bỏ qua và không dịch từ đó dưới mọi hình thức; "
-        "nếu được hãy tìm vị trí của từ đó và repaint nó về ảnh ban đầu."
+        "If an otherwise English line contains a stray non-English script word (e.g. Hangul/CJK/kana), "
+        "skip it and never translate it."
     )
     assert prompts.FOREIGN_WORD_RULE == expected
     assert expected in prompts.system_prompt("Vietnamese", "vi", setting="murim")
     assert expected in prompts.shared_rulebook("vi", "murim")
+    from app.translation.contact_sheet import build_script_translate_prompt
+    assert expected in build_script_translate_prompt("vi", "murim")
+    assert expected in build_script_translate_prompt("en", "modern")
 
 
 def test_shared_rulebook_carries_all_rules_for_vietnamese():
@@ -67,11 +69,11 @@ def test_shared_rulebook_non_vietnamese_omits_register_and_han_viet():
 
 
 def test_vision_v2_prompt_byte_identical_after_rulebook_extraction():
-    # Hashes captured at 0887a341 before extracting the shared constants;
-    # update only with an intentional, reviewed prompt change.
+    # Hashes updated intentionally on 2026-12-13 after rewriting FOREIGN_WORD_RULE
+    # into concise English and restoring spoken cry localization examples.
     assert hashlib.sha256(
         prompts.system_prompt("Vietnamese", "vi", setting="murim").encode()
-    ).hexdigest() == "2adb920e3d591ed223ea41e85a2282eff0775ecea509bfa23709d868b394029e"
+    ).hexdigest() == "a33e934c9a26db57246122d6f531591ea824a24a778a5ba3ad6c6f66147196eb"
     assert hashlib.sha256(
         prompts.text_system_prompt("Vietnamese", "vi", setting="modern").encode()
     ).hexdigest() == "5b11e0e99c21c030c52c5a1fa3e537b09fce74de7fbf5d165607848f6237e9f7"

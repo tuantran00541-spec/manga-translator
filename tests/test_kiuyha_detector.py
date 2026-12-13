@@ -823,7 +823,7 @@ def test_kiuyha_model_contract_validates_io_and_shipped_weights():
 
     ort = pytest.importorskip("onnxruntime")
     root = Path(__file__).resolve().parents[1]
-    for name in ("kiuyha-tuned-1023.onnx", "kiuyha-tuned-transient-1024.onnx"):
+    for name in ("kiuyha-tuned-new5.onnx", "kiuyha-tuned-1023.onnx", "kiuyha-tuned-transient-1024.onnx"):
         path = root / "models" / name
         if path.is_file():
             sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])

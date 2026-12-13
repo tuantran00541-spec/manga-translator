@@ -101,7 +101,7 @@ jobs:
           key: processing-profile-models-b224548-v1
 
       - name: Use the committed Kiuyha, not the cached one
-        run: git checkout -- models/kiuyha-tuned-1023.onnx && md5sum models/kiuyha-tuned-1023.onnx
+        run: git checkout -- models/kiuyha-tuned-new5.onnx && md5sum models/kiuyha-tuned-new5.onnx
 
       - name: Download LaMa when the cache has expired
         run: |
@@ -129,7 +129,7 @@ jobs:
       - name: Check the models are there
         run: |
           ls -la models
-          test -f models/lama-manga-dynamic.onnx && test -f models/kiuyha-tuned-1023.onnx
+          test -f models/lama-manga-dynamic.onnx && test -f models/kiuyha-tuned-new5.onnx
 
       - name: Download chapter from MadaraScans
         run: |

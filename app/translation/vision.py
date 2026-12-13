@@ -410,6 +410,21 @@ def drawn_in_art(source: str) -> bool:
     return bool(_FOREIGN_SCRIPT.search(source or ""))
 
 
+_ENGLISH_SINGLE_CRY_RE = re.compile(
+    r"^(?:no{3,}|u+gh+|ga+h+|a+ck+|hu+ff+|a+rgh+|h+mph+|tch|pfft|gasp|gulp|shriek|screech)$",
+    re.IGNORECASE,
+)
+
+
+def _is_untranslated_english_cry(text: str) -> bool:
+    """Detect single-word untranslated English cries/SFX for review/retry without destructive blanking."""
+    norm = _normalize_for_script_check(text)
+    if _has_non_ascii_letter(norm):
+        return False
+    words = [word.lower() for word in _letter_words(norm)]
+    return len(words) == 1 and bool(_ENGLISH_SINGLE_CRY_RE.match(words[0]))
+
+
 def _line_is_english(line: str) -> bool:
     line = _normalize_for_script_check(line)
     words = [word.lower() for word in _letter_words(line)]
@@ -576,8 +591,13 @@ def _flag_untranslated_lines(result: VisionTranslationResult, data: dict) -> tup
     """Keep the original model output and flag text that needs language review."""
     sources = {str(entry.get("id")): str(entry.get("source") or "")
                for entry in data.get("translations") or [] if isinstance(entry, dict)}
-    flagged = {key for key, value in result.translations.items()
-               if value.strip() and _filter_foreign_lines(value, sources.get(key, "")) != value}
+    flagged = {
+        key for key, value in result.translations.items()
+        if value.strip() and (
+            _filter_foreign_lines(value, sources.get(key, "")) != value
+            or _is_untranslated_english_cry(value)
+        )
+    }
     if not flagged:
         return result, data
     updated = dict(data)

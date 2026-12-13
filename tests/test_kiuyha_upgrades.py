@@ -315,6 +315,7 @@ def test_ctd_cut_scales_edge_band_with_large_text_size():
 
 
 def test_reach_cut_letters_expands_by_large_text_size(monkeypatch):
+    monkeypatch.setattr(ctd_mask, "REACH_ROUNDS", 3)
     monkeypatch.setattr(ctd_mask, "_session", InkModel(dark_below=None, light_above=200))
     image = np.full((600, 500, 3), 10, np.uint8)
     # Two tall lines: top line at y=80..260, bottom line starts 8px inside first[1]=278

@@ -35,7 +35,7 @@ _ALL = (
     Knob("mask.edge", 60.0, 20.0, 120.0, "Lab lightness gradient above which a pixel is drawn art, not glow"),
     Knob("mask.ring", 6, 2, 16, "width of the band past the crop where background colours are read"),
     Knob("mask.left_share", 0.004, 0.001, 0.02, "share of an erased block still read as text before another pass"),
-    Knob("mask.reach_rounds", 3, 0, 6, "times a box grows toward letters its edge still cuts"),
+    Knob("mask.reach_rounds", 0, 0, 6, "times a box grows toward letters its edge still cuts"),
     Knob("mask.chain", 0.6, 0.2, 1.5, "widest gap, in letter heights, between letters of one text"),
     Knob("mask.fringe", 0.5, 0.0, 1.0, "how far, in letter heights, a soft shadow or blur may fade from the letters"),
     Knob("mask.fringe_tolerance", 5.0, 2.0, 12.0, "Lab distance within which a pixel is the flat background"),

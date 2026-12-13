@@ -78,12 +78,15 @@ def load_any_onnx(model: CTDSeg, path: str) -> str:
     return f"v1-names ({len(loaded)} tensors, skipped={skipped})"
 
 
-def tversky_loss(logits, target, alpha, beta, eps=1e-6):
+def tversky_loss(logits, target, alpha, beta, w_sample=None, eps=1e-6):
     p = torch.sigmoid(logits)
     tp = (p * target).sum(dim=(1, 2, 3))
     fp = (p * (1 - target)).sum(dim=(1, 2, 3))
     fn = ((1 - p) * target).sum(dim=(1, 2, 3))
-    return (1 - (tp + eps) / (tp + alpha * fp + beta * fn + eps)).mean()
+    per_sample = 1 - (tp + eps) / (tp + alpha * fp + beta * fn + eps)
+    if w_sample is not None:
+        return (per_sample * w_sample).mean()
+    return per_sample.mean()
 
 
 def precision_loss(logits, y, w_sample, pos_w, neg_w, far_mult, far_px,
@@ -103,8 +106,8 @@ def precision_loss(logits, y, w_sample, pos_w, neg_w, far_mult, far_px,
         pt = torch.where(y > 0.5, p, 1 - p)
         bce = bce * (1 - pt) ** focal_gamma
     bce = ((bce * wmap).mean(dim=(1, 2, 3)) * w_sample).mean()
-    tv = tversky_loss(logits, y, tv_alpha, tv_beta)
-    dice = tversky_loss(logits, y, 0.5, 0.5) if dice_w else torch.zeros((), device=logits.device)
+    tv = tversky_loss(logits, y, tv_alpha, tv_beta, w_sample=w_sample) if tv_w else torch.zeros((), device=logits.device)
+    dice = tversky_loss(logits, y, 0.5, 0.5, w_sample=w_sample) if dice_w else torch.zeros((), device=logits.device)
     return bce + tv_w * tv + dice_w * dice, bce.detach(), tv.detach()
 
 
@@ -159,7 +162,7 @@ class TrainSet:
         spec = parse_repeat_spec(repeat_spec)
         for e in man["entries"]:
             w = float(e.get("weight", 1.0))
-            if e["type"] == "hard_negative":
+            if e["type"] in HN_TYPES:
                 w *= hn_weight_mult
             rec = (data_dir / e["crop"], data_dir / e["mask"], e["type"],
                    w, bool(e.get("window", False)), e.get("group", ""))
@@ -342,11 +345,11 @@ def main():
                     p = torch.sigmoid(logits) > 0.3
                     ink = y > 0.5
                     cov = float((p & ink).sum() / ink.sum()) if ink.any() else None
-                    fp = float((p & ~ink).sum() / (~ink).sum())
+                    fp = float((p & ~ink).sum() / (~ink).sum()) if (~ink).any() else None
                 rec = {"step": step, "loss": round(float(loss.detach()), 4),
                        "bce": round(float(bce), 4), "tversky": round(float(tv), 4),
                        "batch_cov": round(cov, 4) if cov is not None else None,
-                       "batch_fp": round(fp, 4),
+                       "batch_fp": round(fp, 4) if fp is not None else None,
                        "lr": opt.param_groups[0]["lr"],
                        "elapsed_s": round(time.perf_counter() - t0, 1)}
                 lf.write(json.dumps(rec) + "\n"); lf.flush()

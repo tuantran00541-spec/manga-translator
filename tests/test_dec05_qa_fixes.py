@@ -737,6 +737,6 @@ def test_prompt_cache_image_first_series_prefix_and_telemetry(monkeypatch):
     assert user_msg.startswith("SERIES CONTEXT (IMMUTABLE):\n")
     assert '"story_notes":"Demon Sovereign returns."' in user_msg
     assert user_msg.index('"source":"A"') < user_msg.index('"source":"Z"')
-    assert seen_s2[0]["prompt_cache_key"] == "manga:s2:murim-series-9"
+    assert seen_s2[0]["prompt_cache_key"].startswith("manga:s2:murim-series-9:")
 
 

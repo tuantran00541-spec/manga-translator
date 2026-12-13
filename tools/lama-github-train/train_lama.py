@@ -62,7 +62,10 @@ import hashlib
 import json
 import math
 import os
-import resource
+try:
+    import resource
+except ImportError:
+    resource = None
 import sys
 import time
 
@@ -85,7 +88,7 @@ EVAL_CASES = [  # (name, kind, fixed seed) -- never derived from train seed
 
 
 def rss_mb():
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+    return (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0) if resource is not None else 0.0
 
 
 # --------------------------------------------------------------------------
@@ -314,7 +317,17 @@ class RealPairs:
             img = np.pad(img, ((top, ph - top), (left, pw - left), (0, 0)), mode="edge")
             mask = np.pad(mask, ((top, ph - top), (left, pw - left)), mode="constant")
             h, w = mask.shape
-        y0 = int(rng.integers(0, h - size + 1)); x0 = int(rng.integers(0, w - size + 1))
+        ys, xs = np.where(mask > 0.5)
+        for _ in range(12):
+            y0 = int(rng.integers(0, h - size + 1)); x0 = int(rng.integers(0, w - size + 1))
+            cm = mask[y0:y0 + size, x0:x0 + size]
+            if len(ys) == 0 or (cm > 0.5).any():
+                return img[y0:y0 + size, x0:x0 + size], cm
+        # Anchor crop around a random foreground mask pixel so valid masks never yield empty crops.
+        pick = int(rng.integers(0, len(ys)))
+        cy, cx = int(ys[pick]), int(xs[pick])
+        y0 = max(0, min(h - size, cy - size // 2))
+        x0 = max(0, min(w - size, cx - size // 2))
         return img[y0:y0 + size, x0:x0 + size], mask[y0:y0 + size, x0:x0 + size]
 
     @staticmethod
@@ -724,7 +737,9 @@ def run_real_eval(model, real, out_dir, tag, limit=60, save_pngs=6):
         out255 = np.clip(out[0].numpy().transpose(1, 2, 0), 0, 1) * 255.0
         gt255 = img * 255.0
         hole = mask > 0.5
-        mae = float(np.abs(out255 - gt255)[hole].mean()) if hole.any() else 0.0
+        if not hole.any():
+            continue
+        mae = float(np.abs(out255 - gt255)[hole].mean())
         tc = ghost_tcorr(out255, gt255, mask)
         maes.append(mae)
         if tc is not None:
@@ -735,8 +750,8 @@ def run_real_eval(model, real, out_dir, tag, limit=60, save_pngs=6):
             from PIL import Image
             Image.fromarray(np.rint(out255).astype(np.uint8)).save(
                 os.path.join(out_dir, f"realval_{i}_{tag}.png"))
-    res = {"n": n, "mae_mean": round(float(np.mean(maes)), 3),
-           "mae_median": round(float(np.median(maes)), 3),
+    res = {"n": len(maes), "mae_mean": round(float(np.mean(maes)), 3) if maes else None,
+           "mae_median": round(float(np.median(maes)), 3) if maes else None,
            "ghost_flag_gt_0.05": int(sum(1 for t in tcs if t > 0.05)),
            "ghost_scored": len(tcs),
            "tcorr_median": round(float(np.median(tcs)), 4) if tcs else None,

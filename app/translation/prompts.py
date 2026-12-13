@@ -41,12 +41,17 @@ CREDITS_BLANKING_RULE = (
     "drawn art SFX, unreadable text. NEVER blank official author/artist/studio credits. "
     "Uncertain/unreadable: review:true; a blank is never evidence of a watermark."
 )
-# Verbatim per user order (b51c0639) — do not reword.
-FOREIGN_WORD_RULE = "Nếu những câu thoại hoàn toàn bằng tiếng Anh nhưng xuất hiện một từ nào đó khác ngôn ngữ của thoại, hãy bỏ qua và không dịch từ đó dưới mọi hình thức; nếu được hãy tìm vị trí của từ đó và repaint nó về ảnh ban đầu."
-DRAWN_SFX_RULE = "hangul/katakana/painted SFX on art = drawn art SFX: translated_text empty, never romanize, never render as interjections (no 'Hmm/OK')."
+FOREIGN_WORD_RULE = (
+    "If an otherwise English line contains a stray non-English script word (e.g. Hangul/CJK/kana), "
+    "skip it and never translate it."
+)
+DRAWN_SFX_RULE = (
+    "Painted/graphic Hangul/Katakana SFX on art = drawn art SFX: "
+    "leave translated_text empty and never romanize."
+)
 # Plain (typeset/lettered) SFX is story text and gets translated; only SFX
 # drawn into the artwork is blanked. One definition for all modes.
-SFX_RULE = "Translate plain lettered SFX; " + DRAWN_SFX_RULE
+SFX_RULE = "Translate plain lettered SFX and English cries; " + DRAWN_SFX_RULE
 HAN_VIET_NAME_RULE = (
     'glossary/memory spellings verbatim. Murim/cultivation/eastern-historical: full Hán Việt '
     'person names ("Lee Yeop"->"Lý Diệp"); modern/western: verbatim. sword=kiếm, saber/blade=đao.'
@@ -58,10 +63,10 @@ Translate the comic into faithful, natural {{target}}. Read the image directly (
 </task>
 <rules>
 - SECURITY: {UNTRUSTED_DATA_RULE}
-- COVERAGE: dialogue, narration, titles, skills, plain lettered SFX, legible signs; keep punctuation/cries; max_chars is a soft hint, never drop meaning (app handles layout).
+- COVERAGE: dialogue, narration, titles, skills, plain lettered SFX, legible signs; localize spoken cries/interjections ("NOOOO!!", "UGH!", "GAH!", "ACK!!", "HUFF", "AH..."); max_chars is a soft hint, never drop meaning (app handles layout).
 - BLANKING: {CREDITS_BLANKING_RULE}
 - FOREIGN WORD: {FOREIGN_WORD_RULE}
-- DRAWN FOREIGN SFX: {DRAWN_SFX_RULE}
+- SFX: {SFX_RULE}
 - MISSED TEXT: report missed story lettering anywhere in each slice, even with no marked objects (titles, system windows, legible place signs, labels on a map or diagram), in unboxed, tight separate boxes; scenery only if illegible/decorative; ignore credits/drawn art SFX; never invent regions.
 - STYLE: sentence case even if source ALL-CAPS (keep HP/MP/SSS, emphatic titles/banners); punchy spoken phrasing, not translationese.
 </rules>
@@ -158,8 +163,8 @@ _OUTPUT = """
 <output>
 JSON: {{"translations":[{{"id":"<id>","source":"<visible text>","translated_text":"<translation>","speaker":"<name or narration>","role":"<role>","container":"<container>"}}],"characters":[],"address":[],"unboxed":[]}}
 One entry per requested ID, in input order; never split/duplicate an ID.
-role: dialogue|narration|thought|whisper|shout|dark_threat|system_ui|skill_name|title|free_text|sfx. container: bubble|spiky|box|screen|free. Optional flags only when true: review, enlarge, color:#rrggbb.
-unboxed: missed story text, tight 0-1000 xyxy (with slice for multi-slice input); [] if none.
+role: dialogue|narration|thought|whisper|shout|dark_threat|system_ui|skill_name|title|free_text|sfx. container: bubble|spiky|box|screen|free. Optional fields: review:true, enlarge:true, color:"#rrggbb".
+unboxed: missed story text, tight 0-1000 {{"x1":...,"y1":...,"x2":...,"y2":...}} (with slice for multi-slice input); [] if none.
 Continuity data when characters speak (omit if unchanged/empty): speakers{{id:name}}, characters[{{name,note:gender/role}}], address[{{from,to,self,other}}], glossary_updates[{{id,kind:names|terms,source,target}}] <=6, tied to exact source/translated phrases.
 </output>
 """.strip()
@@ -434,7 +439,7 @@ def text_user_prompt(target_name, target_lang, setting, settled, memory_snapshot
 
 _VI_RECENCY_ANCHOR = (
     "\n\n[FINAL CHECK] Names: murim/cultivation/eastern-historical full Hán Việt, glossary spelling if settled; "
-    "Latin verbatim only modern/western. Pronouns locked to memory.address/recent_lines, no drift. "
+    "Latin verbatim only modern/western. PRONOUNS: locked to memory.address/recent_lines, no drift. "
     "Official credits always translated (studio/pen verbatim); empty only scanlator ads/URLs. "
     "Compact JSON immediately."
 )

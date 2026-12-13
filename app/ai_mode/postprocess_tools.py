@@ -304,6 +304,9 @@ def _normalize_regions(raw_regions, single_region=None, *, max_regions: int = 40
                 f"region is missing required field(s): {', '.join(missing)} "
                 f"(need all of x1, y1, x2, y2; got {sorted(r)})"
             )
+        for k in ("x1", "y1", "x2", "y2"):
+            if isinstance(r[k], bool):
+                raise ValueError(f"region.{k} must be an integer, not bool")
         x1, y1, x2, y2 = int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"])
         if x2 <= x1 or y2 <= y1:
             raise ValueError(f"invalid empty region ({x1},{y1},{x2},{y2})")
@@ -378,14 +381,19 @@ def soft_skip_pages(chapter_id: str, page_indices: list[int], skipped: bool) -> 
         result["message"] = f"All page_indices {list(page_indices)} are out of range (0..{total - 1}); nothing changed."
         return result
 
-    before = {i: bool((manifest["pages"][i]).get("skipped", False)) for i in valid}
-
-    if skipped:
-        # Persist a backup before the destructive core runs. Never overwrite
-        # an existing backup with emptier state (re-skip after data loss).
-        with get_manifest_lock(chapter_id):
-            manifest = load_manifest_raw(chapter_id)
-            for i in valid:
+    with get_manifest_lock(chapter_id):
+        manifest = load_manifest_raw(chapter_id)
+        before = {i: bool((manifest["pages"][i]).get("skipped", False)) for i in valid}
+        to_change = [i for i in valid if before[i] != skipped]
+        if not to_change:
+            result["changed"] = False
+            result["reason"] = "already_in_requested_state"
+            result["message"] = f"Valid pages {valid} already had skipped={skipped}; nothing changed."
+            return result
+        if skipped:
+            # Persist a backup before the destructive core runs. Never overwrite
+            # an existing backup with emptier state (re-skip after data loss).
+            for i in to_change:
                 page = manifest["pages"][i]
                 has_data = bool(page.get("clean") or page.get("boxes") or page.get("balloons"))
                 existing = page.get(_SKIP_BACKUP_KEY)
@@ -398,11 +406,11 @@ def soft_skip_pages(chapter_id: str, page_indices: list[int], skipped: bool) -> 
                     result["backup_pages"].append(i)
             save_manifest_raw(chapter_id, manifest)
 
-    pipeline.mark_skipped(chapter_id, valid, skipped=skipped)
+    pipeline.mark_skipped(chapter_id, to_change, skipped=skipped)
 
     with get_manifest_lock(chapter_id):
         manifest = load_manifest_raw(chapter_id)
-        for i in valid:
+        for i in to_change:
             page = manifest["pages"][i]
             backup = page.get(_SKIP_BACKUP_KEY)
             page["skipped"] = skipped
@@ -433,14 +441,10 @@ def soft_skip_pages(chapter_id: str, page_indices: list[int], skipped: bool) -> 
                     else:
                         page["process_required"] = not bool(page.get("clean"))
                     page.pop(_SKIP_BACKUP_KEY, None)
-            if before[i] != skipped:
-                result["changed_pages"].append(i)
+            result["changed_pages"].append(i)
         save_manifest_raw(chapter_id, manifest)
 
     result["changed"] = bool(result["changed_pages"])
-    if not result["changed_pages"]:
-        result["reason"] = "already_in_requested_state"
-        result["message"] = f"Valid pages {valid} already had skipped={skipped}; nothing changed."
     return result
 
 
@@ -469,6 +473,9 @@ def _union_regions(regions: list[dict[str, Any]]) -> dict[str, int] | None:
         if not isinstance(r, dict):
             continue
         try:
+            for k in ("x1", "y1", "x2", "y2"):
+                if isinstance(r[k], bool):
+                    raise ValueError(f"region.{k} must be an integer, not bool")
             x1, y1, x2, y2 = int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"])
         except (KeyError, TypeError, ValueError):
             continue

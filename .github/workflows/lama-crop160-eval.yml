@@ -3,6 +3,9 @@ name: lama-crop160-eval
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   eval:
     runs-on: ubuntu-latest

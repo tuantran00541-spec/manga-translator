@@ -75,7 +75,7 @@ jobs:
           key: processing-profile-models-b224548-v1
 
       - name: Use the committed Kiuyha
-        run: git checkout -- models/kiuyha-tuned-1023.onnx && md5sum models/kiuyha-tuned-1023.onnx
+        run: git checkout -- models/kiuyha-tuned-new5.onnx && md5sum models/kiuyha-tuned-new5.onnx
 
       - name: Download EN chapter
         run: |

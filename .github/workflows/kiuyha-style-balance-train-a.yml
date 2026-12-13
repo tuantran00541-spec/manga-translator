@@ -93,11 +93,14 @@ jobs:
           ls -la start.pt
 
       - name: Train (exact epochs, no time override)
+        env:
+          INPUT_SEED: ${{ inputs.seed }}
         run: |
+          set -o pipefail
           sed -i "s#^path: .*#path: $PWD/${{ matrix.data_dir }}#" '${{ matrix.data_dir }}/data.yaml'
           yolo detect train model=start.pt data='${{ matrix.data_dir }}/data.yaml' imgsz=1024 batch=8 workers=3 device=cpu \
             epochs=${{ matrix.epochs }} patience=100 freeze=9 optimizer=AdamW lr0=0.0005 cos_lr=True \
-            degrees=5 fliplr=0.0 plots=False save_period=${{ matrix.save_period }} seed=${{ matrix.seed }} project=$PWD/runs name=${{ matrix.arm }} exist_ok=True 2>&1 | tee train-${{ matrix.arm }}.log
+            degrees=5 fliplr=0.0 plots=False save_period=${{ matrix.save_period }} seed="$INPUT_SEED" project=$PWD/runs name=${{ matrix.arm }} exist_ok=True 2>&1 | tee train-${{ matrix.arm }}.log
           echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
           echo "epochs done:"; wc -l runs/${{ matrix.arm }}/results.csv
 

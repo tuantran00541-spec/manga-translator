@@ -299,7 +299,8 @@ def test_waterfall_checkpoint_helpers(monkeypatch, tmp_path):
     ch_dir.mkdir()
     assert save_waterfall_state("ch_wf", {"version": 1, "l1": {"a": {"t": "hi"}}}) is not None
     loaded = load_waterfall_state("ch_wf")
-    assert loaded == {"version": 1, "l1": {"a": {"t": "hi"}}}
+    assert isinstance(loaded, dict) and isinstance(loaded.get("saved_at"), (int, float))
+    assert {k: v for k, v in loaded.items() if k != "saved_at"} == {"version": 1, "l1": {"a": {"t": "hi"}}}
     clear_job_checkpoint("ch_wf")
     assert load_waterfall_state("ch_wf") is None
 

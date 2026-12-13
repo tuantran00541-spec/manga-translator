@@ -54,7 +54,10 @@ import json
 import math
 import os
 import random
-import resource
+try:
+    import resource
+except ImportError:
+    resource = None
 import sys
 import time
 from pathlib import Path
@@ -78,36 +81,30 @@ def luma(x: torch.Tensor) -> torch.Tensor:
 
 
 def fft_mag_rel_l1(out, gt, eps=1e-6):
-    """FFT-magnitude relative L1 on mean-subtracted luma, FULL image.
-
-    Mirrors eval.py's fft_mag_rel_l1 (|rfft2(og)| vs |rfft2(gg)| on luma,
-    mean-subtracted) but as a per-bin mean ratio so it is a mean over
-    frequencies like the other loss terms:
-        mean(|M_out - M_gt| / (|M_gt| + eps))
-    (eval's metric is the equivalent sum/sum ratio on the hole bbox crop;
-    the loss uses the full image, not hole-only, so the model also keeps
-    the valid region's spectrum intact. Mean-subtraction kills the DC bin,
-    which would otherwise dominate |M_gt| and swamp the term.)
-    """
+    """FFT-magnitude relative L1 on 2D mean-subtracted luma (sum/sum ratio)."""
     lo = luma(out)
     lg = luma(gt)
-    lo = lo - lo.mean(dim=(1, 2), keepdim=True)
-    lg = lg - lg.mean(dim=(1, 2), keepdim=True)
+    lo = lo - lo.mean(dim=(2, 3), keepdim=True)
+    lg = lg - lg.mean(dim=(2, 3), keepdim=True)
     m_out = torch.fft.rfft2(lo).abs()
     m_gt = torch.fft.rfft2(lg).abs()
-    return ((m_out - m_gt).abs() / (m_gt + eps)).mean()
+    num = (m_out - m_gt).abs().sum(dim=(1, 2, 3))
+    den = m_gt.sum(dim=(1, 2, 3)).clamp(min=eps)
+    return (num / den).mean()
 
 
 def compute_loss(out, gt, mask, w_hole=1.0, w_valid=1.0, w_wave=1.0, w_edge=1.0,
-                 w_fft=1.0):
-    """Returns (total, dict of components). All terms are means (area-normalised)."""
+                 w_fft=1.0, out_raw=None):
+    """Returns (total, dict of components). All terms are per-channel area-normalised means."""
+    channels = float(max(1, out.shape[1]))
     diff = (out - gt).abs()
+    raw_diff = (out_raw - gt).abs() if out_raw is not None else diff
     hole = mask.clamp(0, 1)
     valid = 1.0 - hole
-    n_hole = hole.sum().clamp(min=1.0)
-    n_valid = valid.sum().clamp(min=1.0)
+    n_hole = (hole.sum() * channels).clamp(min=1.0)
+    n_valid = (valid.sum() * channels).clamp(min=1.0)
     l_hole = (diff * hole).sum() / n_hole
-    l_valid = (diff * valid).sum() / n_valid
+    l_valid = (raw_diff * valid).sum() / n_valid
     # high-frequency luma Haar wavelet L1 (HL+LH+HH bands, all channels of luma)
     d_out = haar_dwt2(luma(out))
     d_gt = haar_dwt2(luma(gt))
@@ -124,13 +121,10 @@ def compute_loss(out, gt, mask, w_hole=1.0, w_valid=1.0, w_wave=1.0, w_edge=1.0,
     ex_g = F.conv2d(F.pad(lg, (1, 1, 1, 1), mode="replicate"), kx)
     ey_g = F.conv2d(F.pad(lg, (1, 1, 1, 1), mode="replicate"), ky)
     l_edge = ((ex_o - ex_g).abs() + (ey_o - ey_g).abs()).mean()
-    # FFT-magnitude relative L1 (round-3 term: L1-only hit its ceiling on
-    # screentone lattice — fft 3.002 at s80 in REPORT3; this term penalises
-    # wrong dot amplitude / missing dots, which pixel L1 cannot see past
-    # a 1-2px phase shift).
-    l_fft = fft_mag_rel_l1(out, gt)
+    # Skip FFT computation entirely when w_fft == 0 so 0.0 * inf cannot produce NaN.
+    l_fft = fft_mag_rel_l1(out, gt) if w_fft > 0.0 else torch.zeros((), device=out.device, dtype=out.dtype)
     total = (w_hole * l_hole + w_valid * l_valid + w_wave * l_wave
-             + w_edge * l_edge + w_fft * l_fft)
+             + w_edge * l_edge + (w_fft * l_fft if w_fft > 0.0 else 0.0))
     return total, {
         "hole_l1": l_hole.detach().item(), "valid_l1": l_valid.detach().item(),
         "wave_l1": l_wave.detach().item(), "edge_l1": l_edge.detach().item(),
@@ -563,11 +557,10 @@ def main():
             src_step = ckpt.get("step")
         else:
             gen_sd, src_step = ckpt, None
-        # Checkpoints written by this script store FUSED state dicts (BN
-        # folded into convs, no BN keys — the ft1 model itself was built and
-        # trained fused). A fresh model is unfused, so fuse first, then load
-        # — same order as build_from_fused_onnx and eval.py's .pt path.
-        model.fuse_for_export()
+        # Dynamically detect whether the checkpoint is BN-fused or unfused.
+        has_bn = any("running_mean" in k for k in gen_sd)
+        if not has_bn:
+            model.fuse_for_export()
         missing, unexpected = model.load_state_dict(gen_sd, strict=False)
         assert not missing and not unexpected, f"resume load mismatch: missing={missing[:5]} unexpected={unexpected[:5]}"
         print(f"resume: {rpath} (source step {src_step}, "
@@ -615,9 +608,11 @@ def main():
         except StopIteration:
             it = iter(loader)
             imgs, masks = next(it)
-        out = model(imgs, masks)["rgb_comp"]
+        pred = model(imgs, masks)
+        out = pred["rgb_comp"]
         loss, comp = compute_loss(out, imgs, masks, args.w_hole, args.w_valid,
-                                  args.w_wave, args.w_edge, args.w_fft)
+                                  args.w_wave, args.w_edge, args.w_fft,
+                                  out_raw=pred.get("rgb_raw"))
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -627,7 +622,7 @@ def main():
         loss_hist.append(loss.detach().item())
         if step % args.log_every == 0 or step == 1:
             el = time.perf_counter() - t_start
-            rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+            rss = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0) if resource is not None else 0.0
             print(f"step {step}/{args.steps} loss {float(loss):.4f} "
                   f"(hole {comp['hole_l1']:.4f} valid {comp['valid_l1']:.4f} "
                   f"wave {comp['wave_l1']:.4f} edge {comp['edge_l1']:.4f} "

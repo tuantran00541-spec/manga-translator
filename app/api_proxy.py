@@ -105,6 +105,12 @@ REPAIR_TOOL_ORDER = (
     "clean_region",
     "preserve_region",
     "skip_pages",
+    "app_crop_inspect",
+    "app_edit_boxes",
+    "app_edit_text_object",
+    "app_repaint_region",
+    "app_restore_region",
+    "app_skip_pages",
 )
 
 CORE_TOOL_ORDER = (
@@ -320,9 +326,9 @@ def wrap_target(
         entry["expires_at"] = time.time() + LEARNED_TTL_SECONDS
         entry["rescued_count"] = int(entry.get("rescued_count") or 0) + 1
         if error_detail:
-            entry["last_error"] = error_detail[:220]
+            entry["last_error"] = redact_secret(error_detail, api_key)[:220]
         if rescue_note:
-            entry["last_rescue"] = rescue_note[:220]
+            entry["last_rescue"] = redact_secret(rescue_note, api_key)[:220]
         return dict(entry)
 
 
@@ -415,10 +421,6 @@ def apply_wrapped_rules(
                 updated["stream"] = False
                 updated.pop("stream_options", None)
             applied.append("Bọc sẵn — chạy non-stream")
-        if entry.get("fold_system") and not is_gemini:
-            updated, did = fold_system_messages(updated)
-            if did:
-                applied.append("Bọc sẵn — gộp system prompt")
         tool_cap = entry.get("tool_cap")
         if tool_cap and isinstance(updated.get("tools"), list) and len(updated["tools"]) > tool_cap:
             before_tools = updated["tools"]
@@ -431,6 +433,10 @@ def apply_wrapped_rules(
                 f"Bọc sẵn — tools {len(before_tools)} -> {len(trimmed)}"
                 + (f" (mất tool sửa chữa: {', '.join(dropped)})" if dropped else "")
             )
+        if entry.get("fold_system") and not is_gemini:
+            updated, did = fold_system_messages(updated)
+            if did:
+                applied.append("Bọc sẵn — gộp system prompt")
         token_cap = entry.get("token_cap")
         if token_cap and not is_gemini:
             for k in ("max_tokens", "max_completion_tokens"):
@@ -664,7 +670,34 @@ def dropped_repair_tools(before: list[dict], after: list[dict]) -> list[str]:
     return [name for name in REPAIR_TOOL_ORDER if name in present and name not in kept]
 
 
-def _note_dropped_repair_tools(payload: dict, dropped: list[str]) -> None:
+def _inject_system_or_folded_note(payload: dict, note: str, *, fold_system: bool = False) -> None:
+    """Attach a proxy note without re-introducing role=system when fold_system is active."""
+    msgs = payload.get("messages")
+    if not isinstance(msgs, list):
+        payload["messages"] = [{"role": "user" if fold_system else "system", "content": note}]
+        return
+    if not fold_system:
+        for msg in msgs:
+            if isinstance(msg, dict) and msg.get("role") in ("system", "developer") and isinstance(msg.get("content"), str):
+                if note not in msg["content"]:
+                    msg["content"] = f"{msg['content']}\n\n{note}"
+                return
+        msgs.insert(0, {"role": "system", "content": note})
+        return
+    for msg in msgs:
+        if isinstance(msg, dict) and msg.get("role") == "user":
+            content = msg.get("content")
+            if isinstance(content, str):
+                if note not in content:
+                    msg["content"] = f"{note}\n\n{content}" if content else note
+                return
+            if isinstance(content, list):
+                msg["content"] = [{"type": "text", "text": note}, *content]
+                return
+    msgs.insert(0, {"role": "user", "content": note})
+
+
+def _note_dropped_repair_tools(payload: dict, dropped: list[str], *, fold_system: bool = False) -> None:
     """Tell the model which repair tools the provider cap removed.
 
     Trimming used to drop edit_box/edit_text_layout/skip_pages silently: the
@@ -675,16 +708,7 @@ def _note_dropped_repair_tools(payload: dict, dropped: list[str]) -> None:
         f"KHÔNG khả dụng trong request này: {', '.join(dropped)}. Đừng gọi chúng; "
         "nếu việc sửa cần một tool đã bị cắt, hãy báo rõ là không sửa được thay vì giả vờ đã sửa.]"
     )
-    msgs = payload.get("messages")
-    if not isinstance(msgs, list):
-        payload["messages"] = [{"role": "system", "content": note}]
-        return
-    for msg in msgs:
-        if isinstance(msg, dict) and msg.get("role") in ("system", "developer") and isinstance(msg.get("content"), str):
-            if note not in msg["content"]:
-                msg["content"] = f"{msg['content']}\n\n{note}"
-            return
-    msgs.insert(0, {"role": "system", "content": note})
+    _inject_system_or_folded_note(payload, note, fold_system=fold_system)
 
 
 def trim_openai_tools(tools: list[dict], detail: str) -> tuple[list[dict], int]:
@@ -1023,7 +1047,7 @@ def adjust_token_limit(payload: dict, detail: str, *, is_gemini: bool = False) -
     return None
 
 
-def strip_tools_fallback(payload: dict) -> tuple[dict, bool]:
+def strip_tools_fallback(payload: dict, *, fold_system: bool = False) -> tuple[dict, bool]:
     """Remove native tools from OpenAI payload and summarize tool specs in system text."""
     tools = payload.get("tools")
     if not tools:
@@ -1040,11 +1064,7 @@ def strip_tools_fallback(payload: dict) -> tuple[dict, bool]:
             names.append(str(name))
     if names:
         note = f"[Lưu ý hệ thống: Model không hỗ trợ native tools; hãy trả lời trực tiếp bằng văn bản/JSON. Công cụ liên quan: {', '.join(names)}]"
-        msgs = updated.get("messages") or []
-        if msgs and isinstance(msgs[0], dict) and msgs[0].get("role") == "system" and isinstance(msgs[0].get("content"), str):
-            msgs[0]["content"] = f"{msgs[0]['content']}\n\n{note}"
-        else:
-            updated["messages"] = [{"role": "system", "content": note}, *msgs]
+        _inject_system_or_folded_note(updated, note, fold_system=fold_system)
     return updated, True
 
 
@@ -1380,13 +1400,17 @@ def proxy_post(
 
         rescued_desc = ""
         wrap_kwargs: dict = {}
+        fold_active = (
+            "system_role_unsupported" in rescue_types
+            or any("gộp system prompt" in str(a) for a in rescues_applied)
+        )
         if category == "too_many_tools" and isinstance(current_payload.get("tools"), list) and len(current_payload["tools"]) > 1:
             before_tools = current_payload["tools"]
             trimmed, target = trim_openai_tools(before_tools, detail)
             current_payload["tools"] = trimmed
             dropped = dropped_repair_tools(before_tools, trimmed)
             if dropped:
-                _note_dropped_repair_tools(current_payload, dropped)
+                _note_dropped_repair_tools(current_payload, dropped, fold_system=fold_active)
             rescued_desc = (
                 f"Cắt tools {len(before_tools)} → {target}"
                 + (f" (mất tool sửa chữa: {', '.join(dropped)})" if dropped else "")
@@ -1395,7 +1419,7 @@ def proxy_post(
             wrap_kwargs["tool_cap"] = target
         elif category == "tools_unsupported" and allow_tool_strip:
             before = len(current_payload.get("tools") or [])
-            current_payload, did = strip_tools_fallback(current_payload)
+            current_payload, did = strip_tools_fallback(current_payload, fold_system=fold_active)
             if did:
                 rescued_desc = f"Chuyển {before} tools sang mô tả văn bản"
                 rescue_types.append("tools_unsupported")

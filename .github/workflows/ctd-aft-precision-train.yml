@@ -121,21 +121,25 @@ jobs:
           nproc; free -m | head -2
 
       - name: Fetch init model + dataset (release assets, md5-checked)
+        env:
+          INPUT_INIT: ${{ inputs.init }}
+          INPUT_DATASET_ASSET: ${{ inputs.dataset_asset }}
+          INPUT_DATASET_MD5: ${{ inputs.dataset_md5 }}
         run: |
           mkdir -p work
-          if [ "${{ inputs.init }}" = "aft" ]; then
+          if [ "$INPUT_INIT" = "aft" ]; then
             curl -sL --fail -o work/init.onnx \
-              "https://github.com/${{ github.repository }}/releases/download/${RELEASE}/a_ft.onnx"
+              "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE}/a_ft.onnx"
             echo "${AFT_MD5}  work/init.onnx" | md5sum -c -
           else
             curl -sL --fail -o work/init.onnx \
-              "https://github.com/${{ github.repository }}/releases/download/models-v1/ctd_seg.onnx"
+              "https://github.com/${GITHUB_REPOSITORY}/releases/download/models-v1/ctd_seg.onnx"
             echo "${V1_MD5}  work/init.onnx" | md5sum -c -
           fi
           curl -sL --fail -o work/dataset.zip \
-            "https://github.com/${{ github.repository }}/releases/download/${RELEASE}/${{ inputs.dataset_asset }}"
-          if [ -n "${{ inputs.dataset_md5 }}" ]; then
-            echo "${{ inputs.dataset_md5 }}  work/dataset.zip" | md5sum -c -
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE}/${INPUT_DATASET_ASSET}"
+          if [ -n "$INPUT_DATASET_MD5" ]; then
+            echo "${INPUT_DATASET_MD5}  work/dataset.zip" | md5sum -c -
           fi
           md5sum work/dataset.zip
           cd work && unzip -q dataset.zip && ls -la
@@ -155,40 +159,65 @@ jobs:
             --out work/parity_init.json
 
       - name: Train
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_SEED: ${{ inputs.seed }}
+          INPUT_STEPS: ${{ inputs.steps }}
+          INPUT_BATCH: ${{ inputs.batch }}
+          INPUT_LR: ${{ inputs.lr }}
+          INPUT_POS_WEIGHT: ${{ inputs.pos_weight }}
+          INPUT_NEG_WEIGHT: ${{ inputs.neg_weight }}
+          INPUT_FAR_MULT: ${{ inputs.far_mult }}
+          INPUT_FAR_PX: ${{ inputs.far_px }}
+          INPUT_TVERSKY_ALPHA: ${{ inputs.tversky_alpha }}
+          INPUT_TVERSKY_BETA: ${{ inputs.tversky_beta }}
+          INPUT_HN_REPEAT: ${{ inputs.hn_repeat }}
+          INPUT_HN_WEIGHT_MULT: ${{ inputs.hn_weight_mult }}
+          INPUT_REPEAT_SPEC: ${{ inputs.repeat_spec }}
+          INPUT_DICE_W: ${{ inputs.dice_w }}
+          INPUT_TVERSKY_W: ${{ inputs.tversky_w }}
         run: |
+          [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name: $INPUT_NAME" >&2; exit 1; }
           DS=$(dirname "$(find work -name dataset.json | head -1)")
-          LR_MIN=$(python -c "print(float('${{ inputs.lr }}')/10)")
+          LR_MIN=$(python -c "import os; print(float(os.environ['INPUT_LR'])/10)")
           python tools/ctd-aft-precision/train_precision.py \
-            --name "${{ inputs.name }}" \
+            --name "$INPUT_NAME" \
             --init work/init.onnx --data "$DS" \
-            --out "work/runs/${{ inputs.name }}" \
-            --seed ${{ inputs.seed }} --steps ${{ inputs.steps }} \
-            --batch ${{ inputs.batch }} --lr "${{ inputs.lr }}" --lr-min "$LR_MIN" \
-            --pos-weight "${{ inputs.pos_weight }}" \
-            --neg-weight "${{ inputs.neg_weight }}" \
-            --far-mult "${{ inputs.far_mult }}" --far-px ${{ inputs.far_px }} \
-            --tversky-alpha "${{ inputs.tversky_alpha }}" \
-            --tversky-beta "${{ inputs.tversky_beta }}" \
-            --hn-repeat "${{ inputs.hn_repeat }}" \
-            --hn-weight-mult "${{ inputs.hn_weight_mult }}" \
-            --repeat-spec "${{ inputs.repeat_spec }}" \
-            --dice-w "${{ inputs.dice_w }}" \
-            --tversky-w "${{ inputs.tversky_w }}" --threads 2
+            --out "work/runs/$INPUT_NAME" \
+            --seed "$INPUT_SEED" --steps "$INPUT_STEPS" \
+            --batch "$INPUT_BATCH" --lr "$INPUT_LR" --lr-min "$LR_MIN" \
+            --pos-weight "$INPUT_POS_WEIGHT" \
+            --neg-weight "$INPUT_NEG_WEIGHT" \
+            --far-mult "$INPUT_FAR_MULT" --far-px "$INPUT_FAR_PX" \
+            --tversky-alpha "$INPUT_TVERSKY_ALPHA" \
+            --tversky-beta "$INPUT_TVERSKY_BETA" \
+            --hn-repeat "$INPUT_HN_REPEAT" \
+            --hn-weight-mult "$INPUT_HN_WEIGHT_MULT" \
+            --repeat-spec "$INPUT_REPEAT_SPEC" \
+            --dice-w "$INPUT_DICE_W" \
+            --tversky-w "$INPUT_TVERSKY_W" --threads 2
 
       - name: Export ONNX + verify
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_STEPS: ${{ inputs.steps }}
         run: |
-          LAST="work/runs/${{ inputs.name }}/${{ inputs.name }}_step${{ inputs.steps }}.pt"
+          [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name: $INPUT_NAME" >&2; exit 1; }
+          LAST="work/runs/${INPUT_NAME}/${INPUT_NAME}_step${INPUT_STEPS}.pt"
           test -f "$LAST" || { echo "missing $LAST"; ls -R work/runs; exit 1; }
           mkdir -p work/models
           python tools/ctd-aft-precision/export_onnx.py --ckpt "$LAST" \
-            --out "work/models/${{ inputs.name }}.onnx"
+            --out "work/models/${INPUT_NAME}.onnx"
 
       - name: Parity gate (exported variant)
+        env:
+          INPUT_NAME: ${{ inputs.name }}
         run: |
+          [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name: $INPUT_NAME" >&2; exit 1; }
           DS=$(dirname "$(find work -name dataset.json | head -1)")
           python tools/ctd-aft-precision/parity_check.py \
-            --onnx "work/models/${{ inputs.name }}.onnx" --data "$DS" \
-            --n-crops 12 --out "work/models/${{ inputs.name }}_parity.json"
+            --onnx "work/models/${INPUT_NAME}.onnx" --data "$DS" \
+            --n-crops 12 --out "work/models/${INPUT_NAME}_parity.json"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

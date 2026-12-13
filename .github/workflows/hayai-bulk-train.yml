@@ -112,17 +112,19 @@ jobs:
       - name: Download dataset zip from release (train data + val gate)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DATASET_RELEASE: ${{ inputs.dataset_release }}
+          DATASET_ASSET: ${{ inputs.dataset_asset }}
         run: |
-          gh release download "${{ inputs.dataset_release }}" \
+          gh release download "$DATASET_RELEASE" \
             --repo "$GITHUB_REPOSITORY" \
-            --pattern "${{ inputs.dataset_asset }}" \
+            --pattern "$DATASET_ASSET" \
             --dir dataset_dl || {
-              echo "::error::asset ${{ inputs.dataset_asset }} not found in release ${{ inputs.dataset_release }} — coordinator must upload it first"
-              gh release view "${{ inputs.dataset_release }}" --repo "$GITHUB_REPOSITORY" || true
+              echo "::error::asset $DATASET_ASSET not found in release $DATASET_RELEASE — coordinator must upload it first"
+              gh release view "$DATASET_RELEASE" --repo "$GITHUB_REPOSITORY" || true
               exit 1
             }
           ls -lh dataset_dl/
-          unzip -q -o "dataset_dl/${{ inputs.dataset_asset }}" -d dataset_dl/unpacked
+          unzip -q -o "dataset_dl/$DATASET_ASSET" -d dataset_dl/unpacked
           find dataset_dl/unpacked -maxdepth 3 -type d | sort
 
       - name: Locate train/val dirs + dataset root, verify triplet counts
@@ -162,6 +164,10 @@ jobs:
           PY
 
       - name: Smoke — compile all rig scripts, help, 3-step synthetic resume from ft2
+        env:
+          INPUT_LR: ${{ inputs.lr }}
+          INPUT_LR_MIN: ${{ inputs.lr_min }}
+          INPUT_W_FFT: ${{ inputs.w_fft }}
         run: |
           python -m py_compile train/hayai-bulk/train.py train/hayai-bulk/model.py \
             train/hayai-bulk/eval.py train/hayai-bulk/export_onnx.py \
@@ -171,21 +177,27 @@ jobs:
           python train/hayai-bulk/eval_full.py --help > /dev/null
           python train/hayai-bulk/train.py --synthetic 8 --steps 3 --batch 1 --crop 256 \
             --resume train/hayai-bulk/ft2_step4000.pt \
-            --lr "${{ inputs.lr }}" --lr-min "${{ inputs.lr_min }}" --w-fft "${{ inputs.w_fft }}" \
+            --lr "$INPUT_LR" --lr-min "$INPUT_LR_MIN" --w-fft "$INPUT_W_FFT" \
             --threads 2 --log-every 1 --save-every 3 --out /tmp/smoke_resume
 
       - name: Train — resume ft2 on bulk dataset
         if: inputs.mode == 'train'
+        env:
+          INPUT_STEPS: ${{ inputs.steps }}
+          INPUT_LR: ${{ inputs.lr }}
+          INPUT_LR_MIN: ${{ inputs.lr_min }}
+          INPUT_W_FFT: ${{ inputs.w_fft }}
+          INPUT_SAVE_EVERY: ${{ inputs.save_every }}
         run: |
           set -o pipefail
           mkdir -p runs
           python train/hayai-bulk/train.py \
             --data "$TRAIN_DIR" \
             --resume train/hayai-bulk/ft2_step4000.pt \
-            --steps "${{ inputs.steps }}" --batch 1 --crop 512 \
-            --lr "${{ inputs.lr }}" --lr-min "${{ inputs.lr_min }}" \
-            --w-fft "${{ inputs.w_fft }}" --ema-decay 0.995 \
-            --threads 2 --log-every 20 --save-every "${{ inputs.save_every }}" \
+            --steps "$INPUT_STEPS" --batch 1 --crop 512 \
+            --lr "$INPUT_LR" --lr-min "$INPUT_LR_MIN" \
+            --w-fft "$INPUT_W_FFT" --ema-decay 0.995 \
+            --threads 2 --log-every 20 --save-every "$INPUT_SAVE_EVERY" \
             --out runs/hayai-bulk 2>&1 | tee runs/train.log
           ls -lh runs/hayai-bulk/
 
@@ -203,18 +215,21 @@ jobs:
       - name: Prepare eval checkpoints (eval-only mode downloads release asset)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_MODE: ${{ inputs.mode }}
+          EVAL_RELEASE: ${{ inputs.eval_release }}
+          EVAL_CKPTS_ASSET: ${{ inputs.eval_ckpts_asset }}
         run: |
           mkdir -p eval_ckpts
-          if [ "${{ inputs.mode }}" = "eval-only" ]; then
-            gh release download "${{ inputs.eval_release }}" \
+          if [ "$INPUT_MODE" = "eval-only" ]; then
+            gh release download "$EVAL_RELEASE" \
               --repo "$GITHUB_REPOSITORY" \
-              --pattern "${{ inputs.eval_ckpts_asset }}" \
+              --pattern "$EVAL_CKPTS_ASSET" \
               --dir eval_ckpts_dl || {
-                echo "::error::asset ${{ inputs.eval_ckpts_asset }} not found in release ${{ inputs.eval_release }}"
-                gh release view "${{ inputs.eval_release }}" --repo "$GITHUB_REPOSITORY" || true
+                echo "::error::asset $EVAL_CKPTS_ASSET not found in release $EVAL_RELEASE"
+                gh release view "$EVAL_RELEASE" --repo "$GITHUB_REPOSITORY" || true
                 exit 1
               }
-            unzip -q -o "eval_ckpts_dl/${{ inputs.eval_ckpts_asset }}" -d eval_ckpts_dl/unpacked
+            unzip -q -o "eval_ckpts_dl/$EVAL_CKPTS_ASSET" -d eval_ckpts_dl/unpacked
             find eval_ckpts_dl/unpacked -name "ckpt_step*.pt" -exec cp {} eval_ckpts/ \;
           else
             cp runs/hayai-bulk/ckpt_step*.pt eval_ckpts/
@@ -230,25 +245,29 @@ jobs:
       - name: Download chapter slices package (Wudang 102 + ch124 46 + detectors)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVAL_RELEASE: ${{ inputs.eval_release }}
+          EVAL_SLICES_ASSET: ${{ inputs.eval_slices_asset }}
         run: |
-          gh release download "${{ inputs.eval_release }}" \
+          gh release download "$EVAL_RELEASE" \
             --repo "$GITHUB_REPOSITORY" \
-            --pattern "${{ inputs.eval_slices_asset }}" \
+            --pattern "$EVAL_SLICES_ASSET" \
             --dir slices_dl || {
-              echo "::error::asset ${{ inputs.eval_slices_asset }} not found in release ${{ inputs.eval_release }}"
-              gh release view "${{ inputs.eval_release }}" --repo "$GITHUB_REPOSITORY" || true
+              echo "::error::asset $EVAL_SLICES_ASSET not found in release $EVAL_RELEASE"
+              gh release view "$EVAL_RELEASE" --repo "$GITHUB_REPOSITORY" || true
               exit 1
             }
-          unzip -q -o "slices_dl/${{ inputs.eval_slices_asset }}" -d slices_pkg
+          unzip -q -o "slices_dl/$EVAL_SLICES_ASSET" -d slices_pkg
           find slices_pkg -maxdepth 2 -type d | sort
           ls -lh slices_pkg/models/ 2>/dev/null || find slices_pkg -name "*.onnx" | head
 
       - name: Eval — export+parity, raw gate, val gate, app+chapter gates
         id: evalfull
         continue-on-error: true
+        env:
+          EVAL_SLICES_MODE: ${{ inputs.eval_slices_mode }}
         run: |
           EXTRA=""
-          if [ "${{ inputs.eval_slices_mode }}" = "smoke" ]; then
+          if [ "$EVAL_SLICES_MODE" = "smoke" ]; then
             EXTRA="--wudang-max 8 --ch124-max 8 --val-max 12"
           fi
           python train/hayai-bulk/eval_full.py \

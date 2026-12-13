@@ -382,7 +382,7 @@ class HayaiInpaintNano(nn.Module):
         rec = ycocg_to_rgb(haar_idwt2(resid))
         rec01 = torch.clamp((rec + 1.0) * 0.5, 0.0, 1.0)
         rgb_comp = rec01 * hole_mask + img * keep
-        return {"rgb_comp": rgb_comp}
+        return {"rgb_comp": rgb_comp, "rgb_raw": rec01}
 
     # -- BN folding --------------------------------------------------------- #
     def fuse_for_export(self) -> "HayaiInpaintNano":

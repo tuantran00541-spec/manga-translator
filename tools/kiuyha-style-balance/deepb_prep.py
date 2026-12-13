@@ -55,7 +55,7 @@ def reinit_path(sd, prefixes, score_key, score_val):
         if not any(k.startswith(p) for p in prefixes):
             continue
         t = sd[k]
-        if k.endswith("conv.weight") and t.dim() >= 2:
+        if k.endswith(".weight") and not k.endswith("bn.weight") and t.dim() >= 2:
             torch.nn.init.kaiming_uniform_(t, a=math.sqrt(5))
             n_w += 1
         elif k.endswith(".bias"):
@@ -73,12 +73,11 @@ def reinit_path(sd, prefixes, score_key, score_val):
         elif k.endswith("num_batches_tracked"):
             pass  # BN step counter: intentionally left alone
         else:
-            # e.g. cv2/cv3 internal conv weights covered above; anything else: zero
             t.zero_()
             n_b += 1
         touched.append(k)
     assert touched, f"no keys matched prefixes {prefixes}"
-    sd[score_key] = torch.tensor([score_val], dtype=torch.float32)
+    sd[score_key].fill_(float(score_val))
     return {"reinit_tensors": len(touched), "conv_weights": n_w,
             "biases_zeroed": n_b, "bn_weights": n_bn, "bn_stats": n_stat,
             "score_bias_restored": {score_key: score_val}}
@@ -183,6 +182,7 @@ def main():
         info["tensors_changed"] = changed
         assert changed == len(before) - expected_unchanged, \
             f"only {changed}/{len(before)} changed ({expected_unchanged} num_batches_tracked expected unchanged)"
+        yolo.model.load_state_dict(sd, strict=True)
         yolo.save(args.out)
         print(f"{args.arm}: {info}")
         print(f"saved {args.out}")

@@ -1402,9 +1402,20 @@ class ChapterFlowMixin:
                 latest["setting"] = detected_setting
             if script_res.translations:
                 latest["translation_target_lang"] = self.settings.target_lang
-                if script_res.cache_fingerprint:
-                    latest["contact_cache_fingerprint"] = script_res.cache_fingerprint
-                    self.report["contact_cache_fingerprint"] = script_res.cache_fingerprint
+                if not script_res.missing_ids:
+                    final_setting = parse_setting(latest.get("setting")) or existing_setting
+                    final_fp = contact_cache_fingerprint(
+                        entries=script_entries,
+                        model=self.settings.model,
+                        target_lang=self.settings.target_lang,
+                        setting=final_setting,
+                        story_notes=self.settings.story_notes or series["notes"],
+                        cast_bible=cast_bible or None,
+                        glossary=settled_glossary or None,
+                        provider_id=self.provider.id,
+                    )
+                    latest["contact_cache_fingerprint"] = final_fp
+                    self.report["contact_cache_fingerprint"] = final_fp
             raw_cache_cs: dict[int, object] = {}
             for aid, meta in meta_by_aid.items():
                 pi = meta["page_index"]
@@ -1686,9 +1697,9 @@ class ChapterFlowMixin:
             cancel_check=lambda: self.job.cancel_requested,
             progress_cb=lambda done, total, detail: self._progress(done, total, detail),
             checkpoint_save_cb=lambda st: save_waterfall_state(self.job.chapter_id, st),
-            # Clean run expires its checkpoint so the next run cannot replay
-            # finished stage results; failed runs keep state for resume.
-            checkpoint_clear_cb=lambda: expire_waterfall_state(self.job.chapter_id),
+            # Checkpoint expiry runs strictly AFTER save_manifest_raw commits below
+            # so a crash during manifest save never loses paid L1-L5 work.
+            checkpoint_clear_cb=None,
         )
 
         with request_lane("primary"):
@@ -1804,6 +1815,9 @@ class ChapterFlowMixin:
             self.report["chapter_recovery_pending"] = []
             record_chapter_coverage(latest, self.report)
             save_manifest_raw(self.job.chapter_id, latest)
+
+        if not wf_res.errors and not self.job.cancel_requested:
+            await asyncio.to_thread(expire_waterfall_state, self.job.chapter_id)
 
         for pi, proposal_rects in uncleaned_proposals_by_page.items():
             try:

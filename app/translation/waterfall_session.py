@@ -250,7 +250,15 @@ def is_placeholder_translation(value: Any) -> bool:
         return True
     if text.lower() in _PLACEHOLDER_TRANSLATIONS:
         return True
-    return bool(re.fullmatch(r"<[^<>]*>|\{[^<>]*\}", text))
+    m = re.fullmatch(r"<([^<>]*)>|\{([^{}]*)\}", text)
+    if m:
+        inner = (m.group(1) if m.group(1) is not None else (m.group(2) or "")).strip().lower()
+        return (
+            not inner
+            or inner in _PLACEHOLDER_TRANSLATIONS
+            or inner in {"...", "…", "text", "vi", "tr", "translated_text", "bản dịch", "dịch", "nội dung", "placeholder"}
+        )
+    return False
 
 
 def parse_l4_translations(res: Any, chunk: list[WaterfallItem]) -> dict[str, str]:
@@ -265,17 +273,20 @@ def parse_l4_translations(res: Any, chunk: list[WaterfallItem]) -> dict[str, str
     by_seq = {str(it.seq): it for it in chunk}
     raw: dict[str, Any] = {}
     if isinstance(res, dict) and any(
-        isinstance(res.get(key), list) for key in ("lines", "translations", "items")
+        isinstance(res.get(key), list) and res.get(key) for key in ("lines", "translations", "items")
     ):
         res = next(
             res[key] for key in ("lines", "translations", "items")
-            if isinstance(res.get(key), list)
+            if isinstance(res.get(key), list) and res.get(key)
         )
     if isinstance(res, dict):
         for key, val in res.items():
             seq = str(key).lstrip("#").strip()
             if seq in by_seq:
-                raw[seq] = val.get("text") or val.get("vi") if isinstance(val, dict) else val
+                raw[seq] = (
+                    val.get("text") or val.get("vi") or val.get("translation")
+                    if isinstance(val, dict) else val
+                )
     elif isinstance(res, list):
         for entry in res:
             if not isinstance(entry, dict):
@@ -1116,7 +1127,8 @@ class WaterfallSessionClient:
             )
         l1_kept = [it for it in items if it.kind != "skip" and it.raw_text]
         if not l1_kept:
-            self._expire_state_after_success(errors)
+            if not self.cancel_check():
+                self._expire_state_after_success(errors)
             return WaterfallResult(
                 setting=existing_setting or "modern",
                 director={},
@@ -1490,11 +1502,11 @@ class WaterfallSessionClient:
                     )
                 self._record_usage(l4_bucket, u4, c4)
                 parsed_chunk = parse_l4_translations(res, chunk)
-                # Don't leave a placeholder echo in session history to
-                # reinforce itself on later turns / the rescue pass.
+                # Serialize only validated entries so partial placeholder echoes
+                # never stay in session history to reinforce themselves later.
                 session_messages.append({
                     "role": "assistant",
-                    "content": (raw or "{}") if parsed_chunk else "{}",
+                    "content": json.dumps(parsed_chunk, ensure_ascii=False) if parsed_chunk else "{}",
                 })
                 l4_turn_pairs += 1
                 for it in chunk:
@@ -1538,7 +1550,7 @@ class WaterfallSessionClient:
                     parsed_chunk = parse_l4_translations(res, m_chunk)
                     session_messages.append({
                         "role": "assistant",
-                        "content": (raw or "{}") if parsed_chunk else "{}",
+                        "content": json.dumps(parsed_chunk, ensure_ascii=False) if parsed_chunk else "{}",
                     })
                     for it in m_chunk:
                         clean_tr = parsed_chunk.get(str(it.seq))
@@ -1683,25 +1695,30 @@ class WaterfallSessionClient:
             raw_fixes.update(fx0)
             done_l5 = 1
             self._emit_progress(done_l5, len(l5_chunks), f"L5 Soát lỗi {done_l5}/{len(l5_chunks)}")
-            if len(l5_chunks) > 1 and not self.cancel_check():
-                with ThreadPoolExecutor(max_workers=min(5, self.workers)) as pool:
-                    futs = {
-                        pool.submit(copy_context().run, _exec_l5_chunk, ci, ch): ci
-                        for ci, ch in enumerate(l5_chunks[1:], start=2)
-                    }
-                    for fut in as_completed(futs):
-                        fxk, uk, ck, ek = fut.result()
-                        if uk or ck is not None:
-                            self._record_usage(l5_bucket, uk, ck)
-                        if ek:
-                            errors.append(ek)
-                            l5_failed = True
-                        raw_fixes.update(fxk)
-                        done_l5 += 1
-                        self._emit_progress(done_l5, len(l5_chunks), f"L5 Soát lỗi {done_l5}/{len(l5_chunks)}")
-            # Any failed chunk keeps L5 not-done so a rerun QA's again;
+            l5_cancelled = False
+            if len(l5_chunks) > 1:
+                if self.cancel_check():
+                    l5_cancelled = True
+                else:
+                    with ThreadPoolExecutor(max_workers=min(5, self.workers)) as pool:
+                        futs = {
+                            pool.submit(copy_context().run, _exec_l5_chunk, ci, ch): ci
+                            for ci, ch in enumerate(l5_chunks[1:], start=2)
+                        }
+                        for fut in as_completed(futs):
+                            fxk, uk, ck, ek = fut.result()
+                            if uk or ck is not None:
+                                self._record_usage(l5_bucket, uk, ck)
+                            if ek:
+                                errors.append(ek)
+                                l5_failed = True
+                            raw_fixes.update(fxk)
+                            done_l5 += 1
+                            self._emit_progress(done_l5, len(l5_chunks), f"L5 Soát lỗi {done_l5}/{len(l5_chunks)}")
+            # Any failed or cancelled chunk keeps L5 not-done so a rerun QA's again;
             # partial fixes still apply to this run's output.
-            state["l5"] = {"done": not l5_failed, "fixes": raw_fixes}
+            l5_done = (not l5_failed) and (not l5_cancelled) and (not self.cancel_check())
+            state["l5"] = {"done": l5_done, "fixes": raw_fixes}
             self._save_state(state)
         else:
             raw_fixes = {}
@@ -1734,7 +1751,8 @@ class WaterfallSessionClient:
             "hit_pct": round((100.0 * tot_cached / tot_prompt), 1) if tot_prompt > 0 else 0.0,
         }
 
-        self._expire_state_after_success(errors)
+        if not self.cancel_check():
+            self._expire_state_after_success(errors)
         return WaterfallResult(
             setting=detected_setting,
             director=l3_parsed,

@@ -115,47 +115,60 @@ jobs:
         if: inputs.dataset_asset != '' && inputs.mode == 'train'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DATASET_RELEASE: ${{ inputs.dataset_release }}
+          DATASET_ASSET: ${{ inputs.dataset_asset }}
         run: |
-          gh release download "${{ inputs.dataset_release }}" \
-            --repo "${{ github.repository }}" \
-            --pattern "${{ inputs.dataset_asset }}" --dir dataset-dl \
+          gh release download "$DATASET_RELEASE" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "$DATASET_ASSET" --dir dataset-dl \
             || { echo "dataset asset missing; release contents:" >&2; \
-                 gh release view "${{ inputs.dataset_release }}" \
-                   --repo "${{ github.repository }}" >&2; exit 1; }
+                 gh release view "$DATASET_RELEASE" \
+                   --repo "$GITHUB_REPOSITORY" >&2; exit 1; }
           mkdir -p lama-dataset
-          python -c "import zipfile,sys; zipfile.ZipFile('dataset-dl/${{ inputs.dataset_asset }}').extractall('lama-dataset')"
+          python -c "import os, zipfile; zipfile.ZipFile(os.path.join('dataset-dl', os.environ['DATASET_ASSET'])).extractall('lama-dataset')"
           find lama-dataset -name manifest.jsonl
           wc -l "$(find lama-dataset -name manifest.jsonl | head -n 1)"
 
       - name: Run LaMa rig (${{ inputs.mode }})
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_RESUME_RUN_ID: ${{ inputs.resume_run_id }}
+          INPUT_DATASET_ASSET: ${{ inputs.dataset_asset }}
+          INPUT_REAL_FRAC: ${{ inputs.real_frac }}
+          INPUT_STEPS: ${{ inputs.steps }}
+          INPUT_STEPS256: ${{ inputs.steps256 }}
+          INPUT_THREADS: ${{ inputs.threads }}
+          INPUT_LR: ${{ inputs.lr }}
+          INPUT_W_FFT: ${{ inputs.w_fft }}
+          INPUT_CHECKPOINT_EVERY: ${{ inputs.checkpoint_every }}
+          INPUT_SEED: ${{ inputs.seed }}
         run: |
-          RESUME_ARGS=""
-          if [ -n "${{ inputs.resume_run_id }}" ]; then
+          EXTRA_ARGS=()
+          if [ -n "$INPUT_RESUME_RUN_ID" ]; then
             CKPT="$(find resume-artifact -name checkpoint_latest.pt | head -n 1)"
             if [ -z "$CKPT" ]; then
               echo "checkpoint_latest.pt not found in resume artifact" >&2
               find resume-artifact -type f >&2
               exit 1
             fi
-            RESUME_ARGS="--resume $CKPT"
+            EXTRA_ARGS+=(--resume "$CKPT")
           fi
-          DATA_ARGS=""
-          if [ -n "${{ inputs.dataset_asset }}" ] && [ "${{ inputs.mode }}" = "train" ]; then
-            DATA_ARGS="--data-dir lama-dataset --real-frac ${{ inputs.real_frac }}"
+          if [ -n "$INPUT_DATASET_ASSET" ] && [ "$INPUT_MODE" = "train" ]; then
+            EXTRA_ARGS+=(--data-dir lama-dataset --real-frac "$INPUT_REAL_FRAC")
           fi
           python tools/lama-github-train/train_lama.py \
-            --mode "${{ inputs.mode }}" \
+            --mode "$INPUT_MODE" \
             --onnx lama-manga-dynamic.onnx \
             --lama-repo lama-repo \
-            --steps "${{ inputs.steps }}" \
-            --steps256 "${{ inputs.steps256 }}" \
-            --threads "${{ inputs.threads }}" \
-            --lr "${{ inputs.lr }}" \
-            --w-fft "${{ inputs.w_fft }}" \
-            --checkpoint-every "${{ inputs.checkpoint_every }}" \
-            --seed "${{ inputs.seed }}" \
+            --steps "$INPUT_STEPS" \
+            --steps256 "$INPUT_STEPS256" \
+            --threads "$INPUT_THREADS" \
+            --lr "$INPUT_LR" \
+            --w-fft "$INPUT_W_FFT" \
+            --checkpoint-every "$INPUT_CHECKPOINT_EVERY" \
+            --seed "$INPUT_SEED" \
             --out lama-train-out \
-            $RESUME_ARGS $DATA_ARGS
+            "${EXTRA_ARGS[@]}"
 
       - name: Upload results + checkpoint
         uses: actions/upload-artifact@v4
