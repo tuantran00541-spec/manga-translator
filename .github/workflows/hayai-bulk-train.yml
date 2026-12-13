@@ -6,14 +6,29 @@ name: Hayai bulk train
 # Recipe: LR 3e-5 -> 1e-5 cosine, w_fft=0 (FFT-mag banned — confirmed
 # screentone residual culprit; ft2 itself trained FFT-free), batch 1,
 # crop 512, EMA 0.995, ALWAYS 2 threads. Checkpoints every save_every
-# steps (default 500/1000/1500/2000), each eval'd with train/hayai-bulk/
-# eval.py (8 standard cases incl. screentone s40/s80) against the ft2
-# baseline. Manual dispatch only; never runs on push/PR. No app deploy:
-# output is checkpoints + eval CSVs + train log as a run artifact.
+# steps (default 500/1000/1500/2000).
+#
+# EVAL IS EMBEDDED (user rule 2026-12-13: every train run evals itself in
+# the SAME workflow — no separate eval dispatch). After training, the
+# train artifact is uploaded FIRST (eval can never lose checkpoints),
+# then train/hayai-bulk/eval_full.py runs per checkpoint:
+#   export ONNX + parity -> raw gate (eval.py screentone s40/s80 vs ft2
+#   28.79/29.09) -> val MAE (ALL/old/new) -> app gates (app-harness
+#   screentone pad48+pad160 vs ft2 25.83/28.77; Wudang 102 + ch124 46
+#   chapter slices, ghost metrics, ft2 arm paired in-run).
+# Results: gates.csv/gates.json + markdown table in the step summary.
+# mode=eval-only skips training and evals checkpoints from a release
+# asset (smoke/re-eval path). Manual dispatch only; never runs on
+# push/PR. No app deploy.
 
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: "train = train then eval; eval-only = eval release checkpoints, no training"
+        type: choice
+        options: [train, eval-only]
+        default: train
       steps:
         description: "training steps this leg"
         type: number
@@ -42,6 +57,23 @@ on:
         description: "dataset zip asset name in that release"
         type: string
         default: "hayai-bulk-train-v1.zip"
+      eval_release:
+        description: "release tag holding eval slices + eval-only checkpoints"
+        type: string
+        default: "hayai-eval-v1"
+      eval_slices_asset:
+        description: "chapter slices package asset (Wudang 102 + ch124 46 + detector ONNX)"
+        type: string
+        default: "hayai-eval-slices-v1.zip"
+      eval_ckpts_asset:
+        description: "eval-only mode: zip of ckpt_step*.pt to eval"
+        type: string
+        default: "hayai-eval-ckpts-leg2.zip"
+      eval_slices_mode:
+        description: "full = Wudang 102 + ch124 46 + all val; smoke = 8+8 slices, 12 val pairs"
+        type: choice
+        options: [full, smoke]
+        default: full
 
 permissions:
   contents: read
@@ -59,7 +91,7 @@ env:
 jobs:
   train:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
 
@@ -67,18 +99,19 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install deps (torch CPU, pinned as lama-github-train)
+      - name: Install deps (torch CPU + app-eval light deps)
         run: |
           python -m pip install --upgrade pip
           python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
           python -m pip install numpy==1.26.4 onnx==1.17.0 Pillow==11.1.0 onnxruntime==1.19.2 opencv-python-headless==4.9.0.80
+          python -m pip install loguru==0.7.2 requests==2.32.3 keyring==25.6.0 psutil==6.1.1 pydantic==2.9.2
           python -c "import torch, cv2; print('torch', torch.__version__, 'cv2', cv2.__version__)"
           free -m
           nproc
 
-      - name: Download dataset zip from release
+      - name: Download dataset zip from release (train data + val gate)
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release download "${{ inputs.dataset_release }}" \
             --repo "$GITHUB_REPOSITORY" \
@@ -92,10 +125,12 @@ jobs:
           unzip -q -o "dataset_dl/${{ inputs.dataset_asset }}" -d dataset_dl/unpacked
           find dataset_dl/unpacked -maxdepth 3 -type d | sort
 
-      - name: Locate train/val dirs + verify triplet counts
+      - name: Locate train/val dirs + dataset root, verify triplet counts
         run: |
           TRAIN_DIR="$(find dataset_dl/unpacked -type d -name train | head -n 1)"
           VAL_DIR="$(find dataset_dl/unpacked -type d -name val | head -n 1)"
+          MANIFEST="$(find dataset_dl/unpacked -name manifest.jsonl | head -n 1)"
+          if [ -n "$MANIFEST" ]; then DATASET_ROOT="$(dirname "$MANIFEST")"; else DATASET_ROOT="$(dirname "$VAL_DIR")"; fi
           if [ -z "$TRAIN_DIR" ]; then
             echo "::error::no train/ dir inside dataset zip"
             find dataset_dl/unpacked | head -n 50
@@ -103,6 +138,8 @@ jobs:
           fi
           echo "TRAIN_DIR=$TRAIN_DIR" >> "$GITHUB_ENV"
           echo "VAL_DIR=$VAL_DIR" >> "$GITHUB_ENV"
+          echo "DATASET_ROOT=$DATASET_ROOT" >> "$GITHUB_ENV"
+          echo "dataset root: $DATASET_ROOT (manifest: ${MANIFEST:-none})"
           python - "$TRAIN_DIR" "$VAL_DIR" <<'PY'
           import sys
           from pathlib import Path
@@ -123,29 +160,25 @@ jobs:
               if label == "train" and pairs == 0:
                   raise SystemExit("ERROR: zero gt/mask pairs in train dir")
           PY
-          find dataset_dl/unpacked -maxdepth 2 -iname "*manifest*" -exec sh -c 'echo "== $1"; head -c 2000 "$1"' _ {} \; || true
 
-      - name: Smoke — compile, help, 3-step synthetic resume from ft2
+      - name: Smoke — compile all rig scripts, help, 3-step synthetic resume from ft2
         run: |
-          python -m py_compile train/hayai-bulk/train.py train/hayai-bulk/model.py train/hayai-bulk/eval.py
+          python -m py_compile train/hayai-bulk/train.py train/hayai-bulk/model.py \
+            train/hayai-bulk/eval.py train/hayai-bulk/export_onnx.py \
+            train/hayai-bulk/eval_full.py train/hayai-bulk/app_gates.py
           python train/hayai-bulk/train.py --help > /dev/null
           python train/hayai-bulk/eval.py --help > /dev/null
+          python train/hayai-bulk/eval_full.py --help > /dev/null
           python train/hayai-bulk/train.py --synthetic 8 --steps 3 --batch 1 --crop 256 \
             --resume train/hayai-bulk/ft2_step4000.pt \
             --lr "${{ inputs.lr }}" --lr-min "${{ inputs.lr_min }}" --w-fft "${{ inputs.w_fft }}" \
             --threads 2 --log-every 1 --save-every 3 --out /tmp/smoke_resume
 
-      - name: Eval ft2 baseline (8 standard cases)
-        run: |
-          mkdir -p eval runs
-          python train/hayai-bulk/eval.py \
-            --weights train/hayai-bulk/ft2_step4000.pt \
-            --out eval/eval_ft2_baseline.csv --threads 2
-          cat eval/eval_ft2_baseline.csv
-
       - name: Train — resume ft2 on bulk dataset
+        if: inputs.mode == 'train'
         run: |
           set -o pipefail
+          mkdir -p runs
           python train/hayai-bulk/train.py \
             --data "$TRAIN_DIR" \
             --resume train/hayai-bulk/ft2_step4000.pt \
@@ -156,51 +189,95 @@ jobs:
             --out runs/hayai-bulk 2>&1 | tee runs/train.log
           ls -lh runs/hayai-bulk/
 
-      - name: Eval checkpoints (500/1000/1500/2000 + any saved)
+      # Train artifact goes up BEFORE eval: an eval failure can never lose
+      # checkpoints (user rule 2026-12-13).
+      - name: Upload train checkpoints + train log (before eval)
+        uses: actions/upload-artifact@v4
+        if: always() && inputs.mode == 'train'
+        with:
+          name: hayai-bulk-train-${{ github.run_id }}
+          path: runs/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Prepare eval checkpoints (eval-only mode downloads release asset)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          shopt -s nullglob
-          CKPTS=(runs/hayai-bulk/ckpt_step*.pt)
-          if [ "${#CKPTS[@]}" -eq 0 ]; then
-            echo "::error::no ckpt_step*.pt produced by training"
-            ls -la runs/hayai-bulk/ || true
+          mkdir -p eval_ckpts
+          if [ "${{ inputs.mode }}" = "eval-only" ]; then
+            gh release download "${{ inputs.eval_release }}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --pattern "${{ inputs.eval_ckpts_asset }}" \
+              --dir eval_ckpts_dl || {
+                echo "::error::asset ${{ inputs.eval_ckpts_asset }} not found in release ${{ inputs.eval_release }}"
+                gh release view "${{ inputs.eval_release }}" --repo "$GITHUB_REPOSITORY" || true
+                exit 1
+              }
+            unzip -q -o "eval_ckpts_dl/${{ inputs.eval_ckpts_asset }}" -d eval_ckpts_dl/unpacked
+            find eval_ckpts_dl/unpacked -name "ckpt_step*.pt" -exec cp {} eval_ckpts/ \;
+          else
+            cp runs/hayai-bulk/ckpt_step*.pt eval_ckpts/
+          fi
+          ls -lh eval_ckpts/
+          COUNT="$(ls eval_ckpts/ckpt_step*.pt 2>/dev/null | wc -l)"
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::error::no ckpt_step*.pt available for eval"
             exit 1
           fi
-          for ckpt in "${CKPTS[@]}"; do
-            step="$(basename "$ckpt" .pt | sed 's/ckpt_step//')"
-            echo "== eval $ckpt"
-            python train/hayai-bulk/eval.py \
-              --weights "$ckpt" \
-              --out "eval/eval_step${step}.csv" --threads 2
-          done
+          echo "eval checkpoints: $COUNT"
 
-      - name: Eval summary (screentone s40/s80 across checkpoints)
-        if: always()
+      - name: Download chapter slices package (Wudang 102 + ch124 46 + detectors)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python - <<'PY'
-          import csv
-          from pathlib import Path
+          gh release download "${{ inputs.eval_release }}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "${{ inputs.eval_slices_asset }}" \
+            --dir slices_dl || {
+              echo "::error::asset ${{ inputs.eval_slices_asset }} not found in release ${{ inputs.eval_release }}"
+              gh release view "${{ inputs.eval_release }}" --repo "$GITHUB_REPOSITORY" || true
+              exit 1
+            }
+          unzip -q -o "slices_dl/${{ inputs.eval_slices_asset }}" -d slices_pkg
+          find slices_pkg -maxdepth 2 -type d | sort
+          ls -lh slices_pkg/models/ 2>/dev/null || find slices_pkg -name "*.onnx" | head
 
-          files = sorted(Path("eval").glob("*.csv"))
-          if not files:
-              print("no eval CSVs found")
-              raise SystemExit(0)
-          keys = ("screentone_s40_mtight", "screentone_s80_mtight")
-          for f in files:
-              print(f"== {f.name}")
-              for row in csv.DictReader(f.open()):
-                  if row["case"] in keys:
-                      print(f"   {row['case']}: mae={row['mae']} pt_mae={row['pt_mae']} "
-                            f"fft_rel={row['fft_mag_rel_l1']} bad25={row['bad25_pct']} "
-                            f"outside={row['outside_mae']}")
-          PY
+      - name: Eval — export+parity, raw gate, val gate, app+chapter gates
+        id: evalfull
+        continue-on-error: true
+        run: |
+          EXTRA=""
+          if [ "${{ inputs.eval_slices_mode }}" = "smoke" ]; then
+            EXTRA="--wudang-max 8 --ch124-max 8 --val-max 12"
+          fi
+          python train/hayai-bulk/eval_full.py \
+            --ckpts eval_ckpts/ckpt_step*.pt \
+            --dataset-root "$DATASET_ROOT" \
+            --slices-dir slices_pkg \
+            --out-dir eval_full \
+            --mode "${{ inputs.mode }}" $EXTRA
 
-      - name: Upload checkpoints + eval CSVs + train log
+      - name: Upload eval artifact (gates table + per-gate CSVs + ONNX)
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: hayai-bulk-train-${{ github.run_id }}
-          path: |
-            runs/
-            eval/
+          name: hayai-bulk-eval-${{ github.run_id }}
+          path: eval_full/
           retention-days: 30
           if-no-files-found: warn
+
+      - name: Eval status (fail job only if no gates table at all)
+        if: always()
+        run: |
+          if [ -f eval_full/gates.csv ] && [ -f eval_full/summary.md ]; then
+            echo "eval table produced:"
+            cat eval_full/gates.csv
+            if [ "${{ steps.evalfull.outcome }}" != "success" ]; then
+              echo "::warning::eval_full exited nonzero but produced a gates table — check per-gate status in the step summary (train checkpoints are safe in the train artifact)"
+            fi
+          else
+            echo "::error::eval produced no gates table — see eval_full/logs in the eval artifact"
+            ls -la eval_full/ eval_full/logs/ 2>/dev/null || true
+            exit 1
+          fi
