@@ -46,7 +46,8 @@ jobs:
                  "leftover1","opponent_off","probes_off","reclean_off",
                  "refine_expand_off","refine_merge_off","refine_trim_off",
                  "repair_off","rescue_off","rotated_off","split_off",
-                 "sweep_off","waist_off","whitebubble_off"]
+                 "sweep_off","waist_off","whitebubble_off",
+                 "combo_dead","combo_halo_repair"]
           raw = os.environ["ARMS_INPUT"].strip()
           arms = ALL if raw == "all" else [a.strip() for a in raw.split(",") if a.strip()]
           unknown = [a for a in arms if a not in ALL]
