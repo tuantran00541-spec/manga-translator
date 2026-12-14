@@ -713,6 +713,7 @@ def _fit_text(
     keep_compounds: bool = False,
     bold_extra: int = 0,
     _split_tokens: bool = False,
+    compact_word_floor: bool = False,
 ) -> tuple[int, list[str], bool]:
     minimum_size = max(MIN_FONT_SIZE, int(minimum_size))
     hi_max = max(minimum_size, min(SOURCE_MATCH_MAX_FONT_SIZE, int(maximum_size)))
@@ -759,6 +760,16 @@ def _fit_text(
             if ok:
                 return size, lines, True
         if not _split_tokens:
+            if compact_word_floor and minimum_size > RENDER_MIN_READABLE_FONT_SIZE:
+                c_size, c_lines, c_fit = _fit_text(
+                    draw, text, box_w, box_h, font_path_str, stroke_w=stroke_w,
+                    minimum_size=RENDER_MIN_READABLE_FONT_SIZE, maximum_size=minimum_size - 1,
+                    curved=curved, bands=bands, anchor_y=anchor_y,
+                    keep_compounds=keep_compounds, bold_extra=bold_extra, _split_tokens=False,
+                    compact_word_floor=False,
+                )
+                if c_fit:
+                    return c_size, c_lines, True
             return _fit_text(draw, text, box_w, box_h, font_path_str, stroke_w=stroke_w,
                              minimum_size=minimum_size, maximum_size=minimum_size,
                              curved=curved, bands=bands, anchor_y=anchor_y,
@@ -776,6 +787,16 @@ def _fit_text(
             stroke_w=stroke_w, bold_extra=bold_extra,
         )
     if not found_fit and not _split_tokens:
+        if compact_word_floor and minimum_size > RENDER_MIN_READABLE_FONT_SIZE:
+            c_size, c_lines, c_fit = _fit_text(
+                draw, text, box_w, box_h, font_path_str, stroke_w=stroke_w,
+                minimum_size=RENDER_MIN_READABLE_FONT_SIZE, maximum_size=minimum_size - 1,
+                curved=curved, bands=bands, anchor_y=anchor_y,
+                keep_compounds=keep_compounds, bold_extra=bold_extra, _split_tokens=False,
+                compact_word_floor=False,
+            )
+            if c_fit:
+                return c_size, c_lines, True
         return _fit_text(draw, text, box_w, box_h, font_path_str, stroke_w=stroke_w,
                          minimum_size=minimum_size, maximum_size=minimum_size,
                          curved=curved, bands=bands, anchor_y=anchor_y,

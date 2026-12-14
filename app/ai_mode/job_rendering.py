@@ -80,14 +80,21 @@ class AIModeRenderingMixin:
 
         # Group slices that share a global_seam render so we invoke _render_one ONCE per group
         # instead of N concurrent workers colliding and re-writing all group PNGs repeatedly.
+        from app.pipelines import resolve_pipeline_profile
+
         manifest_snap = self._manifest()
         pages_snap = manifest_snap.get("pages") or []
+        use_global_seam = resolve_pipeline_profile(manifest_snap).use_global_seam
         seen_in_group: set[int] = set()
         primary_reps: list[tuple[int, list[int]]] = []
         for page_index in indices:
             if page_index in seen_in_group:
                 continue
-            grp = _seam_group_indices(pages_snap, page_index) if page_index < len(pages_snap) else ()
+            grp = (
+                _seam_group_indices(pages_snap, page_index)
+                if use_global_seam and page_index < len(pages_snap)
+                else ()
+            )
             members = [i for i in grp if i in indices] if grp else [page_index]
             if not members:
                 members = [page_index]

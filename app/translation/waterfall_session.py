@@ -322,6 +322,7 @@ def dedup_chapter_items(
     indices: list[int],
     *,
     seam_mirrors_by_page: dict[int, set[str]] | None = None,
+    reading_order: str | None = None,
 ) -> tuple[list[WaterfallItem], dict[int, list[str]], dict[str, int]]:
     """Phase 0 (L0): Local CV + stitch_core + in-page IoU deduplication (0 AI tokens)."""
     items: list[WaterfallItem] = []
@@ -352,10 +353,15 @@ def dedup_chapter_items(
             and not text_object_in_preserve_region(page, o)
         ]
         stats["raw_objects"] += len(raw_objs)
-        sorted_objs = sorted(
-            raw_objs,
-            key=lambda o: (int(o["region"]["y1"]) // 40, int(o["region"]["x1"])),
-        )
+        if reading_order == "rtl_ttb":
+            from app.translation.reading_order import rtl_z_order
+
+            sorted_objs = rtl_z_order(raw_objs)
+        else:
+            sorted_objs = sorted(
+                raw_objs,
+                key=lambda o: (int(o["region"]["y1"]) // 40, int(o["region"]["x1"])),
+            )
         kept_on_page: list[WaterfallItem] = []
         for obj in sorted_objs:
             reg = obj["region"]
@@ -444,8 +450,14 @@ def build_l1_crop_grid(
     cols: int = 4,
     cell_w: int = 340,
     jpeg_quality: int = 86,
+    siblings_by_page: dict[int, list[WaterfallItem]] | None = None,
 ) -> bytes:
-    """Build a numbered 8-crop grid tagged with global [#seq] and [BALLOON]."""
+    """Build a numbered 8-crop grid tagged with global [#seq] and [BALLOON].
+
+    When ``siblings_by_page`` is supplied, pixels inside neighboring bubble
+    regions strictly outside the target region are neutral-masked so Vision L1
+    never transcribes an adjacent double-bubble lobe into this cell.
+    """
     cells: list[np.ndarray] = []
     for it in batch_items:
         img = image_loader(it.page_index)
@@ -462,6 +474,42 @@ def build_l1_crop_grid(
             crop = img[cy1:cy2, cx1:cx2]
             if crop.size == 0:
                 crop = np.full((120, cell_w, 3), 240, dtype=np.uint8)
+            elif siblings_by_page:
+                sibs = siblings_by_page.get(it.page_index) or ()
+                if sibs:
+                    crop = crop.copy()
+                    bg_val = np.percentile(crop, 85, axis=(0, 1)).astype(np.uint8)
+                    tx1, ty1 = x1 - cx1, y1 - cy1
+                    tx2, ty2 = x2 - cx1, y2 - cy1
+                    ch_c, cw_c = crop.shape[:2]
+                    target_mask = np.zeros((ch_c, cw_c), dtype=bool)
+                    target_mask[max(0, ty1):min(ch_c, ty2), max(0, tx1):min(cw_c, tx2)] = True
+                    tcx = (x1 + x2) * 0.5 - cx1
+                    tcy = (y1 + y2) * 0.5 - cy1
+                    mask_out = np.zeros((ch_c, cw_c), dtype=bool)
+                    for sib in sibs:
+                        if sib.obj_id == it.obj_id:
+                            continue
+                        sx1 = max(0, sib.region["x1"] - cx1)
+                        sy1 = max(0, sib.region["y1"] - cy1)
+                        sx2 = min(cw_c, sib.region["x2"] - cx1)
+                        sy2 = min(ch_c, sib.region["y2"] - cy1)
+                        if sx2 <= sx1 or sy2 <= sy1:
+                            continue
+                        # Outside target rect: mask sibling completely.
+                        # Inside diagonal-corner overlap: mask pixels closer to sibling center.
+                        sub_target = target_mask[sy1:sy2, sx1:sx2]
+                        if not np.any(sub_target):
+                            mask_out[sy1:sy2, sx1:sx2] = True
+                        else:
+                            scx = (sib.region["x1"] + sib.region["x2"]) * 0.5 - cx1
+                            scy = (sib.region["y1"] + sib.region["y2"]) * 0.5 - cy1
+                            ys = np.arange(sy1, sy2, dtype=np.float32)[:, None]
+                            xs = np.arange(sx1, sx2, dtype=np.float32)[None, :]
+                            closer_to_sib = ((xs - scx) ** 2 + (ys - scy) ** 2) < ((xs - tcx) ** 2 + (ys - tcy) ** 2)
+                            mask_out[sy1:sy2, sx1:sx2] |= (~sub_target) | closer_to_sib
+                    if np.any(mask_out):
+                        crop[mask_out] = bg_val
         ch, cw = crop.shape[:2]
         scale = min(cell_w / max(cw, 1), 380 / max(ch, 1))
         nw, nh = max(32, int(round(cw * scale))), max(32, int(round(ch * scale)))
@@ -631,6 +679,7 @@ class WaterfallSessionClient:
         progress_cb: Callable[[int, int, str], None] | None = None,
         checkpoint_save_cb: Callable[[dict[str, Any]], None] | None = None,
         checkpoint_clear_cb: Callable[[], None] | None = None,
+        mask_l1_siblings: bool = False,
     ) -> None:
         self.provider = provider
         self.model = str(model or provider.default_qc_model or "").strip()
@@ -645,6 +694,7 @@ class WaterfallSessionClient:
         # state expires instead of replaying; failed runs keep state for
         # resume, with failed stages not marked done.
         self.checkpoint_clear_cb = checkpoint_clear_cb
+        self.mask_l1_siblings = bool(mask_l1_siblings)
 
     def _check_cancel(self) -> None:
         if self.cancel_check():
@@ -1023,9 +1073,20 @@ class WaterfallSessionClient:
         ]
         self._emit_progress(0, max(1, len(l1_batches)), f"L1 OCR ({len(pending_l1)} vùng)")
 
+        siblings_by_page: dict[int, list[WaterfallItem]] | None = None
+        if self.mask_l1_siblings:
+            siblings_by_page = {}
+            for item in items:
+                siblings_by_page.setdefault(item.page_index, []).append(item)
+
         def _exec_l1_batch(batch: list[WaterfallItem]) -> tuple[dict[str, dict[str, Any]], list[tuple[dict, float | None]], str | None]:
             self._check_cancel()
-            grid_jpg = build_l1_crop_grid(batch, image_loader, cols=min(4, len(batch)))
+            grid_jpg = build_l1_crop_grid(
+                batch,
+                image_loader,
+                cols=min(4, len(batch)),
+                siblings_by_page=siblings_by_page,
+            )
             b64 = "data:image/jpeg;base64," + base64.b64encode(grid_jpg).decode("ascii")
             id_list = ", ".join(str(it.seq) for it in batch)
             msgs = [
@@ -1066,7 +1127,11 @@ class WaterfallSessionClient:
             if retry_items and not self.cancel_check():
                 try:
                     r_jpg = build_l1_crop_grid(
-                        retry_items, image_loader, cols=min(2, len(retry_items)), cell_w=420,
+                        retry_items,
+                        image_loader,
+                        cols=min(2, len(retry_items)),
+                        cell_w=420,
+                        siblings_by_page=siblings_by_page,
                     )
                     r_b64 = "data:image/jpeg;base64," + base64.b64encode(r_jpg).decode("ascii")
                     r_ids = ", ".join(str(it.seq) for it in retry_items)

@@ -352,10 +352,12 @@ async function loadChapter() {
   }
 
   try {
+    const fmt = (document.querySelector("#ai-mode-format-cards .is-selected[data-comic-format]")?.dataset?.comicFormat || localStorage.getItem("manga_default_comic_format") || "manhwa").toLowerCase();
+    const comicFormat = ["auto", "manhwa", "manga"].includes(fmt) ? fmt : "manhwa";
     const resp = await fetch("/api/chapter", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, workers: getWorkersSetting() }),
+      body: JSON.stringify({ url, workers: getWorkersSetting(), comic_format: comicFormat }),
     });
     const data = await parseApiResponse(resp);
     if (!resp.ok) {

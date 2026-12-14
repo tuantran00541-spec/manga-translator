@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import math
 
+from typing import Literal
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -36,6 +37,7 @@ class _AIModeBaseRequest(BaseModel):
     images_per_request: int = Field(default=2, ge=1, le=8)
     translate_provider: str | None = None
     translate_model: str | None = None
+    comic_format: Literal["auto", "manhwa", "manga"] = "manhwa"
 
     @field_validator("translate_provider")
     @classmethod
@@ -212,6 +214,7 @@ def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIM
         polish=req.polish,
         images_per_request=req.images_per_request,
         execution_mode=req.execution_mode,
+        comic_format=req.comic_format,
         translate_provider=translate_provider_id,
         translate_model=translate_model_name,
     )
@@ -237,6 +240,7 @@ async def _start_cloud_job(
         story_notes=req.story_notes,
         polish=req.polish,
         images_per_request=2,
+        comic_format=req.comic_format,
         translate_provider=translate_provider_id,
         translate_model=translate_model_name,
     )
@@ -282,6 +286,7 @@ async def start_ai_mode(req: AIModeStartRequest) -> dict:
             polish=base_settings.polish,
             images_per_request=base_settings.images_per_request,
             execution_mode=base_settings.execution_mode,
+            comic_format=base_settings.comic_format,
             translate_provider=base_settings.translate_provider,
             translate_model=base_settings.translate_model,
         )
@@ -317,6 +322,7 @@ async def start_ai_mode_queue(req: AIModeQueueStartRequest) -> dict:
                 story_notes=req.story_notes,
                 polish=req.polish,
                 images_per_request=2,
+                comic_format=req.comic_format,
                 translate_provider=translate_provider_id,
                 translate_model=translate_model_name,
             )
@@ -366,7 +372,7 @@ async def resume_ai_mode_job(chapter_id: str) -> dict:
     from app.ai_mode.checkpoint import load_job_checkpoint
 
     await run_in_threadpool(validate_chapter_id, chapter_id)
-    await run_in_threadpool(load_manifest_raw, chapter_id)
+    manifest = await run_in_threadpool(load_manifest_raw, chapter_id)
     checkpoint = await run_in_threadpool(load_job_checkpoint, chapter_id)
     if not checkpoint or not isinstance(checkpoint.get("settings"), dict):
         raise HTTPException(404, "Không tìm thấy điểm lưu Chế độ AI cho chương này.")
@@ -383,6 +389,7 @@ async def resume_ai_mode_job(chapter_id: str) -> dict:
         polish=bool(saved.get("polish") or False),
         images_per_request=int(saved.get("images_per_request") or 2),
         execution_mode=str(saved.get("execution_mode") or "waterfall"),
+        comic_format=str(saved.get("comic_format") or manifest.get("comic_format") or "manhwa"),
         translate_provider=saved.get("translate_provider") or None,
         translate_model=saved.get("translate_model") or None,
     )

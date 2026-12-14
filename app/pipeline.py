@@ -10,7 +10,23 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import numpy as np
 from fastapi import HTTPException
 from app.downloader.registry import download_chapter as fetch_chapter_images
-from app.downloader.slicer import slice_image, slice_webtoon_sequence
+from app.pipelines import (
+    COMIC_FORMAT_AUTO,
+    COMIC_FORMAT_MANGA,
+    COMIC_FORMAT_MANHWA,
+    DetectorProfile,
+    MangaTextDetector,
+    detect_comic_format_from_images,
+    ingest_manga_pages,
+    normalize_comic_format,
+    resolve_manga_model_path,
+    resolve_pipeline_profile,
+)
+from app.pipelines.manhwa import (
+    collect_shared_seam_detections,
+    ingest_webtoon_pages,
+    map_seam_detection_to_page,
+)
 from app.detector.boxes import BubbleBox, apply_final_nms
 from app.detector.bubble_mask import shift_bubble_mask
 from app.detector.kiuyha_detector import KiuyhaTextDetector
@@ -56,6 +72,7 @@ class StaleProcessingStateError(RuntimeError):
 class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
     def __init__(self):
         self._detector = None
+        self._detectors: dict[str, KiuyhaTextDetector] = {}
         self._inpainter = None
         self._detector_init_lock = threading.Lock()
         self._inpainter_init_lock = threading.Lock()
@@ -67,6 +84,44 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 if self._detector is None:
                     self._detector = KiuyhaTextDetector(KIUYHA_TEXT_MODEL)
         return self._detector
+
+    def detector_for_profile(self, profile: DetectorProfile | None = None):
+        """Return an isolated detector instance for the requested format profile.
+
+        Manhwa keeps using ``self.detector`` / ``self._detector`` directly so
+        existing callers and monkeypatched tests behave identically.
+        """
+        if profile is None or profile.key == COMIC_FORMAT_MANHWA:
+            return self.detector
+        if profile.key == COMIC_FORMAT_MANGA:
+            model_path = resolve_manga_model_path(profile.model_path)
+            cache_key = f"{profile.key}:{model_path}"
+            detectors = self.__dict__.setdefault("_detectors", {})
+            cached = detectors.get(cache_key)
+            if cached is None:
+                with self._detector_init_lock:
+                    cached = detectors.get(cache_key)
+                    if cached is None:
+                        kwargs = {}
+                        if profile.conf_threshold is not None:
+                            kwargs["conf_threshold"] = profile.conf_threshold
+                        cached = MangaTextDetector(model_path, **kwargs)
+                        detectors[cache_key] = cached
+            return cached
+        model_path = profile.model_path or KIUYHA_TEXT_MODEL
+        cache_key = f"{profile.key}:{model_path}"
+        detectors = self.__dict__.setdefault("_detectors", {})
+        cached = detectors.get(cache_key)
+        if cached is None:
+            with self._detector_init_lock:
+                cached = detectors.get(cache_key)
+                if cached is None:
+                    kwargs = {"profile": profile}
+                    if profile.conf_threshold is not None:
+                        kwargs["conf_threshold"] = profile.conf_threshold
+                    cached = KiuyhaTextDetector(model_path, **kwargs)
+                    detectors[cache_key] = cached
+        return cached
 
     @property
     def inpainter(self):
@@ -110,12 +165,17 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         chapter_url: str,
         chapter_id: str,
         workers: int = PIPELINE_DEFAULT_WORKERS,
+        comic_format: str | None = None,
     ) -> dict:
         raw_dir = RAW_DIR / chapter_id
         raw_paths = fetch_chapter_images(chapter_url, raw_dir)
         logger.info(f"Chapter {chapter_id}: downloaded {len(raw_paths)} raw images")
         return self._build_chapter_from_raw_paths(
-            chapter_id, raw_paths, source_url=chapter_url, workers=workers
+            chapter_id,
+            raw_paths,
+            source_url=chapter_url,
+            workers=workers,
+            comic_format=comic_format,
         )
 
     def create_chapter_from_uploads(
@@ -123,6 +183,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         chapter_id: str,
         uploads: list[tuple[str, bytes]],
         workers: int = PIPELINE_DEFAULT_WORKERS,
+        comic_format: str | None = None,
     ) -> dict:
         import io
         import re
@@ -223,7 +284,11 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
 
         logger.info(f"Chapter {chapter_id}: saved {len(raw_paths)} uploaded images")
         return self._build_chapter_from_raw_paths(
-            chapter_id, raw_paths, source_url=None, workers=workers
+            chapter_id,
+            raw_paths,
+            source_url=None,
+            workers=workers,
+            comic_format=comic_format,
         )
 
     def _build_chapter_from_raw_paths(
@@ -232,73 +297,46 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         raw_paths: list[Path],
         source_url: str | None,
         workers: int = PIPELINE_DEFAULT_WORKERS,
+        comic_format: str | None = None,
     ) -> dict:
         sliced_dir = RAW_DIR / chapter_id / "sliced"
         processed_dir = PROCESSED_DIR / chapter_id
         sliced_dir.mkdir(parents=True, exist_ok=True)
         processed_dir.mkdir(parents=True, exist_ok=True)
 
-        text_detector = None
-        if KIUYHA_TEXT_MODEL.is_file():
-            try:
-                text_detector = self.detector
-            except (OSError, RuntimeError, ValueError) as exc:
-                logger.warning("Kiuyha slicer guard unavailable: {}", exc)
+        requested_format = normalize_comic_format(comic_format)
+        resolved_format = (
+            detect_comic_format_from_images(raw_paths)
+            if requested_format == COMIC_FORMAT_AUTO
+            else requested_format
+        )
+        profile = resolve_pipeline_profile(resolved_format)
 
-        if len(raw_paths) == 1:
-            sequenced = [
-                (0, slice_image(raw_paths[0], sliced_dir, "000", return_metadata=True, text_detector=text_detector))
-            ]
-        elif raw_paths:
-            sequenced = slice_webtoon_sequence(raw_paths, sliced_dir, text_detector=text_detector)
+        if profile.slice_mode == "page":
+            pages = ingest_manga_pages(
+                raw_paths,
+                sliced_dir,
+                max_page_width=profile.detector.max_detect_width or 1600,
+            )
         else:
-            sequenced = []
-
-        pages = []
-        slice_counters: dict[int, int] = {}
-        for source_index, slice_items in sequenced:
-            for slice_item in slice_items:
-                slice_index = slice_counters.get(source_index, 0)
-                slice_counters[source_index] = slice_index + 1
-                if isinstance(slice_item, dict):
-                    slice_path = Path(slice_item["path"])
-                    stitch_core = {
-                        k: slice_item.get(k) for k in (
-                            "source_y1", "source_y2", "core_y1", "core_y2",
-                            "core_source_y1", "core_source_y2", "unsafe_before",
-                            "unsafe_after", "source_height"
-                        )
-                    }
-                else:
-                    slice_path = Path(slice_item)
-                    stitch_core = None
-                page = {
-                    "original": slice_path.as_posix(),
-                    "clean": None,
-                    "boxes": [],
-                    "skipped": False,
-                    "process_required": True,
-                    "preserve_regions": [],
-                    "source_page": source_index,
-                    "slice_index": slice_index,
-                }
-                if isinstance(slice_item, dict):
-                    try:
-                        width = int(slice_item.get("width") or 0)
-                        height = int(slice_item.get("height") or 0)
-                    except (TypeError, ValueError):
-                        width = height = 0
-                    if width > 0:
-                        page["width"] = width
-                    if height > 0:
-                        page["height"] = height
-                if stitch_core is not None:
-                    page["stitch_core"] = stitch_core
-                pages.append(page)
+            model_for_slicer = profile.detector.model_path or KIUYHA_TEXT_MODEL
+            text_detector = None
+            if model_for_slicer.is_file():
+                try:
+                    text_detector = self.detector_for_profile(profile.detector)
+                except (OSError, RuntimeError, ValueError) as exc:
+                    logger.warning("Kiuyha slicer guard unavailable: {}", exc)
+            pages = ingest_webtoon_pages(
+                raw_paths,
+                sliced_dir,
+                text_detector=text_detector,
+            )
 
         manifest = {
             "chapter_id": chapter_id,
             "source_url": source_url,
+            "comic_format": resolved_format,
+            "requested_comic_format": requested_format,
             "pages": pages,
             "workflow": {"stage": "preview", "page_index": 0},
         }
@@ -314,58 +352,11 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         page_source_y1: int,
         page_height: int,
     ) -> BubbleBox | None:
-        source_y1 = int(seam_source_y1) + int(box.y1)
-        source_y2 = int(seam_source_y1) + int(box.y2)
-        page_source_y2 = int(page_source_y1) + int(page_height)
-        clipped_source_y1 = max(source_y1, int(page_source_y1))
-        clipped_source_y2 = min(source_y2, page_source_y2)
-        if clipped_source_y2 <= clipped_source_y1:
-            return None
-
-        clip_top = clipped_source_y1 - source_y1
-        clip_bottom = source_y2 - clipped_source_y2
-        clipped_mask = box.mask
-        if clipped_mask is not None:
-            mask_h = clipped_mask.shape[0]
-            row_start = max(0, clipped_source_y1 - source_y1)
-            row_end = min(mask_h, clipped_source_y2 - source_y1)
-            if row_end <= row_start:
-                return None
-            clipped_mask = clipped_mask[row_start:row_end, :].copy()
-            clip_top, clip_bottom = row_start, mask_h - row_end
-            clipped_source_y1 = source_y1 + row_start
-            clipped_source_y2 = source_y1 + row_end
-
-        clipped_letters = getattr(box, "letters", None)
-        if clipped_letters is not None:
-            if (box.mask is not None and clipped_letters.shape == box.mask.shape):
-                mask_end = clipped_letters.shape[0] - clip_bottom if clip_bottom else clipped_letters.shape[0]
-                clipped_letters = clipped_letters[clip_top:mask_end, :].copy()
-            else:
-                clipped_letters = None
-
-        clipped_core = getattr(box, "core", None)
-        if clipped_core is not None:
-            cx1, cy1, cx2, cy2 = (int(v) for v in clipped_core)
-            cy1 = max(int(page_source_y1), int(seam_source_y1) + cy1)
-            cy2 = min(page_source_y2, int(seam_source_y1) + cy2)
-            clipped_core = (cx1, cy1 - int(page_source_y1), cx2, cy2 - int(page_source_y1))
-            if clipped_core[3] <= clipped_core[1] or clipped_core[2] <= clipped_core[0]:
-                clipped_core = None
-
-        if box.safe_to_inpaint and (
-            clipped_mask is None or not np.any(clipped_mask > 0)
-        ):
-            return None
-
-        return replace(
+        return map_seam_detection_to_page(
             box,
-            y1=clipped_source_y1 - int(page_source_y1),
-            y2=clipped_source_y2 - int(page_source_y1),
-            mask=clipped_mask,
-            letters=clipped_letters,
-            core=clipped_core,
-            bubble_mask=shift_bubble_mask(box.bubble_mask, 0, int(seam_source_y1) - int(page_source_y1)),
+            seam_source_y1=seam_source_y1,
+            page_source_y1=page_source_y1,
+            page_height=page_height,
         )
 
     @staticmethod
@@ -377,144 +368,19 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                        bubble_mask=shift_bubble_mask(getattr(box, "bubble_mask", None), 0, offset_y))
 
     def _shared_seam_detections(
-        self, chapter_id: str, work_items: list[tuple], *, max_workers: int = 1
+        self,
+        chapter_id: str,
+        work_items: list[tuple],
+        *,
+        max_workers: int = 1,
+        detector: KiuyhaTextDetector | None = None,
     ) -> tuple[dict[int, list[BubbleBox]], set[int], dict[str, float | int]]:
-        consumers: dict[tuple[int, int], list[tuple[int, Path, dict]]] = {}
-        unavailable_pages: set[int] = set()
-        shared_metrics: dict[str, float | int] = {
-            "attempts": 0,
-            "failures": 0,
-            "wall_ms": 0.0,
-            "text_model_ms": 0.0,
-        }
-
-        for item in work_items:
-            (
-                idx, img_path, _excluded, _existing_boxes, stitch_core,
-                _snapshot,
-            ) = item
-            if not isinstance(stitch_core, dict):
-                continue
-            try:
-                source_page = int(stitch_core.get("source_page", -1))
-            except (TypeError, ValueError):
-                source_page = -1
-            if source_page < 0:
-                try:
-                    source_page = int(stitch_core["_source_page"])
-                except (KeyError, TypeError, ValueError):
-                    source_page = -1
-            try:
-                core_source_y1 = int(stitch_core["core_source_y1"])
-                core_source_y2 = int(stitch_core["core_source_y2"])
-                source_height = int(stitch_core["source_height"])
-                source_y1 = int(stitch_core["source_y1"])
-                source_y2 = int(stitch_core["source_y2"])
-                core_y1 = int(stitch_core["core_y1"])
-                core_y2 = int(stitch_core["core_y2"])
-            except (KeyError, TypeError, ValueError):
-                if stitch_core.get("unsafe_before") or stitch_core.get("unsafe_after"):
-                    unavailable_pages.add(idx)
-                continue
-            if source_page < 0 or source_y2 <= source_y1 or core_y2 <= core_y1:
-                if stitch_core.get("unsafe_before") or stitch_core.get("unsafe_after"):
-                    unavailable_pages.add(idx)
-                continue
-
-            if bool(stitch_core.get("unsafe_before")) and core_source_y1 > 0:
-                consumers.setdefault((source_page, core_source_y1), []).append(
-                    (idx, img_path, stitch_core)
-                )
-            if bool(stitch_core.get("unsafe_after")) and core_source_y2 < source_height:
-                consumers.setdefault((source_page, core_source_y2), []).append(
-                    (idx, img_path, stitch_core)
-                )
-
-        if not consumers:
-            return {}, unavailable_pages, shared_metrics
-
-        by_page: dict[int, list[BubbleBox]] = {}
-        seam_jobs = sorted(consumers.items())
-
-        def _detect_one_seam(entry):
-            (source_page, cut_y), seam_consumers = entry
-            _provider_idx, provider_path, provider_core = seam_consumers[0]
-            seam_started_at = time.perf_counter()
-            detector_metrics: dict[str, float | int] = {}
-            try:
-                provider_image = read_image(provider_path)
-                provider_source_y1 = int(provider_core["source_y1"])
-                provider_h = provider_image.shape[0]
-                seam_center = int(cut_y) - provider_source_y1
-                seam_local_y1 = max(0, seam_center - SLICE_OVERLAP_CONTEXT)
-                seam_local_y2 = min(provider_h, seam_center + SLICE_OVERLAP_CONTEXT)
-                if seam_local_y2 <= seam_local_y1:
-                    raise ValueError("empty seam detector strip")
-                seam_image = provider_image[seam_local_y1:seam_local_y2, :]
-                seam_source_y1 = provider_source_y1 + seam_local_y1
-                seam_boxes = self.detector.detect(seam_image)
-                detector_metrics = self.detector.last_metrics()
-                return (
-                    source_page, cut_y, seam_consumers, seam_source_y1, seam_boxes,
-                    None, (time.perf_counter() - seam_started_at) * 1000.0,
-                    float(detector_metrics.get("text_model_ms") or 0.0),
-                )
-            except Exception as exc:
-                return (
-                    source_page, cut_y, seam_consumers, 0, [],
-                    exc, (time.perf_counter() - seam_started_at) * 1000.0,
-                    float(detector_metrics.get("text_model_ms") or 0.0),
-                )
-
-        seam_workers = max(1, min(int(max_workers or 1), len(seam_jobs)))
-        if seam_workers > 1:
-            with ThreadPoolExecutor(max_workers=seam_workers, thread_name_prefix="seam-detect") as pool:
-                seam_results = list(pool.map(_detect_one_seam, seam_jobs))
-        else:
-            seam_results = [_detect_one_seam(entry) for entry in seam_jobs]
-
-        for (
-            source_page, cut_y, seam_consumers, seam_source_y1, seam_boxes,
-            exc, wall_ms, text_ms,
-        ) in seam_results:
-            shared_metrics["attempts"] = int(shared_metrics["attempts"]) + 1
-            shared_metrics["wall_ms"] = float(shared_metrics["wall_ms"]) + wall_ms
-            shared_metrics["text_model_ms"] = float(shared_metrics["text_model_ms"]) + text_ms
-            if exc is not None:
-                shared_metrics["failures"] = int(shared_metrics["failures"]) + 1
-                logger.warning(
-                    "Chapter {} source page {} seam {}: shared context detection failed: {}",
-                    chapter_id, source_page, cut_y, exc,
-                )
-                unavailable_pages.update(idx for idx, _path, _core in seam_consumers)
-                continue
-
-            for idx, _target_path, target_core in seam_consumers:
-                try:
-                    target_source_y1 = int(target_core["source_y1"])
-                    target_height = int(target_core["source_y2"]) - target_source_y1
-                except (KeyError, TypeError, ValueError):
-                    unavailable_pages.add(idx)
-                    continue
-                if target_height <= 0:
-                    unavailable_pages.add(idx)
-                    continue
-                target = by_page.setdefault(idx, [])
-                for box in seam_boxes:
-                    mapped = self._map_seam_detection_to_page(
-                        box,
-                        seam_source_y1=seam_source_y1,
-                        page_source_y1=target_source_y1,
-                        page_height=target_height,
-                    )
-                    if mapped is not None:
-                        target.append(mapped)
-
-        for idx, boxes in list(by_page.items()):
-            by_page[idx] = apply_final_nms(
-                boxes, iou_threshold=DETECTOR_FINAL_NMS_IOU
-            )
-        return by_page, unavailable_pages, shared_metrics
+        return collect_shared_seam_detections(
+            detector if detector is not None else self.detector,
+            chapter_id,
+            work_items,
+            max_workers=max_workers,
+        )
 
     def _commit_processed_page(
         self,
@@ -664,7 +530,9 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         if not work_items:
             return manifest
 
-        _ = self.detector
+        profile = resolve_pipeline_profile(manifest)
+        active_detector = self.detector_for_profile(profile.detector)
+        _ = active_detector
         _ = self.inpainter
 
         max_workers = max(
@@ -675,9 +543,21 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 len(work_items),
             ),
         )
-        shared_seam_detections, seam_context_unavailable, shared_seam_metrics = (
-            self._shared_seam_detections(chapter_id, work_items, max_workers=max_workers)
-        )
+        if profile.use_shared_seam:
+            shared_seam_detections, seam_context_unavailable, shared_seam_metrics = (
+                self._shared_seam_detections(
+                    chapter_id,
+                    work_items,
+                    max_workers=max_workers,
+                    detector=active_detector,
+                )
+            )
+        else:
+            shared_seam_detections, seam_context_unavailable, shared_seam_metrics = (
+                {},
+                set(),
+                {"attempts": 0, "failures": 0, "wall_ms": 0.0, "text_model_ms": 0.0},
+            )
         from app.inpaint.api_inpaint import load_inpaint_settings
 
         api_cfg = load_inpaint_settings()
@@ -710,6 +590,10 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 "seam_context_unavailable": idx in seam_context_unavailable,
                 "screen": screen,
             }
+            if active_detector is not self.detector:
+                kwargs["detector"] = active_detector
+            if profile.key != COMIC_FORMAT_MANHWA:
+                kwargs["pipeline_profile"] = profile
             if chapter_hybrid_batch:
                 kwargs["defer_chapter_ai"] = True
             return (

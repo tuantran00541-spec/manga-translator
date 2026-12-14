@@ -208,9 +208,11 @@ class PageProcessingMixin:
         from app.inpaint.cleanup_verification import verify_cleanup
         verify_cleanup(page_data, image, clean_image, preserve_regions)
         from app.render.balloon_layout import plan_balloon_regions
+        allow_merge = bool(page_data.pop("_allow_multi_box_balloon_merge", True))
         page_data["balloons"] = plan_balloon_regions(
             image, clean_image, page_data.get("boxes") or [],
             core=page_data.pop("_core_bounds", None), preserve_regions=preserve_regions or (),
+            allow_multi_box_merge=allow_merge,
         )
         write_started = time.perf_counter()
         write_image(Path(page_data["tmp_clean"]), clean_image)
@@ -229,8 +231,11 @@ class PageProcessingMixin:
         seam_context_unavailable: bool = False,
         screen=None,
         defer_chapter_ai: bool = False,
+        detector=None,
+        pipeline_profile=None,
     ) -> dict:
         started_at = time.perf_counter()
+        active_detector = detector if detector is not None else self.detector
         read_started_at = started_at
         image = read_image(img_path)
         read_ms = (time.perf_counter() - read_started_at) * 1000.0
@@ -255,19 +260,20 @@ class PageProcessingMixin:
             core_image = image[core_y1:core_y2, :]
             detected = [
                 self._shift_detection_y(box, core_y1)
-                for box in self.detector.detect(core_image)
+                for box in active_detector.detect(core_image)
             ]
         else:
-            detected = self.detector.detect(image)
-        detector_metrics = self.detector.last_metrics()
+            detected = active_detector.detect(image)
+        detector_metrics = active_detector.last_metrics()
 
         if supplemental_detections:
             detected = _fold_nested(apply_final_nms(
                 detected + list(supplemental_detections),
                 iou_threshold=DETECTOR_FINAL_NMS_IOU,
             ))
-        from app.detector.kiuyha_detector import split_waist_boxes
-        detected = split_waist_boxes(detected)
+        if getattr(pipeline_profile, "split_waist_boxes", True):
+            from app.detector.kiuyha_detector import split_waist_boxes
+            detected = split_waist_boxes(detected)
         detect_ms = (time.perf_counter() - detect_started_at) * 1000.0
         screen_started_at = time.perf_counter()
         art = screen(image, detected) if screen is not None and detected else set()
@@ -415,18 +421,25 @@ class PageProcessingMixin:
 
         auto_inpaint_started_at = time.perf_counter()
         deferred_ai_items: list[dict] | None = [] if defer_chapter_ai else None
+        inpaint_opts = (
+            pipeline_profile.inpaint_kwargs()
+            if pipeline_profile is not None and any(pipeline_profile.inpaint_kwargs().values())
+            else {}
+        )
         if deferred_ai_items is not None:
             clean_image = self.inpainter.inpaint(
                 image,
                 effective_boxes,
                 protected_regions=preserve_regions,
                 deferred_ai_items=deferred_ai_items,
+                **inpaint_opts,
             )
         else:
             clean_image = self.inpainter.inpaint(
                 image,
                 effective_boxes,
                 protected_regions=preserve_regions,
+                **inpaint_opts,
             )
         auto_inpaint_metrics = self.inpainter.last_metrics()
         deferred_regions_for_skip = [
@@ -438,7 +451,7 @@ class PageProcessingMixin:
         seen: set[tuple[int, int, int, int]] = set()
         leftover_targets = effective_boxes
         for _ in range(LEFTOVER_PASSES if effective_boxes else 0):
-            leftovers = [box for box in self.detector.leftover_boxes(clean_image, leftover_targets)
+            leftovers = [box for box in active_detector.leftover_boxes(clean_image, leftover_targets)
                          if not geometry_in_preserve_regions({"preserve_regions": preserve_regions},
                              {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2})
                          and not geometry_in_preserve_regions({"preserve_regions": deferred_regions_for_skip},
@@ -551,6 +564,9 @@ class PageProcessingMixin:
             ],
             "balloons": [],
             "_core_bounds": core_bounds,
+            "_allow_multi_box_balloon_merge": bool(
+                getattr(pipeline_profile, "allow_multi_box_balloon_merge", True)
+            ),
             "detection_state": detection_state,
             "detection_issues": detection_issues,
             "unverified_regions": unverified_regions,

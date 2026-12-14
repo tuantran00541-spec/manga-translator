@@ -74,6 +74,23 @@
                 <button type="button" id="ai-mode-mode-manual" class="ui-btn ui-btn-compact" aria-pressed="false">Mở thủ công</button>
               </div>
             </div>
+            <div class="ai-mode-format-block" id="ai-mode-format-block">
+              <span class="ai-mode-block-label">Loại truyện &amp; Pipeline xử lý</span>
+              <div class="pipeline-cards-grid is-three" id="ai-mode-format-cards" role="radiogroup" aria-label="Loại truyện">
+                <button type="button" class="pipeline-card" data-comic-format="auto" role="radio" aria-checked="false">
+                  <div class="pipeline-card-head"><span class="pipeline-card-title">Tự động nhận diện</span></div>
+                  <p class="pipeline-card-desc">Phân tích tỉ lệ ảnh &amp; nguồn tải để tự chọn pipeline phù hợp.</p>
+                </button>
+                <button type="button" class="pipeline-card is-selected" data-comic-format="manhwa" role="radio" aria-checked="true">
+                  <div class="pipeline-card-head"><span class="pipeline-card-title">Manhwa / Webtoon</span><span class="format-badge format-badge-manhwa">MANHWA</span></div>
+                  <p class="pipeline-card-desc">Cuộn dọc · Cắt lát &amp; ghép seam · Đọc trên xuống dưới · Nền màu.</p>
+                </button>
+                <button type="button" class="pipeline-card" data-comic-format="manga" role="radio" aria-checked="false">
+                  <div class="pipeline-card-head"><span class="pipeline-card-title">Manga (Trang rời)</span><span class="format-badge format-badge-manga">MANGA · RTL</span></div>
+                  <p class="pipeline-card-desc">Giữ trang đơn/đôi · Đọc phải sang trái · Tách bubble đôi &amp; screentone.</p>
+                </button>
+              </div>
+            </div>
             <form id="ai-mode-form" class="ai-mode-form">
               <label class="ui-field ai-mode-url" id="ai-mode-single-url-field" for="ai-mode-url"><span class="sr-only">Liên kết chương cho Chế độ AI</span><input type="url" id="ai-mode-url" placeholder="Dán URL chương tại đây" autocomplete="url" required></label>
               <div id="ai-mode-queue-box" class="ai-mode-queue-box" hidden>
@@ -81,23 +98,6 @@
                 <div id="ai-mode-range-bar" class="ai-mode-range-bar" hidden><span id="ai-mode-range-info" class="ai-mode-range-info"></span><label for="ai-mode-range-from"><span>Từ</span><input id="ai-mode-range-from" class="ui-input" type="number" min="1" step="1" value="1"></label><label for="ai-mode-range-to"><span>đến</span><input id="ai-mode-range-to" class="ui-input" type="number" min="1" step="1" value="50"></label><button id="ai-mode-range-apply" class="ui-btn ui-btn-compact" type="button">Lấy khoảng</button><button id="ai-mode-range-next" class="ui-btn ui-btn-compact" type="button" title="Chuyển sang lô 30 chương kế tiếp">Lô 30 tiếp</button><button id="ai-mode-range-all" class="ui-btn ui-btn-compact" type="button">Tất cả</button></div>
                 <label class="ui-field ai-mode-queue-field" for="ai-mode-queue-urls"><span>Danh sách liên kết chương (<span id="ai-mode-queue-count">0</span>/500, mỗi dòng một URL)</span><textarea id="ai-mode-queue-urls" rows="4" spellcheck="false" placeholder="https://example.com/truyen/chuong-1&#10;https://example.com/truyen/chuong-2"></textarea></label>
                 <label class="ai-mode-continue-error" for="ai-mode-continue-on-error" title="Nếu một chương bị lỗi tải liên kết (404/Cloudflare), lỗi tách chữ hoặc lỗi dịch riêng lẻ, hàng đợi sẽ ghi nhận lỗi đó và tự động chuyển sang chương kế tiếp. Lỗi khóa API hoặc hết số dư Manga Cloud vẫn dừng hàng đợi."><input type="checkbox" id="ai-mode-continue-on-error" checked><span>Bỏ qua chương lỗi để chạy tiếp chương sau (lỗi tải trang, xử lý ảnh hoặc dịch từng chương)</span></label>
-              </div>
-              <div class="ai-mode-format-block" id="ai-mode-format-block">
-                <span class="ai-mode-block-label">Loại truyện &amp; Pipeline xử lý</span>
-                <div class="pipeline-cards-grid is-three" id="ai-mode-format-cards" role="radiogroup" aria-label="Loại truyện">
-                  <button type="button" class="pipeline-card" data-comic-format="auto" role="radio" aria-checked="false">
-                    <div class="pipeline-card-head"><span class="pipeline-card-title">Tự động nhận diện</span></div>
-                    <p class="pipeline-card-desc">Phân tích tỉ lệ ảnh &amp; nguồn tải để tự chọn pipeline phù hợp.</p>
-                  </button>
-                  <button type="button" class="pipeline-card is-selected" data-comic-format="manhwa" role="radio" aria-checked="true">
-                    <div class="pipeline-card-head"><span class="pipeline-card-title">Manhwa / Webtoon</span><span class="format-badge format-badge-manhwa">MANHWA</span></div>
-                    <p class="pipeline-card-desc">Cuộn dọc · Cắt lát &amp; ghép seam · Đọc trên xuống dưới · Nền màu.</p>
-                  </button>
-                  <button type="button" class="pipeline-card" data-comic-format="manga" role="radio" aria-checked="false">
-                    <div class="pipeline-card-head"><span class="pipeline-card-title">Manga (Trang rời)</span><span class="format-badge format-badge-manga">MANGA · RTL</span></div>
-                    <p class="pipeline-card-desc">Giữ trang đơn/đôi · Đọc phải sang trái · Chữ dọc &amp; screentone.</p>
-                  </button>
-                </div>
               </div>
               <div class="ai-mode-core-grid">
                 <label class="ui-field" for="ai-mode-exec-mode"><span>Luồng dịch</span><select id="ai-mode-exec-mode"><option value="waterfall">Waterfall (khuyến nghị)</option><option value="contact_sheet">Contact-sheet</option><option value="chapter">Legacy (theo chương)</option></select></label>

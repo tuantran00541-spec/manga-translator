@@ -36,7 +36,8 @@ from app.routers.render_commit import render_page
 from app.text_objects import auto_object_id, clear_resolved_untranslated, ensure_page_text_objects, language_retry_required
 from app.region_policy import text_object_in_preserve_region
 from app.translation.cost import preflight_cost_usd
-from app.translation.reading_order import z_order
+from app.pipelines import resolve_pipeline_profile
+from app.translation.reading_order import ordered_translation_items, z_order
 from app.translation.vision import VisionPageTranslator, _filter_foreign_lines, collapse_repeated_lines, drawn_in_art
 from app.translation.context import ChapterMemory, DeferredChapterMemory
 
@@ -184,7 +185,7 @@ def _record_language_validation(obj: dict, value: str, source: str, target_lang:
     return failed
 
 
-def _vision_candidates(page: dict, *, force: bool) -> list[dict]:
+def _vision_candidates(page: dict, *, force: bool, reading_order: str | None = None) -> list[dict]:
     from app.ocr.visual_metadata import has_raw_color_profile
 
     candidates: list[dict] = []
@@ -236,8 +237,9 @@ def _vision_candidates(page: dict, *, force: bool) -> list[dict]:
             )
         candidates.append(candidate)
     # Assign ranks before filtering completed or explicitly selected objects.
+    ordered = ordered_translation_items(candidates, reading_order=reading_order)
     return [{**candidate, "_reading_rank": rank}
-            for rank, candidate in enumerate(z_order(candidates))
+            for rank, candidate in enumerate(ordered)
             if candidate["id"] not in completed]
 
 
@@ -260,6 +262,7 @@ def prepare_page_balloons(chapter_id: str, page_index: int) -> int:
         checks = ("original", "clean", "source_revision", "clean_revision", "process_revision",
                   "process_required", "skipped", "preserve_regions", "stitch_core", "boxes")
         snapshot = {key: page.get(key) for key in checks}
+        allow_merge = resolve_pipeline_profile(manifest).allow_multi_box_balloon_merge
 
     if not original_path.is_file() or not clean_path.is_file():
         return 0
@@ -278,7 +281,8 @@ def prepare_page_balloons(chapter_id: str, page_index: int) -> int:
         core = ((int(cy1) if cy1 is not None else y0) - y0,
                 (int(cy2) if cy2 is not None else y0 + original.shape[0]) - y0)
         plans = plan_balloon_regions(original, clean, boxes, core=core,
-                                     preserve_regions=page_preserve_regions(page))
+                                     preserve_regions=page_preserve_regions(page),
+                                     allow_multi_box_merge=allow_merge)
     else:
         plans = []
 
@@ -542,7 +546,11 @@ async def translate_page_in_context(
                 invalidate_page_render(manifest, req.page_index)
                 save_manifest_raw(req.chapter_id, manifest)
             try:
-                candidates = _vision_candidates(page, force=req.force)
+                candidates = _vision_candidates(
+                    page,
+                    force=req.force,
+                    reading_order=resolve_pipeline_profile(manifest).reading_order,
+                )
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
             elsewhere: list[list[int]] = []
@@ -874,7 +882,11 @@ async def translate_pages_batch_in_context(
                 if ensured:
                     invalidate_page_render(manifest, r.page_index)
                     changed_any.append(r.page_index)
-                candidates = _vision_candidates(page, force=r.force)
+                candidates = _vision_candidates(
+                    page,
+                    force=r.force,
+                    reading_order=resolve_pipeline_profile(manifest).reading_order,
+                )
                 if r.object_ids is not None:
                     wanted = set(r.object_ids)
                     candidates = [candidate for candidate in candidates

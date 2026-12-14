@@ -116,6 +116,7 @@ def invalidate_stale_machine_translation(obj: dict, source_text: str) -> bool:
     normalize = lambda value: "".join(value.split()).casefold()
     if (
         translation_input == new_source
+        or (not new_source and vision_source and not prior_ocr)
         or (vision_source and normalize(vision_source) == normalize(new_source))
         or (not translation_input and normalize(prior_ocr) == normalize(new_source))
     ):

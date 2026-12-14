@@ -12,6 +12,7 @@ from app.logging_config import logger
 from app.manifest_utils import bump_page_revision, get_manifest_lock, get_page_lock, invalidate_page_render, load_manifest_raw, save_manifest_raw, urlify_manifest
 from app.page_processing_jobs import ChapterProcessingJobManager
 from app.parameters import PIPELINE_DEFAULT_WORKERS
+from app.pipelines import normalize_comic_format
 from app.pipeline import StaleProcessingStateError
 from app.schemas import (
     ChapterRequest,
@@ -185,6 +186,7 @@ def list_chapters() -> list[dict]:
                 "chapter_id": manifest.get("chapter_id", d.name),
                 "chapter_name": manifest.get("chapter_name", ""),
                 "source_url": manifest.get("source_url", ""),
+                "comic_format": normalize_comic_format(manifest.get("comic_format")),
                 "total_pages": len(pages),
                 "cover": f"/api/image/{d.name}/0/original",
                 "workflow": manifest.get("workflow", {"stage": "preview", "page_index": 0}),
@@ -225,7 +227,12 @@ def create_chapter(req: ChapterRequest) -> dict:
     workers = _clamp_workers(req.workers)
     logger.info(f"Creating chapter {chapter_id} from {req.url} (workers={workers})")
     try:
-        manifest = pipeline.download_chapter(req.url, chapter_id, workers=workers)
+        manifest = pipeline.download_chapter(
+            req.url,
+            chapter_id,
+            workers=workers,
+            comic_format=req.comic_format,
+        )
         return urlify_manifest(manifest)
     except HTTPException:
         _cleanup_uncommitted_chapter(chapter_id)
@@ -247,6 +254,7 @@ def create_chapter(req: ChapterRequest) -> dict:
 async def create_chapter_from_upload(
     files: list[UploadFile] = File(...),
     workers: int = Form(PIPELINE_DEFAULT_WORKERS),
+    comic_format: str = Form("manhwa"),
 ) -> dict:
     if not files:
         raise HTTPException(400, "No files uploaded")
@@ -271,9 +279,16 @@ async def create_chapter_from_upload(
 
     chapter_id = _allocate_chapter_id()
     workers_n = _clamp_workers(workers)
-    logger.info(f"Creating chapter {chapter_id} from {len(uploads)} uploaded files (workers={workers_n})")
+    normalized_format = normalize_comic_format(comic_format)
+    logger.info(f"Creating chapter {chapter_id} from {len(uploads)} uploaded files (workers={workers_n}, format={normalized_format})")
     try:
-        manifest = await run_in_threadpool(pipeline.create_chapter_from_uploads, chapter_id, uploads, workers=workers_n)
+        manifest = await run_in_threadpool(
+            pipeline.create_chapter_from_uploads,
+            chapter_id,
+            uploads,
+            workers=workers_n,
+            comic_format=normalized_format,
+        )
         return urlify_manifest(manifest)
     except HTTPException:
         _cleanup_uncommitted_chapter(chapter_id)

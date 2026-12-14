@@ -17,6 +17,7 @@ from app.manifest_utils import (
     publish_then_commit, publish_group_then_commit, save_manifest_raw,
 )
 from app.ocr.visual_metadata import refresh_page_source_colors, set_source_color
+from app.pipelines import resolve_pipeline_profile
 from app.render.identity import render_input_signature, stamp_render_artifact
 from app.render.global_seam import group_indices, group_key, mirror_style_changed, render_global_once
 from app.render.font_selection import resolve_object_font
@@ -269,6 +270,11 @@ def _render_snapshot(
             source_image_loader=load_source_image,
             protected_regions=page_preserve_regions(page),
             source_boxes=source_boxes,
+            **(
+                page["_render_profile_kwargs"]
+                if isinstance(page.get("_render_profile_kwargs"), dict)
+                else {"allow_multi_box_merge": bool(page.get("_allow_multi_box_balloon_merge", True))}
+            ),
         )
     else:
         legacy_page = copy.deepcopy(page)
@@ -434,7 +440,12 @@ def _load_render_snapshot(req: RenderRequest) -> tuple[dict, dict, str, dict]:
             raise HTTPException(404, "Base image not found. Hãy chạy xử lý trang trước khi kết xuất.") from exc
         projected = copy.deepcopy(pages)
         _persist_text_object_state(projected[req.page_index], req, _request_style_maps(req))
-        group = group_indices(projected,req.page_index)
+        profile = resolve_pipeline_profile(manifest)
+        group = (
+            group_indices(projected, req.page_index)
+            if profile.use_global_seam
+            else ()
+        )
         if group:
             original_objects = {str(obj.get("id")):obj for obj in page.get("text_objects") or [] if isinstance(obj,dict)}
             for obj in projected[req.page_index].get("text_objects") or []:
@@ -451,6 +462,8 @@ def _load_render_snapshot(req: RenderRequest) -> tuple[dict, dict, str, dict]:
                         obj["font_selection_mode"] = "auto" if str(font).lower()=="auto" else "user"
             page["_global_group"] = [(i,projected[i]) for i in group]
             page["_global_snapshot_key"] = group_key([(i, pages[i]) for i in group], original_bands)
+        page["_allow_multi_box_balloon_merge"] = profile.allow_multi_box_balloon_merge
+        page["_render_profile_kwargs"] = profile.render_kwargs()
         size_bands = chapter_size_bands(projected)
     return page, drafts, signature, size_bands
 

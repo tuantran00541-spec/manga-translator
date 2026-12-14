@@ -677,15 +677,20 @@ def drop_overlapping_letters(manifest: dict) -> list[tuple[int, str]]:
                         ):
                             dup_of = other
                             break
-            if dup_of is None and len(obj_words) >= 5 and not str(obj.get("ocr_text") or "").strip():
+            has_source_text = bool(
+                str(obj.get("ocr_text") or "").strip()
+                or str(obj.get("source_read") or "").strip()
+            )
+            if dup_of is None and len(obj_words) >= 5 and not has_source_text:
                 # Guard against D2 ghost duplicates where a long (>=5-word) translation is copied onto
-                # a disjoint false-positive box with no OCR text inside the same slice.
+                # a disjoint false-positive box with no OCR/Vision source text inside the same slice.
                 for other in kept:
                     if _norm_words(other.get("translation")) != obj_words:
                         continue
                     keeper_has_evidence = (
                         bool(other.get("verified_balloon"))
                         or bool(str(other.get("ocr_text") or "").strip())
+                        or bool(str(other.get("source_read") or "").strip())
                         or str(other.get("container") or "").lower() in ("box", "bubble", "screen")
                         or _area(_letter_rect(other)) >= 1.5 * _area(rect)
                     )

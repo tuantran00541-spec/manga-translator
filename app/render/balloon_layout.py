@@ -422,7 +422,44 @@ def _plain_outline(mask):
     return sum(cv2.contourArea(edge) for edge in contours) >= 0.925 * cv2.contourArea(hull)
 
 
-def plan_balloon_regions(original, clean, boxes, *, core=None, preserve_regions=()):
+def _partition_mask_by_anchors(mask, anchors):
+    """Partition a connected multi-lobe white mask into one disjoint chamber per anchor."""
+    frame = tuple(int(v) for v in mask["bbox"])
+    interior = _interior(frame, mask, False)
+    if interior.size == 0 or not interior.any() or len(anchors) < 2:
+        return ()
+    ox, oy = frame[0], frame[1]
+    h, w = interior.shape
+    distances = []
+    for ax1, ay1, ax2, ay2 in anchors:
+        seed = np.zeros((h, w), dtype=np.uint8)
+        lx1, ly1 = max(0, int(ax1) - ox), max(0, int(ay1) - oy)
+        lx2, ly2 = min(w, int(ax2) - ox), min(h, int(ay2) - oy)
+        if lx2 > lx1 and ly2 > ly1:
+            seed[ly1:ly2, lx1:lx2] = interior[ly1:ly2, lx1:lx2]
+        if not np.any(seed):
+            cx = max(0, min(w - 1, int(round((ax1 + ax2) * 0.5)) - ox))
+            cy = max(0, min(h - 1, int(round((ay1 + ay2) * 0.5)) - oy))
+            seed[cy, cx] = 1
+        distances.append(cv2.distanceTransform((seed == 0).astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE))
+    owners = np.argmin(distances, axis=0)
+    out = []
+    for idx in range(len(anchors)):
+        sub = (owners == idx) & (interior != 0)
+        chamber = _chamber_mask(sub, frame) if np.any(sub) else None
+        out.append(chamber)
+    return tuple(out)
+
+
+def plan_balloon_regions(
+    original,
+    clean,
+    boxes,
+    *,
+    core=None,
+    preserve_regions=(),
+    allow_multi_box_merge: bool = True,
+):
     """Assign detector evidence to verified balloon interiors before translation."""
     height, width = original.shape[:2]
     core = core or (0, height)
@@ -465,8 +502,34 @@ def plan_balloon_regions(original, clean, boxes, *, core=None, preserve_regions=
             if chamber is not None:
                 chamber_groups.setdefault(chamber, []).append(i)
         area = (frame[2] - frame[0]) * (frame[3] - frame[1])
+        if not allow_multi_box_merge:
+            # Also catch neighboring boxes partially overlapped by a connected
+            # figure-8 / wide-neck white interior so one lobe can never claim a
+            # mask that spills over its sibling's text region.
+            intruders = [
+                i for i, item in enumerate(items)
+                if i not in contained and anchor_coverage(mask, item[2]) >= 0.15
+            ]
+            occupants = contained + intruders
+            if len(occupants) > 1:
+                clean_disjoint = (
+                    not intruders
+                    and bool(chambers)
+                    and sum(len(v) for v in chamber_groups.values()) == len(contained)
+                    and all(len(v) == 1 for v in chamber_groups.values())
+                )
+                if not clean_disjoint:
+                    split_masks = _partition_mask_by_anchors(mask, [items[k][2] for k in occupants])
+                    for k, sub_mask in zip(occupants, split_masks):
+                        if sub_mask is not None and anchor_coverage(sub_mask, items[k][2]) >= 0.65:
+                            sub_frame = sub_mask["bbox"]
+                            sub_area = (sub_frame[2] - sub_frame[0]) * (sub_frame[3] - sub_frame[1])
+                            proposals.append((len(occupants), sub_area, sub_mask, [k]))
+                    continue
         for chamber, indices in chamber_groups.items():
             outline = chambers[chamber] if chambers else mask
+            if not allow_multi_box_merge and len(indices) > 1:
+                continue
             proposals.append((len(contained), area, outline, indices))
 
     plans = []

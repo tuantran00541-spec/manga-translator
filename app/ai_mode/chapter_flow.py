@@ -1603,19 +1603,28 @@ class ChapterFlowMixin:
                     page["typography_prior"] = series["typography"]
             save_manifest_raw(self.job.chapter_id, latest)
 
+        from app.pipelines import resolve_pipeline_profile
+
+        profile = resolve_pipeline_profile(manifest)
         self._slice_total = len(manifest.get("pages") or [])
         await asyncio.to_thread(self._join_stacked_lines, indices)
-        await self._create_seam_mirrors()
+        if profile.use_shared_seam:
+            await self._create_seam_mirrors()
 
         # Phase 0 (L0): Local CV + stitch_core + IoU deduplication (0 AI tokens)
         cur_manifest = self._manifest()
         cur_pages = cur_manifest.get("pages") or []
-        seam_mirrors_by_page = {pi: seam_mirror_ids(cur_manifest, pi) for pi in indices}
+        seam_mirrors_by_page = (
+            {pi: seam_mirror_ids(cur_manifest, pi) for pi in indices}
+            if profile.use_shared_seam
+            else {}
+        )
         items, dropped_by_page, l0_stats = await asyncio.to_thread(
             dedup_chapter_items,
             cur_pages,
             indices,
             seam_mirrors_by_page=seam_mirrors_by_page,
+            reading_order=profile.reading_order,
         )
         self.report["waterfall_l0"] = l0_stats
         self.report["geometry_fragments_dropped"] = sum(len(v) for v in dropped_by_page.values())
@@ -1701,6 +1710,7 @@ class ChapterFlowMixin:
             # Checkpoint expiry runs strictly AFTER save_manifest_raw commits below
             # so a crash during manifest save never loses paid L1-L5 work.
             checkpoint_clear_cb=None,
+            mask_l1_siblings=profile.mask_l1_sibling_regions,
         )
 
         with request_lane("primary"):

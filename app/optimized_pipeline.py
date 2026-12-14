@@ -130,6 +130,7 @@ class OptimizedChapterPipeline(ChapterPipeline):
         reuse_auto_clean: bool = False,
         apply_manual_mask: bool = True,
         preserve_regions: list[dict] | None = None,
+        pipeline_profile=None,
     ) -> str:
         if not apply_manual_mask:
             clean_path_posix = super()._do_reinpaint(
@@ -142,6 +143,7 @@ class OptimizedChapterPipeline(ChapterPipeline):
                 reuse_auto_clean=reuse_auto_clean,
                 apply_manual_mask=False,
                 preserve_regions=preserve_regions,
+                pipeline_profile=pipeline_profile,
             )
             if preserve_regions and reuse_auto_clean:
                 clean_image = read_image(Path(clean_path_posix))
@@ -187,6 +189,7 @@ class OptimizedChapterPipeline(ChapterPipeline):
             reuse_auto_clean=reuse_auto_clean,
             apply_manual_mask=False,
             preserve_regions=preserve_regions,
+            pipeline_profile=pipeline_profile,
         )
 
         needs_rewrite = bool(preserve_regions)

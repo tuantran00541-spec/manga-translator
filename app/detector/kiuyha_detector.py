@@ -2511,12 +2511,15 @@ class KiuyhaTextDetector:
         conf_threshold: float = knob("detect.confidence"),
         session=None,
         aux_session=None,
+        profile=None,
     ):
+        self.profile = profile
         if session is not None:
             self.session = session
         else:
             self.session = make_session(model_path)
-            validate_kiuyha_session(self.session)
+            if not getattr(profile, "allow_end2end_contract", False):
+                validate_kiuyha_session(self.session)
         inp = self.session.get_inputs()[0]
         self.input_name = inp.name
         height, width = inp.shape[2], inp.shape[3]

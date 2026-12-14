@@ -115,6 +115,7 @@ class AIModeSettings:
     translate_model: str | None = None
     chapter_id: str | None = None
     execution_mode: str = "legacy"
+    comic_format: str = "manhwa"
 
 
 @dataclass
@@ -326,7 +327,12 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
 
         self._progress(0, 1, "Đang tải ảnh từ nguồn")
         manifest = await asyncio.to_thread(
-            create_chapter, ChapterRequest(url=self.settings.url, workers=self.settings.workers),
+            create_chapter,
+            ChapterRequest(
+                url=self.settings.url,
+                workers=self.settings.workers,
+                comic_format=getattr(self.settings, "comic_format", "manhwa") or "manhwa",
+            ),
         )
         self.job.chapter_id = str(manifest["chapter_id"])
         self._progress(1, 1, f"{len(manifest.get('pages') or [])} lát")

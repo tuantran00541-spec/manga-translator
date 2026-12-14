@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from app.pipelines import resolve_pipeline_profile
 from app.region_policy import page_preserve_regions
 from app.render.size_bands import chapter_size_bands, uses_dialogue_size
 from app.render.global_seam import group_indices, group_key
@@ -197,7 +198,7 @@ def render_input_signature(
     if precomputed_group_key is not None:
         if precomputed_group_key:
             payload["global_seam_dependency"] = precomputed_group_key
-    else:
+    elif resolve_pipeline_profile(manifest).use_global_seam:
         group = group_indices(pages,page_index)
         if group:
             payload["global_seam_dependency"] = group_key([(i,pages[i]) for i in group],

@@ -639,6 +639,8 @@ def render_text_in_box(
     safe_surface=None,
     angle_deg: float = 0.0,
     obb: list | tuple | None = None,
+    patterned_bg_halo: bool = False,
+    compact_word_floor: bool = False,
 ) -> Image.Image:
     x1, y1, x2, y2 = (int(box[0]), int(box[1]), int(box[2]), int(box[3]))
     if x2 < x1:
@@ -787,6 +789,35 @@ def render_text_in_box(
         stroke_auto = False
         stroke_c = parse_color(stroke_color, default=(0, 0, 0))
 
+    patterned_halo = False
+    has_closed_bubble = isinstance(bubble_mask, dict) and bubble_mask.get("kind") == "bubble"
+    if (
+        patterned_bg_halo
+        and stroke_w_auto
+        and (stroke_color in (None, "auto", ""))
+        and str(bg_color or "").lower() in ("", "none", "transparent")
+        and not verified_balloon
+        and not has_closed_bubble
+        and profile_stroke_rgb is None
+        and min(raw_w, raw_h) >= 48
+    ):
+        crop_g = np.asarray(image.crop((x1, y1, x2, y2)).convert("L"))
+        if crop_g.size >= 64:
+            ch_g, cw_g = crop_g.shape
+            my, mx = ch_g // 10, cw_g // 10
+            inner_g = crop_g[my:max(my + 1, ch_g - my), mx:max(mx + 1, cw_g - mx)]
+            text_lum = _luminance(text_color)
+            if text_lum < 0.25 and float((inner_g < 110).mean()) >= 0.025:
+                halo_w = 4 if image.width >= 1200 else 3
+                stroke_w = max(stroke_w, halo_w)
+                stroke_c = (255, 255, 255)
+                patterned_halo = True
+            elif text_lum > 0.65 and float((inner_g > 170).mean()) >= 0.025:
+                halo_w = 4 if image.width >= 1200 else 3
+                stroke_w = max(stroke_w, halo_w)
+                stroke_c = (0, 0, 0)
+                patterned_halo = True
+
     art_auto_ink = (not saved_palette and str(container or "").lower() == "free" and adapt_contrast is True
                     and stroke_w_auto and stroke_auto
                     and str(bg_color or "").lower() in ("", "none", "transparent"))
@@ -923,7 +954,7 @@ def render_text_in_box(
             compose_layout=compose_layout, optical_size_hint=optical_size_hint,
             bold=is_bold, glow=profile_glow_radius * 3, reserved_boxes=reserved_boxes,
             typography_role=typography_role, verified_balloon=verified_balloon, lock_frame=lock_frame,
-            safe_surface=safe_surface)
+            safe_surface=safe_surface, compact_word_floor=compact_word_floor)
         raw_w, raw_h = x2 - x1, y2 - y1
         pad = max(2, min(padding, int(min(raw_w, raw_h) * RENDER_PADDING_RATIO_MAX)))
         box_w, box_h = raw_w - pad * 2, raw_h - pad * 2
@@ -1160,6 +1191,7 @@ def render_text_in_box(
             if stats is not None and "fill_fallback" not in stats:
                 stats["fill_fallback"] = "local_contrast"
         if (framed and stroke_w_auto and stroke_auto and not profile_stroke_applied
+                and not patterned_halo
                 and backgrounds.size and np.ptp(backgrounds) <= 0.05
                 and all((_local_contrast(rgb, backgrounds) >= threshold).all() for rgb in adjusted)):
             stroke_w = 0
@@ -1302,7 +1334,7 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
              keep_compounds: bool = False, compose_layout: bool = False,
              optical_size_hint: int | None = None, bold: bool = False, glow: int = 0,
              reserved_boxes: tuple = (), typography_role: str | None = None, verified_balloon: bool = False,
-             lock_frame: bool = False, safe_surface=None):
+             lock_frame: bool = False, safe_surface=None, compact_word_floor: bool = False):
     x1, y1, x2, y2 = (int(v) for v in box)
     raw_w, raw_h = x2 - x1, y2 - y1
     pad = max(2, min(padding, int(min(raw_w, raw_h) * RENDER_PADDING_RATIO_MAX)))
@@ -1446,6 +1478,11 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
         omit_glow = plan is None and glow > 0
         if omit_glow:
             plan = compose_text(image, text, inner_frame, font_path_str, **options)
+        if compact_word_floor and plan is None and not enlarge and floor > RENDER_MIN_READABLE_FONT_SIZE:
+            compact_options = {**options, "floor": RENDER_MIN_READABLE_FONT_SIZE}
+            plan = compose_text(image, text, inner_frame, font_path_str, glow=0 if omit_glow else glow, **compact_options)
+            if plan is not None:
+                floor = RENDER_MIN_READABLE_FONT_SIZE
         if plan is not None:
             if stats_out is not None:
                 stats_out.update(frame=inner_frame, frame_source=frame_source, floor_px=floor,
@@ -1488,32 +1525,34 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
             size, lines, fits = _fit_text(draw, text, fbw, fbh, font_path_str, stroke_w=stroke_w,
                                           minimum_size=fit_floor, maximum_size=ceiling,
                                           curved=True, bands=bands, anchor_y=anchor_y,
-                                          keep_compounds=keep_compounds, bold_extra=bold_extra)
+                                          keep_compounds=keep_compounds, bold_extra=bold_extra,
+                                          compact_word_floor=compact_word_floor)
             if not fits and fit_floor > readable:
                 size, lines, fits = _fit_text(draw, text, fbw, fbh, font_path_str, stroke_w=stroke_w,
                                               minimum_size=readable, maximum_size=fit_floor,
                                               curved=True, bands=bands, anchor_y=anchor_y,
-                                              keep_compounds=keep_compounds, bold_extra=bold_extra)
+                                              keep_compounds=keep_compounds, bold_extra=bold_extra,
+                                              compact_word_floor=compact_word_floor)
         elif curved:
             size, lines, fits = _fit_text(draw, text, fbw, fbh, font_path_str, stroke_w=stroke_w,
                                           minimum_size=fit_floor, maximum_size=ceiling,
                                           curved=True, bands=None, keep_compounds=keep_compounds,
-                                          bold_extra=bold_extra)
+                                          bold_extra=bold_extra, compact_word_floor=compact_word_floor)
             if not fits and fit_floor > readable:
                 size, lines, fits = _fit_text(draw, text, fbw, fbh, font_path_str, stroke_w=stroke_w,
                                               minimum_size=readable, maximum_size=fit_floor,
                                               curved=True, bands=None, keep_compounds=keep_compounds,
-                                              bold_extra=bold_extra)
+                                              bold_extra=bold_extra, compact_word_floor=compact_word_floor)
         else:
             size, lines, fits = _fit_text(draw, text, fbw, fbh, font_path_str, stroke_w=stroke_w,
                                           minimum_size=fit_floor, maximum_size=ceiling,
                                           curved=False, bands=None, keep_compounds=keep_compounds,
-                                          bold_extra=bold_extra)
+                                          bold_extra=bold_extra, compact_word_floor=compact_word_floor)
             if not fits and fit_floor > readable:
                 size, lines, fits = _fit_text(draw, text, fbw, fbh, font_path_str, stroke_w=stroke_w,
                                               minimum_size=readable, maximum_size=fit_floor,
                                               curved=False, bands=None, keep_compounds=keep_compounds,
-                                              bold_extra=bold_extra)
+                                              bold_extra=bold_extra, compact_word_floor=compact_word_floor)
         return size, lines, fits, bands, anchor_y, padded, ceiling, fit_floor
 
     size, lines, fits_readably, bands, anchor_y, padded, ceiling, floor = search(x1, y1, x2, y2)

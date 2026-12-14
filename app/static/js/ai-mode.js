@@ -905,12 +905,19 @@
     }, queueId, generation, (generation) => pollQueue(queueId, generation));
   }
 
+  function getSelectedComicFormat() {
+    const active = document.querySelector("#ai-mode-format-cards .is-selected[data-comic-format]")?.dataset?.comicFormat;
+    const raw = String(active || localStorage.getItem("manga_default_comic_format") || "manhwa").trim().toLowerCase();
+    return ["auto", "manhwa", "manga"].includes(raw) ? raw : "manhwa";
+  }
+
   function buildPayloadOptions() {
     const provider = $("ai-mode-provider").value;
     return {
       provider,
       model: $("ai-mode-model").value.trim() || null,
       target_lang: $("ai-mode-target").value,
+      comic_format: getSelectedComicFormat(),
       execution_mode: $("ai-mode-exec-mode")?.value || localStorage.getItem("manga_default_execution_mode") || "waterfall",
       budget_usd: Number($("ai-mode-budget").value || 0.3),
       workers: typeof window.getWorkersSetting === "function" ? window.getWorkersSetting() : 2,

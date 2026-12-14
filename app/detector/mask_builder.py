@@ -314,6 +314,35 @@ def _expand_bubble_blur_halo(
     return mask
 
 
+def _bubble_interior_safe_mask(image_shape: tuple[int, int], bmask: dict) -> np.ndarray | None:
+    """Return an eroded interior boolean mask for a compact closed bubble_mask."""
+    bbox = bmask.get("bbox")
+    if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+        return None
+    bx1, by1, bx2, by2 = (int(v) for v in bbox)
+    bw, bh = bx2 - bx1, by2 - by1
+    if bw <= 0 or bh <= 0 or min(bw, bh) > 220:
+        return None
+    h, w = image_shape
+    rx1, ry1 = max(0, bx1), max(0, by1)
+    rx2, ry2 = min(w, bx2), min(h, by2)
+    if rx2 <= rx1 or ry2 <= ry1:
+        return None
+    local = np.zeros((ry2 - ry1, rx2 - rx1), dtype=np.uint8)
+    for y in range(ry1, ry2):
+        for a, b in mask_row_spans(bmask, y):
+            sa = max(rx1, int(a))
+            sb = min(rx2, int(b))
+            if sb > sa:
+                local[y - ry1, sa - rx1:sb - rx1] = 255
+    eroded = cv2.erode(local, np.ones((3, 3), dtype=np.uint8)) > 0
+    if not np.any(eroded):
+        return None
+    full = np.zeros((h, w), dtype=bool)
+    full[ry1:ry2, rx1:rx2] = eroded
+    return full
+
+
 def build_mask(
     image_shape: tuple[int, int],
     boxes: list[BubbleBox],
@@ -321,9 +350,12 @@ def build_mask(
     *,
     force_max_dilation: bool = False,
     repair_ink: bool = True,
+    clamp_compact_bubbles: bool = False,
 ) -> np.ndarray:
     h, w = image_shape
     mask = np.zeros((h, w), dtype=np.uint8)
+    compact_mask = None
+    compact_safe = None
     precise_mask = None
     box_rects: list[tuple[int, int, int, int]] = []
     bubble_masks: list[dict] = []
@@ -392,12 +424,27 @@ def build_mask(
                 dest = precise_mask[y1:y2, x1:x2]
                 np.maximum(dest, src, out=dest)
                 continue
-            dest = mask[y1:y2, x1:x2]
-            mask[y1:y2, x1:x2] = np.maximum(dest, src)
-            box_rects.append((max(0, box.x1), max(0, box.y1), min(w, box.x2), min(h, box.y2)))
             bmask = getattr(box, "bubble_mask", None)
+            placed_compact = False
             if isinstance(bmask, dict) and bmask.get("kind") == "bubble":
+                if clamp_compact_bubbles:
+                    safe = _bubble_interior_safe_mask((h, w), bmask)
+                    src_bool = src > 127
+                    if safe is not None and np.any(src_bool):
+                        inside_share = float(np.count_nonzero(src_bool & safe[y1:y2, x1:x2])) / float(np.count_nonzero(src_bool))
+                        if inside_share >= 0.72:
+                            if compact_mask is None:
+                                compact_mask = np.zeros((h, w), dtype=np.uint8)
+                                compact_safe = np.zeros((h, w), dtype=bool)
+                            cdest = compact_mask[y1:y2, x1:x2]
+                            compact_mask[y1:y2, x1:x2] = np.maximum(cdest, np.where(safe[y1:y2, x1:x2], src, 0))
+                            compact_safe |= safe
+                            placed_compact = True
                 bubble_masks.append(bmask)
+            if not placed_compact:
+                dest = mask[y1:y2, x1:x2]
+                mask[y1:y2, x1:x2] = np.maximum(dest, src)
+                box_rects.append((max(0, box.x1), max(0, box.y1), min(w, box.x2), min(h, box.y2)))
         else:
             if not _rectangle_fallback_allowed(box):
                 logger.warning(
@@ -430,6 +477,14 @@ def build_mask(
         crop_img,
         force_max_dilation=force_max_dilation,
     )
+    if compact_mask is not None and compact_safe is not None:
+        compact_dilated = adaptive_dilate_mask(
+            compact_mask,
+            crop_img,
+            force_max_dilation=force_max_dilation,
+        )
+        compact_dilated[~compact_safe] = 0
+        np.maximum(mask, compact_dilated, out=mask)
     if repair_ink and bubble_masks:
         mask = _expand_bubble_blur_halo(mask, crop_img, bubble_masks)
     if precise_mask is not None:

@@ -465,7 +465,17 @@ def _nearby_balloon_anchors(a, b, am, bm):
             and max(a[1], b[1]) - min(a[3], b[3]) <= max_h)
 
 
-def _plan_balloon_lettering(image, req, objects, style_maps, source_image_loader, core, source_anchors=None):
+def _plan_balloon_lettering(
+    image,
+    req,
+    objects,
+    style_maps,
+    source_image_loader,
+    core,
+    source_anchors=None,
+    *,
+    allow_multi_box_merge: bool = True,
+):
     candidates = []
     for obj in objects:
         oid = obj.get("id")
@@ -488,7 +498,8 @@ def _plan_balloon_lettering(image, req, objects, style_maps, source_image_loader
             bounds = tuple(int(region[key]) for key in ("x1", "y1", "x2", "y2"))
         if not (0 <= bounds[0] < bounds[2] <= image.width and core[0] <= bounds[1] < bounds[3] <= core[1]):
             continue
-        can_join = (translation == obj.get("auto_translation") and obj.get("font_selection_mode") != "user"
+        can_join = (allow_multi_box_merge
+                    and translation == obj.get("auto_translation") and obj.get("font_selection_mode") != "user"
                     and obj.get("typography_role") in (None, "", "dialogue", "thought", "whisper", "shout", "dark_threat")
                     and obj.get("ocr_orientation") != "vertical"
                     and "\n" not in text and len(text) <= 150)
@@ -514,6 +525,14 @@ def _plan_balloon_lettering(image, req, objects, style_maps, source_image_loader
                 if first is not None and second is not None and first != second:
                     outlines[obj["id"]] = pieces[first]
                     outlines[other["id"]] = pieces[second]
+                continue
+            if not allow_multi_box_merge:
+                from app.render.balloon_layout import _partition_mask_by_anchors
+
+                split = _partition_mask_by_anchors(common, [a, b])
+                if len(split) == 2 and split[0] is not None and split[1] is not None:
+                    outlines[obj["id"]] = split[0]
+                    outlines[other["id"]] = split[1]
                 continue
             direction = _fragment_direction(a, b, text, other_text, key)
             if (not direction or not (can_join and other_can_join) or text == other_text
@@ -885,6 +904,9 @@ def render_text_objects(
     protected_regions=(),
     source_boxes: dict | None = None,
     _priority: frozenset = frozenset(),
+    allow_multi_box_merge: bool = True,
+    patterned_bg_halo: bool = False,
+    compact_word_floor: bool = False,
 ) -> int:
     local_verdicts = verdicts if verdicts is not None else []
     verdicts = local_verdicts
@@ -939,7 +961,10 @@ def render_text_objects(
         for oid in ambiguous:
             anchors_by_id.pop(oid, None)
         objects = [obj for obj in supported if obj.get("id") not in ambiguous]
-    groups, chambers = _plan_balloon_lettering(clean, req, objects, style_maps, source_image_loader, core, anchors_by_id)
+    groups, chambers = _plan_balloon_lettering(
+        clean, req, objects, style_maps, source_image_loader, core, anchors_by_id,
+        allow_multi_box_merge=allow_multi_box_merge,
+    )
     consumed = set()
     pending = deque(objects)
     while pending:
@@ -1120,6 +1145,8 @@ def render_text_objects(
             bubble_mask=obj.get("bubble_mask"),
             color_profile=active_color_profile,
             adapt_contrast=user_color_auto,
+            patterned_bg_halo=patterned_bg_halo,
+            compact_word_floor=compact_word_floor,
             keep_compounds=(auto_text or pair is not None) and container in ("bubble", "spiky"),
             optical_size_hint=ocr_size_default,
             verified_balloon=verified_balloon,
@@ -1614,7 +1641,10 @@ def render_text_objects(
                     bolds_dict, stroke_w_dict, stroke_c_dict, bg_colors_dict, radii_dict,
                     horizontal_aligns_dict, vertical_aligns_dict, core_y1, core_y2,
                     alternate_verdicts, size_bands, source_image_loader, protected_regions,
-                    source_boxes, _priority=priority)
+                    source_boxes, _priority=priority,
+                    allow_multi_box_merge=allow_multi_box_merge,
+                    patterned_bg_halo=patterned_bg_halo,
+                    compact_word_floor=compact_word_floor)
                 alternate_passed = {v["id"] for v in alternate_verdicts if not v.get("review")}
                 if alternate_count > rendered_count and passed <= alternate_passed:
                     image.paste(alternative)

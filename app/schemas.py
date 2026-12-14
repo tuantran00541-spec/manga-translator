@@ -56,6 +56,7 @@ def _validate_text_object_id(value: str) -> str:
 class ChapterRequest(BaseModel):
     url: str
     workers: int = Field(default=PIPELINE_DEFAULT_WORKERS, ge=1, le=8)
+    comic_format: Literal["auto", "manhwa", "manga"] = "manhwa"
 
     @field_validator("url")
     @classmethod

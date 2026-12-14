@@ -629,6 +629,7 @@ class PipelineMasksMixin:
         reuse_auto_clean: bool = False,
         apply_manual_mask: bool = True,
         preserve_regions: list[dict] | None = None,
+        pipeline_profile=None,
     ) -> str:
         boxes_objects = []
         for box in boxes:
@@ -692,7 +693,25 @@ class PipelineMasksMixin:
             )
 
         if clean_image is None:
-            clean_image = self.inpainter.inpaint(image, boxes_objects, protected_regions=preserve_regions)
+            if pipeline_profile is None:
+                manifest_path = processed_dir / "manifest.json"
+                if manifest_path.is_file():
+                    try:
+                        import json as _json
+                        from app.pipelines import resolve_pipeline_profile
+
+                        meta = _json.loads(manifest_path.read_text(encoding="utf-8"))
+                        pipeline_profile = resolve_pipeline_profile(meta)
+                    except Exception:
+                        pipeline_profile = None
+            inpaint_opts = (
+                pipeline_profile.inpaint_kwargs()
+                if pipeline_profile is not None and any(pipeline_profile.inpaint_kwargs().values())
+                else {}
+            )
+            clean_image = self.inpainter.inpaint(
+                image, boxes_objects, protected_regions=preserve_regions, **inpaint_opts
+            )
             self._write_auto_clean_cache(processed_dir, img_path, clean_image)
         else:
             clean_image = clean_image.copy()

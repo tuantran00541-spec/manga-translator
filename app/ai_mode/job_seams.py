@@ -29,12 +29,16 @@ class AIModeSeamsMixin:
             self._progress(0, 0, "Tắt")
             return
         from app.ai_mode.seams import seam_mirror_ids
+        from app.pipelines import resolve_pipeline_profile
 
         manifest = self._manifest()
         indices = self._active_pages()
         mirrors = {(index, str(obj_id)) for index in indices for obj_id in seam_mirror_ids(manifest, index)}
+        reading_order = resolve_pipeline_profile(manifest).reading_order
         lines = [
-            line for line in polish.collect_lines(manifest.get("pages", []), indices)
+            line for line in polish.collect_lines(
+                manifest.get("pages", []), indices, reading_order=reading_order
+            )
             if (line.page_index, line.id) not in mirrors
         ]
         memory = self._memory.snapshot() if self._memory is not None else {}

@@ -66,6 +66,8 @@ async function uploadChapter(files) {
     files.forEach((f) => formData.append("files", f));
     const workers = typeof getWorkersSetting === "function" ? getWorkersSetting() : 2;
     formData.append("workers", String(workers));
+    const rawFmt = (document.querySelector("#ai-mode-format-cards .is-selected[data-comic-format]")?.dataset?.comicFormat || localStorage.getItem("manga_default_comic_format") || "manhwa").toLowerCase();
+    formData.append("comic_format", ["auto", "manhwa", "manga"].includes(rawFmt) ? rawFmt : "manhwa");
 
     const resp = await fetch("/api/chapter/upload", {
       method: "POST",
