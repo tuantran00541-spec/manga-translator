@@ -724,6 +724,11 @@ def main():
                     "wave/edge loss via the dataset valid-region mask "
                     "(leg4; default off = pre-leg4 loss over the full frame)")
     ap.add_argument("--save-every", type=int, default=500)
+    ap.add_argument("--save-steps", type=str, default="",
+                    help="leg5: comma-separated explicit checkpoint steps "
+                    "(e.g. '100,200,250,350,500,750,1000'); save when step "
+                    "is in the set or step == --steps. Empty = legacy "
+                    "--save-every behaviour.")
     ap.add_argument("--log-every", type=int, default=20)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--threads", type=int, default=2)
@@ -734,6 +739,17 @@ def main():
         raise SystemExit("--steps must be >= 1")
     if args.grad_accum < 1:
         raise SystemExit("--grad-accum must be >= 1")
+    save_steps_set = set()
+    if args.save_steps.strip():
+        try:
+            save_steps_set = {int(x) for x in args.save_steps.split(",") if x.strip()}
+        except ValueError:
+            raise SystemExit(f"--save-steps must be comma-separated ints, got {args.save_steps!r}")
+        if not save_steps_set or min(save_steps_set) < 1:
+            raise SystemExit("--save-steps entries must be ints > 0")
+    save_steps_sorted = sorted(save_steps_set)
+    print(f"save_steps: {save_steps_sorted if save_steps_sorted else '(empty — legacy save_every=' + str(args.save_every) + ')'}",
+          flush=True)
 
     torch.manual_seed(args.seed)
     random.seed(args.seed)
@@ -956,7 +972,11 @@ def main():
                     for k, v in sorted(strata.items()))
                 print(f"  strata hole_l1[{step}]: {parts}", flush=True)
                 strata.clear()
-        if step % args.save_every == 0 or step == args.steps:
+        if save_steps_set:
+            do_save = step in save_steps_set or step == args.steps
+        else:
+            do_save = step % args.save_every == 0 or step == args.steps
+        if do_save:
             p = save(step)
             print(f"saved {p}", flush=True)
     el = time.perf_counter() - t_start
