@@ -43,6 +43,10 @@ on:
         description: "exact epochs (smoke_only overrides to 1)"
         type: number
         default: 30
+      batch:
+        description: "micro-batch (nbs=64 accumulation keeps effective batch; 4 halves activation memory)"
+        type: number
+        default: 8
       smoke_only:
         description: "1-epoch smoke: train+export+eval only, no e2e"
         type: boolean
@@ -167,13 +171,14 @@ jobs:
           SMOKE_ONLY: ${{ inputs.smoke_only }}
           INPUT_EPOCHS: ${{ inputs.epochs }}
         run: |
+          free -m; nproc; df -h . | tail -1
           sed -i "s#^path: .*#path: $PWD/$DATA_DIR#" "$DATA_DIR/data.yaml"
           if [ "$SMOKE_ONLY" = "true" ]; then EPOCHS=1; SAVE_PERIOD=1; else EPOCHS="$INPUT_EPOCHS"; SAVE_PERIOD=5; fi
           echo "EFFECTIVE_EPOCHS=$EPOCHS" >> "$GITHUB_ENV"
           echo "training epochs=$EPOCHS save_period=$SAVE_PERIOD smoke_only=$SMOKE_ONLY"
           python tools/kiuyha-retrain/train.py --iou-loss eiou \
             --model yolo26n-sppfcut.yaml --no-pretrained --init-seed "${{ matrix.seed }}" \
-            --data "$DATA_DIR/data.yaml" --imgsz 1024 \
+            --data "$DATA_DIR/data.yaml" --imgsz 1024 --batch "${{ inputs.batch }}" \
             --epochs "$EPOCHS" --seed "${{ matrix.seed }}" \
             --freeze 0 --lr0 0.002 --lrf 0.01 --warmup-epochs 3 --weight-decay 0.0005 \
             --save-period "$SAVE_PERIOD" --multi-scale \
