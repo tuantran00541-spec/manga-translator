@@ -85,14 +85,6 @@
   }
  },
  {
-  "id": "deepseek/deepseek-v3.2-thinking",
-  "name": "DeepSeek V3.2 Thinking",
-  "pricing": {
-   "input": "0.000000651",
-   "output": "0.0000019425"
-  }
- },
- {
   "id": "abliteration/abliterated-model",
   "name": "Abliterated Model",
   "pricing": {
@@ -414,6 +406,14 @@
   }
  },
  {
+  "id": "deepseek/deepseek-v3.2-thinking",
+  "name": "DeepSeek V3.2 Thinking",
+  "pricing": {
+   "input": "0.000000651",
+   "output": "0.0000019425"
+  }
+ },
+ {
   "id": "google/gemini-omni-1.2-flash",
   "name": "Gemini Omni 1.2 Flash",
   "pricing": {
@@ -517,6 +517,23 @@
   }
  },
  {
+  "id": "deepseek/deepseek-v4.1-flash-1017",
+  "name": "DeepSeek V4.1 Flash 1017",
+  "pricing": {
+   "input": "0.00000007875",
+   "output": "0.000000315",
+   "input_cache_read": "0.000000001575"
+  }
+ },
+ {
+  "id": "moonshotai/kimi-k2.5",
+  "name": "Kimi K2.5",
+  "pricing": {
+   "input": "0.00000063",
+   "output": "0.00000315"
+  }
+ },
+ {
   "id": "openai/gpt-image-2",
   "name": "GPT Image 2",
   "pricing": {
@@ -589,23 +606,6 @@
    "output_modalities": [
     "video"
    ]
-  }
- },
- {
-  "id": "deepseek/deepseek-v4.1-flash-1017",
-  "name": "DeepSeek V4.1 Flash 1017",
-  "pricing": {
-   "input": "0.00000007875",
-   "output": "0.000000315",
-   "input_cache_read": "0.000000001575"
-  }
- },
- {
-  "id": "moonshotai/kimi-k2.5",
-  "name": "Kimi K2.5",
-  "pricing": {
-   "input": "0.00000063",
-   "output": "0.00000315"
   }
  },
  {
@@ -936,15 +936,6 @@
   }
  },
  {
-  "id": "prism-ml/ternary-bonsai-2-27b",
-  "name": "Bonsai 2 27B",
-  "pricing": {
-   "input": "0.00000007875",
-   "output": "0.000000525",
-   "request": "0.000105"
-  }
- },
- {
   "id": "klingai/kling-v2.5-turbo-t2v",
   "name": "Kling v2.5 Turbo Text-to-Video",
   "pricing": {
@@ -972,6 +963,24 @@
    "output_modalities": [
     "video"
    ]
+  }
+ },
+ {
+  "id": "prism-ml/ternary-bonsai-2-27b",
+  "name": "Bonsai 2 27B",
+  "pricing": {
+   "input": "0.00000007875",
+   "output": "0.000000525",
+   "request": "0.000105"
+  }
+ },
+ {
+  "id": "mistral/ministral-8b",
+  "name": "Ministral 8B",
+  "pricing": {
+   "input": "0.0000001575",
+   "output": "0.0000001575",
+   "input_cache_read": "0.00000001575"
   }
  },
  {
@@ -1024,15 +1033,6 @@
    "output_modalities": [
     "video"
    ]
-  }
- },
- {
-  "id": "mistral/ministral-8b",
-  "name": "Ministral 8B",
-  "pricing": {
-   "input": "0.0000001575",
-   "output": "0.0000001575",
-   "input_cache_read": "0.00000001575"
   }
  },
  {
@@ -1547,6 +1547,16 @@
   }
  },
  {
+  "id": "openai/gpt-5.1-codex-mini",
+  "name": "GPT 5.1 Codex Mini",
+  "pricing": {
+   "input": "0.0000002625",
+   "output": "0.0000021",
+   "input_cache_read": "0.0000000315",
+   "web_search": "14.7"
+  }
+ },
+ {
   "id": "alibaba/qwen3.8-omni-flash",
   "name": "Qwen 3.8 Omni Flash",
   "pricing": {
@@ -1562,16 +1572,6 @@
    "input": "0.0000007875",
    "output": "0.0000039375",
    "input_cache_read": "0.00000007875",
-   "web_search": "14.7"
-  }
- },
- {
-  "id": "openai/gpt-5.1-codex-mini",
-  "name": "GPT 5.1 Codex Mini",
-  "pricing": {
-   "input": "0.0000002625",
-   "output": "0.0000021",
-   "input_cache_read": "0.0000000315",
    "web_search": "14.7"
   }
  },
@@ -1776,6 +1776,15 @@
   }
  },
  {
+  "id": "alibaba/qwen3.5-9b",
+  "name": "Qwen 3.5 9B",
+  "pricing": {
+   "input": "0.000000084",
+   "output": "0.0000001365",
+   "request": "0.000105"
+  }
+ },
+ {
   "id": "openai/gpt-5-mini",
   "name": "GPT-5 mini",
   "pricing": {
@@ -1783,15 +1792,6 @@
    "output": "0.0000021",
    "input_cache_read": "0.0000000315",
    "web_search": "14.7"
-  }
- },
- {
-  "id": "alibaba/qwen3.5-9b",
-  "name": "Qwen 3.5 9B",
-  "pricing": {
-   "input": "0.000000084",
-   "output": "0.0000001365",
-   "request": "0.000105"
   }
  },
  {
@@ -2222,6 +2222,15 @@
   }
  },
  {
+  "id": "openai/whisper-1",
+  "name": "Whisper",
+  "pricing": {
+   "input": "0",
+   "output": "0",
+   "transcription_second": "0.000105"
+  }
+ },
+ {
   "id": "spacexai/grok-imagine-video-1.5",
   "name": "Grok Imagine Video 1.5",
   "pricing": {
@@ -2267,15 +2276,6 @@
   }
  },
  {
-  "id": "openai/whisper-1",
-  "name": "Whisper",
-  "pricing": {
-   "input": "0",
-   "output": "0",
-   "transcription_second": "0.000105"
-  }
- },
- {
   "id": "openai/gpt-5.5",
   "name": "GPT 5.5",
   "pricing": {
@@ -2294,6 +2294,15 @@
    "input_cache_read": "0.000000021",
    "input_cache_write": "0.0000002625",
    "web_search": "10.5"
+  }
+ },
+ {
+  "id": "stepfun/step-3.7-flash",
+  "name": "Step 3.7 Flash",
+  "pricing": {
+   "input": "0.00000021",
+   "output": "0.0000012075",
+   "input_cache_read": "0.000000042"
   }
  },
  {
@@ -2334,15 +2343,6 @@
    "input_cache_read": "0.000000525",
    "input_cache_write": "0.0000065625",
    "web_search": "10.5"
-  }
- },
- {
-  "id": "stepfun/step-3.7-flash",
-  "name": "Step 3.7 Flash",
-  "pricing": {
-   "input": "0.00000021",
-   "output": "0.0000012075",
-   "input_cache_read": "0.000000042"
   }
  },
  {
@@ -2624,6 +2624,14 @@
   }
  },
  {
+  "id": "typesafe-ai/jev-1.13.0",
+  "name": "Jev 1.13.0",
+  "pricing": {
+   "input": "0.0000000462",
+   "output": "0"
+  }
+ },
+ {
   "id": "inclusionai/ling-3.0-flash-sante",
   "name": "Ling 3.0 Flash Sante",
   "pricing": {
@@ -2639,14 +2647,6 @@
    "input": "0.00000007875",
    "output": "0.000000231",
    "input_cache_read": "0.00000001575"
-  }
- },
- {
-  "id": "typesafe-ai/jev-1.13.0",
-  "name": "Jev 1.13.0",
-  "pricing": {
-   "input": "0.0000000462",
-   "output": "0"
   }
  },
  {
@@ -3020,6 +3020,15 @@
   }
  },
  {
+  "id": "zai/glm-4.5-air",
+  "name": "GLM 4.5 Air",
+  "pricing": {
+   "input": "0.00000021",
+   "output": "0.000001155",
+   "input_cache_read": "0.0000000315"
+  }
+ },
+ {
   "id": "anthropic/claude-haiku-4.5",
   "name": "Claude Haiku 4.5",
   "pricing": {
@@ -3037,15 +3046,6 @@
    "input": "0.0000001365",
    "output": "0.000000273",
    "input_cache_read": "0.0000000294"
-  }
- },
- {
-  "id": "zai/glm-4.5-air",
-  "name": "GLM 4.5 Air",
-  "pricing": {
-   "input": "0.00000021",
-   "output": "0.000001155",
-   "input_cache_read": "0.0000000315"
   }
  },
  {
