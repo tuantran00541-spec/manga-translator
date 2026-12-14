@@ -1,0 +1,109 @@
+name: LaMa glow weight surgery
+
+# Manual dispatch only. Builds 9 weight-surgery candidates from the
+# deployed winner construction, measures the raw gate (s40/s80/LO09),
+# exports opset18 ONNX. No training, no deploy. Chapter gates run
+# afterwards through lama-nextleg-gate.yml per candidate artifact.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ckpt_run_id:
+        description: "train run holding checkpoint_step4500.pt"
+        type: string
+        default: "49088403486"
+      base_run_id:
+        description: "run holding the ft1000 checkpoint_latest.pt"
+        type: string
+        default: "48758271239"
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  OMP_NUM_THREADS: "4"
+  MKL_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "4"
+
+jobs:
+  surgery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        candidate: [arith_k025, arith_k050, arith_k100, arith_k150,
+                    arith_k200, flip25, flip50, flip100, flip100_neg05]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps (torch CPU pinned as lama-github-train)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.20.1 Pillow==11.1.0
+          python -c "import torch, onnx, onnxruntime; print(torch.__version__, onnx.__version__, onnxruntime.__version__)"
+          free -m
+          nproc
+
+      - name: Fetch model code + manga weights (sha256-verified)
+        run: |
+          git clone --depth 1 https://github.com/advimman/lama.git lama-repo
+          curl -L --fail -o lama-manga-dynamic.onnx \
+            https://huggingface.co/ogkalu/lama-manga-onnx-dynamic/resolve/main/lama-manga-dynamic.onnx
+          echo "de31ffa5ba26916b8ea35319f6c12151ff9654d4261bccf0583a69bb095315f9  lama-manga-dynamic.onnx" | sha256sum -c -
+
+      - name: Download winner checkpoint artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lama-github-train-${{ inputs.ckpt_run_id }}
+          run-id: ${{ inputs.ckpt_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ckpt-artifact
+
+      - name: Download base (ft1000) artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lama-github-train-${{ inputs.base_run_id }}
+          run-id: ${{ inputs.base_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: base-artifact
+
+      - name: Build candidate + raw gate + export opset18
+        run: |
+          CKPT="$(find ckpt-artifact -name "checkpoint_step4500.pt" | head -n 1)"
+          BASE="$(find base-artifact -name checkpoint_latest.pt | head -n 1)"
+          echo "ckpt=$CKPT base=$BASE candidate=${{ matrix.candidate }}"
+          test -n "$CKPT" && test -n "$BASE"
+          python tools/lama-github-train/glow_surgery.py \
+            --candidate "${{ matrix.candidate }}" \
+            --onnx lama-manga-dynamic.onnx \
+            --lama-repo lama-repo \
+            --base-ckpt "$BASE" \
+            --ckpt "$CKPT" \
+            --threads 4 \
+            --out candidate-out 2>&1 | tee surgery.log
+          {
+            echo "## ${{ matrix.candidate }}"
+            echo ""
+            echo '```json'
+            cat candidate-out/candidate.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload candidate ONNX + raw gate
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lama-glow-surgery-${{ matrix.candidate }}
+          path: |
+            candidate-out/
+            surgery.log
+          retention-days: 30
+          if-no-files-found: warn
