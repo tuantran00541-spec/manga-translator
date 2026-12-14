@@ -104,7 +104,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p work
-          dl() { for i in 1 2 3 4 5; do gh release download "$@" && return 0; echo "retry $i"; sleep 30; done; return 1; }
+          dl() { TAG="$1"; shift; PAT=""; DIR="."; while [ $# -gt 0 ]; do case "$1" in --pattern) PAT="$2"; shift 2;; --dir) DIR="$2"; shift 2;; --repo) shift 2;; *) shift;; esac; done; mkdir -p "$DIR"; if [ "$PAT" = "*.zip" ]; then gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$PAT" --dir "$DIR"; return $?; fi; curl -fL --retry 5 --retry-delay 20 -o "$DIR/$PAT" "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$PAT"; }
           dl ctd-aft-precision-v1 --repo "$GITHUB_REPOSITORY" --pattern "dataset-v4.zip" --dir work
           echo "${DATASET_MD5}  work/dataset-v4.zip" | md5sum -c -
           dl ctd-aft-precision-v1 --repo "$GITHUB_REPOSITORY" --pattern "phe_hn06v2_s0.onnx" --dir work
@@ -279,7 +279,7 @@ jobs:
           STUDENT_ASSET: ${{ inputs.student_asset }}
         run: |
           mkdir -p work
-          dl() { for i in 1 2 3 4 5; do gh release download "$@" && return 0; echo "retry $i"; sleep 30; done; return 1; }
+          dl() { TAG="$1"; shift; PAT=""; DIR="."; while [ $# -gt 0 ]; do case "$1" in --pattern) PAT="$2"; shift 2;; --dir) DIR="$2"; shift 2;; --repo) shift 2;; *) shift;; esac; done; mkdir -p "$DIR"; if [ "$PAT" = "*.zip" ]; then gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$PAT" --dir "$DIR"; return $?; fi; curl -fL --retry 5 --retry-delay 20 -o "$DIR/$PAT" "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$PAT"; }
           test -n "$STUDENT_ASSET" || { echo "::error::student_asset empty"; exit 1; }
           dl "$STUDENT_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$STUDENT_ASSET" --dir work
           mv "work/$STUDENT_ASSET" work/student.onnx
