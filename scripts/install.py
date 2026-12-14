@@ -16,8 +16,14 @@ ROOT = Path(__file__).resolve().parent.parent
 WINDOWS = os.name == "nt"
 TORCH = "torch==2.5.1"
 TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
-LAMA_URL = "https://huggingface.co/ogkalu/lama-manga-onnx-dynamic/resolve/main/lama-manga-dynamic.onnx"
-LAMA_SHA256 = "de31ffa5ba26916b8ea35319f6c12151ff9654d4261bccf0583a69bb095315f9"
+# Winner step4500 opset18 (alpha 1.25 + B-combo baked in; deployed 2026-12-14).
+LAMA_URL = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/lama-winner-a125-opset18.onnx"
+LAMA_SHA256 = "d1e315e31ec83ee5904a294a8478d823a035c95dfc4e38887a4599647e94ea6f"
+LAMA_FILE = "lama-winner-a125-opset18.onnx"
+# Previous dynamic model, kept as install fallback (app falls back to it too).
+LAMA_FALLBACK_URL = "https://huggingface.co/ogkalu/lama-manga-onnx-dynamic/resolve/main/lama-manga-dynamic.onnx"
+LAMA_FALLBACK_SHA256 = "de31ffa5ba26916b8ea35319f6c12151ff9654d4261bccf0583a69bb095315f9"
+LAMA_FALLBACK_FILE = "lama-manga-dynamic.onnx"
 CTD_URL = "https://github.com/zyddnys/manga-image-translator/releases/download/beta-0.3/comictextdetector.pt.onnx"
 CTD_SHA256 = "1a86ace74961413cbd650002e7bb4dcec4980ffa21b2f19b86933372071d718f"
 CTD_SEG_URL = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/ctd_seg.onnx"
@@ -416,7 +422,11 @@ def main(argv: list[str] | None = None) -> None:
         remove_old_caches()
     steps.next("Tải model")
     (target / "models").mkdir(exist_ok=True)
-    download(LAMA_URL, target / "models" / "lama-manga-dynamic.onnx", LAMA_SHA256)
+    try:
+        download(LAMA_URL, target / "models" / LAMA_FILE, LAMA_SHA256)
+    except SystemExit:
+        print("    không tải được model LaMa mới, dùng model dự phòng…", flush=True)
+        download(LAMA_FALLBACK_URL, target / "models" / LAMA_FALLBACK_FILE, LAMA_FALLBACK_SHA256)
     build_ctd(target, uv)
     steps.next("Tạo lệnh `manga`" + (" và biểu tượng trên desktop" if WINDOWS else ""))
     shim = install_command(python, target, home)
