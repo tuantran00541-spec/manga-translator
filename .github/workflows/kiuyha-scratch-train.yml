@@ -9,6 +9,11 @@ name: Kiuyha scratch train
 # Recipe: freeze=0, lr0 0.002 AdamW cos, warmup 3, wd 0.0005, EIoU,
 # imgsz1024, batch8, multi_scale, mixup .10, copy-paste .15, hsv .45/.45,
 # close_mosaic 5, save_period 5, epochs=30 default (smoke_only -> 1).
+# CHAINED 30ep: batch4+freeze0 needs ~21min/epoch on hosted CPU, so the
+# 30-epoch schedule runs as 3 stages x 10ep (segmented cosine, LR
+# continuous at boundaries: .002->.0005->.0001->.00002). Stage>1 resumes
+# the previous stage last.pt from release kiuyha-scratch-v1 (uploaded by
+# the stage<3 jobs). E2E runs only on stage 3.
 # Dataset default darkmix6 (release kiuyha-darkmix6-v1, 1197/45).
 # Embedded eval in the SAME run (371-GT S0/S4 + Wudang gate + body
 # metrics) on last/best/epoch10/20/30 ONNX (smoke: last only).
@@ -44,9 +49,33 @@ on:
         type: number
         default: 30
       batch:
-        description: "micro-batch (nbs=64 accumulation keeps effective batch; 4 halves activation memory)"
+        description: "micro-batch (nbs=64 accumulation keeps effective batch; batch8+freeze0 OOMs hosted RAM, use 4)"
         type: number
-        default: 8
+        default: 4
+      stage:
+        description: "chain stage 1|2|3 (1=random init; 2/3 resume previous stage last.pt)"
+        type: number
+        default: 1
+      resume_release:
+        description: "release tag holding stage checkpoints (stage>1)"
+        type: string
+        default: kiuyha-scratch-v1
+      lr0:
+        description: "initial LR for this stage"
+        type: string
+        default: "0.002"
+      lrf:
+        description: "final LR fraction for this stage"
+        type: string
+        default: "0.01"
+      warmup_epochs:
+        description: "warmup epochs for this stage"
+        type: string
+        default: "3"
+      close_mosaic:
+        description: "close mosaic in last N epochs of this stage"
+        type: number
+        default: 5
       smoke_only:
         description: "1-epoch smoke: train+export+eval only, no e2e"
         type: boolean
@@ -57,7 +86,7 @@ on:
         default: true
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   PYTHONUNBUFFERED: "1"
@@ -132,6 +161,7 @@ jobs:
           python -c "import json; m=json.load(open('kiuyha-eval-v1/MANIFEST.json')); print('eval pack:', m['audit_pages'], 'pages,', m['audit_gt_total'], 'GT,', m['wudang_gate_instances'], 'gate'); assert m['audit_gt_total']==371 and m['wudang_gate_instances']==6"
 
       - name: Scratch prep (YAML random init + audit)
+        if: inputs.stage == 1
         run: |
           python tools/kiuyha-retrain/scratch_prep.py --seed "${{ matrix.seed }}" --yaml-out yolo26n-sppfcut.yaml --audit-out scratch_audit.json
           python -c "
@@ -147,6 +177,7 @@ jobs:
           "
 
       - name: Verify init reproducibility (train path rebuilds the audited init)
+        if: inputs.stage == 1
         run: |
           python -c "
           import json, sys
@@ -163,6 +194,22 @@ jobs:
           print('init reproducibility PASS')
           "
 
+      - name: Fetch resume checkpoint (stage>1)
+        if: inputs.stage > 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESUME_RELEASE: ${{ inputs.resume_release }}
+        run: |
+          PREV=$(( ${{ inputs.stage }} - 1 ))
+          ASSET="${{ matrix.arm }}-stage${PREV}-last.pt"
+          gh release download "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET"
+          test -f "$ASSET"
+          md5sum "$ASSET" | tee resume_md5.txt
+          echo "RESUME_PT=$ASSET" >> "$GITHUB_ENV"
+          # prior results for the combined learning curve (optional but expected)
+          gh release download "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "${{ matrix.arm }}-stage${PREV}-results.csv" || echo "WARN: prior results.csv not found"
+          ls -la
+
       - name: IoU-loss smoke (eiou)
         run: python tools/kiuyha-retrain/train.py --iou-loss eiou --imgsz 1024 --smoke
 
@@ -170,19 +217,25 @@ jobs:
         env:
           SMOKE_ONLY: ${{ inputs.smoke_only }}
           INPUT_EPOCHS: ${{ inputs.epochs }}
+          STAGE: ${{ inputs.stage }}
         run: |
           free -m; nproc; df -h . | tail -1
           sed -i "s#^path: .*#path: $PWD/$DATA_DIR#" "$DATA_DIR/data.yaml"
           if [ "$SMOKE_ONLY" = "true" ]; then EPOCHS=1; SAVE_PERIOD=1; else EPOCHS="$INPUT_EPOCHS"; SAVE_PERIOD=5; fi
           echo "EFFECTIVE_EPOCHS=$EPOCHS" >> "$GITHUB_ENV"
-          echo "training epochs=$EPOCHS save_period=$SAVE_PERIOD smoke_only=$SMOKE_ONLY"
+          if [ "$STAGE" = "1" ]; then
+            MODEL_ARGS="--model yolo26n-sppfcut.yaml --init-seed ${{ matrix.seed }}"
+          else
+            MODEL_ARGS="--model $RESUME_PT"
+          fi
+          echo "stage=$STAGE model_args=$MODEL_ARGS epochs=$EPOCHS save_period=$SAVE_PERIOD smoke_only=$SMOKE_ONLY"
           python tools/kiuyha-retrain/train.py --iou-loss eiou \
-            --model yolo26n-sppfcut.yaml --no-pretrained --init-seed "${{ matrix.seed }}" \
+            $MODEL_ARGS --no-pretrained \
             --data "$DATA_DIR/data.yaml" --imgsz 1024 --batch "${{ inputs.batch }}" \
             --epochs "$EPOCHS" --seed "${{ matrix.seed }}" \
-            --freeze 0 --lr0 0.002 --lrf 0.01 --warmup-epochs 3 --weight-decay 0.0005 \
+            --freeze 0 --lr0 "${{ inputs.lr0 }}" --lrf "${{ inputs.lrf }}" --warmup-epochs "${{ inputs.warmup_epochs }}" --weight-decay 0.0005 \
             --save-period "$SAVE_PERIOD" --multi-scale \
-            --mixup 0.10 --copy-paste 0.15 --hsv-s 0.45 --hsv-v 0.45 --close-mosaic 5 \
+            --mixup 0.10 --copy-paste 0.15 --hsv-s 0.45 --hsv-v 0.45 --close-mosaic "${{ inputs.close_mosaic }}" \
             --arm "${{ matrix.arm }}" --project "$PWD/runs" 2>&1 | tee train-${{ matrix.arm }}.log
           echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
           echo "epochs done:"; wc -l runs/${{ matrix.arm }}/results.csv
@@ -206,7 +259,7 @@ jobs:
             FILES="$ARM-last.pt"
           else
             FILES="$ARM-best.pt $ARM-last.pt"
-            for n in 10 20 30; do
+            for n in 5 10; do
               if [ -f "$ARM-epoch$n.pt" ]; then
                 FILES="$FILES $ARM-epoch$n.pt"
               elif [ -f "$ARM-epoch$((n-1)).pt" ]; then
@@ -260,14 +313,54 @@ jobs:
           find "eval-${{ matrix.arm }}" -name body_metrics.json | sort
           test -n "$(find "eval-${{ matrix.arm }}" -name body_metrics.json | head -1)"
 
+      - name: Combined learning curve (stage>1)
+        if: inputs.stage > 1
+        run: |
+          PREV=$(( ${{ inputs.stage }} - 1 ))
+          PRIOR="${{ matrix.arm }}-stage${PREV}-results.csv"
+          if [ -f "$PRIOR" ]; then
+            python3 - "$PRIOR" results.csv combined_results.csv <<'PYEOF'
+          import csv, sys
+          prior, cur, out = sys.argv[1], sys.argv[2], sys.argv[3]
+          prows = list(csv.DictReader(open(prior)))
+          crows = list(csv.DictReader(open(cur)))
+          off = max((int(float(r['epoch'])) for r in prows), default=0)
+          fields = list(crows[0].keys()) if crows else list(prows[0].keys())
+          with open(out, 'w', newline='') as f:
+              w = csv.DictWriter(f, fieldnames=fields); w.writeheader()
+              for r in prows: w.writerow({k: r.get(k, '') for k in fields})
+              for r in crows:
+                  r = dict(r); r['epoch'] = int(float(r['epoch'])) + off
+                  w.writerow({k: r.get(k, '') for k in fields})
+          print(f'combined: prior {len(prows)} rows (offset {off}) + current {len(crows)} -> {out}')
+          PYEOF
+          else
+            cp results.csv combined_results.csv; echo "no prior results; combined = current"
+          fi
+          wc -l combined_results.csv
+
+      - name: Publish stage checkpoint to release (stage<3)
+        if: inputs.stage < 3 && !inputs.smoke_only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESUME_RELEASE: ${{ inputs.resume_release }}
+        run: |
+          cp "${{ matrix.arm }}-last.pt" "${{ matrix.arm }}-stage${{ inputs.stage }}-last.pt"
+          cp combined_results.csv "${{ matrix.arm }}-stage${{ inputs.stage }}-results.csv" 2>/dev/null || cp results.csv "${{ matrix.arm }}-stage${{ inputs.stage }}-results.csv"
+          gh release view "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" --title "Kiuyha scratch chain checkpoints" --notes "Stage checkpoints for the Kiuyha from-scratch experiment (random-init SPPF-cut YOLO26n, darkmix6)."
+          gh release upload "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" --clobber "${{ matrix.arm }}-stage${{ inputs.stage }}-last.pt" "${{ matrix.arm }}-stage${{ inputs.stage }}-results.csv"
+          md5sum "${{ matrix.arm }}-stage${{ inputs.stage }}-last.pt"
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: scratch-train-${{ matrix.arm }}-${{ github.run_id }}
+          name: scratch-train-${{ matrix.arm }}-stage${{ inputs.stage }}-${{ github.run_id }}
           path: |
             ${{ matrix.arm }}-*.pt
             ${{ matrix.arm }}-*.onnx
             results.csv
+            combined_results.csv
+            resume_md5.txt
             md5.txt
             scratch_audit.json
             yolo26n-sppfcut.yaml
@@ -279,7 +372,7 @@ jobs:
 
   e2e:
     needs: train
-    if: inputs.run_e2e && !inputs.smoke_only
+    if: inputs.run_e2e && !inputs.smoke_only && inputs.stage == 3
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -329,7 +422,7 @@ jobs:
         if: matrix.rig_arm == 'candf2'
         uses: actions/download-artifact@v4
         with:
-          name: scratch-train-scratch-s${{ matrix.seed }}-${{ github.run_id }}
+          name: scratch-train-scratch-s${{ matrix.seed }}-stage3-${{ github.run_id }}
           path: train-artifact
 
       - name: Download assets
@@ -388,7 +481,7 @@ jobs:
 
   summary:
     needs: e2e
-    if: ${{ always() && inputs.run_e2e && !inputs.smoke_only }}
+    if: ${{ always() && inputs.run_e2e && !inputs.smoke_only && inputs.stage == 3 }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
