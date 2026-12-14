@@ -186,6 +186,30 @@ jobs:
           free -m
           nproc
 
+
+      - name: Write release-download helper (retry + API fallback; gh release download flaked 2026-12-14)
+        run: |
+          cat > /tmp/dl_asset.sh <<'EOS'
+          #!/usr/bin/env bash
+          # dl_asset.sh <release-tag> <asset-name> <dest-dir>
+          set -u
+          REL="$1"; ASSET="$2"; DIR="$3"; mkdir -p "$DIR"
+          for i in 1 2 3; do
+            if gh release download "$REL" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --dir "$DIR" --clobber; then
+              ls -lh "$DIR/$ASSET"; exit 0
+            fi
+            echo "gh release download attempt $i failed for $ASSET@$REL; retrying in 15s"
+            sleep 15
+          done
+          echo "falling back to releases API asset download for $ASSET@$REL"
+          ID="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$REL" --jq ".assets[] | select(.name==\"$ASSET\") | .id")"
+          if [ -z "$ID" ]; then echo "::error::asset $ASSET not found in release $REL via API"; exit 1; fi
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$ID" > "$DIR/$ASSET"
+          ls -lh "$DIR/$ASSET"
+          EOS
+          chmod +x /tmp/dl_asset.sh
+          echo "helper written"
+
       - name: Download dataset zip from release (train data + val gate)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -193,10 +217,7 @@ jobs:
           DATASET_ASSET: ${{ inputs.dataset_asset }}
           DATASET_MD5: ${{ inputs.dataset_md5 }}
         run: |
-          gh release download "$DATASET_RELEASE" \
-            --repo "$GITHUB_REPOSITORY" \
-            --pattern "$DATASET_ASSET" \
-            --dir dataset_dl || {
+          bash /tmp/dl_asset.sh "$DATASET_RELEASE" "$DATASET_ASSET" dataset_dl || {
               echo "::error::asset $DATASET_ASSET not found in release $DATASET_RELEASE — coordinator must upload it first"
               gh release view "$DATASET_RELEASE" --repo "$GITHUB_REPOSITORY" || true
               exit 1
@@ -368,10 +389,7 @@ jobs:
         run: |
           mkdir -p eval_ckpts
           if [ "$INPUT_MODE" = "eval-only" ]; then
-            gh release download "$EVAL_RELEASE" \
-              --repo "$GITHUB_REPOSITORY" \
-              --pattern "$EVAL_CKPTS_ASSET" \
-              --dir eval_ckpts_dl || {
+            bash /tmp/dl_asset.sh "$EVAL_RELEASE" "$EVAL_CKPTS_ASSET" eval_ckpts_dl || {
                 echo "::error::asset $EVAL_CKPTS_ASSET not found in release $EVAL_RELEASE"
                 gh release view "$EVAL_RELEASE" --repo "$GITHUB_REPOSITORY" || true
                 exit 1
@@ -421,10 +439,7 @@ jobs:
           EVAL_RELEASE: ${{ inputs.eval_release }}
           EVAL_SLICES_ASSET: ${{ inputs.eval_slices_asset }}
         run: |
-          gh release download "$EVAL_RELEASE" \
-            --repo "$GITHUB_REPOSITORY" \
-            --pattern "$EVAL_SLICES_ASSET" \
-            --dir slices_dl || {
+          bash /tmp/dl_asset.sh "$EVAL_RELEASE" "$EVAL_SLICES_ASSET" slices_dl || {
               echo "::error::asset $EVAL_SLICES_ASSET not found in release $EVAL_RELEASE"
               gh release view "$EVAL_RELEASE" --repo "$GITHUB_REPOSITORY" || true
               exit 1
