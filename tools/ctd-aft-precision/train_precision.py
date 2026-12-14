@@ -141,7 +141,8 @@ def load_pair(crop_path, mask_path, cache_limit=_PAIR_CACHE_LIMIT):
     if cache_limit > 0:
         sz = img.nbytes + mb.nbytes
         while _PAIR_CACHE and _PAIR_CACHE_BYTES + sz > cache_limit:
-            _old_k, (oi, om) = _PAIR_CACHE.pop(next(iter(_PAIR_CACHE)))
+            _old_k = next(iter(_PAIR_CACHE))
+            oi, om = _PAIR_CACHE.pop(_old_k)
             _PAIR_CACHE_BYTES -= oi.nbytes + om.nbytes
         if sz <= cache_limit:
             _PAIR_CACHE[key] = (img, mb)
