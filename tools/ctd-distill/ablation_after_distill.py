@@ -178,6 +178,14 @@ CHAMP_BASELINE = {"gt": 26, "gate6": 6, "ghost": 174329, "blocked": 30,
 # ------------------------------------------------------------------ run mode
 def _setup_app(ctd_model: str, thr: float):
     os.environ["MANGA_CTD_MODEL"] = ctd_model
+    # pin/live compat (same normalisation as eval_distill):
+    # the ablation pin lacks V6_CLEAR_CORE_SHARE (live value).
+    sys.path.insert(0, str(TREE))
+    import app.detector.ctd_mask as _cm
+    if not hasattr(_cm, "V6_CLEAR_CORE_SHARE"):
+        _cm.V6_CLEAR_CORE_SHARE = 0.015
+    if not hasattr(_cm, "REACH_ROUNDS"):
+        _cm.REACH_ROUNDS = 0
     sys.path.insert(0, str(TREE))
     if (TREE / "vendor").is_dir():
         sys.path.insert(0, str(TREE / "vendor"))
