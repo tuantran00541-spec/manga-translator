@@ -64,6 +64,35 @@
   }
  },
  {
+  "id": "recraft/recraft-v4.1-pro",
+  "name": "Recraft V4.1 Pro",
+  "pricing": {
+   "currency": "USD",
+   "unit": "image",
+   "basis": "reservation_estimate",
+   "image": "0.315",
+   "image_input": "0",
+   "text_input": "0"
+  },
+  "architecture": {
+   "modality": "text->image",
+   "input_modalities": [
+    "text"
+   ],
+   "output_modalities": [
+    "image"
+   ]
+  }
+ },
+ {
+  "id": "deepseek/deepseek-v3.2-thinking",
+  "name": "DeepSeek V3.2 Thinking",
+  "pricing": {
+   "input": "0.000000651",
+   "output": "0.0000019425"
+  }
+ },
+ {
   "id": "abliteration/abliterated-model",
   "name": "Abliterated Model",
   "pricing": {
@@ -91,223 +120,8 @@
   }
  },
  {
-  "id": "recraft/recraft-v4.1-pro",
-  "name": "Recraft V4.1 Pro",
-  "pricing": {
-   "currency": "USD",
-   "unit": "image",
-   "basis": "reservation_estimate",
-   "image": "0.315",
-   "image_input": "0",
-   "text_input": "0"
-  },
-  "architecture": {
-   "modality": "text->image",
-   "input_modalities": [
-    "text"
-   ],
-   "output_modalities": [
-    "image"
-   ]
-  }
- },
- {
-  "id": "openai/gpt-6.3-astra",
-  "name": "GPT-6.3 Astra",
-  "pricing": {
-   "input": "0.0000084",
-   "output": "0.000042",
-   "input_cache_read": "0.00000042",
-   "input_cache_write": "0.0000105",
-   "web_search": "10.5"
-  }
- },
- {
-  "id": "zai/glm-5.2-fast",
-  "name": "GLM 5.2 Fast",
-  "pricing": {
-   "input": "0.00000294",
-   "output": "0.00000924",
-   "input_cache_read": "0.000000588"
-  }
- },
- {
-  "id": "microsoft/mai-image-2.7",
-  "name": "MAI-Image-2.7",
-  "pricing": {
-   "currency": "USD",
-   "unit": "image",
-   "basis": "reservation_estimate",
-   "image": "0.0366723",
-   "image_input": "0",
-   "text_input": "0.00000525"
-  },
-  "architecture": {
-   "modality": "text->image",
-   "input_modalities": [
-    "text"
-   ],
-   "output_modalities": [
-    "image"
-   ]
-  }
- },
- {
-  "id": "mistral/ministral-3b",
-  "name": "Ministral 3B",
-  "pricing": {
-   "input": "0.000000105",
-   "output": "0.000000105",
-   "input_cache_read": "0.0000000105"
-  }
- },
- {
-  "id": "openai/gpt-5.6-sol-fast",
-  "name": "GPT 5.6 Sol (Fast)",
-  "pricing": {
-   "input": "0.0000084",
-   "output": "0.000042",
-   "input_cache_read": "0.00000084",
-   "input_cache_write": "0.0000105",
-   "web_search": "10.5"
-  }
- },
- {
-  "id": "openai/gpt-6.1-sol",
-  "name": "GPT-6.1 Sol",
-  "pricing": {
-   "input": "0.0000021",
-   "output": "0.0000105",
-   "input_cache_read": "0.000000105",
-   "input_cache_write": "0.000002625",
-   "web_search": "10.5"
-  }
- },
- {
-  "id": "openai/gpt-image-2",
-  "name": "GPT Image 2",
-  "pricing": {
-   "currency": "USD",
-   "unit": "image",
-   "basis": "reservation_estimate",
-   "image": "0.006279",
-   "image_input": "0.00886515",
-   "text_input": "0.00000525"
-  },
-  "architecture": {
-   "modality": "text+image->image",
-   "input_modalities": [
-    "text",
-    "image"
-   ],
-   "output_modalities": [
-    "image"
-   ]
-  }
- },
- {
-  "id": "openai/gpt-image-2.5-flare",
-  "name": "GPT Image 2.5 Flare",
-  "pricing": {
-   "currency": "USD",
-   "unit": "token",
-   "basis": "reservation_estimate",
-   "text_input": "0.000005250",
-   "image_input": "0.000008400",
-   "image_output": "0.000031500"
-  },
-  "architecture": {
-   "modality": "text+image->image",
-   "input_modalities": [
-    "text",
-    "image"
-   ],
-   "output_modalities": [
-    "image"
-   ]
-  }
- },
- {
-  "id": "openai/gpt-oss-safeguard-20b",
-  "name": "GPT OSS Safeguard 20B",
-  "pricing": {
-   "input": "0.0000000735",
-   "output": "0.00000021"
-  }
- },
- {
-  "id": "stepfun/step-5-preview",
-  "name": "Step 5 Preview",
-  "pricing": {
-   "input": "0.00000105",
-   "output": "0.000002835",
-   "input_cache_read": "0.000000105"
-  }
- },
- {
-  "id": "spacexai/grok-4.20-multi-agent-beta",
-  "name": "Grok 4.20 Multi Agent Beta",
-  "pricing": {
-   "input": "0.0000013125",
-   "output": "0.000002625",
-   "input_cache_read": "0.00000021",
-   "web_search": "5.25"
-  }
- },
- {
-  "id": "openai/o1",
-  "name": "o1",
-  "pricing": {
-   "input": "0.00001575",
-   "output": "0.000063",
-   "input_cache_read": "0.000007875",
-   "web_search": "14.7"
-  }
- },
- {
-  "id": "openai/gpt-image-2.5-sunburst",
-  "name": "GPT Image 2.5 Sunburst",
-  "pricing": {
-   "currency": "USD",
-   "unit": "token",
-   "basis": "reservation_estimate",
-   "text_input": "0.000005250",
-   "image_input": "0.000008400",
-   "image_output": "0.000031500"
-  },
-  "architecture": {
-   "modality": "text+image->image",
-   "input_modalities": [
-    "text",
-    "image"
-   ],
-   "output_modalities": [
-    "image"
-   ]
-  }
- },
- {
-  "id": "openai/gpt-5-mini",
-  "name": "GPT-5 mini",
-  "pricing": {
-   "input": "0.0000002625",
-   "output": "0.0000021",
-   "input_cache_read": "0.0000000315",
-   "web_search": "14.7"
-  }
- },
- {
-  "id": "openai/whisper-1",
-  "name": "Whisper",
-  "pricing": {
-   "input": "0",
-   "output": "0",
-   "transcription_second": "0.000105"
-  }
- },
- {
-  "id": "openai/gpt-image-2.6-flare",
-  "name": "GPT Image 2.6 Flare",
+  "id": "openai/gpt-image-2.6-sunburst",
+  "name": "GPT Image 2.6 Sunburst",
   "pricing": {
    "currency": "USD",
    "unit": "image",
@@ -600,8 +414,236 @@
   }
  },
  {
-  "id": "openai/gpt-image-2.6-sunburst",
-  "name": "GPT Image 2.6 Sunburst",
+  "id": "google/gemini-omni-1.2-flash",
+  "name": "Gemini Omni 1.2 Flash",
+  "pricing": {
+   "currency": "USD",
+   "unit": "second",
+   "basis": "list_price_per_output_second",
+   "prices": [
+    {
+     "tier": "360p",
+     "audio": false,
+     "usd_per_second": "0.0243306"
+    },
+    {
+     "tier": "720p",
+     "audio": false,
+     "usd_per_second": "0.0729792"
+    },
+    {
+     "tier": "1080p",
+     "audio": false,
+     "usd_per_second": "0.1094688"
+    },
+    {
+     "tier": "4k",
+     "audio": false,
+     "usd_per_second": "0.2189376"
+    }
+   ]
+  },
+  "architecture": {
+   "modality": "text->video",
+   "input_modalities": [
+    "text"
+   ],
+   "output_modalities": [
+    "video"
+   ]
+  }
+ },
+ {
+  "id": "microsoft/mai-image-2.7",
+  "name": "MAI-Image-2.7",
+  "pricing": {
+   "currency": "USD",
+   "unit": "image",
+   "basis": "reservation_estimate",
+   "image": "0.0366723",
+   "image_input": "0",
+   "text_input": "0.00000525"
+  },
+  "architecture": {
+   "modality": "text->image",
+   "input_modalities": [
+    "text"
+   ],
+   "output_modalities": [
+    "image"
+   ]
+  }
+ },
+ {
+  "id": "recraft/recraft-v4-pro",
+  "name": "Recraft V4 Pro",
+  "pricing": {
+   "currency": "USD",
+   "unit": "image",
+   "basis": "reservation_estimate",
+   "image": "0.315",
+   "image_input": "0",
+   "text_input": "0"
+  },
+  "architecture": {
+   "modality": "text->image",
+   "input_modalities": [
+    "text"
+   ],
+   "output_modalities": [
+    "image"
+   ]
+  }
+ },
+ {
+  "id": "recraft/recraft-v4.1",
+  "name": "Recraft V4.1",
+  "pricing": {
+   "currency": "USD",
+   "unit": "image",
+   "basis": "reservation_estimate",
+   "image": "0.084",
+   "image_input": "0",
+   "text_input": "0"
+  },
+  "architecture": {
+   "modality": "text->image",
+   "input_modalities": [
+    "text"
+   ],
+   "output_modalities": [
+    "image"
+   ]
+  }
+ },
+ {
+  "id": "openai/gpt-image-2",
+  "name": "GPT Image 2",
+  "pricing": {
+   "currency": "USD",
+   "unit": "image",
+   "basis": "reservation_estimate",
+   "image": "0.006279",
+   "image_input": "0.00886515",
+   "text_input": "0.00000525"
+  },
+  "architecture": {
+   "modality": "text+image->image",
+   "input_modalities": [
+    "text",
+    "image"
+   ],
+   "output_modalities": [
+    "image"
+   ]
+  }
+ },
+ {
+  "id": "openai/gpt-image-2.5-flare",
+  "name": "GPT Image 2.5 Flare",
+  "pricing": {
+   "currency": "USD",
+   "unit": "token",
+   "basis": "reservation_estimate",
+   "text_input": "0.000005250",
+   "image_input": "0.000008400",
+   "image_output": "0.000031500"
+  },
+  "architecture": {
+   "modality": "text+image->image",
+   "input_modalities": [
+    "text",
+    "image"
+   ],
+   "output_modalities": [
+    "image"
+   ]
+  }
+ },
+ {
+  "id": "alibaba/wan-v2.6-i2v-flash",
+  "name": "Wan v2.6 Image-to-Video Flash",
+  "pricing": {
+   "currency": "USD",
+   "unit": "second",
+   "basis": "list_price_per_output_second",
+   "prices": [
+    {
+     "tier": "720p",
+     "audio": false,
+     "usd_per_second": "0.0525"
+    },
+    {
+     "tier": "1080p",
+     "audio": false,
+     "usd_per_second": "0.07875"
+    }
+   ]
+  },
+  "architecture": {
+   "modality": "text+image->video",
+   "input_modalities": [
+    "text",
+    "image"
+   ],
+   "output_modalities": [
+    "video"
+   ]
+  }
+ },
+ {
+  "id": "deepseek/deepseek-v4.1-flash-1017",
+  "name": "DeepSeek V4.1 Flash 1017",
+  "pricing": {
+   "input": "0.00000007875",
+   "output": "0.000000315",
+   "input_cache_read": "0.000000001575"
+  }
+ },
+ {
+  "id": "moonshotai/kimi-k2.5",
+  "name": "Kimi K2.5",
+  "pricing": {
+   "input": "0.00000063",
+   "output": "0.00000315"
+  }
+ },
+ {
+  "id": "openai/gpt-image-2.5-sunburst",
+  "name": "GPT Image 2.5 Sunburst",
+  "pricing": {
+   "currency": "USD",
+   "unit": "token",
+   "basis": "reservation_estimate",
+   "text_input": "0.000005250",
+   "image_input": "0.000008400",
+   "image_output": "0.000031500"
+  },
+  "architecture": {
+   "modality": "text+image->image",
+   "input_modalities": [
+    "text",
+    "image"
+   ],
+   "output_modalities": [
+    "image"
+   ]
+  }
+ },
+ {
+  "id": "anthropic/claude-sonnet-5.5",
+  "name": "Claude Sonnet 5.5",
+  "pricing": {
+   "input": "0.0000021",
+   "output": "0.0000105",
+   "input_cache_read": "0.000000105",
+   "input_cache_write": "0.000002625",
+   "web_search": "10.5"
+  }
+ },
+ {
+  "id": "openai/gpt-image-2.6-flare",
+  "name": "GPT Image 2.6 Flare",
   "pricing": {
    "currency": "USD",
    "unit": "image",
@@ -903,12 +945,33 @@
   }
  },
  {
-  "id": "zai/glm-4.5v",
-  "name": "GLM 4.5V",
+  "id": "klingai/kling-v2.5-turbo-t2v",
+  "name": "Kling v2.5 Turbo Text-to-Video",
   "pricing": {
-   "input": "0.00000063",
-   "output": "0.00000189",
-   "input_cache_read": "0.0000001155"
+   "currency": "USD",
+   "unit": "second",
+   "basis": "list_price_per_output_second",
+   "prices": [
+    {
+     "tier": "720p",
+     "audio": false,
+     "usd_per_second": "0.0441"
+    },
+    {
+     "tier": "1080p",
+     "audio": false,
+     "usd_per_second": "0.0735"
+    }
+   ]
+  },
+  "architecture": {
+   "modality": "text->video",
+   "input_modalities": [
+    "text"
+   ],
+   "output_modalities": [
+    "video"
+   ]
   }
  },
  {
@@ -933,13 +996,53 @@
   }
  },
  {
-  "id": "recraft/recraft-v4-pro",
-  "name": "Recraft V4 Pro",
+  "id": "klingai/kling-v2.5-turbo-i2v",
+  "name": "Kling v2.5 Turbo Image-to-Video",
+  "pricing": {
+   "currency": "USD",
+   "unit": "second",
+   "basis": "list_price_per_output_second",
+   "prices": [
+    {
+     "tier": "720p",
+     "audio": false,
+     "usd_per_second": "0.0441"
+    },
+    {
+     "tier": "1080p",
+     "audio": false,
+     "usd_per_second": "0.0735"
+    }
+   ]
+  },
+  "architecture": {
+   "modality": "text+image->video",
+   "input_modalities": [
+    "text",
+    "image"
+   ],
+   "output_modalities": [
+    "video"
+   ]
+  }
+ },
+ {
+  "id": "mistral/ministral-8b",
+  "name": "Ministral 8B",
+  "pricing": {
+   "input": "0.0000001575",
+   "output": "0.0000001575",
+   "input_cache_read": "0.00000001575"
+  }
+ },
+ {
+  "id": "recraft/recraft-v4.1-flash",
+  "name": "Recraft V4.1 Flash",
   "pricing": {
    "currency": "USD",
    "unit": "image",
    "basis": "reservation_estimate",
-   "image": "0.315",
+   "image": "0.00735",
    "image_input": "0",
    "text_input": "0"
   },
@@ -954,38 +1057,140 @@
   }
  },
  {
-  "id": "thinkingmachines/inkling-2-mini",
-  "name": "Inkling 2 Mini",
+  "id": "minimax/minimax-h3",
+  "name": "MiniMax H3",
   "pricing": {
-   "input": "0.00000007875",
-   "output": "0.000000315",
-   "input_cache_read": "0.00000001575"
+   "currency": "USD",
+   "unit": "second",
+   "basis": "list_price_per_output_second",
+   "prices": [
+    {
+     "tier": "2k",
+     "audio": false,
+     "usd_per_second": "0.1365"
+    },
+    {
+     "tier": "768p",
+     "audio": false,
+     "usd_per_second": "0.084"
+    }
+   ]
+  },
+  "architecture": {
+   "modality": "text+image->video",
+   "input_modalities": [
+    "text",
+    "image"
+   ],
+   "output_modalities": [
+    "video"
+   ]
   }
  },
  {
-  "id": "typesafe-ai/jev-1.13.0",
-  "name": "Jev 1.13.0",
+  "id": "alibaba/qwen3.7-max",
+  "name": "Qwen 3.7 Max",
   "pricing": {
-   "input": "0.0000000462",
-   "output": "0"
+   "input": "0.000002625",
+   "output": "0.000007875",
+   "input_cache_read": "0.000000525",
+   "input_cache_write": "0.00000328125"
   }
  },
  {
-  "id": "typesafe-ai/jev-1.14.0",
-  "name": "Jev 1.14.0",
-  "pricing": {
-   "input": "0.0000000462",
-   "output": "0"
-  }
- },
- {
-  "id": "recraft/recraft-v4.1",
-  "name": "Recraft V4.1",
+  "id": "recraft/recraft-v4.1-utility",
+  "name": "Recraft V4.1 Utility",
   "pricing": {
    "currency": "USD",
    "unit": "image",
    "basis": "reservation_estimate",
    "image": "0.084",
+   "image_input": "0",
+   "text_input": "0"
+  },
+  "architecture": {
+   "modality": "text->image",
+   "input_modalities": [
+    "text"
+   ],
+   "output_modalities": [
+    "image"
+   ]
+  }
+ },
+ {
+  "id": "anthropic/claude-haiku-5.5",
+  "name": "Claude Haiku 5.5",
+  "pricing": {
+   "input": "0.000000105",
+   "output": "0.000000525",
+   "input_cache_read": "0.0000000105",
+   "input_cache_write": "0.00000013125",
+   "web_search": "10.5"
+  }
+ },
+ {
+  "id": "elevenlabs/scribe-v2",
+  "name": "Scribe v2",
+  "pricing": {
+   "input": "0",
+   "output": "0",
+   "transcription_second": "0.0000641676"
+  }
+ },
+ {
+  "id": "bytedance/seedance-v1.0-pro-fast",
+  "name": "Seedance v1.0 Pro Fast",
+  "pricing": {
+   "currency": "USD",
+   "unit": "second",
+   "basis": "list_price_per_output_second",
+   "prices": [
+    {
+     "tier": "480p",
+     "audio": false,
+     "usd_per_second": "0.010185"
+    },
+    {
+     "tier": "720p",
+     "audio": false,
+     "usd_per_second": "0.02163"
+    },
+    {
+     "tier": "1080p",
+     "audio": false,
+     "usd_per_second": "0.05145"
+    }
+   ]
+  },
+  "architecture": {
+   "modality": "text+image->video",
+   "input_modalities": [
+    "text",
+    "image"
+   ],
+   "output_modalities": [
+    "video"
+   ]
+  }
+ },
+ {
+  "id": "nvidia/nemotron-3-ultra-550b-a55b",
+  "name": "Nemotron 3 Ultra",
+  "pricing": {
+   "input": "0.00000063",
+   "output": "0.00000252",
+   "input_cache_read": "0.000000126"
+  }
+ },
+ {
+  "id": "recraft/recraft-v4.1-utility-pro",
+  "name": "Recraft V4.1 Utility Pro",
+  "pricing": {
+   "currency": "USD",
+   "unit": "image",
+   "basis": "reservation_estimate",
+   "image": "0.315",
    "image_input": "0",
    "text_input": "0"
   },
@@ -1164,67 +1369,6 @@
   }
  },
  {
-  "id": "google/gemini-omni-1.2-flash",
-  "name": "Gemini Omni 1.2 Flash",
-  "pricing": {
-   "currency": "USD",
-   "unit": "second",
-   "basis": "list_price_per_output_second",
-   "prices": [
-    {
-     "tier": "360p",
-     "audio": false,
-     "usd_per_second": "0.0243306"
-    },
-    {
-     "tier": "720p",
-     "audio": false,
-     "usd_per_second": "0.0729792"
-    },
-    {
-     "tier": "1080p",
-     "audio": false,
-     "usd_per_second": "0.1094688"
-    },
-    {
-     "tier": "4k",
-     "audio": false,
-     "usd_per_second": "0.2189376"
-    }
-   ]
-  },
-  "architecture": {
-   "modality": "text->video",
-   "input_modalities": [
-    "text"
-   ],
-   "output_modalities": [
-    "video"
-   ]
-  }
- },
- {
-  "id": "recraft/recraft-v4.1-flash",
-  "name": "Recraft V4.1 Flash",
-  "pricing": {
-   "currency": "USD",
-   "unit": "image",
-   "basis": "reservation_estimate",
-   "image": "0.00735",
-   "image_input": "0",
-   "text_input": "0"
-  },
-  "architecture": {
-   "modality": "text->image",
-   "input_modalities": [
-    "text"
-   ],
-   "output_modalities": [
-    "image"
-   ]
-  }
- },
- {
   "id": "klingai/kling-v2.6-i2v",
   "name": "Kling v2.6 Image-to-Video",
   "pricing": {
@@ -1261,63 +1405,24 @@
   }
  },
  {
-  "id": "spacexai/grok-4.20-non-reasoning",
-  "name": "Grok 4.20 Non-Reasoning",
+  "id": "alibaba/qwen3.8-max",
+  "name": "Qwen 3.8 Max",
   "pricing": {
-   "input": "0.0000013125",
-   "output": "0.000002625",
-   "input_cache_read": "0.00000021",
-   "web_search": "5.25"
+   "input": "0.0000021",
+   "output": "0.0000063",
+   "input_cache_read": "0.0000002625",
+   "input_cache_write": "0.000002625"
   }
  },
  {
-  "id": "spacexai/grok-4.20-non-reasoning-beta",
-  "name": "Grok 4.20 Beta Non-Reasoning",
+  "id": "anthropic/claude-opus-4.8-fast",
+  "name": "Claude Opus 4.8 (Fast)",
   "pricing": {
-   "input": "0.0000013125",
-   "output": "0.000002625",
-   "input_cache_read": "0.00000021",
-   "web_search": "5.25"
-  }
- },
- {
-  "id": "google/gemini-3-flash",
-  "name": "Gemini 3 Flash",
-  "pricing": {
-   "input": "0.000000525",
-   "output": "0.00000315",
-   "input_cache_read": "0.0000000525",
-   "web_search": "14.7",
-   "audio_input_token_cost": "0.00000105"
-  }
- },
- {
-  "id": "spacexai/grok-4.20-reasoning",
-  "name": "Grok 4.20 Reasoning",
-  "pricing": {
-   "input": "0.0000013125",
-   "output": "0.000002625",
-   "input_cache_read": "0.00000021",
-   "web_search": "5.25"
-  }
- },
- {
-  "id": "xiaomi/mimo-v2.6-flash",
-  "name": "MiMo V2.6 Flash",
-  "pricing": {
-   "input": "0.000000147",
-   "output": "0.000000294",
-   "input_cache_read": "0.00000000294"
-  }
- },
- {
-  "id": "alibaba/qwen3.5-flash",
-  "name": "Qwen 3.5 Flash",
-  "pricing": {
-   "input": "0.000000105",
-   "output": "0.00000042",
-   "input_cache_read": "0.0000000105",
-   "input_cache_write": "0.00000013125"
+   "input": "0.0000105",
+   "output": "0.0000525",
+   "input_cache_read": "0.00000105",
+   "input_cache_write": "0.000013125",
+   "web_search": "10.5"
   }
  },
  {
@@ -1332,141 +1437,132 @@
   }
  },
  {
-  "id": "humansand/ampersand-v0.1",
-  "name": "Ampersand v0.1",
-  "pricing": {
-   "input": "0.00000105",
-   "output": "0.00000546",
-   "input_cache_read": "0.00000021"
-  }
- },
- {
-  "id": "deepseek/deepseek-v4.1-flash-1017-fast",
-  "name": "DeepSeek V4.1 Flash 1017 Fast",
-  "pricing": {
-   "input": "0.00000063",
-   "output": "0.00000252",
-   "input_cache_read": "0.0000000147"
-  }
- },
- {
-  "id": "zai/glm-5.2",
-  "name": "GLM 5.2",
-  "pricing": {
-   "input": "0.00000147",
-   "output": "0.00000462",
-   "input_cache_read": "0.000000147"
-  }
- },
- {
-  "id": "recraft/recraft-v4.1-utility",
-  "name": "Recraft V4.1 Utility",
+  "id": "google/veo-3.1-generate-001",
+  "name": "Veo 3.1",
   "pricing": {
    "currency": "USD",
-   "unit": "image",
-   "basis": "reservation_estimate",
-   "image": "0.084",
-   "image_input": "0",
-   "text_input": "0"
+   "unit": "second",
+   "basis": "list_price_per_output_second",
+   "prices": [
+    {
+     "tier": "720p",
+     "audio": false,
+     "usd_per_second": "0.21"
+    },
+    {
+     "tier": "720p",
+     "audio": true,
+     "usd_per_second": "0.42"
+    },
+    {
+     "tier": "1080p",
+     "audio": false,
+     "usd_per_second": "0.21"
+    },
+    {
+     "tier": "1080p",
+     "audio": true,
+     "usd_per_second": "0.42"
+    },
+    {
+     "tier": "4k",
+     "audio": false,
+     "usd_per_second": "0.42"
+    },
+    {
+     "tier": "4k",
+     "audio": true,
+     "usd_per_second": "0.63"
+    }
+   ]
   },
   "architecture": {
-   "modality": "text->image",
+   "modality": "text+image->video",
    "input_modalities": [
-    "text"
+    "text",
+    "image"
    ],
    "output_modalities": [
-    "image"
+    "video"
    ]
   }
  },
  {
-  "id": "anthropic/claude-haiku-5.5",
-  "name": "Claude Haiku 5.5",
+  "id": "alibaba/qwen3.6-35b-a3b",
+  "name": "Qwen 3.6 35B A3B",
   "pricing": {
-   "input": "0.000000105",
-   "output": "0.000000525",
-   "input_cache_read": "0.0000000105",
-   "input_cache_write": "0.00000013125",
+   "input": "0.00000039375",
+   "output": "0.0000023625"
+  }
+ },
+ {
+  "id": "google/veo-3.1-lite-generate-001",
+  "name": "Veo 3.1 Lite Generate",
+  "pricing": {
+   "currency": "USD",
+   "unit": "second",
+   "basis": "list_price_per_output_second",
+   "prices": [
+    {
+     "tier": "720p",
+     "audio": false,
+     "usd_per_second": "0.0315"
+    },
+    {
+     "tier": "720p",
+     "audio": true,
+     "usd_per_second": "0.0525"
+    },
+    {
+     "tier": "1080p",
+     "audio": false,
+     "usd_per_second": "0.0525"
+    },
+    {
+     "tier": "1080p",
+     "audio": true,
+     "usd_per_second": "0.084"
+    }
+   ]
+  },
+  "architecture": {
+   "modality": "text->video",
+   "input_modalities": [
+    "text"
+   ],
+   "output_modalities": [
+    "video"
+   ]
+  }
+ },
+ {
+  "id": "anthropic/claude-opus-4.8",
+  "name": "Claude Opus 4.8",
+  "pricing": {
+   "input": "0.00000525",
+   "output": "0.00002625",
+   "input_cache_read": "0.000000525",
+   "input_cache_write": "0.0000065625",
    "web_search": "10.5"
   }
  },
  {
-  "id": "alibaba/qwen3.8-max",
-  "name": "Qwen 3.8 Max",
-  "pricing": {
-   "input": "0.0000021",
-   "output": "0.0000063",
-   "input_cache_read": "0.0000002625",
-   "input_cache_write": "0.000002625"
-  }
- },
- {
-  "id": "google/gemini-2.5-flash-lite",
-  "name": "Gemini 2.5 Flash Lite",
-  "pricing": {
-   "input": "0.000000105",
-   "output": "0.00000042",
-   "input_cache_read": "0.0000000105",
-   "web_search": "36.75",
-   "audio_input_token_cost": "0.000000315"
-  }
- },
- {
-  "id": "deepseek/deepseek-v4-flash-0731",
-  "name": "DeepSeek V4 Flash 0731",
-  "pricing": {
-   "input": "0.0000001365",
-   "output": "0.000000273",
-   "input_cache_read": "0.0000000294"
-  }
- },
- {
-  "id": "recraft/recraft-v4.1-utility-pro",
-  "name": "Recraft V4.1 Utility Pro",
-  "pricing": {
-   "currency": "USD",
-   "unit": "image",
-   "basis": "reservation_estimate",
-   "image": "0.315",
-   "image_input": "0",
-   "text_input": "0"
-  },
-  "architecture": {
-   "modality": "text->image",
-   "input_modalities": [
-    "text"
-   ],
-   "output_modalities": [
-    "image"
-   ]
-  }
- },
- {
-  "id": "zai/glm-5.3",
-  "name": "GLM 5.3",
-  "pricing": {
-   "input": "0.00000147",
-   "output": "0.00000462",
-   "input_cache_read": "0.000000147"
-  }
- },
- {
-  "id": "google/gemini-3.1-pro-preview",
-  "name": "Gemini 3.1 Pro Preview",
-  "pricing": {
-   "input": "0.0000021",
-   "output": "0.0000126",
-   "input_cache_read": "0.00000021",
-   "web_search": "14.7"
-  }
- },
- {
-  "id": "google/gemma-4-26b-a4b-it",
-  "name": "Gemma 4 26B A4B IT",
+  "id": "alibaba/qwen3.8-omni-flash",
+  "name": "Qwen 3.8 Omni Flash",
   "pricing": {
    "input": "0.0000001575",
-   "output": "0.00000063",
-   "input_cache_read": "0.00000001575"
+   "output": "0.0000004935",
+   "input_cache_read": "0.0000000168"
+  }
+ },
+ {
+  "id": "google/gemini-3.7-flash",
+  "name": "Gemini 3.7 Flash",
+  "pricing": {
+   "input": "0.0000007875",
+   "output": "0.0000039375",
+   "input_cache_read": "0.00000007875",
+   "web_search": "14.7"
   }
  },
  {
@@ -1477,36 +1573,6 @@
    "output": "0.0000021",
    "input_cache_read": "0.0000000315",
    "web_search": "14.7"
-  }
- },
- {
-  "id": "openai/gpt-5.1-thinking-fast",
-  "name": "GPT 5.1 Thinking (Fast)",
-  "pricing": {
-   "input": "0.000002625",
-   "output": "0.000021",
-   "input_cache_read": "0.0000002625",
-   "web_search": "10.5"
-  }
- },
- {
-  "id": "anthropic/claude-sonnet-5.5",
-  "name": "Claude Sonnet 5.5",
-  "pricing": {
-   "input": "0.0000021",
-   "output": "0.0000105",
-   "input_cache_read": "0.000000105",
-   "input_cache_write": "0.000002625",
-   "web_search": "10.5"
-  }
- },
- {
-  "id": "inclusionai/ling-3.0-flash-fin",
-  "name": "Ling 3.0 Flash Fin",
-  "pricing": {
-   "input": "0.00000007875",
-   "output": "0.000000231",
-   "input_cache_read": "0.00000001575"
   }
  },
  {
@@ -1551,51 +1617,6 @@
   }
  },
  {
-  "id": "alibaba/qwen3.6-35b-a3b",
-  "name": "Qwen 3.6 35B A3B",
-  "pricing": {
-   "input": "0.00000039375",
-   "output": "0.0000023625"
-  }
- },
- {
-  "id": "openai/gpt-oss-20b",
-  "name": "GPT OSS 20B",
-  "pricing": {
-   "input": "0.0000000315",
-   "output": "0.000000147"
-  }
- },
- {
-  "id": "alibaba/qwen3.7-plus",
-  "name": "Qwen 3.7 Plus",
-  "pricing": {
-   "input": "0.00000042",
-   "output": "0.00000168",
-   "input_cache_read": "0.000000084",
-   "input_cache_write": "0.000000525"
-  }
- },
- {
-  "id": "alibaba/qwen3.8-omni-flash",
-  "name": "Qwen 3.8 Omni Flash",
-  "pricing": {
-   "input": "0.0000001575",
-   "output": "0.0000004935",
-   "input_cache_read": "0.0000000168"
-  }
- },
- {
-  "id": "google/gemini-4-argon",
-  "name": "Gemini 4 Argon",
-  "pricing": {
-   "input": "0.0000042",
-   "output": "0.000021",
-   "input_cache_read": "0.00000021",
-   "web_search": "14.7"
-  }
- },
- {
   "id": "klingai/kling-v3.0-t2v",
   "name": "Kling v3.0 Text-to-Video",
   "pricing": {
@@ -1636,71 +1657,13 @@
   }
  },
  {
-  "id": "amazon/nova-lite",
-  "name": "Nova Lite",
+  "id": "openai/gpt-5.1-thinking-fast",
+  "name": "GPT 5.1 Thinking (Fast)",
   "pricing": {
-   "input": "0.000000063",
-   "output": "0.000000252",
-   "input_cache_read": "0.00000001575"
-  }
- },
- {
-  "id": "bytedance/seed-2.1-turbo",
-  "name": "Seed 2.1 Turbo",
-  "pricing": {
-   "input": "0.000000525",
-   "output": "0.000002625",
-   "input_cache_read": "0.000000105"
-  }
- },
- {
-  "id": "google/gemini-3.7-flash",
-  "name": "Gemini 3.7 Flash",
-  "pricing": {
-   "input": "0.0000007875",
-   "output": "0.0000039375",
-   "input_cache_read": "0.00000007875",
-   "web_search": "14.7"
-  }
- },
- {
-  "id": "mistral/ministral-8b",
-  "name": "Ministral 8B",
-  "pricing": {
-   "input": "0.0000001575",
-   "output": "0.0000001575",
-   "input_cache_read": "0.00000001575"
-  }
- },
- {
-  "id": "minimax/minimax-h3",
-  "name": "MiniMax H3",
-  "pricing": {
-   "currency": "USD",
-   "unit": "second",
-   "basis": "list_price_per_output_second",
-   "prices": [
-    {
-     "tier": "2k",
-     "audio": false,
-     "usd_per_second": "0.1365"
-    },
-    {
-     "tier": "768p",
-     "audio": false,
-     "usd_per_second": "0.084"
-    }
-   ]
-  },
-  "architecture": {
-   "modality": "text+image->video",
-   "input_modalities": [
-    "text",
-    "image"
-   ],
-   "output_modalities": [
-    "video"
-   ]
+   "input": "0.000002625",
+   "output": "0.000021",
+   "input_cache_read": "0.0000002625",
+   "web_search": "10.5"
   }
  },
  {
@@ -1735,58 +1698,91 @@
   }
  },
  {
-  "id": "spacexai/grok-imagine-video-1.5-lite",
-  "name": "Grok Imagine Video 1.5 Lite",
+  "id": "google/gemini-2.5-flash-lite",
+  "name": "Gemini 2.5 Flash Lite",
   "pricing": {
-   "currency": "USD",
-   "unit": "second",
-   "basis": "list_price_per_output_second",
-   "prices": [
-    {
-     "tier": "480p",
-     "audio": false,
-     "usd_per_second": "0.021"
-    },
-    {
-     "tier": "720p",
-     "audio": false,
-     "usd_per_second": "0.0315"
-    },
-    {
-     "tier": "1080p",
-     "audio": false,
-     "usd_per_second": "0.147"
-    }
-   ]
-  },
-  "architecture": {
-   "modality": "text+image->video",
-   "input_modalities": [
-    "text",
-    "image"
-   ],
-   "output_modalities": [
-    "video"
-   ]
+   "input": "0.000000105",
+   "output": "0.00000042",
+   "input_cache_read": "0.0000000105",
+   "web_search": "36.75",
+   "audio_input_token_cost": "0.000000315"
   }
  },
  {
-  "id": "openai/gpt-oss-safeguard-120b",
-  "name": "GPT OSS Safeguard 120B",
+  "id": "nvidia/nemotron-3.5-lightning",
+  "name": "Nemotron 3.5 Lightning 30B",
+  "pricing": {
+   "input": "0.000000063",
+   "output": "0.000000168",
+   "input_cache_read": "0.0000000315"
+  }
+ },
+ {
+  "id": "google/gemini-3-flash",
+  "name": "Gemini 3 Flash",
+  "pricing": {
+   "input": "0.000000525",
+   "output": "0.00000315",
+   "input_cache_read": "0.0000000525",
+   "web_search": "14.7",
+   "audio_input_token_cost": "0.00000105"
+  }
+ },
+ {
+  "id": "google/gemini-4-argon",
+  "name": "Gemini 4 Argon",
+  "pricing": {
+   "input": "0.0000042",
+   "output": "0.000021",
+   "input_cache_read": "0.00000021",
+   "web_search": "14.7"
+  }
+ },
+ {
+  "id": "microsoft/mai-voice-2-flash",
+  "name": "MAI-Voice-2-Flash",
+  "pricing": {
+   "input": "0",
+   "output": "0",
+   "speech_character": "0.00001575"
+  }
+ },
+ {
+  "id": "mistral/ministral-3b",
+  "name": "Ministral 3B",
+  "pricing": {
+   "input": "0.000000105",
+   "output": "0.000000105",
+   "input_cache_read": "0.0000000105"
+  }
+ },
+ {
+  "id": "meta/muse-spark-open",
+  "name": "Muse Spark Open",
+  "pricing": {
+   "input": "0.0000013125",
+   "output": "0.0000044625",
+   "input_cache_read": "0.0000001575"
+  }
+ },
+ {
+  "id": "openai/gpt-4o-mini",
+  "name": "GPT-4o mini",
   "pricing": {
    "input": "0.0000001575",
-   "output": "0.00000063"
+   "output": "0.00000063",
+   "input_cache_read": "0.00000007875",
+   "web_search": "10.5"
   }
  },
  {
-  "id": "anthropic/claude-opus-4.8",
-  "name": "Claude Opus 4.8",
+  "id": "openai/gpt-5-mini",
+  "name": "GPT-5 mini",
   "pricing": {
-   "input": "0.00000525",
-   "output": "0.00002625",
-   "input_cache_read": "0.000000525",
-   "input_cache_write": "0.0000065625",
-   "web_search": "10.5"
+   "input": "0.0000002625",
+   "output": "0.0000021",
+   "input_cache_read": "0.0000000315",
+   "web_search": "14.7"
   }
  },
  {
@@ -1808,21 +1804,44 @@
   }
  },
  {
-  "id": "paperinstruments/ultramarine-1-flash",
-  "name": "Ultramarine 1 Flash",
+  "id": "spacexai/grok-imagine-video",
+  "name": "Grok Imagine",
   "pricing": {
-   "input": "0.0000001575",
-   "output": "0.000000525",
-   "input_cache_read": "0.0000000315"
-  }
- },
- {
-  "id": "stepfun/step-3.7-flash",
-  "name": "Step 3.7 Flash",
-  "pricing": {
-   "input": "0.00000021",
-   "output": "0.0000012075",
-   "input_cache_read": "0.000000042"
+   "currency": "USD",
+   "unit": "second",
+   "basis": "list_price_per_output_second",
+   "prices": [
+    {
+     "tier": "480p",
+     "audio": false,
+     "usd_per_second": "0.0525"
+    },
+    {
+     "tier": "720p",
+     "audio": false,
+     "usd_per_second": "0.0735"
+    }
+   ],
+   "edit": {
+    "input_usd_per_second": "0.0105",
+    "output_prices": [
+     {
+      "tier": "480p",
+      "usd_per_second": "0.0525"
+     }
+    ]
+   }
+  },
+  "architecture": {
+   "modality": "text+image+video->video",
+   "input_modalities": [
+    "text",
+    "image",
+    "video"
+   ],
+   "output_modalities": [
+    "video"
+   ]
   }
  },
  {
@@ -2082,6 +2101,53 @@
   }
  },
  {
+  "id": "openai/gpt-6-luna",
+  "name": "GPT-6 Luna",
+  "pricing": {
+   "input": "0.000000105",
+   "output": "0.000000525",
+   "input_cache_read": "0.0000000105",
+   "input_cache_write": "0.00000013125",
+   "web_search": "10.5"
+  }
+ },
+ {
+  "id": "spacexai/grok-imagine-video-1.5-lite",
+  "name": "Grok Imagine Video 1.5 Lite",
+  "pricing": {
+   "currency": "USD",
+   "unit": "second",
+   "basis": "list_price_per_output_second",
+   "prices": [
+    {
+     "tier": "480p",
+     "audio": false,
+     "usd_per_second": "0.021"
+    },
+    {
+     "tier": "720p",
+     "audio": false,
+     "usd_per_second": "0.0315"
+    },
+    {
+     "tier": "1080p",
+     "audio": false,
+     "usd_per_second": "0.147"
+    }
+   ]
+  },
+  "architecture": {
+   "modality": "text+image->video",
+   "input_modalities": [
+    "text",
+    "image"
+   ],
+   "output_modalities": [
+    "video"
+   ]
+  }
+ },
+ {
   "id": "alibaba/qwen3-coder-next",
   "name": "Qwen3 Coder Next",
   "pricing": {
@@ -2100,53 +2166,29 @@
   }
  },
  {
-  "id": "microsoft/mai-voice-2-flash",
-  "name": "MAI-Voice-2-Flash",
+  "id": "minimax/minimax-m4",
+  "name": "MiniMax M4",
   "pricing": {
-   "input": "0",
-   "output": "0",
-   "speech_character": "0.00001575"
+   "input": "0.00000084",
+   "output": "0.000003255",
+   "input_cache_read": "0.0000000525"
   }
  },
  {
-  "id": "spacexai/grok-imagine-video",
-  "name": "Grok Imagine",
+  "id": "moonshotai/kimi-k2.6",
+  "name": "Kimi K2.6",
   "pricing": {
-   "currency": "USD",
-   "unit": "second",
-   "basis": "list_price_per_output_second",
-   "prices": [
-    {
-     "tier": "480p",
-     "audio": false,
-     "usd_per_second": "0.0525"
-    },
-    {
-     "tier": "720p",
-     "audio": false,
-     "usd_per_second": "0.0735"
-    }
-   ],
-   "edit": {
-    "input_usd_per_second": "0.0105",
-    "output_prices": [
-     {
-      "tier": "480p",
-      "usd_per_second": "0.0525"
-     }
-    ]
-   }
-  },
-  "architecture": {
-   "modality": "text+image+video->video",
-   "input_modalities": [
-    "text",
-    "image",
-    "video"
-   ],
-   "output_modalities": [
-    "video"
-   ]
+   "input": "0.0000009975",
+   "output": "0.0000042",
+   "input_cache_read": "0.000000168"
+  }
+ },
+ {
+  "id": "openai/gpt-oss-safeguard-20b",
+  "name": "GPT OSS Safeguard 20B",
+  "pricing": {
+   "input": "0.0000000735",
+   "output": "0.00000021"
   }
  },
  {
@@ -2160,52 +2202,23 @@
   }
  },
  {
-  "id": "minimax/minimax-m4",
-  "name": "MiniMax M4",
+  "id": "alibaba/qwen3.7-plus",
+  "name": "Qwen 3.7 Plus",
   "pricing": {
-   "input": "0.00000084",
-   "output": "0.000003255",
-   "input_cache_read": "0.0000000525"
+   "input": "0.00000042",
+   "output": "0.00000168",
+   "input_cache_read": "0.000000084",
+   "input_cache_write": "0.000000525"
   }
  },
  {
-  "id": "klingai/kling-v2.5-turbo-i2v",
-  "name": "Kling v2.5 Turbo Image-to-Video",
-  "pricing": {
-   "currency": "USD",
-   "unit": "second",
-   "basis": "list_price_per_output_second",
-   "prices": [
-    {
-     "tier": "720p",
-     "audio": false,
-     "usd_per_second": "0.0441"
-    },
-    {
-     "tier": "1080p",
-     "audio": false,
-     "usd_per_second": "0.0735"
-    }
-   ]
-  },
-  "architecture": {
-   "modality": "text+image->video",
-   "input_modalities": [
-    "text",
-    "image"
-   ],
-   "output_modalities": [
-    "video"
-   ]
-  }
- },
- {
-  "id": "meta/muse-spark-open",
-  "name": "Muse Spark Open",
+  "id": "spacexai/grok-4.20-non-reasoning",
+  "name": "Grok 4.20 Non-Reasoning",
   "pricing": {
    "input": "0.0000013125",
-   "output": "0.0000044625",
-   "input_cache_read": "0.0000001575"
+   "output": "0.000002625",
+   "input_cache_read": "0.00000021",
+   "web_search": "5.25"
   }
  },
  {
@@ -2254,33 +2267,33 @@
   }
  },
  {
-  "id": "klingai/kling-v2.5-turbo-t2v",
-  "name": "Kling v2.5 Turbo Text-to-Video",
+  "id": "openai/whisper-1",
+  "name": "Whisper",
   "pricing": {
-   "currency": "USD",
-   "unit": "second",
-   "basis": "list_price_per_output_second",
-   "prices": [
-    {
-     "tier": "720p",
-     "audio": false,
-     "usd_per_second": "0.0441"
-    },
-    {
-     "tier": "1080p",
-     "audio": false,
-     "usd_per_second": "0.0735"
-    }
-   ]
-  },
-  "architecture": {
-   "modality": "text->video",
-   "input_modalities": [
-    "text"
-   ],
-   "output_modalities": [
-    "video"
-   ]
+   "input": "0",
+   "output": "0",
+   "transcription_second": "0.000105"
+  }
+ },
+ {
+  "id": "openai/gpt-5.5",
+  "name": "GPT 5.5",
+  "pricing": {
+   "input": "0.00000525",
+   "output": "0.0000315",
+   "input_cache_read": "0.000000525",
+   "web_search": "10.5"
+  }
+ },
+ {
+  "id": "openai/gpt-6-luna-fast",
+  "name": "GPT-6 Luna (Fast)",
+  "pricing": {
+   "input": "0.00000021",
+   "output": "0.00000105",
+   "input_cache_read": "0.000000021",
+   "input_cache_write": "0.0000002625",
+   "web_search": "10.5"
   }
  },
  {
@@ -2294,42 +2307,6 @@
   }
  },
  {
-  "id": "bytedance/seedance-v1.0-pro-fast",
-  "name": "Seedance v1.0 Pro Fast",
-  "pricing": {
-   "currency": "USD",
-   "unit": "second",
-   "basis": "list_price_per_output_second",
-   "prices": [
-    {
-     "tier": "480p",
-     "audio": false,
-     "usd_per_second": "0.010185"
-    },
-    {
-     "tier": "720p",
-     "audio": false,
-     "usd_per_second": "0.02163"
-    },
-    {
-     "tier": "1080p",
-     "audio": false,
-     "usd_per_second": "0.05145"
-    }
-   ]
-  },
-  "architecture": {
-   "modality": "text+image->video",
-   "input_modalities": [
-    "text",
-    "image"
-   ],
-   "output_modalities": [
-    "video"
-   ]
-  }
- },
- {
   "id": "alibaba/qwen4-max",
   "name": "Qwen 4 Max",
   "pricing": {
@@ -2337,6 +2314,15 @@
    "output": "0.000004725",
    "input_cache_read": "0.00000007875",
    "input_cache_write": "0.00000196875"
+  }
+ },
+ {
+  "id": "amazon/nova-lite",
+  "name": "Nova Lite",
+  "pricing": {
+   "input": "0.000000063",
+   "output": "0.000000252",
+   "input_cache_read": "0.00000001575"
   }
  },
  {
@@ -2351,43 +2337,12 @@
   }
  },
  {
-  "id": "google/veo-3.1-lite-generate-001",
-  "name": "Veo 3.1 Lite Generate",
+  "id": "stepfun/step-3.7-flash",
+  "name": "Step 3.7 Flash",
   "pricing": {
-   "currency": "USD",
-   "unit": "second",
-   "basis": "list_price_per_output_second",
-   "prices": [
-    {
-     "tier": "720p",
-     "audio": false,
-     "usd_per_second": "0.0315"
-    },
-    {
-     "tier": "720p",
-     "audio": true,
-     "usd_per_second": "0.0525"
-    },
-    {
-     "tier": "1080p",
-     "audio": false,
-     "usd_per_second": "0.0525"
-    },
-    {
-     "tier": "1080p",
-     "audio": true,
-     "usd_per_second": "0.084"
-    }
-   ]
-  },
-  "architecture": {
-   "modality": "text->video",
-   "input_modalities": [
-    "text"
-   ],
-   "output_modalities": [
-    "video"
-   ]
+   "input": "0.00000021",
+   "output": "0.0000012075",
+   "input_cache_read": "0.000000042"
   }
  },
  {
@@ -2413,25 +2368,84 @@
   }
  },
  {
-  "id": "anthropic/claude-opus-5.5-fast",
-  "name": "Claude Opus 5.5 (Fast)",
+  "id": "bytedance/seed-2.1-turbo",
+  "name": "Seed 2.1 Turbo",
+  "pricing": {
+   "input": "0.000000525",
+   "output": "0.000002625",
+   "input_cache_read": "0.000000105"
+  }
+ },
+ {
+  "id": "deepseek/deepseek-v3.2",
+  "name": "DeepSeek V3.2",
+  "pricing": {
+   "input": "0.000000651",
+   "output": "0.0000019425"
+  }
+ },
+ {
+  "id": "bytedance/seedream-5.0-lite",
+  "name": "Seedream 5.0 Lite",
+  "pricing": {
+   "currency": "USD",
+   "unit": "image",
+   "basis": "reservation_estimate",
+   "image": "0.03675",
+   "image_input": "0",
+   "text_input": "0"
+  },
+  "architecture": {
+   "modality": "text+image->image",
+   "input_modalities": [
+    "text",
+    "image"
+   ],
+   "output_modalities": [
+    "image"
+   ]
+  }
+ },
+ {
+  "id": "openai/gpt-5.6-sol-fast",
+  "name": "GPT 5.6 Sol (Fast)",
   "pricing": {
    "input": "0.0000084",
    "output": "0.000042",
-   "input_cache_read": "0.00000042",
+   "input_cache_read": "0.00000084",
    "input_cache_write": "0.0000105",
    "web_search": "10.5"
   }
  },
  {
-  "id": "anthropic/claude-sonnet-4.6",
-  "name": "Claude Sonnet 4.6",
+  "id": "openai/gpt-5.6-terra-fast",
+  "name": "GPT 5.6 Terra (Fast)",
   "pricing": {
-   "input": "0.00000315",
-   "output": "0.00001575",
-   "input_cache_read": "0.000000315",
-   "input_cache_write": "0.0000039375",
+   "input": "0.0000042",
+   "output": "0.0000252",
+   "input_cache_read": "0.00000042",
+   "input_cache_write": "0.00000525",
    "web_search": "10.5"
+  }
+ },
+ {
+  "id": "openai/gpt-6.1-sol",
+  "name": "GPT-6.1 Sol",
+  "pricing": {
+   "input": "0.0000021",
+   "output": "0.0000105",
+   "input_cache_read": "0.000000105",
+   "input_cache_write": "0.000002625",
+   "web_search": "10.5"
+  }
+ },
+ {
+  "id": "deepseek/deepseek-v4-flash-0731",
+  "name": "DeepSeek V4 Flash 0731",
+  "pricing": {
+   "input": "0.0000001365",
+   "output": "0.000000273",
+   "input_cache_read": "0.0000000294"
   }
  },
  {
@@ -2472,13 +2486,14 @@
   }
  },
  {
-  "id": "google/gemini-3.6-flash",
-  "name": "Gemini 3.6 Flash",
+  "id": "openai/gpt-6.3-astra-fast",
+  "name": "GPT-6.3 Astra (Fast)",
   "pricing": {
-   "input": "0.0000007875",
-   "output": "0.0000039375",
-   "input_cache_read": "0.00000007875",
-   "web_search": "14.7"
+   "input": "0.0000168",
+   "output": "0.000084",
+   "input_cache_read": "0.00000084",
+   "input_cache_write": "0.000021",
+   "web_search": "10.5"
   }
  },
  {
@@ -2513,44 +2528,23 @@
   }
  },
  {
-  "id": "google/gemini-3.8-flash",
-  "name": "Gemini 3.8 Flash",
+  "id": "google/gemini-3.1-pro-preview",
+  "name": "Gemini 3.1 Pro Preview",
+  "pricing": {
+   "input": "0.0000021",
+   "output": "0.0000126",
+   "input_cache_read": "0.00000021",
+   "web_search": "14.7"
+  }
+ },
+ {
+  "id": "google/gemini-3.6-flash",
+  "name": "Gemini 3.6 Flash",
   "pricing": {
    "input": "0.0000007875",
    "output": "0.0000039375",
    "input_cache_read": "0.00000007875",
    "web_search": "14.7"
-  }
- },
- {
-  "id": "alibaba/wan-v2.6-i2v-flash",
-  "name": "Wan v2.6 Image-to-Video Flash",
-  "pricing": {
-   "currency": "USD",
-   "unit": "second",
-   "basis": "list_price_per_output_second",
-   "prices": [
-    {
-     "tier": "720p",
-     "audio": false,
-     "usd_per_second": "0.0525"
-    },
-    {
-     "tier": "1080p",
-     "audio": false,
-     "usd_per_second": "0.07875"
-    }
-   ]
-  },
-  "architecture": {
-   "modality": "text+image->video",
-   "input_modalities": [
-    "text",
-    "image"
-   ],
-   "output_modalities": [
-    "video"
-   ]
   }
  },
  {
@@ -2562,13 +2556,31 @@
   }
  },
  {
-  "id": "openai/gpt-4o-mini",
-  "name": "GPT-4o mini",
+  "id": "google/gemini-3.8-flash",
+  "name": "Gemini 3.8 Flash",
+  "pricing": {
+   "input": "0.0000007875",
+   "output": "0.0000039375",
+   "input_cache_read": "0.00000007875",
+   "web_search": "14.7"
+  }
+ },
+ {
+  "id": "google/gemma-4-26b-a4b-it",
+  "name": "Gemma 4 26B A4B IT",
   "pricing": {
    "input": "0.0000001575",
    "output": "0.00000063",
-   "input_cache_read": "0.00000007875",
-   "web_search": "10.5"
+   "input_cache_read": "0.00000001575"
+  }
+ },
+ {
+  "id": "humansand/ampersand-v0.1",
+  "name": "Ampersand v0.1",
+  "pricing": {
+   "input": "0.00000105",
+   "output": "0.00000546",
+   "input_cache_read": "0.00000021"
   }
  },
  {
@@ -2630,6 +2642,14 @@
   }
  },
  {
+  "id": "typesafe-ai/jev-1.13.0",
+  "name": "Jev 1.13.0",
+  "pricing": {
+   "input": "0.0000000462",
+   "output": "0"
+  }
+ },
+ {
   "id": "liquid/lfm2.5-24b-a2b",
   "name": "LFM2.5-24B-A2B",
   "pricing": {
@@ -2655,42 +2675,6 @@
   }
  },
  {
-  "id": "bytedance/seedance-v1.0-pro",
-  "name": "Seedance v1.0 Pro",
-  "pricing": {
-   "currency": "USD",
-   "unit": "second",
-   "basis": "list_price_per_output_second",
-   "prices": [
-    {
-     "tier": "480p",
-     "audio": false,
-     "usd_per_second": "0.025515"
-    },
-    {
-     "tier": "720p",
-     "audio": false,
-     "usd_per_second": "0.054075"
-    },
-    {
-     "tier": "1080p",
-     "audio": false,
-     "usd_per_second": "0.12852"
-    }
-   ]
-  },
-  "architecture": {
-   "modality": "text+image->video",
-   "input_modalities": [
-    "text",
-    "image"
-   ],
-   "output_modalities": [
-    "video"
-   ]
-  }
- },
- {
   "id": "meta/muse-glimmer-30b",
   "name": "Muse Glimmer 30B",
   "pricing": {
@@ -2700,54 +2684,20 @@
   }
  },
  {
-  "id": "google/veo-3.1-generate-001",
-  "name": "Veo 3.1",
+  "id": "openai/gpt-oss-safeguard-120b",
+  "name": "GPT OSS Safeguard 120B",
   "pricing": {
-   "currency": "USD",
-   "unit": "second",
-   "basis": "list_price_per_output_second",
-   "prices": [
-    {
-     "tier": "720p",
-     "audio": false,
-     "usd_per_second": "0.21"
-    },
-    {
-     "tier": "720p",
-     "audio": true,
-     "usd_per_second": "0.42"
-    },
-    {
-     "tier": "1080p",
-     "audio": false,
-     "usd_per_second": "0.21"
-    },
-    {
-     "tier": "1080p",
-     "audio": true,
-     "usd_per_second": "0.42"
-    },
-    {
-     "tier": "4k",
-     "audio": false,
-     "usd_per_second": "0.42"
-    },
-    {
-     "tier": "4k",
-     "audio": true,
-     "usd_per_second": "0.63"
-    }
-   ]
-  },
-  "architecture": {
-   "modality": "text+image->video",
-   "input_modalities": [
-    "text",
-    "image"
-   ],
-   "output_modalities": [
-    "video"
-   ]
+   "input": "0.0000001575",
+   "output": "0.00000063"
+  }
+ },
+ {
+  "id": "paperinstruments/ultramarine-1-flash",
+  "name": "Ultramarine 1 Flash",
+  "pricing": {
+   "input": "0.0000001575",
+   "output": "0.000000525",
+   "input_cache_read": "0.0000000315"
   }
  },
  {
@@ -2777,6 +2727,24 @@
    "input_cache_read": "0.00000105",
    "input_cache_write": "0.000013125",
    "web_search": "10.5"
+  }
+ },
+ {
+  "id": "stepfun/step-5-preview",
+  "name": "Step 5 Preview",
+  "pricing": {
+   "input": "0.00000105",
+   "output": "0.000002835",
+   "input_cache_read": "0.000000105"
+  }
+ },
+ {
+  "id": "thinkingmachines/inkling-2-mini",
+  "name": "Inkling 2 Mini",
+  "pricing": {
+   "input": "0.00000007875",
+   "output": "0.000000315",
+   "input_cache_read": "0.00000001575"
   }
  },
  {
@@ -3044,6 +3012,14 @@
   }
  },
  {
+  "id": "typesafe-ai/jev-1.14.0",
+  "name": "Jev 1.14.0",
+  "pricing": {
+   "input": "0.0000000462",
+   "output": "0"
+  }
+ },
+ {
   "id": "anthropic/claude-haiku-4.5",
   "name": "Claude Haiku 4.5",
   "pricing": {
@@ -3055,20 +3031,21 @@
   }
  },
  {
-  "id": "deepseek/deepseek-v3.2-thinking",
-  "name": "DeepSeek V3.2 Thinking",
-  "pricing": {
-   "input": "0.000000651",
-   "output": "0.0000019425"
-  }
- },
- {
   "id": "deepseek/deepseek-v4-flash",
   "name": "DeepSeek V4 Flash",
   "pricing": {
    "input": "0.0000001365",
    "output": "0.000000273",
    "input_cache_read": "0.0000000294"
+  }
+ },
+ {
+  "id": "zai/glm-4.5-air",
+  "name": "GLM 4.5 Air",
+  "pricing": {
+   "input": "0.00000021",
+   "output": "0.000001155",
+   "input_cache_read": "0.0000000315"
   }
  },
  {
@@ -3098,13 +3075,12 @@
   }
  },
  {
-  "id": "openai/gpt-5.5",
-  "name": "GPT 5.5",
+  "id": "zai/glm-5.2-fast",
+  "name": "GLM 5.2 Fast",
   "pricing": {
-   "input": "0.00000525",
-   "output": "0.0000315",
-   "input_cache_read": "0.000000525",
-   "web_search": "10.5"
+   "input": "0.00000294",
+   "output": "0.00000924",
+   "input_cache_read": "0.000000588"
   }
  },
  {
@@ -3140,16 +3116,6 @@
   }
  },
  {
-  "id": "alibaba/qwen3.7-max",
-  "name": "Qwen 3.7 Max",
-  "pricing": {
-   "input": "0.000002625",
-   "output": "0.000007875",
-   "input_cache_read": "0.000000525",
-   "input_cache_write": "0.00000328125"
-  }
- },
- {
   "id": "fish-audio/s2-pro",
   "name": "S2 Pro",
   "pricing": {
@@ -3167,6 +3133,16 @@
    "input_cache_read": "0.0000000315",
    "web_search": "14.7",
    "audio_input_token_cost": "0.000000525"
+  }
+ },
+ {
+  "id": "spacexai/grok-4.20-reasoning",
+  "name": "Grok 4.20 Reasoning",
+  "pricing": {
+   "input": "0.0000013125",
+   "output": "0.000002625",
+   "input_cache_read": "0.00000021",
+   "web_search": "5.25"
   }
  },
  {
@@ -3342,17 +3318,6 @@
   }
  },
  {
-  "id": "anthropic/claude-opus-4.8-fast",
-  "name": "Claude Opus 4.8 (Fast)",
-  "pricing": {
-   "input": "0.0000105",
-   "output": "0.0000525",
-   "input_cache_read": "0.00000105",
-   "input_cache_write": "0.000013125",
-   "web_search": "10.5"
-  }
- },
- {
   "id": "anthropic/claude-opus-5",
   "name": "Claude Opus 5",
   "pricing": {
@@ -3372,6 +3337,15 @@
    "input_cache_read": "0.00000021",
    "input_cache_write": "0.00000525",
    "web_search": "10.5"
+  }
+ },
+ {
+  "id": "xiaomi/mimo-v2.6-flash",
+  "name": "MiMo V2.6 Flash",
+  "pricing": {
+   "input": "0.000000147",
+   "output": "0.000000294",
+   "input_cache_read": "0.00000000294"
   }
  },
  {
@@ -3401,37 +3375,68 @@
   }
  },
  {
-  "id": "deepseek/deepseek-v3.2",
-  "name": "DeepSeek V3.2",
+  "id": "zai/glm-5.2",
+  "name": "GLM 5.2",
   "pricing": {
-   "input": "0.000000651",
-   "output": "0.0000019425"
+   "input": "0.00000147",
+   "output": "0.00000462",
+   "input_cache_read": "0.000000147"
   }
  },
  {
-  "id": "deepseek/deepseek-v4.1-flash-1017",
-  "name": "DeepSeek V4.1 Flash 1017",
+  "id": "zai/glm-5.3",
+  "name": "GLM 5.3",
   "pricing": {
-   "input": "0.00000007875",
-   "output": "0.000000315",
-   "input_cache_read": "0.000000001575"
+   "input": "0.00000147",
+   "output": "0.00000462",
+   "input_cache_read": "0.000000147"
   }
  },
  {
-  "id": "moonshotai/kimi-k2.5",
-  "name": "Kimi K2.5",
+  "id": "bytedance/seedance-v1.0-pro",
+  "name": "Seedance v1.0 Pro",
   "pricing": {
-   "input": "0.00000063",
-   "output": "0.00000315"
+   "currency": "USD",
+   "unit": "second",
+   "basis": "list_price_per_output_second",
+   "prices": [
+    {
+     "tier": "480p",
+     "audio": false,
+     "usd_per_second": "0.025515"
+    },
+    {
+     "tier": "720p",
+     "audio": false,
+     "usd_per_second": "0.054075"
+    },
+    {
+     "tier": "1080p",
+     "audio": false,
+     "usd_per_second": "0.12852"
+    }
+   ]
+  },
+  "architecture": {
+   "modality": "text+image->video",
+   "input_modalities": [
+    "text",
+    "image"
+   ],
+   "output_modalities": [
+    "video"
+   ]
   }
  },
  {
-  "id": "moonshotai/kimi-k2.6",
-  "name": "Kimi K2.6",
+  "id": "anthropic/claude-opus-5.5-fast",
+  "name": "Claude Opus 5.5 (Fast)",
   "pricing": {
-   "input": "0.0000009975",
-   "output": "0.0000042",
-   "input_cache_read": "0.000000168"
+   "input": "0.0000084",
+   "output": "0.000042",
+   "input_cache_read": "0.00000042",
+   "input_cache_write": "0.0000105",
+   "web_search": "10.5"
   }
  },
  {
@@ -3444,17 +3449,6 @@
   }
  },
  {
-  "id": "openai/gpt-5.6-terra-fast",
-  "name": "GPT 5.6 Terra (Fast)",
-  "pricing": {
-   "input": "0.0000042",
-   "output": "0.0000252",
-   "input_cache_read": "0.00000042",
-   "input_cache_write": "0.00000525",
-   "web_search": "10.5"
-  }
- },
- {
   "id": "openai/gpt-6-astra",
   "name": "GPT-6 Astra",
   "pricing": {
@@ -3462,17 +3456,6 @@
    "output": "0.0000525",
    "input_cache_read": "0.00000105",
    "input_cache_write": "0.000013125",
-   "web_search": "10.5"
-  }
- },
- {
-  "id": "openai/gpt-6-luna",
-  "name": "GPT-6 Luna",
-  "pricing": {
-   "input": "0.000000105",
-   "output": "0.000000525",
-   "input_cache_read": "0.0000000105",
-   "input_cache_write": "0.00000013125",
    "web_search": "10.5"
   }
  },
@@ -3514,21 +3497,23 @@
   }
  },
  {
-  "id": "elevenlabs/scribe-v2",
-  "name": "Scribe v2",
-  "pricing": {
-   "input": "0",
-   "output": "0",
-   "transcription_second": "0.0000641676"
-  }
- },
- {
-  "id": "fireworks/ember-1",
-  "name": "Ember-1",
+  "id": "anthropic/claude-sonnet-4.6",
+  "name": "Claude Sonnet 4.6",
   "pricing": {
    "input": "0.00000315",
    "output": "0.00001575",
-   "input_cache_read": "0.000000315"
+   "input_cache_read": "0.000000315",
+   "input_cache_write": "0.0000039375",
+   "web_search": "10.5"
+  }
+ },
+ {
+  "id": "deepseek/deepseek-v4.1-flash-1017-fast",
+  "name": "DeepSeek V4.1 Flash 1017 Fast",
+  "pricing": {
+   "input": "0.00000063",
+   "output": "0.00000252",
+   "input_cache_read": "0.0000000147"
   }
  },
  {
@@ -3580,6 +3565,15 @@
   }
  },
  {
+  "id": "fireworks/ember-1",
+  "name": "Ember-1",
+  "pricing": {
+   "input": "0.00000315",
+   "output": "0.00001575",
+   "input_cache_read": "0.000000315"
+  }
+ },
+ {
   "id": "interfaze/interfaze-beta",
   "name": "Interfaze Beta",
   "pricing": {
@@ -3593,15 +3587,6 @@
   "pricing": {
    "input": "0.0000001575",
    "output": "0.0000006825"
-  }
- },
- {
-  "id": "nvidia/nemotron-3-ultra-550b-a55b",
-  "name": "Nemotron 3 Ultra",
-  "pricing": {
-   "input": "0.00000063",
-   "output": "0.00000252",
-   "input_cache_read": "0.000000126"
   }
  },
  {
@@ -3636,6 +3621,15 @@
   }
  },
  {
+  "id": "inclusionai/ling-3.0-flash-fin",
+  "name": "Ling 3.0 Flash Fin",
+  "pricing": {
+   "input": "0.00000007875",
+   "output": "0.000000231",
+   "input_cache_read": "0.00000001575"
+  }
+ },
+ {
   "id": "inclusionai/ling-3.1-flash",
   "name": "Ling 3.1 Flash",
   "pricing": {
@@ -3654,6 +3648,16 @@
   }
  },
  {
+  "id": "alibaba/qwen3.5-flash",
+  "name": "Qwen 3.5 Flash",
+  "pricing": {
+   "input": "0.000000105",
+   "output": "0.00000042",
+   "input_cache_read": "0.0000000105",
+   "input_cache_write": "0.00000013125"
+  }
+ },
+ {
   "id": "moonshotai/kimi-k3.1-pro-highspeed",
   "name": "Kimi K3.1 Pro Highspeed",
   "pricing": {
@@ -3669,15 +3673,6 @@
   "pricing": {
    "input": "0.00000084",
    "output": "0.00000126"
-  }
- },
- {
-  "id": "nvidia/nemotron-3.5-lightning",
-  "name": "Nemotron 3.5 Lightning 30B",
-  "pricing": {
-   "input": "0.000000063",
-   "output": "0.000000168",
-   "input_cache_read": "0.0000000315"
   }
  },
  {
@@ -3909,24 +3904,22 @@
   }
  },
  {
-  "id": "openai/gpt-6.3-astra-fast",
-  "name": "GPT-6.3 Astra (Fast)",
+  "id": "openai/gpt-6.3-astra",
+  "name": "GPT-6.3 Astra",
   "pricing": {
-   "input": "0.0000168",
-   "output": "0.000084",
-   "input_cache_read": "0.00000084",
-   "input_cache_write": "0.000021",
+   "input": "0.0000084",
+   "output": "0.000042",
+   "input_cache_read": "0.00000042",
+   "input_cache_write": "0.0000105",
    "web_search": "10.5"
   }
  },
  {
-  "id": "openai/o3-mini",
-  "name": "o3-mini",
+  "id": "openai/gpt-oss-20b",
+  "name": "GPT OSS 20B",
   "pricing": {
-   "input": "0.000001155",
-   "output": "0.00000462",
-   "input_cache_read": "0.0000005775",
-   "web_search": "14.7"
+   "input": "0.0000000315",
+   "output": "0.000000147"
   }
  },
  {
@@ -3959,6 +3952,26 @@
    "input_cache_read": "0.000000042",
    "input_cache_write": "0.000000525",
    "web_search": "10.5"
+  }
+ },
+ {
+  "id": "openai/o1",
+  "name": "o1",
+  "pricing": {
+   "input": "0.00001575",
+   "output": "0.000063",
+   "input_cache_read": "0.000007875",
+   "web_search": "14.7"
+  }
+ },
+ {
+  "id": "openai/o3-mini",
+  "name": "o3-mini",
+  "pricing": {
+   "input": "0.000001155",
+   "output": "0.00000462",
+   "input_cache_read": "0.0000005775",
+   "web_search": "14.7"
   }
  },
  {
@@ -4084,28 +4097,6 @@
   }
  },
  {
-  "id": "bytedance/seedream-5.0-lite",
-  "name": "Seedream 5.0 Lite",
-  "pricing": {
-   "currency": "USD",
-   "unit": "image",
-   "basis": "reservation_estimate",
-   "image": "0.03675",
-   "image_input": "0",
-   "text_input": "0"
-  },
-  "architecture": {
-   "modality": "text+image->image",
-   "input_modalities": [
-    "text",
-    "image"
-   ],
-   "output_modalities": [
-    "image"
-   ]
-  }
- },
- {
   "id": "openai/gpt-5.3-codex-fast",
   "name": "GPT 5.3 Codex (Fast)",
   "pricing": {
@@ -4140,6 +4131,16 @@
   "pricing": {
    "input": "0.000000011",
    "output": "0"
+  }
+ },
+ {
+  "id": "spacexai/grok-4.20-multi-agent-beta",
+  "name": "Grok 4.20 Multi Agent Beta",
+  "pricing": {
+   "input": "0.0000013125",
+   "output": "0.000002625",
+   "input_cache_read": "0.00000021",
+   "web_search": "5.25"
   }
  },
  {
@@ -4187,17 +4188,6 @@
   }
  },
  {
-  "id": "openai/gpt-6-luna-fast",
-  "name": "GPT-6 Luna (Fast)",
-  "pricing": {
-   "input": "0.00000021",
-   "output": "0.00000105",
-   "input_cache_read": "0.000000021",
-   "input_cache_write": "0.0000002625",
-   "web_search": "10.5"
-  }
- },
- {
   "id": "spacexai/grok-tts",
   "name": "Grok TTS",
   "pricing": {
@@ -4226,6 +4216,25 @@
    "input_cache_read": "0.00000021",
    "input_cache_write": "0.00000525",
    "web_search": "10.5"
+  }
+ },
+ {
+  "id": "spacexai/grok-4.20-non-reasoning-beta",
+  "name": "Grok 4.20 Beta Non-Reasoning",
+  "pricing": {
+   "input": "0.0000013125",
+   "output": "0.000002625",
+   "input_cache_read": "0.00000021",
+   "web_search": "5.25"
+  }
+ },
+ {
+  "id": "zai/glm-4.5v",
+  "name": "GLM 4.5V",
+  "pricing": {
+   "input": "0.00000063",
+   "output": "0.00000189",
+   "input_cache_read": "0.0000001155"
   }
  },
  {
@@ -4387,21 +4396,21 @@
   }
  },
  {
+  "id": "subquadratic/subq-savant-1.4",
+  "name": "SubQ Savant 1.4",
+  "pricing": {
+   "input": "0.000000105",
+   "output": "0.000000525",
+   "input_cache_read": "0.0000000105"
+  }
+ },
+ {
   "id": "zai/glm-4.5",
   "name": "GLM 4.5",
   "pricing": {
    "input": "0.00000063",
    "output": "0.00000231",
    "input_cache_read": "0.0000001155"
-  }
- },
- {
-  "id": "zai/glm-4.5-air",
-  "name": "GLM 4.5 Air",
-  "pricing": {
-   "input": "0.00000021",
-   "output": "0.000001155",
-   "input_cache_read": "0.0000000315"
   }
  },
  {
