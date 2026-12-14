@@ -364,7 +364,7 @@ jobs:
           INPUT_MODE: ${{ inputs.mode }}
           INPUT_SAVE_STEPS: ${{ inputs.save_steps }}
           EVAL_RELEASE: ${{ inputs.eval_release }}
-          EVAL_CKPTS_ASSET: "hayai-eval-ckpts-leg2.zip"
+          EVAL_CKPTS_ASSET: "hayai-eval-ckpts-leg5.zip"  # leg5 recovery: run 49276914165 checkpoints (eval-only default; was leg2)
         run: |
           mkdir -p eval_ckpts
           if [ "$INPUT_MODE" = "eval-only" ]; then
