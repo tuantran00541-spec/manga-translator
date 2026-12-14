@@ -1,0 +1,363 @@
+name: CTD v4 two-heads train
+
+# Manual dispatch only; never runs on push/PR.
+# Two-heads CTD: shared trunk init from champion phe_hn06v2_s0, branch
+# A (dialogue/narration, precision-lean) + branch B (display/SFX/glow/
+# free, recall-lean), branch point after c425. Rig:
+# tools/ctd-v4-twoheads/ (model_twoheads.py, train_twoheads.py,
+# export_twoheads.py, head_routing.py, eval_twoheads.py).
+# Dataset: dataset-v4.zip from release ctd-aft-precision-v1
+# (md5 b62d873aca6f374f1e7d18c28bc9db3c, coordinator uploads first).
+# Init champion: release asset phe_hn06v2_s0.onnx if present, else
+# extracted from the eval package ctd-eval-v1.zip; md5-checked
+# (b25bb553898796eda0bd43aabf28da1b).
+#
+# EVAL IS EMBEDDED (user rule 2026-12-13): train artifact uploads
+# BEFORE eval; then eval_twoheads.py (Worker C new gate, 4 arms:
+# champ_old / champ_a1 / v4 / v4_a1) runs with
+#   --candidate --candidate-name --champion --v3-proxy --pkg
+#   --app-dir . --dataset-dir --out-dir [--smoke]
+# mode=eval-only skips training (candidate_asset empty = champion
+# 1ch-duplicate smoke path in the eval).
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "train = train then eval; eval-only = eval a release ONNX"
+        type: choice
+        options: [train, eval-only]
+        default: train
+      name:
+        description: "config name (artifact/variant name)"
+        type: string
+        default: th1
+      steps:
+        description: "train steps"
+        type: number
+        default: 1500
+      seed:
+        type: number
+        default: 0
+      batch:
+        type: number
+        default: 4
+      lr:
+        description: "AdamW lr (warmup 5%, cosine to lr/10)"
+        type: string
+        default: "5e-5"
+      trunk_freeze_steps:
+        description: "steps with shared trunk frozen (branches only)"
+        type: number
+        default: 300
+      trunk_lr_mult:
+        description: "trunk lr multiplier after unfreeze"
+        type: string
+        default: "0.5"
+      head_spec:
+        description: "'A:pos=1.5,neg=2,far=3,ta=0.6,tb=0.4;B:pos=2.5,neg=1.2,far=2,ta=0.4,tb=0.6' (empty = rig defaults)"
+        type: string
+        default: ""
+      cross_neg_w:
+        description: "cross-head negative weight (0 = ablate)"
+        type: string
+        default: "0.5"
+      pool_spec:
+        description: "'a_frac,b_frac' pool sampling (NEG = rest)"
+        type: string
+        default: "0.30,0.40"
+      v4_spec:
+        description: "'anneal_start,anneal_end,anneal_frac,synth_cap,ignore_harvest_px,ignore_glow_px'"
+        type: string
+        default: "1.0,0.45,0.6,0.6,3,2"
+      dataset_release:
+        description: "release tag holding dataset + champion asset"
+        type: string
+        default: ctd-aft-precision-v1
+      dataset_asset:
+        type: string
+        default: dataset-v4.zip
+      dataset_md5:
+        type: string
+        default: "b62d873aca6f374f1e7d18c28bc9db3c"
+      eval_release:
+        type: string
+        default: ctd-eval-v1
+      eval_asset:
+        type: string
+        default: ctd-eval-v1.zip
+      eval_slices_mode:
+        type: choice
+        options: [full, smoke]
+        default: full
+      candidate_asset:
+        description: "eval-only: 2ch ONNX asset in eval_release (empty = champion self-eval)"
+        type: string
+        default: ""
+      v3_release:
+        description: "release holding the v3 proxy ONNX (frozen ink proxy)"
+        type: string
+        default: ctd-a1-e2e-assets
+      v3_asset:
+        type: string
+        default: glow_hn06v3_s0.onnx
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ctd-v4-twoheads-train-${{ inputs.name }}
+  cancel-in-progress: false
+
+env:
+  OMP_NUM_THREADS: "2"
+  MKL_NUM_THREADS: "2"
+  OPENBLAS_NUM_THREADS: "2"
+  PYTHONUNBUFFERED: "1"
+  CHAMPION_MD5: b25bb553898796eda0bd43aabf28da1b
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps (torch CPU-only)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install onnx onnxruntime numpy pillow opencv-python-headless loguru
+          python -c "import torch; print('torch', torch.__version__)"
+          nproc; free -m | head -2
+
+      - name: Smoke — compile rig scripts
+        run: |
+          python -m py_compile tools/ctd-v4-twoheads/model_twoheads.py \
+            tools/ctd-v4-twoheads/train_twoheads.py \
+            tools/ctd-v4-twoheads/export_twoheads.py \
+            tools/ctd-v4-twoheads/eval_twoheads.py \
+            tools/ctd-v4-twoheads/head_routing.py
+          python tools/ctd-v4-twoheads/eval_twoheads.py --help > /dev/null
+          python tools/ctd-v4-twoheads/head_routing.py
+
+      - name: Fetch dataset (md5-checked)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DATASET_RELEASE: ${{ inputs.dataset_release }}
+          DATASET_ASSET: ${{ inputs.dataset_asset }}
+          DATASET_MD5: ${{ inputs.dataset_md5 }}
+        run: |
+          mkdir -p work
+          gh release download "$DATASET_RELEASE" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$DATASET_ASSET" --dir work || {
+              echo "::error::asset $DATASET_ASSET not found in release $DATASET_RELEASE — coordinator must upload dataset-v4.zip first"
+              exit 1
+            }
+          if [ -n "$DATASET_MD5" ]; then
+            echo "${DATASET_MD5}  work/${DATASET_ASSET}" | md5sum -c -
+          fi
+          cd work && unzip -q "$DATASET_ASSET" && ls -la
+          python -c "
+          import json,glob
+          p=glob.glob('*/dataset.json')+glob.glob('dataset.json')
+          print('dataset.json:',p)
+          m=json.load(open(p[0])); print('entries',len(m['entries']))
+          "
+
+      - name: Fetch champion init (release asset, fallback eval package)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DATASET_RELEASE: ${{ inputs.dataset_release }}
+          EVAL_RELEASE: ${{ inputs.eval_release }}
+          EVAL_ASSET: ${{ inputs.eval_asset }}
+        run: |
+          mkdir -p work
+          if gh release download "$DATASET_RELEASE" --repo "$GITHUB_REPOSITORY" \
+               --pattern "phe_hn06v2_s0.onnx" --dir work 2>/dev/null; then
+            mv work/phe_hn06v2_s0.onnx work/init.onnx
+            echo "champion from release asset"
+          else
+            echo "no standalone champion asset; extracting from eval package"
+            gh release download "$EVAL_RELEASE" --repo "$GITHUB_REPOSITORY" \
+              --pattern "$EVAL_ASSET" --dir work
+            unzip -q -o "work/$EVAL_ASSET" -d work/eval_pkg_tmp
+            CHAMP="$(find work/eval_pkg_tmp -name phe_hn06v2_s0.onnx | head -1)"
+            test -n "$CHAMP" || { echo "::error::phe_hn06v2_s0.onnx not in eval package"; exit 1; }
+            cp "$CHAMP" work/init.onnx
+          fi
+          echo "${CHAMPION_MD5}  work/init.onnx" | md5sum -c -
+          ls -lh work/init.onnx
+
+      - name: Fetch v3 proxy ONNX (frozen ink proxy champ|v3)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V3_RELEASE: ${{ inputs.v3_release }}
+          V3_ASSET: ${{ inputs.v3_asset }}
+        run: |
+          gh release download "$V3_RELEASE" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$V3_ASSET" --dir work || {
+              echo "::error::asset $V3_ASSET not found in release $V3_RELEASE"
+              exit 1
+            }
+          mv "work/$V3_ASSET" work/v3_proxy.onnx
+          echo "3a8eb216bc53f81f75ffcdd3ac866ec5  work/v3_proxy.onnx" | md5sum -c -
+          ls -lh work/v3_proxy.onnx
+
+      - name: Train
+        if: inputs.mode == 'train'
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_SEED: ${{ inputs.seed }}
+          INPUT_STEPS: ${{ inputs.steps }}
+          INPUT_BATCH: ${{ inputs.batch }}
+          INPUT_LR: ${{ inputs.lr }}
+          INPUT_TRUNK_FREEZE: ${{ inputs.trunk_freeze_steps }}
+          INPUT_TRUNK_LR_MULT: ${{ inputs.trunk_lr_mult }}
+          INPUT_HEAD_SPEC: ${{ inputs.head_spec }}
+          INPUT_CROSS_NEG_W: ${{ inputs.cross_neg_w }}
+          INPUT_POOL_SPEC: ${{ inputs.pool_spec }}
+          INPUT_V4_SPEC: ${{ inputs.v4_spec }}
+        run: |
+          [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name: $INPUT_NAME" >&2; exit 1; }
+          DS=$(dirname "$(find work -name dataset.json | head -1)")
+          echo "dataset dir: $DS"
+          read POOL_A POOL_B <<< "$(python -c "
+          import os
+          a,b=os.environ['INPUT_POOL_SPEC'].split(',')
+          a,b=float(a),float(b)
+          assert 0<a<1 and 0<b<1 and a+b<1, 'bad pool_spec'
+          print(a,b)
+          ")"
+          read ANN_S ANN_E ANN_F SYN_CAP IGN_H IGN_G <<< "$(python -c "
+          import os
+          v=os.environ['INPUT_V4_SPEC'].split(',')
+          assert len(v)==6, 'v4_spec needs 6 fields'
+          print(' '.join(v))
+          ")"
+          LR_MIN=$(python -c "import os; print(float(os.environ['INPUT_LR'])/10)")
+          python tools/ctd-v4-twoheads/train_twoheads.py \
+            --name "$INPUT_NAME" \
+            --init work/init.onnx --data "$DS" \
+            --out "work/runs/$INPUT_NAME" \
+            --seed "$INPUT_SEED" --steps "$INPUT_STEPS" \
+            --batch "$INPUT_BATCH" --lr "$INPUT_LR" --lr-min "$LR_MIN" \
+            --trunk-freeze-steps "$INPUT_TRUNK_FREEZE" \
+            --trunk-lr-mult "$INPUT_TRUNK_LR_MULT" \
+            --head-spec "$INPUT_HEAD_SPEC" \
+            --cross-neg-w "$INPUT_CROSS_NEG_W" \
+            --pool-a-frac "$POOL_A" --pool-b-frac "$POOL_B" \
+            --anneal-start "$ANN_S" --anneal-end "$ANN_E" \
+            --anneal-end-frac "$ANN_F" --synth-glow-cap "$SYN_CAP" \
+            --ignore-harvest-px "$IGN_H" --ignore-glow-px "$IGN_G" \
+            --threads 2
+
+      - name: Export ONNX + parity verify
+        if: inputs.mode == 'train'
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_STEPS: ${{ inputs.steps }}
+        run: |
+          [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name: $INPUT_NAME" >&2; exit 1; }
+          LAST="work/runs/${INPUT_NAME}/${INPUT_NAME}_step${INPUT_STEPS}.pt"
+          test -f "$LAST" || { echo "missing $LAST"; ls -R work/runs; exit 1; }
+          mkdir -p work/models
+          python tools/ctd-v4-twoheads/export_twoheads.py --ckpt "$LAST" \
+            --out "work/models/${INPUT_NAME}.onnx"
+
+      # Train artifact goes up BEFORE eval: an eval failure can never
+      # lose checkpoints (user rule 2026-12-13).
+      - name: Upload train artifacts (before eval)
+        uses: actions/upload-artifact@v4
+        if: always() && inputs.mode == 'train'
+        with:
+          name: ctd-twoheads-${{ inputs.name }}-s${{ inputs.seed }}
+          path: |
+            work/runs/${{ inputs.name }}/
+            work/models/${{ inputs.name }}.onnx
+            work/models/${{ inputs.name }}.json
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Download eval package
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVAL_RELEASE: ${{ inputs.eval_release }}
+          EVAL_ASSET: ${{ inputs.eval_asset }}
+        run: |
+          gh release download "$EVAL_RELEASE" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$EVAL_ASSET" --dir eval_dl || {
+              echo "::error::asset $EVAL_ASSET not found in release $EVAL_RELEASE"
+              exit 1
+            }
+          unzip -q -o "eval_dl/$EVAL_ASSET" -d eval_pkg
+          MANIFEST="$(find eval_pkg -name manifest.json | head -1)"
+          test -n "$MANIFEST" || { echo "::error::no manifest.json in eval package"; exit 1; }
+          PKG_DIR="$(dirname "$MANIFEST")"
+          echo "PKG_DIR=$PKG_DIR" >> "$GITHUB_ENV"
+          echo "eval package dir: $PKG_DIR"
+
+      - name: Prepare eval candidate + champion
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_NAME: ${{ inputs.name }}
+          EVAL_RELEASE: ${{ inputs.eval_release }}
+          CANDIDATE_ASSET: ${{ inputs.candidate_asset }}
+        run: |
+          mkdir -p eval_candidate
+          cp work/init.onnx eval_candidate/champion.onnx
+          if [ "$INPUT_MODE" = "train" ]; then
+            [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name: $INPUT_NAME" >&2; exit 1; }
+            cp "work/models/${INPUT_NAME}.onnx" eval_candidate/candidate.onnx
+            echo "TRAIN_LOG=work/runs/${INPUT_NAME}/train_log.jsonl" >> "$GITHUB_ENV"
+          elif [ -n "$CANDIDATE_ASSET" ]; then
+            gh release download "$EVAL_RELEASE" --repo "$GITHUB_REPOSITORY" \
+              --pattern "$CANDIDATE_ASSET" --dir eval_candidate
+            mv "eval_candidate/$CANDIDATE_ASSET" eval_candidate/candidate.onnx
+            echo "TRAIN_LOG=" >> "$GITHUB_ENV"
+          else
+            cp eval_candidate/champion.onnx eval_candidate/candidate.onnx
+            echo "TRAIN_LOG=" >> "$GITHUB_ENV"
+          fi
+          md5sum eval_candidate/candidate.onnx eval_candidate/champion.onnx
+
+      - name: Eval — two-heads gates (Worker C interface)
+        id: evaltwoheads
+        continue-on-error: true
+        env:
+          EVAL_SLICES_MODE: ${{ inputs.eval_slices_mode }}
+          INPUT_NAME: ${{ inputs.name }}
+          MANGA_ORT_INTRA_OP_THREADS: "2"
+        run: |
+          EXTRA=""
+          if [ "$EVAL_SLICES_MODE" = "smoke" ]; then EXTRA="--smoke"; fi
+          DSARG=""
+          DS="$(dirname "$(find work -name dataset.json 2>/dev/null | head -1)")"
+          if [ -n "$DS" ] && [ "$DS" != "." ] && [ -f "$DS/dataset.json" ]; then
+            DSARG="--dataset-dir $DS"
+          fi
+          PYTHONPATH=. python tools/ctd-v4-twoheads/eval_twoheads.py \
+            --candidate eval_candidate/candidate.onnx \
+            --candidate-name "$INPUT_NAME" \
+            --champion eval_candidate/champion.onnx \
+            --v3-proxy work/v3_proxy.onnx \
+            --pkg "$PKG_DIR" \
+            --app-dir . \
+            --out-dir eval_twoheads $EXTRA $DSARG
+          if [ -f eval_twoheads/summary.md ]; then
+            cat eval_twoheads/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload eval artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctd-twoheads-eval-${{ inputs.name }}-s${{ inputs.seed }}
+          path: eval_twoheads/
+          retention-days: 30
+          if-no-files-found: warn
