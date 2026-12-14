@@ -35,11 +35,6 @@ LAMA_DYNAMIC_MODEL = _model_path("MANGA_LAMA_DYNAMIC_MODEL", "lama-winner-a125-o
 LAMA_DYNAMIC_FALLBACK_MODEL = _model_path(
     "MANGA_LAMA_DYNAMIC_FALLBACK_MODEL", "lama-manga-dynamic.onnx"
 )
-MIGAN_MODEL = _model_path("MANGA_MIGAN_MODEL", "migan_pipeline_v2.onnx")
-MIGAN_MODEL_URL = os.getenv(
-    "MANGA_MIGAN_MODEL_URL",
-    "https://huggingface.co/andraniksargsyan/migan/resolve/main/migan_pipeline_v2.onnx",
-).strip()
 CTD_MODEL = _model_path("MANGA_CTD_MODEL", "ctd_seg.onnx")
 
 REQUIRED_MODELS = [KIUYHA_TEXT_MODEL, CTD_MODEL]

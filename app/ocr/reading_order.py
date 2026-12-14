@@ -1,3 +1,9 @@
+"""Intra-bubble OCR line/column ordering and Japanese furigana/ruby filtering.
+
+Note: This module orders recognized text lines *inside* a single bubble/crop.
+For page-level inter-bubble reading order (Manhwa LTR-TTB vs Manga RTL-TTB),
+see ``app.translation.reading_order``.
+"""
 from __future__ import annotations
 
 import math

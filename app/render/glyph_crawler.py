@@ -540,8 +540,10 @@ def _evaluate_cases(
 
 def crawl_match_font(ink: np.ndarray, text: str, candidates: list, profile) -> tuple[str, dict] | None:
     """Match the closest font in `candidates` directly to raw Latin letters."""
+    if not candidates or not _tokenize_source(text):
+        return None
     clean = clean_ink_components(ink)
-    if clean is None or not candidates:
+    if clean is None:
         return None
     word_pairs = extract_crawl_words(clean, text)
     if not word_pairs:

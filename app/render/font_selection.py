@@ -9,7 +9,20 @@ from app.mask_store import decode_mask_value
 from app.render.font_catalog import FontNotFoundError, resolve_font_id
 from app.render.font_guide import font_for
 
-__all__ = ["resolve_object_font"]
+__all__ = ["RAW_FONT_STYLE_TO_FONT", "resolve_object_font"]
+
+RAW_FONT_STYLE_TO_FONT: dict[str, str] = {
+    "comic": "dialogue.mac-dinh-3",
+    "handwritten": "thought.patrick-hand",
+    "sans": "dialogue.be-vietnam-pro",
+    "serif": "narration.lora",
+    "serif_display": "skill.playfair-display-sc",
+    "tech": "skill.chakra-petch",
+    "impact": "emphasis.anton",
+    "shout": "emphasis.bangers",
+    "brush": "skill.protest-revolution",
+    "rounded": "sfx.baloo-2",
+}
 
 
 def _valid_font_id(value: str | None) -> bool:
@@ -59,8 +72,6 @@ def resolve_object_font(
 
     raw_style = str(obj.get("raw_font_style") or "").strip().lower()
     if raw_style:
-        from app.translation.contact_sheet import RAW_FONT_STYLE_TO_FONT
-
         mapped = RAW_FONT_STYLE_TO_FONT.get(raw_style)
         if mapped and _valid_font_id(mapped):
             return mapped, "ai", {"reason": "raw_font_style", "raw_font_style": raw_style, "font_id": mapped}

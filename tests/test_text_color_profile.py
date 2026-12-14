@@ -446,7 +446,6 @@ def test_render_commit_upgrades_raw_ink_and_reuses_exact_color(tmp_path, monkeyp
     import app.manifest_utils as manifests
     from app.image_io import encode_mask
     from app.routers import render_commit
-    from app.routers.translation import _vision_candidates
 
     chapter_id = "d1234567"
     raw_root, processed_root = tmp_path / "raw", tmp_path / "processed"
@@ -486,7 +485,6 @@ def test_render_commit_upgrades_raw_ink_and_reuses_exact_color(tmp_path, monkeyp
     profile = saved["text_objects"][0]["ocr_color_profile"]
     assert profile["fill"] == "#e8b73c"
     assert saved["boxes"][0]["ocr_color_profile"] == profile
-    assert _vision_candidates(saved, force=True)[0]["source_ink"] == profile["fill"]
     output = tmp_path / "output" / chapter_id / "page_000.png"
     assert np.count_nonzero(np.all(np.asarray(Image.open(output)) == raw_color, axis=2)) > 30
 

@@ -43,9 +43,6 @@ def test_foreign_word_rule_verbatim_everywhere():
     assert prompts.FOREIGN_WORD_RULE == expected
     assert expected in prompts.system_prompt("Vietnamese", "vi", setting="murim")
     assert expected in prompts.shared_rulebook("vi", "murim")
-    from app.translation.contact_sheet import build_script_translate_prompt
-    assert expected in build_script_translate_prompt("vi", "murim")
-    assert expected in build_script_translate_prompt("en", "modern")
 
 
 def test_shared_rulebook_carries_all_rules_for_vietnamese():

@@ -15,7 +15,7 @@ from app.ai_providers import bind_cloud_job, normalize_provider_id, unbind_cloud
 from app.downloader.series_toc import discover_chapter_urls
 from app.manifest_utils import load_manifest_raw
 from app.parameters import PIPELINE_DEFAULT_WORKERS
-from app.routers.translation import _resolve_text_provider, _resolve_vision_provider, validate_lang_code
+from app.translation.helpers import _resolve_text_provider, _resolve_vision_provider, validate_lang_code
 from app.secret_store import SecretStoreUnavailable, get_provider_api_key
 from app.security import MAX_REMOTE_URL_LENGTH, contains_secret_token, validate_chapter_id, validate_url
 
@@ -33,11 +33,19 @@ class _AIModeBaseRequest(BaseModel):
     workers: int = Field(default=PIPELINE_DEFAULT_WORKERS, ge=1, le=8)
     story_notes: str = Field(default="", max_length=1500)
     polish: bool = False
-    execution_mode: str = Field(default="waterfall", pattern="^(waterfall|chapter|contact_sheet|legacy)$")
+    execution_mode: str = Field(default="waterfall")
     images_per_request: int = Field(default=2, ge=1, le=8)
     translate_provider: str | None = None
     translate_model: str | None = None
     comic_format: Literal["auto", "manhwa", "manga"] = "manhwa"
+
+    @field_validator("execution_mode")
+    @classmethod
+    def _execution_mode(cls, value: str | None) -> str:
+        raw = str(value or "waterfall").strip().lower()
+        if raw in ("waterfall", "chapter", "contact_sheet", "legacy", ""):
+            return "waterfall"
+        raise ValueError(f"Unsupported execution_mode: {value}")
 
     @field_validator("translate_provider")
     @classmethod
@@ -238,8 +246,7 @@ async def _start_cloud_job(
         budget_usd=float(reservation.get("cost_cap_usd") or req.budget_usd),
         workers=req.workers,
         story_notes=req.story_notes,
-        polish=req.polish,
-        images_per_request=2,
+        execution_mode="waterfall",
         comic_format=req.comic_format,
         translate_provider=translate_provider_id,
         translate_model=translate_model_name,
@@ -320,8 +327,7 @@ async def start_ai_mode_queue(req: AIModeQueueStartRequest) -> dict:
                 budget_usd=req.budget_usd,
                 workers=req.workers,
                 story_notes=req.story_notes,
-                polish=req.polish,
-                images_per_request=2,
+                execution_mode="waterfall",
                 comic_format=req.comic_format,
                 translate_provider=translate_provider_id,
                 translate_model=translate_model_name,

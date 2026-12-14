@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
 from PIL import Image
 
 import app.config as _app_config
@@ -17,12 +18,14 @@ from app.manifest_utils import (
     publish_then_commit, publish_group_then_commit, save_manifest_raw,
 )
 from app.ocr.visual_metadata import refresh_page_source_colors, set_source_color
-from app.pipelines import resolve_pipeline_profile
+from app.pipelines import PipelineProfile, resolve_pipeline_profile
+from app.render.font_catalog import FontNotFoundError, load_font_catalog
 from app.render.identity import render_input_signature, stamp_render_artifact
 from app.render.global_seam import group_indices, group_key, mirror_style_changed, render_global_once
 from app.render.font_selection import resolve_object_font
 from app.render.page_renderer import cleanup_tmp, render_boxes_legacy, render_text_objects, style_get
 from app.render.size_bands import chapter_size_bands
+from app.render.text_renderer import list_available_fonts
 from app.schemas import RenderRequest
 from app.security import validate_chapter_id, validate_managed_path
 from app.region_policy import geometry_in_preserve_regions, page_preserve_regions, text_object_in_preserve_region
@@ -197,6 +200,7 @@ def _render_snapshot(
     layout_issue_types: dict[str, str] | None = None,
     source_override=None,
     all_verdicts: list | None = None,
+    profile: PipelineProfile | None = None,
 ) -> tuple[int, list[str]]:
     verdicts: list[dict] = []
 
@@ -270,11 +274,7 @@ def _render_snapshot(
             source_image_loader=load_source_image,
             protected_regions=page_preserve_regions(page),
             source_boxes=source_boxes,
-            **(
-                page["_render_profile_kwargs"]
-                if isinstance(page.get("_render_profile_kwargs"), dict)
-                else {"allow_multi_box_merge": bool(page.get("_allow_multi_box_balloon_merge", True))}
-            ),
+            **(profile.render_kwargs() if profile is not None else {}),
         )
     else:
         legacy_page = copy.deepcopy(page)
@@ -462,10 +462,8 @@ def _load_render_snapshot(req: RenderRequest) -> tuple[dict, dict, str, dict]:
                         obj["font_selection_mode"] = "auto" if str(font).lower()=="auto" else "user"
             page["_global_group"] = [(i,projected[i]) for i in group]
             page["_global_snapshot_key"] = group_key([(i, pages[i]) for i in group], original_bands)
-        page["_allow_multi_box_balloon_merge"] = profile.allow_multi_box_balloon_merge
-        page["_render_profile_kwargs"] = profile.render_kwargs()
         size_bands = chapter_size_bands(projected)
-    return page, drafts, signature, size_bands
+    return page, drafts, signature, size_bands, profile
 
 
 def _commit_render(
@@ -647,7 +645,9 @@ def _drop_stale_render_output(chapter_id: str, page_index: int, final_path: Path
 )
 def render_page(req: RenderRequest) -> dict:
     validate_chapter_id(req.chapter_id)
-    page, drafts, snapshot_signature, size_bands = _load_render_snapshot(req)
+    snapshot = _load_render_snapshot(req)
+    page, drafts, snapshot_signature, size_bands = snapshot[:4]
+    profile = snapshot[4] if len(snapshot) > 4 else None
     clean_value = page.get("clean")
     orig_value = page.get("original")
     if clean_value:
@@ -688,7 +688,8 @@ def render_page(req: RenderRequest) -> dict:
             global_styles = _request_style_maps(global_req)
             _, skipped = _render_snapshot(clean,global_req,synthetic,{},global_styles,
                                            size_bands=size_bands,layout_conflicts=conflicts,
-                                           layout_issue_types=issues,source_override=raw,all_verdicts=verdicts)
+                                           layout_issue_types=issues,source_override=raw,all_verdicts=verdicts,
+                                           profile=profile)
             # Keep the resolved fonts and upgraded source colours so the commit
             # can persist them for this page, as the per-page render path does.
             global_metadata["resolved_fonts"] = dict(global_styles.get("resolved_fonts") or {})
@@ -732,7 +733,8 @@ def render_page(req: RenderRequest) -> dict:
     else:
         rendered_count, skipped_objects = _render_snapshot(
             image, req, page, drafts, styles, size_bands=size_bands,
-            layout_conflicts=layout_conflicts, layout_issue_types=layout_issue_types)
+            layout_conflicts=layout_conflicts, layout_issue_types=layout_issue_types,
+            profile=profile)
 
     out_dir = OUTPUT_DIR / req.chapter_id
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -793,3 +795,32 @@ def render_page(req: RenderRequest) -> dict:
     if layout_conflicts:
         result["warning"] = f"Còn {len(layout_conflicts)} vùng chữ cần xem lại bố cục hoặc ảnh gốc."
     return result
+
+
+_FONT_MEDIA_TYPES = {
+    ".ttf": "font/ttf",
+    ".otf": "font/otf",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+}
+
+
+@router.get("/fonts")
+def get_available_fonts() -> list[dict]:
+    return list_available_fonts()
+
+
+@router.get("/fonts/{font_id}/file")
+def get_font_file(font_id: str) -> FileResponse:
+    try:
+        path: Path = load_font_catalog().resolve(font_id)
+    except FontNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail=f"Font file not found: {font_id}")
+    media_type = _FONT_MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
+    return FileResponse(
+        path,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )

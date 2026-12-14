@@ -69,8 +69,6 @@ class AIModeRenderingMixin:
         from app.render.global_seam import group_indices as _seam_group_indices
 
         chapter_id = self.job.chapter_id
-        if not self.chapter_first:
-            await self._recover_unaccounted_story()
         self.report["blanks_settled"] = await asyncio.to_thread(self._settle_blanks)
         indices = self._active_pages()
         total = len(indices)
@@ -315,35 +313,6 @@ class AIModeRenderingMixin:
         )
         self.report["postprocess_tools"] = stats
 
-    async def _recover_unaccounted_story(self) -> None:
-        from app.editorial_gate import editorial_preflight
-
-        source_lang = self.report.get("source_lang")
-        if not source_lang or self._memory is None or self.job.cancel_requested:
-            return
-        manifest = self._manifest()
-        preflight = editorial_preflight(manifest, require_final_approval=False)
-        grouped = {}
-        for blocker in preflight.get("blockers") or []:
-            if blocker.get("kind") not in {"unaccounted_story_candidate", "implicit_drop_without_disposition", "promote_missing_object"}:
-                continue
-            region = blocker.get("region")
-            try:
-                rect = tuple(int(region[key]) for key in ("x1", "y1", "x2", "y2"))
-            except (KeyError, TypeError, ValueError):
-                continue
-            if rect[0] < rect[2] and rect[1] < rect[3]:
-                grouped.setdefault(int(blocker["page_index"]), []).append(rect)
-        self.report["unaccounted_recovery_pages"] = []
-        for page_index, boxes in sorted(grouped.items()):
-            self._check_cancel()
-            remaining = self._remaining_budget()
-            if remaining is not None and remaining < 0.001:
-                break
-            # One bounded pass using the evidence-gated missed-text path.
-            self.report["unaccounted_recovery_pages"].append(page_index + 1)
-            await self._add_unboxed(page_index, list(dict.fromkeys(boxes)), source_lang)
-
     async def _render_one(self, page_index: int) -> None:
         from app.dependencies import pipeline
         from app.routers.export import _render_request_from_page
@@ -514,8 +483,7 @@ class AIModeRenderingMixin:
         with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
             manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
             manifest["workflow"] = {"stage": "review", "page_index": 0}
-            if self.chapter_first:
-                record_chapter_coverage(manifest, self.report)
+            record_chapter_coverage(manifest, self.report)
             _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
         layout_reviews = layout_conflict_reviews(manifest)
         self.report["render_layout_blockers"] = len(layout_reviews)
@@ -532,10 +500,7 @@ class AIModeRenderingMixin:
         # after the tenth sample. Never auto-approve an unresolved region.
         self.report["editorial_blocker_details"] = blockers
         self.report["render_layout_details"] = layout_reviews
-        if self.chapter_first:
-            # Finalization has no paid work. Close before writing the final
-            # report so even a delayed worker cannot consume leftover quota.
-            self.job.request_ledger.close_chapter()
+        self.job.request_ledger.close_chapter()
         self.report["request_ledger"] = self.job.request_ledger.snapshot()
         key = series_memory.series_key(self.settings.url)
         # A chapter that failed the editorial preflight must not teach the series:

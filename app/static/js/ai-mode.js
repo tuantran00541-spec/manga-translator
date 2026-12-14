@@ -292,12 +292,6 @@
     else void loadVisionModels(provider.value);
     
     if (budgetField) budgetField.hidden = cloud || provider.value !== "deepseek";
-    
-    const polishField = $("ai-mode-polish-field");
-    if (polishField) polishField.hidden = !(cloud || window.aiProviderSettings?.[provider.value]?.capabilities?.text_judge);
-    
-    const imagesField = $("ai-mode-images-field");
-    if (imagesField) imagesField.hidden = cloud;
   }
 
   function ensureCloudOption() {
@@ -644,8 +638,7 @@
     }
     if (r.source_lang) lines.push(`Ngôn ngữ gốc: ${window.SOURCE_LANG_LABELS?.[r.source_lang] || r.source_lang}`);
     if (r.translated || r.unreadable) lines.push(`Đã dịch ${r.translated || 0} vùng chữ${r.unreadable ? `, ${r.unreadable} vùng AI không đọc được` : ""}`);
-    const polish = r.polish || {};
-    if (polish.judged) lines.push(`Bộ hiệu đính đã rà soát ${polish.judged} câu, gắn cờ ${polish.flagged || 0}, AI biên tập lại ${polish.rewritten || 0}${polish.still_flagged ? `, còn ${polish.still_flagged} câu cần kiểm tra lại` : ""}`);
+    if (r.waterfall?.l5_fixes) lines.push(`L5 QA đã soát và sửa ${r.waterfall.l5_fixes} câu dịch`);
     if (r.editorial_blockers) {
       const pages = [...new Set((r.blocker_samples || []).map((b) => b.page))].slice(0, 8);
       lines.push(`${r.editorial_blockers} vị trí cần kiểm tra thủ công${pages.length ? ` (ví dụ lát ${pages.join(", ")})` : ""}`);
@@ -658,8 +651,8 @@
       lines.push("Đã dừng gửi yêu cầu trả phí vì còn phí chưa xác định.");
     }
     const errors = [
-      ["quét trang giới thiệu/biểu trưng", r.scan_errors], ["đối chiếu ảnh gốc và nền sạch", r.qc_errors],
-      ["dịch thuật", r.translate_errors], ["kết xuất", r.render_errors], ["hiệu đính câu", polish.errors],
+      ["đối chiếu ảnh gốc và nền sạch", r.qc_errors],
+      ["dịch thuật", r.translate_errors], ["kết xuất", r.render_errors],
     ].filter(([, list]) => list?.length);
     errors.forEach(([label, list]) => {
       const first = typeof list[0] === "string" ? list[0] : list[0]?.error || "";
@@ -707,7 +700,7 @@
     const known = ledger?.known_cost_usd;
     const reserved = (ledger?.reserved_unknown_usd || 0) + (ledger?.reserved_estimated_usd || 0);
     const limit = ledger?.limits?.total;
-    const chapterTracked = job.execution_mode === "chapter" || job.execution_mode === "waterfall";
+    const chapterTracked = true;
     const requests = chapterTracked && limit != null
       ? ` · request ${ledger.admitted_requests}/${limit} (xong ${ledger.requests})` : "";
     const cost = job.cost_usd != null ? ` · chi phí ~${Number(job.cost_usd).toFixed(4)}`
@@ -918,12 +911,10 @@
       model: $("ai-mode-model").value.trim() || null,
       target_lang: $("ai-mode-target").value,
       comic_format: getSelectedComicFormat(),
-      execution_mode: $("ai-mode-exec-mode")?.value || localStorage.getItem("manga_default_execution_mode") || "waterfall",
+      execution_mode: "waterfall",
       budget_usd: Number($("ai-mode-budget").value || 0.3),
       workers: typeof window.getWorkersSetting === "function" ? window.getWorkersSetting() : 2,
       story_notes: $("ai-mode-notes")?.value.trim() || "",
-      polish: (provider === CLOUD || Boolean(window.aiProviderSettings?.[provider]?.capabilities?.text_judge)) && Boolean($("ai-mode-polish")?.checked),
-      images_per_request: Math.min(8, Math.max(1, Math.round(Number($("ai-mode-images")?.value) || 2))),
     };
   }
 
@@ -1198,15 +1189,6 @@
       if (e.detail?.comic_format) syncFormatCards(e.detail.comic_format);
     });
     syncFormatCards();
-
-    const execSelect = $("ai-mode-exec-mode");
-    if (execSelect) {
-      const savedExec = localStorage.getItem("manga_default_execution_mode");
-      if (savedExec && [...execSelect.options].some((o) => o.value === savedExec)) execSelect.value = savedExec;
-      execSelect.addEventListener("change", () => {
-        localStorage.setItem("manga_default_execution_mode", execSelect.value);
-      });
-    }
 
     const syncLimitsHint = () => {
       const hint = $("ai-mode-limits-hint");

@@ -17,7 +17,6 @@ from app.render.font_metrics import get_font_path
 from app.render.font_selection import _title_width_ratio, resolve_object_font
 from app.render.page_renderer import render_text_objects
 from app.render.placement import source_ink_bounds, user_position
-from app.routers.translation import _apply_ai_font_choice
 from app.schemas import RenderRequest
 from app.text_objects import _can_absorb, _sync_balloon_ocr
 
@@ -31,10 +30,6 @@ def test_user_font_wins_when_ai_font_id_is_auto():
     )
     assert (font_id, mode) == ("dialogue.roboto", "user")
     assert metadata["reason"] == "explicit_user_selection"
-
-    _apply_ai_font_choice(obj, {"font_id": "auto", "font_mode": "ai"})
-    assert obj["font_selection_mode"] == "user"
-    assert obj["style"]["font"] == "dialogue.roboto"
 
 
 def test_title_width_ratio_handles_empty_letters_mask(monkeypatch):

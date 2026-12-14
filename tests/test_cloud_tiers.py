@@ -187,18 +187,22 @@ class CloudCallingRunner:
 
     def __getattr__(self, name):
         async def stage():
-            if name == "scan":
-                image = np.full((32, 32, 3), 255, np.uint8)
-                result = await asyncio.to_thread(
-                    request_vision_json, self.provider, self.job.settings.model, self.api_key,
-                    "scan", [("slice 0", image)],
-                )
-                assert result.data == {"ok": True}
             if name == "translate":
-                from app.routers.translation import _resolve_vision_provider
+                from app.translation.helpers import _resolve_vision_provider
                 from app.routers.visual_qc import _resolve_configured_provider
                 from app.secret_store import get_provider_api_key
 
+                self.job.request_ledger.configure_chapter(
+                    budget_usd=self.job.settings.budget_usd,
+                    tracks_cost=False,
+                    cancel_check=lambda: False,
+                )
+                image = np.full((32, 32, 3), 255, np.uint8)
+                result = await asyncio.to_thread(
+                    request_vision_json, self.provider, self.job.settings.model, self.api_key,
+                    "translate", [("slice 0", image)], stage="translate",
+                )
+                assert result.data == {"ok": True}
                 assert _resolve_vision_provider("manga-cloud") is self.provider
                 assert _resolve_configured_provider("manga-cloud") is self.provider
                 assert await asyncio.to_thread(get_provider_api_key, "manga-cloud") == self.api_key
@@ -231,7 +235,7 @@ def test_ai_mode_runs_through_the_gateway_and_is_charged_for_one_chapter(stack, 
 
 
 def test_manga_cloud_is_unusable_outside_an_ai_mode_job(stack, monkeypatch):
-    from app.routers.translation import _resolve_vision_provider
+    from app.translation.helpers import _resolve_vision_provider
     from app.secret_store import get_provider_api_key
 
     _sign_in(stack, monkeypatch)

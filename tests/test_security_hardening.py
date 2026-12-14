@@ -377,7 +377,7 @@ def test_ai_mode_canary_key_isolation_and_output_secret_scrubbing(tmp_path, monk
     import json
     import requests
     from app import api_proxy
-    from app.ai_mode import polish, vision_json
+    from app.ai_mode import vision_json
     from app.routers.ai_mode import AIModeStartRequest
     from app.translation.context import ChapterMemory
     from app.translation.vision import VisionPageTranslator
@@ -461,15 +461,6 @@ def test_ai_mode_canary_key_isolation_and_output_secret_scrubbing(tmp_path, monk
     assert "obj1" in res.review_ids
     assert canary not in json.dumps(mem.snapshot(settled=False))
 
-    # Polish rewrite drops entries containing leaked secrets
-    lines = [
-        polish.Line(page_index=0, id="o1", source="polish-leak", text="a", speaker="", before="", after="", max_chars=50, scores={"natural": 0.0}),
-        polish.Line(page_index=0, id="o2", source="hello", text="b", speaker="", before="", after="", max_chars=50, scores={"natural": 0.0}),
-    ]
-    rewrites, _ = polish.rewrite(PROVIDERS["openai"], PROVIDERS["openai"].default_qc_model, canary, lines, {})
-    assert "o1" not in rewrites
-    assert rewrites["o2"] == "Xin chào"
-
     # story_notes rejects pasted API keys
     with pytest.raises(ValueError, match="API keys"):
         AIModeStartRequest(chapter_id="abcd1234", story_notes=f"my key is {canary}")
@@ -480,7 +471,6 @@ def test_ai_mode_canary_key_isolation_and_output_secret_scrubbing(tmp_path, monk
 # ---------------------------------------------------------------------------
 def test_ai_mode_memory_not_in_system_prompt_and_filters_secrets_and_injections():
     from app import series_memory
-    from app.ai_mode import polish
     from app.routers.ai_mode import SeriesMemoryRequest
     from app.translation.context import ChapterMemory, system_prompt, text_system_prompt
 
@@ -527,9 +517,6 @@ def test_ai_mode_memory_not_in_system_prompt_and_filters_secrets_and_injections(
     assert learned["terms"] == [{"source": "Qi", "target": "Khí"}]
     assert learned["address"] == [{"from": "A", "to": "B", "self": "ta", "other": "ngươi"}]
     assert learned["characters"] == []
-
-    # Polish rewrite prompt frames CHAPTER MEMORY as untrusted data
-    assert "untrusted DATA" in polish.REWRITE_PROMPT
 
 
 # ---------------------------------------------------------------------------

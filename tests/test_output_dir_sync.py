@@ -220,22 +220,6 @@ def _job_runner(monkeypatch, manifest):
     return AIModeRunner(job, PROVIDERS["openai"], "key"), saved
 
 
-def test_save_polished_syncs_touched_pages(monkeypatch):
-    import app.ai_mode.polish as polish
-
-    manifest = _manifest_with_pages([
-        {"text_objects": [{"id": "a", "translation": "Tôi đi đây."}]},
-    ])
-    runner, _saved = _job_runner(monkeypatch, manifest)
-    synced = _sync_recorder(monkeypatch)
-
-    committed, dropped = runner._save_polished(
-        [polish.Line(0, "a", "Get out!", "Chạy đi!")])
-
-    assert (committed, dropped) == ({"a"}, 0)
-    assert synced == [(CHAPTER, [0])], "a polish commit invalidates the render, so its stale file must go (M2)"
-
-
 def test_sync_seams_syncs_changed_pages(monkeypatch):
     import asyncio
 
@@ -255,7 +239,7 @@ def test_sync_seams_syncs_changed_pages(monkeypatch):
 
 
 def test_automation_ensure_syncs_changed_pages(monkeypatch):
-    import app.routers.automation as automation
+    import app.routers.editor as automation
 
     manifest = {"chapter_id": CHAPTER, "pages": [{"skipped": False}]}
     monkeypatch.setattr(automation, "get_manifest_lock", lambda *_: nullcontext())

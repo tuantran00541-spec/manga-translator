@@ -8,7 +8,7 @@ from app.ai_providers import (
     validate_model_name,
 )
 from app.routers import visual_qc as visual_qc_router
-from app.routers.translation import TranslateChapterRequest, TranslateVisionPageRequest
+from app.routers.ai_mode import AIModeStartRequest
 
 
 def test_provider_registry_uses_fixed_https_endpoints():
@@ -18,21 +18,21 @@ def test_provider_registry_uses_fixed_https_endpoints():
 
 
 def test_requests_validate_provider_id_shape_and_model():
-    request = TranslateChapterRequest(
+    request = AIModeStartRequest(
         chapter_id="chapter", provider="openrouter", model="vendor/vision"
     )
     assert request.provider == "openrouter"
     assert request.model == "vendor/vision"
 
-    custom = TranslateChapterRequest(
+    custom = AIModeStartRequest(
         chapter_id="chapter", provider="custom-lab", model="vendor/vision"
     )
     assert custom.provider == "custom-lab"
 
-    assert TranslateChapterRequest(chapter_id="chapter").provider == "deepseek"
+    assert AIModeStartRequest(chapter_id="chapter").provider == "deepseek"
 
     with pytest.raises(ValueError):
-        TranslateChapterRequest(chapter_id="chapter", provider="Bad Provider!")
+        AIModeStartRequest(chapter_id="chapter", provider="Bad Provider!")
     with pytest.raises(ValueError):
         validate_model_name("bad\nmodel", default="fallback")
 
@@ -101,18 +101,12 @@ def test_custom_provider_is_openai_compatible_and_https_only():
 
 
 def test_runtime_request_schemas_accept_custom_provider_id_only():
-    page = TranslateVisionPageRequest(
+    req = AIModeStartRequest(
         chapter_id="chapter",
-        page_index=0,
         provider="custom-lab",
         model="vendor/vision",
     )
-    translation = TranslateChapterRequest(
-        chapter_id="chapter",
-        provider="custom-lab",
-        model="vendor/text",
-    )
-    assert page.provider == translation.provider == "custom-lab"
+    assert req.provider == "custom-lab"
 
 
 def test_custom_provider_registry_round_trips_without_exposing_key(monkeypatch):

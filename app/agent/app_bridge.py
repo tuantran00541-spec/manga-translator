@@ -451,6 +451,9 @@ def _ai_mode_start(_session, args: dict) -> str:
     if not api_key:
         raise ToolError(f"API key is not configured for provider {provider.label}")
 
+    comic_format = str(args.get("comic_format") or "manhwa").strip().lower()
+    if comic_format not in ("auto", "manhwa", "manga"):
+        comic_format = "manhwa"
     settings = AIModeSettings(
         url=url,
         chapter_id=chapter_id,
@@ -460,7 +463,8 @@ def _ai_mode_start(_session, args: dict) -> str:
         budget_usd=max(0.05, min(20.0, float(args.get("budget_usd") or 2.0))),
         workers=max(1, min(8, int(args.get("workers") or 2))),
         story_notes=story_notes,
-        polish=bool(args.get("polish", True)),
+        execution_mode="waterfall",
+        comic_format=comic_format,
     )
     snap = ai_mode_jobs.start(settings, provider=provider, api_key=api_key)
     return _json(snap)
@@ -725,7 +729,7 @@ def register(reg) -> None:
                         "provider": {"type": "string"}, "model": {"type": "string"},
                         "target_lang": {"type": "string"}, "budget_usd": {"type": "number"},
                         "workers": {"type": "integer"}, "story_notes": {"type": "string"},
-                        "polish": {"type": "boolean"},
+                        "comic_format": {"type": "string", "enum": ["auto", "manhwa", "manga"]},
                     },
                 },
             },

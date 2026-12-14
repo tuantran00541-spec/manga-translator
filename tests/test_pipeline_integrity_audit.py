@@ -5,7 +5,6 @@ import numpy as np
 from app.detector.boxes import BubbleBox, _merge_mask_evidence
 from app.inpaint.cleanup_verification import verify_cleanup
 from app.image_io import encode_mask
-from app.routers.translation import _duplicate_reason
 from app.translation.cost import usage_cost_usd
 from app.text_objects import ensure_page_text_objects
 
@@ -35,11 +34,6 @@ def test_final_cleanup_detects_retained_source_ink():
     assert page["residue_regions"][0]["box_id"] == "a"
     verify_cleanup(page, raw, np.full_like(raw, 255))
     assert page["cleanup_verified"] and not page["residue_regions"]
-
-
-def test_disjoint_repeated_dialogue_is_not_duplicate():
-    assert _duplicate_reason("Đi!", "Go!", [0, 0, 20, 20], "Đi!", "Go!", [40, 0, 60, 20]) is None
-    assert _duplicate_reason("Đi!", "Go!", [0, 0, 20, 20], "Đi!", "Go!", [0, 0, 20, 20]) == "overlap"
 
 
 def test_missing_usage_is_not_free():

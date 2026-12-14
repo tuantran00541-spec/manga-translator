@@ -232,12 +232,19 @@ def match_font(raw, obj, target):
     tight = _tight(ink) if ink is not None else None
     if tight is None or min(tight.shape) < 8:
         return None
-    profile = ink_profile(ink)
 
     latin_chars = sum("A" <= c.upper() <= "Z" for c in text)
     if latin_chars >= 3 and latin_chars >= 0.7 * alpha_chars:
-        return crawl_match_font(ink, text, _candidate_records(target), profile)
+        matched = crawl_match_font(ink, text, _candidate_records(target), None)
+        if matched is not None:
+            font_id, meta = matched
+            profile = ink_profile(ink)
+            if profile is not None:
+                meta["source_profile"] = list(profile)
+            return font_id, meta
+        return None
 
+    profile = ink_profile(ink)
     if profile is None:
         return None
     return _style_match(profile, obj, target)

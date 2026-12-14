@@ -13,9 +13,9 @@ from app.render.composition import compose_text
 from app.render.font_catalog import resolve_font_id
 from app.render.identity import render_input_signature
 from app.render.text_fitting import DEFAULT_BODY_FONT_SIZE
-from app.routers import export, image as image_routes, render_commit, translation
+from app.routers import export, image as image_routes, render_commit
 from app.text_objects import ensure_page_text_objects, sync_existing_auto_text_object
-from app.translation.vision import VisionTranslationResult
+from app.translation import helpers as translation_helpers
 
 
 def _region(bounds):
@@ -44,8 +44,8 @@ def _save_page(monkeypatch, tmp_path, original, clean, boxes):
     chapter = "abcd0622"
     raw_dir, processed, output = (tmp_path / p for p in ("raw", "processed", "output"))
     for module, name, value in (
-        (manifest_utils, "PROCESSED_DIR", processed), (translation, "PROCESSED_DIR", processed),
-        (config, "PROCESSED_DIR", processed), (translation, "RAW_DIR", raw_dir),
+        (manifest_utils, "PROCESSED_DIR", processed), (translation_helpers, "PROCESSED_DIR", processed),
+        (config, "PROCESSED_DIR", processed), (translation_helpers, "RAW_DIR", raw_dir),
         (config, "RAW_DIR", raw_dir), (config, "OUTPUT_DIR", output),
         (render_commit, "OUTPUT_DIR", output), (export, "OUTPUT_DIR", output), (image_routes, "OUTPUT_DIR", output),
     ):
@@ -59,37 +59,6 @@ def _save_page(monkeypatch, tmp_path, original, clean, boxes):
         "original": str(raw_path), "clean": str(clean_path), "boxes": boxes,
     }]})
     return chapter
-
-
-def test_vision_translates_one_verified_balloon_and_render_export_share_it(monkeypatch, tmp_path):
-    original, clean, _, _, boxes = _page()
-    chapter = _save_page(monkeypatch, tmp_path, original, clean, boxes)
-    calls = []
-
-    def fake_translate(self, raw, clean, items, **kwargs):
-        calls.append(items)
-        assert len(items) == 1
-        assert items[0]["text"] == "WELL\nDONE."
-        assert items[0]["balloon_sources"] == ["box_a", "box_b"]
-        w = lambda rect: rect[2] - rect[0]
-        assert w(items[0]["fit_region"]) >= w(items[0]["region"]) - 15
-        return VisionTranslationResult({"text_a": "Vậy. Xong."}, "test", {}, None,
-                                       roles={"text_a": "dialogue"}, containers={"text_a": "bubble"})
-
-    monkeypatch.setattr(translation, "get_provider_api_key", lambda *args, **kwargs: "test")
-    monkeypatch.setattr(translation.VisionPageTranslator, "translate_page", fake_translate)
-    result = asyncio.run(translation.translate_page_in_context(translation.TranslateVisionPageRequest(
-        chapter_id=chapter, page_index=0, provider="openai", source_lang="en",
-    )))
-    assert len(calls) == 1 and result["translation_run"]["translated"] == 1
-    assert result["translation_run"]["rendered_pages"] == [0]
-    page = manifest_utils.load_manifest_raw(chapter)["pages"][0]
-    obj, = page["text_objects"]
-    assert obj["translation"] == "Vậy. Xong." and obj["verified_balloon"]
-    assert obj["region"] == obj["auto_geometry"]
-    assert ensure_page_text_objects(page) == (0, False)
-    summary = export.render_chapter(chapter, force=True)["chapter_render"]
-    assert summary["reused"] == 1 and summary["layout_conflicts"] == 0
 
 
 def test_two_connected_lobes_create_two_ownership_regions():
@@ -113,13 +82,6 @@ def test_two_connected_lobes_create_two_ownership_regions():
         assert [ref for ref, _ in active_overlap_signatures(page, obj["region"], tuple(obj["source_boxes"]))] == [oid]
     first, second = page["text_objects"]
     first.update(translation="Tôi hiểu rồi.", ocr_text="I get it.")
-    candidates = translation._vision_candidates(page, force=True)
-    feedback = VisionTranslationResult(
-        {"text_a": "Tôi hiểu rồi.", "text_b": "Tôi hiểu rồi."}, "test", {}, None,
-        sources={"text_a": "I get it.", "text_b": "I get it."},
-    )
-    assert translation._duplicate_translation_ids(candidates, feedback) == {}
-    assert translation._committed_duplicate(page, candidates[1], "Tôi hiểu rồi.", "I get it.") is None
     second.update(translation="Tôi hiểu rồi. Chuẩn bị đi.", region=first["region"].copy())
     first["letter_bounds"] = second["letter_bounds"]
     assert drop_duplicated_leading_text({"pages": [page]}) == []
@@ -168,7 +130,7 @@ def test_forced_page_translation_can_upgrade_unchanged_machine_fragments_only():
 def test_overlong_balloon_remains_editable_without_restoring_original(monkeypatch, tmp_path):
     original, clean, raw, cleared, boxes = _page()
     chapter = _save_page(monkeypatch, tmp_path, original, clean, boxes)
-    translation.prepare_page_balloons(chapter, 0)
+    translation_helpers.prepare_page_balloons(chapter, 0)
     manifest = manifest_utils.load_manifest_raw(chapter)
     page = manifest["pages"][0]
     obj, = page["text_objects"]

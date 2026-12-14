@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from app import api_proxy
-from app.ai_mode.chapter_flow import ChapterFlowMixin, chapter_request_limit, recovery_targets
+from app.ai_mode.chapter_flow import chapter_request_limit
 from app.ai_providers import (
     default_reasoning_effort,
     is_reasoning_model,
@@ -154,108 +154,3 @@ def test_vietnamese_murim_prompt_uses_full_han_viet_for_person_names():
         assert "Hán Việt" in p
         assert "person names" in p
 
-
-def test_recovery_targets_prioritizes_story_boxes_and_caps_speculative_proposals():
-    objs = [
-        {"id": "prop1", "source_role": "text_proposal", "needs_review": True, "safe_to_inpaint": False},
-        {"id": "story1", "source_role": "text_segmenter", "safe_to_inpaint": True},
-        {"id": "story2", "source_role": "text_segmenter", "safe_to_inpaint": True},
-    ]
-    assert recovery_targets(objs, {}) == ["story1", "story2", "prop1"]
-    # After 1 failed attempt, speculative text_proposal is not retried 3 times.
-    assert recovery_targets(objs, {"prop1": 1, "story1": 1, "story2": 1}) == ["story1", "story2"]
-
-
-def test_chapter_first_skips_intentional_non_story_blanks_during_recovery(monkeypatch):
-    from app import editorial_gate, manifest_utils, series_memory
-    from app.routers import translation
-
-    class _Runner(ChapterFlowMixin):
-        def __init__(self):
-            self.settings = SimpleNamespace(
-                execution_mode="chapter", url="", story_notes="",
-                images_per_request=2, budget_usd=0.30, model="alibaba/qwen3.7-flash", target_lang="vi",
-            )
-            self.provider = SimpleNamespace(id="minirouter", tracks_cost=False)
-            self.job = SimpleNamespace(
-                chapter_id="test_blank", request_ledger=RequestLedger(), cancel_requested=False, cost_usd=0.0
-            )
-            self.report = {"translated": 0, "unreadable": 0, "review_flags": 0, "translate_errors": []}
-            self.pages = [{
-                "text_objects": [
-                    {"id": "wm", "region": {"x1": 0, "y1": 0, "x2": 50, "y2": 20}, "translation": ""},
-                    {"id": "story", "region": {"x1": 0, "y1": 30, "x2": 100, "y2": 60}, "translation": ""},
-                ]
-            }]
-            self.restored = []
-
-        def _manifest(self):
-            return {"pages": self.pages, "source_lang": "en"}
-
-        def _active_pages(self):
-            return [0]
-
-        def _join_stacked_lines(self, indices):
-            pass
-
-        async def _create_seam_mirrors(self):
-            pass
-
-        def _check_cancel(self):
-            pass
-
-        def _progress(self, *args):
-            pass
-
-        def _record_translation_stages(self, run):
-            pass
-
-        async def _keep_art(self, index, run):
-            pass
-
-        def _untranslated(self, index, only, blank):
-            return [
-                obj for obj in self.pages[index]["text_objects"]
-                if not obj["translation"] and str(obj["id"]) not in blank and (only is None or str(obj["id"]) in only)
-            ]
-
-        async def _retry_untranslated(self, index, source, only, *, allow_requests):
-            self.restored.append((index, only))
-
-        async def _sync_seams(self):
-            pass
-
-        def _in_core(self, index, boxes):
-            return boxes
-
-    runner = _Runner()
-    monkeypatch.setattr(manifest_utils, "get_manifest_lock", lambda cid: nullcontext())
-    monkeypatch.setattr(manifest_utils, "load_manifest_raw", lambda cid: runner._manifest())
-    monkeypatch.setattr(manifest_utils, "save_manifest_raw", lambda cid, m: None)
-    monkeypatch.setattr(series_memory, "load", lambda key: series_memory.empty())
-    monkeypatch.setattr(editorial_gate, "editorial_preflight", lambda *a, **kw: {"blockers": []})
-
-    seen_recovery_ids = []
-
-    async def fake_batch(reqs, **kwargs):
-        lane = active_lane.get()
-        with runner.job.request_ledger.admission("translation"):
-            req = reqs[0]
-            if lane == "primary":
-                # Model intentionally leaves watermark "wm" blank (not in story_blank_ids),
-                # while "story" is a story blank that still needs recovery.
-                return {0: {"translation_run": {
-                    "coverage_complete": True, "translated": 0,
-                    "blank_ids": ["wm", "story"], "story_blank_ids": ["story"],
-                }}}
-            seen_recovery_ids.append(list(req.object_ids or []))
-            runner.pages[0]["text_objects"][1]["translation"] = "Xin chào!"
-            return {0: {"translation_run": {"coverage_complete": True, "translated": 1}}}
-
-    monkeypatch.setattr(translation, "translate_pages_batch_in_context", fake_batch)
-    asyncio.run(runner.chapter_translate())
-
-    # Recovery must ONLY retry "story", never the intentionally blanked watermark "wm".
-    assert seen_recovery_ids == [["story"]]
-    assert runner.restored == []
-    assert runner.report["chapter_recovery_pending"] == []

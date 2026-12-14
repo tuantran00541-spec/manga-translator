@@ -306,16 +306,17 @@ def test_lines_split_from_one_title_become_one_object_before_translation():
 
     title = [obj("by", 441, 2857, 1100, 3136), obj("nightmare", 81, 3147, 1600, 3420), obj("spell", 521, 3456, 1092, 3720)]
     bubbles = [obj("top", 200, 100, 700, 300), obj("bottom", 220, 380, 680, 560)]
-    manifest = {"pages": [{"text_objects": title + bubbles}]}
+    manifest = {"pages": [{"original": "p0.png", "text_objects": title + bubbles}]}
     assert join_stacked_lines(manifest, [0]) == 2
     by, nightmare, spell, top, bottom = manifest["pages"][0]["text_objects"]
     assert by["region"] == {"x1": 81, "y1": 2857, "x2": 1600, "y2": 3720}
     assert by["joined_lines"] == ["nightmare", "spell"]
     assert nightmare["joined_into"] == spell["joined_into"] == "by"
     assert "joined_into" not in top and "joined_into" not in bottom and "joined_lines" not in top
-    from app.routers.translation import _vision_candidates
+    from app.translation.waterfall_session import dedup_chapter_items
 
-    sent = [candidate["id"] for candidate in _vision_candidates(manifest["pages"][0], force=False)]
+    items, _dropped, _stats = dedup_chapter_items(manifest["pages"], [0])
+    sent = [it.obj_id for it in items]
     assert "nightmare" not in sent and "spell" not in sent and "by" in sent, "joined lines are not translated alone"
 
 

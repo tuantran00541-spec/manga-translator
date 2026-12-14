@@ -113,7 +113,6 @@ _ensure_importable()
 import numpy as np  # noqa: E402
 
 from app.ai_mode import checkpoint as ckpt  # noqa: E402
-from app.translation import contact_sheet as cs  # noqa: E402
 from app.translation import waterfall_session as wf  # noqa: E402
 
 
@@ -347,42 +346,6 @@ class TestL4Placeholder(unittest.TestCase):
         result = _run(caller)
         self.assertTrue(any("L4" in e for e in result.errors))
         self.assertEqual(result.blockers, result.errors)
-
-
-class TestContactCacheExpiry(unittest.TestCase):
-    ENTRIES = [{"id": "a1", "page": 1, "kind": "dialogue", "cue": "x", "src": "RUN!"}]
-
-    def _fp(self, **over):
-        kw = dict(entries=self.ENTRIES, model="m1", target_lang="vi", setting="modern",
-                  story_notes="notes", cast_bible={"characters": [{"name": "A"}]},
-                  glossary=[{"source": "x", "target": "y"}])
-        kw.update(over)
-        return cs.contact_cache_fingerprint(**kw)
-
-    def test_fingerprint_varies(self):
-        fp0 = self._fp()
-        self.assertEqual(fp0, self._fp())
-        for over in (dict(model="m2"), dict(story_notes="khác"), dict(setting="murim"),
-                     dict(cast_bible={"characters": [{"name": "B"}]}),
-                     dict(glossary=[{"source": "x", "target": "z"}]),
-                     dict(entries=[{**self.ENTRIES[0], "src": "WAIT!"}])):
-            self.assertNotEqual(fp0, self._fp(**over))
-
-    def test_stage2_skip_only_on_matching_fingerprint(self):
-        fp = self._fp()
-        self.assertTrue(cs.contact_stage2_skip_allowed(fp, fp, all_translated=True))
-        self.assertFalse(cs.contact_stage2_skip_allowed(None, fp, all_translated=True),
-                         "legacy cache without fingerprint must not skip Stage 2")
-        self.assertFalse(cs.contact_stage2_skip_allowed("stale", fp, all_translated=True))
-        self.assertFalse(cs.contact_stage2_skip_allowed(fp, fp, all_translated=False))
-
-    def test_cast_bible_freshness(self):
-        fp = self._fp()
-        bible = cs.stamp_cast_bible({"setting": "modern", "characters": [{"name": "A"}]}, fp)
-        self.assertTrue(cs.cast_bible_is_fresh(bible, fp))
-        self.assertFalse(cs.cast_bible_is_fresh(bible, "other"))
-        self.assertFalse(cs.cast_bible_is_fresh({"characters": [{"name": "A"}]}, fp),
-                         "legacy unstamped bible must not be reused forever")
 
 
 if __name__ == "__main__":

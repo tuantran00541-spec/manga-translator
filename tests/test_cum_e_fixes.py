@@ -15,7 +15,7 @@ import numpy as np
 
 
 def test_ensure_text_objects_keeps_rendered_png_when_only_metadata_changes(monkeypatch, tmp_path):
-    import app.routers.automation as automation
+    import app.routers.editor as automation
     import app.config as config
     import app.dependencies as deps
 
@@ -110,10 +110,8 @@ def test_ensure_page_text_objects_returns_false_on_idempotent_conflict():
 # ---------------------------------------------------------------------------
 
 
-def test_keep_art_passes_kept_art_reason_and_preflight_allows_it(monkeypatch):
-    from app.dependencies import pipeline
+def test_kept_art_reason_allows_editorial_preflight():
     from app.editorial_gate import editorial_preflight
-    from tests.test_ai_mode import _runner
 
     sfx_region = {"x1": 10, "y1": 10, "x2": 60, "y2": 40}
     manifest = {
@@ -125,121 +123,8 @@ def test_keep_art_passes_kept_art_reason_and_preflight_allows_it(monkeypatch):
             }
         ]
     }
-    captured = []
-    monkeypatch.setattr(
-        pipeline,
-        "preserve_and_reinpaint",
-        lambda cid, idx, regs, **kwargs: captured.append((idx, list(regs), dict(kwargs))),
-        raising=False,
-    )
-    runner = _runner(monkeypatch, "translate", {"pages": [{"text_objects": [{"id": "sfx", "region": sfx_region}]}]})
-    asyncio.run(runner._keep_art(0, {"art_regions": [sfx_region], "blank_ids": []}))
-    assert captured and captured[0][2].get("review_reason") == "kept_art"
-
     gate = editorial_preflight(manifest)
     assert "auto_restore_unreviewed" not in {b["kind"] for b in gate["blockers"]}
-
-
-# ---------------------------------------------------------------------------
-# #10 & #16 — Legacy guards, glossary.names wiring, consistency truncation split
-# ---------------------------------------------------------------------------
-
-
-def test_legacy_guard_blocks_watermark_and_empty_ocr_hallucination(monkeypatch, tmp_path):
-    from app.routers.translation import _guard_and_evaluate_vision_candidate
-    import app.config as config
-
-    monkeypatch.setattr(config, "RAW_DIR", tmp_path)
-    chap_dir = tmp_path / "abc12345"
-    chap_dir.mkdir(parents=True)
-    blank_img = np.full((240, 320, 3), 255, dtype=np.uint8)
-    raw_file = chap_dir / "001.png"
-    cv2.imwrite(str(raw_file), blank_img)
-
-    page = {
-        "original": str(raw_file),
-        "boxes": [
-            {"id": "bw", "x1": 10, "y1": 10, "x2": 150, "y2": 40, "confidence": 0.6},
-            {"id": "bh", "x1": 10, "y1": 80, "x2": 220, "y2": 140, "confidence": 0.4},
-        ],
-        "text_objects": [
-            {"id": "ow", "source_boxes": ["bw"], "region": {"x1": 10, "y1": 10, "x2": 150, "y2": 40}},
-            {"id": "oh", "source_boxes": ["bh"], "region": {"x1": 10, "y1": 80, "x2": 220, "y2": 140}},
-        ],
-    }
-
-    class _Trans:
-        translations = {"ow": "thunderscans.com", "oh": "Câu thoại hoàn toàn bịa ra đây"}
-        sources = {"ow": "thunderscans.com", "oh": "오늘 날씨가 정말 좋네요"}
-        roles = {"ow": "dialogue", "oh": "dialogue"}
-
-    raw_cache = {}
-    val_w, _, _, _, hr_w = _guard_and_evaluate_vision_candidate(
-        "abc12345",
-        0,
-        page,
-        page["text_objects"][0],
-        {"id": "ow", "text": "", "region": [10, 10, 150, 40]},
-        _Trans(),
-        {},
-        raw_cache,
-    )
-    assert val_w == "" and hr_w == "watermark"
-    assert page["text_objects"][0]["hallucination_blocked"] == "watermark"
-
-    val_h, _, _, _, hr_h = _guard_and_evaluate_vision_candidate(
-        "abc12345",
-        0,
-        page,
-        page["text_objects"][1],
-        {"id": "oh", "text": "", "region": [10, 80, 220, 140]},
-        _Trans(),
-        {},
-        raw_cache,
-    )
-    assert val_h == "" and hr_h == "no_glyph_hallucination"
-    assert page["text_objects"][1]["hallucination_blocked"] == "no_glyph_hallucination"
-
-
-def test_consistency_pass_recovers_from_truncated_response_by_splitting(monkeypatch):
-    from app.ai_providers import PROVIDERS
-    from app.translation.contact_sheet import ContactSheetTranslator
-
-    translator = ContactSheetTranslator(PROVIDERS["openai"], "deepseek/test")
-    calls = []
-
-    def _fake_openai(self, *, api_key, messages, max_tokens=33000, task_name="translation", allow_reasoning=True):
-        assert max_tokens == 33000
-        payload = json.loads(messages[1]["content"])
-        lines = payload["lines"]
-        calls.append(len(lines))
-        if len(lines) > 12:
-            raise ValueError("Structured response was truncated")
-        return (
-            {
-                "setting": "murim",
-                "person_names_verbatim": ["Cheon Ma"] if lines[0]["id"].endswith(":0") else ["Jin Mu"],
-                "glossary": [{"source": "Heavenly Demon", "target": "Thiên Ma"}],
-                "fixes": [{"id": lines[0]["id"], "vi": lines[0]["vi"] + "!"}],
-                "pronoun_map": [{"character": "Main", "role": "protagonist", "self": "ta"}],
-            },
-            {"prompt_tokens": 100, "completion_tokens": 50},
-            0.002,
-        )
-
-    monkeypatch.setattr(ContactSheetTranslator, "_post_openai_json", _fake_openai)
-    entries = [
-        {"id": f"0:{i}", "page": 1, "kind": "dialogue", "src": f"src {i}", "vi": f"thoại {i}"}
-        for i in range(24)
-    ]
-    res = translator.polish_chapter_consistency(entries, api_key="sk-test")
-    assert calls == [24, 12, 12]
-    assert res.setting == "murim"
-    assert res.person_names_verbatim == ("Cheon Ma", "Jin Mu")
-    assert len(res.glossary) == 1
-    assert res.fixes == {"0:0": "thoại 0!", "0:12": "thoại 12!"}
-    assert res.usage == {"prompt_tokens": 200, "completion_tokens": 100}
-    assert abs(float(res.cost_usd or 0.0) - 0.004) < 1e-9
 
 
 # ---------------------------------------------------------------------------

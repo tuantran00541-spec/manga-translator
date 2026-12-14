@@ -34,7 +34,7 @@ from app.parameters import (
     STALE_TEMP_MAX_AGE_SECONDS,
     USE_DYNAMIC_LAMA,
 )
-from app.routers import account, agent, ai_mode, api_proxy, automation, chapters, editor, export, extension, image, ocr, render, render_commit, visual_qc
+from app.routers import account, agent, ai_mode, api_proxy, chapters, editor, export, extension, image, ocr, render_commit, visual_qc
 from app.security import MAX_REQUEST_BYTES, MAX_UPLOAD_TOTAL_BYTES
 
 
@@ -298,11 +298,9 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 
 app.include_router(chapters.router)
-app.include_router(automation.router)
 app.include_router(ocr.router)
 app.include_router(editor.router)
 app.include_router(render_commit.router)
-app.include_router(render.router)
 app.include_router(image.router)
 app.include_router(export.router)
 app.include_router(visual_qc.router)

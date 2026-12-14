@@ -283,12 +283,12 @@ def test_waterfall_client_e2e_peek_compaction_guardrails_and_checkpoint_resume(m
     assert {it.obj_id: it.vi_text for it in res2.items}["a"] == "Ngài không biết sao?!"
 
 
-def test_router_defaults_to_waterfall_and_preserves_legacy_modes():
+def test_router_defaults_to_waterfall_and_coerces_legacy_modes():
     req_default = AIModeStartRequest(url="https://example.com/ch1")
     assert req_default.execution_mode == "waterfall"
     for mode in ("waterfall", "chapter", "contact_sheet", "legacy"):
         req = AIModeStartRequest(url="https://example.com/ch1", execution_mode=mode)
-        assert req.execution_mode == mode
+        assert req.execution_mode == "waterfall"
 
 
 def test_waterfall_checkpoint_helpers(monkeypatch, tmp_path):
@@ -422,9 +422,7 @@ def test_chapter_waterfall_translate_commits_manifest(monkeypatch, tmp_path):
             pass
 
     runner = _DummyRunner()
-    assert runner.chapter_first is True
-    assert runner.waterfall_mode is True
-    asyncio.run(runner.chapter_translate())
+    asyncio.run(runner.chapter_waterfall_translate())
 
     committed = state_box["manifest"]["pages"][0]["text_objects"][0]
     assert committed["translation"] == "CHÀO!"

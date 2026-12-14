@@ -203,27 +203,6 @@ def test_translate_batch_without_a_vision_source_or_ocr_text_cannot_retranslate(
     assert answer.translations == {"text_1": "vision wording"}
 
 
-def test_retry_passes_the_retranslate_into_the_request(monkeypatch):
-    from types import SimpleNamespace
-
-    import app.routers.translation as translation_router
-    from app.ai_mode.job import AIModeJob, AIModeRunner, AIModeSettings
-
-    seen = {}
-
-    async def fake_translate(req, **kwargs):
-        seen.update(translate_provider=req.translate_provider, translate_model=req.translate_model)
-        return {"translation_run": {"translated": 0}}
-
-    monkeypatch.setattr(translation_router, "translate_page_in_context", fake_translate)
-    job = AIModeJob(job_id="job-1", chapter_id="chapter-1", settings=AIModeSettings(
-        url=CHAPTER_URL, provider="manga-cloud", model="deepseek/deepseek-v4.1-flash-1017",
-        translate_provider="manga-cloud", translate_model=TRANSLATE_MODEL))
-    runner = AIModeRunner(job, SimpleNamespace(id="manga-cloud", tracks_cost=False), "tok")
-    asyncio.run(runner._translate_retry(0, "en", None))
-    assert seen == {"translate_provider": "manga-cloud", "translate_model": TRANSLATE_MODEL}
-
-
 class _Jobs:
     def __init__(self):
         self.settings = None
@@ -390,16 +369,3 @@ def test_gemini_retranslate_uses_minimal_thinking_for_gemma(monkeypatch):
     request_vision_json(PROVIDERS["gemini"], "gemini-3.7-flash", "k", "prompt", [], max_tokens=2048)
     assert seen["payload"]["generation_config"]["thinking_level"] == "low"
 
-
-def test_retry_refuses_to_call_translation_with_unknown_cost(monkeypatch):
-    from types import SimpleNamespace
-    import pytest
-    from fastapi import HTTPException
-    from app.ai_mode.job import AIModeJob, AIModeRunner, AIModeSettings
-
-    job = AIModeJob(job_id='job-1', chapter_id='chapter-1', cost_usd=None,
-                    settings=AIModeSettings(url=CHAPTER_URL, provider='openai', model='m'))
-    runner = AIModeRunner(job, SimpleNamespace(id='openai', tracks_cost=True), 'tok')
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(runner._translate_retry(0, 'en', None))
-    assert exc.value.status_code == 409

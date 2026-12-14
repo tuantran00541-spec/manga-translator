@@ -12,7 +12,6 @@ from PIL import Image
 import app.config as config
 import app.manifest_utils as manifests
 import app.routers.render_commit as render_commit
-import app.routers.translation as translation_router
 from app.ai_providers import PROVIDERS
 from app.translation.vision import (
     VisionPageTranslator, VisionTranslationResult, collapse_repeated_lines,
@@ -87,115 +86,10 @@ def test_vision_client_sends_original_and_clean_with_short_ids(tmp_path, monkeyp
     assert "fontSize" not in prompt and "strokeColor" not in prompt
 
 
-@pytest.fixture
-def saved_chapter(tmp_path, monkeypatch):
-    raw = tmp_path / "raw"
-    processed = tmp_path / "processed"
-    output = tmp_path / "output"
-    for root in (raw, processed, output):
-        (root / CHAPTER).mkdir(parents=True)
-    original = raw / CHAPTER / "page.png"
-    clean = processed / CHAPTER / "clean.png"
-    image = np.full((150, 220, 3), 245, dtype=np.uint8)
-    cv2.putText(image, "HELLO", (30, 70), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 2)
-    assert cv2.imwrite(str(original), image)
-    assert cv2.imwrite(str(clean), np.full_like(image, 245))
-    monkeypatch.setattr(config, "RAW_DIR", raw)
-    monkeypatch.setattr(config, "PROCESSED_DIR", processed)
-    monkeypatch.setattr(config, "OUTPUT_DIR", output)
-    monkeypatch.setattr(manifests, "PROCESSED_DIR", processed)
-    monkeypatch.setattr(translation_router, "RAW_DIR", raw)
-    monkeypatch.setattr(translation_router, "PROCESSED_DIR", processed)
-    monkeypatch.setattr(render_commit, "OUTPUT_DIR", output)
-    saved_style = {
-        "color": "#df1100", "font": "default", "fontSize": "27",
-        "bold": True, "strokeWidth": "2", "strokeColor": "#ffffff",
-        "bgColor": "transparent", "cornerRadius": "4",
-        "horizontalAlign": "right", "verticalAlign": "top",
-    }
-    saved_region = {"x1": 20, "y1": 23, "x2": 180, "y2": 100}
-    manifests.save_manifest_raw(CHAPTER, {
-        "chapter_id": CHAPTER,
-        "pages": [{
-            "original": original.as_posix(), "clean": clean.as_posix(),
-            "boxes": [], "text_objects": [{
-                "id": "obj_1", "shape": "rectangle",
-                "region": saved_region, "style": saved_style,
-                "ocr_text": "Hello", "translation": "",
-            }],
-            "skipped": False, "process_required": False,
-            "source_revision": 1, "clean_revision": 1,
-            "render_revision": 0, "rendered": False,
-        }],
-        "workflow": {"stage": "review", "page_index": 0},
-    })
-    return saved_style, saved_region, output / CHAPTER / "page_000.png"
 
 
-def test_vision_page_commits_only_translation_and_renders_saved_style(
-    saved_chapter, monkeypatch,
-):
-    style, region, output = saved_chapter
-    observed = []
-    original_render = render_commit.render_text_objects
-
-    def capture_render(*args, **kwargs):
-        observed.append(copy.deepcopy(args[2]))
-        return original_render(*args, **kwargs)
-
-    monkeypatch.setattr(render_commit, "render_text_objects", capture_render)
-    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *a, **kw: "test-key")
-    monkeypatch.setattr(
-        "app.translation.vision.VisionPageTranslator.translate_page",
-        lambda self, original_path, cleaned_path, items, **kwargs: VisionTranslationResult(
-            {"obj_1": "Xin chào"}, self.model, {"prompt_tokens": 100}, None
-        ),
-    )
-    request = translation_router.TranslateVisionPageRequest(
-        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test",
-        source_lang="en", target_lang="vi",
-    )
-    answer = asyncio.run(translation_router.translate_page_in_context(request))
-    info = answer["translation_run"]
-    assert info["translated"] == 1
-    assert info["rendered_pages"] == [0]
-    assert info["render_error"] is None
-    assert output.is_file()
-    page = manifests.load_manifest_raw(CHAPTER)["pages"][0]
-    obj = page["text_objects"][0]
-    assert obj["region"] == region
-    assert obj["style"] == style
-    assert obj["translation"] == "Xin chào"
-    assert observed[0][0]["style"] == style
-    assert observed[0][0]["region"] == region
-    assert observed[0][0]["translation"] == "Xin chào"
-    assert page["rendered"] is not False
 
 
-def test_vision_page_rejects_stale_region_without_overwriting(saved_chapter, monkeypatch):
-    style, _region, output = saved_chapter
-    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *a, **kw: "test-key")
-
-    def concurrent_edit(self, original_path, cleaned_path, items, **kwargs):
-        with manifests.get_manifest_lock(CHAPTER):
-            manifest = manifests.load_manifest_raw(CHAPTER)
-            manifest["pages"][0]["text_objects"][0]["region"]["x1"] = 45
-            manifests.save_manifest_raw(CHAPTER, manifest)
-        return VisionTranslationResult({"obj_1": "Xin chào"}, self.model, {}, None)
-
-    monkeypatch.setattr("app.translation.vision.VisionPageTranslator.translate_page", concurrent_edit)
-    request = translation_router.TranslateVisionPageRequest(
-        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test",
-    )
-    answer = asyncio.run(translation_router.translate_page_in_context(request))
-    assert answer["translation_run"]["translated"] == 0
-    assert answer["translation_run"]["stale"] == 1
-    assert answer["translation_run"]["rendered_pages"] == []
-    assert not output.exists()
-    page = manifests.load_manifest_raw(CHAPTER)["pages"][0]
-    assert page["text_objects"][0]["translation"] == ""
-    assert page["text_objects"][0]["style"] == style
-    assert page["text_objects"][0]["region"]["x1"] == 45
 
 
 def test_chapter_memory_carries_characters_address_and_recent_lines_to_the_next_slice(tmp_path, monkeypatch):
@@ -276,26 +170,6 @@ def test_repeated_lines_collapse_to_one_and_differing_lines_stand():
     assert collapse_repeated_lines("NGUYÊN TỐ NGUYÊN TỐ") == "NGUYÊN TỐ NGUYÊN TỐ"
 
 
-def test_vision_page_commits_a_doubled_translation_collapsed(
-    saved_chapter, monkeypatch,
-):
-    _style, _region, _output = saved_chapter
-    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *a, **kw: "test-key")
-    monkeypatch.setattr(
-        "app.translation.vision.VisionPageTranslator.translate_page",
-        lambda self, original_path, cleaned_path, items, **kwargs: VisionTranslationResult(
-            {"obj_1": "NGUYÊN TỐ\nNGUYÊN TỐ"}, self.model, {"prompt_tokens": 100}, None
-        ),
-    )
-    request = translation_router.TranslateVisionPageRequest(
-        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test",
-        source_lang="en", target_lang="vi",
-    )
-    answer = asyncio.run(translation_router.translate_page_in_context(request))
-    assert answer["translation_run"]["translated"] == 1
-    obj = manifests.load_manifest_raw(CHAPTER)["pages"][0]["text_objects"][0]
-    assert obj["translation"] == "NGUYÊN TỐ"
-    assert obj["auto_translation"] == "NGUYÊN TỐ"
 
 
 def test_vision_reply_tells_unanswered_from_deliberately_blank_objects(tmp_path, monkeypatch):
@@ -645,118 +519,18 @@ def test_the_font_follows_role_and_container_not_the_model():
     assert parse_vision_translation('{"translations":[{"id":"a","translated_text":"Thì…"}]}', {"a"}) == {"a": "Thì..."}
 
 
-def test_a_sound_effect_drawn_twice_in_one_panel_is_translated_once(saved_chapter, monkeypatch):
-    _style, region, _output = saved_chapter
-    latest = manifests.load_manifest_raw(CHAPTER)
-    latest["pages"][0]["text_objects"].append({
-        "id": "obj_2", "shape": "rectangle",
-        "region": {"x1": 20, "y1": 110, "x2": 150, "y2": 180},
-        "style": _style, "ocr_text": "Hello", "translation": "",
-    })
-    manifests.save_manifest_raw(CHAPTER, latest)
-    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *a, **kw: "test-key")
-    monkeypatch.setattr(
-        "app.translation.vision.VisionPageTranslator.translate_page",
-        lambda self, *a, **kw: VisionTranslationResult(
-            {"obj_1": "CỔ VŨ", "obj_2": "CỔ VŨ"}, self.model, {}, None,
-            roles={"obj_1": "free_text", "obj_2": "free_text"},
-            sources={"obj_1": "와성", "obj_2": "와성"}),
-    )
-    request = translation_router.TranslateVisionPageRequest(
-        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test", source_lang="ko", target_lang="vi",
-    )
-    info = asyncio.run(translation_router.translate_page_in_context(request))["translation_run"]
-    assert info["translated"] == 1
-    assert info["blank_ids"] == ["obj_2"]
-    assert info["story_blank_ids"] == []
-    assert info["art_regions"] == [{"x1": 20, "y1": 110, "x2": 150, "y2": 180}]
-    assert info["missing_ids"] == []
 
 
-def test_sound_effect_left_as_art_returns_its_region_for_restoring(saved_chapter, monkeypatch):
-    _style, region, _output = saved_chapter
-    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *a, **kw: "test-key")
-    monkeypatch.setattr(
-        "app.translation.vision.VisionPageTranslator.translate_page",
-        lambda self, *a, **kw: VisionTranslationResult({"obj_1": ""}, self.model, {}, None, roles={"obj_1": "sfx"},
-                                                       sources={"obj_1": "쾅"}),
-    )
-    request = translation_router.TranslateVisionPageRequest(
-        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test", source_lang="en", target_lang="vi",
-    )
-    info = asyncio.run(translation_router.translate_page_in_context(request))["translation_run"]
-    assert info["blank_ids"] == ["obj_1"] and info["art_regions"] == [region]
 
 
-def test_a_watermark_the_model_calls_a_sound_effect_stays_erased(saved_chapter, monkeypatch):
-    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *a, **kw: "test-key")
-    monkeypatch.setattr(
-        "app.translation.vision.VisionPageTranslator.translate_page",
-        lambda self, *a, **kw: VisionTranslationResult({"obj_1": ""}, self.model, {}, None, roles={"obj_1": "sfx"},
-                                                       sources={"obj_1": "ASURASCANS.COM"}),
-    )
-    request = translation_router.TranslateVisionPageRequest(
-        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test", source_lang="ko", target_lang="vi",
-    )
-    info = asyncio.run(translation_router.translate_page_in_context(request))["translation_run"]
-    assert info["blank_ids"] == ["obj_1"] and info["art_regions"] == []
 
 
-def test_a_sound_effect_the_artist_drew_stays_as_art_even_when_the_model_translates_it(saved_chapter, monkeypatch):
-    _style, region, _output = saved_chapter
-    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *a, **kw: "test-key")
-    monkeypatch.setattr(
-        "app.translation.vision.VisionPageTranslator.translate_page",
-        lambda self, *a, **kw: VisionTranslationResult({"obj_1": "Cộp cộp"}, self.model, {}, None,
-                                                       roles={"obj_1": "sfx"}, sources={"obj_1": "저벅"}),
-    )
-    request = translation_router.TranslateVisionPageRequest(
-        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test", source_lang="ko", target_lang="vi",
-    )
-    info = asyncio.run(translation_router.translate_page_in_context(request))["translation_run"]
-    assert info["translated"] == 0 and info["blank_ids"] == ["obj_1"] and info["art_regions"] == [region]
 
 
-def test_a_blank_on_a_story_box_is_listed_for_retry_not_restored_as_art(saved_chapter, monkeypatch):
-    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *a, **kw: "test-key")
-    monkeypatch.setattr(
-        "app.translation.vision.VisionPageTranslator.translate_page",
-        lambda self, *a, **kw: VisionTranslationResult({"obj_1": ""}, self.model, {}, None, roles={"obj_1": "dialogue"},
-                                                       sources={"obj_1": "그..."}),
-    )
-    request = translation_router.TranslateVisionPageRequest(
-        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test", source_lang="ko", target_lang="vi",
-    )
-    info = asyncio.run(translation_router.translate_page_in_context(request))["translation_run"]
-    assert info["blank_ids"] == ["obj_1"] and info["story_blank_ids"] == ["obj_1"] and info["art_regions"] == []
 
 
-def test_a_whitespace_only_translation_counts_as_blank(saved_chapter, monkeypatch):
-    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *a, **kw: "test-key")
-    monkeypatch.setattr(
-        "app.translation.vision.VisionPageTranslator.translate_page",
-        lambda self, *a, **kw: VisionTranslationResult({"obj_1": "   "}, self.model, {}, None,
-                                                       roles={"obj_1": "dialogue"}, sources={"obj_1": "그..."}),
-    )
-    request = translation_router.TranslateVisionPageRequest(
-        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test", source_lang="ko", target_lang="vi",
-    )
-    info = asyncio.run(translation_router.translate_page_in_context(request))["translation_run"]
-    assert info["translated"] == 0 and info["blank_ids"] == ["obj_1"] and info["story_blank_ids"] == ["obj_1"]
 
 
-def test_a_sound_effect_lettered_in_latin_script_is_translated(saved_chapter, monkeypatch):
-    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *a, **kw: "test-key")
-    monkeypatch.setattr(
-        "app.translation.vision.VisionPageTranslator.translate_page",
-        lambda self, *a, **kw: VisionTranslationResult({"obj_1": "Rầm!"}, self.model, {}, None,
-                                                       roles={"obj_1": "sfx"}, sources={"obj_1": "DUANG!"}),
-    )
-    request = translation_router.TranslateVisionPageRequest(
-        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test", source_lang="ko", target_lang="vi",
-    )
-    info = asyncio.run(translation_router.translate_page_in_context(request))["translation_run"]
-    assert info["translated"] == 1 and info["art_regions"] == []
 
 
 def test_a_translated_page_letters_each_kind_of_text_in_its_one_font(tmp_path, monkeypatch):
@@ -783,29 +557,8 @@ def test_a_translated_page_letters_each_kind_of_text_in_its_one_font(tmp_path, m
         "a": "emphasis.anton", "b": "emphasis.bangers", "c": "dialogue.mac-dinh-3"}, "a model's font pick is ignored"
 
 
-def test_the_character_budget_is_where_the_source_letters_were():
-    page = {"text_objects": [{"id": "t", "region": {"x1": 0, "y1": 0, "x2": 1000, "y2": 800},
-                              "letter_bounds": {"x1": 300, "y1": 300, "x2": 700, "y2": 400}},
-                             {"id": "u", "region": {"x1": 0, "y1": 900, "x2": 100, "y2": 950}}]}
-    fit = {candidate["id"]: candidate["fit_region"] for candidate in translation_router._vision_candidates(page, force=False)}
-    assert fit == {"t": [285, 285, 715, 415], "u": [0, 900, 100, 950]}
 
 
-def test_glossary_vote_drops_a_misread_name_and_fixes_one_form_of_address():
-    from app.ai_mode.glossary import merge_glossaries
-    from app.translation.context import ChapterMemory
-
-    reads = [{"names": [{"source": "Yanguo", "target": "Yanguo"}],
-              "address": [{"from": "disciples", "to": "master", "self": "bọn con", "other": "sư phụ"}]}] * 2
-    reads.append({"names": [{"source": "Yanglu"}, {"source": "Lee Jin"}], "terms": [{"source": "Qi Refining", "target": "Luyện Khí"}],
-                  "address": [{"from": "Disciples", "to": "Master", "self": "bọn ta", "other": "sư phụ"}]})
-    glossary = merge_glossaries(reads + ["junk", {"names": "junk"}])
-    assert [name["source"] for name in glossary["names"]] == ["Yanguo", "Lee Jin"]
-    assert glossary["address"] == [{"from": "disciples", "to": "master", "self": "bọn con", "other": "sư phụ"}]
-    assert glossary["terms"] == [{"source": "qi refining", "target": "Luyện Khí"}]
-    clash = merge_glossaries([{"names": [{"source": "Hero", "target": "Dũng Sĩ"}], "terms": [{"source": "hero", "target": "Anh Hùng"}]}])
-    assert clash["terms"] == [], "a term that is also a name keeps the name's translation"
-    assert ChapterMemory("", glossary).snapshot()["glossary"] == glossary
 
 
 def test_text_lettered_by_the_next_slice_is_shown_but_kept_out_of_every_translation(tmp_path, monkeypatch):
@@ -869,76 +622,10 @@ def test_translate_prompt_lists_map_labels_and_place_signs_as_unboxed():
     assert "scenery only if illegible/decorative" in prompt
 
 
-def test_an_object_ids_request_on_a_101_object_page_is_not_rejected(saved_chapter, monkeypatch):
-    _style, region, _output = saved_chapter
-    latest = manifests.load_manifest_raw(CHAPTER)
-    for i in range(2, 102):
-        latest["pages"][0]["text_objects"].append({
-            "id": f"obj_{i}", "shape": "rectangle",
-            "region": {"x1": 20, "y1": 110, "x2": 150, "y2": 180},
-            "style": _style, "ocr_text": "Hello", "translation": "",
-        })
-    manifests.save_manifest_raw(CHAPTER, latest)
-    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *a, **kw: "test-key")
-    monkeypatch.setattr(
-        "app.translation.vision.VisionPageTranslator.translate_page",
-        lambda self, *a, **kw: VisionTranslationResult({"obj_1": "Xin chào"}, self.model, {}, None),
-    )
-    request = translation_router.TranslateVisionPageRequest(
-        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test",
-        source_lang="en", target_lang="vi", object_ids=["obj_1"],
-    )
-    info = asyncio.run(translation_router.translate_page_in_context(request))["translation_run"]
-    assert info["translated"] == 1 and info["missing_ids"] == []
 
 
-def test_an_all_blank_page_still_saves_that_it_was_attempted(saved_chapter, monkeypatch):
-    _style, region, _output = saved_chapter
-    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *a, **kw: "test-key")
-    monkeypatch.setattr(
-        "app.translation.vision.VisionPageTranslator.translate_page",
-        lambda self, *a, **kw: VisionTranslationResult({"obj_1": ""}, self.model, {}, None,
-                                                       roles={"obj_1": "dialogue"}),
-    )
-    request = translation_router.TranslateVisionPageRequest(
-        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test",
-        source_lang="en", target_lang="vi",
-    )
-    info = asyncio.run(translation_router.translate_page_in_context(request))["translation_run"]
-    assert info["translated"] == 0 and info["blank_ids"] == ["obj_1"]
-    obj = manifests.load_manifest_raw(CHAPTER)["pages"][0]["text_objects"][0]
-    assert obj.get("translation_attempted") is True
 
 
-def test_a_retry_matching_an_already_committed_line_is_blanked_not_doubled(saved_chapter, monkeypatch):
-    _style, region, _output = saved_chapter
-    latest = manifests.load_manifest_raw(CHAPTER)
-    latest["pages"][0]["text_objects"][0].update({
-        "translation": "Chào bạn", "source_read": "Hello",
-    })
-    latest["pages"][0]["text_objects"].append({
-        "id": "obj_2", "shape": "rectangle",
-        "region": {"x1": 20, "y1": 110, "x2": 150, "y2": 180},
-        "style": _style, "ocr_text": "Hello", "translation": "",
-    })
-    manifests.save_manifest_raw(CHAPTER, latest)
-    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *a, **kw: "test-key")
-    monkeypatch.setattr(
-        "app.translation.vision.VisionPageTranslator.translate_page",
-        lambda self, *a, **kw: VisionTranslationResult(
-            {"obj_2": "Chào bạn"}, self.model, {}, None,
-            roles={"obj_2": "dialogue"}, sources={"obj_2": "Hello"}),
-    )
-    request = translation_router.TranslateVisionPageRequest(
-        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test",
-        source_lang="en", target_lang="vi",
-    )
-    info = asyncio.run(translation_router.translate_page_in_context(request))["translation_run"]
-    assert info["translated"] == 0
-    assert info["blank_ids"] == ["obj_2"] and info["story_blank_ids"] == []
-    assert info["art_regions"] == []
-    obj = manifests.load_manifest_raw(CHAPTER)["pages"][0]["text_objects"][1]
-    assert obj.get("translation_attempted") is True
 
 
 def test_long_source_images_are_split_into_readable_overlapping_strips():
@@ -964,49 +651,6 @@ def test_long_source_images_are_split_into_readable_overlapping_strips():
     assert all(a[1] > b[0] for a, b in zip(offsets, offsets[1:]))
 
 
-@pytest.mark.parametrize("batch", [False, True])
-def test_manifest_lock_wait_does_not_block_event_loop(monkeypatch, batch):
-    import threading
-    from contextlib import contextmanager
-
-    entered, release = threading.Event(), threading.Event()
-
-    @contextmanager
-    def held_lock(_chapter):
-        entered.set()
-        release.wait(timeout=2)
-        yield
-
-    monkeypatch.setattr(translation_router, "get_manifest_lock", held_lock)
-    monkeypatch.setattr(translation_router, "load_manifest_raw", lambda _: {"pages": []})
-    monkeypatch.setattr(translation_router, "prepare_page_balloons", lambda *_: 0)
-    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *_, **__: "test")
-    req = translation_router.TranslateVisionPageRequest(
-        chapter_id=CHAPTER, page_index=0, provider="openai", model="test"
-    )
-
-    async def exercise():
-        if batch:
-            other = req.model_copy(update={"page_index": 1})
-            task = asyncio.create_task(translation_router.translate_pages_batch_in_context([req, other]))
-        else:
-            task = asyncio.create_task(translation_router.translate_page_in_context(req))
-        try:
-            for _ in range(50):
-                if entered.is_set():
-                    break
-                await asyncio.sleep(0.01)
-            assert entered.is_set()
-        finally:
-            release.set()
-        if batch:
-            assert await task == {}
-        else:
-            with pytest.raises(translation_router.HTTPException) as exc:
-                await task
-            assert exc.value.status_code == 404
-
-    asyncio.run(exercise())
 
 
 def test_translation_filter_flags_instead_of_removing_mixed_language_text():
@@ -1033,56 +677,8 @@ def test_translation_filter_keeps_short_vietnamese_reaction():
     assert data["translations"][0]["translated_text"] == "A!"
 
 
-def test_successful_vision_translation_clears_old_untranslated_marker(saved_chapter, monkeypatch):
-    manifest = manifests.load_manifest_raw(CHAPTER)
-    obj = manifest["pages"][0]["text_objects"][0]
-    obj.update(editorial_disposition="untranslated", needs_review=True)
-    manifests.save_manifest_raw(CHAPTER, manifest)
-    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *args, **kwargs: "test-key")
-    monkeypatch.setattr(
-        "app.translation.vision.VisionPageTranslator.translate_page",
-        lambda self, *args, **kwargs: VisionTranslationResult({"obj_1": "Xin chào"}, self.model, {}, None),
-    )
-    request = translation_router.TranslateVisionPageRequest(
-        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test",
-        source_lang="en", target_lang="vi",
-    )
-    result = asyncio.run(translation_router.translate_page_in_context(request))
-    obj = manifests.load_manifest_raw(CHAPTER)["pages"][0]["text_objects"][0]
-    assert result["translation_run"]["translated"] == 1
-    assert obj["translation"] == "Xin chào"
-    assert "editorial_disposition" not in obj
-    assert obj["needs_review"] is True
 
 
-def test_batch_translation_clears_untranslated_marker_for_each_page(saved_chapter, monkeypatch):
-    manifest = manifests.load_manifest_raw(CHAPTER)
-    first = manifest["pages"][0]
-    first["text_objects"][0].update(editorial_disposition="untranslated", needs_review=True)
-    second = copy.deepcopy(first)
-    second["text_objects"][0]["id"] = "obj_2"
-    second["source_page"] = 1
-    manifest["pages"].append(second)
-    manifests.save_manifest_raw(CHAPTER, manifest)
-    monkeypatch.setattr(translation_router, "get_provider_api_key", lambda *args, **kwargs: "test-key")
-    monkeypatch.setattr(
-        "app.translation.vision.VisionPageTranslator.translate_pages_batch",
-        lambda self, *args, **kwargs: {
-            0: VisionTranslationResult({"obj_1": "Xin chào"}, self.model, {}, None),
-            1: VisionTranslationResult({"obj_2": "Tạm biệt"}, self.model, {}, None),
-        },
-    )
-    req = translation_router.TranslateVisionPageRequest(
-        chapter_id=CHAPTER, page_index=0, provider="openai", model="vision-test",
-        source_lang="en", target_lang="vi",
-    )
-    result = asyncio.run(translation_router.translate_pages_batch_in_context([req, req.model_copy(update={"page_index": 1})]))
-    assert result[0]["translation_run"]["translated"] == result[1]["translation_run"]["translated"] == 1
-    for page in manifests.load_manifest_raw(CHAPTER)["pages"]:
-        obj = page["text_objects"][0]
-        assert obj["translation"]
-        assert "editorial_disposition" not in obj
-        assert obj["needs_review"] is True
 
 
 def test_omitted_or_oversized_unboxed_keeps_coverage_complete(monkeypatch, tmp_path):

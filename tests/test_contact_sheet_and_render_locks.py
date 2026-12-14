@@ -8,14 +8,6 @@ from app.render.page_renderer import render_text_objects
 from app.render.visual_font_matcher import match_font
 from app.routers.render_commit import _resolve_snapshot_fonts
 from app.schemas import RenderRequest
-from app.translation.contact_sheet import (
-    BLANK_KINDS,
-    ContactSheetTranslator,
-    build_contact_sheet,
-    crop_bubble_with_context,
-    filter_geometry_fragments,
-)
-from app.ai_providers import PROVIDERS
 
 
 def test_large_alert_box_with_noisy_tiny_source_cap_never_renders_ant_size():
@@ -63,53 +55,6 @@ def test_dialogue_bubbles_on_same_page_do_not_flip_on_weak_style_match(monkeypat
     styles = {"fonts": {}}
     _resolve_snapshot_fonts(page, styles, lambda: np.zeros((20, 20, 3), dtype=np.uint8))
     assert styles["fonts"]["b1"] == styles["fonts"]["b2"] == styles["fonts"]["b3"] == "dialogue.mac-dinh-3"
-
-
-def test_geometry_filter_drops_specks_and_contained_fragments_keeps_real_bubbles():
-    """Regression for 8e95118f S45/S57 speck fragments and space-marine p104 stray box."""
-    objs = [
-        {"id": "full_bubble", "region": {"x1": 100, "y1": 100, "x2": 360, "y2": 240}},
-        {"id": "speck_dot", "region": {"x1": 150, "y1": 150, "x2": 162, "y2": 160}},
-        {"id": "contained_letters", "region": {"x1": 140, "y1": 130, "x2": 200, "y2": 180}},
-        {"id": "manual_tiny", "manual": True, "region": {"x1": 10, "y1": 10, "x2": 22, "y2": 22}},
-        {"id": "separate_bubble", "region": {"x1": 400, "y1": 300, "x2": 580, "y2": 390}},
-    ]
-    kept, dropped = filter_geometry_fragments(objs)
-    kept_ids = {o["id"] for o in kept}
-    dropped_ids = {o["id"] for o in dropped}
-    assert kept_ids == {"full_bubble", "manual_tiny", "separate_bubble"}
-    assert dropped_ids == {"speck_dot", "contained_letters"}
-
-
-def test_contact_sheet_forces_blank_for_sfx_ads_and_fragments(monkeypatch):
-    """Code must enforce empty translation for uploader_ad/sfx/fragment even if the LLM fills vi."""
-    img = np.full((300, 300, 3), 255, dtype=np.uint8)
-    crops = [crop_bubble_with_context(img, {"x1": 40, "y1": 40, "x2": 200, "y2": 120}, f"#{i}") for i in (1, 2, 3, 4)]
-    jpg = build_contact_sheet(crops)
-    assert jpg[:2] == b"\xff\xd8"
-
-    translator = ContactSheetTranslator(PROVIDERS["deepseek"], "deepseek/deepseek-v4.1-flash-1017")
-    monkeypatch.setattr(
-        translator,
-        "_post_openai_json",
-        lambda **_kw: (
-            {
-                "translations": [
-                    {"id": "1", "kind": "dialogue", "src": "SOMEONE VANISHED!", "verbatim_names": [], "vi": "Có người biến mất!"},
-                    {"id": "2", "kind": "sfx", "src": "퍼", "verbatim_names": [], "vi": "XÈO!"},
-                    {"id": "3", "kind": "uploader_ad", "src": "ASURASCANS.COM", "verbatim_names": [], "vi": "Đọc tại Asura"},
-                    {"id": "4", "kind": "fragment", "src": "BR", "verbatim_names": [], "vi": "Bẻ tay"},
-                ]
-            },
-            {"prompt_tokens": 1200, "completion_tokens": 100},
-            0.0005,
-        ),
-    )
-    res = translator.translate_sheet(jpg, sheet_num=1, item_ids=["1", "2", "3", "4"], api_key="test-key")
-    assert res.items["1"].translation == "Có người biến mất!"
-    for blank_id in ("2", "3", "4"):
-        assert res.items[blank_id].kind in BLANK_KINDS
-        assert res.items[blank_id].translation == ""
 
 
 def test_slicer_never_cuts_through_kiuyha_detected_text_box():
@@ -164,42 +109,6 @@ def test_webtoon_sequence_stitches_across_host_chop_without_splitting_bubble(tmp
     for s in slices:
         im = cv2.imread(str(s["path"]))
         assert im[0].max() < 200 and im[-1].max() < 200, f"Bubble chopped at slice edge of {s['path']}"
-
-
-def test_consistency_polish_rejects_fix_that_erases_character_name(monkeypatch):
-    """Guardrail: consistency fixes must never replace 'Eiyu!' with 'Ơi!', while keeping valid term/name fixes."""
-    translator = ContactSheetTranslator(PROVIDERS["deepseek"], "deepseek/deepseek-v4.1-flash-1017")
-    monkeypatch.setattr(
-        translator,
-        "_post_openai_json",
-        lambda **_kw: (
-            {
-                "setting": "game",
-                "person_names_verbatim": ["Morita Eiyu"],
-                "term_audit": [{"source": "ERASURE", "variants_seen": ["XÓA ÁN", "Xóa sổ"], "canonical": "Xóa sổ"}],
-                "issue_audit": [],
-                "glossary": [{"source": "ERASURE", "target": "Xóa sổ"}],
-                "fixes": [
-                    {"id": "1", "vi": "Ơi!"},  # BAD: erases 'Eiyu'
-                    {"id": "2", "vi": "[XÓA SỔ] ĐỀ CỬ?"},  # GOOD: fixes term drift
-                    {"id": "3", "vi": "Eiyu..."},  # GOOD: restores erased name from 'Hự...'
-                ],
-            },
-            {"prompt_tokens": 500, "completion_tokens": 120},
-            0.0004,
-        ),
-    )
-    res = translator.polish_chapter_consistency(
-        [
-            {"id": "1", "page": 1, "kind": "shout", "src": "EIYU!", "vi": "Eiyu!"},
-            {"id": "2", "page": 13, "kind": "system_ui", "src": "[ERASURE] NOMINATE?", "vi": "[XÓA ÁN] ĐỀ CỬ?"},
-            {"id": "3", "page": 41, "kind": "shout", "src": "EIYU...", "vi": "Hự..."},
-        ],
-        api_key="test-key",
-    )
-    assert "1" not in res.fixes
-    assert res.fixes["2"] == "[XÓA SỔ] ĐỀ CỬ?"
-    assert res.fixes["3"] == "Eiyu..."
 
 
 def test_slice_webtoon_sequence_preserves_canonical_global_seam_coords_across_multi_strip_stitch(tmp_path, monkeypatch):
