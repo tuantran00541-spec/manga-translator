@@ -60,10 +60,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
-          sleep $((RANDOM % 20))
+          # Direct asset URLs (no release-lookup API call): the lookup is
+          # what the installation secondary rate limit kills ('release
+          # not found') while direct downloads keep working.
+          BASE="https://github.com/${{ github.repository }}/releases/download/lama-ablation-assets"
           mkdir -p dl
-          retry gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern 'pkg-code-x3.zip' --pattern '*.onnx' --pattern 'slice-*.png' --pattern 'maska-*.png' --pattern 'maskb-*.png' --pattern 'cleana-*.png' --pattern 'cleanb-*.png' --pattern 'ckpt*.jsonl' --dir dl --clobber
+          printf '%s\n' '#!/bin/bash' 'curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o "dl/$1" "'"$BASE"'/$1"' > dl.sh
+          chmod +x dl.sh
+          ./dl.sh ckpta.jsonl && ./dl.sh ckptb.jsonl && ./dl.sh pkg-code-x3.zip
+          python3 - <<'PY'
+          import json, pathlib
+          assets = {"ctd.onnx", "kiuyha.onnx", "lama-stack.onnx", "lama-winner.onnx"}
+          for ck, pre in (("ckpta", "a"), ("ckptb", "b")):
+              for line in pathlib.Path(f"dl/{ck}.jsonl").read_text().splitlines():
+                  if line.strip():
+                      n = json.loads(line)["slice"]
+                      assets.add(f"slice-{n}"); assets.add(f"mask{pre}-{n}"); assets.add(f"clean{pre}-{n}")
+          pathlib.Path("assets.txt").write_text("\n".join(sorted(assets)))
+          print(len(assets))
+          PY
+          xargs -a assets.txt -P 8 -I{} ./dl.sh {}
           unzip -q dl/pkg-code-x3.zip
           mkdir -p gh-pkg/models gh-pkg/wudang/slices gh-pkg/wudang/runs/arm-v2-a/masks gh-pkg/wudang/runs/arm-v2-a/clean gh-pkg/wudang/runs/arm-v2-b/masks gh-pkg/wudang/runs/arm-v2-b/clean
           mv dl/*.onnx gh-pkg/models/
@@ -159,10 +175,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
-          sleep $((RANDOM % 20))
+          # Direct asset URLs (no release-lookup API call), see wudang job.
+          BASE="https://github.com/${{ github.repository }}/releases/download/lama-ablation-assets"
           mkdir -p dl
-          retry gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern 'pkg-code-x3.zip' --pattern '*.onnx' --pattern 'c124-*.png' --dir dl --clobber
+          printf '%s\n' '#!/bin/bash' 'curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o "dl/$1" "'"$BASE"'/$1"' > dl.sh
+          chmod +x dl.sh
+          ./dl.sh pkg-code-x3.zip
+          for n in 001_00 001_01 001_02 001_03 001_04 001_05 001_06 001_09 001_10 001_12 001_13 001_14 001_15 001_16 001_19 001_20 001_26 001_30 001_33 001_36 001_37 001_38 001_39 001_41 001_42 001_45 001_46 001_47 001_49 001_50 001_51 001_52 001_54 001_56 001_62 001_64 001_68 001_69 001_70 001_72 001_73 001_74 001_76 001_78 001_80 001_81; do echo "c124-$n.png"; done > assets.txt
+          printf '%s\n' ctd.onnx kiuyha.onnx lama-stack.onnx lama-winner.onnx >> assets.txt
+          xargs -a assets.txt -P 8 -I{} ./dl.sh {}
           unzip -q dl/pkg-code-x3.zip
           mkdir -p gh-pkg/models gh-pkg/ch124/slices
           mv dl/*.onnx gh-pkg/models/
