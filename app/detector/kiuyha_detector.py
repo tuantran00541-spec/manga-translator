@@ -1109,6 +1109,20 @@ def _join_grown(
         # F2: join off — the jigsaw bridge suppression deleted body frames
         # that contain disjoint aux children; the cross-group NMS at the end
         # of S4 now owns duplicate removal. Split still runs after this.
+        # Solo OBB attach is not part of the join decision: tilted boxes
+        # still need their angle for render, so keep attaching it per box.
+        if image is not None and boxes:
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+            out: list[BubbleBox] = []
+            for box in boxes:
+                lp = _tight_letter_rect_and_pts(box)
+                if lp is None:
+                    out.append(box)
+                    continue
+                lrect, pts = lp
+                poly, ang, is_dir = _make_oriented_16spike(lrect, pts, gray)
+                out.append(_attach_solo_obb(box, (poly, ang, is_dir, lrect, pts)))
+            return out
         return list(boxes)
     if image is not None and boxes:
         return _jigsaw_16spike_join(boxes, cores=cores, image=image)
@@ -3548,7 +3562,13 @@ class KiuyhaTextDetector:
             prop for prop in apply_final_nms(proposals)
             if not any(_box_overlap_share(prop, fb) >= 0.5 for fb in final)
         ]
-        return final + filtered_proposals
+        boxes = final + filtered_proposals
+        if KIUYHA_F2_ALLNMS:
+            # F2: cross-group NMS is the last S4 step, over final boxes and
+            # surviving proposals alike. It lives here (not in detect()) so
+            # text_boxes() keeps its contract of returning final boxes.
+            boxes = _cross_group_nms(boxes)
+        return boxes
 
     def leftover_boxes(self, clean: np.ndarray, targets) -> list[BubbleBox]:
         boxes = []
@@ -3613,11 +3633,6 @@ class KiuyhaTextDetector:
     def detect(self, image: np.ndarray) -> list[BubbleBox]:
         started = time.perf_counter()
         boxes = self.text_boxes(image)
-        if KIUYHA_F2_ALLNMS:
-            # F2: cross-group NMS is the last S4 step, over final boxes and
-            # surviving proposals alike (text_boxes already applied the
-            # paper-box NMS and proposal overlap filter inside).
-            boxes = _cross_group_nms(boxes)
         self._metrics.value = {"text_model_ms": (time.perf_counter() - started) * 1000.0, "result_boxes": len(boxes)}
         return boxes
 

@@ -143,7 +143,8 @@ def test_rescue_handles_bright_text_on_dark_background(monkeypatch):
     assert boxes[0].x1 <= 130 and boxes[0].x2 >= 270
 
 
-def test_tighten_box_trims_empty_padding_without_losing_mask_pixels():
+def test_tighten_box_trims_empty_padding_without_losing_mask_pixels(monkeypatch):
+    monkeypatch.setattr(kd, "KIUYHA_F2_TIGHTEN", True)  # F2 default off; test the gate itself
     mask = np.zeros((200, 300), np.uint8)
     mask[60:110, 80:210] = 255
     letters = np.zeros((200, 300), bool)
@@ -168,7 +169,8 @@ def test_welded_words_rejects_square_ui_icons_while_keeping_wide_words():
     assert wx1 >= 195 and wx2 <= 270
 
 
-def test_line_art_drops_single_axis_panel_borders():
+def test_line_art_drops_single_axis_panel_borders(monkeypatch):
+    monkeypatch.setattr(ctd_mask, "KIUYHA_F2_LINEART", True)  # F2 default off; test the gate itself
     img = np.full((120, 320, 3), 240, np.uint8)
     # Single horizontal panel border spanning across crop width
     cv2.line(img, (0, 60), (319, 60), (15, 15, 15), 5)
@@ -178,7 +180,8 @@ def test_line_art_drops_single_axis_panel_borders():
     assert not kept.any()
 
 
-def test_plausibility_rejects_periodic_screentone_grid_on_low_score():
+def test_plausibility_rejects_periodic_screentone_grid_on_low_score(monkeypatch):
+    monkeypatch.setattr(kd, "KIUYHA_F2_GL_PERIODIC", True)  # F2 default off; test the gate itself
     letters = np.zeros((160, 200), bool)
     for y in range(20, 140, 10):
         for x in range(20, 180, 10):
@@ -367,7 +370,9 @@ def test_white_bubble_display_mask_does_not_drop_thin_letters_in_open_top_bubble
     assert not np.any(ty_dark & ~ty_masked)
 
 
-def test_anti_junk_rejects_door_studs_sparse_art_and_speckles_but_keeps_ellipses_and_tilted_cards():
+def test_anti_junk_rejects_door_studs_sparse_art_and_speckles_but_keeps_ellipses_and_tilted_cards(monkeypatch):
+    monkeypatch.setattr(kd, "KIUYHA_F2_AJ1", True)  # F2 default off; test the gates themselves
+    monkeypatch.setattr(kd, "KIUYHA_F2_AJ2", True)
     from app.detector.boxes import BubbleBox
 
     # 1. Row of 6 uniform circular door studs on textured brown wood -> REJECTED
@@ -406,7 +411,8 @@ def test_anti_junk_rejects_door_studs_sparse_art_and_speckles_but_keeps_ellipses
     assert not kd._passes_anti_junk(dot_box, image=paper)
 
 
-def test_jigsaw_16spike_separates_perpendicular_sfx_and_computes_contact_pivoted_obb():
+def test_jigsaw_16spike_separates_perpendicular_sfx_and_computes_contact_pivoted_obb(monkeypatch):
+    monkeypatch.setattr(kd, "KIUYHA_F2_JOIN", True)  # F2 default off; test the gate itself
     from app.detector.boxes import BubbleBox
 
     img = np.full((360, 420, 3), 240, np.uint8)

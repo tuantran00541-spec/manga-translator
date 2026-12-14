@@ -247,8 +247,11 @@ def test_consistency_pass_recovers_from_truncated_response_by_splitting(monkeypa
 # ---------------------------------------------------------------------------
 
 
-def test_detector_rejects_periodic_grid_weave_and_speed_lines_across_scores():
+def test_detector_rejects_periodic_grid_weave_and_speed_lines_across_scores(monkeypatch):
     import app.detector.kiuyha_detector as kd
+
+    monkeypatch.setattr(kd, "KIUYHA_F2_GL_PERIODIC", True)  # F2 default off; test the gate itself
+    monkeypatch.setattr(kd, "KIUYHA_F2_AJ2", True)
 
     # 1. Window grid 300x200 (conf 0.5930 — higher than old 0.45 cap)
     grid = np.zeros((200, 300), dtype=np.uint8)

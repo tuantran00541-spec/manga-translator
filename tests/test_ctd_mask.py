@@ -233,7 +233,8 @@ def test_letter_tops_cut_by_the_image_edge_are_erased():
     assert (_full(image, box, mask)[:6] & top).sum() >= 0.9 * top.sum(), "letter parts at the edge go too"
 
 
-def test_a_balloon_outline_the_model_reads_stays_out_of_the_seed():
+def test_a_balloon_outline_the_model_reads_stays_out_of_the_seed(monkeypatch):
+    monkeypatch.setattr(ctd_mask, "KIUYHA_F2_LINEART", True)  # F2 default off; test the gate itself
     image = np.full((200, 300, 3), 255, np.uint8)
     cv2.ellipse(image, (150, 100), (140, 90), 0, 0, 360, (0, 0, 0), 3)
     seed = np.zeros((200, 300), bool)

@@ -436,10 +436,14 @@ def test_chapter_waterfall_translate_commits_manifest(monkeypatch, tmp_path):
     assert runner.report["translated"] == 1
 
 
-def test_bubble_refine_trims_outside_sfx_and_expands_truncated_bubble():
+def test_bubble_refine_trims_outside_sfx_and_expands_truncated_bubble(monkeypatch):
     import cv2
+
+    import app.detector.bubble_refine as bubble_refine
     from app.detector.boxes import BubbleBox
     from app.detector.bubble_refine import refine_bubble_boxes
+
+    monkeypatch.setattr(bubble_refine, "KIUYHA_F2_REFINE", True)  # F2 default off; test the gate itself
 
     # Build a synthetic 700x900 page with:
     # 1) Top white bubble (x=50..260, y=40..200) containing black letters + colored red SFX below (y=320..580)

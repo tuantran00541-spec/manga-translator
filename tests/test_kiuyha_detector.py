@@ -595,8 +595,11 @@ def test_missing_letter_geometry_is_unknown_not_coherent():
     assert _letters_coherent(geometry, geometry) is True
 
 
-def test_join_grown_does_not_fold_a_maskless_box_into_a_lettered_one():
+def test_join_grown_does_not_fold_a_maskless_box_into_a_lettered_one(monkeypatch):
+    import app.detector.kiuyha_detector as kd
     from app.detector.kiuyha_detector import _join_grown
+
+    monkeypatch.setattr(kd, "KIUYHA_F2_JOIN", True)  # F2 default off; test the gate itself
 
     letters = np.zeros((100, 200), bool)
     letters[10:30, 10:190] = True
@@ -607,8 +610,11 @@ def test_join_grown_does_not_fold_a_maskless_box_into_a_lettered_one():
     assert len(_join_grown([lettered, maskless], [(0, 0, 200, 100), (50, 20, 250, 120)])) == 2
 
 
-def test_join_grown_still_dedupes_a_maskless_box_seen_twice():
+def test_join_grown_still_dedupes_a_maskless_box_seen_twice(monkeypatch):
+    import app.detector.kiuyha_detector as kd
     from app.detector.kiuyha_detector import _join_grown
+
+    monkeypatch.setattr(kd, "KIUYHA_F2_JOIN", True)  # F2 default off; test the gate itself
 
     first = _text_box(0, 0, 200, 100, 0.9, np.full((100, 200), 255, np.uint8), "kiuyha",
                       None, core=(0, 0, 200, 100))
@@ -620,8 +626,11 @@ def test_join_grown_still_dedupes_a_maskless_box_seen_twice():
     assert joined[0].core == (0, 0, 202, 102)
 
 
-def test_join_grown_keeps_the_core_of_the_boxes_it_joins():
+def test_join_grown_keeps_the_core_of_the_boxes_it_joins(monkeypatch):
+    import app.detector.kiuyha_detector as kd
     from app.detector.kiuyha_detector import _join_grown, _letter_geometry
+
+    monkeypatch.setattr(kd, "KIUYHA_F2_JOIN", True)  # F2 default off; test the gate itself
 
     letters = np.zeros((100, 400), bool)
     letters[10:30, 10:390] = True
@@ -982,8 +991,11 @@ def test_leftover_pass_stays_inside_original_text_mask_support(monkeypatch):
     assert (leftover.x1, leftover.y1, leftover.x2, leftover.y2) == (81, 86, 119, 114)
 
 
-def test_dedupe_raw_boxes_drops_cross_pass_duplicates_before_ctd():
+def test_dedupe_raw_boxes_drops_cross_pass_duplicates_before_ctd(monkeypatch):
+    import app.detector.kiuyha_detector as kd
     from app.detector.kiuyha_detector import _dedupe_raw_boxes
+
+    monkeypatch.setattr(kd, "KIUYHA_F2_DEDUPE", True)  # F2 default off; test the gate itself
 
     raw = [
         (100, 200, 300, 340, 0.92),
