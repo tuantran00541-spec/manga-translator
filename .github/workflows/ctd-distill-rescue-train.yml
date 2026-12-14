@@ -104,14 +104,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p work
-          for i in 1 2 3 4; do gh release download ctd-aft-precision-v1 --repo "$GITHUB_REPOSITORY" \ && break || { echo "retry $i"; sleep 30; }; done
-            --pattern "dataset-v4.zip" --dir work
+          dl() { for i in 1 2 3 4 5; do gh release download "$@" && return 0; echo "retry $i"; sleep 30; done; return 1; }
+          dl ctd-aft-precision-v1 --repo "$GITHUB_REPOSITORY" --pattern "dataset-v4.zip" --dir work
           echo "${DATASET_MD5}  work/dataset-v4.zip" | md5sum -c -
-          for i in 1 2 3 4; do gh release download ctd-aft-precision-v1 --repo "$GITHUB_REPOSITORY" \ && break || { echo "retry $i"; sleep 30; }; done
-            --pattern "phe_hn06v2_s0.onnx" --dir work
+          dl ctd-aft-precision-v1 --repo "$GITHUB_REPOSITORY" --pattern "phe_hn06v2_s0.onnx" --dir work
           echo "${CHAMPION_MD5}  work/phe_hn06v2_s0.onnx" | md5sum -c -
-          for i in 1 2 3 4; do gh release download ctd-eval-v1 --repo "$GITHUB_REPOSITORY" \ && break || { echo "retry $i"; sleep 30; }; done
-            --pattern "ctd-eval-v1.zip" --dir work
+          dl ctd-eval-v1 --repo "$GITHUB_REPOSITORY" --pattern "ctd-eval-v1.zip" --dir work
           cd work && unzip -q dataset-v4.zip && unzip -q ctd-eval-v1.zip && ls -la
           python -c "
           import json,glob
@@ -182,13 +180,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for i in 1 2 3 4; do gh release download ctd-aft-precision-v1 --repo "$GITHUB_REPOSITORY" \ && break || { echo "retry $i"; sleep 30; }; done
-            --pattern "phe_hn06v2_s0.onnx" --dir work
+          dl ctd-aft-precision-v1 --repo "$GITHUB_REPOSITORY" --pattern "phe_hn06v2_s0.onnx" --dir work
           echo "${CHAMPION_MD5}  work/phe_hn06v2_s0.onnx" | md5sum -c -
-          for i in 1 2 3 4; do gh release download ctd-eval-v1 --repo "$GITHUB_REPOSITORY" \ && break || { echo "retry $i"; sleep 30; }; done
-            --pattern "ctd-eval-v1.zip" --dir work
-          for i in 1 2 3 4; do gh release download ctd-a1-e2e-assets --repo "$GITHUB_REPOSITORY" \ && break || { echo "retry $i"; sleep 30; }; done
-            --pattern "glow_hn06v3_s0.onnx" --dir work
+          dl ctd-eval-v1 --repo "$GITHUB_REPOSITORY" --pattern "ctd-eval-v1.zip" --dir work
+          dl ctd-a1-e2e-assets --repo "$GITHUB_REPOSITORY" --pattern "glow_hn06v3_s0.onnx" --dir work
           mv work/glow_hn06v3_s0.onnx work/v3_proxy.onnx
           echo "3a8eb216bc53f81f75ffcdd3ac866ec5  work/v3_proxy.onnx" | md5sum -c -
           cd work && unzip -q ctd-eval-v1.zip && ls -la
@@ -284,12 +279,11 @@ jobs:
           STUDENT_ASSET: ${{ inputs.student_asset }}
         run: |
           mkdir -p work
+          dl() { for i in 1 2 3 4 5; do gh release download "$@" && return 0; echo "retry $i"; sleep 30; done; return 1; }
           test -n "$STUDENT_ASSET" || { echo "::error::student_asset empty"; exit 1; }
-          for i in 1 2 3 4; do gh release download "$STUDENT_RELEASE" --repo "$GITHUB_REPOSITORY" \ && break || { echo "retry $i"; sleep 30; }; done
-            --pattern "$STUDENT_ASSET" --dir work
+          dl "$STUDENT_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$STUDENT_ASSET" --dir work
           mv "work/$STUDENT_ASSET" work/student.onnx
-          for i in 1 2 3 4; do gh release download ctd-ablation-assets --repo "$GITHUB_REPOSITORY" \ && break || { echo "retry $i"; sleep 30; }; done
-            --pattern "*.zip" --dir work || true
+          dl ctd-ablation-assets --repo "$GITHUB_REPOSITORY" --pattern "*.zip" --dir work || true
           cd work && for z in *.zip; do unzip -q -o "$z"; done; ls -la
       - name: Run ablation arm
         env:
