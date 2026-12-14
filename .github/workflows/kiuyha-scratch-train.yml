@@ -49,9 +49,13 @@ on:
         type: number
         default: 30
       batch:
-        description: "micro-batch (nbs=64 accumulation keeps effective batch; batch8+freeze0 OOMs hosted RAM, use 4)"
+        description: "micro-batch (nbs=64 accumulation keeps effective batch; 8 OOMs RAM, 4 leaves a 1-sample remainder batch that crashes BatchNorm under multi_scale - 1197%3=0)"
         type: number
-        default: 4
+        default: 3
+      seeds:
+        description: "comma list of seeds to run (subset reruns)"
+        type: string
+        default: "0,1,2"
       stage:
         description: "chain stage 1|2|3 (1=random init; 2/3 resume previous stage last.pt)"
         type: number
@@ -96,6 +100,7 @@ env:
 
 jobs:
   train:
+    if: ${{ contains(fromJSON(format('[{0}]', inputs.seeds)), matrix.seed) }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     strategy:
@@ -237,6 +242,7 @@ jobs:
           INPUT_EPOCHS: ${{ inputs.epochs }}
           STAGE: ${{ inputs.stage }}
         run: |
+          set -o pipefail
           free -m; nproc; df -h . | tail -1
           sed -i "s#^path: .*#path: $PWD/$DATA_DIR#" "$DATA_DIR/data.yaml"
           if [ "$SMOKE_ONLY" = "true" ]; then EPOCHS=1; SAVE_PERIOD=1; else EPOCHS="$INPUT_EPOCHS"; SAVE_PERIOD=5; fi
@@ -256,11 +262,14 @@ jobs:
             --mixup 0.10 --copy-paste 0.15 --hsv-s 0.45 --hsv-v 0.45 --close-mosaic "${{ inputs.close_mosaic }}" \
             --arm "${{ matrix.arm }}" --project "$PWD/runs" 2>&1 | tee train-${{ matrix.arm }}.log
           echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
-          echo "epochs done:"; wc -l runs/${{ matrix.arm }}/results.csv
+          ROWS=$(( $(wc -l < runs/${{ matrix.arm }}/results.csv) - 1 ))
+          echo "epochs done: $ROWS (expected $EPOCHS)"
+          if [ "$ROWS" -ne "$EPOCHS" ]; then echo "ERROR: train stopped early ($ROWS/$EPOCHS epochs)"; exit 1; fi
 
       - name: Keep best + last + epoch checkpoints
         if: always()
         run: |
+          if [ ! -f runs/${{ matrix.arm }}/weights/last.pt ]; then echo "ERROR: no last.pt - train produced nothing"; ls -R runs || true; exit 1; fi
           cp runs/${{ matrix.arm }}/weights/best.pt ${{ matrix.arm }}-best.pt
           cp runs/${{ matrix.arm }}/weights/last.pt ${{ matrix.arm }}-last.pt
           for f in runs/${{ matrix.arm }}/weights/epoch*.pt; do [ -e "$f" ] && cp "$f" "${{ matrix.arm }}-$(basename $f)"; done
@@ -308,6 +317,7 @@ jobs:
           MANGA_ORT_PROVIDER: cpu
           MANGA_KIUYHA_AUX_MODEL: ${{ github.workspace }}/models/kiuyha-tuned-new5.onnx
         run: |
+          set -o pipefail
           mkdir -p "eval-${{ matrix.arm }}"
           for ONNX in $(cat exported_onnx.txt); do
             TAG="$(basename "$ONNX" .onnx)"
@@ -327,6 +337,8 @@ jobs:
       - name: Body-convention metrics (audit body GT + gate v2-fixed)
         if: always()
         run: |
+          set -o pipefail
+          if [ ! -d "eval-${{ matrix.arm }}" ]; then echo "ERROR: eval dir missing (train/eval did not run)"; exit 1; fi
           python tools/kiuyha-retrain/body_metrics.py --eval-root "eval-${{ matrix.arm }}" 2>&1 | tee -a "eval-${{ matrix.arm }}.log"
           find "eval-${{ matrix.arm }}" -name body_metrics.json | sort
           test -n "$(find "eval-${{ matrix.arm }}" -name body_metrics.json | head -1)"
