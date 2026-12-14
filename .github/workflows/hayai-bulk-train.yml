@@ -138,10 +138,9 @@ on:
         description: "chapter slices package asset (Wudang 102 + ch124 46 + detector ONNX)"
         type: string
         default: "hayai-eval-slices-v1.zip"
-      eval_ckpts_asset:
-        description: "eval-only mode: zip of ckpt_step*.pt to eval"
-        type: string
-        default: "hayai-eval-ckpts-leg2.zip"
+      # NOTE: eval_ckpts_asset input removed in leg5 — workflow_dispatch
+      # allows at most 25 inputs; the eval-only zip name is hardcoded in
+      # the prepare step env below (same default as before).
       eval_slices_mode:
         description: "full = Wudang 102 + ch124 46 + all val; smoke = 8+8 slices, 12 val pairs"
         type: choice
@@ -365,7 +364,7 @@ jobs:
           INPUT_MODE: ${{ inputs.mode }}
           INPUT_SAVE_STEPS: ${{ inputs.save_steps }}
           EVAL_RELEASE: ${{ inputs.eval_release }}
-          EVAL_CKPTS_ASSET: ${{ inputs.eval_ckpts_asset }}
+          EVAL_CKPTS_ASSET: "hayai-eval-ckpts-leg2.zip"
         run: |
           mkdir -p eval_ckpts
           if [ "$INPUT_MODE" = "eval-only" ]; then
