@@ -304,10 +304,13 @@ jobs:
           CTD_EVAL_PKG: ${{ env.PKG_DIR }}
           CTD_ABLATION_ASSETS: ${{ env.ASSETS_DIR }}
           CTD_APPCOPY: ${{ github.workspace }}/tools/ctd-ablation/appcopy-pin
+          MANGA_KIUYHA_AUX_MODEL: "0"
+          PYTHONDONTWRITEBYTECODE: "1"
         run: |
           cp -r tools/ctd-ablation/shadow tools/ctd-distill/shadow
           python tools/ctd-distill/ablation_after_distill.py run \
-            --arm "$ARM" --ctd-model work/student.onnx --thr "$THR" \
+            --arm "$ARM" --ctd-model "$GITHUB_WORKSPACE/work/student.onnx" \
+            --thr "$THR" \
             --out-dir "work/abl/$ARM"
       - name: Upload arm artifact
         uses: actions/upload-artifact@v4
