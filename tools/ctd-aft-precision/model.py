@@ -293,26 +293,3 @@ def load_onnx_weights(model: CTDSeg, onnx_path: str, strict=True):
         missing = sorted(expected - set(loaded))
         assert not missing, f"missing ONNX tensors: {missing}"
     return loaded, missing, skipped
-
-
-def state_to_onnx_tensors(model: CTDSeg):
-    """Return {onnx_initializer_name: numpy array} for export / weight surgery."""
-    out = {}
-    for name, (attr, kind) in _ONNX_MAP.items():
-        if not model.d4res and attr in ("c433", "c435"):
-            continue
-        mod = getattr(model, attr)
-        if kind == "weight":
-            t = mod.conv.weight if hasattr(mod, "conv") else mod.weight
-        elif kind == "bias":
-            t = mod.conv.bias
-        elif kind == "bn_weight":
-            t = mod.bn.weight
-        elif kind == "bn_bias":
-            t = mod.bn.bias
-        elif kind == "bn_mean":
-            t = mod.bn.running_mean
-        elif kind == "bn_var":
-            t = mod.bn.running_var
-        out[name] = t.detach().cpu().numpy()
-    return out

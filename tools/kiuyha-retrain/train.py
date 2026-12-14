@@ -24,7 +24,6 @@ loud instead of silently training with the wrong loss.
 """
 import argparse
 import inspect
-import sys
 
 
 def siou_loss(pred, target, eps=1e-7):

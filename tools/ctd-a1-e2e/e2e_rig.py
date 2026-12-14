@@ -28,7 +28,7 @@ clean_<cfg>.png}, per_box.csv, per_slice.csv, summary.json.
 Wudang cells also emit the 34 boxless diagnostic slices (mask 0,
 clean = orig) so the chapter is complete.
 """
-import argparse, csv, json, shutil, sys, time
+import argparse, csv, json, sys, time
 from pathlib import Path
 
 import cv2

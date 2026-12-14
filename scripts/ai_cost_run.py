@@ -16,8 +16,8 @@ import numpy as np
 import requests
 
 ROOT = Path(__file__).resolve().parents[1]
-GATEWAY = "http://127.0.0.1:8100"
-APP = "http://127.0.0.1:8000"
+GATEWAY = os.getenv("MANGA_GATEWAY_URL", "http://127.0.0.1:8100").rstrip("/")
+APP = os.getenv("MANGA_APP_URL", "http://127.0.0.1:8000").rstrip("/")
 ADMIN = "cost-run-admin"
 TERMINAL = {"completed", "completed_with_blockers", "failed", "cancelled"}
 

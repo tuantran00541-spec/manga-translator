@@ -69,7 +69,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import random
 try:
     import resource
@@ -84,7 +83,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from model import HayaiInpaintNano, build_from_fused_onnx, count_params, haar_dwt2
+from model import HayaiInpaintNano, build_from_fused_onnx, haar_dwt2
 
 # --------------------------------------------------------------------------- #
 # Losses

@@ -23,7 +23,6 @@ Deterministic: torch.manual_seed(0) before any re-init.
 import argparse
 import math
 import shutil
-import sys
 from pathlib import Path
 
 import torch
@@ -43,9 +42,6 @@ def load_sd(path):
     sd = model.state_dict() if hasattr(model, "state_dict") else model
     return {k: v.clone() for k, v in sd.items()}
 
-
-def save_sd(sd, out):
-    torch.save({"model": sd}, out)
 
 def reinit_path(sd, prefixes, score_key, score_val):
     torch.manual_seed(0)

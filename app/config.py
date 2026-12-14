@@ -9,21 +9,27 @@ OUTPUT_DIR = BASE_DIR / "data" / "output"
 MODELS_DIR = BASE_DIR / "models"
 LOGS_DIR = BASE_DIR / "logs"
 
+def _model_path(env_var: str, default_name: str) -> Path:
+    override = os.getenv(env_var, "").strip()
+    if not override:
+        return MODELS_DIR / default_name
+    p = Path(override)
+    return p if p.is_absolute() else MODELS_DIR / p
+
+
 KIUYHA_TEXT_MODELS = (
     "kiuyha-tuned-dm5s2.onnx",
     "kiuyha-tuned-new5.onnx",
 )
-_kiuyha_override = os.getenv("MANGA_KIUYHA_MODEL", "").strip()
-KIUYHA_TEXT_MODEL = (
-    (Path(_kiuyha_override) if os.path.isabs(_kiuyha_override) else MODELS_DIR / _kiuyha_override)
-    if _kiuyha_override
-    else MODELS_DIR / KIUYHA_TEXT_MODELS[0]
-)
-LAMA_MODEL = MODELS_DIR / "lama.onnx"
-LAMA_DYNAMIC_MODEL = MODELS_DIR / "lama-manga-dynamic.onnx"
-MIGAN_MODEL = MODELS_DIR / "migan_pipeline_v2.onnx"
-MIGAN_MODEL_URL = "https://huggingface.co/andraniksargsyan/migan/resolve/main/migan_pipeline_v2.onnx"
-CTD_MODEL = MODELS_DIR / "ctd_seg.onnx"
+KIUYHA_TEXT_MODEL = _model_path("MANGA_KIUYHA_MODEL", KIUYHA_TEXT_MODELS[0])
+LAMA_MODEL = _model_path("MANGA_LAMA_MODEL", "lama.onnx")
+LAMA_DYNAMIC_MODEL = _model_path("MANGA_LAMA_DYNAMIC_MODEL", "lama-manga-dynamic.onnx")
+MIGAN_MODEL = _model_path("MANGA_MIGAN_MODEL", "migan_pipeline_v2.onnx")
+MIGAN_MODEL_URL = os.getenv(
+    "MANGA_MIGAN_MODEL_URL",
+    "https://huggingface.co/andraniksargsyan/migan/resolve/main/migan_pipeline_v2.onnx",
+).strip()
+CTD_MODEL = _model_path("MANGA_CTD_MODEL", "ctd_seg.onnx")
 
 REQUIRED_MODELS = [KIUYHA_TEXT_MODEL, CTD_MODEL]
 

@@ -10,7 +10,7 @@ import time
 import urllib.request
 import uuid
 
-BASE = "http://127.0.0.1:8000"
+BASE = os.getenv("MANGA_APP_URL", "http://127.0.0.1:8000").rstrip("/")
 
 
 def _req(method, path, payload=None):

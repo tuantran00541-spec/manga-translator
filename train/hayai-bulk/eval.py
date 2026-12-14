@@ -52,7 +52,7 @@ Python deps: torch (for .pt), onnxruntime (for .onnx), opencv, numpy.
 import argparse
 import csv
 import importlib.util
-import sys
+import os
 import time
 from pathlib import Path
 
@@ -60,11 +60,10 @@ import cv2
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-# Vendored case PNGs (inputs/ + gt/) ship next to this script; the old VM
-# work dir is only a fallback for local runs against the original suite.
-DEFAULT_EVAL_ROOT = HERE / "eval_cases"
-if not (DEFAULT_EVAL_ROOT / "inputs").is_dir():
-    DEFAULT_EVAL_ROOT = Path("/home/hatch/workspace/kiuyha-lama-untapped/work")
+# Vendored case PNGs (inputs/ + gt/) ship next to this script; allow
+# overriding via HAYAI_EVAL_ROOT when evaluating external suites.
+_env_eval_root = os.getenv("HAYAI_EVAL_ROOT", "").strip()
+DEFAULT_EVAL_ROOT = Path(_env_eval_root) if _env_eval_root else (HERE / "eval_cases")
 
 
 def gt_metrics(out, gt, mask, inp=None):
