@@ -43,7 +43,9 @@ def md5_of(p: Path) -> str:
 def load_model(pt_path: Path):
     import torch
     import model as hayai_mod
-    if "ema.pt" in pt_path.name and "ema_gen" not in pt_path.name:
+    # Guard targets ONLY the shipped EMA pickle; leg5 *_ema.pt variants
+    # (self-produced train.py checkpoints) must export normally.
+    if "hayai_inpaint_nano_latest_ema" in pt_path.name:
         raise SystemExit(f"REFUSED (EMA pickle guard): {pt_path}")
     ckpt = torch.load(str(pt_path), map_location="cpu", weights_only=True)
     sd = ckpt.get("ema_gen", ckpt.get("gen", ckpt)) \
