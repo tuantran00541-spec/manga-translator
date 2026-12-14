@@ -18,6 +18,7 @@ def _model_path(env_var: str, default_name: str) -> Path:
 
 
 KIUYHA_TEXT_MODELS = (
+    "kiuyha-tuned-nextleg.onnx",
     "kiuyha-tuned-dm5s2.onnx",
     "kiuyha-tuned-new5.onnx",
 )
