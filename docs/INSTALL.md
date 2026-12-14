@@ -81,7 +81,8 @@ Place these files in `models/`:
 | `kiuyha-tuned-1023.onnx` | Default text detector: Kiuyha/Manga-Bubble-YOLO boxes (in the repository) |
 | `kiuyha-tuned-transient-1024.onnx` | Experimental Kiuyha text detector for transient bubbles (in the repository; select with `MANGA_KIUYHA_MODEL`) |
 | `ctd_seg.onnx` | Letter masks: comic-text-detector, exported fast and mask-only |
-| `lama-manga-dynamic.onnx` | Preferred inpainting backend |
+| `lama-winner-a125-opset18.onnx` | Preferred inpainting backend (winner step4500, opset18) |
+| `lama-manga-dynamic.onnx` | Previous dynamic model, fallback/rollback |
 | `lama.onnx` | Fixed-resolution fallback |
 
 The LaMa files are too large for Git and must be downloaded. Build `ctd_seg.onnx` from the released [comictextdetector.pt.onnx](https://github.com/zyddnys/manga-image-translator/releases/tag/beta-0.3): save it as `.cache/comictextdetector.pt.onnx` and run `python scripts/export_ctd_onnx.py` (needs `torch`, `onnx` and `onnx2torch` once; the app itself only needs onnxruntime). The **Kiuyha ONNX export** workflow re-exports [Kiuyha/Manga-Bubble-YOLO](https://huggingface.co/Kiuyha/Manga-Bubble-YOLO) and checks the ONNX boxes against the original model.
