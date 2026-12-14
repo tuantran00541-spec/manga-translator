@@ -23,7 +23,13 @@ KIUYHA_TEXT_MODELS = (
 )
 KIUYHA_TEXT_MODEL = _model_path("MANGA_KIUYHA_MODEL", KIUYHA_TEXT_MODELS[0])
 LAMA_MODEL = _model_path("MANGA_LAMA_MODEL", "lama.onnx")
-LAMA_DYNAMIC_MODEL = _model_path("MANGA_LAMA_DYNAMIC_MODEL", "lama-manga-dynamic.onnx")
+# Winner step4500 (alpha 1.25 + B-combo baked into the export, opset18 MatMul;
+# s40 24.33 parity vs torch, deployed 2026-12-14). The previous dynamic model
+# stays as fallback; rollback: MANGA_LAMA_DYNAMIC_MODEL=lama-manga-dynamic.onnx.
+LAMA_DYNAMIC_MODEL = _model_path("MANGA_LAMA_DYNAMIC_MODEL", "lama-winner-a125-opset18.onnx")
+LAMA_DYNAMIC_FALLBACK_MODEL = _model_path(
+    "MANGA_LAMA_DYNAMIC_FALLBACK_MODEL", "lama-manga-dynamic.onnx"
+)
 MIGAN_MODEL = _model_path("MANGA_MIGAN_MODEL", "migan_pipeline_v2.onnx")
 MIGAN_MODEL_URL = os.getenv(
     "MANGA_MIGAN_MODEL_URL",
@@ -51,6 +57,10 @@ def check_models() -> list[str]:
     for path in REQUIRED_MODELS:
         if not path.is_file():
             missing.append(path.name)
-    if not LAMA_DYNAMIC_MODEL.is_file() and not LAMA_MODEL.is_file():
-        missing.append(LAMA_MODEL.name)
+    if (
+        not LAMA_DYNAMIC_MODEL.is_file()
+        and not LAMA_DYNAMIC_FALLBACK_MODEL.is_file()
+        and not LAMA_MODEL.is_file()
+    ):
+        missing.append(LAMA_DYNAMIC_MODEL.name)
     return missing
