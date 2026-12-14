@@ -75,8 +75,19 @@ def route(e):
             "neg_wA": 1.0, "neg_wB": 1.0, "note": note}
 
 if __name__ == "__main__":
-    import json, pathlib
-    p = pathlib.Path.home() / "workspace/data-phe-20261212/work/ctd-a1-v4/worker-a2/dataset-v4.json"
+    import json, pathlib, sys
+    # Optional self-check against a dataset manifest: argv[1] or the
+    # coordinator VM default. On CI runners neither exists — print the
+    # routing table and exit 0 (the train rig validates routing on
+    # the real dataset it loads).
+    cands = [pathlib.Path(sys.argv[1])] if len(sys.argv) > 1 else [
+        pathlib.Path.home() / "workspace/data-phe-20261212/work/ctd-a1-v4/worker-a2/dataset-v4.json"]
+    p = next((c for c in cands if c.exists()), None)
+    if p is None:
+        print("head_routing: no dataset manifest found, routing table only")
+        for t in sorted(TYPE_HEAD):
+            print(f"  {t}: {TYPE_HEAD[t]}")
+        raise SystemExit(0)
     entries = json.loads(p.read_text())["entries"]
     from collections import Counter
     c = Counter(route(e)["head"] for e in entries)
