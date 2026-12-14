@@ -31,10 +31,6 @@ on:
         description: "smoke: train512 steps; train: steps this leg"
         type: number
         default: 10
-      steps256:
-        description: "smoke only: train256 steps"
-        type: number
-        default: 5
       threads:
         description: "CPU threads (torch + OMP/MKL/OPENBLAS)"
         type: number
@@ -226,7 +222,7 @@ jobs:
           INPUT_DATASET_ASSET: ${{ inputs.dataset_asset }}
           INPUT_REAL_FRAC: ${{ inputs.real_frac }}
           INPUT_STEPS: ${{ inputs.steps }}
-          INPUT_STEPS256: ${{ inputs.steps256 }}
+          INPUT_STEPS256: "5"
           INPUT_THREADS: ${{ inputs.threads }}
           INPUT_LR: ${{ inputs.lr }}
           INPUT_GRAD_ACCUM: ${{ inputs.grad_accum }}
