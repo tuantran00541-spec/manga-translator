@@ -257,6 +257,19 @@ def main():
             torch.cuda.manual_seed_all(args.init_seed)
         print(f"init-seed {args.init_seed}: RNG seeded before YOLO({args.model})", flush=True)
     model = YOLO(args.model)
+    try:
+        import os
+        import resource
+
+        import torch as _torch
+
+        print(
+            f"host: cpu_count={os.cpu_count()} torch_threads={_torch.get_num_threads()} "
+            f"rss_mb={resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024:.0f}",
+            flush=True,
+        )
+    except Exception as e:  # diagnostics only, never block training
+        print(f"host diag skipped: {e}", flush=True)
     model.train(
         data=args.data, imgsz=args.imgsz, batch=args.batch, workers=args.workers,
         device=dev, epochs=args.epochs, patience=100, freeze=args.freeze,
@@ -273,6 +286,15 @@ def main():
         save_period=args.save_period, seed=args.seed,
         project=args.project, name=args.arm, exist_ok=True,
     )
+    try:
+        import resource
+
+        print(
+            f"train done: peak_rss_mb={resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024:.0f}",
+            flush=True,
+        )
+    except Exception as e:
+        print(f"peak rss diag skipped: {e}", flush=True)
 
 
 if __name__ == "__main__":
