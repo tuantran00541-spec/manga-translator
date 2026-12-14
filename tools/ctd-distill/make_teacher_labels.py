@@ -15,7 +15,9 @@ the real appcopy code of `tools/ctd-ablation/appcopy-pin`
     (eval_twoheads.AppAdapter.components/merged — the A1 cache replica,
     proven to reproduce the published A1/champ_a1 gate numbers;
     `--prob-mode app` switches to cm.probability() directly)
-  * cm._merge_coarse_prob, cm._faint_letters, cm._line_art,
+  * cm._merge_coarse_prob, cm._faint_letters, cm._line_art
+    (F2-gated to identity at load: champ_a1 was computed against
+    the live app where KIUYHA_F2_LINEART=False — see load_app),
     cm.text_size, cm.grow (outline + Lab spread + prune + cm._fringe),
     cm._edge_fragments, cm._plate
   * slice mode: KiuyhaTextDetector.detect (all T2 mask-source swaps,
@@ -86,12 +88,17 @@ CHAMPION_MD5 = "b25bb553898796eda0bd43aabf28da1b"
 CTD_MASK_PIN_MD5 = "963199297a447a4d780a06c3494ddc36"
 # Published champ_a1 gate totals (eval_twoheads results s0, 604 boxes):
 # chapters seed0/grown, ch124 seed0/grown; seed px totals alongside.
+# Values = per_box.csv sums of artifact ctd-twoheads-eval-th2r0-s0
+# (run 49201248172), cross-checked against its summary.md grown px
+# and reproduced px-exact per box by the Worker-A2 repro. The earlier
+# chapters values (seed 7764687 / grown 12794233, old 8480468 /
+# 13786933) disagreed with that artifact by 2/4 px (old: -3/+47).
 EXPECTED_CHAMP_A1 = {
-    "chapters": {"seed0": 5, "seed": 7764687, "grown": 12794233, "n": 424},
+    "chapters": {"seed0": 5, "seed": 7764689, "grown": 12794237, "n": 424},
     "ch124": {"seed0": 2, "seed": 3627828, "grown": 6756312, "n": 180},
 }
 EXPECTED_CHAMP_OLD = {
-    "chapters": {"seed0": 15, "seed": 8480468, "grown": 13786933, "n": 424},
+    "chapters": {"seed0": 15, "seed": 8480465, "grown": 13786980, "n": 424},
     "ch124": {"seed0": 6, "seed": 3806839, "grown": 6994029, "n": 180},
 }
 NEG_TYPES = {"hard_negative", "negative", "glow_neg", "screentone"}
@@ -202,6 +209,32 @@ def load_app(appcopy: Path, ctd_model: Path):
         raise SystemExit(f"ctd_mask pin md5 mismatch: {got} != "
                          f"{CTD_MASK_PIN_MD5}")
     assert cm.REACH_ROUNDS == 0, "teacher assumes REACH_ROUNDS=0"
+    # F2 replica. The champ_a1 gate numbers were produced by
+    # eval_twoheads against the LIVE repo app (--app-dir ., run
+    # 49201248172 @ 6e782ac), not against this pin. Live ctd_mask
+    # _line_art opens with `if not KIUYHA_F2_LINEART: return seed`,
+    # and app/parameters.py defaults MANGA_KIUYHA_F2=True ->
+    # KIUYHA_F2_LINEART=False, so champ_a1 ran with _line_art as
+    # identity. The pin predates the gate and really deletes
+    # line-art px: verify604 then under-seeds chapters by 21,091 px
+    # (-0.27%) and zeroes one extra ch124 box (run 49289162685).
+    # Mirror parameters.py _env_bool semantics exactly.
+    def _env_bool(name, default):
+        raw = os.getenv(name, "").strip().lower()
+        if not raw:
+            return bool(default)
+        if raw in ("1", "true", "yes", "on"):
+            return True
+        if raw in ("0", "false", "no", "off"):
+            return False
+        return bool(default)
+
+    _f2 = _env_bool("MANGA_KIUYHA_F2", True)
+    if not _env_bool("MANGA_KIUYHA_F2_LINEART", not _f2):
+        cm._line_art = lambda around, seed, at, prob=None: seed
+        print("F2 replica: _line_art -> identity "
+              "(KIUYHA_F2_LINEART=False, live-app semantics)",
+              flush=True)
     app_config.CTD_MODEL = str(ctd_model)
     cm.CTD_MODEL = str(ctd_model)
     cm._session = None
@@ -271,13 +304,23 @@ def merged_prob(cm, branch, d, thr):
 
 
 def teacher_pm(cm, crop, prob_mode):
-    """Merged champion probability for a first-rect crop + branch name."""
+    """Merged champion probabilities for a first-rect crop.
+
+    Returns (pm35, branch, pm30): the A1 merge at THRESHOLD=0.35 and
+    the old-decode merge at THRESHOLD=0.30, both from the same
+    components (eval_twoheads probs["champ35"] / probs["champ30"]).
+    The plain counterfactual must decode pm30 — decoding pm35 at
+    thr 0.30 is not champ_old (_merge_coarse_prob is THRESHOLD-
+    dependent; chapters plain seed then misses champ_old by ~130k px).
+    """
     if prob_mode == "app":
-        return cm.probability(crop), "app"
+        pm = cm.probability(crop)
+        return pm, "app", pm
     branch, d = components(cm, crop)
     # A1 merge is computed at THRESHOLD=0.35 (eval_twoheads semantics:
     # merged at the A1 thr, then temperature, then seed = p_T > 0.35).
-    return merged_prob(cm, branch, d, A1_THR), branch
+    return (merged_prob(cm, branch, d, A1_THR), branch,
+            merged_prob(cm, branch, d, PLAIN_THR))
 
 
 # ------------------------------------------------------------------ box ctx
@@ -419,11 +462,11 @@ def final_seed_plain(cm, ctx, pm):
 
 def teacher_box(cm, ctx, prob_mode="components"):
     """Full T1 teacher for one box context. Returns (planes, stats)."""
-    pm, branch = teacher_pm(cm, ctx.crop, prob_mode)
+    pm, branch, pm30 = teacher_pm(cm, ctx.crop, prob_mode)
     seed, pT, st, seg_planes = final_seed_a1(cm, ctx, pm)
     grown, fringe_px, plate_px = grown_from_seed(cm, ctx, seed, pT)
-    seed_plain = final_seed_plain(cm, ctx, pm)
-    grown_plain, _, _ = grown_from_seed(cm, ctx, seed_plain, pm)
+    seed_plain = final_seed_plain(cm, ctx, pm30)
+    grown_plain, _, _ = grown_from_seed(cm, ctx, seed_plain, pm30)
     st.update(
         branch=branch,
         seed_plain_px=int(seed_plain.sum()),

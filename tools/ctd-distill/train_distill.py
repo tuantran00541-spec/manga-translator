@@ -449,11 +449,29 @@ class TrainSet:
         self.dir = data_dir
         self.args = args
         man = json.loads((data_dir / "dataset.json").read_text())
+        entries = list(man["entries"])
+        seen_ids = {e["id"] for e in entries}
+        # Merge slice/agnes teacher manifests (604-box hard cases:
+        # glow/shout/i575) — teacher-only entries Worker A writes to
+        # dataset_slice.json / dataset_agnes.json next to dataset.json.
+        for extra_name in ("dataset_slice.json", "dataset_agnes.json"):
+            extra_path = data_dir / extra_name
+            if not extra_path.is_file():
+                continue
+            extra = json.loads(extra_path.read_text())
+            added = 0
+            for e in extra.get("entries", []):
+                if e["id"] in seen_ids:
+                    continue
+                seen_ids.add(e["id"])
+                entries.append(e)
+                added += 1
+            print(f"merged {added} entries from {extra_name}", flush=True)
         self.pools = {"DIA": [], "SFX": [], "GLOW": [], "NEG": []}
         self.val = []
         self.ignore_radius = {}
         self.stats = Counter()
-        for e in man["entries"]:
+        for e in entries:
             pool = pool_of(e)
             src = e.get("label_source") or (
                 "teacher" if e.get("mask_teacher") and not e.get("mask")
