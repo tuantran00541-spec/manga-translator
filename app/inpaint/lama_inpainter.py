@@ -6,6 +6,7 @@ import time
 import numpy as np
 import cv2
 from app.config import (
+    LAMA_DYNAMIC_FALLBACK_MODEL,
     LAMA_DYNAMIC_MODEL,
     LAMA_MODEL,
     MIGAN_MODEL,
@@ -130,9 +131,28 @@ def _local_box(b: BubbleBox, cx1: int, cy1: int) -> BubbleBox:
     return local
 
 
+def _lama_model_candidates(prefer_dynamic: bool) -> list:
+    """Ordered LaMa model candidates: winner dynamic -> fallback dynamic -> fixed.
+
+    The winner export already carries alpha 1.25 + B-combo in its weights, so
+    no blending is applied on top. With dynamic disabled only the fixed model
+    is tried, preserving the previous behaviour.
+    """
+    if not prefer_dynamic:
+        return [LAMA_MODEL]
+    candidates = []
+    for path in (LAMA_DYNAMIC_MODEL, LAMA_DYNAMIC_FALLBACK_MODEL):
+        if path.is_file() and path not in candidates:
+            candidates.append(path)
+    candidates.append(LAMA_MODEL)
+    return candidates
+
+
 class Inpainter:
     def __init__(self):
-        self._prefer_dynamic = USE_DYNAMIC_LAMA and LAMA_DYNAMIC_MODEL.is_file()
+        self._prefer_dynamic = USE_DYNAMIC_LAMA and (
+            LAMA_DYNAMIC_MODEL.is_file() or LAMA_DYNAMIC_FALLBACK_MODEL.is_file()
+        )
         self._use_migan = INPAINTER == "migan"
         self._migan_session = None
         self._migan_image_input = None
@@ -152,7 +172,7 @@ class Inpainter:
         self.lama_contract = None
         self.output_name = None
         self._serialize_fixed_inference = not FIXED_LAMA_CONCURRENT_INFERENCE
-        self.lama_model_path = LAMA_DYNAMIC_MODEL if self._prefer_dynamic else LAMA_MODEL
+        self.lama_model_path = _lama_model_candidates(self._prefer_dynamic)[0]
         self._recycle_fixed_session = False
 
     def _begin_metrics(self, *, boxes: int = 0) -> None:
@@ -249,43 +269,45 @@ class Inpainter:
                 return
 
             prefer_dynamic = self._prefer_dynamic
-            model_path = LAMA_DYNAMIC_MODEL if prefer_dynamic else LAMA_MODEL
+            candidates = _lama_model_candidates(prefer_dynamic)
+            dynamic_paths = (LAMA_DYNAMIC_MODEL, LAMA_DYNAMIC_FALLBACK_MODEL)
             load_started_at = time.perf_counter()
             with self._session_state_lock:
                 self._session_load_state = "loading"
                 self._session_load_ms = None
                 self._session_load_error = None
-            logger.info("Preparing inpaint model {}", model_path)
             try:
-                try:
-                    session = make_session(
-                        model_path,
-                        serialize_inference=(
-                            not prefer_dynamic
-                            and not FIXED_LAMA_CONCURRENT_INFERENCE
-                        ),
-                        enable_cpu_mem_arena=True if prefer_dynamic else None,
-                        enable_mem_pattern=True if prefer_dynamic else None,
-                    )
-                except Exception:
-                    if not prefer_dynamic:
-                        raise
-                    logger.exception(
-                        "Failed to load dynamic LaMa model {}; falling back to {}",
-                        LAMA_DYNAMIC_MODEL,
-                        LAMA_MODEL,
-                    )
-                    model_path = LAMA_MODEL
-                    session = make_session(
-                        model_path,
-                        serialize_inference=not FIXED_LAMA_CONCURRENT_INFERENCE,
-                    )
-
-                self._configure_loaded_session(
-                    session,
-                    model_path,
-                    expected_dynamic=(model_path == LAMA_DYNAMIC_MODEL),
-                )
+                last_error = None
+                for index, model_path in enumerate(candidates):
+                    is_dynamic = model_path in dynamic_paths
+                    logger.info("Preparing inpaint model {}", model_path)
+                    try:
+                        session = make_session(
+                            model_path,
+                            serialize_inference=(
+                                not is_dynamic
+                                and not FIXED_LAMA_CONCURRENT_INFERENCE
+                            ),
+                            enable_cpu_mem_arena=True if is_dynamic else None,
+                            enable_mem_pattern=True if is_dynamic else None,
+                        )
+                        self._configure_loaded_session(
+                            session,
+                            model_path,
+                            expected_dynamic=is_dynamic,
+                        )
+                        break
+                    except Exception as exc:
+                        last_error = exc
+                        if index + 1 >= len(candidates):
+                            raise
+                        logger.exception(
+                            "Failed to load LaMa model {}; falling back to {}",
+                            model_path,
+                            candidates[index + 1],
+                        )
+                else:  # pragma: no cover - candidates is never empty
+                    raise last_error
             except Exception as exc:
                 load_ms = round(
                     (time.perf_counter() - load_started_at) * 1000.0,
