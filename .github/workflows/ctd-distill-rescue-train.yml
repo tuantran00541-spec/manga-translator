@@ -126,7 +126,7 @@ jobs:
           echo "dataset=$DS pkg=$PKG"
           python tools/ctd-distill/make_teacher_labels.py --mode verify604 \
             --ctd-model work/phe_hn06v2_s0.onnx --pkg "$PKG" \
-            --out work/labels_verify
+            --out work/labels_verify --prob-mode app
       - name: Teacher labels — crops + boxes604
         env:
           SMOKE: ${{ inputs.smoke }}
@@ -136,10 +136,10 @@ jobs:
           LIM=""; [ "$SMOKE" = "true" ] && LIM="--limit 64"
           python tools/ctd-distill/make_teacher_labels.py --mode crops \
             --ctd-model work/phe_hn06v2_s0.onnx --dataset-dir "$DS" \
-            --out work/labels $LIM
+            --out work/labels --prob-mode app $LIM
           python tools/ctd-distill/make_teacher_labels.py --mode boxes604 \
             --ctd-model work/phe_hn06v2_s0.onnx --pkg "$PKG" \
-            --out work/labels $LIM
+            --out work/labels --prob-mode app $LIM
           python -c "
           import json,glob
           for p in sorted(glob.glob('work/labels/*summary*.json')):
