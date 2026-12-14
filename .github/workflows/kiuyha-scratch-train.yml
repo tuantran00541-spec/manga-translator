@@ -100,19 +100,12 @@ env:
 
 jobs:
   train:
-    if: ${{ contains(fromJSON(format('[{0}]', inputs.seeds)), matrix.seed) }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arm: scratch-s0
-            seed: 0
-          - arm: scratch-s1
-            seed: 1
-          - arm: scratch-s2
-            seed: 2
+        seed: ${{ fromJSON(format('[{0}]', inputs.seeds)) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -221,7 +214,7 @@ jobs:
           RESUME_RELEASE: ${{ inputs.resume_release }}
         run: |
           PREV=$(( ${{ inputs.stage }} - 1 ))
-          ASSET="${{ matrix.arm }}-stage${PREV}-last.pt"
+          ASSET="scratch-s${{ matrix.seed }}-stage${PREV}-last.pt"
           gh release download "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" || {
             AID=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RESUME_RELEASE" -q ".assets[] | select(.name==\"$ASSET\") | .id")
             gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$AID" > "$ASSET"
@@ -230,7 +223,7 @@ jobs:
           md5sum "$ASSET" | tee resume_md5.txt
           echo "RESUME_PT=$ASSET" >> "$GITHUB_ENV"
           # prior results for the combined learning curve (optional but expected)
-          gh release download "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "${{ matrix.arm }}-stage${PREV}-results.csv" || echo "WARN: prior results.csv not found"
+          gh release download "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "scratch-s${{ matrix.seed }}-stage${PREV}-results.csv" || echo "WARN: prior results.csv not found"
           ls -la
 
       - name: IoU-loss smoke (eiou)
@@ -260,28 +253,28 @@ jobs:
             --freeze 0 --lr0 "${{ inputs.lr0 }}" --lrf "${{ inputs.lrf }}" --warmup-epochs "${{ inputs.warmup_epochs }}" --weight-decay 0.0005 \
             --save-period "$SAVE_PERIOD" --multi-scale \
             --mixup 0.10 --copy-paste 0.15 --hsv-s 0.45 --hsv-v 0.45 --close-mosaic "${{ inputs.close_mosaic }}" \
-            --arm "${{ matrix.arm }}" --project "$PWD/runs" 2>&1 | tee train-${{ matrix.arm }}.log
-          echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
-          ROWS=$(( $(wc -l < runs/${{ matrix.arm }}/results.csv) - 1 ))
+            --arm "scratch-s${{ matrix.seed }}" --project "$PWD/runs" 2>&1 | tee train-scratch-s${{ matrix.seed }}.log
+          echo "--- results.csv ---"; tail -5 runs/scratch-s${{ matrix.seed }}/results.csv
+          ROWS=$(( $(wc -l < runs/scratch-s${{ matrix.seed }}/results.csv) - 1 ))
           echo "epochs done: $ROWS (expected $EPOCHS)"
           if [ "$ROWS" -ne "$EPOCHS" ]; then echo "ERROR: train stopped early ($ROWS/$EPOCHS epochs)"; exit 1; fi
 
       - name: Keep best + last + epoch checkpoints
         if: always()
         run: |
-          if [ ! -f runs/${{ matrix.arm }}/weights/last.pt ]; then echo "ERROR: no last.pt - train produced nothing"; ls -R runs || true; exit 1; fi
-          cp runs/${{ matrix.arm }}/weights/best.pt ${{ matrix.arm }}-best.pt
-          cp runs/${{ matrix.arm }}/weights/last.pt ${{ matrix.arm }}-last.pt
-          for f in runs/${{ matrix.arm }}/weights/epoch*.pt; do [ -e "$f" ] && cp "$f" "${{ matrix.arm }}-$(basename $f)"; done
-          cp runs/${{ matrix.arm }}/results.csv .
-          md5sum ${{ matrix.arm }}-*.pt | tee md5.txt
+          if [ ! -f runs/scratch-s${{ matrix.seed }}/weights/last.pt ]; then echo "ERROR: no last.pt - train produced nothing"; ls -R runs || true; exit 1; fi
+          cp runs/scratch-s${{ matrix.seed }}/weights/best.pt scratch-s${{ matrix.seed }}-best.pt
+          cp runs/scratch-s${{ matrix.seed }}/weights/last.pt scratch-s${{ matrix.seed }}-last.pt
+          for f in runs/scratch-s${{ matrix.seed }}/weights/epoch*.pt; do [ -e "$f" ] && cp "$f" "scratch-s${{ matrix.seed }}-$(basename $f)"; done
+          cp runs/scratch-s${{ matrix.seed }}/results.csv .
+          md5sum scratch-s${{ matrix.seed }}-*.pt | tee md5.txt
           ls -la *.pt results.csv
 
       - name: Export ONNX at the app's size (smoke last only; full best/last/e10/e20/e30)
         env:
           SMOKE_ONLY: ${{ inputs.smoke_only }}
         run: |
-          ARM="${{ matrix.arm }}"
+          ARM="scratch-s${{ matrix.seed }}"
           if [ "$SMOKE_ONLY" = "true" ]; then
             FILES="$ARM-last.pt"
           else
@@ -318,12 +311,12 @@ jobs:
           MANGA_KIUYHA_AUX_MODEL: ${{ github.workspace }}/models/kiuyha-tuned-new5.onnx
         run: |
           set -o pipefail
-          mkdir -p "eval-${{ matrix.arm }}"
+          mkdir -p "eval-scratch-s${{ matrix.seed }}"
           for ONNX in $(cat exported_onnx.txt); do
             TAG="$(basename "$ONNX" .onnx)"
-            OUT_SUB="eval-${{ matrix.arm }}/$TAG"
+            OUT_SUB="eval-scratch-s${{ matrix.seed }}/$TAG"
             CONTROL=""
-            if [ "$TAG" = "${{ matrix.arm }}-last" ] && [ "${{ matrix.arm }}" = "scratch-s0" ]; then
+            if [ "$TAG" = "scratch-s${{ matrix.seed }}-last" ] && [ "scratch-s${{ matrix.seed }}" = "scratch-s0" ]; then
               CONTROL="--control-onnx models/kiuyha-tuned-new5.onnx"
             fi
             python tools/kiuyha-retrain/embedded_eval.py \
@@ -331,23 +324,23 @@ jobs:
               --pack kiuyha-eval-v1 \
               --out "$OUT_SUB" \
               --arm "$TAG (scratch eiou, imgsz1024, e$EFFECTIVE_EPOCHS, seed${{ matrix.seed }})" \
-              $CONTROL 2>&1 | tee -a "eval-${{ matrix.arm }}.log"
+              $CONTROL 2>&1 | tee -a "eval-scratch-s${{ matrix.seed }}.log"
           done
 
       - name: Body-convention metrics (audit body GT + gate v2-fixed)
         if: always()
         run: |
           set -o pipefail
-          if [ ! -d "eval-${{ matrix.arm }}" ]; then echo "ERROR: eval dir missing (train/eval did not run)"; exit 1; fi
-          python tools/kiuyha-retrain/body_metrics.py --eval-root "eval-${{ matrix.arm }}" 2>&1 | tee -a "eval-${{ matrix.arm }}.log"
-          find "eval-${{ matrix.arm }}" -name body_metrics.json | sort
-          test -n "$(find "eval-${{ matrix.arm }}" -name body_metrics.json | head -1)"
+          if [ ! -d "eval-scratch-s${{ matrix.seed }}" ]; then echo "ERROR: eval dir missing (train/eval did not run)"; exit 1; fi
+          python tools/kiuyha-retrain/body_metrics.py --eval-root "eval-scratch-s${{ matrix.seed }}" 2>&1 | tee -a "eval-scratch-s${{ matrix.seed }}.log"
+          find "eval-scratch-s${{ matrix.seed }}" -name body_metrics.json | sort
+          test -n "$(find "eval-scratch-s${{ matrix.seed }}" -name body_metrics.json | head -1)"
 
       - name: Combined learning curve (stage>1)
         if: inputs.stage > 1
         run: |
           PREV=$(( ${{ inputs.stage }} - 1 ))
-          PRIOR="${{ matrix.arm }}-stage${PREV}-results.csv"
+          PRIOR="scratch-s${{ matrix.seed }}-stage${PREV}-results.csv"
           if [ -f "$PRIOR" ]; then
             python3 - "$PRIOR" results.csv combined_results.csv <<'PYEOF'
           import csv, sys
@@ -375,19 +368,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RESUME_RELEASE: ${{ inputs.resume_release }}
         run: |
-          cp "${{ matrix.arm }}-last.pt" "${{ matrix.arm }}-stage${{ inputs.stage }}-last.pt"
-          cp combined_results.csv "${{ matrix.arm }}-stage${{ inputs.stage }}-results.csv" 2>/dev/null || cp results.csv "${{ matrix.arm }}-stage${{ inputs.stage }}-results.csv"
+          cp "scratch-s${{ matrix.seed }}-last.pt" "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-last.pt"
+          cp combined_results.csv "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-results.csv" 2>/dev/null || cp results.csv "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-results.csv"
           gh release view "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" --title "Kiuyha scratch chain checkpoints" --notes "Stage checkpoints for the Kiuyha from-scratch experiment (random-init SPPF-cut YOLO26n, darkmix6)."
-          gh release upload "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" --clobber "${{ matrix.arm }}-stage${{ inputs.stage }}-last.pt" "${{ matrix.arm }}-stage${{ inputs.stage }}-results.csv"
-          md5sum "${{ matrix.arm }}-stage${{ inputs.stage }}-last.pt"
+          gh release upload "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" --clobber "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-last.pt" "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-results.csv"
+          md5sum "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-last.pt"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: scratch-train-${{ matrix.arm }}-stage${{ inputs.stage }}-${{ github.run_id }}
+          name: scratch-train-scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-${{ github.run_id }}
           path: |
-            ${{ matrix.arm }}-*.pt
-            ${{ matrix.arm }}-*.onnx
+            scratch-s${{ matrix.seed }}-*.pt
+            scratch-s${{ matrix.seed }}-*.onnx
             results.csv
             combined_results.csv
             resume_md5.txt
@@ -395,9 +388,9 @@ jobs:
             scratch_audit.json
             yolo26n-sppfcut.yaml
             exported_onnx.txt
-            train-${{ matrix.arm }}.log
-            eval-${{ matrix.arm }}.log
-            eval-${{ matrix.arm }}/
+            train-scratch-s${{ matrix.seed }}.log
+            eval-scratch-s${{ matrix.seed }}.log
+            eval-scratch-s${{ matrix.seed }}/
           retention-days: 30
 
   e2e:
