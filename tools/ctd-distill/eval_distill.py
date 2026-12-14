@@ -858,11 +858,25 @@ class AppAdapter:
         self.cm = cm
         self.app_config = app_config
         self.champ_path = champ_path
-        print(f"app ctd_mask: REACH_ROUNDS={cm.REACH_ROUNDS} "
+        # Pin/live compat: live ctd_mask knob-ized REACH_ROUNDS away
+        # and gained V6_CLEAR_CORE_SHARE; the ablation pin has the
+        # reverse. Normalise both, and mirror the F2 line_art
+        # identity (champ_a1/teacher semantics: live F2 default
+        # makes _line_art a no-op — proven in worker-a-fix.md).
+        if not hasattr(cm, "V6_CLEAR_CORE_SHARE"):
+            cm.V6_CLEAR_CORE_SHARE = 0.015
+        self.reach_rounds = int(getattr(cm, "REACH_ROUNDS", 0))
+        _f2 = os.environ.get("MANGA_KIUYHA_F2", "1") not in ("0", "false")
+        _la = os.environ.get("MANGA_KIUYHA_F2_LINEART", "")
+        _lineart_on = _la in ("1", "true") if _la else (not _f2)
+        if not _lineart_on:
+            cm._line_art = lambda around, seed, at, prob=None: seed
+            print("F2 replica: _line_art -> identity", flush=True)
+        print(f"app ctd_mask: REACH_ROUNDS={self.reach_rounds} "
               f"THRESHOLD={cm.THRESHOLD}", flush=True)
-        assert cm.REACH_ROUNDS == 0, (
+        assert self.reach_rounds == 0, (
             "replica assumes REACH_ROUNDS=0 (production combo); "
-            f"got {cm.REACH_ROUNDS}")
+            f"got {self.reach_rounds}")
 
     def set_model(self, path):
         self.app_config.CTD_MODEL = str(path)
@@ -1644,7 +1658,7 @@ def main():
         "champion_md5": champ_md5, "thr": thr,
         "sweep_frontier": frontier, "smoke": args.smoke,
         "ctd_mask_md5": md5_of(Path(cm.__file__)),
-        "reach_rounds": cm.REACH_ROUNDS, "labels": str(labels_path),
+        "reach_rounds": adapter.reach_rounds, "labels": str(labels_path),
         "rescue29": str(rescue29_path), "n_rescue29": len(rescue29),
         "gt_lines_n": len(gt_lines),
         "v3_proxy": str(v3_path) if v3_path else None,

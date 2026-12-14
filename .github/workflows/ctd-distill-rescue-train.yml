@@ -232,7 +232,7 @@ jobs:
             --champion work/phe_hn06v2_s0.onnx \
             --v3-proxy work/v3_proxy.onnx \
             --pkg "$PKG" --dataset-dir work/labels \
-            --out-dir "work/eval_s${INPUT_SEED}" --app-dir . $SM
+            --out-dir "work/eval_s${INPUT_SEED}" --app-dir tools/ctd-ablation/appcopy-pin $SM
           ls -lh "work/eval_s${INPUT_SEED}"
           cat "work/eval_s${INPUT_SEED}/gates.csv" 2>/dev/null | head -40
       - name: Upload eval artifact
