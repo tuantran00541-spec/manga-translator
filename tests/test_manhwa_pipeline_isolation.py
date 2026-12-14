@@ -67,12 +67,9 @@ def test_detector_for_profile_keeps_manhwa_detector_and_globals_isolated(monkeyp
     import app.pipeline as pipeline_mod
     monkeypatch.setattr(pipeline_mod, "MangaTextDetector", FakeMangaDetector)
 
-    before_f2 = (
-        parameters.KIUYHA_F2_PROFILE,
-        parameters.KIUYHA_F2_DEDUPE,
-        parameters.KIUYHA_F2_REFINE,
-        parameters.KIUYHA_F2_AJ1,
-        parameters.KIUYHA_F2_ALLNMS,
+    before_nms = (
+        parameters.KIUYHA_F2_ALLNMS_IOU,
+        parameters.KIUYHA_F2_ALLNMS_OVERLAP_SHARE,
     )
     alt_model = tmp_path / "alt-detector.onnx"
     alt_model.write_bytes(b"fake")
@@ -92,12 +89,9 @@ def test_detector_for_profile_keeps_manhwa_detector_and_globals_isolated(monkeyp
     assert created == [(str(alt_model), 0.33)]
     assert pipeline.detector_for_profile(alt_profile) is alt_det
     assert (
-        parameters.KIUYHA_F2_PROFILE,
-        parameters.KIUYHA_F2_DEDUPE,
-        parameters.KIUYHA_F2_REFINE,
-        parameters.KIUYHA_F2_AJ1,
-        parameters.KIUYHA_F2_ALLNMS,
-    ) == before_f2
+        parameters.KIUYHA_F2_ALLNMS_IOU,
+        parameters.KIUYHA_F2_ALLNMS_OVERLAP_SHARE,
+    ) == before_nms
 
 
 def test_build_manhwa_chapter_persists_format_and_webtoon_slices(monkeypatch, tmp_path):

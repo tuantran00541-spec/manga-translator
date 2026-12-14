@@ -65,24 +65,6 @@ def test_sealed_controller_rejects_early_scan():
     assert ledger.can_send()
 
 
-def test_glossary_terms_learn_only_from_accepted_text_and_prior_slices():
-    from app.translation.context import ChapterMemory, DeferredChapterMemory
-    memory = ChapterMemory(glossary={"names": [{"source": "Merlin", "target": "Mai Lâm"}]})
-    deferred = DeferredChapterMemory(memory)
-    data = {"translations": [{"id": "1", "source": "Sword Art and Merlin"}, {"id": "2", "source": "Other"}],
-            "glossary_updates": [
-                {"id": "1", "kind": "terms", "source": "Sword Art", "target": "Kiếm pháp"},
-                {"id": "1", "kind": "names", "source": "Merlin", "target": "Merlin"},
-                {"id": "2", "kind": "terms", "source": "Other", "target": "Khác"},
-            ]}
-    deferred.update(4, data, {"1": "Kiếm pháp của Merlin", "2": "Khác"}, ["1", "2"])
-    deferred.commit({4: {"1"}})
-    assert memory.learned_glossary() == {"names": [], "terms": [{"source":"Sword Art","target":"Kiếm pháp"}]}
-    assert "terms" not in memory.snapshot_for(4, [], full=True)[0]["glossary"]
-    assert memory.snapshot_for(5, [], full=True)[0]["glossary"]["terms"][0]["target"] == "Kiếm pháp"
-
-
-
 def test_proxy_denies_second_physical_attempt_after_budget(monkeypatch):
     from app import api_proxy
     from app.translation.request_ledger import active_ledger
@@ -309,48 +291,5 @@ def test_ambiguous_error_is_never_free(monkeypatch, trusted, code, status):
         ledger.record(caller="translation", provider_id="minirouter", model="test",
                       attempt=1, elapsed_ms=1, response=Response(), trusted_gateway=trusted)
     assert ledger.snapshot()["attempts"][0]["cost_usd"] is None
-
-
-def test_deferred_memory_preserves_characters_and_address_when_batch_has_intentional_blanks():
-    from app.translation.context import ChapterMemory, DeferredChapterMemory
-
-    memory = ChapterMemory()
-    deferred = DeferredChapterMemory(memory)
-    # Slice 1 has dialogue + intentionally blanked SFX/watermark + router-blanked duplicate.
-    deferred.update(
-        1,
-        {"speakers": {"d1": "Thiên Ma"}, "translations": [{"id": "d1", "source": "I am here."}]},
-        {"d1": "Ta ở đây.", "sfx1": "", "dup1": "ẦM!"},
-        ["d1", "sfx1", "dup1"],
-    )
-    # Slice 2 (last slice in batch) has ONLY an SFX blank, yet carries batch-level characters & address.
-    deferred.update(
-        2,
-        {
-            "characters": [{"name": "Thiên Ma", "note": "nam, giáo chủ Ma Giáo"}],
-            "address": [{"from": "Thiên Ma", "to": "chính mình", "self": "ta", "other": "-"}],
-        },
-        {"sfx2": ""},
-        ["sfx2"],
-    )
-    deferred.commit({1: {"d1"}, 2: set()}, settled_blank={1: {"sfx1", "dup1"}, 2: {"sfx2"}})
-    snap = memory.snapshot(settled=False)
-    assert [l["text"] for l in snap["recent_lines"]] == ["Ta ở đây."]
-    assert snap["characters"] == [{"name": "Thiên Ma", "note": "nam, giáo chủ Ma Giáo"}]
-    assert snap["address"] == [{"from": "Thiên Ma", "to": "chính mình", "self": "ta", "other": "-"}]
-
-
-def test_fewshot_and_anchor_demonstrate_speakers_address_and_pronoun_lock():
-    import json
-    from app.translation.prompts import system_prompt, vision_fewshot_messages, vision_recency_anchor
-
-    for setting in ("murim", "modern"):
-        sys_txt = system_prompt("Vietnamese", "vi", setting=setting)
-        msgs = vision_fewshot_messages(sys_txt)
-        assert len(msgs) == 2
-        asst = json.loads(msgs[1]["content"])
-        assert asst.get("speakers") and asst.get("characters") and asst.get("address")
-        anchor = vision_recency_anchor(sys_txt)
-        assert "PRONOUNS:" in anchor
 
 

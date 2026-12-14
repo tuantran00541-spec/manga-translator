@@ -28,23 +28,6 @@ class _MockFixedSession:
         return [rows]
 
 
-def test_line_art_preserves_white_filled_dark_outlined_text_connected_to_background():
-    # White letters with dark outline touching a dark panel border across the crop
-    img = np.full((240, 420, 3), 235, np.uint8)
-    # Dark panel band spanning >=90% width and >=60% height (simulated action/border lines)
-    cv2.rectangle(img, (10, 20), (410, 210), (30, 30, 30), 6)
-    cv2.line(img, (10, 120), (410, 120), (30, 30, 30), 6)
-    # White-filled, thick-black-outlined text crossing the dark line
-    cv2.putText(img, "HERO", (60, 155), cv2.FONT_HERSHEY_DUPLEX, 3.0, (25, 25, 25), 18)
-    cv2.putText(img, "HERO", (60, 155), cv2.FONT_HERSHEY_DUPLEX, 3.0, (250, 250, 250), 8)
-    seed = np.zeros((240, 420), bool)
-    seed[60:175, 50:370] = True
-    prob = np.where(seed, 0.90, 0.0).astype(np.float32)
-
-    kept = ctd_mask._line_art(img, seed, (0, 0), prob=prob)
-    assert kept.sum() == seed.sum()
-
-
 def test_white_bubble_display_mask_falls_back_when_surrounded_by_dark_panel():
     # Large white bubble sitting inside a solid black panel (border is dark, not white page margin)
     img = np.full((500, 900, 3), 10, np.uint8)
@@ -143,20 +126,6 @@ def test_rescue_handles_bright_text_on_dark_background(monkeypatch):
     assert boxes[0].x1 <= 130 and boxes[0].x2 >= 270
 
 
-def test_tighten_box_trims_empty_padding_without_losing_mask_pixels(monkeypatch):
-    monkeypatch.setattr(kd, "KIUYHA_F2_TIGHTEN", True)  # F2 default off; test the gate itself
-    mask = np.zeros((200, 300), np.uint8)
-    mask[60:110, 80:210] = 255
-    letters = np.zeros((200, 300), bool)
-    letters[65:105, 85:205] = True
-    box = kd._text_box(100, 200, 400, 400, 0.9, mask, "kiuyha", letters, core=(150, 250, 350, 350))
-    tight = kd._tighten_box(box, pad=4)
-    assert (tight.x1, tight.y1, tight.x2, tight.y2) == (176, 256, 314, 314)
-    assert tight.mask.shape == (58, 138)
-    assert int(np.count_nonzero(tight.mask)) == int(np.count_nonzero(mask))
-    assert int(np.count_nonzero(tight.letters)) == int(np.count_nonzero(letters))
-
-
 def test_welded_words_rejects_square_ui_icons_while_keeping_wide_words():
     img = np.full((200, 400, 3), 240, np.uint8)
     # Square/circular UI button icon (30x28) -> must be rejected
@@ -167,27 +136,6 @@ def test_welded_words_rejects_square_ui_icons_while_keeping_wide_words():
     assert len(words) == 1
     (wx1, wy1, wx2, wy2), _ = words[0]
     assert wx1 >= 195 and wx2 <= 270
-
-
-def test_line_art_drops_single_axis_panel_borders(monkeypatch):
-    monkeypatch.setattr(ctd_mask, "KIUYHA_F2_LINEART", True)  # F2 default off; test the gate itself
-    img = np.full((120, 320, 3), 240, np.uint8)
-    # Single horizontal panel border spanning across crop width
-    cv2.line(img, (0, 60), (319, 60), (15, 15, 15), 5)
-    seed = np.zeros((120, 320), bool)
-    seed[57:64, 10:310] = True
-    kept = ctd_mask._line_art(img, seed, (0, 0))
-    assert not kept.any()
-
-
-def test_plausibility_rejects_periodic_screentone_grid_on_low_score(monkeypatch):
-    monkeypatch.setattr(kd, "KIUYHA_F2_GL_PERIODIC", True)  # F2 default off; test the gate itself
-    letters = np.zeros((160, 200), bool)
-    for y in range(20, 140, 10):
-        for x in range(20, 180, 10):
-            letters[y:y + 3, x:x + 3] = True
-    mask = np.where(letters, np.uint8(255), np.uint8(0))
-    assert not kd._passes_glyph_plausibility((800, 600), (100, 100, 300, 260), mask, letters, 0.28)
 
 
 def test_dense_tightened_mask_uses_box_letters_instead_of_silent_drop():
@@ -224,22 +172,6 @@ def test_dark_uniform_bubble_derives_bubble_mask_and_avoids_double_inset():
     w_clip = sum(b - a for r in clipped["rows"] for a, b in r)
     # Clipping half shouldn't double-inset away interior widths on each band
     assert w_clip >= 0.42 * w_orig
-
-
-def test_side_by_side_bubbles_sharing_y_do_not_merge():
-    from app.detector.boxes import BubbleBox
-
-    img = np.full((240, 460, 3), 245, np.uint8)
-    cv2.ellipse(img, (110, 120), (80, 60), 0, 0, 360, (20, 20, 20), 3)
-    cv2.ellipse(img, (340, 120), (80, 60), 0, 0, 360, (20, 20, 20), 3)
-    m1 = np.zeros((80, 160), np.uint8)
-    l1 = np.zeros((80, 160), bool)
-    l1[20:50, 20:100] = True
-    m1[15:55, 15:110] = 255
-    b1 = BubbleBox(60, 80, 220, 160, 0.9, m1, letters=l1, mask_source="text_segmenter", safe_to_inpaint=True)
-    b2 = BubbleBox(190, 80, 350, 160, 0.9, m1.copy(), letters=l1.copy(), mask_source="text_segmenter", safe_to_inpaint=True)
-    joined = kd._join_grown([b1, b2], image=img)
-    assert len(joined) == 2
 
 
 def test_wide_two_page_spread_chunks_horizontally():
@@ -305,31 +237,6 @@ def test_overview_box_supersedes_partial_clipped_existing_box():
     assert kept_high == []
 
 
-def test_ctd_cut_scales_edge_band_with_large_text_size():
-    # Large display text (height 200px): glyph ends 10px from top & right edges -> cut must fire
-    large_seed = np.zeros((300, 300), bool)
-    large_seed[10:210, 40:290] = True
-    assert ctd_mask._cut(large_seed) == (False, True, True, False)
-
-    # Normal text (height 24px): glyph 10px from edges -> 4px edge band must NOT false-trigger
-    small_seed = np.zeros((100, 100), bool)
-    small_seed[10:34, 40:90] = True
-    assert ctd_mask._cut(small_seed) == (False, False, False, False)
-
-
-def test_reach_cut_letters_expands_by_large_text_size(monkeypatch):
-    monkeypatch.setattr(ctd_mask, "REACH_ROUNDS", 3)
-    monkeypatch.setattr(ctd_mask, "_session", InkModel(dark_below=None, light_above=200))
-    image = np.full((600, 500, 3), 10, np.uint8)
-    # Two tall lines: top line at y=80..260, bottom line starts 8px inside first[1]=278
-    image[80:260, 100:400] = 245
-    image[286:466, 100:400] = 245
-    first = (80, 278, 420, 500)
-    box, seed, _ = ctd_mask._reach_cut_letters(image, first, (48, 48))
-    assert box[1] <= 80, f"expected reach expansion up to y<=80, got {box}"
-    assert seed[max(0, 80 - box[1]):max(1, 260 - box[1]), :].any()
-
-
 def test_letter_preserving_clamp_keeps_connected_glyphs_while_clamping_bloat():
     # Box extends far outside core (100..200, 100..200):
     # - Connected glyph starts inside core at x=180 and crosses core right edge out to x=214.
@@ -370,17 +277,15 @@ def test_white_bubble_display_mask_does_not_drop_thin_letters_in_open_top_bubble
     assert not np.any(ty_dark & ~ty_masked)
 
 
-def test_anti_junk_rejects_door_studs_sparse_art_and_speckles_but_keeps_ellipses_and_tilted_cards(monkeypatch):
-    monkeypatch.setattr(kd, "KIUYHA_F2_AJ1", True)  # F2 default off; test the gates themselves
-    monkeypatch.setattr(kd, "KIUYHA_F2_AJ2", True)
+def test_anti_junk_rejects_door_studs_and_speckles_but_keeps_ellipses_and_tilted_cards():
     from app.detector.boxes import BubbleBox
 
-    # 1. Row of 6 uniform circular door studs on textured brown wood -> REJECTED
+    # 1. Row of 6 uniform circular door studs on textured brown wood -> REJECTED (sub-gate 6)
     wood = np.full((120, 320, 3), (45, 70, 110), np.uint8)
     wood[::3, :] = (35, 55, 90)
     stud_l = np.zeros((40, 240), bool)
-    for cx in range(20, 220, 36):
-        cv2.circle(stud_l.view(np.uint8), (cx, 20), 9, 1, -1)
+    for cx in range(12, 232, 40):
+        cv2.circle(stud_l.view(np.uint8), (cx, 20), 5, 1, -1)
     stud_box = BubbleBox(40, 40, 280, 80, 0.35, stud_l.astype(np.uint8) * 255, letters=stud_l, mask_source="text_segmenter")
     assert not kd._passes_anti_junk(stud_box, image=wood)
 
@@ -392,51 +297,17 @@ def test_anti_junk_rejects_door_studs_sparse_art_and_speckles_but_keeps_ellipses
     ell_box = BubbleBox(40, 40, 180, 70, 0.26, ell_l.astype(np.uint8) * 255, letters=ell_l, mask_source="text_segmenter")
     assert kd._passes_anti_junk(ell_box, image=paper)
 
-    # 3. Sparse artwork patch (fill=0.04, lpx=400) -> REJECTED
-    sparse_l = np.zeros((100, 100), bool)
-    sparse_l[10:30, 10:30] = True
-    sparse_box = BubbleBox(0, 0, 100, 100, 0.45, sparse_l.astype(np.uint8) * 255, letters=sparse_l, mask_source="text_segmenter")
-    assert not kd._passes_anti_junk(sparse_box, image=wood)
-
-    # 4. Steeply tilted dense text strip (low AABB fill, high minAreaRect fill) -> KEPT
+    # 3. Steeply tilted dense text strip -> KEPT
     tilt_l = np.zeros((220, 220), bool)
     cv2.line(tilt_l.view(np.uint8), (30, 20), (190, 200), 1, 24)
     tilt_box = BubbleBox(0, 0, 220, 220, 0.50, tilt_l.astype(np.uint8) * 255, letters=tilt_l, mask_source="text_segmenter")
     assert kd._passes_anti_junk(tilt_box, image=wood)
 
-    # 5. Tiny 1-CC speckle -> REJECTED
+    # 4. Tiny 1-CC speckle -> REJECTED
     dot_l = np.zeros((30, 36), bool)
     dot_l[8:20, 10:22] = True
     dot_box = BubbleBox(10, 10, 46, 40, 0.50, dot_l.astype(np.uint8) * 255, letters=dot_l, mask_source="text_segmenter")
     assert not kd._passes_anti_junk(dot_box, image=paper)
-
-
-def test_jigsaw_16spike_separates_perpendicular_sfx_and_computes_contact_pivoted_obb(monkeypatch):
-    monkeypatch.setattr(kd, "KIUYHA_F2_JOIN", True)  # F2 default off; test the gate itself
-    from app.detector.boxes import BubbleBox
-
-    img = np.full((360, 420, 3), 240, np.uint8)
-    # 1. Vertical SFX right beside horizontal text -> MUST NOT merge (angle diff ~90 deg > 35 deg)
-    v_l = np.zeros((160, 40), bool)
-    v_l[10:150, 8:32] = True
-    h_l = np.zeros((40, 180), bool)
-    h_l[8:32, 10:170] = True
-    b_vert = BubbleBox(40, 40, 80, 200, 0.85, v_l.astype(np.uint8) * 255, letters=v_l, mask_source="text_segmenter")
-    b_horiz = BubbleBox(82, 100, 262, 140, 0.85, h_l.astype(np.uint8) * 255, letters=h_l, mask_source="text_segmenter")
-    sep = kd._join_grown([b_vert, b_horiz], image=img)
-    assert len(sep) == 2
-
-    # 2. Two collinear tilted 60-deg segments touching along reading axis -> merge + tilted OBB!
-    t1 = np.zeros((140, 100), bool)
-    cv2.line(t1.view(np.uint8), (20, 15), (75, 125), 1, 18)
-    t2 = np.zeros((140, 100), bool)
-    cv2.line(t2.view(np.uint8), (20, 15), (75, 125), 1, 18)
-    bt1 = BubbleBox(60, 40, 160, 180, 0.85, t1.astype(np.uint8) * 255, letters=t1, mask_source="text_segmenter")
-    bt2 = BubbleBox(118, 156, 218, 296, 0.85, t2.astype(np.uint8) * 255, letters=t2, mask_source="text_segmenter")
-    merged = kd._join_grown([bt1, bt2], image=img)
-    assert len(merged) == 1
-    assert merged[0].obb is not None and len(merged[0].obb) == 4
-    assert abs(merged[0].angle_deg) >= 40.0
 
 
 def test_ui_braille_canvas_blindfolds_neutral_bg_to_black_and_embosses_saturated_ui():

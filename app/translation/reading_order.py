@@ -61,32 +61,6 @@ def _order_rows(items: list[dict], *, right_to_left: bool) -> list[dict]:
     ] + unplaced
 
 
-def z_order(items: list[dict]) -> list[dict]:
-    """Top-to-bottom rows, left-to-right inside each row.
-
-    Prefer source lettering geometry to expanded renderer geometry.
-    Keep malformed/unplaced regions last instead of discarding them.
-    """
-    return _order_rows(items, right_to_left=False)
-
-
 def rtl_z_order(items: list[dict]) -> list[dict]:
     """Manga reading order: top-to-bottom rows, right-to-left inside each row."""
     return _order_rows(items, right_to_left=True)
-
-
-def ordered_translation_items(
-    items: list[dict],
-    *,
-    reading_order: str | None = None,
-) -> list[dict]:
-    """Preserve router ranks through filtering and retry splitting.
-
-    Defaults to Manhwa ``ltr_ttb`` (``z_order``) when no format overrides it.
-    """
-    ranks = [item.get("_reading_rank") if isinstance(item, dict) else None for item in items]
-    if all(type(rank) is int and rank >= 0 for rank in ranks) and len(set(ranks)) == len(ranks):
-        return sorted(items, key=lambda item: item["_reading_rank"])
-    if reading_order == "rtl_ttb":
-        return rtl_z_order(items)
-    return z_order(items)

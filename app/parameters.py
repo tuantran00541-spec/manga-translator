@@ -114,27 +114,7 @@ DETECTOR_FINAL_NMS_IOU = 0.35
 DETECTOR_STABLE_ID_IOU_MIN = 0.50
 DETECTOR_MAX_BOX_AREA_RATIO = 0.35
 
-# Kiuyha F2 S4 profile (body-native models, e.g. dm5-s2): the S4 gates that
-# the 2026-12-13 ablation proved kill body frames are OFF by default, and a
-# cross-group NMS over every S4 box replaces dedupe/join/final-NMS duty.
-# Each knob names one gate and holds whether that gate is ACTIVE; the F2
-# default is inactive. Rollback without a commit: MANGA_KIUYHA_F2=0 restores
-# the pre-F2 profile wholesale, or set one gate's env to 1 to revive just it
-# (MANGA_KIUYHA_F2_ALLNMS=0 drops the cross-group NMS). Letters-native
-# models (k2dark-s2) run the rollback profile. Pattern follows the LaMa X3
-# gates: _env_bool constants, new behavior by default, env restores old.
-KIUYHA_F2_PROFILE = _env_bool("MANGA_KIUYHA_F2", True)
-KIUYHA_F2_DEDUPE = _env_bool("MANGA_KIUYHA_F2_DEDUPE", not KIUYHA_F2_PROFILE)
-KIUYHA_F2_GL_TINY = _env_bool("MANGA_KIUYHA_F2_GL_TINY", not KIUYHA_F2_PROFILE)
-KIUYHA_F2_GL_PERIODIC = _env_bool("MANGA_KIUYHA_F2_GL_PERIODIC", not KIUYHA_F2_PROFILE)
-KIUYHA_F2_AJ1 = _env_bool("MANGA_KIUYHA_F2_AJ1", not KIUYHA_F2_PROFILE)
-KIUYHA_F2_AJ2 = _env_bool("MANGA_KIUYHA_F2_AJ2", not KIUYHA_F2_PROFILE)
-KIUYHA_F2_REFINE = _env_bool("MANGA_KIUYHA_F2_REFINE", not KIUYHA_F2_PROFILE)
-KIUYHA_F2_LARGETEXT = _env_bool("MANGA_KIUYHA_F2_LARGETEXT", not KIUYHA_F2_PROFILE)
-KIUYHA_F2_LINEART = _env_bool("MANGA_KIUYHA_F2_LINEART", not KIUYHA_F2_PROFILE)
-KIUYHA_F2_JOIN = _env_bool("MANGA_KIUYHA_F2_JOIN", not KIUYHA_F2_PROFILE)
-KIUYHA_F2_TIGHTEN = _env_bool("MANGA_KIUYHA_F2_TIGHTEN", not KIUYHA_F2_PROFILE)
-KIUYHA_F2_ALLNMS = _env_bool("MANGA_KIUYHA_F2_ALLNMS", KIUYHA_F2_PROFILE)
+# Cross-group NMS over all S4 detector boxes (replaces legacy dedupe/join/final-NMS).
 KIUYHA_F2_ALLNMS_IOU = _env_float(
     "MANGA_KIUYHA_F2_ALLNMS_IOU", 0.35, minimum=0.0, maximum=1.0
 )
@@ -194,14 +174,6 @@ MANUAL_DILATION_SCALE = 0.025
 LAMA_MASK_DILATE_SCALE = 0.03
 LAMA_MASK_DILATE_MIN = 3
 LAMA_MASK_DILATE_MAX = 25
-# LaMa finishing/geometry gates (ablation X3, 2026-12-13): match-tone, linework and grain
-# measured harmful, trim and masked-input zeroing measured dead (REPORT-lama-ablation.md).
-# Default OFF is the X3 production config; rollback needs no code change: set the env to 1.
-LAMA_MATCH_BOUNDARY_TONE = _env_bool("MANGA_LAMA_MATCH_TONE", False)
-LAMA_CONTINUE_LINEWORK = _env_bool("MANGA_LAMA_LINEWORK", False)
-LAMA_RESTORE_AMBIENT_GRAIN = _env_bool("MANGA_LAMA_GRAIN", False)
-LAMA_TRIM_DEAD_MARGIN = _env_bool("MANGA_LAMA_TRIM_DEAD_MARGIN", False)
-LAMA_ZERO_MASKED_INPUT = _env_bool("MANGA_LAMA_ZERO_MASKED_INPUT", False)
 MANUAL_FEATHER_RADIUS = 3
 MANUAL_TILE_OVERLAP = 64
 FIXED_LAMA_TILE_ASPECT = 2.0

@@ -8,7 +8,6 @@ import numpy as np
 from app.config import CTD_MODEL
 from app.knobs import knob
 from app.ort_utils import _configured_intra_op_threads
-from app.parameters import KIUYHA_F2_LINEART
 
 THRESHOLD = knob("mask.ink_threshold")
 EDGE_FRAGMENT = 40.0
@@ -23,7 +22,6 @@ OUTLINE = knob("mask.outline")
 EDGE = knob("mask.edge")
 RING = knob("mask.ring")
 LEFT_SHARE = knob("mask.left_share")
-REACH_ROUNDS = knob("mask.reach_rounds")
 CHAIN = knob("mask.chain")
 KMEANS_SEED = 1234
 FRINGE = knob("mask.fringe")
@@ -103,94 +101,6 @@ def probability(img: np.ndarray) -> np.ndarray:
     elif min(h, w) < 120 and max(h, w) < 320 and float((prob > CORE).mean()) < V6_CLEAR_CORE_SHARE:
         prob = np.maximum(prob, _prob(img, 1.5))
     return prob
-
-
-def _complete_bright_strokes(crop: np.ndarray, strokes: np.ndarray) -> np.ndarray:
-    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
-    if np.mean(gray[strokes] >= 200) < 0.35:
-        return strokes
-
-    height, width = strokes.shape
-    completed = strokes.copy()
-    for cutoff in (225, 185):
-        count, labels, stats, centers = cv2.connectedComponentsWithStats((gray >= cutoff).astype(np.uint8))
-        x, y, w, h, area = stats.T
-        overlap = np.bincount(labels[completed], minlength=count)
-        eligible = (
-            (x > 0) & (y > 0) & (x + w < width) & (y + h < height)
-            & (w >= 4) & (h >= 5) & (area >= max(24, 0.0004 * strokes.size))
-            & (area <= 0.13 * strokes.size) & (area <= 0.66 * w * h)
-        )
-        eligible[0] = False
-        anchored = eligible & (overlap >= np.maximum(12, 0.12 * area))
-        completed |= anchored[labels]
-        if np.count_nonzero(anchored) < 2:
-            continue
-
-        reference = centers[anchored]
-        center = reference.mean(axis=0)
-        _, _, axes = np.linalg.svd(reference - center, full_matrices=False)
-        along, across = ((centers - center) @ axes.T).T
-        scale = np.median(h[anchored])
-        start, stop = along[anchored].min(), along[anchored].max()
-        if stop - start < 0.65 * scale:
-            continue
-        peers = (along >= start) & (along <= stop) & (np.abs(across) <= 0.42 * scale)
-        peers &= (h >= 0.15 * scale) & (h <= 1.7 * scale)
-        radius = int(np.clip(round(0.12 * scale), 4, 14))
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1,) * 2)
-        nearby = cv2.dilate(completed.astype(np.uint8), kernel) > 0
-        adjacent = np.bincount(labels[nearby], minlength=count) >= 0.4 * area
-
-        def color(index: int) -> np.ndarray:
-            roi = np.s_[y[index]:y[index] + h[index], x[index]:x[index] + w[index]]
-            return np.median(crop[roi][labels[roi] == index], axis=0)
-
-        palette = np.array([color(index) for index in np.flatnonzero(anchored)])
-        recover = np.zeros(count, dtype=bool)
-        for index in np.flatnonzero(eligible & ~anchored & (peers | adjacent)):
-            recover[index] = bool(np.any(np.max(np.abs(palette - color(index)), axis=1) <= 38))
-        completed |= recover[labels]
-
-    return completed if float(completed.mean()) <= 0.30 else strokes
-
-
-def chromatic_stroke_mask(crop: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
-    """Recover display glyphs from CTD evidence on local saturation contrast."""
-    height, width = crop.shape[:2]
-    if min(height, width) < 96:
-        return None
-    sat = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)[..., 1]
-    contrast = cv2.subtract(sat, cv2.medianBlur(sat, 51))
-    ridges = contrast > 20
-    if np.count_nonzero(ridges) < 0.015 * ridges.size:
-        return None
-    normalized = cv2.cvtColor(255 - cv2.convertScaleAbs(contrast, alpha=3), cv2.COLOR_GRAY2BGR)
-    scores = np.maximum(_prob(normalized, 0.5), _prob(normalized, 0.75))
-    strong = scores >= 0.55
-    if np.count_nonzero(strong) < 0.03 * strong.size:
-        return None
-
-    count, labels, stats, _ = cv2.connectedComponentsWithStats((scores >= 0.25).astype(np.uint8))
-    _, _, w, h, area = stats.T
-    peaks = np.bincount(labels[strong], minlength=count)
-    visible = np.bincount(labels[ridges], minlength=count)
-    keep = (
-        (area >= 30) & (area <= 0.30 * strong.size) & (w >= 4) & (h >= 4)
-        & (area <= 0.64 * w * h)
-        & (peaks >= np.maximum(10, 0.2 * area)) & (visible >= 0.1 * area)
-    )
-    keep[0] = False
-    if np.count_nonzero(keep) < 2:
-        return None
-    strokes = keep[labels]
-    if not 0.035 <= float(strokes.mean()) <= 0.30:
-        return None
-
-    strokes = _complete_bright_strokes(crop, strokes)
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
-    mask = cv2.dilate(strokes.astype(np.uint8) * 255, kernel)
-    return mask, strokes
 
 
 def text_size(part: np.ndarray, prob: np.ndarray | None = None) -> int:
@@ -348,93 +258,6 @@ PLATE_TALL = 4.0
 PLATE_WIDE = 1.6
 PLATE_SOLID = 0.6
 
-SPECK = knob("mask.speck")
-SPECK_HOPS = knob("mask.speck_hops")
-DOT = knob("mask.dot")
-
-
-def _parts(seed: np.ndarray, *, with_stats: bool = False):
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(seed.astype(np.uint8))
-    size = text_size(seed)
-    big = np.zeros(n, bool)
-    big[1:] = stats[1:, cv2.CC_STAT_HEIGHT] >= max(4, SPECK * size)
-    if with_stats:
-        return labels, big, size, stats
-    return labels, big, size
-
-
-def _chained(seed: np.ndarray, inside: np.ndarray) -> np.ndarray:
-    labels, big, size, stats = _parts(seed, with_stats=True)
-    if len(big) <= 1:
-        return seed
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * max(4, int(CHAIN * size)) + 1,) * 2)
-    keep = np.zeros(len(big), bool)
-    keep[np.unique(labels[inside & seed])] = True
-    keep[0] = False
-    while True:
-        near = cv2.dilate(np.isin(labels, np.nonzero(keep & big)[0]).astype(np.uint8), kernel) > 0
-        grown = keep.copy()
-        grown[np.unique(labels[near & seed])] = True
-        grown[0] = False
-        if (grown & big == keep & big).all():
-            break
-        keep = grown
-    width, height, area = (stats[:, column] for column in (cv2.CC_STAT_WIDTH, cv2.CC_STAT_HEIGHT, cv2.CC_STAT_AREA))
-    short = np.minimum(width, height)
-    dot = (short >= max(3, DOT * size)) & (np.maximum(width, height) <= 2 * short) & (area >= 0.5 * width * height)
-    for _ in range(SPECK_HOPS):
-        near = cv2.dilate(np.isin(labels, np.nonzero(grown & ~big)[0]).astype(np.uint8), kernel) > 0
-        found = np.unique(labels[near & seed])
-        found = found[~big[found] & ~grown[found] & (found > 0) & dot[found]]
-        if not len(found):
-            break
-        grown[found] = True
-    return np.isin(labels, np.nonzero(grown)[0])
-
-
-def _cut(seed: np.ndarray) -> tuple[bool, bool, bool, bool]:
-    labels, big, size = _parts(seed)
-    edge_px = min(16, max(4, int(round(0.08 * size))))
-    edge = {side: np.unique(part) for side, part in
-            (("l", labels[:, :edge_px]), ("t", labels[:edge_px]),
-             ("r", labels[:, -edge_px:]), ("b", labels[-edge_px:]))}
-    return tuple(bool(big[edge[side]].any()) for side in "ltrb")
-
-
-def _reach_cut_letters(image: np.ndarray, first: tuple[int, int, int, int], step: int | tuple[int, int]):
-    h, w = image.shape[:2]
-    step_x, step_y = step if isinstance(step, tuple) else (step, step)
-    bx1, by1, bx2, by2 = first
-    prob = probability(image[by1:by2, bx1:bx2])
-    seed = prob > THRESHOLD
-    for _ in range(REACH_ROUNDS):
-        left, top, right, bottom = _cut(seed)
-        cut = (left and bx1 > 0, top and by1 > 0, right and bx2 < w, bottom and by2 < h)
-        if not any(cut):
-            break
-        cur_size = text_size(seed, prob)
-        grow_x = max(step_x, min(140, int(0.85 * cur_size)))
-        grow_y = max(step_y, min(140, int(0.85 * cur_size)))
-        bx1, by1 = max(0, bx1 - grow_x * cut[0]), max(0, by1 - grow_y * cut[1])
-        bx2, by2 = min(w, bx2 + grow_x * cut[2]), min(h, by2 + grow_y * cut[3])
-        prob = probability(image[by1:by2, bx1:bx2])
-        seed = prob > THRESHOLD
-    if (bx1, by1, bx2, by2) == first:
-        return first, seed, prob
-    inside = np.zeros(seed.shape, bool)
-    inside[first[1] - by1:first[3] - by1, first[0] - bx1:first[2] - bx1] = True
-    seed = _chained(seed, inside)
-    ys, xs = np.nonzero(seed)
-    inner = (slice(first[1] - by1, first[3] - by1), slice(first[0] - bx1, first[2] - bx1))
-    if not len(xs):
-        return first, seed[inner], prob[inner]
-    margin = max(8, text_size(seed, prob) // 2)
-    nx1, ny1 = min(first[0], max(bx1, bx1 + int(xs.min()) - margin)), min(first[1], max(by1, by1 + int(ys.min()) - margin))
-    nx2 = max(first[2], min(bx2, bx1 + int(xs.max()) + 1 + margin))
-    ny2 = max(first[3], min(by2, by1 + int(ys.max()) + 1 + margin))
-    keep = (slice(ny1 - by1, ny2 - by1), slice(nx1 - bx1, nx2 - bx1))
-    return (nx1, ny1, nx2, ny2), seed[keep], prob[keep]
-
 
 def _faint_letters(seed: np.ndarray, prob: np.ndarray) -> np.ndarray:
     if not seed.any():
@@ -448,74 +271,6 @@ def _faint_letters(seed: np.ndarray, prob: np.ndarray) -> np.ndarray:
     keep = np.unique(labels[faint & near])
     keep = keep[(keep > 0) & (stats[keep, cv2.CC_STAT_HEIGHT] <= 2 * size) & (stats[keep, cv2.CC_STAT_WIDTH] <= 2 * size)]
     return seed | np.isin(labels, keep)
-
-
-LINE_INK = 110
-LINE_WIDE = 0.9
-LINE_TALL = 0.6
-LINE_ON = 0.6
-LINE_PAPER = 0.6
-LINE_DARK = 0.4
-
-
-def _line_art(
-    around: np.ndarray,
-    seed: np.ndarray,
-    at: tuple[int, int],
-    prob: np.ndarray | None = None,
-) -> np.ndarray:
-    if not KIUYHA_F2_LINEART:
-        # F2 (lineart off): on a body crop the bubble outline is inside the
-        # crop, so seed parts near the border were deleted as line art.
-        return seed
-    if not seed.any():
-        return seed
-    gray = cv2.cvtColor(around, cv2.COLOR_BGR2GRAY) if around.ndim == 3 else around
-    _, ink, stats, _ = cv2.connectedComponentsWithStats((gray < LINE_INK).astype(np.uint8), connectivity=8)
-    gw, gh = stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]
-    garea = stats[:, cv2.CC_STAT_AREA]
-    lines = np.flatnonzero(
-        (garea <= 0.35 * gray.size)
-        & (
-            ((gw >= LINE_WIDE * gray.shape[1]) & (gh >= LINE_TALL * gray.shape[0]))
-            | ((gw >= 0.85 * gray.shape[1]) & (gh <= 0.18 * gray.shape[0]))
-            | ((gh >= 0.85 * gray.shape[0]) & (gw <= 0.18 * gray.shape[1]))
-        )
-    )
-    lines = lines[lines > 0]
-    if not len(lines):
-        return seed
-    oy, ox = at
-    view = (slice(oy, oy + seed.shape[0]), slice(ox, ox + seed.shape[1]))
-    gview = gray[view]
-    on_line = np.isin(ink[view], lines)
-    dark = gview < LINE_INK
-    count, parts, pstats, _ = cv2.connectedComponentsWithStats(seed.astype(np.uint8), connectivity=8)
-    dark_px = np.bincount(parts[seed & dark], minlength=count)
-    hits = np.bincount(parts[seed & on_line], minlength=count)
-    sizes = np.maximum(np.bincount(parts[seed], minlength=count), 1)
-    drop = (dark_px >= LINE_DARK * sizes) & (hits >= LINE_ON * np.maximum(dark_px, 1))
-    drop[0] = False
-    sh, sw = seed.shape[:2]
-    for k in np.flatnonzero(drop):
-        px, py, pw, ph, parea = (int(v) for v in pstats[k])
-        rx0, ry0 = max(0, px - 3), max(0, py - 3)
-        rx1, ry1 = min(sw, px + pw + 3), min(sh, py + ph + 3)
-        roi = np.s_[ry0:ry1, rx0:rx1]
-        pm = parts[roi] == k
-        # Protect white-filled dark-outlined lettering and large high-confidence CTD text blocks.
-        if min(pw, ph) >= 20:
-            if float((gview[roi][pm] >= 175).mean()) >= 0.30:
-                drop[k] = False
-                continue
-            if prob is not None and min(pw, ph) >= 24 and parea >= 600 and float(prob[roi][pm].mean()) >= 0.72:
-                drop[k] = False
-                continue
-        piece = pm.astype(np.uint8)
-        rim = (cv2.dilate(piece, np.ones((7, 7), np.uint8)) > 0) & (piece == 0) & ~seed[roi]
-        if rim.any() and (~dark[roi][rim]).mean() < LINE_PAPER:
-            drop[k] = False
-    return seed & ~drop[parts]
 
 
 def _edge_fragments(img: np.ndarray, seed: np.ndarray, grown: np.ndarray, size: int,
@@ -551,16 +306,15 @@ def letter_mask(image: np.ndarray, box: tuple[int, int, int, int], *, with_lette
     x1, y1, x2, y2 = box
     h, w = image.shape[:2]
     pad = min(48, max(8, int((y2 - y1) * PAD_SHARE)))
-    step_x = min(64, max(pad, int((x2 - x1) * 0.15)))
     first = (max(0, x1 - pad), max(0, y1 - pad), min(w, x2 + pad), min(h, y2 + pad))
     if min(first[2] - first[0], first[3] - first[1]) < 8:
         empty = np.zeros((max(0, first[3] - first[1]), max(0, first[2] - first[0])), bool)
         return (first, empty, empty) if with_letters else (first, empty)
-    (bx1, by1, bx2, by2), seed, prob = _reach_cut_letters(image, first, (step_x, pad))
-    seed = _faint_letters(seed, prob)
+    bx1, by1, bx2, by2 = first
     crop = image[by1:by2, bx1:bx2]
+    prob = probability(crop)
+    seed = _faint_letters(prob > THRESHOLD, prob)
     ex1, ey1, ex2, ey2 = max(0, bx1 - RING), max(0, by1 - RING), min(w, bx2 + RING), min(h, by2 + RING)
-    seed = _line_art(image[ey1:ey2, ex1:ex2], seed, (by1 - ey1, bx1 - ex1), prob=prob)
     ring = np.ones((ey2 - ey1, ex2 - ex1), bool)
     ring[by1 - ey1:by2 - ey1, bx1 - ex1:bx2 - ex1] = False
     bg = cv2.cvtColor(image[ey1:ey2, ex1:ex2], cv2.COLOR_BGR2LAB)[ring]

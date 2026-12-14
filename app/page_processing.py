@@ -271,9 +271,6 @@ class PageProcessingMixin:
                 detected + list(supplemental_detections),
                 iou_threshold=DETECTOR_FINAL_NMS_IOU,
             ))
-        if getattr(pipeline_profile, "split_waist_boxes", True):
-            from app.detector.kiuyha_detector import split_waist_boxes
-            detected = split_waist_boxes(detected)
         detect_ms = (time.perf_counter() - detect_started_at) * 1000.0
         screen_started_at = time.perf_counter()
         art = screen(image, detected) if screen is not None and detected else set()

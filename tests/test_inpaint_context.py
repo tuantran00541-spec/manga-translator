@@ -51,13 +51,12 @@ def test_lama_never_sees_the_pixels_under_the_hole(monkeypatch):
     canvas = np.full((16, 16, 3), 250, np.uint8)
     mask = np.zeros((16, 16), np.uint8)
     mask[4:12, 4:12] = 255
-    # X3 default (ablation 2026-12-13): masked-input zeroing measured dead on the
-    # dynamic path, so the canvas reaches the model untouched.
+    # Dynamic LaMa passes the canvas untouched; fixed-512 path still zeros masked input.
     with pytest.raises(StopIteration):
         inpainter._run_lama(canvas, mask)
     assert fed["image"][0, :, 4:12, 4:12].min() > 0.9
-    # Rollback gate restores the never-sees-the-hole guarantee.
-    monkeypatch.setattr("app.inpaint.lama_inpainter.LAMA_ZERO_MASKED_INPUT", True)
+    inpainter.dynamic_lama = False
+    fed.clear()
     with pytest.raises(StopIteration):
         inpainter._run_lama(canvas, mask)
     assert fed["image"][0, :, 4:12, 4:12].max() == 0 and fed["image"][0, :, 0, 0].min() > 0.9

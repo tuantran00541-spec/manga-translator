@@ -4,7 +4,6 @@ import cv2
 import numpy as np
 
 from app.inpaint.lama_inpainter import Inpainter
-from app.inpaint.linework import continue_linework
 from app.inpaint.screentone import try_screentone_fill
 from app.inpaint.smart_fill import match_boundary_tone, restore_ambient_grain, smart_fill_gradient_surface
 
@@ -95,35 +94,6 @@ def test_screentone_phase_locked_synthesis_and_grain_guard():
     # Grain restoration must NOT sprinkle random noise on top of periodic screentone
     after_grain = restore_ambient_grain(img, filled, mask, (0, 0, w, h))
     assert np.array_equal(after_grain, filled)
-
-
-def test_curved_bubble_arc_and_thick_linework_continuation():
-    img = np.full((220, 260, 3), 245, np.uint8)
-    # Draw a curved speech-bubble arc across the canvas
-    cv2.ellipse(img, (130, 180), (110, 110), 0, 210, 330, (20, 20, 20), 4)
-    truth = img.copy()
-
-    # Erase a 60px gap along the top of the arc
-    write_mask = np.zeros((220, 260), np.uint8)
-    write_mask[55:95, 100:160] = 255
-    painted = img.copy()
-    painted[write_mask > 127] = 245
-
-    repaired = continue_linework(img, painted, write_mask)
-    assert np.array_equal(repaired[write_mask == 0], painted[write_mask == 0])
-    # Reconstructed curve inside the center gap must restore dark ink pixels close to truth
-    center_gap = repaired[62:85, 118:142, 0]
-    assert int(center_gap.min()) < 100, f"curved arc was not continued: min={center_gap.min()}"
-
-    # Thick 8px straight border continuation across a gap
-    thick = np.full((160, 220, 3), 245, np.uint8)
-    cv2.line(thick, (10, 80), (210, 80), (15, 15, 15), 8)
-    w2 = np.zeros((160, 220), np.uint8)
-    w2[68:92, 85:135] = 255
-    p2 = thick.copy()
-    p2[w2 > 127] = 245
-    rep2 = continue_linework(thick, p2, w2)
-    assert int(rep2[78:83, 105:115, 0].min()) < 100
 
 
 def test_boundary_tone_alignment_catches_seam_jump_and_contrast_washout():

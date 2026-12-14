@@ -17,7 +17,7 @@ from app.pipelines import (
     ingest_manga_pages,
     resolve_pipeline_profile,
 )
-from app.translation.reading_order import ordered_translation_items, rtl_z_order, z_order
+from app.translation.reading_order import rtl_z_order
 
 
 class _MockEnd2EndSession:
@@ -78,14 +78,7 @@ def test_rtl_z_order_orders_right_to_left_within_rows_and_top_to_bottom():
         {"id": "bot_left", "region": [120, 600, 340, 820]},
         {"id": "bot_right", "region": [650, 610, 880, 790]},
     ]
-    assert [x["id"] for x in z_order(items)] == ["top_left", "top_right", "bot_left", "bot_right"]
     assert [x["id"] for x in rtl_z_order(items)] == ["top_right", "top_left", "bot_right", "bot_left"]
-    assert [x["id"] for x in ordered_translation_items(items, reading_order="rtl_ttb")] == [
-        "top_right", "top_left", "bot_right", "bot_left",
-    ]
-    assert [x["id"] for x in ordered_translation_items(items, reading_order="ltr_ttb")] == [
-        "top_left", "top_right", "bot_left", "bot_right",
-    ]
 
 
 def test_manga_detector_handles_end2end_yolo26_and_filters_low_conf_speckles(monkeypatch):
@@ -196,48 +189,6 @@ def test_vision_waterfall_translation_survives_ensure_objects_without_paddle_ocr
     assert obj["translation"] == "Rốt cuộc em bị ốm thật luôn rồi."
     assert obj["auto_translation"] == "Rốt cuộc em bị ốm thật luôn rồi."
     assert "previous_machine_translation" not in obj
-
-
-def test_manga_profile_skips_waist_split_while_manhwa_keeps_it(monkeypatch, tmp_path):
-    from app.detector import kiuyha_detector
-    from app.pipelines import MANHWA_PROFILE
-
-    called = {"count": 0}
-
-    def fake_split(boxes):
-        called["count"] += 1
-        return boxes
-
-    monkeypatch.setattr(kiuyha_detector, "split_waist_boxes", fake_split)
-
-    class _StubDet:
-        def detect(self, _img):
-            return [BubbleBox(100, 100, 340, 180, confidence=0.95)]
-
-        def last_metrics(self):
-            return {}
-
-    img_path = tmp_path / "page_000.png"
-    cv2.imwrite(str(img_path), np.full((400, 500, 3), 255, dtype=np.uint8))
-    proc_dir = tmp_path / "processed"
-    proc_dir.mkdir()
-    pipeline = ChapterPipeline()
-    pipeline._cleaner = SimpleNamespace(
-        clean=lambda image, mask, **_kw: (image.copy(), {"method": "noop"})
-    )
-
-    assert MANGA_PROFILE.split_waist_boxes is False
-    assert MANHWA_PROFILE.split_waist_boxes is True
-
-    pipeline._process_page(
-        img_path, proc_dir, detector=_StubDet(), pipeline_profile=MANGA_PROFILE
-    )
-    assert called["count"] == 0
-
-    pipeline._process_page(
-        img_path, proc_dir, detector=_StubDet(), pipeline_profile=MANHWA_PROFILE
-    )
-    assert called["count"] == 1
 
 
 def test_clip_sibling_bleed_trims_overlapping_manga_lobe_masks():
@@ -531,7 +482,6 @@ def test_manga_and_manhwa_profiles_are_strictly_encapsulated():
         "compact_word_floor": True,
     }
     assert MANGA_PROFILE.mask_l1_sibling_regions is True
-    assert MANGA_PROFILE.split_waist_boxes is False
     assert MANGA_PROFILE.reading_order == "rtl_ttb"
     assert MANGA_PROFILE.use_shared_seam is False
     assert MANGA_PROFILE.use_global_seam is False
@@ -548,7 +498,6 @@ def test_manga_and_manhwa_profiles_are_strictly_encapsulated():
         "compact_word_floor": False,
     }
     assert MANHWA_PROFILE.mask_l1_sibling_regions is False
-    assert MANHWA_PROFILE.split_waist_boxes is True
     assert MANHWA_PROFILE.reading_order == "ltr_ttb"
     assert MANHWA_PROFILE.use_shared_seam is True
     assert MANHWA_PROFILE.use_global_seam is True

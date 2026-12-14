@@ -18,35 +18,21 @@ from app.detector.bubble_mask import (
     find_waist,
     split_bubble_mask,
 )
-from app.detector.ctd_mask import chromatic_stroke_mask, letter_mask, probability, still_reads
+from app.detector.ctd_mask import letter_mask, probability, still_reads
 from app.detector.ink_mask import (
-    CONTRAST_ARTWORK_MASK,
     LOCAL_INK_MASK,
-    LARGE_TEXT_MASK_AREA,
-    PAPER_INK_MASK,
     PRECISE_INK_MASK_SOURCES,
     expand_local_ink,
     fills_rectangle,
     flat_background_ink,
-    isolated_paper_ink,
-    protect_free_text_art,
 )
 from app.knobs import knob
 from app.model_contracts import validate_kiuyha_session
 from app.ort_utils import make_session
 from app.parameters import (
     DETECTOR_MAX_BOX_AREA_RATIO,
-    KIUYHA_F2_AJ1,
-    KIUYHA_F2_AJ2,
-    KIUYHA_F2_ALLNMS,
     KIUYHA_F2_ALLNMS_IOU,
     KIUYHA_F2_ALLNMS_OVERLAP_SHARE,
-    KIUYHA_F2_DEDUPE,
-    KIUYHA_F2_GL_PERIODIC,
-    KIUYHA_F2_GL_TINY,
-    KIUYHA_F2_JOIN,
-    KIUYHA_F2_LARGETEXT,
-    KIUYHA_F2_TIGHTEN,
 )
 
 LETTERBOX_VALUE = 114
@@ -75,7 +61,6 @@ OVERVIEW_WHITE_BUBBLE_DARK_L = 50
 OVERVIEW_WHITE_BUBBLE_DARK_SHARE = 0.15
 OVERVIEW_EXISTING_OVERLAP = 0.35
 OVERVIEW_SELF_OVERLAP = 0.40
-PRE_CTD_DEDUPE_IOU = 0.72
 AUX_MODEL_NAME = "kiuyha-tuned-new5.onnx"
 AUX_MODEL_ENV = "MANGA_KIUYHA_AUX_MODEL"
 MASKLESS_MIN_SCORE = 0.5
@@ -100,7 +85,6 @@ RESCUE_WORD_MIN_ASPECT = 2.0
 RESCUE_MIN_CONTRAST = 40.0
 RESCUE_UNSTRETCHED_CTD_MIN = 0.35
 RESCUE_WORD_PAD = 8
-TIGHT_BOX_PAD = 4
 UNION_SHARE = knob("detect.union_share")
 SAME_LINE = knob("detect.same_line")
 SAME_LINE_X = knob("detect.same_line_x")
@@ -279,103 +263,6 @@ def _attach_bubble_masks(image: np.ndarray, boxes: list[BubbleBox]) -> None:
     _downgrade_ui_container_masks(boxes)
 
 
-def _split_waist_box(box: BubbleBox) -> list[BubbleBox]:
-    from dataclasses import replace
-
-    mask = getattr(box, "bubble_mask", None)
-    letters = getattr(box, "letters", None)
-    if (not isinstance(mask, dict) or mask.get("kind") != "bubble"
-            or letters is None or not np.asarray(letters).any()):
-        return [box]
-    letters = np.asarray(letters)
-    waist = find_waist(mask, letters=letters, box=(box.x1, box.y1, box.x2, box.y2))
-    if waist is None:
-        return [box]
-    own = _core_letters(box)
-    if own is None:
-        return [box]
-    own = np.asarray(own)
-    first_share, second_share = _waist_letter_shares(box, waist, own)
-    if min(first_share, second_share) < GAP_MIN_SIDE_SHARE:
-        return [box]
-    letters = own
-    pieces = split_bubble_mask(mask, waist)
-    if pieces is None:
-        return [box]
-    runs = _line_runs(letters.any(axis=1))
-    run_heights = [e - s for s, e in runs]
-    if len(run_heights) >= 2:
-        height = float(np.median(run_heights))
-    elif run_heights:
-        height = float(run_heights[0]) / 3.0
-    else:
-        height = 20.0
-    height = max(8.0, min(height, 60.0))
-    reach = int(height)
-    height_px, width_px = letters.shape
-    horizontal = waist["orientation"] == "horizontal"
-    cut_local = (int(waist["cut_y"]) if horizontal else int(waist["cut_x"])) \
-        - (box.y1 if horizontal else box.x1)
-    if cut_local <= 0 or cut_local >= (height_px if horizontal else width_px):
-        return [box]
-    parts = []
-    for first, piece_mask in ((True, pieces[0]), (False, pieces[1])):
-        if horizontal:
-            part_letters = letters[:cut_local] if first else letters[cut_local:]
-            row_offset = 0 if first else cut_local
-            col_offset = 0
-        else:
-            part_letters = letters[:, :cut_local] if first else letters[:, cut_local:]
-            row_offset = 0
-            col_offset = 0 if first else cut_local
-        if not part_letters.any():
-            return [box]
-        part_rows = np.flatnonzero(part_letters.any(axis=1)) + row_offset
-        part_cols = np.flatnonzero(part_letters.any(axis=0)) + col_offset
-        top, bottom = int(part_rows[0]), int(part_rows[-1]) + 1
-        if bottom - top < max(6, int(0.6 * reach)):
-            return [box]
-        if horizontal:
-            y1 = max(0 if first else cut_local, int(top) - reach)
-            y2 = min(cut_local if first else height_px, int(bottom) + reach)
-            x1 = max(0, int(part_cols[0]) - reach)
-            x2 = min(width_px, int(part_cols[-1]) + 1 + reach)
-        else:
-            x1 = max(0 if first else cut_local, int(part_cols[0]) - reach)
-            x2 = min(cut_local if first else width_px, int(part_cols[-1]) + 1 + reach)
-            y1 = max(0, int(top) - reach)
-            y2 = min(height_px, int(bottom) + reach)
-        if x2 <= x1 or y2 <= y1:
-            return [box]
-        rect = (box.x1 + x1, box.y1 + y1, box.x1 + x2, box.y1 + y2)
-        sliced_mask = None
-        if box.mask is not None and np.asarray(box.mask).shape == letters.shape:
-            sliced_mask = np.ascontiguousarray(np.asarray(box.mask)[y1:y2, x1:x2])
-        parts.append(replace(
-            box, x1=rect[0], y1=rect[1], x2=rect[2], y2=rect[3],
-            mask=sliced_mask,
-            letters=np.ascontiguousarray(letters[y1:y2, x1:x2]),
-            core=_clip_core(box.core, rect),
-            bubble_mask=piece_mask,
-        ))
-    if len(parts) != 2:
-        return [box]
-    return parts
-
-
-def split_waist_boxes(boxes: list[BubbleBox], _depth: int = 0) -> list[BubbleBox]:
-    if _depth >= 3:
-        return list(boxes)
-    out: list[BubbleBox] = []
-    changed = False
-    for box in boxes:
-        parts = _split_waist_box(box)
-        if len(parts) > 1:
-            changed = True
-        out.extend(parts)
-    return split_waist_boxes(out, _depth + 1) if changed else out
-
-
 def _text_box(
     x1,
     y1,
@@ -419,51 +306,6 @@ def _box_iou(a, b) -> float:
         return 0.0
     union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
     return float(inter) / float(max(1, union))
-
-
-def _dedupe_raw_boxes(
-    boxes: list[tuple[int, int, int, int, float]],
-    iou_threshold: float = PRE_CTD_DEDUPE_IOU,
-    *,
-    preserve_any: tuple[set[tuple[int, int, int, int]], ...] = (),
-    preserve_all: tuple[set[tuple[int, int, int, int]], ...] = (),
-) -> list[tuple[int, int, int, int, float]]:
-    if not KIUYHA_F2_DEDUPE:
-        # F2: pre-CTD dedupe off — body frames from overlapping passes survive
-        # to the cross-group NMS at the end of S4 instead of being merged away.
-        return list(boxes)
-    if len(boxes) <= 1:
-        return list(boxes)
-    ordered = sorted(boxes, key=lambda b: b[4], reverse=True)
-    kept: list[tuple[int, int, int, int, float]] = []
-    for box in ordered:
-        matched_idx = None
-        for idx, prev in enumerate(kept):
-            if _box_iou(box, prev) >= iou_threshold:
-                matched_idx = idx
-                break
-        if matched_idx is not None:
-            prev = kept[matched_idx]
-            prev_core = prev[:4]
-            box_core = box[:4]
-            if box[4] >= 0.65 * prev[4]:
-                ux1 = min(prev[0], box[0])
-                uy1 = min(prev[1], box[1])
-                ux2 = max(prev[2], box[2])
-                uy2 = max(prev[3], box[3])
-                prev_area = max(1, (prev[2] - prev[0]) * (prev[3] - prev[1]))
-                if (ux2 - ux1) * (uy2 - uy1) <= 1.25 * prev_area:
-                    merged_core = (ux1, uy1, ux2, uy2)
-                    kept[matched_idx] = (*merged_core, max(prev[4], box[4]))
-                    for tag_set in preserve_any:
-                        if prev_core in tag_set or box_core in tag_set:
-                            tag_set.add(merged_core)
-                    for tag_set in preserve_all:
-                        if prev_core in tag_set and box_core in tag_set:
-                            tag_set.add(merged_core)
-            continue
-        kept.append(box)
-    return kept
 
 
 def _same_detection(a, b) -> bool:
@@ -515,14 +357,6 @@ def _merge_geometry(a, b):
     return (rows_a | rows_b,
             (min(box_a[0], box_b[0]), min(box_a[1], box_b[1]),
              max(box_a[2], box_b[2]), max(box_a[3], box_b[3])))
-
-
-def _union_core(a, b):
-    if a is None:
-        return b
-    if b is None:
-        return a
-    return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
 
 
 def _has_border_wall(
@@ -579,9 +413,7 @@ def _letters_coherent(a, b, image: np.ndarray | None = None) -> bool:
     return gap <= JOIN_STACK_GAP * shorter and offset <= JOIN_STACK_CENTRE * wider
 
 
-JIGSAW_NUM_SPIKES = 16
-JIGSAW_ANGLE_MAX_DIFF_DEG = 35.0
-JIGSAW_OBB_AREA_GAIN_MAX_RATIO = 0.88
+OBB_AREA_GAIN_MAX_RATIO = 0.88
 
 
 def _tight_letter_rect_and_pts(
@@ -635,191 +467,13 @@ def _dominant_text_angle(
     return theta, True
 
 
-def _make_oriented_16spike(
-    rect: tuple[int, int, int, int],
-    pts: np.ndarray,
-    gray: np.ndarray,
-    *,
-    num_spikes: int = JIGSAW_NUM_SPIKES,
-) -> tuple[np.ndarray, float, bool]:
-    """Build an oriented 16-spike star inscribed in the letter bbox with wall-stop at sharp edges."""
-    x1, y1, x2, y2 = rect
-    bw, bh = max(8.0, float(x2 - x1)), max(8.0, float(y2 - y1))
-    cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
-    theta, is_dir = _dominant_text_angle(rect, pts)
-    ct, st = math.cos(theta), math.sin(theta)
-
-    dxp = pts[:, 0] - cx
-    dyp = pts[:, 1] - cy
-    u_ext = float(np.percentile(np.abs(dxp * ct + dyp * st), 97))
-    v_ext = float(np.percentile(np.abs(-dxp * st + dyp * ct), 97))
-    a_rad = max(6.0, min(u_ext * 1.02, max(bw, bh) * 0.52))
-    b_rad = max(5.0, min(v_ext * 0.96, min(bw, bh) * 0.48))
-
-    spike_along = min(30.0, max(10.0, b_rad * 0.52))
-    spike_across = min(16.0, max(4.0, b_rad * 0.24))
-
-    h, w = gray.shape[:2]
-    poly: list[list[int]] = []
-    for i in range(num_spikes * 2):
-        local_ang = (i * math.pi) / num_spikes
-        ca, sa = math.cos(local_ang), math.sin(local_ang)
-        lx, ly = a_rad * ca, b_rad * sa
-        if i % 2 == 1:
-            lx *= 0.86
-            ly *= 0.86
-            poly.append([round(cx + lx * ct - ly * st), round(cy + lx * st + ly * ct)])
-            continue
-        max_reach = spike_along * (ca * ca) + spike_across * (sa * sa)
-        bx = cx + lx * ct - ly * st
-        by = cy + lx * st + ly * ct
-        dx = ca * ct - sa * st
-        dy = ca * st + sa * ct
-        reach = max_reach
-        prev_val = None
-        for step in range(2, int(max_reach) + 1, 2):
-            px = int(round(bx + step * dx))
-            py = int(round(by + step * dy))
-            if not (0 <= px < w and 0 <= py < h):
-                reach = max(0.0, step - 2)
-                break
-            val = int(gray[py, px])
-            if prev_val is not None and abs(val - prev_val) > 80:
-                reach = max(0.0, step - 2)
-                break
-            prev_val = val
-        poly.append([round(bx + reach * dx), round(by + reach * dy)])
-    return np.array(poly, dtype=np.int32), math.degrees(theta), is_dir
-
-
-def _first_spike_contact(pa: np.ndarray, pb: np.ndarray) -> tuple[float, float] | None:
-    """Return centroid of overlap (first contact point) if two 16-spike polygons interlock."""
-    ax1, ay1 = pa.min(axis=0)
-    ax2, ay2 = pa.max(axis=0)
-    bx1, by1 = pb.min(axis=0)
-    bx2, by2 = pb.max(axis=0)
-    if ax2 < bx1 or bx2 < ax1 or ay2 < by1 or by2 < ay1:
-        return None
-    ux1, uy1 = int(min(ax1, bx1)), int(min(ay1, by1))
-    ux2, uy2 = int(max(ax2, bx2)) + 1, int(max(ay2, by2)) + 1
-    mw, mh = ux2 - ux1, uy2 - uy1
-    if mw <= 0 or mh <= 0 or mw * mh > 4_000_000:
-        return None
-    ma = np.zeros((mh, mw), dtype=np.uint8)
-    mb = np.zeros((mh, mw), dtype=np.uint8)
-    cv2.fillPoly(ma, [pa - [ux1, uy1]], 1)
-    cv2.fillPoly(mb, [pb - [ux1, uy1]], 1)
-    ys, xs = np.nonzero(ma & mb)
-    if not xs.size:
-        return None
-    return float(ux1 + xs.mean()), float(uy1 + ys.mean())
-
-
-def _has_curved_boundary_contour(
-    image: np.ndarray | None,
-    y1: int,
-    y2: int,
-    x1: int,
-    x2: int,
-    *,
-    vertical: bool,
-) -> bool:
-    """Detect a continuous dark bubble border curve sitting slightly inside either adjacent rect."""
-    if image is None or x2 <= x1 or y2 <= y1:
-        return False
-    h, w = image.shape[:2]
-    ry1, ry2 = max(0, int(y1)), min(h, int(y2))
-    rx1, rx2 = max(0, int(x1)), min(w, int(x2))
-    if ry2 - ry1 < 4 or rx2 - rx1 < 4:
-        return False
-    span = (ry2 - ry1) if vertical else (rx2 - rx1)
-    if span < 32:
-        return False
-    patch = image[ry1:ry2, rx1:rx2]
-    gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY) if patch.ndim == 3 else patch
-    dark = (gray < 95).astype(np.uint8)
-    count, _labels, stats, _ = cv2.connectedComponentsWithStats(dark, connectivity=8)
-    if count <= 1:
-        return False
-    min_axis = max(32, int(round(0.58 * span)))
-    for i in range(1, count):
-        cw, ch, area = int(stats[i, cv2.CC_STAT_WIDTH]), int(stats[i, cv2.CC_STAT_HEIGHT]), int(stats[i, cv2.CC_STAT_AREA])
-        if area < 24:
-            continue
-        if vertical and ch >= min_axis and ch >= cw:
-            return True
-        if not vertical and cw >= min_axis and cw >= ch:
-            return True
-    return False
-
-
-def _separated_by_border_wall(
-    image: np.ndarray,
-    ra: tuple[int, int, int, int],
-    rb: tuple[int, int, int, int],
-) -> bool:
-    """Block merging two letter bboxes when a bubble border, gutter, or foreign background sits between them."""
-    hgap = max(rb[0] - ra[2], ra[0] - rb[2])
-    vgap = max(rb[1] - ra[3], ra[1] - rb[3])
-    if hgap >= 3 and vgap < 0:
-        oy1, oy2 = max(ra[1], rb[1]), min(ra[3], rb[3])
-        gx1, gx2 = min(ra[2], rb[2]), max(ra[0], rb[0])
-        if _has_border_wall(image, oy1, oy2, gx1, gx2, vertical=True):
-            return True
-        mid_xa = int(round((ra[0] + ra[2]) * 0.5))
-        mid_xb = int(round((rb[0] + rb[2]) * 0.5))
-        band_x1 = max(min(mid_xa, mid_xb), gx1 - 16)
-        band_x2 = min(max(mid_xa, mid_xb), gx2 + 16)
-        if _has_curved_boundary_contour(image, oy1, oy2, band_x1, band_x2, vertical=True):
-            return True
-    if vgap >= 3 and hgap < 0:
-        ox1, ox2 = max(ra[0], rb[0]), min(ra[2], rb[2])
-        gy1, gy2 = min(ra[3], rb[3]), max(ra[1], rb[1])
-        if _has_border_wall(image, gy1, gy2, ox1, ox2, vertical=False):
-            return True
-        mid_ya = int(round((ra[1] + ra[3]) * 0.5))
-        mid_yb = int(round((rb[1] + rb[3]) * 0.5))
-        band_y1 = max(min(mid_ya, mid_yb), gy1 - 16)
-        band_y2 = min(max(mid_ya, mid_yb), gy2 + 16)
-        if _has_curved_boundary_contour(image, band_y1, band_y2, ox1, ox2, vertical=False):
-            return True
-    # Diagonal / wide-gap ray check between box centers: blocks merging two distinct
-    # bubbles separated by a dark outline, panel gutter, or non-bubble background (e.g. stairs/artwork).
-    if image is not None and (hgap >= 3 or vgap >= 3):
-        h_im, w_im = image.shape[:2]
-        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
-        cxa, cya = (ra[0] + ra[2]) * 0.5, (ra[1] + ra[3]) * 0.5
-        cxb, cyb = (rb[0] + rb[2]) * 0.5, (rb[1] + rb[3]) * 0.5
-        # Sample strictly in the gap outside both rects along the center-to-center ray.
-        ts = np.linspace(0.0, 1.0, 48)
-        xs = np.clip(np.round(cxa + ts * (cxb - cxa)).astype(int), 0, w_im - 1)
-        ys = np.clip(np.round(cya + ts * (cyb - cya)).astype(int), 0, h_im - 1)
-        in_a = (xs >= ra[0]) & (xs <= ra[2]) & (ys >= ra[1]) & (ys <= ra[3])
-        in_b = (xs >= rb[0]) & (xs <= rb[2]) & (ys >= rb[1]) & (ys <= rb[3])
-        gap_mask = ~(in_a | in_b)
-        if int(gap_mask.sum()) >= 3:
-            gap_vals = gray[ys[gap_mask], xs[gap_mask]]
-            # Any solid dark outline/gutter pixel along the gap separates two bubbles.
-            if int((gap_vals < 95).sum()) >= 2:
-                return True
-            # If both boxes sit on bright white bubbles, a darker mid-gap (stairs/panel art) separates them.
-            pa = gray[max(0, ra[1]):min(h_im, ra[3]), max(0, ra[0]):min(w_im, ra[2])]
-            pb = gray[max(0, rb[1]):min(h_im, rb[3]), max(0, rb[0]):min(w_im, rb[2])]
-            if pa.size > 0 and pb.size > 0:
-                bg_a = float(np.percentile(pa, 85))
-                bg_b = float(np.percentile(pb, 85))
-                if bg_a >= 210.0 and bg_b >= 210.0 and float(gap_vals.min()) < 175.0:
-                    return True
-    return False
-
-
 def _contact_pivoted_obb(
     cluster_pts: list[np.ndarray],
     contact_pt: tuple[float, float],
     angle_deg: float,
     pad: float = 6.0,
 ) -> tuple[list[tuple[int, int]] | None, float]:
-    """Compute a first-contact-pivoted tilted OBB if it saves >=12% empty corner area vs AABB."""
+    """Compute a tilted OBB around contact_pt if it saves >=12% empty corner area vs AABB."""
     pts = np.vstack(cluster_pts)
     if len(pts) < 8:
         return None, 0.0
@@ -841,7 +495,7 @@ def _contact_pivoted_obb(
     u_min, u_max = float(np.percentile(u, 0.2)) - pad, float(np.percentile(u, 99.8)) + pad
     v_min, v_max = float(np.percentile(v, 0.2)) - pad, float(np.percentile(v, 99.8)) + pad
     obb_area = max(1.0, (u_max - u_min) * (v_max - v_min))
-    if obb_area > JIGSAW_OBB_AREA_GAIN_MAX_RATIO * aabb_area:
+    if obb_area > OBB_AREA_GAIN_MAX_RATIO * aabb_area:
         return None, 0.0
 
     local = np.array(
@@ -854,17 +508,20 @@ def _contact_pivoted_obb(
     return corners, float(norm_deg)
 
 
-def _attach_solo_obb(
-    box: BubbleBox,
-    inf: tuple[np.ndarray, float, bool, tuple[int, int, int, int], np.ndarray] | None,
-) -> BubbleBox:
-    """Attach a tilted OBB and angle_deg to a single slanted box when it is clearly elongated and saves >=20% area."""
-    if inf is None or not inf[2] or box.obb is not None:
+def _attach_solo_obb(box: BubbleBox) -> BubbleBox:
+    """Attach a tilted OBB and angle_deg to a single slanted box when elongated and saving >=20% area."""
+    if box.obb is not None:
         return box
-    _, ang, _, lrect, pts = inf
+    lp = _tight_letter_rect_and_pts(box)
+    if lp is None:
+        return box
+    lrect, pts = lp
+    theta, is_dir = _dominant_text_angle(lrect, pts)
+    if not is_dir:
+        return box
     cx = (lrect[0] + lrect[2]) * 0.5
     cy = (lrect[1] + lrect[3]) * 0.5
-    obb_corners, obb_angle = _contact_pivoted_obb([pts], (cx, cy), ang)
+    obb_corners, obb_angle = _contact_pivoted_obb([pts], (cx, cy), math.degrees(theta))
     if obb_corners is None:
         return box
     obb_w = math.hypot(obb_corners[1][0] - obb_corners[0][0], obb_corners[1][1] - obb_corners[0][1])
@@ -881,298 +538,8 @@ def _attach_solo_obb(
     return box
 
 
-def _jigsaw_16spike_join(
-    boxes: list[BubbleBox],
-    cores: list[tuple[int, int, int, int]] | None,
-    image: np.ndarray,
-) -> list[BubbleBox]:
-    """Merge boxes using oriented 16-spike interlocking stars + first-contact-pivoted OBB."""
-    if not boxes:
-        return []
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
-    n = len(boxes)
-    info: list[tuple[np.ndarray, float, bool, tuple[int, int, int, int], np.ndarray] | None] = []
-    for box in boxes:
-        lp = _tight_letter_rect_and_pts(box)
-        if lp is None:
-            info.append(None)
-            continue
-        lrect, pts = lp
-        poly, ang, is_dir = _make_oriented_16spike(lrect, pts, gray)
-        info.append((poly, ang, is_dir, lrect, pts))
-    if n == 1:
-        return [_attach_solo_obb(boxes[0], info[0])]
-
-    # Superset bridge-box suppression: a low-confidence / bloated giant box (often from
-    # a coarse/overview pass) that spans 2+ mutually disjoint, higher-confidence child boxes
-    # would otherwise bridge them into one giant union-box via Union-Find. Drop the bridge
-    # so the clean child bubbles survive independently.
-    drop_bridge: set[int] = set()
-    for i in range(n):
-        bi = boxes[i]
-        area_i = max(1, (bi.x2 - bi.x1) * (bi.y2 - bi.y1))
-        children: list[int] = []
-        for j in range(n):
-            if i == j:
-                continue
-            bj = boxes[j]
-            area_j = max(1, (bj.x2 - bj.x1) * (bj.y2 - bj.y1))
-            if area_j >= 0.75 * area_i:
-                continue
-            ix = max(0, min(bi.x2, bj.x2) - max(bi.x1, bj.x1))
-            iy = max(0, min(bi.y2, bj.y2) - max(bi.y1, bj.y1))
-            if ix * iy >= 0.65 * area_j and bj.confidence >= bi.confidence - 0.05:
-                children.append(j)
-        if len(children) >= 2:
-            # Check if at least two covered children are mutually disjoint (separate bubbles/buttons).
-            has_disjoint_pair = False
-            for a_idx in range(len(children)):
-                ba = boxes[children[a_idx]]
-                for b_idx in range(a_idx + 1, len(children)):
-                    bb = boxes[children[b_idx]]
-                    ix = max(0, min(ba.x2, bb.x2) - max(ba.x1, bb.x1))
-                    iy = max(0, min(ba.y2, bb.y2) - max(ba.y1, bb.y1))
-                    if ix * iy == 0:
-                        has_disjoint_pair = True
-                        break
-                if has_disjoint_pair:
-                    break
-            if has_disjoint_pair:
-                sum_child_area = sum(
-                    max(1, (boxes[c].x2 - boxes[c].x1) * (boxes[c].y2 - boxes[c].y1))
-                    for c in children
-                )
-                if area_i > 1.35 * sum_child_area or bi.confidence < max(boxes[c].confidence for c in children) - 0.10:
-                    drop_bridge.add(i)
-    if drop_bridge:
-        keep_indices = [i for i in range(n) if i not in drop_bridge]
-        boxes = [boxes[i] for i in keep_indices]
-        info = [info[i] for i in keep_indices]
-        if cores is not None:
-            cores = [cores[i] for i in keep_indices]
-        n = len(boxes)
-        if n == 0:
-            return []
-        if n == 1:
-            return [_attach_solo_obb(boxes[0], info[0])]
-
-    parent = list(range(n))
-    first_hits: dict[int, tuple[float, float]] = {}
-
-    def find(x: int) -> int:
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    def union(i: int, j: int, pt: tuple[float, float] | None) -> None:
-        ri, rj = find(i), find(j)
-        if ri != rj:
-            parent[rj] = ri
-            if pt is not None:
-                first_hits.setdefault(ri, pt)
-
-    for i in range(n):
-        bi = boxes[i]
-        rect_i = [bi.x1, bi.y1, bi.x2, bi.y2, bi.confidence]
-        inf_i = info[i]
-        for j in range(i + 1, n):
-            bj = boxes[j]
-            rect_j = [bj.x1, bj.y1, bj.x2, bj.y2, bj.confidence]
-            inf_j = info[j]
-
-            # Never fold a maskless/unlettered box into a lettered box.
-            if (inf_i is None) != (inf_j is None):
-                continue
-            if inf_i is None and inf_j is None:
-                if _overlaps(rect_i, rect_j) and (
-                    _same_detection(rect_i, rect_j) or _unlettered_duplicate(rect_i, rect_j)
-                ):
-                    union(i, j, None)
-                continue
-
-            poly_i, ang_i, dir_i, ra, _ = inf_i
-            poly_j, ang_j, dir_j, rb, _ = inf_j
-
-            # Identical duplicate detections from multi-pass scans always collapse.
-            if _same_detection(rect_i, rect_j):
-                union(i, j, ((ra[0] + ra[2] + rb[0] + rb[2]) * 0.25, (ra[1] + ra[3] + rb[1] + rb[3]) * 0.25))
-                continue
-
-            area_a = max(1, (ra[2] - ra[0]) * (ra[3] - ra[1]))
-            area_b = max(1, (rb[2] - rb[0]) * (rb[3] - rb[1]))
-            ix = max(0, min(ra[2], rb[2]) - max(ra[0], rb[0]))
-            iy = max(0, min(ra[3], rb[3]) - max(ra[1], rb[1]))
-            inter = ix * iy
-            smaller, larger = min(area_a, area_b), max(area_a, area_b)
-            contained = inter >= 0.65 * smaller
-
-            # Reading-axis gate: keeps perpendicular SFX separate from horizontal dialogue,
-            # except when a single-line box is nested directly inside its own multi-line block.
-            if dir_i and dir_j and not contained:
-                da = abs((ang_i - ang_j + 90.0) % 180.0 - 90.0)
-                if da > JIGSAW_ANGLE_MAX_DIFF_DEG:
-                    continue
-
-            # Anti-bridge area-ratio guard: stops giant boxes from swallowing distant small boxes.
-            if larger > 7.0 * smaller and inter < 0.30 * smaller:
-                continue
-
-            # Disjoint diagonal & empty-space bloat guard: never union two non-overlapping boxes
-            # that sit diagonally across empty space/artwork or whose bounding union bloats >1.85x.
-            if inter < 0.15 * smaller:
-                hgap = max(rb[0] - ra[2], ra[0] - rb[2])
-                vgap = max(rb[1] - ra[3], ra[1] - rb[3])
-                if hgap > 4 and vgap > 4:
-                    continue
-                u_w = max(ra[2], rb[2]) - min(ra[0], rb[0])
-                u_h = max(ra[3], rb[3]) - min(ra[1], rb[1])
-                if u_w * u_h > 1.85 * (area_a + area_b):
-                    continue
-
-            # Dark bubble-border / panel-gutter wall guard.
-            if _separated_by_border_wall(image, ra, rb):
-                continue
-
-            pt = _first_spike_contact(poly_i, poly_j)
-            if pt is not None:
-                union(i, j, pt)
-
-    clusters: dict[int, list[int]] = {}
-    for i in range(n):
-        clusters.setdefault(find(i), []).append(i)
-
-    if len(clusters) == n:
-        return [_attach_solo_obb(boxes[i], info[i]) for i in range(n)]
-
-    joined: list[BubbleBox] = []
-    for root, idxs in clusters.items():
-        if len(idxs) == 1:
-            # Solo survivor expands cleanly back to its exact original rectangle,
-            # while still keeping its tilted OBB/angle if the letters are slanted.
-            k = idxs[0]
-            joined.append(_attach_solo_obb(boxes[k], info[k]))
-            continue
-        cboxes = [boxes[k] for k in idxs]
-        x1 = min(b.x1 for b in cboxes)
-        y1 = min(b.y1 for b in cboxes)
-        x2 = max(b.x2 for b in cboxes)
-        y2 = max(b.y2 for b in cboxes)
-        score = max(b.confidence for b in cboxes)
-        mask = np.zeros((y2 - y1, x2 - x1), np.uint8)
-        letters = np.zeros((y2 - y1, x2 - x1), bool)
-        sources: set[str] = set()
-        merged_core = None
-        for k, b in zip(idxs, cboxes):
-            if b.mask is not None and b.mask.shape == (b.y2 - b.y1, b.x2 - b.x1):
-                view = mask[b.y1 - y1:b.y2 - y1, b.x1 - x1:b.x2 - x1]
-                np.maximum(view, b.mask, out=view)
-            if getattr(b, "letters", None) is not None:
-                arr = np.asarray(b.letters, dtype=bool)
-                if arr.shape == (b.y2 - b.y1, b.x2 - b.x1):
-                    letters[b.y1 - y1:b.y2 - y1, b.x1 - x1:b.x2 - x1] |= arr
-            sources.add(b.mask_source)
-            c_k = cores[k] if cores is not None else getattr(b, "core", None)
-            merged_core = _union_core(merged_core, c_k)
-        src_kind = next(iter(sources)) if len(sources) == 1 else "text_segmenter"
-        if len(sources) > 1 and sources <= PRECISE_INK_MASK_SOURCES:
-            src_kind = CONTRAST_ARTWORK_MASK
-        if "border_protected_display" in sources:
-            src_kind = "border_protected_display"
-
-        obb_corners: list[tuple[int, int]] | None = None
-        obb_angle = 0.0
-        hit = first_hits.get(root)
-        valid_infos = [info[k] for k in idxs if info[k] is not None]
-        if hit is not None and valid_infos:
-            dir_angs = [inf[1] for inf in valid_infos if inf[2]]
-            avg_ang = float(np.median(dir_angs if dir_angs else [inf[1] for inf in valid_infos]))
-            obb_corners, obb_angle = _contact_pivoted_obb([inf[4] for inf in valid_infos], hit, avg_ang)
-
-        out_box = _text_box(
-            x1, y1, x2, y2, score, mask, cboxes[0].source_model,
-            letters if letters.any() else None, core=merged_core, mask_source=src_kind,
-        )
-        if obb_corners is not None:
-            out_box.obb = obb_corners
-            out_box.angle_deg = obb_angle
-        joined.append(out_box)
-    return joined
-
-
-def _join_grown(
-    boxes: list[BubbleBox],
-    cores: list[tuple[int, int, int, int]] | None = None,
-    image: np.ndarray | None = None,
-) -> list[BubbleBox]:
-    if not KIUYHA_F2_JOIN:
-        # F2: join off — the jigsaw bridge suppression deleted body frames
-        # that contain disjoint aux children; the cross-group NMS at the end
-        # of S4 now owns duplicate removal. Split still runs after this.
-        # Solo OBB attach is not part of the join decision: tilted boxes
-        # still need their angle for render, so keep attaching it per box.
-        if image is not None and boxes:
-            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
-            out: list[BubbleBox] = []
-            for box in boxes:
-                lp = _tight_letter_rect_and_pts(box)
-                if lp is None:
-                    out.append(box)
-                    continue
-                lrect, pts = lp
-                poly, ang, is_dir = _make_oriented_16spike(lrect, pts, gray)
-                out.append(_attach_solo_obb(box, (poly, ang, is_dir, lrect, pts)))
-            return out
-        return list(boxes)
-    if image is not None and boxes:
-        return _jigsaw_16spike_join(boxes, cores=cores, image=image)
-    groups = [[[b.x1, b.y1, b.x2, b.y2, b.confidence],
-               _letter_geometry(b, cores[i] if cores is not None else None),
-               cores[i] if cores is not None else getattr(b, "core", None)]
-              for i, b in enumerate(boxes)]
-    changed = True
-    while changed:
-        changed = False
-        for i in range(len(groups)):
-            for j in range(i + 1, len(groups)):
-                if _overlaps(groups[i][0], groups[j][0]) and (
-                        _letters_coherent(groups[i][1], groups[j][1], image=image)
-                        or _same_detection(groups[i][0], groups[j][0])
-                        or (groups[i][1] is None and groups[j][1] is None
-                            and _unlettered_duplicate(groups[i][0], groups[j][0]))):
-                    a, b = groups[i], groups[j]
-                    a[0] = [min(a[0][0], b[0][0]), min(a[0][1], b[0][1]),
-                            max(a[0][2], b[0][2]), max(a[0][3], b[0][3]), max(a[0][4], b[0][4])]
-                    a[1] = _merge_geometry(a[1], b[1])
-                    a[2] = _union_core(a[2], b[2])
-                    del groups[j]
-                    changed = True
-                    break
-            if changed:
-                break
-    rects = [g[0] for g in groups]
-    if len(rects) == len(boxes):
-        return boxes
-    joined = []
-    for (x1, y1, x2, y2, score), _geometry, core in groups:
-        mask = np.zeros((y2 - y1, x2 - x1), np.uint8)
-        letters = np.zeros((y2 - y1, x2 - x1), bool)
-        sources = set()
-        for b in boxes:
-            if b.x1 >= x1 and b.y1 >= y1 and b.x2 <= x2 and b.y2 <= y2:
-                view = mask[b.y1 - y1:b.y2 - y1, b.x1 - x1:b.x2 - x1]
-                np.maximum(view, b.mask, out=view)
-                if getattr(b, "letters", None) is not None:
-                    letters[b.y1 - y1:b.y2 - y1, b.x1 - x1:b.x2 - x1] |= b.letters
-                sources.add(b.mask_source)
-        src_kind = next(iter(sources)) if len(sources) == 1 else "text_segmenter"
-        if len(sources) > 1 and sources <= PRECISE_INK_MASK_SOURCES:
-            src_kind = CONTRAST_ARTWORK_MASK
-        if "border_protected_display" in sources:
-            src_kind = "border_protected_display"
-        joined.append(_text_box(x1, y1, x2, y2, score, mask, boxes[0].source_model,
-                                letters if letters.any() else None, core=core, mask_source=src_kind))
-    return joined
+def _attach_solo_obbs(boxes: list[BubbleBox]) -> list[BubbleBox]:
+    return [_attach_solo_obb(box) for box in boxes]
 
 
 BLOCK_GAP = knob("detect.block_gap")
@@ -1657,258 +1024,8 @@ def _has_strong_aux_letter_evidence(letters: np.ndarray | None, mask_size: int) 
     return False
 
 
-def _is_periodic_screentone_letters(letters: np.ndarray) -> bool:
-    """Detect uniform periodic dot grids / screentones misread by CTD on low-score boxes."""
-    if letters is None or not np.any(letters):
-        return False
-    n, _, stats, _ = cv2.connectedComponentsWithStats(letters.astype(np.uint8), connectivity=8)
-    if n < 15:
-        return False
-    areas = stats[1:, cv2.CC_STAT_AREA]
-    heights = stats[1:, cv2.CC_STAT_HEIGHT]
-    small = (areas >= 2) & (areas <= 48)
-    if int(np.count_nonzero(small)) < 14:
-        return False
-    sel_areas = areas[small].astype(np.float32)
-    med_area = float(np.median(sel_areas))
-    if med_area >= 24.0:
-        return False
-    iqr = float(np.percentile(sel_areas, 75) - np.percentile(sel_areas, 25))
-    h_std = float(np.std(heights[small].astype(np.float32)))
-    return iqr / max(1.0, med_area) < 0.35 and h_std < 1.8
-
-
-def _is_periodic_circular_ornament(
-    letters: np.ndarray | None,
-    score: float,
-    *,
-    image: np.ndarray | None = None,
-    rect: tuple[int, int, int, int] | None = None,
-) -> bool:
-    """Detect rows of uniform circular door studs / rivets / beads while preserving manga ellipses."""
-    if score >= 0.58 or letters is None or not np.any(letters):
-        return False
-    arr = (np.asarray(letters) > 0).astype(np.uint8)
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(arr, connectivity=8)
-    valid: list[tuple[int, int, int, float, float, float]] = []
-    for k in range(1, n):
-        area = int(stats[k, cv2.CC_STAT_AREA])
-        w = int(stats[k, cv2.CC_STAT_WIDTH])
-        h = int(stats[k, cv2.CC_STAT_HEIGHT])
-        if area < 16 or min(w, h) < 4:
-            continue
-        aspect = max(w, h) / max(1.0, float(min(w, h)))
-        x, y = int(stats[k, cv2.CC_STAT_LEFT]), int(stats[k, cv2.CC_STAT_TOP])
-        sub = (labels[y:y + h, x:x + w] == k).astype(np.uint8)
-        cnts, _ = cv2.findContours(sub, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-        perim = float(cv2.arcLength(cnts[0], True)) if cnts else 0.0
-        circ = (4.0 * math.pi * area / (perim * perim)) if perim > 1.0 else 0.0
-        fill = area / max(1.0, float(w * h))
-        valid.append((area, w, h, aspect, circ, fill))
-    if len(valid) < 4:
-        return False
-    roundish = [v for v in valid if v[3] <= 1.32 and v[4] >= 0.72]
-    if len(roundish) < max(4, int(0.70 * len(valid))):
-        return False
-    areas = np.array([v[0] for v in roundish], dtype=np.float32)
-    hs = np.array([v[2] for v in roundish], dtype=np.float32)
-    cv_a = float(np.std(areas) / max(1.0, float(np.mean(areas))))
-    cv_h = float(np.std(hs) / max(1.0, float(np.mean(hs))))
-    if not (cv_a <= 0.35 and cv_h <= 0.22):
-        return False
-    # Protect small dot ellipses ("......") sitting on flat bright white speech-bubble paper.
-    if image is not None and rect is not None and float(np.median(hs)) <= 14.0:
-        x1, y1, x2, y2 = rect
-        crop = image[max(0, y1):max(1, y2), max(0, x1):max(1, x2)]
-        if crop.size and crop.shape[:2] == arr.shape:
-            gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
-            bg_px = gray[arr == 0]
-            if bg_px.size >= 16 and float(np.median(bg_px)) >= 225.0 and float(np.std(bg_px)) <= 12.0:
-                return False
-    return True
-
-
-def _axis_bar_indices(fill: np.ndarray, size: int, *, min_fill: float = 0.48) -> tuple[list[int], np.ndarray]:
-    active = fill >= min_fill
-    max_thick = max(24, int(0.14 * size))
-    bars: list[int] = []
-    bar_mask = np.zeros(size, dtype=bool)
-    i = 0
-    while i < size:
-        if not active[i]:
-            i += 1
-            continue
-        j = i
-        while j < size and active[j]:
-            j += 1
-        if (j - i) <= max_thick:
-            bars.append((i + j - 1) // 2)
-            bar_mask[i:j] = True
-        i = j
-    return bars, bar_mask
-
-
-def _axis_shift_periodic(arr: np.ndarray, axis: int, *, allow_low_cycles: bool = False) -> bool:
-    """Return True if arr repeats cleanly across uniform cycles along axis."""
-    h, w = arr.shape
-    length = w if axis == 1 else h
-    other_dim = h if axis == 1 else w
-    if length < 32 or other_dim < 48:
-        return False
-    prof = arr.mean(axis=0 if axis == 1 else 1).astype(np.float32)
-    centered = prof - float(np.mean(prof))
-    energy = float(np.dot(centered, centered))
-    if energy <= 1e-6:
-        return False
-    max_lag = max(5, length // 5)
-    best_lag = 0
-    best_ac = 0.0
-    for lag in range(4, max_lag + 1):
-        sub_a = centered[:-lag]
-        sub_b = centered[lag:]
-        denom = float(np.sqrt(np.dot(sub_a, sub_a) * np.dot(sub_b, sub_b)))
-        if denom <= 1e-6:
-            continue
-        ac = float(np.dot(sub_a, sub_b)) / denom
-        if ac > best_ac:
-            best_ac = ac
-            best_lag = lag
-    if best_ac < 0.52 or best_lag < 4 or (length / float(best_lag)) < 5.0:
-        return False
-    thresh = float(np.mean(prof)) + 0.15 * float(np.std(prof))
-    peaks = 0
-    in_peak = False
-    first_peak = last_peak = -1
-    for idx, val in enumerate(prof):
-        if val > thresh:
-            if not in_peak:
-                peaks += 1
-                if first_peak < 0:
-                    first_peak = idx
-                last_peak = idx
-                in_peak = True
-        else:
-            in_peak = False
-    if peaks < 5 or (last_peak - first_peak) < int(0.60 * length):
-        return False
-    if not allow_low_cycles and peaks < 8 and float(np.mean(prof)) > 0.35:
-        return False
-    if axis == 1:
-        a, b = arr[:, :-best_lag], arr[:, best_lag:]
-    else:
-        a, b = arr[:-best_lag, :], arr[best_lag:, :]
-    n1 = int(np.count_nonzero(a))
-    n2 = int(np.count_nonzero(b))
-    if n1 == 0 or n2 == 0:
-        return False
-    dice = (2.0 * int(np.count_nonzero(a & b))) / float(n1 + n2)
-    return dice >= 0.60
-
-
-def _is_periodic_diagonal_lines(arr: np.ndarray) -> bool:
-    """Detect >= 5 parallel diagonal stripes/speed-lines across arr."""
-    h, w = arr.shape
-    lpx = int(np.count_nonzero(arr))
-    if min(h, w) < 40 or lpx < 200 or lpx > 0.65 * h * w:
-        return False
-    u8 = arr.astype(np.uint8) * 255
-    gx = cv2.Sobel(u8, cv2.CV_32F, 1, 0, ksize=3)
-    gy = cv2.Sobel(u8, cv2.CV_32F, 0, 1, ksize=3)
-    mag = np.hypot(gx, gy)
-    edge_mask = mag > 20.0
-    if int(np.count_nonzero(edge_mask)) < 80:
-        return False
-    angles = np.mod(np.arctan2(gy[edge_mask], gx[edge_mask]), math.pi)
-    weights = mag[edge_mask]
-    hist, _ = np.histogram(angles, bins=18, range=(0.0, math.pi), weights=weights)
-    total_w = float(hist.sum())
-    if total_w <= 1e-6:
-        return False
-    best_bin = int(np.argmax(hist))
-    cone = sum(float(hist[(best_bin + d) % 18]) for d in (-1, 0, 1))
-    if cone / total_w < 0.80:
-        return False
-    # Project foreground pixels onto dominant normal direction.
-    theta = (best_bin + 0.5) * (math.pi / 18.0)
-    ys, xs = np.nonzero(arr)
-    proj = xs.astype(np.float32) * math.cos(theta) + ys.astype(np.float32) * math.sin(theta)
-    pmin, pmax = float(proj.min()), float(proj.max())
-    span = int(math.ceil(pmax - pmin)) + 1
-    if span < 36:
-        return False
-    prof, _ = np.histogram(proj, bins=span, range=(pmin, pmin + span))
-    prof = prof.astype(np.float32)
-    centered = prof - float(np.mean(prof))
-    if float(np.dot(centered, centered)) <= 1e-6:
-        return False
-    best_ac = 0.0
-    best_lag = 0
-    for lag in range(4, max(5, span // 5) + 1):
-        sa, sb = centered[:-lag], centered[lag:]
-        denom = float(np.sqrt(np.dot(sa, sa) * np.dot(sb, sb)))
-        if denom > 1e-6:
-            ac = float(np.dot(sa, sb)) / denom
-            if ac > best_ac:
-                best_ac = ac
-                best_lag = lag
-    if best_ac < 0.50 or best_lag < 4 or (span / float(best_lag)) < 5.0:
-        return False
-    thresh = float(np.mean(prof)) + 0.15 * float(np.std(prof))
-    peaks = 0
-    in_p = False
-    for v in prof:
-        if v > thresh:
-            if not in_p:
-                peaks += 1
-                in_p = True
-        else:
-            in_p = False
-    return peaks >= 5
-
-
-def _is_periodic_pattern_texture(letters: np.ndarray | None) -> bool:
-    """Detect periodic dot grids, window lattices, fabric weaves, and speed-lines."""
-    if letters is None or not np.any(letters):
-        return False
-    arr = np.asarray(letters, dtype=bool)
-    ys, xs = np.nonzero(arr)
-    if xs.size < 40:
-        return False
-    sub = arr[int(ys.min()):int(ys.max()) + 1, int(xs.min()):int(xs.max()) + 1]
-    sh, sw = sub.shape
-    lpx = int(xs.size)
-    if _is_periodic_screentone_letters(sub):
-        return True
-    # 1. Rectilinear window / fence grid (intersecting internal horizontal + vertical bars).
-    if sh >= 40 and sw >= 40 and (lpx / float(sh * sw)) < 0.55:
-        row_fill = sub.mean(axis=1)
-        col_fill = sub.mean(axis=0)
-        hbars, hmask = _axis_bar_indices(row_fill, sh)
-        vbars, vmask = _axis_bar_indices(col_fill, sw)
-        if len(hbars) >= 2 and len(vbars) >= 2:
-            has_interior_cross = (
-                len(hbars) >= 3
-                or len(vbars) >= 3
-                or (
-                    any(0.15 * sh <= r <= 0.85 * sh for r in hbars)
-                    and any(0.15 * sw <= c <= 0.85 * sw for c in vbars)
-                )
-            )
-            if has_interior_cross:
-                bar_grid = hmask[:, None] | vmask[None, :]
-                bar_ink = int(np.count_nonzero(sub & bar_grid))
-                if bar_ink >= int(0.58 * lpx):
-                    return True
-    # 2. Periodic 1D/2D stripes, fabric weave, or speed-lines (axis-aligned or diagonal).
-    if _axis_shift_periodic(sub, 0, allow_low_cycles=True) and _axis_shift_periodic(sub, 1, allow_low_cycles=True):
-        return True
-    if _axis_shift_periodic(sub, 0) or _axis_shift_periodic(sub, 1):
-        return True
-    return _is_periodic_diagonal_lines(sub)
-
-
 def _passes_anti_junk(box: BubbleBox, image: np.ndarray | None = None) -> bool:
-    """Reject high-confidence artwork FPs (door studs, sparse patches, tiny specks, low-conf noise)."""
+    """Reject artwork FPs (tiny specks, solid blobs, low-conf rescued noise, door-stud strips)."""
     score = float(box.confidence)
     letters = getattr(box, "letters", None)
     if letters is None or not np.any(letters):
@@ -1922,30 +1039,7 @@ def _passes_anti_junk(box: BubbleBox, image: np.ndarray | None = None) -> bool:
     lbw = int(xs.max() - xs.min()) + 1
     lbh = int(ys.max() - ys.min()) + 1
     l_area = max(1, lbw * lbh)
-    box_area = max(1, (box.x2 - box.x1) * (box.y2 - box.y1))
-    fill_box = lpx / float(box_area)
     fill_tight = lpx / float(l_area)
-
-    if lpx >= 20:
-        pts = np.column_stack([xs, ys]).astype(np.float32)
-        _, (rw, rh), _ = cv2.minAreaRect(pts)
-        fill_obb = lpx / max(1.0, float(rw * rh))
-    else:
-        fill_obb = fill_tight
-
-    # 1. Sparse artwork FP (uses OBB fill + lpx guard so tilted cards & large SFX are never dropped).
-    # F2 (aj1 off): fill_box is diluted by the grown body mask, so sparse body
-    # dialogue/SFX died here; sub-gates 3-6 below keep filtering real junk.
-    if KIUYHA_F2_AJ1 and score < 0.66 and fill_box < 0.105 and fill_obb < 0.14 and lpx < 1500:
-        return False
-
-    # 2. Periodic textures (dot screentones, window grids, fabric weaves, speed-lines)
-    # and periodic circular studs / rivets (palace gates, beads) while preserving white-paper ellipses.
-    # F2 (aj2 off): screentone inside a body frame reads as periodic texture.
-    if KIUYHA_F2_AJ2 and score < 0.85 and _is_periodic_pattern_texture(arr):
-        return False
-    if KIUYHA_F2_AJ2 and _is_periodic_circular_ornament(arr, score, image=image, rect=(box.x1, box.y1, box.x2, box.y2)):
-        return False
 
     n, _, stats, _ = cv2.connectedComponentsWithStats(arr.astype(np.uint8), connectivity=8)
     valid_stats = stats[1:][stats[1:, cv2.CC_STAT_AREA] >= 6]
@@ -2008,7 +1102,8 @@ def _passes_glyph_plausibility(
     *,
     is_aux: bool = False,
 ) -> bool:
-    """Reject full-panel artwork FPs, sub-glyph noise specks, and periodic halftone grids."""
+    """Reject full-panel artwork FPs and boxes with no glyph evidence."""
+    del mask, is_aux
     img_h, img_w = image_shape[:2]
     img_area = max(1, img_h * img_w)
     rw = max(1, rect[2] - rect[0])
@@ -2017,14 +1112,6 @@ def _passes_glyph_plausibility(
     if box_area > DETECTOR_MAX_BOX_AREA_RATIO * img_area and score < 0.75:
         return False
     if letters is None or not np.any(letters):
-        return False
-    letter_px = int(np.count_nonzero(letters))
-    if score < 0.65 or is_aux:
-        # F2 (gl_tiny off): small real text inside a body frame is not noise.
-        if KIUYHA_F2_GL_TINY and letter_px < 12:
-            return False
-    # F2 (gl_periodic off): screentone body frames read as periodic texture.
-    if KIUYHA_F2_GL_PERIODIC and score < 0.85 and _is_periodic_pattern_texture(letters):
         return False
     return True
 
@@ -2371,55 +1458,6 @@ def _rotated_letter_mask(
     mx1, my1 = max(0, lx1 - mpad), max(0, ly1 - mpad)
     mx2, my2 = min(cw, lx2 + mpad), min(ch, ly2 + mpad)
     return (px1 + mx1, py1 + my1, px1 + mx2, py1 + my2), out_m[my1:my2, mx1:mx2], out_l[my1:my2, mx1:mx2]
-
-
-def _tighten_box(box: BubbleBox, *, pad: int = TIGHT_BOX_PAD) -> BubbleBox:
-    """Trim empty zero-padding around a box tightly to its non-zero mask/letters pixels."""
-    if not KIUYHA_F2_TIGHTEN:
-        # F2: tighten is the body->letters converter; body frames keep their
-        # geometry and downstream clean/render consumes the body box.
-        return box
-    from dataclasses import replace
-
-    h = box.y2 - box.y1
-    w = box.x2 - box.x1
-    if h <= 0 or w <= 0:
-        return box
-    support = None
-    if box.mask is not None and box.mask.shape == (h, w) and np.any(box.mask > 0):
-        support = box.mask > 0
-    elif box.letters is not None and np.asarray(box.letters).shape == (h, w) and np.any(box.letters):
-        support = np.asarray(box.letters, dtype=bool)
-    if support is None:
-        return box
-    ys, xs = np.nonzero(support)
-    r0 = max(0, int(ys.min()) - pad)
-    r1 = min(h, int(ys.max()) + 1 + pad)
-    c0 = max(0, int(xs.min()) - pad)
-    c1 = min(w, int(xs.max()) + 1 + pad)
-    if r0 == 0 and r1 == h and c0 == 0 and c1 == w:
-        return box
-    rect = (box.x1 + c0, box.y1 + r0, box.x1 + c1, box.y1 + r1)
-    sliced_mask = (
-        np.ascontiguousarray(box.mask[r0:r1, c0:c1])
-        if box.mask is not None and box.mask.shape == (h, w)
-        else box.mask
-    )
-    sliced_letters = (
-        np.ascontiguousarray(np.asarray(box.letters)[r0:r1, c0:c1])
-        if box.letters is not None and np.asarray(box.letters).shape == (h, w)
-        else box.letters
-    )
-    return replace(
-        box,
-        x1=rect[0],
-        y1=rect[1],
-        x2=rect[2],
-        y2=rect[3],
-        mask=sliced_mask,
-        letters=sliced_letters,
-        core=_clip_core(box.core, rect),
-    )
 
 
 def _welded_words(image: np.ndarray, box: tuple[int, int, int, int]) -> list[tuple[tuple[int, int, int, int], np.ndarray]]:
@@ -2812,7 +1850,7 @@ class KiuyhaTextDetector:
                         raw_found.append((bx1, by1, bx2, by2, score))
 
         kept: list[tuple[int, int, int, int, float]] = []
-        for bx1, by1, bx2, by2, score in _dedupe_raw_boxes(raw_found):
+        for bx1, by1, bx2, by2, score in raw_found:
             if any(_box_iou((bx1, by1, bx2, by2), ex) >= 0.60 for ex in existing):
                 continue
             area = max(1, (bx2 - bx1) * (by2 - by1))
@@ -3118,11 +2156,9 @@ class KiuyhaTextDetector:
         cached_low = getattr(self._low_cache, "value", None)
         self._low_cache.value = None
         if cached_low is not None:
-            low = _dedupe_raw_boxes(cached_low)
+            low = list(cached_low)
         else:
-            low = _dedupe_raw_boxes(
-                [box for box in self.raw_boxes(image, RESCUE_MIN_SCORE) if box[4] < self.conf_threshold]
-            )
+            low = [box for box in self.raw_boxes(image, RESCUE_MIN_SCORE) if box[4] < self.conf_threshold]
         found: list[tuple[BubbleBox, bool]] = []
 
         kept_rects = [(b.x1, b.y1, b.x2, b.y2) for b in kept]
@@ -3163,9 +2199,9 @@ class KiuyhaTextDetector:
             letters[y1 - ey1:y2 - ey1, x1 - ex1:x2 - ex1] = pixels
             mask = expand_local_ink(letters)
             if not fills_rectangle(mask):
-                box = _tighten_box(_text_box(
+                box = _text_box(
                     ex1, ey1, ex2, ey2, score, mask, self.source_model, letters, mask_source=LOCAL_INK_MASK,
-                ))
+                )
                 found.append((box, welded))
 
         for x1, y1, x2, y2, score in sorted(low, key=lambda b: (b[1], b[0])):
@@ -3300,7 +2336,7 @@ class KiuyhaTextDetector:
                     cands.append((ox1, oy1, ox2, oy2, float(score)))
 
         recovered: list[tuple[int, int, int, int, float]] = []
-        for x1, y1, x2, y2, score in _dedupe_raw_boxes(cands):
+        for x1, y1, x2, y2, score in cands:
             ix1, iy1 = max(0, int(x1)), max(0, int(y1))
             ix2, iy2 = min(w, int(x2)), min(h, int(y2))
             bw, bh = ix2 - ix1, iy2 - iy1
@@ -3333,19 +2369,12 @@ class KiuyhaTextDetector:
         medium_aux = getattr(self._medium_aux_cache, "value", None) or set()
         self._medium_aux_cache.value = set()
         boxes = []
-        cores = []
         proposals = []
-        paper_boxes = []
 
         def add_box(box: BubbleBox) -> None:
-            tight = _tighten_box(box)
-            if tight.mask_source == "text_segmenter" and box.core is not None:
-                tight = _clamp_to_core(tight, box.core)
-            if tight.mask_source == PAPER_INK_MASK:
-                paper_boxes.append(tight)
-            else:
-                boxes.append(tight)
-                cores.append(tight.core)
+            if box.mask_source == "text_segmenter" and box.core is not None:
+                box = _clamp_to_core(box, box.core)
+            boxes.append(box)
 
         def defer_box(core, score, reason):
             proposals.append(BubbleBox(
@@ -3359,34 +2388,12 @@ class KiuyhaTextDetector:
                 defer_box(core, score, "missing_glyph_mask")
                 return
             mask, letters = mask > 0, letters > 0
-            source = "text_segmenter"
-            # F2 (largetext off): body crops cross the area threshold and the
-            # anti-art filters then cut valid body extent.
-            if KIUYHA_F2_LARGETEXT and mask.size >= LARGE_TEXT_MASK_AREA:
-                x1, y1, x2, y2 = rect
-                gray = cv2.cvtColor(image[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
-                paper = isolated_paper_ink(gray, mask, letters)
-                if paper is not None:
-                    mask, letters = paper
-                    source = PAPER_INK_MASK
-                else:
-                    bounded = protect_free_text_art(gray, mask, letters)
-                    if bounded is not None:
-                        mask, letters = bounded
-                        source = CONTRAST_ARTWORK_MASK
-                if not mask.any():
-                    defer_box(core, score, "possible_artwork")
-                    return
             add_box(_text_box(
                 *rect, score, mask.astype(np.uint8) * 255, self.source_model, letters,
-                core=core, mask_source=source,
+                core=core, mask_source="text_segmenter",
             ))
 
-        for x1, y1, x2, y2, score in _dedupe_raw_boxes(
-            raw_boxes,
-            preserve_any=(braille_cores,),
-            preserve_all=(medium_aux,),
-        ):
+        for x1, y1, x2, y2, score in raw_boxes:
             core = (x1, y1, x2, y2)
             is_medium_aux = core in medium_aux
             bw, bh = x2 - x1, y2 - y1
@@ -3518,27 +2525,15 @@ class KiuyhaTextDetector:
                     if dark == 0 and bright == 0:
                         defer_box(core, score, "insufficient_glyph_components")
                     continue
-            artwork = None if small else chromatic_stroke_mask(crop)
-            if artwork is not None:
-                artwork_mask, letters = artwork
-                add_box(_text_box(
-                    x1, y1, x2, y2, score, artwork_mask, self.source_model, letters,
-                    core=core, mask_source=CONTRAST_ARTWORK_MASK,
-                ))
-                continue
             defer_box(core, score, "missing_glyph_mask")
-        clean_pairs = [
-            (b, c) for b, c in zip(boxes, cores)
-            if _passes_anti_junk(b, image=image)
-        ]
-        clean_boxes = [p[0] for p in clean_pairs]
-        clean_cores = [p[1] for p in clean_pairs]
+        clean_boxes = [b for b in boxes if _passes_anti_junk(b, image=image)]
         kept = [
-            _tighten_box(part)
-            for box in _join_grown(clean_boxes, clean_cores, image=image)
+            part
+            for box in _attach_solo_obbs(clean_boxes)
             for piece in _split_blocks(box, image=image)
             for part in _split_sideways(piece, image=image)
         ]
+
         def _box_overlap_share(a: BubbleBox, b: BubbleBox) -> float:
             ix1, iy1 = max(a.x1, b.x1), max(a.y1, b.y1)
             ix2, iy2 = min(a.x2, b.x2), min(a.y2, b.y2)
@@ -3548,30 +2543,17 @@ class KiuyhaTextDetector:
             min_area = min(max(1, (a.x2 - a.x1) * (a.y2 - a.y1)), max(1, (b.x2 - b.x1) * (b.y2 - b.y1)))
             return inter / min_area
 
-        if paper_boxes:
-            for pb in apply_final_nms(paper_boxes):
-                if any(_box_overlap_share(pb, kb) >= 0.5 for kb in kept):
-                    continue
-                kept.append(pb)
         rescued = [
             rb for rb in self._rescue_boxes(image, kept)
             if _passes_anti_junk(rb, image=image)
         ]
         final = kept + rescued
-        from app.detector.bubble_refine import refine_bubble_boxes
-        final = refine_bubble_boxes(image, final)
         _attach_bubble_masks(image, final)
         filtered_proposals = [
             prop for prop in apply_final_nms(proposals)
             if not any(_box_overlap_share(prop, fb) >= 0.5 for fb in final)
         ]
-        boxes = final + filtered_proposals
-        if KIUYHA_F2_ALLNMS:
-            # F2: cross-group NMS is the last S4 step, over final boxes and
-            # surviving proposals alike. It lives here (not in detect()) so
-            # text_boxes() keeps its contract of returning final boxes.
-            boxes = _cross_group_nms(boxes)
-        return boxes
+        return _cross_group_nms(final + filtered_proposals)
 
     def leftover_boxes(self, clean: np.ndarray, targets) -> list[BubbleBox]:
         boxes = []

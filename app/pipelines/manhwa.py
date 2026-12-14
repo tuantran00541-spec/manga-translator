@@ -10,7 +10,6 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -21,9 +20,6 @@ from app.image_io import read_image
 from app.logging_config import logger
 from app.parameters import DETECTOR_FINAL_NMS_IOU, SLICE_OVERLAP_CONTEXT
 from app.pipelines.spec import COMIC_FORMAT_MANHWA, DetectorProfile, PipelineProfile
-
-if TYPE_CHECKING:
-    from app.detector.kiuyha_detector import KiuyhaTextDetector
 
 
 MANHWA_DETECTOR_PROFILE = DetectorProfile(
@@ -40,7 +36,6 @@ MANHWA_PROFILE = PipelineProfile(
     slice_mode="webtoon",
     use_shared_seam=True,
     use_global_seam=True,
-    split_waist_boxes=True,
     allow_multi_box_balloon_merge=True,
     clamp_compact_bubble_masks=False,
     fill_flat_bubble_interiors=False,

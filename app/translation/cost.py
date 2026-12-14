@@ -8,9 +8,6 @@ from app.parameters import (
     DEEPSEEK_INPUT_CACHE_HIT_USD_PER_M as INPUT_CACHE_HIT_USD_PER_M,
     DEEPSEEK_INPUT_CACHE_MISS_USD_PER_M as INPUT_CACHE_MISS_USD_PER_M,
     DEEPSEEK_OUTPUT_USD_PER_M as OUTPUT_USD_PER_M,
-    TRANSLATION_PREFLIGHT_MIN_TOKENS,
-    TRANSLATION_PREFLIGHT_OUTPUT_MULTIPLIER,
-    TRANSLATION_PREFLIGHT_PROMPT_OVERHEAD,
 )
 
 
@@ -115,19 +112,3 @@ def response_cost_usd(usage: dict, provider_id: str, model: str, headers) -> flo
     if cost is not None:
         return cost
     return _configured_price_usd(usage or {}, model)
-
-
-def preflight_cost_usd(items: list[dict]) -> float:
-    source_chars = sum(len(str(item.get("text") or "")) for item in items)
-    estimated_input_tokens = max(
-        TRANSLATION_PREFLIGHT_MIN_TOKENS,
-        source_chars + TRANSLATION_PREFLIGHT_PROMPT_OVERHEAD,
-    )
-    estimated_output_tokens = max(
-        TRANSLATION_PREFLIGHT_MIN_TOKENS,
-        int(round(source_chars * TRANSLATION_PREFLIGHT_OUTPUT_MULTIPLIER)),
-    )
-    return (
-        estimated_input_tokens * INPUT_CACHE_MISS_USD_PER_M
-        + estimated_output_tokens * OUTPUT_USD_PER_M
-    ) / 1_000_000.0

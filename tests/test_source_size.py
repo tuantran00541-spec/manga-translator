@@ -3,7 +3,7 @@ import numpy as np
 from PIL import Image
 
 from app.render.font_catalog import resolve_font_id
-from app.render.source_size import char_budget, matching_font_px, source_cap_px, source_ink_hex
+from app.render.source_size import matching_font_px, source_cap_px, source_ink_hex
 from app.render.text_renderer import render_text_in_box
 
 
@@ -17,12 +17,6 @@ def test_source_letter_height_follows_the_lettering():
     small, large = source_cap_px(_lettered(20), (0, 0, 600, 300)), source_cap_px(_lettered(40), (0, 0, 600, 300))
     assert small and large and 1.7 < large / small < 2.3
     assert source_cap_px(np.full((100, 100, 3), 255, np.uint8), (0, 0, 100, 100)) is None
-
-
-def test_budget_grows_with_the_box_and_shrinks_with_the_letters():
-    font = resolve_font_id("dialogue.mac-dinh-3")
-    assert char_budget(font, (0, 0, 400, 200), 20) > char_budget(font, (0, 0, 200, 200), 20)
-    assert char_budget(font, (0, 0, 400, 200), 20) > char_budget(font, (0, 0, 400, 200), 40)
 
 
 def test_short_text_in_a_big_box_is_not_lettered_bigger_than_the_source():

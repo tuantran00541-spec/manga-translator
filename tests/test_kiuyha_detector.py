@@ -595,55 +595,6 @@ def test_missing_letter_geometry_is_unknown_not_coherent():
     assert _letters_coherent(geometry, geometry) is True
 
 
-def test_join_grown_does_not_fold_a_maskless_box_into_a_lettered_one(monkeypatch):
-    import app.detector.kiuyha_detector as kd
-    from app.detector.kiuyha_detector import _join_grown
-
-    monkeypatch.setattr(kd, "KIUYHA_F2_JOIN", True)  # F2 default off; test the gate itself
-
-    letters = np.zeros((100, 200), bool)
-    letters[10:30, 10:190] = True
-    lettered = _text_box(0, 0, 200, 100, 0.9, np.full((100, 200), 255, np.uint8), "kiuyha",
-                         letters, core=(0, 0, 200, 100))
-    maskless = _text_box(50, 20, 250, 120, 0.9, np.full((100, 200), 255, np.uint8), "kiuyha",
-                         None, core=(50, 20, 250, 120))
-    assert len(_join_grown([lettered, maskless], [(0, 0, 200, 100), (50, 20, 250, 120)])) == 2
-
-
-def test_join_grown_still_dedupes_a_maskless_box_seen_twice(monkeypatch):
-    import app.detector.kiuyha_detector as kd
-    from app.detector.kiuyha_detector import _join_grown
-
-    monkeypatch.setattr(kd, "KIUYHA_F2_JOIN", True)  # F2 default off; test the gate itself
-
-    first = _text_box(0, 0, 200, 100, 0.9, np.full((100, 200), 255, np.uint8), "kiuyha",
-                      None, core=(0, 0, 200, 100))
-    second = _text_box(2, 2, 202, 102, 0.8, np.full((100, 200), 255, np.uint8), "kiuyha",
-                       None, core=(2, 2, 202, 102))
-    joined = _join_grown([first, second], [(0, 0, 200, 100), (2, 2, 202, 102)])
-    assert len(joined) == 1
-    assert (joined[0].x1, joined[0].y1, joined[0].x2, joined[0].y2) == (0, 0, 202, 102)
-    assert joined[0].core == (0, 0, 202, 102)
-
-
-def test_join_grown_keeps_the_core_of_the_boxes_it_joins(monkeypatch):
-    import app.detector.kiuyha_detector as kd
-    from app.detector.kiuyha_detector import _join_grown, _letter_geometry
-
-    monkeypatch.setattr(kd, "KIUYHA_F2_JOIN", True)  # F2 default off; test the gate itself
-
-    letters = np.zeros((100, 400), bool)
-    letters[10:30, 10:390] = True
-    left = _text_box(0, 0, 200, 100, 0.9, np.full((100, 200), 255, np.uint8), "kiuyha",
-                     letters[:, :200].copy(), core=(0, 0, 200, 100))
-    right = _text_box(150, 0, 400, 100, 0.8, np.full((100, 250), 255, np.uint8), "kiuyha",
-                      letters[:, 150:].copy(), core=(150, 0, 400, 100))
-    joined = _join_grown([left, right], [(0, 0, 200, 100), (150, 0, 400, 100)])
-    assert len(joined) == 1
-    assert joined[0].core == (0, 0, 400, 100)
-    assert _letter_geometry(joined[0], joined[0].core) is not None
-
-
 def test_split_blocks_keeps_a_core_clipped_to_each_piece():
     from app.detector.kiuyha_detector import _letter_geometry
 
@@ -739,45 +690,6 @@ def test_a_detection_without_a_glyph_mask_keeps_textured_art_for_review(monkeypa
 
     assert box.needs_review and not box.safe_to_inpaint
     assert box.mask is None
-
-
-def test_chromatic_recovery_accepts_confirmed_strokes_and_rejects_solid_shapes(monkeypatch):
-    background = (180, 171, 160)
-    ink = (22, 86, 210)
-    image = np.full((180, 280, 3), background, np.uint8)
-
-    def verified_on_contrast(probe, scale):
-        return (probe[..., 0] < 30).astype(np.float32)
-
-    monkeypatch.setattr(ctd_mask, "_prob", verified_on_contrast)
-    for x in (30, 112, 194):
-        cv2.putText(image, "K", (x, 125), cv2.FONT_HERSHEY_SIMPLEX, 2.6, ink, 7, cv2.LINE_8)
-    glyphs = image[..., 0] == ink[0]
-    bg = image[..., 0] == background[0]
-    mask, letters = ctd_mask.chromatic_stroke_mask(image)
-    assert np.all(letters[glyphs]) and not np.any(letters & bg)
-    assert np.all(mask[glyphs] == 255)
-    assert np.count_nonzero(mask) < image.shape[0] * image.shape[1] // 5
-
-    image[:] = background
-    for x in (50, 119, 188):
-        cv2.circle(image, (x, 90), 15, ink, -1)
-    assert ctd_mask.chromatic_stroke_mask(image) is None
-
-
-def test_bright_stroke_completion_follows_the_glyph_line():
-    image = np.full((240, 350, 3), (104, 90, 85), np.uint8)
-    parts = []
-    for x, y in ((33, 70), (143, 125), (253, 180), (143, 222)):
-        part = np.zeros(image.shape[:2], np.uint8)
-        cv2.putText(part, "K", (x, y), cv2.FONT_HERSHEY_SIMPLEX, 2.1, 1, 6)
-        parts.append(part > 0)
-        image[part > 0] = (226, 246, 255)
-
-    completed = ctd_mask._complete_bright_strokes(image, parts[0] | parts[2])
-
-    assert np.all(completed[parts[1]])
-    assert not np.any(completed[parts[3]])
 
 
 def test_a_leftover_without_a_usable_mask_leaves_its_record_unfolded():
@@ -883,23 +795,6 @@ def test_bright_lines_without_glyph_evidence_cannot_authorize_inpainting(monkeyp
     assert box.mask is None and box.deferred_reason == "missing_glyph_mask"
 
 
-def test_large_free_text_drops_seeds_connected_to_art_outside_the_mask():
-    from app.detector.ink_mask import protect_free_text_art
-
-    gray = np.tile(np.linspace(115, 240, 440, dtype=np.uint8), (265, 1))
-    cv2.putText(gray, "!", (131, 156), cv2.FONT_HERSHEY_DUPLEX, 3.5, 15, 12)
-    cv2.line(gray, (250, 22), (250, 252), 12, 17)
-    letters = (gray < 40)
-    letters[64:, 200:] = False
-    expanded = cv2.dilate(letters.astype(np.uint8), np.ones((33, 33), np.uint8)) > 0
-
-    bounded, ink = protect_free_text_art(gray, expanded, letters)
-
-    assert np.array_equal(ink[:, :200], letters[:, :200])
-    assert not bounded[:, 215:].any()
-    assert np.count_nonzero(bounded) < np.count_nonzero(expanded)
-
-
 def test_repair_mask_skips_hollow_spiky_bubble_frame():
     from app.detector.mask_builder import _is_frame_component
 
@@ -989,24 +884,6 @@ def test_leftover_pass_stays_inside_original_text_mask_support(monkeypatch):
     assert leftover.x1 >= target.x1 and leftover.y1 >= target.y1
     assert leftover.x2 <= target.x2 and leftover.y2 <= target.y2
     assert (leftover.x1, leftover.y1, leftover.x2, leftover.y2) == (81, 86, 119, 114)
-
-
-def test_dedupe_raw_boxes_drops_cross_pass_duplicates_before_ctd(monkeypatch):
-    import app.detector.kiuyha_detector as kd
-    from app.detector.kiuyha_detector import _dedupe_raw_boxes
-
-    monkeypatch.setattr(kd, "KIUYHA_F2_DEDUPE", True)  # F2 default off; test the gate itself
-
-    raw = [
-        (100, 200, 300, 340, 0.92),
-        (102, 201, 298, 339, 0.78),  # duplicate from page pass (IoU ~ 0.96)
-        (110, 210, 240, 245, 0.70),  # nested line inside block (IoU ~ 0.16) -> kept
-        (400, 200, 600, 340, 0.85),  # distinct neighbor -> kept
-    ]
-    deduped = _dedupe_raw_boxes(raw)
-    assert len(deduped) == 3
-    assert (100, 200, 300, 340, 0.92) in deduped
-    assert (102, 201, 298, 339, 0.78) not in deduped
 
 
 def test_overview_pass_catches_medium_stylized_text_and_requires_ctd_confirmation(monkeypatch):

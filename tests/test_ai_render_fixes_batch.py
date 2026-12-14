@@ -23,10 +23,7 @@ from app.render.page_renderer import RenderRequest, _ink_mask, render_text_objec
 from app.render.source_size import source_ink_hex
 from app.render.text_renderer import render_text_in_box
 from app.text_objects import ensure_page_text_objects
-from app.translation.vision import (
-    _line_is_english,
-    _salvage_translation_entries,
-)
+from app.translation.vision import _line_is_english
 
 FONT = "dialogue.mac-dinh-3"
 
@@ -541,20 +538,7 @@ def test_source_ink_hex_handles_light_text_on_dark_and_mixed_panel_border():
     assert mr > 160 and mb < 80, f"expected red dark-fg text hex on mixed border, got {hx_mix}"
 
 
-def test_vision_salvage_entries_preserves_metadata_and_language_filters_protect_vietnamese():
-    truncated = (
-        '{"translations":[{"id":"b1","translated_text":"Khoan đã!","role":"shout",'
-        '"container":"spiky","color":"red","enlarge":true,"review":false,"source":"待"},'
-        '{"id":"b2","translated_text":"cắt ngang chưa đóng'
-    )
-    entries = _salvage_translation_entries({"message": {"content": truncated}}, {"b1", "b2"})
-    assert len(entries) == 1
-    assert entries[0]["role"] == "shout"
-    assert entries[0]["container"] == "spiky"
-    assert entries[0]["color"] == "red"
-    assert entries[0]["enlarge"] is True
-    assert {entry["id"]: entry["translated_text"] for entry in entries} == {"b1": "Khoan đã!"}
-
+def test_language_filters_protect_vietnamese_and_catch_english():
     assert _line_is_english("CON TO") is False
     assert _line_is_english("BA ME") is False
     assert _line_is_english("IN AN") is False

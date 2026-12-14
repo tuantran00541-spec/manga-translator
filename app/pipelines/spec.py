@@ -34,7 +34,6 @@ class DetectorProfile:
     max_detect_width: int | None = None
     allow_end2end_contract: bool = False
     use_global_s4_env: bool = True
-    f2_overrides: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -45,7 +44,6 @@ class PipelineProfile:
     slice_mode: SliceMode = "webtoon"
     use_shared_seam: bool = True
     use_global_seam: bool = True
-    split_waist_boxes: bool = True
     allow_multi_box_balloon_merge: bool = True
     clamp_compact_bubble_masks: bool = False
     fill_flat_bubble_interiors: bool = False

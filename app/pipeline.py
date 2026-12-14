@@ -27,7 +27,7 @@ from app.pipelines.manhwa import (
     ingest_webtoon_pages,
     map_seam_detection_to_page,
 )
-from app.detector.boxes import BubbleBox, apply_final_nms
+from app.detector.boxes import BubbleBox
 from app.detector.bubble_mask import shift_bubble_mask
 from app.detector.kiuyha_detector import KiuyhaTextDetector
 from app.inpaint.lama_inpainter import Inpainter
@@ -38,11 +38,7 @@ from app.pipeline_editing import PipelineEditingMixin
 from app.config import KIUYHA_TEXT_MODEL, RAW_DIR, PROCESSED_DIR
 from app.logging_config import logger
 from app.mask_store import decode_mask_value
-from app.parameters import (
-    DETECTOR_FINAL_NMS_IOU,
-    PIPELINE_DEFAULT_WORKERS,
-    SLICE_OVERLAP_CONTEXT,
-)
+from app.parameters import PIPELINE_DEFAULT_WORKERS
 from app.manifest_utils import (
     assign_stable_detector_box_ids,
     atomic_replace,

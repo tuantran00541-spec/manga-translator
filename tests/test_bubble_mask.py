@@ -17,7 +17,7 @@ from app.detector.bubble_mask import (
     split_bubble_mask,
 )
 from app.detector.boxes import BubbleBox, _merge_mask_evidence
-from app.detector.kiuyha_detector import KiuyhaTextDetector, split_waist_boxes
+from app.detector.kiuyha_detector import KiuyhaTextDetector
 
 FIXTURES = Path(__file__).parent / "fixtures" / "bubble_mask"
 
@@ -156,7 +156,6 @@ def test_spiky_bubble_is_not_split_when_its_text_is_all_in_one_lobe():
     letters[190:211, 100:300] = True
     box = BubbleBox(200, 100, 560, 460, 0.9, mask=np.zeros((360, 360), np.uint8),
                     letters=letters, bubble_mask=mask, core=(200, 100, 560, 460))
-    assert len(split_waist_boxes([box])) == 1, "one-sided lettering never splits"
     _trim_bubble_mask(box)
     assert box.bubble_mask["bbox"][1] >= 200, "the empty top spikes are trimmed away"
     assert box.bubble_mask["bbox"][3] == mask["bbox"][3]
@@ -350,25 +349,6 @@ def test_mh_p068_stacked_double_bubble_waist():
     pieces = split_bubble_mask(mask, waist)
     assert pieces is not None and len(pieces) == 2
     assert pieces[0]["bbox"][3] <= waist["cut_y"] <= pieces[1]["bbox"][1]
-
-
-def test_split_waist_boxes_splits_the_ch111_fixture_box():
-    img = cv2.imread(str(FIXTURES / "ch111-double.png"))
-    box = (45, 83, 560, 333)
-    letters = _fixture_lines((250, 515), [
-        (41, 40, 264, 61), (41, 84, 264, 105), (41, 128, 264, 149), (41, 172, 264, 193),
-        (282, 164, 496, 185), (282, 187, 496, 208), (282, 210, 496, 231),
-    ])
-    mask = derive_bubble_mask(img, box, letters=letters)
-    bubble = BubbleBox(box[0], box[1], box[2], box[3], 0.9,
-                       mask=np.zeros((250, 515), np.uint8), letters=letters,
-                       bubble_mask=mask, core=box)
-    split = split_waist_boxes([bubble])
-    assert len(split) == 2, "the double bubble becomes one box per lobe"
-    assert split[0].x2 <= split[1].x1
-    assert split[0].bubble_mask["bbox"][2] <= split[1].bubble_mask["bbox"][0]
-    assert split[0].letters.sum() > 0 and split[1].letters.sum() > 0
-
 
 
 class _Session:

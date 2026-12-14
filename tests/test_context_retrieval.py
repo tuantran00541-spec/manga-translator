@@ -1,5 +1,4 @@
-from app.translation.context import ChapterMemory, DeferredChapterMemory
-from app.translation.prompts import vision_user_prompt
+from app.translation.context import ChapterMemory
 from app.translation.retrieval import protected_glossary_sources, select_context
 
 
@@ -60,14 +59,3 @@ def test_temporal_snapshot_excludes_future_and_preserves_older_address():
     _, later = memory.snapshot_for(6, [])
     assert later["address"][0]["other"] == "ngươi"
     assert memory.snapshot()["characters"][0]["note"] == "enemy"
-
-
-def test_batch_uses_earliest_slice_and_retry_keeps_full_glossary():
-    memory = ChapterMemory(glossary=_large_glossary())
-    memory.update(3, {}, {"x": "FUTURE LINE"}, ["x"])
-    objects = [{"id": "1", "source_text": "Merlin Arthur"}]
-    prompt = vision_user_prompt(memory, "English", objects, slice_numbers=[2, 4], slice_dimensions={})
-    assert "FUTURE LINE" not in prompt and "AncientName099" in prompt
-    retry = DeferredChapterMemory(memory, full_context=True)
-    prompt = vision_user_prompt(retry, "English", objects, slice_number=2)
-    assert "AncientName099" in prompt and "FUTURE LINE" not in prompt

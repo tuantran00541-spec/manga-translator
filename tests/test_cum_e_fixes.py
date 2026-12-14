@@ -128,52 +128,6 @@ def test_kept_art_reason_allows_editorial_preflight():
 
 
 # ---------------------------------------------------------------------------
-# #11 — Periodic texture screens (window_grid / fabric_weave / speed_lines)
-# ---------------------------------------------------------------------------
-
-
-def test_detector_rejects_periodic_grid_weave_and_speed_lines_across_scores(monkeypatch):
-    import app.detector.kiuyha_detector as kd
-
-    monkeypatch.setattr(kd, "KIUYHA_F2_GL_PERIODIC", True)  # F2 default off; test the gate itself
-    monkeypatch.setattr(kd, "KIUYHA_F2_AJ2", True)
-
-    # 1. Window grid 300x200 (conf 0.5930 — higher than old 0.45 cap)
-    grid = np.zeros((200, 300), dtype=np.uint8)
-    for y in (10, 70, 130, 190):
-        grid[y - 2:y + 3, 5:295] = 255
-    for x in (10, 100, 200, 290):
-        grid[5:195, x - 2:x + 3] = 255
-    assert kd._is_periodic_pattern_texture(grid)
-    assert not kd._passes_glyph_plausibility((800, 600), (64, 100, 364, 300), grid, grid, 0.593)
-    assert not kd._passes_anti_junk(kd.BubbleBox(64, 100, 364, 300, 0.593, mask=grid, letters=grid))
-
-    # 2. Fabric weave 160x160 (conf 0.71)
-    weave = np.zeros((160, 160), dtype=np.uint8)
-    for y in range(0, 160, 12):
-        weave[y:y + 3, :] = 255
-    for x in range(0, 160, 12):
-        weave[:, x:x + 3] = 255
-    assert kd._is_periodic_pattern_texture(weave)
-    assert not kd._passes_glyph_plausibility((800, 600), (100, 100, 260, 260), weave, weave, 0.71)
-
-    # 3. Diagonal speed lines 180x180 (conf 0.65)
-    diag = np.zeros((180, 180), dtype=np.uint8)
-    for offset in range(-180, 360, 16):
-        cv2.line(diag, (offset, 0), (offset + 180, 180), 255, 3)
-    assert kd._is_periodic_pattern_texture(diag)
-    assert not kd._passes_glyph_plausibility((800, 600), (50, 50, 230, 230), diag, diag, 0.65)
-
-    # 4. Real multi-line dialogue glyphs must NOT be rejected
-    text_mask = np.zeros((160, 240), dtype=np.uint8)
-    cv2.putText(text_mask, "Hello world!", (12, 45), cv2.FONT_HERSHEY_SIMPLEX, 0.9, 255, 2)
-    cv2.putText(text_mask, "Wait a minute.", (18, 95), cv2.FONT_HERSHEY_SIMPLEX, 0.9, 255, 2)
-    cv2.putText(text_mask, "Who are you?!", (10, 145), cv2.FONT_HERSHEY_SIMPLEX, 0.9, 255, 2)
-    assert not kd._is_periodic_pattern_texture(text_mask)
-    assert kd._passes_glyph_plausibility((800, 600), (20, 20, 260, 180), text_mask, text_mask, 0.60)
-
-
-# ---------------------------------------------------------------------------
 # #12 — auto_restore_reviews & review_list record specific guard
 # ---------------------------------------------------------------------------
 

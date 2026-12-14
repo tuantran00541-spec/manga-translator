@@ -183,14 +183,12 @@ def _ch111_pieces():
 
 
 def test_split_lobes_survive_grouping_end_to_end():
-    from app.detector.kiuyha_detector import split_waist_boxes
     from app.text_objects import ensure_page_text_objects
     from app.ai_mode.seams import join_stacked_lines
 
     pieces = _ch111_pieces()
     assert len(apply_final_nms(list(pieces))) == 2
     assert len(_fold_nested(list(pieces))) == 2
-    assert len(split_waist_boxes(list(pieces))) == 2
     page = {"boxes": [
         {"id": "box_00", "x1": 46, "y1": 81, "x2": 319, "y2": 338,
          "ocr_text": "left", "bubble_mask": pieces[0].bubble_mask},

@@ -6,7 +6,7 @@ import numpy as np
 
 from app import api_proxy
 from app.detector import ctd_mask
-from app.translation import prompts, vision, waterfall_session
+from app.translation import prompts, waterfall_session
 
 
 def test_bracketed_manhwa_translations_are_not_treated_as_placeholders():
@@ -26,19 +26,6 @@ def test_parse_l4_translations_keeps_dict_when_lines_empty_and_accepts_translati
         chunk,
     )
     assert parsed == {"1": "<Thông báo>", "2": "Chạy ngay đi!"}
-
-
-def test_single_word_english_cries_flagged_without_vietnamese_false_positives():
-    for cry in ("NOOOO!!", "UGH!", "GAH...!", "ACK!!", "HUFF—", "ARGH!", "HMPH"):
-        assert vision._is_untranslated_english_cry(cry), cry
-    for ok in ("Không!!", "Hộc...", "Á...!", "Khự!", "OK", "A..."):
-        assert not vision._is_untranslated_english_cry(ok), ok
-    res = vision.VisionTranslationResult({"a": "NOOOO!!", "b": "Không!!"}, "m", {}, None)
-    flagged, data = vision._flag_untranslated_lines(
-        res, {"translations": [{"id": "a", "translated_text": "NOOOO!!"}, {"id": "b", "translated_text": "Không!!"}]}
-    )
-    assert "a" in flagged.review_ids and "b" not in flagged.review_ids
-    assert data["translations"][0].get("review") is True
 
 
 def test_api_proxy_fold_system_plus_tool_cap_never_reinjects_system_role():

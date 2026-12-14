@@ -59,7 +59,6 @@ MANGA_PROFILE = PipelineProfile(
     slice_mode="page",
     use_shared_seam=False,
     use_global_seam=False,
-    split_waist_boxes=False,
     allow_multi_box_balloon_merge=False,
     clamp_compact_bubble_masks=True,
     fill_flat_bubble_interiors=True,

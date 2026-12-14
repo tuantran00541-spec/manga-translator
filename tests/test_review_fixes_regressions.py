@@ -10,7 +10,6 @@ from app.ai_mode.seams import join_stacked_lines
 from app.detector.kiuyha_detector import _restore_outline_glyphs
 from app.inpaint import lama_inpainter
 from app.inpaint.lama_inpainter import Inpainter
-from app.inpaint.linework import continue_linework
 from app.ocr.service import OCRService
 from app.render.composition import _break_costs, _word_spans, compose_text
 from app.render.font_metrics import get_font_path
@@ -64,25 +63,6 @@ def test_dynamic_lama_max_dim_respects_smaller_max_dim(monkeypatch):
     assert Inpainter._dynamic_lama_max_dim(crop, mask) == 256
     monkeypatch.setattr(lama_inpainter, "DYNAMIC_LAMA_MAX_SINGLE_CROP_DIM", 512)
     assert Inpainter._dynamic_lama_max_dim(crop, mask) == 384
-
-
-def test_continue_linework_supports_grayscale_and_mismatched_shapes():
-    truth = np.full((128, 160), 220, dtype=np.uint8)
-    cv2.line(truth, (14, 27), (132, 96), 35, 2, cv2.LINE_AA)
-    mask = np.zeros(truth.shape[:2], np.uint8)
-    mask[43:77, 68:91] = 255
-    source = truth.copy()
-    source[mask > 0] = 245
-    painted = truth.copy()
-    painted[mask > 0] = 220
-
-    repaired = continue_linework(source, painted, mask)
-    assert repaired.shape == painted.shape
-    assert np.abs(truth.astype(np.int16) - repaired).sum() < np.abs(truth.astype(np.int16) - painted).sum()
-    assert np.array_equal(repaired[mask == 0], source[mask == 0])
-
-    mismatched = np.zeros((64, 64), dtype=np.uint8)
-    assert np.array_equal(continue_linework(mismatched, painted, mask), painted)
 
 
 def test_source_ink_bounds_supports_grayscale_and_tight_edge_glyphs():

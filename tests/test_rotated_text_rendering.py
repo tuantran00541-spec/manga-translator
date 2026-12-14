@@ -25,13 +25,11 @@ def _ink_pca_angle_deg(before: Image.Image, after: Image.Image) -> float:
 
 
 def test_solo_tilted_box_gets_obb_and_angle_while_upright_stays_zero():
-    img = np.full((320, 360, 3), 245, np.uint8)
-
     # Single slanted ~35-deg line of letters
     tilted = np.zeros((160, 220), bool)
     cv2.line(tilted.view(np.uint8), (20, 25), (195, 135), 1, 18)
     b_tilted = BubbleBox(40, 60, 260, 220, 0.9, tilted.astype(np.uint8) * 255, letters=tilted, mask_source="text_segmenter")
-    res_tilted = kd._join_grown([b_tilted], image=img)
+    res_tilted = kd._attach_solo_obbs([b_tilted])
     assert len(res_tilted) == 1
     assert res_tilted[0].obb is not None and len(res_tilted[0].obb) == 4
     assert 20.0 <= res_tilted[0].angle_deg <= 45.0
@@ -40,7 +38,7 @@ def test_solo_tilted_box_gets_obb_and_angle_while_upright_stays_zero():
     upright = np.zeros((60, 200), bool)
     upright[15:45, 15:185] = True
     b_up = BubbleBox(40, 60, 240, 120, 0.9, upright.astype(np.uint8) * 255, letters=upright, mask_source="text_segmenter")
-    res_up = kd._join_grown([b_up], image=img)
+    res_up = kd._attach_solo_obbs([b_up])
     assert len(res_up) == 1
     assert res_up[0].angle_deg == 0.0
     assert res_up[0].obb is None
@@ -51,7 +49,7 @@ def test_solo_tilted_box_gets_obb_and_angle_while_upright_stays_zero():
     chunky[15:115, 75:125] = True
     chunky[25:125, 135:180] = True
     b_chunky = BubbleBox(40, 60, 230, 190, 0.9, chunky.astype(np.uint8) * 255, letters=chunky, mask_source="text_segmenter")
-    res_chunky = kd._join_grown([b_chunky], image=img)
+    res_chunky = kd._attach_solo_obbs([b_chunky])
     assert len(res_chunky) == 1
     assert res_chunky[0].angle_deg == 0.0
     assert res_chunky[0].obb is None
@@ -115,11 +113,10 @@ def test_render_text_in_box_rotates_positive_and_negative_angles_accurately():
 
 
 def test_render_text_in_box_uses_detector_obb_end_to_end():
-    img = np.full((340, 380, 3), 245, np.uint8)
     tilted = np.zeros((180, 260), bool)
     cv2.line(tilted.view(np.uint8), (20, 155), (240, 25), 1, 22)
     b = BubbleBox(50, 60, 310, 240, 0.92, tilted.astype(np.uint8) * 255, letters=tilted, mask_source="text_segmenter")
-    joined = kd._join_grown([b], image=img)
+    joined = kd._attach_solo_obbs([b])
     assert len(joined) == 1
     det = joined[0]
     assert det.obb is not None and det.angle_deg < -20.0

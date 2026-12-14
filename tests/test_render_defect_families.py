@@ -8,7 +8,6 @@ from app.detector.bubble_mask import derive_bubble_mask, find_waist
 from app.render.page_renderer import _ink_mask, _mask_bbox, render_text_objects
 from app.render.text_renderer import _trim_mask_to_letters, auto_fit
 from app.schemas import RenderRequest
-from app.translation.vision import parse_vision_translation
 
 
 def _ellipse_bubble(fill):
@@ -199,13 +198,6 @@ def test_stacked_second_block_uses_the_clipped_mask():
     assert 40 <= xs.min() and xs.max() <= 360 and 40 <= ys.min() and ys.max() <= 560
     first_ys, _ = np.nonzero(first_ink)
     assert ys.min() > first_ys.max(), "stacked ink overlaps the first block"
-
-
-def test_placeholder_translation_is_blank_not_lettered():
-    content = json.dumps({"translations": [{"id": "a", "translated_text": "N/A"}]})
-    assert parse_vision_translation(content, {"a"}) == {"a": ""}
-    content = json.dumps({"translations": [{"id": "a", "translated_text": "lời thoại thật"}]})
-    assert parse_vision_translation(content, {"a"}) == {"a": "lời thoại thật"}
 
 
 def _ink_bands(base, image):

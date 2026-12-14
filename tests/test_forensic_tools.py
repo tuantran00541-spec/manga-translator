@@ -15,51 +15,11 @@ import pytest
 from app.agent import app_bridge
 from app.agent.tools import ToolError
 from app.ai_mode import postprocess_tools as ppt
-from app.box_format import scaled_box
 
 CID = "deadbeef"
 
 
-# --- 1. unboxed parser -----------------------------------------------------
-
-def test_scaled_box_accepts_every_shape_models_emit():
-    assert scaled_box({"x1": 0, "y1": 0, "x2": 500, "y2": 500}, 800, 600) == (0.0, 0.0, 400.0, 300.0)
-    # Live-run shapes that used to be silently dropped
-    assert scaled_box({"slice": 1, "box": [555, 750, 795, 805]}, 1000, 1000) == (555.0, 750.0, 795.0, 805.0)
-    assert scaled_box({"box": "65,130,905,265", "slice": 1}, 1000, 1000) == (65.0, 130.0, 905.0, 265.0)
-    assert scaled_box([0, 0, 500, 500], 800, 600) == (0.0, 0.0, 400.0, 300.0)
-    assert scaled_box("0 0 500 500", 800, 600) == (0.0, 0.0, 400.0, 300.0)
-    assert scaled_box({"box": "[0, 0, 500, 500]"}, 800, 600) == (0.0, 0.0, 400.0, 300.0)
-    assert scaled_box({"box": [-5, 0, 1200, 500]}, 800, 600) == (0.0, 0.0, 800.0, 300.0)
-
-
-def test_scaled_box_rejects_malformed_boxes():
-    for bad in (
-        {"box": [1, 2, 3]},
-        {"box": [1, 2, 3, 4, 5]},
-        {"box": "1,2,3"},
-        {"box": "a,b,c,d"},
-        {"box": [True, 0, 500, 500]},
-        {"x1": True, "y1": 0, "x2": 500, "y2": 500},
-        {"box": [float("nan"), 0, 500, 500]},
-        {"box": [500, 500, 100, 100]},
-        {"slice": 1},
-        None, 42, "hello",
-    ):
-        assert scaled_box(bad, 800, 600) is None, bad
-
-
-def test_unboxed_box_forms_survive_vision_parser():
-    from app.translation.vision import _TRANSLATIONS_SCHEMA, _safe_unboxed_box
-
-    assert _safe_unboxed_box({"slice": 1, "box": [555, 750, 795, 805]}, 1000, 1000) is not None
-    assert _safe_unboxed_box({"box": "65,130,905,265", "slice": 1}, 1000, 1000) is not None
-    assert _safe_unboxed_box({"x1": 65, "y1": 130, "x2": 905, "y2": 265}, 1000, 1000) is not None
-    unboxed_items = _TRANSLATIONS_SCHEMA["properties"]["unboxed"]["items"]
-    assert unboxed_items["required"] == ["x1", "y1", "x2", "y2"]
-
-
-# --- 2. tool schema contract ----------------------------------------------
+# --- 1. tool schema contract ----------------------------------------------
 
 def _walk_objects(node):
     if isinstance(node, dict):

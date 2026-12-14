@@ -6,10 +6,9 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-from app.parameters import RENDER_AUTO_STROKE_WIDTH, RENDER_DEFAULT_PADDING, RENDER_PADDING_RATIO_MAX
+from app.parameters import RENDER_AUTO_STROKE_WIDTH
 
 SIZE_SLACK = 1.15
-BUDGET_SCALE = 0.85
 _SAMPLE = "Nhưng tôi không thể bỏ cuộc dễ dàng như vậy"
 
 
@@ -193,14 +192,3 @@ def _metrics(font_path: str) -> tuple[float, float, float]:
 
 def matching_font_px(font_path, cap_px: int) -> int:
     return max(1, round(cap_px / max(0.3, _metrics(str(font_path))[0])))
-
-
-def char_budget(font_path, rect, cap_px: int) -> int:
-    x1, y1, x2, y2 = (int(v) for v in rect)
-    raw_w, raw_h = max(0, x2 - x1), max(0, y2 - y1)
-    pad = max(2, min(RENDER_DEFAULT_PADDING, int(min(raw_w, raw_h) * RENDER_PADDING_RATIO_MAX)))
-    size = matching_font_px(font_path, cap_px) * BUDGET_SCALE
-    _cap, char_w, line_h = _metrics(str(font_path))
-    per_line = int(max(0, raw_w - 2 * pad) / (max(0.1, char_w) * size))
-    lines = int(max(0, raw_h - 2 * pad) / (max(0.1, line_h) * size))
-    return max(4, per_line * max(1, lines))

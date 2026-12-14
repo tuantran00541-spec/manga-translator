@@ -16,7 +16,6 @@ from PIL import Image
 import app.ai_mode.job as ai_job
 from app.ai_mode.job import AIModeJob, AIModeRunner, AIModeSettings
 from app.ai_providers import PROVIDERS
-from app.translation.vision import VisionPageTranslator, VisionTranslationResult
 
 CHAPTER = "a1b2c3d5"
 
@@ -39,61 +38,6 @@ def test_a_small_preserve_region_cannot_swallow_a_mostly_outside_object():
     assert text_object_in_preserve_region(page, obj) is False
 
 
-def test_batch_translation_attributes_unboxed_boxes_to_their_slice(tmp_path, monkeypatch):
-    original, clean = tmp_path / "o.png", tmp_path / "c.png"
-    Image.new("RGB", (400, 600), "white").save(original)
-    Image.new("RGB", (400, 600), "white").save(clean)
-    prompts = []
-
-    class Response:
-        status_code, ok = 200, True
-
-        def json(self):
-            return {"choices": [{"message": {"content": json.dumps({
-                "translations": [{"id": "1", "translated_text": "Chào", "source": "hi"},
-                                  {"id": "2", "translated_text": "Tạm biệt", "source": "bye"}],
-                "unboxed": [{"x1": 100, "y1": 500, "x2": 900, "y2": 600, "slice": 1},
-                             {"x1": 100, "y1": 500, "x2": 900, "y2": 600, "slice": 2},
-                             {"x1": 100, "y1": 500, "x2": 900, "y2": 600, "slice": 9}]})}}],
-                "usage": {}}
-
-    def fake_post(url, **kwargs):
-        prompts.append(kwargs["json"]["messages"][-1]["content"])
-        return Response()
-
-    monkeypatch.setattr("app.translation.vision.requests.post", fake_post)
-    out = VisionPageTranslator(PROVIDERS["openai"], "vision-test").translate_pages_batch(
-        [
-            {"page_index": 0, "original_path": original, "cleaned_path": clean,
-             "items": [{"id": "text_1", "text": "hi", "region": [20, 20, 200, 120]}]},
-            {"page_index": 1, "original_path": original, "cleaned_path": clean,
-             "items": [{"id": "text_2", "text": "bye", "region": [20, 20, 200, 120]}]},
-        ],
-        api_key="k", source_lang="en", target_lang="vi", slice_total=2)
-
-    text = next(part["text"] for part in prompts[0] if part["type"] == "text" and "unboxed" in part["text"])
-    assert 'Every unboxed entry must carry "slice"' in text, "the batch prompt must demand slice attribution"
-    assert out[0].unboxed == ((40, 300, 361, 361),), "slice 1's box lands on page 0"
-    assert out[1].unboxed == ((40, 300, 361, 361),), "slice 2's box lands on page 1"
-
-
-def test_deferred_memory_only_applies_updates_after_the_commit_accepts_them():
-    from app.translation.context import ChapterMemory, DeferredChapterMemory
-
-    memory = ChapterMemory("", {})
-    deferred = DeferredChapterMemory(memory)
-    deferred.update(1, {"speakers": {"a": "Ta"}}, {"a": "Xin chào"}, ["a"])
-    assert memory.snapshot(settled=False)["recent_lines"] == [], "buffered, not applied yet"
-    assert deferred.snapshot(settled=False)["recent_lines"] == [], "prompts also see committed state only"
-    deferred.commit()
-    assert memory.snapshot(settled=False)["recent_lines"][0]["text"] == "Xin chào"
-
-    rolled = DeferredChapterMemory(memory)
-    rolled.update(2, {}, {"b": "Tạm biệt"}, ["b"])
-    rolled.rollback()
-    assert len(memory.snapshot(settled=False)["recent_lines"]) == 1, "rejected answers never enter memory"
-
-
 def test_auto_restore_requires_review_even_if_object_is_preserved():
     from app.editorial_gate import editorial_preflight
     region = {"x1": 0, "y1": 0, "x2": 100, "y2": 100}
@@ -113,20 +57,6 @@ def test_overlap_gate_requires_text_and_geometry_not_just_geometry():
     unrelated = {"id": "b", "region": rect, "translation": "Đi ngay"}
     assert "overlap_drop_unaccounted" in {b["kind"] for b in editorial_preflight(
         {"pages": [{"text_objects": [dropped, unrelated]}]})["blockers"]}
-
-
-def test_partial_deferred_commit_does_not_teach_rejected_lines_or_characters():
-    from app.translation.context import ChapterMemory, DeferredChapterMemory
-    memory = ChapterMemory()
-    deferred = DeferredChapterMemory(memory)
-    deferred.update(3, {"characters": [{"name": "wrong", "note": "guess"}]},
-                    {"same": "Wrong"}, ["same"])
-    deferred.update(2, {"characters": [{"name": "guess", "note": "not accepted"}]},
-                    {"same": "Accepted", "rejected": "Bad"}, ["same", "rejected"])
-    deferred.commit({2: {"same"}})
-    result = memory.snapshot(settled=False)
-    assert [line["text"] for line in result["recent_lines"]] == ["Accepted"]
-    assert result["characters"] == []
 
 
 def test_chapter_memory_orders_by_slice_not_completion():

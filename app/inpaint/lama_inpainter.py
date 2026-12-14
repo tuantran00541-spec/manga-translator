@@ -23,12 +23,9 @@ from app.inpaint.api_inpaint import (
     region_complexity_score,
 )
 from app.inpaint.clustering import cluster_boxes, compute_crop_region, compute_manual_crop_region, split_oversized_cluster_area
-from app.inpaint.linework import continue_linework
 from app.inpaint.screentone import try_screentone_fill
 from app.inpaint.smart_fill import (
     blend_painted,
-    match_boundary_tone,
-    restore_ambient_grain,
     restore_inpaint_sharpness,
     ring_fill_color,
     smart_fill_color,
@@ -53,11 +50,6 @@ from app.parameters import (
     INPAINT_NATIVE_TILE_MASK_AREA_MIN,
     INPAINT_SIZE,
     LAMA_MASK_DILATE_MAX,
-    LAMA_CONTINUE_LINEWORK,
-    LAMA_MATCH_BOUNDARY_TONE,
-    LAMA_RESTORE_AMBIENT_GRAIN,
-    LAMA_TRIM_DEAD_MARGIN,
-    LAMA_ZERO_MASKED_INPUT,
     MANUAL_DILATION_SCALE,
     MANUAL_MAX_DILATION,
     MANUAL_MIN_DILATION,
@@ -1123,11 +1115,7 @@ class Inpainter:
                     sub_mask = comp_mask[region].astype(np.uint8) * 255
                     sub_hole = hidden[region]
                     painted_sub = self._lama_fill_single(source, sub_hole)
-                    if LAMA_MATCH_BOUNDARY_TONE:
-                        painted_sub = match_boundary_tone(source, painted_sub, sub_mask, hole=sub_hole)
                     painted_sub = restore_inpaint_sharpness(source, painted_sub, sub_mask, hole=sub_hole)
-                    if LAMA_CONTINUE_LINEWORK:
-                        painted_sub = continue_linework(source, painted_sub, sub_mask, hole=sub_hole)
                     sub_img = filled.copy()
                     self._blend_painted(sub_img, painted_sub, sub_mask, (ax1, ay1, ax2, ay2), feather=False, hole=sub_hole)
                     filled[region][sub_mask > 127] = sub_img[region][sub_mask > 127]
@@ -1139,8 +1127,6 @@ class Inpainter:
         else:
             self._metric_add("smart_fill_regions")
 
-        if LAMA_RESTORE_AMBIENT_GRAIN:
-            filled = restore_ambient_grain(crop, filled, local_mask, crop_box, hole=hole)
         return self._blend_painted(image.copy(), filled, local_mask, crop_box, feather=False, hole=hole)
 
     def _smart_paint_region(
@@ -1195,8 +1181,6 @@ class Inpainter:
                 filled[mask_bool] = surface
             else:
                 filled[mask_bool] = fill_color
-            if LAMA_RESTORE_AMBIENT_GRAIN:
-                filled = restore_ambient_grain(crop, filled, local_mask, crop_box, hole=hole)
             return self._blend_painted(image, filled, local_mask, crop_box, feather, hole=hole)
 
         flat_filled = False
@@ -1223,19 +1207,12 @@ class Inpainter:
                 self._metric_add("smart_fill_gradient_regions")
                 filled = crop.copy()
                 filled[mask_bool] = gradient_surface
-                if LAMA_RESTORE_AMBIENT_GRAIN:
-                    filled = restore_ambient_grain(crop, filled, local_mask, crop_box, hole=hole)
                 return self._blend_painted(image, filled, local_mask, crop_box, feather, hole=hole)
 
             screentone_filled = try_screentone_fill(crop, local_mask, hole=hole)
             if screentone_filled is not None:
                 self._metric_add("screentone_fill_regions")
-                aligned = (
-                    match_boundary_tone(crop, screentone_filled, local_mask, hole=hole)
-                    if LAMA_MATCH_BOUNDARY_TONE
-                    else screentone_filled
-                )
-                return self._blend_painted(image, aligned, local_mask, crop_box, feather, hole=hole)
+                return self._blend_painted(image, screentone_filled, local_mask, crop_box, feather, hole=hole)
 
         # Fast CPU bypass: tiny isolated specks (<= 180px) on low-edge backgrounds don't need
         # a full 512x512 LaMa ONNX forward pass; OpenCV Telea finishes in <0.5ms cleanly.
@@ -1251,10 +1228,6 @@ class Inpainter:
                         self._metric_add("telea_fast_regions")
                         telea_mask = mask_bool.astype(np.uint8) * 255
                         painted = cv2.inpaint(crop, telea_mask, 3, cv2.INPAINT_TELEA)
-                        if LAMA_MATCH_BOUNDARY_TONE:
-                            painted = match_boundary_tone(crop, painted, local_mask)
-                        if LAMA_RESTORE_AMBIENT_GRAIN:
-                            painted = restore_ambient_grain(crop, painted, local_mask, crop_box)
                         return self._blend_painted(image, painted, local_mask, crop_box, feather)
 
         self._metric_add("lama_regions")
@@ -1313,11 +1286,8 @@ class Inpainter:
         if len(my):
             mh = int(my.max()) - int(my.min()) + 1
             mw = int(mx.max()) - int(mx.min()) + 1
-            # X3: trim is a dead knob at crop_padding 48 (ablation B1: every metric identical,
-            # work crop unchanged on 17/20 slices). Keep it on the manual feather path, whose
-            # wider crops can still shrink, and behind MANGA_LAMA_TRIM_DEAD_MARGIN for rollback
-            # or a larger fill.crop_padding setting. mh/mw stay computed: the refine gate reads them.
-            if LAMA_TRIM_DEAD_MARGIN or feather:
+            # Manual feather path uses wider crops that still shrink cleanly.
+            if feather:
                 if textured_art:
                     pad = min(84, max(40, int(round(0.50 * max(mh, mw)))))
                 else:
@@ -1405,14 +1375,7 @@ class Inpainter:
         # Base finishing on real context outside the write mask and any still-unpainted text.
         work_hole = hole[ty1:ty2, tx1:tx2] if hole is not None else None
         work_box = (cx1 + tx1, cy1 + ty1, cx1 + tx2, cy1 + ty2)
-        painted = work_painted
-        if LAMA_MATCH_BOUNDARY_TONE:
-            painted = match_boundary_tone(work_crop, painted, work_write, hole=work_hole)
-        painted = restore_inpaint_sharpness(work_crop, painted, work_write, hole=work_hole)
-        if LAMA_CONTINUE_LINEWORK:
-            painted = continue_linework(work_crop, painted, work_write, hole=work_hole)
-        if LAMA_RESTORE_AMBIENT_GRAIN:
-            painted = restore_ambient_grain(work_crop, painted, work_write, work_box, hole=work_hole)
+        painted = restore_inpaint_sharpness(work_crop, work_painted, work_write, hole=work_hole)
         return self._blend_painted(image, painted, work_write, work_box, feather, hole=work_hole)
 
     @staticmethod
@@ -1575,10 +1538,8 @@ class Inpainter:
         mask_blob = np.ascontiguousarray(
             (mask_canvas > 127).astype(np.float32)[None, None]
         )
-        # X3: the dynamic model ignores masked input pixels (ablation B5: output pixel-identical
-        # with zeroing off). Keep zeroing on the fixed 512 path, which the ablation did not
-        # measure; MANGA_LAMA_ZERO_MASKED_INPUT=1 restores it on the dynamic path too.
-        if LAMA_ZERO_MASKED_INPUT or not self.dynamic_lama:
+        # Dynamic LaMa ignores masked input pixels (X3 ablation B5); keep zeroing only on fixed 512.
+        if not self.dynamic_lama:
             img_blob = np.ascontiguousarray(img_blob * (1.0 - mask_blob))
         feed = {self.image_input: img_blob, self.mask_input: mask_blob}
 

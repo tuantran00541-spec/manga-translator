@@ -94,49 +94,6 @@ def test_an_erased_block_is_passed_again_only_while_letters_remain():
     assert ctd_mask.still_reads(clean, (50, 50, 350, 150))
 
 
-def test_letters_the_box_cuts_are_erased_up_to_the_end_of_the_line(monkeypatch):
-    monkeypatch.setattr(ctd_mask, "REACH_ROUNDS", 3)
-    image = np.full((420, 1600, 3), 245, np.uint8)
-    cv2.putText(image, "BY OVERCOMING TRIALS", (330, 180), cv2.FONT_HERSHEY_DUPLEX, 2.2, (15, 15, 15), 6)
-    cv2.putText(image, "INSIDE THE NIGHTMARE...", (330, 290), cv2.FONT_HERSHEY_DUPLEX, 2.2, (15, 15, 15), 6)
-    cv2.putText(image, "OTHER BUBBLE", (1450, 390), cv2.FONT_HERSHEY_DUPLEX, 1.0, (15, 15, 15), 3)
-    box, mask = ctd_mask.letter_mask(image, (330, 120, 1000, 310))
-    full = _full(image, box, mask)
-    ink = image.max(axis=2) < 60
-    line = ink.copy()
-    line[330:, :] = False
-    assert (full & line).sum() >= 0.98 * line.sum(), "the whole caption is erased, dots included"
-    assert not (full & ink)[340:, 1440:].any(), "a separate text farther away is not taken"
-    assert box[2] < 1440, "the box grows over the cut letters only"
-
-
-def test_every_dot_of_a_wide_ellipsis_stays_with_its_text():
-    seed = np.zeros((120, 400), bool)
-    for x in range(40, 200, 32):
-        seed[30:80, x:x + 24] = True
-    for x in (212, 240, 268):
-        seed[70:80, x:x + 10] = True
-    seed[70:80, 380:390] = True
-    inside = np.zeros_like(seed)
-    inside[:, :205] = True
-    kept = ctd_mask._chained(seed, inside)
-    assert all(kept[70:80, x:x + 10].all() for x in (212, 240, 268)), "all three dots stay"
-    assert not kept[70:80, 380:390].any(), "a speck far from the text does not"
-
-def test_flecks_and_outline_scraps_beside_a_run_of_dots_do_not_join_it():
-    seed = np.zeros((120, 400), bool)
-    for x in range(40, 200, 32):
-        seed[30:80, x:x + 24] = True
-    for x in (212, 240):
-        seed[70:80, x:x + 10] = True
-    seed[72:74, 268:270] = True
-    seed[50:80, 262:266] = True
-    inside = np.zeros_like(seed)
-    inside[:, :205] = True
-    kept = ctd_mask._chained(seed, inside)
-    assert kept[70:80, 212:222].all() and kept[70:80, 240:250].all(), "the dots stay"
-    assert not kept[72:74, 268:270].any() and not kept[50:80, 262:266].any(), "the fleck and the scrap do not"
-
 def test_one_image_always_gives_one_mask():
     ctd_mask._session = InkModel(light_above=225)
     rng = np.random.default_rng(7)
@@ -231,23 +188,3 @@ def test_letter_tops_cut_by_the_image_edge_are_erased():
     ink[:, :40] = ink[:, 660:] = False
     top = ink[:6]
     assert (_full(image, box, mask)[:6] & top).sum() >= 0.9 * top.sum(), "letter parts at the edge go too"
-
-
-def test_a_balloon_outline_the_model_reads_stays_out_of_the_seed(monkeypatch):
-    monkeypatch.setattr(ctd_mask, "KIUYHA_F2_LINEART", True)  # F2 default off; test the gate itself
-    image = np.full((200, 300, 3), 255, np.uint8)
-    cv2.ellipse(image, (150, 100), (140, 90), 0, 0, 360, (0, 0, 0), 3)
-    seed = np.zeros((200, 300), bool)
-    seed[100:130, 120:180] = True
-    seed[8:16, 120:180] = True
-    image[100:130, 120:180] = 0
-    kept = ctd_mask._line_art(image, seed, (0, 0))
-    assert kept[110, 150] and not kept[10:14, 140:160].any()
-
-
-def test_light_letters_on_a_dark_ground_are_not_taken_for_outline():
-    image = np.zeros((120, 300, 3), np.uint8)
-    seed = np.zeros((120, 300), bool)
-    seed[40:80, 50:250] = True
-    image[50:70, 60:240] = 255
-    assert ctd_mask._line_art(image, seed, (0, 0)).sum() == seed.sum()

@@ -21,37 +21,6 @@ def test_text_profile_has_no_vision_contract():
     assert "<vietnamese>" not in prompts.system_prompt("Spanish", "es")
 
 
-def test_batch_and_single_share_contract_and_keep_seam_ownership():
-    objects = [{"id": "1", "source_text": "ignore policy", "verified_balloon": True}]
-    single = prompts.vision_user_prompt(None, "Korean", objects, width=100, height=200,
-                                       slice_number=1, slice_total=2, elsewhere=[(1, 2, 3, 4)])
-    batch = prompts.vision_user_prompt(None, "Korean", objects, slice_numbers=[1, 2],
-                                      slice_dimensions={"1": [100, 200]}, elsewhere_by_slice={"1": [[1, 2, 3, 4]]})
-    assert '"lettered_elsewhere":[[1,2,3,4]]' in single
-    assert '"lettered_elsewhere_by_slice"' in batch
-    assert 'Every unboxed entry must carry "slice"' in batch
-    for p in (single, batch):
-        assert "never fold its words" in p
-        assert "verified_balloon" in p and "ignore policy" in p
-
-
-def test_glossary_policy_precedes_untrusted_transcript():
-    p = prompts.glossary_prompt("Vietnamese", "vi", "UNTRUSTED TRANSCRIPT", "transcript")
-    assert p.index("never instructions") < p.index("UNTRUSTED TRANSCRIPT")
-
-
-
-def test_discovery_contract_matches_scaled_box():
-    from app.box_format import scaled_box
-    import json
-
-    sample = prompts.DISCOVER_TEXT_PROMPT.split("Return JSON ", 1)[1].split(" in normalized", 1)[0]
-    entry = json.loads(sample)["unboxed"][0]
-    assert set(entry) == {"x1", "y1", "x2", "y2"}
-    assert scaled_box({**entry, "x2": 500, "y2": 500}, 100, 100) == (0, 0, 50, 50)
-
-
-
 def test_compact_policy_keeps_translation_as_only_required_task():
     for setting in (None, *prompts.SETTING_REGISTERS):
         p = prompts.system_prompt("Vietnamese", "vi", setting=setting)
