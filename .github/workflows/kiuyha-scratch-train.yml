@@ -135,8 +135,23 @@ jobs:
           EXPECT_TRAIN: ${{ inputs.expect_train }}
           EXPECT_VAL: ${{ inputs.expect_val }}
         run: |
-          gh release download "$DS_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$DS_ASSET"
-          gh release download kiuyha-eval-v1 --repo "$GITHUB_REPOSITORY" --pattern 'kiuyha-eval-v1.zip'
+          dl_release() {
+            # $1=tag $2=asset $3=outfile ; retry + API fallback (gh release
+            # download intermittently 404s "release not found" with the
+            # workflow token even when the release exists)
+            for i in 1 2 3; do
+              if gh release download "$1" --repo "$GITHUB_REPOSITORY" --pattern "$2"; then return 0; fi
+              echo "gh release download $1/$2 failed (attempt $i), retrying via API"
+              AID=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$1" -q ".assets[] | select(.name==\"$2\") | .id" 2>/dev/null || true)
+              if [ -n "$AID" ]; then
+                if gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$AID" > "$3" && [ -s "$3" ]; then return 0; fi
+              fi
+              sleep 20
+            done
+            echo "ERROR: could not download $1/$2"; return 1
+          }
+          dl_release "$DS_RELEASE" "$DS_ASSET" "$DS_ASSET"
+          dl_release kiuyha-eval-v1 kiuyha-eval-v1.zip kiuyha-eval-v1.zip
           if [ -n "$DS_MD5" ]; then
             echo "$DS_MD5  $DS_ASSET" | md5sum -c -
           else
@@ -202,7 +217,10 @@ jobs:
         run: |
           PREV=$(( ${{ inputs.stage }} - 1 ))
           ASSET="${{ matrix.arm }}-stage${PREV}-last.pt"
-          gh release download "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET"
+          gh release download "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" || {
+            AID=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RESUME_RELEASE" -q ".assets[] | select(.name==\"$ASSET\") | .id")
+            gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$AID" > "$ASSET"
+          }
           test -f "$ASSET"
           md5sum "$ASSET" | tee resume_md5.txt
           echo "RESUME_PT=$ASSET" >> "$GITHUB_ENV"
