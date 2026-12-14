@@ -270,6 +270,44 @@ jobs:
           md5sum scratch-s${{ matrix.seed }}-*.pt | tee md5.txt
           ls -la *.pt results.csv
 
+      - name: Combined learning curve (stage>1)
+        if: inputs.stage > 1
+        run: |
+          PREV=$(( ${{ inputs.stage }} - 1 ))
+          PRIOR="scratch-s${{ matrix.seed }}-stage${PREV}-results.csv"
+          if [ -f "$PRIOR" ]; then
+            python3 - "$PRIOR" results.csv combined_results.csv <<'PYEOF'
+          import csv, sys
+          prior, cur, out = sys.argv[1], sys.argv[2], sys.argv[3]
+          prows = list(csv.DictReader(open(prior)))
+          crows = list(csv.DictReader(open(cur)))
+          off = max((int(float(r['epoch'])) for r in prows), default=0)
+          fields = list(crows[0].keys()) if crows else list(prows[0].keys())
+          with open(out, 'w', newline='') as f:
+              w = csv.DictWriter(f, fieldnames=fields); w.writeheader()
+              for r in prows: w.writerow({k: r.get(k, '') for k in fields})
+              for r in crows:
+                  r = dict(r); r['epoch'] = int(float(r['epoch'])) + off
+                  w.writerow({k: r.get(k, '') for k in fields})
+          print(f'combined: prior {len(prows)} rows (offset {off}) + current {len(crows)} -> {out}')
+          PYEOF
+          else
+            cp results.csv combined_results.csv; echo "no prior results; combined = current"
+          fi
+          wc -l combined_results.csv
+
+      - name: Publish stage checkpoint to release (stage<3)
+        if: inputs.stage < 3 && !inputs.smoke_only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESUME_RELEASE: ${{ inputs.resume_release }}
+        run: |
+          cp "scratch-s${{ matrix.seed }}-last.pt" "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-last.pt"
+          cp combined_results.csv "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-results.csv" 2>/dev/null || cp results.csv "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-results.csv"
+          gh release view "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" --title "Kiuyha scratch chain checkpoints" --notes "Stage checkpoints for the Kiuyha from-scratch experiment (random-init SPPF-cut YOLO26n, darkmix6)."
+          gh release upload "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" --clobber "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-last.pt" "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-results.csv"
+          md5sum "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-last.pt"
+
       - name: Export ONNX at the app's size (smoke last only; full best/last/e10/e20/e30)
         env:
           SMOKE_ONLY: ${{ inputs.smoke_only }}
@@ -279,7 +317,8 @@ jobs:
             FILES="$ARM-last.pt"
           else
             FILES="$ARM-best.pt $ARM-last.pt"
-            for n in 5 10; do
+            if [ "${{ inputs.stage }}" = "3" ]; then NS="5 10"; else NS="10"; fi
+            for n in $NS; do
               if [ -f "$ARM-epoch$n.pt" ]; then
                 FILES="$FILES $ARM-epoch$n.pt"
               elif [ -f "$ARM-epoch$((n-1)).pt" ]; then
@@ -335,44 +374,6 @@ jobs:
           python tools/kiuyha-retrain/body_metrics.py --eval-root "eval-scratch-s${{ matrix.seed }}" 2>&1 | tee -a "eval-scratch-s${{ matrix.seed }}.log"
           find "eval-scratch-s${{ matrix.seed }}" -name body_metrics.json | sort
           test -n "$(find "eval-scratch-s${{ matrix.seed }}" -name body_metrics.json | head -1)"
-
-      - name: Combined learning curve (stage>1)
-        if: inputs.stage > 1
-        run: |
-          PREV=$(( ${{ inputs.stage }} - 1 ))
-          PRIOR="scratch-s${{ matrix.seed }}-stage${PREV}-results.csv"
-          if [ -f "$PRIOR" ]; then
-            python3 - "$PRIOR" results.csv combined_results.csv <<'PYEOF'
-          import csv, sys
-          prior, cur, out = sys.argv[1], sys.argv[2], sys.argv[3]
-          prows = list(csv.DictReader(open(prior)))
-          crows = list(csv.DictReader(open(cur)))
-          off = max((int(float(r['epoch'])) for r in prows), default=0)
-          fields = list(crows[0].keys()) if crows else list(prows[0].keys())
-          with open(out, 'w', newline='') as f:
-              w = csv.DictWriter(f, fieldnames=fields); w.writeheader()
-              for r in prows: w.writerow({k: r.get(k, '') for k in fields})
-              for r in crows:
-                  r = dict(r); r['epoch'] = int(float(r['epoch'])) + off
-                  w.writerow({k: r.get(k, '') for k in fields})
-          print(f'combined: prior {len(prows)} rows (offset {off}) + current {len(crows)} -> {out}')
-          PYEOF
-          else
-            cp results.csv combined_results.csv; echo "no prior results; combined = current"
-          fi
-          wc -l combined_results.csv
-
-      - name: Publish stage checkpoint to release (stage<3)
-        if: inputs.stage < 3 && !inputs.smoke_only
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RESUME_RELEASE: ${{ inputs.resume_release }}
-        run: |
-          cp "scratch-s${{ matrix.seed }}-last.pt" "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-last.pt"
-          cp combined_results.csv "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-results.csv" 2>/dev/null || cp results.csv "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-results.csv"
-          gh release view "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" --title "Kiuyha scratch chain checkpoints" --notes "Stage checkpoints for the Kiuyha from-scratch experiment (random-init SPPF-cut YOLO26n, darkmix6)."
-          gh release upload "$RESUME_RELEASE" --repo "$GITHUB_REPOSITORY" --clobber "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-last.pt" "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-results.csv"
-          md5sum "scratch-s${{ matrix.seed }}-stage${{ inputs.stage }}-last.pt"
 
       - uses: actions/upload-artifact@v4
         if: always()
