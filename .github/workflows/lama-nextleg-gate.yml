@@ -33,12 +33,20 @@ permissions:
   contents: read
   actions: read
 
+# Serialize gate runs: parallel dispatches burst the installation
+# secondary rate limit (artifact + release downloads), surfacing as
+# 'release not found' / 'API rate limit exceeded for installation'.
+concurrency:
+  group: lama-nextleg-gate
+  cancel-in-progress: false
+
 jobs:
   wudang:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         shard: [0, 1, 2, 3]
     env:
@@ -52,11 +60,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern 'pkg-code-x3.zip' --dir .
-          unzip -q pkg-code-x3.zip
-          mkdir -p gh-pkg/models gh-pkg/wudang/slices gh-pkg/wudang/runs/arm-v2-a/masks gh-pkg/wudang/runs/arm-v2-a/clean gh-pkg/wudang/runs/arm-v2-b/masks gh-pkg/wudang/runs/arm-v2-b/clean dl
-          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern '*.onnx' --dir gh-pkg/models
-          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern 'slice-*.png' --pattern 'maska-*.png' --pattern 'maskb-*.png' --pattern 'cleana-*.png' --pattern 'cleanb-*.png' --pattern 'ckpt*.jsonl' --dir dl
+          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
+          sleep $((RANDOM % 20))
+          mkdir -p dl
+          retry gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern 'pkg-code-x3.zip' --pattern '*.onnx' --pattern 'slice-*.png' --pattern 'maska-*.png' --pattern 'maskb-*.png' --pattern 'cleana-*.png' --pattern 'cleanb-*.png' --pattern 'ckpt*.jsonl' --dir dl --clobber
+          unzip -q dl/pkg-code-x3.zip
+          mkdir -p gh-pkg/models gh-pkg/wudang/slices gh-pkg/wudang/runs/arm-v2-a/masks gh-pkg/wudang/runs/arm-v2-a/clean gh-pkg/wudang/runs/arm-v2-b/masks gh-pkg/wudang/runs/arm-v2-b/clean
+          mv dl/*.onnx gh-pkg/models/
           python3 - <<'PY'
           import pathlib, shutil
           for p in pathlib.Path("dl").iterdir():
@@ -79,12 +89,12 @@ jobs:
           ls gh-pkg/models; ls gh-pkg/wudang/slices | wc -l
 
       - name: Download candidate ONNX
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ inputs.candidate_artifact }}
-          run-id: ${{ inputs.candidate_run_id }}
-          github-token: ${{ github.token }}
-          path: candidate-dl
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
+          retry bash -c 'rm -rf candidate-dl && gh run download ${{ inputs.candidate_run_id }} --repo ${{ github.repository }} -n ${{ inputs.candidate_artifact }} -D candidate-dl'
+          find candidate-dl -type f | head
 
       - name: Stage candidate model
         env:
@@ -135,6 +145,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         shard: [0, 1, 2, 3]
     env:
@@ -148,11 +159,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern 'pkg-code-x3.zip' --dir .
-          unzip -q pkg-code-x3.zip
-          mkdir -p gh-pkg/models gh-pkg/ch124/slices dl
-          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern '*.onnx' --dir gh-pkg/models
-          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern 'c124-*.png' --dir dl
+          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
+          sleep $((RANDOM % 20))
+          mkdir -p dl
+          retry gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern 'pkg-code-x3.zip' --pattern '*.onnx' --pattern 'c124-*.png' --dir dl --clobber
+          unzip -q dl/pkg-code-x3.zip
+          mkdir -p gh-pkg/models gh-pkg/ch124/slices
+          mv dl/*.onnx gh-pkg/models/
           python3 - <<'PY'
           import pathlib, shutil
           for p in pathlib.Path("dl").iterdir():
@@ -162,12 +175,12 @@ jobs:
           ls gh-pkg/models; ls gh-pkg/ch124/slices | wc -l
 
       - name: Download candidate ONNX
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ inputs.candidate_artifact }}
-          run-id: ${{ inputs.candidate_run_id }}
-          github-token: ${{ github.token }}
-          path: candidate-dl
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
+          retry bash -c 'rm -rf candidate-dl && gh run download ${{ inputs.candidate_run_id }} --repo ${{ github.repository }} -n ${{ inputs.candidate_artifact }} -D candidate-dl'
+          find candidate-dl -type f | head
 
       - name: Stage candidate model
         env:
