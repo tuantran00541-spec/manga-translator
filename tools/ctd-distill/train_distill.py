@@ -915,7 +915,14 @@ def main():
         "rescue weighting off = not a distill run"
     assert args.suppress_mult >= 1.0 and args.suppress_w >= 0
     assert 0 <= args.rescue_draw_p < 0.5
-    assert 0 < args.mid_step < args.late_step <= args.steps
+    if not (0 < args.mid_step < args.late_step <= args.steps):
+        # smoke/short runs: clamp checkpoint marks into range
+        args.mid_step = max(1, args.steps // 2)
+        args.late_step = max(args.mid_step + 1, args.steps * 5 // 6)
+        if args.late_step > args.steps:
+            args.late_step = args.steps
+        print(f"clamped mid/late steps -> {args.mid_step}/{args.late_step} "
+              f"(steps={args.steps})", flush=True)
     assert args.trunk_freeze_steps < args.steps
     scale_range = parse_scale_range(args.scale_jitter)
     cache_limit = max(0, int(args.cache_mb)) * 1024 * 1024

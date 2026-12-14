@@ -131,7 +131,9 @@ jobs:
         run: |
           DS=$(dirname "$(find work -name dataset.json | head -1)")
           PKG=$(dirname "$(find work -name manifest.json | head -1)")
-          LIM=""; [ "$SMOKE" = "true" ] && LIM="--limit 64"
+          # smoke keeps FULL labels (pool assert needs all 4 pools);
+          # smoke only shortens train steps + eval.
+          LIM=""
           python tools/ctd-distill/make_teacher_labels.py --mode crops \
             --ctd-model work/phe_hn06v2_s0.onnx --dataset-dir "$DS" \
             --out work/labels $LIM
