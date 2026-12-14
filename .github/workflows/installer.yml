@@ -109,13 +109,13 @@ jobs:
         run: |
           $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $env:Path
           $models = Join-Path (Split-Path (Split-Path (Get-Command manga).Source)) 'app\models'
-          $before = (Get-Item (Join-Path $models 'lama-manga-dynamic.onnx')).LastWriteTimeUtc
+          $before = (Get-Item (Join-Path $models 'lama-winner-a125-opset18.onnx')).LastWriteTimeUtc
           $venv = Join-Path (Split-Path $models) '.venv\Scripts\python.exe'
           $uv = Join-Path (Split-Path (Split-Path $models)) 'uv\uv.exe'
           & $uv pip install --python $venv pyfiglet==1.0.2
           manga update
           if ($LASTEXITCODE -ne 0) { throw 'manga update failed' }
-          $after = (Get-Item (Join-Path $models 'lama-manga-dynamic.onnx')).LastWriteTimeUtc
+          $after = (Get-Item (Join-Path $models 'lama-winner-a125-opset18.onnx')).LastWriteTimeUtc
           if ($before -ne $after) { throw 'update downloaded the model again' }
           & $venv -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('pyfiglet') is not None)"
           if ($LASTEXITCODE -ne 0) { throw 'update kept a package that is no longer needed' }
@@ -166,7 +166,7 @@ jobs:
       - name: manga update keeps the models
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          model="$HOME/.local/share/manga-translator/app/models/lama-manga-dynamic.onnx"
+          model="$HOME/.local/share/manga-translator/app/models/lama-winner-a125-opset18.onnx"
           before=$(ls -l --time-style=full-iso "$model" 2>/dev/null || ls -lT "$model")
           home="$HOME/.local/share/manga-translator"
           "$home/uv/uv" pip install --python "$home/app/.venv/bin/python" pyfiglet==1.0.2
