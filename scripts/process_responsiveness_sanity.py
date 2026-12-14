@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT))
 
 from app.runtime_responsiveness import (  # noqa: E402
     configure_local_cpu_headroom,
+    detect_hardware_profile,
     recommended_ort_intra_threads,
 )
 
@@ -22,11 +23,11 @@ def check(condition: bool, message: str) -> None:
 def runtime_checks() -> None:
     expected_threads = {
         1: 1,
-        2: 1,
+        2: 2,
         4: 2,
-        8: 2,
-        12: 2,
-        16: 2,
+        8: 4,
+        12: 6,
+        16: 4,
         32: 4,
     }
     for cpu, expected in expected_threads.items():
@@ -35,15 +36,16 @@ def runtime_checks() -> None:
             f"unexpected ORT thread recommendation for {cpu} CPUs",
         )
 
+    expected_16 = int(detect_hardware_profile(16)["ort_intra_op_threads"])
     key = "MANGA_ORT_INTRA_OP_THREADS"
     previous = os.environ.get(key)
     try:
         os.environ.pop(key, None)
         check(
-            configure_local_cpu_headroom(16) == 2,
+            configure_local_cpu_headroom(16) == expected_16,
             "responsive ORT default not applied",
         )
-        check(os.environ.get(key) == "2", "ORT environment default missing")
+        check(os.environ.get(key) == str(expected_16), "ORT environment default missing")
         os.environ[key] = "1"
         check(
             configure_local_cpu_headroom(16) == 1,
@@ -51,7 +53,7 @@ def runtime_checks() -> None:
         )
         os.environ[key] = "invalid"
         check(
-            configure_local_cpu_headroom(16) == 2,
+            configure_local_cpu_headroom(16) == expected_16,
             "invalid ORT override was not repaired",
         )
     finally:

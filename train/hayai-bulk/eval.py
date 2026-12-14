@@ -221,12 +221,9 @@ class OnnxModel:
 
 
 def _find_train_module():
-    """Locate the PyTorch model definition (HayaiInpaintNano). In this
-    repo it ships as model.py next to eval.py; the old trial locations
-    and train_hayai_inpaint_nano.py name are accepted as fallbacks."""
-    trial = Path("/home/hatch/workspace/hayai-finetune-trial")
+    """Locate the PyTorch model definition (HayaiInpaintNano)."""
     for name in ("model.py", "train_hayai_inpaint_nano.py"):
-        for cand in (HERE, trial / "train", trial / "work", Path.cwd()):
+        for cand in (HERE, Path.cwd()):
             p = cand / name
             if p.exists():
                 return p
@@ -234,22 +231,20 @@ def _find_train_module():
 
 
 class TorchModel:
-    """PyTorch checkpoint. Needs train_hayai_inpaint_nano.py (training
-    worker's module) importable; mirrors work/infer_hayai_inpaint_nano.py."""
+    """PyTorch checkpoint backed by model.py (or legacy train_hayai_inpaint_nano.py)."""
     def __init__(self, path, threads):
         import torch
         mod_path = _find_train_module()
         if mod_path is None:
             raise RuntimeError(
-                "cannot eval .pt weights: train_hayai_inpaint_nano.py not "
-                "found under train/, work/ or cwd. The fine-tuned model "
-                "must be exported to ONNX, or the training module supplied.")
+                "cannot eval .pt weights: model.py not found next to eval.py or in cwd. "
+                "Supply model.py or export the weights to ONNX.")
         spec = importlib.util.spec_from_file_location(
-            "train_hayai_inpaint_nano", str(mod_path))
+            "hayai_bulk_model", str(mod_path))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         torch.set_num_threads(threads)
-        ckpt = torch.load(str(path), map_location="cpu", weights_only=False)
+        ckpt = torch.load(str(path), map_location="cpu", weights_only=True)
         sd = ckpt.get("ema_gen", ckpt.get("gen", ckpt)) \
             if isinstance(ckpt, dict) else ckpt
         c0 = sd["stem.conv.weight"].shape[0]

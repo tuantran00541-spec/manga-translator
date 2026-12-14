@@ -1070,7 +1070,7 @@
       box.appendChild(head);
       for (const item of list) {
         const row = document.createElement("div");
-        row.style.cssText = "display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid var(--border,#333);border-radius:10px;margin-bottom:8px;background:var(--surface-2,rgba(255,255,255,0.04));";
+        row.style.cssText = "display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid var(--border-subtle);border-radius:10px;margin-bottom:8px;background:var(--surface-raised);";
         const info = document.createElement("div");
         const title = document.createElement("div");
         title.style.fontWeight = "600";

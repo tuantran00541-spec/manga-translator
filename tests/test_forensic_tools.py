@@ -283,3 +283,36 @@ def test_bridge_skip_requires_skipped_and_echoes_applied_only(soft_skip_env):
 
     with pytest.raises(ToolError):
         app_bridge._skip_pages(None, {"chapter_id": CID, "page_indices": [0], "skipped": "yes"})
+
+
+def test_edit_text_layout_update_accepts_regions_array(monkeypatch):
+    manifest = _make_manifest()
+    recorded: list[tuple[int, str, dict]] = []
+
+    class _Pipeline:
+        def update_text_object(self, chapter_id, page_index, obj_id, changes):
+            recorded.append((page_index, obj_id, copy.deepcopy(changes)))
+            for obj in manifest["pages"][page_index]["text_objects"]:
+                if obj["id"] == obj_id:
+                    obj.update(changes)
+            return manifest
+
+    import app.dependencies as deps
+    import app.manifest_utils as m_utils
+
+    monkeypatch.setattr(deps, "pipeline", _Pipeline())
+    monkeypatch.setattr(m_utils, "load_manifest_raw", lambda c: manifest)
+
+    res = ppt.execute_postprocess_tool(
+        CID,
+        "edit_text_layout",
+        {
+            "page_index": 0,
+            "action": "update",
+            "obj_id": "t0",
+            "regions": [{"x1": 10, "y1": 20, "x2": 110, "y2": 80}],
+        },
+    )
+    assert res["ok"] is True and res["changed"] is True
+    assert recorded == [(0, "t0", {"region": {"x1": 10, "y1": 20, "x2": 110, "y2": 80}})]
+    assert manifest["pages"][0]["text_objects"][0]["region"] == {"x1": 10, "y1": 20, "x2": 110, "y2": 80}

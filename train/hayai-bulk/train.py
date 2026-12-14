@@ -682,6 +682,10 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--threads", type=int, default=2)
     args = ap.parse_args()
+    if args.lr <= 0:
+        raise SystemExit("--lr must be > 0")
+    if args.steps < 1:
+        raise SystemExit("--steps must be >= 1")
 
     torch.manual_seed(args.seed)
     random.seed(args.seed)
@@ -756,7 +760,7 @@ def main():
                 "(train/weights/hayai_inpaint_nano_latest_ema.pt): resume "
                 "only from a checkpoint produced by this script")
         model = HayaiInpaintNano()
-        ckpt = torch.load(str(rpath), map_location="cpu", weights_only=False)
+        ckpt = torch.load(str(rpath), map_location="cpu", weights_only=True)
         if isinstance(ckpt, dict) and "gen" in ckpt:
             gen_sd, ema_sd = ckpt["gen"], ckpt.get("ema_gen")
             src_step = ckpt.get("step")

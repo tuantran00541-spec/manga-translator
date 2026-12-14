@@ -1097,8 +1097,8 @@ def execute_postprocess_tool(
                 return res
 
             changes = {}
-            if isinstance(args.get("region"), dict):
-                changes["region"] = _normalize_regions(None, args["region"], max_regions=1)[0]
+            if args.get("regions") is not None or isinstance(args.get("region"), dict):
+                changes["region"] = _normalize_regions(args.get("regions"), args.get("region"), max_regions=1)[0]
             if args.get("shape") is not None:
                 changes["shape"] = str(args["shape"]).strip().lower()
             if translation is not None:

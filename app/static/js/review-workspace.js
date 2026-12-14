@@ -487,13 +487,13 @@
       {
         id: "manhwa",
         title: "Pipeline Manhwa",
-        desc: "Cuộn dọc webtoon: tự cắt lát, ghép Global Seam, đọc trên → dưới và tối ưu tẩy nền màu.",
+        desc: "Cuộn dọc webtoon: tự cắt lát, ghép Global Seam, đọc trên xuống dưới và tối ưu tẩy nền màu.",
         paths: ["M7 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M9 9h6M9 13h6M9 17h4"],
       },
       {
         id: "manga",
         title: "Pipeline Manga",
-        desc: "Trang đơn / tách spread đôi, đọc phải → trái (RTL), tối ưu chữ dọc JP/CN và tẩy screentone.",
+        desc: "Trang đơn / tách spread đôi, đọc phải sang trái (RTL), tối ưu chữ dọc JP/CN và tẩy screentone.",
         paths: ["M4 5a2 2 0 0 1 2-2h5v18H6a2 2 0 0 1-2-2V5Z", "M20 5a2 2 0 0 0-2-2h-5v18h5a2 2 0 0 0 2-2V5Z"],
       },
     ];
