@@ -123,7 +123,7 @@ def make_inpainter(lama_path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--arm", required=True, choices=["dm5f2", "k2dark_old"])
+    ap.add_argument("--arm", required=True, choices=["dm5f2", "k2dark_old", "candf2"])
     ap.add_argument("--f2-mode", default="monkeypatch", choices=["monkeypatch", "app"])
     ap.add_argument("--chapter", required=True)
     ap.add_argument("--slices", required=True)
@@ -145,7 +145,7 @@ def main():
     # dm5f2+app -> MANGA_KIUYHA_F2=1; k2dark_old -> 0 (old S4);
     # monkeypatch mode runs on a pre-F2 app copy, env irrelevant (set 0).
     import os
-    os.environ["MANGA_KIUYHA_F2"] = "1" if (args.arm == "dm5f2" and args.f2_mode == "app") else "0"
+    os.environ["MANGA_KIUYHA_F2"] = "1" if (args.arm in ("dm5f2", "candf2") and args.f2_mode == "app") else "0"
     if args.aux_onnx:
         os.environ["MANGA_KIUYHA_AUX_MODEL"] = str(Path(args.aux_onnx).resolve())
 
@@ -165,7 +165,7 @@ def main():
 
     det = kd.KiuyhaTextDetector(str(args.onnx), conf_threshold=args.conf)
     applied = []
-    if args.arm == "dm5f2" and args.f2_mode == "monkeypatch":
+    if args.arm in ("dm5f2", "candf2") and args.f2_mode == "monkeypatch":
         import run_ablation
         gates = run_ablation.Gates(kd, cm, br, boxes_mod)
         for g in F2_DISABLE:

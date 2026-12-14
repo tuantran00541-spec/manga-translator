@@ -16,6 +16,9 @@ name: Kiuyha dm5+F2 e2e chapter gate
 # Assets: kiuyha-ablation-assets (models + churn slices), ctd-eval-v1
 # (champion CTD), ctd-a1-e2e-assets (LaMa stack). Manual dispatch only.
 # Smoke: limit=1 gt_first=true (1 GT slice/chapter/arm) + diag subset.
+# Candidate arm (2026-12-14): arms=candf2,dm5f2 with cand_release/cand_asset
+# (+ cand_onnx when the asset is a zip) gates an arbitrary candidate ONNX
+# under the same F2 profile as dm5f2; diag job stays dm5-s2-only.
 
 on:
   workflow_dispatch:
@@ -44,6 +47,18 @@ on:
         description: "diag arms csv (empty = base,alloff + all remaining gates)"
         type: string
         default: ""
+      cand_release:
+        description: "candf2 arm: release tag holding the candidate ONNX asset"
+        type: string
+        default: ""
+      cand_asset:
+        description: "candf2 arm: asset name (.onnx directly, or .zip containing cand_onnx)"
+        type: string
+        default: ""
+      cand_onnx:
+        description: "candf2 arm: ONNX file name inside cand_asset zip"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -67,7 +82,7 @@ jobs:
           import json, os
           arms = [a.strip() for a in os.environ["ARMS"].split(",") if a.strip()]
           chs = [c.strip() for c in os.environ["CHAPTERS"].split(",") if c.strip()]
-          model = {"dm5f2": "dm5-s2", "k2dark_old": "k2dark-s2"}
+          model = {"dm5f2": "dm5-s2", "k2dark_old": "k2dark-s2", "candf2": "cand"}
           cells = [{"arm": a, "chapter": h, "model": model[a]} for a in arms for h in chs]
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
               f.write("matrix=" + json.dumps({"include": cells}) + "\n")
@@ -107,6 +122,9 @@ jobs:
       - name: Download assets
         env:
           GH_TOKEN: ${{ github.token }}
+          CAND_RELEASE: ${{ inputs.cand_release }}
+          CAND_ASSET: ${{ inputs.cand_asset }}
+          CAND_ONNX: ${{ inputs.cand_onnx }}
         run: |
           set -e
           mkdir -p /tmp/dl slices
@@ -126,6 +144,19 @@ jobs:
           print('champion', m['champion']['name'], m['champion']['md5'])"
           echo "CTD_ONNX=$CTD_ONNX" >> "$GITHUB_ENV"
           ls slices | wc -l
+          if [ "${{ matrix.arm }}" = "candf2" ]; then
+            test -n "$CAND_RELEASE" && test -n "$CAND_ASSET"
+            gh release download "$CAND_RELEASE" --repo ${{ github.repository }} --pattern "$CAND_ASSET" --dir /tmp/dl
+            if [[ "$CAND_ASSET" == *.zip ]]; then
+              test -n "$CAND_ONNX"
+              mkdir -p /tmp/cand && unzip -q -o "/tmp/dl/$CAND_ASSET" -d /tmp/cand
+              SRC="$(find /tmp/cand -name "$CAND_ONNX" | head -1)"
+            else
+              SRC="/tmp/dl/$CAND_ASSET"
+            fi
+            test -n "$SRC" && test -f "$SRC"
+            cp "$SRC" /tmp/pkg/models/cand.onnx
+          fi
           md5sum /tmp/pkg/models/${{ matrix.model }}.onnx /tmp/dl/lama-stack-a125-b2.onnx "$CTD_ONNX"
 
       - name: App-mode F2 appcopy (worker A asset)
