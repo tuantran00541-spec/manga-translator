@@ -1,0 +1,337 @@
+name: CTD distill-rescue train
+
+# Manual dispatch only; never runs on push/PR.
+# GOAT leg (user order 2026-12-14 19:17 +07): distill the CTD rescue
+# pipeline into single-head weights so rescue code can be deleted.
+# Teacher = champion phe_hn06v2_s0 + A1 decode (T0.75/thr0.35 + S3 +
+# Rb) + pinned rescue pipeline (tools/ctd-ablation/appcopy-pin,
+# blur-halo expand OFF = the one layer ablation removed).
+# Student = single-head CTD init from champion, trained on teacher
+# seg-level masks (GT wins conflicts; glow is GT-supervised).
+# Rig: tools/ctd-distill/ (make_teacher_labels.py, train_distill.py,
+# eval_distill.py, ablation_after_distill.py).
+#
+# EVAL IS EMBEDDED (user rule 2026-12-13): train artifact uploads
+# BEFORE eval; eval_distill.py gates student_raw (model-only decode,
+# NO rescue/suppressor) vs champ_old / champ_a1(teacher) /
+# student_a1. Verdict checkpoint = FINAL step; mid/late diagnostic.
+# mode=ablation: post-distill 31-layer ablation with a student ONNX
+# from a release asset (coordinator uploads the winning student).
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "train = labels+train+eval; ablation = 31-layer ablation on a student asset"
+        type: choice
+        options: [train, ablation]
+        default: train
+      name:
+        description: "config name (artifact/variant name)"
+        type: string
+        default: dr1
+      steps:
+        description: "train steps"
+        type: number
+        default: 1500
+      seed:
+        description: "train seed (dispatch once per seed: 0,1,2)"
+        type: number
+        default: 0
+      smoke:
+        description: "smoke: tiny labels + 24 train steps + eval --smoke"
+        type: boolean
+        default: false
+      rescue_w:
+        description: "rescue-px loss weight (drop to 0.5 if swelling fails with high rescue_cov)"
+        type: string
+        default: "1.0"
+      student_release:
+        description: "ablation mode: release holding the student ONNX"
+        type: string
+        default: ctd-aft-precision-v1
+      student_asset:
+        description: "ablation mode: student ONNX asset name"
+        type: string
+        default: ""
+      student_thr:
+        description: "ablation mode: student_raw threshold from eval run_meta"
+        type: string
+        default: "0.30"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ctd-distill-${{ inputs.name }}-s${{ inputs.seed }}-${{ inputs.mode }}
+  cancel-in-progress: false
+
+env:
+  OMP_NUM_THREADS: "2"
+  MKL_NUM_THREADS: "2"
+  OPENBLAS_NUM_THREADS: "2"
+  PYTHONUNBUFFERED: "1"
+  CHAMPION_MD5: b25bb553898796eda0bd43aabf28da1b
+  DATASET_MD5: b62d873aca6f374f1e7d18c28bc9db3c
+
+jobs:
+  labels:
+    if: inputs.mode == 'train'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-ctd-py312-t251
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy==1.26.4 onnxruntime==1.19.2 Pillow==11.1.0 opencv-python-headless==4.9.0.80 loguru==0.7.2
+      - name: Smoke — compile rig scripts
+        run: |
+          python -m py_compile tools/ctd-distill/make_teacher_labels.py \
+            tools/ctd-distill/train_distill.py \
+            tools/ctd-distill/eval_distill.py \
+            tools/ctd-distill/ablation_after_distill.py
+          python tools/ctd-distill/make_teacher_labels.py --help > /dev/null
+      - name: Fetch dataset + champion + eval package (md5-checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work
+          gh release download ctd-aft-precision-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern "dataset-v4.zip" --dir work
+          echo "${DATASET_MD5}  work/dataset-v4.zip" | md5sum -c -
+          gh release download ctd-aft-precision-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern "phe_hn06v2_s0.onnx" --dir work
+          echo "${CHAMPION_MD5}  work/phe_hn06v2_s0.onnx" | md5sum -c -
+          gh release download ctd-eval-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern "ctd-eval-v1.zip" --dir work
+          cd work && unzip -q dataset-v4.zip && unzip -q ctd-eval-v1.zip && ls -la
+          python -c "
+          import json,glob
+          p=glob.glob('*/dataset.json')+glob.glob('dataset.json')
+          print('dataset.json:',p)
+          m=json.load(open(p[0])); print('entries',len(m['entries']))
+          "
+      - name: Teacher labels — verify604 gate first
+        run: |
+          DS=$(dirname "$(find work -name dataset.json | head -1)")
+          PKG=$(dirname "$(find work -name boxes.json | head -1)")
+          echo "dataset=$DS pkg=$PKG"
+          python tools/ctd-distill/make_teacher_labels.py --mode verify604 \
+            --ctd-model work/phe_hn06v2_s0.onnx --pkg "$PKG" \
+            --out work/labels_verify
+      - name: Teacher labels — crops + boxes604
+        env:
+          SMOKE: ${{ inputs.smoke }}
+        run: |
+          DS=$(dirname "$(find work -name dataset.json | head -1)")
+          PKG=$(dirname "$(find work -name boxes.json | head -1)")
+          LIM=""; [ "$SMOKE" = "true" ] && LIM="--limit 64"
+          python tools/ctd-distill/make_teacher_labels.py --mode crops \
+            --ctd-model work/phe_hn06v2_s0.onnx --dataset-dir "$DS" \
+            --out work/labels $LIM
+          python tools/ctd-distill/make_teacher_labels.py --mode boxes604 \
+            --ctd-model work/phe_hn06v2_s0.onnx --pkg "$PKG" \
+            --out work/labels $LIM
+          python -c "
+          import json,glob
+          for p in sorted(glob.glob('work/labels/*summary*.json')):
+              d=json.load(open(p)); print(p, {k:d[k] for k in list(d)[:12]})
+          "
+          du -sh work/labels
+      - name: Upload labels artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctd-distill-labels-${{ inputs.name }}
+          path: work/labels
+          retention-days: 30
+
+  train:
+    if: inputs.mode == 'train'
+    needs: labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-ctd-py312-t251
+      - name: Install deps (torch CPU-only, pinned)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.19.2 Pillow==11.1.0 opencv-python-headless==4.9.0.80 loguru==0.7.2
+          python -c "import torch; print('torch', torch.__version__)"
+      - name: Download labels artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ctd-distill-labels-${{ inputs.name }}
+          path: work/labels
+      - name: Fetch champion + eval package + v3 proxy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download ctd-aft-precision-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern "phe_hn06v2_s0.onnx" --dir work
+          echo "${CHAMPION_MD5}  work/phe_hn06v2_s0.onnx" | md5sum -c -
+          gh release download ctd-eval-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern "ctd-eval-v1.zip" --dir work
+          gh release download ctd-a1-e2e-assets --repo "$GITHUB_REPOSITORY" \
+            --pattern "glow_hn06v3_s0.onnx" --dir work
+          mv work/glow_hn06v3_s0.onnx work/v3_proxy.onnx
+          echo "3a8eb216bc53f81f75ffcdd3ac866ec5  work/v3_proxy.onnx" | md5sum -c -
+          cd work && unzip -q ctd-eval-v1.zip && ls -la
+      - name: Train student (distill)
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_SEED: ${{ inputs.seed }}
+          INPUT_STEPS: ${{ inputs.steps }}
+          INPUT_RESCUE_W: ${{ inputs.rescue_w }}
+          SMOKE: ${{ inputs.smoke }}
+        run: |
+          [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name" >&2; exit 1; }
+          STEPS="$INPUT_STEPS"; [ "$SMOKE" = "true" ] && STEPS=24
+          python tools/ctd-distill/train_distill.py --self-test
+          python tools/ctd-distill/train_distill.py \
+            --name "${INPUT_NAME}s${INPUT_SEED}" \
+            --init work/phe_hn06v2_s0.onnx \
+            --data work/labels \
+            --out "work/train_s${INPUT_SEED}" \
+            --seed "$INPUT_SEED" --steps "$STEPS" \
+            --batch 4 --grad-accum 2 --lr 5e-5 --lr-min 5e-6 \
+            --rescue-w "$INPUT_RESCUE_W"
+          ls -lh "work/train_s${INPUT_SEED}"
+      - name: Upload train artifact (BEFORE eval)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctd-distill-train-${{ inputs.name }}-s${{ inputs.seed }}
+          path: work/train_s${{ inputs.seed }}
+          retention-days: 30
+      - name: Embedded eval — model-only gate (final checkpoint = verdict)
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_SEED: ${{ inputs.seed }}
+          SMOKE: ${{ inputs.smoke }}
+        run: |
+          PKG=$(dirname "$(find work -name boxes.json | head -1)")
+          FINAL=$(ls "work/train_s${INPUT_SEED}"/*step1500*.onnx 2>/dev/null | head -1)
+          [ -z "$FINAL" ] && FINAL=$(ls "work/train_s${INPUT_SEED}"/*.onnx | tail -1)
+          echo "student final: $FINAL"
+          SM=""; [ "$SMOKE" = "true" ] && SM="--smoke"
+          python tools/ctd-distill/eval_distill.py \
+            --student "$FINAL" --student-name "${INPUT_NAME}s${INPUT_SEED}" \
+            --champion work/phe_hn06v2_s0.onnx \
+            --v3-proxy work/v3_proxy.onnx \
+            --pkg "$PKG" --dataset-dir work/labels \
+            --out-dir "work/eval_s${INPUT_SEED}" --app-dir . $SM
+          ls -lh "work/eval_s${INPUT_SEED}"
+          cat "work/eval_s${INPUT_SEED}/gates.csv" 2>/dev/null | head -40
+      - name: Upload eval artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctd-distill-eval-${{ inputs.name }}-s${{ inputs.seed }}
+          path: |
+            work/eval_s${{ inputs.seed }}
+            !work/eval_s${{ inputs.seed }}/cache
+          retention-days: 30
+
+  ablation:
+    if: inputs.mode == 'ablation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [baseline_student, rescue_off, bridge_off, join_off, fringe_off,
+              faint_off, grow_off, reach06, reach03, outline0, prob_10only,
+              prob_025off, prob_15off, prob_max105, prune_off, enhanced_off,
+              rotated_off, opponent_off, whitebubble_off, largetext_off,
+              refine_trim_off, refine_merge_off, split_off, repair_off,
+              dilate_off, sweep_off, reclean_off, haloexpand_off,
+              chromatic_off, waist_off, refine_expand_off, leftover0,
+              leftover1, pad0, lineart_off, edgefrag_off, plate_off,
+              probes_off, gate60_revert, combo_dead, combo_distill_core,
+              combo_t1_light]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-ctd-py312-t251
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy==1.26.4 onnxruntime==1.19.2 Pillow==11.1.0 opencv-python-headless==4.9.0.80 loguru==0.7.2
+      - name: Fetch student + ablation assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STUDENT_RELEASE: ${{ inputs.student_release }}
+          STUDENT_ASSET: ${{ inputs.student_asset }}
+        run: |
+          mkdir -p work
+          test -n "$STUDENT_ASSET" || { echo "::error::student_asset empty"; exit 1; }
+          gh release download "$STUDENT_RELEASE" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$STUDENT_ASSET" --dir work
+          mv "work/$STUDENT_ASSET" work/student.onnx
+          gh release download ctd-ablation-assets --repo "$GITHUB_REPOSITORY" \
+            --pattern "*.zip" --dir work || true
+          cd work && for z in *.zip; do unzip -q -o "$z"; done; ls -la
+      - name: Run ablation arm
+        env:
+          ARM: ${{ matrix.arm }}
+          THR: ${{ inputs.student_thr }}
+        run: |
+          cp -r tools/ctd-ablation/shadow tools/ctd-distill/shadow
+          python tools/ctd-distill/ablation_after_distill.py run \
+            --arm "$ARM" --ctd-model work/student.onnx --thr "$THR" \
+            --out-dir "work/abl/$ARM"
+      - name: Upload arm artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctd-distill-abl-${{ inputs.name }}-${{ matrix.arm }}
+          path: work/abl/${{ matrix.arm }}
+          retention-days: 30
+
+  ablation-analyze:
+    if: inputs.mode == 'ablation'
+    needs: ablation
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: python -m pip install numpy==1.26.4 Pillow==11.1.0
+      - name: Download arm artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ctd-distill-abl-${{ inputs.name }}-*
+          path: work/abl
+      - name: Analyze — which rescue layers distill made deletable
+        run: |
+          python tools/ctd-distill/ablation_after_distill.py analyze \
+            work/abl/* --out work/ablation_after_distill.md
+          cat work/ablation_after_distill.md
+      - name: Upload analysis
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctd-distill-ablation-${{ inputs.name }}
+          path: work/ablation_after_distill.md
+          retention-days: 30
