@@ -923,7 +923,15 @@ def main():
             args.late_step = args.steps
         print(f"clamped mid/late steps -> {args.mid_step}/{args.late_step} "
               f"(steps={args.steps})", flush=True)
-    assert args.trunk_freeze_steps < args.steps
+    if args.trunk_freeze_steps >= args.steps:
+        args.trunk_freeze_steps = max(0, args.steps // 4)
+        print(f"clamped trunk_freeze_steps -> {args.trunk_freeze_steps} "
+              f"(steps={args.steps})", flush=True)
+    if args.shallow_unfreeze_step >= args.steps:
+        args.shallow_unfreeze_step = max(1, args.steps // 2)
+        print(f"clamped shallow_unfreeze_step -> "
+              f"{args.shallow_unfreeze_step} (steps={args.steps})",
+              flush=True)
     scale_range = parse_scale_range(args.scale_jitter)
     cache_limit = max(0, int(args.cache_mb)) * 1024 * 1024
 
