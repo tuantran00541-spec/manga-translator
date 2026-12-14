@@ -27,6 +27,15 @@ on:
         description: "extrapolation alpha vs base"
         type: string
         default: "1.25"
+      opset:
+        description: "ONNX opset: 17 = DFT symbolics (slow), 18 = MatMul DFT-matrix symbolics"
+        type: choice
+        options: ["17", "18"]
+        default: "18"
+      expected_s40:
+        description: "expected winner s40 for parity gate (empty = 24.33 step4500 mốc)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -85,20 +94,27 @@ jobs:
         env:
           STEP: ${{ inputs.step }}
           ALPHA: ${{ inputs.alpha }}
+          OPSET: ${{ inputs.opset }}
+          EXPECTED_S40: ${{ inputs.expected_s40 }}
         run: |
           CKPT="$(find ckpt-artifact -name "checkpoint_step${STEP}.pt" | head -n 1)"
           BASE="$(find base-artifact -name checkpoint_latest.pt | head -n 1)"
-          echo "ckpt=$CKPT base=$BASE"
+          echo "ckpt=$CKPT base=$BASE opset=$OPSET"
           test -n "$CKPT" && test -n "$BASE"
           ls -la "$CKPT" "$BASE"
+          EXTRA=()
+          if [ -n "$EXPECTED_S40" ]; then
+            EXTRA+=(--expected-s40 "$EXPECTED_S40")
+          fi
           python tools/lama-github-train/export_winner.py \
             --onnx lama-manga-dynamic.onnx \
             --lama-repo lama-repo \
             --base-ckpt "$BASE" \
             --ckpt "$CKPT" \
             --alpha "$ALPHA" \
+            --opset "$OPSET" \
             --threads 4 \
-            --out lama-winner-out 2>&1 | tee export.log
+            --out lama-winner-out "${EXTRA[@]}" 2>&1 | tee export.log
           {
             echo "## LaMa winner ONNX export"
             echo ""
@@ -111,7 +127,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: lama-winner-onnx
+          name: lama-winner-onnx-opset${{ inputs.opset }}
           path: |
             lama-winner-out/
             export.log
