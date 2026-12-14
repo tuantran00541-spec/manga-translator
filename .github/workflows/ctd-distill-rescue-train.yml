@@ -122,7 +122,7 @@ jobs:
       - name: Teacher labels — verify604 gate first
         run: |
           DS=$(dirname "$(find work -name dataset.json | head -1)")
-          PKG=$(dirname "$(find work -name boxes.json | head -1)")
+          PKG=$(dirname "$(find work -name manifest.json | head -1)")
           echo "dataset=$DS pkg=$PKG"
           python tools/ctd-distill/make_teacher_labels.py --mode verify604 \
             --ctd-model work/phe_hn06v2_s0.onnx --pkg "$PKG" \
@@ -132,7 +132,7 @@ jobs:
           SMOKE: ${{ inputs.smoke }}
         run: |
           DS=$(dirname "$(find work -name dataset.json | head -1)")
-          PKG=$(dirname "$(find work -name boxes.json | head -1)")
+          PKG=$(dirname "$(find work -name manifest.json | head -1)")
           LIM=""; [ "$SMOKE" = "true" ] && LIM="--limit 64"
           python tools/ctd-distill/make_teacher_labels.py --mode crops \
             --ctd-model work/phe_hn06v2_s0.onnx --dataset-dir "$DS" \
@@ -224,7 +224,7 @@ jobs:
           INPUT_SEED: ${{ inputs.seed }}
           SMOKE: ${{ inputs.smoke }}
         run: |
-          PKG=$(dirname "$(find work -name boxes.json | head -1)")
+          PKG=$(dirname "$(find work -name manifest.json | head -1)")
           FINAL=$(ls "work/train_s${INPUT_SEED}"/*step1500*.onnx 2>/dev/null | head -1)
           [ -z "$FINAL" ] && FINAL=$(ls "work/train_s${INPUT_SEED}"/*.onnx | tail -1)
           echo "student final: $FINAL"
