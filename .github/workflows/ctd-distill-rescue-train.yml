@@ -180,6 +180,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          dl() { TAG="$1"; shift; PAT=""; DIR="."; while [ $# -gt 0 ]; do case "$1" in --pattern) PAT="$2"; shift 2;; --dir) DIR="$2"; shift 2;; --repo) shift 2;; *) shift;; esac; done; mkdir -p "$DIR"; if [ "$PAT" = "*.zip" ]; then gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$PAT" --dir "$DIR"; return $?; fi; curl -fL --retry 5 --retry-delay 20 -o "$DIR/$PAT" "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$PAT"; }
           dl ctd-aft-precision-v1 --repo "$GITHUB_REPOSITORY" --pattern "phe_hn06v2_s0.onnx" --dir work
           echo "${CHAMPION_MD5}  work/phe_hn06v2_s0.onnx" | md5sum -c -
           dl ctd-eval-v1 --repo "$GITHUB_REPOSITORY" --pattern "ctd-eval-v1.zip" --dir work
@@ -278,17 +279,26 @@ jobs:
           STUDENT_RELEASE: ${{ inputs.student_release }}
           STUDENT_ASSET: ${{ inputs.student_asset }}
         run: |
-          mkdir -p work
+          mkdir -p work /tmp/dl /tmp/pkg /tmp/assets
           dl() { TAG="$1"; shift; PAT=""; DIR="."; while [ $# -gt 0 ]; do case "$1" in --pattern) PAT="$2"; shift 2;; --dir) DIR="$2"; shift 2;; --repo) shift 2;; *) shift;; esac; done; mkdir -p "$DIR"; if [ "$PAT" = "*.zip" ]; then gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$PAT" --dir "$DIR"; return $?; fi; curl -fL --retry 5 --retry-delay 20 -o "$DIR/$PAT" "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$PAT"; }
           test -n "$STUDENT_ASSET" || { echo "::error::student_asset empty"; exit 1; }
           dl "$STUDENT_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$STUDENT_ASSET" --dir work
           mv "work/$STUDENT_ASSET" work/student.onnx
-          dl ctd-ablation-assets --repo "$GITHUB_REPOSITORY" --pattern "*.zip" --dir work || true
-          cd work && for z in *.zip; do unzip -q -o "$z"; done; ls -la
+          dl ctd-eval-v1 --repo "$GITHUB_REPOSITORY" --pattern "ctd-eval-v1.zip" --dir /tmp/dl
+          dl ctd-ablation-assets --repo "$GITHUB_REPOSITORY" --pattern "ctd-ablation-assets.zip" --dir /tmp/dl
+          unzip -q -o /tmp/dl/ctd-eval-v1.zip -d /tmp/pkg
+          unzip -q -o /tmp/dl/ctd-ablation-assets.zip -d /tmp/assets
+          PKG_DIR="$(dirname "$(find /tmp/pkg -name manifest.json | head -1)")"
+          echo "PKG_DIR=$PKG_DIR" >> "$GITHUB_ENV"
+          echo "ASSETS_DIR=/tmp/assets/ctd-ablation-assets" >> "$GITHUB_ENV"
+          ls -la work /tmp/assets/ctd-ablation-assets | head -30
       - name: Run ablation arm
         env:
           ARM: ${{ matrix.arm }}
           THR: ${{ inputs.student_thr }}
+          CTD_EVAL_PKG: ${{ env.PKG_DIR }}
+          CTD_ABLATION_ASSETS: ${{ env.ASSETS_DIR }}
+          CTD_APPCOPY: ${{ github.workspace }}/tools/ctd-ablation/appcopy-pin
         run: |
           cp -r tools/ctd-ablation/shadow tools/ctd-distill/shadow
           python tools/ctd-distill/ablation_after_distill.py run \
@@ -321,7 +331,9 @@ jobs:
       - name: Analyze — which rescue layers distill made deletable
         run: |
           python tools/ctd-distill/ablation_after_distill.py analyze \
-            work/abl/* --out work/ablation_after_distill.md
+            work/abl/* --rescue29 tools/ctd-distill/rescue29.json \
+            --gt-lines tools/ctd-distill/wudang_instances.json \
+            --out work/ablation_after_distill.md
           cat work/ablation_after_distill.md
       - name: Upload analysis
         uses: actions/upload-artifact@v4
