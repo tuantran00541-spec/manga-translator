@@ -291,11 +291,177 @@ def _register_fft_symbolics():
     torch.onnx.register_custom_op_symbolic("aten::complex", complex_sym, 17)
 
 
-def export_onnx(model, bmap, out_path):
-    """Fold B-combo (ChannelScale after act_g) and export dynamic ONNX."""
+def _register_fft_symbolics_matmul():
+    """Opset-18 FFT symbolics via runtime-shape DFT matrices + MatMul.
+
+    The opset-17 DFT route is correct but slow in ORT (the winner ONNX
+    ran ~3.55x slower than the stack's MatMul-based export). Here every
+    DFT is decomposed into cos/sin matrices built in-graph from the
+    runtime H/W (Range -> outer product -> Cos/Sin), so dynamic shapes
+    keep working and the heavy work lands on MatMul kernels.
+
+    Math (trailing complex dim = 2, even W = 2*(W2-1) as in the DFT
+    route; /16-padded app inputs guarantee even W):
+      forward  X[k] = sum_n x[n] * exp(-2pi i k n / N)
+      inverse  x[n] = (1/N) sum_k X[k] * exp(+2pi i k n / N)
+    C[m,j] = cos(2pi m j / N), S[m,j] = sin(2pi m j / N) (both symmetric).
+    Norm handling mirrors the DFT route: base = backward (forward
+    unscaled, inverse 1/N per axis); ortho rescales by 1/sqrt(HW) /
+    sqrt(HW); forward-norm by 1/(HW) / (HW).
+    """
+    import math as _math
+
+    import torch
+    from torch.onnx import symbolic_helper
+
+    def _const(g, t):
+        return g.op("Constant", value_t=t)
+
+    def _norm(normalized):
+        if isinstance(normalized, int):
+            return normalized
+        try:
+            v = symbolic_helper._get_const(normalized, "s", "norm")
+            return {"backward": 0, "ortho": 1, "forward": 2}[v]
+        except Exception:
+            return symbolic_helper._get_const(normalized, "i", "norm")
+
+    def _dim(g, src, idx):
+        shape = g.op("Shape", src)
+        return g.op("Gather", shape, _const(g, torch.tensor(idx)), axis_i=0)
+
+    def _dim1(g, src, idx):
+        shape = g.op("Shape", src)
+        return g.op("Gather", shape, _const(g, torch.tensor([idx])), axis_i=0)
+
+    def _range_f(g, n):
+        zero = _const(g, torch.tensor(0, dtype=torch.long))
+        one = _const(g, torch.tensor(1, dtype=torch.long))
+        r = g.op("Range", zero, n, one)
+        return g.op("Cast", r, to_i=1)
+
+    def _mats(g, rows, cols, denom):
+        k = _range_f(g, rows)
+        n = _range_f(g, cols)
+        kc = g.op("Unsqueeze", k, _const(g, torch.tensor([1], dtype=torch.long)))
+        nr = g.op("Unsqueeze", n, _const(g, torch.tensor([0], dtype=torch.long)))
+        prod = g.op("Mul", kc, nr)
+        ang = g.op("Div",
+                   g.op("Mul", prod,
+                        _const(g, torch.tensor(2.0 * _math.pi))),
+                   g.op("Cast", denom, to_i=1))
+        return g.op("Cos", ang), g.op("Sin", ang)
+
+    def _hw_f(g, h, w):
+        return g.op("Mul", g.op("Cast", h, to_i=1), g.op("Cast", w, to_i=1))
+
+    def _t(g, x):
+        return g.op("Transpose", x, perm_i=[1, 0])
+
+    def rfftn(g, input, s, dim, normalized):
+        norm = _norm(normalized)
+        h = _dim(g, input, 2)
+        w = _dim(g, input, 3)
+        two = _const(g, torch.tensor(2, dtype=torch.long))
+        one = _const(g, torch.tensor(1, dtype=torch.long))
+        w2 = g.op("Add", g.op("Div", w, two), one)
+        cw, sw = _mats(g, w2, w, w)
+        xr = g.op("MatMul", input, _t(g, cw))
+        xi = g.op("Neg", g.op("MatMul", input, _t(g, sw)))
+        ch, sh = _mats(g, h, h, h)
+        yr = g.op("Add", g.op("MatMul", ch, xr), g.op("MatMul", sh, xi))
+        yi = g.op("Sub", g.op("MatMul", ch, xi), g.op("MatMul", sh, xr))
+        axes = _const(g, torch.tensor([-1], dtype=torch.long))
+        out = g.op("Concat", g.op("Unsqueeze", yr, axes),
+                   g.op("Unsqueeze", yi, axes), axis_i=-1)
+        if norm == 1:
+            out = g.op("Mul", out,
+                       g.op("Reciprocal", g.op("Sqrt", _hw_f(g, h, w))))
+        elif norm == 2:
+            out = g.op("Mul", out, g.op("Reciprocal", _hw_f(g, h, w)))
+        return out
+
+    def irfftn(g, input, s, dim, normalized):
+        norm = _norm(normalized)
+        h = _dim(g, input, 2)
+        w2 = _dim(g, input, 3)
+        two = _const(g, torch.tensor(2, dtype=torch.long))
+        one = _const(g, torch.tensor(1, dtype=torch.long))
+        w = g.op("Mul", g.op("Sub", w2, one), two)
+        axes = _const(g, torch.tensor([-1], dtype=torch.long))
+
+        def _part(idx):
+            sl = g.op("Slice", input,
+                      _const(g, torch.tensor([idx], dtype=torch.long)),
+                      _const(g, torch.tensor([idx + 1], dtype=torch.long)),
+                      axes)
+            return g.op("Squeeze", sl, axes)
+
+        yr, yi = _part(0), _part(1)
+        ch, sh = _mats(g, h, h, h)
+        hf = g.op("Cast", h, to_i=1)
+        xr = g.op("Div", g.op("Sub", g.op("MatMul", ch, yr),
+                                g.op("MatMul", sh, yi)), hf)
+        xi = g.op("Div", g.op("Add", g.op("MatMul", ch, yi),
+                                g.op("MatMul", sh, yr)), hf)
+        # conjugate-symmetry rebuild of the full W spectrum
+        w2_1 = _dim1(g, input, 3)
+        starts = g.op("Sub", w2_1, _const(g, torch.tensor([2], dtype=torch.long)))
+        ends = _const(g, torch.tensor([0], dtype=torch.long))
+        ax3 = _const(g, torch.tensor([3], dtype=torch.long))
+        step = _const(g, torch.tensor([-1], dtype=torch.long))
+        rev_r = g.op("Slice", xr, starts, ends, ax3, step)
+        rev_i = g.op("Neg", g.op("Slice", xi, starts, ends, ax3, step))
+        full_r = g.op("Concat", xr, rev_r, axis_i=3)
+        full_i = g.op("Concat", xi, rev_i, axis_i=3)
+        cw, sw = _mats(g, w, w, w)
+        wf = g.op("Cast", w, to_i=1)
+        out = g.op("Div", g.op("Sub", g.op("MatMul", full_r, cw),
+                                   g.op("MatMul", full_i, sw)), wf)
+        if norm == 1:
+            out = g.op("Mul", out, g.op("Sqrt", _hw_f(g, h, w)))
+        elif norm == 2:
+            out = g.op("Mul", out, _hw_f(g, h, w))
+        return out
+
+    def _slice_last(g, input, idx):
+        starts = _const(g, torch.tensor([idx], dtype=torch.long))
+        ends = _const(g, torch.tensor([idx + 1], dtype=torch.long))
+        axes = _const(g, torch.tensor([-1], dtype=torch.long))
+        s = g.op("Slice", input, starts, ends, axes)
+        return g.op("Squeeze", s, axes)
+
+    def real_sym(g, input):
+        return _slice_last(g, input, 0)
+
+    def imag_sym(g, input):
+        return _slice_last(g, input, 1)
+
+    def complex_sym(g, real, imag):
+        axes = _const(g, torch.tensor([-1], dtype=torch.long))
+        r = g.op("Unsqueeze", real, axes)
+        i = g.op("Unsqueeze", imag, axes)
+        return g.op("Concat", r, i, axis_i=-1)
+
+    torch.onnx.register_custom_op_symbolic("aten::fft_rfftn", rfftn, 18)
+    torch.onnx.register_custom_op_symbolic("aten::fft_irfftn", irfftn, 18)
+    torch.onnx.register_custom_op_symbolic("aten::real", real_sym, 18)
+    torch.onnx.register_custom_op_symbolic("aten::imag", imag_sym, 18)
+    torch.onnx.register_custom_op_symbolic("aten::complex", complex_sym, 18)
+
+
+def export_onnx(model, bmap, out_path, opset=17):
+    """Fold B-combo (ChannelScale after act_g) and export dynamic ONNX.
+
+    opset 17 = DFT symbolics (proven, slow); opset 18 = MatMul
+    DFT-matrix symbolics (runtime-shape matrices, fast kernels).
+    """
     import torch
     import torch.nn as nn
-    _register_fft_symbolics()
+    if opset >= 18:
+        _register_fft_symbolics_matmul()
+    else:
+        _register_fft_symbolics()
 
     class ChannelScale(nn.Module):
         def __init__(self, vec):
@@ -333,7 +499,7 @@ def export_onnx(model, bmap, out_path):
             dynamic_axes={"image": {0: "batch", 2: "height", 3: "width"},
                           "mask": {0: "batch", 2: "height", 3: "width"},
                           "inpainted": {0: "batch", 2: "height", 3: "width"}},
-            opset_version=17, do_constant_folding=True, dynamo=False)
+            opset_version=opset, do_constant_folding=True, dynamo=False)
     return wrapper
 
 
@@ -351,13 +517,21 @@ def main():
     ap.add_argument("--cases", default=os.path.join(HERE, "eval_cases"))
     ap.add_argument("--out", default="lama-winner-out")
     ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--opset", type=int, default=17, choices=[17, 18],
+                    help="17 = DFT symbolics; 18 = MatMul DFT-matrix symbolics")
+    ap.add_argument("--expected-s40", type=float, default=None,
+                    help="override EXPECTED_WINNER_S40 for non-step4500 "
+                         "checkpoints (parity gate still +/-0.5)")
     args = ap.parse_args()
+    expected_s40 = (args.expected_s40 if args.expected_s40 is not None
+                    else EXPECTED_WINNER_S40)
 
     import torch
     torch.set_num_threads(args.threads)
     os.makedirs(args.out, exist_ok=True)
     parity = {"alpha": args.alpha, "base_ckpt": args.base_ckpt,
-              "ckpt": args.ckpt, "torch": torch.__version__}
+              "ckpt": args.ckpt, "torch": torch.__version__,
+              "opset": args.opset, "expected_s40": expected_s40}
 
     from train_lama import build_manga_torch
     log("build model (production manga weights)")
@@ -444,14 +618,17 @@ def main():
     hooked_raw = run_torch_raw()
     win_mae = synth_mae(painted_from_raw(hooked_raw, geom), gt, mask)
     parity["winner_s40_torch_hooked"] = win_mae
-    log(f"winner s40 torch(hooked)={win_mae} (expect {EXPECTED_WINNER_S40})")
-    assert abs(win_mae - EXPECTED_WINNER_S40) <= 0.15, (
-        f"winner reproduction off: {win_mae} vs {EXPECTED_WINNER_S40}")
+    log(f"winner s40 torch(hooked)={win_mae} (expect {expected_s40})")
+    if args.expected_s40 is not None or ck_step == 4500:
+        assert abs(win_mae - expected_s40) <= 0.15, (
+            f"winner reproduction off: {win_mae} vs {expected_s40}")
     set_bcombo_hook(model, bmap, False, handles)
 
     # ---- export (folds B-combo into the model) ----
-    onnx_path = os.path.join(args.out, "lama-winner-a125.onnx")
-    wrapper = export_onnx(model, bmap, onnx_path)
+    onnx_name = ("lama-winner-a125.onnx" if args.opset < 18
+                 else "lama-winner-a125-opset18.onnx")
+    onnx_path = os.path.join(args.out, onnx_name)
+    wrapper = export_onnx(model, bmap, onnx_path, opset=args.opset)
     size = os.path.getsize(onnx_path)
     log(f"exported {onnx_path} {size / 1e6:.1f}MB")
 
@@ -471,6 +648,14 @@ def main():
     parity["onnxruntime"] = ort.__version__
     sess = ort.InferenceSession(onnx_path, providers=["CPUExecutionProvider"])
     ort_raw = sess.run(None, {"image": img_np, "mask": mm_np})[0]
+    _times = []
+    for _ in range(5):
+        _t0 = time.perf_counter()
+        sess.run(None, {"image": img_np, "mask": mm_np})
+        _times.append((time.perf_counter() - _t0) * 1000.0)
+    _times.sort()
+    parity["ort_ms_median_s40case"] = _times[len(_times) // 2]
+    log(f"ORT median {_times[len(_times) // 2]:.1f} ms (s40 case, opset {args.opset})")
     ort_mae = synth_mae(painted_from_raw(ort_raw, geom), gt, mask)
     raw_max = float(np.abs(ort_raw - folded_raw).max())
     raw_mean = float(np.abs(ort_raw - folded_raw).mean())
@@ -495,14 +680,14 @@ def main():
     sha = hashlib.sha256(open(onnx_path, "rb").read()).hexdigest()
     parity.update({"onnx_file": os.path.basename(onnx_path),
                    "onnx_bytes": size, "onnx_md5": md5, "onnx_sha256": sha})
-    ok = (abs(ort_mae - EXPECTED_WINNER_S40) <= 0.5 and raw_max < 0.02
+    ok = (abs(ort_mae - expected_s40) <= 0.5 and raw_max < 0.02
           and dyn_max < 0.02)
     parity["parity_pass"] = bool(ok)
     with open(os.path.join(args.out, "parity.json"), "w") as fh:
         json.dump(parity, fh, indent=1)
     log(f"md5={md5} sha256={sha}")
     log(f"PARITY {'PASS' if ok else 'FAIL'}: onnx s40={ort_mae} "
-        f"(expect {EXPECTED_WINNER_S40} +/-0.5)")
+        f"(expect {expected_s40} +/-0.5)")
     if not ok:
         sys.exit(1)
     log("ALL DONE")
