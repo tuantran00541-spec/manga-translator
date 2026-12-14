@@ -127,11 +127,29 @@ jobs:
           CAND_ONNX: ${{ inputs.cand_onnx }}
         run: |
           set -e
+
+          dl_release() {
+            local tag="$1" pat="$2" dir="$3"
+            if gh release download "$tag" --repo ${{ github.repository }} --pattern "$pat" --dir "$dir" 2>/dev/null; then return 0; fi
+            echo "gh release download failed for $tag/$pat; falling back to unauthenticated API + curl"
+            python3 - "$tag" "$pat" "$dir" <<'PYEOF'
+          import json,sys,fnmatch,urllib.request,os
+          tag,pat,d=sys.argv[1:4]
+          req=urllib.request.Request(f"https://api.github.com/repos/tuantran00541-spec/manga-translator/releases/tags/{tag}",headers={"User-Agent":"dl-fallback"})
+          rel=json.load(urllib.request.urlopen(req))
+          os.makedirs(d,exist_ok=True)
+          n=0
+          for a in rel["assets"]:
+              if fnmatch.fnmatch(a["name"],pat):
+                  urllib.request.urlretrieve(a["browser_download_url"],os.path.join(d,a["name"])); n+=1
+          assert n>0, f"no asset matches {pat} in {tag}"
+          PYEOF
+          }
           mkdir -p /tmp/dl slices
-          gh release download kiuyha-ablation-assets --repo ${{ github.repository }} --pattern 'kiuyha-ablation-pkg.zip' --dir /tmp/dl
-          gh release download kiuyha-ablation-assets --repo ${{ github.repository }} --pattern 'churn-${{ matrix.chapter }}-*.zip' --dir /tmp/dl
-          gh release download ctd-eval-v1 --repo ${{ github.repository }} --pattern 'ctd-eval-v1.zip' --dir /tmp/dl
-          gh release download ctd-a1-e2e-assets --repo ${{ github.repository }} --pattern 'lama-stack-a125-b2.onnx' --dir /tmp/dl
+          dl_release kiuyha-ablation-assets 'kiuyha-ablation-pkg.zip' /tmp/dl
+          dl_release kiuyha-ablation-assets 'churn-${{ matrix.chapter }}-*.zip' /tmp/dl
+          dl_release ctd-eval-v1 'ctd-eval-v1.zip' /tmp/dl
+          dl_release ctd-a1-e2e-assets 'lama-stack-a125-b2.onnx' /tmp/dl
           unzip -q -o /tmp/dl/kiuyha-ablation-pkg.zip -d /tmp/pkg
           (cd /tmp/pkg && md5sum -c md5sums.txt)
           for z in /tmp/dl/churn-${{ matrix.chapter }}-*.zip; do unzip -q -o "$z" -d slices; done
@@ -146,7 +164,7 @@ jobs:
           ls slices | wc -l
           if [ "${{ matrix.arm }}" = "candf2" ]; then
             test -n "$CAND_RELEASE" && test -n "$CAND_ASSET"
-            gh release download "$CAND_RELEASE" --repo ${{ github.repository }} --pattern "$CAND_ASSET" --dir /tmp/dl
+            dl_release "$CAND_RELEASE" "$CAND_ASSET" /tmp/dl
             if [[ "$CAND_ASSET" == *.zip ]]; then
               test -n "$CAND_ONNX"
               mkdir -p /tmp/cand && unzip -q -o "/tmp/dl/$CAND_ASSET" -d /tmp/cand
@@ -164,7 +182,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download kiuyha-f2-e2e-assets --repo ${{ github.repository }} --pattern 'kiuyha-f2-appcopy.zip' --dir /tmp/dl
+          dl_release kiuyha-f2-e2e-assets 'kiuyha-f2-appcopy.zip' /tmp/dl
           mkdir -p /tmp/appcopy-f2 && unzip -q -o /tmp/dl/kiuyha-f2-appcopy.zip -d /tmp/appcopy-f2
           test -f /tmp/appcopy-f2/app/parameters.py
           grep -q "KIUYHA_F2_PROFILE" /tmp/appcopy-f2/app/parameters.py
@@ -226,9 +244,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p /tmp/dl slices
-          gh release download kiuyha-ablation-assets --repo ${{ github.repository }} --pattern 'kiuyha-ablation-pkg.zip' --dir /tmp/dl
-          gh release download kiuyha-ablation-assets --repo ${{ github.repository }} --pattern 'churn-wudang-*.zip' --dir /tmp/dl
-          gh release download ctd-eval-v1 --repo ${{ github.repository }} --pattern 'ctd-eval-v1.zip' --dir /tmp/dl
+          dl_release kiuyha-ablation-assets 'kiuyha-ablation-pkg.zip' /tmp/dl
+          dl_release kiuyha-ablation-assets 'churn-wudang-*.zip' /tmp/dl
+          dl_release ctd-eval-v1 'ctd-eval-v1.zip' /tmp/dl
           unzip -q -o /tmp/dl/kiuyha-ablation-pkg.zip -d /tmp/pkg
           for z in /tmp/dl/churn-wudang-*.zip; do unzip -q -o "$z" -d slices; done
           unzip -q -o /tmp/dl/ctd-eval-v1.zip -d /tmp/ctdpkg
