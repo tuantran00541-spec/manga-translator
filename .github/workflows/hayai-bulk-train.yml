@@ -107,9 +107,17 @@ on:
         type: string
         default: "0.45"
       save_every:
-        description: "checkpoint every N steps"
+        description: "checkpoint every N steps (fallback when save_steps is empty)"
         type: number
         default: 500
+      ema_decay:
+        description: "leg5: EMA decay for the shadow weights (leg5: 0.999; pre-leg5 hardcode was 0.995)"
+        type: string
+        default: "0.999"
+      save_steps:
+        description: "leg5: explicit checkpoint steps, comma-separated (empty = save_every)"
+        type: string
+        default: "100,200,250,350,500,750,1000"
       dataset_release:
         description: "release tag holding the dataset zip"
         type: string
@@ -248,16 +256,51 @@ jobs:
         run: |
           python -m py_compile train/hayai-bulk/train.py train/hayai-bulk/model.py \
             train/hayai-bulk/eval.py train/hayai-bulk/export_onnx.py \
-            train/hayai-bulk/eval_full.py train/hayai-bulk/app_gates.py
+            train/hayai-bulk/eval_full.py train/hayai-bulk/app_gates.py \
+            train/hayai-bulk/make_leg5_variants.py
           python train/hayai-bulk/train.py --help > /dev/null
           python train/hayai-bulk/eval.py --help > /dev/null
           python train/hayai-bulk/eval_full.py --help > /dev/null
+          python train/hayai-bulk/make_leg5_variants.py --help > /dev/null
           python train/hayai-bulk/train.py --synthetic 8 --steps 3 --batch 1 --grad-accum 2 --crop 256 \
             --resume train/hayai-bulk/ft2_step4000.pt \
             --lr "$INPUT_LR" --lr-min "$INPUT_LR_MIN" --w-fft "$INPUT_W_FFT" \
             --w-wave "$INPUT_W_WAVE" --w-wave-ms 0.5 --w-edge "$INPUT_W_EDGE" \
             --warmup-steps 2 --l2sp 1e-4 --mask-pad-loss --hole-focus-loss \
-            --threads 2 --log-every 1 --save-every 3 --out /tmp/smoke_resume
+            --threads 2 --log-every 1 --save-steps 2,3 --out /tmp/smoke_resume
+          test -f /tmp/smoke_resume/ckpt_step2.pt && test -f /tmp/smoke_resume/ckpt_step3.pt
+          # leg5 variants smoke: synthetic checkpoints 250/350/500 (tiny tensors)
+          python - <<'PY'
+          import torch
+          from pathlib import Path
+          d = Path("/tmp/smoke_variants_src"); d.mkdir(parents=True, exist_ok=True)
+          for n in (250, 350, 500):
+              gen = {"w": torch.full((2, 3), float(n)), "nbt": torch.tensor(n)}
+              ema = {"w": torch.full((2, 3), float(n) + 0.5), "nbt": torch.tensor(n)}
+              torch.save({"gen": gen, "ema_gen": ema, "step": n,
+                          "config": {"smoke": True}}, d / f"ckpt_step{n}.pt")
+          PY
+          python train/hayai-bulk/make_leg5_variants.py \
+            --src-dir /tmp/smoke_variants_src --out-dir /tmp/smoke_variants_out \
+            --steps 250,350,500 --avg-steps 250,350,500
+          python - <<'PY'
+          import torch
+          from pathlib import Path
+          out = Path("/tmp/smoke_variants_out")
+          expect = [f"ckpt_step{n}_{v}.pt" for n in (250, 350, 500) for v in ("gen", "ema")]
+          expect += ["ckpt_avg250_350_500_gen.pt", "ckpt_avg250_350_500_ema.pt"]
+          for name in expect:
+              assert (out / name).exists(), f"missing {name}"
+          g = torch.load(out / "ckpt_step250_gen.pt", weights_only=True)
+          assert torch.equal(g["gen"]["w"], g["ema_gen"]["w"]) and float(g["gen"]["w"][0, 0]) == 250.0
+          assert g["config"]["leg5_variant"] == "gen" and g["config"]["source_step"] == 250
+          e = torch.load(out / "ckpt_step250_ema.pt", weights_only=True)
+          assert float(e["gen"]["w"][0, 0]) == 250.5
+          avg = torch.load(out / "ckpt_avg250_350_500_gen.pt", weights_only=True)
+          assert abs(float(avg["gen"]["w"][0, 0]) - (250 + 350 + 500) / 3) < 1e-3
+          assert int(avg["gen"]["nbt"]) == 250  # non-float cloned from first
+          print("make_leg5_variants smoke OK:", len(expect), "files")
+          PY
 
       - name: Train — resume ft2 on bulk dataset
         if: inputs.mode == 'train'
@@ -278,6 +321,8 @@ jobs:
           INPUT_HARD_KIND_BOOST: ${{ inputs.hard_kind_boost }}
           INPUT_NATIVE_P_ST: ${{ inputs.native_p_screentone }}
           INPUT_SAVE_EVERY: ${{ inputs.save_every }}
+          INPUT_EMA_DECAY: ${{ inputs.ema_decay }}
+          INPUT_SAVE_STEPS: ${{ inputs.save_steps }}
         run: |
           set -o pipefail
           mkdir -p runs
@@ -293,12 +338,13 @@ jobs:
             --lr "$INPUT_LR" --lr-min "$INPUT_LR_MIN" \
             --warmup-steps "$INPUT_WARMUP_STEPS" --l2sp "$INPUT_L2SP" \
             --w-wave "$INPUT_W_WAVE" --w-wave-ms "$INPUT_W_WAVE_MS" --w-edge "$INPUT_W_EDGE" \
-            --w-fft "$INPUT_W_FFT" --ema-decay 0.995 \
+            --w-fft "$INPUT_W_FFT" --ema-decay "$INPUT_EMA_DECAY" \
             --native-p-screentone "$INPUT_NATIVE_P_ST" \
             --irregular-mask-p "$INPUT_IRREGULAR_MASK_P" \
             --hard-kind-boost "$INPUT_HARD_KIND_BOOST" \
             "${EXTRA_FLAGS[@]}" \
             --threads 2 --log-every 20 --save-every "$INPUT_SAVE_EVERY" \
+            --save-steps "$INPUT_SAVE_STEPS" \
             --out runs/hayai-bulk 2>&1 | tee runs/train.log
           ls -lh runs/hayai-bulk/
 
@@ -317,6 +363,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_MODE: ${{ inputs.mode }}
+          INPUT_SAVE_STEPS: ${{ inputs.save_steps }}
           EVAL_RELEASE: ${{ inputs.eval_release }}
           EVAL_CKPTS_ASSET: ${{ inputs.eval_ckpts_asset }}
         run: |
@@ -331,17 +378,43 @@ jobs:
                 exit 1
               }
             unzip -q -o "eval_ckpts_dl/$EVAL_CKPTS_ASSET" -d eval_ckpts_dl/unpacked
-            find eval_ckpts_dl/unpacked -name "ckpt_step*.pt" -exec cp {} eval_ckpts/ \;
+            mkdir -p eval_ckpts_raw
+            find eval_ckpts_dl/unpacked -name "ckpt_*.pt" -exec cp {} eval_ckpts_raw/ \;
+            if ls eval_ckpts_raw/ckpt_step*_gen.pt >/dev/null 2>&1 || ls eval_ckpts_raw/ckpt_step*_ema.pt >/dev/null 2>&1; then
+              echo "eval-only: asset already carries gen/ema variants — using as-is"
+              cp eval_ckpts_raw/ckpt_*.pt eval_ckpts/
+            else
+              echo "eval-only: raw ckpt_stepN only — deriving leg5 gen/ema variants"
+              STEPS_CSV="$(ls eval_ckpts_raw/ckpt_step*.pt | sed -E 's/.*ckpt_step([0-9]+)\.pt/\1/' | sort -n | paste -sd, -)"
+              AVG_CSV=""
+              if [ -f eval_ckpts_raw/ckpt_step250.pt ] && [ -f eval_ckpts_raw/ckpt_step350.pt ] && [ -f eval_ckpts_raw/ckpt_step500.pt ]; then
+                AVG_CSV="250,350,500"
+              fi
+              python train/hayai-bulk/make_leg5_variants.py \
+                --src-dir eval_ckpts_raw --out-dir eval_ckpts \
+                --steps "$STEPS_CSV" --avg-steps "$AVG_CSV"
+            fi
           else
-            cp runs/hayai-bulk/ckpt_step*.pt eval_ckpts/
+            TRAIN_STEPS="${INPUT_SAVE_STEPS:-100,200,250,350,500,750,1000}"
+            python train/hayai-bulk/make_leg5_variants.py \
+              --src-dir runs/hayai-bulk --out-dir eval_ckpts \
+              --steps "$TRAIN_STEPS" --avg-steps 250,350,500
           fi
           ls -lh eval_ckpts/
-          COUNT="$(ls eval_ckpts/ckpt_step*.pt 2>/dev/null | wc -l)"
+          COUNT="$(ls eval_ckpts/ckpt_*.pt 2>/dev/null | wc -l)"
           if [ "$COUNT" -eq 0 ]; then
-            echo "::error::no ckpt_step*.pt available for eval"
+            echo "::error::no ckpt_*.pt available for eval"
             exit 1
           fi
           echo "eval checkpoints: $COUNT"
+          if [ "$INPUT_MODE" = "train" ]; then
+            N_STEPS="$(echo "${INPUT_SAVE_STEPS:-100,200,250,350,500,750,1000}" | tr ',' '\n' | grep -c .)"
+            EXPECTED=$((2 * N_STEPS + 2))
+            if [ "$COUNT" -ne "$EXPECTED" ]; then
+              echo "::error::train mode expects $EXPECTED eval checkpoints (steps x gen/ema + avg gen/ema; leg5 dispatch: 16), got $COUNT"
+              exit 1
+            fi
+          fi
 
       - name: Download chapter slices package (Wudang 102 + ch124 46 + detectors)
         env:
@@ -372,7 +445,7 @@ jobs:
             EXTRA="--wudang-max 8 --ch124-max 8 --val-max 12"
           fi
           python train/hayai-bulk/eval_full.py \
-            --ckpts eval_ckpts/ckpt_step*.pt \
+            --ckpts eval_ckpts/ckpt_*.pt \
             --dataset-root "$DATASET_ROOT" \
             --slices-dir slices_pkg \
             --out-dir eval_full \
