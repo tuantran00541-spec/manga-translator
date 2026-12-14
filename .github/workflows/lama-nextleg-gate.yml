@@ -1,0 +1,209 @@
+name: lama-nextleg-gate
+
+# Chapter gate: candidate ONNX (from a lama-export-winner run) vs the
+# deployed stack, both under the X3 minimal config (finishing off).
+# Wudang 102 (saved-mask arms) + ch124 46 (fresh detect, shared boxes).
+# Outputs per-model CSVs + cleans for paired ghost/fringe/leftover/wall
+# comparison. Manual dispatch only; no deploy.
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run_id:
+        description: "lama-export-winner run id holding the candidate ONNX artifact"
+        required: true
+        type: string
+      candidate_artifact:
+        description: "artifact name in that run"
+        required: true
+        default: "lama-winner-onnx-opset18"
+        type: string
+      candidate_file:
+        description: "ONNX filename inside the artifact"
+        required: true
+        default: "lama-winner-a125-opset18.onnx"
+        type: string
+      x3:
+        description: "ABL_X3 env list (X3 minimal config)"
+        required: true
+        default: "ABLATE_MATCH_TONE,ABLATE_GRAIN,ABLATE_LINEWORK,__NOTRIM__,ABLATE_ZEROOUT"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  wudang:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      PKG: ${{ github.workspace }}/gh-pkg
+      ABL_X3: ${{ inputs.x3 }}
+      MANGA_ORT_INTRA_OP_THREADS: "2"
+      OMP_NUM_THREADS: "2"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Download eval package + slices + models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern 'pkg-code-x3.zip' --dir .
+          unzip -q pkg-code-x3.zip
+          mkdir -p gh-pkg/models gh-pkg/wudang/slices gh-pkg/wudang/runs/arm-v2-a/masks gh-pkg/wudang/runs/arm-v2-a/clean gh-pkg/wudang/runs/arm-v2-b/masks gh-pkg/wudang/runs/arm-v2-b/clean dl
+          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern '*.onnx' --dir gh-pkg/models
+          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern 'slice-*.png' --pattern 'maska-*.png' --pattern 'maskb-*.png' --pattern 'cleana-*.png' --pattern 'cleanb-*.png' --pattern 'ckpt*.jsonl' --dir dl
+          python3 - <<'PY'
+          import pathlib, shutil
+          for p in pathlib.Path("dl").iterdir():
+              n = p.name
+              if n.startswith("slice-"):
+                  shutil.move(p, f"gh-pkg/wudang/slices/{n[6:]}")
+              elif n.startswith("maska-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-a/masks/{n[6:]}")
+              elif n.startswith("maskb-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-b/masks/{n[6:]}")
+              elif n.startswith("cleana-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-a/clean/{n[7:]}")
+              elif n.startswith("cleanb-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-b/clean/{n[7:]}")
+              elif n.startswith("ckpta"):
+                  shutil.move(p, "gh-pkg/wudang/runs/arm-v2-a/checkpoint.jsonl")
+              elif n.startswith("ckptb"):
+                  shutil.move(p, "gh-pkg/wudang/runs/arm-v2-b/checkpoint.jsonl")
+          PY
+          ls gh-pkg/models; ls gh-pkg/wudang/slices | wc -l
+
+      - name: Download candidate ONNX
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.candidate_artifact }}
+          run-id: ${{ inputs.candidate_run_id }}
+          github-token: ${{ github.token }}
+          path: candidate-dl
+
+      - name: Stage candidate model
+        env:
+          CANDIDATE_FILE: ${{ inputs.candidate_file }}
+        run: |
+          F="$(find candidate-dl -name "$CANDIDATE_FILE" | head -n 1)"
+          test -n "$F"
+          cp "$F" gh-pkg/models/lama-candidate.onnx
+          md5sum gh-pkg/models/lama-candidate.onnx gh-pkg/models/lama-stack.onnx
+
+      - name: Install deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet onnxruntime opencv-python-headless numpy loguru pillow
+
+      - name: Wudang shard (stack X3, then candidate X3)
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          names = []
+          for arm in ("arm-v2-a", "arm-v2-b"):
+              for line in pathlib.Path(f"gh-pkg/wudang/runs/{arm}/checkpoint.jsonl").read_text().splitlines():
+                  if line.strip():
+                      names.append(json.loads(line)["slice"].replace(".png", ""))
+          names = sorted(set(names))
+          shard = int("${{ matrix.shard }}")
+          mine = names[shard::4]
+          pathlib.Path("slices.txt").write_text(",".join(mine))
+          print(len(names), len(mine))
+          PY
+          SLICES=$(cat slices.txt)
+          echo "SLICES=$SLICES"
+          ABL_MODEL=stack python3 -u gh-pkg/rig/run_ablation.py wudang "$SLICES" X3
+          ABL_MODEL=candidate python3 -u gh-pkg/rig/run_ablation.py wudang "$SLICES" X3
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lama-nextleg-wudang-shard-${{ matrix.shard }}
+          path: |
+            gh-pkg/out-stack/
+            gh-pkg/out-candidate/
+          if-no-files-found: warn
+
+  ch124:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      PKG: ${{ github.workspace }}/gh-pkg
+      ABL_X3: ${{ inputs.x3 }}
+      MANGA_ORT_INTRA_OP_THREADS: "2"
+      OMP_NUM_THREADS: "2"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Download eval package + slices + models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern 'pkg-code-x3.zip' --dir .
+          unzip -q pkg-code-x3.zip
+          mkdir -p gh-pkg/models gh-pkg/ch124/slices dl
+          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern '*.onnx' --dir gh-pkg/models
+          gh release download lama-ablation-assets --repo ${{ github.repository }} --pattern 'c124-*.png' --dir dl
+          python3 - <<'PY'
+          import pathlib, shutil
+          for p in pathlib.Path("dl").iterdir():
+              if p.name.startswith("c124-"):
+                  shutil.move(p, f"gh-pkg/ch124/slices/{p.name[5:]}")
+          PY
+          ls gh-pkg/models; ls gh-pkg/ch124/slices | wc -l
+
+      - name: Download candidate ONNX
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.candidate_artifact }}
+          run-id: ${{ inputs.candidate_run_id }}
+          github-token: ${{ github.token }}
+          path: candidate-dl
+
+      - name: Stage candidate model
+        env:
+          CANDIDATE_FILE: ${{ inputs.candidate_file }}
+        run: |
+          F="$(find candidate-dl -name "$CANDIDATE_FILE" | head -n 1)"
+          test -n "$F"
+          cp "$F" gh-pkg/models/lama-candidate.onnx
+          md5sum gh-pkg/models/lama-candidate.onnx gh-pkg/models/lama-stack.onnx
+
+      - name: Install deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet onnxruntime opencv-python-headless numpy loguru pillow
+
+      - name: ch124 shard (stack X3, then candidate X3)
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          names = sorted(p.stem for p in pathlib.Path("gh-pkg/ch124/slices").glob("*.png"))
+          shard = int("${{ matrix.shard }}")
+          mine = names[shard::4]
+          pathlib.Path("slices.txt").write_text(",".join(mine))
+          print(len(names), len(mine))
+          PY
+          SLICES=$(cat slices.txt)
+          echo "SLICES=$SLICES"
+          ABL_MODEL=stack python3 -u gh-pkg/rig/run_ch124_gate.py "$SLICES" X3
+          ABL_MODEL=candidate python3 -u gh-pkg/rig/run_ch124_gate.py "$SLICES" X3
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lama-nextleg-ch124-shard-${{ matrix.shard }}
+          path: |
+            gh-pkg/out-stack/
+            gh-pkg/out-candidate/
+          if-no-files-found: warn
