@@ -114,6 +114,34 @@ DOWNLOAD_JS_NAVIGATION_TIMEOUT_MS = _env_int(
 DETECTOR_FINAL_NMS_IOU = 0.35
 DETECTOR_STABLE_ID_IOU_MIN = 0.50
 DETECTOR_MAX_BOX_AREA_RATIO = 0.35
+
+# Kiuyha F2 S4 profile (body-native models, e.g. dm5-s2): the S4 gates that
+# the 2026-12-13 ablation proved kill body frames are OFF by default, and a
+# cross-group NMS over every S4 box replaces dedupe/join/final-NMS duty.
+# Each knob names one gate and holds whether that gate is ACTIVE; the F2
+# default is inactive. Rollback without a commit: MANGA_KIUYHA_F2=0 restores
+# the pre-F2 profile wholesale, or set one gate's env to 1 to revive just it
+# (MANGA_KIUYHA_F2_ALLNMS=0 drops the cross-group NMS). Letters-native
+# models (k2dark-s2) run the rollback profile. Pattern follows the LaMa X3
+# gates: _env_bool constants, new behavior by default, env restores old.
+KIUYHA_F2_PROFILE = _env_bool("MANGA_KIUYHA_F2", True)
+KIUYHA_F2_DEDUPE = _env_bool("MANGA_KIUYHA_F2_DEDUPE", not KIUYHA_F2_PROFILE)
+KIUYHA_F2_GL_TINY = _env_bool("MANGA_KIUYHA_F2_GL_TINY", not KIUYHA_F2_PROFILE)
+KIUYHA_F2_GL_PERIODIC = _env_bool("MANGA_KIUYHA_F2_GL_PERIODIC", not KIUYHA_F2_PROFILE)
+KIUYHA_F2_AJ1 = _env_bool("MANGA_KIUYHA_F2_AJ1", not KIUYHA_F2_PROFILE)
+KIUYHA_F2_AJ2 = _env_bool("MANGA_KIUYHA_F2_AJ2", not KIUYHA_F2_PROFILE)
+KIUYHA_F2_REFINE = _env_bool("MANGA_KIUYHA_F2_REFINE", not KIUYHA_F2_PROFILE)
+KIUYHA_F2_LARGETEXT = _env_bool("MANGA_KIUYHA_F2_LARGETEXT", not KIUYHA_F2_PROFILE)
+KIUYHA_F2_LINEART = _env_bool("MANGA_KIUYHA_F2_LINEART", not KIUYHA_F2_PROFILE)
+KIUYHA_F2_JOIN = _env_bool("MANGA_KIUYHA_F2_JOIN", not KIUYHA_F2_PROFILE)
+KIUYHA_F2_TIGHTEN = _env_bool("MANGA_KIUYHA_F2_TIGHTEN", not KIUYHA_F2_PROFILE)
+KIUYHA_F2_ALLNMS = _env_bool("MANGA_KIUYHA_F2_ALLNMS", KIUYHA_F2_PROFILE)
+KIUYHA_F2_ALLNMS_IOU = _env_float(
+    "MANGA_KIUYHA_F2_ALLNMS_IOU", 0.35, minimum=0.0, maximum=1.0
+)
+KIUYHA_F2_ALLNMS_OVERLAP_SHARE = _env_float(
+    "MANGA_KIUYHA_F2_ALLNMS_OVERLAP_SHARE", 0.5, minimum=0.0, maximum=1.0
+)
 DETECTOR_CONFIDENCE_MAX = 0.999998
 EDITORIAL_STORY_CANDIDATE_CONFIDENCE = 0.70
 DETECTOR_NMS_SCORE_FLOOR = 0.05

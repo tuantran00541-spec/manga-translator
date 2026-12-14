@@ -8,6 +8,7 @@ import numpy as np
 from app.config import CTD_MODEL
 from app.knobs import knob
 from app.ort_utils import _configured_intra_op_threads
+from app.parameters import KIUYHA_F2_LINEART
 
 THRESHOLD = knob("mask.ink_threshold")
 EDGE_FRAGMENT = 40.0
@@ -463,6 +464,10 @@ def _line_art(
     at: tuple[int, int],
     prob: np.ndarray | None = None,
 ) -> np.ndarray:
+    if not KIUYHA_F2_LINEART:
+        # F2 (lineart off): on a body crop the bubble outline is inside the
+        # crop, so seed parts near the border were deleted as line art.
+        return seed
     if not seed.any():
         return seed
     gray = cv2.cvtColor(around, cv2.COLOR_BGR2GRAY) if around.ndim == 3 else around

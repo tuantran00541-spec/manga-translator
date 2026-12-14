@@ -34,7 +34,20 @@ from app.detector.ink_mask import (
 from app.knobs import knob
 from app.model_contracts import validate_kiuyha_session
 from app.ort_utils import make_session
-from app.parameters import DETECTOR_MAX_BOX_AREA_RATIO
+from app.parameters import (
+    DETECTOR_MAX_BOX_AREA_RATIO,
+    KIUYHA_F2_AJ1,
+    KIUYHA_F2_AJ2,
+    KIUYHA_F2_ALLNMS,
+    KIUYHA_F2_ALLNMS_IOU,
+    KIUYHA_F2_ALLNMS_OVERLAP_SHARE,
+    KIUYHA_F2_DEDUPE,
+    KIUYHA_F2_GL_PERIODIC,
+    KIUYHA_F2_GL_TINY,
+    KIUYHA_F2_JOIN,
+    KIUYHA_F2_LARGETEXT,
+    KIUYHA_F2_TIGHTEN,
+)
 
 LETTERBOX_VALUE = 114
 STRIDE = 32
@@ -415,6 +428,10 @@ def _dedupe_raw_boxes(
     preserve_any: tuple[set[tuple[int, int, int, int]], ...] = (),
     preserve_all: tuple[set[tuple[int, int, int, int]], ...] = (),
 ) -> list[tuple[int, int, int, int, float]]:
+    if not KIUYHA_F2_DEDUPE:
+        # F2: pre-CTD dedupe off — body frames from overlapping passes survive
+        # to the cross-group NMS at the end of S4 instead of being merged away.
+        return list(boxes)
     if len(boxes) <= 1:
         return list(boxes)
     ordered = sorted(boxes, key=lambda b: b[4], reverse=True)
@@ -1088,6 +1105,11 @@ def _join_grown(
     cores: list[tuple[int, int, int, int]] | None = None,
     image: np.ndarray | None = None,
 ) -> list[BubbleBox]:
+    if not KIUYHA_F2_JOIN:
+        # F2: join off — the jigsaw bridge suppression deleted body frames
+        # that contain disjoint aux children; the cross-group NMS at the end
+        # of S4 now owns duplicate removal. Split still runs after this.
+        return list(boxes)
     if image is not None and boxes:
         return _jigsaw_16spike_join(boxes, cores=cores, image=image)
     groups = [[[b.x1, b.y1, b.x2, b.y2, b.confidence],
@@ -1898,14 +1920,17 @@ def _passes_anti_junk(box: BubbleBox, image: np.ndarray | None = None) -> bool:
         fill_obb = fill_tight
 
     # 1. Sparse artwork FP (uses OBB fill + lpx guard so tilted cards & large SFX are never dropped).
-    if score < 0.66 and fill_box < 0.105 and fill_obb < 0.14 and lpx < 1500:
+    # F2 (aj1 off): fill_box is diluted by the grown body mask, so sparse body
+    # dialogue/SFX died here; sub-gates 3-6 below keep filtering real junk.
+    if KIUYHA_F2_AJ1 and score < 0.66 and fill_box < 0.105 and fill_obb < 0.14 and lpx < 1500:
         return False
 
     # 2. Periodic textures (dot screentones, window grids, fabric weaves, speed-lines)
     # and periodic circular studs / rivets (palace gates, beads) while preserving white-paper ellipses.
-    if score < 0.85 and _is_periodic_pattern_texture(arr):
+    # F2 (aj2 off): screentone inside a body frame reads as periodic texture.
+    if KIUYHA_F2_AJ2 and score < 0.85 and _is_periodic_pattern_texture(arr):
         return False
-    if _is_periodic_circular_ornament(arr, score, image=image, rect=(box.x1, box.y1, box.x2, box.y2)):
+    if KIUYHA_F2_AJ2 and _is_periodic_circular_ornament(arr, score, image=image, rect=(box.x1, box.y1, box.x2, box.y2)):
         return False
 
     n, _, stats, _ = cv2.connectedComponentsWithStats(arr.astype(np.uint8), connectivity=8)
@@ -1981,9 +2006,11 @@ def _passes_glyph_plausibility(
         return False
     letter_px = int(np.count_nonzero(letters))
     if score < 0.65 or is_aux:
-        if letter_px < 12:
+        # F2 (gl_tiny off): small real text inside a body frame is not noise.
+        if KIUYHA_F2_GL_TINY and letter_px < 12:
             return False
-    if score < 0.85 and _is_periodic_pattern_texture(letters):
+    # F2 (gl_periodic off): screentone body frames read as periodic texture.
+    if KIUYHA_F2_GL_PERIODIC and score < 0.85 and _is_periodic_pattern_texture(letters):
         return False
     return True
 
@@ -2334,6 +2361,10 @@ def _rotated_letter_mask(
 
 def _tighten_box(box: BubbleBox, *, pad: int = TIGHT_BOX_PAD) -> BubbleBox:
     """Trim empty zero-padding around a box tightly to its non-zero mask/letters pixels."""
+    if not KIUYHA_F2_TIGHTEN:
+        # F2: tighten is the body->letters converter; body frames keep their
+        # geometry and downstream clean/render consumes the body box.
+        return box
     from dataclasses import replace
 
     h = box.y2 - box.y1
@@ -2426,6 +2457,37 @@ def _union_coherent(image: np.ndarray, boxes: list[tuple[int, int, int, int, flo
             if changed:
                 break
     return [(int(a), int(b), int(c), int(d), float(e)) for a, b, c, d, e in (g[0] for g in groups)]
+
+
+def _cross_group_nms(boxes: list[BubbleBox]) -> list[BubbleBox]:
+    """F2 cross-group NMS over every S4 box (allnms35xov).
+
+    One suppression layer replaces the dedupe/join/final-NMS trio for
+    body-native output: boxes are visited by descending confidence and a box
+    dies when it overlaps an already-kept box at IoU >= KIUYHA_F2_ALLNMS_IOU
+    or shares >= KIUYHA_F2_ALLNMS_OVERLAP_SHARE of the smaller box's area.
+    The overlap-share rule catches a small letters fragment sitting inside a
+    kept body frame, which plain IoU misses. Output order is the confidence
+    order, matching the ablation harness that proved this configuration.
+    """
+    kept: list[BubbleBox] = []
+    for box in sorted(boxes, key=lambda b: -float(b.confidence)):
+        box_area = max(1, (box.x2 - box.x1) * (box.y2 - box.y1))
+        kill = False
+        for other in kept:
+            inter_w = max(0, min(box.x2, other.x2) - max(box.x1, other.x1))
+            inter_h = max(0, min(box.y2, other.y2) - max(box.y1, other.y1))
+            inter = inter_w * inter_h
+            other_area = max(1, (other.x2 - other.x1) * (other.y2 - other.y1))
+            if inter / max(1, box_area + other_area - inter) >= KIUYHA_F2_ALLNMS_IOU:
+                kill = True
+                break
+            if inter >= KIUYHA_F2_ALLNMS_OVERLAP_SHARE * min(box_area, other_area):
+                kill = True
+                break
+        if not kill:
+            kept.append(box)
+    return kept
 
 
 class KiuyhaTextDetector:
@@ -3281,7 +3343,9 @@ class KiuyhaTextDetector:
                 return
             mask, letters = mask > 0, letters > 0
             source = "text_segmenter"
-            if mask.size >= LARGE_TEXT_MASK_AREA:
+            # F2 (largetext off): body crops cross the area threshold and the
+            # anti-art filters then cut valid body extent.
+            if KIUYHA_F2_LARGETEXT and mask.size >= LARGE_TEXT_MASK_AREA:
                 x1, y1, x2, y2 = rect
                 gray = cv2.cvtColor(image[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
                 paper = isolated_paper_ink(gray, mask, letters)
@@ -3549,6 +3613,11 @@ class KiuyhaTextDetector:
     def detect(self, image: np.ndarray) -> list[BubbleBox]:
         started = time.perf_counter()
         boxes = self.text_boxes(image)
+        if KIUYHA_F2_ALLNMS:
+            # F2: cross-group NMS is the last S4 step, over final boxes and
+            # surviving proposals alike (text_boxes already applied the
+            # paper-box NMS and proposal overlap filter inside).
+            boxes = _cross_group_nms(boxes)
         self._metrics.value = {"text_model_ms": (time.perf_counter() - started) * 1000.0, "result_boxes": len(boxes)}
         return boxes
 

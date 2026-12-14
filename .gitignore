@@ -2,6 +2,7 @@ data/
 logs/
 models/*.onnx
 !models/kiuyha-tuned-new5.onnx
+!models/kiuyha-tuned-dm5s2.onnx
 !models/ctd_seg.onnx
 models/*.pt
 models/*.pth

@@ -22,6 +22,7 @@ import cv2
 import numpy as np
 
 from app.detector.boxes import BubbleBox
+from app.parameters import KIUYHA_F2_REFINE
 
 
 def _is_white_interior(bgr: np.ndarray, *, min_luma: int = 218, max_sat: int = 28) -> np.ndarray:
@@ -267,6 +268,10 @@ def expand_truncated_white_bubble(
 
 def refine_bubble_boxes(image: np.ndarray, boxes: list[BubbleBox]) -> list[BubbleBox]:
     """Apply both local CV bubble refinements safely across a page's detected boxes."""
+    if not KIUYHA_F2_REFINE:
+        # F2 (refine off): trim targets exactly the body-dialogue profile and
+        # expand can crash on an empty dilate source; body frames pass through.
+        return list(boxes)
     if image is None or image.size == 0 or not boxes:
         return boxes
     # Pass 1: Trim oversized bubble+outside-SFX boxes first so sibling lobes have tight bounds.
