@@ -1,0 +1,545 @@
+name: Kiuyha scratch train
+
+# Kiuyha FROM-SCRATCH experiment (coordinator ea0214f4, 2026-12-14):
+# same SPPF-cut YOLO26n architecture as dm5/nextleg but weights are a
+# pure random init from YAML (no NEW5 start.pt anywhere in this rig).
+# scratch_prep.py builds yolo26n-sppfcut.yaml, seeds RNG per seed, and
+# audits the init (SPPF=0, pretrained_loaded=false, state-dict hash);
+# train.py --no-pretrained --init-seed <seed> reproduces that init.
+# Recipe: freeze=0, lr0 0.002 AdamW cos, warmup 3, wd 0.0005, EIoU,
+# imgsz1024, batch8, multi_scale, mixup .10, copy-paste .15, hsv .45/.45,
+# close_mosaic 5, save_period 5, epochs=30 default (smoke_only -> 1).
+# Dataset default darkmix6 (release kiuyha-darkmix6-v1, 1197/45).
+# Embedded eval in the SAME run (371-GT S0/S4 + Wudang gate + body
+# metrics) on last/best/epoch10/20/30 ONNX (smoke: last only).
+# Optional F2 e2e chapter gate: scratch-s{0,1,2}-last + dm5f2 anchor x
+# wudang/sm/kowloon/ch124 = 16 cells, then a summary job verifies all
+# cells, errors=0 and GT denom 604. Manual dispatch only. No deploy.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset_release:
+        description: "GitHub release tag holding the dataset asset"
+        type: string
+        default: kiuyha-darkmix6-v1
+      dataset_asset:
+        description: "dataset zip asset name (top folder = asset stem)"
+        type: string
+        default: darkmix6-data.zip
+      dataset_md5:
+        description: "md5 of the dataset asset (empty = warn only)"
+        type: string
+        default: "c026c4e6507b0f4b3ab6c9dcd5877591"
+      expect_train:
+        description: "expected train image count (0 = report only)"
+        type: number
+        default: 1197
+      expect_val:
+        description: "expected val image count (0 = report only)"
+        type: number
+        default: 45
+      epochs:
+        description: "exact epochs (smoke_only overrides to 1)"
+        type: number
+        default: 30
+      smoke_only:
+        description: "1-epoch smoke: train+export+eval only, no e2e"
+        type: boolean
+        default: false
+      run_e2e:
+        description: "run F2 e2e chapter gate + summary after training"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  EVAL_MD5: 007f8b8383b7ccfb10c1615834dfb617
+  APP_REF: "f4f39e792add0825e0721495d37726d9c7ef820c"
+  PIP_PACKAGES: "numpy==1.26.4 opencv-contrib-python==4.10.0.84 onnxruntime==1.24.1 loguru==0.7.2 psutil==6.1.1 Pillow==10.4.0 fastapi==0.115.6 requests==2.32.3"
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: scratch-s0
+            seed: 0
+          - arm: scratch-s1
+            seed: 1
+          - arm: scratch-s2
+            seed: 2
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-kiuyha-scratch-py312-t2141-u84164
+
+      - name: Install Ultralytics on CPU torch
+        run: |
+          python -m pip install --only-binary :all: torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --only-binary :all: ultralytics==8.4.164 onnx==1.23.2 onnxslim==0.1.98
+          python -c "import torch, ultralytics; print('torch', torch.__version__, '| ultralytics', ultralytics.__version__)"
+
+      - name: Fetch data + eval pack (md5-checked, NO start weights)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DS_RELEASE: ${{ inputs.dataset_release }}
+          DS_ASSET: ${{ inputs.dataset_asset }}
+          DS_MD5: ${{ inputs.dataset_md5 }}
+          EXPECT_TRAIN: ${{ inputs.expect_train }}
+          EXPECT_VAL: ${{ inputs.expect_val }}
+        run: |
+          gh release download "$DS_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$DS_ASSET"
+          gh release download kiuyha-eval-v1 --repo "$GITHUB_REPOSITORY" --pattern 'kiuyha-eval-v1.zip'
+          if [ -n "$DS_MD5" ]; then
+            echo "$DS_MD5  $DS_ASSET" | md5sum -c -
+          else
+            echo "WARN: dataset_md5 empty - dataset asset NOT md5-verified"; md5sum "$DS_ASSET"
+          fi
+          echo "$EVAL_MD5  kiuyha-eval-v1.zip" | md5sum -c -
+          unzip -q -o "$DS_ASSET"
+          unzip -q -o kiuyha-eval-v1.zip
+          DATA_DIR="${DS_ASSET%.zip}"
+          test -d "$DATA_DIR/images/train" && test -d "$DATA_DIR/images/val" && test -f "$DATA_DIR/data.yaml"
+          echo "DATA_DIR=$DATA_DIR" >> "$GITHUB_ENV"
+          EXPECT_TRAIN="$EXPECT_TRAIN" EXPECT_VAL="$EXPECT_VAL" DATA_DIR="$DATA_DIR" python -c "
+          import os, pathlib
+          d = os.environ['DATA_DIR']
+          t = len(list(pathlib.Path(d, 'images/train').glob('*')))
+          v = len(list(pathlib.Path(d, 'images/val').glob('*')))
+          print('train', t, 'val', v)
+          et, ev = int(os.environ['EXPECT_TRAIN']), int(os.environ['EXPECT_VAL'])
+          if et > 0: assert t == et, ('train', t, et)
+          if ev > 0: assert v == ev, ('val', v, ev)
+          "
+          python -c "import json; m=json.load(open('kiuyha-eval-v1/MANIFEST.json')); print('eval pack:', m['audit_pages'], 'pages,', m['audit_gt_total'], 'GT,', m['wudang_gate_instances'], 'gate'); assert m['audit_gt_total']==371 and m['wudang_gate_instances']==6"
+
+      - name: Scratch prep (YAML random init + audit)
+        run: |
+          python tools/kiuyha-retrain/scratch_prep.py --seed "${{ matrix.seed }}" --yaml-out yolo26n-sppfcut.yaml --audit-out scratch_audit.json
+          python -c "
+          import json
+          a = json.load(open('scratch_audit.json'))
+          print(a)
+          assert a['sppf_modules'] == 0, a
+          assert a['pretrained_loaded'] is False, a
+          assert a['source'] == 'yaml_random_init', a
+          assert a['nc'] == 1 and a['param_count'] > 0 and a['tensor_count'] > 0, a
+          assert a['seed'] == ${{ matrix.seed }}, a
+          print('scratch audit asserts PASS')
+          "
+
+      - name: Verify init reproducibility (train path rebuilds the audited init)
+        run: |
+          python -c "
+          import json, sys
+          sys.path.insert(0, 'tools/kiuyha-retrain')
+          import scratch_prep
+          from ultralytics import YOLO
+          a = json.load(open('scratch_audit.json'))
+          scratch_prep.seed_all(a['seed'])
+          m = YOLO('yolo26n-sppfcut.yaml')
+          h = scratch_prep.state_dict_sha256(m.model.state_dict())
+          print('audit hash :', a['state_dict_sha256'])
+          print('rebuild hash:', h)
+          assert h == a['state_dict_sha256'], 'init NOT reproducible from seed'
+          print('init reproducibility PASS')
+          "
+
+      - name: IoU-loss smoke (eiou)
+        run: python tools/kiuyha-retrain/train.py --iou-loss eiou --imgsz 1024 --smoke
+
+      - name: Train from scratch (exact epochs, no time override)
+        env:
+          SMOKE_ONLY: ${{ inputs.smoke_only }}
+          INPUT_EPOCHS: ${{ inputs.epochs }}
+        run: |
+          sed -i "s#^path: .*#path: $PWD/$DATA_DIR#" "$DATA_DIR/data.yaml"
+          if [ "$SMOKE_ONLY" = "true" ]; then EPOCHS=1; SAVE_PERIOD=1; else EPOCHS="$INPUT_EPOCHS"; SAVE_PERIOD=5; fi
+          echo "EFFECTIVE_EPOCHS=$EPOCHS" >> "$GITHUB_ENV"
+          echo "training epochs=$EPOCHS save_period=$SAVE_PERIOD smoke_only=$SMOKE_ONLY"
+          python tools/kiuyha-retrain/train.py --iou-loss eiou \
+            --model yolo26n-sppfcut.yaml --no-pretrained --init-seed "${{ matrix.seed }}" \
+            --data "$DATA_DIR/data.yaml" --imgsz 1024 \
+            --epochs "$EPOCHS" --seed "${{ matrix.seed }}" \
+            --freeze 0 --lr0 0.002 --lrf 0.01 --warmup-epochs 3 --weight-decay 0.0005 \
+            --save-period "$SAVE_PERIOD" --multi-scale \
+            --mixup 0.10 --copy-paste 0.15 --hsv-s 0.45 --hsv-v 0.45 --close-mosaic 5 \
+            --arm "${{ matrix.arm }}" --project "$PWD/runs" 2>&1 | tee train-${{ matrix.arm }}.log
+          echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
+          echo "epochs done:"; wc -l runs/${{ matrix.arm }}/results.csv
+
+      - name: Keep best + last + epoch checkpoints
+        if: always()
+        run: |
+          cp runs/${{ matrix.arm }}/weights/best.pt ${{ matrix.arm }}-best.pt
+          cp runs/${{ matrix.arm }}/weights/last.pt ${{ matrix.arm }}-last.pt
+          for f in runs/${{ matrix.arm }}/weights/epoch*.pt; do [ -e "$f" ] && cp "$f" "${{ matrix.arm }}-$(basename $f)"; done
+          cp runs/${{ matrix.arm }}/results.csv .
+          md5sum ${{ matrix.arm }}-*.pt | tee md5.txt
+          ls -la *.pt results.csv
+
+      - name: Export ONNX at the app's size (smoke last only; full best/last/e10/e20/e30)
+        env:
+          SMOKE_ONLY: ${{ inputs.smoke_only }}
+        run: |
+          ARM="${{ matrix.arm }}"
+          if [ "$SMOKE_ONLY" = "true" ]; then
+            FILES="$ARM-last.pt"
+          else
+            FILES="$ARM-best.pt $ARM-last.pt"
+            for n in 10 20 30; do
+              if [ -f "$ARM-epoch$n.pt" ]; then
+                FILES="$FILES $ARM-epoch$n.pt"
+              elif [ -f "$ARM-epoch$((n-1)).pt" ]; then
+                echo "note: epoch$n.pt missing, exporting epoch$((n-1)).pt instead"
+                FILES="$FILES $ARM-epoch$((n-1)).pt"
+              else
+                echo "WARN: no epoch$n checkpoint"; ls $ARM-epoch*.pt || true
+              fi
+            done
+          fi
+          echo "exporting: $FILES"
+          for f in $FILES; do
+            yolo export model=$f format=onnx imgsz=1280 opset=17
+          done
+          ls $ARM-*.onnx | sort > exported_onnx.txt
+          cat exported_onnx.txt
+          md5sum $ARM-*.onnx | tee -a md5.txt
+          ls -la *.onnx
+
+      - name: Install eval deps (app detector runtime, CPU)
+        run: |
+          python -m pip install --only-binary :all: opencv-contrib-python-headless==4.10.0.84 onnxruntime==1.24.1 loguru==0.7.2 pillow
+          python -c "import cv2, onnxruntime; print('cv2', cv2.__version__, '| ort', onnxruntime.__version__)"
+
+      - name: Embedded eval (S0/S4 audit gates + Wudang gate IoU/signed-area)
+        env:
+          PYTHONPATH: "."
+          MANGA_ORT_PROVIDER: cpu
+          MANGA_KIUYHA_AUX_MODEL: ${{ github.workspace }}/models/kiuyha-tuned-new5.onnx
+        run: |
+          mkdir -p "eval-${{ matrix.arm }}"
+          for ONNX in $(cat exported_onnx.txt); do
+            TAG="$(basename "$ONNX" .onnx)"
+            OUT_SUB="eval-${{ matrix.arm }}/$TAG"
+            CONTROL=""
+            if [ "$TAG" = "${{ matrix.arm }}-last" ] && [ "${{ matrix.arm }}" = "scratch-s0" ]; then
+              CONTROL="--control-onnx models/kiuyha-tuned-new5.onnx"
+            fi
+            python tools/kiuyha-retrain/embedded_eval.py \
+              --onnx "$ONNX" \
+              --pack kiuyha-eval-v1 \
+              --out "$OUT_SUB" \
+              --arm "$TAG (scratch eiou, imgsz1024, e$EFFECTIVE_EPOCHS, seed${{ matrix.seed }})" \
+              $CONTROL 2>&1 | tee -a "eval-${{ matrix.arm }}.log"
+          done
+
+      - name: Body-convention metrics (audit body GT + gate v2-fixed)
+        if: always()
+        run: |
+          python tools/kiuyha-retrain/body_metrics.py --eval-root "eval-${{ matrix.arm }}" 2>&1 | tee -a "eval-${{ matrix.arm }}.log"
+          find "eval-${{ matrix.arm }}" -name body_metrics.json | sort
+          test -n "$(find "eval-${{ matrix.arm }}" -name body_metrics.json | head -1)"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scratch-train-${{ matrix.arm }}-${{ github.run_id }}
+          path: |
+            ${{ matrix.arm }}-*.pt
+            ${{ matrix.arm }}-*.onnx
+            results.csv
+            md5.txt
+            scratch_audit.json
+            yolo26n-sppfcut.yaml
+            exported_onnx.txt
+            train-${{ matrix.arm }}.log
+            eval-${{ matrix.arm }}.log
+            eval-${{ matrix.arm }}/
+          retention-days: 30
+
+  e2e:
+    needs: train
+    if: inputs.run_e2e && !inputs.smoke_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arm_label: scratch-s0, seed: 0, rig_arm: candf2, chapter: wudang, model: cand}
+          - {arm_label: scratch-s0, seed: 0, rig_arm: candf2, chapter: sm, model: cand}
+          - {arm_label: scratch-s0, seed: 0, rig_arm: candf2, chapter: kowloon, model: cand}
+          - {arm_label: scratch-s0, seed: 0, rig_arm: candf2, chapter: ch124, model: cand}
+          - {arm_label: scratch-s1, seed: 1, rig_arm: candf2, chapter: wudang, model: cand}
+          - {arm_label: scratch-s1, seed: 1, rig_arm: candf2, chapter: sm, model: cand}
+          - {arm_label: scratch-s1, seed: 1, rig_arm: candf2, chapter: kowloon, model: cand}
+          - {arm_label: scratch-s1, seed: 1, rig_arm: candf2, chapter: ch124, model: cand}
+          - {arm_label: scratch-s2, seed: 2, rig_arm: candf2, chapter: wudang, model: cand}
+          - {arm_label: scratch-s2, seed: 2, rig_arm: candf2, chapter: sm, model: cand}
+          - {arm_label: scratch-s2, seed: 2, rig_arm: candf2, chapter: kowloon, model: cand}
+          - {arm_label: scratch-s2, seed: 2, rig_arm: candf2, chapter: ch124, model: cand}
+          - {arm_label: dm5f2, seed: dm5, rig_arm: dm5f2, chapter: wudang, model: dm5-s2}
+          - {arm_label: dm5f2, seed: dm5, rig_arm: dm5f2, chapter: sm, model: dm5-s2}
+          - {arm_label: dm5f2, seed: dm5, rig_arm: dm5f2, chapter: kowloon, model: dm5-s2}
+          - {arm_label: dm5f2, seed: dm5, rig_arm: dm5f2, chapter: ch124, model: dm5-s2}
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      MANGA_ORT_PROVIDER: cpu
+    steps:
+      - name: Checkout rig (main)
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned app (f4f39e792)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.APP_REF }}
+          path: appcopy-pin
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet --only-binary :all: $PIP_PACKAGES
+
+      - name: Download scratch candidate ONNX (candf2 cells)
+        if: matrix.rig_arm == 'candf2'
+        uses: actions/download-artifact@v4
+        with:
+          name: scratch-train-scratch-s${{ matrix.seed }}-${{ github.run_id }}
+          path: train-artifact
+
+      - name: Download assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p /tmp/dl slices
+          gh release download kiuyha-ablation-assets --repo ${{ github.repository }} --pattern 'kiuyha-ablation-pkg.zip' --dir /tmp/dl
+          gh release download kiuyha-ablation-assets --repo ${{ github.repository }} --pattern 'churn-${{ matrix.chapter }}-*.zip' --dir /tmp/dl
+          gh release download ctd-eval-v1 --repo ${{ github.repository }} --pattern 'ctd-eval-v1.zip' --dir /tmp/dl
+          gh release download ctd-a1-e2e-assets --repo ${{ github.repository }} --pattern 'lama-stack-a125-b2.onnx' --dir /tmp/dl
+          unzip -q -o /tmp/dl/kiuyha-ablation-pkg.zip -d /tmp/pkg
+          (cd /tmp/pkg && md5sum -c md5sums.txt)
+          for z in /tmp/dl/churn-${{ matrix.chapter }}-*.zip; do unzip -q -o "$z" -d slices; done
+          unzip -q -o /tmp/dl/ctd-eval-v1.zip -d /tmp/ctdpkg
+          CTD_ONNX="$(find /tmp/ctdpkg -name '*.onnx' | head -1)"
+          test -n "$CTD_ONNX"
+          python3 -c "
+          import json,sys,glob
+          m=json.load(open(glob.glob('/tmp/ctdpkg/**/manifest.json',recursive=True)[0]))
+          print('champion', m['champion']['name'], m['champion']['md5'])"
+          echo "CTD_ONNX=$CTD_ONNX" >> "$GITHUB_ENV"
+          ls slices | wc -l
+          if [ "${{ matrix.rig_arm }}" = "candf2" ]; then
+            SRC="train-artifact/scratch-s${{ matrix.seed }}-last.onnx"
+            test -f "$SRC"
+            cp "$SRC" /tmp/pkg/models/cand.onnx
+            echo "candidate: $SRC -> /tmp/pkg/models/cand.onnx"
+          fi
+          md5sum /tmp/pkg/models/${{ matrix.model }}.onnx /tmp/dl/lama-stack-a125-b2.onnx "$CTD_ONNX"
+
+      - name: Run e2e cell (${{ matrix.arm_label }} / ${{ matrix.chapter }})
+        run: |
+          set -o pipefail
+          mkdir -p cell-out
+          python3 -u tools/kiuyha-f2-e2e/e2e_gate_rig.py \
+            --arm "${{ matrix.rig_arm }}" \
+            --f2-mode monkeypatch \
+            --chapter "${{ matrix.chapter }}" \
+            --slices slices \
+            --app-copy "$GITHUB_WORKSPACE/appcopy-pin" \
+            --onnx "/tmp/pkg/models/${{ matrix.model }}.onnx" \
+            --aux-onnx "/tmp/pkg/models/kiuyha-tuned-new5.onnx" \
+            --ctd-onnx "$CTD_ONNX" \
+            --lama-onnx "/tmp/dl/lama-stack-a125-b2.onnx" \
+            --out "cell-out/${{ matrix.arm_label }}-${{ matrix.chapter }}" \
+            --conf 0.25 2>&1 | tee cell-out/run.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scratch-e2e-${{ matrix.arm_label }}-${{ matrix.chapter }}
+          path: cell-out/
+          retention-days: 30
+
+  summary:
+    needs: e2e
+    if: ${{ always() && inputs.run_e2e && !inputs.smoke_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: scratch-*
+          path: artifacts/
+          merge-multiple: false
+
+      - name: Merge e2e cells + verify (16 cells, errors=0, GT denom 604)
+        run: |
+          python3 - <<'EOF'
+          import json, os, sys
+          from pathlib import Path
+
+          LABELS = ["scratch-s0", "scratch-s1", "scratch-s2", "dm5f2"]
+          CHAPTERS = ["wudang", "sm", "kowloon", "ch124"]
+          # gt_text_n+gt_art_n per chapter (gt604: 603 text/art + 1 uncertain in sm = 604)
+          EXPECTED_TEXT_ART = {"wudang": 192, "sm": 117, "kowloon": 114, "ch124": 180}
+
+          root = Path("artifacts")
+          cells = {}
+          for d in sorted(root.glob("scratch-e2e-*")):
+              rest = d.name[len("scratch-e2e-"):]
+              chapter = rest.rsplit("-", 1)[1]
+              label = rest[: -(len(chapter) + 1)]
+              sums = sorted(d.rglob("summary.json"))
+              if not sums:
+                  print(f"WARN no summary.json under {d}")
+                  continue
+              s = json.loads(sums[0].read_text())
+              cells[(label, chapter)] = s
+              print(f"cell {label}/{chapter}: rig_arm={s.get('arm')} slices={s.get('n_slices')}")
+
+          problems = []
+          for lb in LABELS:
+              for ch in CHAPTERS:
+                  if (lb, ch) not in cells:
+                      problems.append(f"V1 missing cell {lb}/{ch}")
+          for (lb, ch), s in sorted(cells.items()):
+              if s.get("errors"):
+                  problems.append(f"V4 {lb}/{ch} errors={s['errors'][:3]}")
+              denom = s["gt_text_n"] + s["gt_art_n"]
+              if denom != EXPECTED_TEXT_ART[ch]:
+                  problems.append(f"V2 {lb}/{ch} GT text+art denom {denom} != {EXPECTED_TEXT_ART[ch]}")
+          for lb in LABELS:
+              if all((lb, ch) in cells for ch in CHAPTERS):
+                  tot = sum(cells[(lb, ch)]["gt_text_n"] + cells[(lb, ch)]["gt_art_n"] for ch in CHAPTERS)
+                  if tot != 603:
+                      problems.append(f"V2 {lb} GT text+art total {tot} != 603 (604 incl. 1 uncertain)")
+                  else:
+                      print(f"V2 {lb}: GT denom 603 text/art + 1 uncertain = 604 OK")
+
+          def cov(s):
+              return s.get("cover_retained")
+
+          lines = ["# Kiuyha scratch F2 e2e — summary", "",
+                   f"cells: {len(cells)}/16 · GT denom 604 (603 text/art + 1 uncertain in sm)", ""]
+          hdr = ["chapter", "arm", "lost_dlg", "seed0_text", "seed0_art", "cover_retained", "grown_px", "ghost_risk", "wall_s"]
+          lines.append("| " + " | ".join(hdr) + " |")
+          lines.append("|" + "---|" * len(hdr))
+          for ch in CHAPTERS:
+              for lb in LABELS:
+                  s = cells.get((lb, ch))
+                  if not s:
+                      lines.append(f"| {ch} | {lb} | MISSING |" + " |" * (len(hdr) - 3))
+                      continue
+                  lines.append("| " + " | ".join(str(x) for x in [
+                      ch, lb, f"{s['lost_dialogue']}/{s['gt_dialogue_n']}",
+                      f"{s['seed0_text']}/{s['gt_text_n']}", f"{s['seed0_art']}/{s['gt_art_n']}",
+                      cov(s), s["grown_px_total"], s["ghost_risk_boxes"], s["wall_secs"]]) + " |")
+          lines += ["", "## Totals per arm (4 chapters)", ""]
+          hdr2 = ["arm", "lost_dlg", "seed0_text", "seed0_art", "cover_retained(w)", "grown_px", "ghost_risk", "wall_s"]
+          lines.append("| " + " | ".join(hdr2) + " |")
+          lines.append("|" + "---|" * len(hdr2))
+          totals = {}
+          for lb in LABELS:
+              ss = [cells[(lb, ch)] for ch in CHAPTERS if (lb, ch) in cells]
+              if not ss:
+                  lines.append(f"| {lb} | MISSING |" + " |" * (len(hdr2) - 2))
+                  continue
+              ref_tot = sum(s["ref_total"] for s in ss)
+              t = {
+                  "lost_dialogue": sum(s["lost_dialogue"] for s in ss),
+                  "gt_dialogue_n": sum(s["gt_dialogue_n"] for s in ss),
+                  "seed0_text": sum(s["seed0_text"] for s in ss),
+                  "gt_text_n": sum(s["gt_text_n"] for s in ss),
+                  "seed0_art": sum(s["seed0_art"] for s in ss),
+                  "gt_art_n": sum(s["gt_art_n"] for s in ss),
+                  "cover_retained_weighted": round(sum(s["ref_retained"] for s in ss) / ref_tot, 4) if ref_tot else None,
+                  "grown_px_total": sum(s["grown_px_total"] for s in ss),
+                  "ghost_risk_boxes": sum(s["ghost_risk_boxes"] for s in ss),
+                  "wall_secs": round(sum(s["wall_secs"] for s in ss), 1),
+                  "cells": len(ss),
+              }
+              totals[lb] = t
+              lines.append("| " + " | ".join(str(x) for x in [
+                  lb, f"{t['lost_dialogue']}/{t['gt_dialogue_n']}",
+                  f"{t['seed0_text']}/{t['gt_text_n']}", f"{t['seed0_art']}/{t['gt_art_n']}",
+                  t["cover_retained_weighted"], t["grown_px_total"], t["ghost_risk_boxes"], t["wall_secs"]]) + " |")
+
+          # Train-side headline (best-effort): audit + body metrics for *-last
+          lines += ["", "## Train headline (last.onnx, body convention)", ""]
+          train_info = {}
+          for d in sorted(root.glob("scratch-train-*")):
+              audit_f = next(iter(d.rglob("scratch_audit.json")), None)
+              body_f = None
+              for bf in d.rglob("body_metrics.json"):
+                  if bf.parent.name.endswith("-last"):
+                      body_f = bf
+              info = {}
+              if audit_f:
+                  a = json.loads(audit_f.read_text())
+                  info["audit"] = {k: a.get(k) for k in ("seed", "param_count", "tensor_count", "state_dict_sha256", "sppf_modules", "pretrained_loaded")}
+              if body_f:
+                  b = json.loads(body_f.read_text())
+                  info["body_last"] = {
+                      "S0_matched": b["audit_body"]["S0"]["matched"],
+                      "S4_matched": b["audit_body"]["S4"]["matched"],
+                      "S4_single_small": b["audit_body"]["S4"]["single_small"],
+                      "gate_v2_pass": b["wudang_gate_v2_fixed"]["gate_iou_pass"],
+                  }
+              train_info[d.name] = info
+              lines.append(f"- {d.name}: {json.dumps(info)}")
+
+          lines += ["", "## Verify", ""]
+          if problems:
+              lines += ["**VERIFY FAIL:**"] + [f"- {p}" for p in problems]
+          else:
+              lines += ["**VERIFY PASS** — 16/16 cells, errors=0, GT denom 604 (603 text/art + 1 uncertain)"]
+          md = "\n".join(lines) + "\n"
+          Path("scratch_summary.md").write_text(md)
+          Path("scratch_summary.json").write_text(json.dumps({
+              "cells": {f"{lb}/{ch}": s for (lb, ch), s in sorted(cells.items())},
+              "totals": totals, "train": train_info, "problems": problems,
+          }, indent=1))
+          print(md)
+          ss = os.environ.get("GITHUB_STEP_SUMMARY")
+          if ss:
+              with open(ss, "a") as f:
+                  f.write(md + "\n")
+          sys.exit(1 if problems else 0)
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scratch-summary-${{ github.run_id }}
+          path: |
+            scratch_summary.md
+            scratch_summary.json
+          retention-days: 30
