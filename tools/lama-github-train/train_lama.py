@@ -851,6 +851,19 @@ def lr_at(global_step, horizon, lr, lr_min):
     return lr_min + 0.5 * (lr - lr_min) * (1.0 + math.cos(math.pi * t))
 
 
+def lr_at_leg(leg_i, leg_steps, lr, lr_min, warmup_steps):
+    """Resume-leg schedule: linear warmup to peak, then cosine to lr_min.
+
+    Progress is measured within THIS leg (leg_i = 0-based step index), not
+    on the global step, so a resumed leg never starts mid-cosine.
+    """
+    if warmup_steps > 0 and leg_i < warmup_steps:
+        return lr * (leg_i + 1) / warmup_steps
+    denom = max(leg_steps - warmup_steps, 1)
+    t = min(max(leg_i - warmup_steps, 0), denom) / denom
+    return lr_min + 0.5 * (lr - lr_min) * (1.0 + math.cos(math.pi * t))
+
+
 def _resolve_device(requested):
     import torch
     if requested != "auto":
@@ -1045,6 +1058,7 @@ def run_train(args):
         irregular_mask_p=args.irregular_mask_p,
     ) if args.data_dir else None
     config = {"mode": "train", "lr": args.lr, "lr_min": args.lr_min,
+              "warmup_steps": args.warmup_steps,
               "grad_accum": args.grad_accum,
               "train_target": args.train_target,
               "decoder_lr_mult": args.decoder_lr_mult,
@@ -1074,7 +1088,11 @@ def run_train(args):
     with open(metrics_path, "a") as mf:
         for i in range(args.steps):
             step = start_step + i
-            lr_now = lr_at(step, horizon, args.lr, args.lr_min)
+            if args.warmup_steps > 0:
+                lr_now = lr_at_leg(i, args.steps, args.lr, args.lr_min,
+                                   args.warmup_steps)
+            else:
+                lr_now = lr_at(step, horizon, args.lr, args.lr_min)
             for group in opt.param_groups:
                 group["lr"] = lr_now * group.get("lr_scale", 1.0)
             row = train_step(
@@ -1184,6 +1202,10 @@ def main():
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--lr", type=float, default=3e-5)
     ap.add_argument("--lr-min", type=float, default=1e-5)
+    ap.add_argument("--warmup-steps", type=int, default=0,
+                    help="resume-leg linear warmup steps to peak lr, then "
+                         "cosine to lr_min over the rest of the leg "
+                         "(0 = legacy global-step cosine)")
     ap.add_argument("--grad-accum", type=int, default=1)
     ap.add_argument("--train-target", choices=["bottleneck", "bottleneck+decoder"], default="bottleneck")
     ap.add_argument("--decoder-lr-mult", type=float, default=0.3)
@@ -1215,6 +1237,8 @@ def main():
         return
     if args.grad_accum < 1 or args.steps < 1 or args.lr <= 0:
         raise SystemExit("--grad-accum >= 1, --steps >= 1, and --lr > 0 required")
+    if args.warmup_steps < 0 or args.warmup_steps >= args.steps:
+        raise SystemExit("--warmup-steps must satisfy 0 <= warmup < steps")
     print(f"mode={args.mode} threads={args.threads} lr={args.lr} grad_accum={args.grad_accum} "
           f"train_target={args.train_target} hole_focus={args.hole_focus_loss} "
           f"w_fft={args.w_fft} seed={args.seed} "
