@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       candidate_run_id:
-        description: "lama-export-winner run id holding the candidate ONNX artifact"
+        description: "run id holding the candidate artifact; 0 = fetch <candidate_artifact>.onnx from release lama-glow-surgery-v1 via direct URL (rate-limit bypass)"
         required: true
         type: string
       candidate_artifact:
@@ -109,7 +109,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
-          retry bash -c 'rm -rf candidate-dl && gh run download ${{ inputs.candidate_run_id }} --repo ${{ github.repository }} -n ${{ inputs.candidate_artifact }} -D candidate-dl'
+          if [ "${{ inputs.candidate_run_id }}" = "0" ]; then
+            mkdir -p candidate-dl
+            retry curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o candidate-dl/${{ inputs.candidate_file }} "https://github.com/${{ github.repository }}/releases/download/lama-glow-surgery-v1/${{ inputs.candidate_artifact }}.onnx"
+          else
+            retry bash -c 'rm -rf candidate-dl && gh run download ${{ inputs.candidate_run_id }} --repo ${{ github.repository }} -n ${{ inputs.candidate_artifact }} -D candidate-dl'
+          fi
           find candidate-dl -type f | head
 
       - name: Stage candidate model
@@ -200,7 +205,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
-          retry bash -c 'rm -rf candidate-dl && gh run download ${{ inputs.candidate_run_id }} --repo ${{ github.repository }} -n ${{ inputs.candidate_artifact }} -D candidate-dl'
+          if [ "${{ inputs.candidate_run_id }}" = "0" ]; then
+            mkdir -p candidate-dl
+            retry curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o candidate-dl/${{ inputs.candidate_file }} "https://github.com/${{ github.repository }}/releases/download/lama-glow-surgery-v1/${{ inputs.candidate_artifact }}.onnx"
+          else
+            retry bash -c 'rm -rf candidate-dl && gh run download ${{ inputs.candidate_run_id }} --repo ${{ github.repository }} -n ${{ inputs.candidate_artifact }} -D candidate-dl'
+          fi
           find candidate-dl -type f | head
 
       - name: Stage candidate model
