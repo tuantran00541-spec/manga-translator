@@ -1,0 +1,385 @@
+{
+ "version": "rescue29-v1 2026-12-14",
+ "source": "gh-appstage baseline vs rescue_off (runs 49117347236/49119070431), IoU>=0.3 alive match, Worker F method",
+ "definition": "baseline-alive boxes with no IoU>=0.3 alive match in rescue_off; all 29 are mask_source=local_ink (T2-13 rescue products)",
+ "n": 29,
+ "boxes": [
+  {
+   "chapter": "ch124",
+   "unit": "001_12",
+   "box": [
+    611,
+    2768,
+    651,
+    2839
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 447,
+   "conf": 0.2538
+  },
+  {
+   "chapter": "ch124",
+   "unit": "001_37",
+   "box": [
+    344,
+    3590,
+    450,
+    3645
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 1016,
+   "conf": 0.3594
+  },
+  {
+   "chapter": "kowloon",
+   "unit": "page-03",
+   "box": [
+    327,
+    68,
+    515,
+    118
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 4743,
+   "conf": 0.2926
+  },
+  {
+   "chapter": "kowloon",
+   "unit": "page-03",
+   "box": [
+    460,
+    1242,
+    613,
+    1331
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 1606,
+   "conf": 0.302
+  },
+  {
+   "chapter": "kowloon",
+   "unit": "page-04",
+   "box": [
+    878,
+    1377,
+    939,
+    1474
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 876,
+   "conf": 0.2147
+  },
+  {
+   "chapter": "kowloon",
+   "unit": "page-06",
+   "box": [
+    464,
+    753,
+    521,
+    813
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 829,
+   "conf": 0.1482
+  },
+  {
+   "chapter": "kowloon",
+   "unit": "page-06",
+   "box": [
+    290,
+    792,
+    473,
+    837
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 3109,
+   "conf": 0.1482
+  },
+  {
+   "chapter": "kowloon",
+   "unit": "page-06",
+   "box": [
+    304,
+    1507,
+    370,
+    1561
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 953,
+   "conf": 0.1304
+  },
+  {
+   "chapter": "kowloon",
+   "unit": "page-09",
+   "box": [
+    503,
+    1627,
+    568,
+    1671
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 611,
+   "conf": 0.2188
+  },
+  {
+   "chapter": "kowloon",
+   "unit": "page-12",
+   "box": [
+    939,
+    854,
+    1011,
+    905
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 1363,
+   "conf": 0.1603
+  },
+  {
+   "chapter": "kowloon",
+   "unit": "page-13",
+   "box": [
+    760,
+    886,
+    831,
+    927
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 2704,
+   "conf": 0.2162
+  },
+  {
+   "chapter": "kowloon",
+   "unit": "page-15",
+   "box": [
+    452,
+    1061,
+    510,
+    1083
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 415,
+   "conf": 0.3553
+  },
+  {
+   "chapter": "sm",
+   "unit": "015_02",
+   "box": [
+    713,
+    1843,
+    755,
+    1860
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 165,
+   "conf": 0.4494
+  },
+  {
+   "chapter": "sm",
+   "unit": "019_01",
+   "box": [
+    191,
+    311,
+    280,
+    348
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 682,
+   "conf": 0.1411
+  },
+  {
+   "chapter": "sm",
+   "unit": "019_01",
+   "box": [
+    234,
+    584,
+    364,
+    635
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 1516,
+   "conf": 0.2264
+  },
+  {
+   "chapter": "sm",
+   "unit": "035_01",
+   "box": [
+    0,
+    1513,
+    93,
+    1572
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 673,
+   "conf": 0.2187
+  },
+  {
+   "chapter": "sm",
+   "unit": "035_01",
+   "box": [
+    0,
+    1596,
+    40,
+    1631
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 268,
+   "conf": 0.1355
+  },
+  {
+   "chapter": "sm",
+   "unit": "035_01",
+   "box": [
+    168,
+    1970,
+    194,
+    1986
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 79,
+   "conf": 0.1355
+  },
+  {
+   "chapter": "sm",
+   "unit": "035_01",
+   "box": [
+    0,
+    2158,
+    49,
+    2190
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 329,
+   "conf": 0.2187
+  },
+  {
+   "chapter": "sm",
+   "unit": "035_01",
+   "box": [
+    503,
+    2223,
+    569,
+    2252
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 307,
+   "conf": 0.3253
+  },
+  {
+   "chapter": "sm",
+   "unit": "036_00",
+   "box": [
+    138,
+    1666,
+    207,
+    1775
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 2245,
+   "conf": 0.309
+  },
+  {
+   "chapter": "sm",
+   "unit": "036_00",
+   "box": [
+    417,
+    1815,
+    443,
+    1840
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 230,
+   "conf": 0.31
+  },
+  {
+   "chapter": "wudang",
+   "unit": "001_100",
+   "box": [
+    797,
+    987,
+    843,
+    1025
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 473,
+   "conf": 0.4452
+  },
+  {
+   "chapter": "wudang",
+   "unit": "001_100",
+   "box": [
+    84,
+    1023,
+    248,
+    1137
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 2348,
+   "conf": 0.4452
+  },
+  {
+   "chapter": "wudang",
+   "unit": "001_100",
+   "box": [
+    280,
+    1051,
+    363,
+    1092
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 904,
+   "conf": 0.4452
+  },
+  {
+   "chapter": "wudang",
+   "unit": "001_31",
+   "box": [
+    513,
+    649,
+    542,
+    670
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 23,
+   "conf": 0.2836
+  },
+  {
+   "chapter": "wudang",
+   "unit": "001_41",
+   "box": [
+    361,
+    1376,
+    511,
+    1454
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 2651,
+   "conf": 0.3821
+  },
+  {
+   "chapter": "wudang",
+   "unit": "001_41",
+   "box": [
+    356,
+    2471,
+    421,
+    2506
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 649,
+   "conf": 0.2013
+  },
+  {
+   "chapter": "wudang",
+   "unit": "001_82",
+   "box": [
+    334,
+    1191,
+    390,
+    1235
+   ],
+   "mask_source": "local_ink",
+   "letters_px": 419,
+   "conf": 0.3029
+  }
+ ]
+}
