@@ -321,7 +321,7 @@ class RealPairs:
         if self.cache_limit > 0:
             sz = pair[0].nbytes + pair[1].nbytes
             while self._cache and self._cache_bytes + sz > self.cache_limit:
-                _k, (og, om) = self._cache.pop(next(iter(self._cache)))
+                og, om = self._cache.pop(next(iter(self._cache)))
                 self._cache_bytes -= og.nbytes + om.nbytes
             if sz <= self.cache_limit:
                 self._cache[key] = pair
