@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import (
     BASE_DIR,
     HOST,
+    LAMA_DYNAMIC_FALLBACK_MODEL,
     LAMA_DYNAMIC_MODEL,
     LAMA_MODEL,
     OUTPUT_DIR,
@@ -382,9 +383,17 @@ def _runtime_state() -> dict:
             getattr(inpainter, "serialized_inference", not inpaint_dynamic)
         )
 
-    prefers_dynamic_inpaint = USE_DYNAMIC_LAMA and LAMA_DYNAMIC_MODEL.is_file()
+    dynamic_inpaint_model = next(
+        (
+            path
+            for path in (LAMA_DYNAMIC_MODEL, LAMA_DYNAMIC_FALLBACK_MODEL)
+            if path.is_file()
+        ),
+        None,
+    )
+    prefers_dynamic_inpaint = USE_DYNAMIC_LAMA and dynamic_inpaint_model is not None
     preferred_inpaint_model = (
-        LAMA_DYNAMIC_MODEL.name
+        dynamic_inpaint_model.name
         if prefers_dynamic_inpaint
         else LAMA_MODEL.name
     )
@@ -415,7 +424,7 @@ def _runtime_state() -> dict:
                     and not FIXED_LAMA_CONCURRENT_INFERENCE
                 ),
                 "fixed_available": LAMA_MODEL.is_file(),
-                "dynamic_available": LAMA_DYNAMIC_MODEL.is_file(),
+                "dynamic_available": dynamic_inpaint_model is not None,
             },
             "ocr": {
                 "paddle_loaded": sorted(str(key) for key in paddle_pipelines.keys()),
