@@ -45,6 +45,7 @@ import argparse
 import csv
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -58,6 +59,7 @@ GATE_COLUMNS = [
     "raw_s40_mae", "raw_s80_mae", "raw_s40_pt_mae", "raw_s80_pt_mae",
     "raw_s40_fft", "raw_s80_fft", "raw_gate",
     "val_all_mae", "val_old_mae", "val_new_mae", "val_all_bad25", "val_n",
+    "val_v2_159_mae", "val_v2_159_n",
     "app_s40_pad48", "app_s80_pad48", "app_s40_pad160", "app_s80_pad160",
     "wudang_ghost_pct", "wudang_resid", "wudang_fringe",
     "wudang_grad_med", "wudang_fill_med", "wudang_n",
@@ -80,15 +82,14 @@ def run(cmd, log_path):
 
 def label_of(path: Path) -> str:
     stem = path.stem
-    if stem.startswith("ckpt_step"):
-        return "step" + stem[len("ckpt_step"):]
+    if stem.startswith("ckpt_"):
+        return stem[len("ckpt_"):]
     return stem
 
 
 def step_of(label: str):
-    if label.startswith("step") and label[4:].isdigit():
-        return int(label[4:])
-    return ""
+    m = re.search(r"(?:step|avg)(\d+)", label)
+    return int(m.group(1)) if m else ""
 
 
 # --------------------------------------------------------------------------
@@ -136,6 +137,15 @@ def load_val_rows(dataset_root: Path):
                                        "gt": str(gt.relative_to(dataset_root)),
                                        "mask": str(masks[0].relative_to(dataset_root))}})
     return rows, "scan"
+
+
+def load_v2_159_ids():
+    """Leg3 val v2-159 slice ids (159 ids present in val v4), if shipped."""
+    p = HERE / "val_v2_159_ids.txt"
+    if not p.exists():
+        return None
+    ids = {l.strip() for l in p.read_text().splitlines() if l.strip()}
+    return ids or None
 
 
 def val_gate(onnx_path, val_rows, dataset_root, out_csv, val_max):
@@ -201,9 +211,11 @@ def val_gate(onnx_path, val_rows, dataset_root, out_csv, val_max):
                 "mae_mean": round(sum(float(x["mae_mask"]) for x in rs) / len(rs), 3),
                 "bad25_mean": round(sum(float(x["bad25_pct_mask"]) for x in rs) / len(rs), 2)}
 
+    v2_ids = load_v2_159_ids()
     return {"ALL": agg(done_rows),
             "old": agg([x for x in done_rows if str(x["source"]).startswith("old")]),
-            "new": agg([x for x in done_rows if str(x["source"]).startswith("new")])}
+            "new": agg([x for x in done_rows if str(x["source"]).startswith("new")]),
+            "v2_159": agg([x for x in done_rows if x["id"] in v2_ids]) if v2_ids else None}
 
 
 # --------------------------------------------------------------------------
@@ -246,7 +258,7 @@ def build_rows(results):
             gate = "ref"
         elif s40 is None or s80 is None:
             gate = "n/a"
-        elif s40 < BASELINE["raw"]["s40_mae"] and s80 < BASELINE["raw"]["s80_mae"]:
+        elif s40 <= BASELINE["raw"]["s40_mae"] and s80 <= BASELINE["raw"]["s80_mae"]:
             gate = "PASS"
         else:
             gate = "FAIL"
@@ -270,6 +282,8 @@ def build_rows(results):
             "val_new_mae": (val.get("new") or {}).get("mae_mean", ""),
             "val_all_bad25": (val.get("ALL") or {}).get("bad25_mean", ""),
             "val_n": (val.get("ALL") or {}).get("n", ""),
+            "val_v2_159_mae": (val.get("v2_159") or {}).get("mae_mean", ""),
+            "val_v2_159_n": (val.get("v2_159") or {}).get("n", ""),
             "app_s40_pad48": app.get("s40_pad48_mae", ""),
             "app_s80_pad48": app.get("s80_pad48_mae", ""),
             "app_s40_pad160": app.get("s40_pad160_mae", ""),
@@ -289,7 +303,9 @@ def build_rows(results):
             "ch124_n": ch.get("n", ""),
             "status": "; ".join(notes) if notes else "ok",
         })
-    rows.sort(key=lambda x: (x["label"] != "ft2", x["step"] if isinstance(x["step"], int) else 10 ** 9))
+    rows.sort(key=lambda x: (x["label"] != "ft2",
+                             x["step"] if isinstance(x["step"], int) else 10 ** 9,
+                             x["label"]))
     return rows
 
 
@@ -308,13 +324,13 @@ def render_summary(results, rows, meta):
              f"app pad48 s40/s80 **{b_app40} / {b_app80}** · "
              f"val ALL/old/new **{BASELINE['val']['all_mae']} / {BASELINE['val']['old_mae']} / "
              f"{BASELINE['val']['new_mae']}** (n={BASELINE['val']['n']}). "
-             "Raw gate PASS = both screentone MAEs strictly below ft2 (precedent gate). "
+             "Raw gate PASS = both screentone MAEs at or below ft2 (leg5 gate: s40<=28.79, s80<=29.09). "
              "Chapter/app deltas are vs the in-run ft2 arm (paired, same app code).")
     L.append("")
     L.append("### Raw + val gates (lower MAE = better)")
     L.append("")
-    L.append("| ckpt | parity | raw s40 (Δ) | raw s80 (Δ) | raw gate | pt s40/s80 | fft s40/s80 | val ALL (Δft2run) | val old | val new |")
-    L.append("|---|---|---|---|---|---|---|---|---|---|")
+    L.append("| ckpt | parity | raw s40 (Δ) | raw s80 (Δ) | raw gate | pt s40/s80 | fft s40/s80 | val ALL (Δft2run) | val old | val new | val v2-159 |")
+    L.append("|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         parity_cell = r["parity_status"] or "—"
         if r["parity_maxdiff"] != "":
@@ -327,7 +343,8 @@ def render_summary(results, rows, meta):
             f"| {fmt(r['raw_s40_pt_mae'])}/{fmt(r['raw_s80_pt_mae'])} "
             f"| {fmt(r['raw_s40_fft'], 3)}/{fmt(r['raw_s80_fft'], 3)} "
             f"| {fmt(r['val_all_mae'], 3)} ({delta(r['val_all_mae'], ft2.get('val_all_mae'), 3)}) "
-            f"| {fmt(r['val_old_mae'], 3)} | {fmt(r['val_new_mae'], 3)} |")
+            f"| {fmt(r['val_old_mae'], 3)} | {fmt(r['val_new_mae'], 3)} "
+            f"| {fmt(r['val_v2_159_mae'], 3)} (n={r['val_v2_159_n'] if r['val_v2_159_n'] != '' else '—'}) |")
     L.append("")
     L.append("### App + chapter gates (lower = better; Δ vs in-run ft2)")
     L.append("")
@@ -410,7 +427,7 @@ def main():
         return
 
     t_start = time.time()
-    for sub in ("raw", "val", "app", "onnx", "logs"):
+    for sub in ("raw", "val", "app", "onnx", "logs", "raw_outputs"):
         (out_dir / sub).mkdir(exist_ok=True)
 
     specs = [("ft2", Path(a.ft2_pt))]
@@ -451,7 +468,8 @@ def main():
     for label, pt in specs:
         csv_path = out_dir / "raw" / f"eval_{label}.csv"
         rc = run([sys.executable, HERE / "eval.py", "--weights", pt,
-                  "--out", csv_path, "--threads", "1"],
+                  "--out", csv_path, "--threads", "1",
+                  "--save-dir", out_dir / "raw_outputs" / label],
                  out_dir / "logs" / f"raw_{label}.log")
         if rc == 0 and csv_path.exists():
             results[label]["raw"] = {r["case"]: r for r in csv.DictReader(open(csv_path))}
