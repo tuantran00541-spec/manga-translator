@@ -21,9 +21,16 @@ loud instead of silently training with the wrong loss.
 --smoke  compute the chosen IoU loss on dummy boxes and assert known
          values (identical boxes -> 0; inflated/shifted -> > 0, finite).
          The workflow runs this before training when iou_loss != ciou.
+
+From-scratch knobs (2026-12-14, defaults preserve historical legs):
+--optimizer {AdamW,SGD}, --warmup-epochs, --weight-decay, --momentum,
+--no-pretrained (pretrained=False), --init-seed N (seed RNG before
+YOLO(--model) so a YAML build is a deterministic random init; pair with
+tools/kiuyha-retrain/scratch_prep.py which audits that init).
 """
 import argparse
 import inspect
+import random
 
 
 def siou_loss(pred, target, eps=1e-7):
@@ -173,6 +180,19 @@ def main():
     ap.add_argument("--hsv-s", type=float, default=0.7)
     ap.add_argument("--hsv-v", type=float, default=0.4)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--optimizer", choices=["AdamW", "SGD"], default="AdamW",
+                    help="optimizer (default AdamW = historical behaviour)")
+    ap.add_argument("--warmup-epochs", type=float, default=3.0,
+                    help="LR warmup epochs (default 3.0 = ultralytics default)")
+    ap.add_argument("--weight-decay", type=float, default=0.0005,
+                    help="weight decay (default 0.0005 = ultralytics default)")
+    ap.add_argument("--momentum", type=float, default=0.937,
+                    help="momentum / AdamW beta1 knob (default 0.937 = ultralytics default)")
+    ap.add_argument("--no-pretrained", action="store_true",
+                    help="pass pretrained=False to train (from-scratch YAML init)")
+    ap.add_argument("--init-seed", type=int, default=-1,
+                    help="if >=0, seed random/numpy/torch BEFORE YOLO(--model) "
+                         "so a YAML-built model gets a deterministic random init")
     ap.add_argument("--arm", default="wudang-s0")
     ap.add_argument("--project", default="runs")
     args = ap.parse_args()
@@ -183,6 +203,12 @@ def main():
         raise SystemExit("--epochs must be >= 1")
     if args.lr0 <= 0:
         raise SystemExit("--lr0 must be > 0")
+    if args.warmup_epochs < 0:
+        raise SystemExit("--warmup-epochs must be >= 0")
+    if args.weight_decay < 0:
+        raise SystemExit("--weight-decay must be >= 0")
+    if not 0.0 <= args.momentum < 1.0:
+        raise SystemExit("--momentum must be in [0, 1)")
 
     if args.smoke:
         dev = resolve_device(args.device)
@@ -207,17 +233,41 @@ def main():
         f"train config: device={dev} imgsz={args.imgsz} batch={args.batch} freeze={args.freeze} "
         f"lr0={args.lr0} lrf={args.lrf} multi_scale={args.multi_scale} "
         f"mosaic={args.mosaic} mixup={args.mixup} copy_paste={args.copy_paste} "
-        f"hsv=({args.hsv_h},{args.hsv_s},{args.hsv_v})",
+        f"hsv=({args.hsv_h},{args.hsv_s},{args.hsv_v}) "
+        f"optimizer={args.optimizer} warmup_epochs={args.warmup_epochs} "
+        f"weight_decay={args.weight_decay} momentum={args.momentum} "
+        f"pretrained={not args.no_pretrained} init_seed={args.init_seed} model={args.model}",
         flush=True,
     )
+    if args.init_seed >= 0:
+        # Deterministic random init for YAML-built models (from-scratch legs).
+        # Seeding must precede YOLO() construction; for .pt starts the weights
+        # come from the file and this only fixes the RNG stream.
+        import torch
+
+        random.seed(args.init_seed)
+        try:
+            import numpy as np
+
+            np.random.seed(args.init_seed % (2**32))
+        except ImportError:
+            pass
+        torch.manual_seed(args.init_seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(args.init_seed)
+        print(f"init-seed {args.init_seed}: RNG seeded before YOLO({args.model})", flush=True)
     model = YOLO(args.model)
     model.train(
         data=args.data, imgsz=args.imgsz, batch=args.batch, workers=args.workers,
         device=dev, epochs=args.epochs, patience=100, freeze=args.freeze,
-        optimizer="AdamW", lr0=args.lr0, lrf=args.lrf, cos_lr=True,
+        optimizer=args.optimizer, lr0=args.lr0, lrf=args.lrf, cos_lr=True,
+        warmup_epochs=args.warmup_epochs, weight_decay=args.weight_decay,
+        momentum=args.momentum, pretrained=not args.no_pretrained,
         degrees=args.degrees, scale=args.scale, fliplr=0.0,
         mosaic=args.mosaic, mixup=args.mixup, copy_paste=args.copy_paste,
-        close_mosaic=min(args.close_mosaic, max(1, args.epochs // 2)),
+        # epochs==1 (smoke): close_mosaic must be 0 (nothing to close into);
+        # epochs>=2 keeps the historical clamp exactly.
+        close_mosaic=(min(args.close_mosaic, max(1, args.epochs // 2)) if args.epochs > 1 else 0),
         hsv_h=args.hsv_h, hsv_s=args.hsv_s, hsv_v=args.hsv_v,
         multi_scale=args.multi_scale, plots=False,
         save_period=args.save_period, seed=args.seed,
