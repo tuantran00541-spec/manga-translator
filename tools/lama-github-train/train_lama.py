@@ -278,8 +278,15 @@ def train_sample(step, size, seed):
 # Real pairs (Agnes-clean): manifest.jsonl with gt/mask paths + weight
 # --------------------------------------------------------------------------
 class RealPairs:
-    def __init__(self, data_dir):
+    def __init__(self, data_dir, cache_mb=256, crop_context_p=0.0,
+                 scale_aug_p=0.0, irregular_mask_p=0.0):
         self.root = data_dir
+        self.cache_limit = max(0, int(cache_mb)) * 1024 * 1024
+        self._cache = {}
+        self._cache_bytes = 0
+        self.crop_context_p = float(crop_context_p)
+        self.scale_aug_p = float(scale_aug_p)
+        self.irregular_mask_p = float(irregular_mask_p)
         man_path = None
         for dirpath, _dirs, files in os.walk(data_dir):
             if "manifest.jsonl" in files:
@@ -298,6 +305,11 @@ class RealPairs:
 
     def _load(self, row):
         from PIL import Image
+        key = row.get("id", row["gt"])
+        if self.cache_limit > 0 and key in self._cache:
+            gt, mk = self._cache.pop(key)
+            self._cache[key] = (gt, mk)
+            return gt, mk
         gt = np.asarray(Image.open(os.path.join(self.base, row["gt"])).convert("RGB"),
                         dtype=np.float32) / 255.0
         mk = np.asarray(Image.open(os.path.join(self.base, row["mask"])).convert("L"))
@@ -305,7 +317,16 @@ class RealPairs:
         if mask.shape != gt.shape[:2]:
             mask = np.asarray(Image.fromarray((mask * 255).astype(np.uint8)).resize(
                 (gt.shape[1], gt.shape[0]), Image.NEAREST), dtype=np.float32) / 255.0
-        return gt, (mask > 0.5).astype(np.float32)
+        pair = (gt, (mask > 0.5).astype(np.float32))
+        if self.cache_limit > 0:
+            sz = pair[0].nbytes + pair[1].nbytes
+            while self._cache and self._cache_bytes + sz > self.cache_limit:
+                _k, (og, om) = self._cache.pop(next(iter(self._cache)))
+                self._cache_bytes -= og.nbytes + om.nbytes
+            if sz <= self.cache_limit:
+                self._cache[key] = pair
+                self._cache_bytes += sz
+        return pair
 
     @staticmethod
     def _crop512(img, mask, rng):
@@ -323,7 +344,6 @@ class RealPairs:
             cm = mask[y0:y0 + size, x0:x0 + size]
             if len(ys) == 0 or (cm > 0.5).any():
                 return img[y0:y0 + size, x0:x0 + size], cm
-        # Anchor crop around a random foreground mask pixel so valid masks never yield empty crops.
         pick = int(rng.integers(0, len(ys)))
         cy, cx = int(ys[pick]), int(xs[pick])
         y0 = max(0, min(h - size, cy - size // 2))
@@ -340,6 +360,42 @@ class RealPairs:
                                    p[2:, :-2], p[2:, 1:-1], p[2:, 2:]])
         return m
 
+    @staticmethod
+    def _app_geometry_aug(img, mask, rng, crop_context_p, scale_aug_p, irregular_mask_p):
+        from PIL import Image, ImageDraw
+        c = img.shape[0]
+        if irregular_mask_p > 0.0 and rng.random() < irregular_mask_p:
+            stroke = Image.new("L", (c, c), 0)
+            draw = ImageDraw.Draw(stroke)
+            for _ in range(int(rng.integers(1, 4))):
+                x0, y0 = int(rng.integers(0, c)), int(rng.integers(0, c))
+                x1, y1 = int(rng.integers(0, c)), int(rng.integers(0, c))
+                draw.line([(x0, y0), (x1, y1)], fill=255, width=int(rng.integers(8, 22)))
+            mask = np.maximum(mask, (np.asarray(stroke) > 127).astype(np.float32))
+        if crop_context_p > 0.0 and rng.random() < crop_context_p:
+            ys, xs = np.where(mask > 0.5)
+            if len(ys):
+                ctx = int(rng.integers(36, 61))
+                y0, y1 = max(0, int(ys.min()) - ctx), min(c, int(ys.max()) + 1 + ctx)
+                x0, x1 = max(0, int(xs.min()) - ctx), min(c, int(xs.max()) + 1 + ctx)
+                return RealPairs._crop512(img[y0:y1, x0:x1], mask[y0:y1, x0:x1], rng)
+        if scale_aug_p > 0.0 and rng.random() < scale_aug_p:
+            u = float(rng.uniform(1.35, 2.4))
+            ws = max(64, int(round(c / u)))
+            ys, xs = np.where(mask > 0.5)
+            if len(ys):
+                cy = int(ys.mean()) + int(rng.integers(-ws // 4, ws // 4 + 1))
+                cx = int(xs.mean()) + int(rng.integers(-ws // 4, ws // 4 + 1))
+                y0 = min(max(0, cy - ws // 2), c - ws)
+                x0 = min(max(0, cx - ws // 2), c - ws)
+            else:
+                y0, x0 = int(rng.integers(0, c - ws + 1)), int(rng.integers(0, c - ws + 1))
+            img = np.asarray(Image.fromarray((img[y0:y0 + ws, x0:x0 + ws] * 255).astype(np.uint8))
+                             .resize((c, c), Image.BILINEAR)).astype(np.float32) / 255.0
+            mask = (np.asarray(Image.fromarray((mask[y0:y0 + ws, x0:x0 + ws] * 255).astype(np.uint8))
+                               .resize((c, c), Image.NEAREST)) > 127).astype(np.float32)
+        return img, mask
+
     def sample(self, step, seed):
         rng = np.random.default_rng(seed * 7919 + step * 31 + 7)
         row = self.train[int(rng.choice(len(self.train), p=self.probs))]
@@ -354,6 +410,9 @@ class RealPairs:
             ys, xs = np.where(mask > 0.5)
             if len(ys):
                 mask[ys.min():ys.max() + 1, xs.min():xs.max() + 1] = 1.0
+        if self.crop_context_p > 0.0 or self.scale_aug_p > 0.0 or self.irregular_mask_p > 0.0:
+            img, mask = self._app_geometry_aug(
+                img, mask, rng, self.crop_context_p, self.scale_aug_p, self.irregular_mask_p)
         kind = f"real:{row.get('bg_class', row.get('kind', 'pair'))}"
         return kind, np.ascontiguousarray(img), np.ascontiguousarray(mask)
 
@@ -594,16 +653,25 @@ def build_manga_torch(onnx_path, mapping_path, lama_repo):
     return model
 
 
-def target_params(model):
+def target_params(model, train_target="bottleneck"):
     prefixes = ("model.17.conv2.", "model.20.", "model.21.", "model.22.")
-    return [(n, p) for n, p in model.named_parameters()
-            if n.startswith(prefixes)]
+    bot = [(n, p) for n, p in model.named_parameters() if n.startswith(prefixes)]
+    if train_target == "bottleneck+decoder":
+        dec = []
+        for n, p in model.named_parameters():
+            parts = n.split(".")
+            if len(parts) >= 2 and parts[0] == "model" and parts[1].isdigit() and int(parts[1]) >= 23:
+                dec.append((n, p))
+        return bot, dec
+    return bot, []
 
 
-def make_input(img, mask):
+def make_input(img, mask, device=None):
     import torch
     gt = torch.from_numpy(np.ascontiguousarray(img.transpose(2, 0, 1)[None]))
     mm = torch.from_numpy(np.ascontiguousarray(mask[None, None]))
+    if device is not None:
+        gt, mm = gt.to(device), mm.to(device)
     x = torch.cat([gt * (1.0 - mm), mm], dim=1)
     return x, gt, mm
 
@@ -632,7 +700,7 @@ def torch_cat(parts):
 _SCHARR = None
 
 
-def compute_loss(out, gt, mask, w_fft):
+def compute_loss(out, gt, mask, w_fft, hole_focus=False):
     """Return (total, components dict of floats). Batch 1 assumed."""
     import torch
     import torch.nn.functional as F
@@ -645,33 +713,38 @@ def compute_loss(out, gt, mask, w_fft):
     valid = 1.0 - hole
     l_hole = (diff * hole).sum() / (hole.sum().clamp(min=1.0) * 3)
     l_valid = (diff * valid).sum() / (valid.sum().clamp(min=1.0) * 3)
-    l_wave = (_haar_details(_luma(out)) - _haar_details(_luma(gt))).abs().mean()
-    kx = _SCHARR.view(1, 1, 3, 3)
-    ky = _SCHARR.t().contiguous().view(1, 1, 3, 3)
     lo, lg = _luma(out), _luma(gt)
-    l_edge = sum(
+    wave_diff = (_haar_details(lo) - _haar_details(lg)).abs()
+    collar = F.max_pool2d(hole, kernel_size=17, stride=1, padding=8) if hole_focus else None
+    if collar is not None:
+        collar_h = F.interpolate(collar, size=wave_diff.shape[2:], mode="area")
+        l_wave = (wave_diff * collar_h).sum() / (collar_h.sum() * wave_diff.shape[1]).clamp(min=1.0)
+    else:
+        l_wave = wave_diff.mean()
+    kx = _SCHARR.to(device=out.device, dtype=out.dtype).view(1, 1, 3, 3)
+    ky = _SCHARR.t().contiguous().to(device=out.device, dtype=out.dtype).view(1, 1, 3, 3)
+    edge_diff = sum(
         (F.conv2d(F.pad(lo, (1, 1, 1, 1), mode="replicate"), k)
-         - F.conv2d(F.pad(lg, (1, 1, 1, 1), mode="replicate"), k)).abs().mean()
+         - F.conv2d(F.pad(lg, (1, 1, 1, 1), mode="replicate"), k)).abs()
         for k in (kx, ky))
+    if collar is not None:
+        l_edge = (edge_diff * collar).sum() / collar.sum().clamp(min=1.0)
+    else:
+        l_edge = edge_diff.mean()
     # FFT-mag SUM-RATIO, hole bbox + padding only. Never per-bin-mean.
     # BANNED for the Agnes leg (residual culprit): w_fft=0 skips it entirely.
     if w_fft == 0:
-        l_fft = torch.zeros((), dtype=out.dtype)
+        l_fft = torch.zeros((), dtype=out.dtype, device=out.device)
         l_fft_raw = l_fft
         fft_gated = True
     else:
-        y0, y1, x0, x1 = hole_bbox(mask[0, 0].detach().numpy())
+        y0, y1, x0, x1 = hole_bbox(mask[0, 0].detach().cpu().numpy())
         co = lo[0, 0, y0:y1, x0:x1]
         cg = lg[0, 0, y0:y1, x0:x1]
         m_out = torch.fft.rfft2(co - co.mean()).abs()
         m_gt = torch.fft.rfft2(cg - cg.mean()).abs()
-        # eps mirrors fft_mag_sum_ratio_np in [0,1] intensity scale:
-        # mean-magnitude floor 1/255.
         l_fft_raw = (m_out - m_gt).abs().sum() / (
             m_gt.sum() + m_out.numel() / 255.0)
-        # Smoke run 48757466819 exposed a flat-hole pathology: a constant GT
-        # has ~zero spectral energy, so even the sum-ratio reached 23.8-33.1
-        # and swamped every other term. Gate near-flat holes, cap at 5.
         fft_gated = bool(float(cg.detach().std()) < 0.01)
         if fft_gated:
             l_fft = torch.zeros_like(l_fft_raw)
@@ -690,18 +763,18 @@ def compute_loss(out, gt, mask, w_fft):
 # --------------------------------------------------------------------------
 # Eval / checkpoint helpers
 # --------------------------------------------------------------------------
-def run_eval(model, size, out_dir, tag, save_png=True):
+def run_eval(model, size, out_dir, tag, save_png=True, device=None):
     import torch
     results = {}
     for name, kind, seed in EVAL_CASES:
         rng = np.random.default_rng(seed)
         img, mask = make_sample(kind, size, rng)
-        x, gt, mm = make_input(img, mask)
+        x, gt, mm = make_input(img, mask, device=device)
         t0 = time.perf_counter()
         with torch.no_grad():
             out = model(x)
         dt = time.perf_counter() - t0
-        out255 = np.clip(out[0].numpy().transpose(1, 2, 0), 0, 1) * 255.0
+        out255 = np.clip(out[0].detach().cpu().numpy().transpose(1, 2, 0), 0, 1) * 255.0
         gt255 = img * 255.0
         m = eval_metrics(out255, gt255, mask)
         m["fwd_s"] = round(dt, 3)
@@ -722,7 +795,7 @@ def run_eval(model, size, out_dir, tag, save_png=True):
     return results
 
 
-def run_real_eval(model, real, out_dir, tag, limit=60, save_pngs=6):
+def run_real_eval(model, real, out_dir, tag, limit=60, save_pngs=6, device=None):
     """Real-val: hole MAE (0-255) + ghost |template_corr| (gate 0.05)."""
     import torch
     if real is None or not real.val:
@@ -731,10 +804,10 @@ def run_real_eval(model, real, out_dir, tag, limit=60, save_pngs=6):
     maes, tcs, per = [], [], {}
     for i in range(n):
         row, img, mask = real.val_sample(i)
-        x, _gt, _mm = make_input(img, mask)
+        x, _gt, _mm = make_input(img, mask, device=device)
         with torch.no_grad():
             out = model(x)
-        out255 = np.clip(out[0].numpy().transpose(1, 2, 0), 0, 1) * 255.0
+        out255 = np.clip(out[0].detach().cpu().numpy().transpose(1, 2, 0), 0, 1) * 255.0
         gt255 = img * 255.0
         hole = mask > 0.5
         if not hole.any():
@@ -764,7 +837,8 @@ def run_real_eval(model, real, out_dir, tag, limit=60, save_pngs=6):
 def save_checkpoint(path, model, opt, step, config, history):
     import torch
     tmp = path + ".tmp"
-    torch.save({"model": model.state_dict(),
+    sd_cpu = {k: v.cpu() for k, v in model.state_dict().items()}
+    torch.save({"model": sd_cpu,
                 "optimizer": opt.state_dict(),
                 "step": step, "config": config, "history": history}, tmp)
     os.replace(tmp, path)  # atomic: a killed leg never leaves a torn ckpt
@@ -775,6 +849,13 @@ def save_checkpoint(path, model, opt, step, config, history):
 def lr_at(global_step, horizon, lr, lr_min):
     t = min(global_step, horizon) / max(horizon, 1)
     return lr_min + 0.5 * (lr - lr_min) * (1.0 + math.cos(math.pi * t))
+
+
+def _resolve_device(requested):
+    import torch
+    if requested != "auto":
+        return torch.device(requested)
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 # --------------------------------------------------------------------------
@@ -788,6 +869,7 @@ def setup_model(args):
     except RuntimeError:
         pass  # already set / parallel work started
     torch.manual_seed(args.seed)
+    dev = _resolve_device(args.device)
     if not args.skip_sha_check:
         digest = sha256_file(args.onnx)
         print(f"onnx sha256: {digest}", flush=True)
@@ -798,40 +880,88 @@ def setup_model(args):
     print(f"build: {time.perf_counter() - t0:.1f}s rss_MB={rss_mb():.1f}",
           flush=True)
     total = sum(p.numel() for p in model.parameters())
-    tgt = target_params(model)
+    bot, dec = target_params(model, args.train_target)
+    tgt = bot + dec
     n_tgt = sum(p.numel() for _, p in tgt)
     print(f"params total={total} target={n_tgt} ({100 * n_tgt / total:.1f}%) "
-          f"target_tensors={len(tgt)}", flush=True)
+          f"train_target={args.train_target} bot={len(bot)} dec={len(dec)} device={dev}",
+          flush=True)
     for p in model.parameters():
         p.requires_grad = False
     for _, p in tgt:
         p.requires_grad = True
+    model.to(dev)
     model.eval()  # BN frozen; only target params take gradients
-    return model, tgt, {"total": total, "target": n_tgt,
-                        "target_tensors": len(tgt)}
+    return model, bot, dec, dev, {"total": total, "target": n_tgt,
+                                  "target_tensors": len(tgt),
+                                  "train_target": args.train_target}
 
 
-def train_step(model, opt, step, size, seed, w_fft, real=None, real_frac=0.0):
-    if real is not None and size == 512:
-        pick = np.random.default_rng(seed * 104729 + step).random()
-        if pick < real_frac:
-            kind, img, mask = real.sample(step, seed)
-        else:
-            kind, img, mask = train_sample(step, size, seed)
-    else:
-        kind, img, mask = train_sample(step, size, seed)
-    x, gt, mm = make_input(img, mask)
-    t0 = time.perf_counter()
+def _build_optimizer(bot, dec, lr, decoder_lr_mult):
+    import torch
+    groups = [{"params": [p for _, p in bot], "lr": lr, "lr_scale": 1.0}]
+    if dec:
+        groups.append({"params": [p for _, p in dec],
+                       "lr": lr * decoder_lr_mult,
+                       "lr_scale": decoder_lr_mult})
+    return torch.optim.AdamW(groups, lr=lr)
+
+
+def train_step(model, opt, step, size, seed, w_fft, real=None, real_frac=0.0,
+               grad_accum=1, hole_focus=False, device=None, scaler=None, use_amp=False):
+    import torch
     opt.zero_grad(set_to_none=True)
-    out = model(x)
-    loss, comps = compute_loss(out, gt, mm, w_fft)
-    loss.backward()
-    opt.step()
-    comps.update({"step": step, "kind": kind, "size": size,
-                  "hole_frac": round(float(mask.mean()), 4),
-                  "time_s": round(time.perf_counter() - t0, 3),
-                  "rss_mb": round(rss_mb(), 1)})
-    return comps
+    t0 = time.perf_counter()
+    acc_total = acc_hole = acc_valid = acc_wave = acc_edge = acc_fft = acc_frac = 0.0
+    last_comps = {}
+    last_kind = "synth"
+    for mb in range(grad_accum):
+        draw_step = step * grad_accum + mb
+        if real is not None and size == 512:
+            pick = np.random.default_rng(seed * 104729 + draw_step).random()
+            if pick < real_frac:
+                kind, img, mask = real.sample(draw_step, seed)
+            else:
+                kind, img, mask = train_sample(draw_step, size, seed)
+        else:
+            kind, img, mask = train_sample(draw_step, size, seed)
+        x, gt, mm = make_input(img, mask, device=device)
+        with torch.amp.autocast("cuda", enabled=use_amp):
+            out = model(x)
+            loss, comps = compute_loss(out, gt, mm, w_fft, hole_focus=hole_focus)
+            scaled = loss / grad_accum
+        if scaler is not None:
+            scaler.scale(scaled).backward()
+        else:
+            scaled.backward()
+        acc_total += comps["total"] / grad_accum
+        acc_hole += comps["hole"] / grad_accum
+        acc_valid += comps["valid"] / grad_accum
+        acc_wave += comps["wavelet"] / grad_accum
+        acc_edge += comps["edge"] / grad_accum
+        acc_fft += comps["fft_sum_ratio"] / grad_accum
+        acc_frac += float(mask.mean()) / grad_accum
+        last_comps = comps
+        last_kind = kind
+    trainable = [p for group in opt.param_groups for p in group["params"] if p.requires_grad]
+    if scaler is not None:
+        scaler.unscale_(opt)
+        torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+        scaler.step(opt)
+        scaler.update()
+    else:
+        torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+        opt.step()
+    last_comps.update({
+        "total": round(acc_total, 6), "hole": round(acc_hole, 6),
+        "valid": round(acc_valid, 6), "wavelet": round(acc_wave, 6),
+        "edge": round(acc_edge, 6), "fft_sum_ratio": round(acc_fft, 6),
+        "step": step, "kind": last_kind, "size": size,
+        "hole_frac": round(acc_frac, 4),
+        "time_s": round(time.perf_counter() - t0, 3),
+        "rss_mb": round(rss_mb(), 1),
+    })
+    return last_comps
 
 
 def median_excl_first(times):
@@ -843,13 +973,13 @@ def median_excl_first(times):
 def run_smoke(args):
     import torch
     os.makedirs(args.out, exist_ok=True)
-    model, tgt, params = setup_model(args)
-    opt = torch.optim.AdamW([p for _, p in tgt], lr=args.lr)
+    model, bot, dec, dev, params = setup_model(args)
+    opt = _build_optimizer(bot, dec, args.lr, args.decoder_lr_mult)
     res = {"mode": "smoke", "params": params, "threads": args.threads,
            "lr": args.lr, "w_fft": args.w_fft, "seed": args.seed,
            "data": "synthetic-only (see module docstring)"}
     kind, img, mask = train_sample(0, 512, args.seed)
-    x, gt, mm = make_input(img, mask)
+    x, gt, mm = make_input(img, mask, device=dev)
     fwd_times = []
     for i in range(2):
         t0 = time.perf_counter()
@@ -863,7 +993,10 @@ def run_smoke(args):
                          (256, args.steps256, "train256")):
         rows = []
         for i in range(n):
-            row = train_step(model, opt, i, size, args.seed, args.w_fft)
+            row = train_step(
+                model, opt, i, size, args.seed, args.w_fft,
+                grad_accum=args.grad_accum, hole_focus=args.hole_focus_loss,
+                device=dev)
             rows.append(row)
             print(f"[{key}] step{i + 1}/{n}: {row['time_s']:.2f}s "
                   f"loss={row['total']:.4f} hole={row['hole']:.4f} "
@@ -882,28 +1015,43 @@ def run_smoke(args):
     return res
 
 
-
 def run_train(args):
     import torch
     os.makedirs(args.out, exist_ok=True)
-    model, tgt, params = setup_model(args)
-    opt = torch.optim.AdamW([p for _, p in tgt], lr=args.lr)
+    model, bot, dec, dev, params = setup_model(args)
+    use_amp = bool(args.amp and dev.type == "cuda")
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp) if use_amp else None
+    opt = _build_optimizer(bot, dec, args.lr, args.decoder_lr_mult)
     start_step = 0
     history = []
     if args.resume:
-        # Own artifact from a previous leg of this same workflow.
-        ckpt = torch.load(args.resume, map_location="cpu", weights_only=False)
+        ckpt = torch.load(args.resume, map_location="cpu", weights_only=True)
         missing, unexpected = model.load_state_dict(ckpt["model"], strict=False)
         assert not unexpected, unexpected
         assert all("num_batches_tracked" in k for k in missing), missing[:10]
-        opt.load_state_dict(ckpt["optimizer"])
+        try:
+            opt.load_state_dict(ckpt["optimizer"])
+        except ValueError as exc:
+            print(f"resume note: optimizer param groups changed ({exc}); starting fresh AdamW moments",
+                  flush=True)
         start_step = int(ckpt["step"])
         history = list(ckpt.get("history", []))
         print(f"resumed from {args.resume}: step={start_step} "
               f"history_rows={len(history)}", flush=True)
     horizon = args.schedule_steps or (start_step + args.steps)
-    real = RealPairs(args.data_dir) if args.data_dir else None
+    real = RealPairs(
+        args.data_dir, cache_mb=args.cache_mb,
+        crop_context_p=args.crop_context_p, scale_aug_p=args.scale_aug_p,
+        irregular_mask_p=args.irregular_mask_p,
+    ) if args.data_dir else None
     config = {"mode": "train", "lr": args.lr, "lr_min": args.lr_min,
+              "grad_accum": args.grad_accum,
+              "train_target": args.train_target,
+              "decoder_lr_mult": args.decoder_lr_mult,
+              "hole_focus_loss": args.hole_focus_loss,
+              "crop_context_p": args.crop_context_p,
+              "scale_aug_p": args.scale_aug_p,
+              "irregular_mask_p": args.irregular_mask_p,
               "w_fft": args.w_fft, "seed": args.seed,
               "threads": args.threads, "size": 512, "batch": 1,
               "steps_this_leg": args.steps, "start_step": start_step,
@@ -914,12 +1062,11 @@ def run_train(args):
                        f"val={len(real.val)}, real_frac={args.real_frac}) "
                        f"+ synthetic mix" if real else "synthetic-only"),
               "real_frac": args.real_frac if real else 0.0,
-              "target": "model.17.conv2 + model.20/21/22, rest frozen, "
-                        "model.eval()"}
+              "target": f"{args.train_target}, rest frozen, model.eval()"}
     print(f"config: {json.dumps(config)}", flush=True)
 
-    eval_before = run_eval(model, 512, args.out, "before")
-    real_before = run_real_eval(model, real, args.out, "before")
+    eval_before = run_eval(model, 512, args.out, "before", device=dev)
+    real_before = run_real_eval(model, real, args.out, "before", device=dev)
     eval_curve = [{"step": start_step, "real": real_before}]
     metrics_path = os.path.join(args.out, "metrics.jsonl")
     ckpt_path = os.path.join(args.out, "checkpoint_latest.pt")
@@ -929,9 +1076,12 @@ def run_train(args):
             step = start_step + i
             lr_now = lr_at(step, horizon, args.lr, args.lr_min)
             for group in opt.param_groups:
-                group["lr"] = lr_now
-            row = train_step(model, opt, step, 512, args.seed, args.w_fft,
-                             real=real, real_frac=args.real_frac)
+                group["lr"] = lr_now * group.get("lr_scale", 1.0)
+            row = train_step(
+                model, opt, step, 512, args.seed, args.w_fft,
+                real=real, real_frac=args.real_frac, grad_accum=args.grad_accum,
+                hole_focus=args.hole_focus_loss, device=dev,
+                scaler=scaler, use_amp=use_amp)
             row["lr"] = lr_now
             rows.append(row)
             history.append(row)
@@ -951,12 +1101,12 @@ def run_train(args):
                 save_checkpoint(step_path, model, opt, done, config, history)
                 if real is not None:
                     ev = run_real_eval(model, real, args.out, f"step{done}",
-                                       limit=24, save_pngs=0)
+                                       limit=24, save_pngs=0, device=dev)
                     eval_curve.append({"step": done, "real": ev})
     final_step = start_step + args.steps
     save_checkpoint(ckpt_path, model, opt, final_step, config, history)
-    eval_after = run_eval(model, 512, args.out, "after")
-    real_after = run_real_eval(model, real, args.out, "after")
+    eval_after = run_eval(model, 512, args.out, "after", device=dev)
+    real_after = run_real_eval(model, real, args.out, "after", device=dev)
     eval_curve.append({"step": final_step, "real": real_after})
     times = [r["time_s"] for r in rows]
     n_real = sum(1 for r in rows if str(r.get("kind", "")).startswith("real:"))
@@ -980,7 +1130,7 @@ def run_train(args):
 
 
 # --------------------------------------------------------------------------
-# Self-test (numpy only): loss form + data generator shapes
+# Self-test (numpy + PIL): loss form + data generator + app-geometry aug
 # --------------------------------------------------------------------------
 def self_test():
     rng = np.random.default_rng(0)
@@ -1005,11 +1155,12 @@ def self_test():
             assert 0.0 <= im.min() and im.max() <= 1.0
             assert set(np.unique(mk)) <= {0.0, 1.0}
             assert 0.02 <= mk.mean() <= 0.60, (kind, size, mk.mean())
-    # determinism: same (seed, step) -> identical sample
+    ai, am = RealPairs._app_geometry_aug(img, mask, rng, 0.5, 0.5, 1.0)
+    assert ai.shape == (512, 512, 3) and am.shape == (512, 512)
+    assert set(np.unique(am)) <= {0.0, 1.0}
     k1, i1, m1 = train_sample(5, 256, 0)
     k2, i2, m2 = train_sample(5, 256, 0)
     assert k1 == k2 and np.array_equal(i1, i2) and np.array_equal(m1, m2)
-    # eval metrics on a perfect output
     m = eval_metrics(gray[:, :, None].repeat(3, 2),
                      gray[:, :, None].repeat(3, 2), mask)
     assert m["hole_mae"] == 0.0 and m["fft_mag_rel"] == 0.0, m
@@ -1033,6 +1184,10 @@ def main():
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--lr", type=float, default=3e-5)
     ap.add_argument("--lr-min", type=float, default=1e-5)
+    ap.add_argument("--grad-accum", type=int, default=1)
+    ap.add_argument("--train-target", choices=["bottleneck", "bottleneck+decoder"], default="bottleneck")
+    ap.add_argument("--decoder-lr-mult", type=float, default=0.3)
+    ap.add_argument("--hole-focus-loss", action="store_true")
     ap.add_argument("--schedule-steps", type=int, default=0,
                     help="cosine horizon in global steps (0 = start+steps)")
     ap.add_argument("--w-fft", type=float, default=0.08)
@@ -1045,6 +1200,12 @@ def main():
                          "(gt/mask paths + weight + split); empty = synth only")
     ap.add_argument("--real-frac", type=float, default=0.65,
                     help="probability a train step uses a real pair")
+    ap.add_argument("--cache-mb", type=int, default=256)
+    ap.add_argument("--crop-context-p", type=float, default=0.0)
+    ap.add_argument("--scale-aug-p", type=float, default=0.0)
+    ap.add_argument("--irregular-mask-p", type=float, default=0.0)
+    ap.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    ap.add_argument("--amp", action="store_true")
     ap.add_argument("--out", default="lama-train-out")
     ap.add_argument("--self-test", action="store_true",
                     help="numpy-only loss/data checks, then exit")
@@ -1052,7 +1213,10 @@ def main():
     if args.self_test:
         self_test()
         return
-    print(f"mode={args.mode} threads={args.threads} lr={args.lr} "
+    if args.grad_accum < 1 or args.steps < 1 or args.lr <= 0:
+        raise SystemExit("--grad-accum >= 1, --steps >= 1, and --lr > 0 required")
+    print(f"mode={args.mode} threads={args.threads} lr={args.lr} grad_accum={args.grad_accum} "
+          f"train_target={args.train_target} hole_focus={args.hole_focus_loss} "
           f"w_fft={args.w_fft} seed={args.seed} "
           f"loadavg={open('/proc/loadavg').read().strip() if os.path.exists('/proc/loadavg') else 'n/a'}",
           flush=True)

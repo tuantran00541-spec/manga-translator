@@ -34,7 +34,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
     torch.set_num_threads(2)
-    ck = torch.load(args.ckpt, map_location="cpu", weights_only=False)
+    ck = torch.load(args.ckpt, map_location="cpu", weights_only=True)
     cfg = ck.get("config", {"d4res": True, "e1_gate": False})
     model = CTDSeg(d4res=cfg.get("d4res", True), e1_gate=cfg.get("e1_gate", False),
                    up_widths=tuple(cfg.get("up_widths", (256, 256, 256))))

@@ -46,6 +46,10 @@ on:
         description: "AdamW lr (warmup 5%, cosine to lr/10)"
         type: string
         default: "5e-5"
+      grad_accum:
+        description: "gradient accumulation steps (effective batch = batch * grad_accum)"
+        type: number
+        default: 2
       trunk_freeze_steps:
         description: "steps with shared trunk frozen (branches only)"
         type: number
@@ -54,10 +58,34 @@ on:
         description: "trunk lr multiplier after unfreeze"
         type: string
         default: "0.5"
+      shallow_unfreeze_step:
+        description: "unfreeze shallow E1 skip encoder after N steps (0 = keep frozen)"
+        type: number
+        default: 900
       head_spec:
         description: "'A:pos=1.5,neg=2,far=3,ta=0.6,tb=0.4;B:pos=2.5,neg=1.2,far=2,ta=0.4,tb=0.6' (empty = rig defaults)"
         type: string
         default: ""
+      focal_gamma:
+        description: "focal modulation gamma on BCE (emphasizes hard glow/SFX/thin strokes)"
+        type: string
+        default: "1.0"
+      ohem_frac:
+        description: "soft-OHEM negative mining fraction (0.6 focuses on top 60% hard art negatives)"
+        type: string
+        default: "0.6"
+      scale_jitter:
+        description: "multi-scale resize range 'lo,hi' before 256x256 crop (app uses 0.5 & 1.0 scales)"
+        type: string
+        default: "0.75,1.20"
+      photometric_p:
+        description: "contrast/gamma/blur augmentation probability for glow/dark art"
+        type: string
+        default: "0.35"
+      eval_all_ckpts:
+        description: "export and evaluate mid+late+final checkpoints (not only final step)"
+        type: boolean
+        default: true
       cross_neg_w:
         description: "cross-head negative weight (0 = ablate)"
         type: string
@@ -127,21 +155,27 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install deps (torch CPU-only)
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-ctd-py312-t251
+
+      - name: Install deps (torch CPU-only, pinned)
         run: |
           python -m pip install --upgrade pip
-          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install onnx onnxruntime numpy pillow opencv-python-headless loguru
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.19.2 Pillow==11.1.0 opencv-python-headless==4.9.0.80 loguru==0.7.2
           python -c "import torch; print('torch', torch.__version__)"
           nproc; free -m | head -2
 
-      - name: Smoke — compile rig scripts
+      - name: Smoke — compile rig scripts + train self-test
         run: |
           python -m py_compile tools/ctd-v4-twoheads/model_twoheads.py \
             tools/ctd-v4-twoheads/train_twoheads.py \
             tools/ctd-v4-twoheads/export_twoheads.py \
             tools/ctd-v4-twoheads/eval_twoheads.py \
             tools/ctd-v4-twoheads/head_routing.py
+          python tools/ctd-v4-twoheads/train_twoheads.py --self-test
           python tools/ctd-v4-twoheads/eval_twoheads.py --help > /dev/null
           python tools/ctd-v4-twoheads/head_routing.py
 
@@ -215,10 +249,16 @@ jobs:
           INPUT_SEED: ${{ inputs.seed }}
           INPUT_STEPS: ${{ inputs.steps }}
           INPUT_BATCH: ${{ inputs.batch }}
+          INPUT_GRAD_ACCUM: ${{ inputs.grad_accum }}
           INPUT_LR: ${{ inputs.lr }}
           INPUT_TRUNK_FREEZE: ${{ inputs.trunk_freeze_steps }}
           INPUT_TRUNK_LR_MULT: ${{ inputs.trunk_lr_mult }}
+          INPUT_SHALLOW_UNFREEZE: ${{ inputs.shallow_unfreeze_step }}
           INPUT_HEAD_SPEC: ${{ inputs.head_spec }}
+          INPUT_FOCAL_GAMMA: ${{ inputs.focal_gamma }}
+          INPUT_OHEM_FRAC: ${{ inputs.ohem_frac }}
+          INPUT_SCALE_JITTER: ${{ inputs.scale_jitter }}
+          INPUT_PHOTOMETRIC_P: ${{ inputs.photometric_p }}
           INPUT_CROSS_NEG_W: ${{ inputs.cross_neg_w }}
           INPUT_POOL_SPEC: ${{ inputs.pool_spec }}
           INPUT_V4_SPEC: ${{ inputs.v4_spec }}
@@ -245,10 +285,16 @@ jobs:
             --init work/init.onnx --data "$DS" \
             --out "work/runs/$INPUT_NAME" \
             --seed "$INPUT_SEED" --steps "$INPUT_STEPS" \
-            --batch "$INPUT_BATCH" --lr "$INPUT_LR" --lr-min "$LR_MIN" \
+            --batch "$INPUT_BATCH" --grad-accum "$INPUT_GRAD_ACCUM" \
+            --lr "$INPUT_LR" --lr-min "$LR_MIN" \
             --trunk-freeze-steps "$INPUT_TRUNK_FREEZE" \
             --trunk-lr-mult "$INPUT_TRUNK_LR_MULT" \
+            --shallow-unfreeze-step "$INPUT_SHALLOW_UNFREEZE" \
             --head-spec "$INPUT_HEAD_SPEC" \
+            --focal-gamma "$INPUT_FOCAL_GAMMA" \
+            --ohem-frac "$INPUT_OHEM_FRAC" \
+            --scale-jitter "$INPUT_SCALE_JITTER" \
+            --photometric-p "$INPUT_PHOTOMETRIC_P" \
             --cross-neg-w "$INPUT_CROSS_NEG_W" \
             --pool-a-frac "$POOL_A" --pool-b-frac "$POOL_B" \
             --anneal-start "$ANN_S" --anneal-end "$ANN_E" \
@@ -256,11 +302,12 @@ jobs:
             --ignore-harvest-px "$IGN_H" --ignore-glow-px "$IGN_G" \
             --threads 2
 
-      - name: Export ONNX + parity verify
+      - name: Export ONNX + parity verify (all saved steps)
         if: inputs.mode == 'train'
         env:
           INPUT_NAME: ${{ inputs.name }}
           INPUT_STEPS: ${{ inputs.steps }}
+          EVAL_ALL_CKPTS: ${{ inputs.eval_all_ckpts }}
         run: |
           [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name: $INPUT_NAME" >&2; exit 1; }
           LAST="work/runs/${INPUT_NAME}/${INPUT_NAME}_step${INPUT_STEPS}.pt"
@@ -268,6 +315,15 @@ jobs:
           mkdir -p work/models
           python tools/ctd-v4-twoheads/export_twoheads.py --ckpt "$LAST" \
             --out "work/models/${INPUT_NAME}.onnx"
+          if [ "$EVAL_ALL_CKPTS" = "true" ]; then
+            for CK in work/runs/${INPUT_NAME}/${INPUT_NAME}_step*.pt; do
+              BASE="$(basename "$CK" .pt)"
+              if [ "$CK" != "$LAST" ]; then
+                python tools/ctd-v4-twoheads/export_twoheads.py --ckpt "$CK" \
+                  --out "work/models/${BASE}.onnx"
+              fi
+            done
+          fi
 
       # Train artifact goes up BEFORE eval: an eval failure can never
       # lose checkpoints (user rule 2026-12-13).
@@ -278,8 +334,7 @@ jobs:
           name: ctd-twoheads-${{ inputs.name }}-s${{ inputs.seed }}
           path: |
             work/runs/${{ inputs.name }}/
-            work/models/${{ inputs.name }}.onnx
-            work/models/${{ inputs.name }}.json
+            work/models/
           retention-days: 30
           if-no-files-found: warn
 
@@ -326,12 +381,14 @@ jobs:
           fi
           md5sum eval_candidate/candidate.onnx eval_candidate/champion.onnx
 
-      - name: Eval — two-heads gates (Worker C interface)
+      - name: Eval — two-heads gates (final + checkpoint sweep)
         id: evaltwoheads
         continue-on-error: true
         env:
           EVAL_SLICES_MODE: ${{ inputs.eval_slices_mode }}
           INPUT_NAME: ${{ inputs.name }}
+          EVAL_ALL_CKPTS: ${{ inputs.eval_all_ckpts }}
+          INPUT_MODE: ${{ inputs.mode }}
           MANGA_ORT_INTRA_OP_THREADS: "2"
         run: |
           EXTRA=""
@@ -351,6 +408,26 @@ jobs:
             --out-dir eval_twoheads $EXTRA $DSARG
           if [ -f eval_twoheads/summary.md ]; then
             cat eval_twoheads/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$INPUT_MODE" = "train" ] && [ "$EVAL_ALL_CKPTS" = "true" ]; then
+            # Evaluate the two late intermediate checkpoints as well so best step isn't missed.
+            EXTRA_MODELS=$(ls work/models/${INPUT_NAME}_step*.onnx 2>/dev/null | sort -V | tail -n 3 | head -n 2)
+            for ONNX in $EXTRA_MODELS; do
+              TAG="$(basename "$ONNX" .onnx)"
+              OUT_SUB="eval_twoheads/ckpts/$TAG"
+              PYTHONPATH=. python tools/ctd-v4-twoheads/eval_twoheads.py \
+                --candidate "$ONNX" \
+                --candidate-name "$TAG" \
+                --champion eval_candidate/champion.onnx \
+                --v3-proxy work/v3_proxy.onnx \
+                --pkg "$PKG_DIR" \
+                --app-dir . \
+                --out-dir "$OUT_SUB" $EXTRA $DSARG || true
+              if [ -f "$OUT_SUB/summary.md" ]; then
+                printf "\n---\n## Checkpoint %s\n" "$TAG" >> "$GITHUB_STEP_SUMMARY"
+                cat "$OUT_SUB/summary.md" >> "$GITHUB_STEP_SUMMARY"
+              fi
+            done
           fi
 
       - name: Upload eval artifacts

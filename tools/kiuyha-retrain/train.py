@@ -138,6 +138,14 @@ def smoke(kind):
     print(f"smoke {kind}: PASS (grad ok)")
 
 
+def resolve_device(requested):
+    """Resolve 'auto' to GPU '0' when CUDA is available, else 'cpu'."""
+    if requested != "auto":
+        return requested
+    import torch
+    return "0" if torch.cuda.is_available() else "cpu"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--iou-loss", choices=["ciou", "siou", "eiou"], default="ciou")
@@ -145,12 +153,41 @@ def main():
     ap.add_argument("--model", default="start.pt")
     ap.add_argument("--data", default="darkmix3-data/data.yaml")
     ap.add_argument("--epochs", type=int, default=10)
+    ap.add_argument("--imgsz", type=int, default=1024)
+    ap.add_argument("--batch", type=int, default=8)
+    ap.add_argument("--workers", type=int, default=3)
+    ap.add_argument("--device", default="auto",
+                    help="'auto' picks CUDA 0 if available else cpu")
+    ap.add_argument("--freeze", type=int, default=9)
+    ap.add_argument("--lr0", type=float, default=0.0005)
+    ap.add_argument("--lrf", type=float, default=0.01)
+    ap.add_argument("--save-period", type=int, default=2)
+    ap.add_argument("--multi-scale", action="store_true",
+                    help="random +/-50%% scale variation per batch for small/SFX robustness")
+    ap.add_argument("--degrees", type=float, default=5.0)
+    ap.add_argument("--scale", type=float, default=0.5)
+    ap.add_argument("--mosaic", type=float, default=1.0)
+    ap.add_argument("--mixup", type=float, default=0.0)
+    ap.add_argument("--copy-paste", type=float, default=0.0)
+    ap.add_argument("--close-mosaic", type=int, default=10)
+    ap.add_argument("--hsv-h", type=float, default=0.015)
+    ap.add_argument("--hsv-s", type=float, default=0.7)
+    ap.add_argument("--hsv-v", type=float, default=0.4)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--arm", default="wudang-s0")
     ap.add_argument("--project", default="runs")
     args = ap.parse_args()
 
+    if args.imgsz < 64 or args.imgsz % 32 != 0:
+        raise SystemExit("--imgsz must be a multiple of 32 >= 64")
+    if args.epochs < 1:
+        raise SystemExit("--epochs must be >= 1")
+    if args.lr0 <= 0:
+        raise SystemExit("--lr0 must be > 0")
+
     if args.smoke:
+        dev = resolve_device(args.device)
+        print(f"smoke device={dev} imgsz={args.imgsz} batch={args.batch}")
         if args.iou_loss == "ciou":
             print("smoke ciou: stock path, nothing to patch")
             return
@@ -166,13 +203,26 @@ def main():
 
     from ultralytics import YOLO
 
+    dev = resolve_device(args.device)
+    print(
+        f"train config: device={dev} imgsz={args.imgsz} batch={args.batch} freeze={args.freeze} "
+        f"lr0={args.lr0} lrf={args.lrf} multi_scale={args.multi_scale} "
+        f"mosaic={args.mosaic} mixup={args.mixup} copy_paste={args.copy_paste} "
+        f"hsv=({args.hsv_h},{args.hsv_s},{args.hsv_v})",
+        flush=True,
+    )
     model = YOLO(args.model)
     model.train(
-        data=args.data, imgsz=1024, batch=8, workers=3, device="cpu",
-        epochs=args.epochs, patience=100, freeze=9, optimizer="AdamW",
-        lr0=0.0005, cos_lr=True, degrees=5, fliplr=0.0, plots=False,
-        save_period=2, seed=args.seed, project=args.project, name=args.arm,
-        exist_ok=True,
+        data=args.data, imgsz=args.imgsz, batch=args.batch, workers=args.workers,
+        device=dev, epochs=args.epochs, patience=100, freeze=args.freeze,
+        optimizer="AdamW", lr0=args.lr0, lrf=args.lrf, cos_lr=True,
+        degrees=args.degrees, scale=args.scale, fliplr=0.0,
+        mosaic=args.mosaic, mixup=args.mixup, copy_paste=args.copy_paste,
+        close_mosaic=min(args.close_mosaic, max(1, args.epochs // 2)),
+        hsv_h=args.hsv_h, hsv_s=args.hsv_s, hsv_v=args.hsv_v,
+        multi_scale=args.multi_scale, plots=False,
+        save_period=args.save_period, seed=args.seed,
+        project=args.project, name=args.arm, exist_ok=True,
     )
 
 

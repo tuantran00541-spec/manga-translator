@@ -59,6 +59,10 @@ on:
         description: "AdamW lr (cosine to lr/10)"
         type: string
         default: "1e-4"
+      grad_accum:
+        description: "gradient accumulation steps (effective batch = batch * grad_accum)"
+        type: number
+        default: 2
       pos_weight:
         description: "BCE positive-pixel weight (#18 used 3.0)"
         type: string
@@ -98,7 +102,19 @@ on:
       focal_gamma:
         description: "focal gamma on BCE term (0 = off)"
         type: string
-        default: "0"
+        default: "1.0"
+      ohem_frac:
+        description: "soft-OHEM negative mining fraction (0.6 focuses on top 60% hard negatives)"
+        type: string
+        default: "0.6"
+      scale_jitter:
+        description: "multi-scale resize range 'lo,hi' before 256x256 crop"
+        type: string
+        default: "0.75,1.20"
+      photometric_p:
+        description: "contrast/gamma/blur augmentation probability"
+        type: string
+        default: "0.35"
       init:
         description: "init model: v1 or aft"
         type: string
@@ -164,11 +180,16 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install deps (torch CPU-only + app-eval light deps)
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-ctd-py312-t251
+
+      - name: Install deps (torch CPU-only + app-eval light deps, pinned)
         run: |
           python -m pip install --upgrade pip
-          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install onnx onnxruntime numpy pillow opencv-python-headless loguru
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.19.2 Pillow==11.1.0 opencv-python-headless==4.9.0.80 loguru==0.7.2
           python -c "import torch; print('torch', torch.__version__, 'threads', torch.get_num_threads())"
           nproc; free -m | head -2
 
@@ -183,22 +204,23 @@ jobs:
       - name: Fetch init model + dataset (release assets, md5-checked)
         if: inputs.mode == 'train'
         env:
+          GH_TOKEN: ${{ github.token }}
           INPUT_INIT: ${{ inputs.init }}
           INPUT_DATASET_ASSET: ${{ inputs.dataset_asset }}
           INPUT_DATASET_MD5: ${{ inputs.dataset_md5 }}
         run: |
           mkdir -p work
           if [ "$INPUT_INIT" = "aft" ]; then
-            curl -sL --fail -o work/init.onnx \
-              "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE}/a_ft.onnx"
+            gh release download "${RELEASE}" --repo "$GITHUB_REPOSITORY" --pattern "a_ft.onnx" --dir work
+            mv work/a_ft.onnx work/init.onnx
             echo "${AFT_MD5}  work/init.onnx" | md5sum -c -
           else
-            curl -sL --fail -o work/init.onnx \
-              "https://github.com/${GITHUB_REPOSITORY}/releases/download/models-v1/ctd_seg.onnx"
+            gh release download models-v1 --repo "$GITHUB_REPOSITORY" --pattern "ctd_seg.onnx" --dir work
+            mv work/ctd_seg.onnx work/init.onnx
             echo "${V1_MD5}  work/init.onnx" | md5sum -c -
           fi
-          curl -sL --fail -o work/dataset.zip \
-            "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE}/${INPUT_DATASET_ASSET}"
+          gh release download "${RELEASE}" --repo "$GITHUB_REPOSITORY" --pattern "${INPUT_DATASET_ASSET}" --dir work
+          mv "work/${INPUT_DATASET_ASSET}" work/dataset.zip
           if [ -n "$INPUT_DATASET_MD5" ]; then
             echo "${INPUT_DATASET_MD5}  work/dataset.zip" | md5sum -c -
           fi
@@ -227,6 +249,7 @@ jobs:
           INPUT_SEED: ${{ inputs.seed }}
           INPUT_STEPS: ${{ inputs.steps }}
           INPUT_BATCH: ${{ inputs.batch }}
+          INPUT_GRAD_ACCUM: ${{ inputs.grad_accum }}
           INPUT_LR: ${{ inputs.lr }}
           INPUT_POS_WEIGHT: ${{ inputs.pos_weight }}
           INPUT_NEG_WEIGHT: ${{ inputs.neg_weight }}
@@ -240,6 +263,9 @@ jobs:
           INPUT_DICE_W: ${{ inputs.dice_w }}
           INPUT_TVERSKY_W: ${{ inputs.tversky_w }}
           INPUT_FOCAL_GAMMA: ${{ inputs.focal_gamma }}
+          INPUT_OHEM_FRAC: ${{ inputs.ohem_frac }}
+          INPUT_SCALE_JITTER: ${{ inputs.scale_jitter }}
+          INPUT_PHOTOMETRIC_P: ${{ inputs.photometric_p }}
         run: |
           [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name: $INPUT_NAME" >&2; exit 1; }
           DS=$(dirname "$(find work -name dataset.json | head -1)")
@@ -249,7 +275,8 @@ jobs:
             --init work/init.onnx --data "$DS" \
             --out "work/runs/$INPUT_NAME" \
             --seed "$INPUT_SEED" --steps "$INPUT_STEPS" \
-            --batch "$INPUT_BATCH" --lr "$INPUT_LR" --lr-min "$LR_MIN" \
+            --batch "$INPUT_BATCH" --grad-accum "$INPUT_GRAD_ACCUM" \
+            --lr "$INPUT_LR" --lr-min "$LR_MIN" \
             --pos-weight "$INPUT_POS_WEIGHT" \
             --neg-weight "$INPUT_NEG_WEIGHT" \
             --far-mult "$INPUT_FAR_MULT" --far-px "$INPUT_FAR_PX" \
@@ -260,7 +287,10 @@ jobs:
             --repeat-spec "$INPUT_REPEAT_SPEC" \
             --dice-w "$INPUT_DICE_W" \
             --tversky-w "$INPUT_TVERSKY_W" \
-            --focal-gamma "$INPUT_FOCAL_GAMMA" --threads 2
+            --focal-gamma "$INPUT_FOCAL_GAMMA" \
+            --ohem-frac "$INPUT_OHEM_FRAC" \
+            --scale-jitter "$INPUT_SCALE_JITTER" \
+            --photometric-p "$INPUT_PHOTOMETRIC_P" --threads 2
 
       - name: Export ONNX + verify
         if: inputs.mode == 'train'
@@ -274,6 +304,13 @@ jobs:
           mkdir -p work/models
           python tools/ctd-aft-precision/export_onnx.py --ckpt "$LAST" \
             --out "work/models/${INPUT_NAME}.onnx"
+          for CK in work/runs/${INPUT_NAME}/${INPUT_NAME}_step*.pt; do
+            BASE="$(basename "$CK" .pt)"
+            if [ "$CK" != "$LAST" ]; then
+              python tools/ctd-aft-precision/export_onnx.py --ckpt "$CK" \
+                --out "work/models/${BASE}.onnx"
+            fi
+          done
 
       - name: Parity gate (exported variant)
         if: inputs.mode == 'train'
@@ -295,9 +332,7 @@ jobs:
           name: ctd-aft-${{ inputs.name }}-s${{ inputs.seed }}
           path: |
             work/runs/${{ inputs.name }}/
-            work/models/${{ inputs.name }}.onnx
-            work/models/${{ inputs.name }}.json
-            work/models/${{ inputs.name }}_parity.json
+            work/models/
             work/parity_init.json
           retention-days: 30
           if-no-files-found: warn

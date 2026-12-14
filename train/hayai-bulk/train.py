@@ -111,20 +111,14 @@ def fft_mag_rel_l1(out, gt, eps=1e-6):
 
 
 def compute_loss(out, gt, mask, w_hole=1.0, w_valid=1.0, w_wave=1.0, w_edge=1.0,
-                 w_fft=1.0, out_raw=None, valid_region=None, mask_pad=False):
+                 w_fft=1.0, out_raw=None, valid_region=None, mask_pad=False,
+                 hole_focus=False, w_wave_ms=0.0):
     """Returns (total, dict of components). All terms are per-channel area-normalised means.
 
-    Leg4 pad-band masking: when ``mask_pad`` is set and ``valid_region``
-    is given (1 = real image pixel, 0 = replicate-pad band), the hole,
-    valid, wave and edge terms exclude the pad band — diffs outside the
-    valid region are zeroed and each term is normalised by the valid
-    area at its own resolution (wave: valid-region area-pooled to the
-    Haar HF resolution; edge: valid region eroded by 1px so the 3x3
-    Scharr support cannot mix pad pixels into boundary diffs). The FFT
-    term is global and stays unmasked (it is weight 0 on bulk legs).
-    With ``mask_pad`` off the computation is exactly the pre-leg4 loss.
-    The component dict also carries ``hole_l1_samples`` (per-sample hole
-    L1, same masking) for per-kind strata logging.
+    Leg4 pad-band masking excludes replicate-pad bands from the loss via
+    ``valid_region``. When ``hole_focus`` is True, wave/edge terms are focused
+    on the hole+4px collar inside ``valid_region`` so small/thin SFX masks do
+    not get diluted by zero-residual composite pixels outside the hole.
     """
     channels = float(max(1, out.shape[1]))
     diff = (out - gt).abs()
@@ -146,47 +140,65 @@ def compute_loss(out, gt, mask, w_hole=1.0, w_valid=1.0, w_wave=1.0, w_edge=1.0,
     per_num = (diff * hole_eff).sum(dim=(1, 2, 3))
     per_den = (hole_eff.sum(dim=(1, 2, 3)) * channels).clamp(min=1.0)
     hole_per_sample = (per_num / per_den).detach().tolist()
+    active_region = F.max_pool2d(hole, kernel_size=9, stride=1, padding=4) if hole_focus else None
+    if active_region is not None and vr is not None:
+        active_region = active_region * vr
+    elif active_region is None:
+        active_region = vr
     # high-frequency luma Haar wavelet L1 (HL+LH+HH bands, all channels of luma)
-    d_out = haar_dwt2(luma(out))
-    d_gt = haar_dwt2(luma(gt))
+    lo, lg = luma(out), luma(gt)
+    d_out = haar_dwt2(lo)
+    d_gt = haar_dwt2(lg)
     c = d_out.shape[1] // 4
     hf_out = torch.cat([d_out[:, c:2 * c], d_out[:, 2 * c:3 * c], d_out[:, 3 * c:4 * c]], dim=1)
     hf_gt = torch.cat([d_gt[:, c:2 * c], d_gt[:, 2 * c:3 * c], d_gt[:, 3 * c:4 * c]], dim=1)
     hf_diff = (hf_out - hf_gt).abs()
-    if vr is not None:
-        # valid-region weight at HF resolution: fraction of each Haar
-        # block that is real image (area pooling), normalised by the
-        # valid area x HF channel count — equals .mean() when vr == 1.
-        vr_h = F.interpolate(vr, size=hf_diff.shape[2:], mode="area")
-        l_wave = (hf_diff * vr_h).sum() / (vr_h.sum() * hf_diff.shape[1]).clamp(min=1.0)
+    if active_region is not None:
+        ar_h = F.interpolate(active_region, size=hf_diff.shape[2:], mode="area")
+        l_wave = (hf_diff * ar_h).sum() / (ar_h.sum() * hf_diff.shape[1]).clamp(min=1.0)
     else:
         l_wave = hf_diff.mean()
+    # Optional 2nd-level Haar HF (H/4) for coarse screentone & complex art texture
+    if w_wave_ms > 0.0 and d_out.shape[2] >= 4 and d_out.shape[3] >= 4:
+        d2_out = haar_dwt2(d_out[:, :c])
+        d2_gt = haar_dwt2(d_gt[:, :c])
+        c2 = d2_out.shape[1] // 4
+        hf2_out = torch.cat([d2_out[:, c2:2 * c2], d2_out[:, 2 * c2:3 * c2], d2_out[:, 3 * c2:4 * c2]], dim=1)
+        hf2_gt = torch.cat([d2_gt[:, c2:2 * c2], d2_gt[:, 2 * c2:3 * c2], d2_gt[:, 3 * c2:4 * c2]], dim=1)
+        hf2_diff = (hf2_out - hf2_gt).abs()
+        if active_region is not None:
+            ar_h2 = F.interpolate(active_region, size=hf2_diff.shape[2:], mode="area")
+            l_wave_ms = (hf2_diff * ar_h2).sum() / (ar_h2.sum() * hf2_diff.shape[1]).clamp(min=1.0)
+        else:
+            l_wave_ms = hf2_diff.mean()
+    else:
+        l_wave_ms = torch.zeros((), device=out.device, dtype=out.dtype)
     # Scharr luma edge L1
     kx = SCHARR_X.to(out.device, out.dtype).view(1, 1, 3, 3)
     ky = SCHARR_Y.to(out.device, out.dtype).view(1, 1, 3, 3)
-    lo, lg = luma(out), luma(gt)
     ex_o = F.conv2d(F.pad(lo, (1, 1, 1, 1), mode="replicate"), kx)
     ey_o = F.conv2d(F.pad(lo, (1, 1, 1, 1), mode="replicate"), ky)
     ex_g = F.conv2d(F.pad(lg, (1, 1, 1, 1), mode="replicate"), kx)
     ey_g = F.conv2d(F.pad(lg, (1, 1, 1, 1), mode="replicate"), ky)
     edge_diff = (ex_o - ex_g).abs() + (ey_o - ey_g).abs()
-    if vr is not None:
-        # erode the valid region by 1px: a Scharr diff whose 3x3 support
-        # touches the pad band mixes pad pixels in, so boundary pixels
-        # are excluded too. Normalised by the eroded valid area (the
-        # x+y components are already summed per pixel, as in .mean()).
-        vr_e = -F.max_pool2d(-vr, kernel_size=3, stride=1, padding=1)
-        l_edge = (edge_diff * vr_e).sum() / vr_e.sum().clamp(min=1.0)
+    if active_region is not None:
+        # Erode only when valid-region replicate padding could bleed into edge support
+        ar_e = -F.max_pool2d(-vr, kernel_size=3, stride=1, padding=1) if vr is not None else 1.0
+        if hole_focus:
+            ar_e = ar_e * F.max_pool2d(hole, kernel_size=9, stride=1, padding=4)
+        l_edge = (edge_diff * ar_e).sum() / ar_e.sum().clamp(min=1.0)
     else:
         l_edge = edge_diff.mean()
     # Skip FFT computation entirely when w_fft == 0 so 0.0 * inf cannot produce NaN.
     l_fft = fft_mag_rel_l1(out, gt) if w_fft > 0.0 else torch.zeros((), device=out.device, dtype=out.dtype)
     total = (w_hole * l_hole + w_valid * l_valid + w_wave * l_wave
+             + (w_wave_ms * l_wave_ms if w_wave_ms > 0.0 else 0.0)
              + w_edge * l_edge + (w_fft * l_fft if w_fft > 0.0 else 0.0))
     return total, {
         "hole_l1": l_hole.detach().item(), "valid_l1": l_valid.detach().item(),
-        "wave_l1": l_wave.detach().item(), "edge_l1": l_edge.detach().item(),
-        "fft_l1": l_fft.detach().item(), "hole_l1_samples": hole_per_sample,
+        "wave_l1": l_wave.detach().item(), "wave_ms_l1": l_wave_ms.detach().item(),
+        "edge_l1": l_edge.detach().item(), "fft_l1": l_fft.detach().item(),
+        "hole_l1_samples": hole_per_sample,
     }
 
 
@@ -450,15 +462,28 @@ class PairDataset(torch.utils.data.Dataset):
     """
 
     def __init__(self, pairs, crop, seed=0, screentone_flags=None,
-                 native_p=0.20, native_p_screentone=0.45):
+                 native_p=0.20, native_p_screentone=0.45, irregular_mask_p=0.0):
         self.pairs = pairs
         self.crop = crop
+        self.seed = seed
         self.rng = random.Random(seed)
+        self._worker_rngs = {}
         # per-pair screentone-bg flags from the manifest (None = unknown
         # bg for every pair -> pre-leg4 geometry everywhere)
         self.screentone_flags = screentone_flags
         self.native_p = native_p
         self.native_p_screentone = native_p_screentone
+        self.irregular_mask_p = irregular_mask_p
+
+    def _rng(self):
+        wi = torch.utils.data.get_worker_info()
+        if wi is None:
+            return self.rng
+        r = self._worker_rngs.get(wi.id)
+        if r is None:
+            r = random.Random(self.seed + 997 * (wi.id + 1))
+            self._worker_rngs[wi.id] = r
+        return r
 
     def __len__(self):
         return len(self.pairs)
@@ -484,8 +509,9 @@ class PairDataset(torch.utils.data.Dataset):
         return rest * 35.0 / 80.0, rest * 20.0 / 80.0, rest * 25.0 / 80.0, p_nat
 
     def __getitem__(self, idx):
-        from PIL import Image
+        from PIL import Image, ImageDraw
         import numpy as np
+        rng = self._rng()
         pidx = idx % len(self.pairs)
         gt_p, m_p = self.pairs[pidx]
         gt = np.asarray(Image.open(gt_p).convert("RGB")).astype(np.float32) / 255.0
@@ -502,33 +528,41 @@ class PairDataset(torch.utils.data.Dataset):
             m = np.pad(m, ((0, pad_h), (0, pad_w)), mode="constant")
             v = np.pad(v, ((0, pad_h), (0, pad_w)), mode="constant")
             h, w = gt.shape[:2]
-        y = self.rng.randint(0, h - c)
-        x = self.rng.randint(0, w - c)
+        y = rng.randint(0, h - c)
+        x = rng.randint(0, w - c)
         gt = gt[y:y + c, x:x + c]
         m = m[y:y + c, x:x + c]
         v = v[y:y + c, x:x + c]
-        if self.rng.random() < 0.5:
+        if rng.random() < 0.5:
             gt, m, v = gt[:, ::-1].copy(), m[:, ::-1].copy(), v[:, ::-1].copy()
-        if self.rng.random() < 0.5:
+        if rng.random() < 0.5:
             gt, m, v = gt[::-1].copy(), m[::-1].copy(), v[::-1].copy()
-        # --- app-geometry aug stage 1: mask grown / box-fill ---
-        r = self.rng.random()
+        # --- app-geometry aug stage 1: mask grown / box-fill / irregular SFX strokes ---
+        r = rng.random()
         if r < 0.30:  # grown mask (CTD halo)
-            m = _dilate_mask(m, self.rng.randint(1, 3))
+            m = _dilate_mask(m, rng.randint(1, 3))
         elif r < 0.42:  # box-fill mask (app boxfill tier)
             ys, xs = np.where(m > 0.5)
             if len(ys):
                 m[ys.min():ys.max() + 1, xs.min():xs.max() + 1] = 1.0
+        if self.irregular_mask_p > 0.0 and rng.random() < self.irregular_mask_p:
+            stroke_img = Image.new("L", (c, c), 0)
+            draw = ImageDraw.Draw(stroke_img)
+            for _ in range(rng.randint(1, 3)):
+                x0, y0 = rng.randint(0, c - 1), rng.randint(0, c - 1)
+                x1, y1 = rng.randint(0, c - 1), rng.randint(0, c - 1)
+                draw.line([(x0, y0), (x1, y1)], fill=255, width=rng.randint(8, 22))
+            m = np.maximum(m, (np.asarray(stroke_img) > 127).astype(np.float32))
         # --- app-geometry aug stage 2: canvas geometry (one draw) ---
         is_st = bool(self.screentone_flags[pidx]) if self.screentone_flags else False
         p_cc, p_up, p_down, _p_nat = self._canvas_probs(is_st)
-        g = self.rng.random()
+        g = rng.random()
         if g < p_cc:  # crop +-48px around mask + replicate-pad (app crop)
-            gt, m, v = _crop_context_aug(gt, m, c, self.rng, v)
+            gt, m, v = _crop_context_aug(gt, m, c, rng, v)
         elif g < p_cc + p_up:  # upscale small region 1.5-3x (dynamic canvas)
-            gt, m, v = _upscale_aug(gt, m, c, self.rng, v)
+            gt, m, v = _upscale_aug(gt, m, c, rng, v)
         elif g < p_cc + p_up + p_down:  # downscale 0.7-1.0 + pad (dynamic canvas)
-            gt, m, v = _scaledown_aug(gt, m, c, self.rng, v)
+            gt, m, v = _scaledown_aug(gt, m, c, rng, v)
         # else native crop: v is all-ones except any centre-pad band
         m = (m > 0.5).astype(np.float32)  # mask stays strictly binary
         v = (v > 0.5).astype(np.float32)  # valid region stays strictly binary
@@ -655,12 +689,25 @@ def main():
     ap.add_argument("--w-hole", type=float, default=1.0)
     ap.add_argument("--w-valid", type=float, default=1.0)
     ap.add_argument("--w-wave", type=float, default=1.0)
+    ap.add_argument("--w-wave-ms", type=float, default=0.0,
+                    help="2nd-level Haar HF wavelet weight for multi-scale screentone/texture")
     ap.add_argument("--w-edge", type=float, default=1.0)
     ap.add_argument("--w-fft", type=float, default=0.0,
                     help="weight of the FFT-magnitude relative-L1 term. "
                     "Bulk leg: 0 (FFT-mag banned — confirmed residual "
                     "culprit on screentone; ft2 itself trained FFT-free). "
                     "The term is still computed and logged as fft_l1.")
+    ap.add_argument("--hole-focus-loss", action="store_true",
+                    help="focus wave/edge loss on the hole+4px collar inside valid_region")
+    ap.add_argument("--irregular-mask-p", type=float, default=0.0,
+                    help="probability of overlaying angled SFX/stroke holes onto mask")
+    ap.add_argument("--hard-kind-boost", type=float, default=0.0,
+                    help="adaptive per-kind loss boost using EMA hole_l1 (0 = off)")
+    ap.add_argument("--grad-accum", type=int, default=1,
+                    help="gradient accumulation microbatches per optimizer step")
+    ap.add_argument("--workers", type=int, default=0)
+    ap.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    ap.add_argument("--amp", action="store_true")
     ap.add_argument("--manifest", type=str, default=None,
                     help="dataset manifest.jsonl (id/kind/bg_class/weight) "
                     "for the weighted sampler, screentone-bg geometry and "
@@ -686,10 +733,15 @@ def main():
         raise SystemExit("--lr must be > 0")
     if args.steps < 1:
         raise SystemExit("--steps must be >= 1")
+    if args.grad_accum < 1:
+        raise SystemExit("--grad-accum must be >= 1")
 
     torch.manual_seed(args.seed)
     random.seed(args.seed)
     torch.set_num_threads(args.threads)
+    dev = (torch.device("cuda" if torch.cuda.is_available() else "cpu")
+           if args.device == "auto" else torch.device(args.device))
+    use_amp = bool(args.amp and dev.type == "cuda")
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "config.json").write_text(json.dumps(vars(args), indent=2, default=str))
@@ -704,11 +756,6 @@ def main():
         assert args.data, "--data or --synthetic is required"
         pairs = find_pairs(Path(args.data))
         assert pairs, f"no gt/mask pairs found under {args.data}"
-        # Manifest (balanced leg): per-pair weight (kind x bg x tier
-        # balancing computed by the dataset builder), bg_class for the
-        # leg4 screentone native-geometry draw, kind for strata
-        # logging. Falls back to plain shuffle + pre-leg4 geometry when
-        # no manifest/ids match.
         man_path = find_manifest_path(Path(args.data), args.manifest)
         man_rows = load_manifest_rows(man_path) if man_path is not None else {}
         screentone_flags, weights, n_hit = [], [], 0
@@ -723,7 +770,8 @@ def main():
         ds = PairDataset(pairs, args.crop, seed=args.seed,
                          screentone_flags=screentone_flags,
                          native_p=args.native_p,
-                         native_p_screentone=args.native_p_screentone)
+                         native_p_screentone=args.native_p_screentone,
+                         irregular_mask_p=args.irregular_mask_p)
         print(f"data: {len(pairs)} pairs under {args.data} @ {args.crop}px "
               f"(e.g. gt={pairs[0][0].name} mask={pairs[0][1].name})")
         if man_path is not None:
@@ -745,14 +793,12 @@ def main():
                if weights else None)
     loader = torch.utils.data.DataLoader(ds, batch_size=args.batch,
                                          shuffle=sampler is None, sampler=sampler,
-                                         num_workers=0, drop_last=False)
+                                         num_workers=args.workers, drop_last=False)
     it = iter(loader)
 
     # --- model ---
     ema_sd = None
     if args.resume:
-        # Resume ONLY from a checkpoint produced by this script. The shipped
-        # EMA pickle is never loaded through this path (see --resume help).
         rpath = Path(args.resume)
         if "hayai_inpaint_nano_latest_ema" in rpath.name:
             raise SystemExit(
@@ -766,7 +812,6 @@ def main():
             src_step = ckpt.get("step")
         else:
             gen_sd, src_step = ckpt, None
-        # Dynamically detect whether the checkpoint is BN-fused or unfused.
         has_bn = any("running_mean" in k for k in gen_sd)
         if not has_bn:
             model.fuse_for_export()
@@ -789,19 +834,15 @@ def main():
         missing, unexpected = model.load_state_dict(sd, strict=False)
         assert not missing and not unexpected, f"EMA load mismatch: missing={missing[:5]} unexpected={unexpected[:5]}"
         print(f"init: EMA weights from {args.weights} ({sum(p.numel() for p in model.parameters())} params)")
+    model.to(dev)
     model.train()
     ema = EMA(model, args.ema_decay)
     if ema_sd is not None:
         missing, unexpected = ema.shadow.load_state_dict(ema_sd, strict=False)
         assert not missing and not unexpected, f"EMA shadow load mismatch: missing={missing[:5]} unexpected={unexpected[:5]}"
         print("resume: EMA shadow restored from checkpoint ema_gen")
+    ema.shadow.to(dev)
 
-    # L2-SP anchor (leg4): snapshot the start-of-leg weights — the ft2
-    # resume weights on bulk legs — before the first optimizer step.
-    # The penalty added per step is
-    #     l2sp * ( sum_i ||theta_i - theta0_i||^2 ) / ( sum_i numel(theta_i) )
-    # i.e. l2sp times the mean squared deviation per parameter
-    # (parameters only; buffers such as BN running stats are excluded).
     anchor, n_anchor_params = None, 0
     if args.l2sp > 0.0:
         anchor = {n: p.detach().clone() for n, p in model.named_parameters()}
@@ -812,10 +853,6 @@ def main():
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.wd)
 
     def lr_factor(s):
-        # LambdaLR factor on args.lr. Warmup (leg4): linear 0.2 -> 1.0
-        # over warmup_steps, then cosine 1.0 -> lr_min/lr over the
-        # remaining steps. warmup_steps=0 reduces to the pre-leg4
-        # cosine min(s, steps)/steps exactly.
         if args.warmup_steps > 0 and s < args.warmup_steps:
             return 0.2 + 0.8 * (s / max(1, args.warmup_steps))
         t = (s - args.warmup_steps) / max(1, args.steps - args.warmup_steps)
@@ -824,57 +861,93 @@ def main():
                 * (1 + math.cos(math.pi * t))) / args.lr
 
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_factor)
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp) if use_amp else None
 
     def save(step):
         path = out_dir / f"ckpt_step{step}.pt"
-        torch.save({"gen": model.state_dict(), "ema_gen": ema.state_dict(),
+        gen_cpu = {k: v.cpu() for k, v in model.state_dict().items()}
+        ema_cpu = {k: v.cpu() for k, v in ema.state_dict().items()}
+        torch.save({"gen": gen_cpu, "ema_gen": ema_cpu,
                     "step": step, "config": vars(args)}, path)
-        torch.save({"gen": model.state_dict(), "ema_gen": ema.state_dict(),
+        torch.save({"gen": gen_cpu, "ema_gen": ema_cpu,
                     "step": step, "config": vars(args)}, out_dir / "last.pt")
         return path
 
     t_start = time.perf_counter()
     loss_hist = []
     strata = {}  # kind -> [hole_l1 sum, sample count] over the log window
+    kind_ema = {}  # kind -> EMA hole_l1 for adaptive hard-kind weighting
     for step in range(1, args.steps + 1):
-        try:
-            imgs, masks, vrs, idxs = next(it)
-        except StopIteration:
-            it = iter(loader)
-            imgs, masks, vrs, idxs = next(it)
-        pred = model(imgs, masks)
-        out = pred["rgb_comp"]
-        loss, comp = compute_loss(out, imgs, masks, args.w_hole, args.w_valid,
-                                  args.w_wave, args.w_edge, args.w_fft,
-                                  out_raw=pred.get("rgb_raw"),
-                                  valid_region=vrs, mask_pad=args.mask_pad_loss)
-        if anchor is not None:
-            msq = (sum(((p - anchor[n]) ** 2).sum()
-                       for n, p in model.named_parameters())
-                   / max(1, n_anchor_params))
-            loss = loss + args.l2sp * msq
-            comp["l2sp_msq"] = msq.detach().item()
-        if kind_by_pair:
-            for s_hole, pidx in zip(comp["hole_l1_samples"], idxs.tolist()):
-                kind = kind_by_pair.get(int(pidx))
-                if kind:
-                    acc = strata.setdefault(kind, [0.0, 0])
-                    acc[0] += s_hole
-                    acc[1] += 1
         opt.zero_grad(set_to_none=True)
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-        opt.step()
+        step_loss = 0.0
+        comp = {}
+        for _ in range(args.grad_accum):
+            try:
+                imgs, masks, vrs, idxs = next(it)
+            except StopIteration:
+                it = iter(loader)
+                imgs, masks, vrs, idxs = next(it)
+            imgs, masks, vrs = imgs.to(dev), masks.to(dev), vrs.to(dev)
+            with torch.amp.autocast("cuda", enabled=use_amp):
+                pred = model(imgs, masks)
+                out = pred["rgb_comp"]
+                loss, comp = compute_loss(
+                    out, imgs, masks, args.w_hole, args.w_valid,
+                    args.w_wave, args.w_edge, args.w_fft,
+                    out_raw=pred.get("rgb_raw"),
+                    valid_region=vrs, mask_pad=args.mask_pad_loss,
+                    hole_focus=args.hole_focus_loss, w_wave_ms=args.w_wave_ms)
+                if args.hard_kind_boost > 0.0 and kind_by_pair:
+                    sample_kinds = [kind_by_pair.get(int(p)) for p in idxs.tolist()]
+                    for s_hole, knd in zip(comp["hole_l1_samples"], sample_kinds):
+                        if knd:
+                            prev = kind_ema.get(knd, s_hole)
+                            kind_ema[knd] = 0.9 * prev + 0.1 * s_hole
+                    if len(kind_ema) >= 2:
+                        mean_k = sum(kind_ema.values()) / len(kind_ema)
+                        ratios = [kind_ema[k] / max(mean_k, 1e-6) for k in sample_kinds if k in kind_ema]
+                        if ratios:
+                            boost = sum(ratios) / len(ratios)
+                            mult = min(1.0 + args.hard_kind_boost, max(0.85, 1.0 + args.hard_kind_boost * (boost - 1.0)))
+                            loss = loss * mult
+                if anchor is not None:
+                    msq = (sum(((p - anchor[n]) ** 2).sum()
+                               for n, p in model.named_parameters())
+                           / max(1, n_anchor_params))
+                    loss = loss + args.l2sp * msq
+                    comp["l2sp_msq"] = msq.detach().item()
+                scaled = loss / args.grad_accum
+            if scaler is not None:
+                scaler.scale(scaled).backward()
+            else:
+                scaled.backward()
+            step_loss += float(loss.detach()) / args.grad_accum
+            if kind_by_pair:
+                for s_hole, pidx in zip(comp["hole_l1_samples"], idxs.tolist()):
+                    kind = kind_by_pair.get(int(pidx))
+                    if kind:
+                        acc = strata.setdefault(kind, [0.0, 0])
+                        acc[0] += s_hole
+                        acc[1] += 1
+        if scaler is not None:
+            scaler.unscale_(opt)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            scaler.step(opt)
+            scaler.update()
+        else:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            opt.step()
         ema.update(model)
         sched.step()
-        loss_hist.append(loss.detach().item())
+        loss_hist.append(step_loss)
         if step % args.log_every == 0 or step == 1:
             el = time.perf_counter() - t_start
             rss = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0) if resource is not None else 0.0
             extra = f" l2sp_msq {comp['l2sp_msq']:.3e}" if anchor is not None else ""
-            print(f"step {step}/{args.steps} loss {float(loss):.4f} "
+            ms_str = f" wave_ms {comp['wave_ms_l1']:.4f}" if args.w_wave_ms > 0.0 else ""
+            print(f"step {step}/{args.steps} loss {step_loss:.4f} "
                   f"(hole {comp['hole_l1']:.4f} valid {comp['valid_l1']:.4f} "
-                  f"wave {comp['wave_l1']:.4f} edge {comp['edge_l1']:.4f} "
+                  f"wave {comp['wave_l1']:.4f}{ms_str} edge {comp['edge_l1']:.4f} "
                   f"fft {comp['fft_l1']:.4f}{extra}) "
                   f"lr {sched.get_last_lr()[0]:.2e} {el / step:.2f}s/step "
                   f"RSS {rss:.0f}MB", flush=True)

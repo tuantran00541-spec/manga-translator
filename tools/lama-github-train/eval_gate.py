@@ -555,49 +555,87 @@ class Evaluator:
 
 
 def _register_fft_symbolics():
-    """aten::fft_rfftn/irfftn -> ONNX DFT (opset 17) for torch 2.5.1,
-    whose exporter has no FFT symbolic. FFC uses norm='ortho' over the
-    last two dims; DFT forward is unscaled and inverse divides by N per
-    axis, so ortho needs an explicit 1/sqrt(H*W) (forward) or
-    sqrt(H*W) (inverse) factor, computed from the runtime shape.
-    Inverse onesided DFT infers even signal length W=2*(W2-1), which
-    holds for /16-padded app inputs (bottleneck W = input/8, even)."""
+    """aten::fft_rfftn/irfftn + complex accessors -> ONNX DFT (opset 17) for torch 2.5.1."""
     import torch
     from torch.onnx import symbolic_helper
 
-    def _hw_scale(g, shape_src, inverse):
+    def _const(g, t):
+        return g.op("Constant", value_t=t)
+
+    def _norm(normalized):
+        if isinstance(normalized, int):
+            return normalized
+        try:
+            v = symbolic_helper._get_const(normalized, "s", "norm")
+            return {"backward": 0, "ortho": 1, "forward": 2}[v]
+        except Exception:
+            return symbolic_helper._get_const(normalized, "i", "norm")
+
+    def _hw(g, shape_src, from_spectrum=False):
         shape = g.op("Shape", shape_src)
-        two = g.op("Constant", value_t=torch.tensor([2]))
-        three = g.op("Constant", value_t=torch.tensor([3]))
+        two = _const(g, torch.tensor([2]))
+        three = _const(g, torch.tensor([3]))
+        one = _const(g, torch.tensor([1]))
         h = g.op("Gather", shape, two, axis_i=0)
         w = g.op("Gather", shape, three, axis_i=0)
-        if inverse:  # shape_src is the spectrum: W = 2*(W2-1)
-            one = g.op("Constant", value_t=torch.tensor([1]))
+        if from_spectrum:
             w = g.op("Mul", g.op("Sub", w, one), two)
-        hw = g.op("Cast", g.op("Mul", h, w), to_i=1)  # float
-        root = g.op("Sqrt", hw)
-        return root if inverse else g.op("Reciprocal", root)
+        return g.op("Cast", g.op("Mul", h, w), to_i=1)
 
-    def rfftn(g, input, dim, normalized):
-        norm = symbolic_helper._get_const(normalized, "i")
-        assert norm in (0, 1), f"fft norm {norm} unsupported"
-        dft_w = g.op("DFT", input, axis_i=-1, onesided_i=1, inverse_i=0)
-        out = g.op("DFT", dft_w, axis_i=-2, onesided_i=0, inverse_i=0)
+    def rfftn(g, input, s, dim, normalized):
+        norm = _norm(normalized)
+        axes = _const(g, torch.tensor([-1], dtype=torch.long))
+        x = g.op("Unsqueeze", input, axes)
+        d = g.op("DFT", x, axis_i=-2, onesided_i=1, inverse_i=0)
+        out = g.op("DFT", d, axis_i=-3, onesided_i=0, inverse_i=0)
         if norm == 1:
-            out = g.op("Mul", out, _hw_scale(g, input, inverse=False))
+            out = g.op("Mul", out, g.op("Reciprocal", g.op("Sqrt", _hw(g, input))))
+        elif norm == 2:
+            out = g.op("Mul", out, g.op("Reciprocal", _hw(g, input)))
         return out
 
     def irfftn(g, input, s, dim, normalized):
-        norm = symbolic_helper._get_const(normalized, "i")
-        assert norm in (0, 1), f"fft norm {norm} unsupported"
-        dft_h = g.op("DFT", input, axis_i=-2, onesided_i=0, inverse_i=1)
-        out = g.op("DFT", dft_h, axis_i=-1, onesided_i=1, inverse_i=1)
+        norm = _norm(normalized)
+        d = g.op("DFT", input, axis_i=-3, onesided_i=0, inverse_i=1)
+        shape = g.op("Shape", d)
+        w2 = g.op("Gather", shape, _const(g, torch.tensor([3])), axis_i=0)
+        starts = g.op("Sub", w2, _const(g, torch.tensor([2])))
+        rev = g.op("Slice", d, starts, _const(g, torch.tensor([0])),
+                   _const(g, torch.tensor([3])), _const(g, torch.tensor([-1])))
+        axes = _const(g, torch.tensor([-1], dtype=torch.long))
+        re = g.op("Slice", rev, _const(g, torch.tensor([0])), _const(g, torch.tensor([1])), axes)
+        im = g.op("Slice", rev, _const(g, torch.tensor([1])), _const(g, torch.tensor([2])), axes)
+        conj_rev = g.op("Concat", re, g.op("Neg", im), axis_i=-1)
+        full = g.op("Concat", d, conj_rev, axis_i=3)
+        out = g.op("DFT", full, axis_i=-2, onesided_i=0, inverse_i=1)
         if norm == 1:
-            out = g.op("Mul", out, _hw_scale(g, input, inverse=True))
-        return out
+            out = g.op("Mul", out, g.op("Sqrt", _hw(g, input, True)))
+        elif norm == 2:
+            out = g.op("Mul", out, _hw(g, input, True))
+        real = g.op("Slice", out, _const(g, torch.tensor([0])), _const(g, torch.tensor([1])), axes)
+        return g.op("Squeeze", real, axes)
+
+    def _slice_last(g, input, idx):
+        starts = _const(g, torch.tensor([idx], dtype=torch.long))
+        ends = _const(g, torch.tensor([idx + 1], dtype=torch.long))
+        axes = _const(g, torch.tensor([-1], dtype=torch.long))
+        return g.op("Squeeze", g.op("Slice", input, starts, ends, axes), axes)
+
+    def real_sym(g, input):
+        return _slice_last(g, input, 0)
+
+    def imag_sym(g, input):
+        return _slice_last(g, input, 1)
+
+    def complex_sym(g, real, imag):
+        axes = _const(g, torch.tensor([-1], dtype=torch.long))
+        return g.op("Concat", g.op("Unsqueeze", real, axes), g.op("Unsqueeze", imag, axes), axis_i=-1)
 
     torch.onnx.register_custom_op_symbolic("aten::fft_rfftn", rfftn, 17)
     torch.onnx.register_custom_op_symbolic("aten::fft_irfftn", irfftn, 17)
+    torch.onnx.register_custom_op_symbolic("aten::real", real_sym, 17)
+    torch.onnx.register_custom_op_symbolic("aten::imag", imag_sym, 17)
+    torch.onnx.register_custom_op_symbolic("aten::complex", complex_sym, 17)
 
 
 def export_winner_onnx(model, bmap, out_path):

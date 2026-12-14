@@ -43,10 +43,28 @@ on:
         description: "AdamW lr (cosine -> lr_min 1e-5; keep low on resume legs to avoid restart shock)"
         type: string
         default: "3e-5"
-      w_fft:
-        description: "weight of FFT-mag sum-ratio hole-only term"
+      grad_accum:
+        description: "gradient accumulation steps (stabilizes complex textures at batch=1)"
+        type: number
+        default: 4
+      train_target:
+        description: "trainable weights: bottleneck (17/20-22) or bottleneck+decoder (also sharpens decoder)"
+        type: choice
+        options: [bottleneck, bottleneck+decoder]
+        default: bottleneck+decoder
+      decoder_lr_mult:
+        description: "decoder LR multiplier when train_target=bottleneck+decoder"
         type: string
-        default: "0.08"
+        default: "0.3"
+      hole_focus_loss:
+        description: "focus wavelet/edge loss inside dilate(hole, 8) to prevent background zero-dilution"
+        type: choice
+        options: ["true", "false"]
+        default: "true"
+      w_fft:
+        description: "weight of FFT-mag sum-ratio hole-only term (0 = banned for Agnes leg)"
+        type: string
+        default: "0"
       checkpoint_every:
         description: "train only: checkpoint every N steps (0 = final only)"
         type: number
@@ -67,10 +85,26 @@ on:
         description: "dataset zip asset name (empty = synthetic-only leg)"
         type: string
         default: "lama-agnes-train-v1.zip"
+      dataset_md5:
+        description: "optional md5 checksum for dataset zip"
+        type: string
+        default: ""
       real_frac:
         description: "probability a train step uses a real pair"
         type: string
         default: "0.65"
+      crop_context_p:
+        description: "probability of app crop-48 + replicate-pad geometry aug on real pairs"
+        type: string
+        default: "0.20"
+      scale_aug_p:
+        description: "probability of dynamic-canvas upscale aug on real pairs"
+        type: string
+        default: "0.20"
+      irregular_mask_p:
+        description: "probability of overlaying angled SFX/stroke holes onto mask"
+        type: string
+        default: "0.15"
       run_eval_gate:
         description: "train only: run eval_gate.py after the leg (alpha+B-combo gate vs s40 25.58 / LO09 |t| 0.05)"
         type: choice
@@ -97,6 +131,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-lama-py312-t251
 
       - name: Install deps (torch CPU pinned as scripts/install.py)
         run: |
@@ -130,6 +169,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DATASET_RELEASE: ${{ inputs.dataset_release }}
           DATASET_ASSET: ${{ inputs.dataset_asset }}
+          DATASET_MD5: ${{ inputs.dataset_md5 }}
         run: |
           gh release download "$DATASET_RELEASE" \
             --repo "$GITHUB_REPOSITORY" \
@@ -137,6 +177,9 @@ jobs:
             || { echo "dataset asset missing; release contents:" >&2; \
                  gh release view "$DATASET_RELEASE" \
                    --repo "$GITHUB_REPOSITORY" >&2; exit 1; }
+          if [ -n "$DATASET_MD5" ]; then
+            echo "$DATASET_MD5  dataset-dl/$DATASET_ASSET" | md5sum -c -
+          fi
           mkdir -p lama-dataset
           python -c "import os, zipfile; zipfile.ZipFile(os.path.join('dataset-dl', os.environ['DATASET_ASSET'])).extractall('lama-dataset')"
           find lama-dataset -name manifest.jsonl
@@ -171,6 +214,13 @@ jobs:
           INPUT_STEPS256: ${{ inputs.steps256 }}
           INPUT_THREADS: ${{ inputs.threads }}
           INPUT_LR: ${{ inputs.lr }}
+          INPUT_GRAD_ACCUM: ${{ inputs.grad_accum }}
+          INPUT_TRAIN_TARGET: ${{ inputs.train_target }}
+          INPUT_DECODER_LR_MULT: ${{ inputs.decoder_lr_mult }}
+          INPUT_HOLE_FOCUS_LOSS: ${{ inputs.hole_focus_loss }}
+          INPUT_CROP_CONTEXT_P: ${{ inputs.crop_context_p }}
+          INPUT_SCALE_AUG_P: ${{ inputs.scale_aug_p }}
+          INPUT_IRREGULAR_MASK_P: ${{ inputs.irregular_mask_p }}
           INPUT_W_FFT: ${{ inputs.w_fft }}
           INPUT_CHECKPOINT_EVERY: ${{ inputs.checkpoint_every }}
           INPUT_SEED: ${{ inputs.seed }}
@@ -186,8 +236,12 @@ jobs:
             EXTRA_ARGS+=(--resume "$CKPT")
           fi
           if [ -n "$INPUT_DATASET_ASSET" ] && [ "$INPUT_MODE" = "train" ]; then
-            EXTRA_ARGS+=(--data-dir lama-dataset --real-frac "$INPUT_REAL_FRAC")
+            EXTRA_ARGS+=(--data-dir lama-dataset --real-frac "$INPUT_REAL_FRAC" --crop-context-p "$INPUT_CROP_CONTEXT_P" --scale-aug-p "$INPUT_SCALE_AUG_P" --irregular-mask-p "$INPUT_IRREGULAR_MASK_P")
           fi
+          if [ "$INPUT_HOLE_FOCUS_LOSS" = "true" ]; then
+            EXTRA_ARGS+=(--hole-focus-loss)
+          fi
+          python tools/lama-github-train/train_lama.py --self-test
           python tools/lama-github-train/train_lama.py \
             --mode "$INPUT_MODE" \
             --onnx lama-manga-dynamic.onnx \
@@ -196,6 +250,9 @@ jobs:
             --steps256 "$INPUT_STEPS256" \
             --threads "$INPUT_THREADS" \
             --lr "$INPUT_LR" \
+            --grad-accum "$INPUT_GRAD_ACCUM" \
+            --train-target "$INPUT_TRAIN_TARGET" \
+            --decoder-lr-mult "$INPUT_DECODER_LR_MULT" \
             --w-fft "$INPUT_W_FFT" \
             --checkpoint-every "$INPUT_CHECKPOINT_EVERY" \
             --seed "$INPUT_SEED" \

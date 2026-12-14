@@ -20,6 +20,28 @@ on:
         description: "train seed"
         type: number
         default: 0
+      iou_loss:
+        description: "IoU loss term (ciou=stock, siou, eiou)"
+        type: choice
+        options: [ciou, siou, eiou]
+        default: ciou
+      imgsz:
+        description: "training resolution (1280 matches ONNX inference)"
+        type: choice
+        options: ["1024", "1280"]
+        default: "1280"
+      multi_scale:
+        description: "random batch scale variation (+/-50%)"
+        type: boolean
+        default: true
+      complex_aug:
+        description: "enable copy-paste, mixup, and dark/glow HSV jitter"
+        type: boolean
+        default: true
+      run_eval:
+        description: "run embedded S0/S4 + Wudang gate eval on best + last ONNX"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -28,6 +50,7 @@ env:
   PYTHONUNBUFFERED: "1"
   RELEASE: kiuyha-style-balance-v1
   NEW5_PT_MD5: d521b31ab2d941ea822483dd6e4dbe44
+  EVAL_MD5: 007f8b8383b7ccfb10c1615834dfb617
 
 jobs:
   train:
@@ -62,6 +85,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-kiuyha-py312-t2141-u84164
+
       - name: Install Ultralytics on CPU torch
         run: |
           python -m pip install --only-binary :all: torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
@@ -95,12 +123,24 @@ jobs:
       - name: Train (exact epochs, no time override)
         env:
           INPUT_SEED: ${{ inputs.seed }}
+          INPUT_IMGSZ: ${{ inputs.imgsz }}
+          INPUT_MULTI_SCALE: ${{ inputs.multi_scale }}
+          INPUT_COMPLEX_AUG: ${{ inputs.complex_aug }}
         run: |
           set -o pipefail
           sed -i "s#^path: .*#path: $PWD/${{ matrix.data_dir }}#" '${{ matrix.data_dir }}/data.yaml'
-          yolo detect train model=start.pt data='${{ matrix.data_dir }}/data.yaml' imgsz=1024 batch=8 workers=3 device=cpu \
-            epochs=${{ matrix.epochs }} patience=100 freeze=9 optimizer=AdamW lr0=0.0005 cos_lr=True \
-            degrees=5 fliplr=0.0 plots=False save_period=10 seed="$INPUT_SEED" project=$PWD/runs name=${{ matrix.arm }} exist_ok=True 2>&1 | tee train-${{ matrix.arm }}.log
+          EXTRA=()
+          if [ "$INPUT_MULTI_SCALE" = "true" ]; then
+            EXTRA+=(--multi-scale)
+          fi
+          if [ "$INPUT_COMPLEX_AUG" = "true" ]; then
+            EXTRA+=(--mixup 0.10 --copy-paste 0.15 --hsv-s 0.45 --hsv-v 0.45 --close-mosaic 5)
+          fi
+          python tools/kiuyha-retrain/train.py --iou-loss "${{ inputs.iou_loss }}" \
+            --model start.pt --data '${{ matrix.data_dir }}/data.yaml' \
+            --imgsz "$INPUT_IMGSZ" --epochs "${{ matrix.epochs }}" \
+            --save-period 10 --seed "$INPUT_SEED" \
+            --project "$PWD/runs" --arm "${{ matrix.arm }}" "${EXTRA[@]}" 2>&1 | tee train-${{ matrix.arm }}.log
           echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
           echo "epochs done:"; wc -l runs/${{ matrix.arm }}/results.csv
 
@@ -123,6 +163,42 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          name: stylebal-train-${{ matrix.arm }}-${{ github.run_id }}
+          path: |
+            ${{ matrix.arm }}-best.pt
+            ${{ matrix.arm }}-last.pt
+            ${{ matrix.arm }}-best.onnx
+            ${{ matrix.arm }}-last.onnx
+            results.csv
+            md5.txt
+            train-${{ matrix.arm }}.log
+            runs/${{ matrix.arm }}/weights/epoch*.pt
+          retention-days: 30
+
+      - name: Embedded eval (S0/S4 audit gates + Wudang gate)
+        if: inputs.run_eval == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: "."
+          MANGA_ORT_PROVIDER: cpu
+          MANGA_KIUYHA_AUX_MODEL: ${{ github.workspace }}/models/kiuyha-tuned-new5.onnx
+        run: |
+          gh release download kiuyha-eval-v1 --repo "$GITHUB_REPOSITORY" --pattern 'kiuyha-eval-v1.zip'
+          echo "$EVAL_MD5  kiuyha-eval-v1.zip" | md5sum -c -
+          unzip -q -o kiuyha-eval-v1.zip
+          python -m pip install --only-binary :all: opencv-contrib-python-headless==4.10.0.84 onnxruntime==1.24.1 loguru==0.7.2 pillow
+          mkdir -p "eval-${{ matrix.arm }}"
+          for TAG in best last; do
+            python tools/kiuyha-retrain/embedded_eval.py \
+              --onnx "${{ matrix.arm }}-${TAG}.onnx" \
+              --pack kiuyha-eval-v1 \
+              --out "eval-${{ matrix.arm }}/${TAG}" \
+              --arm "${{ matrix.arm }}-${TAG} (${{ inputs.iou_loss }}, imgsz${{ inputs.imgsz }})" 2>&1 | tee -a eval-${{ matrix.arm }}.log
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
           name: stylebal-${{ matrix.arm }}-${{ github.run_id }}
           path: |
             ${{ matrix.arm }}-best.pt
@@ -132,5 +208,7 @@ jobs:
             results.csv
             md5.txt
             train-${{ matrix.arm }}.log
+            eval-${{ matrix.arm }}.log
+            eval-${{ matrix.arm }}/
             runs/${{ matrix.arm }}/weights/epoch*.pt
           retention-days: 30

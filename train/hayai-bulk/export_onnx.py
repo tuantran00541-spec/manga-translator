@@ -45,7 +45,7 @@ def load_model(pt_path: Path):
     import model as hayai_mod
     if "ema.pt" in pt_path.name and "ema_gen" not in pt_path.name:
         raise SystemExit(f"REFUSED (EMA pickle guard): {pt_path}")
-    ckpt = torch.load(str(pt_path), map_location="cpu", weights_only=False)
+    ckpt = torch.load(str(pt_path), map_location="cpu", weights_only=True)
     sd = ckpt.get("ema_gen", ckpt.get("gen", ckpt)) \
         if isinstance(ckpt, dict) else ckpt
     step = ckpt.get("step") if isinstance(ckpt, dict) else None

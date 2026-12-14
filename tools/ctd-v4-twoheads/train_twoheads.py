@@ -72,6 +72,14 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "ctd-aft-precision"))
 from model_twoheads import CTDSegTwoHeads, load_champion_twoheads, FREEZE_SHALLOW  # noqa: E402
+from train_precision import (  # noqa: E402
+    _PAIR_CACHE_LIMIT,
+    apply_complex_aug,
+    load_pair,
+    parse_scale_range,
+    random_window,
+    resolve_device,
+)
 import head_routing  # noqa: E402
 
 SFX_TYPES = {"sfx", "sfx_shadow", "sfx_hollow"}
@@ -116,9 +124,7 @@ def head_loss(logits, y, valid, sup_w, neg_mult, knobs):
     samples (routed positives + NEG). sup_w: [n] sample weights
     (NEG samples carry their routing neg_w for this head). neg_mult:
     [n] extra negative-pixel multiplier (routing neg_w for NEG, 1 else).
-    Normalization: BCE is a weighted mean over supervised pixels;
-    Tversky/Dice are means over supervised samples. Returns
-    (loss, bce, tversky) with bce/tversky detached.
+    Supports optional focal_gamma and Soft-OHEM (ohem_frac < 1.0) on negatives.
     """
     pos_w, neg_w = knobs["pos_w"], knobs["neg_w"]
     wmap = torch.where(y > 0.5, torch.full_like(y, pos_w),
@@ -133,6 +139,23 @@ def head_loss(logits, y, valid, sup_w, neg_mult, knobs):
         wmap = torch.where(empty & (y <= 0.5), wmap * knobs["halo_neg_mult"], wmap)
     wmap = wmap * valid * sup_w.view(-1, 1, 1, 1)
     bce_map = F.binary_cross_entropy_with_logits(logits, y, reduction="none")
+    focal_gamma = float(knobs.get("focal_gamma", 0.0))
+    if focal_gamma > 0.0:
+        prob = torch.sigmoid(logits)
+        pt = torch.where(y > 0.5, prob, 1.0 - prob)
+        bce_map = bce_map * ((1.0 - pt).clamp(min=1e-4) ** focal_gamma)
+    ohem_frac = float(knobs.get("ohem_frac", 1.0))
+    if 0.0 < ohem_frac < 1.0:
+        neg_active = (y <= 0.5) & (valid > 0.5)
+        n_neg = int(neg_active.sum().item())
+        if n_neg > 32:
+            k = max(1, int(np.ceil(ohem_frac * n_neg)))
+            neg_scores = (bce_map.detach() * wmap.detach())[neg_active]
+            thresh = torch.kthvalue(neg_scores, max(1, n_neg - k + 1)).values
+            easy_neg = neg_active & ((bce_map.detach() * wmap.detach()) < thresh)
+            # Soft-OHEM: keep 15% weight on easy background to prevent drift,
+            # while amplifying hard art/glow negatives.
+            wmap = torch.where(easy_neg, wmap * 0.15, wmap)
     bce = (bce_map * wmap).sum() / wmap.sum().clamp(min=1e-6)
 
     def tversky(alpha, beta):
@@ -192,34 +215,7 @@ def two_head_loss(logits2, y, valid, routes, sup_w, knobs_a, knobs_b, cross_w):
     return total, detail
 
 
-# ---------------- dataset ----------------
-
-def load_pair(crop_path, mask_path):
-    img = cv2.imread(str(crop_path), cv2.IMREAD_COLOR)
-    msk = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
-    assert img is not None and msk is not None, (crop_path, mask_path)
-    return img, (msk > 0)
-
-
-def random_window(img, msk, rng, size=256):
-    h, w = img.shape[:2]
-    if h < size or w < size:
-        ph, pw = max(0, size - h), max(0, size - w)
-        img = cv2.copyMakeBorder(img, 0, ph, 0, pw, cv2.BORDER_REFLECT)
-        msk = cv2.copyMakeBorder(msk.astype(np.uint8), 0, ph, 0, pw,
-                                 cv2.BORDER_REFLECT).astype(bool)
-        h, w = img.shape[:2]
-    best = None
-    for _ in range(12):
-        y0 = rng.randint(0, h - size)
-        x0 = rng.randint(0, w - size)
-        frac = msk[y0:y0 + size, x0:x0 + size].mean()
-        if 0.02 <= frac <= 0.6:
-            return img[y0:y0 + size, x0:x0 + size], msk[y0:y0 + size, x0:x0 + size]
-        if best is None or abs(frac - 0.15) < abs(best[2] - 0.15):
-            best = (y0, x0, frac)
-    y0, x0, _ = best
-    return img[y0:y0 + size, x0:x0 + size], msk[y0:y0 + size, x0:x0 + size]
+# ---------------- dataset (helpers imported from train_precision) ----------------
 
 
 class TrainSet:
@@ -283,14 +279,11 @@ class TrainSet:
                   flush=True)
         print(f"val: {len(self.val)} items",
               dict(Counter(i['type'] for i in self.val)), flush=True)
-        # B anneal sub-pools
+        # B anneal sub-pools (identity-based split; dicts are shared objects)
         self.b_synth = [r for r in self.pools["B"]
                         if r["type"] == "glow" and r["group"].startswith("synth")]
-        self.b_rest = [r for r in self.pools["B"] if r not in self.b_synth]
-        # identity-based split (dicts are shared objects; `in` on dicts is
-        # value-eq, so rebuild by id membership instead)
-        synth_ids = {id(r) for r in self.b_synth}
-        self.b_rest = [r for r in self.pools["B"] if id(r) not in synth_ids]
+        self._synth_ids = {id(r) for r in self.b_synth}
+        self.b_rest = [r for r in self.pools["B"] if id(r) not in self._synth_ids]
         print(f"B anneal pools: synth_glow={len(self.b_synth)} rest={len(self.b_rest)}",
               flush=True)
 
@@ -304,7 +297,8 @@ class TrainSet:
         t = frac / a.anneal_end_frac
         return a.anneal_start + (a.anneal_end - a.anneal_start) * t
 
-    def batch(self, n, step, total_steps):
+    def batch(self, n, step, total_steps, cache_limit=_PAIR_CACHE_LIMIT,
+              scale_range=None, photometric_p=0.0):
         a = self.args
         mult = self.anneal_mult(step, total_steps)
         p_synth = None
@@ -325,15 +319,16 @@ class TrainSet:
                     rec = self.rng.choice(self.b_rest)
                 else:
                     rec = self.rng.choice(self.pools["B"])
-                    n_synth += 1 if rec in self.b_synth else 0
+                    n_synth += 1 if id(rec) in self._synth_ids else 0
                 drawn["B"] += 1
             else:
                 rec = self.rng.choice(self.pools["NEG"]); drawn["NEG"] += 1
-            img, msk = load_pair(rec["crop"], rec["mask"])
-            if rec["window"]:
+            img, msk = load_pair(rec["crop"], rec["mask"], cache_limit=cache_limit)
+            if scale_range is not None or photometric_p > 0.0:
+                img, msk = apply_complex_aug(
+                    img, msk, self.rng, scale_range=scale_range, photometric_p=photometric_p)
+            if rec["window"] or img.shape[:2] != (256, 256):
                 img, msk = random_window(img, msk, self.rng)
-            else:
-                assert img.shape[:2] == (256, 256), (rec["crop"], img.shape)
             if self.rng.random() < 0.5:
                 img = cv2.flip(img, 1)
                 msk = np.fliplr(msk)
@@ -388,7 +383,7 @@ def parse_head_spec(spec, defaults):
     knobs = {"A": dict(defaults["A"]), "B": dict(defaults["B"])}
     keymap = {"pos": "pos_w", "neg": "neg_w", "far": "far_mult", "farpx": "far_px",
               "ta": "tv_alpha", "tb": "tv_beta", "tvw": "tv_w", "dice": "dice_w",
-              "halo": "halo_neg_mult"}
+              "halo": "halo_neg_mult", "fg": "focal_gamma", "ohem": "ohem_frac"}
     for part in (spec or "").split(";"):
         part = part.strip()
         if not part:
@@ -404,22 +399,69 @@ def parse_head_spec(spec, defaults):
     return knobs
 
 
+def self_test():
+    """Verify two-head focal/OHEM loss, ignore_band, and complex aug on synthetic tensors."""
+    rng = random.Random(0)
+    img = np.full((256, 256, 3), 220, dtype=np.uint8)
+    img[64:96, 64:192] = 40
+    msk = np.zeros((256, 256), dtype=bool)
+    msk[70:90, 70:180] = True
+    ai, am = apply_complex_aug(img, msk, rng, scale_range=(0.75, 1.2), photometric_p=1.0)
+    wi, wm = random_window(ai, am, rng, size=256)
+    assert wi.shape == (256, 256, 3) and wm.shape == (256, 256) and wm.dtype == bool
+    logits = torch.randn(3, 2, 64, 64, requires_grad=True)
+    y = torch.zeros(3, 1, 64, 64)
+    y[0, 0, 16:24, 16:40] = 1.0
+    y[1, 0, 20:40, 20:44] = 1.0
+    valid = ignore_band(y, 2)
+    routes = [head_routing.route({"id": "d1", "type": "dialogue"}),
+              head_routing.route({"id": "s1", "type": "sfx"}),
+              head_routing.route({"id": "n1", "type": "hard_negative"})]
+    ka = {"pos_w": 1.5, "neg_w": 2.0, "far_mult": 3.0, "far_px": 3,
+          "tv_alpha": 0.6, "tv_beta": 0.4, "tv_w": 0.5, "dice_w": 0.5,
+          "halo_neg_mult": 1.0, "focal_gamma": 1.0, "ohem_frac": 0.5}
+    kb = {"pos_w": 2.5, "neg_w": 1.2, "far_mult": 2.0, "far_px": 3,
+          "tv_alpha": 0.4, "tv_beta": 0.6, "tv_w": 0.5, "dice_w": 0.5,
+          "halo_neg_mult": 1.5, "focal_gamma": 1.0, "ohem_frac": 0.5}
+    loss, detail = two_head_loss(logits, y, valid, routes, torch.ones(3), ka, kb, 0.5)
+    loss.backward()
+    assert torch.isfinite(loss) and logits.grad is not None
+    print("SELF-TEST PASS:", detail)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--name", required=True)
-    ap.add_argument("--init", required=True, help="champion single-head ONNX")
-    ap.add_argument("--data", required=True)
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--name", default="")
+    ap.add_argument("--init", default="", help="champion single-head ONNX")
+    ap.add_argument("--data", default="")
+    ap.add_argument("--out", default="")
+    ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--steps", type=int, default=1500)
     ap.add_argument("--batch", type=int, default=4)
+    ap.add_argument("--grad-accum", type=int, default=1)
     ap.add_argument("--lr", type=float, default=5e-5)
     ap.add_argument("--lr-min", type=float, default=5e-6)
     ap.add_argument("--warmup-frac", type=float, default=0.05)
     ap.add_argument("--trunk-freeze-steps", type=int, default=300)
     ap.add_argument("--trunk-lr-mult", type=float, default=0.5)
+    ap.add_argument("--shallow-unfreeze-step", type=int, default=0,
+                    help="unfreeze shallow E1 skip encoder after N steps (0 = stay frozen)")
+    ap.add_argument("--shallow-lr-mult", type=float, default=0.1)
     ap.add_argument("--head-spec", default="",
-                    help="'A:pos=..,neg=..,far=..,ta=..,tb=..;B:...' overrides")
+                    help="'A:pos=..,neg=..,far=..,ta=..,tb=..,fg=..,ohem=..;B:...' overrides")
+    ap.add_argument("--focal-gamma", type=float, default=0.0,
+                    help="default focal gamma for both heads unless overridden in head-spec")
+    ap.add_argument("--ohem-frac", type=float, default=1.0,
+                    help="soft-OHEM top negative fraction (1.0 = off)")
+    ap.add_argument("--scale-jitter", default="",
+                    help="random resize range 'lo,hi' before crop (e.g. '0.75,1.20')")
+    ap.add_argument("--photometric-p", type=float, default=0.0,
+                    help="probability of contrast/gamma/blur augmentation")
+    ap.add_argument("--cache-mb", type=int, default=256,
+                    help="in-memory LRU pair cache size in MB (0 = off)")
+    ap.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    ap.add_argument("--amp", action="store_true", help="enable autocast on CUDA")
     ap.add_argument("--cross-neg-w", type=float, default=0.5)
     ap.add_argument("--pool-a-frac", type=float, default=0.30)
     ap.add_argument("--pool-b-frac", type=float, default=0.40)
@@ -443,30 +485,42 @@ def main():
     ap.add_argument("--save-every", type=int, default=250)
     ap.add_argument("--resume", default="")
     args = ap.parse_args()
-    assert abs(args.pool_a_frac + args.pool_b_frac - 0.7) < 0.2 + 1e-9 or True
+    if args.self_test:
+        self_test()
+        return
+    if not (args.name and args.init and args.data and args.out):
+        raise SystemExit("--name, --init, --data, and --out are required")
+    if args.grad_accum < 1 or args.steps < 1 or args.lr <= 0:
+        raise SystemExit("--grad-accum >= 1, --steps >= 1, and --lr > 0 required")
     assert 0 < args.pool_a_frac < 1 and 0 < args.pool_b_frac < 1
     assert args.pool_a_frac + args.pool_b_frac < 1.0, "NEG pool would be empty"
+    scale_range = parse_scale_range(args.scale_jitter)
+    cache_limit = max(0, int(args.cache_mb)) * 1024 * 1024
 
     knobs = parse_head_spec(args.head_spec, {
         "A": {"pos_w": 1.5, "neg_w": 2.0, "far_mult": 3.0, "far_px": 3,
               "tv_alpha": 0.6, "tv_beta": 0.4, "tv_w": 0.5, "dice_w": 0.5,
-              "halo_neg_mult": 1.0},
+              "halo_neg_mult": 1.0, "focal_gamma": args.focal_gamma, "ohem_frac": args.ohem_frac},
         "B": {"pos_w": 2.5, "neg_w": 1.2, "far_mult": 2.0, "far_px": 3,
               "tv_alpha": 0.4, "tv_beta": 0.6, "tv_w": 0.5, "dice_w": 0.5,
-              "halo_neg_mult": 1.5},
+              "halo_neg_mult": 1.5, "focal_gamma": args.focal_gamma, "ohem_frac": args.ohem_frac},
     })
 
     torch.manual_seed(args.seed)
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.set_num_threads(args.threads)
+    dev = resolve_device(args.device)
+    use_amp = bool(args.amp and dev.type == "cuda")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
     model = CTDSegTwoHeads()
     init_report = load_champion_twoheads(model, args.init)
-    print("init:", json.dumps(init_report), flush=True)
+    print("init:", json.dumps(init_report), "device:", dev, "amp:", use_amp, flush=True)
+    model.to(dev)
     groups = model.param_groups()
+    shallow_frozen = True
     for p in groups["frozen_shallow"]:
         p.requires_grad = False
     trunk_frozen = args.trunk_freeze_steps > 0
@@ -475,14 +529,15 @@ def main():
             p.requires_grad = False
     n_train = sum(p.numel() for p in model.parameters() if p.requires_grad)
     n_total = sum(p.numel() for p in model.parameters())
-    print(f"frozen stem+E1 {FREEZE_SHALLOW}; trunk frozen={trunk_frozen} "
-          f"for {args.trunk_freeze_steps} steps; trainable now {n_train}/{n_total}",
-          flush=True)
+    print(f"frozen stem+E1 {FREEZE_SHALLOW} (unfreeze@{args.shallow_unfreeze_step}); "
+          f"trunk frozen={trunk_frozen} for {args.trunk_freeze_steps} steps; "
+          f"trainable now {n_train}/{n_total}", flush=True)
     model.eval()  # BN stats frozen, as the old rig
 
     opt = torch.optim.AdamW([
         {"params": groups["branch_a"] + groups["branch_b"], "lr": args.lr},
         {"params": groups["trunk"], "lr": args.lr * args.trunk_lr_mult},
+        {"params": groups["frozen_shallow"], "lr": args.lr * args.shallow_lr_mult},
     ], weight_decay=1e-4)
     if args.warmup_frac > 0:
         warm = max(1, int(args.steps * args.warmup_frac))
@@ -497,17 +552,24 @@ def main():
             opt, T_max=args.steps, eta_min=args.lr_min)
     start_step = 0
     if args.resume:
-        ck = torch.load(args.resume, map_location="cpu", weights_only=False)
+        ck = torch.load(args.resume, map_location="cpu", weights_only=True)
         model.load_state_dict(ck["state_dict"])
         if "optimizer" in ck:
             opt.load_state_dict(ck["optimizer"])
         start_step = int(ck.get("step", 0))
-        for _ in range(start_step):
-            sched.step()
+        if "scheduler" in ck:
+            sched.load_state_dict(ck["scheduler"])
+        else:
+            for _ in range(start_step):
+                sched.step()
         if start_step >= args.trunk_freeze_steps and trunk_frozen:
             for p in groups["trunk"]:
                 p.requires_grad = True
             trunk_frozen = False
+        if args.shallow_unfreeze_step > 0 and start_step >= args.shallow_unfreeze_step:
+            for p in groups["frozen_shallow"]:
+                p.requires_grad = True
+            shallow_frozen = False
         print(f"resumed {args.resume} at step {start_step}", flush=True)
 
     ds = TrainSet(Path(args.data), args)
@@ -518,9 +580,12 @@ def main():
     log_path = out / "train_log.jsonl"
     t0 = time.perf_counter()
     trainable = lambda: [p for p in model.parameters() if p.requires_grad]  # noqa: E731
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp) if use_amp else None
 
     def save(step):
-        ck = {"state_dict": model.state_dict(), "optimizer": opt.state_dict(),
+        ck = {"state_dict": {k: v.cpu() for k, v in model.state_dict().items()},
+              "optimizer": opt.state_dict(),
+              "scheduler": sched.state_dict(),
               "variant": args.name, "seed": args.seed, "step": step,
               "config": model.config_dict(), "train_config": cfg}
         torch.save(ck, out / f"{args.name}_step{step}.pt")
@@ -530,7 +595,7 @@ def main():
     with open(log_path, "a" if start_step else "w") as lf:
         lf.write(json.dumps({"event": "start", "config": cfg,
                              "start_step": start_step}) + "\n"); lf.flush()
-        if ds.val:
+        if ds.val and dev.type == "cpu":
             v0 = val_probe(model, ds)
             print("val@init:", json.dumps(v0), flush=True)
             lf.write(json.dumps({"step": start_step, "val": v0}) + "\n"); lf.flush()
@@ -543,23 +608,51 @@ def main():
                       flush=True)
                 lf.write(json.dumps({"step": step, "event": "trunk_unfreeze"}) + "\n")
                 lf.flush()
-            x, y, valid, w, routes, meta = ds.batch(args.batch, step, args.steps)
-            logits = model(x, return_logits=True)
-            loss, detail = two_head_loss(logits, y, valid, routes, w,
-                                         knobs["A"], knobs["B"], args.cross_neg_w)
-            opt.zero_grad()
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(trainable(), 1.0)
-            opt.step()
+            if shallow_frozen and args.shallow_unfreeze_step > 0 and step > args.shallow_unfreeze_step:
+                for p in groups["frozen_shallow"]:
+                    p.requires_grad = True
+                shallow_frozen = False
+                print(f"step {step}: shallow E1 unfrozen at lr x{args.shallow_lr_mult}",
+                      flush=True)
+                lf.write(json.dumps({"step": step, "event": "shallow_unfreeze"}) + "\n")
+                lf.flush()
+            opt.zero_grad(set_to_none=True)
+            loss_acc = 0.0
+            last_logits = last_y = last_detail = last_meta = None
+            for _ in range(args.grad_accum):
+                x, y, valid, w, routes, meta = ds.batch(
+                    args.batch, step, args.steps, cache_limit=cache_limit,
+                    scale_range=scale_range, photometric_p=args.photometric_p)
+                x, y, valid, w = x.to(dev), y.to(dev), valid.to(dev), w.to(dev)
+                with torch.amp.autocast("cuda", enabled=use_amp):
+                    logits = model(x, return_logits=True)
+                    loss, detail = two_head_loss(
+                        logits, y, valid, routes, w, knobs["A"], knobs["B"], args.cross_neg_w)
+                    scaled = loss / args.grad_accum
+                if scaler is not None:
+                    scaler.scale(scaled).backward()
+                else:
+                    scaled.backward()
+                loss_acc += float(loss.detach()) / args.grad_accum
+                last_logits, last_y, last_detail, last_meta = logits, y, detail, meta
+            if scaler is not None:
+                scaler.unscale_(opt)
+                torch.nn.utils.clip_grad_norm_(trainable(), 1.0)
+                scaler.step(opt)
+                scaler.update()
+            else:
+                torch.nn.utils.clip_grad_norm_(trainable(), 1.0)
+                opt.step()
             sched.step()
             if step % args.log_every == 0 or step == start_step + 1:
                 with torch.no_grad():
-                    p = torch.sigmoid(logits)
-                    ink = y > 0.5
-                    rec = {"step": step, "loss": round(float(loss.detach()), 4),
-                           **detail, **meta,
+                    p = torch.sigmoid(last_logits.float().cpu())
+                    ink = last_y.cpu() > 0.5
+                    rec = {"step": step, "loss": round(loss_acc, 4),
+                           **last_detail, **last_meta,
                            "lr": opt.param_groups[0]["lr"],
                            "trunk_frozen": trunk_frozen,
+                           "shallow_frozen": shallow_frozen,
                            "elapsed_s": round(time.perf_counter() - t0, 1)}
                     for h, nm in ((0, "A"), (1, "B")):
                         pr = p[:, h:h + 1] > 0.3
@@ -568,7 +661,10 @@ def main():
                 lf.write(json.dumps(rec) + "\n"); lf.flush()
                 print(rec, flush=True)
             if ds.val and step % args.val_every == 0:
-                vc = val_probe(model, ds)
+                model_cpu = model if dev.type == "cpu" else model.cpu()
+                vc = val_probe(model_cpu, ds)
+                if dev.type != "cpu":
+                    model.to(dev)
                 print(f"step {step} val:", json.dumps(vc), flush=True)
                 lf.write(json.dumps({"step": step, "val": vc}) + "\n"); lf.flush()
             if step % args.save_every == 0 or step == args.steps:

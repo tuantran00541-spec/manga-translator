@@ -58,18 +58,26 @@ on:
         description: "final LR for the cosine schedule"
         type: string
         default: "1e-5"
+      grad_accum:
+        description: "gradient accumulation steps (smooths noisy complex scenes at batch=1)"
+        type: number
+        default: 4
       warmup_steps:
         description: "leg4: linear LR warmup 0.2*lr -> lr over N steps, then cosine (0 = pre-leg4 plain cosine)"
         type: number
-        default: 0
+        default: 100
       l2sp:
         description: "leg4: L2-SP anchor coef to ft2 resume weights (0 = off)"
         type: string
-        default: "0"
+        default: "1e-4"
       w_wave:
         description: "Haar HF wavelet loss weight (leg4: 1.5)"
         type: string
-        default: "1.0"
+        default: "1.5"
+      w_wave_ms:
+        description: "2nd-level Haar HF wavelet weight (coarse screentone & complex texture)"
+        type: string
+        default: "0.5"
       w_edge:
         description: "Scharr edge loss weight"
         type: string
@@ -79,9 +87,21 @@ on:
         type: string
         default: "0"
       mask_pad_loss:
-        description: "leg4: exclude replicate-pad bands from hole/valid/wave/edge loss (train.py arg default off; leg4 on)"
+        description: "leg4: exclude replicate-pad bands from hole/valid/wave/edge loss"
         type: boolean
         default: true
+      hole_focus_loss:
+        description: "focus wave/edge loss inside hole+4px collar to avoid background zero-dilution"
+        type: boolean
+        default: true
+      irregular_mask_p:
+        description: "probability of adding irregular angled SFX/stroke holes during training"
+        type: string
+        default: "0.15"
+      hard_kind_boost:
+        description: "adaptive loss multiplier for high-EMA-error background kinds (0 = off)"
+        type: string
+        default: "0.35"
       native_p_screentone:
         description: "leg4: native-geometry aug probability for screentone-bg pairs (crop-context pinned 0.20)"
         type: string
@@ -98,6 +118,10 @@ on:
         description: "dataset zip asset name in that release"
         type: string
         default: "hayai-bulk-train-v1.zip"
+      dataset_md5:
+        description: "optional md5 checksum for dataset zip"
+        type: string
+        default: ""
       eval_release:
         description: "release tag holding eval slices + eval-only checkpoints"
         type: string
@@ -140,6 +164,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-hayai-py312-t251
+
       - name: Install deps (torch CPU + app-eval light deps)
         run: |
           python -m pip install --upgrade pip
@@ -155,6 +184,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DATASET_RELEASE: ${{ inputs.dataset_release }}
           DATASET_ASSET: ${{ inputs.dataset_asset }}
+          DATASET_MD5: ${{ inputs.dataset_md5 }}
         run: |
           gh release download "$DATASET_RELEASE" \
             --repo "$GITHUB_REPOSITORY" \
@@ -164,6 +194,9 @@ jobs:
               gh release view "$DATASET_RELEASE" --repo "$GITHUB_REPOSITORY" || true
               exit 1
             }
+          if [ -n "$DATASET_MD5" ]; then
+            echo "$DATASET_MD5  dataset_dl/$DATASET_ASSET" | md5sum -c -
+          fi
           ls -lh dataset_dl/
           unzip -q -o "dataset_dl/$DATASET_ASSET" -d dataset_dl/unpacked
           find dataset_dl/unpacked -maxdepth 3 -type d | sort
@@ -205,7 +238,7 @@ jobs:
                   raise SystemExit("ERROR: zero gt/mask pairs in train dir")
           PY
 
-      - name: Smoke — compile all rig scripts, help, 3-step synthetic resume from ft2 (leg4 knobs on)
+      - name: Smoke — compile all rig scripts, help, 3-step synthetic resume from ft2 (upgraded knobs on)
         env:
           INPUT_LR: ${{ inputs.lr }}
           INPUT_LR_MIN: ${{ inputs.lr_min }}
@@ -219,11 +252,11 @@ jobs:
           python train/hayai-bulk/train.py --help > /dev/null
           python train/hayai-bulk/eval.py --help > /dev/null
           python train/hayai-bulk/eval_full.py --help > /dev/null
-          python train/hayai-bulk/train.py --synthetic 8 --steps 3 --batch 1 --crop 256 \
+          python train/hayai-bulk/train.py --synthetic 8 --steps 3 --batch 1 --grad-accum 2 --crop 256 \
             --resume train/hayai-bulk/ft2_step4000.pt \
             --lr "$INPUT_LR" --lr-min "$INPUT_LR_MIN" --w-fft "$INPUT_W_FFT" \
-            --w-wave "$INPUT_W_WAVE" --w-edge "$INPUT_W_EDGE" \
-            --warmup-steps 2 --l2sp 1e-4 --mask-pad-loss \
+            --w-wave "$INPUT_W_WAVE" --w-wave-ms 0.5 --w-edge "$INPUT_W_EDGE" \
+            --warmup-steps 2 --l2sp 1e-4 --mask-pad-loss --hole-focus-loss \
             --threads 2 --log-every 1 --save-every 3 --out /tmp/smoke_resume
 
       - name: Train — resume ft2 on bulk dataset
@@ -232,12 +265,17 @@ jobs:
           INPUT_STEPS: ${{ inputs.steps }}
           INPUT_LR: ${{ inputs.lr }}
           INPUT_LR_MIN: ${{ inputs.lr_min }}
+          INPUT_GRAD_ACCUM: ${{ inputs.grad_accum }}
           INPUT_WARMUP_STEPS: ${{ inputs.warmup_steps }}
           INPUT_L2SP: ${{ inputs.l2sp }}
           INPUT_W_WAVE: ${{ inputs.w_wave }}
+          INPUT_W_WAVE_MS: ${{ inputs.w_wave_ms }}
           INPUT_W_EDGE: ${{ inputs.w_edge }}
           INPUT_W_FFT: ${{ inputs.w_fft }}
           INPUT_MASK_PAD_LOSS: ${{ inputs.mask_pad_loss }}
+          INPUT_HOLE_FOCUS_LOSS: ${{ inputs.hole_focus_loss }}
+          INPUT_IRREGULAR_MASK_P: ${{ inputs.irregular_mask_p }}
+          INPUT_HARD_KIND_BOOST: ${{ inputs.hard_kind_boost }}
           INPUT_NATIVE_P_ST: ${{ inputs.native_p_screentone }}
           INPUT_SAVE_EVERY: ${{ inputs.save_every }}
         run: |
@@ -245,17 +283,20 @@ jobs:
           mkdir -p runs
           EXTRA_FLAGS=()
           if [ "$INPUT_MASK_PAD_LOSS" = "true" ]; then EXTRA_FLAGS+=(--mask-pad-loss); fi
+          if [ "$INPUT_HOLE_FOCUS_LOSS" = "true" ]; then EXTRA_FLAGS+=(--hole-focus-loss); fi
           if [ -n "$MANIFEST" ]; then EXTRA_FLAGS+=(--manifest "$MANIFEST"); fi
-          echo "leg4 knobs: warmup_steps=$INPUT_WARMUP_STEPS l2sp=$INPUT_L2SP w_wave=$INPUT_W_WAVE w_edge=$INPUT_W_EDGE mask_pad_loss=$INPUT_MASK_PAD_LOSS native_p_screentone=$INPUT_NATIVE_P_ST manifest=${MANIFEST:-auto}"
+          echo "knobs: grad_accum=$INPUT_GRAD_ACCUM warmup_steps=$INPUT_WARMUP_STEPS l2sp=$INPUT_L2SP w_wave=$INPUT_W_WAVE w_wave_ms=$INPUT_W_WAVE_MS hole_focus=$INPUT_HOLE_FOCUS_LOSS irregular_mask_p=$INPUT_IRREGULAR_MASK_P hard_kind_boost=$INPUT_HARD_KIND_BOOST mask_pad=$INPUT_MASK_PAD_LOSS"
           python train/hayai-bulk/train.py \
             --data "$TRAIN_DIR" \
             --resume train/hayai-bulk/ft2_step4000.pt \
-            --steps "$INPUT_STEPS" --batch 1 --crop 512 \
+            --steps "$INPUT_STEPS" --batch 1 --grad-accum "$INPUT_GRAD_ACCUM" --crop 512 \
             --lr "$INPUT_LR" --lr-min "$INPUT_LR_MIN" \
             --warmup-steps "$INPUT_WARMUP_STEPS" --l2sp "$INPUT_L2SP" \
-            --w-wave "$INPUT_W_WAVE" --w-edge "$INPUT_W_EDGE" \
+            --w-wave "$INPUT_W_WAVE" --w-wave-ms "$INPUT_W_WAVE_MS" --w-edge "$INPUT_W_EDGE" \
             --w-fft "$INPUT_W_FFT" --ema-decay 0.995 \
             --native-p-screentone "$INPUT_NATIVE_P_ST" \
+            --irregular-mask-p "$INPUT_IRREGULAR_MASK_P" \
+            --hard-kind-boost "$INPUT_HARD_KIND_BOOST" \
             "${EXTRA_FLAGS[@]}" \
             --threads 2 --log-every 20 --save-every "$INPUT_SAVE_EVERY" \
             --out runs/hayai-bulk 2>&1 | tee runs/train.log

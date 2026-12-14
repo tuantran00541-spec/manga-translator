@@ -90,7 +90,8 @@ def tversky_loss(logits, target, alpha, beta, w_sample=None, eps=1e-6):
 
 
 def precision_loss(logits, y, w_sample, pos_w, neg_w, far_mult, far_px,
-                   tv_alpha, tv_beta, tv_w, focal_gamma, dice_w=0.0):
+                   tv_alpha, tv_beta, tv_w, focal_gamma, dice_w=0.0,
+                   ohem_frac=1.0):
     # per-pixel weight map
     wmap = torch.where(y > 0.5,
                        torch.full_like(y, pos_w),
@@ -104,18 +105,71 @@ def precision_loss(logits, y, w_sample, pos_w, neg_w, far_mult, far_px,
     if focal_gamma > 0:
         p = torch.sigmoid(logits)
         pt = torch.where(y > 0.5, p, 1 - p)
-        bce = bce * (1 - pt) ** focal_gamma
+        bce = bce * ((1 - pt).clamp(min=1e-4) ** focal_gamma)
+    if 0.0 < ohem_frac < 1.0:
+        neg_active = y <= 0.5
+        n_neg = int(neg_active.sum().item())
+        if n_neg > 32:
+            k = max(1, int(np.ceil(ohem_frac * n_neg)))
+            neg_scores = (bce.detach() * wmap.detach())[neg_active]
+            thresh = torch.kthvalue(neg_scores, max(1, n_neg - k + 1)).values
+            easy_neg = neg_active & ((bce.detach() * wmap.detach()) < thresh)
+            wmap = torch.where(easy_neg, wmap * 0.15, wmap)
     bce = ((bce * wmap).mean(dim=(1, 2, 3)) * w_sample).mean()
     tv = tversky_loss(logits, y, tv_alpha, tv_beta, w_sample=w_sample) if tv_w else torch.zeros((), device=logits.device)
     dice = tversky_loss(logits, y, 0.5, 0.5, w_sample=w_sample) if dice_w else torch.zeros((), device=logits.device)
     return bce + tv_w * tv + dice_w * dice, bce.detach(), tv.detach()
 
 
-def load_pair(crop_path, mask_path):
-    img = cv2.imread(str(crop_path), cv2.IMREAD_COLOR)
-    msk = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
+_PAIR_CACHE: dict[tuple[str, str], tuple[np.ndarray, np.ndarray]] = {}
+_PAIR_CACHE_BYTES = 0
+_PAIR_CACHE_LIMIT = 256 * 1024 * 1024
+
+
+def load_pair(crop_path, mask_path, cache_limit=_PAIR_CACHE_LIMIT):
+    """Load BGR uint8 crop + binary mask with optional bounded LRU cache."""
+    global _PAIR_CACHE_BYTES
+    key = (str(crop_path), str(mask_path))
+    if cache_limit > 0 and key in _PAIR_CACHE:
+        img, msk = _PAIR_CACHE.pop(key)
+        _PAIR_CACHE[key] = (img, msk)
+        return img, msk
+    img = cv2.imread(key[0], cv2.IMREAD_COLOR)
+    msk = cv2.imread(key[1], cv2.IMREAD_GRAYSCALE)
     assert img is not None and msk is not None, (crop_path, mask_path)
-    return img, (msk > 0)
+    mb = msk > 0
+    if cache_limit > 0:
+        sz = img.nbytes + mb.nbytes
+        while _PAIR_CACHE and _PAIR_CACHE_BYTES + sz > cache_limit:
+            _old_k, (oi, om) = _PAIR_CACHE.pop(next(iter(_PAIR_CACHE)))
+            _PAIR_CACHE_BYTES -= oi.nbytes + om.nbytes
+        if sz <= cache_limit:
+            _PAIR_CACHE[key] = (img, mb)
+            _PAIR_CACHE_BYTES += sz
+    return img, mb
+
+
+def apply_complex_aug(img, msk, rng, scale_range=None, photometric_p=0.0):
+    """Multi-scale + tone/contrast/blur jitter for complex manga text/art."""
+    if scale_range is not None and scale_range[1] > scale_range[0] and rng.random() < 0.7:
+        s = rng.uniform(scale_range[0], scale_range[1])
+        if abs(s - 1.0) > 0.03:
+            nh = max(32, int(round(img.shape[0] * s)))
+            nw = max(32, int(round(img.shape[1] * s)))
+            interp = cv2.INTER_AREA if s < 1.0 else cv2.INTER_LINEAR
+            img = cv2.resize(img, (nw, nh), interpolation=interp)
+            msk = cv2.resize(msk.astype(np.uint8), (nw, nh), interpolation=cv2.INTER_NEAREST) > 0
+    if photometric_p > 0.0 and rng.random() < photometric_p:
+        out = img.astype(np.float32)
+        alpha = rng.uniform(0.82, 1.18)
+        beta = rng.uniform(-16.0, 16.0)
+        out = np.clip(out * alpha + beta, 0.0, 255.0)
+        gamma = rng.uniform(0.85, 1.18)
+        out = np.power(out / 255.0, gamma) * 255.0
+        img = np.clip(out, 0.0, 255.0).astype(np.uint8)
+        if rng.random() < 0.35:
+            img = cv2.GaussianBlur(img, (3, 3), rng.uniform(0.3, 0.8))
+    return img, msk
 
 
 def random_window(img, msk, rng, size=256):
@@ -187,15 +241,17 @@ class TrainSet:
               dict(Counter(i[2] for i in self.val)), flush=True)
         assert self.items, "empty train set"
 
-    def batch(self, n):
+    def batch(self, n, cache_limit=_PAIR_CACHE_LIMIT,
+              scale_range=None, photometric_p=0.0):
         xs, ys, ws = [], [], []
         for _ in range(n):
             cp, mp, typ, w, window, *_ = self.rng.choice(self.items)
-            img, msk = load_pair(cp, mp)
-            if window:
+            img, msk = load_pair(cp, mp, cache_limit=cache_limit)
+            if scale_range is not None or photometric_p > 0.0:
+                img, msk = apply_complex_aug(
+                    img, msk, self.rng, scale_range=scale_range, photometric_p=photometric_p)
+            if window or img.shape[:2] != (256, 256):
                 img, msk = random_window(img, msk, self.rng)
-            else:
-                assert img.shape[:2] == (256, 256), (cp, img.shape)
             if self.rng.random() < 0.5:
                 img = cv2.flip(img, 1)
                 msk = np.fliplr(msk)
@@ -236,6 +292,20 @@ def val_probe(model, ds: TrainSet, n_per_type=8):
     return out
 
 
+def parse_scale_range(spec):
+    if not spec or not spec.strip():
+        return None
+    parts = [float(p.strip()) for p in spec.split(",")]
+    assert len(parts) == 2 and 0.25 <= parts[0] <= parts[1] <= 2.5, f"bad scale range: {spec}"
+    return (parts[0], parts[1])
+
+
+def resolve_device(requested):
+    if requested != "auto":
+        return torch.device(requested)
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", required=True, help="config name, e.g. p1_hnstrong")
@@ -245,6 +315,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--steps", type=int, default=1000)
     ap.add_argument("--batch", type=int, default=4)
+    ap.add_argument("--grad-accum", type=int, default=1)
     ap.add_argument("--lr", type=float, default=5e-5)
     ap.add_argument("--lr-min", type=float, default=5e-6)
     ap.add_argument("--pos-weight", type=float, default=1.5)
@@ -255,6 +326,7 @@ def main():
     ap.add_argument("--tversky-beta", type=float, default=0.4)
     ap.add_argument("--tversky-w", type=float, default=1.0)
     ap.add_argument("--focal-gamma", type=float, default=0.0)
+    ap.add_argument("--ohem-frac", type=float, default=1.0)
     ap.add_argument("--dice-w", type=float, default=0.0)
     ap.add_argument("--hn-repeat", type=float, default=1.0)
     ap.add_argument("--hn-weight-mult", type=float, default=1.0,
@@ -263,23 +335,36 @@ def main():
     ap.add_argument("--repeat-spec", default="",
                     help="'group:type:mult;...' extra sampling repeat, "
                          "* wildcards (dark-positive oversample)")
+    ap.add_argument("--scale-jitter", default="",
+                    help="random resize range 'lo,hi' before crop (e.g. '0.75,1.20')")
+    ap.add_argument("--photometric-p", type=float, default=0.0)
+    ap.add_argument("--cache-mb", type=int, default=256)
+    ap.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    ap.add_argument("--amp", action="store_true")
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--log-every", type=int, default=20)
     ap.add_argument("--val-every", type=int, default=200)
     ap.add_argument("--save-every", type=int, default=250)
     ap.add_argument("--resume", default="", help="checkpoint .pt to resume from")
     args = ap.parse_args()
+    if args.grad_accum < 1 or args.steps < 1 or args.lr <= 0:
+        raise SystemExit("--grad-accum >= 1, --steps >= 1, and --lr > 0 required")
+    scale_range = parse_scale_range(args.scale_jitter)
+    cache_limit = max(0, int(args.cache_mb)) * 1024 * 1024
 
     torch.manual_seed(args.seed)
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.set_num_threads(args.threads)
+    dev = resolve_device(args.device)
+    use_amp = bool(args.amp and dev.type == "cuda")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     cfg = vars(args).copy()
 
     model = CTDSeg()
-    print("init:", args.init, load_any_onnx(model, args.init), flush=True)
+    print("init:", args.init, load_any_onnx(model, args.init), "device:", dev, "amp:", use_amp, flush=True)
+    model.to(dev)
     for name in FREEZE_SHALLOW:
         for p in getattr(model, name).parameters():
             p.requires_grad = False
@@ -295,13 +380,16 @@ def main():
         opt, T_max=args.steps, eta_min=args.lr_min)
     start_step = 0
     if args.resume:
-        ck = torch.load(args.resume, map_location="cpu", weights_only=False)
+        ck = torch.load(args.resume, map_location="cpu", weights_only=True)
         model.load_state_dict(ck["state_dict"])
         if "optimizer" in ck:
             opt.load_state_dict(ck["optimizer"])
         start_step = int(ck.get("step", 0))
-        for _ in range(start_step):
-            sched.step()
+        if "scheduler" in ck:
+            sched.load_state_dict(ck["scheduler"])
+        else:
+            for _ in range(start_step):
+                sched.step()
         print(f"resumed {args.resume} at step {start_step}", flush=True)
 
     ds = TrainSet(Path(args.data), seed=args.seed, hn_repeat=args.hn_repeat,
@@ -310,9 +398,12 @@ def main():
     print("config:", json.dumps(cfg), flush=True)
     log_path = out / "train_log.jsonl"
     t0 = time.perf_counter()
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp) if use_amp else None
 
     def save(step):
-        ck = {"state_dict": model.state_dict(), "optimizer": opt.state_dict(),
+        ck = {"state_dict": {k: v.cpu() for k, v in model.state_dict().items()},
+              "optimizer": opt.state_dict(),
+              "scheduler": sched.state_dict(),
               "variant": args.name, "seed": args.seed, "step": step,
               "config": {"d4res": True, "e1_gate": False,
                          "up_widths": list(model.up_widths)},
@@ -324,30 +415,52 @@ def main():
     with open(log_path, "a" if start_step else "w") as lf:
         lf.write(json.dumps({"event": "start", "config": cfg,
                              "start_step": start_step}) + "\n"); lf.flush()
-        if ds.val:
+        if ds.val and dev.type == "cpu":
             v0 = val_probe(model, ds)
             print("val@init:", v0, flush=True)
             lf.write(json.dumps({"step": start_step, "val": v0}) + "\n"); lf.flush()
         for step in range(start_step + 1, args.steps + 1):
-            x, y, w = ds.batch(args.batch)
-            logits = model(x, return_logits=True)
-            loss, bce, tv = precision_loss(
-                logits, y, w, args.pos_weight, args.neg_weight,
-                args.far_mult, args.far_px, args.tversky_alpha,
-                args.tversky_beta, args.tversky_w, args.focal_gamma, args.dice_w)
-            opt.zero_grad()
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(params, 1.0)
-            opt.step()
+            opt.zero_grad(set_to_none=True)
+            loss_acc = bce_acc = tv_acc = 0.0
+            last_logits = last_y = None
+            for _ in range(args.grad_accum):
+                x, y, w = ds.batch(
+                    args.batch, cache_limit=cache_limit,
+                    scale_range=scale_range, photometric_p=args.photometric_p)
+                x, y, w = x.to(dev), y.to(dev), w.to(dev)
+                with torch.amp.autocast("cuda", enabled=use_amp):
+                    logits = model(x, return_logits=True)
+                    loss, bce, tv = precision_loss(
+                        logits, y, w, args.pos_weight, args.neg_weight,
+                        args.far_mult, args.far_px, args.tversky_alpha,
+                        args.tversky_beta, args.tversky_w, args.focal_gamma,
+                        args.dice_w, ohem_frac=args.ohem_frac)
+                    scaled = loss / args.grad_accum
+                if scaler is not None:
+                    scaler.scale(scaled).backward()
+                else:
+                    scaled.backward()
+                loss_acc += float(loss.detach()) / args.grad_accum
+                bce_acc += float(bce) / args.grad_accum
+                tv_acc += float(tv) / args.grad_accum
+                last_logits, last_y = logits, y
+            if scaler is not None:
+                scaler.unscale_(opt)
+                torch.nn.utils.clip_grad_norm_(params, 1.0)
+                scaler.step(opt)
+                scaler.update()
+            else:
+                torch.nn.utils.clip_grad_norm_(params, 1.0)
+                opt.step()
             sched.step()
             if step % args.log_every == 0 or step == start_step + 1:
                 with torch.no_grad():
-                    p = torch.sigmoid(logits) > 0.3
-                    ink = y > 0.5
+                    p = torch.sigmoid(last_logits.float().cpu()) > 0.3
+                    ink = last_y.cpu() > 0.5
                     cov = float((p & ink).sum() / ink.sum()) if ink.any() else None
                     fp = float((p & ~ink).sum() / (~ink).sum()) if (~ink).any() else None
-                rec = {"step": step, "loss": round(float(loss.detach()), 4),
-                       "bce": round(float(bce), 4), "tversky": round(float(tv), 4),
+                rec = {"step": step, "loss": round(loss_acc, 4),
+                       "bce": round(bce_acc, 4), "tversky": round(tv_acc, 4),
                        "batch_cov": round(cov, 4) if cov is not None else None,
                        "batch_fp": round(fp, 4) if fp is not None else None,
                        "lr": opt.param_groups[0]["lr"],
@@ -355,7 +468,10 @@ def main():
                 lf.write(json.dumps(rec) + "\n"); lf.flush()
                 print(rec, flush=True)
             if ds.val and step % args.val_every == 0:
-                vc = val_probe(model, ds)
+                model_cpu = model if dev.type == "cpu" else model.cpu()
+                vc = val_probe(model_cpu, ds)
+                if dev.type != "cpu":
+                    model.to(dev)
                 print(f"step {step} val:", vc, flush=True)
                 lf.write(json.dumps({"step": step, "val": vc}) + "\n"); lf.flush()
             if step % args.save_every == 0 or step == args.steps:
