@@ -262,6 +262,11 @@ class TrainSet:
             rep = float(e.get("repeat", 1))
             if is_real_sfx(e):
                 rep = min(rep * args.real_sfx_repeat_mult, 20.0)
+            if e["type"] == "glow_real":
+                # real glow is scarce real data like real SFX; leg1 B
+                # learned synth glow (val cov 0.81) but raw real-glow
+                # recall stayed <=0.033 — boost real glow repeats.
+                rep = min(rep * args.real_sfx_repeat_mult, 20.0)
             if is_real_a(e):
                 rep *= args.real_a_repeat_mult
             if e["type"] == "credits":
