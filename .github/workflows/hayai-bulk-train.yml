@@ -201,7 +201,11 @@ jobs:
             echo "gh release download attempt $i failed for $ASSET@$REL; retrying in 15s"
             sleep 15
           done
-          echo "falling back to releases API asset download for $ASSET@$REL"
+          echo "falling back to direct release-asset URL download for $ASSET@$REL (installation API rate limit exhausted 2026-12-14)"
+          if curl -fL --retry 3 --retry-delay 10 -H "Authorization: Bearer $GH_TOKEN" -o "$DIR/$ASSET" "https://github.com/$GITHUB_REPOSITORY/releases/download/$REL/$ASSET"; then
+            ls -lh "$DIR/$ASSET"; exit 0
+          fi
+          echo "direct URL failed; trying releases API asset download"
           ID="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$REL" --jq ".assets[] | select(.name==\"$ASSET\") | .id")"
           if [ -z "$ID" ]; then echo "::error::asset $ASSET not found in release $REL via API"; exit 1; fi
           gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$ID" > "$DIR/$ASSET"
