@@ -1,0 +1,282 @@
+name: Harness experiments (verifier / cascade / TTA)
+
+# Harness research test round (2026-12-15): three measured experiments,
+# baseline vs harness on identical inputs/metrics, embedded summary.
+#   E1 CTD verifier loop  : tools/harness-exp/ctd_verifier_rig.py
+#      (ctd-a1-e2e cached probs, champ decode; ink verifier + feedback
+#       retry thr/T, verifier-guided acceptance; LaMa clean + ghost_v3)
+#   E2 Hayai->LaMa cascade: tools/harness-exp/cascade_rig.py
+#      (hayai-eval Wudang package; per-box ghost verifier escalates
+#       failed boxes to LaMa; arms hayai_only / lama_only / cascade)
+#   E3 Kiuyha multi-scale TTA + WBF: tools/harness-exp/kiuyha_tta_rig.py
+#      (kiuyha-f2-e2e rig + --tta-scale 1.5; nextleg s2-epoch4 + F2
+#       monkeypatch; lost dialogue / ghost / wall)
+# Manual dispatch only. No app code touched, nothing deployed.
+# Downloads use direct release URLs (installation rate-limit lesson
+# 2026-12-14: API release lookup flakes, direct URLs do not).
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke = tiny slices per cell; full = whole chapters"
+        type: choice
+        options: [smoke, full]
+        default: smoke
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harness-exp
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  MANGA_ORT_PROVIDER: cpu
+
+jobs:
+  ctd-verifier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        chapter: [wudang, kowloon, ch124, sm]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: python -m pip install "numpy==2.5.5" "onnxruntime==1.32.0" "opencv-python-headless==5.1.0.95" "loguru==0.8.0" "fastapi==0.115.6" "requests==2.32.3" "pillow==11.0.0"
+      - name: Download assets (direct URLs)
+        run: |
+          set -e
+          BASE="https://github.com/${{ github.repository }}/releases/download"
+          mkdir -p /tmp/dl /tmp/pkg /tmp/assets/cache /tmp/assets/models
+          dl() { curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o "/tmp/dl/$2" "$BASE/$1/$2"; }
+          dl ctd-eval-v1 ctd-eval-v1.zip
+          dl ctd-a1-e2e-assets ctd-a1-e2e-cache-v3_s0-a.zip
+          dl ctd-a1-e2e-assets ctd-a1-e2e-cache-v3_s0-b.zip
+          dl ctd-a1-e2e-assets meta.json
+          dl ctd-a1-e2e-assets lama-stack-a125-b2.onnx
+          unzip -q -o /tmp/dl/ctd-eval-v1.zip -d /tmp/pkg
+          unzip -q -o /tmp/dl/ctd-a1-e2e-cache-v3_s0-a.zip -d /tmp/assets
+          unzip -q -o /tmp/dl/ctd-a1-e2e-cache-v3_s0-b.zip -d /tmp/assets
+          cp /tmp/dl/meta.json /tmp/assets/cache/meta.json
+          cp /tmp/dl/lama-stack-a125-b2.onnx /tmp/assets/models/
+          PKG_DIR="$(dirname "$(find /tmp/pkg -name manifest.json | head -1)")"
+          test -n "$PKG_DIR" && test -f "$PKG_DIR/manifest.json"
+          echo "PKG_DIR=$PKG_DIR" >> "$GITHUB_ENV"
+          ls /tmp/assets/cache/v3_s0 | wc -l
+      - name: Run E1 cell
+        run: |
+          LIMIT_ARG=""
+          if [ "${{ inputs.mode }}" = "smoke" ]; then LIMIT_ARG="--limit 2"; fi
+          python -m py_compile tools/harness-exp/ctd_verifier_rig.py
+          python tools/harness-exp/ctd_verifier_rig.py \
+            --pkg "$PKG_DIR" --assets /tmp/assets \
+            --appcopy "$GITHUB_WORKSPACE/tools/ctd-a1-e2e/appcopy" \
+            --chapter "${{ matrix.chapter }}" \
+            --out "cell-out/e1-${{ matrix.chapter }}" $LIMIT_ARG
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness-e1-${{ matrix.chapter }}
+          path: cell-out/
+          retention-days: 14
+
+  cascade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps (torch CPU for Hayai export + app-eval deps)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "numpy==1.26.4" "onnx==1.17.0" "Pillow==11.1.0" "onnxruntime==1.19.2" "opencv-python-headless==4.9.0.80"
+          python -m pip install "loguru==0.7.2" "requests==2.32.3" "keyring==25.6.0" "psutil==6.1.1" "pydantic==2.9.2"
+      - name: Download assets (direct URLs)
+        run: |
+          set -e
+          BASE="https://github.com/${{ github.repository }}/releases/download"
+          mkdir -p /tmp/dl slices_pkg
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/hayai-eval-slices-v1.zip "$BASE/hayai-eval-v1/hayai-eval-slices-v1.zip"
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/lama-stack-a125-b2.onnx "$BASE/ctd-a1-e2e-assets/lama-stack-a125-b2.onnx"
+          unzip -q -o /tmp/dl/hayai-eval-slices-v1.zip -d slices_pkg
+          find slices_pkg -maxdepth 2 -type d | sort
+          ls -lh slices_pkg/models/
+      - name: Export Hayai ft2 ONNX
+        run: |
+          python train/hayai-bulk/export_onnx.py --pt train/hayai-bulk/ft2_step4000.pt \
+            --onnx /tmp/ft2.onnx --parity-json /tmp/ft2.parity.json
+          cat /tmp/ft2.parity.json
+      - name: Run E2 cascade
+        run: |
+          MAX_ARG=""
+          if [ "${{ inputs.mode }}" = "smoke" ]; then MAX_ARG="--max-slices 4"; fi
+          python -m py_compile tools/harness-exp/cascade_rig.py
+          python tools/harness-exp/cascade_rig.py \
+            --slices-dir slices_pkg \
+            --hayai-onnx /tmp/ft2.onnx \
+            --lama-onnx /tmp/dl/lama-stack-a125-b2.onnx \
+            --out cell-out/e2 $MAX_ARG
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness-e2-cascade
+          path: cell-out/
+          retention-days: 14
+
+  kiuyha-tta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        chapter: [wudang, kowloon]
+        arm: [base, tta]
+    env:
+      APP_REF: "f4f39e792add0825e0721495d37726d9c7ef820c"
+    steps:
+      - name: Checkout rig (main)
+        uses: actions/checkout@v4
+      - name: Checkout pinned app (f4f39e792)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.APP_REF }}
+          path: appcopy-pin
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: |
+          python3 -m pip install --quiet --only-binary :all: "numpy==1.26.4" "opencv-contrib-python==4.10.0.84" "onnxruntime==1.24.1" "loguru==0.7.2" "psutil==6.1.1" "Pillow==10.4.0" "fastapi==0.115.6" "requests==2.32.3"
+      - name: Download assets (direct URLs)
+        run: |
+          set -e
+          BASE="https://github.com/${{ github.repository }}/releases/download"
+          mkdir -p /tmp/dl slices /tmp/pkg /tmp/ctdpkg
+          dl() { curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o "/tmp/dl/$2" "$BASE/$1/$2"; }
+          dl kiuyha-ablation-assets kiuyha-ablation-pkg.zip
+          dl ctd-eval-v1 ctd-eval-v1.zip
+          dl ctd-a1-e2e-assets lama-stack-a125-b2.onnx
+          dl kiuyha-nextleg-v1 nextleg-s2-epoch4.onnx
+          # churn slices for this chapter: asset names vary (churn-<ch>-*.zip);
+          # resolve via release asset list API once (small, retry-wrapped)
+          for i in 1 2 3 4 5 6; do
+            if curl -fsSL -H "Authorization: Bearer ${{ github.token }}" \
+              "https://api.github.com/repos/${{ github.repository }}/releases/tags/kiuyha-ablation-assets" -o /tmp/rel.json; then break; fi
+            sleep $((i * 20))
+          done
+          python3 - <<'PY'
+          import json
+          rel = json.load(open("/tmp/rel.json"))
+          names = [a["name"] for a in rel["assets"]
+                   if a["name"].startswith("churn-${{ matrix.chapter }}-") and a["name"].endswith(".zip")]
+          assert names, "no churn asset for chapter"
+          open("/tmp/churn.txt", "w").write("\n".join(names))
+          print(names)
+          PY
+          while read -r n; do dl kiuyha-ablation-assets "$n"; done < /tmp/churn.txt
+          unzip -q -o /tmp/dl/kiuyha-ablation-pkg.zip -d /tmp/pkg
+          (cd /tmp/pkg && md5sum -c md5sums.txt)
+          for z in /tmp/dl/churn-${{ matrix.chapter }}-*.zip; do unzip -q -o "$z" -d slices; done
+          unzip -q -o /tmp/dl/ctd-eval-v1.zip -d /tmp/ctdpkg
+          CTD_ONNX="$(find /tmp/ctdpkg -name '*.onnx' | head -1)"
+          test -n "$CTD_ONNX"
+          echo "CTD_ONNX=$CTD_ONNX" >> "$GITHUB_ENV"
+          cp /tmp/dl/nextleg-s2-epoch4.onnx /tmp/pkg/models/cand.onnx
+          ls slices | wc -l
+          md5sum /tmp/pkg/models/cand.onnx /tmp/dl/lama-stack-a125-b2.onnx "$CTD_ONNX"
+      - name: Run E3 cell
+        run: |
+          set -o pipefail
+          TTA_ARG=""
+          if [ "${{ matrix.arm }}" = "tta" ]; then TTA_ARG="--tta-scale 1.5"; fi
+          LIMIT_ARG=""
+          if [ "${{ inputs.mode }}" = "smoke" ]; then LIMIT_ARG="--limit 3 --gt-first"; fi
+          mkdir -p cell-out
+          python -m py_compile tools/harness-exp/kiuyha_tta_rig.py
+          python3 -u tools/harness-exp/kiuyha_tta_rig.py \
+            --arm candf2 --f2-mode monkeypatch \
+            --chapter "${{ matrix.chapter }}" \
+            --slices slices \
+            --app-copy "$GITHUB_WORKSPACE/appcopy-pin" \
+            --onnx /tmp/pkg/models/cand.onnx \
+            --aux-onnx /tmp/pkg/models/kiuyha-tuned-new5.onnx \
+            --ctd-onnx "$CTD_ONNX" \
+            --lama-onnx /tmp/dl/lama-stack-a125-b2.onnx \
+            --out "cell-out/e3-${{ matrix.arm }}-${{ matrix.chapter }}" \
+            --no-images $TTA_ARG $LIMIT_ARG 2>&1 | tee cell-out/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness-e3-${{ matrix.arm }}-${{ matrix.chapter }}
+          path: cell-out/
+          retention-days: 14
+
+  merge:
+    needs: [ctd-verifier, cascade, kiuyha-tta]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: cells
+          pattern: harness-*
+          merge-multiple: false
+      - name: Build harness summary
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          root = pathlib.Path("cells")
+          lines = ["# Harness experiments — merged summary", ""]
+          # E1
+          lines += ["## E1 CTD verifier loop", "",
+                    "| chapter | arm | seed0 | residue_px | boxes_residue>30 | grown_px | ghost_risk | retries | wall_s |",
+                    "|---|---|---|---|---|---|---|---|---|"]
+          for p in sorted(root.rglob("e1-*/summary.json")):
+              d = json.loads(p.read_text())
+              for arm, a in d["arms"].items():
+                  lines.append(f"| {d['chapter']} | {arm} | {a['seed0']} | {a['residue_px_total']} | "
+                               f"{a['boxes_with_residue']} | {a['grown_px_total']} | {a['ghost_risk_boxes']} | "
+                               f"{a['retries_total']} | {a['wall_secs']} |")
+          # E2
+          lines += ["", "## E2 Hayai->LaMa cascade (Wudang)", "",
+                    "| arm | ghost_pct | resid | fringe | clean_s | runs | escalated |",
+                    "|---|---|---|---|---|---|---|"]
+          for p in sorted(root.rglob("e2/summary.json")):
+              d = json.loads(p.read_text())
+              for arm, a in d["arms"].items():
+                  lines.append(f"| {arm} | {a['ghost_pct_inkw']} | {a['resid_mean_inkw']} | "
+                               f"{a['fringe_pct_inkw']} | {a['clean_sec_total']} | "
+                               f"{a['model_runs_total']} | {a['escalated_boxes']}/{a['n_boxes_total']} |")
+          # E3
+          lines += ["", "## E3 Kiuyha TTA 1.5x + WBF (nextleg+F2)", "",
+                    "| chapter | arm | lost_dialogue | mask_ghost_px | ghost_risk | n_pred | t_detect | wall_s |",
+                    "|---|---|---|---|---|---|---|---|"]
+          for p in sorted(root.rglob("e3-*/summary.json")):
+              d = json.loads(p.read_text())
+              arm = p.parent.name.split("-")[1]
+              lines.append(f"| {d.get('chapter','?')} | {arm} | {d.get('lost_dialogue')} | "
+                           f"{d.get('mask_ghost_px_total')} | {d.get('ghost_risk_boxes')} | "
+                           f"{d.get('n_pred')} | {d.get('t_detect')} | {d.get('wall_secs')} |")
+          out = "\n".join(lines) + "\n"
+          pathlib.Path("HARNESS_SUMMARY.md").write_text(out)
+          print(out)
+          PY
+          cat HARNESS_SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harness-summary
+          path: HARNESS_SUMMARY.md
+          retention-days: 30
