@@ -116,12 +116,22 @@ def install_patch(arm):
         mb.build_mask = wrapped
         li.build_mask = wrapped
         return
-    if arm in ("DM6", "DM10", "DM10NG"):
+    if arm in ("DM6", "DM10", "DM10NG", "DM10GG"):
         k = 6 if arm == "DM6" else 10
         src = (_fill_src.replace(_TEX, "pad = 10000")
                .replace(_SMO, "pad = 10000")
                .replace(_R1, f"max_ctx_radius = {k}")
                .replace(_R2, f"radius = {k}"))
+        if arm == "DM10GG":
+            # Glow-gated rim guard: block dilation only when the collar is
+            # a sharp wall (edge-dense); diffuse halo collars bypass.
+            _G1 = "and float(crop_gray[collar].std()) >= 55.0"
+            assert _G1 in src
+            src = src.replace(
+                _G1,
+                "and float(crop_gray[collar].std()) >= 55.0 and float("
+                "(np.abs(cv2.Sobel(crop_gray, cv2.CV_32F, 1, 0, ksize=3))"
+                "[collar] > 40).mean()) >= 0.25")
         _LAST_FILL_SRC[0] = src
         ns = dict(li.__dict__)
         exec(src, ns)
@@ -134,7 +144,7 @@ def install_patch(arm):
 
 ARMS = [("S0", "stack"), ("W0", "winner"), ("W10", "winner"),
         ("DM6", "winner"), ("DM10", "winner"), ("DM10NG", "winner"),
-        ("DG", "winner")]
+        ("DM10GG", "winner"), ("DG", "winner")]
 
 
 def make_inpainter_for(model_name):

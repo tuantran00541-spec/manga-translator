@@ -354,7 +354,19 @@ def main():
     module.enabled = True
     if hasattr(module, "set_shuffled"):
         module.set_shuffled(False)
-    set_bcombo_hook(model, bmap, False, handles)
+    # Torch references FIRST (B-combo hook ON); export folds B-combo into
+    # the graph, so a post-export hook-on reference would double-apply it.
+    refs = {}
+    for (h, w) in ((512, 512), (320, 448)):
+        rng = np.random.default_rng(7)
+        img = rng.random((1, 3, h, w), dtype=np.float32)
+        msk = (rng.random((1, 1, h, w)) > 0.7).astype(np.float32)
+        with torch.no_grad():
+            set_bcombo_hook(model, bmap, True, handles)
+            refs[(h, w)] = model(torch.cat(
+                [torch.from_numpy(img) * (1 - torch.from_numpy(msk)),
+                 torch.from_numpy(msk)], dim=1)).numpy()
+            set_bcombo_hook(model, bmap, False, handles)
     onnx_path = os.path.join(
         args.out, f"lama-engram-{args.variant}-step{best_step}-opset18.onnx")
     ew.export_onnx(model, bmap, onnx_path, opset=18)
@@ -369,15 +381,8 @@ def main():
         rng = np.random.default_rng(7)
         img = rng.random((1, 3, h, w), dtype=np.float32)
         msk = (rng.random((1, 1, h, w)) > 0.7).astype(np.float32)
-        with torch.no_grad():
-            # torch reference needs B-combo hook ON (export folded it)
-            set_bcombo_hook(model, bmap, True, handles)
-            ref = model(torch.cat(
-                [torch.from_numpy(img) * (1 - torch.from_numpy(msk)),
-                 torch.from_numpy(msk)], dim=1)).numpy()
-            set_bcombo_hook(model, bmap, False, handles)
         got = sess.run(None, {"image": img, "mask": msk})[0]
-        parity[f"{h}x{w}"] = float(np.abs(ref - got).max())
+        parity[f"{h}x{w}"] = float(np.abs(refs[(h, w)] - got).max())
         log(f"[parity] {h}x{w} maxdiff={parity[f'{h}x{w}']:.3e}")
     times = []
     for _ in range(5):

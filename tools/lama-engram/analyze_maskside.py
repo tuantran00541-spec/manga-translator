@@ -17,7 +17,7 @@ import os
 import statistics
 
 GLOW = ["001_46.png", "001_60.png", "001_93.png"]
-ARMS = ["W0", "W10", "DM6", "DM10", "DM10NG", "DG"]
+ARMS = ["W0", "W10", "DM6", "DM10", "DM10NG", "DM10GG", "DG"]
 
 
 def load_rows(patterns):
