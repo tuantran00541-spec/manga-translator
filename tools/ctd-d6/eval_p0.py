@@ -25,8 +25,11 @@ THR = 0.35
 
 def run_model(sess, img_rgb):
     h, w = img_rgb.shape[:2]
-    ph = (32 - h % 32) % 32
-    pw = (32 - w % 32) % 32
+    # CTDSeg SPP pools to H/64; skip concats need exact halving ->
+    # pad to a multiple of 64 (min 192) or Concat dims mismatch.
+    th = max(192, ((h + 63) // 64) * 64)
+    tw = max(192, ((w + 63) // 64) * 64)
+    ph, pw = th - h, tw - w
     x = cv2.copyMakeBorder(img_rgb, 0, ph, 0, pw, cv2.BORDER_REFLECT)
     x = x.transpose(2, 0, 1)[None].astype(np.float32) / 255.0
     p = sess.run(None, {"images": x})[0][0, 0]
