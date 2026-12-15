@@ -4,7 +4,7 @@ name: Kiuyha engram p2 train
 # Stage A merge failed (oracle 6/88); Stage B resolution failed (ssS4 0/13 both
 # arms, run 49473742523). B2 tests the stride mechanism: SPPF-cut + P2 scale
 # (tools/kiuyha-engram/p2_prep.py), paired vs engram-res1024 control (same
-# seed2/darkmix6/EIoU/6ep/batch4). Embedded eval + body metrics + merge sweep
+# seed2/darkmix6/EIoU/6ep; batch2 - P2 stride-4 activations OOM at batch4 (run 49511101984). Embedded eval + body metrics + merge sweep
 # + ss_probe in the SAME run. Manual dispatch only. No deploy, no ai-cost.
 
 # Kiuyha nextleg retrain (coordinator ac25fd86, 2026-12-14): parameterized
@@ -94,7 +94,7 @@ jobs:
           - arm: engram-p2
             seed: 2
             imgsz: "1024"
-            batch: 4
+            batch: 2
     steps:
       - uses: actions/checkout@v4
 
