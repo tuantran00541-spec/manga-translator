@@ -204,6 +204,11 @@ def main():
 
     sess = ort.InferenceSession(str(out / "embedding.onnx"), providers=["CPUExecutionProvider"])
     probe = feats[split == 1][:512]
+    if len(probe) == 0:
+        probe = feats[split == 2][:512]
+    if len(probe) == 0:
+        probe = feats[:512]
+    assert len(probe) > 0, "no feats for parity probe"
     with torch.no_grad():
         ref = model(torch.tensor(probe)).numpy()
     got = sess.run(None, {"feats": probe})[0]
