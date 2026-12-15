@@ -1,0 +1,290 @@
+name: lama-engram-maskside
+
+# Engram-transfer Phase 2a: mask-side fixes (model-side dilation DM6/DM10/
+# DM10NG, glow-adaptive DG) vs Phase 1 uniform build-side dilation W10,
+# X3 paired Wudang 102 + ch124 46. Picks B* geometry for Phase 2b memory.
+# Manual dispatch only; no deploy; no ai-cost paths.
+
+on:
+  workflow_dispatch:
+    inputs:
+      winner_run_id:
+        description: "run holding lama-winner-onnx-opset18 artifact"
+        required: true
+        default: "49200791455"
+        type: string
+      slices:
+        description: "all, or comma slice stems for smoke (e.g. 001_46,001_60,001_93,000_00)"
+        required: true
+        default: "all"
+        type: string
+      x3:
+        description: "ABL_X3 env list (X3 minimal config)"
+        required: true
+        default: "ABLATE_MATCH_TONE,ABLATE_GRAIN,ABLATE_LINEWORK,__NOTRIM__,ABLATE_ZEROOUT"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: lama-engram-maskside
+  cancel-in-progress: false
+
+jobs:
+  wudang:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      PKG: ${{ github.workspace }}/gh-pkg
+      ABL_X3: ${{ inputs.x3 }}
+      ABL_MODEL: winner
+      MANGA_ORT_INTRA_OP_THREADS: "2"
+      OMP_NUM_THREADS: "2"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download eval package + slices + models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BASE="https://github.com/${{ github.repository }}/releases/download/lama-ablation-assets"
+          mkdir -p dl
+          printf '%s\n' '#!/bin/bash' 'curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o "dl/$1" "'"$BASE"'/$1"' > dl.sh
+          chmod +x dl.sh
+          ./dl.sh ckpta.jsonl && ./dl.sh ckptb.jsonl && ./dl.sh pkg-code-x3.zip
+          python3 - <<'PY'
+          import json, pathlib
+          assets = {"ctd.onnx", "kiuyha.onnx", "lama-stack.onnx"}
+          for ck, pre in (("ckpta", "a"), ("ckptb", "b")):
+              for line in pathlib.Path(f"dl/{ck}.jsonl").read_text().splitlines():
+                  if line.strip():
+                      n = json.loads(line)["slice"]
+                      assets.add(f"slice-{n}"); assets.add(f"mask{pre}-{n}"); assets.add(f"clean{pre}-{n}")
+          pathlib.Path("assets.txt").write_text("\n".join(sorted(assets)))
+          print(len(assets))
+          PY
+          xargs -a assets.txt -P 8 -I{} ./dl.sh {}
+          unzip -q dl/pkg-code-x3.zip
+          mkdir -p gh-pkg/models gh-pkg/wudang/slices gh-pkg/wudang/runs/arm-v2-a/masks gh-pkg/wudang/runs/arm-v2-a/clean gh-pkg/wudang/runs/arm-v2-b/masks gh-pkg/wudang/runs/arm-v2-b/clean
+          mv dl/*.onnx gh-pkg/models/
+          python3 - <<'PY'
+          import pathlib, shutil
+          for p in pathlib.Path("dl").iterdir():
+              n = p.name
+              if n.startswith("slice-"):
+                  shutil.move(p, f"gh-pkg/wudang/slices/{n[6:]}")
+              elif n.startswith("maska-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-a/masks/{n[6:]}")
+              elif n.startswith("maskb-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-b/masks/{n[6:]}")
+              elif n.startswith("cleana-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-a/clean/{n[7:]}")
+              elif n.startswith("cleanb-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-b/clean/{n[7:]}")
+              elif n.startswith("ckpta"):
+                  shutil.move(p, "gh-pkg/wudang/runs/arm-v2-a/checkpoint.jsonl")
+              elif n.startswith("ckptb"):
+                  shutil.move(p, "gh-pkg/wudang/runs/arm-v2-b/checkpoint.jsonl")
+          PY
+          ls gh-pkg/models; ls gh-pkg/wudang/slices | wc -l
+
+      - name: Download winner opset18 ONNX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
+          retry bash -c 'rm -rf winner-dl && gh run download ${{ inputs.winner_run_id }} --repo ${{ github.repository }} -n lama-winner-onnx-opset18 -D winner-dl'
+          F="$(find winner-dl -name 'lama-winner-a125-opset18.onnx' | head -n 1)"
+          test -n "$F"
+          cp "$F" gh-pkg/models/lama-winner.onnx
+          md5sum gh-pkg/models/lama-winner.onnx gh-pkg/models/lama-stack.onnx
+
+      - name: Install deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet onnxruntime opencv-python-headless numpy loguru pillow
+
+      - name: Wudang dilation shard
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          names = []
+          for arm in ("arm-v2-a", "arm-v2-b"):
+              for line in pathlib.Path(f"gh-pkg/wudang/runs/{arm}/checkpoint.jsonl").read_text().splitlines():
+                  if line.strip():
+                      names.append(json.loads(line)["slice"].replace(".png", ""))
+          names = sorted(set(names))
+          want = "${{ inputs.slices }}"
+          if want != "all":
+              keep = set(want.split(","))
+              names = [n for n in names if n in keep]
+          shard = int("${{ matrix.shard }}")
+          mine = names[shard::4] if want == "all" else (names if shard == 0 else [])
+          pathlib.Path("slices.txt").write_text(",".join(mine))
+          print(len(names), len(mine))
+          PY
+          SLICES=$(cat slices.txt)
+          if [ -z "$SLICES" ]; then echo "empty shard (smoke)"; exit 0; fi
+          echo "SLICES=$SLICES"
+          python3 -u tools/lama-engram/maskside_gate.py wudang \
+            --slices "$SLICES" \
+            --out "maskside-out/wudang-shard-${{ matrix.shard }}"
+
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lama-engram-maskside-wudang-shard-${{ matrix.shard }}
+          path: maskside-out/
+          if-no-files-found: warn
+
+  ch124:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      PKG: ${{ github.workspace }}/gh-pkg
+      ABL_X3: ${{ inputs.x3 }}
+      ABL_MODEL: winner
+      MANGA_ORT_INTRA_OP_THREADS: "2"
+      OMP_NUM_THREADS: "2"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download eval package + slices + models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BASE="https://github.com/${{ github.repository }}/releases/download/lama-ablation-assets"
+          mkdir -p dl
+          printf '%s\n' '#!/bin/bash' 'curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o "dl/$1" "'"$BASE"'/$1"' > dl.sh
+          chmod +x dl.sh
+          ./dl.sh pkg-code-x3.zip
+          for n in 001_00 001_01 001_02 001_03 001_04 001_05 001_06 001_09 001_10 001_12 001_13 001_14 001_15 001_16 001_19 001_20 001_26 001_30 001_33 001_36 001_37 001_38 001_39 001_41 001_42 001_45 001_46 001_47 001_49 001_50 001_51 001_52 001_54 001_56 001_62 001_64 001_68 001_69 001_70 001_72 001_73 001_74 001_76 001_78 001_80 001_81; do echo "c124-$n.png"; done > assets.txt
+          printf '%s\n' ctd.onnx kiuyha.onnx lama-stack.onnx >> assets.txt
+          xargs -a assets.txt -P 8 -I{} ./dl.sh {}
+          unzip -q dl/pkg-code-x3.zip
+          mkdir -p gh-pkg/models gh-pkg/ch124/slices
+          mv dl/*.onnx gh-pkg/models/
+          python3 - <<'PY'
+          import pathlib, shutil
+          for p in pathlib.Path("dl").iterdir():
+              if p.name.startswith("c124-"):
+                  shutil.move(p, f"gh-pkg/ch124/slices/{p.name[5:]}")
+          PY
+          ls gh-pkg/models; ls gh-pkg/ch124/slices | wc -l
+
+      - name: Download winner opset18 ONNX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
+          retry bash -c 'rm -rf winner-dl && gh run download ${{ inputs.winner_run_id }} --repo ${{ github.repository }} -n lama-winner-onnx-opset18 -D winner-dl'
+          F="$(find winner-dl -name 'lama-winner-a125-opset18.onnx' | head -n 1)"
+          test -n "$F"
+          cp "$F" gh-pkg/models/lama-winner.onnx
+          md5sum gh-pkg/models/lama-winner.onnx gh-pkg/models/lama-stack.onnx
+
+      - name: Install deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet onnxruntime opencv-python-headless numpy loguru pillow
+
+      - name: ch124 dilation shard
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          names = sorted(p.stem for p in pathlib.Path("gh-pkg/ch124/slices").glob("*.png"))
+          want = "${{ inputs.slices }}"
+          if want != "all":
+              keep = set(want.split(","))
+              names = [n for n in names if n in keep]
+          shard = int("${{ matrix.shard }}")
+          mine = names[shard::4] if want == "all" else (names if shard == 0 else [])
+          pathlib.Path("slices.txt").write_text(",".join(mine))
+          print(len(names), len(mine))
+          PY
+          SLICES=$(cat slices.txt)
+          if [ -z "$SLICES" ]; then echo "empty shard (smoke)"; exit 0; fi
+          echo "SLICES=$SLICES"
+          python3 -u tools/lama-engram/maskside_gate.py ch124 \
+            --slices "$SLICES" \
+            --out "maskside-out/ch124-shard-${{ matrix.shard }}"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lama-engram-maskside-ch124-shard-${{ matrix.shard }}
+          path: maskside-out/
+          if-no-files-found: warn
+
+  analyze:
+    needs: [wudang, ch124]
+    if: inputs.slices == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download shard artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: lama-engram-maskside-*
+          path: shards
+          merge-multiple: false
+
+      - name: Paired analysis + eye sheets
+        run: |
+          python3 -m pip install --quiet pillow
+          find shards -name "*.csv" -o -name "*.json" | sort
+          python3 tools/lama-engram/analyze_maskside.py \
+            --wudang "shards/**/maskside_wudang.csv" \
+            --ch124 "shards/**/maskside_ch124.csv" \
+            --out analysis
+          cat analysis/maskside_report.md >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import glob, json, os
+          from PIL import Image
+          res = json.load(open("analysis/maskside_analysis.json"))
+          best_arm = res.get("bstar") or "DM10"
+          os.makedirs("analysis/eye", exist_ok=True)
+          for stem in ("001_46", "001_60", "001_93"):
+              strips = []
+              for arm in ("S0", "W0", best_arm):
+                  hits = glob.glob(f"shards/**/clean-{arm}/{stem}.jpg", recursive=True)
+                  if hits:
+                      strips.append((arm, Image.open(hits[0])))
+              if len(strips) >= 2:
+                  w = min(im.width for _, im in strips)
+                  h = sum(im.height for _, im in strips)
+                  sheet = Image.new("RGB", (w, h))
+                  y = 0
+                  for arm, im in strips:
+                      sheet.paste(im.crop((0, 0, w, im.height)), (0, y))
+                      y += im.height
+                  sheet.save(f"analysis/eye/eye_{stem}_S0_W0_{best_arm}.jpg", quality=90)
+                  print(stem, [a for a, _ in strips])
+          PY
+
+      - name: Upload analysis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lama-engram-maskside-analysis
+          path: analysis/
+          if-no-files-found: warn
