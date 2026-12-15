@@ -1,0 +1,340 @@
+[
+ {
+  "slice": "001_16",
+  "box": [
+   241,
+   275,
+   664,
+   350
+  ],
+  "text": "THERE IT IS.",
+  "disease": "darkbg-bubble",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_17",
+  "box": [
+   134,
+   619,
+   612,
+   856
+  ],
+  "text": "PLEASE, JUST SPARE MY CHILD'S LIFE!",
+  "disease": "shout-spiky",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_17",
+  "box": [
+   305,
+   1041,
+   780,
+   1256
+  ],
+  "text": "MY CHILD HAS DONE NOTHING WRONG!",
+  "disease": "shout-spiky",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_24",
+  "box": [
+   49,
+   336,
+   814,
+   1660
+  ],
+  "text": "Nooo!!",
+  "disease": "display-rotated",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_31",
+  "box": [
+   502,
+   1585,
+   757,
+   1648
+  ],
+  "text": "BROTH-",
+  "disease": "darkbg-bubble",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_35",
+  "box": [
+   217,
+   4258,
+   667,
+   4388
+  ],
+  "text": "YES!!!",
+  "disease": "shout-spiky",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_37",
+  "box": [
+   106,
+   382,
+   424,
+   443
+  ],
+  "text": "BROTHER!!",
+  "disease": "shout-spiky",
+  "split": "gate",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_37",
+  "box": [
+   403,
+   737,
+   795,
+   796
+  ],
+  "text": "B-BROTHER!!",
+  "disease": "shout-spiky",
+  "split": "gate",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_41",
+  "box": [
+   163,
+   4499,
+   748,
+   4598
+  ],
+  "text": "STAY AWAY!",
+  "disease": "red-glow-text",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_43",
+  "box": [
+   165,
+   1032,
+   734,
+   1142
+  ],
+  "text": "YOU'LL ALL DIE.",
+  "disease": "white-on-dark",
+  "split": "gate",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_47",
+  "box": [
+   162,
+   1480,
+   733,
+   1627
+  ],
+  "text": "FOUND YOU.",
+  "disease": "white-on-dark",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_49",
+  "box": [
+   400,
+   1988,
+   736,
+   2088
+  ],
+  "text": "OKAY!!",
+  "disease": "shout-spiky",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_54",
+  "box": [
+   181,
+   2704,
+   697,
+   2900
+  ],
+  "text": "I'LL NEVER FORGIVE YOU!",
+  "disease": "red-display",
+  "split": "gate",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_58",
+  "box": [
+   212,
+   328,
+   696,
+   416
+  ],
+  "text": "BROTHER!!!",
+  "disease": "red-glow-text",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_65",
+  "box": [
+   193,
+   2196,
+   724,
+   2360
+  ],
+  "text": "AAAAAAAH!",
+  "disease": "shout-spiky",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_70",
+  "box": [
+   144,
+   1070,
+   779,
+   1204
+  ],
+  "text": "I HESITATED A LITTLE AT FIRST, BUT...",
+  "disease": "truncated-redgrad",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_70",
+  "box": [
+   196,
+   3832,
+   712,
+   4008
+  ],
+  "text": "NOW, WHO'S NEXT?",
+  "disease": "truncated-redgrad",
+  "split": "gate",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_78",
+  "box": [
+   178,
+   3097,
+   738,
+   3380
+  ],
+  "text": "COME AT ME, ALL OF YOU!!!",
+  "disease": "red-display",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_81",
+  "box": [
+   581,
+   654,
+   756,
+   729
+  ],
+  "text": "UGH!",
+  "disease": "shout-spiky",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_81",
+  "box": [
+   271,
+   4421,
+   639,
+   4580
+  ],
+  "text": "ACK!!",
+  "disease": "shout-spiky",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_82",
+  "box": [
+   291,
+   2654,
+   628,
+   2827
+  ],
+  "text": "THIS FEELING...",
+  "disease": "spiky-thought",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_84",
+  "box": [
+   187,
+   2596,
+   688,
+   2728
+  ],
+  "text": "I LOVE IT!",
+  "disease": "red-display",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_88",
+  "box": [
+   157,
+   326,
+   548,
+   406
+  ],
+  "text": "B-BROTHER!",
+  "disease": "shout-spiky",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_90",
+  "box": [
+   385,
+   836,
+   775,
+   957
+  ],
+  "text": "YOU DON'T NEED ANY OF THEM.",
+  "disease": "white-on-dark",
+  "split": "gate",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_98",
+  "box": [
+   306,
+   2496,
+   612,
+   2552
+  ],
+  "text": "SO IT'S YOU.",
+  "disease": "darkbg-bubble",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ },
+ {
+  "slice": "001_11",
+  "box": [
+   160,
+   3015,
+   736,
+   3130
+  ],
+  "text": "RIGHT NOW?!",
+  "disease": "split",
+  "split": "train",
+  "source": "wudang-ch1-eye-grounded"
+ }
+]

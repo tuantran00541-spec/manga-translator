@@ -1,0 +1,333 @@
+name: CTD engram train
+
+# Manual dispatch only; never runs on push/PR.
+# Engram-transfer prototype for CTD (user order 2026-12-15; advisor
+# session 6 constraints): denoising associative memory keyed on
+# glow-invariant features + glowness gate, inserted after c425.
+# Rig: tools/ctd-engram/ (model_engram.py, killswitch.py,
+# train_engram.py, export_engram.py, eval_engram.py).
+#
+# Modes:
+#   smoke      killswitch --smoke + 24-step memory train + export
+#              (mem+nomem) + eval --smoke. Plumbing proof only.
+#   killswitch oracle-key + non-learned kNN kill-switches on frozen
+#              champion features. PROCEED/KILL verdict artifact.
+#   train      one arm (memory|convctl|glowaug), 1500 steps default,
+#              export, train artifact uploads BEFORE eval, embedded
+#              eval (champ_old/champ_a1/cand_raw/cand_a1 [+nomem]).
+#   eval-all   download the three arms' train artifacts by run id
+#              and run the full paired eval (10 arms) with the
+#              advisor kill criterion + ablation table.
+#
+# Dataset: dataset-v4.zip from release ctd-aft-precision-v1
+# (md5 b62d873aca6f374f1e7d18c28bc9db3c). Champion phe_hn06v2_s0
+# (md5 b25bb553898796eda0bd43aabf28da1b). No deploy, no new manga.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke | killswitch | train | eval-all"
+        type: choice
+        options: [smoke, killswitch, train, eval-all]
+        default: smoke
+      name:
+        description: "config name (artifact/variant name)"
+        type: string
+        default: eg1
+      arm:
+        description: "train mode: which arm"
+        type: choice
+        options: [memory, convctl, glowaug]
+        default: memory
+      steps:
+        description: "train steps (smoke mode forces 24)"
+        type: number
+        default: 1500
+      seed:
+        type: number
+        default: 0
+      batch:
+        type: number
+        default: 4
+      lr:
+        description: "AdamW lr (warmup 5%, cosine to lr/10; block lr x3)"
+        type: string
+        default: "5e-5"
+      train_runs:
+        description: "eval-all: 'mem:<run_id>,ctl:<run_id>,aug:<run_id>'"
+        type: string
+        default: ""
+      eval_slices_mode:
+        type: choice
+        options: [full, smoke]
+        default: full
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ctd-engram-${{ inputs.mode }}-${{ inputs.name }}-${{ inputs.arm }}-s${{ inputs.seed }}
+  cancel-in-progress: false
+
+env:
+  OMP_NUM_THREADS: "2"
+  MKL_NUM_THREADS: "2"
+  OPENBLAS_NUM_THREADS: "2"
+  PYTHONUNBUFFERED: "1"
+  CHAMPION_MD5: b25bb553898796eda0bd43aabf28da1b
+  DATASET_MD5: b62d873aca6f374f1e7d18c28bc9db3c
+
+jobs:
+  engram:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-ctd-py312-t251
+
+      - name: Install deps (torch CPU-only, pinned)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.19.2 Pillow==11.1.0 opencv-python-headless==4.9.0.80 loguru==0.7.2
+          python -c "import torch; print('torch', torch.__version__)"
+          nproc; free -m | head -2
+
+      - name: Smoke — compile rig scripts
+        run: |
+          python -m py_compile tools/ctd-engram/model_engram.py \
+            tools/ctd-engram/killswitch.py \
+            tools/ctd-engram/train_engram.py \
+            tools/ctd-engram/export_engram.py \
+            tools/ctd-engram/eval_engram.py
+          python tools/ctd-engram/eval_engram.py --help > /dev/null
+          python tools/ctd-engram/killswitch.py --help > /dev/null
+
+      - name: Fetch dataset + champion + eval package (md5-checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work
+          gh release download ctd-aft-precision-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern "dataset-v4.zip" --dir work
+          echo "${DATASET_MD5}  work/dataset-v4.zip" | md5sum -c -
+          gh release download ctd-aft-precision-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern "phe_hn06v2_s0.onnx" --dir work
+          mv work/phe_hn06v2_s0.onnx work/init.onnx
+          echo "${CHAMPION_MD5}  work/init.onnx" | md5sum -c -
+          gh release download ctd-eval-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern "ctd-eval-v1.zip" --dir work
+          cd work && unzip -q dataset-v4.zip && unzip -q ctd-eval-v1.zip && ls -la
+          python -c "
+          import json,glob
+          p=glob.glob('*/dataset.json')+glob.glob('dataset.json')
+          print('dataset.json:',p)
+          m=json.load(open(p[0])); print('entries',len(m['entries']))
+          man=glob.glob('*/manifest.json')
+          print('manifest:',man)
+          "
+          DS=$(dirname "$(find work -name dataset.json | head -1)")
+          PKG=$(dirname "$(find work -name manifest.json | head -1)")
+          echo "DS_DIR=$DS" >> "$GITHUB_ENV"
+          echo "PKG_DIR=$PKG" >> "$GITHUB_ENV"
+          echo "dataset=$DS pkg=$PKG"
+
+      - name: Fetch v3 proxy ONNX (frozen ink proxy champ|v3)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download ctd-a1-e2e-assets --repo "$GITHUB_REPOSITORY" \
+            --pattern "glow_hn06v3_s0.onnx" --dir work
+          mv work/glow_hn06v3_s0.onnx work/v3_proxy.onnx
+          echo "3a8eb216bc53f81f75ffcdd3ac866ec5  work/v3_proxy.onnx" | md5sum -c -
+
+      - name: Rig self-test (parity + ablation + param match + grad flow)
+        run: |
+          python tools/ctd-engram/train_engram.py --self-test --init work/init.onnx
+
+      - name: Kill-switches (oracle-key + kNN)
+        if: inputs.mode == 'smoke' || inputs.mode == 'killswitch'
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          EXTRA=""
+          if [ "$MODE" = "smoke" ]; then EXTRA="--smoke"; fi
+          python tools/ctd-engram/killswitch.py \
+            --champion work/init.onnx --data "$DS_DIR" --pkg "$PKG_DIR" \
+            --out-dir killswitch_out $EXTRA
+          cat killswitch_out/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload kill-switch artifacts
+        uses: actions/upload-artifact@v4
+        if: always() && (inputs.mode == 'smoke' || inputs.mode == 'killswitch')
+        with:
+          name: ctd-engram-killswitch-${{ inputs.name }}
+          path: killswitch_out/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Train
+        if: inputs.mode == 'smoke' || inputs.mode == 'train'
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_ARM: ${{ inputs.arm }}
+          INPUT_SEED: ${{ inputs.seed }}
+          INPUT_STEPS: ${{ inputs.steps }}
+          INPUT_BATCH: ${{ inputs.batch }}
+          INPUT_LR: ${{ inputs.lr }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name: $INPUT_NAME" >&2; exit 1; }
+          ARM="$INPUT_ARM"
+          STEPS="$INPUT_STEPS"
+          SAVE_EVERY=250
+          VAL_EVERY=250
+          if [ "$MODE" = "smoke" ]; then ARM=memory; STEPS=24; SAVE_EVERY=24; VAL_EVERY=1000; fi
+          echo "EFFECTIVE_ARM=$ARM" >> "$GITHUB_ENV"
+          echo "EFFECTIVE_STEPS=$STEPS" >> "$GITHUB_ENV"
+          LR_MIN=$(python -c "import os; print(float(os.environ['INPUT_LR'])/10)")
+          python tools/ctd-engram/train_engram.py \
+            --name "$INPUT_NAME" --arm "$ARM" \
+            --init work/init.onnx --data "$DS_DIR" \
+            --out "work/runs/$INPUT_NAME" \
+            --seed "$INPUT_SEED" --steps "$STEPS" \
+            --batch "$INPUT_BATCH" --grad-accum 2 \
+            --lr "$INPUT_LR" --lr-min "$LR_MIN" \
+            --trunk-freeze-steps 200 --trunk-lr-mult 0.5 \
+            --block-lr-mult 3.0 \
+            --pos-frac 0.70 \
+            --anneal-start 1.0 --anneal-end 0.55 --anneal-end-frac 0.6 \
+            --synth-glow-cap 0.7 \
+            --glow-aug-p 0.35 --boundary-mult 3.0 \
+            --scale-jitter "0.75,1.20" --photometric-p 0.35 \
+            --save-every "$SAVE_EVERY" --val-every "$VAL_EVERY" \
+            --threads 2
+
+      - name: Export ONNX + parity verify (+ nomem ablation twin)
+        if: inputs.mode == 'smoke' || inputs.mode == 'train'
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+        run: |
+          [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name: $INPUT_NAME" >&2; exit 1; }
+          LAST="work/runs/${INPUT_NAME}/${INPUT_NAME}_step${EFFECTIVE_STEPS}.pt"
+          test -f "$LAST" || { echo "missing $LAST"; ls -R work/runs; exit 1; }
+          mkdir -p work/models
+          NOMEM=""
+          if [ "$EFFECTIVE_ARM" = "memory" ]; then
+            NOMEM="--nomem-out work/models/${INPUT_NAME}_nomem.onnx"
+          fi
+          python tools/ctd-engram/export_engram.py --ckpt "$LAST" \
+            --out "work/models/${INPUT_NAME}.onnx" $NOMEM
+          ls -lh work/models/
+
+      # Train artifact goes up BEFORE eval (user rule 2026-12-13).
+      - name: Upload train artifacts (before eval)
+        uses: actions/upload-artifact@v4
+        if: always() && (inputs.mode == 'smoke' || inputs.mode == 'train')
+        with:
+          name: ctd-engram-train-${{ inputs.arm }}-${{ inputs.name }}-s${{ inputs.seed }}
+          path: |
+            work/runs/${{ inputs.name }}/
+            work/models/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Prepare eval candidates (train/smoke modes)
+        if: inputs.mode == 'smoke' || inputs.mode == 'train'
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          mkdir -p eval_candidate
+          cp work/init.onnx eval_candidate/champion.onnx
+          ARGS=""
+          if [ "$EFFECTIVE_ARM" = "memory" ]; then
+            cp "work/models/${INPUT_NAME}.onnx" eval_candidate/mem.onnx
+            cp "work/models/${INPUT_NAME}_nomem.onnx" eval_candidate/nomem.onnx
+            ARGS="--memory eval_candidate/mem.onnx --nomem eval_candidate/nomem.onnx"
+          elif [ "$EFFECTIVE_ARM" = "convctl" ]; then
+            cp "work/models/${INPUT_NAME}.onnx" eval_candidate/ctl.onnx
+            ARGS="--convctl eval_candidate/ctl.onnx"
+          else
+            cp "work/models/${INPUT_NAME}.onnx" eval_candidate/aug.onnx
+            ARGS="--glowaug eval_candidate/aug.onnx"
+          fi
+          echo "EVAL_ARGS=$ARGS" >> "$GITHUB_ENV"
+          md5sum eval_candidate/*.onnx
+
+      - name: Prepare eval candidates (eval-all mode)
+        if: inputs.mode == 'eval-all'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRAIN_RUNS: ${{ inputs.train_runs }}
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_SEED: ${{ inputs.seed }}
+        run: |
+          mkdir -p eval_candidate dl
+          cp work/init.onnx eval_candidate/champion.onnx
+          ARGS=""
+          for part in $(echo "$TRAIN_RUNS" | tr ',' ' '); do
+            TAG="${part%%:*}"
+            RID="${part##*:}"
+            echo "downloading $TAG from run $RID"
+            gh run download "$RID" --repo "$GITHUB_REPOSITORY" --dir "dl/$TAG"
+            ONNX=$(find "dl/$TAG" -name "${INPUT_NAME}.onnx" | head -1)
+            test -n "$ONNX" || { echo "::error::${INPUT_NAME}.onnx not in run $RID artifacts"; find "dl/$TAG" -name "*.onnx"; exit 1; }
+            cp "$ONNX" "eval_candidate/${TAG}.onnx"
+            if [ "$TAG" = "mem" ]; then
+              NOMEM=$(find "dl/$TAG" -name "${INPUT_NAME}_nomem.onnx" | head -1)
+              test -n "$NOMEM" || { echo "::error::nomem ONNX missing in mem run"; exit 1; }
+              cp "$NOMEM" eval_candidate/nomem.onnx
+              ARGS="$ARGS --memory eval_candidate/mem.onnx --nomem eval_candidate/nomem.onnx"
+            elif [ "$TAG" = "ctl" ]; then
+              ARGS="$ARGS --convctl eval_candidate/ctl.onnx"
+            elif [ "$TAG" = "aug" ]; then
+              ARGS="$ARGS --glowaug eval_candidate/aug.onnx"
+            fi
+          done
+          echo "EVAL_ARGS=$ARGS" >> "$GITHUB_ENV"
+          md5sum eval_candidate/*.onnx
+
+      - name: Eval — engram gates (embedded)
+        if: inputs.mode != 'killswitch'
+        id: evalengram
+        continue-on-error: true
+        env:
+          EVAL_SLICES_MODE: ${{ inputs.eval_slices_mode }}
+          INPUT_NAME: ${{ inputs.name }}
+          MODE: ${{ inputs.mode }}
+          MANGA_ORT_INTRA_OP_THREADS: "2"
+        run: |
+          EXTRA=""
+          if [ "$MODE" = "smoke" ] || [ "$EVAL_SLICES_MODE" = "smoke" ]; then EXTRA="--smoke"; fi
+          PYTHONPATH=. python tools/ctd-engram/eval_engram.py \
+            $EVAL_ARGS \
+            --candidate-name "$INPUT_NAME" \
+            --champion eval_candidate/champion.onnx \
+            --v3-proxy work/v3_proxy.onnx \
+            --pkg "$PKG_DIR" \
+            --dataset-dir "$DS_DIR" \
+            --app-dir . \
+            --out-dir eval_engram $EXTRA
+          if [ -f eval_engram/summary.md ]; then
+            cat eval_engram/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload eval artifacts
+        uses: actions/upload-artifact@v4
+        if: always() && inputs.mode != 'killswitch'
+        with:
+          name: ctd-engram-eval-${{ inputs.mode }}-${{ inputs.name }}-${{ inputs.arm }}-s${{ inputs.seed }}
+          path: eval_engram/
+          retention-days: 30
+          if-no-files-found: warn
