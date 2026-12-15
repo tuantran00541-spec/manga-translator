@@ -56,6 +56,7 @@ _SMO = "pad = min(48, max(24, int(round(0.35 * max(mh, mw)))))"
 assert _TEX in _fill_src and _SMO in _fill_src
 
 GLOW_LOG = {"fired": 0, "total": 0}
+_LAST_FILL_SRC = [""]
 
 
 def _dilate(m, k):
@@ -121,6 +122,7 @@ def install_patch(arm):
                .replace(_SMO, "pad = 10000")
                .replace(_R1, f"max_ctx_radius = {k}")
                .replace(_R2, f"radius = {k}"))
+        _LAST_FILL_SRC[0] = src
         ns = dict(li.__dict__)
         exec(src, ns)
         li.Inpainter._lama_fill = ns["_lama_fill"]
@@ -230,8 +232,8 @@ def run_wudang(slices, outdir):
     # Patch probe: DM10 radius override must be live in _lama_fill source.
     ra.set_variant("X3")
     install_patch("DM10")
-    probe_src = inspect.getsource(li.Inpainter._lama_fill)
-    assert "radius = 10" in probe_src, "DM10 patch not live"
+    assert "radius = 10" in _LAST_FILL_SRC[0], "DM10 patch not live"
+    assert li.Inpainter._lama_fill is not ra._orig_fill
     print("[probe] DM10 radius override live", flush=True)
     for name in names:
         src_arm, rec = recs[name]
