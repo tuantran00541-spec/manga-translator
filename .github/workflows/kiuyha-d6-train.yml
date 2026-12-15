@@ -34,7 +34,7 @@ on:
       epochs:
         description: "exact epochs (full mode)"
         type: number
-        default: 8
+        default: 7
       d6_release:
         description: "release tag holding the D6 dataset asset"
         type: string
@@ -276,7 +276,7 @@ jobs:
           if [ "$MODE" = "smoke" ]; then EPOCHS=1; BATCH=4; fi
           python tools/kiuyha-retrain/train.py --iou-loss eiou \
             --model start.pt --data "data-${{ matrix.arm }}/data.yaml" \
-            --imgsz 1024 --batch $BATCH \
+            --imgsz 1024 --batch $BATCH --workers 4 \
             --epochs $EPOCHS --seed "${{ matrix.seed }}" \
             --freeze 9 --lr0 0.0004 \
             --arm "${{ matrix.arm }}-s${{ matrix.seed }}" --project "$PWD/runs" \
