@@ -1,0 +1,291 @@
+name: lama-embedding-probe
+
+# LaMa-Embedding probe: continuous patch-embedding retrieval (EMB) vs
+# flipped-K equal-param control (CTL) vs DM10G candidate, all on the
+# DM10G mask. Manual dispatch only; no deploy; no ai-cost paths.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke = 6 steps + gate subset; full = probe train + full gate"
+        type: choice
+        options: [smoke, full]
+        default: smoke
+      steps:
+        description: "train steps (full mode)"
+        type: number
+        default: 900
+      winner_run_id:
+        description: "run holding lama-winner-onnx-opset18 artifact"
+        required: true
+        default: "49200791455"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  OMP_NUM_THREADS: "2"
+  MKL_NUM_THREADS: "2"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [emb, ctl]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-lama-py312-t251
+
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 onnx==1.17.0 onnxruntime Pillow==11.1.0 opencv-python-headless
+          python -c "import torch; print('torch', torch.__version__)"
+          nproc; free -m
+
+      - name: Fetch model code + manga weights
+        run: |
+          git clone --depth 1 https://github.com/advimman/lama.git lama-repo
+          curl -L --fail -o lama-manga-dynamic.onnx \
+            https://huggingface.co/ogkalu/lama-manga-onnx-dynamic/resolve/main/lama-manga-dynamic.onnx
+          echo "de31ffa5ba26916b8ea35319f6c12151ff9654d4261bccf0583a69bb095315f9  lama-manga-dynamic.onnx" | sha256sum -c -
+
+      - name: Download winner + ft1000 checkpoints
+        uses: actions/download-artifact@v4
+        with:
+          name: lama-github-train-49088403486
+          run-id: 49088403486
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: winner-artifact
+
+      - name: Download ft1000 base
+        uses: actions/download-artifact@v4
+        with:
+          name: lama-github-train-48758271239
+          run-id: 48758271239
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: base-artifact
+
+      - name: Download real-pairs dataset
+        if: inputs.mode == 'full'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download data-train-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern lama-agnes-train-v1.zip --dir dataset-dl
+          mkdir -p lama-dataset
+          python -c "import zipfile; zipfile.ZipFile('dataset-dl/lama-agnes-train-v1.zip').extractall('lama-dataset')"
+          wc -l "$(find lama-dataset -name manifest.jsonl | head -n 1)"
+
+      - name: Train embedding probe (${{ matrix.variant }})
+        run: |
+          CKPT="$(find winner-artifact -name checkpoint_step4500.pt | head -n 1)"
+          BASE="$(find base-artifact -name checkpoint_latest.pt | head -n 1)"
+          test -n "$CKPT" && test -n "$BASE"
+          TMODE=train; [ "${{ inputs.mode }}" = "smoke" ] && TMODE=smoke
+          python tools/lama-embedding/emb_train.py \
+            --variant "${{ matrix.variant }}" \
+            --mode "$TMODE" \
+            --onnx lama-manga-dynamic.onnx \
+            --lama-repo lama-repo \
+            --base-ckpt "$BASE" \
+            --ckpt "$CKPT" \
+            --steps "${{ inputs.steps }}" \
+            --seed 0 \
+            --out emb-out
+          cat emb-out/emb_summary.json >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lama-emb-${{ matrix.variant }}-${{ github.run_id }}
+          path: emb-out/
+          retention-days: 30
+          if-no-files-found: warn
+
+  gate:
+    needs: train
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      PKG: ${{ github.workspace }}/gh-pkg
+      ABL_X3: "ABLATE_MATCH_TONE,ABLATE_GRAIN,ABLATE_LINEWORK,__NOTRIM__,ABLATE_ZEROOUT"
+      ABL_MODEL: winner
+      MANGA_ORT_INTRA_OP_THREADS: "2"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download eval package + assets + models
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BASE="https://github.com/${{ github.repository }}/releases/download/lama-ablation-assets"
+          mkdir -p dl
+          printf '%s\n' '#!/bin/bash' 'curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o "dl/$1" "'"$BASE"'/$1"' > dl.sh
+          chmod +x dl.sh
+          ./dl.sh pkg-code-x3.zip && ./dl.sh ckpta.jsonl && ./dl.sh ckptb.jsonl && ./dl.sh dm10ng-bw-pages.zip
+          for n in 001_64 001_46 001_47 001_36 001_37 001_38 001_76 001_81 001_10 001_50; do echo "c124-$n.png"; done > assets.txt
+          printf '%s\n' ctd.onnx kiuyha.onnx lama-stack.onnx >> assets.txt
+          printf '%s\n' slice-001_46.png maska-001_46.png cleana-001_46.png >> assets.txt
+          printf '%s\n' slice-001_60.png maskb-001_60.png cleanb-001_60.png >> assets.txt
+          printf '%s\n' slice-001_93.png maskb-001_93.png cleanb-001_93.png >> assets.txt
+          xargs -a assets.txt -P 8 -I{} ./dl.sh {}
+          unzip -q dl/pkg-code-x3.zip
+          unzip -q dl/dm10ng-bw-pages.zip -d gh-pkg
+          mkdir -p gh-pkg/models gh-pkg/ch124/slices gh-pkg/wudang/slices gh-pkg/wudang/runs/arm-v2-a/masks gh-pkg/wudang/runs/arm-v2-a/clean gh-pkg/wudang/runs/arm-v2-b/masks gh-pkg/wudang/runs/arm-v2-b/clean
+          mv dl/*.onnx gh-pkg/models/
+          python3 - <<'PY'
+          import pathlib, shutil
+          for p in pathlib.Path("dl").iterdir():
+              n = p.name
+              if n.startswith("c124-"):
+                  shutil.move(p, f"gh-pkg/ch124/slices/{n[5:]}")
+              elif n.startswith("slice-"):
+                  shutil.move(p, f"gh-pkg/wudang/slices/{n[6:]}")
+              elif n.startswith("maska-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-a/masks/{n[6:]}")
+              elif n.startswith("maskb-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-b/masks/{n[6:]}")
+              elif n.startswith("cleana-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-a/clean/{n[7:]}")
+              elif n.startswith("cleanb-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-b/clean/{n[7:]}")
+              elif n.startswith("ckpta"):
+                  shutil.move(p, "gh-pkg/wudang/runs/arm-v2-a/checkpoint.jsonl")
+              elif n.startswith("ckptb"):
+                  shutil.move(p, "gh-pkg/wudang/runs/arm-v2-b/checkpoint.jsonl")
+          PY
+          ls gh-pkg/models; ls gh-pkg/ch124/slices | wc -l; ls gh-pkg/wudang/slices; ls gh-pkg/bw/busybody | wc -l
+
+      - name: Download winner opset18 ONNX
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
+          retry bash -c 'rm -rf winner-dl && gh run download ${{ inputs.winner_run_id }} --repo ${{ github.repository }} -n lama-winner-onnx-opset18 -D winner-dl'
+          F="$(find winner-dl -name 'lama-winner-a125-opset18.onnx' | head -n 1)"
+          test -n "$F"
+          cp "$F" gh-pkg/models/lama-winner.onnx
+          md5sum gh-pkg/models/lama-winner.onnx
+
+      - name: Download probe ONNX artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: lama-emb-*-${{ github.run_id }}
+          path: probe-dl
+          merge-multiple: false
+
+      - name: Stage probe models
+        run: |
+          find probe-dl -name "*.onnx" | sort
+          EMB="$(find probe-dl -name 'lama-emb-step*-opset18.onnx' | head -n 1)"
+          ABL="$(find probe-dl -name 'lama-embabl-step*-opset18.onnx' | head -n 1)"
+          CTL="$(find probe-dl -name 'lama-ctl-step*-opset18.onnx' | head -n 1)"
+          test -n "$EMB" && test -n "$ABL" && test -n "$CTL"
+          cp "$EMB" gh-pkg/models/lama-emb.onnx
+          cp "$ABL" gh-pkg/models/lama-embabl.onnx
+          cp "$CTL" gh-pkg/models/lama-ctl.onnx
+          md5sum gh-pkg/models/lama-emb.onnx gh-pkg/models/lama-embabl.onnx gh-pkg/models/lama-ctl.onnx gh-pkg/models/lama-winner.onnx
+
+      - name: Install deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet onnxruntime opencv-python-headless numpy loguru pillow
+
+      - name: Probe gate
+        run: |
+          if [ "${{ inputs.mode }}" = "smoke" ]; then
+            python3 -u tools/lama-embedding/emb_gate.py glow --slices "ch124:001_64,wudang:001_60" --out gate-out/glow
+            python3 -u tools/lama-embedding/emb_gate.py tone --out gate-out/tone
+            python3 -u tools/lama-embedding/emb_gate.py bw --pages "busybody_001" --out gate-out/bw
+          else
+            python3 -u tools/lama-embedding/emb_gate.py glow --out gate-out/glow
+            python3 -u tools/lama-embedding/emb_gate.py tone --out gate-out/tone
+            python3 -u tools/lama-embedding/emb_gate.py bw --pages "busybody_001,busybody_000,kunon_012,kunon_013,kunon_014,kunon_017" --out gate-out/bw
+          fi
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lama-emb-gate-${{ github.run_id }}
+          path: gate-out/
+          retention-days: 30
+          if-no-files-found: warn
+
+  analyze:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download gate artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lama-emb-gate-${{ github.run_id }}
+          path: gate-dl
+
+      - name: Paired analysis + eye sheets
+        run: |
+          python3 -m pip install --quiet pillow
+          find gate-dl -name "*.csv" | sort
+          python3 tools/lama-embedding/analyze_emb.py \
+            --glow "gate-dl/**/glow_gate.csv" \
+            --tone "gate-dl/**/tone_gate.csv" \
+            --bw "gate-dl/**/bw_gate.csv" \
+            --out analysis
+          cat analysis/emb_report.md >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import glob, os
+          from PIL import Image, ImageDraw
+          os.makedirs("analysis/eye", exist_ok=True)
+          cases = ["ch124_001_64", "wudang_001_60", "ch124_001_46", "busybody_001"]
+          for stem in cases:
+              strips = []
+              for arm in ("orig", "W0", "DM10G", "EMB", "CTL", "ABL"):
+                  hits = glob.glob(f"gate-dl/**/clean-{arm}/{stem}.jpg", recursive=True) or \
+                         glob.glob(f"gate-dl/**/orig/{stem}.jpg", recursive=True)
+                  if hits:
+                      strips.append((arm, Image.open(hits[0])))
+              if len(strips) >= 3:
+                  w = min(im.width for _, im in strips)
+                  h = sum(im.height + 18 for _, im in strips)
+                  sheet = Image.new("RGB", (w, h), "white")
+                  dr = ImageDraw.Draw(sheet)
+                  y = 0
+                  for arm, im in strips:
+                      dr.text((4, y + 2), arm, fill="black")
+                      y += 18
+                      sheet.paste(im.crop((0, 0, w, im.height)), (0, y))
+                      y += im.height
+                  sheet.save(f"analysis/eye/eye_{stem}.jpg", quality=90)
+                  print(stem, [a for a, _ in strips])
+          PY
+
+      - name: Upload analysis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lama-emb-analysis-${{ github.run_id }}
+          path: analysis/
+          retention-days: 30
+          if-no-files-found: warn
