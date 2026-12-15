@@ -46,7 +46,7 @@ def p2_yaml():
     assert len(bu) == 2, f"expected 2 bottom-up concats, got {len(bu)}"
     ref_p4neck, ref_p5src = bu[0][0][1], bu[1][0][1]
     # insert P2 neck after P3 neck
-    ins = [[-1, 1, "Upsample", [None, 2, "nearest"]],
+    ins = [[-1, 1, "nn.Upsample", [None, 2, "nearest"]],
            [[-1, 2], 1, "Concat", [1]],
            [-1, p3_rep, "C3k2", [p3_ch, False]]]
     head[p3_pos + 1:p3_pos + 1] = ins
