@@ -1,0 +1,260 @@
+name: lama-dm10ng-bw-gate
+
+# DM10NG deploy gate (Engram-transfer OPEN): B/W manga screentone cost of
+# model-side dilation radius 10 + rim-guard ablation, paired vs winner W0,
+# plus brightness-capped guard for case 001_64. Manual dispatch only;
+# no deploy; no ai-cost paths.
+
+on:
+  workflow_dispatch:
+    inputs:
+      winner_run_id:
+        description: "run holding lama-winner-onnx-opset18 artifact"
+        required: true
+        default: "49200791455"
+        type: string
+      pages:
+        description: "all, or comma series_page stems for smoke (e.g. kunon_012,busybody_001)"
+        required: true
+        default: "all"
+        type: string
+      x3:
+        description: "ABL_X3 env list (X3 minimal config)"
+        required: true
+        default: "ABLATE_MATCH_TONE,ABLATE_GRAIN,ABLATE_LINEWORK,__NOTRIM__,ABLATE_ZEROOUT"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: lama-dm10ng-bw-gate
+  cancel-in-progress: false
+
+jobs:
+  bw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      PKG: ${{ github.workspace }}/gh-pkg
+      ABL_X3: ${{ inputs.x3 }}
+      ABL_MODEL: winner
+      MANGA_ORT_INTRA_OP_THREADS: "2"
+      OMP_NUM_THREADS: "2"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download eval package + B/W pages + models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BASE="https://github.com/${{ github.repository }}/releases/download/lama-ablation-assets"
+          mkdir -p dl
+          printf '%s\n' '#!/bin/bash' 'curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o "dl/$1" "'"$BASE"'/$1"' > dl.sh
+          chmod +x dl.sh
+          ./dl.sh pkg-code-x3.zip && ./dl.sh dm10ng-bw-pages.zip
+          printf '%s\n' ctd.onnx kiuyha.onnx lama-stack.onnx > assets.txt
+          xargs -a assets.txt -P 8 -I{} ./dl.sh {}
+          unzip -q dl/pkg-code-x3.zip
+          unzip -q dl/dm10ng-bw-pages.zip -d gh-pkg
+          mkdir -p gh-pkg/models
+          mv dl/*.onnx gh-pkg/models/
+          ls gh-pkg/models; ls gh-pkg/bw/kunon | wc -l; ls gh-pkg/bw/busybody | wc -l
+
+      - name: Download winner opset18 ONNX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
+          retry bash -c 'rm -rf winner-dl && gh run download ${{ inputs.winner_run_id }} --repo ${{ github.repository }} -n lama-winner-onnx-opset18 -D winner-dl'
+          F="$(find winner-dl -name 'lama-winner-a125-opset18.onnx' | head -n 1)"
+          test -n "$F"
+          cp "$F" gh-pkg/models/lama-winner.onnx
+          md5sum gh-pkg/models/lama-winner.onnx
+
+      - name: Install deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet onnxruntime opencv-python-headless numpy loguru pillow
+
+      - name: B/W gate shard
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          names = []
+          for series in ("kunon", "busybody"):
+              for p in sorted(pathlib.Path(f"gh-pkg/bw/{series}").glob("*.png")):
+                  names.append(f"{series}_{p.stem}")
+          want = "${{ inputs.pages }}"
+          if want != "all":
+              keep = set(want.split(","))
+              names = [n for n in names if n in keep]
+          shard = int("${{ matrix.shard }}")
+          mine = names[shard::4] if want == "all" else (names if shard == 0 else [])
+          pathlib.Path("pages.txt").write_text(",".join(mine))
+          print(len(names), len(mine))
+          PY
+          PAGES=$(cat pages.txt)
+          if [ -z "$PAGES" ]; then echo "empty shard (smoke)"; exit 0; fi
+          echo "PAGES=$PAGES"
+          python3 -u tools/lama-engram/dm10ng_bw_gate.py bw \
+            --pages "$PAGES" \
+            --out "bw-out/bw-shard-${{ matrix.shard }}"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lama-dm10ng-bw-shard-${{ matrix.shard }}
+          path: bw-out/
+          if-no-files-found: warn
+
+  tone_glow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      PKG: ${{ github.workspace }}/gh-pkg
+      ABL_X3: ${{ inputs.x3 }}
+      ABL_MODEL: winner
+      MANGA_ORT_INTRA_OP_THREADS: "2"
+      OMP_NUM_THREADS: "2"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download eval package + ch124/wudang glow assets + models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BASE="https://github.com/${{ github.repository }}/releases/download/lama-ablation-assets"
+          mkdir -p dl
+          printf '%s\n' '#!/bin/bash' 'curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o "dl/$1" "'"$BASE"'/$1"' > dl.sh
+          chmod +x dl.sh
+          ./dl.sh pkg-code-x3.zip && ./dl.sh ckpta.jsonl && ./dl.sh ckptb.jsonl
+          for n in 001_64 001_46 001_47 001_36 001_37 001_38 001_76 001_81 001_10 001_50; do echo "c124-$n.png"; done > assets.txt
+          printf '%s\n' ctd.onnx kiuyha.onnx lama-stack.onnx >> assets.txt
+          for n in 001_46.png 001_60.png 001_93.png; do
+            printf '%s\n' "slice-$n" "maska-$n" "maskb-$n" "cleana-$n" "cleanb-$n" >> assets.txt
+          done
+          xargs -a assets.txt -P 8 -I{} ./dl.sh {}
+          unzip -q dl/pkg-code-x3.zip
+          mkdir -p gh-pkg/models gh-pkg/ch124/slices gh-pkg/wudang/slices gh-pkg/wudang/runs/arm-v2-a/masks gh-pkg/wudang/runs/arm-v2-a/clean gh-pkg/wudang/runs/arm-v2-b/masks gh-pkg/wudang/runs/arm-v2-b/clean
+          mv dl/*.onnx gh-pkg/models/
+          python3 - <<'PY'
+          import pathlib, shutil
+          for p in pathlib.Path("dl").iterdir():
+              n = p.name
+              if n.startswith("c124-"):
+                  shutil.move(p, f"gh-pkg/ch124/slices/{n[5:]}")
+              elif n.startswith("slice-"):
+                  shutil.move(p, f"gh-pkg/wudang/slices/{n[6:]}")
+              elif n.startswith("maska-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-a/masks/{n[6:]}")
+              elif n.startswith("maskb-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-b/masks/{n[6:]}")
+              elif n.startswith("cleana-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-a/clean/{n[7:]}")
+              elif n.startswith("cleanb-"):
+                  shutil.move(p, f"gh-pkg/wudang/runs/arm-v2-b/clean/{n[7:]}")
+              elif n.startswith("ckpta"):
+                  shutil.move(p, "gh-pkg/wudang/runs/arm-v2-a/checkpoint.jsonl")
+              elif n.startswith("ckptb"):
+                  shutil.move(p, "gh-pkg/wudang/runs/arm-v2-b/checkpoint.jsonl")
+          PY
+          ls gh-pkg/models; ls gh-pkg/ch124/slices | wc -l; ls gh-pkg/wudang/slices
+
+      - name: Download winner opset18 ONNX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
+          retry bash -c 'rm -rf winner-dl && gh run download ${{ inputs.winner_run_id }} --repo ${{ github.repository }} -n lama-winner-onnx-opset18 -D winner-dl'
+          F="$(find winner-dl -name 'lama-winner-a125-opset18.onnx' | head -n 1)"
+          test -n "$F"
+          cp "$F" gh-pkg/models/lama-winner.onnx
+          md5sum gh-pkg/models/lama-winner.onnx
+
+      - name: Install deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet onnxruntime opencv-python-headless numpy loguru pillow
+
+      - name: Tone + glow64 gate
+        run: |
+          python3 -u tools/lama-engram/dm10ng_bw_gate.py tone --out bw-out/tone
+          python3 -u tools/lama-engram/dm10ng_bw_gate.py glow64 --out bw-out/glow64
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lama-dm10ng-tone-glow
+          path: bw-out/
+          if-no-files-found: warn
+
+  analyze:
+    needs: [bw, tone_glow]
+    if: inputs.pages == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download shard artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: lama-dm10ng-*
+          path: shards
+          merge-multiple: false
+
+      - name: Paired analysis + eye sheets
+        run: |
+          python3 -m pip install --quiet pillow
+          find shards -name "*.csv" -o -name "*.json" | sort
+          python3 tools/lama-engram/analyze_dm10ng_bw.py \
+            --bw "shards/**/bw_gate.csv" \
+            --tone "shards/**/tone_gate.csv" \
+            --glow64 "shards/**/glow64_gate.csv" \
+            --out analysis
+          cat analysis/dm10ng_bw_report.md >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import glob, os
+          from PIL import Image
+          os.makedirs("analysis/eye", exist_ok=True)
+          cases = [("kunon_012", "bw"), ("kunon_013", "bw"), ("kunon_014", "bw"),
+                   ("kunon_017", "bw"), ("busybody_001", "bw"), ("busybody_000", "bw"),
+                   ("ch124_001_64", "glow"), ("wudang_001_60", "glow"),
+                   ("ch124_001_47", "glow")]
+          for stem, kind in cases:
+              strips = []
+              for arm in ("orig", "W0", "DM10NG", "DM10G"):
+                  hits = glob.glob(f"shards/**/clean-{arm}/{stem}.jpg", recursive=True) or \
+                         glob.glob(f"shards/**/orig/{stem}.jpg", recursive=True)
+                  if hits:
+                      strips.append((arm, Image.open(hits[0])))
+              if len(strips) >= 3:
+                  w = min(im.width for _, im in strips)
+                  h = sum(im.height for _, im in strips)
+                  sheet = Image.new("RGB", (w, h))
+                  y = 0
+                  for arm, im in strips:
+                      sheet.paste(im.crop((0, 0, w, im.height)), (0, y))
+                      y += im.height
+                  sheet.save(f"analysis/eye/eye_{stem}.jpg", quality=90)
+                  print(stem, [a for a, _ in strips])
+          PY
+
+      - name: Upload analysis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lama-dm10ng-bw-analysis
+          path: analysis/
+          if-no-files-found: warn
