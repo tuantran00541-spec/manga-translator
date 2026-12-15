@@ -723,6 +723,17 @@ def run(args):
                                            if prec_den else None),
             "t_clean": round(t_clean[arm], 1),
         }
+    # would-accept sweep (count only, from logged evals; no extra clean):
+    # boxes whose best retry round would pass at relaxed precision bars.
+    would_accept = {}
+    for pmin in (0.60, 0.40, 0.25):
+        n_acc = 0
+        for rec in records.values():
+            if any(ev["n_matched_comps"] >= 1 and ev["component_precision"] >= pmin
+                   and ev["coverage"] >= cfg["coverage_min"]
+                   for ev in rec["shadow_evals"]):
+                n_acc += 1
+        would_accept[f"precision>={pmin}"] = n_acc
     paired = {}
     for arm in arm_names[1:]:
         fixed = sum(1 for i in records if ghost["baseline"][i] and not ghost[arm][i])
@@ -791,6 +802,7 @@ def run(args):
                   "residue_base", "residue_v1", "residue_shadow",
                   "grown_base", "grown_v1", "grown_shadow",
                   "v1_retries", "shadow_accepted", "shadow_reasons",
+                  "shadow_precision", "shadow_coverage", "shadow_px_precision",
                   "ghost_baseline", "ghost_verifier_v1",
                   "ghost_shadow_tau30", "ghost_shadow_tau25", "ghost_shadow_tau20",
                   "seed0_label"]
@@ -810,6 +822,9 @@ def run(args):
                 "v1_retries": rec["v1_retries"],
                 "shadow_accepted": int(rec["shadow_accepted"]),
                 "shadow_reasons": ";".join(ev["reason"] for ev in rec["shadow_evals"]),
+                "shadow_precision": ";".join(str(ev["component_precision"]) for ev in rec["shadow_evals"]),
+                "shadow_coverage": ";".join(str(ev["coverage"]) for ev in rec["shadow_evals"]),
+                "shadow_px_precision": ";".join(str(ev["px_precision"]) for ev in rec["shadow_evals"]),
                 "ghost_baseline": int(ghost["baseline"][i]),
                 "ghost_verifier_v1": int(ghost["verifier_v1"][i]),
                 "ghost_shadow_tau30": int(ghost["shadow_tau30"][i]),
@@ -835,6 +850,7 @@ def run(args):
                           / n_boxes, 4) if n_boxes else 0.0
             for t in FIXED_TAUS_DIAG},
         "arms": arms, "paired_vs_baseline": paired,
+        "would_accept_sweep": would_accept,
         "seed0_split": seed0_split,
         "hard_case_counts": {k: len(v) for k, v in hard.items()
                              if isinstance(v, list)},

@@ -123,7 +123,7 @@ jobs:
       - name: Run H2 cascade2
         run: |
           MAX_ARG=""
-          if [ "${{ inputs.mode }}" = "smoke" ]; then MAX_ARG="--max-slices 4"; fi
+          if [ "${{ inputs.mode }}" = "smoke" ]; then MAX_ARG="--max-slices 12"; fi
           python -m py_compile tools/harness-exp2/cascade2_rig.py
           python tools/harness-exp2/cascade2_rig.py \
             --slices-dir slices_pkg \

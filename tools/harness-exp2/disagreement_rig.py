@@ -215,12 +215,20 @@ def is_high_disagreement(cluster, thr=0.35):
     return cluster["disagreement"] >= thr or cluster["n_present"] == 1
 
 
-def select_targets(clusters, n_s0_boxes, budget_frac=0.05, thr=0.35):
-    """High-disagreement clusters to re-decode, budget-capped by score."""
+def select_targets(clusters, n_s0_boxes, budget_frac=0.05, thr=0.35, budget_credit=0.0):
+    """High-disagreement clusters to re-decode, budget-capped by score.
+
+    budget_credit carries fractional budget across slices so the
+    chapter-level targeted rate stays <= budget_frac while still
+    firing on slices with few boxes (per-slice floor would be 0).
+    Returns (targets, high, new_credit).
+    """
     high = [c for c in clusters if is_high_disagreement(c, thr)]
     high.sort(key=lambda c: -c["disagreement"])
-    cap = int(math.floor(budget_frac * max(1, n_s0_boxes)))
-    return high[:cap], high
+    credit = budget_credit + budget_frac * max(1, n_s0_boxes)
+    cap = int(math.floor(credit))
+    targets = high[:cap]
+    return targets, high, credit - len(targets)
 
 
 def acceptance_decision(cluster, redecode_boxes, s0_boxes, add_conf=0.5):
@@ -320,7 +328,7 @@ def selftest():
     assert len(agree) == 1 and agree[0]["disagreement"] < 0.35, agree
     single = [c for c in clusters if c["n_present"] == 1]
     assert len(single) == 1 and is_high_disagreement(single[0])
-    targets, high = select_targets(clusters, n_s0_boxes=40, budget_frac=0.05)
+    targets, high, _credit = select_targets(clusters, n_s0_boxes=40, budget_frac=0.05)
     assert len(targets) <= 2 and len(high) >= 1
     s0 = [(100, 100, 300, 200), (500, 500, 700, 600), (900, 100, 1000, 180)]
     d, _, box = acceptance_decision(single[0], [(902, 101, 999, 179, 0.7)], s0)
@@ -626,6 +634,7 @@ def main():
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
     (out / "eye").mkdir(exist_ok=True)
     per_gt, per_pred, per_slice, hard_cases = [], [], [], []
+    budget_credit = 0.0
     flips = []  # (slice, gt_row_base, gt_row_target, img, base_preds, target_preds)
     t_all = time.time()
 
@@ -655,8 +664,9 @@ def main():
 
         # ---- disagreement + targeted re-decode
         clusters = cluster_pass_boxes(passes) if len(passes) >= 2 else []
-        targets, high = select_targets(clusters, len(base_preds),
-                                       args.budget_frac, args.disagree_thr)
+        targets, high, budget_credit = select_targets(
+            clusters, len(base_preds), args.budget_frac, args.disagree_thr,
+            budget_credit)
         target_preds = [list(p) for p in base_preds]
         decisions = []
         t_redecode = 0.0

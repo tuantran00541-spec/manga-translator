@@ -454,7 +454,7 @@ def main():
     # ---- fit predictor on calibration boxes only
     calib_rows = [r for r in per_box if r["split"] == "calib"]
     eval_rows = [r for r in per_box if r["split"] == "eval"]
-    if len(calib_rows) < 20 or not eval_rows:
+    if len(calib_rows) < 5 or len(eval_rows) < 5:
         raise SystemExit(f"not enough boxes: calib={len(calib_rows)} eval={len(eval_rows)}")
     Xc = [r["_feats"] for r in calib_rows]
     pred_g = RidgePredictor().fit(Xc, [r["delta_ghost"] for r in calib_rows])
