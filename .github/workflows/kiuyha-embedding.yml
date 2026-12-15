@@ -33,7 +33,7 @@ on:
       epochs:
         description: "embedding MLP epochs"
         type: string
-        default: "30"
+        default: "60"
       limit:
         description: "slices per cell (0 = full chapter)"
         type: string

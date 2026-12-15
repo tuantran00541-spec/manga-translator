@@ -175,14 +175,20 @@ def merge_suppress(cand, emb, null_proto, tau_aff, tau_sup, gap_px=32.0):
     sim = emb @ emb.T
     cos_null = emb @ null_proto
     partner = np.zeros(n, bool)
+    best_neighbour = np.full(n, -1.0)
     for i in range(n):
         for j in range(i + 1, n):
-            if (sim[i, j] >= tau_aff and iou(cand[i, :4], cand[j, :4]) < 0.5
-                    and spatial_ok(cand[i], cand[j], gap_px)):
+            if iou(cand[i, :4], cand[j, :4]) >= 0.5:
+                continue
+            best_neighbour[i] = max(best_neighbour[i], float(sim[i, j]))
+            best_neighbour[j] = max(best_neighbour[j], float(sim[i, j]))
+            if sim[i, j] >= tau_aff and spatial_ok(cand[i], cand[j], gap_px):
                 partner[i] = partner[j] = True
     keep = np.ones(n, bool)
     for i in range(n):
-        if cos_null[i] >= tau_sup and not partner[i]:
+        # suppress only when null affinity beats the nearest real-cluster
+        # affinity (task formulation) and no fragment partner supports it
+        if cos_null[i] >= tau_sup and cos_null[i] > best_neighbour[i] and not partner[i]:
             keep[i] = False
             stats["suppressed"].append(
                 {"i": int(i), "box": [round(float(v), 1) for v in cand[i, :4]],

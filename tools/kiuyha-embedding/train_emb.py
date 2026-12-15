@@ -116,9 +116,13 @@ def main():
             cos_null = emb @ p
             is_false = torch.tensor(lab == -1)
             if bool(is_false.any()):
-                loss = loss + 0.5 * (1.0 - cos_null[is_false]).mean()
+                loss = loss + 2.0 * (1.0 - cos_null[is_false]).mean()
+                # false anchors: push away from nearest real embedding
+                if bool((~is_false).any()):
+                    sim_fr = emb[is_false] @ emb[~is_false].T
+                    loss = loss + 1.0 * torch.clamp(sim_fr.max(dim=1).values - 0.3, min=0).mean()
             if bool((~is_false).any()):
-                loss = loss + 0.5 * torch.clamp(cos_null[~is_false] - 0.2, min=0).mean()
+                loss = loss + 2.0 * torch.clamp(cos_null[~is_false] - 0.0, min=0).mean()
             opt.zero_grad()
             loss.backward()
             opt.step()
@@ -137,6 +141,35 @@ def main():
     mean_proto = emb_all[false_tr].mean(0)
     mean_proto /= max(1e-9, np.linalg.norm(mean_proto))
     print(f"learned-vs-mean null proto cos={float(p_np @ mean_proto):.3f}", flush=True)
+    cos_null_all = emb_all @ p_np
+    diag = {}
+    for nm, m in (("real", label >= 0), ("false", label == -1)):
+        v = cos_null_all[m & (split > 0)]
+        diag[nm] = {"n": int(len(v)), "mean": round(float(v.mean()), 3),
+                    "p50": round(float(np.percentile(v, 50)), 3),
+                    "p90": round(float(np.percentile(v, 90)), 3),
+                    "p99": round(float(np.percentile(v, 99)), 3)}
+    same_s, diff_s = [], []
+    for im in sorted(set(img_idx[split > 0].tolist())):
+        sel = np.where(img_idx == im)[0]
+        sel = sel[label[sel] != -2]
+        if len(sel) < 2:
+            continue
+        S = emb_all[sel] @ emb_all[sel].T
+        L = label[sel]
+        for i in range(len(sel)):
+            for j in range(i + 1, len(sel)):
+                if L[i] >= 0 and L[i] == L[j]:
+                    same_s.append(float(S[i, j]))
+                elif L[i] >= 0 and L[j] >= 0:
+                    diff_s.append(float(S[i, j]))
+    for nm, v in (("same_gt_sim", same_s), ("diff_gt_sim", diff_s)):
+        v = np.array(v) if v else np.zeros(1)
+        diag[nm] = {"n": int(len(v)), "mean": round(float(v.mean()), 3),
+                    "p10": round(float(np.percentile(v, 10)), 3),
+                    "p50": round(float(np.percentile(v, 50)), 3),
+                    "p90": round(float(np.percentile(v, 90)), 3)}
+    print("embedding diagnostics (holdout+val):", json.dumps(diag), flush=True)
 
     # ---- threshold sweep on holdout+val (image coords, app NMS, true GT) ----
     images_meta = json.loads((Path(args.shards).parent / "images.json").read_text())
@@ -187,11 +220,18 @@ def main():
             print(f"  aff={tau_aff} sup={tau_sup} cov {r['cov0']}->{r['cov1']} "
                   f"false {r['false0']}->{r['false1']} frag {r['frag0']}->{r['frag1']} "
                   f"infl {r['infl0']}->{r['infl1']}", flush=True)
-    ok = [r for r in sweep if r["cover_loss"] <= 0.005 and r["frag1"] <= r["frag0"]
-          and r["infl1"] <= 1.25 * max(0.01, r["infl0"])]
-    pool = ok if ok else sweep
-    best = max(pool, key=lambda r: (r["false_red"], (r["frag0"] - r["frag1"]) / max(1, r["frag0"]),
-                                    -r["cover_loss"], r["tau_sup"], r["tau_aff"]))
+    def _ok(r, cov_max):
+        return (r["cover_loss"] <= cov_max and r["frag1"] <= r["frag0"]
+                and r["infl1"] <= 1.25 * max(0.01, r["infl0"]))
+
+    pool = [r for r in sweep if _ok(r, 0.005)] or [r for r in sweep if _ok(r, 0.02)]
+    if pool:
+        best = max(pool, key=lambda r: (r["false_red"], (r["frag0"] - r["frag1"]) / max(1, r["frag0"]),
+                                        -r["cover_loss"], r["tau_sup"], r["tau_aff"]))
+    else:
+        # no config preserves cover: fall back conservative (min cover loss),
+        # never the most aggressive suppressor
+        best = min(sweep, key=lambda r: (r["cover_loss"], -r["false_red"], -r["tau_sup"]))
     print("selected:", best, flush=True)
 
     out = Path(args.out)
@@ -222,6 +262,7 @@ def main():
             "mean_proto_cos": round(float(p_np @ mean_proto), 4),
             "feat_dim": ec.FEAT_DIM, "emb_dim": 64, "parity_maxdiff": maxdiff,
             "sweep_baseline": base, "sweep_selected": best, "seed": args.seed,
+            "diagnostics": diag,
             "epochs": args.epochs, "train_secs": round(time.time() - t0, 1)}
     (out / "emb_meta.json").write_text(json.dumps(meta, indent=1))
     import csv as _csv
