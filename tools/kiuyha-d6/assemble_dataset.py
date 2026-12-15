@@ -745,6 +745,16 @@ def write_dataset(out_dir, train_items, val_items, neg_plan, neg_items, seed=0):
         rng.shuffle(order)
         for k in range(plan["instances"]):
             put(order[k % len(order)], "train", suffix=f"-r{k // len(order)}")
+    # BatchNorm guard: a remainder-1 last batch (batch 4 or 8) crashes
+    # YOLO26 training (BN input [1,C,1,1]). Pad with copies of positive
+    # images until the train count avoids remainder 1 for both batches.
+    pad_src = [it for it in train_items if it.get("label")] or train_items
+    pad_i = 0
+    while written["train"] % 8 in (1, 5):
+        put(pad_src[pad_i % len(pad_src)], "train", suffix=f"-pad{pad_i}")
+        pad_i += 1
+    if pad_i:
+        print(f"batchnorm pad: +{pad_i} images (train={written['train']})", flush=True)
     (out / "data.yaml").write_text(
         f"path: {out.resolve()}\ntrain: images/train\nval: images/val\nnc: 1\nnames: [text]\n")
     return dict(written)
