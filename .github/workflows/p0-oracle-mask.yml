@@ -1,0 +1,133 @@
+name: P0 oracle-mask diagnosis
+
+# P0 (advisor session 7, sec. B): decisive oracle-mask experiment for
+# LaMa ghost-glow -- COVERAGE (CTD mask misses the glow halo) vs PRIOR
+# (LaMa regenerates ghost inside a correct mask). Rig:
+# tools/p0-oracle-mask/oracle_mask_rig.py. Per glow case, LaMa winner
+# cleans single-pass under (i) CTD mask, (ii) CTD dilated 8/16px,
+# (iii) oracle (or declared silver-oracle) mask; paired ghost
+# (slice_metrics + ghost_v3), residual localization, bootstrap CIs,
+# pre-registered verdict in SUMMARY.md / summary.json.
+# Manual dispatch only. No app code touched, nothing deployed, no
+# AI-cost. Smoke = Wudang glow slices 001_46/60/93 from
+# hayai-eval-slices-v1. Full = cases.json (release asset if given,
+# else tools/p0-oracle-mask/cases.json in repo).
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke = Wudang glow slices; full = cases.json"
+        type: choice
+        options: [smoke, full]
+        default: smoke
+      cases_release:
+        description: "release tag holding cases asset (full mode; empty = repo cases.json)"
+        type: string
+        default: ""
+      cases_asset:
+        description: "cases asset filename on that release (zip or json)"
+        type: string
+        default: "cases.json"
+      data_release:
+        description: "release tag holding the slices package"
+        type: string
+        default: "hayai-eval-v1"
+      data_asset:
+        description: "slices package filename"
+        type: string
+        default: "hayai-eval-slices-v1.zip"
+      max_cases:
+        description: "cap cases (0 = all)"
+        type: string
+        default: "0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: p0-oracle-mask
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  MANGA_ORT_PROVIDER: cpu
+
+jobs:
+  oracle-mask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps (app-eval deps, no torch needed)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy==1.26.4" "Pillow==11.1.0" "onnxruntime==1.19.2" "opencv-python-headless==4.9.0.80"
+          python -m pip install "loguru==0.7.2" "requests==2.32.3" "keyring==25.6.0" "psutil==6.1.1" "pydantic==2.9.2"
+      - name: Download assets (direct URLs) + verify LaMa md5
+        run: |
+          set -e
+          BASE="https://github.com/${{ github.repository }}/releases/download"
+          mkdir -p /tmp/dl slices_pkg
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/slices.zip "$BASE/${{ inputs.data_release }}/${{ inputs.data_asset }}"
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/lama-winner-a125-opset18.onnx "$BASE/models-v1/lama-winner-a125-opset18.onnx"
+          echo "f6066a53e9907c2a4b2284ac71b69cde  /tmp/dl/lama-winner-a125-opset18.onnx" | md5sum -c -
+          unzip -q -o /tmp/dl/slices.zip -d slices_pkg
+          ls -lh slices_pkg/models/ /tmp/dl/lama-winner-a125-opset18.onnx
+          git rev-parse HEAD
+          find slices_pkg -maxdepth 2 -type d | sort | head -n 30
+      - name: Prepare cases (full mode)
+        if: inputs.mode == 'full'
+        run: |
+          set -e
+          mkdir -p cases_pkg
+          if [ -n "${{ inputs.cases_release }}" ]; then
+            BASE="https://github.com/${{ github.repository }}/releases/download"
+            curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/cases_asset "$BASE/${{ inputs.cases_release }}/${{ inputs.cases_asset }}"
+            if unzip -l /tmp/dl/cases_asset >/dev/null 2>&1; then
+              unzip -q -o /tmp/dl/cases_asset -d cases_pkg
+            else
+              cp /tmp/dl/cases_asset cases_pkg/cases.json
+            fi
+            find cases_pkg -maxdepth 3 | sort | head -n 60
+          elif [ -f tools/p0-oracle-mask/cases.json ]; then
+            cp tools/p0-oracle-mask/cases.json cases_pkg/cases.json
+            echo "using repo tools/p0-oracle-mask/cases.json"
+          else
+            echo "::error::full mode needs cases_release asset or tools/p0-oracle-mask/cases.json"
+            exit 1
+          fi
+          CASES_JSON="$(find cases_pkg -name cases.json | head -n 1)"
+          echo "CASES_JSON=$CASES_JSON" >> "$GITHUB_ENV"
+          python3 -c "import json,sys; d=json.load(open(sys.argv[1])); c=d['cases'] if isinstance(d,dict) else d; print(f'cases={len(c)}')" "$CASES_JSON"
+      - name: Run oracle-mask rig (selftest embedded)
+        run: |
+          set -o pipefail
+          mkdir -p out
+          python -m py_compile tools/p0-oracle-mask/oracle_mask_rig.py
+          python tools/p0-oracle-mask/oracle_mask_rig.py --selftest
+          MAX_ARG=""
+          if [ "${{ inputs.max_cases }}" != "0" ]; then MAX_ARG="--max-cases ${{ inputs.max_cases }}"; fi
+          if [ "${{ inputs.mode }}" = "smoke" ]; then
+            python -u tools/p0-oracle-mask/oracle_mask_rig.py \
+              --smoke-wudang \
+              --data-root slices_pkg \
+              --lama-onnx /tmp/dl/lama-winner-a125-opset18.onnx \
+              --out out/p0-smoke $MAX_ARG 2>&1 | tee out/run.log
+          else
+            python -u tools/p0-oracle-mask/oracle_mask_rig.py \
+              --cases "$CASES_JSON" \
+              --data-root slices_pkg \
+              --lama-onnx /tmp/dl/lama-winner-a125-opset18.onnx \
+              --out out/p0-full $MAX_ARG 2>&1 | tee out/run.log
+          fi
+          cat out/p0-*/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p0-oracle-mask-${{ inputs.mode }}
+          path: out/
+          retention-days: 30
