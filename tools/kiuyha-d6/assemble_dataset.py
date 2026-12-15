@@ -345,10 +345,30 @@ def build_mine_crops(slices_dir, pos, neg, gt_by_slice, workdir, ctd=None,
 
     neg_items = []
 
+    refined_eye = {}
+
+    def known_boxes(slice_name, img):
+        """All known text boxes on a slice: GT + refined eye-positive boxes."""
+        boxes = [x["box"] for x in gt_texts(slice_name)]
+        for c2 in eye_pos:
+            if c2["slice"] != slice_name:
+                continue
+            key = (slice_name, tuple(c2["box"]))
+            if key not in refined_eye:
+                refined_eye[key] = refine_box(img, c2["box"], ctd=ctd)
+            boxes.append(refined_eye[key])
+        return boxes
+
     def write_neg_variants(img, slice_name, box, name_prefix, family, n_var=3):
+        """Negative tiles centered on an FP region. Neighboring known text
+        is allowed inside the crop and gets labeled (the FP region itself
+        stays unlabeled) — dense pages otherwise yield almost no clean
+        negative crops. The FP box must stay disjoint from every label."""
         H, W = img.shape[:2]
-        texts = gt_texts(slice_name)
-        known = [x["box"] for x in texts] + [c2["box"] for c2 in eye_pos if c2["slice"] == slice_name]
+        known = known_boxes(slice_name, img)
+        if any(iou(box, b) > 0.05 or center_in(box, b) for b in known):
+            stats["neg_box_overlaps_text"] += 1
+            return 0
         variants = []
         for vi, expand in enumerate((1.6, 2.0, 2.6)[:n_var]):
             crop = crop_box(box, W, H, expand=expand, min_side=320)
@@ -359,9 +379,6 @@ def build_mine_crops(slices_dir, pos, neg, gt_by_slice, workdir, ctd=None,
                         min(max(crop[1] - shift, 0), H - side),
                         min(max(crop[0] + shift, 0), W - side) + side,
                         min(max(crop[1] - shift, 0), H - side) + side]
-            if any(iou(crop, b) > 0.02 or center_in(b, crop) for b in known):
-                stats["neg_crop_text_intersect"] += 1
-                continue
             if any(iou(crop, v) > 0.85 for v in variants):
                 continue
             variants.append(crop)
@@ -370,7 +387,20 @@ def build_mine_crops(slices_dir, pos, neg, gt_by_slice, workdir, ctd=None,
             img_dst = out / (name + ".jpg")
             cv2.imwrite(str(img_dst), img[crop[1]:crop[3], crop[0]:crop[2]],
                         [cv2.IMWRITE_JPEG_QUALITY, 92])
-            neg_items.append({"img": img_dst, "label": None, "series": "kowloon",
+            lines, kept = [], []
+            for b in known:
+                if any(iou(b, k) > 0.5 for k in kept):
+                    continue
+                line = yolo_line(b, crop)
+                if line:
+                    lines.append(line)
+                    kept.append(b)
+            lab_dst = None
+            if lines:
+                lab_dst = out / (name + ".txt")
+                lab_dst.write_text("\n".join(lines) + "\n")
+                stats["neg_crops_with_labels"] += 1
+            neg_items.append({"img": img_dst, "label": lab_dst, "series": "kowloon",
                               "source": "mine_neg", "name": name, "family": family,
                               "crop": crop, "slice": slice_name, "cluster_box": box})
             stats["neg_crops"] += 1
