@@ -417,10 +417,21 @@ class ChapterFlowMixin:
                 img_cache[pi] = im
             return im
 
-        settled_glossary = [
-            {"source": str(g.get("source") or ""), "target": str(g.get("target") or "")}
-            for g in (series_memory.settled_glossary(series, {}).get("terms") or [])
-            if isinstance(g, dict) and g.get("source") and g.get("target")
+        settled_mem = series_memory.settled_glossary(series, {})
+        seen_gloss: set[tuple[str, str]] = set()
+        settled_glossary: list[dict[str, str]] = []
+        for bucket in ("names", "terms"):
+            for g in (settled_mem.get(bucket) or []):
+                if not isinstance(g, dict):
+                    continue
+                src = str(g.get("source") or "").strip()
+                tgt = str(g.get("target") or "").strip()
+                if src and tgt and (src.lower(), tgt.lower()) not in seen_gloss:
+                    seen_gloss.add((src.lower(), tgt.lower()))
+                    settled_glossary.append({"source": src, "target": tgt})
+        settled_address = [
+            dict(a) for a in (settled_mem.get("address") or [])
+            if isinstance(a, dict) and a.get("from") and a.get("to")
         ]
         existing_setting = parse_setting(cur_manifest.get("setting"))
         saved_state = await asyncio.to_thread(load_waterfall_state, self.job.chapter_id)
@@ -450,6 +461,7 @@ class ChapterFlowMixin:
                 existing_setting=existing_setting,
                 series_characters=dict(self._memory.characters) or None,
                 series_glossary=settled_glossary or None,
+                series_address=settled_address or None,
                 checkpoint_state=saved_state,
             )
 
@@ -516,6 +528,24 @@ class ChapterFlowMixin:
                 obj["translation"] = it.vi_text
                 obj["auto_translation"] = it.vi_text
                 clear_resolved_untranslated(obj)
+                from app.translation.vision import is_untranslated_leak
+
+                allowed_vi_terms: set[str] = set()
+                if isinstance(wf_res.director, dict):
+                    if isinstance(wf_res.director.get("glossary"), dict):
+                        allowed_vi_terms.update(str(v).strip() for v in wf_res.director["glossary"].values() if str(v).strip())
+                    if isinstance(wf_res.director.get("characters"), dict):
+                        allowed_vi_terms.update(str(k).strip() for k in wf_res.director["characters"].keys() if str(k).strip())
+                if is_untranslated_leak(
+                    it.vi_text,
+                    it.raw_text,
+                    target_lang=self.settings.target_lang,
+                    allowed_terms=allowed_vi_terms,
+                ):
+                    obj["translation_language_issue"] = True
+                    obj["needs_review"] = True
+                else:
+                    obj.pop("translation_language_issue", None)
                 obj["translation_source"] = self.provider.id
                 obj["translation_model"] = self.settings.model
                 obj["source_read"] = it.raw_text
@@ -588,6 +618,17 @@ class ChapterFlowMixin:
             for cname, cnote in dir_chars.items():
                 if str(cname).strip() and str(cnote).strip():
                     self._memory.characters[str(cname).strip()] = str(cnote).strip()
+            for pair_str, pron_str in dir_addr.items():
+                p_text = str(pair_str or "").strip()
+                r_text = str(pron_str or "").strip()
+                if "->" not in p_text or not r_text:
+                    continue
+                frm, to = (part.strip() for part in p_text.split("->", 1))
+                sep = "/" if "/" in r_text else ("-" if "-" in r_text else None)
+                if frm and to and sep:
+                    slf, oth = (part.strip() for part in r_text.split(sep, 1))
+                    if slf or oth:
+                        self._memory.address[(frm, to)] = {"self": slf, "other": oth}
         learned_terms = [
             {"source": str(k).strip(), "target": str(v).strip()}
             for k, v in dir_gloss.items()

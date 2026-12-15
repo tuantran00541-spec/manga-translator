@@ -42,32 +42,81 @@ def _detect_text_forbidden_rows(
     *,
     pad_y: int = 24,
     context_y: int = 320,
+    max_tile_h: int = 1600,
+    tile_overlap: int = 256,
 ) -> np.ndarray | None:
-    """Ask Kiuyha detector for text boxes in [y_lo, y_hi] and mark their y-spans forbidden to cut."""
+    """Ask Kiuyha detector for text boxes in [y_lo, y_hi] and mark their y-spans (plus enclosing bubbles) forbidden to cut."""
     if image is None or text_detector is None or image.ndim < 2:
         return None
-    h = image.shape[0]
+    h, w = image.shape[:2]
     band_y1 = max(0, int(y_lo) - context_y)
     band_y2 = min(h, int(y_hi) + context_y)
     if band_y2 - band_y1 < 16:
         return None
-    band = image[band_y1:band_y2]
-    try:
-        detect_fn = getattr(text_detector, "raw_boxes", None) or text_detector.detect_slice
-        boxes = detect_fn(band)
-    except Exception as exc:
-        logger.debug("Slicer text guard skipped: {}", exc)
-        return None
-    if not boxes:
+    detect_fn = getattr(text_detector, "raw_boxes", None) or text_detector.detect_slice
+
+    # Tile tall bands (<=1600px) so single-pass letterbox doesn't crush text in 3000-4000px strips.
+    all_boxes: list[tuple[int, int, int, int]] = []
+    ty1 = band_y1
+    stride = max(256, max_tile_h - tile_overlap)
+    while ty1 < band_y2:
+        ty2 = min(band_y2, ty1 + max_tile_h)
+        tile = image[ty1:ty2]
+        if tile.shape[0] >= 16:
+            try:
+                tile_boxes = detect_fn(tile) or []
+            except Exception as exc:
+                logger.debug("Slicer text guard skipped: {}", exc)
+                return None
+            for box in tile_boxes:
+                if len(box) < 4:
+                    continue
+                bx1 = max(0, min(w, int(box[0])))
+                by1 = max(0, min(h, ty1 + int(box[1])))
+                bx2 = max(0, min(w, int(box[2])))
+                by2 = max(0, min(h, ty1 + int(box[3])))
+                if bx2 > bx1 and by2 > by1:
+                    all_boxes.append((bx1, by1, bx2, by2))
+        if ty2 >= band_y2:
+            break
+        ty1 += stride
+
+    if not all_boxes:
         return None
     forbidden = np.zeros(h, dtype=bool)
-    for box in boxes:
-        if len(box) < 4:
-            continue
-        by1 = max(0, band_y1 + int(box[1]) - pad_y)
-        by2 = min(h, band_y1 + int(box[3]) + pad_y)
-        if by2 > by1:
-            forbidden[by1:by2] = True
+    try:
+        from app.detector.bubble_mask import derive_bubble_mask
+    except Exception:
+        derive_bubble_mask = None
+
+    for bx1, by1, bx2, by2 in all_boxes:
+        fy1 = max(0, by1 - pad_y)
+        fy2 = min(h, by2 + pad_y)
+        if derive_bubble_mask is not None:
+            try:
+                bm = derive_bubble_mask(image, (bx1, by1, bx2, by2))
+                if isinstance(bm, dict) and bm.get("kind") == "bubble" and isinstance(bm.get("bbox"), list) and len(bm["bbox"]) == 4:
+                    fy1 = min(fy1, max(0, int(bm["bbox"][1]) - 8))
+                    fy2 = max(fy2, min(h, int(bm["bbox"][3]) + 8))
+            except Exception:
+                pass
+        if fy2 > fy1:
+            forbidden[fy1:fy2] = True
+
+    # Bridge vertical necks (<=120px) between vertically adjacent, horizontally overlapping text boxes
+    # so rimless double-lobe speech bubbles are never sliced through their white neck.
+    ordered = sorted(all_boxes, key=lambda b: (b[1], b[0]))
+    for i, a in enumerate(ordered):
+        for b in ordered[i + 1:]:
+            gap = b[1] - a[3]
+            if gap > 120:
+                break
+            if gap <= 0:
+                continue
+            ov_x = min(a[2], b[2]) - max(a[0], b[0])
+            min_w = max(1, min(a[2] - a[0], b[2] - b[0]))
+            if ov_x >= 0.30 * min_w:
+                forbidden[max(0, a[3]):min(h, b[1])] = True
     return forbidden
 
 

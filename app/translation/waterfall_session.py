@@ -151,6 +151,7 @@ class WaterfallItem:
     sig: str
     verified_balloon: bool = False
     container_hint: str = "box"
+    ocr_text: str = ""
     raw_text: str = ""
     kind: str = "skip"
     spk: str = "?"
@@ -412,6 +413,7 @@ def dedup_chapter_items(
                 sig=region_signature({"x1": x1, "y1": y1, "x2": x2, "y2": y2}),
                 verified_balloon=vb,
                 container_hint=str(obj.get("container") or ("bubble" if vb else "box")),
+                ocr_text=str(obj.get("ocr_text") or "").strip(),
             )
             kept_on_page.append(item)
             items.append(item)
@@ -992,6 +994,7 @@ class WaterfallSessionClient:
         existing_setting: str | None = None,
         series_characters: dict[str, str] | None = None,
         series_glossary: list[dict[str, str]] | None = None,
+        series_address: list[dict[str, str]] | None = None,
         checkpoint_state: dict[str, Any] | None = None,
     ) -> WaterfallResult:
         """Execute full Waterfall V2.5 + Hybrid Agent Session on deduplicated chapter items."""
@@ -1122,7 +1125,9 @@ class WaterfallSessionClient:
                 v = results.get(k)
                 if v is None:
                     retry_items.append(it)
-                elif it.verified_balloon and (str(v.get("k") or "").lower() == "skip" or not str(v.get("t") or "").strip()):
+                elif (it.verified_balloon or bool(it.ocr_text)) and (
+                    str(v.get("k") or "").lower() == "skip" or not str(v.get("t") or "").strip()
+                ):
                     retry_items.append(it)
             if retry_items and not self.cancel_check():
                 try:
@@ -1176,6 +1181,10 @@ class WaterfallSessionClient:
                         rec = res_map.get(str(it.seq))
                         if rec is not None:
                             t, k = sanitize_l1_item(rec.get("t", ""), rec.get("k", "skip"), it.verified_balloon)
+                            if (not t or k == "skip") and it.ocr_text and (it.verified_balloon or it.container_hint == "bubble"):
+                                fb_t, fb_k = sanitize_l1_item(it.ocr_text, "speech", True)
+                                if fb_t and fb_k != "skip":
+                                    t, k = fb_t, fb_k
                             it.raw_text = t
                             it.kind = k
                             it.l1_done = True
@@ -1350,15 +1359,34 @@ class WaterfallSessionClient:
         if existing_setting:
             context_notes.append(f"EXISTING_SETTING: {existing_setting}")
         if series_characters:
-            context_notes.append(
-                "SERIES_CHARACTERS: "
-                + json.dumps(series_characters, ensure_ascii=False, separators=(",", ":"))[:1000]
-            )
+            char_lines = [
+                f"- {str(k).strip()}: {str(v).strip()}"
+                for k, v in list(series_characters.items())[:40]
+                if str(k).strip() and str(v).strip()
+            ]
+            if char_lines:
+                context_notes.append("SERIES_CHARACTERS:\n" + "\n".join(char_lines))
         if series_glossary:
-            context_notes.append(
-                "SERIES_GLOSSARY: "
-                + json.dumps(series_glossary[:40], ensure_ascii=False, separators=(",", ":"))[:1000]
-            )
+            gloss_lines = [
+                f"- {str(g.get('source') or '').strip()} => {str(g.get('target') or '').strip()}"
+                for g in series_glossary[:60]
+                if isinstance(g, dict) and str(g.get("source") or "").strip() and str(g.get("target") or "").strip()
+            ]
+            if gloss_lines:
+                context_notes.append("SERIES_GLOSSARY:\n" + "\n".join(gloss_lines))
+        if series_address:
+            addr_lines = []
+            for a in series_address[:40]:
+                if not isinstance(a, dict):
+                    continue
+                frm = str(a.get("from") or "").strip()
+                to = str(a.get("to") or "").strip()
+                slf = str(a.get("self") or "").strip()
+                oth = str(a.get("other") or "").strip()
+                if frm and to and (slf or oth):
+                    addr_lines.append(f"- {frm} -> {to}: {slf} / {oth}")
+            if addr_lines:
+                context_notes.append("SERIES_ADDRESS:\n" + "\n".join(addr_lines))
         context_block = ("\n".join(context_notes) + "\n\n") if context_notes else ""
 
         script_lines = [
@@ -1516,11 +1544,22 @@ class WaterfallSessionClient:
         translations: dict[str, str] = {}
         l4_turn_pairs = 0
 
+        l4_spk_map = l3_parsed.get("speaker_map") if isinstance(l3_parsed.get("speaker_map"), dict) else {}
+        l4_addr_map = l3_parsed.get("address_matrix") if isinstance(l3_parsed.get("address_matrix"), dict) else {}
+
         for ci, chunk in enumerate(l4_chunks, start=1):
             self._check_cancel()
-            batch_lines = "\n".join(
-                f"#{it.seq} [{it.kind}]: {it.raw_text}" for it in chunk
-            )
+            batch_line_list: list[str] = []
+            for it in chunk:
+                sp = str(l4_spk_map.get(str(it.seq)) or "").strip()
+                pr = str(l4_addr_map.get(sp) or "").strip() if sp else ""
+                if sp and pr:
+                    batch_line_list.append(f"#{it.seq} [{it.kind}|{sp}|{pr}]: {it.raw_text}")
+                elif sp:
+                    batch_line_list.append(f"#{it.seq} [{it.kind}|{sp}]: {it.raw_text}")
+                else:
+                    batch_line_list.append(f"#{it.seq} [{it.kind}]: {it.raw_text}")
+            batch_lines = "\n".join(batch_line_list)
             turn_prompt = (
                 f"TURN {ci + 1} (TRANSLATE BATCH {ci}/{len(l4_chunks)}): Translate ONLY these {len(chunk)} IDs into natural "
                 f"{lang_label} as {L4_OUTPUT_FORMAT}, matching your CHAPTER_BIBLE and flowing smoothly from your prior "
@@ -1709,14 +1748,32 @@ class WaterfallSessionClient:
             ]
             self._emit_progress(0, len(l5_chunks), f"L5 Soát lỗi ({len(l5_chunks)} cụm)")
 
+            from app.translation.vision import is_untranslated_leak
+
+            l5_allowed_terms: set[str] = set()
+            if isinstance(l3_parsed.get("glossary"), dict):
+                l5_allowed_terms.update(str(v).strip() for v in l3_parsed["glossary"].values() if str(v).strip())
+            if isinstance(l3_parsed.get("characters"), dict):
+                l5_allowed_terms.update(str(k).strip() for k in l3_parsed["characters"].keys() if str(k).strip())
+
             def _exec_l5_chunk(ci: int, chunk: list[WaterfallItem]) -> tuple[dict[str, Any], dict, float | None, str | None]:
                 self._check_cancel()
                 lines = []
                 for it in chunk:
                     k = str(it.seq)
                     sp = spk_map.get(k) or f"{it.spk}->{it.to}"
+                    leak_tag = (
+                        " [LEAK: untranslated EN]"
+                        if is_untranslated_leak(
+                            it.vi_before_qa,
+                            it.raw_text,
+                            target_lang=self.target_lang,
+                            allowed_terms=l5_allowed_terms,
+                        )
+                        else ""
+                    )
                     lines.append(
-                        f"#{k} [{it.kind}|{sp}] SRC: {escape_script_text(it.raw_text)} => VI: {escape_script_text(it.vi_before_qa)}"
+                        f"#{k} [{it.kind}|{sp}]{leak_tag} SRC: {escape_script_text(it.raw_text)} => VI: {escape_script_text(it.vi_before_qa)}"
                     )
                 usr = (
                     f"Check these {len(chunk)} lines (chunk {ci}):\n" + "\n".join(lines) + "\n\n"

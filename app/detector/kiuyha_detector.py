@@ -1570,26 +1570,45 @@ class KiuyhaTextDetector:
         self._low_cache = threading.local()
         self._medium_aux_cache = threading.local()
         self.source_model = Path(str(model_path)).name
-        self._aux_session = None
+        self._aux_lock = threading.Lock()
+        self._aux_session_obj = None
+        self._aux_session_loaded = False
+        self._aux_path = None
         self._aux_input_name = None
         self._aux_fixed = None
         if aux_session is not None:
             self._attach_aux_session(aux_session)
+            self._aux_session_loaded = True
         elif session is None:
-            aux_path = _resolve_aux_model_path(model_path)
-            if aux_path is not None:
-                try:
-                    loaded_aux = make_session(aux_path)
-                    validate_kiuyha_session(loaded_aux)
-                    self._attach_aux_session(loaded_aux)
-                except Exception:
-                    self._aux_session = None
+            self._aux_path = _resolve_aux_model_path(model_path)
+        else:
+            self._aux_session_loaded = True
+
+    @property
+    def _aux_session(self):
+        if not self._aux_session_loaded:
+            with self._aux_lock:
+                if not self._aux_session_loaded:
+                    if self._aux_path is not None:
+                        try:
+                            loaded_aux = make_session(self._aux_path)
+                            validate_kiuyha_session(loaded_aux)
+                            self._attach_aux_session(loaded_aux)
+                        except Exception:
+                            self._aux_session_obj = None
+                    self._aux_session_loaded = True
+        return self._aux_session_obj
+
+    @_aux_session.setter
+    def _aux_session(self, value) -> None:
+        self._aux_session_obj = value
+        self._aux_session_loaded = True
 
     def _attach_aux_session(self, aux_session) -> None:
         aux_inp = aux_session.get_inputs()[0]
         ah, aw = aux_inp.shape[2], aux_inp.shape[3]
         if isinstance(ah, int) and isinstance(aw, int):
-            self._aux_session = aux_session
+            self._aux_session_obj = aux_session
             self._aux_input_name = aux_inp.name
             self._aux_fixed = (int(ah), int(aw))
 

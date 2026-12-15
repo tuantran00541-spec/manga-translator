@@ -88,17 +88,36 @@ function renderEditorPanel(pageIndex) {
     placement_overset: "Bản dịch quá dài so với vùng chữ gốc. Rút gọn lời hoặc chỉnh vùng chữ.",
     skipped_collision: "Vùng chữ chồng với vùng khác. Chỉnh vị trí hoặc cỡ chữ.",
     unanchored_glyph: "Ký tự đứng riêng trong vùng ảnh gốc trống. Kiểm tra bản dịch hoặc vùng chữ.",
+    below_readable_floor: "Cỡ chữ nhỏ dưới ngưỡng đọc được. Rút gọn lời hoặc mở rộng vùng chữ.",
+    below_source_floor: "Cỡ chữ nhỏ hơn chữ gốc quá nhiều. Kiểm tra lại vùng chữ.",
+    uncleaned_source_box: "Vùng chữ gốc chưa được xóa sạch nền.",
+    no_visible_ink: "Không tìm thấy nét chữ rõ trên ảnh gốc.",
+    invalid_geometry: "Khung tọa độ vùng chữ không hợp lệ.",
+    screen_sliver_skipped: "Vùng chữ quá hẹp ở mép khung hình.",
   };
+  const issueHints = [];
   const issueType = page?.render_layout_issue_types?.[obj.id];
-  const layoutIssue = page?.rendered && issueType
-    ? (layoutIssueMessages[issueType] || "Bố cục vùng chữ cần kiểm tra lại trước khi xuất.")
-    : "";
-  if (layoutIssue) {
+  if (page?.rendered && issueType) {
+    issueHints.push(layoutIssueMessages[issueType] || "Bố cục vùng chữ cần kiểm tra lại trước khi xuất.");
+  }
+  if (obj.translation_language_issue) {
+    issueHints.push("Cảnh báo: bản dịch nghi còn lọt ngoại ngữ chưa dịch.");
+  }
+  if (obj.source_read_conflict) {
+    issueHints.push("Cảnh báo: OCR và Vision đọc chữ nguồn khác nhau, nên soát lại.");
+  }
+  if (Array.isArray(obj.partially_missing) && obj.partially_missing.length) {
+    issueHints.push("Cảnh báo: vùng chữ nguồn bị thiếu một phần khung.");
+  }
+  if (obj.needs_review && !issueHints.length) {
+    issueHints.push("Vùng chữ được đánh dấu cần kiểm tra thủ công.");
+  }
+  issueHints.forEach((msg) => {
     const hint = document.createElement("small");
     hint.className = "editor-page-status";
-    hint.textContent = layoutIssue;
+    hint.textContent = msg;
     textBody.appendChild(hint);
-  }
+  });
 
   const typographyBody = buildPanelSection(sections, "Kiểu chữ", true);
   window.stylePresets?.buildSection(typographyBody, obj, pageIndex);

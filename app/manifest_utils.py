@@ -762,7 +762,12 @@ def load_manifest_raw(chapter_id: str) -> dict:
     return manifest
 
 
-def save_manifest_raw(chapter_id: str, manifest: dict) -> None:
+def save_manifest_raw(
+    chapter_id: str,
+    manifest: dict,
+    *,
+    dirty_page_indices: set[int] | list[int] | tuple[int, ...] | None = None,
+) -> None:
     if not isinstance(manifest, dict) or not isinstance(manifest.get("pages"), list):
         raise ValueError("Manifest must be a dict containing a 'pages' list")
     normalize_manifest_schema(manifest)
@@ -775,9 +780,12 @@ def save_manifest_raw(chapter_id: str, manifest: dict) -> None:
     backup_tmp = processed_dir / f"manifest.json.bak.{uuid.uuid4().hex[:10]}.tmp"
     created_sidecars: set[Path] = set()
     pages = manifest.get("pages", [])
+    dirty_set = set(dirty_page_indices) if dirty_page_indices is not None else None
     try:
         for page_index, page in enumerate(pages):
             if not isinstance(page, dict):
+                continue
+            if dirty_set is not None and page_index not in dirty_set:
                 continue
             externalize_page_masks(
                 processed_dir,
@@ -817,6 +825,8 @@ def save_manifest_raw(chapter_id: str, manifest: dict) -> None:
         raise
 
     for page_index, page in enumerate(pages):
+        if dirty_set is not None and page_index not in dirty_set:
+            continue
         if isinstance(page, dict):
             prune_page_masks(processed_dir, page_index, page.get("boxes") or [])
 

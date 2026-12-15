@@ -213,6 +213,44 @@ function mountProofPanel(shell, signal) {
   replaceAll.textContent = "Thay tất cả";
   replaceRow.append(replaceInput, replaceAll);
 
+const _REVIEW_LAYOUT_LABELS = {
+  balloon_overset: "Tràn ô",
+  placement_overset: "Tràn ô",
+  placement_outside_bounds: "Vượt biên",
+  skipped_collision: "Chồng chữ",
+  placement_ambiguous: "Trùng vùng",
+  placement_unverified: "Chưa xác minh",
+  unanchored_glyph: "Lệch vị trí",
+  below_readable_floor: "Chữ quá nhỏ",
+  below_source_floor: "Chữ quá nhỏ",
+  uncleaned_source_box: "Chưa xóa nền",
+  no_visible_ink: "Không thấy mực",
+  invalid_geometry: "Khung lỗi",
+  screen_sliver_skipped: "Khung quá hẹp",
+};
+
+function objectReviewReasons(pageIndex, obj) {
+  if (!obj || obj.source_missing || obj.removed) return [];
+  const reasons = [];
+  const page = window.currentManifest?.pages?.[Number(pageIndex)];
+  const layoutType = page?.render_layout_issue_types?.[obj.id];
+  if (layoutType) {
+    reasons.push(_REVIEW_LAYOUT_LABELS[layoutType] || "Lỗi bố cục");
+  } else if (Array.isArray(page?.render_skipped_objects) && page.render_skipped_objects.includes(obj.id)) {
+    reasons.push("Bị bỏ qua");
+  }
+  if (obj.translation_language_issue) reasons.push("Lọt ngoại ngữ");
+  if (obj.source_read_conflict) reasons.push("Lệch OCR");
+  if (Array.isArray(obj.partially_missing) && obj.partially_missing.length) reasons.push("Thiếu nguồn");
+  if (obj.needs_review) reasons.push("Cần duyệt");
+  const tr = String(obj.translation || "").trim();
+  const ocr = String(obj.ocr_text || obj.source_read || "").trim();
+  if (!tr && ocr && obj.editorial_disposition !== "non_story" && obj.editorial_disposition !== "noise") {
+    reasons.push("Trống thoại");
+  }
+  return reasons;
+}
+
   const tools = document.createElement("div");
   tools.className = "review-proof-tools";
   const checkAllLabel = document.createElement("label");
@@ -227,6 +265,12 @@ function mountProofPanel(shell, signal) {
   untranslated.type = "checkbox";
   untranslated.className = "review-proof-untranslated";
   untranslatedLabel.append(untranslated, document.createTextNode(" Chưa dịch"));
+  const needsReviewLabel = document.createElement("label");
+  needsReviewLabel.className = "review-proof-untranslated-label";
+  const onlyIssues = document.createElement("input");
+  onlyIssues.type = "checkbox";
+  onlyIssues.className = "review-proof-issues-only";
+  needsReviewLabel.append(onlyIssues, document.createTextNode(" Cần duyệt"));
   const presetSelect = document.createElement("select");
   presetSelect.className = "ui-select review-proof-preset";
   presetSelect.setAttribute("aria-label", "Kiểu chữ mẫu cho các vùng đã chọn");
@@ -234,7 +278,7 @@ function mountProofPanel(shell, signal) {
   presetApply.type = "button";
   presetApply.className = "ui-btn ui-btn-ghost ui-btn-compact review-proof-preset-apply";
   presetApply.title = "Áp kiểu chữ mẫu cho các vùng đã chọn";
-  tools.append(checkAllLabel, untranslatedLabel, presetSelect, presetApply);
+  tools.append(checkAllLabel, untranslatedLabel, needsReviewLabel, presetSelect, presetApply);
 
   const list = document.createElement("ul");
   list.className = "review-proof-list";
@@ -253,13 +297,37 @@ function mountProofPanel(shell, signal) {
 
   const visibleItems = () => {
     const re = matcher();
-    return orderedObjects(shell).filter(({ obj }) => {
+    return orderedObjects(shell).filter(({ pageIndex, obj }) => {
       if (untranslated.checked && String(obj.translation || "").trim()) return false;
+      if (onlyIssues.checked && objectReviewReasons(pageIndex, obj).length === 0) return false;
       if (!re) return true;
       re.lastIndex = 0;
       return re.test(String(obj[field.value] || ""));
     });
   };
+
+  const issueQueue = () => orderedObjects(shell).filter(({ pageIndex, obj }) => objectReviewReasons(pageIndex, obj).length > 0);
+
+  const issueJumpBtn = document.createElement("button");
+  issueJumpBtn.type = "button";
+  issueJumpBtn.className = "ui-btn ui-btn-ghost ui-btn-compact review-issue-jump-btn";
+  issueJumpBtn.title = "Nhảy tới vùng cần duyệt tiếp theo";
+  const syncIssueBadge = () => {
+    const issues = issueQueue();
+    issueJumpBtn.textContent = `Cần duyệt (${issues.length})`;
+    issueJumpBtn.hidden = issues.length === 0;
+    issueJumpBtn.disabled = issues.length === 0;
+  };
+  issueJumpBtn.addEventListener("click", () => {
+    const issues = issueQueue();
+    if (!issues.length) return;
+    const curPage = Number(window.editorState?.activePageIndex);
+    const curId = window.editorState?.selectedTextObjectId;
+    const idx = issues.findIndex((it) => it.pageIndex === curPage && it.obj.id === curId);
+    const next = issues[(idx + 1) % issues.length];
+    void goTo(shell, next.pageIndex, next.obj.id, { focusTranslation: true });
+  }, { signal });
+  onlyIssues.addEventListener("change", () => rebuild(), { signal });
 
   const syncPresetControls = () => {
     const presets = window.stylePresets?.list() || [];
@@ -306,6 +374,15 @@ function mountProofPanel(shell, signal) {
     const slice = document.createElement("span");
     slice.className = "review-proof-slice";
     slice.textContent = `Lát ${pageIndex + 1}`;
+    const reasons = objectReviewReasons(pageIndex, obj);
+    let badge = null;
+    if (reasons.length) {
+      row.classList.add("has-issue");
+      badge = document.createElement("span");
+      badge.className = "review-proof-issue-badge";
+      badge.textContent = reasons[0];
+      badge.title = reasons.join(" · ");
+    }
     const source = document.createElement("div");
     source.className = "review-proof-source";
     source.textContent = obj.ocr_text || "—";
@@ -346,7 +423,8 @@ function mountProofPanel(shell, signal) {
       if (event.target.closest("textarea, input")) return;
       focusRow(row);
     });
-    row.append(box, slice, source, ta);
+    if (badge) row.append(box, slice, badge, source, ta);
+    else row.append(box, slice, source, ta);
     return row;
   }
 
@@ -496,11 +574,13 @@ function mountProofPanel(shell, signal) {
     const source = row.querySelector(".review-proof-source");
     if (source) source.textContent = obj.ocr_text || "—";
     syncCount();
+    syncIssueBadge();
   }, { signal });
-  document.addEventListener("editor-history-applied", rebuild, { signal });
+  document.addEventListener("editor-history-applied", () => { rebuild(); syncIssueBadge(); }, { signal });
   document.addEventListener("style-presets-changed", syncPresetControls, { signal });
+  syncIssueBadge();
 
-  return { toggle, setOpen, isOpen: () => !panel.hidden, rebuild };
+  return { toggle, setOpen, isOpen: () => !panel.hidden, rebuild, issueJumpBtn, syncIssueBadge };
 }
 
 function mountHistoryButtons(signal) {
@@ -529,9 +609,9 @@ export function installProofing(shell, signal) {
   help.setAttribute("aria-label", "Phím tắt");
   help.addEventListener("click", helpDialog.toggle, { signal });
   if (shell._storyHost) {
-    left?.append(...mountHistoryButtons(signal), help);
+    left?.append(...mountHistoryButtons(signal), proof.issueJumpBtn, help);
   } else {
-    left?.append(...mountHistoryButtons(signal), proof.toggle, help);
+    left?.append(...mountHistoryButtons(signal), proof.toggle, proof.issueJumpBtn, help);
   }
   shell._stepObjectFromCanvas = (delta, options) => stepObject(shell, delta, options);
   const viewport = shell.querySelector(".review-document-viewport");

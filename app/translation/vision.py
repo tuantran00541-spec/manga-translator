@@ -132,6 +132,59 @@ def _untranslated_english(text: str) -> bool:
     return False
 
 
+_SINGLE_WORD_EN_LEAKS: frozenset[str] = frozenset({
+    "honestly", "seriously", "really", "wait", "stop", "what", "why", "please",
+    "sorry", "thanks", "damn", "crap", "huh", "whoa", "wow", "aagh", "ugh",
+    "gah", "ack", "huff", "hey", "yeah", "nope", "fine", "sure", "maybe",
+    "whatever", "obviously", "actually", "literally", "exactly", "enough",
+    "quiet", "hurry", "run", "help", "look", "listen", "no", "yes", "well",
+})
+
+_KEEP_VERBATIM_ASCII: frozenset[str] = frozenset({
+    "hp", "mp", "xp", "exp", "lv", "lvl", "ok", "npc", "boss", "sss", "ss",
+    "sr", "ssr", "ui", "ai", "vs", "ko", "id", "max", "min", "km", "cm", "kg",
+})
+
+
+def is_untranslated_leak(
+    vi_text: str,
+    raw_source: str = "",
+    *,
+    target_lang: str = "vi",
+    allowed_terms: set[str] | frozenset[str] | None = None,
+) -> bool:
+    """~0ms guard catching untranslated English lines, 1-word EN leaks, and ASCII source echoes."""
+    if str(target_lang or "vi").strip().lower() != "vi":
+        return False
+    text = str(vi_text or "").strip()
+    if not text:
+        return False
+    norm = _normalize_for_script_check(text)
+    words = [w.lower() for w in _letter_words(norm)]
+    if not words:
+        return False
+    if allowed_terms:
+        low_text = " ".join(words)
+        allowed_low = {str(t).strip().lower() for t in allowed_terms if str(t).strip()}
+        if low_text in allowed_low or text.lower() in allowed_low:
+            return False
+    if all(w in _KEEP_VERBATIM_ASCII for w in words):
+        return False
+    if _untranslated_english(text):
+        return True
+    if not _has_non_ascii_letter(norm):
+        if len(words) == 1 and words[0] in _SINGLE_WORD_EN_LEAKS:
+            return True
+        src_norm = _normalize_for_script_check(str(raw_source or ""))
+        src_words = [w.lower() for w in _letter_words(src_norm)]
+        if src_words and not _has_non_ascii_letter(src_norm):
+            joined = " ".join(words)
+            if joined == " ".join(src_words) and sum(len(w) for w in words) >= 3:
+                if len(words) >= 2 or words[0] in _SINGLE_WORD_EN_LEAKS or words[0] in _ENGLISH_WORDS or words[0] in _ENGLISH_CONTENT_WORDS:
+                    return True
+    return False
+
+
 def _missing_diacritics(text: str) -> bool:
     for line in text.splitlines():
         line = _normalize_for_script_check(line)

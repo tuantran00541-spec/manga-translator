@@ -487,52 +487,82 @@ def render_chapter(chapter_id: str, force: bool = False) -> dict:
         preflight = _editorial_gate_or_409(manifest, force=force)
         total = len(manifest.get("pages", []))
 
+    from concurrent.futures import ThreadPoolExecutor
+    from app.pipelines import resolve_pipeline_profile
+    from app.render.global_seam import group_indices
+
+    profile = resolve_pipeline_profile(manifest)
+    pages_list = manifest.get("pages", [])
+    if profile.use_global_seam and total > 1:
+        groups = [list(g) for g in group_indices(pages_list) if g]
+    else:
+        groups = [[i] for i in range(total)]
+
+    def _render_group(group: list[int]) -> tuple[int, int, int, int, list[dict], list[dict]]:
+        g_rendered = g_reused = g_skipped = g_restored = 0
+        g_failures: list[dict] = []
+        g_reviews: list[dict] = []
+        for page_index in group:
+            with get_manifest_lock(chapter_id):
+                latest_page_manifest = load_manifest_raw(chapter_id)
+                pages = latest_page_manifest.get("pages", [])
+                if page_index >= len(pages):
+                    raise HTTPException(409, "Chapter page list changed while rendering")
+                page = pages[page_index]
+                if page.get("skipped"):
+                    g_skipped += 1
+                    continue
+                if _current_rendered_path(
+                    chapter_id,
+                    page_index,
+                    latest_page_manifest,
+                ) is not None:
+                    g_reused += 1
+                    continue
+                request = _render_request_from_page(chapter_id, page_index, page)
+            result = render_page(request)
+            g_rendered += 1
+            skipped_ids = [str(oid) for oid in (result.get("skipped_objects") or [])]
+            if skipped_ids:
+                restored, rerender_skipped, restore_error = _restore_skipped_and_rerender(
+                    chapter_id, page_index, skipped_ids)
+                g_restored += restored
+                if restore_error is not None:
+                    g_failures.append({
+                        "page": page_index + 1, "ids": skipped_ids, "reason": restore_error,
+                    })
+                else:
+                    for oid in skipped_ids:
+                        g_reviews.append({
+                            "page": page_index + 1, "id": oid,
+                            "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc và bản dịch để chỉnh sửa",
+                        })
+                for oid in rerender_skipped:
+                    g_reviews.append({
+                        "page": page_index + 1, "id": oid,
+                        "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc và bản dịch để chỉnh sửa",
+                    })
+        return g_rendered, g_reused, g_skipped, g_restored, g_failures, g_reviews
+
     rendered = 0
     reused = 0
     skipped = 0
     restored_regions = 0
     restore_failures: list[dict] = []
     review_list: list[dict] = []
-    for page_index in range(total):
-        with get_manifest_lock(chapter_id):
-            latest_page_manifest = load_manifest_raw(chapter_id)
-            pages = latest_page_manifest.get("pages", [])
-            if page_index >= len(pages):
-                raise HTTPException(409, "Chapter page list changed while rendering")
-            page = pages[page_index]
-            if page.get("skipped"):
-                skipped += 1
-                continue
-            if _current_rendered_path(
-                chapter_id,
-                page_index,
-                latest_page_manifest,
-            ) is not None:
-                reused += 1
-                continue
-            request = _render_request_from_page(chapter_id, page_index, page)
-        result = render_page(request)
-        rendered += 1
-        skipped_ids = [str(oid) for oid in (result.get("skipped_objects") or [])]
-        if skipped_ids:
-            restored, rerender_skipped, restore_error = _restore_skipped_and_rerender(
-                chapter_id, page_index, skipped_ids)
-            restored_regions += restored
-            if restore_error is not None:
-                restore_failures.append({
-                    "page": page_index + 1, "ids": skipped_ids, "reason": restore_error,
-                })
-            else:
-                for oid in skipped_ids:
-                    review_list.append({
-                        "page": page_index + 1, "id": oid,
-                        "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc và bản dịch để chỉnh sửa",
-                    })
-            for oid in rerender_skipped:
-                review_list.append({
-                    "page": page_index + 1, "id": oid,
-                    "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc và bản dịch để chỉnh sửa",
-                })
+    max_workers = min(4, max(1, len(groups)))
+    if max_workers <= 1:
+        group_results = [_render_group(g) for g in groups]
+    else:
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            group_results = list(pool.map(_render_group, groups))
+    for g_ren, g_reu, g_sk, g_res, g_fail, g_rev in group_results:
+        rendered += g_ren
+        reused += g_reu
+        skipped += g_sk
+        restored_regions += g_res
+        restore_failures.extend(g_fail)
+        review_list.extend(g_rev)
 
     latest = load_manifest_raw(chapter_id)
     layout_reviews = layout_conflict_reviews(latest)

@@ -643,7 +643,7 @@ class OCRService:
             )
             sync_existing_auto_text_object(page, target)
             invalidate_page_render(manifest, page_index)
-            save_manifest_raw(chapter_id, manifest)
+            save_manifest_raw(chapter_id, manifest, dirty_page_indices={page_index})
             self.pipeline._sync_output_dir(chapter_id, manifest, [page_index])
 
     @staticmethod
@@ -847,7 +847,7 @@ class OCRService:
                 obj["auto_ocr_text"] = combined
             sync_group_visual_metadata(obj, page, source_box_ids)
             invalidate_page_render(manifest, page_index)
-            save_manifest_raw(chapter_id, manifest)
+            save_manifest_raw(chapter_id, manifest, dirty_page_indices={page_index})
             self.pipeline._sync_output_dir(chapter_id, manifest, [page_index])
             return manifest
 

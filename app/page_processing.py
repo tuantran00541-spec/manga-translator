@@ -253,6 +253,7 @@ class PageProcessingMixin:
         use_core_detector = (
             core_bounds is not None
             and core_bounds != (0, image.shape[0])
+            and not seam_context_unavailable
         )
         detect_started_at = time.perf_counter()
         if use_core_detector:
@@ -267,8 +268,30 @@ class PageProcessingMixin:
         detector_metrics = active_detector.last_metrics()
 
         if supplemental_detections:
+            supp_list = list(supplemental_detections)
+            if use_core_detector and core_bounds is not None:
+                cy1, cy2 = core_bounds
+                seam_boxes = [
+                    sb for sb in supp_list
+                    if (sb.y1 < cy1 < sb.y2) or (sb.y1 < cy2 < sb.y2)
+                ]
+                if seam_boxes:
+                    def _truncated_by_seam(b) -> bool:
+                        touches_cut = (b.y1 <= cy1 + 16 and cy1 > 0) or (b.y2 >= cy2 - 16 and cy2 < image.shape[0])
+                        if not touches_cut:
+                            return False
+                        for sb in seam_boxes:
+                            ix = min(b.x2, sb.x2) - max(b.x1, sb.x1)
+                            iy = min(b.y2, sb.y2) - max(b.y1, sb.y1)
+                            if ix > 0 and iy > 0:
+                                b_area = max(1, (b.x2 - b.x1) * (b.y2 - b.y1))
+                                if (ix * iy) / float(b_area) >= 0.35:
+                                    return True
+                        return False
+
+                    detected = [b for b in detected if not _truncated_by_seam(b)]
             detected = _fold_nested(apply_final_nms(
-                detected + list(supplemental_detections),
+                detected + supp_list,
                 iou_threshold=DETECTOR_FINAL_NMS_IOU,
             ))
         detect_ms = (time.perf_counter() - detect_started_at) * 1000.0

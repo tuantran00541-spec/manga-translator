@@ -78,9 +78,11 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
         x1, y1, x2, y2 = (int(box[k]) for k in ("x1", "y1", "x2", "y2"))
         if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
             continue
-        seed = decode_mask_value(box.get("letters_mask"))
+        raw_letters = box.get("_letters_array")
+        seed = raw_letters if isinstance(raw_letters, np.ndarray) else decode_mask_value(box.get("letters_mask"))
         if seed is None:
-            seed = decode_mask_value(box.get("mask"))
+            raw_mask = box.get("_mask_array")
+            seed = raw_mask if isinstance(raw_mask, np.ndarray) else decode_mask_value(box.get("mask"))
         if seed is None or seed.shape != (y2-y1, x2-x1):
             continue
         before, after = raw[y1:y2, x1:x2], clean[y1:y2, x1:x2]

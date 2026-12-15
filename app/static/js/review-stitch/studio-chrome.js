@@ -104,6 +104,20 @@ export function mountPageRail(shell, items, signal, { imageUrl, onSelectSlice })
       empty.textContent = "Chưa có vùng chữ";
       entry.metaSlot.appendChild(empty);
     }
+    const layoutIssues = page.render_layout_issue_types || {};
+    const flaggedCount = objs.filter((o) => o && !o.source_missing && !o.removed && (
+      Boolean(layoutIssues[o.id])
+      || Boolean(o.needs_review)
+      || Boolean(o.translation_language_issue)
+      || Boolean(o.source_read_conflict)
+    )).length + (Array.isArray(page.residue_regions) ? page.residue_regions.length : 0);
+    if (flaggedCount > 0) {
+      const warn = document.createElement("span");
+      warn.className = "koharu-page-issue-badge";
+      warn.textContent = `! ${flaggedCount}`;
+      warn.title = `${flaggedCount} vùng cần duyệt ở lát này`;
+      entry.metaSlot.appendChild(warn);
+    }
     const dims = document.createElement("span");
     dims.className = "koharu-page-dims";
     const w = Number(page.width || 0);

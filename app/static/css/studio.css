@@ -623,3 +623,25 @@
       max-height: 54%;
     }
   }
+
+  .review-issue-jump-btn {
+    background: var(--warning-soft);
+    color: var(--warning);
+    border-color: var(--warning);
+    font-weight: 600;
+  }
+  .review-proof-issue-badge,
+  .koharu-page-issue-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    background: var(--warning-soft);
+    color: var(--warning);
+    white-space: nowrap;
+  }
+  .review-proof-row.has-issue {
+    border-left: 2px solid var(--warning);
+  }

@@ -475,7 +475,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
 
                     invalidate_page_render(manifest, page_index)
                     artifact_tx.mark_manifest_commit(target_page)
-                    save_manifest_raw(chapter_id, manifest)
+                    save_manifest_raw(chapter_id, manifest, dirty_page_indices={page_index})
                     artifact_tx.commit()
                     self._sync_output_dir(chapter_id, manifest, [page_index])
                     return True
