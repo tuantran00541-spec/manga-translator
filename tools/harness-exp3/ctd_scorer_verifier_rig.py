@@ -865,6 +865,8 @@ def run(args):
             if arm == "verifier_v1":
                 retries += rec["v1_retries"]
                 fired += int(rec["v1_retries"] > 0)
+            elif arm == "baseline":
+                pass
             else:
                 is_fired = arm_fired(rec, arm)
                 fired += int(is_fired)
