@@ -1,0 +1,264 @@
+name: Harness experiments round 2 (H2 cascade / H3 disagreement / H1 logit verifier)
+
+# Harness round 2 (2026-12-15, advisor 1214 + Gemini scores):
+#   H2 (0.848) Hayai default + calibrated LaMa-winner escalation
+#      tools/harness-exp2/cascade2_rig.py — paired arms hayai_only /
+#      calibrated cascade (predicted paired delta, 10-15% budget) /
+#      oracle escalation; Wudang 102 slices, stratified report.
+#   H3 (0.786) S0 pass-disagreement harness replacing TTA
+#      tools/harness-exp2/disagreement_rig.py — per-box disagreement
+#      over existing S0 passes + targeted native-crop re-decode (<5%
+#      boxes, paired acceptance); measured on CURRENT main app code.
+#   H1 (0.773) CTD-logit component verifier (SHADOW)
+#      tools/harness-exp2/ctd_logit_verifier_rig.py — residual
+#      components scored by low-threshold CTD prob support + glyph
+#      geometry; retry only on high text-like score; accept only on
+#      component precision; no growth cap; exports hard cases.
+# Manual dispatch only. No app code touched, nothing deployed.
+# Downloads use direct release URLs (installation rate-limit lesson).
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke = tiny slices per cell; full = whole chapters"
+        type: choice
+        options: [smoke, full]
+        default: smoke
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harness-exp2
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  MANGA_ORT_PROVIDER: cpu
+
+jobs:
+  h1-logit-verifier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        chapter: [wudang, kowloon, ch124, sm]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: python -m pip install "numpy==2.5.5" "onnxruntime==1.32.0" "opencv-python-headless==5.1.0.95" "loguru==0.8.0" "fastapi==0.115.6" "requests==2.32.3" "pillow==11.0.0"
+      - name: Download assets (direct URLs)
+        run: |
+          set -e
+          BASE="https://github.com/${{ github.repository }}/releases/download"
+          mkdir -p /tmp/dl /tmp/pkg /tmp/assets/cache /tmp/assets/models
+          dl() { curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o "/tmp/dl/$2" "$BASE/$1/$2"; }
+          dl ctd-eval-v1 ctd-eval-v1.zip
+          dl ctd-a1-e2e-assets ctd-a1-e2e-cache-v3_s0-a.zip
+          dl ctd-a1-e2e-assets ctd-a1-e2e-cache-v3_s0-b.zip
+          dl ctd-a1-e2e-assets meta.json
+          dl ctd-a1-e2e-assets lama-stack-a125-b2.onnx
+          unzip -q -o /tmp/dl/ctd-eval-v1.zip -d /tmp/pkg
+          unzip -q -o /tmp/dl/ctd-a1-e2e-cache-v3_s0-a.zip -d /tmp/assets
+          unzip -q -o /tmp/dl/ctd-a1-e2e-cache-v3_s0-b.zip -d /tmp/assets
+          cp /tmp/dl/meta.json /tmp/assets/cache/meta.json
+          cp /tmp/dl/lama-stack-a125-b2.onnx /tmp/assets/models/
+          PKG_DIR="$(dirname "$(find /tmp/pkg -name manifest.json | head -1)")"
+          test -n "$PKG_DIR" && test -f "$PKG_DIR/manifest.json"
+          echo "PKG_DIR=$PKG_DIR" >> "$GITHUB_ENV"
+          ls /tmp/assets/cache/v3_s0 | wc -l
+      - name: Run H1 cell
+        run: |
+          LIMIT_ARG=""
+          if [ "${{ inputs.mode }}" = "smoke" ]; then LIMIT_ARG="--limit 2"; fi
+          python -m py_compile tools/harness-exp2/ctd_logit_verifier_rig.py
+          python tools/harness-exp2/ctd_logit_verifier_rig.py \
+            --pkg "$PKG_DIR" --assets /tmp/assets \
+            --appcopy "$GITHUB_WORKSPACE/tools/ctd-a1-e2e/appcopy" \
+            --chapter "${{ matrix.chapter }}" \
+            --out "cell-out/h1-${{ matrix.chapter }}" $LIMIT_ARG
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness2-h1-${{ matrix.chapter }}
+          path: cell-out/
+          retention-days: 14
+
+  h2-cascade2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps (torch CPU for Hayai export + app-eval deps)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "numpy==1.26.4" "onnx==1.17.0" "Pillow==11.1.0" "onnxruntime==1.19.2" "opencv-python-headless==4.9.0.80"
+          python -m pip install "loguru==0.7.2" "requests==2.32.3" "keyring==25.6.0" "psutil==6.1.1" "pydantic==2.9.2"
+      - name: Download assets (direct URLs)
+        run: |
+          set -e
+          BASE="https://github.com/${{ github.repository }}/releases/download"
+          mkdir -p /tmp/dl slices_pkg
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/hayai-eval-slices-v1.zip "$BASE/hayai-eval-v1/hayai-eval-slices-v1.zip"
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/lama-winner-a125-opset18.onnx "$BASE/models-v1/lama-winner-a125-opset18.onnx"
+          unzip -q -o /tmp/dl/hayai-eval-slices-v1.zip -d slices_pkg
+          find slices_pkg -maxdepth 2 -type d | sort
+          ls -lh slices_pkg/models/ /tmp/dl/lama-winner-a125-opset18.onnx
+          md5sum /tmp/dl/lama-winner-a125-opset18.onnx
+      - name: Export Hayai ft2 ONNX
+        run: |
+          python train/hayai-bulk/export_onnx.py --pt train/hayai-bulk/ft2_step4000.pt \
+            --onnx /tmp/ft2.onnx --parity-json /tmp/ft2.parity.json
+          cat /tmp/ft2.parity.json
+      - name: Run H2 cascade2
+        run: |
+          MAX_ARG=""
+          if [ "${{ inputs.mode }}" = "smoke" ]; then MAX_ARG="--max-slices 4"; fi
+          python -m py_compile tools/harness-exp2/cascade2_rig.py
+          python tools/harness-exp2/cascade2_rig.py \
+            --slices-dir slices_pkg \
+            --hayai-onnx /tmp/ft2.onnx \
+            --lama-winner-onnx /tmp/dl/lama-winner-a125-opset18.onnx \
+            --out cell-out/h2 $MAX_ARG
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness2-h2-cascade2
+          path: cell-out/
+          retention-days: 14
+
+  h3-disagreement:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        chapter: [wudang, kowloon]
+    steps:
+      - name: Checkout main (app code under test = current main)
+        uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: |
+          python3 -m pip install --quiet --only-binary :all: "numpy==1.26.4" "opencv-contrib-python==4.10.0.84" "onnxruntime==1.24.1" "loguru==0.7.2" "psutil==6.1.1" "Pillow==10.4.0" "fastapi==0.115.6" "requests==2.32.3"
+      - name: Download assets (direct URLs)
+        run: |
+          set -e
+          BASE="https://github.com/${{ github.repository }}/releases/download"
+          mkdir -p /tmp/dl slices /tmp/pkg /tmp/ctdpkg
+          dl() { curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o "/tmp/dl/$2" "$BASE/$1/$2"; }
+          dl kiuyha-ablation-assets kiuyha-ablation-pkg.zip
+          dl ctd-eval-v1 ctd-eval-v1.zip
+          dl ctd-a1-e2e-assets lama-stack-a125-b2.onnx
+          dl kiuyha-nextleg-v1 nextleg-s2-epoch4.onnx
+          for i in 1 2 3 4 5 6; do
+            if curl -fsSL -H "Authorization: Bearer ${{ github.token }}" \
+              "https://api.github.com/repos/${{ github.repository }}/releases/tags/kiuyha-ablation-assets" -o /tmp/rel.json; then break; fi
+            sleep $((i * 20))
+          done
+          python3 - <<'PY'
+          import json
+          rel = json.load(open("/tmp/rel.json"))
+          names = [a["name"] for a in rel["assets"]
+                   if a["name"].startswith("churn-${{ matrix.chapter }}-") and a["name"].endswith(".zip")]
+          assert names, "no churn asset for chapter"
+          open("/tmp/churn.txt", "w").write("\n".join(names) + "\n")
+          print(names)
+          PY
+          while read -r n || [ -n "$n" ]; do dl kiuyha-ablation-assets "$n"; done < /tmp/churn.txt
+          ls -lh /tmp/dl/churn-${{ matrix.chapter }}-*.zip
+          unzip -q -o /tmp/dl/kiuyha-ablation-pkg.zip -d /tmp/pkg
+          (cd /tmp/pkg && md5sum -c md5sums.txt)
+          for z in /tmp/dl/churn-${{ matrix.chapter }}-*.zip; do unzip -q -o "$z" -d slices; done
+          unzip -q -o /tmp/dl/ctd-eval-v1.zip -d /tmp/ctdpkg
+          CTD_ONNX="$(find /tmp/ctdpkg -name '*.onnx' | head -1)"
+          test -n "$CTD_ONNX"
+          echo "CTD_ONNX=$CTD_ONNX" >> "$GITHUB_ENV"
+          cp /tmp/dl/nextleg-s2-epoch4.onnx /tmp/pkg/models/cand.onnx
+          ls slices | wc -l
+          md5sum /tmp/pkg/models/cand.onnx /tmp/dl/lama-stack-a125-b2.onnx "$CTD_ONNX"
+          git rev-parse HEAD
+      - name: Run H3 cell
+        run: |
+          set -o pipefail
+          LIMIT_ARG=""
+          if [ "${{ inputs.mode }}" = "smoke" ]; then LIMIT_ARG="--limit 3 --gt-first"; fi
+          mkdir -p cell-out
+          python -m py_compile tools/harness-exp2/disagreement_rig.py
+          python3 -u tools/harness-exp2/disagreement_rig.py \
+            --chapter "${{ matrix.chapter }}" \
+            --slices slices \
+            --app-copy "$GITHUB_WORKSPACE" \
+            --onnx /tmp/pkg/models/cand.onnx \
+            --aux-onnx /tmp/pkg/models/kiuyha-tuned-new5.onnx \
+            --ctd-onnx "$CTD_ONNX" \
+            --lama-onnx /tmp/dl/lama-stack-a125-b2.onnx \
+            --out "cell-out/h3-${{ matrix.chapter }}" \
+            $LIMIT_ARG 2>&1 | tee cell-out/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness2-h3-${{ matrix.chapter }}
+          path: cell-out/
+          retention-days: 14
+
+  merge:
+    needs: [h1-logit-verifier, h2-cascade2, h3-disagreement]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: cells
+          pattern: harness2-*
+          merge-multiple: false
+      - name: Build round-2 summary
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          root = pathlib.Path("cells")
+          lines = ["# Harness round 2 — merged summary", ""]
+          lines += ["## H1 CTD-logit component verifier (shadow)", ""]
+          for p in sorted(root.rglob("h1-*/summary.json")):
+              d = json.loads(p.read_text())
+              lines.append(f"### {d.get('chapter','?')}")
+              lines.append("```json")
+              lines.append(json.dumps(d, indent=1, ensure_ascii=False)[:4000])
+              lines.append("```")
+          lines += ["", "## H2 Hayai default + calibrated LaMa-winner cascade", ""]
+          for p in sorted(root.rglob("h2/summary.json")):
+              d = json.loads(p.read_text())
+              lines.append("```json")
+              lines.append(json.dumps(d, indent=1, ensure_ascii=False)[:6000])
+              lines.append("```")
+          lines += ["", "## H3 S0 disagreement harness", ""]
+          for p in sorted(root.rglob("h3-*/summary.json")):
+              d = json.loads(p.read_text())
+              lines.append(f"### {d.get('chapter','?')}")
+              lines.append("```json")
+              lines.append(json.dumps(d, indent=1, ensure_ascii=False)[:4000])
+              lines.append("```")
+          out = "\n".join(lines) + "\n"
+          pathlib.Path("HARNESS2_SUMMARY.md").write_text(out)
+          print(out[:8000])
+          PY
+          cat HARNESS2_SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harness2-summary
+          path: HARNESS2_SUMMARY.md
+          retention-days: 30
