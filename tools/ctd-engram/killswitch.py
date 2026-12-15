@@ -171,13 +171,15 @@ def build_bank(model, kb, data_dir: Path, smoke: bool, rng):
     return bank
 
 
-def retrieve_prior(bank_keys, bank_occ, qkeys, shape8, chunk=1024):
+def retrieve_prior(bank_keys, bank_occ, qkeys, shape8, chunk=None):
     """Cosine topk retrieval -> occupancy prior map at stride 8.
     Chunked over query rows: large raw crops x a full bank would
     otherwise materialise a multi-GB similarity matrix."""
     bk = torch.from_numpy(bank_keys)
     occ = torch.from_numpy(bank_occ)
     q = torch.from_numpy(qkeys)
+    if chunk is None:
+        chunk = max(32, 20_000_000 // max(bk.shape[0], 1))
     outs = []
     for i in range(0, q.shape[0], chunk):
         sim = q[i:i + chunk] @ bk.t()
@@ -217,7 +219,9 @@ def fuse(p0, prior_up, gmap, beta):
 def evaluate_crops(model, kb, bank, crops, label):
     """crops: list of dicts {id,type,stratum,img,mask}. Returns rows."""
     rows = []
-    for c in crops:
+    for ci, c in enumerate(crops):
+        if ci % 20 == 0:
+            print(f"eval {label} {ci}/{len(crops)}", flush=True)
         img, mask = c["img"], c["mask"]
         p0, t = trunk_and_prob(model, img)
         h8, w8 = t.shape[1], t.shape[2]
@@ -276,6 +280,8 @@ def main():
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--smoke", action="store_true")
     ap.add_argument("--threads", type=int, default=2)
+    ap.add_argument("--bank-cache", default=None,
+                    help="npz path: load bank if present, else build+save")
     args = ap.parse_args()
     torch.set_num_threads(args.threads)
     out = Path(args.out_dir)
@@ -289,7 +295,15 @@ def main():
     kb = KeyBuilder()
 
     data_dir = Path(args.data)
-    bank = build_bank(model, kb, data_dir, args.smoke, rng)
+    if args.bank_cache and Path(args.bank_cache).exists() and not args.smoke:
+        z = np.load(args.bank_cache)
+        bank = {k: z[k] for k in z.files}
+        print(f"bank loaded from cache: {len(bank['occ'])} cells", flush=True)
+    else:
+        bank = build_bank(model, kb, data_dir, args.smoke, rng)
+        if args.bank_cache and not args.smoke:
+            np.savez_compressed(args.bank_cache, **bank)
+            print(f"bank cached -> {args.bank_cache}", flush=True)
 
     pkg = Path(args.pkg)
     manifest = json.loads((pkg / "manifest.json").read_text())
