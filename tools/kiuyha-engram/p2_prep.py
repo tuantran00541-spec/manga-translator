@@ -62,7 +62,7 @@ def p2_yaml():
     head[det_pos:det_pos] = extra
     det_pos = next(i for i, e in enumerate(head) if e[2] == "Detect")
     new_p5_abs = nb + det_pos - 1
-    head[det_pos][0] = [p3_abs + 3, p3_abs + 6, p4_abs + 3, new_p5_abs]
+    head[det_pos][0] = [p3_abs + 3, p4_abs + 3, p5_abs + 3, new_p5_abs]
     # Detect args (entry[3] = [nc]) stay untouched: parse_model appends ch.
     det_abs_old = nb + (det_pos - 6)
     layer_map = {}
