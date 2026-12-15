@@ -723,11 +723,24 @@ def write_dataset(out_dir, train_items, val_items, neg_plan, neg_items, seed=0):
     rng = random.Random(seed)
     written = Counter()
 
+    used_stems = {"train": set(), "val": set()}
+
     def put(item, split, suffix=""):
-        dst_img = out / "images" / split / (item["name"] + suffix + Path(item["img"]).suffix.lower())
+        # Ultralytics pairs images/labels by stem: two items sharing a stem
+        # (e.g. x.jpg + x.png) collapse into one dataset entry, which
+        # silently changed the train count (634 written -> 633 scanned)
+        # and re-created the remainder-1 BatchNorm crash. Disambiguate.
+        stem = item["name"] + suffix
+        if stem in used_stems[split]:
+            k = 1
+            while f"{stem}-dup{k}" in used_stems[split]:
+                k += 1
+            stem = f"{stem}-dup{k}"
+        used_stems[split].add(stem)
+        dst_img = out / "images" / split / (stem + Path(item["img"]).suffix.lower())
         shutil.copyfile(item["img"], dst_img)
         if item.get("label"):
-            shutil.copyfile(item["label"], out / "labels" / split / (item["name"] + suffix + ".txt"))
+            shutil.copyfile(item["label"], out / "labels" / split / (stem + ".txt"))
         written[split] += 1
 
     for it in train_items:
@@ -747,12 +760,15 @@ def write_dataset(out_dir, train_items, val_items, neg_plan, neg_items, seed=0):
             put(order[k % len(order)], "train", suffix=f"-r{k // len(order)}")
     # BatchNorm guard: a remainder-1 last batch (batch 4 or 8) crashes
     # YOLO26 training (BN input [1,C,1,1]). Pad with copies of positive
-    # images until the train count avoids remainder 1 for both batches.
+    # images until the unique-stem train count is an exact multiple of 8
+    # (full last batch for batch 4 and 8; robust even if the trainer
+    # scan drops a stem).
     pad_src = [it for it in train_items if it.get("label")] or train_items
     pad_i = 0
-    while written["train"] % 8 in (1, 5):
+    while len(used_stems["train"]) % 8 != 0:
         put(pad_src[pad_i % len(pad_src)], "train", suffix=f"-pad{pad_i}")
         pad_i += 1
+    assert len(used_stems["train"]) % 8 == 0
     if pad_i:
         print(f"batchnorm pad: +{pad_i} images (train={written['train']})", flush=True)
     (out / "data.yaml").write_text(
