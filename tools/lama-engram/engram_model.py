@@ -187,13 +187,14 @@ def matched_control(channels=512, slots=512, key_dim=128, q_dim=256):
 class EngramLaMa(nn.Module):
     """Winner generator + memory injected after ConcatTupleLayer.
 
-    Attribute name `model` keeps B-combo get_submodule paths
-    ("model.10.conv1") and export_winner.export_onnx compatible.
+    self.model is the generator's Sequential directly, so B-combo
+    get_submodule paths ("model.10.conv1") and
+    export_winner.export_onnx resolve exactly as on the bare generator.
     """
 
     def __init__(self, generator, memory):
         super().__init__()
-        self.model = generator
+        self.model = generator.model
         self.memory = memory
 
     def forward(self, x):
@@ -201,8 +202,8 @@ class EngramLaMa(nn.Module):
         mask = x[:, 3:4]
         feat = x
         for i in range(BOTTLENECK_SPLIT):
-            feat = self.model.model[i](feat)
+            feat = self.model[i](feat)
         feat = self.memory(feat, image, mask)
-        for i in range(BOTTLENECK_SPLIT, len(self.model.model)):
-            feat = self.model.model[i](feat)
+        for i in range(BOTTLENECK_SPLIT, len(self.model)):
+            feat = self.model[i](feat)
         return feat
