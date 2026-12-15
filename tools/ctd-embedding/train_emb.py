@@ -282,8 +282,9 @@ def self_test(init_path: str = ""):
     assert ratio < 0.01, f"param mismatch emb {pe} vs ctl {pc}"
     print(f"SELF-TEST param match: emb={pe} ctl={pc} ratio={ratio:.4f}")
     # contrastive grad flow (eval mode, frozen-BN rig conditions)
-    emb.head.fusion_scale.fill_(1.0)
-    emb.head.fusion_w.fill_(0.5)
+    with torch.no_grad():
+        emb.head.fusion_scale.fill_(1.0)
+        emb.head.fusion_w.fill_(0.5)
     y = (torch.rand(2, 1, 256, 256) > 0.9).float()
     logits = emb(x, return_logits=True)
     loss, _, _ = boundary_weighted_loss(
