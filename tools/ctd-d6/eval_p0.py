@@ -93,7 +93,15 @@ def main():
         sess = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
         models.append((tag, sess))
     tags = [t for t, _ in models]
-    cases = pack["cases"][:24] if args.smoke else pack["cases"]
+    if args.smoke:
+        seen = {}
+        cases = []
+        for c in pack["cases"]:
+            if seen.get(c["stratum"], 0) < 6:
+                cases.append(c)
+                seen[c["stratum"]] = seen.get(c["stratum"], 0) + 1
+    else:
+        cases = pack["cases"]
     rows = []  # per case per model
     preds = {}  # (case_id, tag) -> pred prob (glow only, for overlays)
     for c in cases:
@@ -196,9 +204,10 @@ def main():
                                       if r.get(f"{tag}_covered")))
     # glow per-image table (glow_raw reading: raw-crop series chc/surv)
     glow_rows = [r for r in rows if r["stratum"] == "glow"]
-    with open(out / "glow_per_image.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(glow_rows[0].keys()))
-        w.writeheader(); w.writerows(glow_rows)
+    if glow_rows:
+        with open(out / "glow_per_image.csv", "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(glow_rows[0].keys()))
+            w.writeheader(); w.writerows(glow_rows)
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
     # overlay sheets for glow cases: img | core | champ | each cand
     sheets = out / "overlays"; sheets.mkdir(exist_ok=True)
