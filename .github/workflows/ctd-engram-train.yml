@@ -127,17 +127,19 @@ jobs:
           echo "${CHAMPION_MD5}  work/init.onnx" | md5sum -c -
           gh release download ctd-eval-v1 --repo "$GITHUB_REPOSITORY" \
             --pattern "ctd-eval-v1.zip" --dir work
-          cd work && unzip -q dataset-v4.zip && unzip -q ctd-eval-v1.zip && ls -la
+          (cd work && unzip -q dataset-v4.zip && unzip -q ctd-eval-v1.zip && ls -la)
           python -c "
           import json,glob
-          p=glob.glob('*/dataset.json')+glob.glob('dataset.json')
+          p=glob.glob('work/*/dataset.json')+glob.glob('work/dataset.json')
           print('dataset.json:',p)
           m=json.load(open(p[0])); print('entries',len(m['entries']))
-          man=glob.glob('*/manifest.json')
+          man=glob.glob('work/*/manifest.json')+glob.glob('work/manifest.json')
           print('manifest:',man)
           "
           DS=$(dirname "$(find work -name dataset.json | head -1)")
           PKG=$(dirname "$(find work -name manifest.json | head -1)")
+          test -f "$DS/dataset.json" || { echo "::error::dataset.json not found under work/"; find work -maxdepth 2 | head -30; exit 1; }
+          test -f "$PKG/manifest.json" || { echo "::error::manifest.json not found under work/"; exit 1; }
           echo "DS_DIR=$DS" >> "$GITHUB_ENV"
           echo "PKG_DIR=$PKG" >> "$GITHUB_ENV"
           echo "dataset=$DS pkg=$PKG"
@@ -329,5 +331,51 @@ jobs:
         with:
           name: ctd-engram-eval-${{ inputs.mode }}-${{ inputs.name }}-${{ inputs.arm }}-s${{ inputs.seed }}
           path: eval_engram/
+          retention-days: 30
+          if-no-files-found: warn
+
+      # Hard-case mine (user decision 2026-12-15 14:36): H4 advisor-A
+      # 25 + missed-GT 80 + seed0 CTD 7 (false-box excluded). Paired
+      # ink-coverage vs champion. Needs the 17 Wudang slices the
+      # ctd-eval package lacks -> fetch hayai-eval-slices-v1.
+      - name: Mine eval — H4 + seed0 hard cases (paired ink coverage)
+        if: inputs.mode != 'killswitch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download hayai-eval-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern "hayai-eval-slices-v1.zip" --dir work
+          python -c "
+          import zipfile, json, os
+          z = zipfile.ZipFile('work/hayai-eval-slices-v1.zip')
+          names = set(z.namelist())
+          pkg = os.environ['PKG_DIR']
+          mine = json.load(open('tools/ctd-engram/mine.json'))
+          got = 0
+          for b in mine['boxes']:
+              dst = os.path.join(pkg, b['img'])
+              if os.path.exists(dst):
+                  continue
+              src = 'wudang/slices/' + os.path.basename(b['img']).replace('wudang__', '')
+              if src in names:
+                  os.makedirs(os.path.dirname(dst), exist_ok=True)
+                  open(dst, 'wb').write(z.read(src)); got += 1
+          print('slices filled:', got)
+          "
+          ARGS="--arm champ:eval_candidate/champion.onnx"
+          for a in mem nomem ctl aug; do
+            if [ -f "eval_candidate/$a.onnx" ]; then ARGS="$ARGS --arm $a:eval_candidate/$a.onnx"; fi
+          done
+          PYTHONPATH=. python tools/ctd-engram/mine_eval.py \
+            --pkg "$PKG_DIR" --mine tools/ctd-engram/mine.json \
+            $ARGS --out-dir mine_out --threads 2
+          cat mine_out/mine_summary.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload mine artifacts
+        uses: actions/upload-artifact@v4
+        if: always() && inputs.mode != 'killswitch'
+        with:
+          name: ctd-engram-mine-${{ inputs.mode }}-${{ inputs.name }}-${{ inputs.arm }}-s${{ inputs.seed }}
+          path: mine_out/
           retention-days: 30
           if-no-files-found: warn
