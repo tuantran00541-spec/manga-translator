@@ -625,12 +625,35 @@ def core_to_boxes(core_path, dilate=13, pad=4, min_area=12):
     return boxes
 
 
+def materialize_d6_images(items, workdir):
+    """Decode D6 images with PIL and rewrite as JPEG. The runner's
+    opencv build returns None for some v2 lossless-webp files
+    (cv2.imread -> None crashed assemble; the trainer would also
+    drop them at scan). Returns items that failed to decode."""
+    from PIL import Image
+
+    out = Path(workdir) / "d6img"
+    out.mkdir(parents=True, exist_ok=True)
+    failed = []
+    for it in items:
+        try:
+            with Image.open(it["img"]) as im:
+                im = im.convert("RGB")
+                W, H = im.size
+                dst = out / (it["name"] + ".jpg")
+                im.save(dst, quality=92)
+            it["img"] = dst
+            it["hw"] = (H, W)
+        except Exception as e:
+            print(f"d6 image decode failed {it['name']}: {e}", flush=True)
+            failed.append(it)
+    return failed
+
+
 def materialize_d6_labels(items, workdir):
     """Write YOLO labels for D6 positives: pixel boxes when the manifest
     carries them, else boxes derived from the exact core mask. Items
     whose core yields no box are demoted to negatives (returned)."""
-    import cv2
-
     out = Path(workdir) / "d6labels"
     out.mkdir(parents=True, exist_ok=True)
     demoted = []
@@ -646,8 +669,7 @@ def materialize_d6_labels(items, workdir):
                 continue
             if not boxes:
                 boxes = core_boxes
-        img = cv2.imread(str(it["img"]))
-        H, W = img.shape[:2]
+        H, W = it["hw"]
         lines = []
         for b in boxes:
             cx = (b[0] + b[2]) / 2 / W
@@ -869,6 +891,12 @@ def main():
         if not args.d6_dir:
             raise SystemExit(f"arm {args.arm} requires --d6-dir")
         d6_pos, d6_neg, d6_series = load_d6(args.d6_dir)
+        decode_failed = materialize_d6_images(d6_pos + d6_neg, workdir)
+        if decode_failed:
+            bad = {id(it) for it in decode_failed}
+            d6_pos = [it for it in d6_pos if id(it) not in bad]
+            d6_neg = [it for it in d6_neg if id(it) not in bad]
+            manifest["d6_decode_failed"] = len(decode_failed)
         demoted = materialize_d6_labels(d6_pos, workdir)
         if demoted:
             d6_pos = [it for it in d6_pos if it.get("label")]
