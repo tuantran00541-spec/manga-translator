@@ -1,0 +1,128 @@
+name: Harness round 3 H4 ghost-hunt shadow
+
+# Harness round 3, H4 (2026-12-15, advisor 1214 session5 "Untested
+# ghost-hunt"): shadow detector-in-the-loop after clean.
+#   tools/harness-exp3/ghost_hunt_rig.py — Hayai ft2 clean -> re-run
+#   Kiuyha+CTD on the clean -> candidate = post-clean detection
+#   overlapping an original box (IoU>0.3 or center in dilated box) AND
+#   a CTD residual component with text-like geometry; classify A (true
+#   ghost) / B (inpaint artifact) / C (art/screentone FP) against the
+#   round 1-2 GT ghost definitions; paired escalation gain via LaMa
+#   winner re-clean of A boxes. Ship gate: precision >= 0.7 and
+#   escalation < 10%.
+# Chapters: Wudang 102 slices + ch124 46 slices (hayai-eval-slices-v1).
+# Manual dispatch only. No app code touched, nothing deployed, no
+# AI-cost. Downloads use direct release URLs (installation rate-limit
+# lesson).
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke = tiny slices per cell; full = whole chapters"
+        type: choice
+        options: [smoke, full]
+        default: smoke
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harness-exp3
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  MANGA_ORT_PROVIDER: cpu
+
+jobs:
+  h4-ghost-hunt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        chapter: [wudang, ch124]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps (torch CPU for Hayai export + app-eval deps)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "numpy==1.26.4" "onnx==1.17.0" "Pillow==11.1.0" "onnxruntime==1.19.2" "opencv-python-headless==4.9.0.80"
+          python -m pip install "loguru==0.7.2" "requests==2.32.3" "keyring==25.6.0" "psutil==6.1.1" "pydantic==2.9.2"
+      - name: Download assets (direct URLs)
+        run: |
+          set -e
+          BASE="https://github.com/${{ github.repository }}/releases/download"
+          mkdir -p /tmp/dl slices_pkg
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/hayai-eval-slices-v1.zip "$BASE/hayai-eval-v1/hayai-eval-slices-v1.zip"
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/lama-winner-a125-opset18.onnx "$BASE/models-v1/lama-winner-a125-opset18.onnx"
+          unzip -q -o /tmp/dl/hayai-eval-slices-v1.zip -d slices_pkg
+          find slices_pkg -maxdepth 2 -type d | sort
+          ls -lh slices_pkg/models/ /tmp/dl/lama-winner-a125-opset18.onnx
+          md5sum /tmp/dl/lama-winner-a125-opset18.onnx
+          git rev-parse HEAD
+      - name: Export Hayai ft2 ONNX
+        run: |
+          python train/hayai-bulk/export_onnx.py --pt train/hayai-bulk/ft2_step4000.pt \
+            --onnx /tmp/ft2.onnx --parity-json /tmp/ft2.parity.json
+          cat /tmp/ft2.parity.json
+      - name: Run H4 ghost-hunt cell
+        run: |
+          set -o pipefail
+          MAX_ARG=""
+          if [ "${{ inputs.mode }}" = "smoke" ]; then MAX_ARG="--max-slices 6"; fi
+          mkdir -p cell-out
+          python -m py_compile tools/harness-exp3/ghost_hunt_rig.py
+          python tools/harness-exp3/ghost_hunt_rig.py --selftest
+          python -u tools/harness-exp3/ghost_hunt_rig.py \
+            --slices-dir slices_pkg \
+            --hayai-onnx /tmp/ft2.onnx \
+            --lama-winner-onnx /tmp/dl/lama-winner-a125-opset18.onnx \
+            --chapter "${{ matrix.chapter }}" \
+            --out "cell-out/h4-${{ matrix.chapter }}" $MAX_ARG 2>&1 | tee cell-out/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness3-h4-${{ matrix.chapter }}
+          path: cell-out/
+          retention-days: 14
+
+  merge:
+    needs: [h4-ghost-hunt]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: cells
+          pattern: harness3-*
+          merge-multiple: false
+      - name: Build round-3 H4 summary
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          root = pathlib.Path("cells")
+          lines = ["# Harness round 3 — H4 ghost-hunt shadow", ""]
+          for p in sorted(root.rglob("h4-*/summary.json")):
+              d = json.loads(p.read_text())
+              lines.append(f"## {d.get('chapter','?')}")
+              lines.append("```json")
+              lines.append(json.dumps(d, indent=1, ensure_ascii=False)[:6000])
+              lines.append("```")
+          out = "\n".join(lines) + "\n"
+          pathlib.Path("HARNESS3_H4_SUMMARY.md").write_text(out)
+          print(out[:8000])
+          PY
+          cat HARNESS3_H4_SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harness3-h4-summary
+          path: HARNESS3_H4_SUMMARY.md
+          retention-days: 30
