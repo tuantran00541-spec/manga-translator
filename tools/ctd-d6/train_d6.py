@@ -76,7 +76,7 @@ def is_holdout(e):
     return bool(HOLDOUT_TOK.search(s))
 
 
-def d6_loss(logits, y, halo, sup_w, knobs, boundary_mult):
+def d6_loss(logits, y, halo, valid, sup_w, knobs, boundary_mult):
     """head_loss replica + per-pixel halo rule + boundary band term."""
     pos_w, neg_w = knobs["pos_w"], knobs["neg_w"]
     wmap = torch.where(y > 0.5, torch.full_like(y, pos_w),
@@ -89,7 +89,7 @@ def d6_loss(logits, y, halo, sup_w, knobs, boundary_mult):
     wmap = torch.where(empty & (y <= 0.5),
                        wmap * knobs["halo_neg_mult"], wmap)
     wmap = torch.where(halo > 0.5, wmap * HALO_BCE_MULT, wmap)
-    wmap = wmap * sup_w.view(-1, 1, 1, 1)
+    wmap = wmap * valid * sup_w.view(-1, 1, 1, 1)
     bce_map = F.binary_cross_entropy_with_logits(logits, y, reduction="none")
     fg = float(knobs.get("focal_gamma", 0.0))
     if fg > 0:
@@ -109,7 +109,7 @@ def d6_loss(logits, y, halo, sup_w, knobs, boundary_mult):
     bce = (bce_map * wmap).sum() / wmap.sum().clamp(min=1e-6)
 
     def tversky(alpha, beta):
-        m = 1.0 - halo  # halo excluded from FP counting
+        m = (1.0 - halo) * valid  # halo+ignore excluded from FP counting
         p = torch.sigmoid(logits)
         tp = (p * y * m).sum(dim=(1, 2, 3))
         fp = (p * (1 - y) * m).sum(dim=(1, 2, 3))
@@ -131,6 +131,15 @@ def d6_loss(logits, y, halo, sup_w, knobs, boundary_mult):
                   * bw * band).sum() / (bw * band).sum().clamp(min=1e-6)
             loss = loss + (boundary_mult - 1.0) * 0.25 * bl
     return loss, bce.detach(), tv.detach()
+
+
+def ignore_band(y, radius):
+    if radius <= 0:
+        return torch.ones_like(y)
+    k = 2 * radius + 1
+    dil = F.max_pool2d(y, k, stride=1, padding=radius)
+    ero = 1 - F.max_pool2d(1 - y, k, stride=1, padding=radius)
+    return 1 - (dil - ero).clamp(0, 1)
 
 
 def load_d6_entry(d6_dir, e):
@@ -183,10 +192,20 @@ class Data:
 
     def _load_real(self, data_dir):
         man = json.loads((data_dir / "dataset.json").read_text())
+        # AMENDMENT 2026-12-15 (declared before mix/synth dispatch):
+        # strict non-synth real collapsed (glow IoU 0.033 vs champ
+        # 0.239; POS pool ~114 unique). Baseline redefined as the
+        # champion-recipe data minus holdout: group allowlist below.
+        # synth_orig/synth_precision excluded (precision-a lineage:
+        # pool contains cha/mta/sm crops). synth_glow2/synth_phe kept
+        # (champion's own glow teachers; dhash audit 0/3185 near
+        # holdout slices, weak window-vs-page test, recorded).
+        ALLOW = {"synth_glow2", "synth_phe", "harvest_hn", "harvest_pos",
+                 "harvest_kowloon", "real53"}
         kept, dropped = [], []
         for e in man["entries"]:
-            if str(e.get("group", "")).startswith("synth"):
-                dropped.append((e["id"], "synth group (real arm is real-only)"))
+            if e.get("group") not in ALLOW:
+                dropped.append((e["id"], f"group {e.get('group')} not in allowlist"))
                 continue
             if is_holdout(e):
                 dropped.append((e["id"], "holdout token"))
@@ -196,15 +215,28 @@ class Data:
         inter = [s for s in series if HOLDOUT_TOK.search(s)]
         assert not inter, f"holdout intersection: {inter}"
         self.manifest["real"] = {
-            "source": "dataset-v4 (ctd-aft-precision-v1) non-synth groups",
+            "source": "dataset-v4 allowlist groups (amendment 2026-12-15)",
             "kept": len(kept), "dropped": len(dropped),
             "groups": series, "holdout_intersection": inter,
             "dropped_sample": dropped[:20]}
         for e in kept:
+            w = float(e.get("weight", 1.0))
+            synth = str(e.get("group", "")).startswith("synth")
+            if e["type"] == "dialogue":
+                w *= 1.5
+            if e["type"] == "small":
+                w *= 4.0 / 3.0
+            if e["type"] in ("sfx", "sfx_shadow", "sfx_hollow") and synth:
+                w = 1.8
+            if e["type"] == "harvest_pos":
+                w = 1.0
+            if e["type"] == "glow" and synth:
+                w = min(w, 0.7)
+            rad = 3 if e["type"] == "harvest_pos" else (2 if (e["type"] == "glow" and synth) else 0)
             rec = {"crop": data_dir / e["crop"], "mask": data_dir / e["mask"],
                    "type": e["type"], "id": e["id"],
                    "window": bool(e.get("window", False)),
-                   "weight": float(e.get("weight", 1.0))}
+                   "weight": w, "ignore_radius": rad}
             if e.get("split", "train") == "val":
                 self.real_val.append(rec)
                 continue
@@ -250,7 +282,7 @@ class Data:
         if rec["window"] or img.shape[:2] != (256, 256):
             img, msk = random_window(img, msk, self.rng)
         halo = np.zeros(msk.shape, bool)
-        return img, msk, halo, rec["weight"]
+        return img, msk, halo, rec["weight"], rec.get("ignore_radius", 0)
 
     def _d6_sample(self, rec, scale_range, photometric_p):
         img, core, halo = load_d6_entry(rec["dir"], rec["e"])
@@ -266,11 +298,11 @@ class Data:
         if img.shape[:2] != (256, 256):
             img, core = random_window(img, core, self.rng)
             halo = np.zeros(core.shape, bool)  # window cut: halo unknown
-        return img, core, halo, rec["weight"]
+        return img, core, halo, rec["weight"], 0
 
     def batch(self, n, scale_range=None, photometric_p=0.0):
         a = self.args
-        xs, ys, hs, ws = [], [], [], []
+        xs, ys, hs, vs, ws = [], [], [], [], []
         drawn = Counter()
         for _ in range(n):
             pos = self.rng.random() < a.pos_frac
@@ -286,7 +318,7 @@ class Data:
                     pool = self.real_pos or self.d6_pos
                     src = "real" if pool is self.real_pos else "d6"
                 rec = self.rng.choice(pool)
-                img, msk, halo, w = (self._d6_sample(rec, scale_range, photometric_p)
+                img, msk, halo, w, rad = (self._d6_sample(rec, scale_range, photometric_p)
                                      if src == "d6" else
                                      self._real_sample(rec, scale_range, photometric_p))
                 drawn[f"{src}_pos"] += 1
@@ -297,13 +329,14 @@ class Data:
                     pool = self.d6_pos  # no D6 negatives: POS-only fallback
                     src = "d6"
                     rec = self.rng.choice(pool)
-                    img, msk, halo, w = self._d6_sample(rec, scale_range, photometric_p)
+                    img, msk, halo, w, rad = self._d6_sample(rec, scale_range, photometric_p)
                     drawn["d6_pos_fallback"] += 1
                     xs.append(self._x(img)); ys.append(self._y(msk))
                     hs.append(self._y(halo)); ws.append(w)
+                    vs.append(ignore_band(self._y(msk), rad))
                     continue
                 rec = self.rng.choice(pool)
-                img, msk, halo, w = (self._d6_sample(rec, scale_range, photometric_p)
+                img, msk, halo, w, rad = (self._d6_sample(rec, scale_range, photometric_p)
                                      if src == "d6" else
                                      self._real_sample(rec, scale_range, photometric_p))
                 drawn[f"{src}_neg"] += 1
@@ -311,8 +344,9 @@ class Data:
                 img = cv2.flip(img, 1); msk = np.fliplr(msk); halo = np.fliplr(halo)
             xs.append(self._x(img)); ys.append(self._y(msk))
             hs.append(self._y(halo)); ws.append(w)
+            vs.append(ignore_band(self._y(msk), rad))
         meta = {"drawn": dict(drawn)}
-        return (torch.cat(xs), torch.cat(ys), torch.cat(hs),
+        return (torch.cat(xs), torch.cat(ys), torch.cat(hs), torch.cat(vs),
                 torch.tensor(ws, dtype=torch.float32), meta)
 
     @staticmethod
@@ -477,12 +511,13 @@ def main():
             opt.zero_grad(set_to_none=True)
             loss_acc = 0.0; last = None
             for _ in range(args.grad_accum):
-                x, y, halo, w, meta = ds.batch(
+                x, y, halo, valid, w, meta = ds.batch(
                     args.batch, scale_range=scale_range,
                     photometric_p=args.photometric_p)
-                x, y, halo, w = x.to(dev), y.to(dev), halo.to(dev), w.to(dev)
+                x, y, halo, valid, w = (x.to(dev), y.to(dev), halo.to(dev),
+                                        valid.to(dev), w.to(dev))
                 logits = model(x, return_logits=True)
-                loss, bce, tv = d6_loss(logits, y, halo, w, KNOBS,
+                loss, bce, tv = d6_loss(logits, y, halo, valid, w, KNOBS,
                                         args.boundary_mult)
                 (loss / args.grad_accum).backward()
                 loss_acc += float(loss.detach()) / args.grad_accum

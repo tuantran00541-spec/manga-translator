@@ -70,3 +70,17 @@ on D6 exact-alpha data. Copies only, NO deploy.
 
 Workflow: `.github/workflows/ctd-d6-train.yml` (dispatch only).
 Modes: smoke | train | eval-all.
+
+## Amendment 2026-12-15 (declared before mix/synth dispatch)
+
+Strict non-synth real-only collapsed: glow IoU 0.033/0.036 vs champion
+0.239 (runs 49552054654/49552062646), POS pool ~114 unique entries —
+a strawman baseline. Real arm redefined as champion-recipe data minus
+holdout: group allowlist {synth_glow2, synth_phe, harvest_hn,
+harvest_pos, harvest_kowloon, real53} + holdout-token filter.
+synth_orig/synth_precision excluded (precision-a lineage; pool holds
+cha/mta/sm crops). synth_glow2/synth_phe real-bg provenance cannot be
+proven per-crop; dhash audit found 0/3185 near-matches vs holdout
+slices (weak window-vs-page test). Any residual bg leakage inflates
+real and champion equally — conservative for a D6-keep verdict.
+Strict-real runs kept as diagnostic. Full arms use name=d6v2.
