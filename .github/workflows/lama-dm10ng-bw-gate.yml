@@ -140,9 +140,9 @@ jobs:
           ./dl.sh pkg-code-x3.zip && ./dl.sh ckpta.jsonl && ./dl.sh ckptb.jsonl
           for n in 001_64 001_46 001_47 001_36 001_37 001_38 001_76 001_81 001_10 001_50; do echo "c124-$n.png"; done > assets.txt
           printf '%s\n' ctd.onnx kiuyha.onnx lama-stack.onnx >> assets.txt
-          for n in 001_46.png 001_60.png 001_93.png; do
-            printf '%s\n' "slice-$n" "maska-$n" "maskb-$n" "cleana-$n" "cleanb-$n" >> assets.txt
-          done
+          printf '%s\n' slice-001_46.png maska-001_46.png cleana-001_46.png >> assets.txt
+          printf '%s\n' slice-001_60.png maskb-001_60.png cleanb-001_60.png >> assets.txt
+          printf '%s\n' slice-001_93.png maskb-001_93.png cleanb-001_93.png >> assets.txt
           xargs -a assets.txt -P 8 -I{} ./dl.sh {}
           unzip -q dl/pkg-code-x3.zip
           mkdir -p gh-pkg/models gh-pkg/ch124/slices gh-pkg/wudang/slices gh-pkg/wudang/runs/arm-v2-a/masks gh-pkg/wudang/runs/arm-v2-a/clean gh-pkg/wudang/runs/arm-v2-b/masks gh-pkg/wudang/runs/arm-v2-b/clean

@@ -57,21 +57,36 @@ for s in (_R1, _R2, _TEX, _SMO):
 GUARD_LOG = []
 _LAST_FILL_SRC = [""]
 
-_GUARD_CODE = '''radius = 10
-            _hm = local_mask > 127
-            _pk = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))
-            _col = (cv2.dilate(local_mask, _pk, iterations=1) > 127) & ~_hm
-            if hole is not None:
-                _col &= hole <= 127
-            _hl = float(crop_gray[_hm].mean()) if _hm.any() else 0.0
-            _bf = float((crop_gray[_hm] > 200).mean()) if _hm.any() else 0.0
-            _cm = float(np.median(crop_gray[_col])) if int(_col.sum()) >= 24 else -1.0
-            _delta = _hl - _cm if _cm >= 0 else 0.0
-            if _cm >= 0 and _delta > __THR__ and _bf > 0.45:
-                radius = 2
-            _GUARD_LOG.append({"hole_lum": round(_hl, 1), "collar_med": round(_cm, 1),
-                               "bright_frac": round(_bf, 3), "delta": round(_delta, 1),
-                               "radius": radius, "side": int(side)})'''
+_GUARD_TEMPLATE = [
+    "radius = 10",
+    "_hm = local_mask > 127",
+    "_pk = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))",
+    "_col = (cv2.dilate(local_mask, _pk, iterations=1) > 127) & ~_hm",
+    "if hole is not None:",
+    "    _col &= hole <= 127",
+    "_hl = float(crop_gray[_hm].mean()) if _hm.any() else 0.0",
+    "_bf = float((crop_gray[_hm] > 200).mean()) if _hm.any() else 0.0",
+    "_cm = float(np.median(crop_gray[_col])) if int(_col.sum()) >= 24 else -1.0",
+    "_delta = _hl - _cm if _cm >= 0 else 0.0",
+    "if _cm >= 0 and _delta > __THR__ and _bf > 0.45:",
+    "    radius = 2",
+    "_GUARD_LOG.append({'hole_lum': round(_hl, 1), 'collar_med': round(_cm, 1),",
+    "                   'bright_frac': round(_bf, 3), 'delta': round(_delta, 1),",
+    "                   'radius': radius, 'side': int(side)})",
+]
+
+
+def _guard_code(thr):
+    """Re-indent guard block to match the anchor line's indent in _fill_src."""
+    for line in _fill_src.splitlines():
+        if _R2 in line:
+            indent = line[:len(line) - len(line.lstrip())]
+            break
+    else:
+        raise AssertionError("radius anchor line not found")
+    lines = [indent + t.replace("__THR__", thr) for t in _GUARD_TEMPLATE]
+    lines[0] = lines[0][len(indent):]  # anchor line already carries the indent
+    return "\n".join(lines)
 
 
 def install_patch(arm):
@@ -88,7 +103,7 @@ def install_patch(arm):
         src = src.replace(_R2, "radius = 10")
     elif arm in ("DM10G", "DM10G40"):
         thr = "60.0" if arm == "DM10G" else "40.0"
-        src = src.replace(_R2, _GUARD_CODE.replace("__THR__", thr))
+        src = src.replace(_R2, _guard_code(thr))
     else:
         raise ValueError(arm)
     _LAST_FILL_SRC[0] = src
