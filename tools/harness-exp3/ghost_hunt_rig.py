@@ -416,7 +416,8 @@ def main():
             slices.append((name, img, comp, ag.boxes_from_rec(recs[name], comp)))
     else:  # ch124: detect once on original, fix boxes/masks
         cdir = slices_dir / "ch124"
-        names = [l.strip() for l in (cdir / "slices46.txt").read_text().splitlines() if l.strip()]
+        raw = (cdir / "slices46.txt").read_text().replace(",", " ").split()
+        names = [n if n.endswith(".png") else n + ".png" for n in raw]
         if args.max_slices:
             names = names[:args.max_slices]
         for name in names:
@@ -464,6 +465,8 @@ def main():
         prob = cm.probability(clean_h)
         t_hunt = time.perf_counter() - t0
         wall["hunt"] += t_hunt
+        leftovers = detector.leftover_boxes(clean_h, boxes)
+        leftover_tuples = [(int(d.x1), int(d.y1), int(d.x2), int(d.y2)) for d in leftovers]
         # detect-only hunt signal on LaMa clean (comparison)
         post_dets_l = detector.detect(clean_l)
         det_tuples_l = [(int(d.x1), int(d.y1), int(d.x2), int(d.y2)) for d in post_dets_l]
@@ -485,6 +488,8 @@ def main():
             gv3 = ghost_v3(img, clean_h, bm)
             gt_ghost = bool(mb_h["ghost_pct"] >= GT_GHOST_PCT
                             or (gv3 and gv3["ghost_risk"]))
+            gt_strict = bool(mb_h["ghost_pct"] >= 25.0
+                             or (gv3 and gv3["ghost_risk"] and mb_h["ghost_pct"] >= GT_GHOST_PCT))
             orig_t = (int(b.x1), int(b.y1), int(b.x2), int(b.y2))
             matched = []
             for d in det_tuples:
@@ -496,6 +501,9 @@ def main():
             comps = residual_components(prob, b, args.comp_thr)
             textlike = [c for c in comps if c["text_like"]]
             is_cand = bool(matched and textlike)
+            cand_ctd = bool(textlike)
+            cand_left = bool(textlike and any(
+                overlaps_orig(d, orig_t)[0] for d in leftover_tuples))
             best = textlike[0] if textlike else (comps[0] if comps else None)
             centroid_in_mask = False
             if best is not None:
@@ -519,7 +527,7 @@ def main():
                 "ghost_lama": mb_l["ghost_pct"], "fringe_lama": mb_l["fringe_pct"],
                 "gv3_etc": gv3["etc"] if gv3 else "",
                 "gv3_risk": int(bool(gv3 and gv3["ghost_risk"])),
-                "gt_ghost": int(gt_ghost),
+                "gt_ghost": int(gt_ghost), "gt_strict": int(gt_strict),
                 "n_post_dets": len(matched),
                 "best_det_iou": max([m["iou"] for m in matched], default=0.0),
                 "n_comps": len(comps), "n_textlike": len(textlike),
@@ -527,28 +535,33 @@ def main():
                 "best_comp_area": best["area"] if best else 0,
                 "centroid_in_mask": int(centroid_in_mask),
                 "candidate": int(is_cand), "class": cls,
+                "cand_ctd_only": int(cand_ctd),
+                "class_ctd": classify(gt_ghost, centroid_in_mask) if cand_ctd else "",
+                "cand_leftover": int(cand_left),
                 "still_reads": still,
                 "lama_clean_det_overlap": int(matched_l),
                 "_box": b,
             }
             per_box.append(row)
             box_rows_here.append(row)
-            if is_cand:
+            if is_cand or cand_ctd:
                 cand_boxes_all.append(b)
                 if cls == "A":
                     cand_boxes_A.append(b)
-                fn = f"eye/cand_{Path(name).stem}_b{bi:03d}_{cls}.jpg"
-                title = (f"{name} box{bi} class={cls} gt_ghost={int(gt_ghost)} "
+                cls_eye = cls if is_cand else classify(gt_ghost, centroid_in_mask)
+                fn = f"eye/cand_{Path(name).stem}_b{bi:03d}_{cls_eye}.jpg"
+                title = (f"{name} box{bi} class={cls_eye} advisor={int(is_cand)} gt={int(gt_ghost)} "
                          f"ghost%={mb_h['ghost_pct']} dets={len(matched)} "
                          f"textlike={len(textlike)} best={best['score'] if best else 0}")
                 eye_img = draw_candidate_eye(img, clean_h, prob, b,
                                              [tuple(m[k] for k in ("x1", "y1", "x2", "y2"))
                                               for m in matched],
                                              comps, title)
-                eye_jobs.append((0 if cls == "A" else 1, fn, eye_img))
+                eye_jobs.append((0 if cls_eye == "A" else 1, fn, eye_img))
                 candidates.append({
-                    "slice": name, "box_idx": bi, "class_heuristic": cls,
-                    "gt_ghost": int(gt_ghost), "ghost_hayai": mb_h["ghost_pct"],
+                    "slice": name, "box_idx": bi, "class_heuristic": cls_eye,
+                    "advisor_candidate": int(is_cand), "cand_leftover": int(cand_left),
+                    "gt_ghost": int(gt_ghost), "gt_strict": int(gt_strict), "ghost_hayai": mb_h["ghost_pct"],
                     "fringe_hayai": mb_h["fringe_pct"], "gv3_risk": row["gv3_risk"],
                     "n_post_dets": len(matched), "best_det_iou": row["best_det_iou"],
                     "n_textlike": len(textlike),
@@ -655,8 +668,22 @@ def main():
               "precision": s_prec, "recall": s_rec,
               "escalation_rate": round(sum(1 for r in sb if r["class"] == "A") / len(sb), 4) if sb else 0.0}
 
+    def defn_stats(key, gt_key="gt_ghost"):
+        nc = sum(r[key] for r in per_box)
+        na = sum(1 for r in per_box if r[key] and r[gt_key])
+        ng = sum(r[gt_key] for r in per_box)
+        pp, rr = precision_recall(nc, na, ng)
+        return {"candidates": nc, "A": na, "precision": pp, "recall": rr,
+                "escalation_rate": round(na / n_boxes, 4) if n_boxes else 0.0}
     summary = {
         "experiment": "H4 ghost-hunt shadow (round 3)",
+        "definitions": {
+            "advisor_kiuyha_and_ctd": defn_stats("candidate"),
+            "ctd_only": defn_stats("cand_ctd_only"),
+            "leftover_and_ctd": defn_stats("cand_leftover"),
+            "advisor_strict_gt": defn_stats("candidate", "gt_strict"),
+            "ctd_only_strict_gt": defn_stats("cand_ctd_only", "gt_strict"),
+        },
         "chapter": ch,
         "gate": {"precision_min": 0.7, "escalation_max": 0.10},
         "counts": {"slices": len(slices), "boxes": n_boxes, "candidates": n_cand,
@@ -681,12 +708,14 @@ def main():
                   "ghost_lama", "fringe_lama", "gv3_etc", "gv3_risk",
                   "gt_ghost", "n_post_dets", "best_det_iou", "n_comps",
                   "n_textlike", "best_comp_score", "best_comp_area",
-                  "centroid_in_mask", "candidate", "class", "still_reads",
+                  "centroid_in_mask", "candidate", "class", "cand_ctd_only",
+                  "class_ctd", "cand_leftover", "gt_strict", "still_reads",
                   "lama_clean_det_overlap"]
     with open(out / "per_box.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=box_fields, extrasaction="ignore")
         w.writeheader(); w.writerows(per_box)
-    cand_fields = ["slice", "box_idx", "class_heuristic", "gt_ghost",
+    cand_fields = ["slice", "box_idx", "class_heuristic", "advisor_candidate",
+                   "cand_leftover", "gt_ghost",
                    "ghost_hayai", "fringe_hayai", "gv3_risk", "n_post_dets",
                    "best_det_iou", "n_textlike", "best_comp_score",
                    "best_comp_area", "centroid_in_mask", "still_reads",
