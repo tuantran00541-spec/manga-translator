@@ -3,6 +3,7 @@ name: Kiuyha engram train
 # ENGRAM-TRANSFER Kiuyha Stage B (advisor session6 order): resolution baseline.
 # Paired arms, same seed 2 / darkmix6 / SPPF-cut start / EIoU / 6 epochs:
 # engram-res1024 (control) vs engram-res1280 (resolution test for single/small).
+# batch=4 both arms (batch8@1280 multi-scale OOM-killed the runner, run 49472924134).
 # Stage A box-merge already failed offline (oracle ceiling 6/88); merge sweep
 # is re-run here on fresh boxes. Embedded eval + body metrics + ss_probe
 # (conf 0.25 weak-candidate evidence) in the SAME run. Manual dispatch only.
@@ -95,9 +96,11 @@ jobs:
           - arm: engram-res1024
             seed: 2
             imgsz: "1024"
+            batch: 4
           - arm: engram-res1280
             seed: 2
             imgsz: "1280"
+            batch: 4
     steps:
       - uses: actions/checkout@v4
 
@@ -176,6 +179,7 @@ jobs:
             EXTRA+=(--mixup 0.10 --copy-paste 0.15 --hsv-s 0.45 --hsv-v 0.45 --close-mosaic 3)
           fi
           python tools/kiuyha-retrain/train.py --iou-loss "${{ inputs.iou_loss }}" \
+            --batch "${{ matrix.batch }}" \
             --model start.pt --data "$DATA_DIR/data.yaml" \
             --imgsz "$INPUT_IMGSZ" \
             --epochs "${{ inputs.epochs }}" --seed "${{ matrix.seed }}" \
