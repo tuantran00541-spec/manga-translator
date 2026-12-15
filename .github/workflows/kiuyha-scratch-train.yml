@@ -88,6 +88,10 @@ on:
         description: "run F2 e2e chapter gate + summary after training"
         type: boolean
         default: true
+      e2e_onnx_asset:
+        description: "e2e-only: release asset pattern for candidate ONNX (e.g. scratch-s{seed}-epoch10.onnx); empty = use this run's train artifact. Dispatch with seeds empty to skip train."
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -396,7 +400,7 @@ jobs:
 
   e2e:
     needs: train
-    if: inputs.run_e2e && !inputs.smoke_only && inputs.stage == 3
+    if: ${{ always() && inputs.run_e2e && !inputs.smoke_only && (inputs.stage == 3 || inputs.e2e_onnx_asset != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -443,11 +447,25 @@ jobs:
           python3 -m pip install --quiet --only-binary :all: $PIP_PACKAGES
 
       - name: Download scratch candidate ONNX (candf2 cells)
-        if: matrix.rig_arm == 'candf2'
+        if: matrix.rig_arm == 'candf2' && inputs.e2e_onnx_asset == ''
         uses: actions/download-artifact@v4
         with:
           name: scratch-train-scratch-s${{ matrix.seed }}-stage3-${{ github.run_id }}
           path: train-artifact
+
+      - name: Fetch candidate ONNX from release (e2e-only)
+        if: matrix.rig_arm == 'candf2' && inputs.e2e_onnx_asset != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p train-artifact
+          ASSET=$(echo "${{ inputs.e2e_onnx_asset }}" | sed "s/{seed}/${{ matrix.seed }}/")
+          gh release download "${{ inputs.resume_release }}" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --dir train-artifact || {
+            AID=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/${{ inputs.resume_release }}" -q ".assets[] | select(.name==\"$ASSET\") | .id")
+            gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$AID" > "train-artifact/$ASSET"
+          }
+          cp "train-artifact/$ASSET" "train-artifact/scratch-s${{ matrix.seed }}-last.onnx"
+          md5sum train-artifact/*.onnx
 
       - name: Download assets
         env:
@@ -505,7 +523,7 @@ jobs:
 
   summary:
     needs: e2e
-    if: ${{ always() && inputs.run_e2e && !inputs.smoke_only && inputs.stage == 3 }}
+    if: ${{ always() && inputs.run_e2e && !inputs.smoke_only && (inputs.stage == 3 || inputs.e2e_onnx_asset != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
