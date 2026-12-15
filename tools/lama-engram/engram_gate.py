@@ -37,8 +37,49 @@ def arms(bstar):
             ("MEM", "engrammem", bstar), ("CTL", "engramctl", bstar)]
 
 
+# H4 hard-case mine (user decision 2026-12-15): primary = glow SFX ch124
+# boxes (advisor candidates + eye-A + 001_64), secondary = Wudang advisor
+# boxes. Per-box ghost/fringe scored with mask = composite & box rect,
+# paired across arms. Glow 001_47 is bright-on-white (H4 GT blind), so the
+# paired delta + eye check carry the verdict there.
+_H4 = json.loads((Path(__file__).parent / "h4_boxes.json").read_text())
+
+
+def h4_rows(chapter, arm, name, img, clean, comp):
+    rows = []
+    H, W = comp.shape
+    for b in _H4.get(chapter, []):
+        if b["slice"] != name:
+            continue
+        x1, y1 = max(0, b["x1"]), max(0, b["y1"])
+        x2, y2 = min(W, b["x2"]), min(H, b["y2"])
+        if x2 <= x1 or y2 <= y1:
+            continue
+        bm = np.zeros_like(comp)
+        bm[y1:y2, x1:x2] = comp[y1:y2, x1:x2]
+        sm = wb.slice_metrics(img, clean, bm)
+        # glow-sensitive paired stat: mean max-channel dev of clean vs ring
+        # bg inside box mask (bright-on-white glow still deviates in chroma)
+        o = img.astype(np.float32); c = clean.astype(np.float32)
+        m = bm > 127
+        ring = (cv2.dilate(m.astype(np.uint8),
+                           cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))) > 0) & ~m
+        glow_dev = 0.0
+        if ring.sum() >= 30 and m.any():
+            bg = np.median(o[ring], axis=0)
+            glow_dev = round(float(np.max(np.abs(c - bg), axis=2)[m].mean()), 3)
+        rows.append({"chapter": chapter, "arm": arm, "slice": name,
+                     "box_idx": b["box_idx"], "glow_primary": b["glow_primary"],
+                     "h4_ghost_hayai": b["h4_ghost_hayai"],
+                     "h4_ghost_lama": b["h4_ghost_lama"],
+                     "ghost_pct": sm["ghost_pct"], "fringe_pct": sm["fringe_pct"],
+                     "resid_mean": sm["resid_mean"], "fill_dev": sm["fill_dev"],
+                     "ink_px": sm["ink_px"], "glow_dev": glow_dev})
+    return rows
+
+
 def run_arm(inp, detector, img, boxes, comp, arm, model_name, patch,
-            outdir, name):
+            outdir, name, chapter):
     ra.set_variant("X3")
     ms.install_patch(patch)
     for g in ra.GEOM.values():
@@ -79,6 +120,10 @@ def run_arm(inp, detector, img, boxes, comp, arm, model_name, patch,
     od.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(od / name.replace(".png", ".jpg")), clean,
                 [cv2.IMWRITE_JPEG_QUALITY, 90])
+    for hr in h4_rows(chapter, arm, name, img, clean, comp):
+        ms.append_row(outdir / f"h4_{chapter}.csv", hr)
+        print(f"  H4 {name} b{hr['box_idx']} {arm}: ghost={hr['ghost_pct']} "
+              f"fringe={hr['fringe_pct']} glow_dev={hr['glow_dev']}", flush=True)
     print(f"{name} {arm}: {sec:.1f}s ghost={sm['ghost_pct']} "
           f"fringe={sm['fringe_pct']} filldev={sm['fill_dev']} "
           f"seam={sm['seam_out']} art={sm['art_grad_ratio']} "
@@ -115,7 +160,7 @@ def run_wudang(slices, bstar, outdir):
                 inps[model_name] = ms.make_inpainter_for(model_name)
             ms.append_row(csv_path, run_arm(
                 inps[model_name], detector, img, boxes, comp,
-                arm, model_name, patch, outdir, name))
+                arm, model_name, patch, outdir, name, "wudang"))
             ra.trim_memory()
     print("ENGRAM WUDANG DONE", flush=True)
 
@@ -164,7 +209,7 @@ def run_ch124(slices, bstar, outdir):
                 inps[model_name] = ms.make_inpainter_for(model_name)
             row = run_arm(inps[model_name], detector, img,
                           copy.deepcopy(boxes), comp,
-                          arm, model_name, patch, outdir, name)
+                          arm, model_name, patch, outdir, name, "ch124")
             row["boxes"] = len(boxes)
             ms.append_row(csv_path, row)
             ra.trim_memory()

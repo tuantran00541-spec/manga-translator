@@ -282,6 +282,7 @@ jobs:
           python3 tools/lama-engram/analyze_engram_gate.py \
             --wudang "shards/**/engram_wudang.csv" \
             --ch124 "shards/**/engram_ch124.csv" \
+            --h4 "shards/**/h4_ch124.csv" "shards/**/h4_wudang.csv" \
             --out analysis
           cat analysis/engram_gate_report.md >> "$GITHUB_STEP_SUMMARY"
           python3 - <<'PY'
@@ -290,7 +291,8 @@ jobs:
           res = json.load(open("analysis/engram_gate_analysis.json"))
           best_arm = "MEM"
           os.makedirs("analysis/eye", exist_ok=True)
-          for stem in ("001_46", "001_60", "001_93"):
+          for stem in ("001_46", "001_60", "001_93", "001_47", "001_64",
+                       "001_36", "001_37", "001_38", "001_76"):
               strips = []
               for arm in ("S0", "BSTAR", "MEM", "CTL"):
                   hits = glob.glob(f"shards/**/clean-{arm}/{stem}.jpg", recursive=True)
