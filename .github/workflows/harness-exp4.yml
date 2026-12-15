@@ -1,0 +1,192 @@
+name: Harness round 4 remask hunt
+
+# Harness round 4 (2026-12-15): crop-ROI ghost-hunt + re-mask paired arms.
+#   tools/harness-exp4/remask_hunt_rig.py — Hayai ft2 clean -> per-box
+#   crop hunt (1x CTD prob + 1x Kiuyha detect_slice, bubble-edge
+#   geometric filter) -> flagged boxes get paired arms:
+#   A0 none / A1 Hayai old mask / A2 Hayai NEW mask (old + residual) /
+#   A3 LaMa winner old mask. Pre-registered ship gate in rig summary.
+# Chapters: Wudang + ch124 (hayai-eval-slices-v1) + Villainous ch6
+# (harness-exp4-villainous.zip on the data release; inputs below).
+# Manual dispatch only. No app code touched, nothing deployed, no
+# AI-cost. Downloads use direct release URLs. Artifact retention:
+# cells 14 days, merged summary 30 days.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke = 6 slices per cell; full = whole chapters"
+        type: choice
+        options: [smoke, full]
+        default: smoke
+      chapters:
+        description: "which chapter cells to run"
+        type: choice
+        options: [all, wudang-ch124, villainous]
+        default: all
+      villainous_release:
+        description: "release tag holding the villainous asset"
+        type: string
+        default: harness-exp4-data
+      villainous_asset:
+        description: "villainous asset filename"
+        type: string
+        default: harness-exp4-villainous.zip
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harness-exp4
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  MANGA_ORT_PROVIDER: cpu
+
+jobs:
+  remask-hunt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        chapter: [wudang, ch124, villainous]
+    steps:
+      - id: gate
+        name: Chapter filter
+        run: |
+          RUN=1
+          case "${{ inputs.chapters }}" in
+            wudang-ch124) [ "${{ matrix.chapter }}" = "villainous" ] && RUN=0 ;;
+            villainous)   [ "${{ matrix.chapter }}" != "villainous" ] && RUN=0 ;;
+          esac
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+          echo "chapter=${{ matrix.chapter }} run=$RUN"
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == '1'
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.run == '1'
+        with:
+          python-version: "3.12"
+      - name: Install deps (torch CPU for Hayai export + app-eval deps)
+        if: steps.gate.outputs.run == '1'
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "numpy==1.26.4" "onnx==1.17.0" "Pillow==11.1.0" "onnxruntime==1.19.2" "opencv-python-headless==4.9.0.80"
+          python -m pip install "loguru==0.7.2" "requests==2.32.3" "keyring==25.6.0" "psutil==6.1.1" "pydantic==2.9.2"
+      - name: Download assets (direct URLs)
+        if: steps.gate.outputs.run == '1'
+        run: |
+          set -e
+          BASE="https://github.com/${{ github.repository }}/releases/download"
+          mkdir -p /tmp/dl slices_pkg villainous_pkg
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/hayai-eval-slices-v1.zip "$BASE/hayai-eval-v1/hayai-eval-slices-v1.zip"
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/lama-winner-a125-opset18.onnx "$BASE/models-v1/lama-winner-a125-opset18.onnx"
+          unzip -q -o /tmp/dl/hayai-eval-slices-v1.zip -d slices_pkg
+          ls -lh slices_pkg/models/ /tmp/dl/lama-winner-a125-opset18.onnx
+          md5sum /tmp/dl/lama-winner-a125-opset18.onnx
+          git rev-parse HEAD
+          if [ "${{ matrix.chapter }}" = "villainous" ]; then
+            VURL="$BASE/${{ inputs.villainous_release }}/${{ inputs.villainous_asset }}"
+            echo "villainous asset: $VURL"
+            if curl -fsSL --retry 3 --retry-delay 10 -o /tmp/dl/villainous.zip "$VURL"; then
+              unzip -q -o /tmp/dl/villainous.zip -d villainous_pkg
+              find villainous_pkg -maxdepth 3 | sort | head -n 60
+            else
+              echo "::warning::villainous asset not downloadable yet; rig will report SKIPPED_ASSET_MISSING"
+              rm -rf villainous_pkg
+            fi
+          fi
+      - name: Export Hayai ft2 ONNX
+        if: steps.gate.outputs.run == '1'
+        run: |
+          python train/hayai-bulk/export_onnx.py --pt train/hayai-bulk/ft2_step4000.pt \
+            --onnx /tmp/ft2.onnx --parity-json /tmp/ft2.parity.json
+          cat /tmp/ft2.parity.json
+      - name: Run round-4 cell
+        if: steps.gate.outputs.run == '1'
+        run: |
+          set -o pipefail
+          MAX_ARG=""
+          if [ "${{ inputs.mode }}" = "smoke" ]; then MAX_ARG="--max-slices 6"; fi
+          VDIR_ARG=""
+          if [ "${{ matrix.chapter }}" = "villainous" ] && [ -d villainous_pkg ]; then
+            VDIR_ARG="--villainous-dir villainous_pkg"
+          fi
+          mkdir -p cell-out
+          python -m py_compile tools/harness-exp4/remask_hunt_rig.py
+          python tools/harness-exp4/remask_hunt_rig.py --selftest
+          python -u tools/harness-exp4/remask_hunt_rig.py \
+            --slices-dir slices_pkg $VDIR_ARG \
+            --hayai-onnx /tmp/ft2.onnx \
+            --lama-winner-onnx /tmp/dl/lama-winner-a125-opset18.onnx \
+            --chapter "${{ matrix.chapter }}" \
+            --out "cell-out/r4-${{ matrix.chapter }}" $MAX_ARG 2>&1 | tee cell-out/run.log
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.gate.outputs.run == '1'
+        with:
+          name: harness4-${{ matrix.chapter }}
+          path: cell-out/
+          retention-days: 14
+
+  merge:
+    needs: [remask-hunt]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: cells
+          pattern: harness4-*
+          merge-multiple: false
+      - name: Build round-4 summary
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          root = pathlib.Path("cells")
+          lines = ["# Harness round 4 — crop-ROI hunt + re-mask paired arms", ""]
+          for p in sorted(root.rglob("r4-*/summary.json")):
+              d = json.loads(p.read_text())
+              lines.append(f"## {d.get('chapter','?')} — {d.get('status','?')}")
+              if d.get("status") == "DONE":
+                  g = d["gate"]
+                  lines.append(
+                      f"- boxes {d['counts']['boxes']} flagged {d['counts']['flagged']} "
+                      f"esc {d['escalation_rate']} precGT {d['precision_gt']} recGT {d['recall_gt']}")
+                  lines.append(
+                      f"- wall overhead hunt {d['wall_overhead_pct']['hunt_only']}% "
+                      f"hunt+A2 {d['wall_overhead_pct']['hunt_plus_A2']}%")
+                  lines.append(
+                      f"- helped {d['counts']['helped']} hurt {d['counts']['hurt']} "
+                      f"A2-A0 boot {d['bootstrap']['A2_minus_A0_ghost']} "
+                      f"A2-A1 boot {d['bootstrap']['A2_minus_A1_ghost']}")
+                  lines.append(
+                      f"- gate: esc={g['escalation_pass']} wall={g['wall_pass']} "
+                      f"a2>a0={g['a2_beats_a0']} a2>a1={g['a2_beats_a1']} "
+                      f"hurt<=helped={g['hurt_le_helped']} fringe={g['fringe_pass']} "
+                      f"precision_eye=PENDING_AUDIT")
+                  for arm in ("A0", "A1", "A2", "A3"):
+                      a = d["arms_slice_eval"][arm]
+                      lines.append(f"- {arm}: ghost {a['ghost_pct_inkw']} fringe {a['fringe_pct_inkw']} "
+                                   f"resid {a['resid_mean_inkw']} residue_px {a['residue_px_total']}")
+                  if d.get("manhwa_profile"):
+                      mp = d["manhwa_profile"]
+                      lines.append(f"- MANHWA_PROFILE paired: {mp['per_box_paired']} wall {mp['wall_sec']}")
+              lines.append("```json")
+              lines.append(json.dumps(d, indent=1, ensure_ascii=False)[:8000])
+              lines.append("```")
+          out = "\n".join(lines) + "\n"
+          pathlib.Path("HARNESS4_SUMMARY.md").write_text(out)
+          print(out[:12000])
+          PY
+          cat HARNESS4_SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harness4-summary
+          path: HARNESS4_SUMMARY.md
+          retention-days: 30
