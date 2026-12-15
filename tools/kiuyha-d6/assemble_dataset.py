@@ -193,9 +193,57 @@ def yolo_line(box, crop):
     return f"0 {cx:.6f} {cy:.6f} {(x2 - x1) / cw:.6f} {(y2 - y1) / ch:.6f}"
 
 
-def build_mine_crops(slices_dir, pos, neg, gt_by_slice, workdir, ctd=None):
-    """Write hard-positive crops (labeled) and candidate-negative crops.
-    Returns (pos_items, neg_items, stats). Items carry family + crop meta."""
+def refine_box(img, box, ctd=None):
+    """Tighten a coarse cluster box to glyph extent (body convention):
+    CTD core bbox when available, else ink bbox (dark or bright ink)."""
+    import cv2
+    import numpy as np
+
+    H, W = img.shape[:2]
+    x1, y1, x2, y2 = [int(v) for v in box]
+    x1, y1 = max(x1, 0), max(y1, 0)
+    x2, y2 = min(x2, W), min(y2, H)
+    if ctd is not None:
+        crop = crop_box([x1, y1, x2, y2], W, H, expand=1.3, min_side=128, max_side=1024)
+        tile = img[crop[1]:crop[3], crop[0]:crop[2]]
+        th, tw = tile.shape[:2]
+        resized = cv2.resize(tile, (1024, 1024), interpolation=cv2.INTER_LINEAR)
+        blob = resized[:, :, ::-1].astype(np.float32) / 255.0
+        blob = np.transpose(blob, (2, 0, 1))[None]
+        out = ctd.run(None, {ctd.get_inputs()[0].name: blob})[0]
+        prob = np.asarray(out, dtype=np.float32)
+        prob = prob[0, 0] if prob.ndim == 4 else prob[0]
+        prob = cv2.resize(prob, (tw, th), interpolation=cv2.INTER_LINEAR)
+        sub = prob[y1 - crop[1]:y2 - crop[1], x1 - crop[0]:x2 - crop[0]]
+        ys, xs = np.where(sub > 0.5)
+        if len(xs) >= 20:
+            return [x1 + int(xs.min()) - 4, y1 + int(ys.min()) - 4,
+                    x1 + int(xs.max()) + 5, y1 + int(ys.max()) + 5]
+    gray = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+    for mask in (gray < 140, gray > 210):
+        if mask.mean() < 0.005 or mask.mean() > 0.6:
+            continue
+        ys, xs = np.where(mask)
+        if len(xs) >= 20:
+            return [x1 + int(xs.min()) - 4, y1 + int(ys.min()) - 4,
+                    x1 + int(xs.max()) + 5, y1 + int(ys.max()) + 5]
+    return [x1, y1, x2, y2]
+
+
+def build_mine_crops(slices_dir, pos, neg, gt_by_slice, workdir, ctd=None,
+                     eye_labels=None, detector=None):
+    """Mine crops v2 (eye-audited 2026-12-15).
+
+    Eye audit of the 153 GT-disjoint clusters found 126 are real text
+    (gt604 kowloon GT is dialogue-centric and misses SFX/signage) and
+    only 27 are true negatives (7 art + 20 credits-wall). So:
+      positives = GT-overlap clusters (GT labels) + eye-positive
+        clusters (labels refined to glyph extent via CTD/ink);
+      negatives = eye-negative clusters (3 variants each) + FP-mined
+        crops: production-detector boxes on the slices disjoint from
+        all known text, filtered by a CTD-frac threshold calibrated on
+        the eye-labeled set.
+    Returns (pos_items, neg_items, stats)."""
     import cv2
 
     slices_dir = Path(slices_dir)
@@ -206,67 +254,104 @@ def build_mine_crops(slices_dir, pos, neg, gt_by_slice, workdir, ctd=None):
     out = Path(workdir) / "mine"
     out.mkdir(parents=True, exist_ok=True)
     stats = Counter()
+    eye = {}
+    if eye_labels:
+        for rec in json.loads(Path(eye_labels).read_text())["labels"]:
+            eye[(rec["slice"], tuple(rec["box"]))] = rec
 
     def load_slice(name):
         p = slice_files.get(name)
         if p is None:
             stats["slice_missing"] += 1
-            return None, None
+            return None
         img = cv2.imread(str(p))
         if img is None:
             stats["slice_unreadable"] += 1
-            return None, None
-        return img, p
+        return img
 
-    pos_items, seen_crops = [], []
-    for i, c in enumerate(pos):
-        img, _ = load_slice(c["slice"])
-        if img is None:
-            continue
+    def gt_texts(slice_name):
+        return [x for x in gt_by_slice.get(slice_name, []) if x["label"] == "text"]
+
+    def write_pos_crop(img, slice_name, anchor_box, extra_boxes, name, family):
         H, W = img.shape[:2]
-        matched = [x for x in c["gt_texts"] if iou(c["box"], x["box"]) > 0.3 or center_in(c["box"], x["box"])]
-        ux1 = min([c["box"][0]] + [x["box"][0] for x in matched])
-        uy1 = min([c["box"][1]] + [x["box"][1] for x in matched])
-        ux2 = max([c["box"][2]] + [x["box"][2] for x in matched])
-        uy2 = max([c["box"][3]] + [x["box"][3] for x in matched])
-        crop = crop_box([ux1, uy1, ux2, uy2], W, H, expand=1.5, min_side=384)
-        if any(s == c["slice"] and iou(crop, oc) > 0.7 for s, oc in seen_crops):
-            stats["pos_crop_dedup"] += 1
-            continue
-        seen_crops.append((c["slice"], crop))
-        lines = [yolo_line(x["box"], crop) for x in c["gt_texts"]]
-        lines = [l for l in lines if l]
+        crop = crop_box(anchor_box, W, H, expand=1.5, min_side=384)
+        boxes = [x["box"] for x in gt_texts(slice_name)] + list(extra_boxes)
+        lines, kept = [], []
+        for b in boxes:
+            if any(iou(b, k) > 0.5 for k in kept):
+                continue
+            line = yolo_line(b, crop)
+            if line:
+                lines.append(line)
+                kept.append(b)
         if not lines:
             stats["pos_crop_no_label"] += 1
-            continue
-        name = f"minepos-{c['slice']}-{i:03d}"
+            return None
         img_dst = out / (name + ".jpg")
         cv2.imwrite(str(img_dst), img[crop[1]:crop[3], crop[0]:crop[2]],
                     [cv2.IMWRITE_JPEG_QUALITY, 92])
         lab_dst = out / (name + ".txt")
         lab_dst.write_text("\n".join(lines) + "\n")
-        pos_items.append({"img": img_dst, "label": lab_dst, "series": "kowloon",
-                          "source": "mine_pos", "name": name, "family": c["family"],
-                          "crop": crop, "slice": c["slice"]})
         stats["pos_crops"] += 1
+        return {"img": img_dst, "label": lab_dst, "series": "kowloon",
+                "source": "mine_pos", "name": name, "family": family,
+                "crop": crop, "slice": slice_name}
 
-    neg_items = []
-    for i, c in enumerate(neg):
-        img, _ = load_slice(c["slice"])
+    pos_items, seen_crops = [], []
+    for i, c in enumerate(pos):
+        img = load_slice(c["slice"])
+        if img is None:
+            continue
+        matched = [x for x in c["gt_texts"] if iou(c["box"], x["box"]) > 0.3 or center_in(c["box"], x["box"])]
+        anchor = [min([c["box"][0]] + [x["box"][0] for x in matched]),
+                  min([c["box"][1]] + [x["box"][1] for x in matched]),
+                  max([c["box"][2]] + [x["box"][2] for x in matched]),
+                  max([c["box"][3]] + [x["box"][3] for x in matched])]
+        H, W = img.shape[:2]
+        crop = crop_box(anchor, W, H, expand=1.5, min_side=384)
+        if any(s == c["slice"] and iou(crop, oc) > 0.7 for s, oc in seen_crops):
+            stats["pos_crop_dedup"] += 1
+            continue
+        seen_crops.append((c["slice"], crop))
+        item = write_pos_crop(img, c["slice"], anchor, [], f"minepos-{c['slice']}-{i:03d}", c["family"])
+        if item:
+            pos_items.append(item)
+
+    eye_pos, eye_neg = [], []
+    for c in neg:
+        rec = eye.get((c["slice"], tuple(c["box"])))
+        if rec is None:
+            stats["eye_label_missing"] += 1
+            continue
+        (eye_pos if rec["label"] == "positive" else eye_neg).append({**c, "eye_family": rec["family"]})
+    stats["eye_pos_clusters"] = len(eye_pos)
+    stats["eye_neg_clusters"] = len(eye_neg)
+
+    for i, c in enumerate(eye_pos):
+        img = load_slice(c["slice"])
         if img is None:
             continue
         H, W = img.shape[:2]
-        texts = [x for x in gt_by_slice.get(c["slice"], []) if x["label"] == "text"]
-        if ctd is not None:
-            frac = ctd_text_frac(ctd, img, c["box"])
-            if frac > 0.02:
-                stats["neg_ctd_reject"] += 1
-                continue
-        # up to 3 crop variants per cluster (scale/offset diversity so the
-        # negative sampler repeats tiles less)
+        refined = refine_box(img, c["box"], ctd=ctd)
+        crop = crop_box(refined, W, H, expand=1.5, min_side=384)
+        if any(s == c["slice"] and iou(crop, oc) > 0.7 for s, oc in seen_crops):
+            stats["pos_crop_dedup"] += 1
+            continue
+        seen_crops.append((c["slice"], crop))
+        item = write_pos_crop(img, c["slice"], refined, [refined],
+                              f"mineeye-{c['slice']}-{i:03d}", "eye-pos")
+        if item:
+            pos_items.append(item)
+
+    neg_items = []
+
+    def write_neg_variants(img, slice_name, box, name_prefix, family, n_var=3):
+        H, W = img.shape[:2]
+        texts = gt_texts(slice_name)
+        known = [x["box"] for x in texts] + [c2["box"] for c2 in eye_pos if c2["slice"] == slice_name]
         variants = []
-        for vi, expand in enumerate((1.6, 2.0, 2.6)):
-            crop = crop_box(c["box"], W, H, expand=expand, min_side=320)
+        for vi, expand in enumerate((1.6, 2.0, 2.6)[:n_var]):
+            crop = crop_box(box, W, H, expand=expand, min_side=320)
             if vi > 0:
                 side = crop[2] - crop[0]
                 shift = int(side * 0.12) * (1 if vi == 1 else -1)
@@ -274,23 +359,72 @@ def build_mine_crops(slices_dir, pos, neg, gt_by_slice, workdir, ctd=None):
                         min(max(crop[1] - shift, 0), H - side),
                         min(max(crop[0] + shift, 0), W - side) + side,
                         min(max(crop[1] - shift, 0), H - side) + side]
-            if any(iou(crop, x["box"]) > 0.02 or center_in(x["box"], crop) for x in texts):
-                stats["neg_crop_gt_intersect"] += 1
+            if any(iou(crop, b) > 0.02 or center_in(b, crop) for b in known):
+                stats["neg_crop_text_intersect"] += 1
                 continue
             if any(iou(crop, v) > 0.85 for v in variants):
                 continue
             variants.append(crop)
         for vi, crop in enumerate(variants):
-            name = f"mineneg-{c['slice']}-{i:03d}v{vi}"
+            name = f"{name_prefix}v{vi}"
             img_dst = out / (name + ".jpg")
             cv2.imwrite(str(img_dst), img[crop[1]:crop[3], crop[0]:crop[2]],
                         [cv2.IMWRITE_JPEG_QUALITY, 92])
             neg_items.append({"img": img_dst, "label": None, "series": "kowloon",
-                              "source": "mine_neg", "name": name, "family": c["family"],
-                              "crop": crop, "slice": c["slice"], "cluster_box": c["box"]})
+                              "source": "mine_neg", "name": name, "family": family,
+                              "crop": crop, "slice": slice_name, "cluster_box": box})
             stats["neg_crops"] += 1
-        if variants:
+        return len(variants)
+
+    for i, c in enumerate(eye_neg):
+        img = load_slice(c["slice"])
+        if img is None:
+            continue
+        if write_neg_variants(img, c["slice"], c["box"], f"mineneg-{c['slice']}-{i:03d}", c["eye_family"]):
             stats["neg_clusters_used"] += 1
+
+    # FP mining: production-detector boxes disjoint from all known text,
+    # CTD-frac threshold calibrated on the eye-labeled clusters.
+    if detector is not None and ctd is not None:
+        fracs_neg, fracs_pos = [], []
+        for c in eye_neg:
+            img = load_slice(c["slice"])
+            if img is not None:
+                fracs_neg.append(ctd_text_frac(ctd, img, c["box"]))
+        for c in eye_pos[:60]:
+            img = load_slice(c["slice"])
+            if img is not None:
+                fracs_pos.append(ctd_text_frac(ctd, img, c["box"]))
+        thr = max(fracs_neg) if fracs_neg else 0.02
+        if fracs_pos:
+            pos_sorted = sorted(fracs_pos)
+            thr = min(thr, pos_sorted[len(pos_sorted) // 4])
+        thr = max(thr, 0.005)
+        stats["ctd_thr_calibrated"] = round(float(thr), 4)
+        stats["ctd_frac_eye_neg_max"] = round(float(max(fracs_neg)), 4) if fracs_neg else None
+        stats["ctd_frac_eye_pos_p25"] = round(float(sorted(fracs_pos)[len(fracs_pos) // 4]), 4) if fracs_pos else None
+        print(f"fp-mine ctd thr={thr:.4f} (eye-neg max={stats['ctd_frac_eye_neg_max']}, "
+              f"eye-pos p25={stats['ctd_frac_eye_pos_p25']})", flush=True)
+        fp_count = 0
+        for slice_name in sorted(slice_files):
+            img = load_slice(slice_name)
+            if img is None:
+                continue
+            known = [x["box"] for x in gt_texts(slice_name)] + \
+                    [c2["box"] for c2 in eye_pos if c2["slice"] == slice_name] + \
+                    [c2["box"] for c2 in pos if c2["slice"] == slice_name]
+            for det in detector.detect_bgr(img):
+                box = [det[0], det[1], det[2], det[3]]
+                if any(iou(box, b) > 0.05 or center_in(box, b) or center_in(b, box) for b in known):
+                    continue
+                if ctd_text_frac(ctd, img, box) > thr:
+                    stats["fp_ctd_reject"] += 1
+                    continue
+                if write_neg_variants(img, slice_name, box,
+                                      f"minefp-{slice_name}-{fp_count:03d}", "fp-mined", n_var=2):
+                    fp_count += 1
+                    stats["fp_clusters_used"] += 1
+        stats["fp_mined"] = fp_count
     return pos_items, neg_items, dict(stats)
 
 
@@ -536,6 +670,18 @@ def plan_repeats(pos_count, real_negs, d6_negs, fp, target_ratio=0.6, real_share
             n_inst = min(n_inst, max_repeat * len(v))
             fams[f] = {"group": group, "tiles": len(v), "fp": fp.get(f, 0),
                        "weight": round(weights[f], 3), "instances": n_inst}
+    # redistribute cap shortfall across groups to hit the total target
+    planned = sum(f["instances"] for f in fams.values())
+    shortfall = total - planned
+    if shortfall > 0:
+        room = {f: max_repeat * v["tiles"] - v["instances"] for f, v in fams.items()}
+        room_total = sum(r for r in room.values() if r > 0)
+        if room_total > 0:
+            for f, v in fams.items():
+                if room[f] > 0:
+                    add = min(room[f], int(round(shortfall * room[f] / room_total)))
+                    v["instances"] += add
+                    v["redistributed"] = add
     return fams
 
 
@@ -633,6 +779,7 @@ def main():
     ap.add_argument("--d6-dir", default="")
     ap.add_argument("--kowloon-slices", default="")
     ap.add_argument("--h3-json", default="tools/kiuyha-d6/h3_kowloon_hard_cases.json")
+    ap.add_argument("--eye-labels", default="tools/kiuyha-d6/h3_kowloon_eye_labels.json")
     ap.add_argument("--gt604", default="tools/kiuyha-f2-e2e/gt604.json")
     ap.add_argument("--nextleg-onnx", default="")
     ap.add_argument("--ctd-onnx", default="")
@@ -709,8 +856,13 @@ def main():
         if args.ctd_onnx:
             import onnxruntime as ort
             ctd = ort.InferenceSession(args.ctd_onnx, providers=["CPUExecutionProvider"])
+        detector = None
+        if args.nextleg_onnx:
+            from detector_onnx import RawDetector
+            detector = RawDetector(args.nextleg_onnx, conf=0.25)
         mine_pos, mine_neg, mine_stats = build_mine_crops(
-            args.kowloon_slices, pos, neg, gt_by_slice, workdir, ctd=ctd)
+            args.kowloon_slices, pos, neg, gt_by_slice, workdir, ctd=ctd,
+            eye_labels=args.eye_labels, detector=detector)
         manifest["mine_crops"] = mine_stats
         print("mine crops:", mine_stats, flush=True)
         train_items += mine_pos
