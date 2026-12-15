@@ -1,0 +1,89 @@
+name: Harness round 3 SCORER (learned CTD component scorer verifier, shadow)
+
+# Round 3 SCORER FIT (2026-12-15): round-2 H1 verifier with the prior
+# component scorer replaced by learned scorers (logistic + GBM) fit
+# offline on distill-v1 labels (variant C, LOCO weight sets in
+# tools/harness-exp3/scorer_weights.json; each chapter cell uses weights
+# trained on the other 3 chapters). Paired arms on identical inputs:
+# baseline A1 | verifier_v1 | prior_tau25 (v2 replication) | lr_tau25 |
+# gbm_tau25 | gbm_tau20. Acceptance rule unchanged from round 2
+# (component precision>=0.60, highscore coverage>=0.40); only the scorer
+# defining textlike/highscore masks changes. Also exports per-component
+# v1_overlap_frac for the next fit iteration.
+# Manual dispatch only. No app code touched, nothing deployed, no AI cost.
+# Downloads use direct release URLs (installation rate-limit lesson).
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke = 2 slices per cell; full = whole chapters"
+        type: choice
+        options: [smoke, full]
+        default: smoke
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harness-exp3-scorer
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  MANGA_ORT_PROVIDER: cpu
+
+jobs:
+  scorer-verifier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        chapter: [wudang, kowloon, ch124, sm]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: python -m pip install "numpy==2.5.5" "onnxruntime==1.32.0" "opencv-python-headless==5.1.0.95" "loguru==0.8.0" "fastapi==0.115.6" "requests==2.32.3" "pillow==11.0.0"
+      - name: Download assets (direct URLs)
+        run: |
+          set -e
+          BASE="https://github.com/${{ github.repository }}/releases/download"
+          mkdir -p /tmp/dl /tmp/pkg /tmp/assets/cache /tmp/assets/models
+          dl() { curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o "/tmp/dl/$2" "$BASE/$1/$2"; }
+          dl ctd-eval-v1 ctd-eval-v1.zip
+          dl ctd-a1-e2e-assets ctd-a1-e2e-cache-v3_s0-a.zip
+          dl ctd-a1-e2e-assets ctd-a1-e2e-cache-v3_s0-b.zip
+          dl ctd-a1-e2e-assets meta.json
+          dl ctd-a1-e2e-assets lama-stack-a125-b2.onnx
+          unzip -q -o /tmp/dl/ctd-eval-v1.zip -d /tmp/pkg
+          unzip -q -o /tmp/dl/ctd-a1-e2e-cache-v3_s0-a.zip -d /tmp/assets
+          unzip -q -o /tmp/dl/ctd-a1-e2e-cache-v3_s0-b.zip -d /tmp/assets
+          cp /tmp/dl/meta.json /tmp/assets/cache/meta.json
+          cp /tmp/dl/lama-stack-a125-b2.onnx /tmp/assets/models/
+          PKG_DIR="$(dirname "$(find /tmp/pkg -name manifest.json | head -1)")"
+          test -n "$PKG_DIR" && test -f "$PKG_DIR/manifest.json"
+          echo "PKG_DIR=$PKG_DIR" >> "$GITHUB_ENV"
+          ls /tmp/assets/cache/v3_s0 | wc -l
+      - name: Run scorer cell
+        run: |
+          LIMIT_ARG=""
+          if [ "${{ inputs.mode }}" = "smoke" ]; then LIMIT_ARG="--limit 2"; fi
+          python -m py_compile tools/harness-exp3/ctd_scorer_verifier_rig.py
+          python tools/harness-exp3/ctd_scorer_verifier_rig.py --selftest
+          python tools/harness-exp3/ctd_scorer_verifier_rig.py \
+            --pkg "$PKG_DIR" --assets /tmp/assets \
+            --appcopy "$GITHUB_WORKSPACE/tools/ctd-a1-e2e/appcopy" \
+            --chapter "${{ matrix.chapter }}" \
+            --scorer-weights "$GITHUB_WORKSPACE/tools/harness-exp3/scorer_weights.json" \
+            --out "cell-out/scorer-${{ matrix.chapter }}" $LIMIT_ARG
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness3-scorer-${{ matrix.chapter }}
+          path: cell-out/
+          retention-days: 14
