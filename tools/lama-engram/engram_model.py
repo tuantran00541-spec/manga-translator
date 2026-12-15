@@ -175,12 +175,15 @@ def count_params(module):
 def matched_control(channels=512, slots=512, key_dim=128, q_dim=256):
     """Build control whose retrieval params match the codebook's."""
     mem = CleanKeyMemory(channels, slots, key_dim, q_dim)
-    # retrieval-only params: keys+values+key_proj vs mlp1+mlp2
+    # retrieval params: keys+values+key_proj+r_proj vs mlp1+mlp2
     target = (slots * key_dim + slots * channels
-              + q_dim * key_dim + key_dim)
+              + q_dim * key_dim + key_dim
+              + channels * channels + channels)
     # mlp params: q_dim*h + h + h*channels + channels
     h = max(16, round((target - channels) / (q_dim + 1 + channels)))
     ctl = EqualParamControl(channels, q_dim, hidden=h)
+    pm, pc = count_params(mem), count_params(ctl)
+    assert abs(pm - pc) / pm < 0.02, f"param mismatch mem={pm} ctl={pc}"
     return mem, ctl, h
 
 

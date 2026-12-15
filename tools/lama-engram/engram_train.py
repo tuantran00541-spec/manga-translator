@@ -272,7 +272,7 @@ def main():
     if args.mode == "train" and os.path.isdir(args.data_dir):
         real = tl.RealPairs(args.data_dir, crop_context_p=0.20,
                             scale_aug_p=0.20, irregular_mask_p=0.15)
-        log(f"real pairs: {len(real.rows)}")
+        log(f"real pairs: train={len(real.train)} val={len(real.val)}")
 
     opt = torch.optim.AdamW(module.parameters(), lr=args.lr)
     trainable = [p for p in module.parameters() if p.requires_grad]
