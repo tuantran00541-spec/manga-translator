@@ -144,11 +144,31 @@ jobs:
           path: cells
           pattern: harness4-*
           merge-multiple: false
-      - name: Build round-4 summary
+      - name: Build round-4 summary + hard-case mine
         run: |
           python3 - <<'PY'
-          import json, pathlib
+          import csv, json, pathlib
           root = pathlib.Path("cells")
+          # merged hard-case mine (round-3 schema across chapters)
+          mine = {"candidates": [], "missed_gt_ghost": []}
+          for p in sorted(root.rglob("r4-*/hard_cases.json")):
+              d = json.loads(p.read_text())
+              mine["candidates"] += d.get("candidates", [])
+              mine["missed_gt_ghost"] += d.get("missed_gt_ghost", [])
+          pathlib.Path("hard_cases_mine_round4.json").write_text(
+              json.dumps(mine, indent=1, ensure_ascii=False))
+          audit_rows, audit_fields = [], None
+          for p in sorted(root.rglob("r4-*/eye_audit.csv")):
+              with open(p, newline="") as f:
+                  rd = csv.DictReader(f)
+                  audit_fields = audit_fields or rd.fieldnames
+                  audit_rows += list(rd)
+          if audit_fields:
+              with open("eye_audit_round4.csv", "w", newline="") as f:
+                  w = csv.DictWriter(f, fieldnames=audit_fields, extrasaction="ignore")
+                  w.writeheader(); w.writerows(audit_rows)
+          print(f"mine: candidates={len(mine['candidates'])} "
+                f"missed={len(mine['missed_gt_ghost'])} audit_rows={len(audit_rows)}")
           lines = ["# Harness round 4 — crop-ROI hunt + re-mask paired arms", ""]
           for p in sorted(root.rglob("r4-*/summary.json")):
               d = json.loads(p.read_text())
@@ -188,5 +208,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: harness4-summary
-          path: HARNESS4_SUMMARY.md
+          path: |
+            HARNESS4_SUMMARY.md
+            hard_cases_mine_round4.json
+            eye_audit_round4.csv
           retention-days: 30

@@ -172,6 +172,30 @@ def precision_recall(n_cand, n_a, n_gt):
     return round(prec, 4), round(rec, 4)
 
 
+def classify(gt_ghost, centroid_in_mask):
+    """Round-3 heuristic class: A true ghost / B in-mask artifact / C art FP."""
+    if gt_ghost:
+        return "A"
+    return "B" if centroid_in_mask else "C"
+
+
+def case_type_of(flagged, gt_ghost, helped, hurt, is_flip):
+    """Hard-case mine case_type (user decision 2026-12-15: H4 is an
+    official hard-case mine). Priority: remask outcome > flip > hunt
+    correctness > missed."""
+    if helped:
+        return "remask_helped"
+    if hurt:
+        return "remask_hurt"
+    if is_flip:
+        return "flip"
+    if flagged and gt_ghost:
+        return "flagged_true"
+    if flagged:
+        return "flagged_false"
+    return "missed_gt"
+
+
 def bootstrap_ci(deltas, n=BOOT_N, seed=BOOT_SEED):
     """Percentile bootstrap CI of the mean paired delta."""
     d = np.asarray([float(x) for x in deltas], dtype=np.float64)
@@ -238,8 +262,16 @@ def selftest():
         and not g2["fringe_pass"], g2
     p, r = precision_recall(10, 7, 20)
     assert p == 0.7 and r == 0.35
+    assert classify(True, False) == "A" and classify(False, True) == "B" \
+        and classify(False, False) == "C"
+    assert case_type_of(True, True, True, False, True) == "remask_helped"
+    assert case_type_of(True, True, False, True, False) == "remask_hurt"
+    assert case_type_of(True, False, False, False, True) == "flip"
+    assert case_type_of(True, True, False, False, False) == "flagged_true"
+    assert case_type_of(True, False, False, False, False) == "flagged_false"
+    assert case_type_of(False, True, False, False, False) == "missed_gt"
     print(f"SELFTEST PASS remask_hunt: scores text={s_text} blob={s_blob}, "
-          f"edge-filter R1-R4 ok, bootstrap ok, gate ok")
+          f"edge-filter R1-R4 ok, bootstrap ok, gate ok, mine case_type ok")
     return 0
 
 
@@ -421,6 +453,42 @@ def kept_mask_full(hunt, shape):
     for c in hunt["kept"]:
         m[cy1:cy2, cx1:cx2] |= lab == c["_lab"]
     return m
+
+
+def gt_overlap(img, clean_h, eval_mask, added_mask):
+    """GT overlap for the hard-case mine: how much of the GT ghost ink
+    (slice_metrics definition: ink = dev_o>40 inside eval mask, ghost =
+    ratio>0.45 on A0) is covered by the re-mask addition.
+    Returns (overlap_frac, overlap_iou, ghost_ink_px)."""
+    import cv2
+    m = eval_mask
+    if m is None or m.sum() < 50:
+        return 0.0, 0.0, 0
+    ys, xs = np.where(m)
+    y1, y2, x1, x2 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    pad = 24
+    H, W = m.shape
+    y1, y2 = max(0, y1 - pad), min(H, y2 + pad)
+    x1, x2 = max(0, x1 - pad), min(W, x2 + pad)
+    mw = m[y1:y2, x1:x2]
+    ow = img[y1:y2, x1:x2].astype(np.float32)
+    cw = clean_h[y1:y2, x1:x2].astype(np.float32)
+    ring = (cv2.dilate(mw.astype(np.uint8),
+                       cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))) > 0) & ~mw
+    if ring.sum() < 30:
+        return 0.0, 0.0, 0
+    bg = np.median(ow[ring], axis=0)
+    dev_o = np.max(np.abs(ow - bg), axis=2)
+    dev_c = np.max(np.abs(cw - bg), axis=2)
+    ink = mw & (dev_o > 40)
+    ghost_ink = ink & (dev_c / np.maximum(dev_o, 1.0) > 0.45)
+    n_ghost = int(ghost_ink.sum())
+    if n_ghost == 0:
+        return 0.0, 0.0, 0
+    added = added_mask[y1:y2, x1:x2]
+    inter = int((ghost_ink & added).sum())
+    union = int((ghost_ink | added).sum())
+    return round(inter / n_ghost, 4), round(inter / union, 4) if union else 0.0, n_ghost
 
 
 def reclean_composite(inp, detector, img, clean_h, arm_boxes, region_mask):
@@ -833,8 +901,41 @@ def main():
             d_a2_a0 = round(arms_m["A2"]["ghost_pct"] - arms_m["A0"]["ghost_pct"], 2)
             d_a2_a1 = round(arms_m["A2"]["ghost_pct"] - arms_m["A1"]["ghost_pct"], 2)
             d_fr = round(arms_m["A2"]["fringe_pct"] - arms_m["A0"]["fringe_pct"], 2)
-            flipped = bool(is_flag and (d_a2_a0 < HELPED_D or d_a2_a0 > HURT_D))
+            helped_b = bool(is_flag and d_a2_a0 < HELPED_D)
+            hurt_b = bool(is_flag and d_a2_a0 > HURT_D)
+            is_flip = bool(is_flag and ((arms_m["A0"]["ghost_pct"] >= GT_GHOST_PCT)
+                                        != (arms_m["A2"]["ghost_pct"] >= GT_GHOST_PCT)))
+            flipped = bool(helped_b or hurt_b or is_flip)
             growth = int(eval_mask.sum() - grown.sum()) if is_flag else 0
+            # ---- hard-case mine fields (round-3 schema + round-4 additions)
+            gt_strict = bool(m_old["ghost_pct"] >= 25.0
+                             or (gv3 and gv3["ghost_risk"]
+                                 and m_old["ghost_pct"] >= GT_GHOST_PCT))
+            best_comp = (hunt["kept"][0] if hunt["kept"]
+                         else (raw_textlike[0] if raw_textlike
+                               else (hunt["comps"][0] if hunt["comps"] else None)))
+            centroid_in_mask = False
+            if best_comp is not None:
+                dil = dilate_bool(grown, 3)
+                ccy = int(round((best_comp["y1"] + best_comp["y2"]) / 2))
+                ccx = int(round((best_comp["x1"] + best_comp["x2"]) / 2))
+                if 0 <= ccy < dil.shape[0] and 0 <= ccx < dil.shape[1]:
+                    centroid_in_mask = bool(dil[ccy, ccx])
+            edge_rejected = [c for c in raw_textlike if not c["edge_keep"]]
+            rule_counts = {}
+            for c in edge_rejected:
+                rule_counts[c["edge_rule"]] = rule_counts.get(c["edge_rule"], 0) + 1
+            bubble_edge_reasons = ";".join(
+                f"{k}:{v}" for k, v in sorted(rule_counts.items()))
+            added_mask = eval_mask & ~grown
+            if not is_flag and raw_textlike:
+                cx1c, cy1c, cx2c, cy2c = hunt["crop"]
+                raw_m = np.zeros(comp.shape, bool)
+                for c in raw_textlike:
+                    raw_m[cy1c:cy2c, cx1c:cx2c] |= hunt["lab"] == c["_lab"]
+                added_mask = dilate_bool(raw_m, REMASK_DILATE) & ~grown
+            ov_frac, ov_iou, ghost_ink_px = gt_overlap(img, clean_h, eval_mask, added_mask)
+            case_type = case_type_of(is_flag, gt_ghost, helped_b, hurt_b, is_flip)
             row = {
                 "slice": name, "box_idx": bi,
                 "x1": int(b.x1), "y1": int(b.y1), "x2": int(b.x2), "y2": int(b.y2),
@@ -865,36 +966,78 @@ def main():
                 "residpx_A3": round(arms_m["A3"]["ghost_pct"] * arms_m["A3"]["ink_px"] / 100.0, 1),
                 "d_ghost_A2_A0": d_a2_a0, "d_ghost_A2_A1": d_a2_a1,
                 "d_fringe_A2_A0": d_fr,
-                "helped": int(is_flag and d_a2_a0 < HELPED_D),
-                "hurt": int(is_flag and d_a2_a0 > HURT_D),
+                "helped": int(helped_b),
+                "hurt": int(hurt_b),
                 "flipped": int(flipped),
+                "case_type": case_type,
+                "gt_overlap_frac": ov_frac, "gt_overlap_iou": ov_iou,
+                "ghost_ink_px": ghost_ink_px,
+                "bubble_edge_filtered": int(bool(edge_rejected)),
+                "bubble_edge_reasons": bubble_edge_reasons,
             }
             per_box.append(row)
             for c in hunt["comps"]:
                 comp_rows.append({"slice": name, "box_idx": bi,
                                   **{k: v for k, v in c.items() if not k.startswith("_")}})
-            if is_flag or flipped:
+            if is_flag or gt_ghost:
+                # hard-case mine entry (round-3 schema + round-4 additions)
+                try:
+                    still = bool(cm.still_reads(clean_h,
+                                                (int(b.x1), int(b.y1), int(b.x2), int(b.y2))))
+                except Exception:
+                    still = ""
                 fn = f"eye/flag_{Path(name).stem}_b{bi:03d}.jpg"
-                title = (f"{name} box{bi} gt={int(gt_ghost)} gA0={row['ghost_A0']} "
-                         f"gA2={row['ghost_A2']} d={d_a2_a0} kept={len(hunt['kept'])} "
-                         f"growth={growth}px")
+                title = (f"{name} box{bi} {case_type} gt={int(gt_ghost)} "
+                         f"gA0={row['ghost_A0']} gA2={row['ghost_A2']} d={d_a2_a0} "
+                         f"kept={len(hunt['kept'])} growth={growth}px ov={ov_frac}")
                 eye_img = draw_eye(img, clean_h, clean_a2, hunt, b, grown,
                                    eval_mask, title)
-                eye_jobs.append((0 if flipped else 1, fn, eye_img))
-                cand_rows.append({
-                    "slice": name, "box_idx": bi, "gt_ghost": int(gt_ghost),
-                    "gt_eval": int(gt_eval), "ghost_A0": row["ghost_A0"],
-                    "ghost_A2": row["ghost_A2"], "d_ghost_A2_A0": d_a2_a0,
-                    "helped": row["helped"], "hurt": row["hurt"],
-                    "n_kept": len(hunt["kept"]), "mask_growth_px": growth,
+                eye_jobs.append((0 if flipped else (1 if is_flag else 2), fn, eye_img))
+                mine = {
+                    # round-3 field names (kept verbatim)
+                    "slice": name, "box_idx": bi,
+                    "class_heuristic": classify(gt_ghost, centroid_in_mask),
+                    "advisor_candidate": int(is_flag),
+                    "cand_leftover": int(bool(hunt["kiuyha_confirm"] and raw_textlike)),
+                    "gt_ghost": int(gt_ghost), "gt_strict": int(gt_strict),
+                    "ghost_hayai": m_old["ghost_pct"],
+                    "fringe_hayai": m_old["fringe_pct"],
+                    "gv3_risk": row["gv3_risk"],
+                    "n_post_dets": sum(1 for d in hunt["dets"] if d["match"]),
+                    "best_det_iou": hunt["best_det_iou"],
+                    "n_textlike": len(raw_textlike),
+                    "best_comp_score": best_comp["score"] if best_comp else 0.0,
+                    "best_comp_area": best_comp["area"] if best_comp else 0,
+                    "centroid_in_mask": int(centroid_in_mask),
+                    "still_reads": still,
                     "eye_file": fn, "audit_label": "", "audit_note": "",
-                })
-            elif gt_ghost:
-                missed_gt.append({"slice": name, "box_idx": bi,
-                                  "ghost_oldmask_A0": m_old["ghost_pct"],
-                                  "kiuyha_confirm": int(hunt["kiuyha_confirm"]),
-                                  "n_raw_textlike_out": len(raw_textlike),
-                                  "n_kept": len(hunt["kept"])})
+                    "_dets": hunt["dets"],
+                    "_comps": [{k: v for k, v in c.items() if not k.startswith("_")}
+                               for c in hunt["comps"][:8]],
+                    # round-4 additions
+                    "chapter": ch, "case_type": case_type,
+                    "x1": int(b.x1), "y1": int(b.y1), "x2": int(b.x2), "y2": int(b.y2),
+                    "gt_overlap_frac": ov_frac, "gt_overlap_iou": ov_iou,
+                    "ghost_ink_px": ghost_ink_px,
+                    "ghost_A0": row["ghost_A0"], "fringe_A0": row["fringe_A0"],
+                    "ghost_A1": row["ghost_A1"], "fringe_A1": row["fringe_A1"],
+                    "ghost_A2": row["ghost_A2"], "fringe_A2": row["fringe_A2"],
+                    "ghost_A3": row["ghost_A3"], "fringe_A3": row["fringe_A3"],
+                    "d_ghost_A2_A0": d_a2_a0, "d_ghost_A2_A1": d_a2_a1,
+                    "helped": int(helped_b), "hurt": int(hurt_b),
+                    "is_flip": int(is_flip),
+                    "mask_growth_px": growth,
+                    "mask_growth_ratio": row["mask_growth_ratio"],
+                    "bubble_edge_filtered": int(bool(edge_rejected)),
+                    "bubble_edge_reasons": bubble_edge_reasons,
+                    "n_kept": len(hunt["kept"]),
+                    "kiuyha_confirm": int(hunt["kiuyha_confirm"]),
+                    "gt_eval": int(gt_eval),
+                }
+                if is_flag:
+                    cand_rows.append(mine)
+                else:
+                    missed_gt.append(mine)
 
         # ---- slice metrics per arm (eval comp + legacy comp for A0/L)
         sm_eval = {arm: ag.slice_metrics(img, cl_img, comp_eval)
@@ -918,7 +1061,7 @@ def main():
         cv2.imwrite(str(out / fn), im, [cv2.IMWRITE_JPEG_QUALITY, 88])
         eye_files.append(fn)
     eye_set = set(eye_files)
-    for c in cand_rows:
+    for c in cand_rows + missed_gt:
         if c["eye_file"] not in eye_set:
             c["eye_file"] = ""
 
@@ -1005,6 +1148,13 @@ def main():
         "counts": {"slices": len(slices), "boxes": n_boxes, "flagged": n_flag,
                    "gt_ghost_boxes": n_gt, "gt_eval_boxes": n_gt_eval,
                    "missed_gt": len(missed_gt), "helped": helped, "hurt": hurt},
+        "mine_counts": {ct: sum(1 for c in cand_rows + missed_gt
+                                if c["case_type"] == ct)
+                        for ct in ("flagged_true", "flagged_false", "remask_helped",
+                                   "remask_hurt", "missed_gt", "flip")},
+        "mine_schema": "round3 hard_cases {candidates, missed_gt_ghost} + "
+                       "case_type/gt_overlap/arm outcomes/mask_growth/"
+                       "bubble_edge_filtered; eye_audit.csv round3 cols + additions",
         "hunt_definitions_gt": {
             "ctd_raw_outside": defn_stats("def_ctd_raw"),
             "ctd_filt_outside": defn_stats("def_ctd_filt"),
@@ -1062,7 +1212,9 @@ def main():
                   "ghost_A2", "fringe_A2", "residpx_A2",
                   "ghost_A3", "fringe_A3", "residpx_A3",
                   "d_ghost_A2_A0", "d_ghost_A2_A1", "d_fringe_A2_A0",
-                  "helped", "hurt", "flipped"]
+                  "helped", "hurt", "flipped", "case_type",
+                  "gt_overlap_frac", "gt_overlap_iou", "ghost_ink_px",
+                  "bubble_edge_filtered", "bubble_edge_reasons"]
     with open(out / "per_box.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=box_fields, extrasaction="ignore")
         w.writeheader(); w.writerows(per_box)
@@ -1073,12 +1225,31 @@ def main():
     with open(out / "components.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=comp_fields, extrasaction="ignore")
         w.writeheader(); w.writerows(comp_rows)
-    cand_fields = ["slice", "box_idx", "gt_ghost", "gt_eval", "ghost_A0", "ghost_A2",
-                   "d_ghost_A2_A0", "helped", "hurt", "n_kept", "mask_growth_px",
+    cand_fields = ["chapter", "slice", "box_idx", "case_type", "x1", "y1", "x2", "y2",
+                   "class_heuristic", "advisor_candidate", "cand_leftover",
+                   "gt_ghost", "gt_strict", "gt_eval", "ghost_hayai", "fringe_hayai",
+                   "gv3_risk", "n_post_dets", "best_det_iou", "n_textlike",
+                   "best_comp_score", "best_comp_area", "centroid_in_mask",
+                   "still_reads", "gt_overlap_frac", "gt_overlap_iou", "ghost_ink_px",
+                   "ghost_A0", "fringe_A0", "ghost_A1", "fringe_A1",
+                   "ghost_A2", "fringe_A2", "ghost_A3", "fringe_A3",
+                   "d_ghost_A2_A0", "d_ghost_A2_A1", "helped", "hurt", "is_flip",
+                   "n_kept", "kiuyha_confirm", "mask_growth_px", "mask_growth_ratio",
+                   "bubble_edge_filtered", "bubble_edge_reasons",
                    "eye_file", "audit_label", "audit_note"]
     with open(out / "candidates.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=cand_fields, extrasaction="ignore")
-        w.writeheader(); w.writerows(cand_rows)
+        w.writeheader(); w.writerows(cand_rows + missed_gt)
+    # eye-audit sheet: round-3 columns verbatim + round-4 additions;
+    # audit_label/audit_note blank for the coordinator's eye audit.
+    audit_fields = ["chapter", "slice", "box_idx", "class_heuristic",
+                    "advisor_candidate", "gt_ghost", "ghost_hayai", "eye_file",
+                    "audit_label", "audit_note",
+                    "case_type", "gt_overlap_frac", "ghost_A0", "ghost_A2",
+                    "mask_growth_px", "bubble_edge_filtered"]
+    with open(out / "eye_audit.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=audit_fields, extrasaction="ignore")
+        w.writeheader(); w.writerows(cand_rows + missed_gt)
     slice_fields = ["slice", "arm", "n_boxes", "n_flagged", "t_hunt", "t_hayai",
                     "t_lama", "mask_px", "ink_px", "ghost_pct", "resid_mean",
                     "fringe_pct", "grad_ratio", "art_grad_ratio", "fill_dev", "seam_out"]
@@ -1086,10 +1257,10 @@ def main():
         w = csv.DictWriter(f, fieldnames=slice_fields, extrasaction="ignore")
         w.writeheader(); w.writerows(slice_rows)
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
+    # hard-case mine, round-3 top-level schema {candidates, missed_gt_ghost}
     (out / "hard_cases.json").write_text(json.dumps({
-        "flagged": cand_rows,
+        "candidates": cand_rows,
         "missed_gt_ghost": missed_gt,
-        "swelling": [r for r in flagged_rows if r["mask_growth_ratio"] > 3.0],
     }, indent=1, default=str))
     print("CELL DONE", json.dumps({"counts": summary["counts"],
                                    "precision_gt": prec_gt, "recall_gt": rec_gt,
