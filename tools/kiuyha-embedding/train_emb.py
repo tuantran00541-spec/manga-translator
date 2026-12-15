@@ -177,8 +177,8 @@ def main():
     base = eval_config(2.0, 2.0, use_emb=False)
     print("sweep baseline:", base, flush=True)
     sweep = []
-    for tau_aff in (0.5, 0.6, 0.7, 0.8, 0.9):
-        for tau_sup in (0.3, 0.5, 0.7, 0.85, 0.95):
+    for tau_aff in (0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95):
+        for tau_sup in (0.3, 0.5, 0.7, 0.85, 0.9, 0.95, 0.975):
             r = eval_config(tau_aff, tau_sup)
             r.update({"tau_aff": tau_aff, "tau_sup": tau_sup,
                       "cover_loss": (r["cov0"] - r["cov1"]) / max(1, r["gt"]),
@@ -190,7 +190,8 @@ def main():
     ok = [r for r in sweep if r["cover_loss"] <= 0.005 and r["frag1"] <= r["frag0"]
           and r["infl1"] <= 1.25 * max(0.01, r["infl0"])]
     pool = ok if ok else sweep
-    best = max(pool, key=lambda r: (r["false_red"], -r["cover_loss"], r["tau_sup"], r["tau_aff"]))
+    best = max(pool, key=lambda r: (r["false_red"], (r["frag0"] - r["frag1"]) / max(1, r["frag0"]),
+                                    -r["cover_loss"], r["tau_sup"], r["tau_aff"]))
     print("selected:", best, flush=True)
 
     out = Path(args.out)

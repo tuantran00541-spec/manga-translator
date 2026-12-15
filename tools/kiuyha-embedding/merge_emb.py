@@ -45,7 +45,7 @@ def seed0_survival(seed0, boxes_by_slice, iou_thr=0.25):
     for c in seed0:
         if c["label"] != "false_box":
             continue
-        preds = boxes_by_slice.get(c["slice"], [])
+        preds = boxes_by_slice.get((c["chapter"], Path(c["slice"]).stem), [])
         fb = c["first"]
         best = max((ec.iou(fb, p[:4]) for p in preds), default=0.0)
         cx, cy = (fb[0] + fb[2]) / 2, (fb[1] + fb[3]) / 2
@@ -118,12 +118,8 @@ def main():
                 for gi, g in enumerate(gt_dlg.get((ch, sl), [])):
                     frag_s0_per_gt.setdefault(arm, {})[(ch, sl, gi)] = \
                         ec.fragmentation_per_gt([g], preds)[0]["excess"]
-        s0_by_slice = {}
-        s4_by_slice = {}
-        for (ch, sl), preds in boxes_s4_all.items():
-            s4_by_slice.setdefault(sl, []).extend(preds)
-        for (ch, sl), preds in boxes_s0_all.items():
-            s0_by_slice.setdefault(sl, []).extend(preds)
+        s0_by_slice = dict(boxes_s0_all)
+        s4_by_slice = dict(boxes_s4_all)
         seed_rows_s4 = seed0_survival(seed0, s4_by_slice)
         seed_rows_s0 = seed0_survival(seed0, s0_by_slice)
         per_arm[arm] = {
@@ -164,10 +160,25 @@ def main():
 
     A = per_arm.get("A", {})
     E = per_arm.get("E", {})
+    # False-box gate: primary = seed0 S4 survival reduction. If production
+    # already kills all 11 at S4 (A==0), the S4 ratio is undefined; fall back
+    # to S0 survival (the level embedding acts at), then to FP totals. The
+    # level used is reported explicitly; S4==0 for both arms is NOT a pass
+    # by itself.
     false_red = None
+    false_level = None
     if A and E:
-        a_s = A["seed0_false_survive_s4"]
-        false_red = round((a_s - E["seed0_false_survive_s4"]) / a_s, 4) if a_s else None
+        if A["seed0_false_survive_s4"] > 0:
+            false_level = "seed0_s4"
+            false_red = round((A["seed0_false_survive_s4"] - E["seed0_false_survive_s4"])
+                              / A["seed0_false_survive_s4"], 4)
+        elif A["seed0_false_survive_s0"] > 0:
+            false_level = "seed0_s0"
+            false_red = round((A["seed0_false_survive_s0"] - E["seed0_false_survive_s0"])
+                              / A["seed0_false_survive_s0"], 4)
+        elif A["fp_s4"] > 0:
+            false_level = "fp_s4"
+            false_red = round((A["fp_s4"] - E["fp_s4"]) / A["fp_s4"], 4)
     wall_ratio = round(E["t_detect"] / A["t_detect"], 3) if A and E and A["t_detect"] else None
     frag_paired = paired_frag("E", "A", frag_per_gt) if A and E else {}
     frag_s0_paired = paired_frag("E", "A", frag_s0_per_gt) if A and E else {}
@@ -179,6 +190,7 @@ def main():
     gate = {
         "lost_le16_and_kowloon_ok": lost_ok,
         "false_box_reduction": false_red,
+        "false_box_level": false_level,
         "false_box_ge30pct": (false_red is not None and false_red >= 0.30),
         "fragmentation_paired": frag_paired,
         "fragmentation_s0_paired": frag_s0_paired,
@@ -216,7 +228,7 @@ def main():
                      f"seed0-false S4 {r['seed0_false_survive_s4']}/11 S0 {r['seed0_false_survive_s0']}/11 · "
                      f"FP S4 {r['fp_s4']} S0 {r['fp_s0']} · frag S4 {r['frag_excess_s4']} S0 {r['frag_excess_s0']} · "
                      f"t_detect {r['t_detect']}s")
-    lines += ["", f"- false-box reduction (S4): {false_red} (gate >=0.30)",
+    lines += ["", f"- false-box reduction ({false_level}): {false_red} (gate >=0.30)",
               f"- lost gate (<=16, Kowloon not up): {lost_ok}",
               f"- fragmentation paired E-A: {frag_paired} (CI<0 good: {frag_ok})",
               f"- wall ratio E/A: {wall_ratio} (gate <=1.2)",
