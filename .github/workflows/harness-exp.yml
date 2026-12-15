@@ -182,10 +182,11 @@ jobs:
           names = [a["name"] for a in rel["assets"]
                    if a["name"].startswith("churn-${{ matrix.chapter }}-") and a["name"].endswith(".zip")]
           assert names, "no churn asset for chapter"
-          open("/tmp/churn.txt", "w").write("\n".join(names))
+          open("/tmp/churn.txt", "w").write("\n".join(names) + "\n")
           print(names)
           PY
-          while read -r n; do dl kiuyha-ablation-assets "$n"; done < /tmp/churn.txt
+          while read -r n || [ -n "$n" ]; do dl kiuyha-ablation-assets "$n"; done < /tmp/churn.txt
+          ls -lh /tmp/dl/churn-${{ matrix.chapter }}-*.zip
           unzip -q -o /tmp/dl/kiuyha-ablation-pkg.zip -d /tmp/pkg
           (cd /tmp/pkg && md5sum -c md5sums.txt)
           for z in /tmp/dl/churn-${{ matrix.chapter }}-*.zip; do unzip -q -o "$z" -d slices; done
