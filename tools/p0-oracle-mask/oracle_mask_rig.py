@@ -869,24 +869,45 @@ def main():
     print(f"lama md5={lama_md5} expected={LAMA_MD5_EXPECTED} ok={lama_md5_ok}",
           flush=True)
 
-    # CTD session for silver-oracle / letter_mask fallback (optional)
-    cm_mod = None
-    ctd_path = Path(args.ctd_onnx) if args.ctd_onnx else None
-    if ctd_path is None:
-        for cand in sorted((data_root / "models").glob("ctd_*.onnx")):
-            ctd_path = cand
-            break
-    if ctd_path is not None and Path(ctd_path).exists():
+    # CTD sessions for silver-oracle / letter_mask fallback (optional).
+    # Per-series selection: models/ctd_<series>.onnx, else ctd_wudang,
+    # else any ctd_*.onnx; --ctd-onnx overrides every series. The
+    # chosen model is recorded per case (ctd_model).
+    ctd_sessions = {}
+    ctd_models_used = {}
+
+    def get_cm(series):
+        if series in ctd_sessions:
+            sess = ctd_sessions[series]
+            if sess is None:
+                return None
+            cm._session = sess
+            return cm
+        cands = []
+        if args.ctd_onnx:
+            cands.append(Path(args.ctd_onnx))
+        else:
+            cands.append(data_root / "models" / f"ctd_{series}.onnx")
+            cands.append(data_root / "models" / "ctd_wudang.onnx")
+            cands += sorted((data_root / "models").glob("ctd_*.onnx"))
+        picked = next((c for c in cands if c.exists()), None)
+        if picked is None:
+            ctd_sessions[series] = None
+            ctd_models_used[series] = None
+            print(f"ctd session[{series}]: NONE (ink-deviation silver)",
+                  flush=True)
+            return None
         opts = ort.SessionOptions()
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         opts.intra_op_num_threads = 1
         opts.inter_op_num_threads = 1
-        cm._session = ort.InferenceSession(str(ctd_path), opts,
-                                           providers=["CPUExecutionProvider"])
-        cm_mod = cm
-        print(f"ctd session: {ctd_path}", flush=True)
-    else:
-        print("ctd session: NONE (silver falls back to ink-deviation)", flush=True)
+        sess = ort.InferenceSession(str(picked), opts,
+                                    providers=["CPUExecutionProvider"])
+        ctd_sessions[series] = sess
+        ctd_models_used[series] = str(picked)
+        print(f"ctd session[{series}]: {picked}", flush=True)
+        cm._session = sess
+        return cm
 
     lama_inp = make_lama_inpainter(args.lama_onnx)
     cl.INPAINT_CROP_PADDING = 48
@@ -924,11 +945,13 @@ def main():
             img = img_cache[str(img_p)]
             H, W = img.shape[:2]
             box = (max(0, box[0]), max(0, box[1]), min(W, box[2]), min(H, box[3]))
+            cm_mod = get_cm(series_of(case))
             m1, m1_src = build_m1(case, img, box, data_root, cases_dir, cm_mod)
             if m1 is None or m1.sum() < 50:
                 raise ValueError(f"CTD mask missing/too small ({m1_src})")
             m3, oracle_src = build_m3(case, img, m1, box, data_root,
                                       cases_dir, cm_mod)
+            row["ctd_model"] = Path(ctd_models_used.get(series_of(case)) or "").name
             masks = {"i": m1,
                      "ii8": dilate_bool(m1, 8),
                      "ii16": dilate_bool(m1, 16),
@@ -1051,7 +1074,7 @@ def main():
         "decisive": bool(not args.smoke_wudang and glow.get("n", 0) >= MIN_GLOW_CASES),
         "lama_onnx": str(args.lama_onnx), "lama_md5": lama_md5,
         "lama_md5_ok": lama_md5_ok,
-        "ctd_onnx": str(ctd_path) if ctd_path else None,
+        "ctd_models": ctd_models_used,
         "counts": {"cases": len(rows), "usable": len(usable),
                    "errors": len(rows) - len(usable), "eye_sheets": n_eye},
         "smoke_meta": smoke_meta,
