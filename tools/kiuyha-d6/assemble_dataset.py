@@ -308,9 +308,41 @@ def load_d6(d6_dir):
       A) YOLO: images/train/* + labels/train/* (missing/empty label = negative)
       B) manifest: manifest.json {items:[{image, boxes:[[x1,y1,x2,y2]..],
          kind: positive|negative, family, series}]} with pixel boxes.
+      C) Worker A export: d6_manifest.json {entries:[{id, crop, core, halo,
+         series, type, split, bg}]} — frame boxes are derived from the
+         exact core mask (dilated-component bboxes) in
+         materialize_d6_labels; negatives = type negative/hard_negative
+         or empty core; family = d6-<bg|type>.
     Returns (pos_items, neg_items, series_set)."""
     d6 = Path(d6_dir)
     pos_items, neg_items, series = [], [], set()
+    d6_manifest = next((d6 / n for n in ("d6_manifest.json", "dataset.json")
+                        if (d6 / n).exists()), None)
+    if d6_manifest is not None:
+        m = json.loads(d6_manifest.read_text())
+        entries = m["entries"] if isinstance(m, dict) else m
+        token_re = re.compile(r"(^|[-_])(wudang|ch124|villainous|kunon|busybody|surv|chc|cha|mta|sm)([-_]|$)")
+        for e in entries:
+            if e.get("split", "train") == "val":
+                continue
+            if token_re.search(str(e.get("id", "")).lower()):
+                raise SystemExit(f"D6 entry id carries holdout token: {e.get('id')}")
+            s = str(e.get("series", "d6-synth"))
+            series.add(s)
+            img = d6 / (e.get("crop") or e.get("img") or e.get("image"))
+            core = d6 / e["core"] if e.get("core") else None
+            neg = e.get("type") in ("negative", "hard_negative", "neg")
+            fam = "d6-" + str(e.get("bg") or e.get("type") or "pattern")
+            rec = {"img": img, "series": s, "source": "d6",
+                   "name": "d6-" + str(e.get("id", img.stem)), "family": fam,
+                   "core": core, "boxes_px": e.get("boxes") or []}
+            if neg:
+                rec["label"] = None
+                neg_items.append(rec)
+            else:
+                rec["label"] = "pending"
+                pos_items.append(rec)
+        return pos_items, neg_items, series
     manifest = d6 / "manifest.json"
     if manifest.exists():
         m = json.loads(manifest.read_text())
@@ -347,25 +379,63 @@ def load_d6(d6_dir):
     return pos_items, neg_items, series
 
 
+def core_to_boxes(core_path, dilate=13, pad=4, min_area=12):
+    """Frame boxes from an exact core mask: dilate to group glyphs of one
+    text block, bbox per dilated component (body convention, matching
+    dm6 opaque-body-core labels). Returns [[x1,y1,x2,y2], ...]."""
+    import cv2
+    import numpy as np
+
+    core = cv2.imread(str(core_path), cv2.IMREAD_GRAYSCALE)
+    if core is None:
+        return []
+    mask = (core > 127).astype(np.uint8)
+    if mask.sum() == 0:
+        return []
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (dilate, dilate))
+    dil = cv2.dilate(mask, kernel)
+    n, labels = cv2.connectedComponents(dil, connectivity=8)
+    H, W = mask.shape
+    boxes = []
+    for i in range(1, n):
+        ys, xs = np.where((labels == i) & (mask > 0))
+        if len(xs) < min_area:
+            continue
+        boxes.append([max(int(xs.min()) - pad, 0), max(int(ys.min()) - pad, 0),
+                      min(int(xs.max()) + pad + 1, W), min(int(ys.max()) + pad + 1, H)])
+    return boxes
+
+
 def materialize_d6_labels(items, workdir):
-    """For manifest-layout D6 positives, write YOLO labels from pixel boxes."""
+    """Write YOLO labels for D6 positives: pixel boxes when the manifest
+    carries them, else boxes derived from the exact core mask. Items
+    whose core yields no box are demoted to negatives (returned)."""
     import cv2
 
     out = Path(workdir) / "d6labels"
     out.mkdir(parents=True, exist_ok=True)
+    demoted = []
     for it in items:
         if it.get("label") != "pending":
             continue
+        boxes = it.get("boxes_px") or []
+        if not boxes and it.get("core"):
+            boxes = core_to_boxes(it["core"])
         img = cv2.imread(str(it["img"]))
         H, W = img.shape[:2]
         lines = []
-        for b in it["boxes_px"]:
+        for b in boxes:
             cx = (b[0] + b[2]) / 2 / W
             cy = (b[1] + b[3]) / 2 / H
             lines.append(f"0 {cx:.6f} {cy:.6f} {(b[2] - b[0]) / W:.6f} {(b[3] - b[1]) / H:.6f}")
+        if not lines:
+            it["label"] = None
+            demoted.append(it)
+            continue
         lab = out / (it["name"] + ".txt")
         lab.write_text("\n".join(lines) + "\n")
         it["label"] = lab
+    return demoted
 
 
 def measure_fp(detector, neg_items):
@@ -529,7 +599,12 @@ def main():
         if not args.d6_dir:
             raise SystemExit(f"arm {args.arm} requires --d6-dir")
         d6_pos, d6_neg, d6_series = load_d6(args.d6_dir)
-        materialize_d6_labels(d6_pos, workdir)
+        demoted = materialize_d6_labels(d6_pos, workdir)
+        if demoted:
+            d6_pos = [it for it in d6_pos if it.get("label")]
+            d6_neg = d6_neg + demoted
+            manifest["d6_demoted_empty_core"] = len(demoted)
+            print(f"d6: {len(demoted)} positives demoted (empty core)", flush=True)
         inter = sorted(d6_series & HOLDOUT)
         manifest["d6_series"] = sorted(d6_series)
         manifest["d6_holdout_intersection"] = inter
