@@ -1,0 +1,309 @@
+name: Kiuyha embedding head
+
+# EMBEDDING head on production nextleg (user order 2026-12-15): neck ROI
+# features -> contrastive MLP embedding (dim 64) -> affinity merge +
+# null-prototype false-box suppression -> unchanged F2 S4. Paired arms
+# A (production nextleg+F2) / E (embedding) / Eoff (identity ablation) /
+# Eshuffle (permuted-embedding control), embedded eval in the same run:
+# F2 e2e lost dialogue /331 + Kowloon, seed0 false-box survival (11),
+# FP totals, fragmentation paired CI, S4 body r50 (audit 371), wall,
+# ONNX parity. Thresholds swept on darkmix6 val+series-holdout only.
+# Manual dispatch only. No deploy, no ai-cost, no tag/release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke (small train + few slices) | full"
+        type: choice
+        options: [smoke, full]
+        default: smoke
+      arms:
+        description: "comma list of arms"
+        type: string
+        default: "A,E,Eoff,Eshuffle"
+      chapters:
+        description: "comma list of chapters"
+        type: string
+        default: "wudang,sm,kowloon,ch124"
+      train_limit:
+        description: "darkmix6 train images for extract (0 = all 1197)"
+        type: string
+        default: "0"
+      epochs:
+        description: "embedding MLP epochs"
+        type: string
+        default: "30"
+      limit:
+        description: "slices per cell (0 = full chapter)"
+        type: string
+        default: "0"
+
+permissions:
+  contents: read
+
+env:
+  APP_REF: "f4f39e792add0825e0721495d37726d9c7ef820c"
+  PIP_PACKAGES: "numpy==1.26.4 opencv-contrib-python-headless==4.10.0.84 onnxruntime==1.24.1 onnx==1.23.2 loguru==0.7.2 psutil==6.1.1 Pillow==10.4.0 fastapi==0.115.6 requests==2.32.3"
+  PYTHONDONTWRITEBYTECODE: "1"
+  MANGA_ORT_PROVIDER: cpu
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps (torch CPU + eval stack)
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet --only-binary :all: torch==2.14.1 --index-url https://download.pytorch.org/whl/cpu
+          python3 -m pip install --quiet --only-binary :all: $PIP_PACKAGES
+          python3 -c "import torch, onnx, onnxruntime, cv2; print(torch.__version__, onnx.__version__, onnxruntime.__version__, cv2.__version__)"
+          free -m | head -2; nproc
+      - name: Download darkmix6 + verify production nextleg
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          gh release download kiuyha-darkmix6-v1 --repo "$GITHUB_REPOSITORY" --pattern 'darkmix6-data.zip'
+          unzip -q -o darkmix6-data.zip
+          test -d darkmix6-data/images/train && test -d darkmix6-data/images/val
+          ls darkmix6-data/images/train | wc -l; ls darkmix6-data/images/val | wc -l
+          md5sum models/kiuyha-tuned-nextleg.onnx
+          echo "01026e2082a6717a9a1b232313533e01  models/kiuyha-tuned-nextleg.onnx" | md5sum -c -
+      - name: Expose neck + extract candidates
+        run: |
+          set -o pipefail
+          mkdir -p emb-out
+          python3 -c "
+          import sys; sys.path.insert(0, 'tools/kiuyha-embedding')
+          import emb_common as ec
+          ec.expose_neck('models/kiuyha-tuned-nextleg.onnx', 'emb-out/nextleg-exposed.onnx')
+          print('exposed ok')"
+          TL="${{ inputs.train_limit }}"
+          if [ "${{ inputs.mode }}" = "smoke" ] && [ "$TL" = "0" ]; then TL=80; fi
+          LIMIT_ARG=""; if [ "$TL" != "0" ]; then LIMIT_ARG="--limit-train $TL"; fi
+          python3 -u tools/kiuyha-embedding/extract.py \
+            --data-dir darkmix6-data --exposed-onnx emb-out/nextleg-exposed.onnx \
+            --out emb-out/extract $LIMIT_ARG 2>&1 | tee emb-out/extract.log
+      - name: Train embedding MLP + sweep + export parity
+        run: |
+          set -o pipefail
+          EP="${{ inputs.epochs }}"
+          if [ "${{ inputs.mode }}" = "smoke" ]; then EP=8; fi
+          python3 -u tools/kiuyha-embedding/train_emb.py \
+            --shards emb-out/extract/shards.npz --out emb-out/model \
+            --epochs "$EP" 2>&1 | tee emb-out/train.log
+          cp emb-out/nextleg-exposed.onnx emb-out/model/
+          ls -la emb-out/model/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kiuyha-embedding-model
+          path: emb-out/
+          retention-days: 14
+
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.mk.outputs.matrix }}
+    steps:
+      - id: mk
+        env:
+          ARMS: ${{ inputs.arms }}
+          CHAPTERS: ${{ inputs.chapters }}
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          arms = [a.strip() for a in os.environ["ARMS"].split(",") if a.strip()]
+          chs = [c.strip() for c in os.environ["CHAPTERS"].split(",") if c.strip()]
+          cells = [{"arm": a, "chapter": h} for a in arms for h in chs]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("matrix=" + json.dumps({"include": cells}) + "\n")
+          print(cells)
+          EOF
+
+  cell:
+    needs: [train, setup]
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    steps:
+      - name: Checkout rig (main)
+        uses: actions/checkout@v4
+      - name: Checkout pinned app (f4f39e792)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.APP_REF }}
+          path: appcopy-pin
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet --only-binary :all: $PIP_PACKAGES
+      - uses: actions/download-artifact@v4
+        with:
+          name: kiuyha-embedding-model
+          path: emb-art
+      - name: Download F2 assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p /tmp/dl slices
+          gh release download kiuyha-ablation-assets --repo "$GITHUB_REPOSITORY" --pattern 'kiuyha-ablation-pkg.zip' --dir /tmp/dl
+          gh release download kiuyha-ablation-assets --repo "$GITHUB_REPOSITORY" --pattern 'churn-${{ matrix.chapter }}-*.zip' --dir /tmp/dl
+          gh release download ctd-eval-v1 --repo "$GITHUB_REPOSITORY" --pattern 'ctd-eval-v1.zip' --dir /tmp/dl
+          gh release download ctd-a1-e2e-assets --repo "$GITHUB_REPOSITORY" --pattern 'lama-stack-a125-b2.onnx' --dir /tmp/dl
+          unzip -q -o /tmp/dl/kiuyha-ablation-pkg.zip -d /tmp/pkg
+          (cd /tmp/pkg && md5sum -c md5sums.txt)
+          for z in /tmp/dl/churn-${{ matrix.chapter }}-*.zip; do unzip -q -o "$z" -d slices; done
+          unzip -q -o /tmp/dl/ctd-eval-v1.zip -d /tmp/ctdpkg
+          CTD_ONNX="$(find /tmp/ctdpkg -name '*.onnx' | head -1)"
+          test -n "$CTD_ONNX"
+          echo "CTD_ONNX=$CTD_ONNX" >> "$GITHUB_ENV"
+          ls slices | wc -l
+          ls emb-art/model/
+      - name: Run e2e cell (${{ matrix.arm }} / ${{ matrix.chapter }})
+        run: |
+          set -o pipefail
+          LIMIT_ARG=""
+          LIM="${{ inputs.limit }}"
+          if [ "${{ inputs.mode }}" = "smoke" ] && [ "$LIM" = "0" ]; then LIM=6; fi
+          if [ "$LIM" != "0" ]; then LIMIT_ARG="--limit $LIM --gt-first"; fi
+          mkdir -p cell-out
+          python3 -u tools/kiuyha-embedding/e2e_emb_rig.py \
+            --arm "${{ matrix.arm }}" \
+            --f2-mode monkeypatch \
+            --chapter "${{ matrix.chapter }}" \
+            --slices slices \
+            --app-copy "$GITHUB_WORKSPACE/appcopy-pin" \
+            --onnx "models/kiuyha-tuned-nextleg.onnx" \
+            --aux-onnx "/tmp/pkg/models/kiuyha-tuned-new5.onnx" \
+            --ctd-onnx "$CTD_ONNX" \
+            --lama-onnx "/tmp/dl/lama-stack-a125-b2.onnx" \
+            --exposed-onnx "emb-art/model/nextleg-exposed.onnx" \
+            --emb-onnx "emb-art/model/embedding.onnx" \
+            --emb-meta "emb-art/model/emb_meta.json" \
+            --out "cell-out/${{ matrix.arm }}-${{ matrix.chapter }}" \
+            $LIMIT_ARG 2>&1 | tee cell-out/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kiuyha-embedding-${{ matrix.arm }}-${{ matrix.chapter }}
+          path: cell-out/
+          retention-days: 14
+
+  audit:
+    needs: train
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned app (f4f39e792)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.APP_REF }}
+          path: appcopy-pin
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned deps
+        run: |
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet --only-binary :all: $PIP_PACKAGES
+      - uses: actions/download-artifact@v4
+        with:
+          name: kiuyha-embedding-model
+          path: emb-art
+      - name: Download eval pack + ablation pkg (aux)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          gh release download kiuyha-eval-v1 --repo "$GITHUB_REPOSITORY" --pattern 'kiuyha-eval-v1.zip'
+          echo "007f8b8383b7ccfb10c1615834dfb617  kiuyha-eval-v1.zip" | md5sum -c -
+          unzip -q -o kiuyha-eval-v1.zip
+          gh release download kiuyha-ablation-assets --repo "$GITHUB_REPOSITORY" --pattern 'kiuyha-ablation-pkg.zip' --dir /tmp/dl
+          unzip -q -o /tmp/dl/kiuyha-ablation-pkg.zip -d /tmp/pkg
+      - name: Run audit arms
+        run: |
+          set -o pipefail
+          python3 -u tools/kiuyha-embedding/audit_emb.py \
+            --app-copy "$GITHUB_WORKSPACE/appcopy-pin" \
+            --onnx "models/kiuyha-tuned-nextleg.onnx" \
+            --aux-onnx "/tmp/pkg/models/kiuyha-tuned-new5.onnx" \
+            --pack kiuyha-eval-v1 \
+            --exposed-onnx "emb-art/model/nextleg-exposed.onnx" \
+            --emb-onnx "emb-art/model/embedding.onnx" \
+            --emb-meta "emb-art/model/emb_meta.json" \
+            --arms "${{ inputs.arms }}" \
+            --out audit-out 2>&1 | tee audit-out.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kiuyha-embedding-audit
+          path: audit-out/
+          retention-days: 14
+
+  merge:
+    needs: [cell, audit]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: |
+          python3 -m pip install --quiet --only-binary :all: numpy==1.26.4 opencv-contrib-python-headless==4.10.0.84 Pillow==10.4.0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: kiuyha-embedding-*
+          path: dl/
+          merge-multiple: false
+      - name: Stage cells + slices for eye
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p cells slices-all
+          for d in dl/kiuyha-embedding-*/; do
+            name="$(basename "$d")"
+            case "$name" in
+              kiuyha-embedding-model|kiuyha-embedding-audit) ;;
+              *) cp -r "$d"/* cells/ 2>/dev/null || true ;;
+            esac
+          done
+          ls cells/
+          for ch in wudang sm kowloon ch124; do
+            gh release download kiuyha-ablation-assets --repo "$GITHUB_REPOSITORY" --pattern "churn-$ch-*.zip" --dir /tmp/dl2 || true
+            mkdir -p "slices-all/$ch"
+            for z in /tmp/dl2/churn-$ch-*.zip; do unzip -q -o "$z" -d "slices-all/$ch"; done
+          done
+          ls slices-all/*/ | head
+      - name: Merge + verdict
+        run: |
+          set -o pipefail
+          python3 -u tools/kiuyha-embedding/merge_emb.py \
+            --cells cells --audit dl/kiuyha-embedding-audit \
+            --slices-root slices-all \
+            --emb-meta dl/kiuyha-embedding-model/model/emb_meta.json \
+            --out merged-out 2>&1 | tee merged-out.log
+          cat merged-out/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kiuyha-embedding-merged
+          path: merged-out/
+          retention-days: 14

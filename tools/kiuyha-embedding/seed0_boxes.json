@@ -1,0 +1,236 @@
+[
+ {
+  "chapter": "ch124",
+  "slice": "001_01.png",
+  "first": [
+   127,
+   2127,
+   151,
+   2149
+  ],
+  "label": "false_box",
+  "label_rule": "no_ink_no_prob",
+  "box_i": 431
+ },
+ {
+  "chapter": "ch124",
+  "slice": "001_01.png",
+  "first": [
+   195,
+   2147,
+   223,
+   2167
+  ],
+  "label": "false_box",
+  "label_rule": "no_ink_no_prob",
+  "box_i": 432
+ },
+ {
+  "chapter": "ch124",
+  "slice": "001_37.png",
+  "first": [
+   648,
+   187,
+   672,
+   206
+  ],
+  "label": "false_box",
+  "label_rule": "no_ink_no_prob",
+  "box_i": 505
+ },
+ {
+  "chapter": "ch124",
+  "slice": "001_37.png",
+  "first": [
+   401,
+   1440,
+   507,
+   1514
+  ],
+  "label": "false_box",
+  "label_rule": "no_ink_no_prob",
+  "box_i": 511
+ },
+ {
+  "chapter": "ch124",
+  "slice": "001_81.png",
+  "first": [
+   630,
+   2622,
+   700,
+   2657
+  ],
+  "label": "true_missed_text",
+  "label_rule": "geometry_driven_ctd_blind",
+  "box_i": 602
+ },
+ {
+  "chapter": "sm",
+  "slice": "007_05.png",
+  "first": [
+   93,
+   1262,
+   140,
+   1304
+  ],
+  "label": "low_contrast",
+  "label_rule": "faint_ink_low_prob",
+  "box_i": 195
+ },
+ {
+  "chapter": "sm",
+  "slice": "024_00.png",
+  "first": [
+   500,
+   2454,
+   558,
+   2493
+  ],
+  "label": "low_contrast",
+  "label_rule": "faint_ink_low_prob",
+  "box_i": 231
+ },
+ {
+  "chapter": "sm",
+  "slice": "027_02.png",
+  "first": [
+   846,
+   2232,
+   867,
+   2256
+  ],
+  "label": "false_box",
+  "label_rule": "no_ink_no_prob",
+  "box_i": 240
+ },
+ {
+  "chapter": "sm",
+  "slice": "035_04.png",
+  "first": [
+   284,
+   1081,
+   331,
+   1107
+  ],
+  "label": "low_contrast",
+  "label_rule": "faint_ink_low_prob",
+  "box_i": 276
+ },
+ {
+  "chapter": "sm",
+  "slice": "037_00.png",
+  "first": [
+   854,
+   2833,
+   900,
+   2906
+  ],
+  "label": "false_box",
+  "label_rule": "no_ink_no_prob",
+  "box_i": 285
+ },
+ {
+  "chapter": "wudang",
+  "slice": "000_00.png",
+  "first": [
+   370,
+   733,
+   418,
+   773
+  ],
+  "label": "low_contrast",
+  "label_rule": "faint_ink_low_prob",
+  "box_i": 5
+ },
+ {
+  "chapter": "wudang",
+  "slice": "001_00.png",
+  "first": [
+   220,
+   743,
+   264,
+   782
+  ],
+  "label": "false_box",
+  "label_rule": "fallback_high_contrast_weak_geometry",
+  "box_i": 8
+ },
+ {
+  "chapter": "wudang",
+  "slice": "001_00.png",
+  "first": [
+   236,
+   741,
+   322,
+   874
+  ],
+  "label": "true_missed_text",
+  "label_rule": "geometry_driven_ctd_blind",
+  "box_i": 9
+ },
+ {
+  "chapter": "wudang",
+  "slice": "001_35.png",
+  "first": [
+   481,
+   1379,
+   503,
+   1401
+  ],
+  "label": "low_contrast",
+  "label_rule": "faint_ink_low_prob",
+  "box_i": 63
+ },
+ {
+  "chapter": "wudang",
+  "slice": "001_35.png",
+  "first": [
+   505,
+   1314,
+   528,
+   1337
+  ],
+  "label": "false_box",
+  "label_rule": "no_ink_no_prob",
+  "box_i": 64
+ },
+ {
+  "chapter": "wudang",
+  "slice": "001_83.png",
+  "first": [
+   801,
+   1638,
+   820,
+   1662
+  ],
+  "label": "false_box",
+  "label_rule": "no_ink_no_prob",
+  "box_i": 160
+ },
+ {
+  "chapter": "wudang",
+  "slice": "001_83.png",
+  "first": [
+   697,
+   1706,
+   716,
+   1725
+  ],
+  "label": "false_box",
+  "label_rule": "no_ink_no_prob",
+  "box_i": 161
+ },
+ {
+  "chapter": "wudang",
+  "slice": "001_83.png",
+  "first": [
+   652,
+   1830,
+   672,
+   1857
+  ],
+  "label": "false_box",
+  "label_rule": "no_ink_no_prob",
+  "box_i": 162
+ }
+]
