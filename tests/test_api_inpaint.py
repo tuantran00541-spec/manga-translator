@@ -824,3 +824,63 @@ def test_universal_image_endpoint_fallback_edits_json_array_together_and_openrou
         else _Resp(404, {"error": {"message": "nope"}}),
     )
     assert api_inpaint._call_images_edit_endpoint(p_or, "k", "img-model", "low", sample).size == (32, 32)
+
+
+def test_bw_manga_complexity_not_penalized_and_unedited_ai_echo_rejected():
+    # B/W manga free-text crop over inked lines (zero chroma)
+    bw = np.full((240, 240, 3), 240, dtype=np.uint8)
+    for i in range(0, 240, 14):
+        cv2.line(bw, (i, 0), (i - 40, 240), (20, 20, 20), 2)
+    mask = np.zeros((240, 240), dtype=np.uint8)
+    mask[80:140, 70:170] = 255
+
+    score = api_inpaint.region_complexity_score(bw, mask)
+    assert score >= 0.55
+
+    # If AI returns an unedited copy of the source crop, is_unedited_ai_echo must catch it
+    assert api_inpaint.is_unedited_ai_echo(bw, bw.copy(), mask) is True
+    edited = bw.copy()
+    edited[mask > 127] = (140, 140, 140)
+    assert api_inpaint.is_unedited_ai_echo(bw, edited, mask) is False
+
+
+def test_hybrid_auto_skips_closed_speech_bubble_cluster(monkeypatch):
+    art, _ = _make_textured_panel(260, 280)
+    # Draw white speech bubble in the center surrounded by textured art
+    cv2.ellipse(art, (140, 130), (65, 55), 0, 0, 360, (255, 255, 255), -1)
+    cv2.ellipse(art, (140, 130), (65, 55), 0, 0, 360, (15, 15, 15), 3)
+    bmask = {
+        "bbox": [75, 75, 205, 185],
+        "cx": 140,
+        "cy": 130,
+        "rows": [[[4, 126]] for _ in range(24)],
+        "kind": "bubble",
+    }
+    box = BubbleBox(
+        95, 95, 185, 165, 0.95,
+        np.full((70, 90), 255, np.uint8),
+        safe_to_inpaint=True,
+        bubble_mask=bmask,
+    )
+    monkeypatch.setattr(
+        "app.inpaint.lama_inpainter.load_inpaint_settings",
+        lambda: {
+            "enabled": True,
+            "hybrid_auto": True,
+            "rescue_only": False,
+            "provider_id": "generic-gw",
+            "model": "agnes-image-2.5-flash",
+            "quality": "low",
+            "max_api_calls_per_chapter": 4,
+            "pack_atlas": True,
+        },
+    )
+    called = []
+    monkeypatch.setattr(
+        "app.inpaint.lama_inpainter.inpaint_regions_via_api",
+        lambda regions, **kw: called.append(len(regions)) or [r["crop"] for r in regions],
+    )
+    inp = Inpainter()
+    inp._lama_fill = lambda image, crop, lmask, crop_box, **kw: image
+    inp.inpaint(art, [box])
+    assert called == []

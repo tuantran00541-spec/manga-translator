@@ -743,7 +743,13 @@ class Inpainter:
                         })
                 continue
 
-            if use_hybrid_api and not rescue_only and np.any(local_mask > 127):
+            is_closed_bubble_cluster = bool(cluster) and all(
+                isinstance(getattr(b, "bubble_mask", None), dict)
+                and b.bubble_mask.get("kind") == "bubble"
+                for b in cluster
+            )
+
+            if use_hybrid_api and not rescue_only and not is_closed_bubble_cluster and np.any(local_mask > 127):
                 cur_crop = result[cy1:cy2, cx1:cx2]
                 score = region_complexity_score(cur_crop, local_mask)
                 if is_complex_for_ai(cur_crop, local_mask):
@@ -757,7 +763,7 @@ class Inpainter:
                     })
                     continue
 
-            orig_before = result[cy1:cy2, cx1:cx2].copy() if (use_hybrid_api and rescue_only) else None
+            orig_before = result[cy1:cy2, cx1:cx2].copy() if (use_hybrid_api and rescue_only and not is_closed_bubble_cluster) else None
             if fill_flat_bubbles or reconstruct_broken_rims:
                 result = self._smart_paint_region(
                     result,
@@ -777,7 +783,7 @@ class Inpainter:
                     (local_mask > 127).astype(np.uint8) * 255,
                     cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)),
                 )
-                eval_mask = core_eval if int(np.count_nonzero(core_eval > 127)) >= 900 else local_mask
+                eval_mask = core_eval if int(np.count_nonzero(core_eval > 127)) >= 600 else local_mask
                 rescue_score = max(
                     needs_ai_rescue(orig_before, result[cy1:cy2, cx1:cx2], local_mask),
                     needs_ai_rescue(orig_before, result[cy1:cy2, cx1:cx2], eval_mask),
@@ -822,8 +828,18 @@ class Inpainter:
                 logger.warning("Hybrid API inpaint failed; falling back to local LaMa: {}", exc)
                 api_outputs = None
 
+            from app.inpaint.api_inpaint import is_unedited_ai_echo
+
+            applied_count = 0
             for idx, item in enumerate(ai_candidates):
                 ai_crop = api_outputs[idx] if api_outputs is not None and idx < len(api_outputs) else None
+                if ai_crop is not None:
+                    if is_unedited_ai_echo(item.get("crop"), ai_crop, item["local_mask"]):
+                        logger.warning(
+                            "Rejecting AI inpaint crop at {}: returned near-identical unedited source inside mask",
+                            item["crop_box"],
+                        )
+                        ai_crop = None
                 if ai_crop is not None:
                     x1,y1,x2,y2 = item["crop_box"]
                     previous = result[y1:y2,x1:x2].copy()
@@ -832,10 +848,11 @@ class Inpainter:
                         ai_crop,
                         item["local_mask"],
                         item["crop_box"],
-                        feather=False,
+                        feather=True,
                     )
                     if not np.array_equal(result[y1:y2,x1:x2], previous):
                         self._metric_add("api_inpaint_regions")
+                        applied_count += 1
                         continue
                 if not item.get("already_local"):
                     result = self._smart_paint_region(
@@ -844,6 +861,14 @@ class Inpainter:
                         item["crop_box"],
                         hole=item["hole"],
                     )
+            logger.info(
+                "Hybrid AI inpaint (page): {} candidates -> {} applied, {} fallback (rescue_only={}, max_calls={})",
+                len(ai_candidates),
+                applied_count,
+                len(ai_candidates) - applied_count,
+                rescue_only,
+                max_calls,
+            )
 
         return result
 

@@ -771,7 +771,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         progress_callback: Callable[[int], None] | None,
         cancel_check=None,
     ) -> None:
-        from app.inpaint.api_inpaint import composite_api_region, inpaint_regions_via_api
+        from app.inpaint.api_inpaint import composite_api_region, inpaint_regions_via_api, is_unedited_ai_echo
 
         # Pool complex clusters across EVERY pending page in the chapter and prioritize highest complexity.
         global_entries: list[dict] = []
@@ -834,6 +834,14 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 api_applied = 0
                 for item_idx, item in enumerate(deferred_items):
                     ai_crop = resolved_by_key.get((slot_idx, item_idx))
+                    if ai_crop is not None and is_unedited_ai_echo(item.get("crop"), ai_crop, item["local_mask"]):
+                        logger.warning(
+                            "Chapter {} page {} rejecting AI inpaint crop at {}: near-identical unedited source",
+                            chapter_id,
+                            page_idx,
+                            item["crop_box"],
+                        )
+                        ai_crop = None
                     if ai_crop is not None:
                         x1,y1,x2,y2 = item["crop_box"]
                         previous = clean_image[y1:y2,x1:x2].copy()
@@ -842,7 +850,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                             ai_crop,
                             item["local_mask"],
                             item["crop_box"],
-                            feather=False,
+                            feather=True,
                         )
                         if not np.array_equal(clean_image[y1:y2,x1:x2], previous):
                             api_applied += 1
@@ -854,6 +862,14 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                             item["crop_box"],
                             hole=item.get("hole"),
                         )
+                logger.info(
+                    "Chapter {} page {} Hybrid AI batch: {} candidates -> {} applied, {} fallback",
+                    chapter_id,
+                    page_idx,
+                    len(deferred_items),
+                    api_applied,
+                    len(deferred_items) - api_applied,
+                )
 
                 if not img_path_str:
                     raise RuntimeError("Missing original image path for deferred AI page")

@@ -48,7 +48,7 @@ ATLAS_MAX_SLOTS_3X3 = 9
 ATLAS_MAX_SLOTS_3X4 = 12
 # Run atlas batches sequentially to avoid concurrent image-edit / credit-hold collisions on gateways.
 MAX_ATLAS_WORKERS = 1
-AI_RESCUE_THRESHOLD = 0.42
+AI_RESCUE_THRESHOLD = 0.34
 
 # Never allow "auto": on flare models at 1024x1024, "auto" bills ~$0.22/img (~8-14x "low").
 _ALLOWED_QUALITIES = {"low", "medium", "high"}
@@ -260,6 +260,9 @@ def region_complexity_score(crop: np.ndarray, local_mask: np.ndarray) -> float:
     tone_term = min(1.0, gray_std / 58.0)
     chroma_term = min(1.0, chroma_std / 24.0)
     area_boost = 0.15 if area >= 4000 else 0.0
+    if chroma_std < 4.0:
+        # B/W manga pages have zero chroma; avoid penalizing monochrome lineart by 20%.
+        return float(0.56 * edge_term + 0.44 * tone_term + area_boost)
     return float(0.45 * edge_term + 0.35 * tone_term + 0.20 * chroma_term + area_boost)
 
 
@@ -276,11 +279,13 @@ def needs_ai_rescue(
     orig_crop: np.ndarray,
     cleaned_crop: np.ndarray,
     local_mask: np.ndarray,
+    *,
+    still_has_ghost: bool = False,
 ) -> float:
     """Fast (<1ms) post-LaMa artifact estimator for 2-Pass AI Rescue.
 
-    Returns 0.0 when local LaMa output is clean/sharp enough, or a score >= 0.50 when
-    LaMa smudged detailed artwork/SFX or left a harsh seam that genuinely needs AI redraw.
+    Returns 0.0 when local LaMa output is clean/sharp enough, or a score >= AI_RESCUE_THRESHOLD
+    when LaMa smudged detailed artwork/SFX, collapsed tonal contrast, or left a harsh seam/ghost.
     """
     if orig_crop is None or cleaned_crop is None or local_mask is None:
         return 0.0
@@ -293,7 +298,7 @@ def needs_ai_rescue(
 
     mask_bool = local_mask > 127
     area = int(np.count_nonzero(mask_bool))
-    if area < 900:
+    if area < 600:
         return 0.0
 
     non_mask = ~mask_bool
@@ -329,7 +334,16 @@ def needs_ai_rescue(
         if edge_ratio < 0.50:
             edge_loss_term = min(1.0, (0.50 - edge_ratio) / 0.35)
 
-    detail_loss = max(blur_term, edge_loss_term)
+    # 1c. Tonal contrast collapse inside mask vs surrounding art (catches LaMa washing out B/W manga art)
+    ctx_std = float(orig_l[ring].std())
+    fill_std = float(clean_l[mask_bool].std())
+    tone_collapse_term = 0.0
+    if ctx_std >= 22.0:
+        std_ratio = fill_std / max(1e-5, ctx_std)
+        if std_ratio < 0.55:
+            tone_collapse_term = min(1.0, (0.55 - std_ratio) / 0.35)
+
+    detail_loss = max(blur_term, edge_loss_term, tone_collapse_term)
 
     # 2. Rim discontinuity across the mask boundary (detects obvious grey/blurry LaMa patches)
     inner_rim = mask_bool & ~(cv2.erode(mask_bool.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
@@ -343,7 +357,8 @@ def needs_ai_rescue(
             seam_term = min(1.0, (rim_delta - 12.0) / 26.0)
 
     area_term = 0.15 if area >= 5000 else 0.0
-    return float(0.60 * detail_loss + 0.35 * seam_term + area_term)
+    ghost_boost = 0.35 if still_has_ghost else 0.0
+    return float(0.60 * detail_loss + 0.35 * seam_term + area_term + ghost_boost)
 
 
 def _pad_into_cell(im: Image.Image, cell_w: int, cell_h: int) -> tuple[Image.Image, tuple[int, int, int, int]]:
@@ -645,6 +660,24 @@ def _is_false_white_wash(
     return ring_min_ch <= 185.0
 
 
+def is_unedited_ai_echo(
+    source_with_text: np.ndarray | None,
+    ai_crop: np.ndarray,
+    local_mask: np.ndarray,
+) -> bool:
+    """Detect when an AI image model returns the original crop almost unchanged (text still present)."""
+    if source_with_text is None or source_with_text.shape != ai_crop.shape:
+        return False
+    mask_bool = local_mask > 127
+    if int(np.count_nonzero(mask_bool)) < 64:
+        return False
+    src_vals = source_with_text[mask_bool].astype(np.float32)
+    if float(src_vals.std()) < 10.0:
+        return False
+    mad = float(np.abs(src_vals - ai_crop[mask_bool].astype(np.float32)).mean())
+    return mad < 4.5
+
+
 def composite_api_region(
     image: np.ndarray,
     ai_crop: np.ndarray,
@@ -653,7 +686,7 @@ def composite_api_region(
     *,
     feather: bool = True,
 ) -> np.ndarray:
-    """Align, tone-match, and paste AI-redrawn pixels strictly inside local_mask."""
+    """Align, validate, tone-match, and paste AI-redrawn pixels strictly inside local_mask."""
     cx1, cy1, cx2, cy2 = crop_box
     orig_crop = image[cy1:cy2, cx1:cx2]
     aligned = align_ai_crop(orig_crop, ai_crop, local_mask)
