@@ -494,7 +494,18 @@ def render_chapter(chapter_id: str, force: bool = False) -> dict:
     profile = resolve_pipeline_profile(manifest)
     pages_list = manifest.get("pages", [])
     if profile.use_global_seam and total > 1:
-        groups = [list(g) for g in group_indices(pages_list) if g]
+        groups = []
+        grouped: set[int] = set()
+        for index in range(total):
+            if index in grouped:
+                continue
+            group = group_indices(pages_list, index)
+            if group:
+                groups.append(list(group))
+                grouped.update(group)
+            else:
+                groups.append([index])
+                grouped.add(index)
     else:
         groups = [[i] for i in range(total)]
 
