@@ -121,7 +121,13 @@ def run_arm(inp, detector, img, boxes, comp, arm, model_name, patch,
     cv2.imwrite(str(od / name.replace(".png", ".jpg")), clean,
                 [cv2.IMWRITE_JPEG_QUALITY, 90])
     for hr in h4_rows(chapter, arm, name, img, clean, comp):
-        ms.append_row(outdir / f"h4_{chapter}.csv", hr)
+        h4_path = outdir / f"h4_{chapter}.csv"
+        new_file = not h4_path.is_file()
+        with open(h4_path, "a", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=list(hr.keys()))
+            if new_file:
+                w.writeheader()
+            w.writerow(hr)
         print(f"  H4 {name} b{hr['box_idx']} {arm}: ghost={hr['ghost_pct']} "
               f"fringe={hr['fringe_pct']} glow_dev={hr['glow_dev']}", flush=True)
     print(f"{name} {arm}: {sec:.1f}s ghost={sm['ghost_pct']} "
