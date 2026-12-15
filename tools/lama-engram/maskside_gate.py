@@ -51,7 +51,7 @@ _R2 = "radius = int(np.clip(round(side * 0.015), 1, max_ctx_radius))"
 _fill_src = textwrap.dedent(inspect.getsource(_orig_fill))
 assert _R1 in _fill_src and _R2 in _fill_src, "model-dilate lines not found"
 # X3 applies the __NOTRIM__ pad replacement on top of _orig_fill; compose:
-_TEX = "pad = min(84, max(40, int(round(0.50 * max(mh, mw))))))"
+_TEX = "pad = min(84, max(40, int(round(0.50 * max(mh, mw)))))"
 _SMO = "pad = min(48, max(24, int(round(0.35 * max(mh, mw)))))"
 assert _TEX in _fill_src and _SMO in _fill_src
 
