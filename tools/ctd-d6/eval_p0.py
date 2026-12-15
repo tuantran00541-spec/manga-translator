@@ -119,8 +119,9 @@ def main():
                          "stratum": c["stratum"], "model": tag, **m})
             if c["stratum"] == "glow":
                 preds[(c["id"], tag)] = p
+    fields = sorted({k for r in rows for k in r})
     with open(out / "per_case.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader(); w.writerows(rows)
     # R29 surrogate
     unit_img = {}
@@ -157,8 +158,9 @@ def main():
                 row[f"{tag}_px"] = px
                 row[f"{tag}_covered"] = bool(px >= 0.3 * rb.get("letters_px", 0))
         r29_rows.append(row)
+    rfields = sorted({k for r in r29_rows for k in r})
     with open(out / "r29.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(r29_rows[0].keys()))
+        w = csv.DictWriter(f, fieldnames=rfields)
         w.writeheader(); w.writerows(r29_rows)
     # aggregates
     by = defaultdict(list)
@@ -206,7 +208,7 @@ def main():
     glow_rows = [r for r in rows if r["stratum"] == "glow"]
     if glow_rows:
         with open(out / "glow_per_image.csv", "w", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=list(glow_rows[0].keys()))
+            w = csv.DictWriter(f, fieldnames=fields)
             w.writeheader(); w.writerows(glow_rows)
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
     # overlay sheets for glow cases: img | core | champ | each cand
