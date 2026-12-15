@@ -369,7 +369,16 @@ def main():
                      torch.from_numpy(msk)], dim=1)).numpy()
                 set_bcombo_hook(model, bmap, False, handles)
         onnx_path = os.path.join(args.out, onnx_name)
+        # export_onnx folds B-combo by wrapping act_g in place; snapshot
+        # and restore so a second export (uniform ablation) does not
+        # fold B-combo twice.
+        actg_snapshot = {}
+        for ffc in bmap:
+            mod = model.get_submodule(ffc)
+            actg_snapshot[ffc] = mod.act_g
         ew.export_onnx(model, bmap, onnx_path, opset=18)
+        for ffc, orig_actg in actg_snapshot.items():
+            model.get_submodule(ffc).act_g = orig_actg
         log(f"[export:{attn_mode}] {onnx_path}")
         import onnxruntime as ort
         opts = ort.SessionOptions()
