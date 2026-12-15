@@ -172,7 +172,7 @@ jobs:
             mkdir -p d6-dataset
             unzip -q -o "dl/$D6_ASSET" -d d6-dataset
             find d6-dataset -maxdepth 3 | head -30
-            D6_DIR="$(dirname "$(find d6-dataset -name d6_manifest.json -o -name dataset.json -o -name manifest.json -o -name data.yaml | head -1)")"
+            D6_DIR="$(dirname "$(find d6-dataset -name manifest.jsonl -o -name d6_manifest.json -o -name dataset.json -o -name manifest.json -o -name data.yaml | head -1)")"
             if [ -z "$D6_DIR" ]; then D6_DIR="d6-dataset"; fi
             echo "D6_DIR=$D6_DIR" >> "$GITHUB_ENV"
           fi

@@ -256,24 +256,41 @@ def build_mine_crops(slices_dir, pos, neg, gt_by_slice, workdir, ctd=None):
         if img is None:
             continue
         H, W = img.shape[:2]
-        crop = crop_box(c["box"], W, H, expand=2.0, min_side=320)
         texts = [x for x in gt_by_slice.get(c["slice"], []) if x["label"] == "text"]
-        if any(iou(crop, x["box"]) > 0.02 or center_in(x["box"], crop) for x in texts):
-            stats["neg_crop_gt_intersect"] += 1
-            continue
         if ctd is not None:
             frac = ctd_text_frac(ctd, img, c["box"])
             if frac > 0.02:
                 stats["neg_ctd_reject"] += 1
                 continue
-        name = f"mineneg-{c['slice']}-{i:03d}"
-        img_dst = out / (name + ".jpg")
-        cv2.imwrite(str(img_dst), img[crop[1]:crop[3], crop[0]:crop[2]],
-                    [cv2.IMWRITE_JPEG_QUALITY, 92])
-        neg_items.append({"img": img_dst, "label": None, "series": "kowloon",
-                          "source": "mine_neg", "name": name, "family": c["family"],
-                          "crop": crop, "slice": c["slice"], "cluster_box": c["box"]})
-        stats["neg_crops"] += 1
+        # up to 3 crop variants per cluster (scale/offset diversity so the
+        # negative sampler repeats tiles less)
+        variants = []
+        for vi, expand in enumerate((1.6, 2.0, 2.6)):
+            crop = crop_box(c["box"], W, H, expand=expand, min_side=320)
+            if vi > 0:
+                side = crop[2] - crop[0]
+                shift = int(side * 0.12) * (1 if vi == 1 else -1)
+                crop = [min(max(crop[0] + shift, 0), W - side),
+                        min(max(crop[1] - shift, 0), H - side),
+                        min(max(crop[0] + shift, 0), W - side) + side,
+                        min(max(crop[1] - shift, 0), H - side) + side]
+            if any(iou(crop, x["box"]) > 0.02 or center_in(x["box"], crop) for x in texts):
+                stats["neg_crop_gt_intersect"] += 1
+                continue
+            if any(iou(crop, v) > 0.85 for v in variants):
+                continue
+            variants.append(crop)
+        for vi, crop in enumerate(variants):
+            name = f"mineneg-{c['slice']}-{i:03d}v{vi}"
+            img_dst = out / (name + ".jpg")
+            cv2.imwrite(str(img_dst), img[crop[1]:crop[3], crop[0]:crop[2]],
+                        [cv2.IMWRITE_JPEG_QUALITY, 92])
+            neg_items.append({"img": img_dst, "label": None, "series": "kowloon",
+                              "source": "mine_neg", "name": name, "family": c["family"],
+                              "crop": crop, "slice": c["slice"], "cluster_box": c["box"]})
+            stats["neg_crops"] += 1
+        if variants:
+            stats["neg_clusters_used"] += 1
     return pos_items, neg_items, dict(stats)
 
 
@@ -316,6 +333,44 @@ def load_d6(d6_dir):
     Returns (pos_items, neg_items, series_set)."""
     d6 = Path(d6_dir)
     pos_items, neg_items, series = [], [], set()
+    jsonl = next(iter(sorted(d6.rglob("manifest.jsonl"))), None)
+    if jsonl is not None:
+        # Layout D: Worker A factory export (manifest.jsonl + train/img +
+        # train/alpha). meta.box is the exact render text bbox (body
+        # convention); hard negatives carry stratum hard_negative.
+        token_re = re.compile(r"(^|[-_])(wudang|ch124|villainous|kunon|busybody|surv|chc|cha|mta|sm)([-_]|$)")
+        root = jsonl.parent
+        for line in jsonl.read_text().splitlines():
+            if not line.strip():
+                continue
+            e = json.loads(line)
+            if e.get("split", "train") == "val":
+                continue
+            sid = str(e.get("id", ""))
+            if token_re.search(sid.lower()) or token_re.search(str(e.get("plate_id", "")).lower()):
+                raise SystemExit(f"D6 entry carries holdout token: {sid}")
+            split = e.get("split", "train")
+            img = root / split / "img" / (sid + ".webp")
+            if not img.exists():
+                img = root / "img" / (sid + ".webp")
+            core = root / split / "alpha" / (sid + "_core.png")
+            if not core.exists():
+                core = root / "alpha" / (sid + "_core.png")
+            stratum = str(e.get("stratum", "glow"))
+            neg = stratum == "hard_negative" or e.get("neg_kind") is not None
+            fam = ("d6-neg-" + str(e.get("neg_kind", "pattern"))) if neg else ("d6-" + stratum)
+            rec = {"img": img, "series": "d6-synth", "source": "d6",
+                   "name": sid, "family": fam, "core": core if core.exists() else None,
+                   "boxes_px": [e["box"]] if e.get("box") else []}
+            series.add("d6-synth")
+            if neg:
+                rec["label"] = None
+                rec["boxes_px"] = []
+                neg_items.append(rec)
+            else:
+                rec["label"] = "pending"
+                pos_items.append(rec)
+        return pos_items, neg_items, series
     d6_manifest = next((d6 / n for n in ("d6_manifest.json", "dataset.json")
                         if (d6 / n).exists()), None)
     if d6_manifest is not None:
@@ -419,8 +474,14 @@ def materialize_d6_labels(items, workdir):
         if it.get("label") != "pending":
             continue
         boxes = it.get("boxes_px") or []
-        if not boxes and it.get("core"):
-            boxes = core_to_boxes(it["core"])
+        if it.get("core"):
+            core_boxes = core_to_boxes(it["core"])
+            if not core_boxes:
+                it["label"] = None
+                demoted.append(it)
+                continue
+            if not boxes:
+                boxes = core_boxes
         img = cv2.imread(str(it["img"]))
         H, W = img.shape[:2]
         lines = []
@@ -454,9 +515,12 @@ def measure_fp(detector, neg_items):
     return fp, tiles
 
 
-def plan_repeats(pos_count, real_negs, d6_negs, fp, target_ratio=0.6, real_share=0.6):
+def plan_repeats(pos_count, real_negs, d6_negs, fp, target_ratio=0.6, real_share=0.6,
+                 max_repeat=6):
     """Instance plan: total neg instances = target_ratio * pos_count,
-    split real_share / (1-real_share), per-family weight 1+fp/max_fp."""
+    split real_share / (1-real_share), per-family weight 1+fp/max_fp.
+    Per-tile repeats are capped at max_repeat (diversity guard); the
+    realized ratio is reported by the caller when the cap binds."""
     total = int(round(target_ratio * pos_count))
     fams = {}
     max_fp = max(fp.values()) if fp else 0
@@ -469,6 +533,7 @@ def plan_repeats(pos_count, real_negs, d6_negs, fp, target_ratio=0.6, real_share
         wsum = sum(weights[f] * len(v) for f, v in by_fam.items()) or 1.0
         for f, v in by_fam.items():
             n_inst = int(round(group_total * weights[f] * len(v) / wsum))
+            n_inst = min(n_inst, max_repeat * len(v))
             fams[f] = {"group": group, "tiles": len(v), "fp": fp.get(f, 0),
                        "weight": round(weights[f], 3), "instances": n_inst}
     return fams
@@ -574,6 +639,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--workdir", default="assemble-work")
     ap.add_argument("--target-ratio", type=float, default=0.6)
+    ap.add_argument("--d6-pos-cap", type=int, default=1500,
+                    help="stratified cap on D6 positives (train-time budget)")
     ap.add_argument("--smoke-cap", type=int, default=0)
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
@@ -609,9 +676,23 @@ def main():
         manifest["d6_series"] = sorted(d6_series)
         manifest["d6_holdout_intersection"] = inter
         assert not inter, f"D6 dataset intersects holdout: {inter}"
-        manifest["d6_pos"] = len(d6_pos)
+        manifest["d6_pos_total"] = len(d6_pos)
         manifest["d6_neg"] = len(d6_neg)
-        print(f"d6: pos={len(d6_pos)} neg={len(d6_neg)} series={sorted(d6_series)}", flush=True)
+        if len(d6_pos) > args.d6_pos_cap:
+            # stratified subsample by family (seeded) for the CPU time budget
+            rng = random.Random(args.seed)
+            by_fam = defaultdict(list)
+            for it in d6_pos:
+                by_fam[it["family"]].append(it)
+            keep = []
+            for fam, lst in sorted(by_fam.items()):
+                rng.shuffle(lst)
+                share = max(1, int(round(args.d6_pos_cap * len(lst) / len(d6_pos))))
+                keep.extend(lst[:share])
+            d6_pos = keep[:args.d6_pos_cap] if len(keep) > args.d6_pos_cap else keep
+            manifest["d6_pos_subsampled"] = len(d6_pos)
+        manifest["d6_pos"] = len(d6_pos)
+        print(f"d6: pos={len(d6_pos)} (total {manifest['d6_pos_total']}) neg={len(d6_neg)} series={sorted(d6_series)}", flush=True)
         if args.arm == "synth" and len(d6_pos) < 200:
             raise SystemExit(f"synth arm infeasible: D6 positives {len(d6_pos)} < 200")
         train_items += d6_pos
