@@ -1,0 +1,301 @@
+name: CTD D6 train
+
+# Manual dispatch only; never runs on push/PR.
+# D6 exact-alpha CTD leg (user order 2026-12-15 20:02 +07, Worker B).
+# Fine-tune champion phe_hn06v2_s0 on real / mix(real+D6) / synth(D6).
+# Rig: tools/ctd-d6/ (train_d6.py, export_d6.py, eval_p0.py,
+# gen_smoke_d6.py, p0pack.zip). Declared choices in tools/ctd-d6/README.md.
+#
+# Modes:
+#   smoke    PIL mini-D6 + 24-step mix train + export + P0 eval --smoke.
+#   train    one arm/seed, embedded P0 eval (champ + candidate) +
+#            mine eval (H4+seed0). Train artifact uploads BEFORE eval.
+#   eval-all download train artifacts by run id list, P0 eval with
+#            champ + all candidates (paired bootstrap), mine eval.
+#
+# D6 source (train/eval-all): d6_run_id -> artifact d6-dataset-v1 of
+# that run; else in-repo tools/ctd-d6/d6data if present; else fail
+# (arm=real needs no D6). No deploy, no new manga, no ai-cost.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke | train | eval-all"
+        type: choice
+        options: [smoke, train, eval-all]
+        default: smoke
+      name:
+        description: "config name (artifact/variant name)"
+        type: string
+        default: d6v1
+      arm:
+        description: "train mode: which arm"
+        type: choice
+        options: [real, mix, synth]
+        default: mix
+      steps:
+        description: "train steps (smoke forces 24)"
+        type: number
+        default: 1500
+      seed:
+        type: number
+        default: 0
+      d6_run_id:
+        description: "run id holding artifact d6-dataset-v1 ('' = in-repo/smoke)"
+        type: string
+        default: ""
+      train_runs:
+        description: "eval-all: 'real0:<id>,real1:<id>,...,mix0:<id>,...,synth2:<id>'"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ctd-d6-${{ inputs.mode }}-${{ inputs.name }}-${{ inputs.arm }}-s${{ inputs.seed }}
+  cancel-in-progress: false
+
+env:
+  OMP_NUM_THREADS: "2"
+  MKL_NUM_THREADS: "2"
+  OPENBLAS_NUM_THREADS: "2"
+  PYTHONUNBUFFERED: "1"
+  CHAMPION_MD5: b25bb553898796eda0bd43aabf28da1b
+  DATASET_MD5: b62d873aca6f374f1e7d18c28bc9db3c
+
+jobs:
+  d6:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-ctd-py312-t251
+
+      - name: Install deps (torch CPU-only, pinned)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.19.2 Pillow==11.1.0 opencv-python-headless==4.9.0.80 loguru==0.7.2
+          python -c "import torch; print('torch', torch.__version__)"
+          nproc; free -m | head -2
+
+      - name: Smoke — compile rig scripts
+        run: |
+          python -m py_compile tools/ctd-d6/train_d6.py \
+            tools/ctd-d6/export_d6.py \
+            tools/ctd-d6/eval_p0.py \
+            tools/ctd-d6/gen_smoke_d6.py \
+            tools/ctd-d6/build_p0pack.py
+          python tools/ctd-d6/eval_p0.py --help > /dev/null
+          python tools/ctd-d6/train_d6.py --help > /dev/null
+          (cd tools/ctd-d6 && unzip -q -o p0pack.zip -d p0pack && ls p0pack | head)
+
+      - name: Fetch dataset-v4 + champion + ctd-eval pkg (md5-checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work
+          gh release download ctd-aft-precision-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern "dataset-v4.zip" --dir work
+          echo "${DATASET_MD5}  work/dataset-v4.zip" | md5sum -c -
+          gh release download ctd-aft-precision-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern "phe_hn06v2_s0.onnx" --dir work
+          mv work/phe_hn06v2_s0.onnx work/init.onnx
+          echo "${CHAMPION_MD5}  work/init.onnx" | md5sum -c -
+          gh release download ctd-eval-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern "ctd-eval-v1.zip" --dir work
+          (cd work && unzip -q dataset-v4.zip && unzip -q ctd-eval-v1.zip)
+          DS=$(dirname "$(find work -name dataset.json | head -1)")
+          PKG=$(dirname "$(find work -name manifest.json | head -1)")
+          test -f "$DS/dataset.json" || { echo "::error::dataset.json missing"; find work -maxdepth 2 | head -30; exit 1; }
+          test -f "$PKG/manifest.json" || { echo "::error::manifest.json missing"; exit 1; }
+          echo "DS_DIR=$DS" >> "$GITHUB_ENV"
+          echo "PKG_DIR=$PKG" >> "$GITHUB_ENV"
+          echo "dataset=$DS pkg=$PKG"
+
+      - name: Resolve D6 dataset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+          ARM: ${{ inputs.arm }}
+          D6_RUN_ID: ${{ inputs.d6_run_id }}
+        run: |
+          if [ -n "$D6_RUN_ID" ]; then
+            mkdir -p d6dl
+            gh run download "$D6_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              --name d6-dataset-v1 --dir d6dl
+            D6=$(dirname "$(find d6dl -name d6_manifest.json -o -name dataset.json -o -name manifest.json | head -1)")
+            test -n "$D6" || { echo "::error::no D6 manifest in artifact"; find d6dl | head -30; exit 1; }
+          elif [ -d tools/ctd-d6/d6data ]; then
+            D6=tools/ctd-d6/d6data
+          elif [ "$MODE" = "smoke" ]; then
+            python tools/ctd-d6/gen_smoke_d6.py --out work/d6smoke
+            D6=work/d6smoke
+          elif [ "$ARM" = "real" ] && [ "$MODE" = "train" ]; then
+            D6=""
+          else
+            echo "::error::D6 dataset not available (set d6_run_id or commit tools/ctd-d6/d6data)"
+            exit 1
+          fi
+          echo "D6_DIR=$D6" >> "$GITHUB_ENV"
+          echo "D6=$D6"
+          if [ -n "$D6" ]; then ls "$D6" | head; fi
+
+      - name: Train
+        if: inputs.mode == 'smoke' || inputs.mode == 'train'
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_ARM: ${{ inputs.arm }}
+          INPUT_SEED: ${{ inputs.seed }}
+          INPUT_STEPS: ${{ inputs.steps }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name" >&2; exit 1; }
+          ARM="$INPUT_ARM"; STEPS="$INPUT_STEPS"; SAVE_EVERY=250; VAL_EVERY=250
+          if [ "$MODE" = "smoke" ]; then ARM=mix; STEPS=24; SAVE_EVERY=24; VAL_EVERY=12; fi
+          echo "EFFECTIVE_ARM=$ARM" >> "$GITHUB_ENV"
+          echo "EFFECTIVE_STEPS=$STEPS" >> "$GITHUB_ENV"
+          D6ARG=""
+          if [ -n "$D6_DIR" ]; then D6ARG="--d6 $D6_DIR"; fi
+          python tools/ctd-d6/train_d6.py \
+            --name "$INPUT_NAME" --arm "$ARM" \
+            --init work/init.onnx --data "$DS_DIR" $D6ARG \
+            --out "work/runs/$INPUT_NAME" \
+            --seed "$INPUT_SEED" --steps "$STEPS" \
+            --batch 4 --grad-accum 2 \
+            --lr 5e-5 --lr-min 5e-6 \
+            --trunk-freeze-steps 200 --trunk-lr-mult 0.5 \
+            --pos-frac 0.70 --boundary-mult 3.0 \
+            --scale-jitter "0.75,1.20" --photometric-p 0.35 \
+            --save-every "$SAVE_EVERY" --val-every "$VAL_EVERY" \
+            --threads 2
+
+      - name: Export ONNX + parity verify
+        if: inputs.mode == 'smoke' || inputs.mode == 'train'
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+        run: |
+          LAST="work/runs/${INPUT_NAME}/${INPUT_NAME}_step${EFFECTIVE_STEPS}.pt"
+          test -f "$LAST" || { echo "missing $LAST"; ls -R work/runs; exit 1; }
+          mkdir -p work/models
+          python tools/ctd-d6/export_d6.py --ckpt "$LAST" \
+            --out "work/models/${INPUT_NAME}.onnx"
+          ls -lh work/models/
+
+      # Train artifact goes up BEFORE eval (user rule 2026-12-13).
+      - name: Upload train artifacts (before eval)
+        uses: actions/upload-artifact@v4
+        if: always() && (inputs.mode == 'smoke' || inputs.mode == 'train')
+        with:
+          name: ctd-d6-train-${{ inputs.arm }}-${{ inputs.name }}-s${{ inputs.seed }}
+          path: |
+            work/runs/${{ inputs.name }}/
+            work/models/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Prepare eval candidates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_NAME: ${{ inputs.name }}
+          MODE: ${{ inputs.mode }}
+          TRAIN_RUNS: ${{ inputs.train_runs }}
+        run: |
+          mkdir -p eval_candidate
+          cp work/init.onnx eval_candidate/champ.onnx
+          ARGS="--model champ:eval_candidate/champ.onnx"
+          if [ "$MODE" = "eval-all" ]; then
+            mkdir -p dl
+            for part in $(echo "$TRAIN_RUNS" | tr ',' ' '); do
+              TAG="${part%%:*}"; RID="${part##*:}"
+              echo "downloading $TAG from run $RID"
+              gh run download "$RID" --repo "$GITHUB_REPOSITORY" --dir "dl/$TAG"
+              ONNX=$(find "dl/$TAG" -name "${INPUT_NAME}.onnx" | head -1)
+              test -n "$ONNX" || { echo "::error::${INPUT_NAME}.onnx not in run $RID"; find "dl/$TAG" -name "*.onnx"; exit 1; }
+              cp "$ONNX" "eval_candidate/${TAG}.onnx"
+              ARGS="$ARGS --model ${TAG}:eval_candidate/${TAG}.onnx"
+            done
+          else
+            cp "work/models/${INPUT_NAME}.onnx" "eval_candidate/cand.onnx"
+            ARGS="$ARGS --model cand:eval_candidate/cand.onnx"
+          fi
+          echo "EVAL_ARGS=$ARGS" >> "$GITHUB_ENV"
+          md5sum eval_candidate/*.onnx
+
+      - name: Eval — P0 (embedded)
+        env:
+          MODE: ${{ inputs.mode }}
+          MANGA_ORT_INTRA_OP_THREADS: "2"
+        run: |
+          EXTRA=""
+          if [ "$MODE" = "smoke" ]; then EXTRA="--smoke"; fi
+          python tools/ctd-d6/eval_p0.py \
+            $EVAL_ARGS \
+            --pack tools/ctd-d6/p0pack \
+            --pkg "$PKG_DIR" \
+            --out-dir eval_p0 $EXTRA
+          cat eval_p0/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload P0 eval artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctd-d6-eval-${{ inputs.mode }}-${{ inputs.name }}-${{ inputs.arm }}-s${{ inputs.seed }}
+          path: eval_p0/
+          retention-days: 30
+          if-no-files-found: warn
+
+      # Hard-case mine (H4 + seed0, user decision 2026-12-15 14:36):
+      # paired ink-coverage vs champion via the engram mine rig.
+      - name: Mine eval — H4 + seed0 hard cases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download hayai-eval-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern "hayai-eval-slices-v1.zip" --dir work
+          python -c "
+          import zipfile, json, os
+          z = zipfile.ZipFile('work/hayai-eval-slices-v1.zip')
+          names = set(z.namelist())
+          pkg = os.environ['PKG_DIR']
+          mine = json.load(open('tools/ctd-engram/mine.json'))
+          got = 0
+          for b in mine['boxes']:
+              dst = os.path.join(pkg, b['img'])
+              if os.path.exists(dst):
+                  continue
+              src = 'wudang/slices/' + os.path.basename(b['img']).replace('wudang__', '')
+              if src in names:
+                  os.makedirs(os.path.dirname(dst), exist_ok=True)
+                  open(dst, 'wb').write(z.read(src)); got += 1
+          print('slices filled:', got)
+          "
+          ARGS="--arm champ:eval_candidate/champ.onnx"
+          for f in eval_candidate/*.onnx; do
+            t=$(basename "$f" .onnx)
+            if [ "$t" != "champ" ]; then ARGS="$ARGS --arm $t:$f"; fi
+          done
+          PYTHONPATH=. python tools/ctd-engram/mine_eval.py \
+            --pkg "$PKG_DIR" --mine tools/ctd-engram/mine.json \
+            $ARGS --out-dir mine_out --threads 2
+          cat mine_out/mine_summary.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload mine artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctd-d6-mine-${{ inputs.mode }}-${{ inputs.name }}-${{ inputs.arm }}-s${{ inputs.seed }}
+          path: mine_out/
+          retention-days: 30
+          if-no-files-found: warn
