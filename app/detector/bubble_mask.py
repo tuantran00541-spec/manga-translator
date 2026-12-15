@@ -14,6 +14,11 @@ _CROP_MARGIN_SHARE = 1.0
 _CROP_MIN_MARGIN = 12
 _FLOOD_MIN_BOX_SHARE = 0.15
 _FLOOD_MAX_BOX_SHARE = 9.0
+_FLOOD_MAX_BOX_SHARE_SHORT = 24.0
+_SHORT_TEXT_MAX_BOX_AREA = 12_000
+_SHORT_TEXT_MAX_PAGE_SHARE = 0.18
+_SHORT_TEXT_MIN_FILL_RATIO = 0.45
+_SHORT_TEXT_MAX_ASPECT = 3.5
 _MIN_NONEMPTY_ROWS = 20
 _MIN_FILL_RATIO = 0.25
 
@@ -228,7 +233,9 @@ def derive_bubble_mask(image, box, *, seed=None, letters=None) -> dict:
 
     sx, sy = _seed_for((x1, y1, x2, y2), seed, letters)
     state: dict[str, bool] = {"crop_edge_leak": False}
-    for share in (0.5, 1.0):
+    box_max_side = max(x2 - x1, y2 - y1)
+    shares = (0.5, 1.0, 2.0) if box_max_side <= 140 else (0.5, 1.0)
+    for share in shares:
         state["crop_edge_leak"] = False
         mask = _derive_from_crop(image, (x1, y1, x2, y2), (sx, sy), letters,
                                  margin_share=share, _state=state)
@@ -312,12 +319,32 @@ def _derive_from_crop(image, box, seed, letters, crop=None, margin_share=None,
         visited |= flooded_mask
         if retval < _FLOOD_MIN_BOX_SHARE * box_area:
             continue
+        is_short_bubble_candidate = False
         if retval > _FLOOD_MAX_BOX_SHARE * box_area:
-            if _state is not None:
-                _state["crop_edge_leak"] = True
-            continue
+            if (box_area <= _SHORT_TEXT_MAX_BOX_AREA
+                    and retval <= _FLOOD_MAX_BOX_SHARE_SHORT * box_area
+                    and retval <= _SHORT_TEXT_MAX_PAGE_SHARE * (width * height)):
+                is_short_bubble_candidate = True
+            else:
+                if _state is not None:
+                    _state["crop_edge_leak"] = True
+                continue
         fx, fy, fw, fh = rect
-        if retval > 2.8 * box_area:
+        if is_short_bubble_candidate:
+            # Strict closed-bubble guard for short/small text so white panel backgrounds never flood-leak.
+            if (fx <= 0 or fy <= 0 or fx + fw >= cw or fy + fh >= ch):
+                if _state is not None:
+                    _state["crop_edge_leak"] = True
+                continue
+            if max(fw, fh) > _SHORT_TEXT_MAX_ASPECT * max(1, min(fw, fh)):
+                continue
+            fcx = ox1 + fx + fw / 2.0
+            fcy = oy1 + fy + fh / 2.0
+            bcx = (x1 + x2) / 2.0
+            bcy = (y1 + y2) / 2.0
+            if abs(bcx - fcx) > 0.38 * fw or abs(bcy - fcy) > 0.38 * fh:
+                continue
+        elif retval > 2.8 * box_area:
             fcx = ox1 + fx + fw / 2.0
             fcy = oy1 + fy + fh / 2.0
             if max(abs(fcx - seed[0]), abs(fcy - seed[1])) > 0.95 * box_diag:
@@ -336,10 +363,30 @@ def _derive_from_crop(image, box, seed, letters, crop=None, margin_share=None,
         filled = cv2.morphologyEx(filled, cv2.MORPH_CLOSE, np.ones((7, 1), np.uint8))
         interior = filled > 0
         filled_area = int(np.count_nonzero(interior))
-        if filled_area > _FLOOD_MAX_BOX_SHARE * box_area:
+        max_share = _FLOOD_MAX_BOX_SHARE_SHORT if is_short_bubble_candidate else _FLOOD_MAX_BOX_SHARE
+        if filled_area > max_share * box_area:
             if _state is not None:
                 _state["crop_edge_leak"] = True
             continue
+        if is_short_bubble_candidate:
+            if filled_area > _SHORT_TEXT_MAX_PAGE_SHARE * (width * height):
+                continue
+            if float(filled_area) / float(max(1, fw * fh)) < _SHORT_TEXT_MIN_FILL_RATIO:
+                continue
+            sample = flooded_mask & ~letter_mask_crop if letter_mask_crop is not None else flooded_mask
+            vals = gray[sample] if sample.any() else gray[flooded_mask]
+            if float(vals.std()) > 28.0:
+                continue
+            med_interior = float(np.median(vals))
+            ring = (
+                (cv2.dilate(filled, np.ones((9, 9), np.uint8)) > 0)
+                & ~(cv2.dilate(filled, np.ones((3, 3), np.uint8)) > 0)
+            )
+            if not ring.any():
+                continue
+            rim_contrast = float((np.abs(gray[ring].astype(np.float32) - med_interior) >= 25.0).mean())
+            if rim_contrast < 0.45:
+                continue
         # Reject hollow UI frames / borders that flood around embedded artwork/thumbnails:
         # a single giant contiguous hole outside the text box is artwork, not letters in a second lobe.
         holes_outside = interior & ~flooded_mask

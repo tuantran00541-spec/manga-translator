@@ -750,17 +750,42 @@ class PipelineEditingMixin(PipelineMasksMixin):
                     raise ValueError("Region too small (min 10px)")
                 new_region = {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
                 if obj.get("region") != new_region:
+                    preserve_bubble = False
+                    if changes.get("_preserve_bubble_containment"):
+                        bm = obj.get("bubble_mask")
+                        bbox = bm.get("bbox") if isinstance(bm, dict) and bm.get("kind") == "bubble" else None
+                        if isinstance(bbox, (list, tuple)) and len(bbox) == 4:
+                            bx1, by1, bx2, by2 = (int(v) for v in bbox)
+                            rcx = (x1 + x2) * 0.5
+                            rcy = (y1 + y2) * 0.5
+                            center_in = (bx1 - 12 <= rcx <= bx2 + 12) and (by1 - 12 <= rcy <= by2 + 12)
+                            ix1, iy1 = max(x1, bx1), max(y1, by1)
+                            ix2, iy2 = min(x2, bx2), min(y2, by2)
+                            inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
+                            r_area = max(1, (x2 - x1) * (y2 - y1))
+                            preserve_bubble = center_in or (inter / float(r_area) >= 0.40)
                     obj["region"] = new_region
                     obj["geometry_overridden"] = True
-                    for stale_key in (
-                        "bubble_mask",
-                        "letter_bounds",
-                        "letters_mask",
-                        "verified_balloon",
-                        "ocr_text_region",
-                        "seam_owner",
-                    ):
-                        obj.pop(stale_key, None)
+                    if preserve_bubble:
+                        obj["agent_bubble_contained"] = True
+                        for stale_key in (
+                            "letter_bounds",
+                            "letters_mask",
+                            "ocr_text_region",
+                            "seam_owner",
+                        ):
+                            obj.pop(stale_key, None)
+                    else:
+                        obj.pop("agent_bubble_contained", None)
+                        for stale_key in (
+                            "bubble_mask",
+                            "letter_bounds",
+                            "letters_mask",
+                            "verified_balloon",
+                            "ocr_text_region",
+                            "seam_owner",
+                        ):
+                            obj.pop(stale_key, None)
 
             if "ocr_text" in changes:
                 obj["ocr_text"] = changes["ocr_text"] or ""

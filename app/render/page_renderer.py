@@ -1225,9 +1225,16 @@ def render_text_objects(
                         ):
                             style["source_cap_px"] = raw_cap
         moved_by_user = user_position(original)
-        if moved_by_user:
+        agent_contained = (
+            bool(original.get("agent_bubble_contained"))
+            and isinstance(style.get("bubble_mask"), dict)
+            and style["bubble_mask"].get("kind") == "bubble"
+        )
+        if moved_by_user and not agent_contained:
             style.update(bubble_mask=None, container=None, source_letter_box=None,
                          letters=None, letters_box=None, obb=None)
+        elif agent_contained:
+            style.update(source_letter_box=None, letters=None, letters_box=None, obb=None)
         if oid in chambers and not moved_by_user:
             style.update(bubble_mask=chambers[oid], letters=None, letters_box=None, obb=None)
         mask = style["bubble_mask"]

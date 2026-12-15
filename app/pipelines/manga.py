@@ -302,9 +302,12 @@ def _tighten_manga_box(box: BubbleBox, *, pad: int = 3) -> BubbleBox:
 
 
 def _trim_compact_bubble_masks(boxes: list[BubbleBox]) -> None:
-    """Keep compact closed mini-bubble masks inside their white interior so inpaint preserves the black rim."""
+    """Keep closed bubble masks inside their interior so inpaint preserves the black rim."""
+    from app.detector.mask_builder import bubble_rim_guard_enabled
     from app.render.composition import _interior
 
+    if not bubble_rim_guard_enabled(True):
+        return
     k3 = np.ones((3, 3), dtype=np.uint8)
     for idx, box in enumerate(boxes):
         bm = getattr(box, "bubble_mask", None)
@@ -312,7 +315,7 @@ def _trim_compact_bubble_masks(boxes: list[BubbleBox]) -> None:
             continue
         frame = tuple(int(v) for v in bm["bbox"])
         bw, bh = frame[2] - frame[0], frame[3] - frame[1]
-        if bw <= 0 or bh <= 0 or min(bw, bh) > 220:
+        if bw <= 0 or bh <= 0:
             continue
         h, w = box.y2 - box.y1, box.x2 - box.x1
         if h <= 0 or w <= 0 or box.mask.shape != (h, w):
@@ -333,8 +336,18 @@ def _trim_compact_bubble_masks(boxes: list[BubbleBox]) -> None:
         inside_share = float(np.count_nonzero(m_bool & local_inter)) / float(total)
         if inside_share < 0.72:
             continue
+        letters = getattr(box, "letters", None)
+        lsrc = None
+        if letters is not None and np.asarray(letters).shape == (h, w):
+            lsrc = np.asarray(letters, dtype=bool)
+            if np.any(lsrc):
+                core_share = float(np.count_nonzero(lsrc & local_inter)) / float(np.count_nonzero(lsrc))
+                if core_share < 0.85:
+                    continue
         eroded = cv2.erode(local_inter.astype(np.uint8), k3) > 0
         trimmed = m_bool & eroded
+        if lsrc is not None and np.any(lsrc):
+            trimmed |= (lsrc & local_inter)
         if int(np.count_nonzero(trimmed)) >= 16:
             boxes[idx] = replace(box, mask=trimmed.astype(np.uint8) * 255)
 

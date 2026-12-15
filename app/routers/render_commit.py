@@ -120,6 +120,7 @@ def _resolve_snapshot_fonts(page: dict, styles: dict[str, dict], load_raw_bgr=No
               if isinstance(obj, dict) and str(obj.get("id") or "") in resolved]
     resolve_groups(active, resolved, raw, clean, translations)
     _stabilize_dialogue_bubble_fonts(active, resolved, translations)
+    _stabilize_narration_box_fonts(active, resolved, translations)
     for oid, item in resolved.items():
         styles.setdefault("fonts", {})[oid] = item["font"]
 
@@ -187,6 +188,79 @@ def _stabilize_dialogue_bubble_fonts(active: list[dict], resolved: dict[str, dic
         item["font"] = dominant
         item["font_selection_mode"] = "auto"
         item["font_match"] = {**meta, "stabilized_from": previous, "reason": "page_dialogue_consistency"}
+
+
+def _stabilize_narration_box_fonts(active: list[dict], resolved: dict[str, dict], translations=None) -> None:
+    """Keep narration / caption boxes with the same container + role visually unified on a page."""
+    from collections import Counter
+    from app.render.font_catalog import resolve_font_id
+    from app.render.font_metrics import font_draws_text
+
+    narration_roles = {"narration", "caption"}
+    buckets: dict[tuple[str, str], list[dict]] = {}
+    for obj in active:
+        oid = str(obj.get("id") or "")
+        if resolved.get(oid, {}).get("font_selection_mode") not in ("auto", "ai"):
+            continue
+        container = str(obj.get("container") or "").strip().lower()
+        role = str(obj.get("typography_role") or "").strip().lower()
+        is_bubble_obj = (
+            container in ("bubble", "spiky")
+            or bool(obj.get("verified_balloon"))
+            or (isinstance(obj.get("bubble_mask"), dict) and obj["bubble_mask"].get("kind") == "bubble")
+        )
+        if is_bubble_obj:
+            continue
+        if role in narration_roles and container in ("", "box", "free"):
+            c_key = "box" if container == "box" else "free"
+            buckets.setdefault((c_key, role), []).append(obj)
+        elif container == "box" and role == "":
+            buckets.setdefault(("box", "narration"), []).append(obj)
+
+    soft_reasons = {"auto_guide", "ai_selection", "source_style_match"}
+    for objs in buckets.values():
+        if len(objs) < 2:
+            continue
+        matched_counts: Counter[str] = Counter()
+        all_counts: Counter[str] = Counter()
+        for obj in objs:
+            item = resolved[str(obj["id"])]
+            fid = str(item.get("font") or "")
+            if not fid:
+                continue
+            all_counts[fid] += 1
+            meta = item.get("font_match") or {}
+            if meta.get("reason") in ("source_glyph_match", "series_typography_prior") or meta.get("typography_group"):
+                matched_counts[fid] += 1
+        if not all_counts:
+            continue
+        dominant = max(all_counts, key=lambda fid: (all_counts[fid], matched_counts[fid], fid == "narration.lora"))
+        try:
+            dominant_path = resolve_font_id(dominant)
+        except (ValueError, OSError):
+            continue
+        for obj in objs:
+            oid = str(obj["id"])
+            item = resolved[oid]
+            if item.get("font") == dominant:
+                continue
+            meta = item.get("font_match") or {}
+            if meta.get("typography_group"):
+                continue
+            reason = meta.get("reason")
+            if reason == "series_typography_prior":
+                continue
+            if reason == "source_glyph_match" and float(meta.get("margin") or 0.0) >= 0.06:
+                continue
+            if reason not in soft_reasons and reason != "source_glyph_match":
+                continue
+            text = str(style_get(translations or {}, oid, obj.get("translation", "")) or "")
+            if text and not font_draws_text(dominant_path, text.replace("\u2026", "...")):
+                continue
+            previous = item.get("font")
+            item["font"] = dominant
+            item["font_selection_mode"] = "auto"
+            item["font_match"] = {**meta, "stabilized_from": previous, "reason": "page_narration_consistency"}
 
 
 def _render_snapshot(

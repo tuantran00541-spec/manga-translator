@@ -1099,6 +1099,9 @@ def execute_postprocess_tool(
             changes = {}
             if args.get("regions") is not None or isinstance(args.get("region"), dict):
                 changes["region"] = _normalize_regions(args.get("regions"), args.get("region"), max_regions=1)[0]
+                old_bm = old_obj.get("bubble_mask") if isinstance(old_obj, dict) else None
+                if isinstance(old_bm, dict) and old_bm.get("kind") == "bubble":
+                    changes["_preserve_bubble_containment"] = True
             if args.get("shape") is not None:
                 changes["shape"] = str(args["shape"]).strip().lower()
             if translation is not None:

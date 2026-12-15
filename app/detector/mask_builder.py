@@ -1,3 +1,5 @@
+import os
+
 import numpy as np
 import cv2
 
@@ -17,6 +19,20 @@ from app.parameters import (
 AUTO_DESTRUCTIVE_MASK_SOURCES = frozenset(
     {"text_segmenter", "bubble_flat_contrast", "border_protected_display"}
 )
+
+# Harness ablation switch for closed-bubble rim barrier (GOAT removal path:
+# disable via MANGA_HARNESS_BUBBLE_RIM_GUARD=0 to measure paired ON vs OFF).
+HARNESS_BUBBLE_RIM_GUARD_ENV = "MANGA_HARNESS_BUBBLE_RIM_GUARD"
+
+
+def bubble_rim_guard_enabled(profile_flag: bool) -> bool:
+    """Resolve the closed-bubble rim barrier state with an explicit env ablation override."""
+    raw = os.environ.get(HARNESS_BUBBLE_RIM_GUARD_ENV, "").strip().lower()
+    if raw in ("0", "false", "off", "no"):
+        return False
+    if raw in ("1", "true", "on", "yes"):
+        return True
+    return bool(profile_flag)
 
 
 def adaptive_dilate_mask(
@@ -186,14 +202,16 @@ def is_destructive_box_authorized(box: BubbleBox) -> bool:
     )
 
 
-def _bubble_interior_safe_mask(image_shape: tuple[int, int], bmask: dict) -> np.ndarray | None:
-    """Return an eroded interior boolean mask for a compact closed bubble_mask."""
+def _bubble_interior_masks(
+    image_shape: tuple[int, int], bmask: dict
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Return (eroded_safe, raw_interior) boolean masks for any verified closed bubble_mask."""
     bbox = bmask.get("bbox")
     if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
         return None
     bx1, by1, bx2, by2 = (int(v) for v in bbox)
     bw, bh = bx2 - bx1, by2 - by1
-    if bw <= 0 or bh <= 0 or min(bw, bh) > 220:
+    if bw <= 0 or bh <= 0:
         return None
     h, w = image_shape
     rx1, ry1 = max(0, bx1), max(0, by1)
@@ -201,18 +219,40 @@ def _bubble_interior_safe_mask(image_shape: tuple[int, int], bmask: dict) -> np.
     if rx2 <= rx1 or ry2 <= ry1:
         return None
     local = np.zeros((ry2 - ry1, rx2 - rx1), dtype=np.uint8)
-    for y in range(ry1, ry2):
-        for a, b in mask_row_spans(bmask, y):
-            sa = max(rx1, int(a))
-            sb = min(rx2, int(b))
-            if sb > sa:
-                local[y - ry1, sa - rx1:sb - rx1] = 255
+    exact = bmask.get("pixel_spans")
+    if isinstance(exact, list) and exact:
+        for span in exact:
+            try:
+                ya, yb, runs = int(span[0]), int(span[1]), span[2]
+            except (TypeError, ValueError, IndexError):
+                continue
+            y_lo = max(ry1, by1 + ya)
+            y_hi = min(ry2, by1 + yb)
+            if y_hi <= y_lo:
+                continue
+            for p, q in runs:
+                sa = max(rx1, bx1 + int(p))
+                sb = min(rx2, bx1 + int(q))
+                if sb > sa:
+                    local[y_lo - ry1:y_hi - ry1, sa - rx1:sb - rx1] = 255
+    else:
+        for y in range(ry1, ry2):
+            for a, b in mask_row_spans(bmask, y):
+                sa = max(rx1, int(a))
+                sb = min(rx2, int(b))
+                if sb > sa:
+                    local[y - ry1, sa - rx1:sb - rx1] = 255
+    raw_local = local > 0
+    if not np.any(raw_local):
+        return None
     eroded = cv2.erode(local, np.ones((3, 3), dtype=np.uint8)) > 0
     if not np.any(eroded):
         return None
-    full = np.zeros((h, w), dtype=bool)
-    full[ry1:ry2, rx1:rx2] = eroded
-    return full
+    full_safe = np.zeros((h, w), dtype=bool)
+    full_safe[ry1:ry2, rx1:rx2] = eroded
+    full_raw = np.zeros((h, w), dtype=bool)
+    full_raw[ry1:ry2, rx1:rx2] = raw_local
+    return full_safe, full_raw
 
 
 def build_mask(
@@ -297,17 +337,37 @@ def build_mask(
                 continue
             bmask = getattr(box, "bubble_mask", None)
             placed_compact = False
-            if clamp_compact_bubbles and isinstance(bmask, dict) and bmask.get("kind") == "bubble":
-                safe = _bubble_interior_safe_mask((h, w), bmask)
+            if (
+                bubble_rim_guard_enabled(clamp_compact_bubbles)
+                and isinstance(bmask, dict)
+                and bmask.get("kind") == "bubble"
+            ):
+                pair = _bubble_interior_masks((h, w), bmask)
                 src_bool = src > 127
-                if safe is not None and np.any(src_bool):
-                    inside_share = float(np.count_nonzero(src_bool & safe[y1:y2, x1:x2])) / float(np.count_nonzero(src_bool))
-                    if inside_share >= 0.72:
+                if pair is not None and np.any(src_bool):
+                    safe, raw_inter = pair
+                    safe_crop = safe[y1:y2, x1:x2]
+                    raw_crop = raw_inter[y1:y2, x1:x2]
+                    inside_share = float(np.count_nonzero(src_bool & safe_crop)) / float(np.count_nonzero(src_bool))
+                    core_ok = True
+                    lsrc = None
+                    letters = getattr(box, "letters", None)
+                    if letters is not None and np.asarray(letters).shape == box.mask.shape:
+                        lsrc = np.asarray(letters, dtype=bool)[y1 - box.y1:y2 - box.y1, x1 - box.x1:x2 - box.x1]
+                        if np.any(lsrc):
+                            core_share = float(np.count_nonzero(lsrc & raw_crop)) / float(np.count_nonzero(lsrc))
+                            core_ok = core_share >= 0.85
+                    if inside_share >= 0.72 and core_ok:
                         if compact_mask is None:
                             compact_mask = np.zeros((h, w), dtype=np.uint8)
                             compact_safe = np.zeros((h, w), dtype=bool)
+                        clamped_src = np.where(safe_crop, src, 0)
+                        if lsrc is not None and np.any(lsrc):
+                            protected_core = lsrc & raw_crop
+                            clamped_src = np.where(protected_core, 255, clamped_src)
+                            compact_safe[y1:y2, x1:x2] |= protected_core
                         cdest = compact_mask[y1:y2, x1:x2]
-                        compact_mask[y1:y2, x1:x2] = np.maximum(cdest, np.where(safe[y1:y2, x1:x2], src, 0))
+                        compact_mask[y1:y2, x1:x2] = np.maximum(cdest, clamped_src)
                         compact_safe |= safe
                         placed_compact = True
             if not placed_compact:

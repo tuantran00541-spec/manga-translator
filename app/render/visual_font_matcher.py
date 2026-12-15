@@ -25,6 +25,24 @@ CORE_AUTO_MATCH_FONTS: tuple[str, ...] = (
     "narration.lora",             # Regular serif (literary narration / historical)
 )
 
+# Plain narration / caption boxes should not auto-match comic shout/SFX display faces.
+PLAIN_NARRATION_EXCLUDED_FONTS: frozenset[str] = frozenset({
+    "emphasis.bangers",
+    "sfx.baloo-2",
+})
+
+
+def _excluded_fonts_for_object(obj: dict | None) -> frozenset[str]:
+    if not isinstance(obj, dict):
+        return frozenset()
+    role = str(obj.get("typography_role") or "").strip().lower()
+    container = str(obj.get("container") or "").strip().lower()
+    if role in ("narration", "caption") and container in ("", "box", "free"):
+        return PLAIN_NARRATION_EXCLUDED_FONTS
+    if container == "box" and role == "":
+        return PLAIN_NARRATION_EXCLUDED_FONTS
+    return frozenset()
+
 
 def source_ink(raw, obj):
     """Extract binary ink mask for a text object from raw BGR image or letters_mask."""
@@ -183,24 +201,29 @@ def rank_fallbacks(primary, candidates):
     return sorted(candidates, key=lambda path: style_distance(reference, font_profile(str(path))))
 
 
-def _candidate_records(target: str) -> list:
+def _candidate_records(target: str, *, exclude_fonts: frozenset[str] | None = None) -> list:
     """Return pruned core candidate font records drawable for `target`."""
     all_records = load_font_catalog().records
     by_id = {rec.id: rec for rec in all_records if rec.path.is_file()}
-    core = [by_id[fid] for fid in CORE_AUTO_MATCH_FONTS if fid in by_id]
+    excluded = exclude_fonts or frozenset()
+    core = [by_id[fid] for fid in CORE_AUTO_MATCH_FONTS if fid in by_id and fid not in excluded]
     if target:
         probe_target = target.replace("\u2026", "...")
         drawable_core = [rec for rec in core if font_draws_text(rec.path, probe_target)]
         if drawable_core:
             return drawable_core
-        return [rec for rec in all_records if rec.path.is_file() and font_draws_text(rec.path, probe_target)]
-    return core or [rec for rec in all_records if rec.path.is_file()]
+        return [
+            rec for rec in all_records
+            if rec.path.is_file() and rec.id not in excluded and font_draws_text(rec.path, probe_target)
+        ]
+    return core or [rec for rec in all_records if rec.path.is_file() and rec.id not in excluded]
 
 
 def _style_match(profile, obj, target):
     """Pure visual style fallback for non-Latin source text using the pruned core pool."""
     scored = []
-    for record in _candidate_records(target):
+    exclude_fonts = _excluded_fonts_for_object(obj)
+    for record in _candidate_records(target, exclude_fonts=exclude_fonts):
         candidate = font_profile(str(record.path))
         if candidate is None:
             continue
@@ -233,9 +256,10 @@ def match_font(raw, obj, target):
     if tight is None or min(tight.shape) < 8:
         return None
 
+    exclude_fonts = _excluded_fonts_for_object(obj)
     latin_chars = sum("A" <= c.upper() <= "Z" for c in text)
     if latin_chars >= 3 and latin_chars >= 0.7 * alpha_chars:
-        matched = crawl_match_font(ink, text, _candidate_records(target), None)
+        matched = crawl_match_font(ink, text, _candidate_records(target, exclude_fonts=exclude_fonts), None)
         if matched is not None:
             font_id, meta = matched
             profile = ink_profile(ink)

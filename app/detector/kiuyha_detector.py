@@ -512,6 +512,9 @@ def _attach_solo_obb(box: BubbleBox) -> BubbleBox:
     """Attach a tilted OBB and angle_deg to a single slanted box when elongated and saving >=20% area."""
     if box.obb is not None:
         return box
+    bmask = getattr(box, "bubble_mask", None)
+    if isinstance(bmask, dict) and bmask.get("kind") == "bubble" and bmask.get("rows"):
+        return box
     lp = _tight_letter_rect_and_pts(box)
     if lp is None:
         return box
@@ -2529,7 +2532,7 @@ class KiuyhaTextDetector:
         clean_boxes = [b for b in boxes if _passes_anti_junk(b, image=image)]
         kept = [
             part
-            for box in _attach_solo_obbs(clean_boxes)
+            for box in clean_boxes
             for piece in _split_blocks(box, image=image)
             for part in _split_sideways(piece, image=image)
         ]
@@ -2549,6 +2552,7 @@ class KiuyhaTextDetector:
         ]
         final = kept + rescued
         _attach_bubble_masks(image, final)
+        _attach_solo_obbs(final)
         filtered_proposals = [
             prop for prop in apply_final_nms(proposals)
             if not any(_box_overlap_share(prop, fb) >= 0.5 for fb in final)
