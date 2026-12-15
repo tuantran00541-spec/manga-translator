@@ -104,6 +104,7 @@ env:
 
 jobs:
   train:
+    if: inputs.e2e_onnx_asset == ''
     runs-on: ubuntu-latest
     timeout-minutes: 360
     strategy:
