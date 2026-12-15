@@ -114,17 +114,24 @@ def eval_case(case, preds):
 
 
 def find_slice(roots, series, slice_name):
+    """Locate a case slice image. Slice names collide across series
+    (e.g. wudang 000_00.png vs villainous 000_00.png), so prefer paths
+    that carry the series token; bare-name hits are last resort."""
+    scored = []
     for root in roots:
         p = Path(root)
+        if not p.exists():
+            continue
         cand = p / series / slice_name
         if cand.exists():
             return cand
-        cand = p / slice_name
-        if cand.exists():
-            return cand
-        hits = list(p.rglob(slice_name))
-        if hits:
-            return hits[0]
+        for hit in p.rglob(slice_name):
+            parts = [q.lower() for q in hit.parts]
+            score = 2 if series.lower() in parts else (1 if series.lower() in str(hit).lower() else 0)
+            scored.append((score, str(hit), hit))
+    if scored:
+        scored.sort(key=lambda t: (-t[0], t[1]))
+        return scored[0][2]
     return None
 
 

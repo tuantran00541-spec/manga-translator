@@ -140,6 +140,8 @@ jobs:
           dl kiuyha-eval-v1 kiuyha-eval-v1.zip
           dl kiuyha-ablation-assets churn-kowloon-0.zip
           dl hayai-eval-v1 hayai-eval-slices-v1.zip
+          dl hayai-eval-v1 p0-manga-pages-v1.zip
+          dl data-train-v1 harness-exp4-villainous.zip
           dl ctd-eval-v1 ctd-eval-v1.zip
           dl kiuyha-nextleg-v1 nextleg-s2-epoch4.onnx
           echo "$DM6_MD5  dl/darkmix6-data.zip" | md5sum -c -
@@ -147,7 +149,10 @@ jobs:
           unzip -q -o dl/kiuyha-eval-v1.zip
           unzip -q -o dl/churn-kowloon-0.zip -d kowloon-slices
           unzip -q -o dl/hayai-eval-slices-v1.zip -d slices_pkg
+          unzip -q -o dl/p0-manga-pages-v1.zip -d p0pages
+          unzip -q -o dl/harness-exp4-villainous.zip -d villainous_pkg
           unzip -q -o dl/ctd-eval-v1.zip -d ctdpkg
+          ls villainous_pkg/slices | wc -l; find p0pages -type f | wc -l
           CTD_ONNX="$(find ctdpkg -name '*.onnx' | head -1)"
           test -n "$CTD_ONNX"
           echo "CTD_ONNX=$CTD_ONNX" >> "$GITHUB_ENV"
@@ -313,7 +318,7 @@ jobs:
           PYTHONPATH: "tools/kiuyha-d6"
         run: |
           ARM="${{ matrix.arm }}-s${{ matrix.seed }}"
-          ROOTS="slices_pkg,ctdpkg"
+          ROOTS="slices_pkg,ctdpkg,p0pages,villainous_pkg"
           python tools/kiuyha-d6/p0_eval.py --onnx $ARM-last.onnx \
             --slice-roots "$ROOTS" --out "p0/${{ matrix.arm }}-s${{ matrix.seed }}.json" \
             --tag "$ARM-last" 2>&1 | tee p0-$ARM.log
