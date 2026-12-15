@@ -161,7 +161,13 @@ def merge_suppress(cand, emb, null_proto, tau_aff, tau_sup, gap_px=32.0):
     """Embedding merge + false suppression over canvas candidates.
 
     cand [N,5], emb [N,D] L2-normalized, null_proto [D] normalized.
-    Returns (kept [M,5], stats dict with suppressed/merged index detail)."""
+    Returns (kept [M,5], stats dict with suppressed/merged index detail).
+
+    Partner protection counts only NON-duplicate neighbours (IoU<0.5):
+    pre-NMS near-duplicates of a false box must not shield it (NMS removes
+    duplicates anyway). Merging is complete-linkage greedy (highest sim
+    first; groups merge only if min cross-sim >= tau_aff and the union
+    growth guard holds), preventing transitive chain-ballooning."""
     n = len(cand)
     stats = {"n_cand": int(n), "suppressed": [], "merge_groups": []}
     if n == 0:
@@ -169,11 +175,10 @@ def merge_suppress(cand, emb, null_proto, tau_aff, tau_sup, gap_px=32.0):
     sim = emb @ emb.T
     cos_null = emb @ null_proto
     partner = np.zeros(n, bool)
-    edges = []
     for i in range(n):
         for j in range(i + 1, n):
-            if sim[i, j] >= tau_aff and spatial_ok(cand[i], cand[j], gap_px):
-                edges.append((i, j))
+            if (sim[i, j] >= tau_aff and iou(cand[i, :4], cand[j, :4]) < 0.5
+                    and spatial_ok(cand[i], cand[j], gap_px)):
                 partner[i] = partner[j] = True
     keep = np.ones(n, bool)
     for i in range(n):
@@ -182,23 +187,41 @@ def merge_suppress(cand, emb, null_proto, tau_aff, tau_sup, gap_px=32.0):
             stats["suppressed"].append(
                 {"i": int(i), "box": [round(float(v), 1) for v in cand[i, :4]],
                  "conf": round(float(cand[i, 4]), 3), "cos_null": round(float(cos_null[i]), 3)})
-    parent = list(range(n))
+    alive = [i for i in range(n) if keep[i]]
+    groups = [[i] for i in alive]
 
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
+    def union_box(idxs):
+        b = cand[idxs]
+        return (b[:, 0].min(), b[:, 1].min(), b[:, 2].max(), b[:, 3].max())
 
-    for i, j in edges:
-        if keep[i] and keep[j]:
-            parent[find(j)] = find(i)
-    groups = {}
-    for i in range(n):
-        if keep[i]:
-            groups.setdefault(find(i), []).append(i)
+    def growth_ok(idxs):
+        ub = union_box(idxs)
+        ua = (ub[2] - ub[0]) * (ub[3] - ub[1])
+        sa = sum((cand[k, 2] - cand[k, 0]) * (cand[k, 3] - cand[k, 1]) for k in idxs)
+        return ua <= 2.5 * max(1.0, sa)
+
+    pairs = sorted(((float(sim[i, j]), i, j) for i in alive for j in alive if i < j),
+                   reverse=True)
+    for s, i, j in pairs:
+        if s < tau_aff:
+            break
+        gi = next(g for g in groups if i in g)
+        gj = next(g for g in groups if j in g)
+        if gi is gj:
+            continue
+        if min(float(sim[a, b]) for a in gi for b in gj) < tau_aff:
+            continue
+        if not all(spatial_ok(cand[a], cand[b], gap_px) or iou(cand[a, :4], cand[b, :4]) >= 0.5
+                   for a in gi for b in gj):
+            continue
+        merged_g = gi + gj
+        if not growth_ok(merged_g):
+            continue
+        groups.remove(gi)
+        groups.remove(gj)
+        groups.append(merged_g)
     out = []
-    for idxs in groups.values():
+    for idxs in groups:
         if len(idxs) == 1:
             out.append(cand[idxs[0]])
         else:

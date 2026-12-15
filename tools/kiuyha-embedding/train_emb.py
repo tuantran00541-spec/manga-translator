@@ -144,6 +144,7 @@ def main():
 
     def eval_config(tau_aff, tau_sup, use_emb=True):
         gt_tot = gt_cov0 = gt_cov1 = false0 = false1 = frag0 = frag1 = 0
+        infl = {"infl0": 0.0, "infl0_n": 0, "infl1": 0.0, "infl1_n": 0}
         for img in sorted(set(img_idx[split > 0].tolist())):
             sel = np.where(img_idx == img)[0]
             cand = boxes[sel].copy()
@@ -157,12 +158,21 @@ def main():
             gt_tot += len(gt_boxes)
             gt_cov0 += sum(1 for g in gt_boxes if ec.cover_frac(g, [b[:4] for b in base]) >= 0.5)
             gt_cov1 += sum(1 for g in gt_boxes if ec.cover_frac(g, [b[:4] for b in proc]) >= 0.5)
+            for g in gt_boxes:
+                ga = max(1.0, (g[2] - g[0]) * (g[3] - g[1]))
+                for preds, acc in ((base, "infl0"), (proc, "infl1")):
+                    best = max(preds, key=lambda p: ec.iou(g, p[:4]), default=None)
+                    if best is not None and ec.iou(g, best[:4]) >= 0.3:
+                        infl[acc] += (best[2] - best[0]) * (best[3] - best[1]) / ga
+                        infl[acc + "_n"] += 1
             false0 += ec.fp_count(gt_boxes, [b[:4] for b in base])
             false1 += ec.fp_count(gt_boxes, [b[:4] for b in proc])
             frag0 += sum(r["excess"] for r in ec.fragmentation_per_gt(gt_boxes, [b[:4] for b in base]))
             frag1 += sum(r["excess"] for r in ec.fragmentation_per_gt(gt_boxes, [b[:4] for b in proc]))
         return {"gt": gt_tot, "cov0": gt_cov0, "cov1": gt_cov1, "false0": false0,
-                "false1": false1, "frag0": frag0, "frag1": frag1}
+                "false1": false1, "frag0": frag0, "frag1": frag1,
+                "infl0": round(infl["infl0"] / max(1, infl["infl0_n"]), 3),
+                "infl1": round(infl["infl1"] / max(1, infl["infl1_n"]), 3)}
 
     base = eval_config(2.0, 2.0, use_emb=False)
     print("sweep baseline:", base, flush=True)
@@ -175,8 +185,10 @@ def main():
                       "false_red": (r["false0"] - r["false1"]) / max(1, r["false0"])})
             sweep.append(r)
             print(f"  aff={tau_aff} sup={tau_sup} cov {r['cov0']}->{r['cov1']} "
-                  f"false {r['false0']}->{r['false1']} frag {r['frag0']}->{r['frag1']}", flush=True)
-    ok = [r for r in sweep if r["cover_loss"] <= 0.005 and r["frag1"] <= r["frag0"]]
+                  f"false {r['false0']}->{r['false1']} frag {r['frag0']}->{r['frag1']} "
+                  f"infl {r['infl0']}->{r['infl1']}", flush=True)
+    ok = [r for r in sweep if r["cover_loss"] <= 0.005 and r["frag1"] <= r["frag0"]
+          and r["infl1"] <= 1.25 * max(0.01, r["infl0"])]
     pool = ok if ok else sweep
     best = max(pool, key=lambda r: (r["false_red"], -r["cover_loss"], r["tau_sup"], r["tau_aff"]))
     print("selected:", best, flush=True)
@@ -186,7 +198,8 @@ def main():
     dummy = torch.zeros(4, ec.FEAT_DIM)
     torch.onnx.export(model, dummy, str(out / "embedding.onnx"),
                       input_names=["feats"], output_names=["emb"],
-                      dynamic_axes={"feats": {0: "n"}, "emb": {0: "n"}}, opset_version=17)
+                      dynamic_axes={"feats": {0: "n"}, "emb": {0: "n"}}, opset_version=17,
+                      dynamo=False)
     import onnxruntime as ort
 
     sess = ort.InferenceSession(str(out / "embedding.onnx"), providers=["CPUExecutionProvider"])
