@@ -131,7 +131,12 @@ jobs:
           ARM: ${{ inputs.arm }}
           D6_RUN_ID: ${{ inputs.d6_run_id }}
         run: |
-          if [ -n "$D6_RUN_ID" ]; then
+          if curl -fsSL --retry 3 --retry-delay 10 -o work/d6-dataset-v1.zip \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/d6-dataset-v1/d6-dataset-v1.zip" 2>/dev/null; then
+            mkdir -p d6rel && unzip -q -o work/d6-dataset-v1.zip -d d6rel
+            D6=$(dirname "$(find d6rel -name manifest.jsonl -o -name d6_manifest.json | head -1)")
+            test -n "$D6" || { echo "::error::no D6 manifest in release zip"; find d6rel | head -20; exit 1; }
+          elif [ -n "$D6_RUN_ID" ]; then
             mkdir -p d6dl
             gh run download "$D6_RUN_ID" --repo "$GITHUB_REPOSITORY" \
               --name d6-dataset-v1 --dir d6dl
