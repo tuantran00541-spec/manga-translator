@@ -73,6 +73,15 @@ def _optional_env_flag(name: str) -> bool | None:
     return None
 
 
+_DM10G_ENV = "MANGA_LAMA_DM10G"
+
+
+def _dm10g_enabled() -> bool:
+    """DM10G model-side dilation (radius 10 + brightness guard); env 0 rolls back."""
+    flag = _optional_env_flag(_DM10G_ENV)
+    return True if flag is None else flag
+
+
 def _tight_cgroup_memory_limit() -> bool:
     if os.name != "posix":
         return False
@@ -1279,25 +1288,51 @@ class Inpainter:
         ys, xs = np.where(local_mask > 127)
         if len(ys) and not feather:
             side = min(int(ys.max()) - int(ys.min()) + 1, int(xs.max()) - int(xs.min()) + 1)
-            # build_mask already applies 7x7-9x9 dilation; keep extra model_mask dilation tight
-            # (1-2px on textured art, 1-4px on smoother regions) so real boundary strokes anchor LaMa.
-            max_ctx_radius = min(LAMA_MASK_DILATE_MAX, 2 if textured_art else 4)
-            radius = int(np.clip(round(side * 0.015), 1, max_ctx_radius))
-            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (radius * 2 + 1, radius * 2 + 1))
-            candidate = cv2.dilate(local_mask, kernel, iterations=1)
-            probe_r = max(3, radius)
-            probe_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (probe_r * 2 + 1, probe_r * 2 + 1))
-            collar = (cv2.dilate(local_mask, probe_kernel, iterations=1) > 127) & (local_mask <= 127)
-            if hole is not None:
-                collar &= hole <= 127
-            # Skip extra dilation when the outer collar already crosses a sharp high-contrast wall
-            # (e.g. a white oval/bubble rim bordering black background) so LaMa won't bleed across it.
-            high_contrast_rim = (
-                int(np.count_nonzero(collar)) >= 24
-                and float(crop_gray[collar].std()) >= 55.0
-            )
-            if not high_contrast_rim:
-                model_mask = candidate
+            if _dm10g_enabled():
+                # DM10G (deploy 2026-12-15): model-side dilation radius 10 covers the glow
+                # halo the CTD mask leaves outside, so LaMa may repaint it (ghost-glow cure;
+                # gate: B/W ghost -0.905, screentone outside-MAE delta 0). Brightness guard
+                # caps the radius when a bright collar (leftover white strokes) faces a dark
+                # far field, where extra bright context makes LaMa rebuild the glyph (001_64).
+                radius = 10
+                hole_bin = local_mask > 127
+                collar_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))
+                collar = (cv2.dilate(local_mask, collar_k, iterations=1) > 127) & ~hole_bin
+                far_outer_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (49, 49))
+                far_inner_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (33, 33))
+                far = (cv2.dilate(local_mask, far_outer_k, iterations=1) > 127) & ~(
+                    cv2.dilate(local_mask, far_inner_k, iterations=1) > 127
+                )
+                if hole is not None:
+                    collar &= hole <= 127
+                    far &= hole <= 127
+                collar_med = float(np.median(crop_gray[collar])) if int(np.count_nonzero(collar)) >= 24 else -1.0
+                far_med = float(np.median(crop_gray[far])) if int(np.count_nonzero(far)) >= 24 else -1.0
+                if collar_med >= 180.0 and far_med >= 0.0 and (collar_med - far_med) > 80.0:
+                    radius = 2
+                kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (radius * 2 + 1, radius * 2 + 1))
+                model_mask = cv2.dilate(local_mask, kernel, iterations=1)
+            else:
+                # Legacy tight dilation (rollback path): build_mask already applies 7x7-9x9
+                # dilation; keep extra model_mask dilation tight (1-2px on textured art,
+                # 1-4px on smoother regions) so real boundary strokes anchor LaMa.
+                max_ctx_radius = min(LAMA_MASK_DILATE_MAX, 2 if textured_art else 4)
+                radius = int(np.clip(round(side * 0.015), 1, max_ctx_radius))
+                kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (radius * 2 + 1, radius * 2 + 1))
+                candidate = cv2.dilate(local_mask, kernel, iterations=1)
+                probe_r = max(3, radius)
+                probe_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (probe_r * 2 + 1, probe_r * 2 + 1))
+                collar = (cv2.dilate(local_mask, probe_kernel, iterations=1) > 127) & (local_mask <= 127)
+                if hole is not None:
+                    collar &= hole <= 127
+                # Skip extra dilation when the outer collar already crosses a sharp high-contrast wall
+                # (e.g. a white oval/bubble rim bordering black background) so LaMa won't bleed across it.
+                high_contrast_rim = (
+                    int(np.count_nonzero(collar)) >= 24
+                    and float(crop_gray[collar].std()) >= 55.0
+                )
+                if not high_contrast_rim:
+                    model_mask = candidate
         self._ensure_session()
         cx1, cy1, cx2, cy2 = crop_box
         crop_h, crop_w = crop.shape[:2]
