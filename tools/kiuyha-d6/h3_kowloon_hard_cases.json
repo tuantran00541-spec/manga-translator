@@ -1,0 +1,8049 @@
+[
+ {
+  "slice": "page-01",
+  "box": [
+   48,
+   1799,
+   327,
+   1885
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4708,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   997,
+   1425,
+   1222,
+   1708
+  ],
+  "disagreement": 0.4167,
+  "reasons": [
+   "count mismatch: 2/5 passes"
+  ],
+  "n_present": 2,
+  "n_passes": 5,
+  "mean_iou": 0.6212,
+  "conf_mean": 0.5121,
+  "conf_var": 0.0013,
+  "passes_present": [
+   "coarse",
+   "page"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   1269,
+   1060,
+   1432,
+   1271
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5813,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   781,
+   1047,
+   991,
+   1352
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5142,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   1279,
+   1441,
+   1426,
+   1652
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4983,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   1299,
+   1528,
+   1404,
+   1564
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4575,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   251,
+   964,
+   345,
+   1034
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4318,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   1189,
+   327,
+   1330,
+   367
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4134,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   1207,
+   856,
+   1334,
+   955
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4047,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   436,
+   864,
+   554,
+   955
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4009,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   1024,
+   856,
+   1124,
+   922
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3618,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   1269,
+   151,
+   1391,
+   189
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3445,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   1212,
+   1441,
+   1270,
+   1511
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3368,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   1011,
+   1459,
+   1198,
+   1646
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3361,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   882,
+   339,
+   1009,
+   512
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3043,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   858,
+   174,
+   1038,
+   566
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2889,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   1263,
+   206,
+   1342,
+   241
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2794,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   677,
+   1155,
+   773,
+   1189
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.279,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-02",
+  "box": [
+   1201,
+   1434,
+   1277,
+   1511
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2716,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-03",
+  "box": [
+   0,
+   10,
+   221,
+   412
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5741,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": true,
+  "decision": "REJECT",
+  "decision_reason": "re-decode boxes neither confirm the cluster nor add a high-conf new box; S0 result kept",
+  "gt_overlap": {
+   "gt_i": 310,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.264
+  }
+ },
+ {
+  "slice": "page-03",
+  "box": [
+   492,
+   468,
+   782,
+   833
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5382,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 315,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.167
+  }
+ },
+ {
+  "slice": "page-03",
+  "box": [
+   514,
+   12,
+   785,
+   441
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5266,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 311,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.244
+  }
+ },
+ {
+  "slice": "page-03",
+  "box": [
+   45,
+   867,
+   316,
+   1197
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5187,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 317,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.105
+  }
+ },
+ {
+  "slice": "page-03",
+  "box": [
+   1088,
+   35,
+   1340,
+   503
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.473,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-03",
+  "box": [
+   713,
+   932,
+   951,
+   1125
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4546,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 313,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.417
+  }
+ },
+ {
+  "slice": "page-03",
+  "box": [
+   786,
+   1125,
+   887,
+   1166
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.427,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-03",
+  "box": [
+   6,
+   130,
+   189,
+   268
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4172,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 310,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.918
+  }
+ },
+ {
+  "slice": "page-03",
+  "box": [
+   539,
+   124,
+   759,
+   263
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3919,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 311,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.927
+  }
+ },
+ {
+  "slice": "page-03",
+  "box": [
+   136,
+   1710,
+   384,
+   1882
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3892,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 314,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.876
+  }
+ },
+ {
+  "slice": "page-03",
+  "box": [
+   69,
+   1016,
+   280,
+   1066
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3703,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 317,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.873
+  }
+ },
+ {
+  "slice": "page-03",
+  "box": [
+   818,
+   121,
+   1043,
+   330
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3171,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 316,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.736
+  }
+ },
+ {
+  "slice": "page-03",
+  "box": [
+   1100,
+   158,
+   1326,
+   343
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2672,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-03",
+  "box": [
+   906,
+   1353,
+   968,
+   1425
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.264,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-04",
+  "box": [
+   1123,
+   39,
+   1422,
+   641
+  ],
+  "disagreement": 0.3808,
+  "reasons": [
+   "count mismatch: 2/5 passes"
+  ],
+  "n_present": 2,
+  "n_passes": 5,
+  "mean_iou": 0.7865,
+  "conf_mean": 0.4517,
+  "conf_var": 0.005,
+  "passes_present": [
+   "coarse",
+   "page"
+  ],
+  "targeted": true,
+  "decision": "REJECT",
+  "decision_reason": "native crop returned no box; empty crop is not evidence of absence, S0 box kept",
+  "gt_overlap": {
+   "gt_i": 326,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.16
+  }
+ },
+ {
+  "slice": "page-04",
+  "box": [
+   1166,
+   1389,
+   1440,
+   1894
+  ],
+  "disagreement": 0.3803,
+  "reasons": [
+   "count mismatch: 2/5 passes",
+   "confidence spread std=0.13"
+  ],
+  "n_present": 2,
+  "n_passes": 5,
+  "mean_iou": 0.955,
+  "conf_mean": 0.3956,
+  "conf_var": 0.0178,
+  "passes_present": [
+   "coarse",
+   "page"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 321,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.432
+  }
+ },
+ {
+  "slice": "page-04",
+  "box": [
+   25,
+   262,
+   423,
+   455
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.512,
+  "conf_var": 0.0,
+  "passes_present": [
+   "page"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 323,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.809
+  }
+ },
+ {
+  "slice": "page-04",
+  "box": [
+   620,
+   1374,
+   900,
+   1862
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.507,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 322,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.146
+  }
+ },
+ {
+  "slice": "page-04",
+  "box": [
+   1185,
+   1501,
+   1428,
+   1760
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4458,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 321,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.871
+  }
+ },
+ {
+  "slice": "page-04",
+  "box": [
+   390,
+   1049,
+   619,
+   1171
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4458,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 324,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.597
+  }
+ },
+ {
+  "slice": "page-04",
+  "box": [
+   842,
+   918,
+   995,
+   1088
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4314,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 327,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.144
+  }
+ },
+ {
+  "slice": "page-04",
+  "box": [
+   877,
+   981,
+   960,
+   1021
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4041,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 327,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.888
+  }
+ },
+ {
+  "slice": "page-04",
+  "box": [
+   1173,
+   260,
+   1341,
+   440
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3179,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 326,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.955
+  }
+ },
+ {
+  "slice": "page-04",
+  "box": [
+   0,
+   69,
+   457,
+   699
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2935,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 323,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.216
+  }
+ },
+ {
+  "slice": "page-04",
+  "box": [
+   640,
+   1989,
+   781,
+   2048
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2914,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 328,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.851
+  }
+ },
+ {
+  "slice": "page-04",
+  "box": [
+   154,
+   1152,
+   377,
+   1323
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.265,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 325,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.871
+  }
+ },
+ {
+  "slice": "page-04",
+  "box": [
+   330,
+   928,
+   415,
+   1050
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2622,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   1117,
+   74,
+   1287,
+   341
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.557,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   970,
+   930,
+   1259,
+   1138
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5471,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   126,
+   871,
+   371,
+   1201
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5373,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   1158,
+   194,
+   1250,
+   230
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5362,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   478,
+   18,
+   795,
+   525
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5147,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   392,
+   1105,
+   513,
+   1189
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5009,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   922,
+   892,
+   1297,
+   1200
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4984,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   829,
+   906,
+   946,
+   997
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4454,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   836,
+   1903,
+   955,
+   1930
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4199,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   511,
+   167,
+   754,
+   318
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4159,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   796,
+   1715,
+   995,
+   1849
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3959,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   403,
+   108,
+   492,
+   154
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3908,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   185,
+   996,
+   306,
+   1085
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3432,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   209,
+   1147,
+   284,
+   1184
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3104,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   398,
+   103,
+   494,
+   187
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2939,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   865,
+   1608,
+   933,
+   1683
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2733,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-05",
+  "box": [
+   1004,
+   1146,
+   1067,
+   1180
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2686,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   1039,
+   0,
+   1307,
+   319
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.581,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": true,
+  "decision": "REJECT",
+  "decision_reason": "re-decode boxes neither confirm the cluster nor add a high-conf new box; S0 result kept",
+  "gt_overlap": {
+   "gt_i": 332,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.338
+  }
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   771,
+   1220,
+   1046,
+   1581
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5805,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 334,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.291
+  }
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   195,
+   1227,
+   403,
+   1580
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5438,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 333,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.211
+  }
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   1065,
+   895,
+   1317,
+   1197
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5397,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 335,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.217
+  }
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   385,
+   1220,
+   689,
+   1585
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5216,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 331,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.31
+  }
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   478,
+   81,
+   645,
+   242
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5123,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 339,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.128
+  }
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   142,
+   530,
+   313,
+   869
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5013,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 338,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.339
+  }
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   666,
+   91,
+   932,
+   350
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.448,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 330,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.868
+  }
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   945,
+   921,
+   1051,
+   987
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.44,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 340,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.883
+  }
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   1306,
+   1225,
+   1424,
+   1365
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4287,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 341,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.611
+  }
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   283,
+   417,
+   513,
+   820
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4165,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   521,
+   136,
+   600,
+   182
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4023,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 339,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.949
+  }
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   140,
+   1606,
+   344,
+   2020
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3866,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 337,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.39
+  }
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   824,
+   1302,
+   1001,
+   1483
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3771,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 334,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.902
+  }
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   117,
+   898,
+   570,
+   1204
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3754,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 336,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.308
+  }
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   217,
+   1328,
+   369,
+   1438
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3384,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 333,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.927
+  }
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   279,
+   863,
+   526,
+   898
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2722,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 342,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.745
+  }
+ },
+ {
+  "slice": "page-06",
+  "box": [
+   158,
+   637,
+   285,
+   794
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2707,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 338,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.915
+  }
+ },
+ {
+  "slice": "page-07",
+  "box": [
+   734,
+   201,
+   897,
+   288
+  ],
+  "disagreement": 0.368,
+  "reasons": [
+   "count mismatch: 2/5 passes",
+   "confidence spread std=0.12"
+  ],
+  "n_present": 2,
+  "n_passes": 5,
+  "mean_iou": 0.9418,
+  "conf_mean": 0.4494,
+  "conf_var": 0.0142,
+  "passes_present": [
+   "coarse",
+   "page"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 349,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.875
+  }
+ },
+ {
+  "slice": "page-07",
+  "box": [
+   714,
+   92,
+   924,
+   402
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5748,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 349,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.191
+  }
+ },
+ {
+  "slice": "page-07",
+  "box": [
+   1049,
+   178,
+   1327,
+   392
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3842,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 347,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.886
+  }
+ },
+ {
+  "slice": "page-07",
+  "box": [
+   1141,
+   341,
+   1241,
+   380
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3387,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-07",
+  "box": [
+   975,
+   1317,
+   1197,
+   1524
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2969,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 348,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.465
+  }
+ },
+ {
+  "slice": "page-08",
+  "box": [
+   593,
+   10,
+   822,
+   331
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5574,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-08",
+  "box": [
+   163,
+   111,
+   344,
+   445
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.547,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-08",
+  "box": [
+   530,
+   520,
+   822,
+   887
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.488,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-08",
+  "box": [
+   526,
+   758,
+   722,
+   849
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4135,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-08",
+  "box": [
+   610,
+   88,
+   795,
+   218
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.405,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-08",
+  "box": [
+   570,
+   562,
+   791,
+   751
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.383,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-08",
+  "box": [
+   199,
+   1447,
+   384,
+   1713
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.368,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-08",
+  "box": [
+   258,
+   1817,
+   385,
+   1890
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3504,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-08",
+  "box": [
+   1276,
+   177,
+   1335,
+   236
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3069,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-08",
+  "box": [
+   202,
+   231,
+   294,
+   325
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3002,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-08",
+  "box": [
+   249,
+   1260,
+   329,
+   1338
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2931,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-08",
+  "box": [
+   1270,
+   164,
+   1342,
+   241
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2622,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-09",
+  "box": [
+   230,
+   1400,
+   378,
+   1448
+  ],
+  "disagreement": 0.4302,
+  "reasons": [
+   "count mismatch: 2/5 passes"
+  ],
+  "n_present": 2,
+  "n_passes": 5,
+  "mean_iou": 0.715,
+  "conf_mean": 0.3915,
+  "conf_var": 0.0065,
+  "passes_present": [
+   "coarse",
+   "page"
+  ],
+  "targeted": true,
+  "decision": "REJECT",
+  "decision_reason": "native crop returned no box; empty crop is not evidence of absence, S0 box kept",
+  "gt_overlap": {
+   "gt_i": 360,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.695
+  }
+ },
+ {
+  "slice": "page-09",
+  "box": [
+   520,
+   1283,
+   839,
+   1678
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.6024,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 354,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.311
+  }
+ },
+ {
+  "slice": "page-09",
+  "box": [
+   209,
+   1288,
+   404,
+   1592
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5583,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-09",
+  "box": [
+   827,
+   1289,
+   1020,
+   1601
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5558,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-09",
+  "box": [
+   720,
+   159,
+   925,
+   600
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5376,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-09",
+  "box": [
+   4,
+   872,
+   406,
+   1262
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5362,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 352,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.282
+  }
+ },
+ {
+  "slice": "page-09",
+  "box": [
+   1096,
+   153,
+   1286,
+   371
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5255,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 353,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.94
+  }
+ },
+ {
+  "slice": "page-09",
+  "box": [
+   926,
+   875,
+   1300,
+   1269
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5237,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 350,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.399
+  }
+ },
+ {
+  "slice": "page-09",
+  "box": [
+   538,
+   112,
+   705,
+   273
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5233,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 359,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.152
+  }
+ },
+ {
+  "slice": "page-09",
+  "box": [
+   567,
+   168,
+   662,
+   208
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4971,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 359,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.927
+  }
+ },
+ {
+  "slice": "page-09",
+  "box": [
+   524,
+   528,
+   710,
+   840
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4824,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 358,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.176
+  }
+ },
+ {
+  "slice": "page-09",
+  "box": [
+   562,
+   1363,
+   778,
+   1573
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4407,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 354,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.864
+  }
+ },
+ {
+  "slice": "page-09",
+  "box": [
+   1026,
+   41,
+   1307,
+   478
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4117,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 353,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.317
+  }
+ },
+ {
+  "slice": "page-09",
+  "box": [
+   909,
+   173,
+   1076,
+   329
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4069,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 356,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.877
+  }
+ },
+ {
+  "slice": "page-09",
+  "box": [
+   44,
+   161,
+   247,
+   382
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3492,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 351,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.886
+  }
+ },
+ {
+  "slice": "page-09",
+  "box": [
+   1052,
+   1397,
+   1267,
+   1567
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3373,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 355,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.885
+  }
+ },
+ {
+  "slice": "page-10",
+  "box": [
+   1106,
+   213,
+   1410,
+   418
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5267,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": true,
+  "decision": "REJECT",
+  "decision_reason": "native crop returned no box; empty crop is not evidence of absence, S0 box kept",
+  "gt_overlap": {
+   "gt_i": 362,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.922
+  }
+ },
+ {
+  "slice": "page-10",
+  "box": [
+   1241,
+   1002,
+   1440,
+   1473
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3462,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 363,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.319
+  }
+ },
+ {
+  "slice": "page-10",
+  "box": [
+   1082,
+   199,
+   1428,
+   563
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2876,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 362,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.462
+  }
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   457,
+   1184,
+   614,
+   1451
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5375,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": true,
+  "decision": "REJECT",
+  "decision_reason": "re-decode boxes neither confirm the cluster nor add a high-conf new box; S0 result kept",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   1092,
+   82,
+   1278,
+   441
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5333,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   758,
+   61,
+   973,
+   380
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5231,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   1038,
+   1193,
+   1299,
+   1623
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5098,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   879,
+   888,
+   1248,
+   1062
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4668,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   604,
+   1356,
+   808,
+   1841
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.42,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   10,
+   1311,
+   135,
+   1352
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4034,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   297,
+   1792,
+   428,
+   1854
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3921,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   43,
+   987,
+   189,
+   1038
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3852,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   1065,
+   1287,
+   1279,
+   1473
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3554,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   975,
+   1462,
+   1063,
+   1495
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3348,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   1185,
+   1814,
+   1299,
+   1922
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3324,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   462,
+   1200,
+   599,
+   1376
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3282,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   807,
+   181,
+   922,
+   269
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3281,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   284,
+   1099,
+   367,
+   1176
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3192,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   211,
+   692,
+   296,
+   789
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3119,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   136,
+   1201,
+   223,
+   1272
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3033,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   925,
+   1071,
+   1184,
+   1124
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3002,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   331,
+   558,
+   415,
+   709
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2971,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   85,
+   1393,
+   167,
+   1509
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2845,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   632,
+   509,
+   714,
+   600
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2717,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   282,
+   1624,
+   442,
+   1901
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2677,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   224,
+   715,
+   284,
+   778
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.263,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-11",
+  "box": [
+   1135,
+   212,
+   1225,
+   318
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2572,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   779,
+   1226,
+   983,
+   1475
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5408,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": true,
+  "decision": "REJECT",
+  "decision_reason": "re-decode boxes neither confirm the cluster nor add a high-conf new box; S0 result kept",
+  "gt_overlap": {
+   "gt_i": 365,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.222
+  }
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   400,
+   1294,
+   503,
+   1329
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5016,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 368,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.902
+  }
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   203,
+   1206,
+   386,
+   1400
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4976,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 366,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.11
+  }
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   256,
+   1281,
+   344,
+   1323
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4489,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 366,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.946
+  }
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   579,
+   561,
+   657,
+   705
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4311,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   553,
+   1278,
+   635,
+   1313
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4294,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 367,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.892
+  }
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   1076,
+   919,
+   1389,
+   1111
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4187,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 364,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.892
+  }
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   361,
+   1224,
+   529,
+   1410
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4001,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 368,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.128
+  }
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   887,
+   157,
+   997,
+   293
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3999,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 370,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.638
+  }
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   1231,
+   1226,
+   1351,
+   1379
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3591,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 369,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.769
+  }
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   1038,
+   832,
+   1412,
+   1199
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3494,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 364,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.395
+  }
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   215,
+   923,
+   271,
+   1023
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3398,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   660,
+   120,
+   737,
+   205
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3323,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   391,
+   752,
+   463,
+   819
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3264,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 372,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.711
+  }
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   668,
+   540,
+   750,
+   631
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3206,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   254,
+   1075,
+   323,
+   1152
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3107,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   875,
+   151,
+   1040,
+   296
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3082,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 370,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.426
+  }
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   1242,
+   1275,
+   1337,
+   1353
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2765,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 369,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.398
+  }
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   704,
+   718,
+   768,
+   801
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2594,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   263,
+   1083,
+   321,
+   1141
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2587,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   940,
+   851,
+   1011,
+   919
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2572,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   535,
+   1220,
+   663,
+   1388
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2562,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 367,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.15
+  }
+ },
+ {
+  "slice": "page-12",
+  "box": [
+   187,
+   335,
+   256,
+   406
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2558,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-13",
+  "box": [
+   487,
+   71,
+   690,
+   402
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.6483,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 373,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.395
+  }
+ },
+ {
+  "slice": "page-13",
+  "box": [
+   1090,
+   85,
+   1273,
+   384
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5858,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 376,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.38
+  }
+ },
+ {
+  "slice": "page-13",
+  "box": [
+   403,
+   636,
+   475,
+   654
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.505,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 380,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.874
+  }
+ },
+ {
+  "slice": "page-13",
+  "box": [
+   200,
+   874,
+   430,
+   1203
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4847,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 374,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.207
+  }
+ },
+ {
+  "slice": "page-13",
+  "box": [
+   485,
+   674,
+   554,
+   692
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4398,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-13",
+  "box": [
+   640,
+   1295,
+   747,
+   1390
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4375,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-13",
+  "box": [
+   221,
+   1690,
+   431,
+   1927
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4106,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-13",
+  "box": [
+   68,
+   915,
+   245,
+   1210
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4106,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-13",
+  "box": [
+   1101,
+   183,
+   1261,
+   280
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3716,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 376,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.673
+  }
+ },
+ {
+  "slice": "page-13",
+  "box": [
+   934,
+   866,
+   1293,
+   1210
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3696,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 375,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.287
+  }
+ },
+ {
+  "slice": "page-13",
+  "box": [
+   213,
+   1692,
+   548,
+   1929
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3552,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-13",
+  "box": [
+   224,
+   1750,
+   410,
+   1874
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3471,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-13",
+  "box": [
+   820,
+   1673,
+   892,
+   1753
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.297,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 378,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.779
+  }
+ },
+ {
+  "slice": "page-13",
+  "box": [
+   631,
+   1788,
+   725,
+   1868
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2846,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-13",
+  "box": [
+   624,
+   1754,
+   727,
+   1891
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2591,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-13",
+  "box": [
+   506,
+   168,
+   650,
+   306
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2513,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 373,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.589
+  }
+ },
+ {
+  "slice": "page-14",
+  "box": [
+   885,
+   0,
+   1440,
+   717
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.6125,
+  "conf_var": 0.0,
+  "passes_present": [
+   "page"
+  ],
+  "targeted": true,
+  "decision": "REJECT",
+  "decision_reason": "native crop returned no box; empty crop is not evidence of absence, S0 box kept",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-14",
+  "box": [
+   140,
+   993,
+   303,
+   1306
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5315,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-14",
+  "box": [
+   629,
+   997,
+   850,
+   1331
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5145,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-14",
+  "box": [
+   582,
+   1589,
+   829,
+   1748
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4905,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-14",
+  "box": [
+   1029,
+   1071,
+   1284,
+   1310
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4873,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-14",
+  "box": [
+   644,
+   1019,
+   823,
+   1273
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4581,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-14",
+  "box": [
+   1070,
+   1441,
+   1170,
+   1541
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4284,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-14",
+  "box": [
+   138,
+   1462,
+   295,
+   1745
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4178,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-14",
+  "box": [
+   876,
+   1211,
+   994,
+   1317
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4139,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-14",
+  "box": [
+   186,
+   146,
+   453,
+   454
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3691,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-14",
+  "box": [
+   166,
+   1579,
+   254,
+   1623
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3305,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-14",
+  "box": [
+   334,
+   1081,
+   392,
+   1205
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2964,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-14",
+  "box": [
+   908,
+   2,
+   1188,
+   293
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2939,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-14",
+  "box": [
+   178,
+   1818,
+   242,
+   1849
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2881,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-15",
+  "box": [
+   1148,
+   525,
+   1268,
+   591
+  ],
+  "disagreement": 0.3929,
+  "reasons": [
+   "count mismatch: 2/5 passes"
+  ],
+  "n_present": 2,
+  "n_passes": 5,
+  "mean_iou": 0.7501,
+  "conf_mean": 0.3881,
+  "conf_var": 0.0043,
+  "passes_present": [
+   "coarse",
+   "page"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 386,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.84
+  }
+ },
+ {
+  "slice": "page-15",
+  "box": [
+   89,
+   69,
+   288,
+   317
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.6199,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 381,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.304
+  }
+ },
+ {
+  "slice": "page-15",
+  "box": [
+   0,
+   522,
+   211,
+   740
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5351,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 385,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.177
+  }
+ },
+ {
+  "slice": "page-15",
+  "box": [
+   684,
+   1423,
+   847,
+   1513
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5336,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 384,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.913
+  }
+ },
+ {
+  "slice": "page-15",
+  "box": [
+   1138,
+   426,
+   1289,
+   686
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5289,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 386,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.18
+  }
+ },
+ {
+  "slice": "page-15",
+  "box": [
+   78,
+   309,
+   199,
+   496
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4351,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 383,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.322
+  }
+ },
+ {
+  "slice": "page-15",
+  "box": [
+   213,
+   927,
+   431,
+   1205
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.394,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-15",
+  "box": [
+   384,
+   1510,
+   493,
+   1579
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3856,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-15",
+  "box": [
+   393,
+   1048,
+   627,
+   1284
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3654,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-15",
+  "box": [
+   1083,
+   95,
+   1286,
+   310
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3598,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 382,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.59
+  }
+ },
+ {
+  "slice": "page-15",
+  "box": [
+   117,
+   136,
+   241,
+   261
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3564,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 381,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.909
+  }
+ },
+ {
+  "slice": "page-15",
+  "box": [
+   97,
+   357,
+   176,
+   450
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3215,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 383,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.967
+  }
+ },
+ {
+  "slice": "page-15",
+  "box": [
+   36,
+   588,
+   156,
+   649
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.301,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 385,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.901
+  }
+ },
+ {
+  "slice": "page-15",
+  "box": [
+   351,
+   202,
+   543,
+   487
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2857,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 388,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.247
+  }
+ },
+ {
+  "slice": "page-15",
+  "box": [
+   677,
+   153,
+   781,
+   332
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2764,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-15",
+  "box": [
+   357,
+   366,
+   479,
+   471
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2502,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 388,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.643
+  }
+ },
+ {
+  "slice": "page-16",
+  "box": [
+   486,
+   1228,
+   992,
+   1645
+  ],
+  "disagreement": 0.3831,
+  "reasons": [
+   "count mismatch: 2/5 passes"
+  ],
+  "n_present": 2,
+  "n_passes": 5,
+  "mean_iou": 0.7304,
+  "conf_mean": 0.4027,
+  "conf_var": 0.0026,
+  "passes_present": [
+   "coarse",
+   "page"
+  ],
+  "targeted": true,
+  "decision": "REJECT",
+  "decision_reason": "native crop returned no box; empty crop is not evidence of absence, S0 box kept",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-16",
+  "box": [
+   788,
+   106,
+   1001,
+   399
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5341,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-16",
+  "box": [
+   514,
+   0,
+   749,
+   272
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5326,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 391,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.653
+  }
+ },
+ {
+  "slice": "page-16",
+  "box": [
+   1131,
+   354,
+   1304,
+   416
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5183,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 393,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.932
+  }
+ },
+ {
+  "slice": "page-16",
+  "box": [
+   610,
+   588,
+   756,
+   795
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4289,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 394,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.668
+  }
+ },
+ {
+  "slice": "page-16",
+  "box": [
+   1075,
+   158,
+   1361,
+   327
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4231,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 392,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.949
+  }
+ },
+ {
+  "slice": "page-16",
+  "box": [
+   624,
+   616,
+   721,
+   757
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3913,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 394,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.655
+  }
+ },
+ {
+  "slice": "page-16",
+  "box": [
+   376,
+   318,
+   469,
+   375
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.368,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 397,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.243
+  }
+ },
+ {
+  "slice": "page-16",
+  "box": [
+   142,
+   22,
+   297,
+   277
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3644,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-16",
+  "box": [
+   535,
+   40,
+   724,
+   197
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3565,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 391,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.524
+  }
+ },
+ {
+  "slice": "page-16",
+  "box": [
+   673,
+   822,
+   730,
+   863
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3511,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 396,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.241
+  }
+ },
+ {
+  "slice": "page-16",
+  "box": [
+   553,
+   774,
+   617,
+   863
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3445,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 398,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.604
+  }
+ },
+ {
+  "slice": "page-16",
+  "box": [
+   839,
+   231,
+   941,
+   285
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3213,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-16",
+  "box": [
+   619,
+   600,
+   741,
+   769
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3124,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 394,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.889
+  }
+ },
+ {
+  "slice": "page-16",
+  "box": [
+   978,
+   632,
+   1036,
+   667
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2868,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 395,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.94
+  }
+ },
+ {
+  "slice": "page-16",
+  "box": [
+   567,
+   1254,
+   757,
+   1385
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2606,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-17",
+  "box": [
+   136,
+   190,
+   263,
+   274
+  ],
+  "disagreement": 0.4189,
+  "reasons": [
+   "count mismatch: 2/5 passes"
+  ],
+  "n_present": 2,
+  "n_passes": 5,
+  "mean_iou": 0.7654,
+  "conf_mean": 0.4644,
+  "conf_var": 0.0083,
+  "passes_present": [
+   "coarse",
+   "page"
+  ],
+  "targeted": true,
+  "decision": "REJECT",
+  "decision_reason": "re-decode boxes neither confirm the cluster nor add a high-conf new box; S0 result kept",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-17",
+  "box": [
+   126,
+   63,
+   286,
+   388
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.6167,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-17",
+  "box": [
+   305,
+   1432,
+   456,
+   1703
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5599,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-17",
+  "box": [
+   74,
+   1537,
+   241,
+   1635
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5309,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-17",
+  "box": [
+   126,
+   874,
+   890,
+   1066
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5116,
+  "conf_var": 0.0,
+  "passes_present": [
+   "page"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-17",
+  "box": [
+   617,
+   1486,
+   681,
+   1523
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4434,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-17",
+  "box": [
+   1005,
+   651,
+   1172,
+   697
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3859,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-17",
+  "box": [
+   584,
+   1426,
+   711,
+   1588
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3735,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-17",
+  "box": [
+   1066,
+   588,
+   1168,
+   630
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3671,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-17",
+  "box": [
+   1136,
+   411,
+   1286,
+   461
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3156,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-17",
+  "box": [
+   1157,
+   481,
+   1264,
+   523
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3068,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-17",
+  "box": [
+   1113,
+   534,
+   1215,
+   578
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2912,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-17",
+  "box": [
+   436,
+   475,
+   494,
+   515
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2682,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-17",
+  "box": [
+   138,
+   1122,
+   237,
+   1179
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2569,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-18",
+  "box": [
+   835,
+   1026,
+   1314,
+   1732
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.6068,
+  "conf_var": 0.0,
+  "passes_present": [
+   "page"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 401,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.223
+  }
+ },
+ {
+  "slice": "page-18",
+  "box": [
+   1094,
+   35,
+   1348,
+   365
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5623,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 399,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.201
+  }
+ },
+ {
+  "slice": "page-18",
+  "box": [
+   622,
+   522,
+   792,
+   890
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.5549,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 402,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.349
+  }
+ },
+ {
+  "slice": "page-18",
+  "box": [
+   864,
+   1024,
+   1344,
+   1728
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4762,
+  "conf_var": 0.0,
+  "passes_present": [
+   "page"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 401,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.223
+  }
+ },
+ {
+  "slice": "page-18",
+  "box": [
+   921,
+   1224,
+   1210,
+   1525
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4646,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 401,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.818
+  }
+ },
+ {
+  "slice": "page-18",
+  "box": [
+   178,
+   494,
+   353,
+   725
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4551,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 404,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.39
+  }
+ },
+ {
+  "slice": "page-18",
+  "box": [
+   638,
+   150,
+   784,
+   314
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.407,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-18",
+  "box": [
+   193,
+   526,
+   295,
+   680
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3313,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 403,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.238
+  }
+ },
+ {
+  "slice": "page-18",
+  "box": [
+   648,
+   632,
+   766,
+   752
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2664,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 402,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.597
+  }
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   602,
+   657,
+   721,
+   694
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4919,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": true,
+  "decision": "REJECT",
+  "decision_reason": "re-decode boxes neither confirm the cluster nor add a high-conf new box; S0 result kept",
+  "gt_overlap": {
+   "gt_i": 412,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.888
+  }
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   19,
+   7,
+   291,
+   148
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4911,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": true,
+  "decision": "REJECT",
+  "decision_reason": "re-decode boxes neither confirm the cluster nor add a high-conf new box; S0 result kept",
+  "gt_overlap": {
+   "gt_i": 408,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.659
+  }
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   608,
+   552,
+   783,
+   598
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4776,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 406,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.885
+  }
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   121,
+   703,
+   249,
+   733
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4609,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 407,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.209
+  }
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   264,
+   747,
+   345,
+   781
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4454,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 411,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.831
+  }
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   476,
+   276,
+   623,
+   329
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4434,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   599,
+   25,
+   638,
+   75
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4345,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   764,
+   235,
+   806,
+   281
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4324,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 416,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.321
+  }
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   30,
+   151,
+   207,
+   198
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4197,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 408,
+   "label": "text",
+   "subclass": "dialogue",
+   "iou": 0.175
+  }
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   497,
+   748,
+   589,
+   781
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4179,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 413,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.811
+  }
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   445,
+   127,
+   496,
+   175
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4071,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   240,
+   790,
+   371,
+   822
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4033,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 409,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.785
+  }
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   467,
+   788,
+   621,
+   823
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4017,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 414,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.809
+  }
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   561,
+   187,
+   596,
+   236
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.4007,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   730,
+   114,
+   768,
+   162
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3883,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   379,
+   188,
+   426,
+   229
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3877,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   57,
+   652,
+   302,
+   706
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3773,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 407,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.576
+  }
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   756,
+   0,
+   796,
+   34
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3766,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   784,
+   119,
+   839,
+   162
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3758,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   346,
+   175,
+   377,
+   225
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3605,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   142,
+   886,
+   438,
+   935
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3587,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 405,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.499
+  }
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   129,
+   837,
+   445,
+   930
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3556,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 405,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.87
+  }
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   534,
+   395,
+   571,
+   437
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3444,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   740,
+   412,
+   779,
+   460
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3403,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   753,
+   33,
+   806,
+   71
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3327,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   636,
+   64,
+   669,
+   111
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3231,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   803,
+   192,
+   844,
+   228
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3073,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   408,
+   110,
+   441,
+   158
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.306,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   504,
+   238,
+   552,
+   271
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3044,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   536,
+   28,
+   578,
+   73
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.3019,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   464,
+   771,
+   623,
+   823
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2773,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 413,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.116
+  }
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   605,
+   482,
+   791,
+   542
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2725,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": {
+   "gt_i": 420,
+   "label": "text",
+   "subclass": "sfx_sign",
+   "iou": 0.784
+  }
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   330,
+   574,
+   371,
+   632
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2713,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   543,
+   107,
+   597,
+   146
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.262,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   681,
+   124,
+   730,
+   159
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2545,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ },
+ {
+  "slice": "page-19",
+  "box": [
+   628,
+   0,
+   671,
+   64
+  ],
+  "disagreement": 0.24,
+  "reasons": [
+   "singleton: seen by 1 pass only",
+   "count mismatch: 1/5 passes"
+  ],
+  "n_present": 1,
+  "n_passes": 5,
+  "mean_iou": 1.0,
+  "conf_mean": 0.2502,
+  "conf_var": 0.0,
+  "passes_present": [
+   "coarse"
+  ],
+  "targeted": false,
+  "decision": "NOT_TARGETED (budget)",
+  "decision_reason": "below budget cut",
+  "gt_overlap": null
+ }
+]

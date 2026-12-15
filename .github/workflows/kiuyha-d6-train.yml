@@ -1,0 +1,366 @@
+name: Kiuyha D6 train
+
+# Kiuyha D6 leg (user order 2026-12-15 20:02 +07, Worker C): fine-tune
+# from production nextleg s2-epoch4 (.pt from train run 49238680181
+# artifact) on holdout-filtered darkmix6, with arms:
+#   real  = filtered darkmix6 only (539 holdout images dropped, see
+#           tools/kiuyha-d6/assemble_dataset.py DROP_RULES)
+#   mix   = real + D6 exact-box positives + H3 kowloon hard positives +
+#           hard negatives (60% H3 real crops / 40% D6 patterns,
+#           FP-weighted repeats capped 2x, neg:pos target ratio input)
+#   synth = D6 positives + D6 pattern negatives only
+# Embedded eval in the SAME run: 371-GT audit S0/S4 + body metrics
+# (continuity ruler; audit GT pages are surv/chc/cha = legacy-r7
+# contaminated for Kiuyha, NOT used for verdicts) + P0 Kiuyha metric
+# (tools/kiuyha-d6/p0_eval.py, raw-detector ruler; runner covers
+# wudang/ch124/mta/sm + flagged surv/chc/cha; kunon/busybody/villainous
+# slices are not in any release and are evaluated locally with the same
+# script). Merge job runs the gate analysis (bootstrap CI, seed sigma).
+# Manual dispatch only. No deploy, no production weight changes.
+# Downloads use direct release URLs (installation rate-limit lesson).
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke = 1 arm/1 seed/1 epoch subset; full = arms x 3 seeds"
+        type: choice
+        options: [smoke, full]
+        default: smoke
+      arms:
+        description: "comma list of arms (full mode)"
+        type: string
+        default: "real,mix,synth"
+      epochs:
+        description: "exact epochs (full mode)"
+        type: number
+        default: 8
+      d6_release:
+        description: "release tag holding the D6 dataset asset"
+        type: string
+        default: d6-dataset-v1
+      d6_asset:
+        description: "D6 dataset zip asset name"
+        type: string
+        default: d6-dataset-v1.zip
+      target_ratio:
+        description: "negative instances per positive image (0.5..1.0)"
+        type: string
+        default: "0.6"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kiuyha-d6-train
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: "1"
+  DM6_MD5: c026c4e6507b0f4b3ab6c9dcd5877591
+  EVAL_MD5: 007f8b8383b7ccfb10c1615834dfb617
+  NEXTLEG_RUN: "49238680181"
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.mk.outputs.matrix }}
+    steps:
+      - id: mk
+        env:
+          MODE: ${{ inputs.mode }}
+          ARMS: ${{ inputs.arms }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          if os.environ["MODE"] == "smoke":
+              inc = [{"arm": "mix", "seed": 0}]
+          else:
+              inc = [{"arm": a.strip(), "seed": s}
+                     for a in os.environ["ARMS"].split(",") if a.strip()
+                     for s in (0, 1, 2)]
+          print(json.dumps({"include": inc}))
+          open(os.environ["GITHUB_OUTPUT"], "a").write(
+              "matrix=" + json.dumps({"include": inc}) + "\n")
+          PY
+
+  train:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-kiuyha-py312-t2141-u84164
+
+      - name: Install Ultralytics on CPU torch + eval deps
+        run: |
+          python -m pip install --only-binary :all: torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --only-binary :all: ultralytics==8.4.164 onnx==1.23.2 onnxslim==0.1.98 opencv-contrib-python-headless==4.10.0.84 onnxruntime==1.24.1 loguru==0.7.2 pillow
+          python -c "import torch, ultralytics, cv2, onnxruntime; print('torch', torch.__version__, '| ultralytics', ultralytics.__version__, '| cv2', cv2.__version__, '| ort', onnxruntime.__version__)"
+          python tools/kiuyha-d6/detector_onnx.py
+          python -m py_compile tools/kiuyha-d6/assemble_dataset.py tools/kiuyha-d6/p0_eval.py tools/kiuyha-d6/analyze.py tools/kiuyha-d6/detector_onnx.py
+
+      - name: Download assets (direct URLs, md5-checked)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODE: ${{ inputs.mode }}
+          D6_RELEASE: ${{ inputs.d6_release }}
+          D6_ASSET: ${{ inputs.d6_asset }}
+        run: |
+          set -e
+          BASE="https://github.com/${{ github.repository }}/releases/download"
+          mkdir -p dl
+          dl() { curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o "dl/$2" "$BASE/$1/$2"; }
+          dl kiuyha-darkmix6-v1 darkmix6-data.zip
+          dl kiuyha-eval-v1 kiuyha-eval-v1.zip
+          dl kiuyha-ablation-assets churn-kowloon-0.zip
+          dl hayai-eval-v1 hayai-eval-slices-v1.zip
+          dl ctd-eval-v1 ctd-eval-v1.zip
+          dl kiuyha-nextleg-v1 nextleg-s2-epoch4.onnx
+          echo "$DM6_MD5  dl/darkmix6-data.zip" | md5sum -c -
+          echo "$EVAL_MD5  dl/kiuyha-eval-v1.zip" | md5sum -c -
+          unzip -q -o dl/kiuyha-eval-v1.zip
+          unzip -q -o dl/churn-kowloon-0.zip -d kowloon-slices
+          unzip -q -o dl/hayai-eval-slices-v1.zip -d slices_pkg
+          unzip -q -o dl/ctd-eval-v1.zip -d ctdpkg
+          CTD_ONNX="$(find ctdpkg -name '*.onnx' | head -1)"
+          test -n "$CTD_ONNX"
+          echo "CTD_ONNX=$CTD_ONNX" >> "$GITHUB_ENV"
+          ls kowloon-slices | head; find kowloon-slices -name 'page-*' | head -3
+          # nextleg s2-epoch4 .pt from the original train-run artifact
+          ART_ID="$(gh api "repos/${{ github.repository }}/actions/runs/$NEXTLEG_RUN/artifacts" --jq ".artifacts[] | select(.name==\"nextleg-train-nextleg-s2-$NEXTLEG_RUN\") | .id")"
+          test -n "$ART_ID"
+          gh api "repos/${{ github.repository }}/actions/artifacts/$ART_ID/zip" > dl/nextleg-art.zip
+          unzip -q -o dl/nextleg-art.zip -d nextleg-art
+          PT="$(find nextleg-art -name 'nextleg-s2-epoch4.pt' | head -1)"
+          test -n "$PT"
+          cp "$PT" start.pt
+          md5sum start.pt dl/nextleg-s2-epoch4.onnx
+          # D6 dataset (full mode, mix/synth arms); smoke builds a stub
+          if [ "$MODE" = "full" ] && [ "${{ matrix.arm }}" != "real" ]; then
+            dl "$D6_RELEASE" "$D6_ASSET"
+            mkdir -p d6-dataset
+            unzip -q -o "dl/$D6_ASSET" -d d6-dataset
+            find d6-dataset -maxdepth 3 | head -30
+            D6_DIR="$(dirname "$(find d6-dataset -name manifest.json -o -name data.yaml | head -1)")"
+            if [ -z "$D6_DIR" ]; then D6_DIR="d6-dataset"; fi
+            echo "D6_DIR=$D6_DIR" >> "$GITHUB_ENV"
+          fi
+
+      - name: Smoke D6 stub (exercises the mix path before Worker A delivery)
+        if: inputs.mode == 'smoke'
+        run: |
+          python3 - <<'PY'
+          import zipfile, io, json, random
+          from pathlib import Path
+          import cv2, numpy as np
+          # stub positives: 24 dm6 kowloon tiles relabeled as D6 stand-ins;
+          # stub negatives: 16 synthetic pattern tiles (tone/speedline/grid)
+          z = zipfile.ZipFile("dl/darkmix6-data.zip")
+          names = [n for n in z.namelist() if "/images/train/kowloon-" in n][:24]
+          root = Path("d6-stub"); (root / "images/train").mkdir(parents=True)
+          (root / "labels/train").mkdir(parents=True)
+          items = []
+          for n in names:
+              stem = Path(n).stem
+              (root / "images/train" / (stem + ".jpg")).write_bytes(z.read(n))
+              lab = n.replace("/images/", "/labels/").rsplit(".", 1)[0] + ".txt"
+              (root / "labels/train" / (stem + ".txt")).write_bytes(z.read(lab))
+              items.append({"image": f"images/train/{stem}.jpg", "kind": "positive",
+                            "family": "stub-pos", "series": "d6-stub",
+                            "boxes": []})
+          rng = np.random.default_rng(0)
+          for i in range(16):
+              img = np.full((512, 512, 3), 240, np.uint8)
+              kind = i % 4
+              if kind == 0:
+                  for y in range(0, 512, 6):
+                      for x in range(0, 512, 6):
+                          cv2.circle(img, (x + 3, y + 3), 1, (120, 120, 120), -1)
+              elif kind == 1:
+                  for k in range(40):
+                      x = int(rng.integers(0, 512)); cv2.line(img, (x, 0), (x + 60, 512), (150, 150, 150), 1)
+              elif kind == 2:
+                  for y in range(0, 512, 24):
+                      cv2.line(img, (0, y), (512, y), (170, 170, 170), 1)
+                  for x in range(0, 512, 24):
+                      cv2.line(img, (x, 0), (x, 512), (170, 170, 170), 1)
+              else:
+                  cv2.ellipse(img, (256, 256), (180, 120), 0, 0, 360, (200, 200, 200), 3)
+              p = root / "images/train" / f"stubneg-{i:02d}.jpg"
+              cv2.imwrite(str(p), img)
+              items.append({"image": f"images/train/stubneg-{i:02d}.jpg",
+                            "kind": "negative", "family": f"stub-pattern-{kind}",
+                            "series": "d6-stub", "boxes": []})
+          # manifest boxes for positives are read from the YOLO labels by
+          # load_d6 fallback only when manifest is absent; write boxes here
+          for it in items:
+              if it["kind"] == "positive":
+                  lab = root / "labels/train" / (Path(it["image"]).stem + ".txt")
+                  img = cv2.imread(str(root / it["image"])); H, W = img.shape[:2]
+                  boxes = []
+                  for line in lab.read_text().splitlines():
+                      q = line.split()
+                      if len(q) == 5:
+                          cx, cy, w, h = map(float, q[1:])
+                          boxes.append([(cx - w / 2) * W, (cy - h / 2) * H,
+                                        (cx + w / 2) * W, (cy + h / 2) * H])
+                  it["boxes"] = boxes
+          (root / "manifest.json").write_text(json.dumps(
+              {"series": ["d6-stub"], "items": items}, indent=1))
+          print("stub:", len(items), "items")
+          PY
+          echo "D6_DIR=d6-stub" >> "$GITHUB_ENV"
+
+      - name: Assemble dataset (holdout-filtered, manifest asserted)
+        env:
+          PYTHONPATH: "tools/kiuyha-d6"
+          MODE: ${{ inputs.mode }}
+        run: |
+          CAP=0
+          if [ "$MODE" = "smoke" ]; then CAP=160; fi
+          EXTRA=""
+          if [ "${{ matrix.arm }}" != "real" ]; then EXTRA="--d6-dir $D6_DIR"; fi
+          python tools/kiuyha-d6/assemble_dataset.py \
+            --arm "${{ matrix.arm }}" \
+            --dm6-zip dl/darkmix6-data.zip \
+            $EXTRA \
+            --kowloon-slices kowloon-slices \
+            --nextleg-onnx dl/nextleg-s2-epoch4.onnx \
+            --ctd-onnx "$CTD_ONNX" \
+            --out "data-${{ matrix.arm }}" \
+            --target-ratio "${{ inputs.target_ratio }}" \
+            --smoke-cap $CAP \
+            --seed "${{ matrix.seed }}" 2>&1 | tee assemble-${{ matrix.arm }}.log
+          cat "data-${{ matrix.arm }}/manifest.json"
+
+      - name: IoU-loss smoke
+        run: python tools/kiuyha-retrain/train.py --iou-loss eiou --imgsz 1024 --smoke
+
+      - name: Train (fine-tune from nextleg s2-epoch4)
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          EPOCHS="${{ inputs.epochs }}"
+          BATCH=8
+          if [ "$MODE" = "smoke" ]; then EPOCHS=1; BATCH=4; fi
+          python tools/kiuyha-retrain/train.py --iou-loss eiou \
+            --model start.pt --data "data-${{ matrix.arm }}/data.yaml" \
+            --imgsz 1024 --batch $BATCH \
+            --epochs $EPOCHS --seed "${{ matrix.seed }}" \
+            --freeze 9 --lr0 0.0004 \
+            --arm "${{ matrix.arm }}-s${{ matrix.seed }}" --project "$PWD/runs" \
+            --multi-scale --mixup 0.10 --copy-paste 0.15 \
+            --hsv-s 0.45 --hsv-v 0.45 --close-mosaic 3 \
+            2>&1 | tee train-${{ matrix.arm }}-s${{ matrix.seed }}.log
+          tail -5 runs/${{ matrix.arm }}-s${{ matrix.seed }}/results.csv
+
+      - name: Export ONNX (best + last)
+        run: |
+          ARM="${{ matrix.arm }}-s${{ matrix.seed }}"
+          cp runs/$ARM/weights/best.pt $ARM-best.pt
+          cp runs/$ARM/weights/last.pt $ARM-last.pt
+          cp runs/$ARM/results.csv .
+          yolo export model=$ARM-best.pt format=onnx imgsz=1280 opset=17
+          yolo export model=$ARM-last.pt format=onnx imgsz=1280 opset=17
+          md5sum $ARM-*.pt $ARM-*.onnx | tee md5.txt
+
+      - name: Embedded eval (371 audit continuity ruler + body metrics)
+        env:
+          PYTHONPATH: "."
+          MANGA_ORT_PROVIDER: cpu
+          MANGA_KIUYHA_AUX_MODEL: ${{ github.workspace }}/models/kiuyha-tuned-new5.onnx
+        run: |
+          ARM="${{ matrix.arm }}-s${{ matrix.seed }}"
+          mkdir -p eval-$ARM
+          for ONNX in $ARM-last.onnx $ARM-best.onnx; do
+            TAG="$(basename "$ONNX" .onnx)"
+            python tools/kiuyha-retrain/embedded_eval.py \
+              --onnx "$ONNX" --pack kiuyha-eval-v1 \
+              --out "eval-$ARM/$TAG" \
+              --arm "$TAG (d6 ${{ matrix.arm }}, eiou, imgsz1024)" \
+              2>&1 | tee -a eval-$ARM.log
+          done
+          python tools/kiuyha-retrain/body_metrics.py --eval-root "eval-$ARM" 2>&1 | tee -a eval-$ARM.log
+
+      - name: P0 Kiuyha eval (primary ruler, runner series)
+        env:
+          PYTHONPATH: "tools/kiuyha-d6"
+        run: |
+          ARM="${{ matrix.arm }}-s${{ matrix.seed }}"
+          ROOTS="slices_pkg,ctdpkg"
+          python tools/kiuyha-d6/p0_eval.py --onnx $ARM-last.onnx \
+            --slice-roots "$ROOTS" --out "p0/${{ matrix.arm }}-s${{ matrix.seed }}.json" \
+            --tag "$ARM-last" 2>&1 | tee p0-$ARM.log
+          python tools/kiuyha-d6/p0_eval.py --onnx $ARM-best.onnx \
+            --slice-roots "$ROOTS" --out "p0/${{ matrix.arm }}-s${{ matrix.seed }}-best.json" \
+            --tag "$ARM-best" 2>&1 | tee -a p0-$ARM.log
+          if [ "${{ matrix.seed }}" = "0" ] && [ "${{ matrix.arm }}" = "real" ]; then
+            python tools/kiuyha-d6/p0_eval.py --onnx dl/nextleg-s2-epoch4.onnx \
+              --slice-roots "$ROOTS" --out "p0/control.json" \
+              --tag "control-nextleg" 2>&1 | tee -a p0-$ARM.log
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kiuyha-d6-${{ matrix.arm }}-s${{ matrix.seed }}-${{ github.run_id }}
+          path: |
+            ${{ matrix.arm }}-s${{ matrix.seed }}-*.pt
+            ${{ matrix.arm }}-s${{ matrix.seed }}-*.onnx
+            results.csv
+            md5.txt
+            assemble-${{ matrix.arm }}.log
+            train-${{ matrix.arm }}-s${{ matrix.seed }}.log
+            eval-${{ matrix.arm }}-s${{ matrix.seed }}.log
+            eval-${{ matrix.arm }}-s${{ matrix.seed }}/
+            p0/
+            data-${{ matrix.arm }}/manifest.json
+            data-${{ matrix.arm }}/eye/
+          retention-days: 30
+
+  merge:
+    needs: train
+    if: always() && inputs.mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          path: cells
+          pattern: kiuyha-d6-*
+          merge-multiple: false
+      - name: Gate analysis (bootstrap CI + seed sigma)
+        run: |
+          mkdir -p p0all
+          find cells -path '*/p0/*.json' -exec cp {} p0all/ \;
+          ls p0all
+          python tools/kiuyha-d6/analyze.py --eval-dir p0all \
+            --out-md KIUYHA-D6-ANALYSIS.md --out-json kiuyha-d6-verdict.json
+          cat KIUYHA-D6-ANALYSIS.md >> "$GITHUB_STEP_SUMMARY"
+          for m in $(find cells -name manifest.json); do echo "== $m"; cat "$m"; done >> manifests.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kiuyha-d6-summary-${{ github.run_id }}
+          path: |
+            KIUYHA-D6-ANALYSIS.md
+            kiuyha-d6-verdict.json
+            manifests.txt
+            p0all/
+          retention-days: 30
