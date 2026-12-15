@@ -251,12 +251,28 @@ class Data:
               f"val {len(self.real_val)}", flush=True)
 
     def _load_d6(self, d6_dir):
-        man_p = next((d6_dir / n for n in
-                      ("d6_manifest.json", "dataset.json", "manifest.json")
-                      if (d6_dir / n).exists()), None)
-        assert man_p, f"no D6 manifest in {d6_dir}"
-        man = json.loads(man_p.read_text())
-        entries = man["entries"] if isinstance(man, dict) else man
+        # Worker A export: manifest.jsonl, files by convention
+        # <split>/img/<id>.webp, <split>/alpha/<id>_core.png|_halo.png.
+        # Also accepts d6_manifest.json/dataset.json with explicit paths.
+        jsonl = d6_dir / "manifest.jsonl"
+        if jsonl.exists():
+            entries = [json.loads(l) for l in jsonl.read_text().splitlines()
+                       if l.strip()]
+            for e in entries:
+                sp = e.get("split", "train")
+                e.setdefault("crop", f"{sp}/img/{e['id']}.webp")
+                e.setdefault("core", f"{sp}/alpha/{e['id']}_core.png")
+                e.setdefault("halo", f"{sp}/alpha/{e['id']}_halo.png")
+                e.setdefault("type", e.get("stratum", "glow"))
+                e.setdefault("series", e.get("canvas_source", "?"))
+            man_p = jsonl
+        else:
+            man_p = next((d6_dir / n for n in
+                          ("d6_manifest.json", "dataset.json", "manifest.json")
+                          if (d6_dir / n).exists()), None)
+            assert man_p, f"no D6 manifest in {d6_dir}"
+            man = json.loads(man_p.read_text())
+            entries = man["entries"] if isinstance(man, dict) else man
         series = sorted({str(e.get("series", "?")) for e in entries})
         bad = [e["id"] for e in entries if is_holdout(e)]
         assert not bad, f"D6 holdout contamination: {bad[:10]}"
@@ -286,18 +302,33 @@ class Data:
 
     def _d6_sample(self, rec, scale_range, photometric_p):
         img, core, halo = load_d6_entry(rec["dir"], rec["e"])
-        if scale_range is not None or photometric_p > 0:
-            img, core = apply_complex_aug(img, core, self.rng,
-                                          scale_range=scale_range,
-                                          photometric_p=photometric_p)
-            # halo follows core geometry only under flip/window below;
-            # scale jitter on halo approximated by re-deriving band:
-            halo = (cv2.dilate(core.astype(np.uint8),
-                               np.ones((13, 13), np.uint8)) > 0) & ~core \
-                if halo.any() else halo
-        if img.shape[:2] != (256, 256):
-            img, core = random_window(img, core, self.rng)
-            halo = np.zeros(core.shape, bool)  # window cut: halo unknown
+        if photometric_p > 0 and self.rng.random() < photometric_p:
+            img = np.clip(img.astype(np.float32)
+                          * self.rng.uniform(0.85, 1.15)
+                          + self.rng.uniform(-12, 12), 0, 255).astype(np.uint8)
+        h, w = img.shape[:2]
+        if scale_range is not None:
+            sc = self.rng.uniform(scale_range[0], scale_range[1])
+            if abs(sc - 1.0) > 0.01:
+                nw, nh = max(32, int(w * sc)), max(32, int(h * sc))
+                img = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_LINEAR)
+                core = cv2.resize(core.astype(np.uint8), (nw, nh),
+                                  interpolation=cv2.INTER_NEAREST) > 0
+                halo = cv2.resize(halo.astype(np.uint8), (nw, nh),
+                                  interpolation=cv2.INTER_NEAREST) > 0
+                halo = halo & ~core
+                h, w = img.shape[:2]
+        if (h, w) != (256, 256):
+            if h < 256 or w < 256:
+                img = cv2.copyMakeBorder(img, 0, max(0, 256 - h),
+                                         0, max(0, 256 - w), cv2.BORDER_REFLECT)
+                core = np.pad(core, ((0, max(0, 256 - h)), (0, max(0, 256 - w))))
+                halo = np.pad(halo, ((0, max(0, 256 - h)), (0, max(0, 256 - w))))
+                h, w = img.shape[:2]
+            y0 = self.rng.randint(0, h - 256); x0 = self.rng.randint(0, w - 256)
+            img = img[y0:y0 + 256, x0:x0 + 256]
+            core = core[y0:y0 + 256, x0:x0 + 256]
+            halo = halo[y0:y0 + 256, x0:x0 + 256]
         return img, core, halo, rec["weight"], 0
 
     def batch(self, n, scale_range=None, photometric_p=0.0):
@@ -468,9 +499,16 @@ def main():
         ss = []
         for rec in ds.d6_val[:48]:
             img, core, halo = load_d6_entry(rec["dir"], rec["e"])
-            if img.shape[:2] != (256, 256):
-                img, core = random_window(img, core, random.Random(7))
-                halo = np.zeros(core.shape, bool)
+            h, w = img.shape[:2]
+            if (h, w) != (256, 256):
+                y0 = max(0, (h - 256) // 2); x0 = max(0, (w - 256) // 2)
+                img = cv2.copyMakeBorder(img, 0, max(0, 256 - h),
+                                         0, max(0, 256 - w), cv2.BORDER_REFLECT)
+                core = np.pad(core, ((0, max(0, 256 - h)), (0, max(0, 256 - w))))
+                halo = np.pad(halo, ((0, max(0, 256 - h)), (0, max(0, 256 - w))))
+                img = img[y0:y0 + 256, x0:x0 + 256]
+                core = core[y0:y0 + 256, x0:x0 + 256]
+                halo = halo[y0:y0 + 256, x0:x0 + 256]
             ss.append((img, core, halo))
         return ss
 
