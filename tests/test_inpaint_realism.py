@@ -167,7 +167,7 @@ def test_lama_context_dilation_stays_tight_on_detailed_artwork():
     rng = np.random.default_rng(17)
     art = rng.integers(20, 235, (420, 420, 3), dtype=np.uint8)
     mask = np.zeros((420, 420), np.uint8)
-    mask[50:370, 50:370] = 255  # 320x320 mask (3% would have been 10px without textured cap)
+    mask[50:370, 50:370] = 255  # 320x320 mask
 
     seen = []
     inpainter = Inpainter()
@@ -180,5 +180,7 @@ def test_lama_context_dilation_stays_tight_on_detailed_artwork():
     assert seen
     dilated_ring = (seen[0] > 127) & (mask <= 127)
     assert int(np.count_nonzero(dilated_ring)) > 0
-    # 7px cap leaves row 40 (10px outside mask) completely unmasked as real artwork context!
-    assert seen[0][40, 210] == 0
+    # DM10G (2026-12-15): model-side dilation radius 10 covers the glow halo outside the
+    # CTD mask, so row 40 (10px outside) IS masked for LaMa; row 35 (15px out) stays context.
+    assert seen[0][40, 210] == 255
+    assert seen[0][35, 210] == 0

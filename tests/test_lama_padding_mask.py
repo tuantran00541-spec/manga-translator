@@ -188,13 +188,27 @@ def test_lama_fill_skips_model_dilation_on_pre_dilated_or_high_contrast_rim():
     inpainter._lama_fill(img, img.copy(), rect_mask, (0, 0, 220, 200), feather=True)
     assert int(np.count_nonzero(seen_masks[-1] > 127)) == int(np.count_nonzero(rect_mask > 127))
 
-    # 2. Automatic mask whose outer collar crosses a sharp white-vs-black border -> must NOT dilate
+    # 2. DM10G: mask near a sharp white-vs-black border dilates by radius 10 (write mask
+    # still bounds final pixels; B/W gate showed no rim bleed harm), but no farther.
     oval_panel = np.zeros((200, 220, 3), np.uint8)
     cv2.ellipse(oval_panel, (110, 100), (62, 42), 0, 0, 360, (255, 255, 255), -1)
     oval_mask = np.zeros((200, 220), np.uint8)
     cv2.ellipse(oval_mask, (110, 100), (61, 41), 0, 0, 360, 255, -1)
     inpainter._lama_fill(oval_panel, oval_panel.copy(), oval_mask, (0, 0, 220, 200))
-    assert int(np.count_nonzero(seen_masks[-1] > 127)) == int(np.count_nonzero(oval_mask > 127))
+    assert int(np.count_nonzero(seen_masks[-1] > 127)) > int(np.count_nonzero(oval_mask > 127))
+    far_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (23, 23))
+    assert not np.any((seen_masks[-1] > 127) & ~(cv2.dilate(oval_mask, far_k, iterations=1) > 127))
+
+    # 2b. DM10G brightness guard: bright collar (leftover white strokes) over a dark far
+    # field caps the radius to 2 so LaMa cannot rebuild the glyph (001_64 trap).
+    trap = np.full((200, 220, 3), 57, np.uint8)
+    trap_mask = np.zeros((200, 220), np.uint8)
+    trap_mask[90:110, 100:120] = 255
+    ring = (cv2.dilate(trap_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19)), iterations=1) > 127) & (trap_mask <= 127)
+    trap[ring] = 254
+    inpainter._lama_fill(trap, trap.copy(), trap_mask, (0, 0, 220, 200))
+    assert seen_masks[-1][100, 121] == 255  # 1px outside: dilated (radius 2)
+    assert seen_masks[-1][100, 126] == 0    # 6px outside: guard kept it unmasked
 
     # 3. Tight text-stroke mask on smooth/low-contrast textured background -> MUST keep dilation
     art = np.full((200, 220, 3), 130, np.uint8)
