@@ -14,9 +14,12 @@ winner W0 (X3):
   glow64 ch124 subset incl 001_64 + Wudang glow slices: does the
          brightness-capped guard cure 001_64 without losing the glow cure?
 
-Arms: W0 (winner X3), DM10NG, DM10G (guard delta>60 cap r=2),
-DM10G40 (guard delta>40 cap r=2). Guard: cap model-side radius when the
-hole is much brighter than its collar (bright-on-dark amplification trap).
+Arms: W0 (winner X3), DM10NG, DM10G (guard collar-far>80 cap r=2),
+DM10G40 (guard collar-far>50 cap r=2). Guard v2 (smoke-calibrated): cap
+model-side radius when the collar is bright (>=180) but the far field is
+dark — the 001_64 trap where dilation lets LaMa rebuild white glyphs
+from the bright collar. Smoke stats: 001_64 collar_med 254 vs glow
+slices collar_med ~10, so the rule separates the trap from glow cures.
 """
 import argparse
 import csv
@@ -62,17 +65,22 @@ _GUARD_TEMPLATE = [
     "_hm = local_mask > 127",
     "_pk = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))",
     "_col = (cv2.dilate(local_mask, _pk, iterations=1) > 127) & ~_hm",
+    "_fk = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (49, 49))",
+    "_mk = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (33, 33))",
+    "_far = (cv2.dilate(local_mask, _fk, iterations=1) > 127) & ~(cv2.dilate(local_mask, _mk, iterations=1) > 127)",
     "if hole is not None:",
     "    _col &= hole <= 127",
+    "    _far &= hole <= 127",
     "_hl = float(crop_gray[_hm].mean()) if _hm.any() else 0.0",
     "_bf = float((crop_gray[_hm] > 200).mean()) if _hm.any() else 0.0",
     "_cm = float(np.median(crop_gray[_col])) if int(_col.sum()) >= 24 else -1.0",
-    "_delta = _hl - _cm if _cm >= 0 else 0.0",
-    "if _cm >= 0 and _delta > __THR__ and _bf > 0.45:",
+    "_fm = float(np.median(crop_gray[_far])) if int(_far.sum()) >= 24 else -1.0",
+    "_delta = _cm - _fm if (_cm >= 0 and _fm >= 0) else 0.0",
+    "if _cm >= 180.0 and _delta > __THR__:",
     "    radius = 2",
     "_GUARD_LOG.append({'hole_lum': round(_hl, 1), 'collar_med': round(_cm, 1),",
-    "                   'bright_frac': round(_bf, 3), 'delta': round(_delta, 1),",
-    "                   'radius': radius, 'side': int(side)})",
+    "                   'far_med': round(_fm, 1), 'bright_frac': round(_bf, 3),",
+    "                   'delta': round(_delta, 1), 'radius': radius, 'side': int(side)})",
 ]
 
 
@@ -102,7 +110,7 @@ def install_patch(arm):
     if arm == "DM10NG":
         src = src.replace(_R2, "radius = 10")
     elif arm in ("DM10G", "DM10G40"):
-        thr = "60.0" if arm == "DM10G" else "40.0"
+        thr = "80.0" if arm == "DM10G" else "50.0"
         src = src.replace(_R2, _guard_code(thr))
     else:
         raise ValueError(arm)
