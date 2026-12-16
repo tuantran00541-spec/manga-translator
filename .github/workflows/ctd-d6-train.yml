@@ -41,6 +41,18 @@ on:
       seed:
         type: number
         default: 0
+      lr:
+        description: "train lr (r3 anti-drift: 0.00003)"
+        type: string
+        default: "0.00005"
+      trunk_freeze_steps:
+        description: "trunk freeze steps (r3 anti-drift: 600)"
+        type: string
+        default: "200"
+      trunk_lr_mult:
+        description: "trunk lr multiplier (r3 anti-drift: 0.25)"
+        type: string
+        default: "0.5"
       d6_run_id:
         description: "run id holding artifact d6-dataset-v1 ('' = in-repo/smoke)"
         type: string
@@ -201,8 +213,8 @@ jobs:
             --out "work/runs/$INPUT_NAME" \
             --seed "$INPUT_SEED" --steps "$STEPS" \
             --batch 4 --grad-accum 2 \
-            --lr 5e-5 --lr-min 5e-6 \
-            --trunk-freeze-steps 200 --trunk-lr-mult 0.5 \
+            --lr "${{ inputs.lr }}" --lr-min 5e-6 \
+            --trunk-freeze-steps "${{ inputs.trunk_freeze_steps }}" --trunk-lr-mult "${{ inputs.trunk_lr_mult }}" \
             --pos-frac 0.70 --boundary-mult 3.0 \
             --scale-jitter "0.75,1.20" --photometric-p 0.35 \
             --save-every "$SAVE_EVERY" --val-every "$VAL_EVERY" \

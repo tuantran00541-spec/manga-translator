@@ -84,3 +84,35 @@ proven per-crop; dhash audit found 0/3185 near-matches vs holdout
 slices (weak window-vs-page test). Any residual bg leakage inflates
 real and champion equally — conservative for a D6-keep verdict.
 Strict-real runs kept as diagnostic. Full arms use name=d6v2.
+
+## Amendment 2026-12-16 — r3 = reweight round 2 (declared before dispatch)
+
+r2 (flat-filter 50%, HN x2.0, screentone x1.5; runs 49694082439/
+49694103995/49694124710) verdict vs gates: glow 0.240 (sigma 0.025)
+vs real 0.221, delta +0.019 CI95 [-0.015,+0.055] — FAIL (+0.10/2sigma);
+halo reduction +43/+42/-34% per seed — FAIL (-50%); R29 11/11/11 —
+FAIL (>=12); screentone delta vs real -0.047, hard_negative -0.073 —
+regression >1sigma persists. Per-series glow splits: wudang +0.069
+CI [0.022,0.123], ch124 -0.038 CI [-0.075,0.006]. Eye-check diagnosis:
+D6 glow is 100% filled-core (hollow_outline 0/1920); mix gains on
+filled bright cores (wudang-001_91) but loses champ's hollow-outline
+glow skill (ch124-001_45: cand fires nothing) and fires rim-only on
+gradient glyphs (wudang-001_60). All arms also drift from champ
+(real flat -0.055, screentone -0.111 vs champ) under lr 5e-5 /
+freeze-200 recipe. Halo firing tracks the high-recall seed.
+
+r3 changes (one consolidated rig commit + dataset r3 zip):
+- Recipe anti-drift: lr 3e-5, trunk_freeze 600, trunk_lr_mult 0.25
+  (new workflow inputs lr/trunk_freeze_steps/trunk_lr_mult, defaults
+  preserve r2 recipe).
+- Dataset d6-dataset-a2v2-r3.zip (from r2 zip): weights glow
+  low_contrast x1.5 / other glow x1.25, screentone x0.5 (was 1.5 —
+  D6 screentone positives correlate with tone FP inflation),
+  hard_negative x3.0 (was 2.0); glow train cores eroded 2px
+  (1838 e2 / 76 e1 / 6 keep) to teach tighter-than-fringe firing
+  for the halo gate. Val split untouched.
+- Arms: mix-r3 x3 seeds AND real-r3 x3 seeds (recipe-matched
+  control; without it the recipe change confounds D6 attribution).
+- Gates unchanged. After r3: if mix <= real on P0 glow (delta CI
+  includes 0 and point < 2sigma) or any gate still fails ->
+  kill D6-for-CTD per pre-registration (2 reweight rounds used).
