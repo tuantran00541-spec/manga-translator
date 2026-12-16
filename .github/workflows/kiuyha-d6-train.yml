@@ -260,17 +260,19 @@ jobs:
         env:
           PYTHONPATH: "tools/kiuyha-d6"
           MODE: ${{ inputs.mode }}
+          FAMILY_MIN: ${{ inputs.family_min_instances }}
+          FAMILY_MAX: ${{ inputs.family_max_instances }}
         run: |
           CAP=0
           if [ "$MODE" = "smoke" ]; then CAP=160; fi
-          EXTRA=""
-          if [ "${{ matrix.arm }}" != "real" ]; then EXTRA="--d6-dir $D6_DIR"; fi
-          if [ -n "${{ inputs.family_min_instances }}" ]; then EXTRA="$EXTRA --family-min-instances '${{ inputs.family_min_instances }}'"; fi
-          if [ -n "${{ inputs.family_max_instances }}" ]; then EXTRA="$EXTRA --family-max-instances '${{ inputs.family_max_instances }}'"; fi
+          EXTRA=()
+          if [ "${{ matrix.arm }}" != "real" ]; then EXTRA+=(--d6-dir "$D6_DIR"); fi
+          if [ -n "$FAMILY_MIN" ]; then EXTRA+=(--family-min-instances "$FAMILY_MIN"); fi
+          if [ -n "$FAMILY_MAX" ]; then EXTRA+=(--family-max-instances "$FAMILY_MAX"); fi
           python tools/kiuyha-d6/assemble_dataset.py \
             --arm "${{ matrix.arm }}" \
             --dm6-zip dl/darkmix6-data.zip \
-            $EXTRA \
+            "${EXTRA[@]}" \
             --kowloon-slices kowloon-slices \
             --nextleg-onnx dl/nextleg-s2-epoch4.onnx \
             --ctd-onnx "$CTD_ONNX" \
