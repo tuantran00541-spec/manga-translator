@@ -389,6 +389,17 @@ def train(args):
                 f"{last['stratum']}/{last['variant']}")
         if (step + 1) % 500 == 0 and step + 1 < args.steps:
             history["val"].append(run_val(model, d6, f"step{step + 1}", device=dev))
+        if (step + 1) % 250 == 0 and step + 1 < args.steps:
+            _ck = os.path.join(args.out, "checkpoint_latest.pt")
+            torch.save({"model": {k: v.cpu() for k, v in model.state_dict().items()},
+                        "step": step + 1, "seed": args.seed,
+                        "config": {"lr": args.lr, "lr_min": args.lr_min,
+                                   "w_res": args.w_res, "w_cf": args.w_cf,
+                                   "grad_accum": args.grad_accum, "winner": winfo,
+                                   "partial": True},
+                        "history": history}, _ck + ".tmp")
+            os.replace(_ck + ".tmp", _ck)
+            log(f"periodic checkpoint at step {step + 1}")
     history["val"].append(run_val(model, d6, "after", device=dev))
     ckpt = os.path.join(args.out, "checkpoint_latest.pt")
     tmp = ckpt + ".tmp"

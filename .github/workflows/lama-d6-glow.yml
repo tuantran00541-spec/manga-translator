@@ -20,6 +20,18 @@ on:
         description: "full mode: optimizer steps per seed"
         type: number
         default: 1500
+      seeds:
+        description: "JSON list of seeds to train (recovery runs train one seed)"
+        type: string
+        default: "[0, 1]"
+      threads:
+        description: "torch CPU threads (2 = ft1000-proven speed on 4-vCPU runners)"
+        type: number
+        default: 2
+      s1_run_id:
+        description: "eval only: previous run id whose lama-d6-s1 artifact supplies the s1 ONNX (recovery)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -27,9 +39,9 @@ permissions:
 
 env:
   PYTHONUNBUFFERED: "1"
-  OMP_NUM_THREADS: "4"
-  MKL_NUM_THREADS: "4"
-  OPENBLAS_NUM_THREADS: "4"
+  OMP_NUM_THREADS: ${{ inputs.threads }}
+  MKL_NUM_THREADS: ${{ inputs.threads }}
+  OPENBLAS_NUM_THREADS: ${{ inputs.threads }}
 
 jobs:
   train:
@@ -38,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [0, 1]
+        seed: ${{ fromJSON(inputs.seeds) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -105,13 +117,23 @@ jobs:
             --onnx lama-manga-dynamic.onnx --lama-repo lama-repo \
             --base-ckpt "$BASE" --ckpt "$CKPT" \
             --data-dir lama-dataset --steps "$STEPS" \
-            --threads 4 --seed "$INPUT_SEED" \
+            --threads "${{ inputs.threads }}" --seed "$INPUT_SEED" \
             --out "lama-d6-out-s$INPUT_SEED" 2>&1 | tee "train-s$INPUT_SEED.log"
-          python -u tools/lama-d6/export_d6.py \
-            --onnx lama-manga-dynamic.onnx --lama-repo lama-repo \
-            --ckpt "lama-d6-out-s$INPUT_SEED/checkpoint_latest.pt" \
-            --seed "$INPUT_SEED" --out "lama-d6-out-s$INPUT_SEED" --threads 4
-          cp "train-s$INPUT_SEED.log" "lama-d6-out-s$INPUT_SEED/"
+          cp "train-s$INPUT_SEED.log" "lama-d6-out-s$INPUT_SEED/" || true
+      - name: Export ONNX (runs even if train timed out, from periodic checkpoint)
+        if: always()
+        env:
+          INPUT_SEED: ${{ matrix.seed }}
+        run: |
+          CKPT="lama-d6-out-s$INPUT_SEED/checkpoint_latest.pt"
+          if [ -f "$CKPT" ]; then
+            python -u tools/lama-d6/export_d6.py \
+              --onnx lama-manga-dynamic.onnx --lama-repo lama-repo \
+              --ckpt "$CKPT" \
+              --seed "$INPUT_SEED" --out "lama-d6-out-s$INPUT_SEED" --threads 4
+          else
+            echo "no checkpoint to export" >&2; exit 1
+          fi
           ls -la "lama-d6-out-s$INPUT_SEED"
       - name: Upload seed artifact
         uses: actions/upload-artifact@v4
@@ -126,6 +148,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     needs: train
+    if: always()
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -142,6 +165,14 @@ jobs:
           pattern: lama-d6-s*-${{ github.run_id }}
           path: seeds
           merge-multiple: false
+      - name: Download s1 artifact from recovery-source run
+        if: inputs.s1_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: lama-d6-s1-${{ inputs.s1_run_id }}
+          run-id: ${{ inputs.s1_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: seeds/lama-d6-s1-${{ inputs.s1_run_id }}
       - name: Download slices + cases + winner ONNX
         run: |
           set -e
