@@ -730,7 +730,10 @@ class Inpainter:
                       and b.x1 < cx2 and b.x2 > cx1 and b.y1 < cy2 and b.y2 > cy1]
             hole = None
             if others:
-                hole = build_mask((cy2 - cy1, cx2 - cx1), others, crop_img, repair_ink=False)
+                hole = build_mask(
+                    (cy2 - cy1, cx2 - cx1), others, crop_img, repair_ink=False,
+                    clamp_compact_bubbles=clamp_compact_bubbles,
+                )
                 hole = np.maximum(self._subtract_protected_regions(hole, crop_box, protected_regions), local_mask)
 
             if cluster and all(getattr(b, "mask_source", "") == "border_protected_display" for b in cluster):
@@ -887,6 +890,7 @@ class Inpainter:
         mask: np.ndarray,
         *,
         force_lama: bool = False,
+        protect_mask: np.ndarray | None = None,
     ) -> np.ndarray:
         self._begin_metrics()
         if mask is None or not np.any(mask > 127):
@@ -925,6 +929,16 @@ class Inpainter:
             if not np.any(component_roi > 127):
                 continue
             dilated_roi = cv2.dilate(component_roi, kernel, iterations=1)
+            if protect_mask is not None:
+                # Dilation must not re-cover protected pixels (bubble outline
+                # ink clipped by the caller); feather bleed is covered by the
+                # caller's band dilation.
+                protect_roi = protect_mask[ry1:ry2, rx1:rx2] > 0
+                if np.any(protect_roi):
+                    dilated_roi = dilated_roi.copy()
+                    dilated_roi[protect_roi] = 0
+                    if not np.any(dilated_roi > 127):
+                        continue
 
             dys, dxs = np.where(dilated_roi > 127)
             if len(dys) == 0:

@@ -254,13 +254,13 @@ def test_hybrid_chapter_preserves_brush_and_restore_layers(tmp_path, monkeypatch
     write_image(pipe._manual_mask_path(tmp_path, raw_path), brush)
     write_image(pipe._restore_mask_path(tmp_path, raw_path), restore)
 
-    def defer(image, boxes, *, protected_regions, deferred_ai_items):
+    def defer(image, boxes, *, protected_regions, deferred_ai_items, **_inpaint_opts):
         deferred_ai_items.append({
             "crop": image, "local_mask": mask, "crop_box": (0, 0, 48, 48), "score": 0.9,
         })
         return image.copy()
 
-    def brush_paint(image, local_mask, *, force_lama):
+    def brush_paint(image, local_mask, *, force_lama, **_opts):
         image[local_mask > 0] = 44
         return image
 

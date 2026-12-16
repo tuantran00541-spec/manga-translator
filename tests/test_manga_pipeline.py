@@ -486,9 +486,10 @@ def test_manga_and_manhwa_profiles_are_strictly_encapsulated():
     assert MANGA_PROFILE.use_shared_seam is False
     assert MANGA_PROFILE.use_global_seam is False
 
-    # Manhwa keeps every Manga-only hook strictly disabled
+    # Manhwa keeps Manga-only hooks disabled, except the bubble rim guard:
+    # without clamping, manhwa masks ate thin bubble rims (Star ch.27).
     assert MANHWA_PROFILE.inpaint_kwargs() == {
-        "clamp_compact_bubbles": False,
+        "clamp_compact_bubbles": True,
         "fill_flat_bubbles": False,
         "reconstruct_broken_rims": False,
     }

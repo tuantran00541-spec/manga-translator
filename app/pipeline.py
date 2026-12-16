@@ -588,8 +588,10 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
             }
             if active_detector is not self.detector:
                 kwargs["detector"] = active_detector
-            if profile.key != COMIC_FORMAT_MANHWA:
-                kwargs["pipeline_profile"] = profile
+            # Always pass the profile: manhwa is no longer "all defaults"
+            # (it enables the bubble rim guard), so omitting it silently
+            # disabled border protection in production page processing.
+            kwargs["pipeline_profile"] = profile
             if chapter_hybrid_batch:
                 kwargs["defer_chapter_ai"] = True
             return (

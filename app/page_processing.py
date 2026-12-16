@@ -194,8 +194,57 @@ class PageProcessingMixin:
             mask = subtract_regions_from_mask(mask, preserve_regions)
             if mask is None or not cv2.countNonZero(mask):
                 continue
+            # Manual masks are often drawn as whole-bubble rectangles/ellipses;
+            # never let them paint over verified bubble outline ink. The
+            # protect mask is passed through inpaint_mask so its component
+            # dilation cannot re-cover the clipped outline band.
+            from app.detector.mask_builder import bubble_rim_guard_enabled
+
+            protect_mask = None
+            if bubble_rim_guard_enabled(True) and image is not None:
+                from app.detector.mask_builder import _border_ink_components, bubble_border_protect_mask
+
+                rim_boxes = []
+                for rec in page_data.get("boxes") or []:
+                    if not isinstance(rec, dict) or not isinstance(rec.get("bubble_mask"), dict):
+                        continue
+                    try:
+                        rim_boxes.append(
+                            BubbleBox(
+                                int(rec["x1"]), int(rec["y1"]), int(rec["x2"]), int(rec["y2"]),
+                                1.0, None,
+                                letters=rec.get("_letters_array") or decode_mask_value(rec.get("letters_mask")),
+                                bubble_mask=rec.get("bubble_mask"),
+                            )
+                        )
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                protect_mask = bubble_border_protect_mask(mask.shape[:2], rim_boxes, image)
+                # Manual masks can cover bubbles with no box geometry at all
+                # (whole-bubble rectangles); guard ring-like outline ink
+                # anywhere inside the manual mask itself.
+                gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+                letters_union = np.zeros(mask.shape[:2], dtype=bool)
+                for rim_box in rim_boxes:
+                    letters = getattr(rim_box, "letters", None)
+                    if letters is not None and np.asarray(letters).shape == (rim_box.y2 - rim_box.y1, rim_box.x2 - rim_box.x1):
+                        letters_union[rim_box.y1:rim_box.y2, rim_box.x1:rim_box.x2] |= np.asarray(letters) > 0
+                region = cv2.dilate((mask > 127).astype(np.uint8), np.ones((9, 9), dtype=np.uint8)) > 0
+                outline = _border_ink_components(gray, region, letters_union)
+                if protect_mask is None:
+                    protect_mask = outline
+                elif np.any(outline):
+                    protect_mask = protect_mask | outline
+                if protect_mask is not None and np.any(protect_mask):
+                    mask = mask.copy()
+                    mask[protect_mask] = 0
+                    if not cv2.countNonZero(mask):
+                        continue
             manual_started = time.perf_counter()
-            clean_image = self.inpainter.inpaint_mask(clean_image.copy(), mask, force_lama=force_lama)
+            clean_image = self.inpainter.inpaint_mask(
+                clean_image.copy(), mask, force_lama=force_lama,
+                protect_mask=(protect_mask.astype(np.uint8) * 255 if protect_mask is not None else None),
+            )
             manual_ms += (time.perf_counter() - manual_started) * 1000.0
             for name, value in self.inpainter.last_metrics().items():
                 metrics["manual_inpaint"][name] = metrics["manual_inpaint"].get(name, 0) + int(value)
@@ -235,6 +284,12 @@ class PageProcessingMixin:
         pipeline_profile=None,
     ) -> dict:
         started_at = time.perf_counter()
+        if pipeline_profile is None:
+            # Legacy callers omit the profile for manhwa; default explicitly
+            # so profile inpaint kwargs (bubble rim guard) still apply.
+            from app.pipelines import MANHWA_PROFILE
+
+            pipeline_profile = MANHWA_PROFILE
         active_detector = detector if detector is not None else self.detector
         read_started_at = started_at
         image = read_image(img_path)
@@ -482,12 +537,14 @@ class PageProcessingMixin:
             seen.update((box.x1, box.y1, box.x2, box.y2) for box in leftovers)
             second_pass_boxes += len(leftovers)
             if deferred_ai_items is None:
-                clean_image = self.inpainter.inpaint(clean_image, leftovers, protected_regions=preserve_regions)
+                clean_image = self.inpainter.inpaint(
+                    clean_image, leftovers, protected_regions=preserve_regions, **inpaint_opts
+                )
             else:
                 before = len(deferred_ai_items)
                 clean_image = self.inpainter.inpaint(
                     clean_image, leftovers, protected_regions=preserve_regions,
-                    deferred_ai_items=deferred_ai_items,
+                    deferred_ai_items=deferred_ai_items, **inpaint_opts,
                 )
                 deferred_regions_for_skip.extend(
                     {"x1": c[0], "y1": c[1], "x2": c[2], "y2": c[3]}
