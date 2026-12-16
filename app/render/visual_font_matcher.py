@@ -257,9 +257,12 @@ def match_font(raw, obj, target):
         return None
 
     exclude_fonts = _excluded_fonts_for_object(obj)
+    candidates = _candidate_records(target, exclude_fonts=exclude_fonts)
+    if not candidates:
+        return None
     latin_chars = sum("A" <= c.upper() <= "Z" for c in text)
     if latin_chars >= 3 and latin_chars >= 0.7 * alpha_chars:
-        matched = crawl_match_font(ink, text, _candidate_records(target, exclude_fonts=exclude_fonts), None)
+        matched = crawl_match_font(ink, text, candidates, None)
         if matched is not None:
             font_id, meta = matched
             profile = ink_profile(ink)

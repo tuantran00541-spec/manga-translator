@@ -165,7 +165,9 @@ def test_render_identity_includes_the_chapters_body_size_for_verified_dialogue(t
 def test_a_short_phrase_stays_on_one_line_when_it_fits_at_a_reading_size():
     _, clean, original, cleared, boxes = _page()
     mask = plan_balloon_regions(original, cleared, boxes)[0]["bubble_mask"]
-    fit = compose_text(clean, "Một tiếng nữa!", tuple(mask["bbox"]), str(resolve_font_id("dialogue.mac-dinh-3")),
+    from app.config import DEFAULT_FONT
+
+    fit = compose_text(clean, "Một tiếng nữa!", tuple(mask["bbox"]), str(DEFAULT_FONT),
                        preferred=92, floor=12, stroke=2, bold=False, mask=mask, verified_balloon=True)
     assert fit is not None and fit.size >= DEFAULT_BODY_FONT_SIZE
     assert [line for _, _, line in fit.lines] == ["Một tiếng nữa!"]

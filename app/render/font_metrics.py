@@ -43,8 +43,13 @@ def _cached_font_object(font_path_str: str, size: int, revision: tuple) -> Image
     if font_path_str.startswith(_CASCADE_PREFIX):
         paths = tuple(json.loads(font_path_str[len(_CASCADE_PREFIX):]))
         return CascadeFont(paths, size, get_font_object, _covers_grapheme)
+    font_path = Path(font_path_str)
+    if not font_path.is_file():
+        from app.render.zero_font import ZeroFontFace
+
+        return ZeroFontFace(size)
     try:
-        data = Path(font_path_str).read_bytes()
+        data = font_path.read_bytes()
         return ImageFont.truetype(io.BytesIO(data), size)
     except OSError as e:
         raise OSError(f"Cannot load font '{font_path_str}' size={size}: {e}") from e
@@ -72,6 +77,10 @@ def _draws_char(font_path_str: str, char: str) -> bool:
 
 @lru_cache(maxsize=8192)
 def _cached_draws_char(font_path_str: str, char: str, revision: tuple) -> bool:
+    if not font_path_str.startswith(_CASCADE_PREFIX) and not Path(font_path_str).is_file():
+        from app.render.zero_font import supports_zero_font_text
+
+        return supports_zero_font_text(char)
     mask = get_font_object(font_path_str, _PROBE_SIZE).getmask(char)
     return (mask.size, bytes(mask)) != _missing_glyph_mask(font_path_str)
 
@@ -113,6 +122,10 @@ def font_draws_text(font_path, text: str) -> bool:
     if path.startswith(_CASCADE_PREFIX):
         candidates = tuple(json.loads(path[len(_CASCADE_PREFIX):]))
         return choose_faces(str(text or ""), candidates, _covers_grapheme) is not None
+    if not Path(path).is_file():
+        from app.render.zero_font import supports_zero_font_text
+
+        return supports_zero_font_text(str(text or ""))
     revision = _font_revision(path)
     return all(_cached_covers_grapheme(path, cluster, revision)
                for cluster in graphemes(str(text or "")))
@@ -125,40 +138,20 @@ def font_face_ids(spec: str) -> list[str]:
     return [names.get(str(Path(path).resolve()), Path(path).name) for path in paths]
 
 
-_SYSTEM_CJK_FALLBACK_CANDIDATES: tuple[str, ...] = (
-    # Windows (Korean / Japanese / Chinese)
-    r"C:\Windows\Fonts\malgun.ttf",
-    r"C:\Windows\Fonts\malgunbd.ttf",
-    r"C:\Windows\Fonts\YuGothR.ttc",
-    r"C:\Windows\Fonts\msgothic.ttc",
-    r"C:\Windows\Fonts\msyh.ttc",
-    # Linux (Noto CJK / Nanum / WenQuanYi)
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
-    "/usr/share/fonts/truetype/noto/NotoSansKR-Regular.ttf",
-    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
-    # macOS
-    "/System/Library/Fonts/AppleSDGothicNeo.ttc",
-    "/System/Library/Fonts/Supplemental/AppleGothic.ttf",
-)
-
-
-@lru_cache(maxsize=1)
-def _system_cjk_fallback_fonts() -> tuple[str, ...]:
-    return tuple(p for p in _SYSTEM_CJK_FALLBACK_CANDIDATES if Path(p).is_file())
-
-
 def drawable(font_path, text: str) -> tuple[Path | str, str]:
     font_path = Path(font_path)
-    if font_draws_text(font_path,text):
-        return font_path,text
+    if not font_path.is_file():
+        from app.render.zero_font import supports_zero_font_text
+
+        if supports_zero_font_text(text):
+            return font_path, text
+    if font_draws_text(font_path, text):
+        return font_path, text
     from app.render.visual_font_matcher import rank_fallbacks
     bundled = tuple(dict.fromkeys(str(path) for path in
         (DEFAULT_FONT, *(record.path for record in load_font_catalog().records if record.path.is_file()))
         if str(path) != str(font_path)))
-    system_cjk = tuple(p for p in _system_cjk_fallback_fonts() if p != str(font_path) and p not in bundled)
-    candidates = (str(font_path), *rank_fallbacks(font_path, bundled), *system_cjk)
+    candidates = (str(font_path), *rank_fallbacks(font_path, bundled))
     paths = choose_faces(text,candidates,_covers_grapheme)
     if paths is not None:
         # For a mixed RTL paragraph prefer a face that can shape the whole paragraph.
@@ -258,10 +251,11 @@ def get_font_path(font_name: str = "default") -> Path:
 
 
 def list_available_fonts() -> list[dict[str, str]]:
-    from app.render.zero_font import ZERO_FONT_ID
+    from app.render.zero_font import ZERO_FONT_ID, ZERO_FONT_SFX_ID
 
+    default_label = "Mặc định (Comic)" if DEFAULT_FONT.is_file() else "Zero-Font (Mặc định — Thuần code)"
     fonts = [
-        {"id": "default", "name": "Mặc định (Comic)", "category": "default", "tags": []},
+        {"id": "default", "name": default_label, "category": "default", "tags": ["zero-font"]},
         {
             "id": ZERO_FONT_ID,
             "name": "Zero-Font (Thuần code — Tự khớp nét gốc)",
@@ -271,8 +265,17 @@ def list_available_fonts() -> list[dict[str, str]]:
             "license": "Built-in",
             "source_url": "",
         },
+        {
+            "id": ZERO_FONT_SFX_ID,
+            "name": "Zero-Font SFX (Hiệu ứng — Nét dày)",
+            "category": "sfx",
+            "tags": ["zero-font", "sfx", "procedural"],
+            "vietnamese": True,
+            "license": "Built-in",
+            "source_url": "",
+        },
     ]
-    seen = {"default", ZERO_FONT_ID}
+    seen = {"default", ZERO_FONT_ID, ZERO_FONT_SFX_ID}
     for item in list_font_records():
         if item["id"] in seen:
             continue
@@ -288,22 +291,6 @@ def list_available_fonts() -> list[dict[str, str]]:
             }
         )
         seen.add(item["id"])
-
-    win_fonts = Path("C:/Windows/Fonts")
-    popular = [
-        ("comic", "Comic Sans MS"),
-        ("arial", "Arial"),
-        ("calibri", "Calibri"),
-        ("tahoma", "Tahoma"),
-        ("times", "Times New Roman"),
-        ("impact", "Impact"),
-        ("segoeui", "Segoe UI"),
-    ]
-    if win_fonts.exists():
-        for fname, dname in popular:
-            if fname not in seen and (win_fonts / f"{fname}.ttf").exists():
-                fonts.append({"id": fname, "name": dname, "category": "system", "tags": []})
-                seen.add(fname)
 
     return fonts
 

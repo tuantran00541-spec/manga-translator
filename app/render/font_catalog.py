@@ -57,7 +57,7 @@ class FontCatalog:
 
     def resolve(self, font_id: str | None) -> Path:
         requested = str(font_id or "default").strip()
-        if not requested or requested.lower() == "default":
+        if not requested or requested.lower() in {"default", "zero-font.auto", "zero-font.sfx", "zero-font", "zero_font"}:
             return self.root / "default.ttf"
 
         record = next((item for item in self.records if item.id == requested), None)

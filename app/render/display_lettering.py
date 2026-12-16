@@ -14,7 +14,7 @@ from app.ocr.visual_metadata import has_raw_color_profile
 from app.render.text_renderer import _parse_color_profile
 
 
-_DISPLAY_FONTS = ("emphasis.bungee", "emphasis.anton", "emphasis.bangers", "sfx.baloo-2")
+_DISPLAY_FONTS = ("zero-font.sfx", "zero-font.auto", "default")
 
 
 @dataclass(frozen=True)

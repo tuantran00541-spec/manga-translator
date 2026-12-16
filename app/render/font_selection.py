@@ -12,16 +12,16 @@ from app.render.font_guide import font_for
 __all__ = ["RAW_FONT_STYLE_TO_FONT", "resolve_object_font"]
 
 RAW_FONT_STYLE_TO_FONT: dict[str, str] = {
-    "comic": "dialogue.mac-dinh-3",
-    "handwritten": "thought.patrick-hand",
-    "sans": "dialogue.be-vietnam-pro",
-    "serif": "narration.lora",
-    "serif_display": "skill.playfair-display-sc",
-    "tech": "skill.chakra-petch",
-    "impact": "emphasis.anton",
-    "shout": "emphasis.bangers",
-    "brush": "skill.protest-revolution",
-    "rounded": "sfx.baloo-2",
+    "comic": "zero-font.auto",
+    "handwritten": "zero-font.auto",
+    "sans": "zero-font.auto",
+    "serif": "zero-font.auto",
+    "serif_display": "zero-font.sfx",
+    "tech": "zero-font.auto",
+    "impact": "zero-font.sfx",
+    "shout": "zero-font.sfx",
+    "brush": "zero-font.sfx",
+    "rounded": "zero-font.sfx",
 }
 
 

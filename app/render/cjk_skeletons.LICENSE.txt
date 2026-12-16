@@ -1,0 +1,9 @@
+CJK Stroke Skeleton Bank (cjk_skeletons.zfc)
+=============================================
+
+Compiled quantized stroke medians (9,761 characters: 9,574 Hanzi/Kanji + 187 Kana)
+from:
+1. MakeMeAHanzi (https://github.com/skishore/makemeahanzi)
+   - License: Arphic Public License / LGPL (derived from Arphic PL fonts)
+2. AnimCJK Japanese Kana (https://github.com/parsimonhi/animCJK)
+   - License: LGPL-3.0 / Arphic Public License

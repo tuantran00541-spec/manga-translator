@@ -1,12 +1,13 @@
 """Pure-code Zero-Font deterministic typography renderer (0 .ttf, 0 AI).
 
-Synthesizes crisp Vietnamese / Latin (uppercase + lowercase + digits + punctuation)
-and compositional Korean Hangul (24 Jamo -> 11,172 syllables) directly from
-Catmull-Rom spline strokes + source-image style extraction via visual_font_matcher.
+Synthesizes crisp Vietnamese / Latin (uppercase + lowercase + digits + punctuation),
+compositional Korean Hangul (24 Jamo -> 11,172 syllables), Cyrillic, Arabic (RTL),
+and CJK (9,761 Hanzi/Kanji/Kana stroke skeletons from ``cjk_skeletons.zfc``)
+directly from spline strokes + StyleDNA nib rendering.
 
 Safety gates:
   - Opt-in via font id ``zero-font.auto`` or env ``MANGA_ZERO_FONT_MODE=1``.
-  - Strictly rejects unsupported scripts (e.g. CJK Hanzi/Kanji/Kana) via
+  - Strictly rejects unsupported scripts (e.g. Devanagari) via
     ``supports_zero_font_text`` so the caller falls back cleanly to standard fonts.
   - Guaranteed 100% Vietnamese diacritic separation (verified on >=2,000 chars).
 """
@@ -14,23 +15,27 @@ from __future__ import annotations
 
 import math
 import os
+import struct
 import unicodedata
+import zlib
+from pathlib import Path
 from typing import Any
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFont
 
 from app.render.visual_font_matcher import source_ink
 
 ZERO_FONT_ID = "zero-font.auto"
+ZERO_FONT_SFX_ID = "zero-font.sfx"
 ZERO_FONT_ENV = "MANGA_ZERO_FONT_MODE"
 
 _TRUTHY = {"1", "true", "yes", "on"}
 
 
 def is_zero_font_id(font_name: str | None) -> bool:
-    return str(font_name or "").strip().lower() in {ZERO_FONT_ID, "zero-font", "zero_font"}
+    return str(font_name or "").strip().lower() in {ZERO_FONT_ID, ZERO_FONT_SFX_ID, "zero-font", "zero_font"}
 
 
 def zero_font_env_enabled() -> bool:
@@ -117,6 +122,8 @@ UPPER_STROKES: dict[str, list[tuple[bool, list[tuple[float, float]]]]] = {
     "—": [(False, [(0.04, 0.54), (0.96, 0.54)])],
     "–": [(False, [(0.10, 0.54), (0.90, 0.54)])],
     "…": [(False, [(0.14, 0.90), (0.14, 0.98)]), (False, [(0.50, 0.90), (0.50, 0.98)]), (False, [(0.86, 0.90), (0.86, 0.98)])],
+    "⟨": [(False, [(0.74, 0.08), (0.26, 0.50), (0.74, 0.92)])],
+    "⟩": [(False, [(0.26, 0.08), (0.74, 0.50), (0.26, 0.92)])],
     "'": [(False, [(0.52, 0.04), (0.46, 0.26)])],
     "’": [(False, [(0.52, 0.04), (0.46, 0.26)])],
     "‘": [(False, [(0.48, 0.04), (0.54, 0.26)])],
@@ -424,15 +431,67 @@ def decompose_vi_char(ch: str) -> tuple[str, bool, list[str]]:
     return base, is_lo, marks
 
 
+_CJK_BANK: dict[str, list[bytes]] | None = None
+_CJK_PUNCT: dict[str, list[tuple[bool, list[tuple[float, float]]]]] = {
+    "。": [(True, [(0.25, 0.72), (0.34, 0.72), (0.34, 0.82), (0.25, 0.82), (0.25, 0.72)])],
+    "、": [(False, [(0.18, 0.70), (0.32, 0.84)])],
+    "，": [(True, [(0.26, 0.70), (0.26, 0.82), (0.16, 0.92)])],
+    "．": [(False, [(0.24, 0.80), (0.24, 0.86)])],
+    "！": [(False, [(0.50, 0.08), (0.50, 0.66)]), (False, [(0.50, 0.84), (0.50, 0.92)])],
+    "？": [(True, [(0.26, 0.24), (0.38, 0.08), (0.60, 0.08), (0.76, 0.22), (0.72, 0.40), (0.50, 0.54), (0.50, 0.68)]), (False, [(0.50, 0.84), (0.50, 0.92)])],
+    "「": [(False, [(0.74, 0.12), (0.26, 0.12), (0.26, 0.68)])],
+    "」": [(False, [(0.74, 0.32), (0.74, 0.88), (0.26, 0.88)])],
+    "『": [(False, [(0.74, 0.12), (0.26, 0.12), (0.26, 0.68)])],
+    "』": [(False, [(0.74, 0.32), (0.74, 0.88), (0.26, 0.88)])],
+    "ー": [(False, [(0.12, 0.48), (0.88, 0.48)])],
+    "〜": [(True, [(0.10, 0.50), (0.30, 0.36), (0.50, 0.50), (0.70, 0.64), (0.90, 0.50)])],
+}
+
+
+def _load_cjk_bank() -> dict[str, list[bytes]]:
+    global _CJK_BANK
+    if _CJK_BANK is not None:
+        return _CJK_BANK
+    bank: dict[str, list[bytes]] = {}
+    zfc_path = Path(__file__).with_name("cjk_skeletons.zfc")
+    if zfc_path.is_file():
+        raw = zlib.decompress(zfc_path.read_bytes())
+        magic, count = struct.unpack_from("<4sI", raw, 0)
+        if magic == b"ZFC1":
+            pos = 8
+            for _ in range(count):
+                cp, ns = struct.unpack_from("<IB", raw, pos)
+                pos += 5
+                strokes: list[bytes] = []
+                for _ in range(ns):
+                    npts = raw[pos]
+                    pos += 1
+                    end = pos + 2 * npts
+                    strokes.append(raw[pos:end])
+                    pos = end
+                bank[chr(cp)] = strokes
+    _CJK_BANK = bank
+    return _CJK_BANK
+
+
+def _is_cjk_char(ch: str) -> bool:
+    if ch in _CJK_PUNCT:
+        return True
+    code = ord(ch)
+    if (0x3040 <= code <= 0x30FF) or (0x3400 <= code <= 0x9FFF) or (0xF900 <= code <= 0xFAFF):
+        return ch in _load_cjk_bank()
+    return False
+
+
 def supports_zero_font_text(text: str) -> bool:
     """Return True iff every non-whitespace character is supported deterministically
-    (Latin + Vietnamese + European + Cyrillic + Arabic + Korean Hangul). Rejects CJK Hanzi/Kanji/Kana."""
+    (Latin + Vietnamese + European + Cyrillic + Arabic + Korean Hangul + CJK skeletons)."""
     has_drawable = False
     for ch in str(text or ""):
         if ch.isspace():
             continue
         code = ord(ch)
-        if 0xAC00 <= code <= 0xD7A3 or ch in _ARABIC_STROKES or ch.upper() in _CYRILLIC_STROKES:
+        if 0xAC00 <= code <= 0xD7A3 or ch in _ARABIC_STROKES or ch.upper() in _CYRILLIC_STROKES or _is_cjk_char(ch):
             has_drawable = True
             continue
         base, is_lo, _ = decompose_vi_char(ch)
@@ -501,6 +560,16 @@ def get_glyph_strokes(ch: str) -> tuple[list[tuple[bool, list[tuple[float, float
             scaled = [(is_c, [(px, 0.34 + py * 0.66) for px, py in pts]) for is_c, pts in raw_s]
             return scaled, [], 0.84
         return raw_s, [], 0.96
+    if ch in _CJK_PUNCT:
+        w_p = 0.72 if ch in ("！", "？", "。", "、", "，", "．", "「", "」", "『", "』") else 1.24
+        return list(_CJK_PUNCT[ch]), [], w_p
+    if _is_cjk_char(ch):
+        cjk_strokes: list[tuple[bool, list[tuple[float, float]]]] = []
+        for b in _load_cjk_bank()[ch]:
+            arr = np.frombuffer(b, dtype=np.uint8).reshape(-1, 2).astype(np.float32) / 255.0
+            pts = [(float(px), float(py)) for px, py in arr]
+            cjk_strokes.append((len(pts) >= 4, pts))
+        return cjk_strokes, [], 1.28
     base, is_lo, marks = decompose_vi_char(ch)
     if is_lo and base in LOWER_STROKES:
         bs = list(LOWER_STROKES[base])
@@ -540,8 +609,25 @@ def _resample_linear(pts: list[tuple[float, float]], step: float = 0.05) -> np.n
     return np.array(out, dtype=np.float32)
 
 
+_SERIF_FEET: dict[str, list[tuple[float, float]]] = {
+    "A": [(0.06, 1.0), (0.94, 1.0)],
+    "E": [(0.16, 0.0), (0.16, 1.0)],
+    "F": [(0.16, 0.0), (0.16, 1.0)],
+    "H": [(0.16, 0.0), (0.16, 1.0), (0.84, 0.0), (0.84, 1.0)],
+    "I": [(0.50, 0.0), (0.50, 1.0)],
+    "K": [(0.16, 0.0), (0.16, 1.0), (0.86, 1.0)],
+    "L": [(0.18, 0.0), (0.18, 1.0)],
+    "M": [(0.08, 1.0), (0.92, 1.0)],
+    "N": [(0.16, 1.0), (0.84, 0.0)],
+    "P": [(0.16, 0.0), (0.16, 1.0)],
+    "R": [(0.16, 0.0), (0.16, 1.0), (0.86, 1.0)],
+    "T": [(0.50, 1.0)],
+    "Y": [(0.50, 1.0)],
+}
+
+
 # ---------------------------------------------------------------------------
-# 4. Multi-Language Source Style Extractor (uses visual_font_matcher.source_ink)
+# 4. 12-Axis MetaFont Style DNA & Source Extractor
 # ---------------------------------------------------------------------------
 def _default_style() -> dict[str, Any]:
     return {
@@ -550,6 +636,12 @@ def _default_style() -> dict[str, Any]:
         "variation": 2.0,
         "slant": 0.0,
         "nib_contrast": 1.0,
+        "nib_angle": 0.0,
+        "taper": 0.0,
+        "superellipse": 0.0,
+        "terminal": "round",  # "round" | "flat" | "serif"
+        "x_height": 0.66,     # lowercase x-height ratio [0.56..0.76]
+        "jitter": 0.0,
         "c_top": [18.0, 18.0, 18.0],
         "c_bot": [18.0, 18.0, 18.0],
         "outline_color": None,
@@ -698,6 +790,276 @@ def extract_source_typography_style(
 
 
 # ---------------------------------------------------------------------------
+# 4b. 12-Axis Geometry Morphing & Inverse Style Fitter (glyph_crawler DT/Dice)
+# ---------------------------------------------------------------------------
+def _morph_stroke_pts(
+    pts: np.ndarray,
+    *,
+    is_curved: bool,
+    is_lower: bool,
+    superellipse: float,
+    x_height: float,
+) -> np.ndarray:
+    out = pts.copy()
+    if is_lower and abs(x_height - 0.66) > 0.01:
+        y_top_new = 1.0 - float(np.clip(x_height, 0.54, 0.78))
+        lo_mask = (out[:, 1] >= 0.34) & (out[:, 1] <= 1.00)
+        hi_mask = out[:, 1] < 0.34
+        out[lo_mask, 1] = y_top_new + (out[lo_mask, 1] - 0.34) / 0.66 * (1.0 - y_top_new)
+        if y_top_new > 0.02:
+            out[hi_mask, 1] = out[hi_mask, 1] / 0.34 * y_top_new
+
+    if is_curved and superellipse > 0.02:
+        cy = 0.67 if is_lower else 0.50
+        ry = 0.33 if is_lower else 0.50
+        dx = (out[:, 0] - 0.50) / 0.42
+        dy = (out[:, 1] - cy) / max(0.15, ry)
+        r_euc = np.hypot(dx, dy)
+        r_inf = np.maximum(np.abs(dx), np.abs(dy))
+        push = np.where(r_inf > 1e-4, r_euc / np.maximum(r_inf, 1e-4), 1.0)
+        gain = 1.0 + float(np.clip(superellipse, 0.0, 1.0)) * 0.36 * np.clip(push - 1.0, 0.0, 0.45)
+        out[:, 0] = np.clip(0.50 + (out[:, 0] - 0.50) * gain, 0.02, 0.98)
+        out[:, 1] = np.clip(cy + (out[:, 1] - cy) * gain, 0.0 if not is_lower else 0.30, 1.02)
+    return out
+
+
+def _draw_styled_stroke(
+    mask_hi: np.ndarray,
+    px: np.ndarray,
+    py: np.ndarray,
+    *,
+    base_rad_ss: float,
+    is_mark: bool,
+    contrast: float,
+    nib_angle: float,
+    taper: float,
+    terminal: str,
+) -> None:
+    n_p = len(px)
+    r_base = max(1.0, base_rad_ss * (0.76 if is_mark else 1.0))
+    if n_p == 1:
+        cv2.circle(mask_hi, (int(round(px[0])), int(round(py[0]))), max(1, int(round(r_base))), 255, -1, cv2.LINE_AA)
+        return
+
+    use_nib = (contrast >= 1.18) or (taper >= 0.15) or (terminal == "flat")
+    if not use_nib:
+        t_px = max(1, int(round(r_base * 2.0)))
+        for i in range(n_p - 1):
+            cv2.line(
+                mask_hi,
+                (int(round(px[i])), int(round(py[i]))),
+                (int(round(px[i + 1])), int(round(py[i + 1]))),
+                255, thickness=t_px, lineType=cv2.LINE_AA,
+            )
+        return
+
+    inv_c = 1.0 / float(np.clip(contrast, 1.0, 2.8))
+    min_r = max(0.8, r_base * inv_c * (1.0 - 0.38 * max(0.0, taper)))
+    step_px = max(1.0, min_r * 0.55)
+    for i in range(n_p - 1):
+        x0, y0 = float(px[i]), float(py[i])
+        x1, y1 = float(px[i + 1]), float(py[i + 1])
+        dist = math.hypot(x1 - x0, y1 - y0)
+        n_sub = max(1, int(math.ceil(dist / step_px)))
+        t0 = i / max(1, n_p - 1)
+        t1 = (i + 1) / max(1, n_p - 1)
+        end_k = n_sub + 1 if i == n_p - 2 else n_sub
+        for k in range(end_k):
+            u = k / n_sub
+            t = t0 + (t1 - t0) * u
+            p_mult = (1.0 - taper * 0.38 * (1.0 - math.sin(math.pi * t) ** 0.65)) if taper > 0.05 else 1.0
+            rx = max(1, int(round(r_base * p_mult)))
+            ry = max(1, int(round(r_base * p_mult * inv_c)))
+            cx_i = int(round(x0 + (x1 - x0) * u))
+            cy_i = int(round(y0 + (y1 - y0) * u))
+            if terminal == "flat" and contrast <= 1.25:
+                cv2.rectangle(mask_hi, (cx_i - rx, cy_i - ry), (cx_i + rx, cy_i + ry), 255, -1)
+            else:
+                cv2.ellipse(mask_hi, (cx_i, cy_i), (rx, ry), nib_angle, 0, 360, 255, -1, cv2.LINE_AA)
+
+
+def _render_word_probe_mask(word: str, dna: dict[str, Any], height: int = 28) -> np.ndarray | None:
+    """Fast binary word rasterizer at CRAWL_HEIGHT for inverse StyleDNA optimization."""
+    clean_w = "".join(c for c in word if not c.isspace())
+    if not clean_w or not supports_zero_font_text(clean_w):
+        return None
+    aspect = float(dna["aspect"])
+    slant = float(dna["slant"])
+    cap_h = float(height)
+    advs = [get_glyph_strokes(c)[2] * aspect * cap_h for c in clean_w]
+    sp = 0.16 * aspect * cap_h
+    pad_x = int(abs(slant) * cap_h) + 8
+    pad_y = 6
+    W = max(16, int(math.ceil(sum(advs) + sp * max(0, len(clean_w) - 1))) + 2 * pad_x)
+    H = height + 2 * pad_y
+    mask = np.zeros((H, W), dtype=np.uint8)
+    base_rad = max(0.9, cap_h * float(dna["thickness"]) * 0.86)
+    contrast = float(dna.get("nib_contrast", 1.0))
+    nib_angle = float(dna.get("nib_angle", 0.0))
+    taper = float(dna.get("taper", 0.0))
+    superellipse = float(dna.get("superellipse", 0.0))
+    terminal = str(dna.get("terminal", "round"))
+    x_height = float(dna.get("x_height", 0.66))
+
+    x_cur = float(pad_x)
+    y_cur = float(pad_y)
+    for ch, adv in zip(clean_w, advs):
+        base_ch, is_lo, _ = decompose_vi_char(ch)
+        bs, ms, _ = get_glyph_strokes(ch)
+        for is_mark, s_list in ((False, bs), (True, ms)):
+            for is_c, raw_pts in s_list:
+                pts = _catmull_rom(raw_pts, 5) if is_c else _resample_linear(raw_pts, 0.08)
+                if not is_mark:
+                    pts = _morph_stroke_pts(pts, is_curved=is_c, is_lower=is_lo, superellipse=superellipse, x_height=x_height)
+                px = x_cur + pts[:, 0] * adv + (0.5 - pts[:, 1]) * cap_h * slant
+                py = y_cur + pts[:, 1] * cap_h
+                _draw_styled_stroke(
+                    mask, px, py, base_rad_ss=base_rad, is_mark=is_mark,
+                    contrast=contrast, nib_angle=nib_angle, taper=taper, terminal=terminal,
+                )
+        if terminal == "serif" and not is_lo and base_ch.upper() in _SERIF_FEET:
+            fw = max(0.15 * adv, base_rad * 1.9)
+            ft = max(1, int(round(base_rad * 0.45)))
+            for fx, fy in _SERIF_FEET[base_ch.upper()]:
+                cx = x_cur + fx * adv + (0.5 - fy) * cap_h * slant
+                cy = y_cur + fy * cap_h
+                cv2.line(mask, (int(cx - fw), int(cy)), (int(cx + fw), int(cy)), 255, max(1, ft * 2))
+        x_cur += adv + sp
+
+    ys, xs = np.nonzero(mask > 80)
+    if len(xs) < 6:
+        return None
+    return (mask[ys.min():ys.max() + 1, xs.min():xs.max() + 1] > 80).astype(np.uint8)
+
+
+def _score_word_fit(raw_norm: np.ndarray, raw_dt: np.ndarray, raw_dil: np.ndarray, pred_mask: np.ndarray | None) -> float:
+    """Compute glyph_crawler-style Soft-Dice minus Chamfer distance on aligned word masks."""
+    if pred_mask is None or not pred_mask.any():
+        return -1.0
+    rh, rw = raw_norm.shape[:2]
+    ph, pw = pred_mask.shape[:2]
+    scale = rh / max(1.0, float(ph))
+    nw = max(4, min(rw * 2, int(round(pw * scale))))
+    pred_rs = (cv2.resize(pred_mask * 255, (nw, rh), interpolation=cv2.INTER_AREA) >= 120).astype(np.uint8)
+    canvas = np.zeros((rh, rw), dtype=np.uint8)
+    if nw <= rw:
+        ox = (rw - nw) // 2
+        canvas[:, ox:ox + nw] = pred_rs
+    else:
+        ox = (nw - rw) // 2
+        canvas[:, :] = pred_rs[:, ox:ox + rw]
+    width_pen = abs(nw - rw) / max(1.0, float(rw))
+    pred_area = float(canvas.sum())
+    raw_area = float(raw_norm.sum())
+    if pred_area < 4 or raw_area < 4:
+        return -1.0
+    pred_dil = cv2.dilate(canvas, np.ones((3, 3), dtype=np.uint8))
+    soft_hit_p = float((canvas & raw_dil).sum())
+    soft_hit_r = float((raw_norm & pred_dil).sum())
+    soft_dice = (soft_hit_p + soft_hit_r) / (pred_area + raw_area)
+    inter = float((canvas & raw_norm).sum())
+    union = float((canvas | raw_norm).sum())
+    exact_iou = inter / max(1.0, union)
+    chamfer = float(raw_dt[canvas > 0].mean()) / max(1.0, float(rh))
+    return float(0.65 * soft_dice + 0.35 * exact_iou - 0.55 * chamfer - 0.35 * width_pen)
+
+
+def fit_style_dna_inverse(
+    raw_bgr: np.ndarray | None,
+    box: tuple[int, int, int, int],
+    source_text: str = "",
+    *,
+    is_sfx: bool = False,
+) -> dict[str, Any]:
+    """Inverse Style Fitter (Pillar 2): starts from fast analytical StyleDNA and
+    optimizes (aspect, thickness, slant, nib_contrast, superellipse, terminal)
+    against the raw ink mask via glyph_crawler's DT + Soft-Dice objective."""
+    st = extract_source_typography_style(raw_bgr, box, is_sfx=is_sfx)
+    if raw_bgr is None or not str(source_text or "").strip():
+        return st
+
+    from app.render import glyph_crawler as gc
+
+    H, W = raw_bgr.shape[:2]
+    reg = {
+        "x1": max(0, min(W, int(box[0]))),
+        "y1": max(0, min(H, int(box[1]))),
+        "x2": max(0, min(W, int(box[2]))),
+        "y2": max(0, min(H, int(box[3]))),
+    }
+    ink = source_ink(raw_bgr, {"region": reg})
+    if ink is None:
+        return st
+    clean = gc.clean_ink_components(ink)
+    if clean is None:
+        return st
+    pairs = gc.extract_crawl_words(clean, source_text)
+    pairs = [(m, w) for m, w in pairs if supports_zero_font_text(w) and len(w) >= 2][:2]
+    if not pairs:
+        return st
+
+    ch = gc.CRAWL_HEIGHT
+    targets = []
+    for raw_m, word in pairs:
+        rh, rw = raw_m.shape[:2]
+        nw = max(6, min(260, int(round(rw * (ch / max(1.0, float(rh)))))))
+        rn = gc._resize_binary(raw_m, nw, ch)
+        if rn.sum() < 12:
+            continue
+        pad = 6
+        p_rn = np.pad(rn, ((pad, pad), (pad, pad)), mode="constant", constant_values=0)
+        targets.append((word, p_rn, cv2.distanceTransform(1 - p_rn, cv2.DIST_L2, 3), cv2.dilate(p_rn, np.ones((3, 3), np.uint8))))
+    if not targets:
+        return st
+
+    gc_shear = gc._estimate_shear([m for m, _ in pairs])
+    if abs(gc_shear) >= 0.06:
+        st["slant"] = float(np.clip(gc_shear, -0.30, 0.30))
+        slant_grid = [st["slant"], max(-0.30, st["slant"] - 0.06), min(0.30, st["slant"] + 0.06)]
+    else:
+        st["slant"] = 0.0
+        slant_grid = [0.0]
+
+    def eval_dna(cand: dict[str, Any]) -> float:
+        scores = []
+        for word, p_rn, dt, dil in targets:
+            pm = _render_word_probe_mask(word, cand, height=ch)
+            scores.append(_score_word_fit(p_rn, dt, dil, pm))
+        return float(np.mean(scores))
+
+    best = dict(st)
+    init_score = eval_dna(best)
+    best_score = init_score
+
+    grid_schedule: list[tuple[str, list[Any]]] = [
+        ("aspect", [0.42, 0.50, 0.58, 0.68, 0.78, 0.88]),
+        ("thickness", [0.045, 0.062, 0.082, 0.105, 0.128]),
+        ("slant", slant_grid),
+        ("nib_contrast", [1.0, 1.5, 2.1, 2.6]),
+        ("superellipse", [0.0, 0.45, 0.90]),
+        ("terminal", ["round", "flat", "serif"]),
+    ]
+    for key, values in grid_schedule:
+        cur_val = best[key]
+        for val in values:
+            if val == cur_val:
+                continue
+            cand = dict(best)
+            cand[key] = val
+            if key == "terminal" and val == "serif" and cand["nib_contrast"] < 1.5:
+                cand["nib_contrast"] = 1.85
+            sc = eval_dna(cand)
+            if sc > best_score + 0.004:
+                best_score = sc
+                best = cand
+
+    best["fit_init_score"] = round(init_score, 4)
+    best["fit_score"] = round(best_score, 4)
+    best["fit_gain"] = round(best_score - init_score, 4)
+    return best
+
+
+# ---------------------------------------------------------------------------
 # 5. Layout, Wrapping & Main Entry Point
 # ---------------------------------------------------------------------------
 def _line_units(line: str) -> float:
@@ -719,14 +1081,33 @@ def _wrap_text(text: str, max_units: float) -> list[str]:
         words = para.split()
         if not words:
             continue
-        cur = words[0]
-        for w in words[1:]:
-            cand = f"{cur} {w}"
+        # Split long spaceless tokens (e.g. CJK sentences) into char chunks that fit max_units
+        tokens: list[tuple[str, bool]] = []
+        for w in words:
+            if _line_units(w) <= max_units or len(w) <= 1:
+                tokens.append((w, True))
+            else:
+                chunk = ""
+                for ch in w:
+                    cand = chunk + ch
+                    if chunk and _line_units(cand) > max_units:
+                        tokens.append((chunk, False))
+                        chunk = ch
+                    else:
+                        chunk = cand
+                if chunk:
+                    tokens.append((chunk, True))
+        cur = tokens[0][0]
+        cur_need_space = tokens[0][1]
+        for tok, need_space in tokens[1:]:
+            sep = " " if cur_need_space else ""
+            cand = f"{cur}{sep}{tok}"
             if _line_units(cand) <= max_units:
                 cur = cand
             else:
                 lines.append(cur)
-                cur = w
+                cur = tok
+            cur_need_space = need_space
         lines.append(cur)
     return lines or [str(text or "").strip()]
 
@@ -778,8 +1159,18 @@ def render_zero_font_in_box(
     if raw_image is not None:
         raw_bgr = np.asarray(raw_image.convert("RGB"))[:, :, ::-1]
     src_box = style.get("source_letter_box") or box
-    is_sfx = str(style.get("role") or style.get("typography_role") or "").lower() == "sfx"
-    zf_style = extract_source_typography_style(raw_bgr, tuple(int(v) for v in src_box), is_sfx=is_sfx)
+    is_sfx = (
+        str(style.get("role") or style.get("typography_role") or "").lower() == "sfx"
+        or str(style.get("font_name") or "").strip().lower() == ZERO_FONT_SFX_ID
+    )
+    if isinstance(style.get("style_dna"), dict):
+        zf_style = {**_default_style(), **style["style_dna"]}
+    elif style.get("inverse_fit") and raw_bgr is not None and style.get("source_text"):
+        zf_style = fit_style_dna_inverse(
+            raw_bgr, tuple(int(v) for v in src_box), str(style.get("source_text") or ""), is_sfx=is_sfx
+        )
+    else:
+        zf_style = extract_source_typography_style(raw_bgr, tuple(int(v) for v in src_box), is_sfx=is_sfx)
 
     # Honor explicit user color / stroke / bold overrides if provided
     user_col = _parse_hex_to_bgr(style.get("text_color") or style.get("color"))
@@ -795,7 +1186,8 @@ def render_zero_font_in_box(
 
     aspect = zf_style["aspect"]
     slant = zf_style["slant"]
-    line_gap = 0.78  # Zero inter-line collision guarantee for Vietnamese stacked marks + descenders
+    has_cjk = any(_is_cjk_char(c) for c in clean_text)
+    line_gap = 0.36 if has_cjk else 0.78  # Tighter spacing for CJK; 0.78 prevents Vietnamese stacked-mark collisions
 
     # Choose optimal cap height & word wrapping to fill box cleanly
     req_size = style.get("font_size")
@@ -834,6 +1226,15 @@ def render_zero_font_in_box(
     y_cur = (y1 - ry1) + (bh - total_h) * 0.5 + cap_h * 0.16
     align = str(style.get("align") or "center").lower()
 
+    contrast = float(zf_style.get("nib_contrast", 1.0))
+    nib_angle = float(zf_style.get("nib_angle", 0.0))
+    taper = float(zf_style.get("taper", 0.0))
+    superellipse = float(zf_style.get("superellipse", 0.0))
+    terminal = str(zf_style.get("terminal", "round"))
+    x_height = float(zf_style.get("x_height", 0.66))
+    jitter = float(zf_style.get("jitter", 0.0))
+    rng = np.random.default_rng(42)
+
     for ln in best_lines:
         vis_ln = _visual_line_order(ln)
         is_rtl_line = any(_is_arabic_char(c) for c in vis_ln)
@@ -848,27 +1249,46 @@ def render_zero_font_in_box(
             x_cur = (x1 - rx1) + (bw - lw) * 0.5
         prev_b = ""
         for idx, (ch, adv) in enumerate(zip(vis_ln, advs)):
-            b = decompose_vi_char(ch)[0].upper()
+            base_ch, is_lo, _ = decompose_vi_char(ch)
+            b = base_ch.upper()
             if idx > 0:
                 x_cur += sp + (0.0 if is_rtl_line else KERNING.get((prev_b, b), 0.0) * aspect * cap_h)
             if ch != " ":
+                is_cjk_ch = _is_cjk_char(ch)
                 bs, ms, _ = get_glyph_strokes(ch)
+                y_jit = float(rng.uniform(-jitter, jitter) * cap_h * 0.06) if jitter > 0.01 else 0.0
+                rad_ch = base_rad * (0.78 if is_cjk_ch else 1.0)
                 for is_mark, s_list in ((False, bs), (True, ms)):
-                    r_px = max(1, int(round(base_rad * ss * (0.76 if is_mark else 1.0))))
                     for is_c, raw_pts in s_list:
-                        pts = _catmull_rom(raw_pts, 8) if is_c else _resample_linear(raw_pts, 0.05)
-                        px = x_cur + pts[:, 0] * adv + (0.5 - pts[:, 1]) * cap_h * slant
-                        py = y_cur + pts[:, 1] * cap_h
-                        if len(px) == 1:
-                            cv2.circle(mask_hi, (int(round(px[0] * ss)), int(round(py[0] * ss))), r_px, 255, -1, cv2.LINE_AA)
-                        else:
-                            for i in range(len(px) - 1):
-                                cv2.line(
-                                    mask_hi,
-                                    (int(round(px[i] * ss)), int(round(py[i] * ss))),
-                                    (int(round(px[i + 1] * ss)), int(round(py[i + 1] * ss))),
-                                    255, thickness=max(1, r_px * 2), lineType=cv2.LINE_AA,
-                                )
+                        pts = _catmull_rom(raw_pts, 4 if is_cjk_ch else 8) if is_c else _resample_linear(raw_pts, 0.10 if is_cjk_ch else 0.05)
+                        if not is_mark and not is_rtl_line and not is_cjk_ch and not (0xAC00 <= ord(ch) <= 0xD7A3):
+                            pts = _morph_stroke_pts(
+                                pts, is_curved=is_c, is_lower=is_lo,
+                                superellipse=superellipse, x_height=x_height,
+                            )
+                        px = (x_cur + pts[:, 0] * adv + (0.5 - pts[:, 1]) * cap_h * slant) * ss
+                        py = (y_cur + y_jit + pts[:, 1] * cap_h) * ss
+                        _draw_styled_stroke(
+                            mask_hi, px, py,
+                            base_rad_ss=rad_ch * ss,
+                            is_mark=is_mark,
+                            contrast=contrast if not is_mark else 1.0,
+                            nib_angle=nib_angle,
+                            taper=taper if not is_mark else 0.0,
+                            terminal=terminal if not is_mark else "round",
+                        )
+                if terminal == "serif" and not is_lo and not is_cjk_ch and b in _SERIF_FEET:
+                    foot_w = max(0.15 * adv, base_rad * 1.95)
+                    foot_t = max(1, int(round(base_rad * 0.44 * ss)))
+                    for fx, fy in _SERIF_FEET[b]:
+                        cx_f = x_cur + fx * adv + (0.5 - fy) * cap_h * slant
+                        cy_f = y_cur + y_jit + fy * cap_h
+                        cv2.line(
+                            mask_hi,
+                            (int(round((cx_f - foot_w) * ss)), int(round(cy_f * ss))),
+                            (int(round((cx_f + foot_w) * ss)), int(round(cy_f * ss))),
+                            255, thickness=max(1, foot_t * 2), lineType=cv2.LINE_AA,
+                        )
                 # Subtle baseline cursive connector between adjacent joining Arabic letters (RTL: right char joins left)
                 if is_rtl_line and idx > 0 and _is_arabic_char(ch) and _is_arabic_char(vis_ln[idx - 1]):
                     if ch not in _ARABIC_NON_JOIN_LEFT and vis_ln[idx - 1] not in ("،", "؟"):
@@ -919,6 +1339,161 @@ def render_zero_font_in_box(
             frame_source="zero_font",
             lines=len(best_lines),
             font_size=int(round(cap_h / 0.72)),
+            size=int(round(cap_h / 0.72)),
             visible_glyph=True,
         )
     return Image.fromarray(canvas_rgb, mode="RGB")
+
+
+def _rasterize_line_mask(text: str, cap_h: float, dna: dict[str, Any]) -> tuple[np.ndarray, int, int]:
+    """Rasterize a single line of text into a tight uint8 alpha mask and return (mask, x_off, y_off_from_top)."""
+    vis_ln = _visual_line_order(str(text or ""))
+    if not vis_ln.strip():
+        return np.zeros((1, 1), dtype=np.uint8), 0, 0
+    aspect = float(dna.get("aspect", 0.66))
+    slant = float(dna.get("slant", 0.0))
+    contrast = float(dna.get("nib_contrast", 1.0))
+    nib_angle = float(dna.get("nib_angle", 0.0))
+    taper = float(dna.get("taper", 0.0))
+    superellipse = float(dna.get("superellipse", 0.0))
+    terminal = str(dna.get("terminal", "round"))
+    x_height = float(dna.get("x_height", 0.66))
+
+    is_rtl_line = any(_is_arabic_char(c) for c in vis_ln)
+    advs = [get_glyph_strokes(c)[2] * aspect * cap_h for c in vis_ln]
+    sp = (0.04 if is_rtl_line else 0.16) * aspect * cap_h
+    lw = sum(advs) + sp * max(0, len(vis_ln) - 1) if is_rtl_line else _line_units(vis_ln) * aspect * cap_h
+    pad_x = max(6, int(math.ceil(abs(slant) * cap_h + cap_h * 0.25)))
+    pad_top = max(6, int(math.ceil(cap_h * 0.56)))
+    pad_bot = max(6, int(math.ceil(cap_h * 0.45)))
+    w_px = max(8, int(math.ceil(lw)) + 2 * pad_x)
+    h_px = max(8, int(math.ceil(cap_h)) + pad_top + pad_bot)
+
+    ss = 2
+    mask_hi = np.zeros((h_px * ss, w_px * ss), dtype=np.uint8)
+    base_rad = max(0.85, cap_h * float(dna.get("thickness", 0.068)) * 0.86)
+    x_cur = float(pad_x)
+    y_cur = float(pad_top)
+    prev_b = ""
+    for idx, (ch, adv) in enumerate(zip(vis_ln, advs)):
+        base_ch, is_lo, _ = decompose_vi_char(ch)
+        b = base_ch.upper()
+        if idx > 0:
+            x_cur += sp + (0.0 if is_rtl_line else KERNING.get((prev_b, b), 0.0) * aspect * cap_h)
+        if ch != " ":
+            is_cjk_ch = _is_cjk_char(ch)
+            bs, ms, _ = get_glyph_strokes(ch)
+            rad_ch = base_rad * (0.78 if is_cjk_ch else 1.0)
+            for is_mark, s_list in ((False, bs), (True, ms)):
+                for is_c, raw_pts in s_list:
+                    pts = _catmull_rom(raw_pts, 4 if is_cjk_ch else 6) if is_c else _resample_linear(raw_pts, 0.10 if is_cjk_ch else 0.06)
+                    if not is_mark and not is_rtl_line and not is_cjk_ch and not (0xAC00 <= ord(ch) <= 0xD7A3):
+                        pts = _morph_stroke_pts(pts, is_curved=is_c, is_lower=is_lo, superellipse=superellipse, x_height=x_height)
+                    px = (x_cur + pts[:, 0] * adv + (0.5 - pts[:, 1]) * cap_h * slant) * ss
+                    py = (y_cur + pts[:, 1] * cap_h) * ss
+                    _draw_styled_stroke(
+                        mask_hi, px, py,
+                        base_rad_ss=rad_ch * ss,
+                        is_mark=is_mark,
+                        contrast=contrast if not is_mark else 1.0,
+                        nib_angle=nib_angle,
+                        taper=taper if not is_mark else 0.0,
+                        terminal=terminal if not is_mark else "round",
+                    )
+        x_cur += adv
+        prev_b = b
+
+    alpha = cv2.resize(mask_hi, (w_px, h_px), interpolation=cv2.INTER_AREA)
+    return alpha, pad_x, pad_top
+
+
+class ZeroFontFace(ImageFont.FreeTypeFont):
+    """Pillow-compatible font face backed by Zero-Font pure-code strokes (0 .ttf)."""
+
+    def __init__(self, size: int, style_dna: dict[str, Any] | None = None) -> None:
+        self.size = max(1, int(size))
+        self.path = ZERO_FONT_ID
+        self.font_bytes = None
+        self.index = 0
+        self.encoding = "unic"
+        self.layout_engine = 0
+        self._dna = {**_default_style(), **(style_dna or {})}
+        self._cap_h = max(4.0, self.size * 0.60)
+        self._mask_cache: dict[tuple[str, int], tuple[np.ndarray, tuple[int, int, int, int]]] = {}
+
+    def getmetrics(self) -> tuple[int, int]:
+        ascent = max(1, int(round(self.size * 0.92)))
+        descent = max(1, int(round(self.size * 0.24)))
+        return ascent, descent
+
+    def getlength(self, text: str, mode: str = "", direction: str | None = None, features: Any = None, language: str | None = None) -> float:
+        s = str(text or "")
+        if not s:
+            return 0.0
+        return float(_line_units(s) * self._cap_h * float(self._dna["aspect"]))
+
+    def _render_cached(self, text: str, stroke_width: int = 0) -> tuple[np.ndarray, tuple[int, int, int, int]]:
+        key = (text, int(stroke_width or 0))
+        hit = self._mask_cache.get(key)
+        if hit is not None:
+            return hit
+        alpha, pad_x, pad_top = _rasterize_line_mask(text, self._cap_h, self._dna)
+        sw = max(0, int(stroke_width or 0))
+        if sw > 0 and alpha.max() > 0:
+            k = 2 * sw + 1
+            alpha = cv2.dilate(alpha, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+        ys, xs = np.nonzero(alpha > 12)
+        if len(xs) == 0:
+            w_est = max(0, int(round(self.getlength(text))))
+            res = (np.zeros((1, 1), dtype=np.uint8), (0, 0, w_est, 0))
+        else:
+            x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+            tight = alpha[y0:y1, x0:x1]
+            # Anchor at top-left ('la'): cap top sits at ~0.30 * size so stacked marks stay >= 0
+            top_shift = int(round(self.size * 0.30)) - pad_top
+            bbox = (x0 - pad_x, y0 + top_shift, x1 - pad_x, y1 + top_shift)
+            res = (tight, bbox)
+        if len(self._mask_cache) >= 256:
+            self._mask_cache.clear()
+        self._mask_cache[key] = res
+        return res
+
+    def getbbox(
+        self,
+        text: str,
+        mode: str = "",
+        direction: str | None = None,
+        features: Any = None,
+        language: str | None = None,
+        stroke_width: int = 0,
+        anchor: str | None = None,
+    ) -> tuple[int, int, int, int]:
+        _, (x0, y0, x1, y1) = self._render_cached(str(text or ""), int(stroke_width or 0))
+        if anchor == "ls":
+            ascent, _ = self.getmetrics()
+            return (x0, y0 - ascent, x1, y1 - ascent)
+        return (x0, y0, x1, y1)
+
+    def getmask2(
+        self,
+        text: str,
+        mode: str = "",
+        direction: str | None = None,
+        features: Any = None,
+        language: str | None = None,
+        stroke_width: int = 0,
+        anchor: str | None = None,
+        ink: int = 0,
+        start: Any = None,
+        *args: Any,
+        **kwargs: Any,
+    ):
+        tight, (x0, y0, x1, y1) = self._render_cached(str(text or ""), int(stroke_width or 0))
+        if anchor == "ls":
+            ascent, _ = self.getmetrics()
+            y0 -= ascent
+        im = Image.fromarray(tight, mode="L")
+        return im.im, (x0, y0)
+
+    def getmask(self, text: str, mode: str = "", *args: Any, **kwargs: Any):
+        return self.getmask2(text, mode, *args, **kwargs)[0]

@@ -65,12 +65,13 @@ def test_vietnamese_diacritic_gate_2000_chars():
     assert passed == total
 
 
-def test_script_support_gate_blocks_cjk_hanzi_and_kanji():
+def test_script_support_gate_and_cjk_skeletons():
     assert supports_zero_font_text("Ít ngày được gặp Sensei hơn, hơi cô đơn!")
     assert supports_zero_font_text("THE WORLD'S BEEN TURNED UPSIDE DOWN! 123")
     assert supports_zero_font_text("선생님을 덜 보니까 조금 외롭네,")
-    assert not supports_zero_font_text("见到老师的日子变少了")
-    assert not supports_zero_font_text("先生に会える日が減ると")
+    assert supports_zero_font_text("见到老师的日子变少了")
+    assert supports_zero_font_text("先生に会える日が減ると")
+    assert not supports_zero_font_text("यह हिंदी है")
     assert not supports_zero_font_text("   ")
 
 
@@ -105,12 +106,72 @@ def test_zero_font_exposed_in_font_list_and_renders_via_page_renderer():
     assert np.asarray(out).min() < 60
 
 
-def test_zero_font_env_switch_and_cjk_fallback(monkeypatch):
+def test_zero_font_env_switch_and_unsupported_fallback(monkeypatch):
     monkeypatch.setenv(ZERO_FONT_ENV, "1")
     canvas = Image.new("RGB", (360, 200), "white")
     stats_vi: dict = {}
     _render_in_region(canvas, "Không sao đâu!", (20, 20, 340, 180), font_name="default", stats=stats_vi)
     assert stats_vi["frame_source"] == "zero_font"
 
-    # CJK Hanzi must safely fall back to normal renderer (never crash or mangle)
-    assert render_zero_font_in_box(canvas, "天道无情", (20, 20, 340, 180)) is None
+    # Unsupported script (e.g. Devanagari) must safely fall back (return None)
+    assert render_zero_font_in_box(canvas, "नमस्ते", (20, 20, 340, 180)) is None
+
+
+def test_cjk_skeleton_renders_zh_and_jp_with_wrapping():
+    canvas = Image.new("RGB", (260, 240), "white")
+    for txt in ("别开玩笑了！这种事绝对不可能！", "「まさか…！」そんなことありえない！"):
+        stats: dict = {}
+        out = render_zero_font_in_box(canvas, txt, (20, 20, 240, 220), stats=stats)
+        assert out is not None
+        assert stats["frame_source"] == "zero_font"
+        assert stats["visible_glyph"] is True
+        assert stats["lines"] >= 2
+        assert np.asarray(out).min() < 60
+
+
+def test_cyrillic_arabic_and_12axis_inverse_fitter():
+    from app.render.zero_font import fit_style_dna_inverse
+
+    assert supports_zero_font_text("Меньше дней с Сэнсэем")
+    assert supports_zero_font_text("قلة الأيام التي أرى فيها المعلم")
+    assert supports_zero_font_text("Weniger Tage fühlen sich einsam, ça va")
+
+    canvas = Image.new("RGB", (360, 180), "white")
+    for sample in ("Меньше дней", "قلة الأيام"):
+        st: dict = {}
+        out = render_zero_font_in_box(canvas.copy(), sample, (20, 20, 340, 160), stats=st)
+        assert out is not None and st["frame_source"] == "zero_font" and st["visible_glyph"]
+
+    # Inverse Style Fitter must improve or maintain Soft-Dice fit on a bold wide reference (0 .ttf)
+    src = render_zero_font_in_box(
+        Image.new("RGB", (400, 130), "white"),
+        "BOOM",
+        (10, 10, 390, 120),
+        font_size=56,
+        style_dna={"aspect": 0.84, "thickness": 0.115, "slant": 0.0, "c_top": [15, 15, 15], "c_bot": [15, 15, 15], "outline_color": None, "shadow": False},
+    )
+    assert src is not None
+    dna = fit_style_dna_inverse(np.asarray(src)[:, :, ::-1], (10, 10, 390, 120), "BOOM")
+    assert dna["fit_score"] >= dna["fit_init_score"]
+    assert dna["fit_score"] >= 0.40
+    assert dna["thickness"] >= 0.075
+    assert dna["aspect"] >= 0.55
+
+
+def test_continuous_nib_stroke_no_gaps():
+    from app.render.zero_font import _draw_styled_stroke
+
+    mask = np.zeros((160, 80), dtype=np.uint8)
+    _draw_styled_stroke(
+        mask,
+        np.array([40.0, 40.0], dtype=np.float32),
+        np.array([15.0, 145.0], dtype=np.float32),
+        base_rad_ss=5.0,
+        is_mark=False,
+        contrast=2.4,
+        nib_angle=0.0,
+        taper=0.5,
+        terminal="round",
+    )
+    n_labels, _ = cv2.connectedComponents((mask > 80).astype(np.uint8))
+    assert n_labels == 2, f"Expected 1 continuous stroke component, got {n_labels - 1}"
