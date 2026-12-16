@@ -713,9 +713,12 @@ def build_fix_mask(orig, mask_in, frame, rim, prob_full=None):
     ink = zone & (dev > NET_INK_DEV) & ~mask_in
     if prob_full is not None:
         ink = ink | (zone & (prob_full >= 0.08) & ~mask_in)
-    frame_in = np.zeros((H, W), bool)
-    frame_in[y1:y2, x1:x2] = True
-    touch = dilate_bool(mask_in, 16) | frame_in
+    # Precision band (oracle-recipe analog): extension only within
+    # 19px of the raw mask, components touching dilate(mask,16).
+    # Frame-wide extension floods art and LaMa smears (smoke: net
+    # mask 120k vs oracle 88k, ghost stayed ~60).
+    touch = dilate_bool(mask_in, 16)
+    band = dilate_bool(mask_in, 19)
     keep = np.zeros((H, W), bool)
     n, lab, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
     for i in range(1, n):
@@ -724,7 +727,10 @@ def build_fix_mask(orig, mask_in, frame, rim, prob_full=None):
         comp = lab == i
         if (comp & touch).any():
             keep |= comp
-    fix = (mask_in | keep) & zone
+    fix = (mask_in | (keep & band)) & zone
+    fix = cv2.morphologyEx(fix.astype(np.uint8), cv2.MORPH_CLOSE,
+                           cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))) > 0
+    fix = dilate_bool(fix, 2) & zone
     if rim is not None and rim.any():
         fix = fix & ~dilate_bool(rim, 1)
     return fix
