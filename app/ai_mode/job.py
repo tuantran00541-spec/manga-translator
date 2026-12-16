@@ -212,9 +212,11 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             return
         manifest = self._manifest()
         pages = manifest.get("pages") or []
+        from app.dependencies import get_pipeline
         from app.manifest_utils import stale_clean_by_fingerprint
         from app.page_processing import compute_clean_pipeline_fingerprint
 
+        pipeline = get_pipeline()
         current_fp = compute_clean_pipeline_fingerprint(pipeline.detector, pipeline.inpainter)
         stale_fp = set(stale_clean_by_fingerprint(manifest, current_fp))
         pending_indices = [
