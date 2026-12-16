@@ -274,8 +274,13 @@ def _ring_only_ink(comp: np.ndarray) -> np.ndarray:
     # inner band keeps it while letter strokes sitting deeper inside
     # (ghost line bottoms merged into the outline component) stay
     # paintable.
-    outer = cv2.dilate(filled.astype(np.uint8), np.ones((11, 11), np.uint8)) > 0
-    inner = cv2.erode(filled.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
+    # The boundary band must reach the stroke core: antialiased outline ink
+    # (gray < 60) sits 4-6px inside the filled shape's outer fringe, so a
+    # 7x7 erosion left the core unprotected (I-M1: band covered only the
+    # fringe). 15x15 erosion keeps ink within ~7px of the boundary while
+    # letter strokes merged deeper inside stay paintable.
+    outer = cv2.dilate(filled.astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
+    inner = cv2.erode(filled.astype(np.uint8), np.ones((19, 19), np.uint8)) > 0
     return comp & outer & ~inner
 
 
@@ -296,6 +301,28 @@ def bubble_border_band(
     if pair is None:
         return None
     _safe, raw = pair
+    # All band evidence lives within dilate(raw, 61) plus the exterior
+    # annulus (dilate 41); computing on a cropped window keeps the result
+    # identical while avoiding full-page morphology per bubble.
+    ys, xs = np.nonzero(raw)
+    if ys.size == 0:
+        return None
+    margin = 48
+    cy1 = max(0, int(ys.min()) - margin)
+    cy2 = min(image_shape[0], int(ys.max()) + margin + 1)
+    cx1 = max(0, int(xs.min()) - margin)
+    cx2 = min(image_shape[1], int(xs.max()) + margin + 1)
+    raw_c = raw[cy1:cy2, cx1:cx2]
+    gray_c = gray[cy1:cy2, cx1:cx2]
+    band_c = _bubble_border_band_cropped(raw_c, gray_c)
+    if band_c is None:
+        return None
+    band = np.zeros(image_shape, dtype=bool)
+    band[cy1:cy2, cx1:cx2] = band_c
+    return band
+
+
+def _bubble_border_band_cropped(raw: np.ndarray, gray: np.ndarray) -> np.ndarray | None:
     raw_u8 = raw.astype(np.uint8)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
     ring = (cv2.dilate(raw_u8, kernel) > 0) & (cv2.erode(raw_u8, kernel) == 0)
@@ -305,28 +332,52 @@ def bubble_border_band(
     if interior_vals.size < 64:
         return None
     interior_med = float(np.median(interior_vals))
+    # Outline ink must contrast with BOTH sides of the rim: interior-only
+    # contrast also matches gray artwork outside the bubble, which merges
+    # the exterior background into the outline component and defeats
+    # component-based band extraction.
+    # Sample the exterior from an annulus beyond the stroke itself; the
+    # band immediately outside the interior is mostly rim ink.
+    exterior = (
+        (cv2.dilate(raw_u8, np.ones((41, 41), dtype=np.uint8)) > 0)
+        & ~(cv2.dilate(raw_u8, np.ones((15, 15), dtype=np.uint8)) > 0)
+    )
+    exterior_med = float(np.median(gray[exterior])) if np.any(exterior) else interior_med
     if interior_med >= 110.0:
-        ink = ring & (gray < interior_med - 60.0)
+        contrast = (gray < interior_med - 60.0) & (gray < exterior_med - 30.0)
     else:
-        ink = ring & (gray > interior_med + 60.0)
+        contrast = (gray > interior_med + 60.0) & (gray > exterior_med + 30.0)
+    ink = ring & contrast
     if int(np.count_nonzero(ink)) < 24:
         return None
-    # Spiky/shout bubbles: the verified interior stops short of the spike
-    # tips, so the ring misses outline ink out on the spikes. The outline
-    # is one connected ink component touching the ring; extend protection
-    # to the whole component (bounded to a dilated neighbourhood of the
-    # interior so unrelated art ink stays paintable).
-    near = cv2.dilate(raw_u8, np.ones((41, 41), dtype=np.uint8)) > 0
-    if interior_med >= 110.0:
-        near_ink = near & (gray < interior_med - 60.0)
-    else:
-        near_ink = near & (gray > interior_med + 60.0)
+    # The outline straddles the interior boundary, but the verified
+    # interior is a coarse row-band shape whose boundary can sit ~10px
+    # away from the stroke core. Extend along the ink component touching
+    # the ring, keeping pixels near the boundary plus thin-stroke pixels
+    # (spike outlines run beyond the interior), grown geodesically from
+    # the ring ink so unrelated art ink stays paintable.
+    dist_in = cv2.distanceTransform(raw_u8, cv2.DIST_L2, 3)
+    dist_out = cv2.distanceTransform((~raw).astype(np.uint8), cv2.DIST_L2, 3)
+    boundary_dist = np.where(raw, dist_in, dist_out)
+    near = cv2.dilate(raw_u8, np.ones((61, 61), dtype=np.uint8)) > 0
+    near_ink = near & contrast
     n_comp, labels = cv2.connectedComponents(near_ink.astype(np.uint8), connectivity=8)
     if n_comp > 1:
         touching = np.unique(labels[ink])
         touching = touching[touching > 0]
         for lab in touching:
-            ink = ink | _ring_only_ink(labels == lab)
+            comp = labels == lab
+            thin = comp & (cv2.distanceTransform(comp.astype(np.uint8), cv2.DIST_L2, 3) <= 5)
+            allowed = comp & ((boundary_dist <= 14) | thin)
+            # Geodesic growth from the ring-ink seeds through allowed
+            # pixels: keep the allowed components that touch a seed.
+            _n, allowed_labels = cv2.connectedComponents(
+                allowed.astype(np.uint8), connectivity=8
+            )
+            seed_labels = np.unique(allowed_labels[ink & comp])
+            seed_labels = seed_labels[seed_labels > 0]
+            if seed_labels.size:
+                ink = ink | np.isin(allowed_labels, seed_labels)
     # 4px dilation covers anti-aliased fringe plus composite feather bleed
     # (manual-mask feather radius is 3px).
     band = cv2.dilate(ink.astype(np.uint8), np.ones((9, 9), dtype=np.uint8)) > 0
@@ -344,11 +395,37 @@ def _border_ink_components(gray: np.ndarray, region: np.ndarray, letters: np.nda
     protected = np.zeros(gray.shape[:2], dtype=bool)
     if not np.any(region):
         return protected
+    ys, xs = np.nonzero(region)
+    margin = 16
+    cy1 = max(0, int(ys.min()) - margin)
+    cy2 = min(gray.shape[0], int(ys.max()) + margin + 1)
+    cx1 = max(0, int(xs.min()) - margin)
+    cx2 = min(gray.shape[1], int(xs.max()) + margin + 1)
+    gray = gray[cy1:cy2, cx1:cx2]
+    region = region[cy1:cy2, cx1:cx2]
+    if letters is not None:
+        letters = letters[cy1:cy2, cx1:cx2]
+    protected_c = _border_ink_components_cropped(gray, region, letters)
+    protected[cy1:cy2, cx1:cx2] = protected_c
+    return protected
+
+
+def _border_ink_components_cropped(gray: np.ndarray, region: np.ndarray, letters: np.ndarray | None) -> np.ndarray:
+    protected = np.zeros(gray.shape[:2], dtype=bool)
     region_vals = gray[region]
     if region_vals.size < 64:
         return protected
     med = float(np.median(region_vals))
-    ink = region & (gray < med - 60.0) if med >= 110.0 else region & (gray > med + 60.0)
+    # Outline ink must contrast with the region fill AND with the region's
+    # outer band: fill-only contrast also matches gray artwork outside the
+    # bubble, merging it into the outline component so the ring-shape test
+    # rejects the whole component.
+    border_band = region & ~(cv2.erode(region.astype(np.uint8), np.ones((9, 9), dtype=np.uint8)) > 0)
+    border_med = float(np.median(gray[border_band])) if np.any(border_band) else med
+    if med >= 110.0:
+        ink = region & (gray < med - 60.0) & (gray < border_med - 40.0)
+    else:
+        ink = region & (gray > med + 60.0) & (gray > border_med + 40.0)
     if int(np.count_nonzero(ink)) < 80:
         return protected
     n, labels, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
@@ -376,7 +453,7 @@ def _border_ink_components(gray: np.ndarray, region: np.ndarray, letters: np.nda
                 continue
         protected[y:y + h, x:x + w] |= _ring_only_ink(comp)
     if np.any(protected):
-        protected = cv2.dilate(protected.astype(np.uint8), np.ones((9, 9), dtype=np.uint8)) > 0
+        protected = cv2.dilate(protected.astype(np.uint8), np.ones((13, 13), dtype=np.uint8)) > 0
         if letters is not None:
             letter_core = cv2.dilate(letters.astype(np.uint8), np.ones((3, 3), dtype=np.uint8)) > 0
             protected &= ~letter_core
@@ -462,6 +539,84 @@ def protect_bubble_borders(
         mask = mask.copy()
         mask[protected] = 0
     return mask
+
+
+def manual_mask_protect_mask(
+    mask: np.ndarray,
+    boxes: list[BubbleBox],
+    crop_img: np.ndarray | None,
+) -> np.ndarray | None:
+    """I-M1 protect mask for manual (hand-drawn) masks.
+
+    Manual masks are often drawn as whole-bubble rectangles/ellipses and can
+    cover bubbles with no box geometry at all, so protection combines the
+    verified bubble outline bands for ``boxes`` with ring-like outline ink
+    found anywhere inside the (dilated) manual mask itself. Letter-core
+    pixels stay paintable. Returns None without grayscale evidence.
+    """
+    if crop_img is None or mask is None or not np.any(mask > 127):
+        return None
+    gray = cv2.cvtColor(crop_img, cv2.COLOR_BGR2GRAY) if crop_img.ndim == 3 else crop_img
+    if gray.shape[:2] != mask.shape[:2]:
+        return None
+    protected = bubble_border_protect_mask(mask.shape[:2], boxes, crop_img)
+    letters_union = np.zeros(mask.shape[:2], dtype=bool)
+    for box in boxes:
+        letters = getattr(box, "letters", None)
+        if letters is None:
+            continue
+        arr = np.asarray(letters)
+        if arr.shape != (box.y2 - box.y1, box.x2 - box.x1):
+            continue
+        ty1, ty2 = max(0, box.y1), min(mask.shape[0], box.y2)
+        tx1, tx2 = max(0, box.x1), min(mask.shape[1], box.x2)
+        if ty2 <= ty1 or tx2 <= tx1:
+            continue
+        sy1, sx1 = ty1 - box.y1, tx1 - box.x1
+        letters_union[ty1:ty2, tx1:tx2] |= arr[sy1:sy1 + (ty2 - ty1), sx1:sx1 + (tx2 - tx1)] > 0
+    region = cv2.dilate((mask > 127).astype(np.uint8), np.ones((9, 9), dtype=np.uint8)) > 0
+    outline = _border_ink_components(gray, region, letters_union)
+    if protected is None:
+        return outline
+    if np.any(outline):
+        protected = protected | outline
+    return protected
+
+
+def clip_mask_to_bubble_borders(
+    mask: np.ndarray,
+    boxes: list[BubbleBox],
+    crop_img: np.ndarray | None,
+    *,
+    enabled: bool = True,
+) -> tuple[np.ndarray, np.ndarray | None]:
+    """I-M1: clip a destructive mask so mask ∩ bubble border = 0.
+
+    Returns ``(clipped_mask, protect_mask)``; the protect mask must be passed
+    through inpainting dilation so clipped outline bands cannot be re-covered.
+    """
+    if not enabled or crop_img is None or mask is None or not np.any(mask > 127):
+        return mask, None
+    protected = manual_mask_protect_mask(mask, boxes, crop_img)
+    if protected is not None and np.any(protected):
+        clipped = mask.copy()
+        clipped[protected] = 0
+        return clipped, protected
+    return mask, protected
+
+
+def mask_border_intersection(
+    mask: np.ndarray,
+    boxes: list[BubbleBox],
+    crop_img: np.ndarray | None,
+) -> int:
+    """Count destructive mask pixels sitting on protected bubble outline ink (I-M1 check)."""
+    if crop_img is None or mask is None or not np.any(mask > 127):
+        return 0
+    protected = bubble_border_protect_mask(mask.shape[:2], boxes, crop_img)
+    if protected is None or not np.any(protected):
+        return 0
+    return int(np.count_nonzero((mask > 127) & protected))
 
 
 def build_mask(

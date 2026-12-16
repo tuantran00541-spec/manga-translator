@@ -91,7 +91,8 @@ def _fold_leftover(records: list[dict], box: BubbleBox) -> None:
                    box.x1, box.y1)
 
 
-LEFTOVER_PASSES = 3
+# I-C1: residual-gated re-clean runs at most two rounds.
+LEFTOVER_PASSES = 2
 SEAM_CONTAINED = 0.5
 
 
@@ -202,7 +203,7 @@ class PageProcessingMixin:
 
             protect_mask = None
             if bubble_rim_guard_enabled(True) and image is not None:
-                from app.detector.mask_builder import _border_ink_components, bubble_border_protect_mask
+                from app.detector.mask_builder import clip_mask_to_bubble_borders
 
                 rim_boxes = []
                 for rec in page_data.get("boxes") or []:
@@ -219,27 +220,12 @@ class PageProcessingMixin:
                         )
                     except (KeyError, TypeError, ValueError):
                         continue
-                protect_mask = bubble_border_protect_mask(mask.shape[:2], rim_boxes, image)
-                # Manual masks can cover bubbles with no box geometry at all
-                # (whole-bubble rectangles); guard ring-like outline ink
-                # anywhere inside the manual mask itself.
-                gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
-                letters_union = np.zeros(mask.shape[:2], dtype=bool)
-                for rim_box in rim_boxes:
-                    letters = getattr(rim_box, "letters", None)
-                    if letters is not None and np.asarray(letters).shape == (rim_box.y2 - rim_box.y1, rim_box.x2 - rim_box.x1):
-                        letters_union[rim_box.y1:rim_box.y2, rim_box.x1:rim_box.x2] |= np.asarray(letters) > 0
-                region = cv2.dilate((mask > 127).astype(np.uint8), np.ones((9, 9), dtype=np.uint8)) > 0
-                outline = _border_ink_components(gray, region, letters_union)
-                if protect_mask is None:
-                    protect_mask = outline
-                elif np.any(outline):
-                    protect_mask = protect_mask | outline
-                if protect_mask is not None and np.any(protect_mask):
-                    mask = mask.copy()
-                    mask[protect_mask] = 0
-                    if not cv2.countNonZero(mask):
-                        continue
+                # I-M1: manual masks pass the same border barrier as auto
+                # masks, including ring-like outlines of bubbles that have
+                # no box geometry inside the manual mask itself.
+                mask, protect_mask = clip_mask_to_bubble_borders(mask, rim_boxes, image)
+                if not cv2.countNonZero(mask):
+                    continue
             manual_started = time.perf_counter()
             clean_image = self.inpainter.inpaint_mask(
                 clean_image.copy(), mask, force_lama=force_lama,
@@ -496,10 +482,11 @@ class PageProcessingMixin:
 
         auto_inpaint_started_at = time.perf_counter()
         deferred_ai_items: list[dict] | None = [] if defer_chapter_ai else None
+        # I-M1: always pass the profile inpaint kwargs (both manga and
+        # manhwa enable the bubble rim guard); an any() gate here silently
+        # dropped clamp_compact_bubbles for all-False profiles.
         inpaint_opts = (
-            pipeline_profile.inpaint_kwargs()
-            if pipeline_profile is not None and any(pipeline_profile.inpaint_kwargs().values())
-            else {}
+            pipeline_profile.inpaint_kwargs() if pipeline_profile is not None else {}
         )
         if deferred_ai_items is not None:
             clean_image = self.inpainter.inpaint(
@@ -523,17 +510,44 @@ class PageProcessingMixin:
             for c in (item["crop_box"],)
         ]
         second_pass_boxes = 0
+        residual_rounds = 0
+        residual_pixels = 0
         seen: set[tuple[int, int, int, int]] = set()
         leftover_targets = effective_boxes
         for _ in range(LEFTOVER_PASSES if effective_boxes else 0):
-            leftovers = [box for box in active_detector.leftover_boxes(clean_image, leftover_targets)
+            candidates = [box for box in active_detector.leftover_boxes(clean_image, leftover_targets)
                          if not geometry_in_preserve_regions({"preserve_regions": preserve_regions},
                              {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2})
                          and not geometry_in_preserve_regions({"preserve_regions": deferred_regions_for_skip},
                              {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2})
                          and (box.x1, box.y1, box.x2, box.y2) not in seen]
+            # I-C1: detector candidates alone never trigger a re-clean. Only
+            # measured residual ink (pixel signal independent of CTD prob)
+            # does, re-masked from the residual itself; clean regions are
+            # left untouched. Targets also contribute residual boxes for
+            # ghost ink the detector missed.
+            from app.inpaint.cleanup_verification import residual_gated_reclean_boxes
+
+            leftovers = residual_gated_reclean_boxes(
+                image, clean_image, candidates, leftover_targets,
+                preserve_regions=preserve_regions or (),
+            )
+            leftovers = [
+                box for box in leftovers
+                if (box.x1, box.y1, box.x2, box.y2) not in seen
+                and not geometry_in_preserve_regions(
+                    {"preserve_regions": deferred_regions_for_skip},
+                    {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2},
+                )
+            ]
             if not leftovers:
                 break
+            residual_rounds += 1
+            residual_pixels += sum(
+                int(np.count_nonzero(box.mask > 127))
+                for box in leftovers if box.mask is not None
+            )
+            seen.update((box.x1, box.y1, box.x2, box.y2) for box in candidates)
             seen.update((box.x1, box.y1, box.x2, box.y2) for box in leftovers)
             second_pass_boxes += len(leftovers)
             if deferred_ai_items is None:
@@ -614,6 +628,8 @@ class PageProcessingMixin:
                 "review_only": len(unverified_regions),
                 "deferred": len(deferred_regions),
                 "second_pass_boxes": second_pass_boxes,
+                "residual_reclean_rounds": residual_rounds,
+                "residual_pixels": residual_pixels,
                 "screened_art": len(art),
             },
             "auto_inpaint": auto_inpaint_metrics,

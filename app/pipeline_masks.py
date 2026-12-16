@@ -704,11 +704,13 @@ class PipelineMasksMixin:
                         pipeline_profile = resolve_pipeline_profile(meta)
                     except Exception:
                         pipeline_profile = None
-            inpaint_opts = (
-                pipeline_profile.inpaint_kwargs()
-                if pipeline_profile is not None and any(pipeline_profile.inpaint_kwargs().values())
-                else {}
-            )
+            if pipeline_profile is None:
+                # I-M1: never fall back to bare inpainter defaults (rim
+                # guard off); the default profile enables the barrier.
+                from app.pipelines import resolve_pipeline_profile
+
+                pipeline_profile = resolve_pipeline_profile(None)
+            inpaint_opts = pipeline_profile.inpaint_kwargs()
             clean_image = self.inpainter.inpaint(
                 image, boxes_objects, protected_regions=preserve_regions, **inpaint_opts
             )
@@ -738,9 +740,31 @@ class PipelineMasksMixin:
                 )
                 manual_mask = _ed("subtract_regions_from_mask", subtract_regions_from_mask)(manual_mask, preserve_regions)
                 if manual_mask is not None and np.any(manual_mask):
-                    clean_image = self.inpainter.inpaint_mask(
-                        clean_image, manual_mask, force_lama=force_lama
+                    # I-M1: manual masks pass the bubble-border barrier on
+                    # this path too (previously only _write_page_cleanup
+                    # clipped them), and the protect mask travels through
+                    # inpaint_mask dilation.
+                    from app.detector.mask_builder import (
+                        bubble_rim_guard_enabled,
+                        clip_mask_to_bubble_borders,
                     )
+
+                    protect_mask = None
+                    if bubble_rim_guard_enabled(True):
+                        manual_mask, protect_mask = clip_mask_to_bubble_borders(
+                            manual_mask, boxes_objects, image
+                        )
+                    if np.any(manual_mask):
+                        clean_image = self.inpainter.inpaint_mask(
+                            clean_image,
+                            manual_mask,
+                            force_lama=force_lama,
+                            protect_mask=(
+                                protect_mask.astype(np.uint8) * 255
+                                if protect_mask is not None
+                                else None
+                            ),
+                        )
 
         if apply_manual_mask:
             if preserve_regions:

@@ -727,6 +727,160 @@ def drop_overlapping_letters(manifest: dict) -> list[tuple[int, str]]:
     return dropped
 
 
+def _same_bubble(a: dict, b: dict) -> bool:
+    """True when both objects claim the same verified bubble (not separate lobes)."""
+    if _separate_lobes(a, b):
+        return False
+    ma, mb = a.get("bubble_mask"), b.get("bubble_mask")
+    if not (isinstance(ma, dict) and isinstance(mb, dict)):
+        return False
+    if ma.get("kind") != "bubble" or mb.get("kind") != "bubble":
+        return False
+    ba, bb = ma.get("bbox"), mb.get("bbox")
+    if not (isinstance(ba, (list, tuple)) and isinstance(bb, (list, tuple))
+            and len(ba) == 4 and len(bb) == 4):
+        return False
+    try:
+        ra = tuple(int(v) for v in ba)
+        rb = tuple(int(v) for v in bb)
+    except (TypeError, ValueError):
+        return False
+    return _shared(ra, rb) >= 0.5 or _rect_iou(ra, rb) > 0
+
+
+_REPEATED_TOKEN_RE = re.compile(r"^(.{1,3})\1{2,}$")
+
+
+def _is_repeated_token(word: str) -> bool:
+    """Laughter/SFX tokens built from a repeated syllable (hahaha, hehehe)."""
+    return len(word) >= 6 and bool(_REPEATED_TOKEN_RE.match(word))
+
+
+def _text_duplicate_kind(a_text: str, b_text: str) -> str | None:
+    """I-T2 text match: exact duplicate or long-tail duplicate.
+
+    Returns ``"exact"``, ``"tail"`` or None. A tail duplicate means the
+    shorter text is the suffix of the longer one (>= 3 words, or a single
+    repeated laughter token such as HAHAHAHA split across two objects, or
+    a >= 8-char suffix) — the Star HAHAHAHA split shape.
+    """
+    words_a, words_b = _norm_words(a_text), _norm_words(b_text)
+    if not words_a or not words_b:
+        return None
+    if words_a == words_b:
+        return "exact"
+    short, long = sorted((words_a, words_b), key=len)
+    if len(short) >= 3 and long[-len(short):] == short:
+        return "tail"
+    if len(short) == 1 and _is_repeated_token(short[0]):
+        last = long[-1]
+        if last == short[0] or last.startswith(short[0]) or (short[0].startswith(last) and _is_repeated_token(last)):
+            return "tail"
+    joined_short = " ".join(short)
+    joined_long = " ".join(long)
+    if len(joined_short) >= 8 and joined_long.endswith(joined_short):
+        return "tail"
+    return None
+
+
+def enforce_overlap_text_invariant(manifest: dict) -> list[tuple[int, str]]:
+    """I-T2: no duplicate text on overlapping boxes.
+
+    Two objects on one page whose letter rects overlap (IoU > 0) or that
+    share one bubble must not carry the same text twice (exact duplicate
+    or long-tail duplicate). The keeper is chosen by bubble ownership
+    (verified balloon first, then larger letter area); the loser is
+    dropped with an explicit disposition and lends its geometry to the
+    keeper when they share a bubble or touch. Seam mirrors, joined lines
+    and separate lobes of a double bubble are never dropped here.
+    """
+    dropped: list[tuple[int, str]] = []
+    for page_index, page in enumerate(manifest.get("pages") or []):
+        if not isinstance(page, dict) or page.get("skipped"):
+            continue
+        objects = [
+            obj for obj in page.get("text_objects") or []
+            if isinstance(obj, dict)
+            and str(obj.get("translation") or "").strip()
+            and not obj.get("joined_into")
+            and not obj.get("overlap_dropped")
+            and not obj.get("source_missing")
+            and not obj.get("seam_owner")
+            and _letter_rect(obj) is not None
+        ]
+        # Keeper: bubble owner first (verified balloon), then reading
+        # order — the first lettering of a bubble owns its text.
+        objects.sort(key=lambda obj: (
+            not obj.get("verified_balloon"),
+            _letter_rect(obj)[1],
+            _letter_rect(obj)[0],
+            -_area(_letter_rect(obj)),
+            str(obj.get("id") or ""),
+        ))
+        kept: list[dict] = []
+        for obj in objects:
+            rect = _letter_rect(obj)
+            dup_of = None
+            dup_kind = None
+            for other in kept:
+                other_rect = _letter_rect(other)
+                if _separate_lobes(obj, other):
+                    continue
+                overlaps = _rect_iou(rect, other_rect) > 0
+                same_bubble = _same_bubble(obj, other)
+                if not overlaps and not same_bubble:
+                    continue
+                kind = _text_duplicate_kind(
+                    str(obj.get("translation") or ""),
+                    str(other.get("translation") or ""),
+                )
+                if kind is None:
+                    continue
+                # Exact duplicates with disjoint letters need a shared
+                # bubble plus a non-trivial text (>= 3 words): two lobes
+                # the mask failed to separate can legitimately repeat a
+                # short interjection.
+                if kind == "exact" and not overlaps:
+                    if not same_bubble or len(_norm_words(obj.get("translation"))) < 3:
+                        continue
+                dup_of, dup_kind = other, kind
+                break
+            if dup_of is None:
+                kept.append(obj)
+                continue
+            if dup_kind == "tail" and len(_norm_words(obj.get("translation"))) > len(
+                _norm_words(dup_of.get("translation"))
+            ):
+                # The complete line owns the bubble; the earlier fragment
+                # (e.g. a split HAHAHAHA) is the duplicate.
+                kept.remove(dup_of)
+                dup_of, obj = obj, dup_of
+                kept.append(dup_of)
+            obj["overlap_dropped_translation"] = obj["translation"]
+            obj["overlap_keeper_id"] = str(dup_of.get("id") or "")
+            obj["overlap_disposition"] = f"i_t2_{dup_kind}_duplicate"
+            obj["translation"] = ""
+            obj["overlap_dropped"] = True
+            dropped.append((page_index, str(obj.get("id") or "")))
+            if _same_bubble(dup_of, obj) or _regions_touch(dup_of.get("region"), obj.get("region")):
+                letter_items = [
+                    (dup_of.get("region"), dup_of.get("letters_mask")),
+                    (obj.get("region"), obj.get("letters_mask")),
+                ]
+                merged_region = _union_rect(dup_of.get("region"), obj.get("region"))
+                if merged_region is not None:
+                    dup_of["region"] = merged_region
+                    if dup_of.get("auto_generated") and not dup_of.get("geometry_overridden"):
+                        dup_of["auto_geometry"] = dict(merged_region)
+                merged_bounds = _union_rect(dup_of.get("letter_bounds"), obj.get("letter_bounds"))
+                if merged_bounds is not None:
+                    dup_of["letter_bounds"] = merged_bounds
+                dup_of.pop("ocr_text_region", None)
+                dup_of["overlap_merged"] = True
+                _apply_merged_masks(dup_of, [dup_of, obj], letter_items, merged_region)
+    return dropped
+
+
 def _area(rect) -> int:
     return max(1, max(0, rect[2] - rect[0]) * max(0, rect[3] - rect[1]))
 

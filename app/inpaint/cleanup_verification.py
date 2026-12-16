@@ -59,6 +59,179 @@ def retained_source_ink_stats(
     return (x1, y1, x2, y2), fg, ink_count, retained_count, mean_diff
 
 
+RESIDUAL_MIN_PIXELS = 12
+RESIDUAL_MIN_SHARE = 0.03
+
+
+def residual_ink_mask(
+    raw: np.ndarray,
+    clean: np.ndarray,
+    rect: tuple[int, int, int, int],
+    *,
+    preserve_regions=(),
+) -> tuple[tuple[int, int, int, int], np.ndarray, int, int] | None:
+    """I-C1 residual signal: source ink still present in ``clean`` inside ``rect``.
+
+    Pixel evidence independent of CTD probability: foreground ink of the raw
+    crop (Otsu polarity via ``_foreground_ink``) that survived cleaning —
+    either barely changed (delta <= 16) or still foreground in the clean crop
+    near the raw ink (faint ghost/glow, delta <= 48). Returns
+    ``(clamped_rect, residual_bool_local, residual_count, ink_count)`` or
+    None when the rect carries no measurable ink.
+    """
+    if raw is None or clean is None or raw.shape != clean.shape or raw.ndim < 3:
+        return None
+    h, w = raw.shape[:2]
+    x1 = max(0, min(w, int(rect[0])))
+    y1 = max(0, min(h, int(rect[1])))
+    x2 = max(0, min(w, int(rect[2])))
+    y2 = max(0, min(h, int(rect[3])))
+    if x2 - x1 < 8 or y2 - y1 < 8:
+        return None
+    before = raw[y1:y2, x1:x2]
+    after = clean[y1:y2, x1:x2]
+    raw_gray = cv2.cvtColor(before, cv2.COLOR_BGR2GRAY)
+    if float(raw_gray.std()) < 8.0:
+        return None
+
+    from app.render.source_size import _foreground_ink
+
+    fg_raw = _foreground_ink(raw_gray) > 0
+    for region in preserve_regions or ():
+        if not isinstance(region, dict):
+            continue
+        try:
+            a, b = max(x1, int(region["x1"])), max(y1, int(region["y1"]))
+            c, d = min(x2, int(region["x2"])), min(y2, int(region["y2"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if c > a and d > b:
+            fg_raw[b - y1:d - y1, a - x1:c - x1] = False
+    ink_count = int(np.count_nonzero(fg_raw))
+    if ink_count <= 0:
+        return None
+    delta = np.max(np.abs(before.astype(np.int16) - after.astype(np.int16)), axis=2)
+    clean_gray = cv2.cvtColor(after, cv2.COLOR_BGR2GRAY)
+    fg_clean = _foreground_ink(clean_gray) > 0
+    near_raw = cv2.dilate(fg_raw.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    # Retained ink barely changed; faded ghost ink is still foreground in
+    # the clean crop on top of the raw ink even though its delta is large.
+    residual = (fg_raw & (delta <= 16)) | (
+        fg_clean & near_raw & ((delta <= 48) | fg_raw)
+    )
+    # Drop isolated specks: residual ink forms strokes, not single pixels.
+    if np.any(residual):
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(
+            residual.astype(np.uint8), connectivity=8
+        )
+        keep = np.zeros_like(residual)
+        for i in range(1, n):
+            if int(stats[i, cv2.CC_STAT_AREA]) >= 4:
+                keep[labels == i] = True
+        residual = keep
+    return (x1, y1, x2, y2), residual, int(np.count_nonzero(residual)), ink_count
+
+
+def residual_gated_reclean_boxes(
+    raw: np.ndarray,
+    clean: np.ndarray,
+    candidates,
+    targets,
+    *,
+    preserve_regions=(),
+    min_pixels: int = RESIDUAL_MIN_PIXELS,
+    min_share: float = RESIDUAL_MIN_SHARE,
+) -> list:
+    """I-C1: build re-clean boxes only where residual ink is measured.
+
+    Detector leftover ``candidates`` keep their geometry but their mask is
+    replaced by the measured residual ink (never the old mask verbatim);
+    ``targets`` without a candidate contribute a box when residual ink is
+    measured inside them (ghost ink the detector missed). Clean regions
+    produce no box and stay untouched. Residual masks are clipped by the
+    I-M1 bubble-border barrier before any re-clean runs.
+    """
+    from app.detector.boxes import BubbleBox
+    from app.detector.mask_builder import bubble_rim_guard_enabled, bubble_border_protect_mask
+
+    boxes: list[BubbleBox] = []
+    covered: list[tuple[int, int, int, int]] = []
+
+    def _overlaps_covered(rect) -> bool:
+        for other in covered:
+            ix = max(0, min(rect[2], other[2]) - max(rect[0], other[0]))
+            iy = max(0, min(rect[3], other[3]) - max(rect[1], other[1]))
+            if ix * iy > 0:
+                return True
+        return False
+
+    def _emit(rect, source_box, residual, clamped) -> None:
+        cx1, cy1, cx2, cy2 = clamped
+        mask = np.zeros((rect[3] - rect[1], rect[2] - rect[0]), dtype=np.uint8)
+        oy1, oy2 = cy1 - rect[1], cy2 - rect[1]
+        ox1, ox2 = cx1 - rect[0], cx2 - rect[0]
+        local = residual
+        if oy2 > oy1 and ox2 > ox1:
+            sub = local[
+                max(0, -oy1):local.shape[0] - max(0, oy2 - mask.shape[0]),
+                max(0, -ox1):local.shape[1] - max(0, ox2 - mask.shape[1]),
+            ]
+            ty1, tx1 = max(0, oy1), max(0, ox1)
+            mask[ty1:ty1 + sub.shape[0], tx1:tx1 + sub.shape[1]] = sub.astype(np.uint8) * 255
+        if not np.any(mask):
+            return
+        mask = cv2.dilate(mask, np.ones((3, 3), np.uint8))
+        bubble_mask = getattr(source_box, "bubble_mask", None)
+        boxes.append(BubbleBox(
+            int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3]),
+            float(getattr(source_box, "confidence", 1.0) or 1.0),
+            mask,
+            source_model=str(getattr(source_box, "source_model", "") or "residual_gate"),
+            mask_source="residual_ink",
+            safe_to_inpaint=True,
+            ocr_eligible=bool(getattr(source_box, "ocr_eligible", False)),
+            letters=(mask > 0),
+            bubble_mask=bubble_mask,
+        ))
+        covered.append(tuple(int(v) for v in rect))
+
+    def _gate(rect, source_box) -> None:
+        found = residual_ink_mask(raw, clean, rect, preserve_regions=preserve_regions)
+        if found is None:
+            return
+        clamped, residual, residual_count, ink_count = found
+        if residual_count < min_pixels or residual_count < min_share * max(1, ink_count):
+            return
+        _emit(rect, source_box, residual, clamped)
+
+    for cand in candidates or []:
+        rect = (int(cand.x1), int(cand.y1), int(cand.x2), int(cand.y2))
+        if rect[2] <= rect[0] or rect[3] <= rect[1]:
+            continue
+        _gate(rect, cand)
+    for target in targets or []:
+        rect = (int(target.x1), int(target.y1), int(target.x2), int(target.y2))
+        if rect[2] <= rect[0] or rect[3] <= rect[1] or _overlaps_covered(rect):
+            continue
+        _gate(rect, target)
+
+    if boxes and bubble_rim_guard_enabled(True):
+        # I-M1 re-check after residual re-masking: no residual pixel may sit
+        # on protected bubble outline ink.
+        protected = bubble_border_protect_mask(raw.shape[:2], boxes, raw)
+        if protected is not None and np.any(protected):
+            for box in boxes:
+                if box.mask is None:
+                    continue
+                sub = protected[box.y1:box.y2, box.x1:box.x2]
+                if sub.shape == box.mask.shape and np.any(sub & (box.mask > 127)):
+                    box.mask = box.mask.copy()
+                    box.mask[sub] = 0
+                    box.letters = box.mask > 0
+            boxes = [b for b in boxes if b.mask is not None and np.any(b.mask > 127)]
+    return boxes
+
+
 def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regions=()) -> set[tuple[int, int, int, int]]:
     """Find retained source strokes without attempting destructive recovery.
 

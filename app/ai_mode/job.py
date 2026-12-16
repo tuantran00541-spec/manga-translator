@@ -116,6 +116,8 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             "translated": 0, "unreadable": 0, "review_flags": 0, "translate_errors": [], "render_errors": [],
             "editorial_blockers": 0, "blocker_samples": [], "source_lang": None,
             "restored_regions": 0, "review_list": [], "repaint_retried": 0, "residue_left": [],
+            "render_fit_blockers": 0, "finish_blockers": [], "finish_blocked": False,
+            "i_t2_dropped": 0,
         })
         self._report_page_counts: dict[tuple[int, int], int] = {}
         self._memory = None
@@ -388,6 +390,8 @@ class AIModeJobManager:
             waterfall_report = report.get("waterfall") if isinstance(report.get("waterfall"), dict) else {}
             has_blockers = bool(
                 report.get("editorial_blockers")
+                or report.get("finish_blockers")
+                or report.get("render_fit_blockers")
                 or report.get("render_layout_blockers")
                 or report.get("translate_errors")
                 or report.get("waterfall_blockers")

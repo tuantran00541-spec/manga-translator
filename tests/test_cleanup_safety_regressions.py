@@ -115,7 +115,14 @@ class _PipelineInpainter:
 
     @staticmethod
     def inpaint(image, boxes, **_kwargs):
-        return image.copy()
+        # Paint each box's mask with the page background, like a real clean.
+        out = image.copy()
+        for box in boxes:
+            if box.mask is None:
+                continue
+            region = out[box.y1:box.y2, box.x1:box.x2]
+            region[box.mask > 127] = 200
+        return out
 
     @staticmethod
     def inpaint_mask(image, _mask, **_kwargs):
@@ -127,16 +134,26 @@ class _PipelineInpainter:
 
 
 def _process(tmp_path, leftover, text=True, stubborn=False, preserve=None):
+    # I-C1 fixture: real glyph ink inside the source box. The first-pass
+    # mask covers only the left glyphs; the right glyphs survive as
+    # measured residual ink for the leftover round.
+    image = np.full((60, 80, 3), 200, np.uint8)
+    image[15:25, 14:26] = 10  # covered by the first-pass mask
+    image[17:27, 32:38] = 10  # residual ink the first pass misses
+    letters = np.zeros((20, 30), np.uint8)
+    letters[5:15, 4:16] = 255
+    mask = np.zeros((20, 30), np.uint8)
+    mask[4:16, 3:17] = 255
     source = BubbleBox(
-        10, 10, 40, 30, 0.9, np.full((20, 30), 255, np.uint8),
+        10, 10, 40, 30, 0.9, mask,
         source_role="text_segmenter", source_model="kiuyha-tuned-1023.onnx",
-        semantic_type="free_text", safe_to_inpaint=True,
+        semantic_type="free_text", safe_to_inpaint=True, letters=letters,
     ) if text else None
     pipeline = ChapterPipeline.__new__(ChapterPipeline)
     pipeline._detector = _PipelineDetector(source, leftover, stubborn)
     pipeline._inpainter = _PipelineInpainter()
     image_path = tmp_path / "page.png"
-    assert cv2.imwrite(str(image_path), np.full((60, 80, 3), 200, np.uint8))
+    assert cv2.imwrite(str(image_path), image)
     result = pipeline._process_page(image_path, tmp_path, preserve_regions=preserve)
     result["_passes"] = pipeline._detector.passes
     return result

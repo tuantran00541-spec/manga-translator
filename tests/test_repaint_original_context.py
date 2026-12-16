@@ -13,10 +13,10 @@ class _FakeInpainter:
     def __init__(self):
         self.manual_inputs: list[tuple[bool, np.ndarray, np.ndarray]] = []
 
-    def inpaint(self, image, boxes, *, protected_regions=None):
+    def inpaint(self, image, boxes, **_kwargs):
         return np.full_like(image, 100)
 
-    def inpaint_mask(self, image, mask, *, force_lama=False):
+    def inpaint_mask(self, image, mask, **_kwargs):
         raise AssertionError("optimized manual repaint must bypass dilating inpaint_mask")
 
     def _smart_paint_region(
@@ -270,7 +270,7 @@ def test_review_fixes_apply_preserve_boxes_and_repaint_in_one_reinpaint(tmp_path
     pipeline = OptimizedChapterPipeline.__new__(OptimizedChapterPipeline)
     fake = _FakeInpainter()
     runs = []
-    fake.inpaint = lambda image, boxes, *, protected_regions=None: runs.append(len(boxes)) or np.full_like(image, 100)
+    fake.inpaint = lambda image, boxes, **_kwargs: runs.append(len(boxes)) or np.full_like(image, 100)
     pipeline._inpainter = fake
 
     pipeline.apply_review_fixes(chapter, 0, preserve=[(60, 40, 70, 50)], boxes=[(30, 5, 50, 15)],
@@ -305,7 +305,7 @@ def test_review_fixes_can_skip_a_new_box_over_an_existing_one(tmp_path: Path, mo
     }]})
     pipeline = OptimizedChapterPipeline.__new__(OptimizedChapterPipeline)
     fake = _FakeInpainter()
-    fake.inpaint = lambda image, boxes, *, protected_regions=None: np.full_like(image, 100)
+    fake.inpaint = lambda image, boxes, **_kwargs: np.full_like(image, 100)
     pipeline._inpainter = fake
 
     pipeline.apply_review_fixes(chapter, 0, boxes=[(0, 0, 25, 40), (40, 5, 60, 15)], skip_covered=True)

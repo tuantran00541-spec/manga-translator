@@ -368,6 +368,16 @@ def _snapshot_export_inputs(chapter_id: str, force: bool = False) -> list[dict]:
         conflicts = layout_conflict_reviews(manifest)
         if conflicts and not force:
             raise HTTPException(409, {"code": "render_incomplete", "blocker_count": len(conflicts), "reviews": conflicts[:20]})
+        # I-J1/I-R3: stale renders and recorded fit blockers forbid export.
+        from app.manifest_utils import finish_blockers as _finish_blockers
+
+        gate_blockers = _finish_blockers(manifest)
+        if gate_blockers and not force:
+            raise HTTPException(409, {
+                "code": "finish_blocked",
+                "blocker_count": len(gate_blockers),
+                "blockers": gate_blockers[:20],
+            })
         snapshot: list[dict] = []
         for page_index, page in enumerate(manifest.get("pages", [])):
             path = _export_path_for_page(chapter_id, page_index, page, manifest)
@@ -436,39 +446,42 @@ def export_preflight(chapter_id: str) -> dict:
         return _preflight_copy(manifest)
 
 
-def _restore_skipped_and_rerender(
-    chapter_id: str, page_index: int, skipped: list[str]
-) -> tuple[int, list[str], str | None]:
-    from app.dependencies import pipeline
+def _record_fit_blockers(
+    chapter_id: str, page_index: int, skipped: list[str], issue_types=None
+) -> list[dict]:
+    """I-R3: a placement failure after the final fit round is a blocker.
 
-    total_restored = 0
-    pending = [str(oid) for oid in skipped]
-    for _ in range(3):
-        with get_manifest_lock(chapter_id):
-            page = load_manifest_raw(chapter_id)["pages"][page_index]
-            matched = [
-                item for item in page.get("text_objects") or []
-                if isinstance(item, dict)
-                and str(item.get("id")) in pending
-                and isinstance(item.get("region"), dict)
-            ]
-            regions = [dict(item["region"]) for item in matched]
-        if not regions:
-            return total_restored, [], None
-        try:
-            pipeline.preserve_and_reinpaint(chapter_id, page_index, regions, review_reason="render_failure")
-        except (ValueError, RuntimeError, OSError) as exc:
-            return total_restored, pending, str(exc)[:150]
-        total_restored += len(regions)
-        with get_manifest_lock(chapter_id):
-            manifest = load_manifest_raw(chapter_id)
-            page = manifest["pages"][page_index]
-            request = _render_request_from_page(chapter_id, page_index, page)
-        rerender = render_page(request)
-        pending = [str(oid) for oid in (rerender.get("skipped_objects") or [])]
-        if not pending:
-            return total_restored, [], None
-    return total_restored, pending, None
+    The clean image stays as rendered (no source pixels restored); the
+    failure is recorded on the page with slice, object and reason.
+    """
+    from app.manifest_utils import record_render_fit_blockers
+
+    issues = issue_types or {}
+    with get_manifest_lock(chapter_id):
+        manifest = load_manifest_raw(chapter_id)
+        page = manifest["pages"][page_index]
+        recorded = record_render_fit_blockers(
+            page,
+            [
+                {
+                    "object_id": str(oid),
+                    "reason": str(issues.get(str(oid)) or "render_fit_failed"),
+                }
+                for oid in skipped
+            ],
+            page_index=page_index,
+        )
+        if recorded:
+            save_manifest_raw(chapter_id, manifest)
+    return [
+        {
+            "page": page_index + 1,
+            "id": entry["object_id"],
+            "reason": entry["reason"],
+            "kind": "render_fit",
+        }
+        for entry in recorded
+    ]
 
 
 @router.post("/render/chapter")
@@ -535,23 +548,19 @@ def render_chapter(chapter_id: str, force: bool = False) -> dict:
             g_rendered += 1
             skipped_ids = [str(oid) for oid in (result.get("skipped_objects") or [])]
             if skipped_ids:
-                restored, rerender_skipped, restore_error = _restore_skipped_and_rerender(
-                    chapter_id, page_index, skipped_ids)
-                g_restored += restored
-                if restore_error is not None:
-                    g_failures.append({
-                        "page": page_index + 1, "ids": skipped_ids, "reason": restore_error,
-                    })
-                else:
-                    for oid in skipped_ids:
-                        g_reviews.append({
-                            "page": page_index + 1, "id": oid,
-                            "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc và bản dịch để chỉnh sửa",
-                        })
-                for oid in rerender_skipped:
+                # I-R3: record blockers; never restore source pixels.
+                blockers = _record_fit_blockers(
+                    chapter_id, page_index, skipped_ids,
+                    result.get("layout_issue_types"),
+                )
+                g_failures.extend(blockers)
+                for blocker in blockers:
                     g_reviews.append({
-                        "page": page_index + 1, "id": oid,
-                        "reason": "Bản dịch không vừa vùng chữ; đã giữ ảnh gốc và bản dịch để chỉnh sửa",
+                        "page": blocker["page"], "id": blocker["id"],
+                        "reason": (
+                            f"Bản dịch không vừa vùng chữ ({blocker['reason']}); "
+                            "đã ghi blocker kết xuất, không giữ ảnh gốc"
+                        ),
                     })
         return g_rendered, g_reused, g_skipped, g_restored, g_failures, g_reviews
 
@@ -579,14 +588,22 @@ def render_chapter(chapter_id: str, force: bool = False) -> dict:
     layout_reviews = layout_conflict_reviews(latest)
     review_list.extend(layout_reviews)
     preflight = _preflight_copy(latest, require_final_approval=False)
+    from app.manifest_utils import finish_blockers as _finish_blockers
+
+    gate_blockers = _finish_blockers(latest)
     result = urlify_manifest(latest)
     result["chapter_render"] = {
         "rendered": rendered,
         "reused": reused,
         "skipped": skipped,
         "total": len(latest.get("pages", [])),
-        "restored_regions": restored_regions,
-        "restore_failures": restore_failures,
+        # I-R3: fit failures are blockers now; nothing is restored.
+        "restored_regions": 0,
+        "restore_failures": [],
+        "fit_blockers": restore_failures,
+        # I-J1: stale pages / fit blockers that forbid a clean finish.
+        "finish_blockers": gate_blockers,
+        "finish_blocked": bool(gate_blockers),
         "review_list": review_list,
         "layout_conflicts": len(layout_reviews),
         "download_url": f"/api/export/{chapter_id}.zip" + ("?force=true" if force else ""),

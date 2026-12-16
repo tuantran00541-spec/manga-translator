@@ -14,8 +14,9 @@ import app.config as _app_config
 from app.config import OUTPUT_DIR
 from app.logging_config import logger
 from app.manifest_utils import (
-    bump_page_revision, get_manifest_lock, load_manifest_raw,
-    publish_then_commit, publish_group_then_commit, save_manifest_raw,
+    clear_render_fit_blockers, get_manifest_lock, load_manifest_raw,
+    publish_then_commit, publish_group_then_commit, record_render_fit_blockers,
+    save_manifest_raw, stamp_render_revision,
 )
 from app.ocr.visual_metadata import refresh_page_source_colors, set_source_color
 from app.pipelines import PipelineProfile, resolve_pipeline_profile
@@ -540,6 +541,46 @@ def _load_render_snapshot(req: RenderRequest) -> tuple[dict, dict, str, dict]:
     return page, drafts, signature, size_bands, profile
 
 
+def _sync_render_fit_blockers(
+    page: dict,
+    page_index: int,
+    skipped_objects,
+    layout_issue_types,
+) -> None:
+    """I-R3: a fit failure becomes a recorded blocker, never a source restore.
+
+    Skipped objects and overset/placement layout issues are recorded as
+    render blockers on the page; objects that fitted cleanly have any
+    earlier blocker cleared.
+    """
+    issues = layout_issue_types or {}
+    blocked_ids: list[str] = []
+    blockers: list[dict] = []
+    for oid in skipped_objects or []:
+        oid = str(oid)
+        blocked_ids.append(oid)
+        blockers.append({
+            "object_id": oid,
+            "reason": str(issues.get(oid) or "render_fit_failed"),
+        })
+    for oid, issue in issues.items():
+        oid = str(oid)
+        if oid in blocked_ids:
+            continue
+        if str(issue) in ("balloon_overset", "placement_overset", "below_readable_floor", "below_source_floor"):
+            blocked_ids.append(oid)
+            blockers.append({"object_id": oid, "reason": str(issue)})
+    fitted_ids = [
+        str(obj.get("id"))
+        for obj in page.get("text_objects") or []
+        if isinstance(obj, dict) and obj.get("id") and str(obj.get("id")) not in blocked_ids
+    ]
+    if fitted_ids:
+        clear_render_fit_blockers(page, fitted_ids)
+    if blockers:
+        record_render_fit_blockers(page, blockers, page_index=page_index)
+
+
 def _commit_render(
     req: RenderRequest,
     styles: dict[str, dict],
@@ -570,9 +611,12 @@ def _commit_render(
             _persist_legacy_drafts(manifest, req, styles)
 
         final_signature = render_input_signature(manifest, req.page_index)
-        target_render_revision = int(page.get("render_revision") or 0) + 1
+        target_render_revision = max(
+            int(page.get("render_revision") or 0) + 1,
+            int(page.get("clean_revision") or 0),
+        )
         def commit_manifest() -> None:
-            render_revision = bump_page_revision(page, "render_revision")
+            render_revision = stamp_render_revision(page)
             if render_revision != target_render_revision:
                 raise RuntimeError("Page render revision changed during commit")
             if skipped_objects:
@@ -587,6 +631,9 @@ def _commit_render(
                 page["render_layout_issue_types"] = dict(layout_issue_types)
             else:
                 page.pop("render_layout_issue_types", None)
+            _sync_render_fit_blockers(
+                page, req.page_index, skipped_objects, layout_issue_types
+            )
             stamp_render_artifact(page, input_signature=final_signature, output_path=final_path)
             save_manifest_raw(req.chapter_id, manifest)
         publish_then_commit(tmp_path, final_path, commit_manifest)
@@ -678,7 +725,9 @@ def _commit_global_render(req, raster, metadata, group, snapshot_signature, snap
             def commit_manifest():
                 for index, (_, final_path) in zip(indices, pairs):
                     page = pages[index]
-                    bump_page_revision(page, "render_revision")
+                    stamp_render_revision(page)
+                    _, skipped, _conflicts, issue_types = _global_page_result(raster, index)
+                    _sync_render_fit_blockers(page, index, skipped, issue_types)
                     stamp_render_artifact(page, input_signature=signatures[index], output_path=final_path)
                 save_manifest_raw(req.chapter_id, manifest)
 

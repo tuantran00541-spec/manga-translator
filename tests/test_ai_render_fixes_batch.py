@@ -41,7 +41,7 @@ def _mask_from_widths(widths: list[int], bbox: tuple[int, int, int, int], kind: 
     return {"bbox": [x1, y1, x2, y2], "cx": cx, "cy": cy, "rows": rows, "kind": kind}
 
 
-def test_render_one_restores_on_final_attempt_and_keeps_translation(monkeypatch):
+def test_render_one_records_blocker_and_keeps_translation(monkeypatch):
     from app.dependencies import pipeline
     import app.routers.export as export_router
     import app.routers.render_commit as render_commit
@@ -97,14 +97,20 @@ def test_render_one_restores_on_final_attempt_and_keeps_translation(monkeypatch)
 
     asyncio.run(runner._render_one(0))
 
-    assert len(preserved) == RENDER_RESTORE_ATTEMPTS + 1
-    assert len(calls) == RENDER_RESTORE_ATTEMPTS + 2
+    # I-R3: one render, one recorded blocker, source pixels never restored.
+    assert preserved == []
+    assert len(calls) == 1
+    assert runner.report["restored_regions"] == 0
+    assert runner.report["render_fit_blockers"] == 1
+    blockers = manifest["pages"][0]["render_blockers"]
+    assert [b["object_id"] for b in blockers] == ["text_long"]
     restored_obj = manifest["pages"][0]["text_objects"][1]
     assert restored_obj["translation"] == "Rất dài"
     assert restored_obj["auto_translation"] == "Rất dài"
+    assert restored_obj["render_blocker"]
 
 
-def test_export_restore_skipped_and_rerender_loops_and_keeps_translation(monkeypatch, tmp_path):
+def test_export_records_fit_blocker_and_keeps_translation(monkeypatch, tmp_path):
     import app.config as config
     import app.dependencies as deps
     import app.manifest_utils as manifests
@@ -147,14 +153,19 @@ def test_export_restore_skipped_and_rerender_loops_and_keeps_translation(monkeyp
         return {"skipped_objects": []}
 
     monkeypatch.setattr(export_router, "render_page", fake_render)
-    restored, rem, err = export_router._restore_skipped_and_rerender(chapter_id, 0, ["text_long"])
-    assert err is None
-    assert rem == []
-    assert restored == 2
+    # I-R3: the fit failure becomes a blocker; no restore, no re-render loop.
+    blockers = export_router._record_fit_blockers(chapter_id, 0, ["text_long"])
+    assert preserved == []
+    assert rerender_calls == []
+    assert len(blockers) == 1
+    assert blockers[0]["id"] == "text_long"
+    assert blockers[0]["page"] == 1
     saved = json.loads((chap_dir / "manifest.json").read_text(encoding="utf-8"))
     obj = saved["pages"][0]["text_objects"][0]
     assert obj["translation"] == "Dài"
     assert obj["auto_translation"] == "Dài"
+    assert obj["render_blocker"] == "render_fit_failed"
+    assert saved["pages"][0]["render_blockers"][0]["object_id"] == "text_long"
 
 
 def test_set_letter_bounds_preserves_multigroup_rect_and_cuts_double_lobe_only():
@@ -593,7 +604,7 @@ def test_overset_verdicts_remain_layout_conflicts(monkeypatch):
     assert issues == {"bubble": "balloon_overset", "free": "placement_overset"}
 
 
-def test_ai_render_restores_overset_machine_translation_but_keeps_user_edit(monkeypatch):
+def test_ai_render_blocks_overset_machine_translation_but_keeps_user_edit(monkeypatch):
     from app.dependencies import pipeline
     from app.routers import export, render_commit
 
@@ -620,6 +631,13 @@ def test_ai_render_restores_overset_machine_translation_but_keeps_user_edit(monk
     monkeypatch.setattr(runner, "_manifest", lambda: manifest)
     monkeypatch.setattr(runner, "_ensure_objects", lambda _: None)
     asyncio.run(runner._render_one(0))
-    assert preserved == [region]
+    # I-R3: the machine overset is a blocker, never a source restore; the
+    # user-edited object is not a fit-failure candidate and stays untouched.
+    assert preserved == []
+    assert runner.report["render_fit_blockers"] == 1
+    blockers = manifest["pages"][0]["render_blockers"]
+    assert [b["object_id"] for b in blockers] == ["auto"]
+    assert blockers[0]["reason"] == "balloon_overset"
     assert manifest["pages"][0]["text_objects"][0]["translation"] == "Dài"
     assert manifest["pages"][0]["text_objects"][1]["translation"] == "Tự sửa"
+    assert "render_blocker" not in manifest["pages"][0]["text_objects"][1]

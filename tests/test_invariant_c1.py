@@ -1,0 +1,114 @@
+"""I-C1: re-clean only where residual ink is measured; clean regions untouched."""
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+from app.detector.boxes import BubbleBox
+from app.detector.kiuyha_detector import _attach_bubble_masks
+from app.detector.mask_builder import build_mask, mask_border_intersection
+from app.inpaint.cleanup_verification import (
+    residual_gated_reclean_boxes,
+    residual_ink_mask,
+)
+
+RECT = (60, 60, 260, 160)
+
+
+def _raw_with_text():
+    img = np.full((240, 340, 3), 255, dtype=np.uint8)
+    cv2.putText(img, "HELLO", (80, 115), cv2.FONT_HERSHEY_SIMPLEX, 1.1, (10, 10, 10), 3)
+    cv2.putText(img, "WORLD", (80, 150), cv2.FONT_HERSHEY_SIMPLEX, 1.1, (10, 10, 10), 3)
+    return img
+
+
+def _target():
+    return BubbleBox(*RECT, 0.9, np.full((100, 200), 255, np.uint8),
+                     safe_to_inpaint=True, mask_source="text_segmenter")
+
+
+def test_c1_residual_measured_only_when_ink_survives():
+    raw = _raw_with_text()
+    found = residual_ink_mask(raw, raw.copy(), RECT)
+    assert found is not None
+    _rect, _mask, residual_count, ink_count = found
+    assert residual_count >= 12 and ink_count >= residual_count
+
+    clean = raw.copy()
+    clean[RECT[1]:RECT[3], RECT[0]:RECT[2]] = 255
+    found_clean = residual_ink_mask(raw, clean, RECT)
+    assert found_clean is None or found_clean[2] < 12
+
+
+def test_c1_faded_ghost_ink_is_residual():
+    raw = _raw_with_text()
+    clean = raw.copy()
+    gray = cv2.cvtColor(raw, cv2.COLOR_BGR2GRAY)
+    ghost = (gray < 60)
+    clean[ghost] = (185, 185, 185)  # faded but still readable ink
+    found = residual_ink_mask(raw, clean, RECT)
+    assert found is not None and found[2] >= 12
+
+
+def test_c1_clean_region_produces_no_reclean_box():
+    raw = _raw_with_text()
+    clean = raw.copy()
+    clean[RECT[1]:RECT[3], RECT[0]:RECT[2]] = 255
+    candidate = BubbleBox(*RECT, 0.8, np.full((100, 200), 255, np.uint8),
+                          safe_to_inpaint=True, mask_source="text_segmenter")
+    boxes = residual_gated_reclean_boxes(raw, clean, [candidate], [_target()])
+    assert boxes == [], "a measured-clean region must stay untouched"
+
+
+def test_c1_reclean_mask_comes_from_residual_not_old_mask():
+    raw = _raw_with_text()
+    clean = raw.copy()
+    # First pass cleaned the top line only; the bottom line survives.
+    clean[70:120, 70:260] = 255
+    candidate = BubbleBox(*RECT, 0.8, np.full((100, 200), 255, np.uint8),
+                          safe_to_inpaint=True, mask_source="text_segmenter")
+    boxes = residual_gated_reclean_boxes(raw, clean, [candidate], [_target()])
+    assert len(boxes) == 1
+    box = boxes[0]
+    assert box.mask_source == "residual_ink"
+    mask = box.mask > 127
+    # Residual (bottom line) is covered...
+    bottom_ink = (cv2.cvtColor(raw[120:160, 80:240], cv2.COLOR_BGR2GRAY) < 60)
+    covered = mask[120 - RECT[1]:160 - RECT[1], 80 - RECT[0]:240 - RECT[0]]
+    assert float(np.count_nonzero(covered & bottom_ink)) / float(np.count_nonzero(bottom_ink)) > 0.9
+    # ...but the already-clean top line is not repainted.
+    assert int(np.count_nonzero(mask[10:55, :])) == 0
+    # The old full-rectangle candidate mask is not reused verbatim.
+    assert int(np.count_nonzero(mask)) < mask.size // 4
+
+
+def test_c1_two_rounds_clear_residual_and_respect_m1():
+    img = np.full((420, 480, 3), 180, dtype=np.uint8)
+    cv2.ellipse(img, (240, 190), (160, 130), 0, 0, 360, (255, 255, 255), -1)
+    cv2.ellipse(img, (240, 190), (160, 130), 0, 0, 360, (15, 15, 15), 5)
+    rim_mask = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) < 60
+    cv2.putText(img, "WAIT A", (120, 175), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (10, 10, 10), 4)
+    cv2.putText(img, "SECOND!", (125, 255), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (10, 10, 10), 4)
+    text_mask = (cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) < 60) & ~rim_mask
+    bx1, by1, bx2, by2 = 75, 55, 405, 345
+    letters = text_mask[by1:by2, bx1:bx2].astype(np.uint8) * 255
+    box = BubbleBox(bx1, by1, bx2, by2, 0.95, letters.copy(),
+                    safe_to_inpaint=True, letters=letters)
+    _attach_bubble_masks(img, [box])
+
+    clean = img.copy()  # nothing cleaned yet: full residual
+    rounds = 0
+    for _ in range(2):
+        boxes = residual_gated_reclean_boxes(img, clean, [], [box])
+        if not boxes:
+            break
+        rounds += 1
+        built = build_mask(img.shape[:2], boxes, img, clamp_compact_bubbles=True)
+        # I-M1 re-checked after every residual re-mask.
+        assert mask_border_intersection(built, boxes, img) == 0
+        assert int(np.count_nonzero((built > 127) & rim_mask)) == 0
+        clean[built > 127] = 255
+    assert rounds >= 1
+    # After at most two rounds the residual is gone.
+    assert residual_gated_reclean_boxes(img, clean, [], [box]) == []
+    assert int(np.count_nonzero((cv2.cvtColor(clean, cv2.COLOR_BGR2GRAY) < 60) & text_mask)) == 0

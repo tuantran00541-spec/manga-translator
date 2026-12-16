@@ -188,7 +188,7 @@ def test_a_repaint_the_letter_model_still_reads_gets_one_more_pass_then_goes_to_
     assert runner.report["residue_left"] == [{"page": 1, "rect": [0, 0, 50, 50]}]
 
 
-def test_render_stage_gives_an_unletterable_object_its_original_pixels(monkeypatch):
+def test_render_stage_records_blocker_for_an_unletterable_object(monkeypatch):
     from app.dependencies import pipeline
 
     region = {"x1": 10, "y1": 20, "x2": 60, "y2": 40}
@@ -216,13 +216,16 @@ def test_render_stage_gives_an_unletterable_object_its_original_pixels(monkeypat
     monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
     asyncio.run(runner.render())
 
-    assert len(calls) == 2
-    assert preserved == [(0, [region])]
-    assert runner.report["restored_regions"] == 1
+    # I-R3: a render HTTP failure becomes a blocker, never a source restore.
+    assert len(calls) == 1
+    assert preserved == []
+    assert runner.report["restored_regions"] == 0
+    assert runner.report["render_fit_blockers"] == 1
     assert runner.report["review_list"][0]["id"] == "text_long"
+    assert manifest["pages"][0]["render_blockers"][0]["reason"] == "render_http_error"
 
 
-def test_render_stage_restores_a_floor_skipped_object_without_raising(monkeypatch):
+def test_render_stage_records_blocker_for_a_floor_skipped_object(monkeypatch):
     from app.dependencies import pipeline
 
     region = {"x1": 10, "y1": 20, "x2": 60, "y2": 40}
@@ -251,13 +254,16 @@ def test_render_stage_restores_a_floor_skipped_object_without_raising(monkeypatc
     monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
     asyncio.run(runner.render())
 
-    assert len(calls) == 2
-    assert preserved == [(0, [region])]
-    assert runner.report["restored_regions"] == 1
+    # I-R3: the floor skip is recorded once; no restore, no re-render loop.
+    assert len(calls) == 1
+    assert preserved == []
+    assert runner.report["restored_regions"] == 0
+    assert runner.report["render_fit_blockers"] == 1
     assert runner.report["review_list"][0]["id"] == "text_long"
+    assert manifest["pages"][0]["render_blockers"][0]["object_id"] == "text_long"
 
 
-def test_render_stage_restores_again_when_the_rerender_skips_too(monkeypatch):
+def test_render_stage_records_one_blocker_when_the_page_keeps_skipping(monkeypatch):
     from app.dependencies import pipeline
 
     region = {"x1": 10, "y1": 20, "x2": 60, "y2": 40}
@@ -286,10 +292,13 @@ def test_render_stage_restores_again_when_the_rerender_skips_too(monkeypatch):
     monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
     asyncio.run(runner.render())
 
-    assert len(calls) == 3
-    assert preserved == [(0, [region]), (0, [region])]
-    assert runner.report["restored_regions"] == 2
-    assert [item["id"] for item in runner.report["review_list"]] == ["text_long", "text_long"]
+    # I-R3: one render pass, one blocker; the gate (I-J1) owns any retry.
+    assert len(calls) == 1
+    assert preserved == []
+    assert runner.report["restored_regions"] == 0
+    assert runner.report["render_fit_blockers"] == 1
+    assert [item["id"] for item in runner.report["review_list"]] == ["text_long"]
+    assert len(manifest["pages"][0]["render_blockers"]) == 1
 
 
 def test_negative_ctd_cannot_clear_retained_source_ink(cleaned_chapter, monkeypatch):
@@ -358,7 +367,15 @@ def test_reprocessing_keeps_recovered_region_and_translation(cleaned_chapter, mo
     updated = pipeline.process_pages(CHAPTER, [0], workers=1)["pages"][0]
     new_box, = updated["boxes"]
     assert new_box["id"] == box["id"] and new_box["ai_recovered"]
-    assert len(masks) == 1 and np.array_equal(masks[0] > 0, seed)
+    # I-C1: the first inpaint uses the recovered seed mask; because the fake
+    # inpainter leaves the ink untouched, the residual gate may add ONE
+    # residual-masked re-clean round whose mask stays on the residual ink.
+    assert 1 <= len(masks) <= 2 and np.array_equal(masks[0] > 0, seed)
+    if len(masks) == 2:
+        residual = masks[1] > 0
+        raw_gray = cv2.imread(updated["original"], cv2.IMREAD_GRAYSCALE)
+        ink = cv2.dilate((raw_gray[10:90, 10:90] < 128).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+        assert residual.any() and not (residual & ~ink).any(), "re-clean mask is the measured residual ink"
     from app.text_objects import ensure_page_text_objects
     ensure_page_text_objects(updated)
     new_obj, = updated["text_objects"]

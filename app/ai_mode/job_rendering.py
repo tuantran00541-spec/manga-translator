@@ -46,9 +46,25 @@ def _page_needs_render(chapter_id: str, page_index: int, manifest: dict) -> bool
     pg = pages[page_index]
     if pg.get("skipped"):
         return False
-    if pg.get("render_skipped_objects") or _has_pending_overset_restore(pg):
+    if _current_rendered_path(chapter_id, page_index, manifest) is None:
         return True
-    return _current_rendered_path(chapter_id, page_index, manifest) is None
+    # I-R3: a fit failure already recorded as a blocker awaits a human fix,
+    # not another render attempt. Only unrecorded skipped/overset objects
+    # (e.g. from a legacy render) still need one render pass to record them.
+    blocked_ids = {
+        str(entry.get("object_id"))
+        for entry in pg.get("render_blockers") or []
+        if isinstance(entry, dict) and entry.get("object_id")
+    }
+    unrecorded = [
+        str(oid) for oid in pg.get("render_skipped_objects") or []
+        if str(oid) not in blocked_ids
+    ]
+    if unrecorded:
+        return True
+    if _has_pending_overset_restore(pg) and not blocked_ids:
+        return True
+    return False
 
 
 class AIModeRenderingMixin:
@@ -314,7 +330,6 @@ class AIModeRenderingMixin:
         self.report["postprocess_tools"] = stats
 
     async def _render_one(self, page_index: int) -> None:
-        from app.dependencies import pipeline
         from app.routers.export import _render_request_from_page
         from app.routers.render_commit import render_page
 
@@ -323,58 +338,7 @@ class AIModeRenderingMixin:
         await asyncio.to_thread(self._recover_uncleaned_translated_regions, page_index)
         append_fn = _j("_append")
         detail_fn = _j("_detail")
-        restore_attempts = _j("RENDER_RESTORE_ATTEMPTS", 3)
         failed_pattern = _j("RENDER_FAILED_OBJECT")
-
-        async def restore_skipped(
-            skipped_ids: list[str],
-            issue_types: dict[str, str] | None = None,
-        ) -> tuple[bool, list[dict]]:
-            page = self._manifest()["pages"][page_index]
-            regions = []
-            objs = []
-            for item in page.get("text_objects") or []:
-                if (isinstance(item, dict) and str(item.get("id")) in skipped_ids
-                        and isinstance(item.get("region"), dict)):
-                    regions.append(dict(item["region"]))
-                    objs.append(item)
-            if not regions:
-                return True, []
-            guards = {
-                str(obj["id"]): str(issue_types[str(obj["id"])])
-                for obj in objs
-                if isinstance(issue_types, dict) and issue_types.get(str(obj["id"]))
-            }
-            try:
-                if guards:
-                    await asyncio.to_thread(
-                        pipeline.preserve_and_reinpaint,
-                        chapter_id,
-                        page_index,
-                        regions,
-                        review_reason="render_failure",
-                        review_guards=guards,
-                    )
-                else:
-                    await asyncio.to_thread(
-                        pipeline.preserve_and_reinpaint,
-                        chapter_id,
-                        page_index,
-                        regions,
-                        review_reason="render_failure",
-                    )
-            except (ValueError, RuntimeError, OSError) as exc:
-                append_fn(self.report["render_errors"], f"Lát {page_index + 1}: khôi phục thất bại: {detail_fn(exc)[:150]}")
-                return False, objs
-            self.report["restored_regions"] += len(regions)
-            for obj in objs:
-                oid = str(obj["id"])
-                guard = guards.get(oid) or "render_failure"
-                self._append_page_capped(self.report["review_list"], {
-                    "page": page_index + 1, "id": obj["id"], "guard": guard,
-                    "reason": f"Bản dịch không vừa vùng chữ ({guard}); đã giữ ảnh gốc và bản dịch để chỉnh sửa",
-                })
-            return True, objs
 
         async def render_current_page():
             for conflict_attempt in range(4):
@@ -387,7 +351,7 @@ class AIModeRenderingMixin:
                         raise
                     await asyncio.sleep(0.05 * (conflict_attempt + 1))
 
-        def restore_candidates(result):
+        def fit_failure_ids(result):
             if not isinstance(result, dict):
                 return []
             skipped = [str(oid) for oid in result.get("skipped_objects") or []]
@@ -404,82 +368,109 @@ class AIModeRenderingMixin:
                     skipped.append(oid)
             return skipped
 
-        attempt = 0
-        while attempt <= restore_attempts:
-            page = self._manifest()["pages"][page_index]
+        def record_fit_blockers(failed_ids, issue_types) -> None:
+            # I-R3: after the final fit round a placement failure is a
+            # recorded blocker (slice + object + reason). Source pixels are
+            # never restored over the clean image.
+            from app.manifest_utils import record_render_fit_blockers
+
+            issues = issue_types or {}
+            blocker_payload = [
+                {
+                    "object_id": str(oid),
+                    "reason": str(issues.get(str(oid)) or "render_fit_failed"),
+                }
+                for oid in failed_ids
+            ]
             try:
-                result = await render_current_page()
-                skipped = restore_candidates(result)
-                if not skipped:
-                    return
-                ok, objs = await restore_skipped(skipped, (result or {}).get("layout_issue_types"))
-                if not ok or not objs:
-                    return
-                if attempt == restore_attempts:
-                    page = self._manifest()["pages"][page_index]
-                    rerender = await render_current_page()
-                    rerender_skipped = restore_candidates(rerender)
-                    if not rerender_skipped:
-                        return
-                    rerender_issues = (rerender or {}).get("layout_issue_types") or {}
-                    final_ok, final_objs = await restore_skipped(rerender_skipped, rerender_issues)
-                    if final_ok and final_objs:
-                        page = self._manifest()["pages"][page_index]
-                        final_res = await render_current_page()
-                        rem = restore_candidates(final_res)
-                        final_issues = (final_res or {}).get("layout_issue_types") or {}
-                        for oid in rem:
-                            guard = str(final_issues.get(str(oid)) or "render_failure")
-                            self._append_page_capped(self.report["review_list"], {
-                                "page": page_index + 1, "id": str(oid), "guard": guard,
-                                "reason": f"Bản dịch không vừa vùng chữ ({guard}); đã hết lần thử lại — chưa giữ ảnh gốc",
-                            })
-                    elif not final_ok:
-                        for oid in rerender_skipped:
-                            guard = str(rerender_issues.get(str(oid)) or "render_failure")
-                            self._append_page_capped(self.report["review_list"], {
-                                "page": page_index + 1, "id": str(oid), "guard": guard,
-                                "reason": f"Bản dịch không vừa vùng chữ ({guard}); đã hết lần thử lại — chưa giữ ảnh gốc",
-                            })
-                    return
-                attempt += 1
-                continue
-            except HTTPException as exc:
-                detail = detail_fn(exc)
-                append_fn(self.report["render_errors"], f"Lát {page_index + 1}: {detail[:200]}")
-                failed = failed_pattern.search(detail)
-                obj = next((
-                    item for item in page.get("text_objects") or []
-                    if failed and isinstance(item, dict) and str(item.get("id")) == failed.group(1)
-                    and isinstance(item.get("region"), dict)
-                ), None)
-                if obj is None or attempt == restore_attempts:
-                    return
-            try:
-                await asyncio.to_thread(
-                    pipeline.preserve_and_reinpaint,
-                    chapter_id,
-                    page_index,
-                    [dict(obj["region"])],
-                    review_reason="render_failure",
-                    review_guards={str(obj["id"]): "render_http_error"},
+                with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
+                    manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
+                    page = manifest["pages"][page_index]
+                    recorded = record_render_fit_blockers(
+                        page, blocker_payload, page_index=page_index,
+                    )
+                    if recorded:
+                        _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
+            except Exception as exc:
+                append_fn(
+                    self.report["render_errors"],
+                    f"Lát {page_index + 1}: ghi blocker kết xuất thất bại: {detail_fn(exc)[:150]}",
                 )
-            except (ValueError, RuntimeError, OSError) as exc:
-                append_fn(self.report["render_errors"], f"Lát {page_index + 1}: khôi phục thất bại: {detail_fn(exc)[:150]}")
-                return
-            self.report["restored_regions"] += 1
-            attempt += 1
-            self._append_page_capped(self.report["review_list"], {
-                "page": page_index + 1, "id": obj["id"], "guard": "render_http_error",
-                "reason": "Bản dịch không vừa vùng chữ (render_http_error); đã giữ ảnh gốc và bản dịch để chỉnh sửa",
-            })
+                page = self._manifest()["pages"][page_index]
+                recorded = record_render_fit_blockers(
+                    page, blocker_payload, page_index=page_index,
+                )
+            self.report["render_fit_blockers"] = (
+                int(self.report.get("render_fit_blockers") or 0) + len(recorded)
+            )
+            for entry in recorded:
+                guard = entry["reason"]
+                self._append_page_capped(self.report["review_list"], {
+                    "page": page_index + 1, "id": entry["object_id"], "guard": guard,
+                    "reason": (
+                        f"Bản dịch không vừa vùng chữ ({guard}); đã ghi blocker "
+                        "kết xuất, không giữ ảnh gốc — cần chỉnh bản dịch hoặc vùng chữ"
+                    ),
+                })
+
+        page = self._manifest()["pages"][page_index]
+        try:
+            result = await render_current_page()
+        except HTTPException as exc:
+            detail = detail_fn(exc)
+            append_fn(self.report["render_errors"], f"Lát {page_index + 1}: {detail[:200]}")
+            failed = failed_pattern.search(detail)
+            obj = next((
+                item for item in page.get("text_objects") or []
+                if failed and isinstance(item, dict) and str(item.get("id")) == failed.group(1)
+            ), None)
+            if obj is not None:
+                record_fit_blockers([str(obj["id"])], {str(obj["id"]): "render_http_error"})
+            return
+        failed_ids = fit_failure_ids(result)
+        if failed_ids:
+            record_fit_blockers(failed_ids, (result or {}).get("layout_issue_types"))
 
     async def finish(self) -> None:
         from app.editorial_gate import record_chapter_coverage
-        from app.routers.export import _preflight_copy
-        from app.routers.render_commit import layout_conflict_reviews
+        from app.manifest_utils import enforce_finish_gate, finish_blockers
+        from app.routers.export import _preflight_copy, _render_request_from_page
+        from app.routers.render_commit import layout_conflict_reviews, render_page
 
         chapter_id = self.job.chapter_id
+
+        # I-J1: finish is forbidden while any page is stale
+        # (clean_revision > render_revision / rendered=false) or carries a
+        # fit blocker. Stale pages get exactly one re-render round; what
+        # still blocks afterwards is recorded, never silently finished.
+        def _rerender_stale(page_index: int) -> None:
+            manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
+            page = manifest["pages"][page_index]
+            render_page(_render_request_from_page(chapter_id, page_index, page))
+
+        manifest = self._manifest()
+        enforce_finish_gate(manifest, rerender=_rerender_stale)
+        manifest = self._manifest()
+        gate_blockers = finish_blockers(manifest)
+        render_stage = (self.job.stages or {}).get("render") or {}
+        stage_total = int(render_stage.get("total") or 0)
+        active_count = len(self._active_pages())
+        if stage_total and stage_total != active_count:
+            gate_blockers.append({
+                "kind": "stage_count_mismatch",
+                "page_index": -1,
+                "reason": f"stage_count={stage_total} manifest_count={active_count}",
+            })
+        self.report["finish_blockers"] = gate_blockers
+        self.report["finish_blocked"] = bool(gate_blockers)
+        fit_blockers = [b for b in gate_blockers if b.get("kind") == "render_fit"]
+        if fit_blockers and not self.report.get("render_fit_blockers"):
+            self.report["render_fit_blockers"] = len(fit_blockers)
+        if gate_blockers:
+            with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
+                manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
+                manifest["finish_blockers"] = gate_blockers
+                _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
         with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
             manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
             manifest["workflow"] = {"stage": "review", "page_index": 0}
@@ -506,7 +497,7 @@ class AIModeRenderingMixin:
         # A chapter that failed the editorial preflight must not teach the series:
         # its translations can be blank, dropped or still unresolved, and memory
         # learned from an unapproved chapter propagates to every later chapter.
-        if (self.report.get("editorial_blockers") or layout_reviews
+        if (self.report.get("editorial_blockers") or self.report.get("finish_blockers") or layout_reviews
                 or self.report.get("chapter_unchecked_slices") or self.report.get("chapter_recovery_pending")
                 or self.report.get("chapter_billing_blocker") or self.report.get("chapter_budget_exceeded")
                 or self.report.get("translate_out_of_budget") or self.report.get("chapter_local_qc_pending")):

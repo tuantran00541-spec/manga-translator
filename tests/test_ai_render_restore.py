@@ -8,10 +8,10 @@ from app.optimized_pipeline import OptimizedChapterPipeline
 
 
 class _FakeInpainter:
-    def inpaint(self, image, boxes, *, protected_regions=None):
+    def inpaint(self, image, boxes, **_kwargs):
         return np.full_like(image, 240)
 
-    def inpaint_mask(self, image, mask, *, force_lama=False):
+    def inpaint_mask(self, image, mask, **_kwargs):
         return image
 
 
@@ -59,22 +59,30 @@ def test_render_chapter_restores_an_unletterable_object(tmp_path: Path, monkeypa
 
     result = export_router.render_chapter(chapter, force=True)
 
-    assert result["chapter_render"]["restored_regions"] == 1, result["chapter_render"]
+    # I-R3: the fit failure is a recorded blocker; source pixels are not restored.
+    assert result["chapter_render"]["restored_regions"] == 0, result["chapter_render"]
     assert result["chapter_render"]["restore_failures"] == [], result["chapter_render"]
+    assert len(result["chapter_render"]["fit_blockers"]) == 1, result["chapter_render"]
+    assert result["chapter_render"]["finish_blocked"] is True
     manifest = manifests.load_manifest_raw(chapter)
     obj = manifest["pages"][0]["text_objects"][0]
     assert obj["translation"].strip() == obj["auto_translation"].strip() == long_line.strip()
     assert not obj.get("source_missing")
-    assert manifest["pages"][0]["preserve_regions"]
+    assert manifest["pages"][0]["preserve_regions"] == []
+    assert manifest["pages"][0]["render_blockers"][0]["object_id"] == "tiny"
     assert image_router._current_rendered_path(chapter, 0, manifest) is not None, "the slice must be rendered"
     with Image.open(output / chapter / "page_000.png") as image:
         crop = np.asarray(image.convert("L").crop((10, 10, 30, 20)))
-    assert float(crop.mean()) < 100, (
-        f"the skipped region must show the dark original, not the clean image (mean {crop.mean():.1f})")
+    assert float(crop.mean()) > 100, (
+        f"the skipped region must show the clean image, not the dark original (mean {crop.mean():.1f})")
 
     import app.routers.chapters as chapters
 
     monkeypatch.setattr(chapters, "pipeline", pipeline)
+    from app.schemas import RegionModel
+
+    chapters._set_page_preserve_regions(
+        chapter, 0, [RegionModel(x1=10, y1=10, x2=30, y2=20)])
     chapters._set_page_preserve_regions(chapter, 0, [])
     reopened = manifests.load_manifest_raw(chapter)["pages"][0]
     assert reopened["process_required"]
@@ -216,7 +224,10 @@ def test_render_stage_restores_an_unletterable_object_and_requires_export_review
     asyncio.run(runner.render())
 
     manifest = manifests.load_manifest_raw(chapter)
-    assert runner.report["restored_regions"] == 1, runner.report["render_errors"]
+    assert runner.report["restored_regions"] == 0, runner.report["render_errors"]
+    assert runner.report["render_fit_blockers"] >= 1, runner.report
+    assert manifest["pages"][0]["render_blockers"][0]["object_id"] == "tiny"
+    assert manifest["pages"][0]["preserve_regions"] == []
     assert image_router._current_rendered_path(chapter, 0, manifest) is not None, "the slice must be rendered"
     import pytest
     from fastapi import HTTPException
@@ -240,6 +251,8 @@ def test_export_snapshot_does_not_save_the_manifest(tmp_path, monkeypatch):
     manifests.save_manifest_raw(chapter, {"chapter_id": chapter, "pages": [{
         "boxes": [{"id": "b1", "x1": 10, "y1": 10, "x2": 30, "y2": 20}],
         "text_objects": [], "skipped": False, "source_page": 0, "slice_index": 0,
+        "rendered": True, "clean_revision": 0, "render_revision": 0,
+        "rendered_clean_revision": 0, "process_required": False,
     }]})
     saved = []
     monkeypatch.setattr(export_router, "save_manifest_raw", lambda chapter_id, data: saved.append(chapter_id))
@@ -306,7 +319,9 @@ def test_render_stage_restores_skipped_object_even_after_translate_auto_rendered
     runner = AIModeRunner(job, PROVIDERS["openai"], "key")
     asyncio.run(runner.render())
 
-    assert runner.report["restored_regions"] == 1
+    assert runner.report["restored_regions"] == 0
+    manifest = manifests.load_manifest_raw(chapter)
+    assert manifest["pages"][0]["render_blockers"][0]["object_id"] == "tiny"
     with Image.open(output / chapter / "page_000.png") as image:
         crop = np.asarray(image.convert("L").crop((10, 10, 30, 20)))
-    assert float(crop.mean()) < 100
+    assert float(crop.mean()) > 100

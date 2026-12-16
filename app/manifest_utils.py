@@ -729,6 +729,47 @@ def _load_valid_manifest_json(path: Path) -> dict | None:
     return None
 
 
+def _apply_translations_checkpoint(manifest: dict, chapter_dir: Path) -> bool:
+    """Merge a translations checkpoint (I-J1 write-failure fallback) into a
+    recovered manifest so translations saved after the backup survive."""
+    checkpoint_path = chapter_dir / "translations_checkpoint.json"
+    if not checkpoint_path.is_file():
+        return False
+    try:
+        payload = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return False
+    if not isinstance(payload, dict) or payload.get("checkpoint_kind") != "translations":
+        return False
+    pages = manifest.get("pages") or []
+    changed = False
+    for entry in payload.get("pages") or []:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            page_index = int(entry.get("page_index"))
+        except (TypeError, ValueError):
+            continue
+        if not 0 <= page_index < len(pages) or not isinstance(pages[page_index], dict):
+            continue
+        objects = {
+            str(obj.get("id")): obj
+            for obj in pages[page_index].get("text_objects") or []
+            if isinstance(obj, dict) and obj.get("id")
+        }
+        for saved in entry.get("text_objects") or []:
+            if not isinstance(saved, dict) or not saved.get("id"):
+                continue
+            obj = objects.get(str(saved["id"]))
+            if obj is None:
+                continue
+            for key in ("translation", "auto_translation"):
+                if saved.get(key) is not None and obj.get(key) != saved.get(key):
+                    obj[key] = saved[key]
+                    changed = True
+    return changed
+
+
 def load_manifest_raw(chapter_id: str) -> dict:
     validate_chapter_id(chapter_id)
     chapter_dir = PROCESSED_DIR / chapter_id
@@ -739,6 +780,7 @@ def load_manifest_raw(chapter_id: str) -> dict:
             manifest = _load_valid_manifest_json(backup_path)
             if manifest is not None:
                 logger.warning("Chapter {} manifest.json missing; recovered from manifest.json.bak", chapter_id)
+                _apply_translations_checkpoint(manifest, chapter_dir)
                 normalize_manifest_schema(manifest)
                 return manifest
         raise HTTPException(404, f"Chapter {chapter_id} not found")
@@ -748,6 +790,7 @@ def load_manifest_raw(chapter_id: str) -> dict:
         if manifest is None:
             raise HTTPException(500, f"Chapter {chapter_id} manifest is corrupted and has no valid backup")
         logger.warning("Chapter {} manifest.json corrupted; falling back to manifest.json.bak", chapter_id)
+        _apply_translations_checkpoint(manifest, chapter_dir)
     normalize_manifest_schema(manifest)
     if not manifest.get("chapter_coverage_recorded"):
         try:
@@ -760,6 +803,128 @@ def load_manifest_raw(chapter_id: str) -> dict:
             from app.editorial_gate import record_chapter_coverage
             record_chapter_coverage(manifest, report)
     return manifest
+
+
+_MANIFEST_WRITE_RETRIES = 3
+_MANIFEST_SPACE_ERRNOS = {28, 122}  # ENOSPC, EDQUOT
+
+
+def _translations_checkpoint_payload(manifest: dict) -> dict:
+    """Compact translation-only checkpoint: the work that must survive a
+    manifest write failure even when the full manifest cannot be written."""
+    pages = []
+    for page_index, page in enumerate(manifest.get("pages") or []):
+        if not isinstance(page, dict):
+            continue
+        objects = []
+        for obj in page.get("text_objects") or []:
+            if not isinstance(obj, dict):
+                continue
+            objects.append({
+                "id": obj.get("id"),
+                "translation": obj.get("translation"),
+                "auto_translation": obj.get("auto_translation"),
+                "region": obj.get("region"),
+                "source_boxes": obj.get("source_boxes"),
+            })
+        pages.append({
+            "page_index": page_index,
+            "clean_revision": page.get("clean_revision"),
+            "render_revision": page.get("render_revision"),
+            "text_objects": objects,
+        })
+    return {
+        "chapter_id": manifest.get("chapter_id"),
+        "checkpoint_kind": "translations",
+        "pages": pages,
+    }
+
+
+def _write_translations_checkpoint(processed_dir: Path, manifest: dict) -> Path | None:
+    checkpoint_path = processed_dir / "translations_checkpoint.json"
+    tmp_path = processed_dir / f"translations_checkpoint.json.{uuid.uuid4().hex[:10]}.tmp"
+    try:
+        with tmp_path.open("w", encoding="utf-8") as output:
+            json.dump(
+                _translations_checkpoint_payload(manifest),
+                output,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            output.flush()
+            os.fsync(output.fileno())
+        atomic_replace(tmp_path, checkpoint_path)
+        return checkpoint_path
+    except OSError:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return None
+
+
+def _write_manifest_file(
+    processed_dir: Path,
+    manifest: dict,
+    *,
+    tmp_path: Path,
+    final_path: Path,
+    backup_path: Path,
+    backup_tmp: Path,
+) -> None:
+    """I-J1: bounded-retry manifest write with space-failure fallbacks.
+
+    Retries transient OSErrors a bounded number of times; on ENOSPC/EDQUOT
+    (Errno 122 killed jobs mid-render with no retry) it falls back to a
+    compact manifest write, and if even that fails it preserves a separate
+    translations checkpoint before re-raising so translated work is never
+    lost with the manifest.
+    """
+    last_error: OSError | None = None
+    compact = False
+    for attempt in range(_MANIFEST_WRITE_RETRIES + 1):
+        try:
+            with tmp_path.open("w", encoding="utf-8") as output:
+                if compact:
+                    json.dump(
+                        manifest,
+                        output,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    )
+                else:
+                    json.dump(
+                        manifest,
+                        output,
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                output.flush()
+                os.fsync(output.fileno())
+            if final_path.is_file():
+                existing_valid = _load_valid_manifest_json(final_path)
+                if existing_valid is not None:
+                    backup_tmp.write_bytes(final_path.read_bytes())
+                    atomic_replace(backup_tmp, backup_path)
+            atomic_replace(tmp_path, final_path)
+            return
+        except OSError as exc:
+            last_error = exc
+            if attempt >= _MANIFEST_WRITE_RETRIES:
+                break
+            if exc.errno in _MANIFEST_SPACE_ERRNOS:
+                compact = True
+            time.sleep(0.05 * (attempt + 1))
+    checkpoint = _write_translations_checkpoint(processed_dir, manifest)
+    if checkpoint is not None:
+        logger.warning(
+            "Manifest write failed ({}); translations preserved in {}",
+            last_error,
+            checkpoint.name,
+        )
+    if last_error is not None:
+        raise last_error
+    raise OSError("Manifest write failed")
 
 
 def save_manifest_raw(
@@ -794,19 +959,14 @@ def save_manifest_raw(
                 created_paths=created_sidecars,
             )
 
-        with tmp_path.open("w", encoding="utf-8") as output:
-            json.dump(
-                manifest,
-                output,
-                ensure_ascii=False,
-                indent=2,
-            )
-        if final_path.is_file():
-            existing_valid = _load_valid_manifest_json(final_path)
-            if existing_valid is not None:
-                backup_tmp.write_bytes(final_path.read_bytes())
-                atomic_replace(backup_tmp, backup_path)
-        atomic_replace(tmp_path, final_path)
+        _write_manifest_file(
+            processed_dir,
+            manifest,
+            tmp_path=tmp_path,
+            final_path=final_path,
+            backup_path=backup_path,
+            backup_tmp=backup_tmp,
+        )
     except Exception:
         try:
             tmp_path.unlink(missing_ok=True)
@@ -848,6 +1008,222 @@ def invalidate_page_render(manifest: dict, page_index: int) -> None:
     pages = manifest.get("pages", [])
     if 0 <= page_index < len(pages):
         pages[page_index]["rendered"] = False
+
+
+def stamp_render_revision(page: dict) -> int:
+    """I-J1: stamp a committed render against the clean it rendered.
+
+    ``render_revision`` advances to at least the page's ``clean_revision``
+    and ``rendered_clean_revision`` records exactly which clean generation
+    the render consumed, so ``clean_revision > render_revision`` is a true
+    staleness signal instead of a comparison of unrelated counters.
+    """
+    clean_revision = int(page.get("clean_revision") or 0)
+    render_revision = max(int(page.get("render_revision") or 0) + 1, clean_revision)
+    page["render_revision"] = render_revision
+    page["rendered_clean_revision"] = clean_revision
+    return render_revision
+
+
+def record_render_fit_blockers(
+    page: dict,
+    blockers: list[dict],
+    *,
+    page_index: int | None = None,
+) -> list[dict]:
+    """I-R3: record placement-fit failures as blockers on the page.
+
+    Each blocker is ``{object_id, reason, region?}``. The page keeps a
+    ``render_blockers`` list (one entry per object, latest reason wins),
+    each object carries ``render_blocker`` + ``needs_review``, and the
+    page is flagged for review. Source pixels are never restored here.
+    """
+    by_id: dict[str, dict] = {}
+    for entry in page.get("render_blockers") or []:
+        if isinstance(entry, dict) and entry.get("object_id"):
+            by_id[str(entry["object_id"])] = entry
+    objects = {
+        str(obj.get("id")): obj
+        for obj in page.get("text_objects") or []
+        if isinstance(obj, dict) and obj.get("id")
+    }
+    recorded: list[dict] = []
+    for blocker in blockers or []:
+        if not isinstance(blocker, dict):
+            continue
+        object_id = str(blocker.get("object_id") or blocker.get("id") or "")
+        if not object_id:
+            continue
+        reason = str(blocker.get("reason") or "render_fit_failed")
+        entry = {
+            "object_id": object_id,
+            "reason": reason,
+            "kind": "render_fit",
+        }
+        if page_index is not None:
+            entry["page_index"] = int(page_index)
+        region = blocker.get("region")
+        obj = objects.get(object_id)
+        if not isinstance(region, dict) and obj is not None:
+            region = obj.get("region")
+        if isinstance(region, dict):
+            entry["region"] = {
+                k: int(region[k]) for k in ("x1", "y1", "x2", "y2") if k in region
+            }
+        by_id[object_id] = entry
+        recorded.append(entry)
+        if obj is not None:
+            obj["render_blocker"] = reason
+            obj["needs_review"] = True
+    if by_id:
+        page["render_blockers"] = [by_id[key] for key in sorted(by_id)]
+        page["needs_review"] = True
+    return recorded
+
+
+def clear_render_fit_blockers(page: dict, object_ids=None) -> None:
+    """Clear I-R3 blockers (all, or only ``object_ids``) after a clean fit."""
+    if object_ids is None:
+        page.pop("render_blockers", None)
+        for obj in page.get("text_objects") or []:
+            if isinstance(obj, dict):
+                obj.pop("render_blocker", None)
+        return
+    clear = {str(oid) for oid in object_ids}
+    kept = [
+        entry for entry in page.get("render_blockers") or []
+        if isinstance(entry, dict) and str(entry.get("object_id")) not in clear
+    ]
+    if kept:
+        page["render_blockers"] = kept
+    else:
+        page.pop("render_blockers", None)
+    for obj in page.get("text_objects") or []:
+        if isinstance(obj, dict) and str(obj.get("id")) in clear:
+            obj.pop("render_blocker", None)
+
+
+def page_finish_blockers(
+    page: dict,
+    page_index: int,
+    *,
+    rendered_current=None,
+) -> list[dict]:
+    """I-J1 blockers for one page: stale/unrendered render or fit blockers."""
+    blockers: list[dict] = []
+    if not isinstance(page, dict) or page.get("skipped"):
+        return blockers
+    clean_revision = int(page.get("clean_revision") or 0)
+    render_revision = int(page.get("render_revision") or 0)
+    rendered_clean = page.get("rendered_clean_revision")
+    if not page.get("rendered"):
+        blockers.append({
+            "kind": "render_stale",
+            "page_index": int(page_index),
+            "reason": "rendered_false",
+            "clean_revision": clean_revision,
+            "render_revision": render_revision,
+        })
+    elif rendered_clean is not None and clean_revision > int(rendered_clean or 0):
+        blockers.append({
+            "kind": "render_stale",
+            "page_index": int(page_index),
+            "reason": "clean_newer_than_render",
+            "clean_revision": clean_revision,
+            "render_revision": render_revision,
+            "rendered_clean_revision": int(rendered_clean or 0),
+        })
+    elif clean_revision > render_revision and (
+        rendered_current is None or not rendered_current(page_index, page)
+    ):
+        blockers.append({
+            "kind": "render_stale",
+            "page_index": int(page_index),
+            "reason": "clean_newer_than_render",
+            "clean_revision": clean_revision,
+            "render_revision": render_revision,
+        })
+    if page.get("process_required"):
+        blockers.append({
+            "kind": "process_required",
+            "page_index": int(page_index),
+            "reason": "page_not_processed",
+        })
+    for entry in page.get("render_blockers") or []:
+        if isinstance(entry, dict):
+            blockers.append({
+                "kind": "render_fit",
+                "page_index": int(page_index),
+                "object_id": entry.get("object_id"),
+                "reason": entry.get("reason") or "render_fit_failed",
+            })
+    if not page.get("render_blockers"):
+        for oid in page.get("render_skipped_objects") or []:
+            blockers.append({
+                "kind": "render_fit",
+                "page_index": int(page_index),
+                "object_id": str(oid),
+                "reason": "render_skipped",
+            })
+    return blockers
+
+
+def finish_blockers(
+    manifest: dict,
+    *,
+    expected_page_count: int | None = None,
+    rendered_current=None,
+) -> list[dict]:
+    """I-J1: every reason this chapter must not finish clean."""
+    pages = manifest.get("pages") or []
+    blockers: list[dict] = []
+    if expected_page_count is not None and int(expected_page_count) != len(pages):
+        blockers.append({
+            "kind": "stage_count_mismatch",
+            "page_index": -1,
+            "reason": f"stage_count={int(expected_page_count)} manifest_count={len(pages)}",
+        })
+    for page_index, page in enumerate(pages):
+        blockers.extend(
+            page_finish_blockers(page, page_index, rendered_current=rendered_current)
+        )
+    return blockers
+
+
+def enforce_finish_gate(
+    manifest: dict,
+    *,
+    rerender=None,
+    expected_page_count: int | None = None,
+    rendered_current=None,
+) -> list[dict]:
+    """I-J1 gate: re-render stale pages once, then report what still blocks.
+
+    ``rerender(page_index)`` re-renders one page against the live manifest
+    (it must reload/mutate the on-disk manifest itself); after the single
+    retry round the caller reloads the manifest and re-checks. Returns the
+    blockers computed before any retry when no rerender is supplied, and
+    the stale page indices are exposed via the returned blockers.
+    """
+    blockers = finish_blockers(
+        manifest,
+        expected_page_count=expected_page_count,
+        rendered_current=rendered_current,
+    )
+    if rerender is None:
+        return blockers
+    stale_pages = sorted({
+        int(b["page_index"]) for b in blockers
+        if b.get("kind") == "render_stale" and int(b.get("page_index", -1)) >= 0
+    })
+    for page_index in stale_pages:
+        try:
+            rerender(page_index)
+        except Exception as exc:
+            logger.warning(
+                "I-J1 finish-gate re-render failed for page {}: {}", page_index, exc
+            )
+    return blockers
 
 
 def _get_manual_mask_state(

@@ -195,10 +195,14 @@ def _inpaint_proposal_regions(chapter_id: str, pi: int, proposal_rects: list[dic
             )
         if not inpaint_boxes:
             return
+        # I-M1: proposal-region repaints carry the profile rim guard too.
+        from app.pipelines import resolve_pipeline_profile
+
         updated = pipeline.inpainter.inpaint(
             clean_im,
             inpaint_boxes,
             protected_regions=page.get("preserve_regions") or None,
+            **resolve_pipeline_profile(cur).inpaint_kwargs(),
         )
         write_image(clean_p, updated)
         for b in page.get("boxes") or []:

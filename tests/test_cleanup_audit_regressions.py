@@ -125,6 +125,9 @@ def test_leftover_passes_only_rescan_prior_leftovers(monkeypatch, tmp_path):
 
     img_path = tmp_path / "page.png"
     img = np.full((200, 200, 3), 255, dtype=np.uint8)
+    # I-C1 residual gate: pass 2 only runs when real residual ink remains in a
+    # leftover box, so plant residual ink inside b1/l1 for the loop to trigger.
+    img[15:25, 15:40] = 0
     assert cv2.imwrite(str(img_path), img)
     processed_dir = tmp_path / "proc"
     processed_dir.mkdir()

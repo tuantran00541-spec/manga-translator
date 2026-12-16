@@ -56,13 +56,25 @@ class AIModeSeamsMixin:
         return created
 
     async def _sync_seams(self) -> list[int]:
-        from app.ai_mode.seams import drop_duplicated_leading_text, drop_overlapping_letters, sync_seam_mirrors
+        from app.ai_mode.seams import (
+            drop_duplicated_leading_text,
+            drop_overlapping_letters,
+            enforce_overlap_text_invariant,
+            sync_seam_mirrors,
+        )
 
         def sync() -> list[int]:
             with _j("get_manifest_lock", get_manifest_lock)(self.job.chapter_id):
                 manifest = _j("load_manifest_raw", load_manifest_raw)(self.job.chapter_id)
                 dropped = drop_overlapping_letters(manifest)
                 self.report["overlaps_dropped"] = self.report.get("overlaps_dropped", 0) + len(dropped)
+                # I-T2: after the legacy overlap drop, enforce the invariant
+                # for any-overlap (IoU > 0) / same-bubble exact and
+                # long-tail duplicates the share>=0.5 gate let through.
+                i_t2_dropped = enforce_overlap_text_invariant(manifest)
+                if i_t2_dropped:
+                    self.report["i_t2_dropped"] = self.report.get("i_t2_dropped", 0) + len(i_t2_dropped)
+                    dropped = dropped + i_t2_dropped
                 changed = sorted(set(sync_seam_mirrors(manifest)) | {page_index for page_index, _ in dropped})
                 trimmed = drop_duplicated_leading_text(manifest)
                 if trimmed:
