@@ -214,9 +214,13 @@ def test_render_one_records_specific_guard_on_auto_restore_and_review_list(monke
 
     asyncio.run(runner._render_one(0))
     latest = manifests.load_manifest_raw(chapter_id)
-    reviews = latest["pages"][0].get("auto_restore_reviews") or []
-    assert reviews and reviews[0]["reason"] == "render_failure"
-    assert reviews[0]["guards"] == {"text_b1": "placement_overset"}
+    # I-R3: a placement failure is a recorded blocker + review entry;
+    # source pixels are never auto-restored over the clean image.
+    blockers = latest["pages"][0].get("render_blockers") or []
+    assert blockers and blockers[0]["object_id"] == "text_b1"
+    assert blockers[0]["reason"] == "placement_overset"
+    assert not (latest["pages"][0].get("auto_restore_reviews") or [])
+    assert runner.report["restored_regions"] == 0
     assert runner.report["review_list"][0]["guard"] == "placement_overset"
 
 

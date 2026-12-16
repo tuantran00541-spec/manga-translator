@@ -11,7 +11,7 @@ from app.optimized_pipeline import OptimizedChapterPipeline
 
 class _Inpainter:
 
-    def inpaint(self, image, boxes, *, protected_regions=None):
+    def inpaint(self, image, boxes, *, protected_regions=None, **_kwargs):
         return np.full_like(image, 100)
 
     def _smart_paint_region(self, image, local_mask, crop_box, feather=False, force_lama=False):

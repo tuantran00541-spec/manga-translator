@@ -382,23 +382,26 @@ class AIModeRenderingMixin:
                 }
                 for oid in failed_ids
             ]
+            # Record on the runner's in-memory page first (the page the
+            # render just acted on), then persist the same record to the
+            # on-disk manifest under the manifest lock.
+            page = self._manifest()["pages"][page_index]
+            recorded = record_render_fit_blockers(
+                page, blocker_payload, page_index=page_index,
+            )
             try:
                 with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
                     manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
-                    page = manifest["pages"][page_index]
-                    recorded = record_render_fit_blockers(
-                        page, blocker_payload, page_index=page_index,
-                    )
-                    if recorded:
-                        _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
+                    disk_page = manifest["pages"][page_index]
+                    if disk_page is not page:
+                        record_render_fit_blockers(
+                            disk_page, blocker_payload, page_index=page_index,
+                        )
+                    _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
             except Exception as exc:
                 append_fn(
                     self.report["render_errors"],
                     f"Lát {page_index + 1}: ghi blocker kết xuất thất bại: {detail_fn(exc)[:150]}",
-                )
-                page = self._manifest()["pages"][page_index]
-                recorded = record_render_fit_blockers(
-                    page, blocker_payload, page_index=page_index,
                 )
             self.report["render_fit_blockers"] = (
                 int(self.report.get("render_fit_blockers") or 0) + len(recorded)

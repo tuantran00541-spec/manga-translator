@@ -401,7 +401,7 @@ def test_kiuyha_process_page_automatically_captures_color_profile_without_ocr(tm
         _prefer_dynamic = False
         serialized_inference = True
         lama_model_path = None
-        def inpaint(self, image, _boxes, protected_regions=None):
+        def inpaint(self, image, _boxes, protected_regions=None, **_kwargs):
             return np.full_like(image, (18, 18, 22))
         def last_metrics(self):
             return {}
