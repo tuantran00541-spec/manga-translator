@@ -423,9 +423,67 @@ def rim_from_interior(interior, gray):
     return ink, pol
 
 
+def _ring_only_ink(comp):
+    """Vendored from bubble-border-fix mask_builder (not on main):
+    component ink near the boundary of its filled shape."""
+    import cv2
+    padded = np.pad(comp.astype(np.uint8), 3)
+    ff = padded.copy()
+    ff_mask = np.zeros((ff.shape[0] + 2, ff.shape[1] + 2), np.uint8)
+    cv2.floodFill(ff, ff_mask, (0, 0), 2)
+    filled = (ff != 2)[3:-3, 3:-3]
+    outer = cv2.dilate(filled.astype(np.uint8), np.ones((11, 11), np.uint8)) > 0
+    inner = cv2.erode(filled.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
+    return comp & outer & ~inner
+
+
+def _border_ink_components(gray, region, letters):
+    """Vendored ring-outline detector (bubble-border-fix); returns
+    UNDILATED ring ink for measurement (the app protect variant
+    dilates 9x9, which would bias survival denominators)."""
+    import cv2
+    protected = np.zeros(gray.shape[:2], bool)
+    if not np.any(region):
+        return protected
+    region_vals = gray[region]
+    if region_vals.size < 64:
+        return protected
+    med = float(np.median(region_vals))
+    ink = region & (gray < med - 60.0) if med >= 110.0 else region & (gray > med + 60.0)
+    if int(np.count_nonzero(ink)) < 80:
+        return protected
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
+    for i in range(1, n):
+        x, y, w, h, area = (int(v) for v in stats[i])
+        if area < 80 or w < 40 or h < 40:
+            continue
+        if area / float(w * h) > 0.4:
+            continue
+        comp = labels[y:y + h, x:x + w] == i
+        sides = 0
+        if np.any(comp[:3, :]):
+            sides += 1
+        if np.any(comp[-3:, :]):
+            sides += 1
+        if np.any(comp[:, :3]):
+            sides += 1
+        if np.any(comp[:, -3:]):
+            sides += 1
+        if sides < 3:
+            continue
+        if letters is not None:
+            overlap = int(np.count_nonzero(comp & letters[y:y + h, x:x + w]))
+            if overlap > 0.25 * area:
+                continue
+        protected[y:y + h, x:x + w] |= _ring_only_ink(comp)
+    if np.any(protected) and letters is not None:
+        letter_core = cv2.dilate(letters.astype(np.uint8), np.ones((3, 3), dtype=np.uint8)) > 0
+        protected &= ~letter_core
+    return protected
+
+
 def rim_ring_components(gray, region, letters):
-    """P0 rim: app _border_ink_components (ring-like outline ink)."""
-    from app.detector.mask_builder import _border_ink_components
+    """P0 rim: ring-like outline ink (vendored detector above)."""
     rim = _border_ink_components(gray, region, letters)
     if rim is None or int(rim.sum()) < 50:
         return None, None
