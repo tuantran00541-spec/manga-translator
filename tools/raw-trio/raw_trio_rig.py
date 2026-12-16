@@ -499,6 +499,63 @@ def rim_ring_components(gray, region, letters):
     return rim, ("dark" if med >= 110 else "light")
 
 
+def rim_flood(gray, gt_box, core, pad=96):
+    """Bubble rim via flood-filled interior: barrier = ink dilated,
+    glyph core carved out so the flood passes the text; rim = ink in
+    the interior contour band (bbdiag band geometry). Returns
+    (rim, polarity) or (None, None) when the rim is not closed."""
+    import cv2
+    H, W = gray.shape
+    gx1, gy1, gx2, gy2 = gt_box
+    rx1, ry1 = max(0, gx1 - pad), max(0, gy1 - pad)
+    rx2, ry2 = min(W, gx2 + pad), min(H, gy2 + pad)
+    sub = gray[ry1:ry2, rx1:rx2]
+    med = float(np.median(sub))
+    if med >= 110:
+        ink = sub < med - 60.0
+        pol = "dark"
+    else:
+        ink = sub > med + 60.0
+        pol = "light"
+    barrier = dilate_bool(ink, 2)
+    if core is not None:
+        csub = core[ry1:ry2, rx1:rx2]
+        barrier = barrier & ~dilate_bool(csub, 2)
+    # flood seed: core centroid else GT center (must be non-barrier)
+    if core is not None and core.any():
+        ys, xs = np.where(core)
+        sx, sy = int(xs.mean()) - rx1, int(ys.mean()) - ry1
+    else:
+        sx, sy = (gx1 + gx2) // 2 - rx1, (gy1 + gy2) // 2 - ry1
+    sh, sw = sub.shape
+    if not (0 <= sx < sw and 0 <= sy < sh) or barrier[sy, sx]:
+        return None, None
+    ff = np.where(barrier, 1, 0).astype(np.uint8)
+    ff_mask = np.zeros((sh + 2, sw + 2), np.uint8)
+    cv2.floodFill(ff, ff_mask, (sx, sy), 2)
+    interior = ff == 2
+    if interior[0, :].any() or interior[-1, :].any() or interior[:, 0].any() or interior[:, -1].any():
+        return None, None  # rim not closed within region
+    if core is not None and core.any():
+        csub = core[ry1:ry2, rx1:rx2]
+        if int((csub & interior).sum()) < 0.9 * int(csub.sum()):
+            return None, None
+        if int(csub.sum()) / max(1, int(interior.sum())) > 0.55:
+            return None, None
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    band = (cv2.dilate(interior.astype(np.uint8), k) > 0) & \
+           (cv2.erode(interior.astype(np.uint8), k) == 0)
+    if pol == "dark":
+        rink = band & (sub < 110)
+    else:
+        rink = band & (sub > 145)
+    if int(rink.sum()) < 50:
+        return None, None
+    rim = np.zeros((H, W), bool)
+    rim[ry1:ry2, rx1:rx2] = rink
+    return rim, pol
+
+
 def frame_rim_distance(rim, frame):
     """Min distance from frame perimeter to rim ink (px)."""
     import cv2
@@ -885,10 +942,12 @@ def run_p0(trio, data_root, series_list, out_dir, max_cases=0, eye_max=24):
                 letters = core
                 rim, pol = (None, None)
                 if c["stratum"] in DIALOGUE_STRATA:
-                    rim, pol = rim_ring_components(gray, region, letters)
-                    if rim is not None and not rim_validate(rim, core, gt, gray):
-                        rim, pol = None, None
-                        row["rim_rejected"] = 1
+                    rim, pol = rim_flood(gray, gt, core)
+                    if rim is None:
+                        rim, pol = rim_ring_components(gray, region, letters)
+                        if rim is not None and not rim_validate(rim, core, gt, gray):
+                            rim, pol = None, None
+                            row["rim_rejected"] = 1
                 row["rim_px"] = int(rim.sum()) if rim is not None else 0
                 row["rim_polarity"] = pol or ""
                 # CTD raw in matched frame
@@ -1150,15 +1209,20 @@ def _run_chapter_page(trio, cdir, chapter, pi, pg, bubble_rows, slice_rows, eye_
                 except Exception:
                     rim, pol = None, None
             if rim is None:
+                rim, pol = rim_flood(gray, gt, letters)
+            if rim is None:
                 region = np.zeros((H, W), bool)
                 region[max(0, gt[1] - 32):min(H, gt[3] + 32),
                        max(0, gt[0] - 32):min(W, gt[2] + 32)] = True
                 rim, pol = rim_ring_components(gray, region, letters)
                 if rim is not None and not rim_validate(rim, letters, gt, gray):
                     rim, pol = None, None
-            eval_m = mask_in.copy()
-            if letters is not None:
-                eval_m = eval_m | letters
+            # eval mask anchored to letters (fair to app arm: raw-mask
+            # flood far from letters does not count as ghost ink)
+            if letters is not None and letters.any():
+                eval_m = letters | (mask_in & dilate_bool(letters, 16))
+            else:
+                eval_m = mask_in.copy()
             brow = {"chapter": chapter, "slice": pg["slice_file"], "page": pi,
                     "box_id": b["id"], "gt_box": json.dumps(list(gt)),
                     "semantic_type": b.get("semantic_type", ""),
@@ -1196,13 +1260,22 @@ def _run_chapter_page(trio, cdir, chapter, pi, pg, bubble_rows, slice_rows, eye_
             brow["_pol"] = pol
             brow["_eval"] = eval_m
             page_bubbles.append(brow)
-        # FP frames: unmatched raw frames painting art
+        # FP frames: unmatched raw frames painting art. A frame whose
+        # mask overlaps manifest letters is a split/duplicate of a
+        # real text (app merged it), not an FP.
+        letters_union = np.zeros((H, W), bool)
+        for b in boxes:
+            if b.get("letters_file"):
+                lt = load_canvas(cdir / "letters" / b["letters_file"], (H, W),
+                                 (b["x1"], b["y1"], b["x2"], b["y2"]))
+                if lt is not None:
+                    letters_union |= lt
         fp_frames = 0
         fp_mask_px = 0
         for fi, (f, mi, mf, _pf) in enumerate(frame_masks):
             if fi in matched_frame_idx or not boxes:
                 continue
-            if int(mi.sum()) >= FP_MASK_DIRTY:
+            if int(mi.sum()) >= FP_MASK_DIRTY and int((mi & letters_union).sum()) < 50:
                 fp_frames += 1
                 fp_mask_px += int(mi.sum())
         # net: fix flagged matched frames, re-clean slice from orig
