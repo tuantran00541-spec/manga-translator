@@ -29,13 +29,20 @@ Arms per P0 case (paired, same slice):
                  -> LaMa raw. Lost frame => clean = original.
   oracle_frame : CTD raw inside oracle frame (bbox(core|oracle)+8px)
                  -> LaMa raw. Isolates Kiuyha frame error.
-  oracle_mask  : oracle mask file (glow) else core GT (declared
-                 silver) -> LaMa raw. Isolates CTD mask error;
-                 residual ghost here = LaMa prior.
+  oracle_mask  : oracle mask file (glow) else core+fringe halo
+                 (declared silver: dilate3+close, clip GT+24) ->
+                 LaMa raw. Isolates CTD mask error; residual ghost
+                 here = LaMa prior.
   net          : invariant net simulated GT-free on the raw arm:
                  flag border/ghost/glyph violations, auto-fix by
-                 re-mask (extend to residual ink within frame+24,
-                 clip off rim band) + one re-clean, re-measure.
+                 re-mask (extend to residual ink dev>25 and CTD
+                 prob>=0.08 evidence within frame+24, clip off rim
+                 band) + one re-clean, re-measure.
+Ghost eval mask E is GT-anchored: core|oracle plus mask components
+touching dilate(GT,16); far flood damage is scored via art metrics
+and overflow stats, not as glyph ghost. Ring rims are validated
+(filled interior encloses core as minority fill) to reject
+glyph-outline false rims.
 
 Invariants (slice/case clean): not lost; glyph contained
 (core outside frame == 0, P0 with core GT); border survival >= 0.95
@@ -84,7 +91,7 @@ MATCH_IOU = 0.3
 SURV_MIN, SECTOR_MIN, GHOST_MAX_PCT = 0.95, 0.8, 5.0
 RIM_CHAIN_DIST = 8
 NET_ZONE_PAD = 24
-NET_INK_DEV = 40.0
+NET_INK_DEV = 25.0
 HARDNEG_MASK_DIRTY = 100
 FP_MASK_DIRTY = 200
 KIUYHA_MD5 = "01026e2082a6717a9a1b232313533e01"
@@ -612,7 +619,7 @@ class RawTrio:
         return out
 
     def ctd_mask(self, img, frame):
-        """Returns (mask_in_frame, mask_full_canvas, prob_crop, crop_box)."""
+        """Returns (mask_in_frame, mask_full_canvas, prob_full_canvas, crop_box)."""
         x1, y1, x2, y2 = frame[:4]
         H, W = img.shape[:2]
         pad = min(48, max(8, int((y2 - y1) * CTD_PAD_SHARE)))
@@ -622,11 +629,12 @@ class RawTrio:
         t0 = time.perf_counter()
         prob = self.cm.probability(crop)
         self.wall["ctd"] += time.perf_counter() - t0
-        full = np.zeros((H, W), bool)
-        full[cy1:cy2, cx1:cx2] = prob > CTD_THR
+        prob_full = np.zeros((H, W), np.float32)
+        prob_full[cy1:cy2, cx1:cx2] = prob
+        full = prob_full > CTD_THR
         mask_in = np.zeros((H, W), bool)
         mask_in[y1:y2, x1:x2] = full[y1:y2, x1:x2]
-        return mask_in, full, prob, (cx1, cy1, cx2, cy2)
+        return mask_in, full, prob_full, (cx1, cy1, cx2, cy2)
 
     def lama_clean(self, img, mask):
         """Raw LaMa: group mask by 48px-proximity components, crop
@@ -684,9 +692,11 @@ def overflow_stats(mask_full, frame):
             "overflow_anchored_px": anchored}
 
 
-def build_fix_mask(orig, mask_in, frame, rim):
-    """GT-free net auto-fix mask: extend to residual ink inside
-    frame+24 zone, clip off rim band (dilated 1px)."""
+def build_fix_mask(orig, mask_in, frame, rim, prob_full=None):
+    """GT-free net auto-fix mask: extend to residual ink (dev>25 vs
+    zone-perimeter bg) and low-threshold CTD evidence (prob>=0.08,
+    the oracle recipe's halo threshold) inside frame+24 zone, clip
+    off rim band (dilated 1px). Uses only model outputs + image."""
     import cv2
     x1, y1, x2, y2 = frame[:4]
     H, W = orig.shape[:2]
@@ -694,7 +704,6 @@ def build_fix_mask(orig, mask_in, frame, rim):
     zx2, zy2 = min(W, x2 + NET_ZONE_PAD), min(H, y2 + NET_ZONE_PAD)
     zone = np.zeros((H, W), bool)
     zone[zy1:zy2, zx1:zx2] = True
-    # background from zone perimeter band (6px)
     per = np.zeros((H, W), bool)
     per[zy1:zy1 + 6, zx1:zx2] = per[zy2 - 6:zy2, zx1:zx2] = True
     per[zy1:zy2, zx1:zx1 + 6] = per[zy1:zy2, zx2 - 6:zx2] = True
@@ -702,6 +711,8 @@ def build_fix_mask(orig, mask_in, frame, rim):
     bg = np.median(o[per], axis=0) if per.sum() >= 30 else np.median(o.reshape(-1, 3), axis=0)
     dev = np.max(np.abs(o - bg), axis=2)
     ink = zone & (dev > NET_INK_DEV) & ~mask_in
+    if prob_full is not None:
+        ink = ink | (zone & (prob_full >= 0.08) & ~mask_in)
     frame_in = np.zeros((H, W), bool)
     frame_in[y1:y2, x1:x2] = True
     touch = dilate_bool(mask_in, 16) | frame_in
@@ -717,6 +728,59 @@ def build_fix_mask(orig, mask_in, frame, rim):
     if rim is not None and rim.any():
         fix = fix & ~dilate_bool(rim, 1)
     return fix
+
+
+def eval_mask_build(mask_in, mask_of, core, oracle):
+    """Fixed eval mask: GT zone (core|oracle) plus mask components
+    touching dilate(GT,16). Far flood components are excluded from
+    the ghost denominator (their damage is scored via art metrics
+    and overflow stats, not as glyph ghost)."""
+    import cv2
+    gt = None
+    if core is not None:
+        gt = core.copy()
+    if oracle is not None:
+        gt = oracle.copy() if gt is None else (gt | oracle)
+    if gt is None or not gt.any():
+        return mask_in | mask_of
+    touch = dilate_bool(gt, 16)
+    cand = mask_in | mask_of
+    keep = np.zeros(gt.shape, bool)
+    n, lab = cv2.connectedComponents(cand.astype(np.uint8), connectivity=8)
+    for i in range(1, n):
+        comp = lab == i
+        if (comp & touch).any():
+            keep |= comp
+    return gt | keep
+
+
+def rim_validate(rim, core, gt_box, gray):
+    """Reject glyph-outline false rims: a bubble rim's filled
+    interior encloses the glyph core as a minority fill."""
+    import cv2
+    if rim is None or not rim.any():
+        return False
+    padded = np.pad(rim.astype(np.uint8), 3)
+    ff = padded.copy()
+    ff_mask = np.zeros((ff.shape[0] + 2, ff.shape[1] + 2), np.uint8)
+    cv2.floodFill(ff, ff_mask, (0, 0), 2)
+    interior = (ff != 2)[3:-3, 3:-3]
+    inter_px = int(interior.sum())
+    if inter_px < 200:
+        return False
+    if core is not None and core.any():
+        inside = int((core & interior).sum())
+        if inside < 0.9 * int(core.sum()):
+            return False
+        return (int(core.sum()) / inter_px) <= 0.55
+    gx1, gy1, gx2, gy2 = gt_box
+    cx, cy = (gx1 + gx2) // 2, (gy1 + gy2) // 2
+    if not interior[cy, cx]:
+        return False
+    crop = gray[gy1:gy2, gx1:gx2].astype(np.float32)
+    med = float(np.median(crop)) if crop.size else 128.0
+    ink_px = int((np.abs(crop - med) > 40).sum())
+    return (ink_px / inter_px) <= 0.55
 
 
 def arm_ghost_border(orig, clean, eval_mask, rim, polarity):
@@ -816,13 +880,17 @@ def run_p0(trio, data_root, series_list, out_dir, max_cases=0, eye_max=24):
                 rim, pol = (None, None)
                 if c["stratum"] in DIALOGUE_STRATA:
                     rim, pol = rim_ring_components(gray, region, letters)
+                    if rim is not None and not rim_validate(rim, core, gt, gray):
+                        rim, pol = None, None
+                        row["rim_rejected"] = 1
                 row["rim_px"] = int(rim.sum()) if rim is not None else 0
                 row["rim_polarity"] = pol or ""
                 # CTD raw in matched frame
                 mask_in = np.zeros((H, W), bool)
                 mask_full = np.zeros((H, W), bool)
+                prob_full = None
                 if frame is not None:
-                    mask_in, mask_full, _prob, _cb = trio.ctd_mask(img, frame)
+                    mask_in, mask_full, prob_full, _cb = trio.ctd_mask(img, frame)
                 row["mask_px"] = int(mask_in.sum())
                 row.update(overflow_stats(mask_full, frame) if frame else
                            {"overflow_raw_px": 0, "overflow_anchored_px": 0})
@@ -869,22 +937,27 @@ def run_p0(trio, data_root, series_list, out_dir, max_cases=0, eye_max=24):
                         mm = mask_iou_f1(mask_of, core)
                         row.update({f"ctd_of_{k}": v for k, v in mm.items()})
                         row["d_iou_of_raw"] = round(mm["iou"] - row.get("ctd_iou", 0.0), 4)
-                # oracle mask arm mask
+                # oracle mask arm mask (non-glow: core + fringe halo,
+                # declared silver; fringe coverage is CTD's job and is
+                # scored in the raw/of arms, not against LaMa here)
                 mask_om = None
                 if oracle is not None:
                     mask_om = oracle
                     row["om_source"] = "oracle_file"
                 elif core is not None:
-                    mask_om = core
-                    row["om_source"] = "core_silver"
-                # eval mask fixed across arms
-                eval_m = mask_in | mask_of
-                if core is not None:
-                    eval_m = eval_m | core
-                if oracle is not None:
-                    eval_m = eval_m | oracle
+                    import cv2 as _cv2
+                    om = dilate_bool(core, 3)
+                    om = _cv2.morphologyEx(om.astype(np.uint8), _cv2.MORPH_CLOSE,
+                                           _cv2.getStructuringElement(_cv2.MORPH_ELLIPSE, (5, 5))) > 0
+                    clip = np.zeros((H, W), bool)
+                    clip[max(0, gt[1] - 24):min(H, gt[3] + 24),
+                         max(0, gt[0] - 24):min(W, gt[2] + 24)] = True
+                    mask_om = om & clip
+                    row["om_source"] = "core_halo_silver"
+                # eval mask fixed across arms (GT-anchored)
+                eval_m = eval_mask_build(mask_in, mask_of, core, oracle)
                 if mask_om is not None:
-                    eval_m = eval_m | mask_om
+                    eval_m = eval_m | (mask_om & dilate_bool(eval_m, 16)) if eval_m.any() else mask_om
                 if not eval_m.any():
                     eval_m = mask_in
                 # LaMa arms (oracle arms N/A without core GT, e.g. villainous)
@@ -932,7 +1005,7 @@ def run_p0(trio, data_root, series_list, out_dir, max_cases=0, eye_max=24):
                 net_clean = raw_clean
                 row["net_applied"] = 0
                 if not raw_clean and frame is not None and c["stratum"] != "hard_negative":
-                    fix = build_fix_mask(img, mask_in, frame, rim)
+                    fix = build_fix_mask(img, mask_in, frame, rim, prob_full=prob_full)
                     if fix.any() and not (fix == mask_in).all():
                         clean_net = trio.lama_clean(img, fix)
                         m_net = arm_ghost_border(img, clean_net, eval_m, rim, pol)
@@ -1043,8 +1116,8 @@ def _run_chapter_page(trio, cdir, chapter, pi, pg, bubble_rows, slice_rows, eye_
         frame_masks = []
         union = np.zeros((H, W), bool)
         for f in frames:
-            mi, mf, _p, _c = trio.ctd_mask(img, f)
-            frame_masks.append((f, mi, mf))
+            mi, mf, pf, _c = trio.ctd_mask(img, f)
+            frame_masks.append((f, mi, mf, pf))
             union |= mi
         clean_raw = trio.lama_clean(img, union) if union.any() else img.copy()
         boxes = pg.get("boxes") or []
@@ -1075,6 +1148,8 @@ def _run_chapter_page(trio, cdir, chapter, pi, pg, bubble_rows, slice_rows, eye_
                 region[max(0, gt[1] - 32):min(H, gt[3] + 32),
                        max(0, gt[0] - 32):min(W, gt[2] + 32)] = True
                 rim, pol = rim_ring_components(gray, region, letters)
+                if rim is not None and not rim_validate(rim, letters, gt, gray):
+                    rim, pol = None, None
             eval_m = mask_in.copy()
             if letters is not None:
                 eval_m = eval_m | letters
@@ -1092,6 +1167,11 @@ def _run_chapter_page(trio, cdir, chapter, pi, pg, bubble_rows, slice_rows, eye_
                 bp = border_predicted(mask_in, rim)
                 if bp:
                     brow.update(bp)
+                bpu = border_predicted(union, rim)
+                if bpu:
+                    brow["union_mask_rim_px"] = bpu["mask_rim_px"]
+                    brow["pred_surv_union"] = bpu["pred_surv"]
+                    brow["pred_sector_union"] = bpu["pred_sector"]
                 brow["frame_rim_dist"] = frame_rim_distance(rim, frame) if frame else None
                 brow["mask_rim_dist"] = mask_rim_distance(rim, mask_in)
             m_raw = arm_ghost_border(img, clean_raw, eval_m, rim, pol)
@@ -1113,7 +1193,7 @@ def _run_chapter_page(trio, cdir, chapter, pi, pg, bubble_rows, slice_rows, eye_
         # FP frames: unmatched raw frames painting art
         fp_frames = 0
         fp_mask_px = 0
-        for fi, (f, mi, mf) in enumerate(frame_masks):
+        for fi, (f, mi, mf, _pf) in enumerate(frame_masks):
             if fi in matched_frame_idx or not boxes:
                 continue
             if int(mi.sum()) >= FP_MASK_DIRTY:
@@ -1127,7 +1207,8 @@ def _run_chapter_page(trio, cdir, chapter, pi, pg, bubble_rows, slice_rows, eye_
                 continue
             f = frames[brow["_frame_idx"]]
             mi = frame_masks[brow["_frame_idx"]][1]
-            fix = build_fix_mask(img, mi, f, brow["_rim"])
+            pf = frame_masks[brow["_frame_idx"]][3]
+            fix = build_fix_mask(img, mi, f, brow["_rim"], prob_full=pf)
             if fix.any() and not (fix == mi).all():
                 union_net = (union_net & ~mi) | fix
                 brow["net_mask_px"] = int(fix.sum())
