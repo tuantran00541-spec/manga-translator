@@ -620,22 +620,34 @@ def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, i
     top, bottom = max(0, -box[1]), max(0, box[3] - height)
     if top + bottom > height:
         raise MinimumReadableLayoutError("minimum readable layout: seam padding exceeds slice height")
-    if not (top or bottom):
-        from app.render.zero_font import (
-            is_zero_font_id,
-            render_zero_font_in_box,
-            zero_font_env_enabled,
-            zero_font_style_context,
+
+    from app.render.zero_font import (
+        extract_source_typography_style,
+        is_zero_font_id,
+        zero_font_env_enabled,
+        zero_font_style_context,
+    )
+
+    if zero_font_dna is None and zero_font_raw is not None:
+        src_bgr = np.asarray(zero_font_raw.convert("RGB"))[:, :, ::-1]
+        src_b = style.get("source_letter_box") or box
+        is_sfx_role = str(style.get("role") or style.get("typography_role") or "").lower() == "sfx"
+        zero_font_dna = extract_source_typography_style(
+            src_bgr, tuple(int(v) for v in src_b), is_sfx=is_sfx_role
         )
 
-        if is_zero_font_id(style.get("font_name")) or zero_font_env_enabled():
-            zf_img = render_zero_font_in_box(
-                image, text, (x1, box[1], x2, box[3]), raw_image=zero_font_raw, **style
-            )
-            if zf_img is not None:
-                return zf_img
+    if not (top or bottom):
         with zero_font_style_context(zero_font_dna):
-            return render_text_in_box(image, text, (x1, box[1], x2, box[3]), **style)
+            out = render_text_in_box(image, text, (x1, box[1], x2, box[3]), **style)
+        stats = style.get("stats")
+        if (
+            isinstance(stats, dict)
+            and stats.get("visible_glyph")
+            and stats.get("frame_source") in (None, "region_no_frame")
+            and (is_zero_font_id(style.get("font_name")) or zero_font_env_enabled())
+        ):
+            stats["frame_source"] = "zero_font"
+        return out
     pixels = np.asarray(image)
     pad = ((top, bottom), (0, 0)) + (((0, 0),) if pixels.ndim == 3 else ())
     canvas = Image.fromarray(np.pad(pixels, pad, mode="edge"), mode=image.mode)
@@ -1400,18 +1412,17 @@ def render_text_objects(
             )
 
             zf_extra: dict = {}
-            if source_image_loader is not None:
-                if is_zero_font_id(style.get("font_name")) or zero_font_env_enabled():
-                    zf_extra["zero_font_raw"] = source_image_loader()
-                elif not DEFAULT_FONT.is_file():
-                    src_pil = source_image_loader()
-                    if src_pil is not None:
-                        src_bgr = np.asarray(src_pil.convert("RGB"))[:, :, ::-1]
-                        src_b = style.get("source_letter_box") or attempts[0]
-                        is_sfx_role = str(obj.get("typography_role") or "").lower() == "sfx"
-                        zf_extra["zero_font_dna"] = extract_source_typography_style(
-                            src_bgr, tuple(int(v) for v in src_b), is_sfx=is_sfx_role
-                        )
+            if source_image_loader is not None and (
+                is_zero_font_id(style.get("font_name")) or zero_font_env_enabled() or not DEFAULT_FONT.is_file()
+            ):
+                src_pil = source_image_loader()
+                if src_pil is not None:
+                    src_bgr = np.asarray(src_pil.convert("RGB"))[:, :, ::-1]
+                    src_b = style.get("source_letter_box") or attempts[0]
+                    is_sfx_role = str(obj.get("typography_role") or "").lower() == "sfx"
+                    zf_extra["zero_font_dna"] = extract_source_typography_style(
+                        src_bgr, tuple(int(v) for v in src_b), is_sfx=is_sfx_role
+                    )
             effective_style = {**style, **zf_extra} if zf_extra else style
 
             floor_only = True

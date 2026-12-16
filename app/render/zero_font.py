@@ -30,6 +30,25 @@ import cv2
 import numpy as np
 from PIL import Image, ImageFont
 
+__all__ = [
+    "ZERO_FONT_ENV",
+    "ZERO_FONT_ID",
+    "ZERO_FONT_SFX_ID",
+    "ZeroFontFace",
+    "clear_zero_font_face_cache",
+    "decompose_vi_char",
+    "extract_source_typography_style",
+    "fit_style_dna_inverse",
+    "get_active_zero_font_dna",
+    "get_glyph_strokes",
+    "get_zero_font_face_for_context",
+    "is_zero_font_id",
+    "render_zero_font_in_box",
+    "supports_zero_font_text",
+    "zero_font_env_enabled",
+    "zero_font_style_context",
+]
+
 from app.render.visual_font_matcher import source_ink
 
 ZERO_FONT_ID = "zero-font.auto"
