@@ -422,9 +422,9 @@ def main():
     ap.add_argument("--onnx", default="lama-manga-dynamic.onnx")
     ap.add_argument("--mapping", default=os.path.join(GT_DIR, "anon_mapping.json"))
     ap.add_argument("--lama-repo", default="lama-repo")
-    ap.add_argument("--base-ckpt", required=True, help="ft1000 checkpoint_latest.pt")
-    ap.add_argument("--ckpt", required=True, help="winner checkpoint_step4500.pt")
-    ap.add_argument("--data-dir", required=True)
+    ap.add_argument("--base-ckpt", default="", help="ft1000 checkpoint_latest.pt")
+    ap.add_argument("--ckpt", default="", help="winner checkpoint_step4500.pt")
+    ap.add_argument("--data-dir", default="")
     ap.add_argument("--steps", type=int, default=1500)
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--lr", type=float, default=2e-5)
@@ -439,6 +439,8 @@ def main():
     args = ap.parse_args()
     if args.self_test:
         return self_test()
+    if not (args.base_ckpt and args.ckpt and args.data_dir):
+        ap.error("--base-ckpt, --ckpt, --data-dir required for training")
     return train(args)
 
 
