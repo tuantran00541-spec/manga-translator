@@ -350,6 +350,40 @@ def _rect_covers(inside: list[int], covering: list[int], min_share: float) -> bo
     return (ix * iy) / own >= min_share
 
 
+def _zero_box_issue_unresolved(page: dict, objects: list[dict] | None = None) -> bool:
+    """True when content_heavy_zero_box is still active and unresolved on a page."""
+    issues = page.get("detection_issues") or ()
+    if "content_heavy_zero_box" not in issues:
+        return False
+    has_active_box = any(
+        isinstance(box, dict) and not box.get("removed")
+        for box in (page.get("boxes") or ())
+    )
+    if has_active_box:
+        return False
+    objs = objects if objects is not None else (page.get("text_objects") or ())
+    has_active_obj = any(
+        isinstance(obj, dict)
+        and not obj.get("source_missing")
+        and not obj.get("joined_into")
+        and not obj.get("overlap_dropped")
+        and not obj.get("seam_owner")
+        for obj in objs
+    )
+    if has_active_obj:
+        return False
+    if any(isinstance(r, dict) for r in (page.get("preserve_regions") or ())):
+        return False
+    render_revision = int(page.get("render_revision") or 0)
+    if (
+        page.get("rendered")
+        and render_revision > 0
+        and int(page.get("final_review_approved_render_revision") or 0) == render_revision
+    ):
+        return False
+    return True
+
+
 def record_chapter_coverage(manifest: dict, report: dict) -> None:
     if "chapter_unchecked_slices" not in report and "chapter_unresolved_discovery" not in report:
         return
@@ -363,7 +397,8 @@ def record_chapter_coverage(manifest: dict, report: dict) -> None:
         if not isinstance(page, dict) or page.get("skipped"):
             continue
         if "chapter_unchecked_slices" in report:
-            page["chapter_coverage_checked"] = number not in unchecked
+            zero_box_unresolved = _zero_box_issue_unresolved(page)
+            page["chapter_coverage_checked"] = (number not in unchecked) and (not zero_box_unresolved)
         for raw in missed.get(str(number)) or []:
             if not isinstance(raw, (tuple, list)) or len(raw) != 4 or any(type(v) is not int for v in raw):
                 continue
@@ -546,6 +581,16 @@ def editorial_preflight(
             for box_id in source_box_ids(obj):
                 refs_by_box.setdefault(box_id, []).append(obj)
 
+        if _zero_box_issue_unresolved(page, objects):
+            _append_blocker(
+                blockers,
+                blocker_keys,
+                _blocker(
+                    "content_heavy_zero_box",
+                    page_index,
+                    reason="content-heavy page detected zero text boxes and requires review",
+                ),
+            )
         if page.get("chapter_coverage_checked") is False and not (
                 page.get("rendered") and page.get("render_revision")
                 and page.get("chapter_coverage_approved_render_revision") == page["render_revision"]):
@@ -556,6 +601,14 @@ def editorial_preflight(
                 "chapter_discovered_text", page_index, box=region,
                 reason="unboxed source region needs lettering or an explicit editorial disposition"))
 
+        cleaned_box_ids = {
+            str(box.get("id"))
+            for box in (page.get("boxes") or [])
+            if isinstance(box, dict)
+            and box.get("id")
+            and not box.get("removed")
+            and box.get("safe_to_inpaint")
+        }
         candidates = [
             box
             for box in (page.get("boxes") or [])
@@ -728,7 +781,17 @@ def editorial_preflight(
             if obj.get("partially_missing") and not script_review_is_current(obj):
                 _append_blocker(blockers, blocker_keys, _blocker("partial_source_missing", page_index, obj=obj,
                                 reason="one or more source fragments are missing; verify the complete utterance"))
-            if not _object_is_story_like(obj, candidate_ids):
+            cleaned_missing_ocr = (
+                bool(source_box_ids(obj) & cleaned_box_ids)
+                and not str(obj.get("ocr_text") or "").strip()
+                and not str(obj.get("translation") or "").strip()
+                and not (
+                    obj.get("translation_attempted")
+                    and _norm(obj.get("vision_kind")) in {"sfx", "uploader_ad"}
+                    and not obj.get("verified_balloon")
+                )
+            )
+            if not _object_is_story_like(obj, candidate_ids) and not cleaned_missing_ocr:
                 continue
             if oid:
                 checked_objects.add(oid)

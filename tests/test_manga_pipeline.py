@@ -154,7 +154,8 @@ def test_build_chapter_auto_detects_manga_and_skips_webtoon_slicing(monkeypatch,
     assert resolve_pipeline_profile(manifest) is MANGA_PROFILE
     assert len(manifest["pages"]) == 3
     assert all("stitch_core" not in pg for pg in manifest["pages"])
-    assert all(pg["width"] == 1600 for pg in manifest["pages"])
+    assert all(pg["width"] == 2000 for pg in manifest["pages"])
+    assert all(pg["raw_width"] == 2000 for pg in manifest["pages"])
 
 
 def test_vision_waterfall_translation_survives_ensure_objects_without_paddle_ocr():
@@ -502,6 +503,88 @@ def test_manga_and_manhwa_profiles_are_strictly_encapsulated():
     assert MANHWA_PROFILE.reading_order == "ltr_ttb"
     assert MANHWA_PROFILE.use_shared_seam is True
     assert MANHWA_PROFILE.use_global_seam is True
+
+
+def test_manga_detector_keeps_overlapping_separate_bubbles_apart(monkeypatch):
+    """D-1: attach bubble_mask before final NMS so separate-lobe bubbles with IoU > 0.45 stay split."""
+    from app.pipelines import manga as manga_mod
+
+    img = np.full((1280, 1280, 3), 120, dtype=np.uint8)
+    # L-shaped bubble A and rectangular bubble B sitting inside its top-right pocket (10px gap),
+    # whose tightened boxes overlap with IoU ~ 0.48 (passes raw dedupe <0.50/0.80, hits final NMS >0.45).
+    l_pts = np.array([[200, 205], [286, 205], [286, 394], [538, 394], [538, 455], [200, 455]], dtype=np.int32)
+    cv2.fillPoly(img, [l_pts], (255, 255, 255))
+    cv2.polylines(img, [l_pts], True, (15, 15, 15), 3)
+    cv2.rectangle(img, (296, 196), (546, 384), (255, 255, 255), -1)
+    cv2.rectangle(img, (296, 196), (546, 384), (15, 15, 15), 3)
+
+    # Multi-glyph text strictly inside each white interior.
+    for cx, cy in ((220, 224), (242, 275), (242, 330), (242, 385), (242, 424), (320, 424), (390, 424), (460, 424), (520, 438)):
+        cv2.circle(img, (cx, cy), 12, (15, 15, 15), -1)
+    cv2.putText(img, "WAIT A SEC!", (308, 232), cv2.FONT_HERSHEY_DUPLEX, 1.0, (15, 15, 15), 2)
+    cv2.putText(img, "STOP RIGHT THERE", (304, 294), cv2.FONT_HERSHEY_DUPLEX, 0.86, (15, 15, 15), 2)
+    cv2.putText(img, "DO IT NOW!!", (312, 372), cv2.FONT_HERSHEY_DUPLEX, 1.0, (15, 15, 15), 2)
+
+    sess = _MockEnd2EndSession([
+        (40, 205, 538, 540, 0.92),
+        (296, 130, 590, 384, 0.88),
+    ])
+
+    def fake_letter_mask(image, core, with_letters=True):
+        x1, y1, x2, y2 = core
+        ys, xs = np.mgrid[y1:y2, x1:x2]
+        if x1 < 250:
+            in_lobe = (xs >= 205) & (xs <= 281) & (ys >= 210) & (ys <= 450)
+            in_lobe |= (xs >= 205) & (xs <= 533) & (ys >= 399) & (ys <= 450)
+        else:
+            in_lobe = (xs >= 301) & (xs <= 541) & (ys >= 201) & (ys <= 379)
+        gray = cv2.cvtColor(image[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+        ink = (gray < 60) & in_lobe
+        mask = cv2.dilate(ink.astype(np.uint8) * 255, np.ones((5, 5), np.uint8))
+        return core, mask, ink
+
+    monkeypatch.setattr(manga_mod, "letter_mask", fake_letter_mask)
+
+    from app.detector.boxes import box_iou
+
+    det = MangaTextDetector("kiuyha-manga-yolo26s.onnx", session=sess)
+    boxes = det.detect(img)
+    assert len(boxes) == 2
+    assert box_iou(boxes[0], boxes[1]) > 0.45
+    assert all(isinstance(b.bubble_mask, dict) and b.bubble_mask.get("kind") == "bubble" for b in boxes)
+
+
+def test_ingest_manga_pages_preserves_high_res_above_legacy_1600(tmp_path):
+    raw_mid = tmp_path / "mid.png"
+    raw_ultra = tmp_path / "ultra.png"
+    Image.new("RGB", (2000, 2800), color=(250, 250, 250)).save(raw_mid)
+    Image.new("RGB", (4535, 6307), color=(250, 250, 250)).save(raw_ultra)
+
+    pages = ingest_manga_pages([raw_mid, raw_ultra], tmp_path / "pages")
+    assert pages[0]["width"] == 2000
+    assert pages[1]["width"] >= 2470
+    assert pages[1]["raw_width"] == 4535
+
+
+def test_manga_anti_junk_keeps_low_conf_flat_white_glyph_while_rejecting_art_noise():
+    from app.detector.boxes import BubbleBox
+    from app.pipelines.manga import _passes_manga_anti_junk
+
+    paper = np.full((120, 120, 3), 252, dtype=np.uint8)
+    q_letters = np.zeros((32, 24), dtype=bool)
+    # Two-component "?" shape: upper curved hook + lower dot (ncc=2, fill_tight < 0.50)
+    q_letters[4:7, 6:17] = True
+    q_letters[7:14, 14:17] = True
+    q_letters[12:14, 11:15] = True
+    q_letters[14:18, 10:13] = True
+    q_letters[21:25, 10:14] = True
+    q_box = BubbleBox(40, 40, 64, 72, 0.30, q_letters.astype(np.uint8) * 255, letters=q_letters)
+    assert _passes_manga_anti_junk(q_box, image=paper)
+
+    textured = np.full((120, 120, 3), 80, dtype=np.uint8)
+    textured[::2, :] = 140
+    assert not _passes_manga_anti_junk(q_box, image=textured)
+
 
 
 

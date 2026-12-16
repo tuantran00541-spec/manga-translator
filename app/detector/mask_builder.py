@@ -642,6 +642,7 @@ def build_mask(
     compact_mask = None
     compact_safe = None
     precise_mask = None
+    precise_exact_mask = None
     box_rects: list[tuple[int, int, int, int]] = []
 
     for box in boxes:
@@ -703,10 +704,16 @@ def build_mask(
                         continue
                     precise = True
             if precise:
-                if precise_mask is None:
-                    precise_mask = np.zeros_like(mask)
-                dest = precise_mask[y1:y2, x1:x2]
-                np.maximum(dest, src, out=dest)
+                if box.mask_source == "panel_ink":
+                    if precise_exact_mask is None:
+                        precise_exact_mask = np.zeros_like(mask)
+                    dest = precise_exact_mask[y1:y2, x1:x2]
+                    np.maximum(dest, src, out=dest)
+                else:
+                    if precise_mask is None:
+                        precise_mask = np.zeros_like(mask)
+                    dest = precise_mask[y1:y2, x1:x2]
+                    np.maximum(dest, src, out=dest)
                 continue
             bmask = getattr(box, "bubble_mask", None)
             placed_compact = False
@@ -796,7 +803,13 @@ def build_mask(
         compact_dilated[~compact_safe] = 0
         np.maximum(mask, compact_dilated, out=mask)
     if precise_mask is not None:
-        np.maximum(mask, precise_mask, out=mask)
+        # Precise ink sources start from tight ~1px Otsu masks (expand_local_ink);
+        # give them a surgical 5x5 (~2px) halo dilation so screentone/gradient anti-aliasing is covered.
+        precise_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        precise_dilated = cv2.dilate(precise_mask, precise_kernel, iterations=1)
+        np.maximum(mask, precise_dilated, out=mask)
+    if precise_exact_mask is not None:
+        np.maximum(mask, precise_exact_mask, out=mask)
     # Final rim barrier: no destructive path (clamped, repaired, precise, or
     # rect-kind neighbours) may paint over verified bubble outline ink.
     mask = protect_bubble_borders(

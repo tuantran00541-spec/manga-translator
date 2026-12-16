@@ -757,6 +757,195 @@ def test_request_ledger_waits_for_in_flight_reservation_instead_of_false_budget_
     assert ledger.snapshot()["denied_requests"] == {}
 
 
+def test_accept_l5_fix_blocks_regressions_and_allows_targeted_fixes():
+    from app.translation.waterfall_session import accept_l5_fix
+
+    # 1. Valid pronoun/address fix is accepted
+    it_pron = WaterfallItem(
+        seq=1, page_index=0, obj_id="o1", region={"x1": 0, "y1": 0, "x2": 50, "y2": 50},
+        sig="0,0,50,50", kind="speech", raw_text="Don't you know?",
+        vi_before_qa="Cô không biết sao?",
+    )
+    assert accept_l5_fix(it_pron, "Ngài không biết sao?", "Quản gia là nam, đổi cô -> ngài") is True
+
+    # 2. Style-only polish without any real error is rejected
+    it_fluent = WaterfallItem(
+        seq=2, page_index=0, obj_id="o2", region={"x1": 0, "y1": 0, "x2": 50, "y2": 50},
+        sig="0,0,50,50", kind="speech", raw_text="I am very glad to see you again.",
+        vi_before_qa="Tôi rất vui khi được gặp lại cậu.",
+    )
+    assert accept_l5_fix(
+        it_fluent,
+        "Mình cảm thấy vô cùng phấn khởi lúc tái ngộ bạn.",
+        "Lời thoại mượt và tự nhiên hơn",
+    ) is False
+
+    # 3. Fake pronoun reason disguising a full sentence rewrite is rejected
+    assert accept_l5_fix(
+        it_fluent,
+        "Đừng hòng tôi chấp nhận yêu cầu này nữa.",
+        "Sai đại từ",
+    ) is False
+
+    # 4. ALL-CAPS regression on normal dialogue is rejected, while UI keeps ALL-CAPS fix
+    assert accept_l5_fix(it_pron, "NGÀI KHÔNG BIẾT SAO?", "Đổi đại từ sang ngài") is False
+    it_ui = WaterfallItem(
+        seq=3, page_index=0, obj_id="o3", region={"x1": 0, "y1": 0, "x2": 50, "y2": 50},
+        sig="0,0,50,50", kind="ui", raw_text="YOU WILL BE DELETED",
+        vi_before_qa="TA SẼ BỊ XÓA BỎ",
+    )
+    assert accept_l5_fix(it_ui, "BẠN SẼ BỊ XÓA BỎ", "System/UI phải vô nhân xưng") is True
+
+    # 5. Dropping confirmed numeric tokens or regressing into untranslated EN leak is rejected
+    it_num = WaterfallItem(
+        seq=4, page_index=0, obj_id="o4", region={"x1": 0, "y1": 0, "x2": 50, "y2": 50},
+        sig="0,0,50,50", kind="speech", raw_text="Level 150 is insane!",
+        vi_before_qa="Cấp 150 quá điên rồ!",
+    )
+    assert accept_l5_fix(it_num, "Quái vật này quá điên rồ!", "Dịch sai so với SRC") is False
+    assert accept_l5_fix(it_fluent, "Honestly I am glad to see you", "Fix leak") is False
+
+    # 6. Fixing an actual EN leak or explicit SRC mistranslation is accepted
+    it_leak = WaterfallItem(
+        seq=5, page_index=0, obj_id="o5", region={"x1": 0, "y1": 0, "x2": 50, "y2": 50},
+        sig="0,0,50,50", kind="speech", raw_text="What the hell?!",
+        vi_before_qa="What the hell?!",
+    )
+    assert accept_l5_fix(it_leak, "Cái quái gì thế?!", "Dịch sót tiếng Anh") is True
+    assert accept_l5_fix(it_fluent, "Tôi thật sự không muốn gặp lại anh.", "Dịch sai nghĩa so với SRC") is True
+
+
+def test_prioritize_series_context_retains_active_late_entries():
+    from app.translation.retrieval import prioritize_series_context
+
+    chars = {f"OldChar{i}": f"role {i}" for i in range(45)}
+    chars["Valkyrie Aria"] = "female knight commander"
+    glossary = [{"source": f"OldTerm{i}", "target": f"Thuật{i}"} for i in range(65)]
+    glossary.append({"source": "Abyssal Core", "target": "Lõi Vực Thẳm"})
+    address = [{"from": f"A{i}", "to": f"B{i}", "self": "tôi", "other": "anh"} for i in range(42)]
+    address.append({"from": "Aria", "to": "Jin", "self": "tôi", "other": "ngài"})
+
+    sel_chars, sel_gloss, sel_addr = prioritize_series_context(
+        chars, glossary, address,
+        ["Aria grabbed the Abyssal Core before falling back.", "Jin nodded quietly."],
+    )
+    assert len(sel_chars) == 40
+    assert any(k == "Valkyrie Aria" for k, _ in sel_chars)
+    assert len(sel_gloss) == 60
+    assert any(g["source"] == "Abyssal Core" for g in sel_gloss)
+    assert len(sel_addr) == 40
+    assert any(a["from"] == "Aria" and a["to"] == "Jin" for a in sel_addr)
+
+
+def test_l4_output_truncated_splits_batch_instead_of_retrying_same_payload(monkeypatch):
+    from app.translation.token_budget import OutputTruncated
+    import app.translation.waterfall_session as ws
+
+    monkeypatch.setattr(ws, "L4_TURN_SIZE", 4)
+    img = np.full((120, 120, 3), 245, dtype=np.uint8)
+    client = WaterfallSessionClient(_dummy_provider(), "deepseek/deepseek-v4.1-flash-1017", "key", workers=1)
+
+    items = [
+        WaterfallItem(seq=i, page_index=0, obj_id=f"o{i}", region={"x1": 10, "y1": 10, "x2": 90, "y2": 40}, sig="0")
+        for i in range(1, 5)
+    ]
+
+    l4_prompts: list[str] = []
+
+    def fake_call(messages, **kwargs):
+        stage = kwargs.get("stage_tag")
+        user_txt = messages[-1]["content"] if isinstance(messages[-1]["content"], str) else messages[-1]["content"][0]["text"]
+        if stage == "l1_ocr":
+            out = {str(it.seq): {"t": f"Hello line {it.seq}!", "k": "speech"} for it in items}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l2_grounding":
+            out = {str(it.seq): {"spk": "A", "to": "B", "conf": "high"} for it in items}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l3_director":
+            out = {"setting": "modern", "characters": {}, "address_matrix": {}, "glossary": {}, "speaker_map": {}, "inspect_pages": []}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l4_session":
+            l4_prompts.append(user_txt)
+            if "Translate ONLY these 4 IDs" in user_txt:
+                raise OutputTruncated("length", {}, 0.001)
+            if "#1 " in user_txt and "#2 " in user_txt:
+                out = {"1": "Chào câu 1!", "2": "Chào câu 2!"}
+            else:
+                out = {"3": "Chào câu 3!", "4": "Chào câu 4!"}
+            return out, json.dumps(out), {}, 0.001
+        if stage == "l5_qa":
+            return {"fixes": {}}, '{"fixes":{}}', {}, 0.0
+        raise AssertionError(f"Unexpected stage {stage}")
+
+    monkeypatch.setattr(client, "_call_chat_json", fake_call)
+    res = client.run_chapter(items, image_loader=lambda _pi: img)
+    # Exact 3 L4 calls: initial 4-ID call (truncated) -> split into two 2-ID calls (never retried identical 4-ID)
+    assert len(l4_prompts) == 3
+    assert "Translate ONLY these 4 IDs" in l4_prompts[0]
+    assert "Translate ONLY these 2 IDs" in l4_prompts[1]
+    assert "Translate ONLY these 2 IDs" in l4_prompts[2]
+    assert {str(it.seq): it.vi_text for it in res.items} == {
+        "1": "Chào câu 1!",
+        "2": "Chào câu 2!",
+        "3": "Chào câu 3!",
+        "4": "Chào câu 4!",
+    }
+
+
+def test_l5_chunks_include_adjacent_context_and_ignore_out_of_chunk_fixes(monkeypatch):
+    import app.translation.waterfall_session as ws
+
+    monkeypatch.setattr(ws, "L5_CHUNK_SIZE", 2)
+    img = np.full((120, 120, 3), 245, dtype=np.uint8)
+    client = WaterfallSessionClient(_dummy_provider(), "deepseek/deepseek-v4.1-flash-1017", "key", workers=1)
+
+    items = [
+        WaterfallItem(seq=i, page_index=0, obj_id=f"o{i}", region={"x1": 10, "y1": 10, "x2": 90, "y2": 40}, sig="0")
+        for i in range(1, 5)
+    ]
+
+    l5_user_prompts: list[str] = []
+
+    def fake_call(messages, **kwargs):
+        stage = kwargs.get("stage_tag")
+        user_txt = messages[-1]["content"] if isinstance(messages[-1]["content"], str) else messages[-1]["content"][0]["text"]
+        if stage == "l1_ocr":
+            out = {str(it.seq): {"t": f"What the hell {it.seq}?", "k": "speech"} for it in items}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l2_grounding":
+            out = {str(it.seq): {"spk": "A", "to": "B", "conf": "high"} for it in items}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l3_director":
+            out = {"setting": "modern", "characters": {}, "address_matrix": {}, "glossary": {}, "speaker_map": {}, "inspect_pages": []}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l4_session":
+            out = {str(it.seq): f"What the hell {it.seq}?" for it in items}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l5_qa":
+            l5_user_prompts.append(user_txt)
+            # Chunk 1 covers #1,#2; chunk 2 covers #3,#4. Emit a rogue fix targeting #2 during chunk 2!
+            if "chunk 1" in user_txt:
+                out = {"fixes": {}}
+            else:
+                out = {
+                    "fixes": {
+                        "2": {"vi": "Cái quái gì thế?", "reason": "Dịch sót tiếng Anh"},
+                        "3": {"vi": "Cái quái gì vậy 3?", "reason": "Dịch sót tiếng Anh"},
+                    }
+                }
+            return out, json.dumps(out), {}, 0.0
+        raise AssertionError(f"Unexpected stage {stage}")
+
+    monkeypatch.setattr(client, "_call_chat_json", fake_call)
+    res = client.run_chapter(items, image_loader=lambda _pi: img)
+    assert len(l5_user_prompts) == 2
+    assert "CONTEXT_AFTER" in l5_user_prompts[0] and "#3 [" in l5_user_prompts[0]
+    assert "CONTEXT_BEFORE" in l5_user_prompts[1] and "#1 [" in l5_user_prompts[1] and "#2 [" in l5_user_prompts[1]
+    # Out-of-chunk fix on #2 emitted inside chunk 2 must be filtered out; in-chunk fix on #3 applies
+    assert list(res.applied_fixes.keys()) == ["3"]
+
+
+
 
 
 

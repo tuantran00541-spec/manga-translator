@@ -1051,7 +1051,7 @@ def _passes_anti_junk(box: BubbleBox, image: np.ndarray | None = None) -> bool:
     # 3. Tiny single-component speckle inside empty space (keep non-solid single-glyph bubbles on flat white paper).
     if max(lbw, lbh) <= 44 and min(lbw, lbh) <= 34 and ncc <= 1 and lpx < 460 and score < 0.62:
         white_bubble_glyph = False
-        if score >= 0.45 and fill_tight < 0.72 and max(lbw, lbh) >= 18 and image is not None:
+        if score >= 0.28 and fill_tight < 0.72 and max(lbw, lbh) >= 14 and lpx >= 24 and image is not None:
             crop = image[max(0, box.y1):max(1, box.y2), max(0, box.x1):max(1, box.x2)]
             if crop.size and crop.shape[:2] == arr.shape:
                 gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
@@ -1514,30 +1514,82 @@ def _union_coherent(image: np.ndarray, boxes: list[tuple[int, int, int, int, flo
     return [(int(a), int(b), int(c), int(d), float(e)) for a, b, c, d, e in (g[0] for g in groups)]
 
 
+def _box_foreground_bool(box: BubbleBox) -> np.ndarray | None:
+    shape = (max(0, box.y2 - box.y1), max(0, box.x2 - box.x1))
+    if shape[0] <= 0 or shape[1] <= 0:
+        return None
+    letters = getattr(box, "letters", None)
+    if letters is not None and np.asarray(letters).shape == shape:
+        return np.asarray(letters, dtype=bool)
+    mask = getattr(box, "mask", None)
+    if mask is not None and np.asarray(mask).shape == shape:
+        return np.asarray(mask) > 127
+    return None
+
+
+def _overlap_is_separate_bubble(kept_box: BubbleBox, cand_box: BubbleBox, *, iou: float, ix1: int, iy1: int, ix2: int, iy2: int) -> bool:
+    from app.detector.boxes import bubble_masks_are_separate_lobes
+
+    kept_bmask = getattr(kept_box, "bubble_mask", None)
+    cand_bmask = getattr(cand_box, "bubble_mask", None)
+    if bubble_masks_are_separate_lobes(kept_bmask, cand_bmask):
+        return True
+    if iou >= KIUYHA_F2_ALLNMS_IOU:
+        return False
+    # Low-IoU overlap_share triggers when a small neighbor sits inside the empty corner
+    # of a much larger box's axis-aligned bbox; keep it when foreground ink is disjoint.
+    kept_is_bubble = isinstance(kept_bmask, dict) and kept_bmask.get("kind") == "bubble"
+    cand_is_bubble = isinstance(cand_bmask, dict) and cand_bmask.get("kind") == "bubble"
+    if kept_is_bubble and not cand_is_bubble:
+        return False
+    kept_fg = _box_foreground_bool(kept_box)
+    cand_fg = _box_foreground_bool(cand_box)
+    if kept_fg is None or cand_fg is None:
+        return False
+    cand_total = int(np.count_nonzero(cand_fg))
+    if cand_total < 12 or int(np.count_nonzero(kept_fg)) < 12:
+        return False
+    ks = kept_fg[iy1 - kept_box.y1:iy2 - kept_box.y1, ix1 - kept_box.x1:ix2 - kept_box.x1]
+    cs = cand_fg[iy1 - cand_box.y1:iy2 - cand_box.y1, ix1 - cand_box.x1:ix2 - cand_box.x1]
+    if ks.size == 0 or cs.size == 0 or ks.shape != cs.shape:
+        return False
+    ks_dilated = cv2.dilate(ks.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))) > 0
+    fg_overlap = float(np.count_nonzero(cs & ks_dilated)) / float(cand_total)
+    return fg_overlap < 0.15
+
+
 def _cross_group_nms(boxes: list[BubbleBox]) -> list[BubbleBox]:
     """F2 cross-group NMS over every S4 box (allnms35xov).
 
     One suppression layer replaces the dedupe/join/final-NMS trio for
     body-native output: boxes are visited by descending confidence and a box
     dies when it overlaps an already-kept box at IoU >= KIUYHA_F2_ALLNMS_IOU
-    or shares >= KIUYHA_F2_ALLNMS_OVERLAP_SHARE of the smaller box's area.
-    The overlap-share rule catches a small letters fragment sitting inside a
-    kept body frame, which plain IoU misses. Output order is the confidence
-    order, matching the ablation harness that proved this configuration.
+    or shares >= KIUYHA_F2_ALLNMS_OVERLAP_SHARE of the smaller box's area,
+    unless separate bubble lobes or disjoint low-IoU ink confirm distinct boxes.
     """
     kept: list[BubbleBox] = []
     for box in sorted(boxes, key=lambda b: -float(b.confidence)):
         box_area = max(1, (box.x2 - box.x1) * (box.y2 - box.y1))
         kill = False
         for other in kept:
-            inter_w = max(0, min(box.x2, other.x2) - max(box.x1, other.x1))
-            inter_h = max(0, min(box.y2, other.y2) - max(box.y1, other.y1))
+            ix1 = max(box.x1, other.x1)
+            iy1 = max(box.y1, other.y1)
+            ix2 = min(box.x2, other.x2)
+            iy2 = min(box.y2, other.y2)
+            inter_w = max(0, ix2 - ix1)
+            inter_h = max(0, iy2 - iy1)
             inter = inter_w * inter_h
+            if inter <= 0:
+                continue
             other_area = max(1, (other.x2 - other.x1) * (other.y2 - other.y1))
-            if inter / max(1, box_area + other_area - inter) >= KIUYHA_F2_ALLNMS_IOU:
-                kill = True
-                break
-            if inter >= KIUYHA_F2_ALLNMS_OVERLAP_SHARE * min(box_area, other_area):
+            iou = inter / max(1, box_area + other_area - inter)
+            overlap_hit = (
+                iou >= KIUYHA_F2_ALLNMS_IOU
+                or inter >= KIUYHA_F2_ALLNMS_OVERLAP_SHARE * min(box_area, other_area)
+            )
+            if overlap_hit and not _overlap_is_separate_bubble(
+                other, box, iou=iou, ix1=ix1, iy1=iy1, ix2=ix2, iy2=iy2
+            ):
                 kill = True
                 break
         if not kill:

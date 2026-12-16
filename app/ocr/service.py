@@ -641,7 +641,19 @@ class OCRService:
                 original_revision=original_revision,
                 metadata=metadata,
             )
+            empty_ocr = not str(text or "").strip()
+            if empty_ocr and not target.get("removed") and target.get("safe_to_inpaint"):
+                target["needs_review"] = True
             sync_existing_auto_text_object(page, target)
+            if empty_ocr and not target.get("removed") and target.get("safe_to_inpaint"):
+                for obj in page.get("text_objects") or []:
+                    if (
+                        isinstance(obj, dict)
+                        and box_id in {str(b) for b in (obj.get("source_boxes") or [])}
+                        and not str(obj.get("ocr_text") or "").strip()
+                        and not str(obj.get("translation") or "").strip()
+                    ):
+                        obj["needs_review"] = True
             invalidate_page_render(manifest, page_index)
             save_manifest_raw(chapter_id, manifest, dirty_page_indices={page_index})
             self.pipeline._sync_output_dir(chapter_id, manifest, [page_index])

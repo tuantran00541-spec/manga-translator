@@ -391,6 +391,75 @@ def test_bubble_mask_crop_rasterizes_dict_and_recovers_shout_bubble_leftover(mon
     assert recovered[0].y1 == 35 and recovered[0].y2 == 50
 
 
+def test_anti_junk_keeps_low_conf_single_glyph_on_flat_white_paper():
+    from app.detector.boxes import BubbleBox
+
+    paper = np.full((100, 100, 3), 255, dtype=np.uint8)
+    glyph = np.zeros((28, 22), dtype=bool)
+    cv2.putText(glyph.view(np.uint8), "C", (3, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.7, 1, 2)
+    box = BubbleBox(30, 30, 52, 58, 0.32, glyph.astype(np.uint8) * 255, letters=glyph, mask_source="text_segmenter")
+    assert kd._passes_anti_junk(box, image=paper)
+
+    dark_bg = np.full((100, 100, 3), 50, dtype=np.uint8)
+    assert not kd._passes_anti_junk(box, image=dark_bg)
+
+
+def test_build_mask_dilates_precise_ink_for_anti_alias_halo_while_preserving_panel_ink():
+    from app.detector.boxes import BubbleBox
+    from app.detector.ink_mask import CONTRAST_ARTWORK_MASK, PANEL_INK_MASK
+    from app.detector.mask_builder import build_mask
+
+    bg = np.full((80, 160, 3), 120, dtype=np.uint8)
+    art_local = np.zeros((20, 20), dtype=np.uint8)
+    art_local[8:12, 8:12] = 255
+    art_box = BubbleBox(
+        10, 10, 30, 30, 0.9, art_local,
+        source_role="text_segmenter", mask_source=CONTRAST_ARTWORK_MASK, safe_to_inpaint=True,
+    )
+    panel_local = np.zeros((20, 20), dtype=np.uint8)
+    panel_local[8:12, 8:12] = 255
+    panel_box = BubbleBox(
+        90, 10, 110, 30, 0.9, panel_local,
+        source_role="text_segmenter", mask_source=PANEL_INK_MASK, safe_to_inpaint=True,
+    )
+    built = build_mask((80, 160), [art_box, panel_box], bg, repair_ink=False)
+    # CONTRAST_ARTWORK receives 5x5 (~2px) halo dilation past original 18:22 core
+    assert built[16, 20] > 127 and built[23, 20] > 127
+    # PANEL_INK remains exact without outer dilation spilling onto panel frames
+    assert built[18:22, 98:102].min() > 127
+    assert built[16, 100] == 0
+
+
+def test_cross_group_nms_keeps_smaller_distinct_bubble_in_corner_overlap():
+    from app.detector.boxes import BubbleBox
+
+    # Big diagonal / multi-line box [0, 0, 300, 300] with foreground at top-left
+    big_letters = np.zeros((300, 300), dtype=bool)
+    big_letters[20:140, 20:180] = True
+    big_box = BubbleBox(
+        0, 0, 300, 300, 0.92, big_letters.astype(np.uint8) * 255, letters=big_letters,
+    )
+
+    # Separate smaller box [190, 190, 295, 295] inside empty corner of big_box (IoU < 0.35, overlap_share = 1.0)
+    small_letters = np.zeros((105, 105), dtype=bool)
+    small_letters[15:90, 15:90] = True
+    small_box = BubbleBox(
+        190, 190, 295, 295, 0.85, small_letters.astype(np.uint8) * 255, letters=small_letters,
+    )
+
+    # Duplicate box on same text as big_box (high ink overlap inside smaller region) -> still suppressed
+    dup_letters = np.zeros((100, 140), dtype=bool)
+    dup_letters[10:90, 10:130] = True
+    dup_box = BubbleBox(
+        25, 25, 165, 125, 0.80, dup_letters.astype(np.uint8) * 255, letters=dup_letters,
+    )
+
+    kept = kd._cross_group_nms([big_box, small_box, dup_box])
+    assert len(kept) == 2
+    assert any(b.x1 == 190 and b.y1 == 190 for b in kept)
+
+
+
 
 
 

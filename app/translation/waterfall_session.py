@@ -45,6 +45,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import copy_context
 import copy
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 import hashlib
 import json
 import re
@@ -71,7 +72,7 @@ from app.logging_config import logger
 from app.parameters import TRANSLATION_CONNECT_TIMEOUT_SECONDS, TRANSLATION_READ_TIMEOUT_SECONDS
 from app.region_policy import text_object_in_preserve_region
 from app.security import validate_url
-from app.translation import prompts
+from app.translation import prompts, retrieval
 from app.translation.cost import language_name, response_cost_usd
 from app.translation.token_budget import BillableResponseError, ContextOverflow, OutputTruncated
 from app.visual_qc.deepseek_region_client import _extract_output_text, _safe_error_detail
@@ -110,7 +111,7 @@ L2_MAX_PAGES_PER_CALL = 2
 L2_MAX_ITEMS_PER_CALL = 14
 L4_TURN_SIZE = 26
 L4_COMPACT_AFTER_TURNS = 10
-L4_COMPACT_KEEP_TAIL_TURNS = 2
+L4_COMPACT_KEEP_TAIL_TURNS = 4
 L5_CHUNK_SIZE = 26
 MAX_PEEK_PAGES = 4
 PROXY_SAFE_READ_TIMEOUT_S = 180
@@ -614,6 +615,97 @@ def unescape_ui_text(text: str, kind: str) -> str:
     if kind in ("ui", "title"):
         return s.replace("\\n", "\n")
     return re.sub(r"\s*(?:\\n|\n)+\s*", " ", s).strip()
+
+
+_L5_STYLE_ONLY_RE = re.compile(
+    r"(?:more natural|natural|naturally|smoother|smooth|phrasing|rephrase|reword|tone|style|polish|wording|flow|"
+    r"tự nhiên|mượt|hay hơn|trôi chảy|lời thoại)",
+    re.I,
+)
+_L5_SUBSTANTIVE_REASON_RE = re.compile(
+    r"(?:pronoun|address(?:ing)?|register|gender|speaker|listener|impersonal|system|ui|glossary|term|typo|spelling|"
+    r"calque|leak|untranslated|mistranslat\w*|meaning|src|source|xưng hô|đại từ|vô nhân xưng|hệ thống|thuật ngữ|"
+    r"chính tả|dịch sót|dịch sai|sai nghĩa|tiếng anh|gọi|tự xưng|nam|nữ)",
+    re.I,
+)
+_DIGIT_TOKEN_RE = re.compile(r"\d+(?:[.,:/-]\d+)*")
+_WORD_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
+
+
+def _is_all_caps_alpha(text: str) -> bool:
+    cased = [ch for ch in text if ch.isalpha() and ch.lower() != ch.upper()]
+    return len(cased) >= 4 and all(ch == ch.upper() for ch in cased)
+
+
+def accept_l5_fix(
+    it: WaterfallItem,
+    new_vi: str,
+    reason: str,
+    *,
+    target_lang: str = "vi",
+    allowed_terms: set[str] | frozenset[str] | None = None,
+) -> bool:
+    """Reject speculative or degrading L5 QA edits while keeping targeted genuine fixes."""
+    old_vi = str(it.vi_before_qa or "").strip()
+    cand = str(new_vi or "").strip()
+    why = str(reason or "").strip()
+    if not cand or not why or cand == old_vi or is_placeholder_translation(cand):
+        return False
+    if not _WORD_TOKEN_RE.search(cand) and _WORD_TOKEN_RE.search(old_vi):
+        return False
+
+    from app.translation.vision import _latin_noise, _missing_diacritics, is_untranslated_leak
+
+    lang_norm = str(target_lang or "vi").strip().lower()
+    old_bad = False
+    if lang_norm == "vi":
+        old_bad = (
+            is_untranslated_leak(old_vi, it.raw_text, target_lang=lang_norm, allowed_terms=allowed_terms)
+            or _missing_diacritics(old_vi)
+            or _latin_noise(old_vi)
+        )
+        new_bad = (
+            is_untranslated_leak(cand, it.raw_text, target_lang=lang_norm, allowed_terms=allowed_terms)
+            or _missing_diacritics(cand)
+            or _latin_noise(cand)
+        )
+        if new_bad and not old_bad:
+            return False
+
+    if it.kind in ("speech", "thought", "narration") and not _is_all_caps_alpha(old_vi) and _is_all_caps_alpha(cand):
+        return False
+
+    src_nums = set(_DIGIT_TOKEN_RE.findall(str(it.raw_text or "")))
+    old_nums = set(_DIGIT_TOKEN_RE.findall(old_vi))
+    required_nums = src_nums & old_nums
+    if required_nums and not required_nums.issubset(set(_DIGIT_TOKEN_RE.findall(cand))):
+        return False
+
+    old_norm = " ".join(old_vi.split())
+    cand_norm = " ".join(cand.split())
+    if not old_bad:
+        if len(old_norm) >= 12 and len(cand_norm) < max(3, int(len(old_norm) * 0.45)):
+            return False
+        if len(cand_norm) > max(48, int(len(old_norm) * 2.2)):
+            return False
+
+        is_mistranslation_fix = bool(
+            re.search(r"(?:mistranslat\w*|wrong meaning|dịch sai|sai nghĩa|hiểu sai|vs src)", why, re.I)
+        )
+        if _L5_STYLE_ONLY_RE.search(why) and not _L5_SUBSTANTIVE_REASON_RE.search(why):
+            return False
+
+        if not is_mistranslation_fix:
+            old_words = [w.lower() for w in _WORD_TOKEN_RE.findall(old_norm)]
+            cand_words = [w.lower() for w in _WORD_TOKEN_RE.findall(cand_norm)]
+            if min(len(old_words), len(cand_words)) >= 3:
+                old_set, cand_set = set(old_words), set(cand_words)
+                overlap = len(old_set & cand_set) / float(max(1, min(len(old_set), len(cand_set))))
+                sim = SequenceMatcher(None, old_norm.lower(), cand_norm.lower()).ratio()
+                if overlap < 0.40 and sim < 0.55:
+                    return False
+
+    return True
 
 
 L1_SYSTEM_PROMPT = (
@@ -1355,40 +1447,33 @@ class WaterfallSessionClient:
             "not be re-applied here. Hán Việt names + register above lock the CHAPTER_BIBLE and every turn.",
         )
 
+        sel_chars, sel_gloss, sel_addr = retrieval.prioritize_series_context(
+            series_characters,
+            series_glossary,
+            series_address,
+            [it.raw_text for it in l1_kept],
+        )
         context_notes: list[str] = []
         if story_notes:
             context_notes.append(f"STORY_NOTES: {story_notes.strip()[:1200]}")
         if existing_setting:
             context_notes.append(f"EXISTING_SETTING: {existing_setting}")
-        if series_characters:
-            char_lines = [
-                f"- {str(k).strip()}: {str(v).strip()}"
-                for k, v in list(series_characters.items())[:40]
-                if str(k).strip() and str(v).strip()
-            ]
-            if char_lines:
-                context_notes.append("SERIES_CHARACTERS:\n" + "\n".join(char_lines))
-        if series_glossary:
+        if sel_chars:
+            char_lines = [f"- {k}: {v}" for k, v in sel_chars]
+            context_notes.append("SERIES_CHARACTERS:\n" + "\n".join(char_lines))
+        if sel_gloss:
             gloss_lines = [
                 f"- {str(g.get('source') or '').strip()} => {str(g.get('target') or '').strip()}"
-                for g in series_glossary[:60]
-                if isinstance(g, dict) and str(g.get("source") or "").strip() and str(g.get("target") or "").strip()
+                for g in sel_gloss
             ]
-            if gloss_lines:
-                context_notes.append("SERIES_GLOSSARY:\n" + "\n".join(gloss_lines))
-        if series_address:
-            addr_lines = []
-            for a in series_address[:40]:
-                if not isinstance(a, dict):
-                    continue
-                frm = str(a.get("from") or "").strip()
-                to = str(a.get("to") or "").strip()
-                slf = str(a.get("self") or "").strip()
-                oth = str(a.get("other") or "").strip()
-                if frm and to and (slf or oth):
-                    addr_lines.append(f"- {frm} -> {to}: {slf} / {oth}")
-            if addr_lines:
-                context_notes.append("SERIES_ADDRESS:\n" + "\n".join(addr_lines))
+            context_notes.append("SERIES_GLOSSARY:\n" + "\n".join(gloss_lines))
+        if sel_addr:
+            addr_lines = [
+                f"- {str(a.get('from') or '').strip()} -> {str(a.get('to') or '').strip()}: "
+                f"{str(a.get('self') or '').strip()} / {str(a.get('other') or '').strip()}"
+                for a in sel_addr
+            ]
+            context_notes.append("SERIES_ADDRESS:\n" + "\n".join(addr_lines))
         context_block = ("\n".join(context_notes) + "\n\n") if context_notes else ""
 
         script_lines = [
@@ -1549,24 +1634,68 @@ class WaterfallSessionClient:
         l4_spk_map = l3_parsed.get("speaker_map") if isinstance(l3_parsed.get("speaker_map"), dict) else {}
         l4_addr_map = l3_parsed.get("address_matrix") if isinstance(l3_parsed.get("address_matrix"), dict) else {}
 
-        for ci, chunk in enumerate(l4_chunks, start=1):
-            self._check_cancel()
-            batch_line_list: list[str] = []
-            for it in chunk:
+        def _format_l4_turn_prompt(batch_idx: int, batch_items: list[WaterfallItem]) -> str:
+            line_list: list[str] = []
+            for it in batch_items:
                 sp = str(l4_spk_map.get(str(it.seq)) or "").strip()
                 pr = str(l4_addr_map.get(sp) or "").strip() if sp else ""
                 if sp and pr:
-                    batch_line_list.append(f"#{it.seq} [{it.kind}|{sp}|{pr}]: {it.raw_text}")
+                    line_list.append(f"#{it.seq} [{it.kind}|{sp}|{pr}]: {it.raw_text}")
                 elif sp:
-                    batch_line_list.append(f"#{it.seq} [{it.kind}|{sp}]: {it.raw_text}")
+                    line_list.append(f"#{it.seq} [{it.kind}|{sp}]: {it.raw_text}")
                 else:
-                    batch_line_list.append(f"#{it.seq} [{it.kind}]: {it.raw_text}")
-            batch_lines = "\n".join(batch_line_list)
-            turn_prompt = (
-                f"TURN {ci + 1} (TRANSLATE BATCH {ci}/{len(l4_chunks)}): Translate ONLY these {len(chunk)} IDs into natural "
+                    line_list.append(f"#{it.seq} [{it.kind}]: {it.raw_text}")
+            return (
+                f"TURN {batch_idx + 1} (TRANSLATE BATCH {batch_idx}/{len(l4_chunks)}): Translate ONLY these {len(batch_items)} IDs into natural "
                 f"{lang_label} as {L4_OUTPUT_FORMAT}, matching your CHAPTER_BIBLE and flowing smoothly from your prior "
-                f"translated turns (keep UI/System impersonal, keep '\\n' ONLY for multi-row UI/title):\n{batch_lines}"
+                f"translated turns (keep UI/System impersonal, keep '\\n' ONLY for multi-row UI/title):\n"
+                + "\n".join(line_list)
             )
+
+        def _translate_l4_subchunk(batch_idx: int, sub_chunk: list[WaterfallItem], turn_prompt: str) -> None:
+            nonlocal session_messages, l4_turn_pairs
+            if l4_turn_pairs >= L4_COMPACT_AFTER_TURNS:
+                tail_msgs = session_messages[-(L4_COMPACT_KEEP_TAIL_TURNS * 2):]
+                session_messages = session_messages[:session_anchor_len] + tail_msgs
+                l4_turn_pairs = L4_COMPACT_KEEP_TAIL_TURNS
+
+            session_messages.append({"role": "user", "content": turn_prompt})
+            try:
+                res, _raw, u4, c4 = self._call_chat_json(
+                    session_messages,
+                    reasoning_effort="none",
+                    max_tokens=33000,
+                    stage_tag="l4_session",
+                )
+            except OutputTruncated:
+                session_messages.pop()
+                if len(sub_chunk) <= 1 or self.cancel_check():
+                    raise
+                mid = len(sub_chunk) // 2
+                for part in (sub_chunk[:mid], sub_chunk[mid:]):
+                    self._check_cancel()
+                    part_prompt = _format_l4_turn_prompt(batch_idx, part)
+                    _translate_l4_subchunk(batch_idx, part, part_prompt)
+                return
+
+            self._record_usage(l4_bucket, u4, c4)
+            parsed_chunk = parse_l4_translations(res, sub_chunk)
+            # Serialize only validated entries so partial placeholder echoes
+            # never stay in session history to reinforce themselves later.
+            session_messages.append({
+                "role": "assistant",
+                "content": json.dumps(parsed_chunk, ensure_ascii=False) if parsed_chunk else "{}",
+            })
+            l4_turn_pairs += 1
+            for it in sub_chunk:
+                clean_tr = parsed_chunk.get(str(it.seq))
+                if clean_tr:
+                    translations[str(it.seq)] = clean_tr
+                    l4_cache[it.obj_id] = clean_tr
+
+        for ci, chunk in enumerate(l4_chunks, start=1):
+            self._check_cancel()
+            turn_prompt = _format_l4_turn_prompt(ci, chunk)
             # Check if every item in this turn is already cached from checkpoint!
             if all(
                 it.obj_id in l4_cache and not is_placeholder_translation(l4_cache[it.obj_id])
@@ -1584,46 +1713,13 @@ class WaterfallSessionClient:
                 self._emit_progress(ci, len(l4_chunks), f"L4 Dịch phiên {ci}/{len(l4_chunks)} (cache)")
                 continue
 
-            # Auto-compact oldest translated turns on very long chapters (>260-300 lines).
-            if l4_turn_pairs >= L4_COMPACT_AFTER_TURNS:
-                tail_msgs = session_messages[-(L4_COMPACT_KEEP_TAIL_TURNS * 2):]
-                session_messages = session_messages[:session_anchor_len] + tail_msgs
-                l4_turn_pairs = L4_COMPACT_KEEP_TAIL_TURNS
-
-            session_messages.append({"role": "user", "content": turn_prompt})
             try:
-                try:
-                    res, raw, u4, c4 = self._call_chat_json(
-                        session_messages,
-                        reasoning_effort="none",
-                        max_tokens=33000,
-                        stage_tag="l4_session",
-                    )
-                except OutputTruncated:
-                    res, raw, u4, c4 = self._call_chat_json(
-                        session_messages,
-                        reasoning_effort="none",
-                        max_tokens=33000,
-                        stage_tag="l4_session",
-                    )
-                self._record_usage(l4_bucket, u4, c4)
-                parsed_chunk = parse_l4_translations(res, chunk)
-                # Serialize only validated entries so partial placeholder echoes
-                # never stay in session history to reinforce themselves later.
-                session_messages.append({
-                    "role": "assistant",
-                    "content": json.dumps(parsed_chunk, ensure_ascii=False) if parsed_chunk else "{}",
-                })
-                l4_turn_pairs += 1
-                for it in chunk:
-                    clean_tr = parsed_chunk.get(str(it.seq))
-                    if clean_tr:
-                        translations[str(it.seq)] = clean_tr
-                        l4_cache[it.obj_id] = clean_tr
+                _translate_l4_subchunk(ci, chunk, turn_prompt)
                 self._save_state(state)
             except Exception as exc:
                 errors.append(f"L4 turn {ci}: {str(exc)[:140]}")
-                session_messages.pop()  # drop failed user turn cleanly
+                if session_messages and session_messages[-1].get("role") == "user":
+                    session_messages.pop()  # drop failed user turn cleanly
             self._emit_progress(ci, len(l4_chunks), f"L4 Dịch phiên {ci}/{len(l4_chunks)}")
 
         # Bounded chunked cleanup inside the same session if any IDs were missed.
@@ -1693,6 +1789,11 @@ class WaterfallSessionClient:
         l5_bucket = stage_stats.setdefault("l5_qa", {"calls": 0, "usage": {}, "cost_usd": 0.0})
         applied_fixes: dict[str, dict[str, str]] = {}
         translated_items = [it for it in l1_kept if it.vi_before_qa]
+        l5_allowed_terms: set[str] = set()
+        if isinstance(l3_parsed.get("glossary"), dict):
+            l5_allowed_terms.update(str(v).strip() for v in l3_parsed["glossary"].values() if str(v).strip())
+        if isinstance(l3_parsed.get("characters"), dict):
+            l5_allowed_terms.update(str(k).strip() for k in l3_parsed["characters"].keys() if str(k).strip())
 
         if isinstance(state.get("l5"), dict) and state["l5"].get("done"):
             raw_fixes = state["l5"].get("fixes") or {}
@@ -1753,42 +1854,59 @@ class WaterfallSessionClient:
                 fs_assistant,
             ]
             spk_map = l3_parsed.get("speaker_map") if isinstance(l3_parsed.get("speaker_map"), dict) else {}
-            l5_chunks = [
-                translated_items[i : i + L5_CHUNK_SIZE]
+            l5_slices = [
+                (
+                    translated_items[max(0, i - 2) : i],
+                    translated_items[i : i + L5_CHUNK_SIZE],
+                    translated_items[i + L5_CHUNK_SIZE : min(len(translated_items), i + L5_CHUNK_SIZE + 2)],
+                )
                 for i in range(0, len(translated_items), L5_CHUNK_SIZE)
             ]
-            self._emit_progress(0, len(l5_chunks), f"L5 Soát lỗi ({len(l5_chunks)} cụm)")
+            self._emit_progress(0, len(l5_slices), f"L5 Soát lỗi ({len(l5_slices)} cụm)")
 
             from app.translation.vision import is_untranslated_leak
 
-            l5_allowed_terms: set[str] = set()
-            if isinstance(l3_parsed.get("glossary"), dict):
-                l5_allowed_terms.update(str(v).strip() for v in l3_parsed["glossary"].values() if str(v).strip())
-            if isinstance(l3_parsed.get("characters"), dict):
-                l5_allowed_terms.update(str(k).strip() for k in l3_parsed["characters"].keys() if str(k).strip())
-
-            def _exec_l5_chunk(ci: int, chunk: list[WaterfallItem]) -> tuple[dict[str, Any], dict, float | None, str | None]:
-                self._check_cancel()
-                lines = []
-                for it in chunk:
-                    k = str(it.seq)
-                    sp = spk_map.get(k) or f"{it.spk}->{it.to}"
-                    leak_tag = (
-                        " [LEAK: untranslated EN]"
-                        if is_untranslated_leak(
-                            it.vi_before_qa,
-                            it.raw_text,
-                            target_lang=self.target_lang,
-                            allowed_terms=l5_allowed_terms,
-                        )
-                        else ""
+            def _format_l5_line(it: WaterfallItem, *, tag_leak: bool) -> str:
+                k = str(it.seq)
+                sp = spk_map.get(k) or f"{it.spk}->{it.to}"
+                leak_tag = (
+                    " [LEAK: untranslated EN]"
+                    if tag_leak and is_untranslated_leak(
+                        it.vi_before_qa,
+                        it.raw_text,
+                        target_lang=self.target_lang,
+                        allowed_terms=l5_allowed_terms,
                     )
-                    lines.append(
-                        f"#{k} [{it.kind}|{sp}]{leak_tag} SRC: {escape_script_text(it.raw_text)} => VI: {escape_script_text(it.vi_before_qa)}"
+                    else ""
+                )
+                return f"#{k} [{it.kind}|{sp}]{leak_tag} SRC: {escape_script_text(it.raw_text)} => VI: {escape_script_text(it.vi_before_qa)}"
+
+            def _exec_l5_chunk(
+                ci: int,
+                prev_ctx: list[WaterfallItem],
+                chunk: list[WaterfallItem],
+                next_ctx: list[WaterfallItem],
+            ) -> tuple[dict[str, Any], dict, float | None, str | None]:
+                self._check_cancel()
+                chunk_seqs = {str(it.seq) for it in chunk}
+                parts: list[str] = []
+                if prev_ctx:
+                    parts.append(
+                        "CONTEXT_BEFORE (read-only adjacency for pronoun/flow continuity — do NOT output fixes for these):\n"
+                        + "\n".join(_format_l5_line(it, tag_leak=False) for it in prev_ctx)
+                    )
+                parts.append(
+                    f"Check these {len(chunk)} lines (chunk {ci}):\n"
+                    + "\n".join(_format_l5_line(it, tag_leak=True) for it in chunk)
+                )
+                if next_ctx:
+                    parts.append(
+                        "CONTEXT_AFTER (read-only adjacency for pronoun/flow continuity — do NOT output fixes for these):\n"
+                        + "\n".join(_format_l5_line(it, tag_leak=False) for it in next_ctx)
                     )
                 usr = (
-                    f"Check these {len(chunk)} lines (chunk {ci}):\n" + "\n".join(lines) + "\n\n"
-                    "[BUDGET] Keep thinking concise (<120 words, mention ONLY broken IDs like the example above). Output JSON."
+                    "\n\n".join(parts)
+                    + "\n\n[BUDGET] Keep thinking concise (<120 words, mention ONLY broken IDs in this chunk like the example above). Output JSON."
                 )
                 try:
                     parsed, _, u5, c5 = self._call_chat_json(
@@ -1797,7 +1915,8 @@ class WaterfallSessionClient:
                         max_tokens=33000,
                         stage_tag="l5_qa",
                     )
-                    fx = parsed.get("fixes") if isinstance(parsed.get("fixes"), dict) else {}
+                    raw_fx = parsed.get("fixes") if isinstance(parsed.get("fixes"), dict) else {}
+                    fx = {k: v for k, v in raw_fx.items() if str(k).lstrip("#").strip() in chunk_seqs}
                     return fx, u5, c5, None
                 except OutputTruncated:
                     if not self.cancel_check():
@@ -1808,7 +1927,8 @@ class WaterfallSessionClient:
                                 max_tokens=33000,
                                 stage_tag="l5_qa",
                             )
-                            fx = parsed.get("fixes") if isinstance(parsed.get("fixes"), dict) else {}
+                            raw_fx = parsed.get("fixes") if isinstance(parsed.get("fixes"), dict) else {}
+                            fx = {k: v for k, v in raw_fx.items() if str(k).lstrip("#").strip() in chunk_seqs}
                             return fx, u5, c5, None
                         except Exception as exc2:
                             return {}, {}, None, f"L5 chunk {ci} (fallback): {str(exc2)[:120]}"
@@ -1819,7 +1939,8 @@ class WaterfallSessionClient:
             raw_fixes = {}
             l5_failed = False
             # Warm prefix cache on chunk 1 first, then run remaining chunks in parallel!
-            fx0, u0, c0, e0 = _exec_l5_chunk(1, l5_chunks[0])
+            p0, ch0, n0 = l5_slices[0]
+            fx0, u0, c0, e0 = _exec_l5_chunk(1, p0, ch0, n0)
             if u0 or c0 is not None:
                 self._record_usage(l5_bucket, u0, c0)
             if e0:
@@ -1827,16 +1948,16 @@ class WaterfallSessionClient:
                 l5_failed = True
             raw_fixes.update(fx0)
             done_l5 = 1
-            self._emit_progress(done_l5, len(l5_chunks), f"L5 Soát lỗi {done_l5}/{len(l5_chunks)}")
+            self._emit_progress(done_l5, len(l5_slices), f"L5 Soát lỗi {done_l5}/{len(l5_slices)}")
             l5_cancelled = False
-            if len(l5_chunks) > 1:
+            if len(l5_slices) > 1:
                 if self.cancel_check():
                     l5_cancelled = True
                 else:
                     with ThreadPoolExecutor(max_workers=min(5, self.workers)) as pool:
                         futs = {
-                            pool.submit(copy_context().run, _exec_l5_chunk, ci, ch): ci
-                            for ci, ch in enumerate(l5_chunks[1:], start=2)
+                            pool.submit(copy_context().run, _exec_l5_chunk, ci, pc, ch, nc): ci
+                            for ci, (pc, ch, nc) in enumerate(l5_slices[1:], start=2)
                         }
                         for fut in as_completed(futs):
                             fxk, uk, ck, ek = fut.result()
@@ -1847,7 +1968,7 @@ class WaterfallSessionClient:
                                 l5_failed = True
                             raw_fixes.update(fxk)
                             done_l5 += 1
-                            self._emit_progress(done_l5, len(l5_chunks), f"L5 Soát lỗi {done_l5}/{len(l5_chunks)}")
+                            self._emit_progress(done_l5, len(l5_slices), f"L5 Soát lỗi {done_l5}/{len(l5_slices)}")
             # Any failed or cancelled chunk keeps L5 not-done so a rerun QA's again;
             # partial fixes still apply to this run's output.
             l5_done = (not l5_failed) and (not l5_cancelled) and (not self.cancel_check())
@@ -1865,7 +1986,13 @@ class WaterfallSessionClient:
             it = kept_by_seq[k]
             new_vi = unescape_ui_text(str(fix.get("vi") or ""), it.kind)
             reason = str(fix.get("reason") or "").strip()
-            if not new_vi or not reason or new_vi == it.vi_before_qa:
+            if not accept_l5_fix(
+                it,
+                new_vi,
+                reason,
+                target_lang=self.target_lang,
+                allowed_terms=l5_allowed_terms,
+            ):
                 continue
             it.vi_text = new_vi
             it.qa_reason = reason

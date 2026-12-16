@@ -402,11 +402,13 @@ def _passes_manga_anti_junk(box: BubbleBox, image: np.ndarray | None = None) -> 
     ncc = len(valid)
 
     # 1. Tiny single/pair-component speckle or motion squiggle at low confidence.
+    on_flat_white = _has_flat_white_bg(image, (box.x1, box.y1, box.x2, box.y2), arr)
     if max(lbw, lbh) <= 36 and min(lbw, lbh) <= 28 and ncc <= 1 and lpx < 280 and score < 0.55:
-        if not _has_flat_white_bg(image, (box.x1, box.y1, box.x2, box.y2), arr):
+        if not (on_flat_white and fill_tight < 0.75 and max(lbw, lbh) >= 14 and lpx >= 20):
             return False
     if score < 0.38 and ncc <= 2 and lpx < 900 and max(lbw, lbh) <= 130:
-        return False
+        if not (on_flat_white and fill_tight < 0.75 and min(lbw, lbh) >= 8 and lpx >= 20):
+            return False
 
     # 2. Isolated single-stroke/line-art icon (e.g. drawn syringe/pill/prop on gray background).
     if score < 0.55 and ncc <= 2 and max(lbw, lbh) >= 36 and fill_tight < 0.36:
@@ -588,8 +590,8 @@ class MangaTextDetector:
                 continue
             accepted.append(box)
 
+        _attach_bubble_masks(image, accepted)
         final = apply_final_nms(accepted, iou_threshold=0.45)
-        _attach_bubble_masks(image, final)
         _trim_compact_bubble_masks(final)
         if proposals:
             kept_proposals = []

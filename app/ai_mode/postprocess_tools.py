@@ -1217,6 +1217,38 @@ def _flagged_repair_pages(manifest: dict) -> list[dict[str, Any]]:
             reasons.append(f"render_failure_restores={len(render_failures)}")
         if det_issues:
             reasons.append(f"detection_issues={len(det_issues)}")
+        active_objs = [
+            o for o in (page.get("text_objects") or [])
+            if isinstance(o, dict) and not o.get("joined_into") and not o.get("overlap_dropped")
+        ]
+        cleaned_box_ids = {
+            str(b.get("id") or "")
+            for b in (page.get("boxes") or [])
+            if isinstance(b, dict) and b.get("id") and not b.get("removed") and b.get("safe_to_inpaint")
+        }
+        missing_ocr_objs = [
+            o for o in active_objs
+            if not o.get("source_missing")
+            and not o.get("seam_owner")
+            and not str(o.get("ocr_text") or "").strip()
+            and not str(o.get("translation") or "").strip()
+            and str(o.get("editorial_disposition") or "").strip().lower() not in {"duplicate", "non_story", "noise", "preserve"}
+            and not (
+                o.get("translation_attempted")
+                and str(o.get("vision_kind") or "").strip().lower() in {"sfx", "uploader_ad"}
+                and not o.get("verified_balloon")
+            )
+            and (
+                bool(o.get("verified_balloon"))
+                or bool({str(x) for x in (o.get("source_boxes") or [])} & cleaned_box_ids)
+            )
+            and not any(
+                isinstance(o.get("region"), dict) and _rect_iou(o["region"], p) >= 0.25
+                for p in preserves
+            )
+        ]
+        if missing_ocr_objs:
+            reasons.append(f"missing_ocr_objects={len(missing_ocr_objs)}")
         if not reasons:
             continue
 
@@ -1224,14 +1256,11 @@ def _flagged_repair_pages(manifest: dict) -> list[dict[str, Any]]:
             b for b in (page.get("boxes") or [])
             if isinstance(b, dict) and not b.get("removed") and not b.get("overlap_context_only")
         ]
-        active_objs = [
-            o for o in (page.get("text_objects") or [])
-            if isinstance(o, dict) and not o.get("joined_into") and not o.get("overlap_dropped")
-        ]
         det_weight = 3 if (active_boxes or active_objs) else 1
         severity = (
             len(skipped_objs) * 20
             + len(render_failures) * 15
+            + len(missing_ocr_objs) * 12
             + (len(residue) + len(uncleaned_objs)) * 10
             + len(det_issues) * det_weight
         )
@@ -1241,13 +1270,25 @@ def _flagged_repair_pages(manifest: dict) -> list[dict[str, Any]]:
             for obj in active_objs
             if str(obj.get("id") or "") in (skipped_objs + uncleaned_objs) and isinstance(obj.get("region"), dict)
         ]
-        det_regions = [
-            d for d in det_issues if isinstance(d, dict) and all(k in d for k in ("x1", "y1", "x2", "y2"))
+        missing_ocr_regions = [
+            dict(obj["region"])
+            for obj in missing_ocr_objs
+            if isinstance(obj.get("region"), dict)
+        ]
+        unverified_coords = [
+            {"x1": int(r["x1"]), "y1": int(r["y1"]), "x2": int(r["x2"]), "y2": int(r["y2"])}
+            for r in (page.get("unverified_regions") or [])
+            if isinstance(r, dict) and all(k in r for k in ("x1", "y1", "x2", "y2"))
+        ]
+        deferred_coords = [
+            {"x1": int(r["x1"]), "y1": int(r["y1"]), "x2": int(r["x2"]), "y2": int(r["y2"])}
+            for r in (page.get("deferred_regions") or [])
+            if isinstance(r, dict) and all(k in r for k in ("x1", "y1", "x2", "y2"))
         ]
         focus_region = (
             _union_regions(residue)
-            or _union_regions(skipped_regions + render_failures)
-            or _union_regions(det_regions)
+            or _union_regions(skipped_regions + render_failures + missing_ocr_regions)
+            or _union_regions(unverified_coords + deferred_coords)
             or _union_regions(active_boxes or active_objs)
         )
         if focus_region is None:
@@ -1263,6 +1304,8 @@ def _flagged_repair_pages(manifest: dict) -> list[dict[str, Any]]:
             "render_skipped_objects": skipped_objs[:10],
             "render_failure_regions": render_failures[:10],
             "detection_issues": det_issues[:10],
+            "unverified_regions": unverified_coords[:10],
+            "deferred_regions": deferred_coords[:10],
             "focus_region": focus_region,
         })
     flagged.sort(key=lambda item: (-int(item.get("severity") or 0), int(item["page_index"])))
@@ -1345,7 +1388,7 @@ def run_postprocess_repair_for_pages(
     max_tokens: int = DEFAULT_POSTPROCESS_MAX_TOKENS,
     cancel_check=None,
 ) -> dict[str, Any]:
-    """Run the shared AI Mode post-processing tool loop across Legacy, Contact Sheet, and Waterfall."""
+    """Run the shared AI Mode post-processing tool loop."""
     from app.ai_providers import api_base_candidates, auth_headers
     from app.api_proxy import proxy_post
     from app.manifest_utils import load_manifest_raw
@@ -1384,8 +1427,12 @@ def run_postprocess_repair_for_pages(
         "Khi thấy kết quả ảnh compare sau sửa đã sạch và đọc rõ, hãy dừng gọn."
     )
 
-    selected = flagged_pages[:max_pages]
-    if len(flagged_pages) > max_pages:
+    must_visit = [item for item in flagged_pages if item.get("render_skipped_objects")]
+    must_indices = {int(item["page_index"]) for item in must_visit}
+    rest_slots = max(0, max(1, int(max_pages)) - len(must_visit))
+    rest = [item for item in flagged_pages if int(item["page_index"]) not in must_indices][:rest_slots]
+    selected = must_visit + rest
+    if len(flagged_pages) > len(selected):
         stats["stop_reason"] = "max_pages_cap"
 
     for item in selected:
@@ -1444,6 +1491,8 @@ def run_postprocess_repair_for_pages(
                     f"render_skipped_objects: {json.dumps(item.get('render_skipped_objects') or [], ensure_ascii=False)}\n"
                     f"render_failure_regions: {json.dumps(item.get('render_failure_regions') or [], ensure_ascii=False)}\n"
                     f"detection_issues: {json.dumps(item.get('detection_issues') or [], ensure_ascii=False)}\n"
+                    f"unverified_regions: {json.dumps(item.get('unverified_regions') or [], ensure_ascii=False)}\n"
+                    f"deferred_regions: {json.dumps(item.get('deferred_regions') or [], ensure_ascii=False)}\n"
                     f"boxes: {json.dumps(boxes_brief, ensure_ascii=False)}\n"
                     f"text_objects: {json.dumps(objs_brief, ensure_ascii=False)}"
                 ),

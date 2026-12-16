@@ -531,6 +531,8 @@ class ChapterFlowMixin:
                     obj["translation_attempted"] = True
                     obj["vision_kind"] = "fragment" if obj.get("verified_balloon") else "sfx"
                     obj["typography_role"] = "sfx"
+                    if obj.get("verified_balloon") and not hall_reason and not str(obj.get("ocr_text") or "").strip():
+                        obj["needs_review"] = True
                     if hall_reason:
                         obj["hallucination_blocked"] = hall_reason
                         self.report["hallucinations_blocked"] = int(self.report.get("hallucinations_blocked") or 0) + 1

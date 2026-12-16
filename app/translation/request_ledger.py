@@ -220,7 +220,10 @@ class RequestLedger:
             if not bound:
                 return "missing_attempt_cost_bound"
             committed = self._known_cost + self._reserved_unknown + self._reserved_estimated + self._in_flight_reserved
-            if committed + bound > self._limits["budget_usd"] + 1e-12:
+            effective_budget = self._limits["budget_usd"]
+            if lane == "primary" and caller == "ai_mode:translate" and effective_budget >= 0.20:
+                effective_budget = effective_budget * 0.85
+            if committed + bound > effective_budget + 1e-12:
                 return "budget_exhausted"
         return None
 

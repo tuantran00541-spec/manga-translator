@@ -38,7 +38,7 @@ from app.pipeline_editing import PipelineEditingMixin
 from app.config import KIUYHA_TEXT_MODEL, RAW_DIR, PROCESSED_DIR
 from app.logging_config import logger
 from app.mask_store import decode_mask_value
-from app.parameters import PIPELINE_DEFAULT_WORKERS
+from app.parameters import MANGA_MAX_PAGE_WIDTH, PIPELINE_DEFAULT_WORKERS
 from app.manifest_utils import (
     assign_stable_detector_box_ids,
     atomic_replace,
@@ -312,7 +312,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
             pages = ingest_manga_pages(
                 raw_paths,
                 sliced_dir,
-                max_page_width=profile.detector.max_detect_width or 1600,
+                max_page_width=profile.detector.max_detect_width or MANGA_MAX_PAGE_WIDTH,
             )
         else:
             model_for_slicer = profile.detector.model_path or KIUYHA_TEXT_MODEL

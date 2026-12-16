@@ -312,6 +312,12 @@ class AIModeRenderingMixin:
         if ledger is not None and not ledger.can_send("recovery"):
             self.report["postprocess_tools"] = _skip_report("ledger_denied", len(flagged))
             return
+        from app.ai_mode.postprocess_tools import (
+            DEFAULT_POSTPROCESS_MAX_PAGES,
+            _flagged_repair_pages,
+            run_postprocess_repair_for_pages,
+        )
+        max_pages = max(DEFAULT_POSTPROCESS_MAX_PAGES, len(self._active_pages()) // 8)
         stats = await asyncio.to_thread(
             run_postprocess_repair_for_pages,
             self.job.chapter_id,
@@ -320,6 +326,7 @@ class AIModeRenderingMixin:
             self.api_key,
             flagged,
             ledger=ledger,
+            max_pages=max_pages,
             cancel_check=lambda: bool(self.job.cancel_requested),
         )
         self.report["postprocess_tools"] = stats

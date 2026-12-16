@@ -424,3 +424,57 @@ def test_translation_state_cleanup_does_not_clear_unrelated_dispositions():
     assert blank["editorial_disposition"] == "untranslated"
     assert not clear_resolved_untranslated(reviewed)
     assert reviewed["editorial_disposition"] == "non_story"
+
+
+def test_content_heavy_zero_box_page_cannot_self_clear_or_pass_preflight():
+    page = {
+        "boxes": [],
+        "text_objects": [],
+        "detection_issues": ["content_heavy_zero_box"],
+        "rendered": True,
+        "render_revision": 1,
+    }
+    manifest = {"pages": [page]}
+    # Even when chapter_unchecked_slices is empty (0 boxes produced 0 waterfall items),
+    # record_chapter_coverage must NOT clear chapter_coverage_checked for a content_heavy_zero_box page.
+    record_chapter_coverage(manifest, {"chapter_unchecked_slices": []})
+    assert page["chapter_coverage_checked"] is False
+    kinds = _kinds(editorial_preflight(manifest))
+    assert "content_heavy_zero_box" in kinds
+    assert "chapter_coverage_unchecked" in kinds
+
+    # Resolving via final approval clears both gates at current render_revision.
+    assert apply_final_review(page, approved=True)
+    assert editorial_preflight(manifest)["ok"] is True
+
+
+def test_cleaned_non_story_typed_box_with_empty_ocr_and_translation_blocks_export():
+    # O-2: even if semantic_type/confidence prevented is_story_candidate, a safe_to_inpaint box
+    # whose ink was erased with neither OCR source nor translation must not pass silently.
+    cleaned_box = _root_box(
+        confidence=0.15,
+        semantic_type="unknown",
+        class_name="unknown",
+        source_role="unknown",
+        source_model="unknown",
+        safe_to_inpaint=True,
+        needs_review=False,
+        deferred_reason=None,
+    )
+    blank_obj = _object(
+        semantic_type="unknown",
+        ocr_text="",
+        translation="",
+    )
+    assert "story_object_missing_ocr" in _kinds(editorial_preflight(_manifest(cleaned_box, [blank_obj])))
+
+    # Intentional non-balloon SFX blanking remains permitted.
+    sfx_blank = _object(
+        semantic_type="unknown",
+        ocr_text="",
+        translation="",
+        translation_attempted=True,
+        vision_kind="sfx",
+        verified_balloon=False,
+    )
+    assert "story_object_missing_ocr" not in _kinds(editorial_preflight(_manifest(cleaned_box, [sfx_blank])))
