@@ -31,6 +31,10 @@ on:
         description: "comma list of arms (full mode)"
         type: string
         default: "real,mix,synth"
+      seeds:
+        description: "comma list of seeds (full mode; subset for re-dispatch of a capped job)"
+        type: string
+        default: "0,1,2"
       epochs:
         description: "exact epochs (full mode)"
         type: number
@@ -71,15 +75,17 @@ jobs:
         env:
           MODE: ${{ inputs.mode }}
           ARMS: ${{ inputs.arms }}
+          SEEDS: ${{ inputs.seeds }}
         run: |
           python3 - <<'PY'
           import json, os
           if os.environ["MODE"] == "smoke":
               inc = [{"arm": "mix", "seed": 0}]
           else:
+              seeds = [int(s) for s in os.environ.get("SEEDS", "0,1,2").split(",") if s.strip()]
               inc = [{"arm": a.strip(), "seed": s}
                      for a in os.environ["ARMS"].split(",") if a.strip()
-                     for s in (0, 1, 2)]
+                     for s in seeds]
           print(json.dumps({"include": inc}))
           open(os.environ["GITHUB_OUTPUT"], "a").write(
               "matrix=" + json.dumps({"include": inc}) + "\n")
