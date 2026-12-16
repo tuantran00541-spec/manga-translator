@@ -605,20 +605,6 @@ def clip_mask_to_bubble_borders(
     return mask, protected
 
 
-def mask_border_intersection(
-    mask: np.ndarray,
-    boxes: list[BubbleBox],
-    crop_img: np.ndarray | None,
-) -> int:
-    """Count destructive mask pixels sitting on protected bubble outline ink (I-M1 check)."""
-    if crop_img is None or mask is None or not np.any(mask > 127):
-        return 0
-    protected = bubble_border_protect_mask(mask.shape[:2], boxes, crop_img)
-    if protected is None or not np.any(protected):
-        return 0
-    return int(np.count_nonzero((mask > 127) & protected))
-
-
 def build_mask(
     image_shape: tuple[int, int],
     boxes: list[BubbleBox],
