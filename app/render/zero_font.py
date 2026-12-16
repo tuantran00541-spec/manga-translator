@@ -18,6 +18,7 @@ import os
 import struct
 import unicodedata
 import zlib
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -737,6 +738,23 @@ def extract_source_typography_style(
                 sl = float(np.median(ratios))
                 st["slant"] = 0.0 if abs(sl) < 0.045 else float(np.clip(sl, -0.30, 0.30))
 
+    # Directional stroke contrast (vertical stem vs horizontal bar -> nib_contrast & serif)
+    if int(core_ink.sum()) > 40 and int((mag > 0.05).sum()) > 30:
+        edge_hi = mag > float(np.percentile(mag[mag > 0.05], 45))
+        v_e = ((np.abs(gx) > np.abs(gy) * 1.5) & edge_hi).astype(np.uint8)
+        h_e = ((np.abs(gy) > np.abs(gx) * 1.5) & edge_hi).astype(np.uint8)
+        k_nb = np.ones((5, 5), np.uint8)
+        v_band = (cv2.dilate(v_e, k_nb) > 0) & (core_ink > 0) & (cv2.dilate(h_e, k_nb) == 0)
+        h_band = (cv2.dilate(h_e, k_nb) > 0) & (core_ink > 0) & (cv2.dilate(v_e, k_nb) == 0)
+        if int(v_band.sum()) >= 15 and int(h_band.sum()) >= 15:
+            v_w = float(np.percentile(dist[v_band], 80))
+            h_w = float(np.percentile(dist[h_band], 80))
+            hv_ratio = v_w / max(0.6, h_w)
+            if hv_ratio >= 1.38:
+                st["nib_contrast"] = float(np.clip(hv_ratio, 1.35, 2.5))
+                if abs(float(st["slant"])) < 0.08:
+                    st["terminal"] = "serif"
+
     # Aspect
     _, _, stats_cc, _ = cv2.connectedComponentsWithStats(core_ink, 8)
     cc_ratios = [
@@ -844,13 +862,8 @@ def _draw_styled_stroke(
     use_nib = (contrast >= 1.18) or (taper >= 0.15) or (terminal == "flat")
     if not use_nib:
         t_px = max(1, int(round(r_base * 2.0)))
-        for i in range(n_p - 1):
-            cv2.line(
-                mask_hi,
-                (int(round(px[i])), int(round(py[i]))),
-                (int(round(px[i + 1])), int(round(py[i + 1]))),
-                255, thickness=t_px, lineType=cv2.LINE_AA,
-            )
+        pts_i = np.round(np.column_stack([px, py])).astype(np.int32)
+        cv2.polylines(mask_hi, [pts_i], False, 255, thickness=t_px, lineType=cv2.LINE_AA)
         return
 
     inv_c = 1.0 / float(np.clip(contrast, 1.0, 2.8))
@@ -1345,6 +1358,29 @@ def render_zero_font_in_box(
     return Image.fromarray(canvas_rgb, mode="RGB")
 
 
+@lru_cache(maxsize=4096)
+def _cached_glyph_splines(
+    ch: str,
+) -> tuple[float, bool, bool, bool, float, float, tuple[tuple[bool, bool, np.ndarray], ...]]:
+    """Precompute and cache Catmull-Rom / resampled stroke arrays and vertical bounds per char."""
+    base_ch, is_lo, _ = decompose_vi_char(ch)
+    is_cjk_ch = _is_cjk_char(ch)
+    is_hangul = 0xAC00 <= ord(ch) <= 0xD7A3
+    bs, ms, adv_u = get_glyph_strokes(ch)
+    strokes: list[tuple[bool, bool, np.ndarray]] = []
+    y_min, y_max = 1.0, 0.0
+    for is_mark, s_list in ((False, bs), (True, ms)):
+        for is_c, raw_pts in s_list:
+            pts = _catmull_rom(raw_pts, 4 if is_cjk_ch else 6) if is_c else _resample_linear(raw_pts, 0.10 if is_cjk_ch else 0.06)
+            pts.setflags(write=False)
+            y_min = min(y_min, float(pts[:, 1].min()))
+            y_max = max(y_max, float(pts[:, 1].max()))
+            strokes.append((is_mark, is_c, pts))
+    if not strokes:
+        y_min, y_max = 0.0, 1.0
+    return adv_u, is_lo, is_cjk_ch, is_hangul, y_min, y_max, tuple(strokes)
+
+
 def _rasterize_line_mask(text: str, cap_h: float, dna: dict[str, Any]) -> tuple[np.ndarray, int, int]:
     """Rasterize a single line of text into a tight uint8 alpha mask and return (mask, x_off, y_off_from_top)."""
     vis_ln = _visual_line_order(str(text or ""))
@@ -1358,9 +1394,11 @@ def _rasterize_line_mask(text: str, cap_h: float, dna: dict[str, Any]) -> tuple[
     superellipse = float(dna.get("superellipse", 0.0))
     terminal = str(dna.get("terminal", "round"))
     x_height = float(dna.get("x_height", 0.66))
+    need_morph = (superellipse > 0.02) or (abs(x_height - 0.66) > 0.01)
 
     is_rtl_line = any(_is_arabic_char(c) for c in vis_ln)
-    advs = [get_glyph_strokes(c)[2] * aspect * cap_h for c in vis_ln]
+    cached_chars = [_cached_glyph_splines(c) for c in vis_ln]
+    advs = [cc[0] * aspect * cap_h for cc in cached_chars]
     sp = (0.04 if is_rtl_line else 0.16) * aspect * cap_h
     lw = sum(advs) + sp * max(0, len(vis_ln) - 1) if is_rtl_line else _line_units(vis_ln) * aspect * cap_h
     pad_x = max(6, int(math.ceil(abs(slant) * cap_h + cap_h * 0.25)))
@@ -1375,31 +1413,27 @@ def _rasterize_line_mask(text: str, cap_h: float, dna: dict[str, Any]) -> tuple[
     x_cur = float(pad_x)
     y_cur = float(pad_top)
     prev_b = ""
-    for idx, (ch, adv) in enumerate(zip(vis_ln, advs)):
-        base_ch, is_lo, _ = decompose_vi_char(ch)
-        b = base_ch.upper()
+    for idx, (ch, cc, adv) in enumerate(zip(vis_ln, cached_chars, advs)):
+        b = decompose_vi_char(ch)[0].upper()
         if idx > 0:
             x_cur += sp + (0.0 if is_rtl_line else KERNING.get((prev_b, b), 0.0) * aspect * cap_h)
         if ch != " ":
-            is_cjk_ch = _is_cjk_char(ch)
-            bs, ms, _ = get_glyph_strokes(ch)
+            _, is_lo, is_cjk_ch, is_hangul, _, _, strokes = cc
             rad_ch = base_rad * (0.78 if is_cjk_ch else 1.0)
-            for is_mark, s_list in ((False, bs), (True, ms)):
-                for is_c, raw_pts in s_list:
-                    pts = _catmull_rom(raw_pts, 4 if is_cjk_ch else 6) if is_c else _resample_linear(raw_pts, 0.10 if is_cjk_ch else 0.06)
-                    if not is_mark and not is_rtl_line and not is_cjk_ch and not (0xAC00 <= ord(ch) <= 0xD7A3):
-                        pts = _morph_stroke_pts(pts, is_curved=is_c, is_lower=is_lo, superellipse=superellipse, x_height=x_height)
-                    px = (x_cur + pts[:, 0] * adv + (0.5 - pts[:, 1]) * cap_h * slant) * ss
-                    py = (y_cur + pts[:, 1] * cap_h) * ss
-                    _draw_styled_stroke(
-                        mask_hi, px, py,
-                        base_rad_ss=rad_ch * ss,
-                        is_mark=is_mark,
-                        contrast=contrast if not is_mark else 1.0,
-                        nib_angle=nib_angle,
-                        taper=taper if not is_mark else 0.0,
-                        terminal=terminal if not is_mark else "round",
-                    )
+            for is_mark, is_c, pts in strokes:
+                if need_morph and not is_mark and not is_rtl_line and not is_cjk_ch and not is_hangul:
+                    pts = _morph_stroke_pts(pts, is_curved=is_c, is_lower=is_lo, superellipse=superellipse, x_height=x_height)
+                px = (x_cur + pts[:, 0] * adv + (0.5 - pts[:, 1]) * cap_h * slant) * ss
+                py = (y_cur + pts[:, 1] * cap_h) * ss
+                _draw_styled_stroke(
+                    mask_hi, px, py,
+                    base_rad_ss=rad_ch * ss,
+                    is_mark=is_mark,
+                    contrast=contrast if not is_mark else 1.0,
+                    nib_angle=nib_angle,
+                    taper=taper if not is_mark else 0.0,
+                    terminal=terminal if not is_mark else "round",
+                )
         x_cur += adv
         prev_b = b
 
@@ -1468,7 +1502,29 @@ class ZeroFontFace(ImageFont.FreeTypeFont):
         stroke_width: int = 0,
         anchor: str | None = None,
     ) -> tuple[int, int, int, int]:
-        _, (x0, y0, x1, y1) = self._render_cached(str(text or ""), int(stroke_width or 0))
+        s = str(text or "")
+        sw = max(0, int(stroke_width or 0))
+        if not s.strip():
+            w_est = max(0, int(round(self.getlength(s))))
+            return (0, 0, w_est, 0)
+        rad = max(0.85, self._cap_h * float(self._dna.get("thickness", 0.068)) * 0.86)
+        slant_pad = abs(float(self._dna.get("slant", 0.0))) * self._cap_h * 0.5
+        w_est = self.getlength(s)
+        x0 = -int(math.ceil(rad + slant_pad + sw))
+        x1 = int(math.ceil(w_est + rad + slant_pad + sw))
+        y_min_n, y_max_n = 1.0, 0.0
+        for ch in s:
+            if ch != " ":
+                _, _, _, _, cmin, cmax, _ = _cached_glyph_splines(ch)
+                if cmin < y_min_n:
+                    y_min_n = cmin
+                if cmax > y_max_n:
+                    y_max_n = cmax
+        if y_min_n > y_max_n:
+            y_min_n, y_max_n = 0.0, 1.0
+        cap_top = int(round(self.size * 0.30))
+        y0 = cap_top + int(math.floor(y_min_n * self._cap_h - rad - sw))
+        y1 = cap_top + int(math.ceil(y_max_n * self._cap_h + rad + sw))
         if anchor == "ls":
             ascent, _ = self.getmetrics()
             return (x0, y0 - ascent, x1, y1 - ascent)
