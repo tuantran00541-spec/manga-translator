@@ -1,0 +1,184 @@
+name: LaMa-D6 glow probe (winner fine-tune + P0 paired eval)
+
+# Worker D, leg D6 exact-alpha. Fine-tunes the LaMa WINNER (step4500
+# a1.25 + B-combo, s40 parity-gated) on D6 glow pairs with
+# residual-in-mask + counterfactual-consistency losses, 2 seeds,
+# exports opset-18 ONNX, then runs the embedded P0 paired eval vs
+# the DM10G control (winner + production Inpainter DM10G, same CTD
+# mask per case). Pre-registration: tools/lama-d6/README.md.
+# Manual dispatch only. Copies only, no deploy, no ai-cost.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke = 6-step end-to-end path check; full = 1500-step probe + P0 gate eval"
+        type: choice
+        options: [smoke, full]
+        default: smoke
+      steps:
+        description: "full mode: optimizer steps per seed"
+        type: number
+        default: 1500
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  OMP_NUM_THREADS: "4"
+  MKL_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "4"
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-lama-py312-t251
+      - name: Install deps (torch CPU pinned as lama-github-train)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.20.1 Pillow==11.1.0
+          python -c "import torch; print('torch', torch.__version__)"
+          free -m; nproc
+      - name: Fetch model code + manga weights (sha256-verified)
+        run: |
+          git clone --depth 1 https://github.com/advimman/lama.git lama-repo
+          curl -L --fail -o lama-manga-dynamic.onnx \
+            https://huggingface.co/ogkalu/lama-manga-onnx-dynamic/resolve/main/lama-manga-dynamic.onnx
+          echo "de31ffa5ba26916b8ea35319f6c12151ff9654d4261bccf0583a69bb095315f9  lama-manga-dynamic.onnx" | sha256sum -c -
+      - name: Download winner checkpoints (step4500 + ft1000 base)
+        uses: actions/download-artifact@v4
+        with:
+          name: lama-github-train-49088403486
+          run-id: 49088403486
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: winner-artifact
+      - name: Download ft1000 base checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: lama-github-train-48758271239
+          run-id: 48758271239
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: base-artifact
+      - name: Download D6 dataset asset (md5-verified)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download data-train-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern d6-lama-glow-v1.zip --dir dataset-dl
+          echo "e8783fdde18fc7aa135b23fe12ae6cdb  dataset-dl/d6-lama-glow-v1.zip" | md5sum -c -
+          mkdir -p lama-dataset
+          python -c "import zipfile; zipfile.ZipFile('dataset-dl/d6-lama-glow-v1.zip').extractall('lama-dataset')"
+          cat lama-dataset/lama_manifest.json
+          wc -l lama-dataset/manifest.jsonl
+      - name: Train seed ${{ matrix.seed }} + export ONNX
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_STEPS: ${{ inputs.steps }}
+          INPUT_SEED: ${{ matrix.seed }}
+        run: |
+          set -o pipefail
+          CKPT="$(find winner-artifact -name 'checkpoint_step4500.pt' | head -n 1)"
+          BASE="$(find base-artifact -name 'checkpoint_latest.pt' | head -n 1)"
+          echo "winner ckpt=$CKPT base=$BASE"
+          test -n "$CKPT" && test -n "$BASE"
+          STEPS="$INPUT_STEPS"
+          if [ "$INPUT_MODE" = "smoke" ]; then STEPS=6; fi
+          python -m py_compile tools/lama-d6/train_lama_d6.py tools/lama-d6/export_d6.py tools/lama-d6/eval_p0.py
+          python tools/lama-d6/train_lama_d6.py --self-test
+          python -u tools/lama-d6/train_lama_d6.py \
+            --onnx lama-manga-dynamic.onnx --lama-repo lama-repo \
+            --base-ckpt "$BASE" --ckpt "$CKPT" \
+            --data-dir lama-dataset --steps "$STEPS" \
+            --threads 4 --seed "$INPUT_SEED" \
+            --out "lama-d6-out-s$INPUT_SEED" 2>&1 | tee "train-s$INPUT_SEED.log"
+          python -u tools/lama-d6/export_d6.py \
+            --onnx lama-manga-dynamic.onnx --lama-repo lama-repo \
+            --ckpt "lama-d6-out-s$INPUT_SEED/checkpoint_latest.pt" \
+            --seed "$INPUT_SEED" --out "lama-d6-out-s$INPUT_SEED" --threads 4
+          cp "train-s$INPUT_SEED.log" "lama-d6-out-s$INPUT_SEED/"
+          ls -la "lama-d6-out-s$INPUT_SEED"
+      - name: Upload seed artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lama-d6-s${{ matrix.seed }}-${{ github.run_id }}
+          path: lama-d6-out-s${{ matrix.seed }}/
+          retention-days: 30
+          if-no-files-found: warn
+
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    needs: train
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps (app-eval deps, as p0-oracle-mask)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy==1.26.4" "Pillow==11.1.0" "onnxruntime==1.19.2" "opencv-python-headless==4.9.0.80"
+          python -m pip install "loguru==0.7.2" "requests==2.32.3" "keyring==25.6.0" "psutil==6.1.1" "pydantic==2.9.2"
+      - name: Download seed artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: lama-d6-s*-${{ github.run_id }}
+          path: seeds
+          merge-multiple: false
+      - name: Download slices + cases + winner ONNX
+        run: |
+          set -e
+          BASE="https://github.com/${{ github.repository }}/releases/download"
+          mkdir -p /tmp/dl slices_pkg cases_pkg
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/slices.zip "$BASE/hayai-eval-v1/hayai-eval-slices-v1.zip"
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/cases.zip "$BASE/hayai-eval-v1/p0-oracle-cases-full-v1.zip"
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/lama-winner-a125-opset18.onnx "$BASE/models-v1/lama-winner-a125-opset18.onnx"
+          echo "f6066a53e9907c2a4b2284ac71b69cde  /tmp/dl/lama-winner-a125-opset18.onnx" | md5sum -c -
+          unzip -q -o /tmp/dl/slices.zip -d slices_pkg
+          unzip -q -o /tmp/dl/cases.zip -d cases_pkg
+          find cases_pkg -name cases.json
+          find seeds -name "*.onnx"
+      - name: Run P0 paired eval (embedded gate)
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          MANGA_ORT_PROVIDER: cpu
+        run: |
+          set -o pipefail
+          CASES_JSON="$(find cases_pkg -name cases.json | head -n 1)"
+          S0="$(find seeds -name 'lama-d6-s0-opset18.onnx' | head -n 1)"
+          S1="$(find seeds -name 'lama-d6-s1-opset18.onnx' | head -n 1)"
+          echo "cases=$CASES_JSON s0=$S0 s1=$S1"
+          test -n "$S0" && test -n "$S1"
+          EXTRA=""
+          if [ "$INPUT_MODE" = "smoke" ]; then EXTRA="--smoke --max-cases 6"; fi
+          mkdir -p out
+          python -u tools/lama-d6/eval_p0.py \
+            --cases "$CASES_JSON" --data-root slices_pkg \
+            --control-onnx /tmp/dl/lama-winner-a125-opset18.onnx \
+            --cand-onnx "s0=$S0" --cand-onnx "s1=$S1" \
+            --out out/lama-d6-eval $EXTRA 2>&1 | tee out/eval.log
+          cat out/lama-d6-eval/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload eval results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lama-d6-eval-${{ inputs.mode }}
+          path: out/
+          retention-days: 30
