@@ -502,8 +502,20 @@ def rim_ring_components(gray, region, letters):
 def rim_flood(gray, gt_box, core, pad=96):
     """Bubble rim via flood-filled interior: barrier = ink dilated,
     glyph core carved out so the flood passes the text; rim = ink in
-    the interior contour band (bbdiag band geometry). Returns
+    the interior contour band (bbdiag band geometry). Region pad
+    grows (96 -> 192 -> 320) while the interior touches the region
+    border (bubble larger than the first region). Returns
     (rim, polarity) or (None, None) when the rim is not closed."""
+    for p in (pad, 192, 320):
+        rim, pol, touches = _rim_flood_pad(gray, gt_box, core, p)
+        if rim is not None:
+            return rim, pol
+        if not touches:
+            return None, None
+    return None, None
+
+
+def _rim_flood_pad(gray, gt_box, core, pad):
     import cv2
     H, W = gray.shape
     gx1, gy1, gx2, gy2 = gt_box
@@ -529,19 +541,25 @@ def rim_flood(gray, gt_box, core, pad=96):
         sx, sy = (gx1 + gx2) // 2 - rx1, (gy1 + gy2) // 2 - ry1
     sh, sw = sub.shape
     if not (0 <= sx < sw and 0 <= sy < sh) or barrier[sy, sx]:
-        return None, None
+        return None, None, False
     ff = np.where(barrier, 1, 0).astype(np.uint8)
     ff_mask = np.zeros((sh + 2, sw + 2), np.uint8)
     cv2.floodFill(ff, ff_mask, (sx, sy), 2)
     interior = ff == 2
-    if interior[0, :].any() or interior[-1, :].any() or interior[:, 0].any() or interior[:, -1].any():
-        return None, None  # rim not closed within region
+    touches = bool(interior[0, :].any() or interior[-1, :].any()
+                   or interior[:, 0].any() or interior[:, -1].any())
+    # touching a slice edge is a genuinely open rim; touching only
+    # the region edge may just need a larger region
+    at_slice_edge = (ry1 == 0 and interior[0, :].any()) or (ry2 == H and interior[-1, :].any()) \
+        or (rx1 == 0 and interior[:, 0].any()) or (rx2 == W and interior[:, -1].any())
+    if touches:
+        return None, None, not at_slice_edge
     if core is not None and core.any():
         csub = core[ry1:ry2, rx1:rx2]
         if int((csub & interior).sum()) < 0.9 * int(csub.sum()):
-            return None, None
+            return None, None, False
         if int(csub.sum()) / max(1, int(interior.sum())) > 0.55:
-            return None, None
+            return None, None, False
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
     band = (cv2.dilate(interior.astype(np.uint8), k) > 0) & \
            (cv2.erode(interior.astype(np.uint8), k) == 0)
@@ -550,10 +568,10 @@ def rim_flood(gray, gt_box, core, pad=96):
     else:
         rink = band & (sub > 145)
     if int(rink.sum()) < 50:
-        return None, None
+        return None, None, False
     rim = np.zeros((H, W), bool)
     rim[ry1:ry2, rx1:rx2] = rink
-    return rim, pol
+    return rim, pol, False
 
 
 def frame_rim_distance(rim, frame):
