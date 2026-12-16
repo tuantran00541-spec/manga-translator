@@ -1,0 +1,101 @@
+name: Raw trio benchmark
+
+# RAW TRIO (user order 2026-12-16): Kiuyha -> CTD -> LaMa running raw
+# (minimal glue, no rescue) on the P0 eval lock (367 cases) + real
+# chapters. Rig: tools/raw-trio/raw_trio_rig.py. Measures interaction
+# break points (frame/mask/clean), oracle-frame + oracle-mask
+# decomposition, app-with-rescue paired comparison, and a GT-free
+# invariant-net simulation. Manual dispatch only. No app code
+# touched, nothing deployed, no AI-cost.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke = p0a(8 cases)+ch-star(3 slices); full = all shards"
+        type: choice
+        options: [smoke, full]
+        default: smoke
+      data_release:
+        description: "release tag holding the raw-trio data asset"
+        type: string
+        default: "hayai-eval-v1"
+      data_asset:
+        description: "data asset filename"
+        type: string
+        default: "raw-trio-data-v1.zip"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: raw-trio-${{ inputs.mode }}
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  MANGA_ORT_PROVIDER: cpu
+
+jobs:
+  raw-trio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [p0a, p0b, ch-star, ch-mlr, ch-manga, ch-show]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps (app-eval deps, no torch needed)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy==1.26.4" "Pillow==11.1.0" "onnxruntime==1.19.2" "opencv-python-headless==4.9.0.80"
+          python -m pip install "loguru==0.7.2" "requests==2.32.3" "keyring==25.6.0" "psutil==6.1.1" "pydantic==2.9.2"
+      - name: Download data + LaMa, verify model md5s
+        run: |
+          set -e
+          BASE="https://github.com/${{ github.repository }}/releases/download"
+          mkdir -p /tmp/dl data
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/data.zip "$BASE/${{ inputs.data_release }}/${{ inputs.data_asset }}"
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/lama-winner-a125-opset18.onnx "$BASE/models-v1/lama-winner-a125-opset18.onnx"
+          echo "f6066a53e9907c2a4b2284ac71b69cde  /tmp/dl/lama-winner-a125-opset18.onnx" | md5sum -c -
+          echo "01026e2082a6717a9a1b232313533e01  models/kiuyha-tuned-nextleg.onnx" | md5sum -c -
+          echo "c06e98fd6c3ba380f8dd7aaab36f6f2c  models/ctd_seg.onnx" | md5sum -c -
+          unzip -q -o /tmp/dl/data.zip -d data
+          git rev-parse HEAD
+          find data -maxdepth 3 -type d | sort | head -n 30
+          df -h . | tail -1
+      - name: Run raw trio shard (selftest embedded)
+        run: |
+          set -o pipefail
+          mkdir -p out
+          python -m py_compile tools/raw-trio/raw_trio_rig.py
+          python tools/raw-trio/raw_trio_rig.py --selftest
+          SHARD="${{ matrix.shard }}"
+          if [ "${{ inputs.mode }}" = "smoke" ]; then
+            if [ "$SHARD" != "p0a" ] && [ "$SHARD" != "ch-star" ]; then
+              echo "smoke mode: skipping $SHARD"
+              echo '{"shard":"'"$SHARD"'","skipped":"smoke"}' > out/summary.json
+              exit 0
+            fi
+            CAPS="--max-cases 8 --max-slices 3"
+          else
+            CAPS=""
+          fi
+          python -u tools/raw-trio/raw_trio_rig.py \
+            --shard "$SHARD" \
+            --data-root data \
+            --kiuyha-onnx models/kiuyha-tuned-nextleg.onnx \
+            --ctd-onnx models/ctd_seg.onnx \
+            --lama-onnx /tmp/dl/lama-winner-a125-opset18.onnx \
+            --out "out/$SHARD" $CAPS 2>&1 | tee "out/$SHARD.log"
+          cat "out/$SHARD/SUMMARY.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raw-trio-${{ inputs.mode }}-${{ matrix.shard }}
+          path: out/
+          retention-days: 30
