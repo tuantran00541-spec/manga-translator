@@ -1,0 +1,224 @@
+chapter,slice,box_idx,class_heuristic,advisor_candidate,gt_ghost,ghost_hayai,eye_file,audit_label,audit_note,case_type,gt_overlap_frac,ghost_A0,ghost_A2,mask_growth_px,bubble_edge_filtered
+ch124,001_02.png,1,C,1,0,4.41,eye/flag_001_02_b001.jpg,C,bubble already clean; flag on top edge mark,remask_hurt,0.7918,4.74,5.53,1737,0
+ch124,001_05.png,2,C,1,0,7.33,eye/flag_001_05_b002.jpg,A,"black glyph stroke remnant in A0, reduced by A2",remask_helped,0.9019,45.04,13.89,1450,0
+ch124,001_12.png,1,A,1,1,67.14,eye/flag_001_12_b001.jpg,A,red SFX glyph largely remains in A0,remask_hurt,0.0873,67.65,72.41,2991,0
+ch124,001_37.png,1,A,1,1,69.3,eye/flag_001_37_b001.jpg,A,white glyph strokes remain at top in A0,remask_helped,0.0154,69.31,64.25,341,0
+ch124,001_37.png,2,A,1,1,61.27,eye/flag_001_37_b002.jpg,B,blurred SFX smear remains; A2 similar,remask_hurt,0.0119,62.3,62.83,760,0
+ch124,001_37.png,5,A,1,1,65.6,eye/flag_001_37_b005.jpg,B,faint smudge only; no clear glyph,remask_hurt,0.0082,65.18,70.9,1104,0
+ch124,001_38.png,0,A,1,1,65.12,eye/flag_001_38_b000.jpg,C,no visible remnant in A0; tiny edge comp,remask_hurt,0.0007,64.64,65.66,610,0
+ch124,001_52.png,1,C,1,0,6.36,eye/flag_001_52_b001.jpg,C,bubble clean; edge marks only,remask_helped,0.571,13.6,0.0,1993,0
+ch124,001_76.png,1,A,1,1,52.06,eye/flag_001_76_b001.jpg,A,glyph strokes remain in A0,remask_helped,0.0221,52.12,50.78,1154,0
+ch124,001_76.png,2,A,1,1,88.09,eye/flag_001_76_b002.jpg,A,blue glyph clearly remains in A0,remask_helped,0.0531,89.06,84.72,15568,0
+ch124,001_81.png,6,C,1,0,0.0,eye/flag_001_81_b006.jpg,C,credit box already clean in A0,remask_helped,1.0,18.96,0.0,2311,0
+ch124,001_81.png,7,C,1,0,0.0,eye/flag_001_81_b007.jpg,C,credit line already clean in A0,remask_helped,1.0,11.56,0.0,1326,0
+ch124,001_01.png,4,A,0,1,49.03,eye/flag_001_01_b004.jpg,,,missed_gt,0.0,49.03,49.03,0,0
+ch124,001_03.png,2,A,0,1,94.45,eye/flag_001_03_b002.jpg,,,missed_gt,0.0,94.45,94.45,0,0
+ch124,001_04.png,1,A,0,1,24.56,eye/flag_001_04_b001.jpg,,,missed_gt,0.0,24.56,24.56,0,0
+ch124,001_04.png,2,A,0,1,14.36,eye/flag_001_04_b002.jpg,,,missed_gt,0.0,14.36,14.36,0,0
+ch124,001_04.png,3,A,0,1,16.32,eye/flag_001_04_b003.jpg,,,missed_gt,0.0,16.32,16.32,0,0
+ch124,001_05.png,1,A,0,1,31.67,eye/flag_001_05_b001.jpg,,,missed_gt,0.0,31.67,31.67,0,0
+ch124,001_06.png,1,A,0,1,84.33,eye/flag_001_06_b001.jpg,,,missed_gt,0.0,84.33,84.33,0,0
+ch124,001_14.png,0,A,0,1,64.17,eye/flag_001_14_b000.jpg,,,missed_gt,0.0,64.17,64.17,0,0
+ch124,001_15.png,0,A,0,1,13.31,eye/flag_001_15_b000.jpg,,,missed_gt,0.0,13.31,13.31,0,0
+ch124,001_15.png,2,A,0,1,43.45,eye/flag_001_15_b002.jpg,,,missed_gt,0.0,43.45,43.45,0,0
+ch124,001_20.png,2,A,0,1,7.49,eye/flag_001_20_b002.jpg,,,missed_gt,0.0,7.49,7.49,0,0
+ch124,001_33.png,0,A,0,1,99.8,eye/flag_001_33_b000.jpg,,,missed_gt,0.0,99.8,99.8,0,0
+ch124,001_36.png,1,A,0,1,13.63,eye/flag_001_36_b001.jpg,,,missed_gt,0.0,13.63,13.63,0,1
+ch124,001_36.png,2,A,0,1,78.18,eye/flag_001_36_b002.jpg,,,missed_gt,0.0,78.18,78.18,0,0
+ch124,001_37.png,0,A,0,1,42.24,eye/flag_001_37_b000.jpg,,,missed_gt,0.0,42.24,42.24,0,0
+ch124,001_37.png,3,A,0,1,18.85,eye/flag_001_37_b003.jpg,,,missed_gt,0.0,18.85,18.85,0,0
+ch124,001_37.png,4,A,0,1,61.77,eye/flag_001_37_b004.jpg,,,missed_gt,0.0,61.77,61.77,0,0
+ch124,001_37.png,6,A,0,1,48.68,eye/flag_001_37_b006.jpg,,,missed_gt,0.0,48.68,48.68,0,0
+ch124,001_37.png,7,A,0,1,44.63,eye/flag_001_37_b007.jpg,,,missed_gt,0.0,44.63,44.63,0,0
+ch124,001_38.png,1,A,0,1,67.88,eye/flag_001_38_b001.jpg,,,missed_gt,0.0,67.88,67.88,0,0
+ch124,001_38.png,2,A,0,1,64.33,eye/flag_001_38_b002.jpg,,,missed_gt,0.0,64.33,64.33,0,0
+ch124,001_41.png,0,A,0,1,45.61,eye/flag_001_41_b000.jpg,,,missed_gt,0.0,45.61,45.61,0,0
+ch124,001_41.png,1,A,0,1,93.67,eye/flag_001_41_b001.jpg,,,missed_gt,0.0,93.67,93.67,0,0
+ch124,001_42.png,0,A,0,1,80.35,eye/flag_001_42_b000.jpg,,,missed_gt,0.0,80.35,80.35,0,0
+ch124,001_42.png,1,A,0,1,76.44,eye/flag_001_42_b001.jpg,,,missed_gt,0.0,76.44,76.44,0,0
+ch124,001_45.png,0,A,0,1,21.68,eye/flag_001_45_b000.jpg,,,missed_gt,0.0,21.68,21.68,0,1
+ch124,001_46.png,1,A,0,1,63.83,eye/flag_001_46_b001.jpg,,,missed_gt,0.0,63.83,63.83,0,0
+ch124,001_46.png,3,A,0,1,66.82,eye/flag_001_46_b003.jpg,,,missed_gt,0.0,66.82,66.82,0,1
+ch124,001_49.png,0,A,0,1,92.99,eye/flag_001_49_b000.jpg,,,missed_gt,0.0,92.99,92.99,0,0
+ch124,001_50.png,1,A,0,1,88.13,eye/flag_001_50_b001.jpg,,,missed_gt,0.0,88.13,88.13,0,0
+ch124,001_52.png,0,A,0,1,11.02,eye/flag_001_52_b000.jpg,,,missed_gt,0.0,11.02,11.02,0,0
+ch124,001_52.png,2,A,0,1,45.07,eye/flag_001_52_b002.jpg,,,missed_gt,0.0,45.07,45.07,0,0
+ch124,001_54.png,0,A,0,1,6.93,eye/flag_001_54_b000.jpg,,,missed_gt,0.0,6.93,6.93,0,0
+ch124,001_54.png,2,A,0,1,23.23,eye/flag_001_54_b002.jpg,,,missed_gt,0.0,23.23,23.23,0,0
+ch124,001_54.png,3,A,0,1,37.04,eye/flag_001_54_b003.jpg,,,missed_gt,0.0,37.04,37.04,0,0
+ch124,001_56.png,1,A,0,1,74.97,eye/flag_001_56_b001.jpg,,,missed_gt,0.0,74.97,74.97,0,0
+ch124,001_62.png,0,A,0,1,28.17,eye/flag_001_62_b000.jpg,,,missed_gt,0.0,28.17,28.17,0,0
+ch124,001_62.png,2,A,0,1,34.42,eye/flag_001_62_b002.jpg,,,missed_gt,0.0,34.42,34.42,0,0
+ch124,001_62.png,3,A,0,1,12.06,eye/flag_001_62_b003.jpg,,,missed_gt,0.0,12.06,12.06,0,0
+ch124,001_64.png,0,A,0,1,11.33,eye/flag_001_64_b000.jpg,,,missed_gt,0.0,11.33,11.33,0,1
+ch124,001_68.png,2,A,0,1,13.03,eye/flag_001_68_b002.jpg,,,missed_gt,0.0,13.03,13.03,0,0
+ch124,001_69.png,0,A,0,1,14.98,eye/flag_001_69_b000.jpg,,,missed_gt,0.0,14.98,14.98,0,0
+ch124,001_70.png,1,A,0,1,19.51,eye/flag_001_70_b001.jpg,,,missed_gt,0.0,19.51,19.51,0,0
+ch124,001_72.png,0,A,0,1,59.33,eye/flag_001_72_b000.jpg,,,missed_gt,0.0,59.33,59.33,0,0
+ch124,001_72.png,1,A,0,1,20.81,eye/flag_001_72_b001.jpg,,,missed_gt,0.0,20.81,20.81,0,0
+ch124,001_72.png,2,A,0,1,17.51,eye/flag_001_72_b002.jpg,,,missed_gt,0.0,17.51,17.51,0,0
+ch124,001_72.png,3,A,0,1,58.67,eye/flag_001_72_b003.jpg,,,missed_gt,0.0,58.67,58.67,0,0
+ch124,001_73.png,0,A,0,1,76.05,eye/flag_001_73_b000.jpg,,,missed_gt,0.0,76.05,76.05,0,0
+ch124,001_74.png,0,A,0,1,62.17,eye/flag_001_74_b000.jpg,,,missed_gt,0.0,62.17,62.17,0,0
+ch124,001_78.png,2,A,0,1,32.31,eye/flag_001_78_b002.jpg,,,missed_gt,0.0,32.31,32.31,0,0
+ch124,001_80.png,1,A,0,1,62.79,eye/flag_001_80_b001.jpg,,,missed_gt,0.0,62.79,62.79,0,0
+wudang,000_00.png,2,A,1,1,76.04,eye/flag_000_00_b002.jpg,B,"thin strip; dark remnant, hard to read",remask_hurt,0.0414,76.56,81.56,89,0
+wudang,001_100.png,2,C,1,0,0.18,eye/flag_001_100_b002.jpg,A,faint text remnant visible in A0,remask_helped,0.9831,32.41,0.0,2178,0
+wudang,001_11.png,3,A,1,1,46.13,eye/flag_001_11_b003.jpg,A,blue SFX glyphs remain in A0,remask_helped,0.5615,66.5,21.54,24070,0
+wudang,001_15.png,4,A,1,1,46.42,eye/flag_001_15_b004.jpg,A,white SFX strokes remain in A0,remask_helped,0.7725,82.76,24.58,14873,0
+wudang,001_16.png,1,A,1,1,95.78,eye/flag_001_16_b001.jpg,A,red strokes remain in box,remask_helped,0.933,99.65,13.52,3790,0
+wudang,001_16.png,3,A,1,1,98.91,eye/flag_001_16_b003.jpg,A,strokes remain in A0,remask_helped,0.8927,99.87,49.72,2549,0
+wudang,001_16.png,4,A,1,1,97.82,eye/flag_001_16_b004.jpg,A,strokes remain in A0,remask_helped,0.8532,99.8,44.16,2077,0
+wudang,001_17.png,3,A,1,1,25.88,eye/flag_001_17_b003.jpg,A,white strokes remain at top,remask_helped,0.4195,41.01,35.84,2013,0
+wudang,001_27.png,2,A,1,1,55.9,eye/flag_001_27_b002.jpg,A,glyph bottom remnant remains,remask_helped,0.4383,69.13,39.15,3482,0
+wudang,001_36.png,0,C,1,0,3.36,eye/flag_001_36_b000.jpg,A,red glyph + white strokes remain,remask_helped,0.114,4.12,3.51,222,0
+wudang,001_39.png,3,A,1,1,92.28,eye/flag_001_39_b003.jpg,A,diagonal SFX strokes retained in A0,remask_helped,0.6983,96.63,89.5,2207,0
+wudang,001_39.png,4,C,1,0,0.0,eye/flag_001_39_b004.jpg,C,A0 visually clean black; flag on art speed-lines,remask_helped,0.9944,99.91,6.14,4924,0
+wudang,001_39.png,5,A,1,1,91.87,eye/flag_001_39_b005.jpg,A,white strokes remain in strip,remask_helped,0.5527,96.36,66.91,194,0
+wudang,001_40.png,0,A,1,1,58.62,eye/flag_001_40_b000.jpg,A,purple glyph remains in A0,remask_helped,0.7232,88.52,23.29,15558,0
+wudang,001_53.png,2,A,1,1,96.08,eye/flag_001_53_b002.jpg,C,white diagonals are art lines; no text remnant,remask_helped,0.7333,99.36,98.08,197,0
+wudang,001_53.png,4,A,1,1,98.73,eye/flag_001_53_b004.jpg,C,white diagonals are art lines; no text remnant,remask_hurt,0.0,98.73,100.0,90,0
+wudang,001_64.png,1,A,1,1,41.6,eye/flag_001_64_b001.jpg,A,purple glyph remains in A0,remask_helped,0.0008,41.66,28.21,57,0
+wudang,001_64.png,2,A,1,1,8.33,eye/flag_001_64_b002.jpg,A,exclamation glyphs remain in A0,remask_helped,0.2993,26.94,10.45,2390,0
+wudang,001_65.png,1,A,1,1,75.84,eye/flag_001_65_b001.jpg,A,teal glyph remains in A0,remask_helped,0.0254,76.31,66.27,470,0
+wudang,001_67.png,1,A,1,1,64.76,eye/flag_001_67_b001.jpg,A,red glyph remains in A0,remask_helped,0.1336,68.11,39.91,3347,0
+wudang,001_70.png,0,A,1,1,23.59,eye/flag_001_70_b000.jpg,A,dialogue text remnant readable in A0,remask_helped,0.7053,50.04,0.0,9618,0
+wudang,001_70.png,2,A,1,1,19.91,eye/flag_001_70_b002.jpg,A,dialogue text remnant readable in A0,remask_helped,0.7662,51.55,0.0,8640,0
+wudang,001_70.png,3,A,1,1,70.54,eye/flag_001_70_b003.jpg,B,"red glyph smear remains, blurred",remask_helped,0.2668,75.31,65.6,3912,0
+wudang,001_71.png,2,A,1,1,42.43,eye/flag_001_71_b002.jpg,A,white glyph remains in A0,remask_helped,0.7363,76.29,28.76,15454,0
+wudang,001_77.png,0,A,1,1,65.63,eye/flag_001_77_b000.jpg,B,red smear remnant; A2 worse,remask_hurt,0.0419,64.96,65.57,4327,0
+wudang,001_78.png,0,C,1,0,0.0,eye/flag_001_78_b000.jpg,C,near-clean; tiny edge mark only,remask_helped,1.0,4.01,0.0,1322,0
+wudang,001_79.png,3,A,1,1,68.95,eye/flag_001_79_b003.jpg,A,red glyph remains in A0,remask_helped,0.6495,83.18,38.7,10260,0
+wudang,001_81.png,1,A,1,1,56.25,eye/flag_001_81_b001.jpg,A,red glyph remains in A0,remask_helped,0.9939,99.88,40.47,24205,0
+wudang,001_82.png,1,A,1,1,73.68,eye/flag_001_82_b001.jpg,A,glyph remains in A0,remask_helped,0.648,88.05,30.05,28251,1
+wudang,001_82.png,2,A,1,1,65.38,eye/flag_001_82_b002.jpg,B,dark smear inside box; glyph edges outside,remask_hurt,0.0155,65.31,69.81,72,0
+wudang,001_83.png,4,A,1,1,100.0,eye/flag_001_83_b004.jpg,A,red stroke remnant in A0,remask_helped,0.9811,99.98,67.65,7251,0
+wudang,001_83.png,5,A,1,1,65.38,eye/flag_001_83_b005.jpg,B,dark blur; glyph edges outside box,remask_hurt,0.0155,65.31,69.81,72,0
+wudang,000_00.png,4,A,0,1,69.49,eye/flag_000_00_b004.jpg,,,missed_gt,0.0,69.49,69.49,0,0
+wudang,000_00.png,5,A,0,1,73.79,eye/flag_000_00_b005.jpg,,,missed_gt,0.0,73.79,73.79,0,0
+wudang,001_00.png,2,A,0,1,83.33,eye/flag_001_00_b002.jpg,,,missed_gt,0.0,83.33,83.33,0,0
+wudang,001_00.png,3,A,0,1,30.66,eye/flag_001_00_b003.jpg,,,missed_gt,0.0,30.66,30.66,0,0
+wudang,001_00.png,4,A,0,1,13.65,eye/flag_001_00_b004.jpg,,,missed_gt,0.0,13.65,13.65,0,0
+wudang,001_02.png,2,A,0,1,37.95,eye/flag_001_02_b002.jpg,,,missed_gt,0.0,37.95,37.95,0,0
+wudang,001_02.png,3,A,0,1,16.05,eye/flag_001_02_b003.jpg,,,missed_gt,0.0,16.05,16.05,0,0
+wudang,001_10.png,0,A,0,1,19.73,eye/flag_001_10_b000.jpg,,,missed_gt,0.0,19.73,19.73,0,0
+wudang,001_10.png,1,A,0,1,15.26,eye/flag_001_10_b001.jpg,,,missed_gt,0.0,15.26,15.26,0,0
+wudang,001_100.png,1,A,0,1,56.2,eye/flag_001_100_b001.jpg,,,missed_gt,0.0,56.2,56.2,0,0
+wudang,001_14.png,0,A,0,1,21.61,eye/flag_001_14_b000.jpg,,,missed_gt,0.0,21.61,21.61,0,0
+wudang,001_14.png,1,A,0,1,53.94,eye/flag_001_14_b001.jpg,,,missed_gt,0.0,53.94,53.94,0,0
+wudang,001_14.png,2,A,0,1,31.39,eye/flag_001_14_b002.jpg,,,missed_gt,0.0,31.39,31.39,0,0
+wudang,001_15.png,1,A,0,1,19.55,eye/flag_001_15_b001.jpg,,,missed_gt,0.0,19.55,19.55,0,0
+wudang,001_15.png,2,A,0,1,38.55,eye/flag_001_15_b002.jpg,,,missed_gt,0.0,38.55,38.55,0,0
+wudang,001_15.png,3,A,0,1,12.07,eye/flag_001_15_b003.jpg,,,missed_gt,0.0,12.07,12.07,0,0
+wudang,001_15.png,6,A,0,1,29.99,eye/flag_001_15_b006.jpg,,,missed_gt,0.0,29.99,29.99,0,0
+wudang,001_16.png,2,A,0,1,94.64,eye/flag_001_16_b002.jpg,,,missed_gt,0.0,94.64,94.64,0,0
+wudang,001_16.png,5,A,0,1,15.69,eye/flag_001_16_b005.jpg,,,missed_gt,0.0,15.69,15.69,0,0
+wudang,001_17.png,0,A,0,1,48.3,eye/flag_001_17_b000.jpg,,,missed_gt,0.0,48.3,48.3,0,0
+wudang,001_17.png,2,A,0,1,97.56,eye/flag_001_17_b002.jpg,,,missed_gt,0.0,97.56,97.56,0,0
+wudang,001_18.png,2,A,0,1,79.28,eye/flag_001_18_b002.jpg,,,missed_gt,0.0,79.28,79.28,0,0
+wudang,001_18.png,3,A,0,1,17.73,eye/flag_001_18_b003.jpg,,,missed_gt,0.0,17.73,17.73,0,0
+wudang,001_19.png,2,A,0,1,35.34,eye/flag_001_19_b002.jpg,,,missed_gt,0.0,35.34,35.34,0,0
+wudang,001_21.png,1,A,0,1,24.19,eye/flag_001_21_b001.jpg,,,missed_gt,0.0,24.19,24.19,0,0
+wudang,001_25.png,1,A,0,1,29.82,eye/flag_001_25_b001.jpg,,,missed_gt,0.0,29.82,29.82,0,0
+wudang,001_25.png,2,A,0,1,100.0,eye/flag_001_25_b002.jpg,,,missed_gt,0.0,100.0,100.0,0,0
+wudang,001_25.png,3,A,0,1,70.49,eye/flag_001_25_b003.jpg,,,missed_gt,0.0,70.49,70.49,0,0
+wudang,001_27.png,0,A,0,1,29.25,eye/flag_001_27_b000.jpg,,,missed_gt,0.0,29.25,29.25,0,0
+wudang,001_27.png,4,A,0,1,12.32,eye/flag_001_27_b004.jpg,,,missed_gt,0.0,12.32,12.32,0,0
+wudang,001_28.png,0,A,0,1,27.78,eye/flag_001_28_b000.jpg,,,missed_gt,0.0,27.78,27.78,0,0
+wudang,001_28.png,1,A,0,1,18.28,eye/flag_001_28_b001.jpg,,,missed_gt,0.0,18.28,18.28,0,0
+wudang,001_31.png,0,A,0,1,31.72,eye/flag_001_31_b000.jpg,,,missed_gt,0.0,31.72,31.72,0,0
+wudang,001_32.png,0,A,0,1,33.32,eye/flag_001_32_b000.jpg,,,missed_gt,0.0,33.32,33.32,0,0
+wudang,001_33.png,0,A,0,1,29.77,eye/flag_001_33_b000.jpg,,,missed_gt,0.0,29.77,29.77,0,0
+wudang,001_35.png,1,A,0,1,33.33,eye/flag_001_35_b001.jpg,,,missed_gt,0.0,33.33,33.33,0,0
+wudang,001_35.png,2,A,0,1,100.0,eye/flag_001_35_b002.jpg,,,missed_gt,0.0,100.0,100.0,0,0
+wudang,001_35.png,5,A,0,1,95.45,eye/flag_001_35_b005.jpg,,,missed_gt,0.0,95.45,95.45,0,0
+wudang,001_35.png,7,A,0,1,82.96,eye/flag_001_35_b007.jpg,,,missed_gt,0.0,82.96,82.96,0,0
+wudang,001_36.png,1,A,0,1,41.61,eye/flag_001_36_b001.jpg,,,missed_gt,0.0,41.61,41.61,0,0
+wudang,001_39.png,0,A,0,1,32.24,eye/flag_001_39_b000.jpg,,,missed_gt,0.0,32.24,32.24,0,0
+wudang,001_39.png,1,A,0,1,71.06,eye/flag_001_39_b001.jpg,,,missed_gt,0.0,71.06,71.06,0,0
+wudang,001_40.png,1,A,0,1,39.49,eye/flag_001_40_b001.jpg,,,missed_gt,0.0,39.49,39.49,0,0
+wudang,001_41.png,0,A,0,1,35.94,eye/flag_001_41_b000.jpg,,,missed_gt,0.0,35.94,35.94,0,0
+wudang,001_45.png,1,A,0,1,22.98,eye/flag_001_45_b001.jpg,,,missed_gt,0.0,22.98,22.98,0,0
+wudang,001_46.png,0,A,0,1,46.98,eye/flag_001_46_b000.jpg,,,missed_gt,0.0,46.98,46.98,0,0
+wudang,001_48.png,1,A,0,1,15.85,eye/flag_001_48_b001.jpg,,,missed_gt,0.0,15.85,15.85,0,0
+wudang,001_48.png,2,A,0,1,58.78,eye/flag_001_48_b002.jpg,,,missed_gt,0.0,58.78,58.78,0,0
+wudang,001_48.png,3,A,0,1,24.39,eye/flag_001_48_b003.jpg,,,missed_gt,0.0,24.39,24.39,0,0
+wudang,001_48.png,4,A,0,1,70.52,eye/flag_001_48_b004.jpg,,,missed_gt,0.0,70.52,70.52,0,0
+wudang,001_50.png,1,A,0,1,51.17,eye/flag_001_50_b001.jpg,,,missed_gt,0.0,51.17,51.17,0,0
+wudang,001_52.png,0,A,0,1,46.47,eye/flag_001_52_b000.jpg,,,missed_gt,0.0,46.47,46.47,0,0
+wudang,001_52.png,1,A,0,1,58.32,eye/flag_001_52_b001.jpg,,,missed_gt,0.0,58.32,58.32,0,0
+wudang,001_53.png,0,A,0,1,84.42,eye/flag_001_53_b000.jpg,,,missed_gt,0.0,84.42,84.42,0,0
+wudang,001_53.png,3,A,0,1,100.0,eye/flag_001_53_b003.jpg,,,missed_gt,0.0,100.0,100.0,0,0
+wudang,001_54.png,0,A,0,1,60.75,eye/flag_001_54_b000.jpg,,,missed_gt,0.0,60.75,60.75,0,0
+wudang,001_54.png,1,A,0,1,58.94,eye/flag_001_54_b001.jpg,,,missed_gt,0.0,58.94,58.94,0,0
+wudang,001_55.png,2,A,0,1,65.92,eye/flag_001_55_b002.jpg,,,missed_gt,0.0,65.92,65.92,0,0
+wudang,001_55.png,3,A,0,1,43.12,eye/flag_001_55_b003.jpg,,,missed_gt,0.0,43.12,43.12,0,0
+wudang,001_56.png,0,A,0,1,36.94,eye/flag_001_56_b000.jpg,,,missed_gt,0.0,36.94,36.94,0,0
+wudang,001_56.png,1,A,0,1,20.78,eye/flag_001_56_b001.jpg,,,missed_gt,0.0,20.78,20.78,0,0
+wudang,001_56.png,5,A,0,1,49.28,eye/flag_001_56_b005.jpg,,,missed_gt,0.0,49.28,49.28,0,0
+wudang,001_58.png,0,A,0,1,48.57,eye/flag_001_58_b000.jpg,,,missed_gt,0.0,48.57,48.57,0,0
+wudang,001_58.png,1,A,0,1,10.7,eye/flag_001_58_b001.jpg,,,missed_gt,0.0,10.7,10.7,0,0
+wudang,001_60.png,0,A,0,1,28.4,eye/flag_001_60_b000.jpg,,,missed_gt,0.0,28.4,28.4,0,0
+wudang,001_61.png,1,A,0,1,19.89,eye/flag_001_61_b001.jpg,,,missed_gt,0.0,19.89,19.89,0,0
+wudang,001_61.png,3,A,0,1,64.71,eye/flag_001_61_b003.jpg,,,missed_gt,0.0,64.71,64.71,0,0
+wudang,001_67.png,0,A,0,1,24.02,eye/flag_001_67_b000.jpg,,,missed_gt,0.0,24.02,24.02,0,0
+wudang,001_67.png,2,A,0,1,38.73,eye/flag_001_67_b002.jpg,,,missed_gt,0.0,38.73,38.73,0,0
+wudang,001_67.png,3,A,0,1,37.19,eye/flag_001_67_b003.jpg,,,missed_gt,0.0,37.19,37.19,0,0
+wudang,001_73.png,0,A,0,1,99.25,eye/flag_001_73_b000.jpg,,,missed_gt,0.0,99.25,99.25,0,0
+wudang,001_73.png,2,A,0,1,62.85,eye/flag_001_73_b002.jpg,,,missed_gt,0.0,62.85,62.85,0,0
+wudang,001_75.png,0,A,0,1,52.29,eye/flag_001_75_b000.jpg,,,missed_gt,0.0,52.29,52.29,0,0
+wudang,001_76.png,2,A,0,1,64.88,eye/flag_001_76_b002.jpg,,,missed_gt,0.0,64.88,64.88,0,0
+wudang,001_76.png,3,A,0,1,72.89,eye/flag_001_76_b003.jpg,,,missed_gt,0.0,72.89,72.89,0,0
+wudang,001_79.png,1,A,0,1,83.1,eye/flag_001_79_b001.jpg,,,missed_gt,0.0,83.1,83.1,0,0
+wudang,001_79.png,2,A,0,1,28.91,eye/flag_001_79_b002.jpg,,,missed_gt,0.0,28.91,28.91,0,0
+wudang,001_79.png,4,A,0,1,46.11,eye/flag_001_79_b004.jpg,,,missed_gt,0.0,46.11,46.11,0,0
+wudang,001_81.png,2,A,0,1,72.69,eye/flag_001_81_b002.jpg,,,missed_gt,0.0,72.69,72.69,0,0
+wudang,001_81.png,3,A,0,1,79.49,eye/flag_001_81_b003.jpg,,,missed_gt,0.0,79.49,79.49,0,0
+wudang,001_81.png,4,A,0,1,75.35,eye/flag_001_81_b004.jpg,,,missed_gt,0.0,75.35,75.35,0,0
+wudang,001_82.png,3,A,0,1,48.34,eye/flag_001_82_b003.jpg,,,missed_gt,0.0,48.34,48.34,0,0
+wudang,001_89.png,0,A,0,1,59.82,eye/flag_001_89_b000.jpg,,,missed_gt,0.0,59.82,59.82,0,0
+wudang,001_89.png,1,A,0,1,20.16,eye/flag_001_89_b001.jpg,,,missed_gt,0.0,20.16,20.16,0,0
+wudang,001_91.png,4,A,0,1,16.02,eye/flag_001_91_b004.jpg,,,missed_gt,0.0,16.02,16.02,0,0
+wudang,001_93.png,1,A,0,1,26.87,eye/flag_001_93_b001.jpg,,,missed_gt,0.0,26.87,26.87,0,0
+wudang,001_93.png,2,A,0,1,25.28,eye/flag_001_93_b002.jpg,,,missed_gt,0.0,25.28,25.28,0,0
+wudang,001_94.png,0,A,0,1,26.79,eye/flag_001_94_b000.jpg,,,missed_gt,0.0,26.79,26.79,0,0
+wudang,001_96.png,2,A,0,1,48.58,eye/flag_001_96_b002.jpg,,,missed_gt,0.0,48.58,48.58,0,0
+wudang,001_96.png,3,A,0,1,98.02,eye/flag_001_96_b003.jpg,,,missed_gt,0.0,98.02,98.02,0,0
+wudang,001_97.png,1,A,0,1,19.02,eye/flag_001_97_b001.jpg,,,missed_gt,0.0,19.02,19.02,0,0
+villainous,001_15.png,1,C,1,0,1.61,eye/flag_001_15_b001.jpg,C,bubble already clean; flag on bottom edge mark; A2 fringe cleanup only,remask_helped,0.3948,2.63,0.0,271,0
+villainous,001_33.png,0,C,1,0,0.0,eye/flag_001_33_b000.jpg,C,bubble clean; tiny edge mark; A2 fringe cleanup only,remask_helped,1.0,3.17,2.46,394,0
+villainous,000_00.png,2,A,0,1,58.26,eye/flag_000_00_b002.jpg,,,missed_gt,0.0,58.26,58.26,0,0
+villainous,000_00.png,3,A,0,1,84.79,eye/flag_000_00_b003.jpg,,,missed_gt,0.0,84.79,84.79,0,0
+villainous,000_00.png,4,A,0,1,68.9,eye/flag_000_00_b004.jpg,,,missed_gt,0.0,68.9,68.9,0,0
+villainous,000_00.png,5,A,0,1,58.84,eye/flag_000_00_b005.jpg,,,missed_gt,0.0,58.84,58.84,0,0
+villainous,000_00.png,6,A,0,1,29.75,eye/flag_000_00_b006.jpg,,,missed_gt,0.0,29.75,29.75,0,0
+villainous,000_00.png,7,A,0,1,41.69,eye/flag_000_00_b007.jpg,,,missed_gt,0.0,41.69,41.69,0,0
+villainous,000_00.png,9,A,0,1,76.44,eye/flag_000_00_b009.jpg,,,missed_gt,0.0,76.44,76.44,0,0
+villainous,000_00.png,10,A,0,1,29.05,eye/flag_000_00_b010.jpg,,,missed_gt,0.0,29.05,29.05,0,0
+villainous,000_00.png,11,A,0,1,59.91,eye/flag_000_00_b011.jpg,,,missed_gt,0.0,59.91,59.91,0,0
+villainous,001_00.png,2,A,0,1,85.98,eye/flag_001_00_b002.jpg,,,missed_gt,0.0,85.98,85.98,0,0
+villainous,001_00.png,3,A,0,1,48.66,eye/flag_001_00_b003.jpg,,,missed_gt,0.0,48.66,48.66,0,0
+villainous,001_02.png,3,A,0,1,90.37,eye/flag_001_02_b003.jpg,,,missed_gt,0.0,90.37,90.37,0,0
+villainous,001_12.png,0,A,0,1,11.49,eye/flag_001_12_b000.jpg,,,missed_gt,0.0,11.49,11.49,0,0
+villainous,001_17.png,2,A,0,1,36.53,eye/flag_001_17_b002.jpg,,,missed_gt,0.0,36.53,36.53,0,0
+villainous,001_19.png,0,A,0,1,11.82,eye/flag_001_19_b000.jpg,,,missed_gt,0.0,11.82,11.82,0,0
+villainous,001_20.png,0,A,0,1,69.85,eye/flag_001_20_b000.jpg,,,missed_gt,0.0,69.85,69.85,0,0
+villainous,001_20.png,1,A,0,1,56.68,eye/flag_001_20_b001.jpg,,,missed_gt,0.0,56.68,56.68,0,0
+villainous,001_21.png,1,A,0,1,73.99,eye/flag_001_21_b001.jpg,,,missed_gt,0.0,73.99,73.99,0,0
+villainous,001_22.png,1,A,0,1,46.5,eye/flag_001_22_b001.jpg,,,missed_gt,0.0,46.5,46.5,0,0
+villainous,001_30.png,1,A,0,1,25.71,eye/flag_001_30_b001.jpg,,,missed_gt,0.0,25.71,25.71,0,0
+villainous,001_32.png,3,A,0,1,16.3,eye/flag_001_32_b003.jpg,,,missed_gt,0.0,16.3,16.3,0,0
+villainous,001_33.png,2,A,0,1,64.42,eye/flag_001_33_b002.jpg,,,missed_gt,0.0,64.42,64.42,0,0
+villainous,001_34.png,0,A,0,1,54.67,eye/flag_001_34_b000.jpg,,,missed_gt,0.0,54.67,54.67,0,0
+villainous,001_37.png,2,A,0,1,27.14,eye/flag_001_37_b002.jpg,,,missed_gt,0.0,27.14,27.14,0,0
+villainous,001_37.png,4,A,0,1,86.85,eye/flag_001_37_b004.jpg,,,missed_gt,0.0,86.85,86.85,0,0
+villainous,001_40.png,0,A,0,1,29.64,eye/flag_001_40_b000.jpg,,,missed_gt,0.0,29.64,29.64,0,0
+villainous,001_41.png,1,A,0,1,14.61,eye/flag_001_41_b001.jpg,,,missed_gt,0.0,14.61,14.61,0,0
+villainous,001_42.png,1,A,0,1,39.47,eye/flag_001_42_b001.jpg,,,missed_gt,0.0,39.47,39.47,0,0
+villainous,001_42.png,2,A,0,1,15.42,eye/flag_001_42_b002.jpg,,,missed_gt,0.0,15.42,15.42,0,0
+villainous,001_42.png,3,A,0,1,10.83,eye/flag_001_42_b003.jpg,,,missed_gt,0.0,10.83,10.83,0,0
+villainous,001_42.png,6,A,0,1,31.15,eye/flag_001_42_b006.jpg,,,missed_gt,0.0,31.15,31.15,0,0
+villainous,001_42.png,8,A,0,1,10.01,eye/flag_001_42_b008.jpg,,,missed_gt,0.0,10.01,10.01,0,0
+villainous,001_44.png,4,A,0,1,3.58,eye/flag_001_44_b004.jpg,,,missed_gt,0.0,3.58,3.58,0,0
+villainous,001_44.png,5,A,0,1,40.78,eye/flag_001_44_b005.jpg,,,missed_gt,0.0,40.78,40.78,0,0
+villainous,001_48.png,4,A,0,1,100.0,eye/flag_001_48_b004.jpg,,,missed_gt,0.0,100.0,100.0,0,0

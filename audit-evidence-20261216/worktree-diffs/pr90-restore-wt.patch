@@ -1,0 +1,44 @@
+diff --git a/app/ai_mode/chapter_flow.py b/app/ai_mode/chapter_flow.py
+index b2b6fe74f..9247dc09a 100644
+--- a/app/ai_mode/chapter_flow.py
++++ b/app/ai_mode/chapter_flow.py
+@@ -18,7 +18,7 @@ MAX_CHAPTER_REQUEST_LIMIT = 240
+ 
+ def chapter_request_limit(slice_count: int, planned_batches: int) -> int:
+     """Scale shared chapter request cap for long chapters with 90 as the floor."""
+-    scaled = int(planned_batches) + max(45, int(math.ceil(max(0, int(slice_count)) * 0.85)))
++    scaled = int(planned_batches) + max(45, int(math.ceil(max(0, int(slice_count)) * 1.0)))
+     return min(MAX_CHAPTER_REQUEST_LIMIT, max(CHAPTER_REQUEST_LIMIT, scaled))
+ 
+ 
+diff --git a/app/translation/contact_sheet.py b/app/translation/contact_sheet.py
+index 9304833d3..68c823388 100644
+--- a/app/translation/contact_sheet.py
++++ b/app/translation/contact_sheet.py
+@@ -508,7 +508,7 @@ class ContactSheetTranslator:
+                         ],
+                     },
+                 ],
+-                max_tokens=4096,
++                max_tokens=16384,
+                 task_name="translation",
+             )
+ 
+@@ -597,7 +597,7 @@ class ContactSheetTranslator:
+                 api_key=api_key,
+                 system_text=sys_prompt,
+                 user_parts=[{"text": user_payload}],
+-                max_tokens=4096,
++                max_tokens=16384,
+                 task_name="translation",
+             )
+         else:
+@@ -609,7 +609,7 @@ class ContactSheetTranslator:
+                     {"role": "system", "content": sys_prompt},
+                     {"role": "user", "content": user_payload},
+                 ],
+-                max_tokens=4096,
++                max_tokens=16384,
+                 task_name="translation",
+                 allow_reasoning=False,
+             )

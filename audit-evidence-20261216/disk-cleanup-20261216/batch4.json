@@ -1,0 +1,17 @@
+[
+ [
+  "/home/hatch/workspace/nano-vi/sft-r14/crops-all",
+  6862,
+  "r14 crops-all zipped (3 th-zips cover only 4492/6860; full zip preserves all) (zipped to crops-all.zip, 6860 files verified)"
+ ],
+ [
+  "/home/hatch/workspace/colab/bac-kiem-distilled",
+  317,
+  "colab distilled dir zipped (old zip missing 1 file) (zipped to bac-kiem-distilled-full.zip, 315 files verified)"
+ ],
+ [
+  "/home/hatch/workspace/colab/pilot-distilled",
+  281,
+  "colab distilled dir zipped (old zip missing 1 file) (zipped to pilot-distilled-full.zip, 279 files verified)"
+ ]
+]

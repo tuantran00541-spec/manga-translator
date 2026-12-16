@@ -1,0 +1,292 @@
+[
+ {
+  "page": 66,
+  "box": "102,412,627,787",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 13075,
+   "residual": 0.311
+  }
+ },
+ {
+  "page": 67,
+  "box": "11,1629,504,2047",
+  "surv": null,
+  "sector": null,
+  "ghost": {
+   "letter_ink": 17824,
+   "residual": 1.0
+  }
+ },
+ {
+  "page": 67,
+  "box": "248,286,725,620",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 12521,
+   "residual": 0.159
+  }
+ },
+ {
+  "page": 41,
+  "box": "326,2089,672,2384",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 3675,
+   "residual": 0.189
+  }
+ },
+ {
+  "page": 41,
+  "box": "104,1808,600,2227",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 10857,
+   "residual": 0.031
+  }
+ },
+ {
+  "page": 41,
+  "box": "247,544,743,922",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 9704,
+   "residual": 0.0
+  }
+ },
+ {
+  "page": 23,
+  "box": "247,1088,705,1401",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 8659,
+   "residual": 0.132
+  }
+ },
+ {
+  "page": 23,
+  "box": "4,1793,431,2180",
+  "surv": null,
+  "sector": null,
+  "ghost": {
+   "letter_ink": 25163,
+   "residual": 1.0
+  }
+ },
+ {
+  "page": 20,
+  "box": "128,1362,452,1592",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 4801,
+   "residual": 0.049
+  }
+ },
+ {
+  "page": 20,
+  "box": "250,1574,640,1848",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 4953,
+   "residual": 0.031
+  }
+ },
+ {
+  "page": 20,
+  "box": "1,1843,372,2210",
+  "surv": null,
+  "sector": null,
+  "ghost": {
+   "letter_ink": 23479,
+   "residual": 1.0
+  }
+ },
+ {
+  "page": 20,
+  "box": "207,588,360,750",
+  "surv": null,
+  "sector": null,
+  "ghost": {
+   "letter_ink": 3922,
+   "residual": 1.0
+  }
+ },
+ {
+  "page": 31,
+  "box": "295,418,694,690",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 8370,
+   "residual": 0.047
+  }
+ },
+ {
+  "page": 14,
+  "box": "62,1568,550,1905",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 8638,
+   "residual": 0.075
+  }
+ },
+ {
+  "page": 28,
+  "box": "598,2821,785,2877",
+  "surv": null,
+  "sector": null,
+  "ghost": {
+   "letter_ink": 3051,
+   "residual": 1.0
+  }
+ },
+ {
+  "page": 28,
+  "box": "148,1094,740,1476",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 14076,
+   "residual": 0.034
+  }
+ },
+ {
+  "page": 32,
+  "box": "99,2567,538,2878",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 8409,
+   "residual": 0.036
+  }
+ },
+ {
+  "page": 32,
+  "box": "277,1558,669,1831",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 7537,
+   "residual": 0.0
+  }
+ },
+ {
+  "page": 32,
+  "box": "104,1216,426,1539",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 4305,
+   "residual": 0.163
+  }
+ },
+ {
+  "page": 32,
+  "box": "474,2461,657,2624",
+  "surv": null,
+  "sector": null,
+  "ghost": {
+   "letter_ink": 5960,
+   "residual": 1.0
+  }
+ },
+ {
+  "page": 32,
+  "box": "594,2603,714,2703",
+  "surv": null,
+  "sector": null,
+  "ghost": {
+   "letter_ink": 1142,
+   "residual": 1.0
+  }
+ },
+ {
+  "page": 34,
+  "box": "36,1167,578,1517",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 14230,
+   "residual": 0.0
+  }
+ },
+ {
+  "page": 34,
+  "box": "71,266,541,559",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 8617,
+   "residual": 0.014
+  }
+ },
+ {
+  "page": 34,
+  "box": "224,592,700,913",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 12714,
+   "residual": 0.067
+  }
+ },
+ {
+  "page": 51,
+  "box": "56,1637,537,2052",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 7778,
+   "residual": 0.08
+  }
+ },
+ {
+  "page": 51,
+  "box": "333,371,761,693",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 6720,
+   "residual": 0.0
+  }
+ },
+ {
+  "page": 24,
+  "box": "126,751,603,870",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 14860,
+   "residual": 0.0
+  }
+ },
+ {
+  "page": 35,
+  "box": "248,281,704,623",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 7579,
+   "residual": 0.0
+  }
+ },
+ {
+  "page": 69,
+  "box": "0,1316,477,1623",
+  "surv": 1.0,
+  "sector": 1.0,
+  "ghost": {
+   "letter_ink": 9297,
+   "residual": 0.0
+  }
+ }
+]

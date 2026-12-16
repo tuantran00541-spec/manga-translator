@@ -1,0 +1,1045 @@
+{
+ "runtime_seconds": 1.05,
+ "registry_meta_counts": {
+  "total": 1519,
+  "by_source": {
+   "p0": 367,
+   "census": 163,
+   "raw-trio": 914,
+   "gate": 75
+  },
+  "by_defect_class": {
+   "CLEAN": 462,
+   "D01": 94,
+   "D02": 36,
+   "CL02": 56,
+   "M03": 20,
+   "CL01": 613,
+   "M04": 7,
+   "M01": 115,
+   "D04": 2,
+   "D05": 7,
+   "M02": 6,
+   "M05": 2,
+   "M06": 3,
+   "CL03": 5,
+   "CL04": 5,
+   "CL05": 2,
+   "CL06": 1,
+   "T01": 3,
+   "T02": 2,
+   "T03": 4,
+   "T04": 11,
+   "T05": 5,
+   "T06": 2,
+   "R01": 9,
+   "R02": 10,
+   "R03": 7,
+   "R04": 1,
+   "R05": 2,
+   "R06": 2,
+   "A01": 1,
+   "A02": 3,
+   "A03": 1,
+   "A04": 4,
+   "A05": 7,
+   "A06": 4,
+   "A07": 5
+  },
+  "by_gt_status": {
+   "sach": 498,
+   "hong": 1021
+  },
+  "controls": 498,
+  "by_invariant": {
+   "I-C1": 712,
+   "I-M1": 425,
+   "I-T2": 5,
+   "I-R3": 21,
+   "I-J1": 1
+  },
+  "out_of_scope": 659
+ },
+ "census_check": {
+  "classes_parsed": 38,
+  "primary_sum_3_1_to_3_5": 138,
+  "plus_A01_chapter_instance": 139,
+  "census_claimed_total": 139
+ },
+ "invariants": {
+  "I-M1": {
+   "p0_any_loss_surv_lt_1.0": {
+    "TP": 42,
+    "FP": 0,
+    "FN": 0,
+    "TN": 325,
+    "recall": 1.0,
+    "precision": 1.0
+   },
+   "p0_material_surv_lt_0.95": {
+    "TP": 37,
+    "FP": 5,
+    "FN": 0,
+    "TN": 325,
+    "recall": 1.0,
+    "precision": 0.881
+   },
+   "p0_pred_surv_lt_1_equals_mask_rim_gt_0": true,
+   "chapter_bubbles_mask_rim_any_loss_surv_lt_1.0": {
+    "TP": 67,
+    "FP": 9,
+    "FN": 23,
+    "TN": 411,
+    "recall": 0.7444,
+    "precision": 0.8816
+   },
+   "chapter_bubbles_union_mask_rim_any_loss_surv_lt_1.0": {
+    "TP": 89,
+    "FP": 13,
+    "FN": 1,
+    "TN": 407,
+    "recall": 0.9889,
+    "precision": 0.8725
+   },
+   "chapter_bubbles_mask_rim_material_surv_lt_0.95": {
+    "TP": 23,
+    "FP": 53,
+    "FN": 11,
+    "TN": 423,
+    "recall": 0.6765,
+    "precision": 0.3026
+   },
+   "chapter_bubbles_union_mask_rim_material_surv_lt_0.95": {
+    "TP": 33,
+    "FP": 69,
+    "FN": 1,
+    "TN": 407,
+    "recall": 0.9706,
+    "precision": 0.3235
+   },
+   "gate": {
+    "n": 27,
+    "n_defect_rows": 22,
+    "surv_new_all_1.0": true,
+    "defect_surv_old_lt_1": 9,
+    "ghost_increased_gt_0.01": 8,
+    "ghost_increased_rows": [
+     {
+      "slice": 10,
+      "box": "box_9bcbe2bce0194e1b",
+      "ghost_old": 0.0,
+      "ghost_new": 0.011
+     },
+     {
+      "slice": 15,
+      "box": "box_ac2ac6dd06ba4c15",
+      "ghost_old": 0.003,
+      "ghost_new": 0.022
+     },
+     {
+      "slice": 32,
+      "box": "box_6339025bb66a405f",
+      "ghost_old": 0.003,
+      "ghost_new": 0.163
+     },
+     {
+      "slice": 34,
+      "box": "box_443ab7d3aa2d4c2d",
+      "ghost_old": 0.003,
+      "ghost_new": 0.014
+     },
+     {
+      "slice": 34,
+      "box": "box_6694313be7a84a59",
+      "ghost_old": 0.01,
+      "ghost_new": 0.067
+     },
+     {
+      "slice": 67,
+      "box": "box_385dbd42c4da464c",
+      "ghost_old": 0.0,
+      "ghost_new": 0.159
+     },
+     {
+      "slice": 68,
+      "box": "box_22200424218c4ab7",
+      "ghost_old": 0.0,
+      "ghost_new": 0.021
+     },
+     {
+      "slice": 68,
+      "box": "box_1fd395ce7db94275",
+      "ghost_old": 0.0,
+      "ghost_new": 0.013
+     }
+    ],
+    "controls_surv_new_1.0": true
+   },
+   "gate3": {
+    "n": 19,
+    "n_defect_rows": 19,
+    "surv_new_all_1.0": true,
+    "defect_surv_old_lt_1": 6,
+    "ghost_increased_gt_0.01": 2,
+    "ghost_increased_rows": [
+     {
+      "slice": 51,
+      "box": "box_0b6aaec6d7a245b6",
+      "ghost_old": 0.046,
+      "ghost_new": 0.08
+     },
+     {
+      "slice": 68,
+      "box": "box_1fd395ce7db94275",
+      "ghost_old": 0.0,
+      "ghost_new": 0.013
+     }
+    ],
+    "controls_surv_new_1.0": true
+   },
+   "gate_extended": {
+    "n": 29,
+    "surv_measured": 22,
+    "surv_all_1.0_where_measured": true,
+    "surv_null_no_rim_geometry": 7,
+    "ghost_residual_ge_0.1": 12
+   },
+   "fp_on_p0_clean_controls": {
+    "n_clean": 84,
+    "flagged_mask_rim_gt_0": 4,
+    "flagged_clean_raw_surv_values": [
+     0.9618,
+     0.9688,
+     0.9963,
+     0.9995
+    ],
+    "note": "ca bị gắn cờ đều có raw_surv<1 (mất viền nhẹ mà nhãn composite raw_clean vẫn cho qua) nên là TP theo truth any-loss; FP thật theo truth any-loss = 0 (xem confusion)."
+   },
+   "verdict": {
+    "detection": "PASS",
+    "app_state_post_fix_gate": "PASS",
+    "note": "37/37 trong REPORT = ngưỡng hỏng vật chất raw_surv<0.95; ở ngưỡng bất kỳ mất viền (<1.0) là 42/42. Cả hai đều FN=0, FP=0 trên P0: mask∩rim>0 dự báo hoàn hảo. Đánh đổi ghost sau fix viền đo ở ghost_increased_rows."
+   }
+  },
+  "I-C1": {
+   "arms_p0": {
+    "raw": {
+     "mean_ghost_pct": 55.8562,
+     "cases_ghost_ge_5pct": 276
+    },
+    "oracle_frame": {
+     "mean_ghost_pct": 55.8869,
+     "cases_ghost_ge_5pct": 249
+    },
+    "oracle_mask": {
+     "mean_ghost_pct": 45.25,
+     "cases_ghost_ge_5pct": 247
+    },
+    "blind_net": {
+     "mean_ghost_pct": 33.1585,
+     "cases_ghost_ge_5pct": 162
+    }
+   },
+   "blind_net_p0": {
+    "net_applied_cases": 194,
+    "hurt_ghost_up_gt_1pp": 40,
+    "helped_ghost_down_gt_1pp": 128,
+    "clean_controls_touched": 0,
+    "clean_controls_hurt": 0
+   },
+   "residual_gated_simulation": {
+    "ghost_thr_1pct_or_gv3risk": {
+     "mean_ghost_pct": 43.3793,
+     "hurt_cases": 7,
+     "clean_controls_touched": 0
+    },
+    "ghost_thr_5pct_or_gv3risk": {
+     "mean_ghost_pct": 43.0559,
+     "hurt_cases": 5,
+     "clean_controls_touched": 0
+    },
+    "ghost_thr_10pct_or_gv3risk": {
+     "mean_ghost_pct": 42.7729,
+     "hurt_cases": 3,
+     "clean_controls_touched": 0
+    }
+   },
+   "chapter_bubbles_app_vs_raw": {
+    "bubbles": 510,
+    "app_hurt_ghost_up_gt_1pp": 128,
+    "app_helped_ghost_down_gt_1pp": 54,
+    "raw_clean_bubbles_app_hurt": 13,
+    "mean_raw_ghost": 30.6346,
+    "mean_app_ghost": 38.3721,
+    "mean_net_ghost": 21.4073
+   },
+   "verdict": {
+    "detection_simulation": "PASS",
+    "app_state": "CAN_APP_GATE_TEST",
+    "note": "Mô phỏng residual-gated dùng kết quả net đã đo làm kết quả repair và tín hiệu raw_gv3_risk/raw_ghost làm cổng residual — KHÔNG mô phỏng được repair pixel-level thật từ CSV. Proxy này chỉ 'giữ lại' repair ở ca không có residual nên giảm ca bị hại (40->5 ở ngưỡng 5%) nhưng mean ghost cao hơn blind-net (43.06 vs 33.16) vì repair proxy chính là blind-net; repair thật (re-mask theo residual) kỳ vọng tốt hơn — arm oracle-mask cho thấy trần repair tốt hơn tồn tại. Phần đo được: ghost còn dư theo arm + số ca blind-net làm hại/ca sạch bị chạm. Repair residual-gated thật chưa có trong app nên app_state cần app-gate test."
+   }
+  },
+  "I-T2": {
+   "per_chapter": {
+    "aoashi": {
+     "duplicate_pairs": [
+      {
+       "page_index": 0,
+       "slice_index": 0,
+       "overlap_ratio": 1.0,
+       "region_gap_px": 0.0,
+       "kind": "A2_duplicate_object_same_region",
+       "a": "text_f540ef116d834a31",
+       "b": "text_d295472efcad40aa",
+       "text_a": "",
+       "text_b": ""
+      },
+      {
+       "page_index": 0,
+       "slice_index": 0,
+       "overlap_ratio": 1.0,
+       "region_gap_px": 0.0,
+       "kind": "A2_duplicate_object_same_region",
+       "a": "text_f540ef116d834a31",
+       "b": "text_499a15f378ff4d1b",
+       "text_a": "",
+       "text_b": ""
+      },
+      {
+       "page_index": 16,
+       "slice_index": 0,
+       "overlap_ratio": 1.0,
+       "region_gap_px": 0.0,
+       "kind": "A2_duplicate_object_same_region",
+       "a": "text_ca77769facbf4433",
+       "b": "text_35e286712c47498a",
+       "text_a": "DEMIAN MỘT LẦN NỮA ĐANG ÁP SÁT KHUNG THÀNH!",
+       "text_b": ""
+      }
+     ],
+     "n_duplicate_pairs": 3,
+     "legit_overlaps_not_flagged": 0,
+     "census_known_case": null
+    },
+    "star": {
+     "duplicate_pairs": [],
+     "n_duplicate_pairs": 0,
+     "legit_overlaps_not_flagged": 1,
+     "census_known_case": "slice 41 HAHAHAHA (census T03)"
+    },
+    "mlr": {
+     "duplicate_pairs": [
+      {
+       "page_index": 0,
+       "slice_index": 0,
+       "overlap_ratio": 0.0,
+       "region_gap_px": 31.0,
+       "kind": "B_adjacent_identical_translation",
+       "a": "text_3affdfd5ead44c02",
+       "b": "text_33de498414ac4329",
+       "text_a": "EUWEN",
+       "text_b": "EUWEN"
+      },
+      {
+       "page_index": 0,
+       "slice_index": 0,
+       "overlap_ratio": 0.0,
+       "region_gap_px": 136.0,
+       "kind": "B_adjacent_identical_translation",
+       "a": "text_3affdfd5ead44c02",
+       "b": "text_169bb9e3bd944b37",
+       "text_a": "EUWEN",
+       "text_b": "EUWEN"
+      },
+      {
+       "page_index": 0,
+       "slice_index": 0,
+       "overlap_ratio": 0.0,
+       "region_gap_px": 32.0,
+       "kind": "B_adjacent_identical_translation",
+       "a": "text_33de498414ac4329",
+       "b": "text_169bb9e3bd944b37",
+       "text_a": "EUWEN",
+       "text_b": "EUWEN"
+      },
+      {
+       "page_index": 0,
+       "slice_index": 0,
+       "overlap_ratio": 0.0,
+       "region_gap_px": 130.0,
+       "kind": "B_adjacent_identical_translation",
+       "a": "text_33de498414ac4329",
+       "b": "text_703d4b27739b4b8b",
+       "text_a": "EUWEN",
+       "text_b": "EUWEN"
+      },
+      {
+       "page_index": 0,
+       "slice_index": 0,
+       "overlap_ratio": 0.0,
+       "region_gap_px": 27.0,
+       "kind": "B_adjacent_identical_translation",
+       "a": "text_169bb9e3bd944b37",
+       "b": "text_703d4b27739b4b8b",
+       "text_a": "EUWEN",
+       "text_b": "EUWEN"
+      },
+      {
+       "page_index": 55,
+       "slice_index": 54,
+       "overlap_ratio": 1.0,
+       "region_gap_px": 0.0,
+       "kind": "A2_duplicate_object_same_region",
+       "a": "text_e8974868dca247e9",
+       "b": "text_81e854b018ea40b2",
+       "text_a": "",
+       "text_b": "TRANH | VERTWO CHUYỂN THỂ | LEE JI-DEUK NGUYÊN TÁC | HONEY ©VERTWO, LEE JI-DEUK, HONEY / GREYFUNNY. TÁC PHẨM NÀY ĐƯỢC BẢ"
+      }
+     ],
+     "n_duplicate_pairs": 6,
+     "legit_overlaps_not_flagged": 1,
+     "census_known_case": "lát 53 nhân đôi đuôi (census T03)"
+    },
+    "moonlight": {
+     "duplicate_pairs": [
+      {
+       "page_index": 1,
+       "slice_index": 0,
+       "overlap_ratio": 1.0,
+       "region_gap_px": 0.0,
+       "kind": "A2_duplicate_object_same_region",
+       "a": "text_37dee292630345fe",
+       "b": "98ffe706f7834744b70aced9f2f5f1d7",
+       "text_a": "",
+       "text_b": "ĐIỀU 12【AKAZUKIN】 ⑥ KAYO-CHAN"
+      },
+      {
+       "page_index": 6,
+       "slice_index": 0,
+       "overlap_ratio": 0.947,
+       "region_gap_px": 0.0,
+       "kind": "A2_duplicate_object_same_region",
+       "a": "text_f5bd47f25974436a",
+       "b": "text_1dde999cfdc04b8c",
+       "text_a": "",
+       "text_b": ""
+      },
+      {
+       "page_index": 6,
+       "slice_index": 0,
+       "overlap_ratio": 1.0,
+       "region_gap_px": 0.0,
+       "kind": "A2_duplicate_object_same_region",
+       "a": "text_f5bd47f25974436a",
+       "b": "text_0135ce81b37446f6",
+       "text_a": "",
+       "text_b": ""
+      },
+      {
+       "page_index": 6,
+       "slice_index": 0,
+       "overlap_ratio": 1.0,
+       "region_gap_px": 0.0,
+       "kind": "A2_duplicate_object_same_region",
+       "a": "1d7e2bcae1fd424ba70aee5061e45f92",
+       "b": "text_f0f210e3ce5c41a2",
+       "text_a": "*KAYO, ĐỪNG ĐƯA TÓC VÀO MIỆNG NỮA",
+       "text_b": ""
+      },
+      {
+       "page_index": 7,
+       "slice_index": 0,
+       "overlap_ratio": 1.0,
+       "region_gap_px": 0.0,
+       "kind": "A2_duplicate_object_same_region",
+       "a": "text_4366fe9b639c46bd",
+       "b": "text_6601315d17334a87",
+       "text_a": "",
+       "text_b": "CON NGƯỜI SẼ KHÔNG BIẾT ĐÂU. VỀ NHỮNG SUY NGHĨ CỦA NHÂN VẬT BÊN TRONG CUỐN SÁCH."
+      },
+      {
+       "page_index": 9,
+       "slice_index": 0,
+       "overlap_ratio": 1.0,
+       "region_gap_px": 0.0,
+       "kind": "A2_duplicate_object_same_region",
+       "a": "text_580209e25ccb4cdb",
+       "b": "text_cd79489309434981",
+       "text_a": "HẢ?",
+       "text_b": ""
+      },
+      {
+       "page_index": 13,
+       "slice_index": 0,
+       "overlap_ratio": 1.0,
+       "region_gap_px": 0.0,
+       "kind": "A2_duplicate_object_same_region",
+       "a": "32fd9316710c44f69676553f96affa18",
+       "b": "text_7184de0ba8a644ce",
+       "text_a": "NHƯNG,",
+       "text_b": ""
+      },
+      {
+       "page_index": 14,
+       "slice_index": 0,
+       "overlap_ratio": 0.0,
+       "region_gap_px": 5.0,
+       "kind": "B_adjacent_identical_translation",
+       "a": "text_c6c03ed72966460f",
+       "b": "141c547874c84ac9a13e97deaa3fddc1",
+       "text_a": "KHỐN NẠN!",
+       "text_b": "KHỐN NẠN!"
+      },
+      {
+       "page_index": 14,
+       "slice_index": 0,
+       "overlap_ratio": 0.0,
+       "region_gap_px": 55.0,
+       "kind": "B_adjacent_identical_translation",
+       "a": "text_c6c03ed72966460f",
+       "b": "64b6f9a6c60b4272a7fd14676ab59b29",
+       "text_a": "KHỐN NẠN!",
+       "text_b": "KHỐN NẠN!"
+      },
+      {
+       "page_index": 14,
+       "slice_index": 0,
+       "overlap_ratio": 1.0,
+       "region_gap_px": 0.0,
+       "kind": "A2_duplicate_object_same_region",
+       "a": "89bd6188d95c4fda82f6e9b7d4059c00",
+       "b": "text_7840f9a7d69c4aba",
+       "text_a": "QUA CỬA SỔ.",
+       "text_b": ""
+      },
+      {
+       "page_index": 14,
+       "slice_index": 0,
+       "overlap_ratio": 1.0,
+       "region_gap_px": 0.0,
+       "kind": "A2_duplicate_object_same_region",
+       "a": "c85926f3c1c84bca8bfaf33a9f9b897e",
+       "b": "text_12372d66d8254e56",
+       "text_a": "TA ĐÃ THẤY CHÚNG,",
+       "text_b": ""
+      },
+      {
+       "page_index": 14,
+       "slice_index": 0,
+       "overlap_ratio": 0.967,
+       "region_gap_px": 0.0,
+       "kind": "A2_duplicate_object_same_region",
+       "a": "text_a40b98f676784f48",
+       "b": "64b6f9a6c60b4272a7fd14676ab59b29",
+       "text_a": "",
+       "text_b": "KHỐN NẠN!"
+      },
+      {
+       "page_index": 15,
+       "slice_index": 0,
+       "overlap_ratio": 1.0,
+       "region_gap_px": 0.0,
+       "kind": "A2_duplicate_object_same_region",
+       "a": "text_37c25b080de84b84",
+       "b": "eb4cba0c59c54be08ca7f76bfc789e7b",
+       "text_a": "",
+       "text_b": "MAU BIẾN TÔI THÀNH KẺ TRÚNG ÁNH TRĂNG ĐI."
+      },
+      {
+       "page_index": 15,
+       "slice_index": 0,
+       "overlap_ratio": 1.0,
+       "region_gap_px": 0.0,
+       "kind": "A2_duplicate_object_same_region",
+       "a": "text_3da4de7ef5bb4d66",
+       "b": "45a32920798841d395b3165826495614",
+       "text_a": "",
+       "text_b": "MẶT TRĂNG ƠI, MẶT TRĂNG THỐI RỮA VÀ NHỢT NHẠT NHƯ MỘT CÁI XÁC ẤY"
+      }
+     ],
+     "n_duplicate_pairs": 14,
+     "legit_overlaps_not_flagged": 0,
+     "census_known_case": "#36 ba object KHỐN NẠN (census R04)"
+    }
+   },
+   "total_duplicate_pairs": 23,
+   "by_kind": {
+    "A2_duplicate_object_same_region": 16,
+    "B_adjacent_identical_translation": 7
+   },
+   "pairs_with_both_translations_rendered": 7,
+   "pairs_with_one_empty_translation_stale_object": 16,
+   "known_case_reconciliation": {
+    "moonlight_R04_cluster_found": true,
+    "star_slice41_and_mlr53_in_current_manifests": "không còn nhân đôi text trong manifest hiện tại trên đĩa (Star slice 41 hiện chỉ còn 1 object 'HA HA HA~!'; MLR lát 53 sạch) — hoặc đã được đội sửa viền chỉnh manifest sau census, hoặc lệch đánh số lát; xác nhận detection trên 2 ca này cần fixture gốc/app-gate test"
+   },
+   "verdict": {
+    "detection": "PARTIAL",
+    "app_state": "FAIL",
+    "note": "Tier A1 là phát biểu literal của I-T2 (box chồng nhau + text trùng); tier A2/B bắt biến thể thật trong census (object trùng region; cụm text trùng hệt kề nhau không chồng region). app_state FAIL = defect còn trong manifest đã xuất; cổng I-T2 chưa có trong app. Cặp chồng nhau nhưng text khác nhau không bị gắn cờ (đo FP)."
+   }
+  },
+  "I-R3": {
+   "manifest_keyword_hits": {
+    "overset": 0,
+    "placement_overset": 0,
+    "below_readable": 0,
+    "restore": 0,
+    "fit_fail": 0,
+    "blocker": 0
+   },
+   "per_chapter": {
+    "aoashi": {
+     "text_objects": 126,
+     "needs_review": 4,
+     "source_missing": 6,
+     "workflow_stage": "review"
+    },
+    "star": {
+     "text_objects": 111,
+     "needs_review": 5,
+     "source_missing": 0,
+     "workflow_stage": "review"
+    },
+    "mlr": {
+     "text_objects": 171,
+     "needs_review": 149,
+     "source_missing": 12,
+     "workflow_stage": "review"
+    },
+    "moonlight": {
+     "text_objects": 141,
+     "needs_review": 7,
+     "source_missing": 1,
+     "workflow_stage": "review"
+    }
+   },
+   "restore_signature_translation_equals_ocr": [],
+   "verdict": {
+    "detection": "CAN_APP_GATE_TEST",
+    "app_state": "CAN_APP_GATE_TEST",
+    "note": "Manifest trên đĩa không có trường overset/restore/fit-fail (quét keyword = 0 ngoài 'fit' trong ngữ cảnh khác), và 2 ca census R05 (Kunon p10, Busybody trang 6) không có manifest trên đĩa. Đo trực tiếp I-R3 cần app-gate test: chạy fit trên ca R01/R02/R05 và kiểm tra app báo blocker thay vì restore chữ gốc. Proxy đo được: needs_review/source_missing/translation==ocr_text (restore signature)."
+   }
+  },
+  "I-J1": {
+   "per_chapter": {
+    "aoashi": {
+     "pages": 19,
+     "violations_clean_gt_render": 6,
+     "violations_with_rendered_true": 6,
+     "workflow_stage": "review",
+     "pages_detail": [
+      {
+       "page_index": 1,
+       "slice_index": 0,
+       "clean_revision": 8,
+       "render_revision": 7,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 9,
+       "slice_index": 0,
+       "clean_revision": 7,
+       "render_revision": 4,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 14,
+       "slice_index": 0,
+       "clean_revision": 5,
+       "render_revision": 2,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 16,
+       "slice_index": 0,
+       "clean_revision": 20,
+       "render_revision": 13,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 17,
+       "slice_index": 0,
+       "clean_revision": 3,
+       "render_revision": 2,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 18,
+       "slice_index": 0,
+       "clean_revision": 10,
+       "render_revision": 5,
+       "rendered": true,
+       "skipped": false
+      }
+     ]
+    },
+    "star": {
+     "pages": 74,
+     "violations_clean_gt_render": 22,
+     "violations_with_rendered_true": 22,
+     "workflow_stage": "review",
+     "pages_detail": [
+      {
+       "page_index": 0,
+       "slice_index": 0,
+       "clean_revision": 4,
+       "render_revision": 3,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 2,
+       "slice_index": 1,
+       "clean_revision": 6,
+       "render_revision": 4,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 7,
+       "slice_index": 6,
+       "clean_revision": 5,
+       "render_revision": 3,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 9,
+       "slice_index": 8,
+       "clean_revision": 5,
+       "render_revision": 3,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 20,
+       "slice_index": 19,
+       "clean_revision": 10,
+       "render_revision": 6,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 22,
+       "slice_index": 21,
+       "clean_revision": 7,
+       "render_revision": 5,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 32,
+       "slice_index": 31,
+       "clean_revision": 4,
+       "render_revision": 3,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 33,
+       "slice_index": 32,
+       "clean_revision": 10,
+       "render_revision": 7,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 36,
+       "slice_index": 35,
+       "clean_revision": 7,
+       "render_revision": 5,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 47,
+       "slice_index": 46,
+       "clean_revision": 5,
+       "render_revision": 3,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 49,
+       "slice_index": 48,
+       "clean_revision": 6,
+       "render_revision": 4,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 51,
+       "slice_index": 50,
+       "clean_revision": 5,
+       "render_revision": 3,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 52,
+       "slice_index": 51,
+       "clean_revision": 5,
+       "render_revision": 3,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 53,
+       "slice_index": 52,
+       "clean_revision": 5,
+       "render_revision": 3,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 54,
+       "slice_index": 53,
+       "clean_revision": 5,
+       "render_revision": 3,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 60,
+       "slice_index": 59,
+       "clean_revision": 5,
+       "render_revision": 3,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 66,
+       "slice_index": 65,
+       "clean_revision": 4,
+       "render_revision": 3,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 67,
+       "slice_index": 66,
+       "clean_revision": 9,
+       "render_revision": 6,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 68,
+       "slice_index": 67,
+       "clean_revision": 5,
+       "render_revision": 3,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 70,
+       "slice_index": 69,
+       "clean_revision": 6,
+       "render_revision": 3,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 71,
+       "slice_index": 70,
+       "clean_revision": 5,
+       "render_revision": 3,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 73,
+       "slice_index": 0,
+       "clean_revision": 4,
+       "render_revision": 3,
+       "rendered": true,
+       "skipped": false
+      }
+     ]
+    },
+    "mlr": {
+     "pages": 57,
+     "violations_clean_gt_render": 2,
+     "violations_with_rendered_true": 2,
+     "workflow_stage": "review",
+     "pages_detail": [
+      {
+       "page_index": 0,
+       "slice_index": 0,
+       "clean_revision": 9,
+       "render_revision": 8,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 4,
+       "slice_index": 3,
+       "clean_revision": 6,
+       "render_revision": 5,
+       "rendered": true,
+       "skipped": false
+      }
+     ]
+    },
+    "moonlight": {
+     "pages": 17,
+     "violations_clean_gt_render": 10,
+     "violations_with_rendered_true": 10,
+     "workflow_stage": "review",
+     "pages_detail": [
+      {
+       "page_index": 0,
+       "slice_index": 0,
+       "clean_revision": 5,
+       "render_revision": 4,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 1,
+       "slice_index": 0,
+       "clean_revision": 14,
+       "render_revision": 7,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 3,
+       "slice_index": 0,
+       "clean_revision": 14,
+       "render_revision": 8,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 6,
+       "slice_index": 0,
+       "clean_revision": 12,
+       "render_revision": 7,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 7,
+       "slice_index": 0,
+       "clean_revision": 7,
+       "render_revision": 5,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 9,
+       "slice_index": 0,
+       "clean_revision": 13,
+       "render_revision": 9,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 10,
+       "slice_index": 0,
+       "clean_revision": 6,
+       "render_revision": 4,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 13,
+       "slice_index": 0,
+       "clean_revision": 6,
+       "render_revision": 4,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 14,
+       "slice_index": 0,
+       "clean_revision": 14,
+       "render_revision": 5,
+       "rendered": true,
+       "skipped": false
+      },
+      {
+       "page_index": 15,
+       "slice_index": 0,
+       "clean_revision": 10,
+       "render_revision": 5,
+       "rendered": true,
+       "skipped": false
+      }
+     ]
+    }
+   },
+   "total_violations": 40,
+   "verdict": {
+    "detection": "PASS",
+    "app_state": "FAIL",
+    "note": "clean_revision>render_revision = trang đã re-clean sau render; I-J1 cấm finish ở trạng thái này. rendered=true kèm violation = output render cũ (stale) vẫn được coi là đã render — đúng cơ chế render-loss A01 (Busybody trang 7, Star render-close kẹt). FP=0 theo cấu trúc: trang clean<=render không bị gắn cờ."
+   }
+  }
+ },
+ "fp_on_clean_controls": {
+  "registry_clean_controls_total": 498,
+  "I-M1_p0_clean_flagged": {
+   "n_clean": 84,
+   "flagged_mask_rim_gt_0": 4,
+   "flagged_clean_raw_surv_values": [
+    0.9618,
+    0.9688,
+    0.9963,
+    0.9995
+   ],
+   "note": "ca bị gắn cờ đều có raw_surv<1 (mất viền nhẹ mà nhãn composite raw_clean vẫn cho qua) nên là TP theo truth any-loss; FP thật theo truth any-loss = 0 (xem confusion)."
+  },
+  "I-M1_gate_controls_surv_new_1.0": true,
+  "I-C1_blind_net_clean_touched": 0,
+  "I-C1_gated_sim_clean_touched_thr5": 0,
+  "I-T2_legit_overlaps_not_flagged": {
+   "aoashi": 0,
+   "star": 1,
+   "mlr": 1,
+   "moonlight": 0
+  },
+  "slice_controls_raw_clean": 134,
+  "slice_controls_net_clean": 152,
+  "slice_controls_app_clean": 44
+ },
+ "summary_table": [
+  {
+   "invariant": "I-M1",
+   "detection": "PASS",
+   "app_state": "PASS",
+   "key_numbers": "P0 any-loss 42/42 FN=0 FP=0; material(37/37) TP=37 FN=0; post-fix surv_new=1.0 gate+gate3"
+  },
+  {
+   "invariant": "I-C1",
+   "detection": "PASS",
+   "app_state": "CAN_APP_GATE_TEST",
+   "key_numbers": "P0 blind-net hurt=40/194 applied, gated-sim hurt=5; mean ghost raw=55.8562 blind-net=33.1585 gated-sim=43.0559; chapter app hurt raw-clean bubbles=13"
+  },
+  {
+   "invariant": "I-T2",
+   "detection": "PARTIAL",
+   "app_state": "FAIL",
+   "key_numbers": "duplicate pairs=23 by kind={'A2_duplicate_object_same_region': 16, 'B_adjacent_identical_translation': 7}; rendered-duplicate pairs=7, stale empty-object pairs=16; Moonlight R04 found=True, Star41/MLR53 absent in current manifests"
+  },
+  {
+   "invariant": "I-R3",
+   "detection": "CAN_APP_GATE_TEST",
+   "app_state": "CAN_APP_GATE_TEST",
+   "key_numbers": "restore-signature objects=0; no overset field in manifests"
+  },
+  {
+   "invariant": "I-J1",
+   "detection": "PASS",
+   "app_state": "FAIL",
+   "key_numbers": "pages clean_rev>render_rev=40 across 4 chapters"
+  }
+ ]
+}

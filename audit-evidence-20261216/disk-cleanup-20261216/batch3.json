@@ -1,0 +1,292 @@
+[
+ [
+  "/home/hatch/workspace/ctd-aft-precision/work/a-data/dataset/crops",
+  2212,
+  "a-data crops zipped (canonical superset of dataset-a.zip) (zipped to dataset-crops.zip, 2211 files verified)"
+ ],
+ [
+  "/home/hatch/workspace/ctd-aft-precision/work/a-data/dataset/masks",
+  2212,
+  "a-data masks zipped (zipped to dataset-masks.zip, 2211 files verified)"
+ ],
+ [
+  "/home/hatch/workspace/hayai-real-data-harvest/work/worker-b/dataset",
+  1561,
+  "worker-b dataset subset of dataset-v1v2 kept"
+ ],
+ [
+  "/home/hatch/workspace/hayai-real-data-harvest/work/phase4",
+  288,
+  "phase4 intermediates"
+ ],
+ [
+  "/home/hatch/workspace/agnes-bulk-overlay-letters/bulk-v3/run",
+  10776,
+  "bulk run pairs zipped; dataset-hayai-bulk kept extracted (zipped to run.zip, 10773 files verified)"
+ ],
+ [
+  "/home/hatch/workspace/agnes-bulk-overlay-letters/bulk-v3/smoke-par4",
+  59,
+  "smoke run intermediates"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-label-eval-fix/miss-hunt/eye-A",
+  171,
+  "older eye-round sheets; eye+TOPUP kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-label-eval-fix/miss-hunt/eye-round4-C",
+  102,
+  "older eye-round sheets; eye+TOPUP kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-label-eval-fix/miss-hunt/sheets-C",
+  34,
+  "older eye-round sheets; eye+TOPUP kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-label-eval-fix/miss-hunt/sheets-A",
+  28,
+  "older eye-round sheets; eye+TOPUP kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-label-eval-fix/stage1b/eval_stage",
+  383,
+  "stage1b intermediates; NOTES+json kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-label-eval-fix/stage1b/stages_sub30",
+  63,
+  "stage1b intermediates; NOTES+json kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-label-eval-fix/stage1b/dup_sim",
+  27,
+  "stage1b intermediates; NOTES+json kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-label-eval-fix/stage1b/dup_sim2",
+  31,
+  "stage1b intermediates; NOTES+json kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-label-eval-fix/stage1b/onnx_export_test",
+  3,
+  "stage1b intermediates; NOTES+json kept"
+ ],
+ [
+  "/home/hatch/workspace/model-strength-20261213/work/prod-snapshot",
+  702,
+  "app snapshot copy"
+ ],
+ [
+  "/home/hatch/workspace/model-strength-20261213/work/halo-crossarm",
+  173,
+  "crossarm run outputs"
+ ],
+ [
+  "/home/hatch/workspace/agnes-clean-opt/out",
+  113,
+  "opt run outputs; REPORTs+cases kept"
+ ],
+ [
+  "/home/hatch/workspace/agnes-clean-opt/run_battery.py",
+  1,
+  "opt run outputs; REPORTs+cases kept"
+ ],
+ [
+  "/home/hatch/workspace/agnes-clean-opt/runlog.jsonl",
+  1,
+  "opt run outputs; REPORTs+cases kept"
+ ],
+ [
+  "/home/hatch/workspace/agnes-clean-opt/run_phaseC2.py",
+  1,
+  "opt run outputs; REPORTs+cases kept"
+ ],
+ [
+  "/home/hatch/workspace/agnes-clean-opt/r2-w4",
+  25,
+  "opt run outputs; REPORTs+cases kept"
+ ],
+ [
+  "/home/hatch/workspace/agnes-clean-opt/r2-w2",
+  29,
+  "opt run outputs; REPORTs+cases kept"
+ ],
+ [
+  "/home/hatch/workspace/agnes-clean-opt/r2-w1",
+  61,
+  "opt run outputs; REPORTs+cases kept"
+ ],
+ [
+  "/home/hatch/workspace/agnes-clean-opt/r2-w3",
+  119,
+  "opt run outputs; REPORTs+cases kept"
+ ],
+ [
+  "/home/hatch/workspace/agnes-clean-opt/r3-w3",
+  60,
+  "opt run outputs; REPORTs+cases kept"
+ ],
+ [
+  "/home/hatch/workspace/agnes-clean-opt/r3-w4",
+  30,
+  "opt run outputs; REPORTs+cases kept"
+ ],
+ [
+  "/home/hatch/workspace/agnes-clean-opt/r3-w1",
+  129,
+  "opt run outputs; REPORTs+cases kept"
+ ],
+ [
+  "/home/hatch/workspace/agnes-clean-opt/r3-w2",
+  61,
+  "opt run outputs; REPORTs+cases kept"
+ ],
+ [
+  "/home/hatch/workspace/agnes-fix-rerun/out",
+  301,
+  "fix rerun outputs; REPORTs+calls kept"
+ ],
+ [
+  "/home/hatch/workspace/agnes-fix-rerun/out-batch",
+  303,
+  "fix rerun outputs; REPORTs+calls kept"
+ ],
+ [
+  "/home/hatch/workspace/waterfall-gate-check",
+  678,
+  "app copy for gate check; app in git"
+ ],
+ [
+  "/home/hatch/workspace/lama-soup-test/carve-lama",
+  302,
+  "cloned lama repos, re-clonable"
+ ],
+ [
+  "/home/hatch/workspace/lama-soup-test/saic-lama",
+  301,
+  "cloned lama repos, re-clonable"
+ ],
+ [
+  "/home/hatch/workspace/wudang-ch1-diagnostic/runs",
+  417,
+  "diagnostic run outputs; chapter+REPORTs kept"
+ ],
+ [
+  "/home/hatch/workspace/render-untangle/completion-work/chapterA",
+  143,
+  "completion run outputs; final+NOTES kept"
+ ],
+ [
+  "/home/hatch/workspace/render-untangle/completion-work/chapterB",
+  320,
+  "completion run outputs; final+NOTES kept"
+ ],
+ [
+  "/home/hatch/workspace/render-untangle/completion-work/pixel",
+  21,
+  "completion run outputs; final+NOTES kept"
+ ],
+ [
+  "/home/hatch/workspace/ctd-deep-weights/work/b-intervention/data",
+  2095,
+  "intervention data copy; models+REPORT kept"
+ ],
+ [
+  "/home/hatch/workspace/ctd-deep-weights/work/b-intervention/runs",
+  4,
+  "intervention run outputs"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-deep-weights/work/b-modify/data",
+  977,
+  "modify data copy; scripts+results kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-deep-weights/work/b-modify/new5-base-copy.onnx",
+  1,
+  "copy of NEW5 base in repo"
+ ],
+ [
+  "/home/hatch/workspace/ctd-deep-weights/work/a-dissection/results",
+  610,
+  "dissection result outputs; data+REPORT kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-deep-weights/work/c-test/app_snapshot",
+  352,
+  "app snapshot copy"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-deep-weights/work/c-test/snapshot_root",
+  2,
+  "snapshot copy"
+ ],
+ [
+  "/home/hatch/workspace/nano-vi/sft-r10/stage-crops",
+  1482,
+  "extracted dup of sft-r10-crops.zip kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-style-balance/work/b-train/balmix-hn-data",
+  973,
+  "balmix-hn dataset zipped (zipped to balmix-hn-data.zip, 966 files verified)"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/kiuyha-scratch/artifacts/nextleg",
+  268,
+  "scratch stage artifacts; epoch10-onnx+summary kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/kiuyha-scratch/artifacts/scratch-stage1",
+  48,
+  "scratch stage artifacts; epoch10-onnx+summary kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/kiuyha-scratch/artifacts/scratch-stage1-full",
+  1,
+  "scratch stage artifacts; epoch10-onnx+summary kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/kiuyha-scratch/artifacts/scratch-stage2",
+  136,
+  "scratch stage artifacts; epoch10-onnx+summary kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/kiuyha-scratch/artifacts/scratch-stage3",
+  79,
+  "scratch stage artifacts; epoch10-onnx+summary kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/kiuyha-scratch/artifacts/out",
+  7,
+  "scratch stage artifacts; epoch10-onnx+summary kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/lama-x3-gate/gh-out-ch124",
+  37,
+  "GH outputs; csv+sheets+patch kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/lama-x3-gate/gh-out-wudang",
+  31,
+  "GH outputs; csv+sheets+patch kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/kiuyha/images",
+  84,
+  "extracted dup of wudang-hard.zip kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/kiuyha/labels",
+  84,
+  "extracted dup of wudang-hard.zip kept"
+ ],
+ [
+  "/home/hatch/workspace/decision-prompt-score/code-bughunt-20261124",
+  176,
+  "bughunt outputs"
+ ]
+]

@@ -1,0 +1,702 @@
+[
+ [
+  "/home/hatch/workspace/bypass-link/upstream",
+  711,
+  "cloned upstream tools, re-clonable"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-round6-missed-box-mining-20261206/mining",
+  1144,
+  "mining intermediates; dataset/ kept"
+ ],
+ [
+  "/home/hatch/workspace/logging-out-eye-sweep-20261209/ch1",
+  425,
+  "eye-sweep chapter render outputs, REPORTs kept"
+ ],
+ [
+  "/home/hatch/workspace/logging-out-eye-sweep-20261209/ch2",
+  121,
+  "eye-sweep chapter render outputs, REPORTs kept"
+ ],
+ [
+  "/home/hatch/workspace/logging-out-eye-sweep-20261209/ch3",
+  77,
+  "eye-sweep chapter render outputs, REPORTs kept"
+ ],
+ [
+  "/home/hatch/workspace/logging-out-eye-sweep-20261209/ch4",
+  246,
+  "eye-sweep chapter render outputs, REPORTs kept"
+ ],
+ [
+  "/home/hatch/workspace/logging-out-eye-sweep-20261209/ch5",
+  81,
+  "eye-sweep chapter render outputs, REPORTs kept"
+ ],
+ [
+  "/home/hatch/workspace/logging-out-eye-sweep-20261209/ch6",
+  142,
+  "eye-sweep chapter render outputs, REPORTs kept"
+ ],
+ [
+  "/home/hatch/workspace/logging-out-eye-sweep-20261209/d5d6-ch3",
+  119,
+  "eye-sweep chapter render outputs, REPORTs kept"
+ ],
+ [
+  "/home/hatch/workspace/logging-out-eye-sweep-20261209/d5d6-ch5",
+  92,
+  "eye-sweep chapter render outputs, REPORTs kept"
+ ],
+ [
+  "/home/hatch/workspace/logging-out-eye-sweep-20261209/d5d6-ch4",
+  47,
+  "eye-sweep chapter render outputs, REPORTs kept"
+ ],
+ [
+  "/home/hatch/workspace/logging-out-eye-sweep-20261209/d5d6-ch6",
+  13,
+  "eye-sweep chapter render outputs, REPORTs kept"
+ ],
+ [
+  "/home/hatch/workspace/logging-out-eye-sweep-20261209/d5d6-ch1",
+  42,
+  "eye-sweep chapter render outputs, REPORTs kept"
+ ],
+ [
+  "/home/hatch/workspace/logging-out-eye-sweep-20261209/d5d6-ch2",
+  123,
+  "eye-sweep chapter render outputs, REPORTs kept"
+ ],
+ [
+  "/home/hatch/workspace/strongest-chapter-test/runs",
+  626,
+  "test run outputs/app copy; chapter+slices+models kept"
+ ],
+ [
+  "/home/hatch/workspace/strongest-chapter-test/app-copy",
+  245,
+  "test run outputs/app copy; chapter+slices+models kept"
+ ],
+ [
+  "/home/hatch/workspace/strongest-chapter-test/work",
+  242,
+  "test run outputs/app copy; chapter+slices+models kept"
+ ],
+ [
+  "/home/hatch/workspace/ctd-combo-deploy/work/trees",
+  930,
+  "analysis output trees"
+ ],
+ [
+  "/home/hatch/workspace/ctd-combo-deploy/work/rr0-edge",
+  29,
+  "analysis output"
+ ],
+ [
+  "/home/hatch/workspace/ctd-balance2/work/a-train/artifacts",
+  73,
+  "GH artifact downloads"
+ ],
+ [
+  "/home/hatch/workspace/ctd-balance2/work/b-eval/masks",
+  531,
+  "eval mask outputs"
+ ],
+ [
+  "/home/hatch/workspace/ctd-balance2/work/c-inpaint/clean",
+  26,
+  "inpaint run outputs; results.json kept"
+ ],
+ [
+  "/home/hatch/workspace/ctd-balance2/work/c-inpaint/masks",
+  26,
+  "inpaint run outputs; results.json kept"
+ ],
+ [
+  "/home/hatch/workspace/ctd-balance2/work/c-inpaint/panels",
+  16,
+  "inpaint run outputs; results.json kept"
+ ],
+ [
+  "/home/hatch/workspace/hayai-finetune-trial/train/data_smoke",
+  98,
+  "smoke dataset"
+ ],
+ [
+  "/home/hatch/workspace/hayai-finetune-trial/train/baseline_out",
+  17,
+  "baseline outputs"
+ ],
+ [
+  "/home/hatch/workspace/lettering-measure/audit-branch",
+  223,
+  "branch code copy"
+ ],
+ [
+  "/home/hatch/workspace/lettering-measure/chapter-run",
+  128,
+  "chapter-run outputs"
+ ],
+ [
+  "/home/hatch/workspace/lettering-measure/multi-approach/analytic-geometry",
+  93,
+  "approach experiment outputs; reports kept"
+ ],
+ [
+  "/home/hatch/workspace/lettering-measure/multi-approach/bubble-geometry",
+  111,
+  "approach experiment outputs; reports kept"
+ ],
+ [
+  "/home/hatch/workspace/lettering-measure/multi-approach/free-text",
+  55,
+  "approach experiment outputs; reports kept"
+ ],
+ [
+  "/home/hatch/workspace/lettering-measure/multi-approach/narration-font",
+  304,
+  "approach experiment outputs; reports kept"
+ ],
+ [
+  "/home/hatch/workspace/all-chapters-defect-pass-20261206/workers/reborn-rich-kowloon-tokusatsu/scratch",
+  52,
+  "worker scratch; FINDINGS+numbers kept"
+ ],
+ [
+  "/home/hatch/workspace/all-chapters-defect-pass-20261206/workers/gukbap-ch1/scratch",
+  15,
+  "worker scratch; FINDINGS+numbers kept"
+ ],
+ [
+  "/home/hatch/workspace/all-chapters-defect-pass-20261206/workers/gallery-ch14-ch16/scratch",
+  262,
+  "worker scratch; FINDINGS+numbers kept"
+ ],
+ [
+  "/home/hatch/workspace/all-chapters-defect-pass-20261206/workers/seventh-prince-ch33-ch56/scratch",
+  13,
+  "worker scratch; FINDINGS+numbers kept"
+ ],
+ [
+  "/home/hatch/workspace/all-chapters-defect-pass-20261206/workers/gallery-ch1/scratch",
+  11,
+  "worker scratch; FINDINGS+numbers kept"
+ ],
+ [
+  "/home/hatch/workspace/pr90-jev-harsh/restore-e2e",
+  307,
+  "e2e run outputs; REPORTs kept"
+ ],
+ [
+  "/home/hatch/workspace/pr90-jev-harsh/restore-e2e-retry",
+  247,
+  "e2e run outputs; REPORTs kept"
+ ],
+ [
+  "/home/hatch/workspace/pr90-jev-harsh/d1",
+  197,
+  "e2e run outputs; REPORTs kept"
+ ],
+ [
+  "/home/hatch/workspace/render-untangle/completion-work/baseline",
+  37,
+  "baseline run outputs"
+ ],
+ [
+  "/home/hatch/workspace/render-untangle/refactor-work/after",
+  33,
+  "code copies in git history"
+ ],
+ [
+  "/home/hatch/workspace/render-untangle/refactor-work/before",
+  22,
+  "code copies in git history"
+ ],
+ [
+  "/home/hatch/workspace/render-untangle/refactor-work/sample",
+  16,
+  "code copies in git history"
+ ],
+ [
+  "/home/hatch/workspace/decision-prompt-score/full-chapter",
+  307,
+  "full-chapter scoring outputs"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/winner-gate",
+  181,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/cand-small/arith_k100",
+  4,
+  "candidate intermediates; k025 ONNX in release lama-glow-surgery-v1"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/cand-small/flip100",
+  4,
+  "candidate intermediates; k025 ONNX in release lama-glow-surgery-v1"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/cand-small/arith_k050",
+  4,
+  "candidate intermediates; k025 ONNX in release lama-glow-surgery-v1"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/cand-small/flip50",
+  4,
+  "candidate intermediates; k025 ONNX in release lama-glow-surgery-v1"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/cand-small/arith_k200",
+  4,
+  "candidate intermediates; k025 ONNX in release lama-glow-surgery-v1"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/cand-small/flip100_neg05",
+  4,
+  "candidate intermediates; k025 ONNX in release lama-glow-surgery-v1"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/cand-small/flip25",
+  4,
+  "candidate intermediates; k025 ONNX in release lama-glow-surgery-v1"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/cand-small/arith_k150",
+  4,
+  "candidate intermediates; k025 ONNX in release lama-glow-surgery-v1"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/cand-small/arith_k025",
+  4,
+  "candidate intermediates; k025 ONNX in release lama-glow-surgery-v1"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-k025",
+  77,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-k025-score.json",
+  1,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-arith_k050",
+  77,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-arith_k100",
+  77,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-k050-partial.json",
+  1,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-k100-partial.json",
+  1,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-arith_k150",
+  77,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-arith_k050-score.json",
+  1,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-arith_k100-score.json",
+  1,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-arith_k150-score.json",
+  1,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-arith_k200-score.json",
+  1,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-arith_k200",
+  57,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-flip25",
+  57,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-flip25-score.json",
+  1,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-flip50",
+  57,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-flip50-score.json",
+  1,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-flip100",
+  57,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-flip100-score.json",
+  1,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-flip100_neg05",
+  57,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/lama-glow-surgery/gate-flip100_neg05-score.json",
+  1,
+  "gate run image outputs; verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/eval/test_eval_all",
+  7,
+  "eval run outputs; CSVs kept"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/eval/app_test_ft2",
+  8,
+  "eval run outputs; CSVs kept"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/eval/app_test_c3",
+  9,
+  "eval run outputs; CSVs kept"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/eval/ch124_test_ft2",
+  18,
+  "eval run outputs; CSVs kept"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/eval/app_ft2rerun",
+  11,
+  "eval run outputs; CSVs kept"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/eval/app_step500",
+  12,
+  "eval run outputs; CSVs kept"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/eval/app_step1000",
+  12,
+  "eval run outputs; CSVs kept"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/eval/ch124_ft2cur",
+  48,
+  "eval run outputs; CSVs kept"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/eval/ch124_step500",
+  48,
+  "eval run outputs; CSVs kept"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/eval/ch124_step1000",
+  48,
+  "eval run outputs; CSVs kept"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/eval/val_leg1",
+  474,
+  "eval run outputs; CSVs kept"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/crop160/gh-results",
+  99,
+  "GH result downloads"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/crop160/out",
+  185,
+  "crop160 outputs"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/work-leg5/eval",
+  235,
+  "leg5 eval outputs"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/work-leg5/eval_run1_partial",
+  191,
+  "partial eval outputs"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/work-agnes-leg2/eval-leg2",
+  127,
+  "leg2 eval outputs"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/chapter-test/work",
+  81,
+  "chapter-test work outputs; imgs+mds kept"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/chapter-test/work-b",
+  25,
+  "chapter-test work outputs; imgs+mds kept"
+ ],
+ [
+  "/home/hatch/workspace/hayai-train-bulk/chapter-test/stage-c",
+  47,
+  "chapter-test work outputs; imgs+mds kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/ctd-distill/runlogs",
+  14,
+  "extracted dup of runlogs.zip kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/ctd-distill/runlogs2",
+  31,
+  "extracted dup of runlogs2.zip kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/ctd-distill/results/train_s2",
+  16,
+  "intermediate step checkpoints; final distill_dr1s2.onnx kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/kiuyha-nextleg/artifacts/nextleg-s0",
+  58,
+  "intermediate seed artifacts; s2 kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/kiuyha-nextleg/artifacts/nextleg-s1",
+  57,
+  "intermediate seed artifacts; s2 kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/ctd-ablation/gh-appstage",
+  56,
+  "GH/appstage run outputs; baseline+eye kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/ctd-ablation/gh-tier1",
+  12,
+  "GH/appstage run outputs; baseline+eye kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/ctd-ablation/appstage",
+  4,
+  "GH/appstage run outputs; baseline+eye kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/ctd-v4-twoheads/smoke-run",
+  17,
+  "smoke run outputs"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/ctd-v4-twoheads/results/s0",
+  25,
+  "v4 seed eval outputs; v4 FAILED gate, verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/ctd-v4-twoheads/results/s1",
+  29,
+  "v4 seed eval outputs; v4 FAILED gate, verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/ctd-v4-twoheads/results/s2",
+  19,
+  "v4 seed eval outputs; v4 FAILED gate, verdict in REPORT"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/ctd-v4-twoheads/results-leg2",
+  106,
+  "leg2 eval outputs"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/kiuyha-ablation/gh-out",
+  265,
+  "GH output downloads"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/kiuyha-f2-e2e/gh-out",
+  9,
+  "GH/diag outputs; sheets+rig kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/kiuyha-f2-e2e/diag-full",
+  29,
+  "GH/diag outputs; sheets+rig kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/work/ctd-a1-e2e/worker-a/artifacts",
+  163,
+  "GH artifact downloads; csv+md5 kept"
+ ],
+ [
+  "/home/hatch/workspace/evidence-opt-round/work/e2e-dark/runs",
+  503,
+  "e2e run outputs; eye+logs kept"
+ ],
+ [
+  "/home/hatch/workspace/evidence-opt-round/work/e2e-dark/ocr_raw",
+  110,
+  "e2e run outputs; eye+logs kept"
+ ],
+ [
+  "/home/hatch/workspace/evidence-opt-round/work/e2e-dark/translate_raw",
+  24,
+  "e2e run outputs; eye+logs kept"
+ ],
+ [
+  "/home/hatch/workspace/evidence-opt-round/work/track3/runs",
+  265,
+  "track3 run outputs/app copy"
+ ],
+ [
+  "/home/hatch/workspace/evidence-opt-round/work/track3/app-copy",
+  243,
+  "track3 run outputs/app copy"
+ ],
+ [
+  "/home/hatch/workspace/evidence-opt-round/work/track4-runs/kowloon-lama",
+  27,
+  "track4 run outputs; features json kept"
+ ],
+ [
+  "/home/hatch/workspace/evidence-opt-round/work/track4-runs/kowloon-hayai",
+  25,
+  "track4 run outputs; features json kept"
+ ],
+ [
+  "/home/hatch/workspace/evidence-opt-round/work/track4-runs/ending-lama",
+  22,
+  "track4 run outputs; features json kept"
+ ],
+ [
+  "/home/hatch/workspace/evidence-opt-round/work/track4-runs/ending-hayai",
+  17,
+  "track4 run outputs; features json kept"
+ ],
+ [
+  "/home/hatch/workspace/evidence-opt-round/work/track4-runs/ending-hayai-rest",
+  7,
+  "track4 run outputs; features json kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-single-char-round7/work/r7-tmp",
+  235,
+  "r7 intermediates; dataset+data-run kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-single-char-round7/work/slim",
+  113,
+  "r7 intermediates; dataset+data-run kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-single-char-round7/work/components_parts",
+  60,
+  "r7 intermediates; dataset+data-run kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-single-char-round7/work/components_cands_parts",
+  57,
+  "r7 intermediates; dataset+data-run kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-single-char-round7/work/sheets_c2",
+  27,
+  "r7 intermediates; dataset+data-run kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-single-char-round7/work/sheets_c6a",
+  11,
+  "r7 intermediates; dataset+data-run kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-single-char-round7/work/sheets_c3",
+  11,
+  "r7 intermediates; dataset+data-run kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-single-char-round7/work/verify",
+  19,
+  "r7 intermediates; dataset+data-run kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-single-char-round7/work/regat-check",
+  32,
+  "r7 intermediates; dataset+data-run kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-train-round2/round3-advince/slices",
+  223,
+  "detect slices intermediate"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-train-round2/release-build",
+  193,
+  "release build intermediates"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/lama-ablation/gh-out-stack",
+  104,
+  "GH output downloads; analysis kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/lama-ablation/gh-out-stack102",
+  26,
+  "GH output downloads; analysis kept"
+ ],
+ [
+  "/home/hatch/workspace/data-phe-20261212/lama-ablation/gh-out-winner",
+  215,
+  "GH output downloads; analysis kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-embedding-20261215/tmpdir",
+  1,
+  "probe intermediates; REPORT+artifacts+eye kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-embedding-20261215/local",
+  1,
+  "probe intermediates; REPORT+artifacts+eye kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-embedding-20261215/cells",
+  890,
+  "probe intermediates; REPORT+artifacts+eye kept"
+ ],
+ [
+  "/home/hatch/workspace/embedding-probe-20261215/wt",
+  164,
+  "app code copy; probe finished"
+ ],
+ [
+  "/home/hatch/workspace/nano-vi/vision-redo-out/data/crops",
+  889,
+  "subset of vision-full/crops kept"
+ ]
+]

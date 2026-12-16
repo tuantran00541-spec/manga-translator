@@ -1,0 +1,381 @@
+{
+ "gates": {
+  "G1_ghost": false,
+  "G2_seam": true,
+  "G3_s40": true,
+  "G4_wall": true,
+  "G5_ablation": false,
+  "keep": false,
+  "ghost_emb_minus_dm10g": 0.0007692307692298647,
+  "seam_delta": 0.03469230769230831,
+  "band_delta": 0.02438461538461525,
+  "s40_delta": -2.129999999999999,
+  "wall_ratio": 1.0259481525844263,
+  "abl_minus_ctl": -0.0638461538461544,
+  "abl_minus_emb": -0.001538461538461779
+ },
+ "glow": {
+  "ghost": {
+   "ch124/001_10": {
+    "W0": 4.1,
+    "DM10G": 5.87,
+    "EMB": 5.54,
+    "CTL": 5.55,
+    "ABL": 5.54
+   },
+   "ch124/001_36": {
+    "W0": 11.7,
+    "DM10G": 11.63,
+    "EMB": 11.63,
+    "CTL": 11.62,
+    "ABL": 11.63
+   },
+   "ch124/001_37": {
+    "W0": 89.52,
+    "DM10G": 85.76,
+    "EMB": 85.78,
+    "CTL": 85.81,
+    "ABL": 85.77
+   },
+   "ch124/001_38": {
+    "W0": 43.15,
+    "DM10G": 35.32,
+    "EMB": 35.19,
+    "CTL": 35.39,
+    "ABL": 35.18
+   },
+   "ch124/001_46": {
+    "W0": 11.71,
+    "DM10G": 7.86,
+    "EMB": 8.09,
+    "CTL": 8.05,
+    "ABL": 8.07
+   },
+   "ch124/001_47": {
+    "W0": 5.66,
+    "DM10G": 5.66,
+    "EMB": 5.66,
+    "CTL": 5.66,
+    "ABL": 5.66
+   },
+   "ch124/001_50": {
+    "W0": 30.11,
+    "DM10G": 28.61,
+    "EMB": 28.43,
+    "CTL": 28.29,
+    "ABL": 28.43
+   },
+   "ch124/001_64": {
+    "W0": 31.92,
+    "DM10G": 32.06,
+    "EMB": 32.15,
+    "CTL": 32.3,
+    "ABL": 32.16
+   },
+   "ch124/001_76": {
+    "W0": 23.22,
+    "DM10G": 20.54,
+    "EMB": 20.39,
+    "CTL": 20.37,
+    "ABL": 20.4
+   },
+   "ch124/001_81": {
+    "W0": 18.4,
+    "DM10G": 11.07,
+    "EMB": 11.05,
+    "CTL": 11.27,
+    "ABL": 11.05
+   },
+   "wudang/001_46": {
+    "W0": 57.09,
+    "DM10G": 33.26,
+    "EMB": 33.73,
+    "CTL": 33.96,
+    "ABL": 33.75
+   },
+   "wudang/001_60": {
+    "W0": 55.93,
+    "DM10G": 18.85,
+    "EMB": 18.8,
+    "CTL": 18.93,
+    "ABL": 18.8
+   },
+   "wudang/001_93": {
+    "W0": 35.52,
+    "DM10G": 21.55,
+    "EMB": 21.61,
+    "CTL": 21.66,
+    "ABL": 21.59
+   }
+  },
+  "emb_minus_dm10g": 0.0007692307692298647,
+  "n": 13,
+  "w": 6,
+  "l": 5,
+  "emb_minus_ctl": -0.06230769230769262,
+  "emb_ctl_w": 8,
+  "emb_ctl_l": 4,
+  "abl_minus_ctl": -0.0638461538461544,
+  "abl_minus_emb": -0.001538461538461779,
+  "dm10g_minus_w0": -7.691538461538461,
+  "wudang_emb_minus_dm10g": 0.15999999999999895,
+  "case001_64_emb_minus_dm10g": 0.0899999999999963,
+  "seam_emb_minus_dm10g": 0.03469230769230831,
+  "band_emb_minus_dm10g": 0.02438461538461525
+ },
+ "tone": {
+  "s40/ABL": {
+   "mae": 21.61,
+   "pt_mae": 22.61,
+   "seam_ring_mae": 24.75,
+   "outside_mae": 2.301,
+   "model_ms_median": 1442.5
+  },
+  "s40/CTL": {
+   "mae": 22.24,
+   "pt_mae": 23.2,
+   "seam_ring_mae": 25.359,
+   "outside_mae": 2.364,
+   "model_ms_median": 1453.0
+  },
+  "s40/DM10G": {
+   "mae": 23.77,
+   "pt_mae": 23.92,
+   "seam_ring_mae": 26.617,
+   "outside_mae": 2.495,
+   "model_ms_median": 1416.0
+  },
+  "s40/EMB": {
+   "mae": 21.64,
+   "pt_mae": 22.67,
+   "seam_ring_mae": 24.801,
+   "outside_mae": 2.304,
+   "model_ms_median": 1451.5
+  },
+  "s40/W0": {
+   "mae": 24.41,
+   "pt_mae": 26.03,
+   "seam_ring_mae": 27.762,
+   "outside_mae": 2.633,
+   "model_ms_median": 1425.5
+  },
+  "s80/ABL": {
+   "mae": 27.09,
+   "pt_mae": 28.6,
+   "seam_ring_mae": 29.081,
+   "outside_mae": 6.526,
+   "model_ms_median": 2879.5
+  },
+  "s80/CTL": {
+   "mae": 27.52,
+   "pt_mae": 28.94,
+   "seam_ring_mae": 29.112,
+   "outside_mae": 6.58,
+   "model_ms_median": 2898.5
+  },
+  "s80/DM10G": {
+   "mae": 27.74,
+   "pt_mae": 29.26,
+   "seam_ring_mae": 29.609,
+   "outside_mae": 6.666,
+   "model_ms_median": 2852.5
+  },
+  "s80/EMB": {
+   "mae": 27.08,
+   "pt_mae": 28.6,
+   "seam_ring_mae": 29.084,
+   "outside_mae": 6.526,
+   "model_ms_median": 2997.5
+  },
+  "s80/W0": {
+   "mae": 28.58,
+   "pt_mae": 30.02,
+   "seam_ring_mae": 30.119,
+   "outside_mae": 6.919,
+   "model_ms_median": 2852.5
+  },
+  "s40_emb_minus_dm10g": -2.129999999999999
+ },
+ "bw": {
+  "busybody/000/seam_out": {
+   "W0": 16.264,
+   "DM10G": 17.342,
+   "EMB": 17.4,
+   "CTL": 17.432,
+   "ABL": 17.403
+  },
+  "busybody/001/seam_out": {
+   "W0": 5.51,
+   "DM10G": 10.455,
+   "EMB": 10.458,
+   "CTL": 10.492,
+   "ABL": 10.45
+  },
+  "kunon/012/seam_out": {
+   "W0": 0.363,
+   "DM10G": 0.363,
+   "EMB": 0.363,
+   "CTL": 0.363,
+   "ABL": 0.363
+  },
+  "kunon/013/seam_out": {
+   "W0": 6.935,
+   "DM10G": 8.417,
+   "EMB": 8.413,
+   "CTL": 8.398,
+   "ABL": 8.413
+  },
+  "kunon/014/seam_out": {
+   "W0": 3.331,
+   "DM10G": 5.428,
+   "EMB": 5.423,
+   "CTL": 5.419,
+   "ABL": 5.422
+  },
+  "kunon/017/seam_out": {
+   "W0": 1.98,
+   "DM10G": 2.226,
+   "EMB": 2.227,
+   "CTL": 2.22,
+   "ABL": 2.227
+  },
+  "busybody/000/band_mae": {
+   "W0": 7.201,
+   "DM10G": 7.653,
+   "EMB": 7.703,
+   "CTL": 7.718,
+   "ABL": 7.703
+  },
+  "busybody/001/band_mae": {
+   "W0": 2.445,
+   "DM10G": 4.737,
+   "EMB": 4.738,
+   "CTL": 4.762,
+   "ABL": 4.735
+  },
+  "kunon/012/band_mae": {
+   "W0": 0.102,
+   "DM10G": 0.102,
+   "EMB": 0.102,
+   "CTL": 0.102,
+   "ABL": 0.102
+  },
+  "kunon/013/band_mae": {
+   "W0": 3.262,
+   "DM10G": 4.223,
+   "EMB": 4.211,
+   "CTL": 4.205,
+   "ABL": 4.21
+  },
+  "kunon/014/band_mae": {
+   "W0": 1.381,
+   "DM10G": 2.524,
+   "EMB": 2.516,
+   "CTL": 2.515,
+   "ABL": 2.516
+  },
+  "kunon/017/band_mae": {
+   "W0": 1.015,
+   "DM10G": 1.118,
+   "EMB": 1.117,
+   "CTL": 1.114,
+   "ABL": 1.118
+  },
+  "busybody/000/band_tone_mae": {
+   "W0": 14.798,
+   "DM10G": 14.568,
+   "EMB": 14.72,
+   "CTL": 14.668,
+   "ABL": 14.706
+  },
+  "busybody/001/band_tone_mae": {
+   "W0": 17.025,
+   "DM10G": 31.348,
+   "EMB": 31.288,
+   "CTL": 31.433,
+   "ABL": 31.304
+  },
+  "kunon/012/band_tone_mae": {
+   "W0": 0.0,
+   "DM10G": 0.0,
+   "EMB": 0.0,
+   "CTL": 0.0,
+   "ABL": 0.0
+  },
+  "kunon/013/band_tone_mae": {
+   "W0": 22.775,
+   "DM10G": 32.988,
+   "EMB": 33.006,
+   "CTL": 32.884,
+   "ABL": 33.005
+  },
+  "kunon/014/band_tone_mae": {
+   "W0": 14.682,
+   "DM10G": 24.69,
+   "EMB": 24.442,
+   "CTL": 24.206,
+   "ABL": 24.441
+  },
+  "kunon/017/band_tone_mae": {
+   "W0": 22.816,
+   "DM10G": 24.226,
+   "EMB": 24.135,
+   "CTL": 23.943,
+   "ABL": 24.137
+  },
+  "busybody/000/ghost_pct": {
+   "W0": 52.85,
+   "DM10G": 50.66,
+   "EMB": 50.05,
+   "CTL": 50.01,
+   "ABL": 50.09
+  },
+  "busybody/001/ghost_pct": {
+   "W0": 20.27,
+   "DM10G": 13.39,
+   "EMB": 13.21,
+   "CTL": 13.24,
+   "ABL": 13.22
+  },
+  "kunon/012/ghost_pct": {
+   "W0": 0.0,
+   "DM10G": 0.0,
+   "EMB": 0.0,
+   "CTL": 0.0,
+   "ABL": 0.0
+  },
+  "kunon/013/ghost_pct": {
+   "W0": 0.75,
+   "DM10G": 0.61,
+   "EMB": 0.65,
+   "CTL": 0.61,
+   "ABL": 0.65
+  },
+  "kunon/014/ghost_pct": {
+   "W0": 5.2,
+   "DM10G": 3.15,
+   "EMB": 3.05,
+   "CTL": 3.15,
+   "ABL": 3.08
+  },
+  "kunon/017/ghost_pct": {
+   "W0": 1.48,
+   "DM10G": 1.84,
+   "EMB": 1.85,
+   "CTL": 1.86,
+   "ABL": 1.85
+  }
+ },
+ "bw_busybody001": {
+  "seam_emb_minus_dm10g": 0.0030000000000001137,
+  "bandtone_emb_minus_dm10g": -0.05999999999999872
+ },
+ "wall_model_ms": {
+  "W0": 82003.0,
+  "DM10G": 81817.0,
+  "EMB": 83940.0,
+  "CTL": 83495.0,
+  "ABL": 82961.0
+ },
+ "wall_ratio_emb_dm10g": 1.0259481525844263
+}

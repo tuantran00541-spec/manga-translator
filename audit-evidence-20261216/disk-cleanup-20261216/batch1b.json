@@ -1,0 +1,272 @@
+[
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-explore",
+  4,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-fanout",
+  5,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-feal",
+  3,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-fix-vuln",
+  299,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-fix-vuln2",
+  299,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-fix-vuln3",
+  300,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-fix-vuln4",
+  299,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-force",
+  6,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-force2",
+  7,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-git-leak",
+  50,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-guide-test",
+  4,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-guide-test2",
+  3,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-guide-test3",
+  3,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-harness-full",
+  2,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-harness-full2",
+  1,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-inside-view",
+  474,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-logalyzer",
+  5,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-maze",
+  22,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-pg-feal",
+  3,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-pg-orgjson",
+  81,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-pg-password",
+  23,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-pg-pdp11",
+  3,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-pg-wordcount",
+  5,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-polyglot",
+  4,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-react",
+  3,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-rubic-test",
+  1,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-seq",
+  6,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-shop-a",
+  5,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-shop-b",
+  5,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-shop-demo",
+  5,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-shop-guide",
+  6,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-smoke",
+  4,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-smoke-sov",
+  4,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-stress",
+  4,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-tb-bug-hunt",
+  9,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-tb-log",
+  167,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-tb-sales-report",
+  6,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-tb-stuck-requests",
+  11,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-tb-wordcount-json",
+  6,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-tb2-feal",
+  4,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-tb2-orgjson",
+  81,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-tb2-password-recovery",
+  23,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-tb2-pdp11",
+  5,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-tb2-pdp11-cont",
+  7,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-wal",
+  2,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/agent-test-min3/ws-wal2",
+  4,
+  "agent test sandbox workspace, finished"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-style-balance/work/b-train/balmix-data",
+  1631,
+  "extracted dup of balmix-data.zip kept"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-style-balance/work/b-train/balmix2-data",
+  1565,
+  "extracted dup of balmix2-data.zip kept"
+ ],
+ [
+  "/home/hatch/workspace/evidence-opt-round/work/track2/eval",
+  817,
+  "eval image intermediates, REPORT+eye kept"
+ ],
+ [
+  "/home/hatch/workspace/cpu-speed-hunt",
+  5684,
+  "repo fully pushed: local main==remote main adc1440, re-clonable"
+ ],
+ [
+  "/home/hatch/workspace/main-new5-deploy-wt",
+  749,
+  "clean clone, HEAD on origin/main, no ignored data"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-label-eval-fix/cea841a-code",
+  638,
+  "code snapshot, in git history"
+ ],
+ [
+  "/home/hatch/workspace/kiuyha-ns/defects",
+  1550,
+  "extracted dup of kiuyha-defects-v1.zip (1543==1543)"
+ ],
+ [
+  "agents/* finished",
+  5982,
+  "4045 dirs exec-logs/tool-output scratch"
+ ]
+]

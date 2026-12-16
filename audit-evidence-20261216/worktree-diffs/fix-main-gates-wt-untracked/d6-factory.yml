@@ -1,0 +1,87 @@
+name: D6 factory
+
+# Manual dispatch only; never runs on push/PR (push to main fires only
+# Release gate — pre-flighted 2026-12-15; ai-cost needs
+# .github/ai-cost.txt, untouched).
+# D6 exact-alpha factory (Worker A, leg D6, user order 2026-12-15).
+# Builds dataset + Worker-B loader export (d6_manifest.json) and
+# uploads artifact d6-dataset-v1. No deploy, no ai-cost, no tag.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke | full"
+        type: choice
+        options: [smoke, full]
+        default: smoke
+      seed:
+        type: number
+        default: 20261215
+
+permissions:
+  contents: read
+
+concurrency:
+  group: d6-factory-${{ inputs.mode }}
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  factory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install fonts + deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-dejavu-core fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-cjk-extra > /dev/null
+          python -m pip install --upgrade pip -q
+          python -m pip install "Pillow>=10.2" "numpy==1.26.4" "scipy==1.11.4" -q
+          python -c "import PIL, numpy, scipy; print(PIL.__version__, numpy.__version__, scipy.__version__)"
+
+      - name: Run factory (smoke)
+        if: inputs.mode == 'smoke'
+        run: |
+          python tools/d6-factory/factory.py --out work/dataset \
+            --plates tools/d6-factory/plates.tar.gz \
+            --n-train 120 --n-val 20 --n-neg-train 24 --n-neg-val 4 \
+            --batch 60 --seed ${{ inputs.seed }}
+
+      - name: Run factory (full)
+        if: inputs.mode == 'full'
+        run: |
+          python tools/d6-factory/factory.py --out work/dataset \
+            --plates tools/d6-factory/plates.tar.gz \
+            --seed ${{ inputs.seed }}
+
+      - name: Export Worker-B loader layout (PNG crops)
+        run: |
+          python tools/d6-factory/export_manifest.py --dataset work/dataset \
+            --out work/export --png
+          cp work/dataset/manifest.jsonl work/export/manifest.jsonl
+          cp work/dataset/gate_log.json work/export/gate_log.json
+          cp work/dataset/plates_used.json work/export/plates_used.json
+          python - <<'PY'
+          import json
+          g = json.load(open("work/export/gate_log.json"))
+          assert not g["failed_batches"], g["failed_batches"]
+          m = [json.loads(l) for l in open("work/export/manifest.jsonl")]
+          from collections import Counter
+          print(len(m), Counter(x["stratum"] for x in m), Counter(x["split"] for x in m))
+          PY
+
+      - name: Upload artifact d6-dataset-v1
+        uses: actions/upload-artifact@v4
+        with:
+          name: d6-dataset-v1
+          path: work/export
+          retention-days: 30
