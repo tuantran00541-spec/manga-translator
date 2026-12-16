@@ -829,20 +829,23 @@ def run_p0(trio, data_root, series_list, out_dir, max_cases=0, eye_max=24):
                     eval_m = eval_m | mask_om
                 if not eval_m.any():
                     eval_m = mask_in
-                # LaMa arms
+                # LaMa arms (oracle arms N/A without core GT, e.g. villainous)
                 clean_raw = trio.lama_clean(img, mask_in) if mask_in.any() else img.copy()
                 m_raw = arm_ghost_border(img, clean_raw, eval_m, rim, pol)
                 row.update({f"raw_{k}": v for k, v in m_raw.items()})
-                clean_of = trio.lama_clean(img, mask_of) if mask_of.any() else img.copy()
-                m_of = arm_ghost_border(img, clean_of, eval_m, rim, pol)
-                row.update({f"of_{k}": v for k, v in m_of.items()})
-                if mask_om is not None:
-                    clean_om = trio.lama_clean(img, mask_om) if mask_om.any() else img.copy()
+                if core is not None:
+                    clean_of = trio.lama_clean(img, mask_of) if mask_of.any() else img.copy()
+                    m_of = arm_ghost_border(img, clean_of, eval_m, rim, pol)
+                    row.update({f"of_{k}": v for k, v in m_of.items()})
+                    clean_om = trio.lama_clean(img, mask_om) if mask_om is not None and mask_om.any() else img.copy()
                     m_om = arm_ghost_border(img, clean_om, eval_m, rim, pol)
                     row.update({f"om_{k}": v for k, v in m_om.items()})
                 else:
-                    clean_om, m_om = img.copy(), m_raw
-                    row.update({f"om_{k}": v for k, v in m_raw.items()})
+                    m_of = m_om = {"ghost_pct": None, "surv": None, "sector": None}
+                    for pre in ("of", "om"):
+                        row[f"{pre}_ghost_pct"] = None
+                        row[f"{pre}_surv"] = None
+                        row[f"{pre}_sector"] = None
                 # verdicts
                 def arm_clean(m, glyph=glyph_contained, lost_=lost):
                     return invariants_ok(lost_, glyph, m["surv"], m["sector"], m["ghost_pct"])
@@ -855,7 +858,10 @@ def run_p0(trio, data_root, series_list, out_dir, max_cases=0, eye_max=24):
                 row["raw_clean"] = int(raw_clean)
                 row["of_clean"] = int(of_ok)
                 row["om_clean"] = int(om_ok)
-                row["taxonomy"] = classify_case(c["stratum"], lost, raw_clean, of_ok, om_ok, fp_painted)
+                if core is None and not raw_clean and not lost and c["stratum"] != "hard_negative":
+                    row["taxonomy"] = "unclassified_no_oracle"
+                else:
+                    row["taxonomy"] = classify_case(c["stratum"], lost, raw_clean, of_ok, om_ok, fp_painted)
                 # rim chain flag
                 chain = bool(
                     rim is not None and frame is not None
