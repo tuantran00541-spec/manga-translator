@@ -25,17 +25,32 @@ def test_unknown_font_id_is_rejected():
 def test_zero_font_draws_vietnamese_and_punctuation_without_ttf():
     from PIL import Image
 
-    from app.config import DEFAULT_FONT
+    from app.render.font_catalog import ZERO_FONT_SPEC, resolve_font_id
     from app.render.text_renderer import drawable, font_draws_text, render_text_in_box
 
+    font_spec = resolve_font_id("default")
+    assert font_spec == ZERO_FONT_SPEC
     for text in (
         "Không thể kết thúc được",
         "tạo ra cả một thế giới —",
         "Nhà cậu là ⟨Ảo Thụ⟩.",
     ):
-        assert font_draws_text(DEFAULT_FONT, text)
-        face, content = drawable(DEFAULT_FONT, text)
+        assert font_draws_text(font_spec, text)
+        face, content = drawable(font_spec, text)
+        assert face == ZERO_FONT_SPEC
         assert content == text
         stats: dict = {}
         drawn = render_text_in_box(Image.new("RGB", (360, 120), "white"), text, (0, 0, 360, 120), stats=stats)
         assert stats["visible_glyph"] and drawn.getextrema()[0][0] < 255
+
+
+def test_missing_ttf_is_not_treated_as_zero_font_and_unsupported_script_raises(tmp_path):
+    from app.render.font_metrics import get_font_object
+    from app.render.text_renderer import drawable
+
+    missing = tmp_path / "does_not_exist.ttf"
+    with pytest.raises(FileNotFoundError):
+        get_font_object(str(missing), 24)
+
+    with pytest.raises(ValueError, match="Zero-Font does not cover"):
+        drawable("zero-font://auto", "สวัสดี")

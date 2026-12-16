@@ -13,15 +13,7 @@ from app.detector.mask_builder import (
     manual_mask_protect_mask,
 )
 from app.pipelines import MANGA_PROFILE, MANHWA_PROFILE
-
-
-def mask_border_intersection(mask: np.ndarray, boxes: list[BubbleBox], crop_img: np.ndarray | None) -> int:
-    if crop_img is None or mask is None or not np.any(mask > 127):
-        return 0
-    protected = bubble_border_protect_mask(mask.shape[:2], boxes, crop_img)
-    if protected is None or not np.any(protected):
-        return 0
-    return int(np.count_nonzero((mask > 127) & protected))
+from tests.helpers import mask_border_intersection
 
 
 def _bubble_page():

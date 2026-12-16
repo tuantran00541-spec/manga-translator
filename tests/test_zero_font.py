@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import cv2
 import numpy as np
+import pytest
 from PIL import Image
 
 from app.render.font_metrics import list_available_fonts
@@ -175,3 +176,25 @@ def test_continuous_nib_stroke_no_gaps():
     )
     n_labels, _ = cv2.connectedComponents((mask > 80).astype(np.uint8))
     assert n_labels == 2, f"Expected 1 continuous stroke component, got {n_labels - 1}"
+
+
+def test_combining_marks_mapped_or_rejected_and_face_protocol():
+    from app.render.zero_font import ZeroFontFace
+
+    # H1: Czech/Latvian/Hungarian/Polish marks mapped; truly unmapped combining mark rejected
+    assert supports_zero_font_text("Český Žižkov Őrült Ångström āčē")
+    assert not supports_zero_font_text("a\u0336")  # combining long stroke overlay (unmapped)
+
+    # H3 + LOW: ZeroFontFace satisfies FreeTypeFont protocol & multiline/anchor contracts
+    face = ZeroFontFace(24)
+    assert face.getname() == ("ZeroFont", "Regular")
+    assert face.family == "ZeroFont"
+    assert face.style == "Regular"
+    assert face.get_variation_axes() == []
+    with pytest.raises(ValueError, match="multiline"):
+        face.getlength("line1\nline2")
+    b_la = face.getbbox("ABC", anchor="la")
+    b_ls = face.getbbox("ABC", anchor="ls")
+    assert b_ls[1] < b_la[1]
+    b_multi = face.getbbox("ABC\nDEF")
+    assert b_multi[3] > b_la[3]

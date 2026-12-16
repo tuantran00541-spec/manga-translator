@@ -8,7 +8,25 @@ from typing import Any
 
 from app.config import DEFAULT_FONT
 
-__all__ = ["FontCatalog", "FontNotFoundError", "FontRecord", "list_font_records", "load_font_catalog", "resolve_font_id"]
+__all__ = [
+    "FontCatalog",
+    "FontNotFoundError",
+    "FontRecord",
+    "ZERO_FONT_SCHEME",
+    "ZERO_FONT_SPEC",
+    "is_zero_font_spec",
+    "list_font_records",
+    "load_font_catalog",
+    "resolve_font_id",
+]
+
+ZERO_FONT_SCHEME = "zero-font://"
+ZERO_FONT_SPEC = "zero-font://auto"
+_ZERO_FONT_SFX_SPEC = "zero-font://sfx"
+
+
+def is_zero_font_spec(spec: str | Path | None) -> bool:
+    return str(spec or "").startswith(ZERO_FONT_SCHEME)
 
 
 class FontNotFoundError(ValueError):
@@ -55,10 +73,15 @@ class FontCatalog:
     records: tuple[FontRecord, ...]
     aliases: dict[str, Path]
 
-    def resolve(self, font_id: str | None) -> Path:
+    def resolve(self, font_id: str | None) -> Path | str:
         requested = str(font_id or "default").strip()
-        if not requested or requested.lower() in {"default", "zero-font.auto", "zero-font.sfx", "zero-font", "zero_font"}:
-            return self.root / "default.ttf"
+        req_lower = requested.lower()
+        if is_zero_font_spec(requested):
+            return req_lower
+        if not requested or req_lower in {"default", "zero-font.auto", "zero-font", "zero_font"}:
+            return ZERO_FONT_SPEC
+        if req_lower == "zero-font.sfx":
+            return _ZERO_FONT_SFX_SPEC
 
         record = next((item for item in self.records if item.id == requested), None)
         if record is not None:
@@ -147,7 +170,7 @@ def font_library_revision() -> tuple:
             tuple(font_file_revision(path) for path in sorted(paths)))
 
 
-def resolve_font_id(font_id: str | None) -> Path:
+def resolve_font_id(font_id: str | None) -> Path | str:
     return load_font_catalog().resolve(font_id)
 
 

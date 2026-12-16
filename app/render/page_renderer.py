@@ -1643,7 +1643,11 @@ def render_text_objects(
                 "Chapter {} page {} object {} operation 'render_text_in_box' failed: {}",
                 req.chapter_id, req.page_index, oid, e,
             )
-            raise HTTPException(500, f"Chèn chữ thất bại (vùng {oid})") from e
+            raise HTTPException(
+                500,
+                f"Chèn chữ thất bại (vùng {oid})",
+                headers={"X-Failed-Object-Id": str(oid)},
+            ) from e
 
     # Try several priority orders without displacing already rendered objects.
     # The optimization is bounded by a wall-clock budget: a first pass that already

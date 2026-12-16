@@ -18,6 +18,6 @@ FONT_BY_CONTAINER = {
 }
 
 
-def font_for(role: str | None, container: str | None, target_lang: str = "vi") -> str:
+def font_for(role: str | None, container: str | None) -> str:
     fonts = FONT_BY_CONTAINER.get(container or "", {})
     return FONT_BY_ROLE.get(role or "") or fonts.get(role or "", fonts.get("*", DEFAULT_LETTERING_FONT))

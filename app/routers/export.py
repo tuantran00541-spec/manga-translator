@@ -522,8 +522,8 @@ def render_chapter(chapter_id: str, force: bool = False) -> dict:
     else:
         groups = [[i] for i in range(total)]
 
-    def _render_group(group: list[int]) -> tuple[int, int, int, int, list[dict], list[dict]]:
-        g_rendered = g_reused = g_skipped = g_restored = 0
+    def _render_group(group: list[int]) -> tuple[int, int, int, list[dict], list[dict]]:
+        g_rendered = g_reused = g_skipped = 0
         g_failures: list[dict] = []
         g_reviews: list[dict] = []
         for page_index in group:
@@ -562,12 +562,11 @@ def render_chapter(chapter_id: str, force: bool = False) -> dict:
                             "đã ghi blocker kết xuất, không giữ ảnh gốc"
                         ),
                     })
-        return g_rendered, g_reused, g_skipped, g_restored, g_failures, g_reviews
+        return g_rendered, g_reused, g_skipped, g_failures, g_reviews
 
     rendered = 0
     reused = 0
     skipped = 0
-    restored_regions = 0
     restore_failures: list[dict] = []
     review_list: list[dict] = []
     max_workers = min(4, max(1, len(groups)))
@@ -576,11 +575,10 @@ def render_chapter(chapter_id: str, force: bool = False) -> dict:
     else:
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
             group_results = list(pool.map(_render_group, groups))
-    for g_ren, g_reu, g_sk, g_res, g_fail, g_rev in group_results:
+    for g_ren, g_reu, g_sk, g_fail, g_rev in group_results:
         rendered += g_ren
         reused += g_reu
         skipped += g_sk
-        restored_regions += g_res
         restore_failures.extend(g_fail)
         review_list.extend(g_rev)
 

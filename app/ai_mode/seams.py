@@ -745,7 +745,7 @@ def _same_bubble(a: dict, b: dict) -> bool:
         rb = tuple(int(v) for v in bb)
     except (TypeError, ValueError):
         return False
-    return _shared(ra, rb) >= 0.5 or _rect_iou(ra, rb) > 0
+    return _shared(ra, rb) >= 0.5
 
 
 _REPEATED_TOKEN_RE = re.compile(r"^(.{1,3})\1{2,}$")

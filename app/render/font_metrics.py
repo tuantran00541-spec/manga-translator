@@ -15,7 +15,14 @@ from app.parameters import (
     RENDER_AUTO_TEXT_DARK_BG_THRESHOLD,
     RENDER_LINE_HEIGHT_FACTOR,
 )
-from app.render.font_catalog import list_font_records, resolve_font_id, load_font_catalog, font_file_revision
+from app.render.font_catalog import (
+    ZERO_FONT_SPEC,
+    font_file_revision,
+    is_zero_font_spec,
+    list_font_records,
+    load_font_catalog,
+    resolve_font_id,
+)
 from app.render.font_cascade import CascadeFont, choose_faces, graphemes
 
 
@@ -24,6 +31,8 @@ _CASCADE_PREFIX = "@font-cascade:"
 
 
 def _font_revision(spec: str) -> tuple:
+    if is_zero_font_spec(spec):
+        return (str(spec),)
     if spec.startswith(_CASCADE_PREFIX):
         return tuple(font_file_revision(path) for path in json.loads(spec[len(_CASCADE_PREFIX):]))
     return font_file_revision(spec)
@@ -31,7 +40,7 @@ def _font_revision(spec: str) -> tuple:
 
 def get_font_object(font_path_str: str, size: int) -> ImageFont.FreeTypeFont:
     spec = str(font_path_str)
-    if not spec.startswith(_CASCADE_PREFIX) and not Path(spec).is_file():
+    if is_zero_font_spec(spec):
         from app.render.zero_font import get_active_zero_font_dna, get_zero_font_face_for_context
 
         if get_active_zero_font_dna() is not None:
@@ -51,11 +60,13 @@ def _cached_font_object(font_path_str: str, size: int, revision: tuple) -> Image
     if font_path_str.startswith(_CASCADE_PREFIX):
         paths = tuple(json.loads(font_path_str[len(_CASCADE_PREFIX):]))
         return CascadeFont(paths, size, get_font_object, _covers_grapheme)
-    font_path = Path(font_path_str)
-    if not font_path.is_file():
+    if is_zero_font_spec(font_path_str):
         from app.render.zero_font import ZeroFontFace
 
         return ZeroFontFace(size)
+    font_path = Path(font_path_str)
+    if not font_path.is_file():
+        raise FileNotFoundError(f"Font file not found: '{font_path_str}'")
     try:
         data = font_path.read_bytes()
         return ImageFont.truetype(io.BytesIO(data), size)
@@ -85,7 +96,7 @@ def _draws_char(font_path_str: str, char: str) -> bool:
 
 @lru_cache(maxsize=8192)
 def _cached_draws_char(font_path_str: str, char: str, revision: tuple) -> bool:
-    if not font_path_str.startswith(_CASCADE_PREFIX) and not Path(font_path_str).is_file():
+    if is_zero_font_spec(font_path_str):
         from app.render.zero_font import supports_zero_font_text
 
         return supports_zero_font_text(char)
@@ -130,7 +141,7 @@ def font_draws_text(font_path, text: str) -> bool:
     if path.startswith(_CASCADE_PREFIX):
         candidates = tuple(json.loads(path[len(_CASCADE_PREFIX):]))
         return choose_faces(str(text or ""), candidates, _covers_grapheme) is not None
-    if not Path(path).is_file():
+    if is_zero_font_spec(path):
         from app.render.zero_font import supports_zero_font_text
 
         return supports_zero_font_text(str(text or ""))
@@ -143,16 +154,26 @@ def font_face_ids(spec: str) -> list[str]:
     paths = json.loads(spec[len(_CASCADE_PREFIX):]) if spec.startswith(_CASCADE_PREFIX) else [spec]
     names = {str(record.path.resolve()): record.id for record in load_font_catalog().records}
     names[str(DEFAULT_FONT.resolve())] = "default"
-    return [names.get(str(Path(path).resolve()), Path(path).name) for path in paths]
+    return [
+        "default" if is_zero_font_spec(path) else names.get(str(Path(path).resolve()), Path(path).name)
+        for path in paths
+    ]
 
 
 def drawable(font_path, text: str) -> tuple[Path | str, str]:
-    font_path = Path(font_path)
-    if not font_path.is_file():
+    if is_zero_font_spec(font_path):
         from app.render.zero_font import supports_zero_font_text
 
         if supports_zero_font_text(text):
-            return font_path, text
+            return str(font_path), text
+        plain = _plain_punctuation(font_path, text)
+        if supports_zero_font_text(plain):
+            return str(font_path), plain
+        raise ValueError(
+            "minimum readable layout: Zero-Font does not cover all graphemes in text "
+            "(unsupported script or combining mark; no .ttf fallback fonts installed)"
+        )
+    font_path = Path(font_path)
     if font_draws_text(font_path, text):
         return font_path, text
     from app.render.visual_font_matcher import rank_fallbacks
@@ -239,23 +260,11 @@ def _light_background_grey(image: Image.Image, box) -> float:
     return float(np.percentile(grey, 75))
 
 
-def get_font_path(font_name: str = "default") -> Path:
+def get_font_path(font_name: str = "default") -> Path | str:
     try:
         return resolve_font_id(font_name)
     except (OSError, ValueError):
-        font_dir = DEFAULT_FONT.parent
-        for f in font_dir.glob("*.[tT][tT][fF]"):
-            if f.stem.lower() == str(font_name).lower() or f.name.lower() == str(font_name).lower():
-                return f.resolve()
-    win_fonts = Path("C:/Windows/Fonts")
-    if win_fonts.exists():
-        win_fonts_resolved = win_fonts.resolve()
-        sys_candidate = win_fonts / f"{font_name}.ttf"
-        if sys_candidate.exists():
-            if not sys_candidate.resolve().is_relative_to(win_fonts_resolved):
-                return DEFAULT_FONT
-            return sys_candidate
-    return DEFAULT_FONT
+        return ZERO_FONT_SPEC
 
 
 def list_available_fonts() -> list[dict[str, str]]:

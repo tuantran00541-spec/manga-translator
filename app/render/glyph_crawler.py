@@ -31,13 +31,16 @@ def _freeze(arr: np.ndarray) -> np.ndarray:
     return arr
 
 
-def _resize_binary(mask: np.ndarray, width: int, height: int) -> np.ndarray:
+def resize_binary(mask: np.ndarray, width: int, height: int) -> np.ndarray:
     """Resize a binary mask cleanly using 0/255 INTER_AREA averaging (avoids 0/1 uint8 truncation)."""
     src = (mask > 0).astype(np.uint8) * 255
     resized = (cv2.resize(src, (width, height), interpolation=cv2.INTER_AREA) >= 128).astype(np.uint8)
     if not resized.any() and src.any():
         resized = (cv2.resize(src, (width, height), interpolation=cv2.INTER_NEAREST) >= 128).astype(np.uint8)
     return resized
+
+
+_resize_binary = resize_binary
 
 
 def _find_runs(proj: np.ndarray, *, above: bool, thresh: int = 0) -> list[tuple[int, int]]:
@@ -283,7 +286,7 @@ def _warp_shear(mask: np.ndarray, shear: float) -> np.ndarray:
     return (warped >= 128).astype(np.uint8)
 
 
-def _estimate_shear(masks: list[np.ndarray]) -> float:
+def estimate_shear(masks: list[np.ndarray]) -> float:
     """Estimate italic shear tan(theta) by maximizing vertical-projection energy."""
     normed = []
     for mask in masks:
@@ -291,7 +294,7 @@ def _estimate_shear(masks: list[np.ndarray]) -> float:
         if h < 7 or w < 7:
             continue
         nw = max(6, min(260, int(round(w * (CRAWL_HEIGHT / float(h))))))
-        resized = _resize_binary(mask, nw, CRAWL_HEIGHT)
+        resized = resize_binary(mask, nw, CRAWL_HEIGHT)
         if resized.any():
             normed.append(resized)
     if not normed:
@@ -355,7 +358,7 @@ def _calibrated_font_metrics(font_path: str, rev: tuple[int, int]) -> tuple[int,
     h0 = max(8, probe_mask.shape[0]) if probe_mask is not None else CRAWL_HEIGHT
     cal_pt = max(12, int(round(probe_pt * (CRAWL_HEIGHT / float(h0)))))
     cal_mask, ref_y_top = _render_tight_text(ImageFont.truetype(font_path, cal_pt), "HEMNITL")
-    shear = _estimate_shear([cal_mask]) if cal_mask is not None else 0.0
+    shear = estimate_shear([cal_mask]) if cal_mask is not None else 0.0
     return cal_pt, ref_y_top, shear
 
 
@@ -549,7 +552,7 @@ def crawl_match_font(ink: np.ndarray, text: str, candidates: list, profile) -> t
     if not word_pairs:
         return None
 
-    bubble_shear = _estimate_shear([m for m, _ in word_pairs])
+    bubble_shear = estimate_shear([m for m, _ in word_pairs])
     raw_slanted = abs(bubble_shear) >= _SLANT_THRESHOLD
     preps_raw = [_PreparedRawWord(m, w) for m, w in word_pairs]
     preps_ds = [_PreparedRawWord(_deshear_mask(m, bubble_shear), w) for m, w in word_pairs] if raw_slanted else preps_raw

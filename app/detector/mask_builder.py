@@ -1,4 +1,5 @@
 import os
+from dataclasses import dataclass
 
 import numpy as np
 import cv2
@@ -255,6 +256,25 @@ def _bubble_interior_masks(
     return full_safe, full_raw
 
 
+@dataclass(frozen=True)
+class _BandGeometry:
+    """Centralized pixel radii & kernel sizes for bubble-border band protection."""
+
+    ring_outer_k: int = 15
+    ring_inner_k: int = 19
+    roi_margin: int = 48
+    seed_ring_k: int = 9
+    exterior_outer_k: int = 41
+    exterior_inner_k: int = 15
+    near_raw_k: int = 61
+    max_rim_attach_dist: int = 14
+    thin_stroke_dist: int = 5
+    protect_dilate_k: int = 13
+
+
+_BAND = _BandGeometry()
+
+
 def _ring_only_ink(comp: np.ndarray) -> np.ndarray:
     """Keep only component ink near the boundary of its filled shape.
 
@@ -279,8 +299,8 @@ def _ring_only_ink(comp: np.ndarray) -> np.ndarray:
     # 7x7 erosion left the core unprotected (I-M1: band covered only the
     # fringe). 15x15 erosion keeps ink within ~7px of the boundary while
     # letter strokes merged deeper inside stay paintable.
-    outer = cv2.dilate(filled.astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
-    inner = cv2.erode(filled.astype(np.uint8), np.ones((19, 19), np.uint8)) > 0
+    outer = cv2.dilate(filled.astype(np.uint8), np.ones((_BAND.ring_outer_k, _BAND.ring_outer_k), np.uint8)) > 0
+    inner = cv2.erode(filled.astype(np.uint8), np.ones((_BAND.ring_inner_k, _BAND.ring_inner_k), np.uint8)) > 0
     return comp & outer & ~inner
 
 
@@ -307,7 +327,7 @@ def bubble_border_band(
     ys, xs = np.nonzero(raw)
     if ys.size == 0:
         return None
-    margin = 48
+    margin = _BAND.roi_margin
     cy1 = max(0, int(ys.min()) - margin)
     cy2 = min(image_shape[0], int(ys.max()) + margin + 1)
     cx1 = max(0, int(xs.min()) - margin)
@@ -324,7 +344,7 @@ def bubble_border_band(
 
 def _bubble_border_band_cropped(raw: np.ndarray, gray: np.ndarray) -> np.ndarray | None:
     raw_u8 = raw.astype(np.uint8)
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (_BAND.seed_ring_k, _BAND.seed_ring_k))
     ring = (cv2.dilate(raw_u8, kernel) > 0) & (cv2.erode(raw_u8, kernel) == 0)
     if not np.any(ring):
         return None
@@ -339,8 +359,8 @@ def _bubble_border_band_cropped(raw: np.ndarray, gray: np.ndarray) -> np.ndarray
     # Sample the exterior from an annulus beyond the stroke itself; the
     # band immediately outside the interior is mostly rim ink.
     exterior = (
-        (cv2.dilate(raw_u8, np.ones((41, 41), dtype=np.uint8)) > 0)
-        & ~(cv2.dilate(raw_u8, np.ones((15, 15), dtype=np.uint8)) > 0)
+        (cv2.dilate(raw_u8, np.ones((_BAND.exterior_outer_k, _BAND.exterior_outer_k), dtype=np.uint8)) > 0)
+        & ~(cv2.dilate(raw_u8, np.ones((_BAND.exterior_inner_k, _BAND.exterior_inner_k), dtype=np.uint8)) > 0)
     )
     exterior_med = float(np.median(gray[exterior])) if np.any(exterior) else interior_med
     if interior_med >= 110.0:
@@ -359,7 +379,7 @@ def _bubble_border_band_cropped(raw: np.ndarray, gray: np.ndarray) -> np.ndarray
     dist_in = cv2.distanceTransform(raw_u8, cv2.DIST_L2, 3)
     dist_out = cv2.distanceTransform((~raw).astype(np.uint8), cv2.DIST_L2, 3)
     boundary_dist = np.where(raw, dist_in, dist_out)
-    near = cv2.dilate(raw_u8, np.ones((61, 61), dtype=np.uint8)) > 0
+    near = cv2.dilate(raw_u8, np.ones((_BAND.near_raw_k, _BAND.near_raw_k), dtype=np.uint8)) > 0
     near_ink = near & contrast
     n_comp, labels = cv2.connectedComponents(near_ink.astype(np.uint8), connectivity=8)
     if n_comp > 1:
@@ -367,8 +387,8 @@ def _bubble_border_band_cropped(raw: np.ndarray, gray: np.ndarray) -> np.ndarray
         touching = touching[touching > 0]
         for lab in touching:
             comp = labels == lab
-            thin = comp & (cv2.distanceTransform(comp.astype(np.uint8), cv2.DIST_L2, 3) <= 5)
-            allowed = comp & ((boundary_dist <= 14) | thin)
+            thin = comp & (cv2.distanceTransform(comp.astype(np.uint8), cv2.DIST_L2, 3) <= _BAND.thin_stroke_dist)
+            allowed = comp & ((boundary_dist <= _BAND.max_rim_attach_dist) | thin)
             # Geodesic growth from the ring-ink seeds through allowed
             # pixels: keep the allowed components that touch a seed.
             _n, allowed_labels = cv2.connectedComponents(
@@ -453,7 +473,10 @@ def _border_ink_components_cropped(gray: np.ndarray, region: np.ndarray, letters
                 continue
         protected[y:y + h, x:x + w] |= _ring_only_ink(comp)
     if np.any(protected):
-        protected = cv2.dilate(protected.astype(np.uint8), np.ones((13, 13), dtype=np.uint8)) > 0
+        protected = cv2.dilate(
+            protected.astype(np.uint8),
+            np.ones((_BAND.protect_dilate_k, _BAND.protect_dilate_k), dtype=np.uint8),
+        ) > 0
         if letters is not None:
             letter_core = cv2.dilate(letters.astype(np.uint8), np.ones((3, 3), dtype=np.uint8)) > 0
             protected &= ~letter_core

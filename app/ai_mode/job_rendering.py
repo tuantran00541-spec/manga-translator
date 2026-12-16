@@ -368,7 +368,7 @@ class AIModeRenderingMixin:
                     skipped.append(oid)
             return skipped
 
-        def record_fit_blockers(failed_ids, issue_types) -> None:
+        async def record_fit_blockers(failed_ids, issue_types) -> None:
             # I-R3: after the final fit round a placement failure is a
             # recorded blocker (slice + object + reason). Source pixels are
             # never restored over the clean image.
@@ -384,12 +384,13 @@ class AIModeRenderingMixin:
             ]
             # Record on the runner's in-memory page first (the page the
             # render just acted on), then persist the same record to the
-            # on-disk manifest under the manifest lock.
+            # on-disk manifest under the manifest lock off the event loop.
             page = self._manifest()["pages"][page_index]
             recorded = record_render_fit_blockers(
                 page, blocker_payload, page_index=page_index,
             )
-            try:
+
+            def _persist_blockers() -> None:
                 with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
                     manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
                     disk_page = manifest["pages"][page_index]
@@ -398,6 +399,9 @@ class AIModeRenderingMixin:
                             disk_page, blocker_payload, page_index=page_index,
                         )
                     _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
+
+            try:
+                await asyncio.to_thread(_persist_blockers)
             except Exception as exc:
                 append_fn(
                     self.report["render_errors"],
@@ -422,17 +426,20 @@ class AIModeRenderingMixin:
         except HTTPException as exc:
             detail = detail_fn(exc)
             append_fn(self.report["render_errors"], f"Lát {page_index + 1}: {detail[:200]}")
-            failed = failed_pattern.search(detail)
+            header_oid = str((getattr(exc, "headers", None) or {}).get("X-Failed-Object-Id") or "").strip()
+            if not header_oid:
+                failed = failed_pattern.search(detail)
+                header_oid = failed.group(1) if failed else ""
             obj = next((
                 item for item in page.get("text_objects") or []
-                if failed and isinstance(item, dict) and str(item.get("id")) == failed.group(1)
+                if header_oid and isinstance(item, dict) and str(item.get("id")) == header_oid
             ), None)
             if obj is not None:
-                record_fit_blockers([str(obj["id"])], {str(obj["id"]): "render_http_error"})
+                await record_fit_blockers([str(obj["id"])], {str(obj["id"]): "render_http_error"})
             return
         failed_ids = fit_failure_ids(result)
         if failed_ids:
-            record_fit_blockers(failed_ids, (result or {}).get("layout_issue_types"))
+            await record_fit_blockers(failed_ids, (result or {}).get("layout_issue_types"))
 
     async def finish(self) -> None:
         from app.editorial_gate import record_chapter_coverage
@@ -451,35 +458,35 @@ class AIModeRenderingMixin:
             page = manifest["pages"][page_index]
             render_page(_render_request_from_page(chapter_id, page_index, page))
 
-        manifest = self._manifest()
-        enforce_finish_gate(manifest, rerender=_rerender_stale)
-        manifest = self._manifest()
-        gate_blockers = finish_blockers(manifest)
-        render_stage = (self.job.stages or {}).get("render") or {}
-        stage_total = int(render_stage.get("total") or 0)
-        active_count = len(self._active_pages())
-        if stage_total and stage_total != active_count:
-            gate_blockers.append({
-                "kind": "stage_count_mismatch",
-                "page_index": -1,
-                "reason": f"stage_count={stage_total} manifest_count={active_count}",
-            })
-        self.report["finish_blockers"] = gate_blockers
-        self.report["finish_blocked"] = bool(gate_blockers)
-        fit_blockers = [b for b in gate_blockers if b.get("kind") == "render_fit"]
-        if fit_blockers and not self.report.get("render_fit_blockers"):
-            self.report["render_fit_blockers"] = len(fit_blockers)
-        if gate_blockers:
+        def _run_finish_gate_and_save() -> tuple[dict, list[dict]]:
+            manifest_cur = self._manifest()
+            enforce_finish_gate(manifest_cur, rerender=_rerender_stale)
+            manifest_cur = self._manifest()
+            blockers = finish_blockers(manifest_cur)
+            render_stage = (self.job.stages or {}).get("render") or {}
+            stage_total = int(render_stage.get("total") or 0)
+            active_count = len(self._active_pages())
+            if stage_total and stage_total != active_count:
+                blockers.append({
+                    "kind": "stage_count_mismatch",
+                    "page_index": -1,
+                    "reason": f"stage_count={stage_total} manifest_count={active_count}",
+                })
+            self.report["finish_blockers"] = blockers
+            self.report["finish_blocked"] = bool(blockers)
+            fit_blockers = [b for b in blockers if b.get("kind") == "render_fit"]
+            if fit_blockers and not self.report.get("render_fit_blockers"):
+                self.report["render_fit_blockers"] = len(fit_blockers)
             with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
-                manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
-                manifest["finish_blockers"] = gate_blockers
-                _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
-        with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
-            manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
-            manifest["workflow"] = {"stage": "review", "page_index": 0}
-            record_chapter_coverage(manifest, self.report)
-            _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
-        layout_reviews = layout_conflict_reviews(manifest)
+                latest_manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
+                if blockers:
+                    latest_manifest["finish_blockers"] = blockers
+                latest_manifest["workflow"] = {"stage": "review", "page_index": 0}
+                record_chapter_coverage(latest_manifest, self.report)
+                _j("save_manifest_raw", save_manifest_raw)(chapter_id, latest_manifest)
+            return latest_manifest, layout_conflict_reviews(latest_manifest)
+
+        manifest, layout_reviews = await asyncio.to_thread(_run_finish_gate_and_save)
         self.report["render_layout_blockers"] = len(layout_reviews)
         for review in layout_reviews:
             self._append_page_capped(self.report["review_list"], review)

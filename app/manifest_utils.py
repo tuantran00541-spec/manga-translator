@@ -967,6 +967,10 @@ def save_manifest_raw(
             backup_path=backup_path,
             backup_tmp=backup_tmp,
         )
+        try:
+            (processed_dir / "translations_checkpoint.json").unlink(missing_ok=True)
+        except OSError:
+            pass
     except Exception:
         try:
             tmp_path.unlink(missing_ok=True)

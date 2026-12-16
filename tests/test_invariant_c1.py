@@ -7,7 +7,7 @@ import numpy as np
 from app.detector.boxes import BubbleBox
 from app.detector.kiuyha_detector import _attach_bubble_masks
 from app.detector.mask_builder import build_mask
-from tests.test_invariant_m1 import mask_border_intersection
+from tests.helpers import mask_border_intersection
 from app.inpaint.cleanup_verification import (
     residual_gated_reclean_boxes,
     residual_ink_mask,
