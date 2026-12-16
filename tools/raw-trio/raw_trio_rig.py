@@ -498,7 +498,7 @@ def frame_rim_distance(rim, frame):
     if rim is None or not rim.any():
         return None
     dist = cv2.distanceTransform((~rim).astype(np.uint8), cv2.DIST_L2, 5)
-    x1, y1, x2, y2 = frame
+    x1, y1, x2, y2 = frame[:4]
     H, W = rim.shape
     per = np.zeros(rim.shape, bool)
     per[max(0, y1):min(H, y1 + 1), max(0, x1):min(W, x2)] = True
@@ -1010,11 +1010,29 @@ def run_chapter(trio, data_root, chapter, out_dir, max_slices=0, eye_max=12):
         pages = pages[:max_slices]
     bubble_rows, slice_rows, eye_jobs = [], [], []
     for pi, pg in enumerate(pages):
+        try:
+            _run_chapter_page(trio, cdir, chapter, pi, pg, bubble_rows, slice_rows, eye_jobs, eye_max)
+        except Exception as exc:
+            slice_rows.append({"chapter": chapter, "slice": pg["slice_file"], "page": pi,
+                               "error": f"{type(exc).__name__}: {exc}"})
+            print(f"{chapter} {pg['slice_file']} PAGE ERROR {type(exc).__name__}: {exc}", flush=True)
+    eye_dir = out_dir / "eye"
+    eye_dir.mkdir(parents=True, exist_ok=True)
+    for cid, img, craw, cnet, m1, fix, gt, brow in eye_jobs[:eye_max]:
+        sheet = draw_eye4(img, craw, cnet, m1, fix, gt,
+                          f"{cid} ghost={brow.get('raw_ghost_pct')} surv={brow.get('raw_surv')} app_surv={brow.get('app_surv')}")
+        cv2.imwrite(str(eye_dir / f"{cid}.jpg"), sheet, [cv2.IMWRITE_JPEG_QUALITY, 88])
+    return bubble_rows, slice_rows
+
+
+def _run_chapter_page(trio, cdir, chapter, pi, pg, bubble_rows, slice_rows, eye_jobs, eye_max):
+    import cv2
+    if True:
         img = cv2.imread(str(cdir / "slices" / pg["slice_file"]))
         if img is None:
             slice_rows.append({"chapter": chapter, "slice": pg["slice_file"],
                                "error": "slice unreadable"})
-            continue
+            return
         H, W = img.shape[:2]
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         app_clean = None
@@ -1161,13 +1179,6 @@ def run_chapter(trio, data_root, chapter, out_dir, max_slices=0, eye_max=12):
                 gt = tuple(json.loads(b0["gt_box"]))
                 eye_jobs.append((f"{chapter}-{pg['slice_file']}-{b0['box_id']}", img,
                                  clean_raw, clean_net, union, union_net, gt, b0))
-    eye_dir = out_dir / "eye"
-    eye_dir.mkdir(parents=True, exist_ok=True)
-    for cid, img, craw, cnet, m1, fix, gt, brow in eye_jobs[:eye_max]:
-        sheet = draw_eye4(img, craw, cnet, m1, fix, gt,
-                          f"{cid} ghost={brow.get('raw_ghost_pct')} surv={brow.get('raw_surv')} app_surv={brow.get('app_surv')}")
-        cv2.imwrite(str(eye_dir / f"{cid}.jpg"), sheet, [cv2.IMWRITE_JPEG_QUALITY, 88])
-    return bubble_rows, slice_rows
 
 
 # --------------------------------------------------------------------------
