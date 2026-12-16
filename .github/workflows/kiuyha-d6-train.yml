@@ -51,6 +51,14 @@ on:
         description: "negative instances per positive image (0.5..1.0)"
         type: string
         default: "0.6"
+      family_min_instances:
+        description: "reweight: JSON {family: min instances} (empty = off)"
+        type: string
+        default: ""
+      family_max_instances:
+        description: "reweight: JSON {family: max instances} (empty = off)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -257,6 +265,8 @@ jobs:
           if [ "$MODE" = "smoke" ]; then CAP=160; fi
           EXTRA=""
           if [ "${{ matrix.arm }}" != "real" ]; then EXTRA="--d6-dir $D6_DIR"; fi
+          if [ -n "${{ inputs.family_min_instances }}" ]; then EXTRA="$EXTRA --family-min-instances '${{ inputs.family_min_instances }}'"; fi
+          if [ -n "${{ inputs.family_max_instances }}" ]; then EXTRA="$EXTRA --family-max-instances '${{ inputs.family_max_instances }}'"; fi
           python tools/kiuyha-d6/assemble_dataset.py \
             --arm "${{ matrix.arm }}" \
             --dm6-zip dl/darkmix6-data.zip \

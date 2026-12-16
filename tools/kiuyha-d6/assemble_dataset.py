@@ -702,7 +702,8 @@ def measure_fp(detector, neg_items):
 
 
 def plan_repeats(pos_count, real_negs, d6_negs, fp, target_ratio=0.6, real_share=0.6,
-                 max_repeat=6):
+                 max_repeat=6, weight_overrides=None, instance_floors=None,
+                 instance_caps=None):
     """Instance plan: total neg instances = target_ratio * pos_count,
     split real_share / (1-real_share), per-family weight 1+fp/max_fp.
     Per-tile repeats are capped at max_repeat (diversity guard); the
@@ -716,17 +717,49 @@ def plan_repeats(pos_count, real_negs, d6_negs, fp, target_ratio=0.6, real_share
             by_fam[it["family"]].append(it)
         group_total = int(round(total * share)) if items else 0
         weights = {f: 1.0 + (fp.get(f, 0) / max_fp if max_fp else 0.0) for f in by_fam}
+        for f, w in (weight_overrides or {}).items():
+            if f in weights:
+                weights[f] = float(w)
         wsum = sum(weights[f] * len(v) for f, v in by_fam.items()) or 1.0
         for f, v in by_fam.items():
             n_inst = int(round(group_total * weights[f] * len(v) / wsum))
             n_inst = min(n_inst, max_repeat * len(v))
             fams[f] = {"group": group, "tiles": len(v), "fp": fp.get(f, 0),
                        "weight": round(weights[f], 3), "instances": n_inst}
+    # reweight caps: clamp named families to a maximum instance count;
+    # the shortfall redistribution below refills other families (capped
+    # families are excluded from its room).
+    for f, cap in (instance_caps or {}).items():
+        if f in fams and fams[f]["instances"] > int(cap):
+            fams[f]["instances"] = int(cap)
+            fams[f]["cap_applied"] = int(cap)
+    # reweight floors: raise named families to a minimum instance count
+    # (cap tiles*12), funded by scaling down non-floored families in the
+    # same group so the group total (and neg:pos ratio) stays constant.
+    for f, floor in (instance_floors or {}).items():
+        if f not in fams:
+            continue
+        v = fams[f]
+        want = min(int(floor), 12 * v["tiles"])
+        if want <= v["instances"]:
+            continue
+        extra = want - v["instances"]
+        others = [g for g in fams if g != f and fams[g]["group"] == v["group"]
+                  and g not in (instance_floors or {})]
+        pool = sum(fams[g]["instances"] for g in others)
+        if pool <= 0:
+            continue
+        v["instances"] = want
+        v["floor_applied"] = want
+        for g in others:
+            cut = int(round(extra * fams[g]["instances"] / pool))
+            fams[g]["instances"] = max(0, fams[g]["instances"] - cut)
     # redistribute cap shortfall across groups to hit the total target
     planned = sum(f["instances"] for f in fams.values())
     shortfall = total - planned
     if shortfall > 0:
-        room = {f: max_repeat * v["tiles"] - v["instances"] for f, v in fams.items()}
+        room = {f: (0 if f in (instance_caps or {}) else max_repeat * v["tiles"] - v["instances"])
+                for f, v in fams.items()}
         room_total = sum(r for r in room.values() if r > 0)
         if room_total > 0:
             for f, v in fams.items():
@@ -867,6 +900,12 @@ def main():
     ap.add_argument("--d6-pos-cap", type=int, default=1500,
                     help="stratified cap on D6 positives (train-time budget)")
     ap.add_argument("--smoke-cap", type=int, default=0)
+    ap.add_argument("--family-weight-override", default="",
+                    help="JSON {family: weight} replacing the FP-derived weight")
+    ap.add_argument("--family-min-instances", default="",
+                    help="JSON {family: min instances} funded within the group total")
+    ap.add_argument("--family-max-instances", default="",
+                    help="JSON {family: max instances} clamp (shortfall redistributes)")
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 
@@ -964,8 +1003,18 @@ def main():
             manifest["neg_tiles_by_family"] = dict(tiles)
             print("fp by family:", dict(fp), flush=True)
         pos_count = len(train_items)
+        w_over = json.loads(args.family_weight_override) if args.family_weight_override else None
+        i_floor = json.loads(args.family_min_instances) if args.family_min_instances else None
+        i_cap = json.loads(args.family_max_instances) if args.family_max_instances else None
+        if w_over or i_floor or i_cap:
+            manifest["reweight"] = {"family_weight_override": w_over,
+                                    "family_min_instances": i_floor,
+                                    "family_max_instances": i_cap}
+            print("reweight:", manifest["reweight"], flush=True)
         neg_plan = plan_repeats(pos_count, mine_neg, d6_neg, fp,
-                                target_ratio=args.target_ratio)
+                                target_ratio=args.target_ratio,
+                                weight_overrides=w_over, instance_floors=i_floor,
+                                instance_caps=i_cap)
         manifest["neg_plan"] = neg_plan
         manifest["pos_images"] = pos_count
         total_neg = sum(p["instances"] for p in neg_plan.values())
