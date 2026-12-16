@@ -729,6 +729,27 @@ def _load_valid_manifest_json(path: Path) -> dict | None:
     return None
 
 
+def _checkpoint_is_newer_than_manifest(chapter_dir: Path, manifest_path: Path) -> bool:
+    checkpoint_path = chapter_dir / "translations_checkpoint.json"
+    if not checkpoint_path.is_file():
+        return False
+    try:
+        manifest_mtime_ns = manifest_path.stat().st_mtime_ns
+    except OSError:
+        return True
+    try:
+        payload = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+        saved_at_ns = int(payload.get("saved_at_ns") or 0)
+    except (OSError, ValueError, TypeError, UnicodeDecodeError):
+        saved_at_ns = 0
+    if saved_at_ns <= 0:
+        try:
+            saved_at_ns = checkpoint_path.stat().st_mtime_ns
+        except OSError:
+            return False
+    return saved_at_ns >= manifest_mtime_ns
+
+
 def _apply_translations_checkpoint(manifest: dict, chapter_dir: Path) -> bool:
     """Merge a translations checkpoint (I-J1 write-failure fallback) into a
     recovered manifest so translations saved after the backup survive."""
@@ -791,6 +812,9 @@ def load_manifest_raw(chapter_id: str) -> dict:
             raise HTTPException(500, f"Chapter {chapter_id} manifest is corrupted and has no valid backup")
         logger.warning("Chapter {} manifest.json corrupted; falling back to manifest.json.bak", chapter_id)
         _apply_translations_checkpoint(manifest, chapter_dir)
+    elif _checkpoint_is_newer_than_manifest(chapter_dir, manifest_path):
+        logger.warning("Chapter {} applying newer translations_checkpoint.json over manifest.json", chapter_id)
+        _apply_translations_checkpoint(manifest, chapter_dir)
     normalize_manifest_schema(manifest)
     if not manifest.get("chapter_coverage_recorded"):
         try:
@@ -836,6 +860,7 @@ def _translations_checkpoint_payload(manifest: dict) -> dict:
     return {
         "chapter_id": manifest.get("chapter_id"),
         "checkpoint_kind": "translations",
+        "saved_at_ns": time.time_ns(),
         "pages": pages,
     }
 
@@ -1027,6 +1052,46 @@ def stamp_render_revision(page: dict) -> int:
     page["render_revision"] = render_revision
     page["rendered_clean_revision"] = clean_revision
     return render_revision
+
+
+RENDER_FIT_FAILURE_GUARDS = frozenset({
+    "balloon_overset",
+    "placement_overset",
+    "below_readable_floor",
+    "below_source_floor",
+    "skipped_collision",
+    "placement_outside_bounds",
+    "no_visible_ink",
+    "placement_unverified",
+    "invalid_geometry",
+})
+
+
+def collect_render_fit_blockers(
+    skipped_objects,
+    layout_issue_types,
+) -> list[dict]:
+    """Single-source I-R3 blocker collector across render_commit, AI mode, and export."""
+    issues = layout_issue_types or {}
+    seen: set[str] = set()
+    blockers: list[dict] = []
+    for oid in skipped_objects or []:
+        oid_s = str(oid)
+        if not oid_s or oid_s in seen:
+            continue
+        seen.add(oid_s)
+        blockers.append({
+            "object_id": oid_s,
+            "reason": str(issues.get(oid_s) or "render_fit_failed"),
+        })
+    for oid, issue in issues.items():
+        oid_s = str(oid)
+        if not oid_s or oid_s in seen:
+            continue
+        if str(issue) in RENDER_FIT_FAILURE_GUARDS:
+            seen.add(oid_s)
+            blockers.append({"object_id": oid_s, "reason": str(issue)})
+    return blockers
 
 
 def record_render_fit_blockers(

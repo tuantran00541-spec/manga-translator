@@ -12,6 +12,10 @@ import regex
 from PIL import Image, ImageDraw, ImageFont
 
 
+class MinimumReadableLayoutError(ValueError):
+    """Raised when text cannot fit or be rasterized within minimum readable bounds."""
+
+
 def graphemes(text):
     return regex.findall(r"\X", text)
 
@@ -48,7 +52,7 @@ class CascadeFont(ImageFont.FreeTypeFont):
         for cluster in graphemes(text):
             index = next((i for i,p in enumerate(self.paths) if self._covers(p,cluster)), None)
             if index is None:
-                raise ValueError("minimum readable layout: missing grapheme")
+                raise MinimumReadableLayoutError("minimum readable layout: missing grapheme")
             if runs and runs[-1][0] == index:
                 runs[-1] = (index, runs[-1][1]+cluster)
             else:
@@ -70,7 +74,7 @@ class CascadeFont(ImageFont.FreeTypeFont):
     def _layout(self,text,mode="",direction=None,features=None,language=None,stroke_width=0,anchor=None):
         anchor = anchor or "la"
         if direction in ("rtl","ttb") or anchor not in ("la","ls","lt","lm","lb","ma","ms","mt","mm","mb","ra","rs","rt","rm","rb"):
-            raise ValueError("minimum readable layout: mixed-font direction or anchor not supported")
+            raise MinimumReadableLayoutError("minimum readable layout: mixed-font direction or anchor not supported")
         ascent,descent = self.getmetrics()
         total = self.getlength(text,mode,direction,features,language)
         x = -total/2 if anchor[0]=="m" else -total if anchor[0]=="r" else 0

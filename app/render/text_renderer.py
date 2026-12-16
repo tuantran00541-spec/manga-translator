@@ -23,6 +23,7 @@ from app.render.font_metrics import (
     LOW_CONTRAST_RATIO,
     MAX_RASTER_FONT_PX,
     LOW_CONTRAST_STROKE_WIDTH,
+    MinimumReadableLayoutError,
     _calc_line_height,
     _contrast,
     _light_background_grey,
@@ -503,7 +504,7 @@ def _render_rotated_text_in_box(
     render_text_in_box(patch, text, (0, 0, iw, ih), **inner_kwargs)
     inner_plan = inner_stats.get("layout_plan")
     if inner_plan is None or not inner_plan.layers:
-        raise ValueError("minimum readable layout: no drawable glyphs")
+        raise MinimumReadableLayoutError("minimum readable layout: no drawable glyphs")
 
     margin = 0
     for layer in inner_plan.layers:
@@ -525,15 +526,15 @@ def _render_rotated_text_in_box(
         rotated_layers.append(RasterLayer.from_image(layer.kind, (ox, oy), rot_img.crop(bbox)))
 
     if not rotated_layers:
-        raise ValueError("minimum readable layout: no drawable glyphs")
+        raise MinimumReadableLayoutError("minimum readable layout: no drawable glyphs")
 
     plan = LayoutPlan(inner_plan.font, inner_plan.size, inner_plan.lines, (x1, y1, x2, y2), tuple(rotated_layers))
     fp = plan.footprint()
     if fp is None:
-        raise ValueError("minimum readable layout: no drawable glyphs")
+        raise MinimumReadableLayoutError("minimum readable layout: no drawable glyphs")
     (fx0, fy0, fx1, fy1), glyph = fp
     if not glyph.any():
-        raise ValueError("minimum readable layout: no drawable glyphs")
+        raise MinimumReadableLayoutError("minimum readable layout: no drawable glyphs")
 
     # Tiny 1-3px bicubic anti-alias nudge into (x1, y1, x2, y2) if needed.
     nudge_x = 0
@@ -574,7 +575,7 @@ def _render_rotated_text_in_box(
         if a < b and c_y < d_y:
             inside[c_y:d_y, a:b] = False
     if np.any(glyph & ~inside):
-        raise ValueError("minimum readable layout: raster glyph outside safe frame")
+        raise MinimumReadableLayoutError("minimum readable layout: raster glyph outside safe frame")
 
     visible_box = (max(0, fx0), max(0, fy0), min(image.width, fx1), min(image.height, fy1))
     vx0, vy0, vx1, vy1 = visible_box
@@ -959,7 +960,7 @@ def render_text_in_box(
         pad = max(2, min(padding, int(min(raw_w, raw_h) * RENDER_PADDING_RATIO_MAX)))
         box_w, box_h = raw_w - pad * 2, raw_h - pad * 2
         if not fits_readably:
-            raise ValueError(
+            raise MinimumReadableLayoutError(
                 "Translation does not fit at the minimum readable font size; "
                 "shorten the translation or enlarge the text region."
             )
@@ -1127,7 +1128,7 @@ def render_text_in_box(
             elif ix2 > x2:
                 nudge_x = x2 - ix2
         else:
-            raise ValueError("minimum readable layout: glyph block wider than frame")
+            raise MinimumReadableLayoutError("minimum readable layout: glyph block wider than frame")
         nudge_y = 0
         if iy2 - iy1 <= (y2 - y1):
             if iy1 < y1:
@@ -1135,7 +1136,7 @@ def render_text_in_box(
             elif iy2 > y2:
                 nudge_y = y2 - iy2
         else:
-            raise ValueError("minimum readable layout: glyph block taller than frame")
+            raise MinimumReadableLayoutError("minimum readable layout: glyph block taller than frame")
         if nudge_x or nudge_y:
             line_layouts = [(sx + nudge_x, sy + nudge_y, ln) for sx, sy, ln in line_layouts]
             glyph_layouts = [(sx + nudge_x, sy + nudge_y, ln) for sx, sy, ln in glyph_layouts]
@@ -1199,7 +1200,7 @@ def render_text_in_box(
     # Validate the actual raster footprint, not just a colour difference.
     # The mask is local to the ink bounds, so this does not allocate a full-page layer.
     if ink_box is None:
-        raise ValueError("minimum readable layout: no drawable glyphs")
+        raise MinimumReadableLayoutError("minimum readable layout: no drawable glyphs")
     gx0, gy0, gx1, gy1 = ink_box
     extra = max(0, stroke_w) + (max(4, 3 * profile_glow_radius + stroke_w + 2) if profile_glow_radius else 0) + 2
     footprint_box = (gx0 - extra, gy0 - extra, gx1 + extra, gy1 + extra)
@@ -1212,7 +1213,7 @@ def render_text_in_box(
                             fill=255, stroke_width=stroke_w, stroke_fill=255)
     glyph = np.asarray(alpha) > 0
     if not glyph.any():
-        raise ValueError("minimum readable layout: no drawable glyphs")
+        raise MinimumReadableLayoutError("minimum readable layout: no drawable glyphs")
     inside = np.zeros(glyph.shape, dtype=bool)
     left, top, right, bottom = max(x1, fx0), max(y1, fy0), min(x2, fx1), min(y2, fy1)
     if left < right and top < bottom:
@@ -1242,7 +1243,7 @@ def render_text_in_box(
         if a < b and c < d:
             inside[c:d, a:b] = False
     if np.any(glyph & ~inside):
-        raise ValueError("minimum readable layout: raster glyph outside safe frame")
+        raise MinimumReadableLayoutError("minimum readable layout: raster glyph outside safe frame")
     if profile_glow_radius:
         radius = max(2, min(12, int(profile_glow_radius)))
         effect = np.asarray(alpha.filter(ImageFilter.GaussianBlur(radius=radius))) > 0
@@ -1517,9 +1518,11 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
         if enlarge:
             ceiling = maximum_size
         elif source_match:
-            ceiling = max(source_match, int(SOURCE_FLOOR_RATIO * probe))
+            ceiling = min(maximum_size, max(source_match, int(SOURCE_FLOOR_RATIO * probe)))
         else:
             ceiling = maximum_size
+        if isinstance(size_ceiling_px, (int, float)) and size_ceiling_px > 0:
+            ceiling = min(ceiling, int(size_ceiling_px))
         ceiling = max(fit_floor, min(ceiling, SOURCE_MATCH_MAX_FONT_SIZE))
         if bands is not None:
             size, lines, fits = _fit_text(draw, text, fbw, fbh, font_path_str, stroke_w=stroke_w,
@@ -1637,7 +1640,7 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
             "band_narrowing": {},
             "cap_ceiling": ceiling,
             "cap_relaxed": False,
-            "size_ceiling_px": None,
+            "size_ceiling_px": int(size_ceiling_px) if isinstance(size_ceiling_px, (int, float)) and size_ceiling_px > 0 else None,
             "share_ok": share_ok,
             "below_floor_ratio": False,
             "mask_source": mask_source,

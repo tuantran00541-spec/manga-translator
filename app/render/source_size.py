@@ -164,20 +164,11 @@ def source_ink_hex(raw: np.ndarray, rect) -> str | None:
     return f"#{r:02x}{g:02x}{b:02x}"
 
 
-@lru_cache(maxsize=32)
-def _metrics(font_path: str) -> tuple[float, float, float]:
-    import json
+@lru_cache(maxsize=64)
+def _metrics_keyed(path_str: str, dna_key: tuple | None) -> tuple[float, float, float]:
     from app.config import DEFAULT_FONT
-    from app.render.font_metrics import _CASCADE_PREFIX, _calc_line_height, get_font_object
+    from app.render.font_metrics import _calc_line_height, get_font_object
 
-    path_str = str(font_path)
-    if path_str.startswith(_CASCADE_PREFIX):
-        try:
-            paths = json.loads(path_str[len(_CASCADE_PREFIX):])
-            if isinstance(paths, list) and paths:
-                path_str = str(paths[0])
-        except (ValueError, TypeError):
-            path_str = str(DEFAULT_FONT)
     font = get_font_object(path_str, 100)
     draw = ImageDraw.Draw(Image.new("RGB", (8, 8)))
     try:
@@ -188,6 +179,35 @@ def _metrics(font_path: str) -> tuple[float, float, float]:
         top, bottom = draw.textbbox((0, 0), "H", font=font)[1::2]
         width = draw.textbbox((0, 0), _SAMPLE, font=font)[2] / len(_SAMPLE)
     return (bottom - top) / 100, width / 100, _calc_line_height(draw, font, stroke_w=RENDER_AUTO_STROKE_WIDTH) / 100
+
+
+def _metrics(font_path: str) -> tuple[float, float, float]:
+    import json
+    from app.config import DEFAULT_FONT
+    from app.render.font_catalog import is_zero_font_spec
+    from app.render.font_metrics import _CASCADE_PREFIX
+    from app.render.zero_font import get_active_zero_font_dna
+
+    path_str = str(font_path)
+    if path_str.startswith(_CASCADE_PREFIX):
+        try:
+            paths = json.loads(path_str[len(_CASCADE_PREFIX):])
+            if isinstance(paths, list) and paths:
+                path_str = str(paths[0])
+        except (ValueError, TypeError):
+            path_str = str(DEFAULT_FONT)
+    dna_key = None
+    if is_zero_font_spec(path_str):
+        dna = get_active_zero_font_dna()
+        if dna is not None:
+            dna_key = (
+                round(float(dna.get("thickness", 0.068)), 3),
+                round(float(dna.get("aspect", 0.66)), 3),
+                round(float(dna.get("slant", 0.0)), 2),
+                round(float(dna.get("nib_contrast", 1.0)), 2),
+                str(dna.get("terminal", "round")),
+            )
+    return _metrics_keyed(path_str, dna_key)
 
 
 def matching_font_px(font_path, cap_px: int) -> int:

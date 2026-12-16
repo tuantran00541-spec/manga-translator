@@ -549,27 +549,13 @@ def _sync_render_fit_blockers(
 ) -> None:
     """I-R3: a fit failure becomes a recorded blocker, never a source restore.
 
-    Skipped objects and overset/placement layout issues are recorded as
-    render blockers on the page; objects that fitted cleanly have any
-    earlier blocker cleared.
+    Skipped objects and layout/fit failures are recorded as render blockers
+    on the page; objects that fitted cleanly have any earlier blocker cleared.
     """
-    issues = layout_issue_types or {}
-    blocked_ids: list[str] = []
-    blockers: list[dict] = []
-    for oid in skipped_objects or []:
-        oid = str(oid)
-        blocked_ids.append(oid)
-        blockers.append({
-            "object_id": oid,
-            "reason": str(issues.get(oid) or "render_fit_failed"),
-        })
-    for oid, issue in issues.items():
-        oid = str(oid)
-        if oid in blocked_ids:
-            continue
-        if str(issue) in ("balloon_overset", "placement_overset", "below_readable_floor", "below_source_floor"):
-            blocked_ids.append(oid)
-            blockers.append({"object_id": oid, "reason": str(issue)})
+    from app.manifest_utils import collect_render_fit_blockers
+
+    blockers = collect_render_fit_blockers(skipped_objects, layout_issue_types)
+    blocked_ids = {b["object_id"] for b in blockers}
     fitted_ids = [
         str(obj.get("id"))
         for obj in page.get("text_objects") or []

@@ -2,9 +2,29 @@
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
 import math
 import re
-from typing import Any
+
+
+class _BoundedImageDict(OrderedDict):
+    """LRU dict that caps decoded page images kept in RAM per chapter run."""
+
+    def __init__(self, max_items: int = 6) -> None:
+        super().__init__()
+        self._max_items = max(1, int(max_items))
+
+    def __getitem__(self, key):
+        val = super().__getitem__(key)
+        self.move_to_end(key)
+        return val
+
+    def __setitem__(self, key, value) -> None:
+        if key in self:
+            self.move_to_end(key)
+        super().__setitem__(key, value)
+        while len(self) > self._max_items:
+            self.popitem(last=False)
 
 from fastapi import HTTPException
 
@@ -403,7 +423,7 @@ class ChapterFlowMixin:
             return
 
         img_lock = threading.Lock()
-        img_cache: dict[int, Any] = {}
+        img_cache: _BoundedImageDict = _BoundedImageDict(max_items=8)
 
         def _load_page_image(pi: int):
             with img_lock:
@@ -494,7 +514,7 @@ class ChapterFlowMixin:
                 }
             latest["translation_target_lang"] = self.settings.target_lang
 
-            raw_cache_wf: dict[int, object] = {}
+            raw_cache_wf: _BoundedImageDict = _BoundedImageDict(max_items=4)
             for it in wf_res.items:
                 pi = it.page_index
                 page = latest["pages"][pi]
@@ -643,6 +663,7 @@ class ChapterFlowMixin:
         self.report["characters"] = [{"name": str(k), "note": str(v)} for k, v in dir_chars.items()]
         self.report["address"] = [{"pair": str(k), "pronouns": str(v)} for k, v in dir_addr.items()]
         self.report["prompt_cache"] = wf_res.prompt_cache
+        img_cache.clear()
         self.report["waterfall"] = {
             "blockers": list(wf_res.blockers),
             "peek_pages": [p + 1 for p in wf_res.peek_pages],

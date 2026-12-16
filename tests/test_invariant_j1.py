@@ -157,3 +157,34 @@ def test_j1_manifest_write_failure_preserves_translations_checkpoint(tmp_path: P
     monkeypatch.setattr(manifests, "atomic_replace", real_replace)
     loaded = manifests.load_manifest_raw(chapter)
     assert loaded["pages"][0]["text_objects"][0]["translation"] == "Bản dịch mới sau khi hết quota."
+
+
+def test_j1_valid_manifest_merges_newer_checkpoint_and_cleans_after_save(tmp_path: Path, monkeypatch):
+    chapter = "aa110003"
+    processed = tmp_path / "processed"
+    (processed / chapter).mkdir(parents=True)
+    monkeypatch.setattr(manifests, "PROCESSED_DIR", processed)
+    manifests.save_manifest_raw(chapter, _manifest_with_translation(chapter))
+
+    real_replace = manifests.atomic_replace
+
+    def quota_replace(src, dst, **kwargs):
+        if str(dst).endswith("manifest.json"):
+            raise OSError(28, "No space left on device")
+        return real_replace(src, dst, **kwargs)
+
+    monkeypatch.setattr(manifests, "atomic_replace", quota_replace)
+    updated = _manifest_with_translation(chapter)
+    updated["pages"][0]["text_objects"][0]["translation"] = "Bản dịch mới không bị mất."
+    with pytest.raises(OSError):
+        manifests.save_manifest_raw(chapter, updated)
+
+    # Even when manifest.json on disk is STILL valid (pre-failure copy),
+    # load_manifest_raw must merge the newer checkpoint automatically!
+    monkeypatch.setattr(manifests, "atomic_replace", real_replace)
+    loaded = manifests.load_manifest_raw(chapter)
+    assert loaded["pages"][0]["text_objects"][0]["translation"] == "Bản dịch mới không bị mất."
+
+    # Once saved cleanly, the obsolete checkpoint is removed.
+    manifests.save_manifest_raw(chapter, loaded)
+    assert not (processed / chapter / "translations_checkpoint.json").exists()

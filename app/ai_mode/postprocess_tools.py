@@ -692,7 +692,27 @@ def _build_compare_image(chapter_id: str, page_index: int, page: dict, region: d
     seq = next(_CROP_SEQ)
     out_path = crops_dir / f"p{page_index:03d}_{kind}_{digest}_{seq}.png"
     write_image(out_path, out_img)
+    prune_agent_crops(chapter_id, keep_latest=24)
     return out_path, [cx1, cy1, cx2, cy2], [int(out_img.shape[1]), int(out_img.shape[0])]
+
+
+def prune_agent_crops(chapter_id: str, *, keep_latest: int = 0) -> None:
+    """Prune temporary _agent_crops PNGs (keep_latest=0 removes all on finish)."""
+    crops_dir = PROCESSED_DIR / chapter_id / "_agent_crops"
+    if not crops_dir.is_dir():
+        return
+    try:
+        files = sorted(crops_dir.glob("*.png"), key=lambda p: p.stat().st_mtime_ns)
+        drop = files if keep_latest <= 0 else files[:-keep_latest]
+        for path in drop:
+            path.unlink(missing_ok=True)
+        if keep_latest <= 0:
+            try:
+                crops_dir.rmdir()
+            except OSError:
+                pass
+    except OSError:
+        pass
 
 
 def execute_postprocess_tool(

@@ -382,18 +382,26 @@ async def resume_ai_mode_job(chapter_id: str) -> dict:
     checkpoint = await run_in_threadpool(load_job_checkpoint, chapter_id)
     if not checkpoint or not isinstance(checkpoint.get("settings"), dict):
         raise HTTPException(404, "Không tìm thấy điểm lưu Chế độ AI cho chương này.")
+    if str(checkpoint.get("status") or "").lower() == "completed":
+        raise HTTPException(409, "Chương này đã hoàn tất, không thể tiếp tục từ điểm lưu cũ.")
     saved = checkpoint["settings"]
+    try:
+        budget_usd = float(saved.get("budget_usd") if saved.get("budget_usd") is not None else 0.30)
+        workers = int(saved.get("workers") if saved.get("workers") is not None else 2)
+        images_per_request = int(saved.get("images_per_request") if saved.get("images_per_request") is not None else 2)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, f"Điểm lưu Chế độ AI có tham số số không hợp lệ: {exc}") from exc
     req = AIModeStartRequest(
         url=str(saved.get("url") or "") or None,
         chapter_id=chapter_id,
         provider=str(saved.get("provider") or "gemini"),
         model=str(saved.get("model") or ""),
         target_lang=str(saved.get("target_lang") or "vi"),
-        budget_usd=float(saved.get("budget_usd") or 0.30),
-        workers=int(saved.get("workers") or 2),
+        budget_usd=budget_usd,
+        workers=workers,
         story_notes=str(saved.get("story_notes") or ""),
         polish=bool(saved.get("polish") or False),
-        images_per_request=int(saved.get("images_per_request") or 2),
+        images_per_request=images_per_request,
         execution_mode=str(saved.get("execution_mode") or "waterfall"),
         comic_format=str(saved.get("comic_format") or manifest.get("comic_format") or "manhwa"),
         translate_provider=saved.get("translate_provider") or None,

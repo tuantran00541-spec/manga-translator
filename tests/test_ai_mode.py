@@ -198,7 +198,11 @@ def test_render_stage_records_blocker_for_an_unletterable_object(monkeypatch):
     def render(req):
         calls.append(req)
         if len(calls) == 1:
-            raise export_router.HTTPException(500, "Chèn chữ thất bại (vùng text_long)")
+            raise export_router.HTTPException(
+                500,
+                "Chèn chữ thất bại (vùng text_long)",
+                headers={"X-Failed-Object-Id": "text_long"},
+            )
 
     monkeypatch.setattr(render_commit, "render_page", render)
     monkeypatch.setattr(export_router, "_render_request_from_page", lambda chapter_id, index, page: index)

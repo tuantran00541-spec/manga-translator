@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import copy
-import re
 import threading
 import time
 import uuid
@@ -34,7 +33,6 @@ STAGES: tuple[tuple[str, str], ...] = (
     ("finish", "Hoàn tất"),
 )
 RENDER_RESTORE_ATTEMPTS = 3
-RENDER_FAILED_OBJECT = re.compile(r"\(vùng ([^\s)]+)\)")
 POLL_SECONDS = 1.0
 MAX_RETAINED_JOBS = 16
 MAX_REPORT_ITEMS = 50
@@ -107,6 +105,8 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         self.provider = provider
         self.api_key = api_key
         self._cost_lock = threading.Lock()
+        self._rescue_lock = threading.Lock()
+        self._hybrid_rescue_calls = 0
         self._reserved_usd = 0.0
         self.settings = job.settings
         self.report = job.report
@@ -114,10 +114,24 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             "page_numbering": "1-based",
             "repainted_regions": 0, "repaint_pages": [], "qc_flagged": 0, "qc_errors": [],
             "translated": 0, "unreadable": 0, "review_flags": 0, "translate_errors": [], "render_errors": [],
-            "editorial_blockers": 0, "blocker_samples": [], "source_lang": None,
+            "editorial_blockers": 0, "editorial_blocker_details": [], "blocker_samples": [], "source_lang": None,
             "restored_regions": 0, "review_list": [], "repaint_retried": 0, "residue_left": [],
-            "render_fit_blockers": 0, "finish_blockers": [], "finish_blocked": False,
-            "i_t2_dropped": 0,
+            "render_fit_blockers": 0, "render_layout_blockers": 0, "render_layout_details": [],
+            "finish_blockers": [], "finish_blocked": False,
+            "i_t2_dropped": 0, "overlaps_dropped": 0, "geometry_fragments_dropped": 0,
+            "duplicated_leading_trimmed": 0, "hallucinations_blocked": 0,
+            "intentional_blanks": 0, "blanks_settled": 0, "lines_joined": 0,
+            "seam_copies": 0, "seam_mirrors_created": 0,
+            "clean_rescue_ai": 0, "clean_rescue_lama": 0,
+            "execution_mode": "waterfall", "secondary_translation_policy": "", "polish_policy": "",
+            "setting": "", "characters": [], "address": [], "glossary": {},
+            "waterfall": {}, "waterfall_l0": {}, "waterfall_blockers": [],
+            "postprocess_tools": {}, "prompt_cache": {}, "request_ledger": {},
+            "review_sheets": [], "review_strategy": "", "series_memory_deferred": "",
+            "chapter_budget_exceeded": False, "chapter_local_qc_pending": [],
+            "chapter_recovery_pending": [], "chapter_requests_remaining": 0,
+            "chapter_requests_used": 0, "chapter_unchecked_slices": [],
+            "manifest": "",
         })
         self._report_page_counts: dict[tuple[int, int], int] = {}
         self._memory = None

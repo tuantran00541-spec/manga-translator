@@ -23,7 +23,7 @@ from app.render.font_catalog import (
     load_font_catalog,
     resolve_font_id,
 )
-from app.render.font_cascade import CascadeFont, choose_faces, graphemes
+from app.render.font_cascade import CascadeFont, MinimumReadableLayoutError, choose_faces, graphemes
 
 
 MAX_RASTER_FONT_PX = 2048
@@ -46,7 +46,7 @@ def get_font_object(font_path_str: str, size: int) -> ImageFont.FreeTypeFont:
         if get_active_zero_font_dna() is not None:
             size_i = max(1, int(size))
             if size_i > MAX_RASTER_FONT_PX:
-                raise ValueError("minimum readable layout: font allocation exceeds safe raster limit")
+                raise MinimumReadableLayoutError("minimum readable layout: font allocation exceeds safe raster limit")
             return get_zero_font_face_for_context(size_i)
     return _cached_font_object(spec, max(1, int(size)), _font_revision(spec))
 
@@ -55,7 +55,7 @@ def get_font_object(font_path_str: str, size: int) -> ImageFont.FreeTypeFont:
 def _cached_font_object(font_path_str: str, size: int, revision: tuple) -> ImageFont.FreeTypeFont:
     size = max(1, int(size))
     if size > MAX_RASTER_FONT_PX:
-        raise ValueError("minimum readable layout: font allocation exceeds safe raster limit")
+        raise MinimumReadableLayoutError("minimum readable layout: font allocation exceeds safe raster limit")
     font_path_str = str(font_path_str)
     if font_path_str.startswith(_CASCADE_PREFIX):
         paths = tuple(json.loads(font_path_str[len(_CASCADE_PREFIX):]))
@@ -74,7 +74,14 @@ def _cached_font_object(font_path_str: str, size: int, revision: tuple) -> Image
         raise OSError(f"Cannot load font '{font_path_str}' size={size}: {e}") from e
 
 
-get_font_object.cache_clear = _cached_font_object.cache_clear
+def _clear_font_caches() -> None:
+    _cached_font_object.cache_clear()
+    from app.render.zero_font import clear_zero_font_face_cache
+
+    clear_zero_font_face_cache()
+
+
+get_font_object.cache_clear = _clear_font_caches
 
 _PROBE_SIZE = 32
 _UNASSIGNED = "\U0010FFFD"
@@ -169,7 +176,7 @@ def drawable(font_path, text: str) -> tuple[Path | str, str]:
         plain = _plain_punctuation(font_path, text)
         if supports_zero_font_text(plain):
             return str(font_path), plain
-        raise ValueError(
+        raise MinimumReadableLayoutError(
             "minimum readable layout: Zero-Font does not cover all graphemes in text "
             "(unsupported script or combining mark; no .ttf fallback fonts installed)"
         )
@@ -187,14 +194,14 @@ def drawable(font_path, text: str) -> tuple[Path | str, str]:
         if len(paths)>1 and any(unicodedata.bidirectional(ch) in ("R","AL","AN") for ch in text):
             whole = next((path for path in candidates if font_draws_text(path,text)),None)
             if whole is None:
-                raise ValueError("minimum readable layout: mixed RTL font shaping requires a complete face")
+                raise MinimumReadableLayoutError("minimum readable layout: mixed RTL font shaping requires a complete face")
             return Path(whole),text
         return (Path(paths[0]) if len(paths)==1 else _CASCADE_PREFIX+json.dumps(paths)),text
     # Preserve the legacy punctuation normalization only as a last resort.
     plain = _plain_punctuation(font_path,text)
     if font_draws_text(font_path,plain):
         return font_path,plain
-    raise ValueError("minimum readable layout: no installed font covers all graphemes")
+    raise MinimumReadableLayoutError("minimum readable layout: no installed font covers all graphemes")
 
 
 def parse_color(color_input, default=(0, 0, 0)) -> tuple[int, int, int]:

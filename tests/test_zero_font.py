@@ -198,3 +198,28 @@ def test_combining_marks_mapped_or_rejected_and_face_protocol():
     assert b_ls[1] < b_la[1]
     b_multi = face.getbbox("ABC\nDEF")
     assert b_multi[3] > b_la[3]
+
+
+def test_full_dna_context_cache_and_fill_align_rotation():
+    from app.render.zero_font import get_zero_font_face_for_context, zero_font_style_context
+
+    # A2: all DNA axes participate in face context cache key
+    dna1 = {"thickness": 0.08, "aspect": 0.7, "taper": 0.0, "superellipse": 0.0, "jitter": 0.0}
+    dna2 = {"thickness": 0.08, "aspect": 0.7, "taper": 0.8, "superellipse": 0.4, "jitter": 0.5}
+    with zero_font_style_context(dna1):
+        f1 = get_zero_font_face_for_context(28)
+    with zero_font_style_context(dna2):
+        f2 = get_zero_font_face_for_context(28)
+    assert f1 is not f2 and f2._dna["taper"] == 0.8 and f2._dna["jitter"] == 0.5
+
+    # A3: fill + horizontal_align + angle_deg honored in render_zero_font_in_box
+    canvas = Image.new("RGB", (320, 180), "white")
+    out = render_zero_font_in_box(
+        canvas, "BOOM!", (20, 20, 300, 160),
+        fill=(220, 20, 20), horizontal_align="left", angle_deg=18.0,
+    )
+    assert out is not None
+    arr = np.asarray(out)
+    # Red channel dominant on rendered ink pixels
+    ink_px = arr[arr.min(axis=2) < 120]
+    assert len(ink_px) > 20 and ink_px[:, 0].mean() > ink_px[:, 2].mean() + 60

@@ -991,6 +991,14 @@ def join_stacked_lines(manifest: dict, page_indices: list[int]) -> int:
             auto_ocr_parts = [str(obj.get("auto_ocr_text") or "").strip() for obj in block if str(obj.get("auto_ocr_text") or "").strip()]
             if auto_ocr_parts:
                 top["auto_ocr_text"] = "\n".join(auto_ocr_parts)
+            caps = [
+                float(obj["source_cap_px"])
+                for obj in block
+                if isinstance(obj.get("source_cap_px"), (int, float)) and float(obj["source_cap_px"]) > 0
+            ]
+            if caps:
+                caps_sorted = sorted(caps)
+                top["source_cap_px"] = int(round(caps_sorted[len(caps_sorted) // 2]))
             top.pop("ocr_text_region", None)
             _apply_merged_masks(top, block, letter_items, merged_region)
             bounds = [obj.get("letter_bounds") for obj in block]

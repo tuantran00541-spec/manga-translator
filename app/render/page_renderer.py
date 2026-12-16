@@ -15,7 +15,7 @@ from app.detector.bubble_mask import clip_bubble_mask, shift_bubble_mask
 from app.render.balloon_layout import anchor_coverage, balloon_chambers, box_bounds, owning_chamber, verified_outline
 from app.render.composition import _interior
 from app.render.display_lettering import render_source_sfx
-from app.render.font_metrics import parse_color
+from app.render.font_metrics import MinimumReadableLayoutError, parse_color
 from app.render.placement import (
     anchor_union, bubble_mask_is_clean, covers_source_ink, detector_anchors, detector_position,
     ink_window, source_ink_bounds, user_position, free_text_surface,
@@ -619,7 +619,7 @@ def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, i
     x1, x2 = max(0, box[0]), min(width, box[2])
     top, bottom = max(0, -box[1]), max(0, box[3] - height)
     if top + bottom > height:
-        raise ValueError("minimum readable layout: seam padding exceeds slice height")
+        raise MinimumReadableLayoutError("minimum readable layout: seam padding exceeds slice height")
     if not (top or bottom):
         from app.render.zero_font import (
             is_zero_font_id,
@@ -656,7 +656,17 @@ def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, i
     if top and style.get("obb"):
         padded_style = {**padded_style, "obb":
                         [(int(p[0]), int(p[1]) + top) for p in style["obb"]]}
-    canvas = render_text_in_box(canvas, text, (x1, box[1] + top, x2, box[3] + top), **padded_style)
+    if top and isinstance(style.get("safe_surface"), tuple) and len(style["safe_surface"]) == 2:
+        sf_frame, sf_mask = style["safe_surface"]
+        if isinstance(sf_frame, (tuple, list)) and len(sf_frame) == 4:
+            padded_style = {
+                **padded_style,
+                "safe_surface": ((int(sf_frame[0]), int(sf_frame[1]) + top, int(sf_frame[2]), int(sf_frame[3]) + top), sf_mask),
+            }
+    from app.render.zero_font import zero_font_style_context
+
+    with zero_font_style_context(zero_font_dna):
+        canvas = render_text_in_box(canvas, text, (x1, box[1] + top, x2, box[3] + top), **padded_style)
     stats = style.get("stats")
     if isinstance(stats, dict):
         if stats.get("layout_plan") is not None:
@@ -879,7 +889,7 @@ def render_boxes_legacy(
             image.paste(candidate)
             rendered_count += 1
         except Exception as e:
-            if isinstance(e, ValueError) and "minimum readable" in str(e):
+            if isinstance(e, MinimumReadableLayoutError):
                 if verdicts is not None:
                     verdicts.append({"id": str(box_idx), "guard": "placement_overset", "review": True})
                 continue
@@ -1382,37 +1392,39 @@ def render_text_objects(
                                 continue
             rendered = []
             last_error = None
+            from app.config import DEFAULT_FONT
+            from app.render.zero_font import (
+                extract_source_typography_style,
+                is_zero_font_id,
+                zero_font_env_enabled,
+            )
+
+            zf_extra: dict = {}
+            if source_image_loader is not None:
+                if is_zero_font_id(style.get("font_name")) or zero_font_env_enabled():
+                    zf_extra["zero_font_raw"] = source_image_loader()
+                elif not DEFAULT_FONT.is_file():
+                    src_pil = source_image_loader()
+                    if src_pil is not None:
+                        src_bgr = np.asarray(src_pil.convert("RGB"))[:, :, ::-1]
+                        src_b = style.get("source_letter_box") or attempts[0]
+                        is_sfx_role = str(obj.get("typography_role") or "").lower() == "sfx"
+                        zf_extra["zero_font_dna"] = extract_source_typography_style(
+                            src_bgr, tuple(int(v) for v in src_b), is_sfx=is_sfx_role
+                        )
+            effective_style = {**style, **zf_extra} if zf_extra else style
+
             floor_only = True
             for attempt, box in enumerate(attempts):
                 attempt_stats: dict = {"attempt_box": box}
                 try:
                     candidate = (_render_source_display(render_base, source_image_loader(), render_text, box,
-                                                        obj, style, placed_mask, attempt_stats) if source_display else None)
+                                                        obj, effective_style, placed_mask, attempt_stats) if source_display else None)
                     if candidate is None:
-                        from app.config import DEFAULT_FONT
-                        from app.render.zero_font import (
-                            extract_source_typography_style,
-                            is_zero_font_id,
-                            zero_font_env_enabled,
-                        )
-
-                        zf_extra: dict = {}
-                        if source_image_loader is not None:
-                            if is_zero_font_id(style.get("font_name")) or zero_font_env_enabled():
-                                zf_extra["zero_font_raw"] = source_image_loader()
-                            elif not DEFAULT_FONT.is_file():
-                                src_pil = source_image_loader()
-                                if src_pil is not None:
-                                    src_bgr = np.asarray(src_pil.convert("RGB"))[:, :, ::-1]
-                                    src_b = style.get("source_letter_box") or box
-                                    is_sfx_role = str(obj.get("typography_role") or "").lower() == "sfx"
-                                    zf_extra["zero_font_dna"] = extract_source_typography_style(
-                                        src_bgr, tuple(int(v) for v in src_b), is_sfx=is_sfx_role
-                                    )
                         candidate = _render_in_region(render_base.copy(), render_text, box,
-                                                      stats=attempt_stats, **zf_extra, **style)
+                                                      stats=attempt_stats, **effective_style)
                 except ValueError as exc:
-                    if "minimum readable" not in str(exc):
+                    if not isinstance(exc, MinimumReadableLayoutError):
                         floor_only = False
                     last_error = exc
                     continue
@@ -1499,9 +1511,9 @@ def render_text_objects(
                     guard = "clear"
                     if item_stats.get("layout_score") is not None and overlap:
                         reflow = _fit_around_ink(render_base, render_text, attempts[item[1]],
-                                                 style, placed_boxes, placed_mask)
+                                                 effective_style, placed_boxes, placed_mask)
                         if reflow is not None and (authorized is None or _ink_inside_placement(
-                                reflow[1], reflow[2], authorized, style["bubble_mask"])):
+                                reflow[1], reflow[2], authorized, effective_style["bubble_mask"])):
                             candidate, mask, box, item_stats = reflow
                             cand_frame = item_stats.get("frame")
                             collision = overlap = 0
@@ -1538,7 +1550,7 @@ def render_text_objects(
                         shift_box = (base_box[0], base_box[1] + dy,
                                      base_box[2], base_box[3] + dy)
                         shifted_res = _rerender_non_colliding(
-                            image, render_text, shift_box, style, placed_mask,
+                            image, render_text, shift_box, effective_style, placed_mask,
                             frame_bound=cand_frame)
                         if shifted_res is not None:
                             scandidate, smask, sbox_ink, sstats = shifted_res
@@ -1582,7 +1594,7 @@ def render_text_objects(
                                                   cand_frame[2], cand_frame[3]))
                                 for sbox in tries:
                                     res = _rerender_non_colliding(
-                                        image, render_text, sbox, style,
+                                        image, render_text, sbox, effective_style,
                                         placed_mask, frame_bound=cand_frame)
                                     if res is not None:
                                         stacked = res

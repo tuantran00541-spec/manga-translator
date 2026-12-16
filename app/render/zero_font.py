@@ -16,6 +16,7 @@ from __future__ import annotations
 import math
 import os
 import struct
+import threading
 import unicodedata
 import zlib
 from collections import OrderedDict
@@ -1299,7 +1300,7 @@ def render_zero_font_in_box(
         zf_style = extract_source_typography_style(raw_bgr, tuple(int(v) for v in src_box), is_sfx=is_sfx)
 
     # Honor explicit user color / stroke / bold overrides if provided
-    user_col = _parse_hex_to_bgr(style.get("text_color") or style.get("color"))
+    user_col = _parse_hex_to_bgr(style.get("fill") or style.get("text_color") or style.get("color"))
     if user_col is not None and not style.get("auto_color", False):
         zf_style["c_top"] = user_col
         zf_style["c_bot"] = user_col
@@ -1311,23 +1312,42 @@ def render_zero_font_in_box(
         zf_style["outline_color"] = user_sc
 
     aspect = zf_style["aspect"]
-    line_gap = _line_gap_for_text(clean_text)
+
+    def _block_height(lines_list: list[str], cap: float) -> float:
+        if not lines_list:
+            return 0.0
+        gaps = sum(_line_gap_for_text(ln) * cap for ln in lines_list[:-1])
+        return len(lines_list) * cap + gaps + cap * 0.52
 
     # Choose optimal cap height & word wrapping to fill box cleanly
     req_size = style.get("font_size")
     best_cap, best_lines = 12.0, [clean_text]
     if isinstance(req_size, (int, float)) and req_size > 0:
+        if float(req_size) > 2048:
+            from app.render.font_cascade import MinimumReadableLayoutError
+
+            raise MinimumReadableLayoutError("minimum readable layout: font allocation exceeds safe raster limit")
         cap_try = float(req_size) * 0.72
         max_u = max(3.0, (bw * 0.92) / max(1.0, cap_try * aspect))
         best_lines = _wrap_text(clean_text, max_u)
+        tot_h = _block_height(best_lines, cap_try)
+        max_lw = max(_line_units(ln) for ln in best_lines) * cap_try * aspect
+        if tot_h > bh * 1.05 or max_lw > bw * 1.05:
+            from app.render.font_cascade import MinimumReadableLayoutError
+
+            raise MinimumReadableLayoutError("minimum readable layout: glyph block exceeds frame")
         best_cap = cap_try
     else:
-        lo, hi = 11.0, min(float(bh) * 0.65, 96.0)
+        src_cap = style.get("source_cap_px")
+        cap_hi = min(float(bh) * 0.65, 96.0)
+        if isinstance(src_cap, (int, float)) and math.isfinite(src_cap) and src_cap > 0 and not is_sfx:
+            cap_hi = min(cap_hi, max(16.0, float(src_cap) * 1.45))
+        lo, hi = min(11.0, cap_hi), max(11.0, cap_hi)
         for _ in range(14):
             mid = 0.5 * (lo + hi)
             max_u = max(2.5, (bw * 0.92) / max(1.0, mid * aspect))
             cand_lines = _wrap_text(clean_text, max_u)
-            tot_h = len(cand_lines) * mid + max(0, len(cand_lines) - 1) * mid * line_gap + mid * 0.52
+            tot_h = _block_height(cand_lines, mid)
             max_lw = max(_line_units(ln) for ln in cand_lines) * mid * aspect
             if tot_h <= bh * 0.94 and max_lw <= bw * 0.95:
                 best_cap, best_lines = mid, cand_lines
@@ -1345,9 +1365,15 @@ def render_zero_font_in_box(
     ss = 2
     mask_hi = np.zeros((rh_px * ss, rw_px * ss), dtype=np.uint8)
 
-    total_h = len(best_lines) * cap_h + max(0, len(best_lines) - 1) * cap_h * line_gap
-    y_cur = (y1 - ry1) + (bh - total_h) * 0.5 + cap_h * 0.16
-    align = str(style.get("align") or "center").lower()
+    total_h = len(best_lines) * cap_h + sum(_line_gap_for_text(ln) * cap_h for ln in best_lines[:-1])
+    v_align = str(style.get("vertical_align") or "middle").lower()
+    if v_align == "top":
+        y_cur = float(y1 - ry1) + cap_h * 0.16
+    elif v_align == "bottom":
+        y_cur = (y1 - ry1) + max(0.0, bh - total_h) + cap_h * 0.16
+    else:
+        y_cur = (y1 - ry1) + (bh - total_h) * 0.5 + cap_h * 0.16
+    align = str(style.get("horizontal_align") or style.get("align") or "center").lower()
     jitter = float(zf_style.get("jitter", 0.0))
     rng = np.random.default_rng(42)
 
@@ -1367,7 +1393,13 @@ def render_zero_font_in_box(
             mask_hi, vis_ln, x_cur, y_cur, cap_h, zf_style,
             ss=ss, min_rad=1.0, jitter=jitter, rng=rng, draw_arabic_join=True,
         )
-        y_cur += cap_h * (1.0 + line_gap)
+        y_cur += cap_h * (1.0 + _line_gap_for_text(ln))
+
+    angle_deg = float(style.get("angle_deg") or 0.0)
+    if abs(angle_deg) >= 1.5:
+        cx_hi, cy_hi = (rw_px * ss) * 0.5, (rh_px * ss) * 0.5
+        rot_m = cv2.getRotationMatrix2D((cx_hi, cy_hi), -angle_deg, 1.0)
+        mask_hi = cv2.warpAffine(mask_hi, rot_m, (rw_px * ss, rh_px * ss), flags=cv2.INTER_LINEAR, borderValue=0)
 
     alpha = cv2.resize(mask_hi, (rw_px, rh_px), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
     ys_m, xs_m = np.nonzero(alpha > 0.15)
@@ -1471,6 +1503,9 @@ class ZeroFontFace(ImageFont.FreeTypeFont):
     family = "ZeroFont"
     style = "Regular"
 
+    _MASK_CACHE_MAX_ENTRIES = 256
+    _MASK_CACHE_MAX_BYTES = 16 * 1024 * 1024
+
     def __init__(self, size: int, style_dna: dict[str, Any] | None = None) -> None:
         self.size = max(1, int(size))
         self.path = ZERO_FONT_ID
@@ -1481,6 +1516,8 @@ class ZeroFontFace(ImageFont.FreeTypeFont):
         self._dna = {**_default_style(), **(style_dna or {})}
         self._cap_h = max(4.0, self.size * _CAP_H_RATIO)
         self._mask_cache: OrderedDict[tuple[str, int], tuple[np.ndarray, tuple[int, int, int, int]]] = OrderedDict()
+        self._mask_cache_bytes = 0
+        self._cache_lock = threading.RLock()
 
     def getname(self) -> tuple[str, str]:
         return (self.family, self.style)
@@ -1506,10 +1543,11 @@ class ZeroFontFace(ImageFont.FreeTypeFont):
 
     def _render_cached(self, text: str, stroke_width: int = 0) -> tuple[np.ndarray, tuple[int, int, int, int]]:
         key = (text, int(stroke_width or 0))
-        hit = self._mask_cache.get(key)
-        if hit is not None:
-            self._mask_cache.move_to_end(key)
-            return hit
+        with self._cache_lock:
+            hit = self._mask_cache.get(key)
+            if hit is not None:
+                self._mask_cache.move_to_end(key)
+                return hit
         alpha, pad_x, pad_top = _rasterize_line_mask(text, self._cap_h, self._dna)
         sw = max(0, int(stroke_width or 0))
         if sw > 0 and alpha.max() > 0:
@@ -1521,14 +1559,23 @@ class ZeroFontFace(ImageFont.FreeTypeFont):
             res = (np.zeros((1, 1), dtype=np.uint8), (0, 0, w_est, 0))
         else:
             x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
-            tight = alpha[y0:y1, x0:x1]
+            tight = np.ascontiguousarray(alpha[y0:y1, x0:x1])
             # Anchor at top-left ('la'): cap top sits at ~_CAP_TOP_RATIO * size so stacked marks stay >= 0
             top_shift = int(round(self.size * _CAP_TOP_RATIO)) - pad_top
             bbox = (x0 - pad_x, y0 + top_shift, x1 - pad_x, y1 + top_shift)
             res = (tight, bbox)
-        self._mask_cache[key] = res
-        if len(self._mask_cache) > 256:
-            self._mask_cache.popitem(last=False)
+        with self._cache_lock:
+            if key not in self._mask_cache:
+                self._mask_cache[key] = res
+                self._mask_cache_bytes += int(res[0].nbytes)
+                while (
+                    len(self._mask_cache) > self._MASK_CACHE_MAX_ENTRIES
+                    or (self._mask_cache_bytes > self._MASK_CACHE_MAX_BYTES and len(self._mask_cache) > 1)
+                ):
+                    _, evicted = self._mask_cache.popitem(last=False)
+                    self._mask_cache_bytes = max(0, self._mask_cache_bytes - int(evicted[0].nbytes))
+            else:
+                self._mask_cache.move_to_end(key)
         return res
 
     def _anchor_offset(self, anchor: str | None, width: float) -> tuple[int, int]:
@@ -1641,6 +1688,11 @@ def _cached_zero_font_face_keyed(
     aspect: float,
     slant: float,
     nib_contrast: float,
+    nib_angle: float,
+    taper: float,
+    superellipse: float,
+    x_height: float,
+    jitter: float,
     terminal: str,
 ) -> ZeroFontFace:
     return ZeroFontFace(
@@ -1650,9 +1702,18 @@ def _cached_zero_font_face_keyed(
             "aspect": aspect,
             "slant": slant,
             "nib_contrast": nib_contrast,
+            "nib_angle": nib_angle,
+            "taper": taper,
+            "superellipse": superellipse,
+            "x_height": x_height,
+            "jitter": jitter,
             "terminal": terminal,
         },
     )
+
+
+def clear_zero_font_face_cache() -> None:
+    _cached_zero_font_face_keyed.cache_clear()
 
 
 def get_zero_font_face_for_context(size: int) -> ZeroFontFace:
@@ -1665,5 +1726,10 @@ def get_zero_font_face_for_context(size: int) -> ZeroFontFace:
         round(float(dna.get("aspect", 0.66)), 3),
         round(float(dna.get("slant", 0.0)), 2),
         round(float(dna.get("nib_contrast", 1.0)), 2),
+        round(float(dna.get("nib_angle", 0.0)), 1),
+        round(float(dna.get("taper", 0.0)), 2),
+        round(float(dna.get("superellipse", 0.0)), 2),
+        round(float(dna.get("x_height", 0.66)), 2),
+        round(float(dna.get("jitter", 0.0)), 2),
         str(dna.get("terminal", "round")),
     )
