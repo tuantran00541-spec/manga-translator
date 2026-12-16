@@ -614,13 +614,19 @@ def fit_attempts(obj: dict, coords: tuple[int, int, int, int]) -> list:
 
 def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, int], **style) -> Image.Image:
     zero_font_raw = style.pop("zero_font_raw", None)
+    zero_font_dna = style.pop("zero_font_dna", None)
     width, height = image.size
     x1, x2 = max(0, box[0]), min(width, box[2])
     top, bottom = max(0, -box[1]), max(0, box[3] - height)
     if top + bottom > height:
         raise ValueError("minimum readable layout: seam padding exceeds slice height")
     if not (top or bottom):
-        from app.render.zero_font import is_zero_font_id, render_zero_font_in_box, zero_font_env_enabled
+        from app.render.zero_font import (
+            is_zero_font_id,
+            render_zero_font_in_box,
+            zero_font_env_enabled,
+            zero_font_style_context,
+        )
 
         if is_zero_font_id(style.get("font_name")) or zero_font_env_enabled():
             zf_img = render_zero_font_in_box(
@@ -628,7 +634,8 @@ def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, i
             )
             if zf_img is not None:
                 return zf_img
-        return render_text_in_box(image, text, (x1, box[1], x2, box[3]), **style)
+        with zero_font_style_context(zero_font_dna):
+            return render_text_in_box(image, text, (x1, box[1], x2, box[3]), **style)
     pixels = np.asarray(image)
     pad = ((top, bottom), (0, 0)) + (((0, 0),) if pixels.ndim == 3 else ())
     canvas = Image.fromarray(np.pad(pixels, pad, mode="edge"), mode=image.mode)
@@ -1382,14 +1389,26 @@ def render_text_objects(
                     candidate = (_render_source_display(render_base, source_image_loader(), render_text, box,
                                                         obj, style, placed_mask, attempt_stats) if source_display else None)
                     if candidate is None:
-                        from app.render.zero_font import is_zero_font_id, zero_font_env_enabled
-
-                        zf_extra = (
-                            {"zero_font_raw": source_image_loader()}
-                            if (is_zero_font_id(style.get("font_name")) or zero_font_env_enabled())
-                            and source_image_loader is not None
-                            else {}
+                        from app.config import DEFAULT_FONT
+                        from app.render.zero_font import (
+                            extract_source_typography_style,
+                            is_zero_font_id,
+                            zero_font_env_enabled,
                         )
+
+                        zf_extra: dict = {}
+                        if source_image_loader is not None:
+                            if is_zero_font_id(style.get("font_name")) or zero_font_env_enabled():
+                                zf_extra["zero_font_raw"] = source_image_loader()
+                            elif not DEFAULT_FONT.is_file():
+                                src_pil = source_image_loader()
+                                if src_pil is not None:
+                                    src_bgr = np.asarray(src_pil.convert("RGB"))[:, :, ::-1]
+                                    src_b = style.get("source_letter_box") or box
+                                    is_sfx_role = str(obj.get("typography_role") or "").lower() == "sfx"
+                                    zf_extra["zero_font_dna"] = extract_source_typography_style(
+                                        src_bgr, tuple(int(v) for v in src_b), is_sfx=is_sfx_role
+                                    )
                         candidate = _render_in_region(render_base.copy(), render_text, box,
                                                       stats=attempt_stats, **zf_extra, **style)
                 except ValueError as exc:

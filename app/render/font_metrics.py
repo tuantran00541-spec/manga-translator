@@ -31,6 +31,14 @@ def _font_revision(spec: str) -> tuple:
 
 def get_font_object(font_path_str: str, size: int) -> ImageFont.FreeTypeFont:
     spec = str(font_path_str)
+    if not spec.startswith(_CASCADE_PREFIX) and not Path(spec).is_file():
+        from app.render.zero_font import get_active_zero_font_dna, get_zero_font_face_for_context
+
+        if get_active_zero_font_dna() is not None:
+            size_i = max(1, int(size))
+            if size_i > MAX_RASTER_FONT_PX:
+                raise ValueError("minimum readable layout: font allocation exceeds safe raster limit")
+            return get_zero_font_face_for_context(size_i)
     return _cached_font_object(spec, max(1, int(size)), _font_revision(spec))
 
 

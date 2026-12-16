@@ -18,6 +18,8 @@ import os
 import struct
 import unicodedata
 import zlib
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -763,6 +765,15 @@ def extract_source_typography_style(
     ]
     if len(cc_ratios) >= 4:
         st["aspect"] = float(np.clip(float(np.median(cc_ratios)), 0.54, 0.78))
+
+    # Guard against tiny/punctuation-only crops (e.g. "..." thought bubbles) spiking thickness
+    if line_h < 16.0 or len(cc_ratios) < 2:
+        st["thickness"] = 0.068
+        st["slant"] = 0.0
+        st["nib_contrast"] = 1.0
+        st["terminal"] = "round"
+    elif not is_sfx:
+        st["thickness"] = min(0.095, float(st["thickness"]))
 
     # Color / gradient / outline / shadow
     if sub.ndim == 3 and int(core_ink.sum()) > 15:
@@ -1553,3 +1564,57 @@ class ZeroFontFace(ImageFont.FreeTypeFont):
 
     def getmask(self, text: str, mode: str = "", *args: Any, **kwargs: Any):
         return self.getmask2(text, mode, *args, **kwargs)[0]
+
+
+_ACTIVE_ZERO_FONT_DNA: ContextVar[dict[str, Any] | None] = ContextVar("active_zero_font_dna", default=None)
+
+
+@contextmanager
+def zero_font_style_context(style_dna: dict[str, Any] | None):
+    if style_dna is None:
+        yield
+        return
+    token = _ACTIVE_ZERO_FONT_DNA.set(style_dna)
+    try:
+        yield
+    finally:
+        _ACTIVE_ZERO_FONT_DNA.reset(token)
+
+
+def get_active_zero_font_dna() -> dict[str, Any] | None:
+    return _ACTIVE_ZERO_FONT_DNA.get()
+
+
+@lru_cache(maxsize=256)
+def _cached_zero_font_face_keyed(
+    size: int,
+    thickness: float,
+    aspect: float,
+    slant: float,
+    nib_contrast: float,
+    terminal: str,
+) -> ZeroFontFace:
+    return ZeroFontFace(
+        size,
+        style_dna={
+            "thickness": thickness,
+            "aspect": aspect,
+            "slant": slant,
+            "nib_contrast": nib_contrast,
+            "terminal": terminal,
+        },
+    )
+
+
+def get_zero_font_face_for_context(size: int) -> ZeroFontFace:
+    dna = _ACTIVE_ZERO_FONT_DNA.get()
+    if dna is None:
+        return ZeroFontFace(size)
+    return _cached_zero_font_face_keyed(
+        max(1, int(size)),
+        round(float(dna.get("thickness", 0.068)), 3),
+        round(float(dna.get("aspect", 0.66)), 3),
+        round(float(dna.get("slant", 0.0)), 2),
+        round(float(dna.get("nib_contrast", 1.0)), 2),
+        str(dna.get("terminal", "round")),
+    )
