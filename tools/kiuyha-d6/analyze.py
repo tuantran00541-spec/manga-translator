@@ -76,6 +76,8 @@ def main():
     control = None
     for p in sorted(ev.glob("*.json")):
         stem = p.stem
+        if stem.endswith("-best"):
+            continue  # primary ruler is last; best variants are secondary
         if stem == "control":
             control = load_records(p)
             continue
