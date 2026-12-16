@@ -98,3 +98,32 @@ def test_t2_keeper_absorbs_geometry_of_same_bubble_duplicate():
     assert enforce_overlap_text_invariant(manifest) == [(0, "dup")]
     assert keeper["region"] == {"x1": 120, "y1": 110, "x2": 420, "y2": 240}
     assert keeper.get("overlap_merged") is True
+
+
+def test_join_stacked_lines_never_merges_dialogue_with_sfx_or_free():
+    from app.ai_mode.seams import join_stacked_lines
+
+    manifest = {
+        "pages": [
+            {
+                "text_objects": [
+                    {
+                        "id": "dlg_1",
+                        "container": "bubble",
+                        "typography_role": "dialogue",
+                        "region": {"x1": 100, "y1": 100, "x2": 220, "y2": 140},
+                    },
+                    {
+                        "id": "sfx_1",
+                        "container": "free",
+                        "typography_role": "sfx",
+                        "region": {"x1": 105, "y1": 145, "x2": 215, "y2": 185},
+                    },
+                ]
+            }
+        ]
+    }
+    assert join_stacked_lines(manifest, [0]) == 0
+    objs = manifest["pages"][0]["text_objects"]
+    assert not objs[0].get("joined_lines")
+    assert not objs[1].get("joined_into")

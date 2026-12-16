@@ -188,3 +188,16 @@ def test_j1_valid_manifest_merges_newer_checkpoint_and_cleans_after_save(tmp_pat
     # Once saved cleanly, the obsolete checkpoint is removed.
     manifests.save_manifest_raw(chapter, loaded)
     assert not (processed / chapter / "translations_checkpoint.json").exists()
+
+
+def test_j1_finish_blockers_accepts_active_count_when_pages_are_skipped():
+    manifest = {
+        "pages": [
+            {"skipped": True, "clean": None, "rendered": False},
+            {"skipped": False, "clean": "c1.png", "clean_revision": 1, "rendered": True, "render_revision": 1, "rendered_image": "r1.png"},
+        ]
+    }
+    blockers = manifests.finish_blockers(manifest, expected_page_count=1, rendered_current=lambda _p, _idx: True)
+    assert blockers == []
+    mismatch = manifests.finish_blockers(manifest, expected_page_count=3, rendered_current=lambda _p, _idx: True)
+    assert [b["kind"] for b in mismatch] == ["stage_count_mismatch"]

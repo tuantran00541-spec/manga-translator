@@ -332,5 +332,5 @@ def still_reads(clean: np.ndarray, box: tuple[int, int, int, int]) -> bool:
     crop = clean[max(0, y1):y2, max(0, x1):x2]
     if min(crop.shape[:2]) < 8:
         return False
-    seen = _prob(crop, 1.0) > THRESHOLD
-    return int(seen.sum()) > max(40, LEFT_SHARE * seen.size)
+    seen = probability(crop) > THRESHOLD
+    return int(seen.sum()) > max(24, int(min(float(LEFT_SHARE), 0.0025) * seen.size))

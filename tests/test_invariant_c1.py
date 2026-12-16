@@ -113,3 +113,25 @@ def test_c1_two_rounds_clear_residual_and_respect_m1():
     # After at most two rounds the residual is gone.
     assert residual_gated_reclean_boxes(img, clean, [], [box]) == []
     assert int(np.count_nonzero((cv2.cvtColor(clean, cv2.COLOR_BGR2GRAY) < 60) & text_mask)) == 0
+
+
+def test_pipeline_fingerprint_stale_detection_and_page_leftover_boxes():
+    from app.manifest_utils import stale_clean_by_fingerprint
+    from app.page_processing import compute_clean_pipeline_fingerprint
+
+    class DummyDet:
+        pass
+
+    class DummyInp:
+        lama_model_path = ""
+
+    fp = compute_clean_pipeline_fingerprint(DummyDet(), DummyInp())
+    assert len(fp) == 16
+    manifest = {
+        "pages": [
+            {"clean": "c0.png", "clean_pipeline_fingerprint": fp},
+            {"clean": "c1.png", "clean_pipeline_fingerprint": "old_fp_00000000"},
+            {"clean": "c2.png"},  # legacy/mock without recorded fingerprint stays intact
+        ]
+    }
+    assert stale_clean_by_fingerprint(manifest, fp) == [1]

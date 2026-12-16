@@ -4,6 +4,8 @@ import copy
 import re
 import unicodedata
 
+__all__ = ["join_stacked_lines"]
+
 OWNER_SHARE = 0.5
 LETTERING_KEYS = (
     "translation", "auto_translation", "translation_source", "translation_model", "translation_input_text",
@@ -945,6 +947,8 @@ def join_stacked_lines(manifest: dict, page_indices: list[int]) -> int:
         lines = sorted((obj for obj in page.get("text_objects") or []
                         if isinstance(obj, dict) and obj.get("id") and not obj.get("source_missing")
                         and not obj.get("verified_balloon")
+                        and str(obj.get("typography_role") or "").lower() != "sfx"
+                        and str(obj.get("vision_kind") or "").lower() not in ("sfx", "fragment")
                         and not obj.get("joined_into") and not str(obj.get("translation") or "").strip()
                         and _rect(obj, 0) is not None),
                        key=lambda obj: (_rect(obj, 0)[1], _rect(obj, 0)[0]))
@@ -960,6 +964,10 @@ def join_stacked_lines(manifest: dict, page_indices: list[int]) -> int:
             for j in range(i + 1, len(lines)):
                 a, b = _rect(upper, 0), _rect(lines[j], 0)
                 pair = sorted(((a, upper), (b, lines[j])), key=lambda item: item[0][1])
+                ca = str(pair[0][1].get("container") or "").lower()
+                cb = str(pair[1][1].get("container") or "").lower()
+                if ca != cb and ("free" in (ca, cb) or "bubble" in (ca, cb)):
+                    continue
                 if (_stacked(pair[0][0], pair[1][0]) and _letters_continue(pair[0][1], pair[1][1])
                         and not _separate_lobes(pair[0][1], pair[1][1])):
                     group[root(j)] = root(i)

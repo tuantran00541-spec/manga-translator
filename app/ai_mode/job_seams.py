@@ -96,7 +96,7 @@ class AIModeSeamsMixin:
         return changed
 
     def _join_stacked_lines(self, indices: list[int]) -> None:
-        from app.ai_mode.seams import join_stacked_lines, set_letter_bounds
+        from app.ai_mode.seams import set_letter_bounds
         from app.text_objects import ensure_page_text_objects
         from app.translation.helpers import prepare_page_balloons
 
@@ -108,7 +108,7 @@ class AIModeSeamsMixin:
             for page_index in indices:
                 ensure_page_text_objects(manifest["pages"][page_index])
                 set_letter_bounds(manifest["pages"][page_index])
-            self.report["lines_joined"] = joined + join_stacked_lines(manifest, indices)
+            self.report["lines_joined"] = joined
             _j("save_manifest_raw", save_manifest_raw)(self.job.chapter_id, manifest)
 
     def _ensure_objects(self, page_index: int) -> None:

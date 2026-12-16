@@ -1245,12 +1245,13 @@ def finish_blockers(
 ) -> list[dict]:
     """I-J1: every reason this chapter must not finish clean."""
     pages = manifest.get("pages") or []
+    active_count = sum(1 for p in pages if isinstance(p, dict) and not p.get("skipped"))
     blockers: list[dict] = []
-    if expected_page_count is not None and int(expected_page_count) != len(pages):
+    if expected_page_count is not None and int(expected_page_count) not in (len(pages), active_count):
         blockers.append({
             "kind": "stage_count_mismatch",
             "page_index": -1,
-            "reason": f"stage_count={int(expected_page_count)} manifest_count={len(pages)}",
+            "reason": f"stage_count={int(expected_page_count)} manifest_count={len(pages)} active_count={active_count}",
         })
     for page_index, page in enumerate(pages):
         blockers.extend(
@@ -1338,3 +1339,15 @@ def is_processing_state_current(
         return False
     current = capture_processing_state(manifest, page_index, processed_dir)
     return current == snapshot
+
+
+def stale_clean_by_fingerprint(manifest: dict, current_fingerprint: str) -> list[int]:
+    """Return page indices whose recorded clean_pipeline_fingerprint differs from current."""
+    stale: list[int] = []
+    for idx, page in enumerate(manifest.get("pages") or []):
+        if not isinstance(page, dict) or page.get("skipped") or not page.get("clean"):
+            continue
+        recorded = str(page.get("clean_pipeline_fingerprint") or "").strip()
+        if recorded and recorded != current_fingerprint:
+            stale.append(idx)
+    return stale

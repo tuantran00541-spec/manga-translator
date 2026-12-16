@@ -39,21 +39,13 @@ def chapter_request_limit(slice_count: int, planned_batches: int) -> int:
     return min(MAX_CHAPTER_REQUEST_LIMIT, max(CHAPTER_REQUEST_LIMIT, scaled))
 
 
-_SCANLATOR_WATERMARK_RE = re.compile(
-    r"^(?:https?://)?(?:www\.)?(?:"
-    r"(?:asura|reaper|flame|luminous|void|omega|astral|leviatan|zero|kunmanga|toonily|manhuaplus|newtoki|thunder|vortex|rizz|demonic|night|hive)[a-z0-9-]*"
-    r"(?:scans?|comics?|toons?)?(?:\.[a-z]{2,6})?"
-    r"|[a-z0-9-]+(?:scans?|comics?|toons?)\.[a-z]{2,6}"
-    r")(?:/\S*)?$",
-    re.IGNORECASE,
-)
-
-
 def _is_scanlator_watermark(text: str) -> bool:
+    from app.translation.waterfall_session import _WATERMARK_RE
+
     compact = re.sub(r"\s+", "", str(text or "").strip())
     if not compact or len(compact) > 64:
         return False
-    return bool(_SCANLATOR_WATERMARK_RE.match(compact))
+    return bool(_WATERMARK_RE.search(compact))
 
 
 def _hallucination_or_watermark_reason(

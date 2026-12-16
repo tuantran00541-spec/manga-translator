@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import time
 import uuid
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -22,6 +24,34 @@ from app.parameters import (
     DETECTION_CONTENT_STD_MIN,
     DETECTOR_FINAL_NMS_IOU,
 )
+
+
+@lru_cache(maxsize=8)
+def _file_stat_token(path_str: str) -> str:
+    p = Path(path_str)
+    try:
+        st = p.stat()
+        return f"{p.name}:{st.st_size}:{st.st_mtime_ns}"
+    except OSError:
+        return f"{p.name}:missing"
+
+
+def compute_clean_pipeline_fingerprint(detector, inpainter) -> str:
+    """Stable hash of detector/mask/inpaint model weights & core decode code."""
+    from app.config import CTD_MODEL, KIUYHA_TEXT_MODEL, MANGA_TEXT_MODEL
+    from app.detector import ctd_mask, kiuyha_detector
+
+    parts = [
+        _file_stat_token(str(KIUYHA_TEXT_MODEL)),
+        _file_stat_token(str(MANGA_TEXT_MODEL)),
+        _file_stat_token(str(CTD_MODEL)),
+        _file_stat_token(str(getattr(inpainter, "lama_model_path", "") or "")),
+        _file_stat_token(str(Path(ctd_mask.__file__))),
+        _file_stat_token(str(Path(kiuyha_detector.__file__))),
+        f"thr={ctd_mask.THRESHOLD}:v6={ctd_mask.V6_CLEAR_CORE_SHARE}",
+        f"det={type(detector).__name__}",
+    ]
+    return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
 def _letters_u8(letters) -> np.ndarray | None:
@@ -123,6 +153,7 @@ def _fold_nested(boxes: list[BubbleBox]) -> list[BubbleBox]:
         home = next((group for group in groups
                      if _contained(box, group[0]) and _coherent(box, group[0])
                      and box.safe_to_inpaint == group[0].safe_to_inpaint
+                     and (getattr(box, "semantic_type", None) or "") == (getattr(group[0], "semantic_type", None) or "")
                      and not bubble_masks_are_separate_lobes(box.bubble_mask, group[0].bubble_mask)), None)
         if home is None:
             groups.append([box])
@@ -514,6 +545,33 @@ class PageProcessingMixin:
         residual_pixels = 0
         seen: set[tuple[int, int, int, int]] = set()
         leftover_targets = effective_boxes
+        def _run_leftover_pass(pass_boxes: list[BubbleBox]) -> None:
+            nonlocal clean_image, residual_rounds, residual_pixels, second_pass_boxes
+            residual_rounds += 1
+            residual_pixels += sum(
+                int(np.count_nonzero(box.mask > 127))
+                for box in pass_boxes if box.mask is not None
+            )
+            seen.update((box.x1, box.y1, box.x2, box.y2) for box in pass_boxes)
+            second_pass_boxes += len(pass_boxes)
+            if deferred_ai_items is None:
+                clean_image = self.inpainter.inpaint(
+                    clean_image, pass_boxes, protected_regions=preserve_regions, **inpaint_opts
+                )
+            else:
+                before = len(deferred_ai_items)
+                clean_image = self.inpainter.inpaint(
+                    clean_image, pass_boxes, protected_regions=preserve_regions,
+                    deferred_ai_items=deferred_ai_items, **inpaint_opts,
+                )
+                deferred_regions_for_skip.extend(
+                    {"x1": c[0], "y1": c[1], "x2": c[2], "y2": c[3]}
+                    for item in deferred_ai_items[before:]
+                    for c in (item["crop_box"],)
+                )
+            for box in pass_boxes:
+                _fold_leftover(inpainted_records, box)
+
         for _ in range(LEFTOVER_PASSES if effective_boxes else 0):
             candidates = [box for box in active_detector.leftover_boxes(clean_image, leftover_targets)
                          if not geometry_in_preserve_regions({"preserve_regions": preserve_regions},
@@ -521,11 +579,6 @@ class PageProcessingMixin:
                          and not geometry_in_preserve_regions({"preserve_regions": deferred_regions_for_skip},
                              {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2})
                          and (box.x1, box.y1, box.x2, box.y2) not in seen]
-            # I-C1: detector candidates alone never trigger a re-clean. Only
-            # measured residual ink (pixel signal independent of CTD prob)
-            # does, re-masked from the residual itself; clean regions are
-            # left untouched. Targets also contribute residual boxes for
-            # ghost ink the detector missed.
             from app.inpaint.cleanup_verification import residual_gated_reclean_boxes
 
             leftovers = residual_gated_reclean_boxes(
@@ -542,32 +595,36 @@ class PageProcessingMixin:
             ]
             if not leftovers:
                 break
-            residual_rounds += 1
-            residual_pixels += sum(
-                int(np.count_nonzero(box.mask > 127))
-                for box in leftovers if box.mask is not None
-            )
             seen.update((box.x1, box.y1, box.x2, box.y2) for box in candidates)
-            seen.update((box.x1, box.y1, box.x2, box.y2) for box in leftovers)
-            second_pass_boxes += len(leftovers)
-            if deferred_ai_items is None:
-                clean_image = self.inpainter.inpaint(
-                    clean_image, leftovers, protected_regions=preserve_regions, **inpaint_opts
-                )
-            else:
-                before = len(deferred_ai_items)
-                clean_image = self.inpainter.inpaint(
-                    clean_image, leftovers, protected_regions=preserve_regions,
-                    deferred_ai_items=deferred_ai_items, **inpaint_opts,
-                )
-                deferred_regions_for_skip.extend(
-                    {"x1": c[0], "y1": c[1], "x2": c[2], "y2": c[3]}
-                    for item in deferred_ai_items[before:]
-                    for c in (item["crop_box"],)
-                )
-            for box in leftovers:
-                _fold_leftover(inpainted_records, box)
+            _run_leftover_pass(leftovers)
             leftover_targets = leftovers
+
+        if residual_rounds < 2 and hasattr(active_detector, "page_leftover_boxes"):
+            from app.inpaint.cleanup_verification import residual_gated_reclean_boxes
+
+            page_cands = [
+                box for box in active_detector.page_leftover_boxes(clean_image)
+                if not geometry_in_preserve_regions({"preserve_regions": preserve_regions},
+                    {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2})
+                and not geometry_in_preserve_regions({"preserve_regions": deferred_regions_for_skip},
+                    {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2})
+                and (box.x1, box.y1, box.x2, box.y2) not in seen
+            ]
+            if page_cands:
+                page_leftovers = residual_gated_reclean_boxes(
+                    image, clean_image, page_cands, [],
+                    preserve_regions=preserve_regions or (),
+                )
+                page_leftovers = [
+                    box for box in page_leftovers
+                    if (box.x1, box.y1, box.x2, box.y2) not in seen
+                    and not geometry_in_preserve_regions(
+                        {"preserve_regions": deferred_regions_for_skip},
+                        {"x1": box.x1, "y1": box.y1, "x2": box.x2, "y2": box.y2},
+                    )
+                ]
+                if page_leftovers:
+                    _run_leftover_pass(page_leftovers)
         auto_inpaint_ms = (time.perf_counter() - auto_inpaint_started_at) * 1000.0
 
         tmp_clean_path = processed_dir / f"clean_{img_path.name}.{uuid.uuid4().hex[:12]}.tmp.png"
@@ -668,6 +725,7 @@ class PageProcessingMixin:
             "residue_checked": False,
             "cleanup_verified": False,
             "needs_review": bool(detection_issues),
+            "clean_pipeline_fingerprint": compute_clean_pipeline_fingerprint(active_detector, self.inpainter),
             "processing_metrics": processing_metrics,
         }
         try:

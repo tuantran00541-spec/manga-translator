@@ -135,9 +135,9 @@ _SFX_ONLY_RE = re.compile(
     r"^[\s\u30A0-\u30FF\u3040-\u309F\uAC00-\uD7AF\u3130-\u318F!?.~ー\-…·•]+$"
 )
 _WATERMARK_RE = re.compile(
-    r"(?:asura\s*scans?|reaper\s*scans?|flame\s*comics?|flame\s*scans?|"
-    r"luminous\s*scans?|void\s*scans?|hive\s*scans?|mangadex\.org|"
-    r"newtoki|manhwa\d+|toonkor|blacktoon|\.com/\w+)",
+    r"(?:(?:asura|reaper|flame|luminous|void|omega|astral|leviatan|zero|kunmanga|toonily|manhuaplus|newtoki|thunder|vortex|rizz|demonic|night|hive)\s*(?:scans?|comics?|toons?)?|"
+    r"mangadex\.org|manhwa\d+|toonkor|blacktoon|\.com/\w+|"
+    r"^[a-z0-9-]+(?:scans?|comics?|toons?)\.[a-z]{2,6}(?:/\S*)?$)",
     re.I,
 )
 
@@ -1322,6 +1322,8 @@ class WaterfallSessionClient:
                                     "cue": it.cue,
                                     "conf": it.conf,
                                 }
+                            else:
+                                it.conf = "low"
                     done_l2 += 1
                     self._save_state(state)
                     self._emit_progress(done_l2, len(l2_batches), f"L2 Soi ngữ cảnh {done_l2}/{len(l2_batches)}")
@@ -1647,6 +1649,15 @@ class WaterfallSessionClient:
                             session_messages, reasoning_effort="none", max_tokens=33000, stage_tag="l4_session",
                         )
                     except OutputTruncated:
+                        half_chunk = m_chunk[: max(1, len(m_chunk) // 2)]
+                        half_lines = "\n".join(
+                            f"#{it.seq} [{it.kind}]: {it.raw_text}" for it in half_chunk
+                        )
+                        session_messages[-1]["content"] = (
+                            f"Translate these missed IDs into {lang_label}. "
+                            f"Reply with {L4_RESCUE_FORMAT}:\n{half_lines}"
+                        )
+                        m_chunk = half_chunk
                         res, raw, um, cm = self._call_chat_json(
                             session_messages, reasoning_effort="none", max_tokens=33000, stage_tag="l4_session",
                         )

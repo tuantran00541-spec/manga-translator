@@ -2599,9 +2599,10 @@ class KiuyhaTextDetector:
                     and target_mask.shape == (target_h, target_w)
                     and np.any(target_mask > 0)
                 ):
+                    support_k = max(13, min(25, int(round(max(12.0, target_h * 0.22))) | 1))
                     support = cv2.dilate(
                         (target_mask > 0).astype(np.uint8),
-                        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)),
+                        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (support_k, support_k)),
                     ) > 0
                     if has_verified_bubble:
                         # Also allow pass-2 recovery anywhere inside the eroded bubble interior
@@ -2636,6 +2637,41 @@ class KiuyhaTextDetector:
                         mask[my1:my2, mx1:mx2].astype(np.uint8) * 255,
                         self.source_model,
                     ))
+        return boxes
+
+    def page_leftover_boxes(self, clean: np.ndarray) -> list[BubbleBox]:
+        """Page-level post-clean rescue (P0): re-scan the cleaned image at low
+        confidence (RESCUE_MIN_SCORE=0.10) to catch text blocks missed in pass 1."""
+        if clean is None or clean.size == 0:
+            return []
+        try:
+            raw = self.raw_boxes(clean, RESCUE_MIN_SCORE)
+        except Exception:
+            return []
+        boxes: list[BubbleBox] = []
+        for item in raw or ():
+            if len(item) < 5:
+                continue
+            bx1, by1, bx2, by2, score = int(item[0]), int(item[1]), int(item[2]), int(item[3]), float(item[4])
+            if bx2 - bx1 < 8 or by2 - by1 < 8:
+                continue
+            if not still_reads(clean, (bx1, by1, bx2, by2)):
+                continue
+            (lx1, ly1, lx2, ly2), mask = letter_mask(clean, (bx1, by1, bx2, by2))
+            if not mask.any():
+                continue
+            rows, cols = np.nonzero(mask)
+            mx1, my1 = int(cols.min()), int(rows.min())
+            mx2, my2 = int(cols.max()) + 1, int(rows.max()) + 1
+            boxes.append(_text_box(
+                lx1 + mx1,
+                ly1 + my1,
+                lx1 + mx2,
+                ly1 + my2,
+                score,
+                mask[my1:my2, mx1:mx2].astype(np.uint8) * 255,
+                "page_post_clean_rescue",
+            ))
         return boxes
 
     def detect(self, image: np.ndarray) -> list[BubbleBox]:

@@ -617,28 +617,28 @@
   function reportLines(job) {
     const r = job.report || {};
     const lines = [];
-    if (r.credit_pages?.length) lines.push(`Đã loại bỏ ${r.credit_pages.length} lát giới thiệu nhóm dịch: lát ${r.credit_pages.map((i) => i + 1).join(", ")}`);
-    if (r.credit_rejected?.length) lines.push(`AI xác định ${r.credit_rejected.length} lát là trang giới thiệu — vượt ngưỡng an toàn nên giữ nguyên toàn bộ`);
-    if (r.textless_pages?.length) lines.push(`Bỏ qua ${r.textless_pages.length} lát không chứa chữ (giữ nguyên ảnh gốc)`);
-    if (r.logo_regions) lines.push(`Giữ nguyên ${r.logo_regions} vùng biểu trưng (logo)`);
     if (r.series?.chapters) lines.push(`Bộ nhớ bộ truyện: ${r.series.names} tên riêng, ${r.series.terms} thuật ngữ, ${r.series.address} cặp xưng hô từ ${r.series.chapters} chương trước`);
-    if (r.skip_kept?.length) lines.push(`Không bỏ qua ${r.skip_kept.length} lát vì vẫn phát hiện lời thoại: lát ${r.skip_kept.map((i) => i + 1).join(", ")}`);
-    if (r.art_kept) lines.push(`Giữ nguyên ${r.art_kept} vùng hình vẽ bị nhận diện nhầm là chữ`);
-    if (r.kept_regions) lines.push(`Khôi phục ${r.kept_regions} vùng hình vẽ bị xóa nhầm`);
-    if (r.missed_added) lines.push(`Bổ sung ${r.missed_added} vùng chữ bị bỏ sót rồi tiến hành tẩy nền và dịch`);
-    if (r.retried_pages?.length) lines.push(`Dịch lại ${r.retried_pages.length} lát theo lô nhỏ`);
-    if (r.restored_regions) {
-      const pages = [...new Set((r.review_list || []).map((item) => item.page))].slice(0, 8);
-      lines.push(`${r.restored_regions} vùng AI không thể dịch, đã khôi phục ảnh gốc${pages.length ? ` (lát ${pages.join(", ")})` : ""}`);
-    }
+    if (r.series_memory_deferred) lines.push(r.series_memory_deferred);
     if (r.repainted_regions) lines.push(`Đã vá nền bổ sung ${r.repainted_regions} vùng còn sót tại ${r.repaint_pages?.length || 0} lát`);
+    if (r.clean_rescue_ai || r.clean_rescue_lama) {
+      lines.push(`Phục hồi nền cục bộ: ${r.clean_rescue_lama || 0} LaMa, ${r.clean_rescue_ai || 0} AI`);
+    }
     if (r.residue_left?.length) {
       const pages = [...new Set(r.residue_left.map((item) => item.page))].slice(0, 8);
       lines.push(`${r.residue_left.length} vùng vẫn còn dấu vết chữ sau 2 lần xóa, cần kiểm tra lại (lát ${pages.join(", ")})`);
     }
     if (r.source_lang) lines.push(`Ngôn ngữ gốc: ${window.SOURCE_LANG_LABELS?.[r.source_lang] || r.source_lang}`);
-    if (r.translated || r.unreadable) lines.push(`Đã dịch ${r.translated || 0} vùng chữ${r.unreadable ? `, ${r.unreadable} vùng AI không đọc được` : ""}`);
+    if (r.translated || r.intentional_blanks || r.hallucinations_blocked) {
+      const extras = [];
+      if (r.intentional_blanks) extras.push(`${r.intentional_blanks} vùng bỏ trắng có chủ đích`);
+      if (r.hallucinations_blocked) extras.push(`${r.hallucinations_blocked} vùng chặn ảo giác`);
+      if (r.geometry_fragments_dropped) extras.push(`${r.geometry_fragments_dropped} mảnh rác`);
+      lines.push(`Đã dịch ${r.translated || 0} vùng chữ${extras.length ? ` (${extras.join(", ")})` : ""}`);
+    }
     if (r.waterfall?.l5_fixes) lines.push(`L5 QA đã soát và sửa ${r.waterfall.l5_fixes} câu dịch`);
+    if (r.prompt_cache?.prompt_tokens) lines.push(`KV-Cache: ${r.prompt_cache.hit_pct ?? 0}% (${r.prompt_cache.cached_tokens || 0}/${r.prompt_cache.prompt_tokens})`);
+    if (r.render_fit_blockers) lines.push(`${r.render_fit_blockers} vùng không vừa khung chữ (blocker I-R3)`);
+    if (r.chapter_unchecked_slices?.length) lines.push(`${r.chapter_unchecked_slices.length} lát chưa qua kiểm tra độ phủ: lát ${r.chapter_unchecked_slices.slice(0, 8).join(", ")}`);
     if (r.editorial_blockers) {
       const pages = [...new Set((r.blocker_samples || []).map((b) => b.page))].slice(0, 8);
       lines.push(`${r.editorial_blockers} vị trí cần kiểm tra thủ công${pages.length ? ` (ví dụ lát ${pages.join(", ")})` : ""}`);
