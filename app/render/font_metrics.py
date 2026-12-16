@@ -258,8 +258,21 @@ def get_font_path(font_name: str = "default") -> Path:
 
 
 def list_available_fonts() -> list[dict[str, str]]:
-    fonts = [{"id": "default", "name": "Mặc định (Comic)", "category": "default", "tags": []}]
-    seen = {"default"}
+    from app.render.zero_font import ZERO_FONT_ID
+
+    fonts = [
+        {"id": "default", "name": "Mặc định (Comic)", "category": "default", "tags": []},
+        {
+            "id": ZERO_FONT_ID,
+            "name": "Zero-Font (Thuần code — Tự khớp nét gốc)",
+            "category": "special",
+            "tags": ["zero-font", "procedural", "auto-style"],
+            "vietnamese": True,
+            "license": "Built-in",
+            "source_url": "",
+        },
+    ]
+    seen = {"default", ZERO_FONT_ID}
     for item in list_font_records():
         if item["id"] in seen:
             continue

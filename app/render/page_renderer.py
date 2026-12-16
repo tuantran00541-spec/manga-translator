@@ -613,12 +613,21 @@ def fit_attempts(obj: dict, coords: tuple[int, int, int, int]) -> list:
 
 
 def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, int], **style) -> Image.Image:
+    zero_font_raw = style.pop("zero_font_raw", None)
     width, height = image.size
     x1, x2 = max(0, box[0]), min(width, box[2])
     top, bottom = max(0, -box[1]), max(0, box[3] - height)
     if top + bottom > height:
         raise ValueError("minimum readable layout: seam padding exceeds slice height")
     if not (top or bottom):
+        from app.render.zero_font import is_zero_font_id, render_zero_font_in_box, zero_font_env_enabled
+
+        if is_zero_font_id(style.get("font_name")) or zero_font_env_enabled():
+            zf_img = render_zero_font_in_box(
+                image, text, (x1, box[1], x2, box[3]), raw_image=zero_font_raw, **style
+            )
+            if zf_img is not None:
+                return zf_img
         return render_text_in_box(image, text, (x1, box[1], x2, box[3]), **style)
     pixels = np.asarray(image)
     pad = ((top, bottom), (0, 0)) + (((0, 0),) if pixels.ndim == 3 else ())
@@ -1373,8 +1382,16 @@ def render_text_objects(
                     candidate = (_render_source_display(render_base, source_image_loader(), render_text, box,
                                                         obj, style, placed_mask, attempt_stats) if source_display else None)
                     if candidate is None:
+                        from app.render.zero_font import is_zero_font_id, zero_font_env_enabled
+
+                        zf_extra = (
+                            {"zero_font_raw": source_image_loader()}
+                            if (is_zero_font_id(style.get("font_name")) or zero_font_env_enabled())
+                            and source_image_loader is not None
+                            else {}
+                        )
                         candidate = _render_in_region(render_base.copy(), render_text, box,
-                                                      stats=attempt_stats, **style)
+                                                      stats=attempt_stats, **zf_extra, **style)
                 except ValueError as exc:
                     if "minimum readable" not in str(exc):
                         floor_only = False

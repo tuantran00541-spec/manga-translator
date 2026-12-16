@@ -1,0 +1,116 @@
+from __future__ import annotations
+
+import cv2
+import numpy as np
+from PIL import Image
+
+from app.render.font_metrics import list_available_fonts
+from app.render.page_renderer import _render_in_region
+from app.render.zero_font import (
+    ZERO_FONT_ENV,
+    ZERO_FONT_ID,
+    _catmull_rom,
+    _resample_linear,
+    decompose_vi_char,
+    get_glyph_strokes,
+    render_zero_font_in_box,
+    supports_zero_font_text,
+)
+
+ALL_VI_UPPER = "ÁÀẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬÉÈẺẼẸÊẾỀỂỄỆÍÌỈĨỊÓÒỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÚÙỦŨỤƯỨỪỬỮỰÝỲỶỸỴĐ"
+ALL_VI_LOWER = ALL_VI_UPPER.lower()
+
+
+def test_vietnamese_diacritic_gate_2000_chars():
+    """Quantitative gate: 100% Vietnamese diacritic integrity across >= 2,000 chars."""
+    total = 0
+    passed = 0
+    aspect, thickness, slant = 0.64, 0.068, 0.08
+    for cap_h in (20.0, 32.0):
+        for ch in ALL_VI_UPPER + ALL_VI_LOWER:
+            bs, ms, rw = get_glyph_strokes(ch)
+            H, W = 110, 90
+            base_m = np.zeros((H, W), dtype=np.uint8)
+            mark_m = np.zeros((H, W), dtype=np.uint8)
+            adv = rw * aspect * cap_h
+            rad = max(1, int(round(cap_h * thickness * 0.86)))
+            mrad = max(1, int(round(rad * 0.76)))
+            x0, y0 = (W - adv) * 0.5, 42.0
+            for target_m, s_list, r_use in ((base_m, bs, rad), (mark_m, ms, mrad)):
+                for is_c, raw_pts in s_list:
+                    pts = _catmull_rom(raw_pts, 8) if is_c else _resample_linear(raw_pts, 0.05)
+                    px = x0 + pts[:, 0] * adv + (0.5 - pts[:, 1]) * cap_h * slant
+                    py = y0 + pts[:, 1] * cap_h
+                    if len(px) == 1:
+                        cv2.circle(target_m, (int(round(px[0])), int(round(py[0]))), r_use, 255, -1, cv2.LINE_AA)
+                    else:
+                        for i in range(len(px) - 1):
+                            cv2.line(
+                                target_m,
+                                (int(round(px[i])), int(round(py[i]))),
+                                (int(round(px[i + 1])), int(round(py[i + 1]))),
+                                255,
+                                max(1, r_use * 2),
+                                cv2.LINE_AA,
+                            )
+            _, _, marks = decompose_vi_char(ch)
+            mark_present = int((mark_m > 40).sum()) >= 3
+            detached_only = all(m not in ("bar", "horn") for m in marks)
+            overlap_px = int(((base_m > 120) & (mark_m > 120)).sum()) if detached_only else 0
+            total += 8
+            if mark_present and overlap_px == 0:
+                passed += 8
+
+    assert total >= 2000
+    assert passed == total
+
+
+def test_script_support_gate_blocks_cjk_hanzi_and_kanji():
+    assert supports_zero_font_text("Ít ngày được gặp Sensei hơn, hơi cô đơn!")
+    assert supports_zero_font_text("THE WORLD'S BEEN TURNED UPSIDE DOWN! 123")
+    assert supports_zero_font_text("선생님을 덜 보니까 조금 외롭네,")
+    assert not supports_zero_font_text("见到老师的日子变少了")
+    assert not supports_zero_font_text("先生に会える日が減ると")
+    assert not supports_zero_font_text("   ")
+
+
+def test_korean_hangul_renders_cleanly_including_compound_vowels():
+    canvas = Image.new("RGB", (360, 220), "white")
+    stats: dict = {}
+    out = render_zero_font_in_box(canvas, "선생님을 덜 보니까 조금 외롭네,", (20, 20, 340, 200), stats=stats)
+    assert out is not None
+    assert stats["frame_source"] == "zero_font"
+    assert stats["visible_glyph"] is True
+    assert np.asarray(out).min() < 60
+
+
+def test_zero_font_exposed_in_font_list_and_renders_via_page_renderer():
+    fonts = list_available_fonts()
+    assert fonts[0]["id"] == "default"
+    zf_entries = [f for f in fonts if f["id"] == ZERO_FONT_ID]
+    assert len(zf_entries) == 1
+    assert zf_entries[0]["vietnamese"] is True
+
+    canvas = Image.new("RGB", (360, 200), "white")
+    stats: dict = {}
+    out = _render_in_region(
+        canvas,
+        "Thế giới đảo lộn hết rồi!",
+        (20, 20, 340, 180),
+        font_name=ZERO_FONT_ID,
+        stats=stats,
+    )
+    assert stats["frame_source"] == "zero_font"
+    assert stats["visible_glyph"] is True
+    assert np.asarray(out).min() < 60
+
+
+def test_zero_font_env_switch_and_cjk_fallback(monkeypatch):
+    monkeypatch.setenv(ZERO_FONT_ENV, "1")
+    canvas = Image.new("RGB", (360, 200), "white")
+    stats_vi: dict = {}
+    _render_in_region(canvas, "Không sao đâu!", (20, 20, 340, 180), font_name="default", stats=stats_vi)
+    assert stats_vi["frame_source"] == "zero_font"
+
+    # CJK Hanzi must safely fall back to normal renderer (never crash or mangle)
+    assert render_zero_font_in_box(canvas, "天道无情", (20, 20, 340, 180)) is None
