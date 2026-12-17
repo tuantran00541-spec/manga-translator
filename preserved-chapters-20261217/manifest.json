@@ -992,5 +992,18 @@
     "md5": "28443900401dd0d0659a570c06b582f0"
    }
   ]
+ },
+ {
+  "chapter": "2cd67956",
+  "source_worktree": "pr90-restore-wt",
+  "orig_files": 118,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "pr90-restore-wt__2cd67956.zip",
+    "size": 31937446,
+    "md5": "bc52a64d4986e76b491d78114589135b"
+   }
+  ]
  }
 ]
