@@ -759,5 +759,18 @@
     "md5": "436963d861837ae35251ed78123ca64b"
    }
   ]
+ },
+ {
+  "chapter": "ch1",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 1,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__ch1.zip",
+    "size": 164,
+    "md5": "2722b1e50068eff4b139a0cd9a8fd42a"
+   }
+  ]
  }
 ]
