@@ -70,7 +70,7 @@ def test_vision_v2_prompt_byte_identical_after_rulebook_extraction():
     # Hashes updated after aligning CREDITS_BLANKING_RULE / SFX_RULE / title preserve policy.
     assert hashlib.sha256(
         prompts.system_prompt("Vietnamese", "vi", setting="murim").encode()
-    ).hexdigest() == "eeebaa4506905e7f5eda9303f3f2d007d7230894c8a87dc563d593c0b7edf531"
+    ).hexdigest() == "934a9727b6e23add2ee5f11eee408b85af99aa6a4563149b51163508973a28ad"
     assert hashlib.sha256(
         prompts.text_system_prompt("Vietnamese", "vi", setting="modern").encode()
     ).hexdigest() == "5b11e0e99c21c030c52c5a1fa3e537b09fce74de7fbf5d165607848f6237e9f7"

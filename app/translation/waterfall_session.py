@@ -119,7 +119,7 @@ PROXY_SAFE_DIRECTOR_TIMEOUT_S = 600
 _REJECTED_NONE_EFFORT_MODELS: set[tuple[str, str]] = set()
 
 VALID_L1_KINDS: frozenset[str] = frozenset({
-    "speech", "thought", "shout", "narration", "ui", "title", "skip",
+    "speech", "thought", "shout", "narration", "ui", "title", "sfx", "skip",
 })
 DIALOGUE_KINDS: frozenset[str] = frozenset({"speech", "thought", "shout"})
 KIND_TO_TYPOGRAPHY_ROLE: dict[str, str] = {
@@ -854,14 +854,15 @@ L1_SYSTEM_PROMPT = (
     "- shout: angry/spiky shout bubble\n"
     "- narration: rectangular narration box or caption\n"
     "- ui: game/system window, status panel, or nameplate card\n"
-    "- title: chapter title\n"
-    "- skip: watermark/promo (ASURASCANS, etc.), standalone katakana/hangul SFX on art (e.g. ブルル, 휘이잉, 웃즐), "
+    "- title: chapter title or official author/artist/studio credit (preserve original art)\n"
+    "- sfx: drawn sound effect on art (e.g. ブルル, 휘이잉, BAM!, WHOOSH — preserve original art)\n"
+    "- skip: unofficial scanlator/uploader/group credit, watermark/promo (ASURASCANS, etc.), "
     "tiny illegible/blurred decorative background text, or empty box with no readable letters.\n"
     "CRITICAL RULES:\n"
     "1. NEVER skip a crop tagged [BALLOON] if it contains ANY readable letters.\n"
     "2. ALWAYS read ALL clearly legible English/source story words — including stylized muttering/obsession text walls (e.g. repeated OVERTIME / UNPAID WORK) and screams (e.g. AAGH!, WAIT!).\n"
     "3. Read EVERY crop in the grid — do NOT omit any ID.\n"
-    "4. For speech/thought/shout/narration, merge soft line wraps into spaces so each bubble is one fluent sentence. Keep '\\n' ONLY for distinct UI rows/headings.\n"
+    "4. For speech/thought/shout/narration, merge soft line wraps into spaces so each bubble is one fluent sentence; if a crop mixes dialogue with an adjacent drawn SFX, read ONLY the dialogue and omit the SFX. Keep '\\n' ONLY for distinct UI rows/headings.\n"
     "5. If kind is skip, set \"t\":\"\". Output compact JSON only, no markdown fences."
 )
 

@@ -769,4 +769,74 @@ def test_postprocess_prune_compacts_bulky_old_tool_json_messages():
     assert "boxes_brief" in tool_msgs[-1]
 
 
+def test_postprocess_includes_all_active_pages_and_excludes_skipped():
+    manifest = {
+        "pages": [
+            {"original": "p0.png", "skipped": False, "text_objects": []},
+            {"original": "p1.png", "skipped": True, "residue_regions": [{"x1": 1, "y1": 1, "x2": 10, "y2": 10}]},
+            {"original": "p2.png", "skipped": False, "residue_regions": [{"x1": 2, "y1": 2, "x2": 20, "y2": 20}]},
+        ]
+    }
+    only_flagged = ppt._flagged_repair_pages(manifest)
+    assert [p["page_index"] for p in only_flagged] == [2]
+
+    all_active = ppt._flagged_repair_pages(manifest, include_unflagged=True)
+    # Flagged page comes first, unflagged active page is also audited, skipped page is excluded.
+    assert [p["page_index"] for p in all_active] == [2, 0]
+    assert all_active[1]["reasons"] == ["visual_audit"]
+
+
+def test_postprocess_nudges_model_when_flagged_page_gets_no_tool_calls(tmp_path, monkeypatch):
+    import app.config as cfg
+    import app.manifest_utils as mu
+    import app.ai_mode.checkpoint as ckpt
+    from app.ai_providers import PROVIDERS
+
+    cid = "ee001133"
+    proc_dir = tmp_path / "processed" / cid
+    proc_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(cfg, "PROCESSED_DIR", tmp_path / "processed")
+    monkeypatch.setattr(mu, "PROCESSED_DIR", tmp_path / "processed")
+    monkeypatch.setattr(ppt, "PROCESSED_DIR", tmp_path / "processed")
+    monkeypatch.setattr(ckpt.config, "PROCESSED_DIR", tmp_path / "processed")
+
+    manifest = {
+        "chapter_id": cid,
+        "pages": [
+            {
+                "original": str(tmp_path / "p0.png"),
+                "clean": str(tmp_path / "c0.png"),
+                "process_required": False,
+                "width": 200,
+                "height": 200,
+                "render_skipped_objects": ["obj1"],
+                "text_objects": [{"id": "obj1", "region": {"x1": 10, "y1": 10, "x2": 60, "y2": 40}}],
+            }
+        ],
+    }
+    mu.save_manifest_raw(cid, manifest)
+    flagged = ppt._flagged_repair_pages(manifest)
+    calls = []
+
+    def _fake_post(**kwargs):
+        from types import SimpleNamespace
+        calls.append(len(calls) + 1)
+        body = (
+            {"choices": [{"message": {"role": "assistant", "content": "Looks fine."}}]}
+            if len(calls) == 1
+            else {"choices": [{"message": {"role": "assistant", "content": "NO_DEFECTS_VERIFIED"}}]}
+        )
+        return SimpleNamespace(status_code=200, json=lambda b=body: b), kwargs.get("payload"), {}
+
+    monkeypatch.setattr("app.api_proxy.proxy_post", _fake_post)
+    monkeypatch.setattr(ppt, "execute_postprocess_tool", lambda *_a, **_k: {"ok": False})
+    stats = ppt.run_postprocess_repair_for_pages(
+        cid, PROVIDERS["openai"], "m", "k", flagged, max_turns_per_page=3,
+    )
+    assert len(calls) == 2, stats
+    assert stats["visited_pages"] == [1]
+
+
+
+
 

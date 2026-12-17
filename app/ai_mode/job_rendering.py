@@ -321,7 +321,7 @@ class AIModeRenderingMixin:
             self.report["postprocess_tools"] = _skip_report("missing_api_key")
             return
         manifest = self._manifest()
-        flagged = _flagged_repair_pages(manifest)
+        flagged = _flagged_repair_pages(manifest, include_unflagged=True)
         if not flagged:
             self.report["postprocess_tools"] = _skip_report("no_flagged_pages", 0)
             return
@@ -334,13 +334,12 @@ class AIModeRenderingMixin:
             self.report["postprocess_tools"] = _skip_report("ledger_denied", len(flagged))
             return
         from app.ai_mode.postprocess_tools import (
-            DEFAULT_POSTPROCESS_MAX_PAGES,
             _flagged_repair_pages,
             run_postprocess_repair_for_pages,
         )
         active_total = len(self._active_pages())
         self._progress(active_total, active_total, f"Rà soát hậu xử lý ({len(flagged)} lát)")
-        max_pages = max(DEFAULT_POSTPROCESS_MAX_PAGES, active_total // 8)
+        max_pages = max(1, len(flagged))
         stats = await asyncio.to_thread(
             run_postprocess_repair_for_pages,
             self.job.chapter_id,

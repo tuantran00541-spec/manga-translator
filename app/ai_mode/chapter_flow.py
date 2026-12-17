@@ -667,9 +667,9 @@ class ChapterFlowMixin:
                     else:
                         cur_vk = str(obj.get("vision_kind") or "").strip().lower()
                         is_dialogue_kind = cur_vk in ("speech", "dialogue", "narration", "system", "ui")
-                        obj["vision_kind"] = "fragment" if obj.get("verified_balloon") else (cur_vk if is_dialogue_kind else "sfx")
+                        obj["vision_kind"] = "fragment" if obj.get("verified_balloon") else (cur_vk if is_dialogue_kind else "skip")
                         obj["typography_role"] = "dialogue" if is_dialogue_kind else "sfx"
-                        if hall_reason == "watermark":
+                        if hall_reason == "watermark" or (it.kind == "skip" and not is_bubble and not is_dialogue_kind):
                             obj["editorial_disposition"] = "non_story"
                             obj["editorial_reviewed"] = True
                         elif not is_bubble and not is_dialogue_kind:
@@ -681,7 +681,7 @@ class ChapterFlowMixin:
                         obj["hallucination_blocked"] = hall_reason
                         self.report["hallucinations_blocked"] = int(self.report.get("hallucinations_blocked") or 0) + 1
                     blank_count += 1
-                    if isinstance(obj.get("region"), dict) and not is_bubble and hall_reason != "watermark":
+                    if isinstance(obj.get("region"), dict) and not is_bubble and hall_reason != "watermark" and it.kind != "skip":
                         art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
                     continue
                 if not it.vi_text:

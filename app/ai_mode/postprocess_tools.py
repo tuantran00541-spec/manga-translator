@@ -1184,8 +1184,8 @@ def _file_to_data_url(path: Path, max_dim: int = 1280) -> str | None:
     return f"data:{mime};base64," + base64.b64encode(buf.tobytes()).decode("ascii")
 
 
-def _flagged_repair_pages(manifest: dict) -> list[dict[str, Any]]:
-    """Collect active pages with concrete mechanical defect signals, ranked by severity (0 AI tokens)."""
+def _flagged_repair_pages(manifest: dict, *, include_unflagged: bool = False) -> list[dict[str, Any]]:
+    """Collect active pages for repair/visual audit, ranked by severity (0 AI tokens)."""
     flagged: list[dict[str, Any]] = []
     for idx, page in enumerate(manifest.get("pages") or []):
         if not isinstance(page, dict) or page.get("skipped") or page.get("process_required"):
@@ -1251,7 +1251,9 @@ def _flagged_repair_pages(manifest: dict) -> list[dict[str, Any]]:
         if missing_ocr_objs:
             reasons.append(f"missing_ocr_objects={len(missing_ocr_objs)}")
         if not reasons:
-            continue
+            if not include_unflagged:
+                continue
+            reasons.append("visual_audit")
 
         active_boxes = [
             b for b in (page.get("boxes") or [])
@@ -1439,15 +1441,17 @@ def run_postprocess_repair_for_pages(
 
     ai_calls_state = {"used": 0}
     sys_prompt = (
-        "Bạn là Manga Post-Processing Agent của AI Mode. "
-        "Dùng các tool được cung cấp để sửa dứt điểm lỗi thực tế trên trang: cặn chữ chưa tẩy sạch (`residue_regions`), "
-        "SFX/tranh bị xóa lố (`preserve_region`), sót box hoặc box giả (`edit_box`), chữ bị bỏ qua / khôi phục tiếng Anh gốc / quá bé / lệch tâm / trùng lặp (`edit_text_layout`), "
-        "hoặc trang credit/quảng cáo cần bỏ qua (`skip_pages`). "
-        "Lượt 1 luôn đính sẵn ảnh so sánh Original | Clean | Rendered vùng trọng tâm; sau mỗi lần bạn gọi tool sửa có hiệu lực, hệ thống cũng tự re-render và đính ảnh compare mới để bạn kiểm chứng ngay. "
-        "Vì vậy CHỈ gọi `inspect_region` khi cần soi vùng khác hoặc phóng đại góc khác. "
-        "Chú ý trường `changed` và `changed_pixels` trong kết quả tool: nếu `changed=false` hoặc `changed_pixels=0`, lần sửa vừa rồi chưa tạo ra thay đổi thực sự trên ảnh — hãy đổi cách tiếp cận (vd: đổi `mode='lama'` hoặc `'ai'`, nới box trong `edit_text_layout` trước khi tăng `fontSize`, hoặc bỏ `preserve_region` bị khóa nhầm). "
-        "Nếu `clean_region(mode='ai')` báo `hybrid_clean_disabled` hoặc `hybrid_clean_quota_reached`, hãy chuyển ngay sang `mode='lama'` hoặc `'standard'`. "
-        "Khi thấy kết quả ảnh compare sau sửa đã sạch và đọc rõ, hãy dừng gọn."
+        "You are the AI Mode Manga Post-Processing Agent. "
+        "Turn 1 always attaches the Original | Clean | Rendered comparison image; after each effective edit tool call, the system automatically re-renders and attaches a new comparison image for immediate verification.\n"
+        "MANDATORY VISUAL AUDIT RULES (when you spot a defect, you MUST call the matching tool — never reply with text alone):\n"
+        "1. Chapter title, drawn SFX on art, or official author/artist/studio credit erased/blurred on Clean/Rendered -> IMMEDIATELY call `preserve_region` to restore original pixels from Original.\n"
+        "2. Leftover source ink, smudges, or ghost strokes on Clean/Rendered -> call `clean_region` (`mode='lama'` or `'ai'`; switch to `'lama'` or `'standard'` if quota/disabled).\n"
+        "3. Unboxed/missed speech bubble on Original missing from `boxes_brief` -> call `edit_box(action='add')`.\n"
+        "4. Skipped/untranslated/source-echoed text, tiny text, off-center/clipped text, or overlapping text -> call `edit_text_layout`.\n"
+        "5. Entire slice is an unofficial scanlator/uploader credit or promo page -> call `skip_pages`.\n"
+        "6. Call `inspect_region` ONLY when you need a higher-resolution crop or a different corner.\n"
+        "Check `changed` and `changed_pixels` in tool results: if `changed=false` or `changed_pixels=0`, switch parameters/strategy (e.g. `mode='lama'`, expand box before increasing `fontSize`, or remove a misapplied `preserve_region`). "
+        "Stop (without calling a tool) ONLY when Original | Clean | Rendered is clean, no dialogue is missing, no title/SFX/official credit was erased, and all rendered text is legible."
     )
 
     must_visit = [item for item in flagged_pages if item.get("render_skipped_objects")]
@@ -1567,8 +1571,8 @@ def run_postprocess_repair_for_pages(
             {
                 "type": "text",
                 "text": (
-                    f"Sửa hậu xử lý cho page_index={pi} ({page.get('width')}x{page.get('height')}).\n"
-                    f"Lý do cắm cờ: {', '.join(item.get('reasons') or [])}\n"
+                    f"Post-process audit for page_index={pi} ({page.get('width')}x{page.get('height')}).\n"
+                    f"Flags: {', '.join(item.get('reasons') or [])}\n"
                     f"residue_regions: {json.dumps(item.get('residue_regions') or [], ensure_ascii=False)}\n"
                     f"render_skipped_objects: {json.dumps(item.get('render_skipped_objects') or [], ensure_ascii=False)}\n"
                     f"render_failure_regions: {json.dumps(item.get('render_failure_regions') or [], ensure_ascii=False)}\n"
@@ -1614,6 +1618,8 @@ def run_postprocess_repair_for_pages(
                 "text": f"[Khôi phục sau gián đoạn: đã chạy {start_turn}/{max_turns_per_page} lượt trước đó; chỉ sửa những lỗi vẫn còn trên ảnh compare hiện tại.]",
             })
         finished_naturally = start_turn >= max_turns_per_page
+        has_concrete_defects = any(r != "visual_audit" for r in (item.get("reasons") or []))
+        tool_nudge_sent = False
 
         for _turn in range(start_turn, max_turns_per_page):
             if cancel_check is not None and cancel_check():
@@ -1661,7 +1667,8 @@ def run_postprocess_repair_for_pages(
                 break
             if resp is None or getattr(resp, "status_code", 0) != 200:
                 code = getattr(resp, "status_code", 0) if resp is not None else 0
-                stats["errors"].append(f"p{pi + 1}: HTTP {code}")
+                err_txt = str(getattr(resp, "text", "") or "")[:180].replace("\n", " ")
+                stats["errors"].append(f"p{pi + 1}: HTTP {code} {err_txt}".strip())
                 break
             try:
                 data = resp.json()
@@ -1672,9 +1679,37 @@ def run_postprocess_repair_for_pages(
 
             tool_calls = msg.get("tool_calls") or []
             if not tool_calls:
+                content_txt = str(msg.get("content") or "")
+                if (
+                    has_concrete_defects
+                    and not any_edit_attempted
+                    and not tool_nudge_sent
+                    and "NO_DEFECTS_VERIFIED" not in content_txt
+                    and (_turn + 1) < max_turns_per_page
+                ):
+                    tool_nudge_sent = True
+                    messages.append({
+                        "role": "assistant",
+                        "content": msg.get("content") if msg.get("content") is not None else "",
+                    })
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            f"You returned no tool calls even though page {pi} has open flags "
+                            f"({', '.join(item.get('reasons') or [])}). "
+                            "Call the matching tool now (`clean_region`, `preserve_region`, `edit_box`, `edit_text_layout`, or `skip_pages`), "
+                            "or reply `NO_DEFECTS_VERIFIED` only if the comparison image truly has zero defects."
+                        ),
+                    })
+                    continue
                 finished_naturally = True
                 break
-            messages.append(msg)
+            assistant_msg: dict[str, Any] = {
+                "role": "assistant",
+                "content": msg.get("content") if msg.get("content") is not None else "",
+                "tool_calls": tool_calls,
+            }
+            messages.append(assistant_msg)
             pending_labeled_images: list[tuple[str, str]] = []
             turn_edited_regions: list[dict[str, int]] = []
             turn_edited_names: list[str] = []
