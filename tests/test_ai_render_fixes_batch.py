@@ -641,3 +641,51 @@ def test_ai_render_blocks_overset_machine_translation_but_keeps_user_edit(monkey
     assert manifest["pages"][0]["text_objects"][0]["translation"] == "Dài"
     assert manifest["pages"][0]["text_objects"][1]["translation"] == "Tự sửa"
     assert "render_blocker" not in manifest["pages"][0]["text_objects"][1]
+
+
+def test_vertical_narrow_manga_box_and_overset_floor_never_leave_invisible_blank():
+    from app.render.page_renderer import render_text_objects
+    from app.routers.render_commit import RenderRequest
+
+    page_im = Image.new("RGB", (320, 320), "white")
+    objs = [
+        {
+            "id": "vert_author",
+            "region": {"x1": 20, "y1": 20, "x2": 52, "y2": 240},  # 32x220 vertical strip
+            "translation": "Tác giả: Tanaka",
+            "typography_role": "narration",
+            "style": {"font": "default", "color": "#000000", "fontSize": "auto"},
+        },
+        {
+            "id": "tight_overset",
+            "region": {"x1": 90, "y1": 40, "x2": 180, "y2": 82},  # 90x42 tight box
+            "translation": "Đoạn thoại quá dài phải thu nhỏ xuống mức sàn đọc",
+            "typography_role": "dialogue",
+            "verified_balloon": True,
+            "style": {"font": "default", "color": "#000000", "fontSize": "auto"},
+        },
+    ]
+    req = RenderRequest(
+        chapter_id="a1b2c3d7",
+        page_index=0,
+        translations={
+            "vert_author": "Tác giả: Tanaka",
+            "tight_overset": "Đoạn thoại quá dài phải thu nhỏ xuống mức sàn đọc",
+        },
+        fonts={"vert_author": "default", "tight_overset": "default"},
+        colors={"vert_author": "#000000", "tight_overset": "#000000"},
+    )
+    verdicts: list[dict] = []
+    out_im = page_im.copy()
+    rendered_cnt = render_text_objects(out_im, req, objs, *({} for _ in range(10)), verdicts=verdicts)
+    arr = np.asarray(out_im)
+
+    # 1) Vertical narrow box rendered rotated ink inside [20..52, 20..240]
+    vert_ink = np.count_nonzero(np.min(arr[20:240, 20:52], axis=2) < 200)
+    assert vert_ink > 30
+    # 2) Tight overset box still emits I-R3 verdict AND paints fallback ink instead of invisible blank
+    assert any(v["id"] == "tight_overset" and v.get("review") for v in verdicts)
+    tight_ink = np.count_nonzero(np.min(arr[40:82, 90:180], axis=2) < 200)
+    assert tight_ink > 20
+    assert rendered_cnt >= 2
+

@@ -1161,6 +1161,103 @@ def test_waterfall_normalized_address_lookup_2a_skip_and_5a_prefilter(monkeypatc
     assert [it.vi_text for it in res.items] == ["Chương 1", "Cảm ơn ngài"]
 
 
+def test_waterfall_p1_speaker_fill_p2_reader_rulebook_and_p3_adaptive_l4_reasoning(monkeypatch):
+    import numpy as np
+    from app.translation.waterfall_session import (
+        WaterfallItem,
+        WaterfallSessionClient,
+        should_use_l4_reasoning,
+    )
+
+    low_items = [
+        WaterfallItem(seq=1, page_index=0, obj_id="a1", region={"x1": 0, "y1": 0, "x2": 10, "y2": 10}, sig="s1", kind="speech", conf="low"),
+        WaterfallItem(seq=2, page_index=0, obj_id="a2", region={"x1": 0, "y1": 0, "x2": 10, "y2": 10}, sig="s2", kind="speech", conf="low"),
+    ]
+    assert should_use_l4_reasoning(low_items) is True
+    assert should_use_l4_reasoning([low_items[0]]) is False
+
+    img = np.full((120, 200, 3), 255, dtype=np.uint8)
+    items = [
+        WaterfallItem(seq=1, page_index=0, obj_id="d1", region={"x1": 10, "y1": 10, "x2": 90, "y2": 50}, sig="s1", verified_balloon=True, container_hint="bubble", ocr_text="Hi"),
+        WaterfallItem(seq=2, page_index=0, obj_id="d2", region={"x1": 10, "y1": 60, "x2": 90, "y2": 100}, sig="s2", verified_balloon=True, container_hint="bubble", ocr_text="Bye"),
+    ]
+    client = WaterfallSessionClient(provider=_dummy_provider(), model="test-model", api_key="k", target_lang="vi")
+    seen = {}
+
+    def fake_call(messages, **kwargs):
+        stage = kwargs.get("stage_tag") or ""
+        if stage == "l1_ocr":
+            seen["l1_sys"] = messages[0]["content"]
+            out = {"1": {"t": "Hi", "k": "speech"}, "2": {"t": "Bye", "k": "speech"}}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l2_grounding":
+            seen["l2_sys"] = messages[0]["content"]
+            out = {
+                "1": {"spk": "A", "to": "B", "conf": "low"},
+                "2": {"spk": "B", "to": "A", "conf": "low"},
+            }
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l3_director":
+            # Partial speaker_map (omits #2) triggers l3_speaker_fill
+            out = {"setting": "modern", "characters": {}, "address_matrix": {"B -> A": "em - anh"}, "glossary": {}, "speaker_map": {"1": "A -> B"}, "inspect_pages": []}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l3_speaker_fill":
+            out = {"speaker_map": {"2": "B -> A"}}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l4_session":
+            seen["l4_effort"] = kwargs.get("reasoning_effort")
+            seen["l4_prompt"] = messages[-1]["content"]
+            out = {"1": "Chào", "2": "Tạm biệt"}
+            return out, json.dumps(out), {}, 0.0
+        raise AssertionError(stage)
+
+    monkeypatch.setattr(client, "_call_chat_json", fake_call)
+    res = client.run_chapter(items, image_loader=lambda _pi: img)
+    assert "Hán Việt" not in seen["l1_sys"]
+    assert "Hán Việt" not in seen["l2_sys"]
+    assert seen["l4_effort"] == "low"
+    assert "|B -> A|em - anh]" in seen["l4_prompt"]
+    assert res.director["speaker_map"]["2"] == "B -> A"
+
+
+def test_waterfall_preserves_title_without_sending_to_l4_or_l5(monkeypatch):
+    import numpy as np
+    from app.translation.waterfall_session import WaterfallItem, WaterfallSessionClient
+
+    img = np.full((120, 200, 3), 255, dtype=np.uint8)
+    items = [
+        WaterfallItem(seq=1, page_index=0, obj_id="t0", region={"x1": 10, "y1": 10, "x2": 180, "y2": 50}, sig="s0", verified_balloon=False, container_hint="box", ocr_text="Chapter 1: Dawn"),
+        WaterfallItem(seq=2, page_index=0, obj_id="d1", region={"x1": 10, "y1": 60, "x2": 180, "y2": 100}, sig="s1", verified_balloon=True, container_hint="bubble", ocr_text="Go!"),
+    ]
+    client = WaterfallSessionClient(provider=_dummy_provider(), model="test-model", api_key="k", target_lang="vi")
+    l4_prompts = []
+
+    def fake_call(messages, **kwargs):
+        stage = kwargs.get("stage_tag") or ""
+        if stage == "l1_ocr":
+            out = {"1": {"t": "Chapter 1: Dawn", "k": "title"}, "2": {"t": "Go!", "k": "speech"}}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l2_grounding":
+            out = {"2": {"spk": "A", "to": "B", "conf": "high"}}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l3_director":
+            out = {"setting": "modern", "characters": {}, "address_matrix": {}, "glossary": {}, "speaker_map": {"2": "A -> B"}, "inspect_pages": []}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l4_session":
+            l4_prompts.append(messages[-1]["content"])
+            out = {"2": "Đi thôi!"}
+            return out, json.dumps(out), {}, 0.0
+        raise AssertionError(stage)
+
+    monkeypatch.setattr(client, "_call_chat_json", fake_call)
+    res = client.run_chapter(items, image_loader=lambda _pi: img)
+    assert "#1 " not in l4_prompts[0] and "#2 " in l4_prompts[0]
+    assert res.items[0].kind == "title" and res.items[0].vi_text == ""
+    assert res.items[1].vi_text == "Đi thôi!"
+
+
+
+
 
 
 

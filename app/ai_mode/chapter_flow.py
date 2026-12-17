@@ -624,6 +624,19 @@ class ChapterFlowMixin:
                 hall_reason = _hallucination_or_watermark_reason(
                     self.job.chapter_id, pi, obj, page, it.raw_text, it.vi_text, raw_cache_wf,
                 )
+                if it.kind in ("title", "sfx") and not hall_reason:
+                    # Policy: keep chapter titles and SFX as preserved original artwork (no clean, no translation).
+                    obj["translation"] = ""
+                    obj["translation_attempted"] = True
+                    obj["vision_kind"] = it.kind
+                    obj["typography_role"] = role
+                    obj["editorial_disposition"] = "preserve"
+                    obj["editorial_reviewed"] = True
+                    clear_resolved_untranslated(obj)
+                    blank_count += 1
+                    if isinstance(obj.get("region"), dict):
+                        art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
+                    continue
                 if it.kind == "skip" or not it.raw_text or hall_reason:
                     if not it.l1_done and not hall_reason:
                         unchecked_pages.add(pi + 1)
@@ -645,13 +658,19 @@ class ChapterFlowMixin:
                     else:
                         obj["vision_kind"] = "fragment" if obj.get("verified_balloon") else "sfx"
                         obj["typography_role"] = "sfx"
+                        if hall_reason == "watermark":
+                            obj["editorial_disposition"] = "non_story"
+                            obj["editorial_reviewed"] = True
+                        elif not is_bubble:
+                            obj["editorial_disposition"] = "preserve"
+                            obj["editorial_reviewed"] = True
                         if obj.get("verified_balloon") and not hall_reason and not str(obj.get("ocr_text") or "").strip():
                             obj["needs_review"] = True
                     if hall_reason:
                         obj["hallucination_blocked"] = hall_reason
                         self.report["hallucinations_blocked"] = int(self.report.get("hallucinations_blocked") or 0) + 1
                     blank_count += 1
-                    if isinstance(obj.get("region"), dict) and not is_bubble:
+                    if isinstance(obj.get("region"), dict) and not is_bubble and hall_reason != "watermark":
                         art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
                     continue
                 if not it.vi_text:

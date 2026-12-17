@@ -549,8 +549,8 @@ def bubble_border_protect_mask(
             rect_region[y1:y2, x1:x2] = True
             continue
         band = bubble_border_band(mask_shape, bmask, gray)
+        pair = _bubble_interior_masks(mask_shape, bmask)
         if band is not None:
-            pair = _bubble_interior_masks(mask_shape, bmask)
             if pair is not None:
                 _safe, raw = pair
                 core = np.zeros(mask_shape, dtype=bool)
@@ -558,23 +558,32 @@ def bubble_border_protect_mask(
                 if np.any(core):
                     band = band & ~(core & raw)
             protected |= band
+        is_spiky_shout = (
+            str(getattr(box, "container", "") or "").lower() == "spiky"
+            or str(getattr(box, "semantic_type", "") or "").lower() == "shout"
+        )
         bm_bbox = bmask.get("bbox")
+        extends_past_bm = False
         if isinstance(bm_bbox, (list, tuple)) and len(bm_bbox) == 4:
             try:
                 bx1, by1, bx2, by2 = (int(v) for v in bm_bbox)
-                if (
+                extends_past_bm = (
                     box.x1 < bx1 - 16
                     or box.y1 < by1 - 16
                     or box.x2 > bx2 + 16
                     or box.y2 > by2 + 16
-                ):
-                    rx1 = max(0, box.x1 - 12)
-                    ry1 = max(0, box.y1 - 12)
-                    rx2 = min(mask_shape[1], box.x2 + 12)
-                    ry2 = min(mask_shape[0], box.y2 + 12)
-                    rect_region[ry1:ry2, rx1:rx2] = True
+                )
             except (TypeError, ValueError):
-                pass
+                extends_past_bm = False
+        if is_spiky_shout or extends_past_bm:
+            rx1 = max(0, box.x1 - 14)
+            ry1 = max(0, box.y1 - 14)
+            rx2 = min(mask_shape[1], box.x2 + 14)
+            ry2 = min(mask_shape[0], box.y2 + 14)
+            if pair is not None:
+                rect_region[ry1:ry2, rx1:rx2] |= ~pair[1][ry1:ry2, rx1:rx2]
+            else:
+                rect_region[ry1:ry2, rx1:rx2] = True
     if np.any(rect_region):
         protected |= _border_ink_components(gray, rect_region, letters_union)
     return protected

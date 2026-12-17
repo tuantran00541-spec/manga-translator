@@ -128,3 +128,30 @@ def test_m1_shout_spiky_bubble_on_dark_background_protects_spikes(monkeypatch):
     assert protected is not None and np.any(protected)
     assert int(np.count_nonzero((built > 127) & rim_only)) == 0
 
+
+def test_invariant_m1_spiky_shout_rays_within_16px_of_bubble_bbox_are_protected():
+    """1.3: spiky shout rays outside bubble_mask interior (even <16px past bbox) stay protected."""
+    img = np.full((260, 260, 3), 255, dtype=np.uint8)
+    # Smooth bubble core at [80..180, 80..180], plus dark spiky ray extending to x=68 (12px past bbox)
+    cv2.ellipse(img, (130, 130), (50, 50), 0, 0, 360, (15, 15, 15), 3)
+    cv2.line(img, (82, 130), (68, 122), (15, 15, 15), 3)
+    cv2.line(img, (68, 122), (84, 114), (15, 15, 15), 3)
+    cv2.putText(img, "HEY", (105, 138), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (15, 15, 15), 2)
+
+    bx1, by1, bx2, by2 = 64, 75, 190, 185
+    ctd_mask = np.full((by2 - by1, bx2 - bx1), 255, dtype=np.uint8)
+    box = BubbleBox(bx1, by1, bx2, by2, 0.95, ctd_mask, safe_to_inpaint=True)
+    box.container = "spiky"
+    box.bubble_mask = {
+        "kind": "bubble",
+        "bbox": [80, 80, 180, 180],
+        "widths": [100] * 16,
+    }
+    built = build_mask(img.shape[:2], [box], img, clamp_compact_bubbles=True)
+    # Outer spiky ray tip at (68..74, 118..126) must NOT be painted over
+    ray_area = (built[118:126, 68:75] > 127)
+    ray_ink = (img[118:126, 68:75, 0] < 80)
+    assert np.any(ray_ink)
+    assert not np.any(ray_area & ray_ink)
+
+

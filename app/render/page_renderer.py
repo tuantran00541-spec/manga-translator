@@ -1476,6 +1476,29 @@ def render_text_objects(
                     attempt_stats["font_faces"] = font_face_ids(plan.font)
                 rendered.append((attempt_stats.get("lines", 0), attempt, patch, attempt_stats))
                 del candidate
+            if not rendered and not source_display and not effective_style.get("angle_deg") and not has_outline and attempts:
+                vx1, vy1, vx2, vy2 = attempts[-1]
+                vw, vh = vx2 - vx1, vy2 - vy1
+                if vw > 0 and vh >= vw * 1.8 and vw < 90:
+                    rot_stats: dict = {"attempt_box": attempts[-1], "vertical_rotated": True}
+                    try:
+                        rot_cand = _render_in_region(
+                            render_base.copy(),
+                            render_text,
+                            attempts[-1],
+                            stats=rot_stats,
+                            **{**effective_style, "angle_deg": -90.0},
+                        )
+                        rot_patch = InkPatch.capture(render_base, rot_cand, rot_stats)
+                        rot_stats.pop("raster_footprint", None)
+                        rot_plan = rot_stats.pop("layout_plan", None)
+                        if rot_plan is not None:
+                            from app.render.font_metrics import font_face_ids
+                            rot_stats["font_faces"] = font_face_ids(rot_plan.font)
+                        rendered.append((rot_stats.get("lines", 0), len(attempts) - 1, rot_patch, rot_stats))
+                        del rot_cand
+                    except ValueError:
+                        pass
             if not rendered:
                 if pair:
                     seen_keys.discard(dup_key)
@@ -1493,6 +1516,33 @@ def render_text_objects(
                             guard = "balloon_overset"
                         verdicts.append({"id": oid, "guard": guard,
                                          "review": True})
+                    # Paint at auto_fit minimum floor (down to MIN_FONT_SIZE=8) inside widest attempt when safe
+                    # so clean bubbles are never left invisibly blank while I-R3 still flags review.
+                    if not source_display and render_text.strip() and attempts:
+                        fb_box = attempts[-1]
+                        fb_stats: dict = {"attempt_box": fb_box, "floor_fallback": True}
+                        try:
+                            fb_cand = _render_in_region(
+                                render_base.copy(),
+                                render_text,
+                                fb_box,
+                                stats=fb_stats,
+                                **{**effective_style, "allow_below_readable_fallback": True, "padding": 2},
+                            )
+                            fb_patch = InkPatch.capture(render_base, fb_cand, fb_stats)
+                            c_im, c_mask, c_box = fb_patch.materialize(render_base)
+                            if (
+                                c_box is not None
+                                and fb_stats.get("visible_glyph") is not False
+                                and (authorized is None or _ink_inside_placement(c_mask, c_box, authorized, style["bubble_mask"]))
+                                and not int((c_mask & placed_mask).sum())
+                            ):
+                                _paste_ink(image, c_im, c_mask, c_box)
+                                placed_boxes.append(c_box)
+                                placed_mask |= c_mask
+                                rendered_count += 1
+                        except ValueError:
+                            pass
                     continue
                 if last_error is not None:
                     raise last_error

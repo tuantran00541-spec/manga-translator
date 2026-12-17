@@ -642,6 +642,7 @@ def render_text_in_box(
     obb: list | tuple | None = None,
     patterned_bg_halo: bool = False,
     compact_word_floor: bool = False,
+    allow_below_readable_fallback: bool = False,
 ) -> Image.Image:
     x1, y1, x2, y2 = (int(box[0]), int(box[1]), int(box[2]), int(box[3]))
     if x2 < x1:
@@ -959,7 +960,7 @@ def render_text_in_box(
         raw_w, raw_h = x2 - x1, y2 - y1
         pad = max(2, min(padding, int(min(raw_w, raw_h) * RENDER_PADDING_RATIO_MAX)))
         box_w, box_h = raw_w - pad * 2, raw_h - pad * 2
-        if not fits_readably:
+        if not fits_readably and not allow_below_readable_fallback:
             raise MinimumReadableLayoutError(
                 "Translation does not fit at the minimum readable font size; "
                 "shorten the translation or enlarge the text region."

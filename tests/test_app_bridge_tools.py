@@ -752,3 +752,21 @@ def test_app_page_then_app_update_text_and_delete_auto_ensure_unmaterialized_obj
     assert "auto_text_objects" in ens
 
 
+def test_postprocess_prune_compacts_bulky_old_tool_json_messages():
+    bulky = json.dumps({
+        "ok": True, "tool": "inspect_region", "page_index": 0, "changed": False,
+        "boxes_brief": [{"id": f"b{i}", "x1": i} for i in range(25)],
+    })
+    msgs = [{"role": "system", "content": "sys"}, {"role": "user", "content": "u0"}]
+    for i in range(6):
+        msgs.append({"role": "assistant", "content": f"a{i}"})
+        msgs.append({"role": "tool", "content": bulky})
+    ppt._prune_old_verify_images(msgs, keep_latest=1)
+    tool_msgs = [m["content"] for m in msgs if m["role"] == "tool"]
+    # Older tool messages compacted (no boxes_brief), latest 4 kept intact
+    assert "boxes_brief" not in tool_msgs[0]
+    assert '"ok":true' in tool_msgs[0]
+    assert "boxes_brief" in tool_msgs[-1]
+
+
+
