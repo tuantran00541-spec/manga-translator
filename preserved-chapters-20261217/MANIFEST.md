@@ -1,6 +1,6 @@
 # Preserved chapters 2026-12-17 — MANIFEST
 
-Chapter data bảo toàn từ main-latest-wt + pr90-restore-wt (xem audit-evidence-20261216 + DELETE-REPORT). Tổng: 16 mục chapter/shared, 70 file trên nhánh, 6.04 GB.
+Chapter data bảo toàn từ main-latest-wt + pr90-restore-wt (xem audit-evidence-20261216 + DELETE-REPORT). Tổng: 17 mục chapter/shared, 75 file trên nhánh, 6.49 GB.
 
 ## Cách khôi phục
 
@@ -82,3 +82,8 @@ Chapter data bảo toàn từ main-latest-wt + pr90-restore-wt (xem audit-eviden
 | 8b3c110f | main-latest-wt | 797 | main-latest-wt__8b3c110f.zip.part02 | 99.6 | `9bd813c562e2a2fbc4513a1e1d6b7278` | OK |
 | 8b3c110f | main-latest-wt | 797 | main-latest-wt__8b3c110f.zip.part03 | 99.6 | `be95e000ad6975e8cf2b0aecf621d48c` | OK |
 | 8b3c110f | main-latest-wt | 797 | main-latest-wt__8b3c110f.zip.part04 | 20.8 | `169ead96f081d818dbda14a334decf5d` | OK |
+| 8c28e3dc | main-latest-wt | 591 | main-latest-wt__8c28e3dc.zip.part00 | 99.6 | `7a2241ac9077c8efdb6eafd3f1f945c2` | OK |
+| 8c28e3dc | main-latest-wt | 591 | main-latest-wt__8c28e3dc.zip.part01 | 99.6 | `ba855be017541f5d55403284732b7621` | OK |
+| 8c28e3dc | main-latest-wt | 591 | main-latest-wt__8c28e3dc.zip.part02 | 99.6 | `82aa5a17235aae84e0cf948e3e9a4c8f` | OK |
+| 8c28e3dc | main-latest-wt | 591 | main-latest-wt__8c28e3dc.zip.part03 | 99.6 | `970e623e2f2f4b5d000bd9e70c47a6e3` | OK |
+| 8c28e3dc | main-latest-wt | 591 | main-latest-wt__8c28e3dc.zip.part04 | 51.5 | `5ecbede45e0f4737de6c104e1d5954c4` | OK |
