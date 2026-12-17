@@ -508,5 +508,28 @@
     "md5": "5ecbede45e0f4737de6c104e1d5954c4"
    }
   ]
+ },
+ {
+  "chapter": "9afe1f58",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 787,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__9afe1f58.zip.part00",
+    "size": 99614720,
+    "md5": "999bb985c5cfc4f8941cd55fd91d4fe0"
+   },
+   {
+    "name": "main-latest-wt__9afe1f58.zip.part01",
+    "size": 99614720,
+    "md5": "a996d94b6fe695deb10ecdf749363654"
+   },
+   {
+    "name": "main-latest-wt__9afe1f58.zip.part02",
+    "size": 18227386,
+    "md5": "6c75876fa446e0ced90791c657bc0573"
+   }
+  ]
  }
 ]
