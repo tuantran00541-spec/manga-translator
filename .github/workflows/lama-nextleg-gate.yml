@@ -28,6 +28,21 @@ on:
         required: true
         default: "ABLATE_MATCH_TONE,ABLATE_GRAIN,ABLATE_LINEWORK,__NOTRIM__,ABLATE_ZEROOUT"
         type: string
+      control_run_id:
+        description: "optional: run holding a control ONNX artifact to stage as lama-stack.onnx (e.g. winner opset18); empty = release lama-stack.onnx"
+        required: false
+        default: ""
+        type: string
+      control_artifact:
+        description: "control artifact name in control_run_id"
+        required: false
+        default: ""
+        type: string
+      control_file:
+        description: "control ONNX filename inside the artifact"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -126,6 +141,18 @@ jobs:
           cp "$F" gh-pkg/models/lama-candidate.onnx
           md5sum gh-pkg/models/lama-candidate.onnx gh-pkg/models/lama-stack.onnx
 
+      - name: Stage control model (optional, overwrites lama-stack.onnx)
+        if: inputs.control_run_id != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
+          retry bash -c 'rm -rf control-dl && gh run download ${{ inputs.control_run_id }} --repo ${{ github.repository }} -n ${{ inputs.control_artifact }} -D control-dl'
+          F="$(find control-dl -name '${{ inputs.control_file }}' | head -n 1)"
+          test -n "$F"
+          cp "$F" gh-pkg/models/lama-stack.onnx
+          md5sum gh-pkg/models/lama-stack.onnx
+
       - name: Install deps
         run: |
           python3 -m pip install --quiet --upgrade pip
@@ -221,6 +248,18 @@ jobs:
           test -n "$F"
           cp "$F" gh-pkg/models/lama-candidate.onnx
           md5sum gh-pkg/models/lama-candidate.onnx gh-pkg/models/lama-stack.onnx
+
+      - name: Stage control model (optional, overwrites lama-stack.onnx)
+        if: inputs.control_run_id != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
+          retry bash -c 'rm -rf control-dl && gh run download ${{ inputs.control_run_id }} --repo ${{ github.repository }} -n ${{ inputs.control_artifact }} -D control-dl'
+          F="$(find control-dl -name '${{ inputs.control_file }}' | head -n 1)"
+          test -n "$F"
+          cp "$F" gh-pkg/models/lama-stack.onnx
+          md5sum gh-pkg/models/lama-stack.onnx
 
       - name: Install deps
         run: |
