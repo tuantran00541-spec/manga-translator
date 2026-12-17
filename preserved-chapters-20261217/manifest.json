@@ -409,5 +409,38 @@
     "md5": "3a924ad7f0c2c9af4bbb226c14f15364"
    }
   ]
+ },
+ {
+  "chapter": "7024dd84",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 968,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__7024dd84.zip.part00",
+    "size": 99614720,
+    "md5": "39f2dc063c606ddb9e1c3b3ba6d83e37"
+   },
+   {
+    "name": "main-latest-wt__7024dd84.zip.part01",
+    "size": 99614720,
+    "md5": "e88048a8e829d44b5dfbaaf3484c28e0"
+   },
+   {
+    "name": "main-latest-wt__7024dd84.zip.part02",
+    "size": 99614720,
+    "md5": "e58224369e234e070d092256fbf2a094"
+   },
+   {
+    "name": "main-latest-wt__7024dd84.zip.part03",
+    "size": 99614720,
+    "md5": "661322c53a838a32c0215371c6dd8001"
+   },
+   {
+    "name": "main-latest-wt__7024dd84.zip.part04",
+    "size": 50653928,
+    "md5": "16f46b9483791c6ed67e7816d8457d45"
+   }
+  ]
  }
 ]
