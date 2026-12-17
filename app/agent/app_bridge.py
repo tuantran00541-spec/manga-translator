@@ -173,6 +173,7 @@ def _preflight(_session, args: dict) -> str:
 def _update_text(_session, args: dict) -> str:
     from app.dependencies import pipeline
     from app.manifest_utils import get_manifest_lock, invalidate_page_render, load_manifest_raw, save_manifest_raw
+    from app.text_objects import ensure_page_text_objects
 
     chapter_id = str(args.get("chapter_id") or "").strip()
     updates = args.get("updates")
@@ -217,6 +218,7 @@ def _update_text(_session, args: dict) -> str:
                     pages = manifest.get("pages") or []
                     if not 0 <= page_index < len(pages):
                         raise ToolError(f"page_index {page_index} out of range")
+                    ensure_page_text_objects(pages[page_index])
                     obj = next(
                         (o for o in (pages[page_index].get("text_objects") or [])
                          if isinstance(o, dict) and str(o.get("id")) == obj_id),
@@ -239,6 +241,34 @@ def _update_text(_session, args: dict) -> str:
         raise ToolError(str(exc)) from exc
 
     return _json({"chapter_id": chapter_id, "updated": updated_count, "pages": sorted(touched_pages)})
+
+
+def _ensure_text_objects(_session, args: dict) -> str:
+    from app.routers.editor import EnsureTextObjectsRequest, ensure_text_objects
+
+    chapter_id = str(args.get("chapter_id") or "").strip()
+    raw_indices = args.get("page_indices")
+    page_indices = None
+    if raw_indices is not None:
+        if not isinstance(raw_indices, list):
+            raise ToolError("page_indices must be a list of integers")
+        try:
+            page_indices = [int(i) for i in raw_indices]
+        except (TypeError, ValueError) as exc:
+            raise ToolError("page_indices must contain integers") from exc
+    try:
+        validate_chapter_id(chapter_id)
+        payload = ensure_text_objects(
+            EnsureTextObjectsRequest(chapter_id=chapter_id, page_indices=page_indices)
+        )
+    except HTTPException as exc:
+        raise _http_err(exc) from exc
+    except (TypeError, ValueError) as exc:
+        raise ToolError(str(exc)) from exc
+    return _json({
+        "chapter_id": chapter_id,
+        "auto_text_objects": payload.get("auto_text_objects") or {},
+    })
 
 
 def _render_page(_session, args: dict) -> str:
@@ -619,6 +649,20 @@ def register(reg) -> None:
                 },
             },
             _preflight, "read", False,
+        ),
+        (
+            {
+                "name": "app_ensure_text_objects",
+                "description": "Materialize and persist synthesized text_objects on disk for all or specified pages (runs balloon grouping).",
+                "parameters": {
+                    "type": "object", "required": ["chapter_id"],
+                    "properties": {
+                        "chapter_id": {"type": "string"},
+                        "page_indices": {"type": "array", "items": {"type": "integer"}},
+                    },
+                },
+            },
+            _ensure_text_objects, "edit", False,
         ),
         (
             {

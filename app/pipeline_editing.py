@@ -717,6 +717,7 @@ class PipelineEditingMixin(PipelineMasksMixin):
             if page_index < 0 or page_index >= len(pages):
                 raise ValueError(f"Chapter {chapter_id}: Invalid page index {page_index}")
             target = pages[page_index]
+            ensure_page_text_objects(target)
             objs = target.setdefault("text_objects", [])
             obj = next((o for o in objs if o.get("id") == text_object_id), None)
             if obj is None:
@@ -847,6 +848,7 @@ class PipelineEditingMixin(PipelineMasksMixin):
             if page_index < 0 or page_index >= len(pages):
                 raise ValueError(f"Chapter {chapter_id}: Invalid page index {page_index}")
             target = pages[page_index]
+            ensure_page_text_objects(target)
             objs = target.get("text_objects") or []
             idx = next((i for i, o in enumerate(objs) if o.get("id") == text_object_id), None)
             if idx is None:

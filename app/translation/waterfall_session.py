@@ -141,6 +141,23 @@ _WATERMARK_RE = re.compile(
     r"^[a-z0-9-]+(?:scans?|comics?|toons?)\.[a-z]{2,6}(?:/\S*)?$)",
     re.I,
 )
+_PURE_NUMBER_RE = re.compile(r"^[\d\s.,:%/\-+]+$")
+_URL_ONLY_RE = re.compile(r"(?:https?://\S+|discord\.gg/\S+)", re.I)
+_LATIN_WORD_RE = re.compile(r"[A-Za-z]{2,}")
+
+
+def is_verbatim_non_translatable(raw_text: str) -> bool:
+    """True for pure numbers or standalone URLs/Discord links that never need LLM translation."""
+    s = " ".join(str(raw_text or "").split())
+    if not s:
+        return False
+    if _PURE_NUMBER_RE.match(s) and re.search(r"\d", s):
+        return True
+    if _URL_ONLY_RE.search(s):
+        rest_words = [w.upper() for w in _LATIN_WORD_RE.findall(_URL_ONLY_RE.sub("", s))]
+        if all(w in {"DISCORD", "HTTP", "HTTPS"} for w in rest_words):
+            return True
+    return False
 
 
 @dataclass
@@ -1672,8 +1689,17 @@ class WaterfallSessionClient:
         # Turns 2..K: Sequential Growing Agent Session L4 (24-28 lines/turn, reasoning=none)
         l4_bucket = stage_stats.setdefault("l4_session", {"calls": 0, "usage": {}, "cost_usd": 0.0})
         l4_cache: dict[str, str] = state.setdefault("l4", {})
-        l4_chunks = [l1_kept[i : i + L4_TURN_SIZE] for i in range(0, len(l1_kept), L4_TURN_SIZE)]
         translations: dict[str, str] = {}
+        l4_targets: list[WaterfallItem] = []
+        verbatim_ids: set[str] = set()
+        for it in l1_kept:
+            if is_verbatim_non_translatable(it.raw_text):
+                translations[str(it.seq)] = it.raw_text
+                l4_cache[it.obj_id] = it.raw_text
+                verbatim_ids.add(it.obj_id)
+            else:
+                l4_targets.append(it)
+        l4_chunks = [l4_targets[i : i + L4_TURN_SIZE] for i in range(0, len(l4_targets), L4_TURN_SIZE)]
         l4_turn_pairs = 0
 
         l4_spk_map = l3_parsed.get("speaker_map") if isinstance(l3_parsed.get("speaker_map"), dict) else {}
@@ -1833,7 +1859,7 @@ class WaterfallSessionClient:
         # ------------------------------------------------------------------
         l5_bucket = stage_stats.setdefault("l5_qa", {"calls": 0, "usage": {}, "cost_usd": 0.0})
         applied_fixes: dict[str, dict[str, str]] = {}
-        translated_items = [it for it in l1_kept if it.vi_before_qa]
+        translated_items = [it for it in l1_kept if it.vi_before_qa and it.obj_id not in verbatim_ids]
         l5_allowed_terms: set[str] = set()
         if isinstance(l3_parsed.get("glossary"), dict):
             l5_allowed_terms.update(str(v).strip() for v in l3_parsed["glossary"].values() if str(v).strip())

@@ -1029,6 +1029,72 @@ def test_waterfall_checkpoint_stays_fresh_when_run_inferred_setting(monkeypatch)
     assert res3.setting == "fantasy"
 
 
+def test_waterfall_verbatim_fast_path_skips_l4_and_l5_for_numbers_and_urls(monkeypatch):
+    import numpy as np
+    from app.translation.waterfall_session import (
+        WaterfallItem,
+        WaterfallSessionClient,
+        is_verbatim_non_translatable,
+    )
+
+    assert is_verbatim_non_translatable("12") is True
+    assert is_verbatim_non_translatable("100%") is True
+    assert is_verbatim_non_translatable("https://discord.gg/abc") is True
+    assert is_verbatim_non_translatable("discord.gg/xyz") is True
+    assert is_verbatim_non_translatable("3 ngày nữa") is False
+    assert is_verbatim_non_translatable("...") is False
+    assert is_verbatim_non_translatable("Join https://a.com now") is False
+
+    img = np.full((120, 200, 3), 255, dtype=np.uint8)
+    items = [
+        WaterfallItem(seq=1, page_index=0, obj_id="n1", region={"x1": 10, "y1": 10, "x2": 40, "y2": 40}, sig="s1", verified_balloon=True, container_hint="bubble", ocr_text="12"),
+        WaterfallItem(seq=2, page_index=0, obj_id="u1", region={"x1": 10, "y1": 50, "x2": 180, "y2": 80}, sig="s2", verified_balloon=False, container_hint="box", ocr_text="https://discord.gg/abc"),
+        WaterfallItem(seq=3, page_index=0, obj_id="d1", region={"x1": 10, "y1": 90, "x2": 180, "y2": 115}, sig="s3", verified_balloon=True, container_hint="bubble", ocr_text="Hello!"),
+    ]
+    client = WaterfallSessionClient(provider=_dummy_provider(), model="test-model", api_key="k", target_lang="vi")
+    l4_prompts = []
+    l5_prompts = []
+
+    def fake_call(messages, **kwargs):
+        stage = kwargs.get("stage_tag") or ""
+        if stage == "l1_ocr":
+            out = {
+                "1": {"t": "12", "k": "speech"},
+                "2": {"t": "https://discord.gg/abc", "k": "narration"},
+                "3": {"t": "Hello!", "k": "speech"},
+            }
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l2_grounding":
+            out = {
+                "1": {"spk": "?", "to": "?", "tone": "", "cue": "", "conf": "high"},
+                "2": {"spk": "?", "to": "?", "tone": "", "cue": "", "conf": "high"},
+                "3": {"spk": "A", "to": "B", "tone": "casual", "cue": "hi", "conf": "high"},
+            }
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l3_director":
+            out = {"setting": "modern", "characters": {}, "address_matrix": {}, "glossary": {}, "speaker_map": {"3": "A"}, "inspect_pages": []}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l4_session":
+            l4_prompts.append(messages[-1]["content"])
+            out = {"3": "Xin chào!"}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l5_qa":
+            l5_prompts.append(messages[-1]["content"])
+            out = {"fixes": {}}
+            return out, json.dumps(out), {}, 0.0
+        raise AssertionError(stage)
+
+    monkeypatch.setattr(client, "_call_chat_json", fake_call)
+    res = client.run_chapter(items, image_loader=lambda _pi: img)
+    assert len(l4_prompts) == 1
+    assert "#1 " not in l4_prompts[0] and "#2 " not in l4_prompts[0]
+    assert "#3 " in l4_prompts[0]
+    assert len(l5_prompts) == 1
+    assert "#1 " not in l5_prompts[0] and "#2 " not in l5_prompts[0]
+    assert [it.vi_text for it in res.items] == ["12", "https://discord.gg/abc", "Xin chào!"]
+
+
+
 
 
 

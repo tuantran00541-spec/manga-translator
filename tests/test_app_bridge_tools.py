@@ -666,3 +666,89 @@ def test_repair_loop_persists_checkpoint_uses_600s_timeout_and_emits_turn_progre
     assert call_count == calls_before
     assert stats3["visited_pages"] == [1]
 
+
+def test_app_page_then_app_update_text_and_delete_auto_ensure_unmaterialized_objects(tmp_path, monkeypatch):
+    """Regression: app_page synthesizes text_objects; app_update_text / delete_text_object must not fail on unmaterialized pages."""
+    import app.dependencies as deps
+    import app.manifest_utils as mu
+    import app.pipeline_editing as pe
+    import app.routers.editor as editor_router
+    from app.pipeline import ChapterPipeline
+
+    cid = "ee001122"
+    raw_dir = tmp_path / "raw" / cid
+    proc_dir = tmp_path / "processed" / cid
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    proc_dir.mkdir(parents=True, exist_ok=True)
+
+    def _box(bid, txt):
+        return {
+            "id": bid, "x1": 10, "y1": 10, "x2": 100, "y2": 60,
+            "confidence": 0.9, "ocr_text": txt, "safe_to_inpaint": True,
+        }
+
+    manifest = {
+        "chapter_id": cid,
+        "pages": [
+            {"original": str(raw_dir / "000.png"), "clean": str(proc_dir / "000.png"), "width": 200, "height": 200, "boxes": [_box("box_p0", "Hello")], "text_objects": []},
+            {"original": str(raw_dir / "001.png"), "clean": str(proc_dir / "001.png"), "width": 200, "height": 200, "boxes": [_box("box_p1", "す")], "text_objects": []},
+            {"original": str(raw_dir / "002.png"), "clean": str(proc_dir / "002.png"), "width": 200, "height": 200, "boxes": [_box("box_p2", "Drop me")], "text_objects": []},
+        ],
+    }
+
+    monkeypatch.setattr(app_bridge, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(mu, "PROCESSED_DIR", tmp_path / "processed")
+    monkeypatch.setattr(mu, "load_manifest_raw", lambda _c: manifest)
+    monkeypatch.setattr(mu, "save_manifest_raw", lambda _c, _m: None)
+    monkeypatch.setattr(mu, "get_manifest_lock", lambda _c: nullcontext())
+    monkeypatch.setattr(pe, "load_manifest_raw", lambda _c: manifest)
+    monkeypatch.setattr(pe, "save_manifest_raw", lambda _c, _m: None)
+    monkeypatch.setattr(pe, "get_manifest_lock", lambda _c: nullcontext())
+    monkeypatch.setattr(pe, "invalidate_page_render", lambda _m, _i: None)
+    monkeypatch.setattr(editor_router, "load_manifest_raw", lambda _c: manifest)
+    monkeypatch.setattr(editor_router, "save_manifest_raw", lambda _c, _m: None)
+    monkeypatch.setattr(editor_router, "get_manifest_lock", lambda _c: nullcontext())
+    monkeypatch.setattr(editor_router, "invalidate_page_render", lambda _m, _i: None)
+
+    pipe = ChapterPipeline()
+    monkeypatch.setattr(pipe, "_sync_output_dir", lambda *a, **kw: None)
+    monkeypatch.setattr(deps, "pipeline", pipe)
+    monkeypatch.setattr(editor_router, "pipeline", pipe)
+
+    reg = _FakeRegistry()
+    app_bridge.register(reg)
+    assert "app_ensure_text_objects" in reg.tools
+
+    # 1) app_page synthesizes IDs on page 0 while manifest still has text_objects=[]
+    p0_view = json.loads(app_bridge._page(None, {"chapter_id": cid, "page_index": 0}))
+    oid0 = p0_view["text_objects"][0]["id"]
+    assert oid0 == "text_p0"
+
+    # 2) app_update_text translation succeeds immediately without prior ensure call
+    upd0 = json.loads(app_bridge._update_text(None, {
+        "chapter_id": cid,
+        "updates": [{"page_index": 0, "id": oid0, "translation": "Xin chào"}],
+    }))
+    assert upd0["updated"] == 1
+    assert manifest["pages"][0]["text_objects"][0]["translation"] == "Xin chào"
+
+    # 3) app_update_text editorial_disposition on unmaterialized page 1 succeeds
+    p1_view = json.loads(app_bridge._page(None, {"chapter_id": cid, "page_index": 1}))
+    oid1 = p1_view["text_objects"][0]["id"]
+    upd1 = json.loads(app_bridge._update_text(None, {
+        "chapter_id": cid,
+        "updates": [{"page_index": 1, "id": oid1, "editorial_disposition": "noise", "editorial_reviewed": True}],
+    }))
+    assert upd1["updated"] == 1
+    assert manifest["pages"][1]["text_objects"][0]["editorial_disposition"] == "noise"
+
+    # 4) delete_text_object on unmaterialized page 2 auto-ensures and deletes cleanly
+    pipe.delete_text_object(cid, 2, "text_p2")
+    assert manifest["pages"][2]["text_objects"] == []
+
+    # 5) Explicit app_ensure_text_objects tool works cleanly
+    ens = json.loads(app_bridge._ensure_text_objects(None, {"chapter_id": cid}))
+    assert ens["chapter_id"] == cid
+    assert "auto_text_objects" in ens
+
+
