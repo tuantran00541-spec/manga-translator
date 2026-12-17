@@ -66,5 +66,28 @@
     "md5": "e34aa3dacc947be481ec3d8604f689e4"
    }
   ]
+ },
+ {
+  "chapter": "1c46f7ae",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 723,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__1c46f7ae.zip.part00",
+    "size": 99614720,
+    "md5": "9fd4d5197595b36d75b2ab1f9ddbb50a"
+   },
+   {
+    "name": "main-latest-wt__1c46f7ae.zip.part01",
+    "size": 99614720,
+    "md5": "3e725ec7cfaa497a39971dd6a8c394f3"
+   },
+   {
+    "name": "main-latest-wt__1c46f7ae.zip.part02",
+    "size": 87703076,
+    "md5": "23faea799156cdf47591382e33fc2a64"
+   }
+  ]
  }
 ]
