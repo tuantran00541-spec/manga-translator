@@ -621,5 +621,23 @@
     "md5": "898047660b68aca1b7444157c6202b7a"
    }
   ]
+ },
+ {
+  "chapter": "bba91b8c",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 593,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__bba91b8c.zip.part00",
+    "size": 99614720,
+    "md5": "6605aae79dfa7b573ec0995b6b9d0d76"
+   },
+   {
+    "name": "main-latest-wt__bba91b8c.zip.part01",
+    "size": 96506435,
+    "md5": "104bb8aed9ebf43a79cbf727412a1e70"
+   }
+  ]
  }
 ]
