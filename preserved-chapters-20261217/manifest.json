@@ -1282,5 +1282,18 @@
     "md5": "d1a86e74f1c0909dd7355921b5f45f21"
    }
   ]
+ },
+ {
+  "chapter": "_shared",
+  "source_worktree": "both",
+  "orig_files": 3,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "_shared.zip",
+    "size": 8867,
+    "md5": "f7afa27ef812a1527707c226cd6c6842"
+   }
+  ]
  }
 ]
