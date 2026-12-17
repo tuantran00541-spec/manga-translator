@@ -1216,5 +1216,53 @@
     "md5": "ba9572bd71d47c551bfbea7cc055ae46"
    }
   ]
+ },
+ {
+  "chapter": "cfcae2f5",
+  "source_worktree": "pr90-restore-wt",
+  "orig_files": 1492,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "pr90-restore-wt__cfcae2f5.zip.part00",
+    "size": 99614720,
+    "md5": "5a67876002045277a8e82f07e934d001"
+   },
+   {
+    "name": "pr90-restore-wt__cfcae2f5.zip.part01",
+    "size": 99614720,
+    "md5": "34ecb2e7b53a7be7086b94b81a592354"
+   },
+   {
+    "name": "pr90-restore-wt__cfcae2f5.zip.part02",
+    "size": 99614720,
+    "md5": "57dfc515037e7cc50dc52584cd45f6a1"
+   },
+   {
+    "name": "pr90-restore-wt__cfcae2f5.zip.part03",
+    "size": 99614720,
+    "md5": "d1ce5eadff8cab6b22c968e11b2f2100"
+   },
+   {
+    "name": "pr90-restore-wt__cfcae2f5.zip.part04",
+    "size": 99614720,
+    "md5": "01419357b6ede9e2c617c9044e0c3dce"
+   },
+   {
+    "name": "pr90-restore-wt__cfcae2f5.zip.part05",
+    "size": 99614720,
+    "md5": "594a7efeba59bb09c4e74097b6cc799f"
+   },
+   {
+    "name": "pr90-restore-wt__cfcae2f5.zip.part06",
+    "size": 99614720,
+    "md5": "cec30dc835ffa2a84836e2bad043977e"
+   },
+   {
+    "name": "pr90-restore-wt__cfcae2f5.zip.part07",
+    "size": 64837532,
+    "md5": "fc620a6e7ad8687f58ca0f6f6816060c"
+   }
+  ]
  }
 ]
