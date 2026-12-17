@@ -800,5 +800,18 @@
     "md5": "6a2e2ca313ba5d4424284159660d3952"
    }
   ]
+ },
+ {
+  "chapter": "d0ae6560",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 35,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__d0ae6560.zip",
+    "size": 7052027,
+    "md5": "a26e9add7a3fa666774b6655d3b3a7e5"
+   }
+  ]
  }
 ]
