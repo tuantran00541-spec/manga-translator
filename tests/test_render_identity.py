@@ -244,3 +244,35 @@ def test_global_render_metadata_without_changes_keeps_styles_untouched():
     styles = {"resolved_fonts": {"a": {"font": "default"}}}
     _attach_global_metadata(styles, {}, 0, ())
     assert styles == {"resolved_fonts": {"a": {"font": "default"}}}
+
+
+def test_identical_byte_rewrite_and_normalized_style_preserve_signature(tmp_path):
+    import os
+    from app.render.identity import render_artifact_is_current, stamp_render_artifact
+    from app.text_objects import DEFAULT_TEXT_OBJECT_STYLE
+
+    base = tmp_path / "clean_000.png"
+    out = tmp_path / "page_000.png"
+    Image.new("RGB", (32, 32), "white").save(base)
+    Image.new("RGB", (32, 32), "white").save(out)
+    payload = base.read_bytes()
+
+    obj = {
+        "id": "t1",
+        "region": {"x1": 0, "y1": 0, "x2": 20, "y2": 20},
+        "translation": "Xin chào",
+        "style": {"font": "dialogue.mac-dinh-3", "fontSize": "auto"},
+        "font_selection_mode": "auto",
+    }
+    manifest = {"pages": [{"original": str(base), "clean": str(base), "text_objects": [obj]}]}
+    sig_before = render_input_signature(manifest, 0)
+    stamp_render_artifact(manifest["pages"][0], input_signature=sig_before, output_path=out)
+
+    # Identical-byte rewrite (changed mtime/ctime) + post-commit style normalization must keep current
+    base.write_bytes(payload)
+    os.utime(base, (1_800_000_000, 1_800_000_000))
+    obj["style"] = {**DEFAULT_TEXT_OBJECT_STYLE, "font": "zero-font.auto", "fontSize": "auto", "strokeWidth": "auto", "cornerRadius": 0}
+    assert render_input_signature(manifest, 0) == sig_before
+    assert render_artifact_is_current(manifest, 0, out) is True
+
+

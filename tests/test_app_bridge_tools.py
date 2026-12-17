@@ -583,3 +583,86 @@ def test_job_rendering_skip_sets_structured_postprocess_status(monkeypatch):
     asyncio.run(d._run_postprocess_repair())
     assert d.report["postprocess_tools"]["status"] == "skipped"
     assert d.report["postprocess_tools"]["stop_reason"] == "no_flagged_pages"
+
+
+def test_repair_loop_persists_checkpoint_uses_600s_timeout_and_emits_turn_progress(tmp_path, monkeypatch):
+    import app.api_proxy as ap
+    import app.ai_mode.checkpoint as ckpt
+    from app.ai_providers import resolve_provider
+
+    cid, manifest, _, _ = _make_chapter_fixture(tmp_path, monkeypatch)
+    flagged = ppt._flagged_repair_pages(manifest)
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+
+    timeouts: list = []
+    progress_updates: list[str] = []
+    call_count = 0
+    cancel_after_one = [False]
+
+    def _proxy(**kwargs):
+        nonlocal call_count
+        timeouts.append(kwargs.get("timeout"))
+        call_count += 1
+        # Turn 1 performs inspect_region tool call, then simulate VM interruption before Turn 2!
+        if call_count == 1:
+            cancel_after_one[0] = True
+            body = {
+                "choices": [{
+                    "message": {
+                        "role": "assistant",
+                        "tool_calls": [{
+                            "id": "tc1",
+                            "type": "function",
+                            "function": {
+                                "name": "inspect_region",
+                                "arguments": json.dumps({
+                                    "page_index": 0,
+                                    "region": {"x1": 20, "y1": 30, "x2": 120, "y2": 90},
+                                    "kind": "compare",
+                                }),
+                            },
+                        }],
+                    }
+                }]
+            }
+        else:
+            body = {"choices": [{"message": {"role": "assistant", "content": "Đã xong."}}]}
+        return SimpleNamespace(status_code=200, json=lambda b=body: b), kwargs.get("payload"), {}
+
+    monkeypatch.setattr(ap, "proxy_post", _proxy)
+
+    # Run 1: runs Turn 1 (timeout=600, emits progress), then stops on simulated cancel -> saves active_page(turns_done=1)
+    stats1 = ppt.run_postprocess_repair_for_pages(
+        cid, provider, "m", "k", flagged,
+        max_turns_per_page=3,
+        cancel_check=lambda: cancel_after_one[0],
+        progress_cb=lambda _d, _t, detail: progress_updates.append(detail),
+    )
+    assert stats1["stop_reason"] == "cancelled"
+    assert timeouts == [(15, 600)]
+    assert any("lượt 1/3" in msg for msg in progress_updates)
+    saved_ckpt = ckpt.load_repair_state(cid)
+    assert saved_ckpt is not None
+    assert saved_ckpt["active_page"]["turns_done"] == 1
+    assert "0" not in saved_ckpt["completed_pages"]
+
+    # Run 2 (resume): resumes from turn 2/3, finishes cleanly, promotes page 0 to completed_pages
+    progress_updates.clear()
+    stats2 = ppt.run_postprocess_repair_for_pages(
+        cid, provider, "m", "k", flagged,
+        max_turns_per_page=3,
+        progress_cb=lambda _d, _t, detail: progress_updates.append(detail),
+    )
+    assert stats2["visited_pages"] == [1]
+    assert any("lượt 2/3" in msg for msg in progress_updates)
+    assert not any("lượt 1/3" in msg for msg in progress_updates)
+    saved_after = ckpt.load_repair_state(cid)
+    assert "0" in saved_after["completed_pages"]
+    assert saved_after["active_page"] is None
+
+    # Run 3 (another resume while page 0 unchanged): 0 extra LLM calls for already-completed page 0!
+    calls_before = call_count
+    stats3 = ppt.run_postprocess_repair_for_pages(cid, provider, "m", "k", flagged, max_turns_per_page=3)
+    assert call_count == calls_before
+    assert stats3["visited_pages"] == [1]
+

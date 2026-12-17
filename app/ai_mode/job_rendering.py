@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 
 from fastapi import HTTPException
 
@@ -15,6 +16,9 @@ from app.manifest_utils import (
     save_manifest_raw,
 )
 from app.region_policy import geometry_in_preserve_regions, overlap_share
+
+
+MAX_PAGE_RENDER_ATTEMPTS = 4
 
 
 def _has_pending_overset_restore(page: dict) -> bool:
@@ -130,6 +134,9 @@ class AIModeRenderingMixin:
                         if m == rep_index:
                             continue
                         self._check_cancel()
+                        attempts = getattr(self, "_render_attempts", {})
+                        if int(attempts.get(m, 0)) >= MAX_PAGE_RENDER_ATTEMPTS:
+                            continue
                         if _page_needs_render(chapter_id, m, manifest_after):
                             await self._render_one(m)
             done += len(members)
@@ -148,6 +155,7 @@ class AIModeRenderingMixin:
         from app.image_io import read_image
         from app.inpaint.api_inpaint import load_inpaint_settings
         from app.inpaint.cleanup_verification import retained_source_ink_stats, verify_cleanup
+        from app.render.global_seam import content_digest
         from app.security import validate_managed_path
         from app.text_objects import source_box_ids
 
@@ -166,6 +174,9 @@ class AIModeRenderingMixin:
             orig_path = validate_managed_path(orig_str, RAW_DIR / chapter_id)
             clean_path = validate_managed_path(clean_str, PROCESSED_DIR / chapter_id)
             if not orig_path.is_file() or not clean_path.is_file():
+                return
+            cur_clean_digest = content_digest(clean_path)
+            if page.get("rescue_attempted") and page.get("rescue_clean_digest") == cur_clean_digest:
                 return
             raw_im = read_image(orig_path)
             clean_im = read_image(clean_path)
@@ -209,8 +220,10 @@ class AIModeRenderingMixin:
             if ink_stats is None:
                 continue
             (rx1, ry1, rx2, ry2), fg_mask, ink_cnt, ret_cnt, mean_diff = ink_stats
-            uncleaned_failed = ink_cnt >= 24 and (ret_cnt / ink_cnt >= 0.50) and mean_diff < 12.0
-            if not (has_deferred or overlaps_residue or uncleaned_failed):
+            retained_ratio = (ret_cnt / ink_cnt) if ink_cnt > 0 else 0.0
+            has_measured_residue = ink_cnt >= 24 and retained_ratio >= 0.20 and mean_diff < 22.0
+            uncleaned_failed = ink_cnt >= 24 and retained_ratio >= 0.50 and mean_diff < 12.0
+            if not (uncleaned_failed or ((has_deferred or overlaps_residue) and has_measured_residue)):
                 continue
             sub = rescue_mask[ry1:ry2, rx1:rx2]
             grown = cv2.dilate((fg_mask.astype(np.uint8) * 255), dilate_k)
@@ -223,8 +236,10 @@ class AIModeRenderingMixin:
         use_hybrid = bool(cfg.get("enabled") and cfg.get("hybrid_auto"))
         max_calls = int(cfg.get("max_api_calls_per_chapter") or 0)
         try_hybrid = False
+        from contextlib import nullcontext
         if use_hybrid:
-            with self._rescue_lock:
+            lock = getattr(self, "_rescue_lock", None) or nullcontext()
+            with lock:
                 used = int(getattr(self, "_hybrid_rescue_calls", 0))
                 if max_calls <= 0 or used < max_calls:
                     self._hybrid_rescue_calls = used + 1
@@ -257,13 +272,26 @@ class AIModeRenderingMixin:
                 return
 
         try:
-            with get_manifest_lock(chapter_id):
-                cur = load_manifest_raw(chapter_id)
+            after_digest = content_digest(clean_path)
+        except OSError:
+            after_digest = cur_clean_digest
+        page["rescue_attempted"] = True
+        page["rescue_clean_digest"] = after_digest
+        try:
+            import app.manifest_utils as _mu
+
+            lock_fn = _mu.get_manifest_lock if _mu.get_manifest_lock is not get_manifest_lock else _j("get_manifest_lock", get_manifest_lock)
+            load_fn = _mu.load_manifest_raw if _mu.load_manifest_raw is not load_manifest_raw else _j("load_manifest_raw", load_manifest_raw)
+            save_fn = _mu.save_manifest_raw if _mu.save_manifest_raw is not save_manifest_raw else _j("save_manifest_raw", save_manifest_raw)
+            with lock_fn(chapter_id):
+                cur = load_fn(chapter_id)
                 cur_page = (cur.get("pages") or [])[page_index]
                 cur_clean = read_image(clean_path)
                 if cur_clean is not None and cur_clean.shape == raw_im.shape:
                     verify_cleanup(cur_page, raw_im, cur_clean, cur_page.get("preserve_regions") or [])
-                    save_manifest_raw(chapter_id, cur)
+                cur_page["rescue_attempted"] = True
+                cur_page["rescue_clean_digest"] = after_digest
+                save_fn(chapter_id, cur)
         except Exception:
             pass
 
@@ -317,7 +345,9 @@ class AIModeRenderingMixin:
             _flagged_repair_pages,
             run_postprocess_repair_for_pages,
         )
-        max_pages = max(DEFAULT_POSTPROCESS_MAX_PAGES, len(self._active_pages()) // 8)
+        active_total = len(self._active_pages())
+        self._progress(active_total, active_total, f"Rà soát hậu xử lý ({len(flagged)} lát)")
+        max_pages = max(DEFAULT_POSTPROCESS_MAX_PAGES, active_total // 8)
         stats = await asyncio.to_thread(
             run_postprocess_repair_for_pages,
             self.job.chapter_id,
@@ -328,6 +358,7 @@ class AIModeRenderingMixin:
             ledger=ledger,
             max_pages=max_pages,
             cancel_check=lambda: bool(self.job.cancel_requested),
+            progress_cb=lambda _done, _total, detail: self._progress(active_total, active_total, detail),
         )
         self.report["postprocess_tools"] = stats
         render_stage = (self.job.stages or {}).get("render")
@@ -339,10 +370,27 @@ class AIModeRenderingMixin:
         from app.routers.render_commit import render_page
 
         chapter_id = self.job.chapter_id
-        await asyncio.to_thread(self._ensure_objects, page_index)
-        await asyncio.to_thread(self._recover_uncleaned_translated_regions, page_index)
         append_fn = _j("_append")
         detail_fn = _j("_detail")
+
+        def _next_render_attempt() -> int:
+            lock = getattr(self, "_attempt_lock", None)
+            if lock is None:
+                lock = threading.Lock()
+                self._attempt_lock = lock
+            with lock:
+                counts = getattr(self, "_render_attempts", None)
+                if counts is None:
+                    counts = {}
+                    self._render_attempts = counts
+                attempt = int(counts.get(page_index, 0)) + 1
+                counts[page_index] = attempt
+                return attempt
+
+        attempt_num = _next_render_attempt()
+        if attempt_num <= MAX_PAGE_RENDER_ATTEMPTS:
+            await asyncio.to_thread(self._ensure_objects, page_index)
+            await asyncio.to_thread(self._recover_uncleaned_translated_regions, page_index)
 
         async def render_current_page():
             for conflict_attempt in range(4):
@@ -432,6 +480,13 @@ class AIModeRenderingMixin:
                 })
 
         page = await asyncio.to_thread(lambda: self._manifest()["pages"][page_index])
+        if attempt_num > MAX_PAGE_RENDER_ATTEMPTS:
+            append_fn(
+                self.report["render_errors"],
+                f"Lát {page_index + 1}: vượt trần kết xuất ({MAX_PAGE_RENDER_ATTEMPTS} lượt) — đã chặn vòng lặp vô hạn (I-R4).",
+            )
+            await record_fit_blockers(["_page_render_cap"], {"_page_render_cap": "render_attempt_cap"})
+            return
         try:
             result = await render_current_page()
         except HTTPException as exc:
@@ -453,26 +508,37 @@ class AIModeRenderingMixin:
         from app.editorial_gate import record_chapter_coverage
         from app.manifest_utils import enforce_finish_gate, finish_blockers
         from app.routers.export import _preflight_copy, _render_request_from_page
+        from app.routers.image import _current_rendered_path
         from app.routers.render_commit import layout_conflict_reviews, render_page
 
         chapter_id = self.job.chapter_id
 
         # I-J1: finish is forbidden while any page is stale
-        # (clean_revision > render_revision / rendered=false) or carries a
-        # fit blocker. Stale pages get exactly one re-render round; what
-        # still blocks afterwards is recorded, never silently finished.
+        # (clean_revision > render_revision / rendered=false / stale signature)
+        # or carries a fit blocker. Stale pages get one re-render round.
         def _rerender_stale(page_index: int) -> None:
             manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
             page = manifest["pages"][page_index]
             render_page(_render_request_from_page(chapter_id, page_index, page))
 
+        def _rendered_current_in(cur_manifest: dict):
+            return lambda pi, _p, _m=cur_manifest: _current_rendered_path(chapter_id, pi, _m) is not None
+
         def _run_finish_gate_and_save() -> tuple[dict, list[dict]]:
             manifest_cur = self._manifest()
-            enforce_finish_gate(manifest_cur, rerender=_rerender_stale)
+            enforce_finish_gate(
+                manifest_cur,
+                rerender=_rerender_stale,
+                rendered_current=_rendered_current_in(manifest_cur),
+            )
             manifest_cur = self._manifest()
             render_stage = (self.job.stages or {}).get("render") or {}
             stage_total = int(render_stage.get("total") or 0) or None
-            blockers = finish_blockers(manifest_cur, expected_page_count=stage_total)
+            blockers = finish_blockers(
+                manifest_cur,
+                expected_page_count=stage_total,
+                rendered_current=_rendered_current_in(manifest_cur),
+            )
             self.report["finish_blockers"] = blockers
             self.report["finish_blocked"] = bool(blockers)
             fit_blockers = [b for b in blockers if b.get("kind") == "render_fit"]

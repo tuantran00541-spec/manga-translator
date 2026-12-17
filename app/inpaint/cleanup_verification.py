@@ -69,13 +69,17 @@ def residual_ink_mask(
     rect: tuple[int, int, int, int],
     *,
     preserve_regions=(),
+    bubble_mask: dict | None = None,
 ) -> tuple[tuple[int, int, int, int], np.ndarray, int, int] | None:
     """I-C1 residual signal: source ink still present in ``clean`` inside ``rect``.
 
     Pixel evidence independent of CTD probability: foreground ink of the raw
-    crop (Otsu polarity via ``_foreground_ink``) that survived cleaning —
-    either barely changed (delta <= 16) or still foreground in the clean crop
-    near the raw ink (faint ghost/glow, delta <= 48). Returns
+    crop that survived cleaning — either barely changed (delta <= 16) or still
+    foreground in the clean crop near the raw ink (faint ghost/glow, delta <= 48).
+    When ``bubble_mask`` is a verified closed bubble, foreground strokes inside
+    its interior are measured relative to the bubble's interior fill tone rather
+    than outer-border Otsu polarity (which otherwise inverts bright bubbles on dark
+    backgrounds into huge false residual blobs). Returns
     ``(clamped_rect, residual_bool_local, residual_count, ink_count)`` or
     None when the rect carries no measurable ink.
     """
@@ -96,7 +100,36 @@ def residual_ink_mask(
 
     from app.render.source_size import _foreground_ink
 
-    fg_raw = _foreground_ink(raw_gray) > 0
+    clean_gray = cv2.cvtColor(after, cv2.COLOR_BGR2GRAY)
+    interior_crop: np.ndarray | None = None
+    if isinstance(bubble_mask, dict) and bubble_mask.get("kind") == "bubble":
+        from app.detector.mask_builder import _bubble_interior_masks
+
+        pair = _bubble_interior_masks((h, w), bubble_mask)
+        if pair is not None:
+            safe_sub = pair[0][y1:y2, x1:x2]
+            if int(np.count_nonzero(safe_sub)) >= 64:
+                interior_crop = safe_sub
+
+    if interior_crop is not None:
+        raw_bg = float(np.median(raw_gray[interior_crop]))
+        clean_bg = float(np.median(clean_gray[interior_crop]))
+        fg_raw = interior_crop & (np.abs(raw_gray.astype(np.int16) - raw_bg) >= 24)
+        fg_clean = interior_crop & (np.abs(clean_gray.astype(np.int16) - clean_bg) >= 18)
+    else:
+        fg_raw = _foreground_ink(raw_gray) > 0
+        fg_clean = _foreground_ink(clean_gray) > 0
+        # Guard against inverted Otsu polarity turning a bright bubble interior
+        # surrounded by dark artwork into one giant flat foreground blob.
+        crop_area = max(1, int(raw_gray.size))
+        n_raw, lbl_raw, st_raw, _ = cv2.connectedComponentsWithStats(fg_raw.astype(np.uint8), connectivity=8)
+        for cid in range(1, n_raw):
+            area = int(st_raw[cid, cv2.CC_STAT_AREA])
+            if area > 0.35 * crop_area:
+                comp = lbl_raw == cid
+                if float(clean_gray[comp].std()) < 10.0:
+                    fg_raw[comp] = False
+
     for region in preserve_regions or ():
         if not isinstance(region, dict):
             continue
@@ -111,8 +144,6 @@ def residual_ink_mask(
     if ink_count <= 0:
         return None
     delta = np.max(np.abs(before.astype(np.int16) - after.astype(np.int16)), axis=2)
-    clean_gray = cv2.cvtColor(after, cv2.COLOR_BGR2GRAY)
-    fg_clean = _foreground_ink(clean_gray) > 0
     near_raw = cv2.dilate(fg_raw.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
     # Retained ink barely changed; faded ghost ink is still foreground in
     # the clean crop on top of the raw ink even though its delta is large.
@@ -165,7 +196,30 @@ def residual_gated_reclean_boxes(
                 return True
         return False
 
-    def _emit(rect, source_box, residual, clamped) -> None:
+    def _inherited_bubble_mask(rect, source_box):
+        bm = getattr(source_box, "bubble_mask", None)
+        if isinstance(bm, dict) and bm.get("kind") == "bubble":
+            return bm
+        best_bm = None
+        best_inter = 0
+        rx1, ry1, rx2, ry2 = rect
+        for tgt in targets or ():
+            tbm = getattr(tgt, "bubble_mask", None)
+            if not isinstance(tbm, dict) or tbm.get("kind") != "bubble":
+                continue
+            bbox = tbm.get("bbox")
+            if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+                continue
+            bx1, by1, bx2, by2 = (int(v) for v in bbox)
+            ix = max(0, min(rx2, bx2) - max(rx1, bx1))
+            iy = max(0, min(ry2, by2) - max(ry1, by1))
+            inter = ix * iy
+            if inter > best_inter:
+                best_inter = inter
+                best_bm = tbm
+        return best_bm
+
+    def _emit(rect, source_box, residual, clamped, bubble_mask=None) -> None:
         cx1, cy1, cx2, cy2 = clamped
         mask = np.zeros((rect[3] - rect[1], rect[2] - rect[0]), dtype=np.uint8)
         oy1, oy2 = cy1 - rect[1], cy2 - rect[1]
@@ -181,7 +235,6 @@ def residual_gated_reclean_boxes(
         if not np.any(mask):
             return
         mask = cv2.dilate(mask, np.ones((3, 3), np.uint8))
-        bubble_mask = getattr(source_box, "bubble_mask", None)
         boxes.append(BubbleBox(
             int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3]),
             float(getattr(source_box, "confidence", 1.0) or 1.0),
@@ -196,13 +249,14 @@ def residual_gated_reclean_boxes(
         covered.append(tuple(int(v) for v in rect))
 
     def _gate(rect, source_box) -> None:
-        found = residual_ink_mask(raw, clean, rect, preserve_regions=preserve_regions)
+        bm = _inherited_bubble_mask(rect, source_box)
+        found = residual_ink_mask(raw, clean, rect, preserve_regions=preserve_regions, bubble_mask=bm)
         if found is None:
             return
         clamped, residual, residual_count, ink_count = found
         if residual_count < min_pixels or residual_count < min_share * max(1, ink_count):
             return
-        _emit(rect, source_box, residual, clamped)
+        _emit(rect, source_box, residual, clamped, bubble_mask=bm)
 
     for cand in candidates or []:
         rect = (int(cand.x1), int(cand.y1), int(cand.x2), int(cand.y2))

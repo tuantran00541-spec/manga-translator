@@ -8,7 +8,12 @@ from pathlib import Path
 from app.pipelines import resolve_pipeline_profile
 from app.region_policy import page_preserve_regions
 from app.render.size_bands import chapter_size_bands, uses_dialogue_size
-from app.render.global_seam import group_indices, group_key
+from app.render.global_seam import (
+    content_digest,
+    group_indices,
+    group_key,
+    normalized_style_dict,
+)
 from app.text_objects import source_box_ids
 
 
@@ -60,6 +65,7 @@ def _normalized_optional_region(value) -> dict | None:
 def _normalized_text_object(obj: dict) -> dict:
     region = obj.get("region") or {}
     cap = obj.get("source_cap_px")
+    fsm = str(obj.get("font_selection_mode") or "").lower() or "default"
     return {
         "id": str(obj.get("id") or ""),
         "shape": str(obj.get("shape") or "rectangle"),
@@ -79,9 +85,9 @@ def _normalized_text_object(obj: dict) -> dict:
         "auto_geometry": _normalized_optional_region(obj.get("auto_geometry")),
         "source_boxes": sorted(source_box_ids(obj)),
         "seam_owner": obj.get("seam_owner"),
-        "style": obj.get("style") or {},
+        "style": normalized_style_dict(obj.get("style"), font_selection_mode=fsm),
         "source_missing": bool(obj.get("source_missing", False)),
-        "font_selection_mode": str(obj.get("font_selection_mode") or ""),
+        "font_selection_mode": fsm,
         "font_ai_id": str(obj.get("font_ai_id")) if obj.get("font_ai_id") else None,
         "letter_bounds": _normalized_optional_region(obj.get("letter_bounds")),
         "bubble_mask": copy.deepcopy(obj.get("bubble_mask"))
@@ -170,7 +176,7 @@ def render_input_signature(
     source_revision = None
     if page.get("original") and page["original"] != base_value:
         try:
-            source_revision = file_revision(Path(str(page["original"])))
+            source_revision = content_digest(Path(str(page["original"])))
         except OSError:
             pass
     core = page.get("stitch_core")
@@ -178,7 +184,7 @@ def render_input_signature(
         "version": RENDER_IDENTITY_VERSION,
         "original": page.get("original"),
         "clean": page.get("clean"),
-        "base_revision": list(file_revision(base_path)),
+        "base_revision": content_digest(base_path),
         "original_revision": source_revision,
         "source_revision": int(page.get("source_revision") or 0),
         "process_revision": int(page.get("process_revision") or 0),

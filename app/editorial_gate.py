@@ -157,6 +157,8 @@ def _cleanup_disposition(box: dict, refs: list[dict]) -> str | None:
 
 
 def _object_is_story_like(obj: dict, candidate_ids: set[str]) -> bool:
+    if obj.get("verified_balloon") or _norm(obj.get("container")) in ("bubble", "spiky"):
+        return True
     semantic = _norm(obj.get("semantic_type"))
     if semantic in STORY_SEMANTIC_TYPES:
         return True
@@ -789,6 +791,7 @@ def editorial_preflight(
                     obj.get("translation_attempted")
                     and _norm(obj.get("vision_kind")) in {"sfx", "uploader_ad"}
                     and not obj.get("verified_balloon")
+                    and _norm(obj.get("container")) not in {"bubble", "spiky"}
                 )
             )
             if not _object_is_story_like(obj, candidate_ids) and not cleaned_missing_ocr:

@@ -42,9 +42,9 @@ def flat_background_ink(crop: np.ndarray) -> np.ndarray | None:
     _, labels, stats, _ = cv2.connectedComponentsWithStats(foreground.astype(np.uint8))
     x, y, w, h, area = stats.T
     keep = (
-        (w >= 2) & (h >= 3) & (w <= 4 * h) & (area >= 8)
+        (w >= 2) & (h >= 3) & (w <= 4 * h) & (area >= 4)
         & (area <= 0.20 * foreground.size)
-        & (x > 0) & (y > 0) & (x + w < width) & (y + h < height)
+        & (w < 0.85 * width) & (h < 0.85 * height)
     )
     keep[0] = False
     if np.count_nonzero(keep) < 2 or int(area[keep].sum()) < 0.65 * np.count_nonzero(foreground):

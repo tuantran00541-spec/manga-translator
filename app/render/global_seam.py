@@ -6,6 +6,7 @@ import hashlib
 import json
 import threading
 import tempfile
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -19,7 +20,60 @@ from app.text_objects import DEFAULT_TEXT_OBJECT_STYLE, source_box_ids
 
 _MAX_GLOBAL_PIXELS = 24_000_000
 _cache_lock = threading.Lock()
-_cached: tuple[str, "GlobalRaster | TiledGlobalRaster"] | None = None
+_GLOBAL_RASTER_CACHE: OrderedDict[str, "GlobalRaster | TiledGlobalRaster"] = OrderedDict()
+_GLOBAL_RASTER_CACHE_MAX = 8
+_DIGEST_LOCK = threading.Lock()
+_DIGEST_CACHE: dict[tuple[str, int, int, int, int, int], str] = {}
+_DIGEST_CACHE_MAX = 4096
+
+
+def content_digest(path: Path) -> str:
+    """Return stat-memoized SHA-256 hex digest of a file's bytes."""
+    resolved = str(path)
+    st = path.stat()
+    stat_key = (
+        resolved,
+        int(getattr(st, "st_dev", 0) or 0),
+        int(getattr(st, "st_ino", 0) or 0),
+        int(st.st_size),
+        int(st.st_mtime_ns),
+        int(st.st_ctime_ns),
+    )
+    with _DIGEST_LOCK:
+        cached = _DIGEST_CACHE.get(stat_key)
+        if cached is not None:
+            return cached
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 16), b""):
+            h.update(chunk)
+    digest = h.hexdigest()
+    with _DIGEST_LOCK:
+        if len(_DIGEST_CACHE) >= _DIGEST_CACHE_MAX:
+            _DIGEST_CACHE.clear()
+        _DIGEST_CACHE[stat_key] = digest
+    return digest
+
+
+def normalized_style_dict(style: dict | None, *, font_selection_mode: str = "") -> dict:
+    """Normalize a text-object style dict consistently for seam keys and render signatures."""
+    out = {**DEFAULT_TEXT_OBJECT_STYLE, **(style if isinstance(style, dict) else {})}
+    if str(font_selection_mode or "").lower() == "auto":
+        out["font"] = "auto"
+    for key in ("fontSize", "strokeWidth", "cornerRadius"):
+        out[key] = str(out[key])
+    return out
+
+
+def cache_global_raster(key: str, raster: "GlobalRaster | TiledGlobalRaster") -> None:
+    """Associate an additional cache key (e.g. post-commit normalized group_key) with a raster."""
+    if not key:
+        return
+    with _cache_lock:
+        _GLOBAL_RASTER_CACHE[key] = raster
+        _GLOBAL_RASTER_CACHE.move_to_end(key)
+        while len(_GLOBAL_RASTER_CACHE) > _GLOBAL_RASTER_CACHE_MAX:
+            _GLOBAL_RASTER_CACHE.popitem(last=False)
 
 
 def _is_suppressed_object(page: dict, obj: dict) -> bool:
@@ -87,20 +141,17 @@ def _file_key(value):
     if not value:
         return None
     try:
-        st = Path(value).stat()
-        return (str(value), st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        return (str(value), content_digest(Path(str(value))))
     except OSError:
         return (str(value), None)
 
 
 def _normalized_object(obj):
     out = copy.deepcopy(obj)
-    style = {**DEFAULT_TEXT_OBJECT_STYLE, **(out.get("style") or {})}
-    if out.get("font_selection_mode") == "auto":
-        style["font"] = "auto"
-    for key in ("fontSize", "strokeWidth", "cornerRadius"):
-        style[key] = str(style[key])
-    out["style"] = style
+    out["style"] = normalized_style_dict(
+        out.get("style"),
+        font_selection_mode=str(out.get("font_selection_mode") or ""),
+    )
     out.pop("font_match", None)
     return out
 
@@ -429,12 +480,12 @@ def _copy_colors(colors):
 
 
 def render_global_once(key,group,open_image,render,metadata_sink=None):
-    global _cached
     if not group:
         raise ValueError("Empty global seam group")
     with _cache_lock:
-        if _cached is not None and _cached[0] == key:
-            raster = _cached[1]
+        if key in _GLOBAL_RASTER_CACHE:
+            raster = _GLOBAL_RASTER_CACHE[key]
+            _GLOBAL_RASTER_CACHE.move_to_end(key)
             if metadata_sink is not None:
                 # A cache hit skips the render callback; refill the sink from the
                 # raster so font and colour metadata still reach the commit.
@@ -482,7 +533,10 @@ def render_global_once(key,group,open_image,render,metadata_sink=None):
                 if metadata_sink is not None:
                     metadata_sink["resolved_fonts"] = copy.deepcopy(fonts)
                     metadata_sink["source_colors"] = copy.deepcopy(colors)
-                _cached = (key, result)
+                _GLOBAL_RASTER_CACHE[key] = result
+                _GLOBAL_RASTER_CACHE.move_to_end(key)
+                while len(_GLOBAL_RASTER_CACHE) > _GLOBAL_RASTER_CACHE_MAX:
+                    _GLOBAL_RASTER_CACHE.popitem(last=False)
                 return result
             except Exception:
                 storage.cleanup()
@@ -497,5 +551,8 @@ def render_global_once(key,group,open_image,render,metadata_sink=None):
                               tuple(aliases.items()),tuple(issues.items()),tuple(skipped),frozenset(accepted),
                               copy.deepcopy((metadata_sink or {}).get("resolved_fonts") or {}),
                               _copy_colors((metadata_sink or {}).get("source_colors")))
-        _cached = (key,result)
+        _GLOBAL_RASTER_CACHE[key] = result
+        _GLOBAL_RASTER_CACHE.move_to_end(key)
+        while len(_GLOBAL_RASTER_CACHE) > _GLOBAL_RASTER_CACHE_MAX:
+            _GLOBAL_RASTER_CACHE.popitem(last=False)
         return result

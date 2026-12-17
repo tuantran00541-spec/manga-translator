@@ -349,7 +349,101 @@ class Inpainter:
         )
 
     @staticmethod
+    def _is_banded_non_modal(
+        safe_inter: np.ndarray,
+        modal_mask_1d: np.ndarray,
+        hidden: np.ndarray,
+    ) -> bool:
+        """Reject transparent/textured bubbles with striped/banded art crossing the interior."""
+        sample = safe_inter & ~hidden
+        non_modal_map = np.zeros(safe_inter.shape, dtype=bool)
+        non_modal_map[safe_inter] = ~modal_mask_1d
+        if int(np.count_nonzero(sample)) >= 24:
+            if float(np.mean(non_modal_map[sample])) > 0.25:
+                return True
+        h_closed = cv2.morphologyEx(
+            non_modal_map.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((1, 5), dtype=np.uint8)
+        ) > 0
+        row_safe = np.count_nonzero(safe_inter, axis=1)
+        row_nm = np.count_nonzero(h_closed & safe_inter, axis=1)
+        wide_rows = (row_safe >= 24) & (row_nm > 0.75 * row_safe)
+        if int(np.count_nonzero(wide_rows)) >= 2:
+            return True
+        v_closed = cv2.morphologyEx(
+            non_modal_map.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 1), dtype=np.uint8)
+        ) > 0
+        col_safe = np.count_nonzero(safe_inter, axis=0)
+        col_nm = np.count_nonzero(v_closed & safe_inter, axis=0)
+        wide_cols = (col_safe >= 24) & (col_nm > 0.75 * col_safe)
+        if int(np.count_nonzero(wide_cols)) >= 2:
+            return True
+        return False
+
+    @classmethod
+    def _flat_bubble_fill_color(
+        cls,
+        crop_img: np.ndarray,
+        safe_inter: np.ndarray,
+        hidden: np.ndarray,
+    ) -> np.ndarray | None:
+        """Determine solid interior fill color via strict unmasked sample or #7 modal fallback."""
+        sample = safe_inter & ~hidden
+        if int(np.count_nonzero(sample)) >= 48:
+            sample_px = crop_img[sample].astype(np.float32)
+            med = np.median(sample_px, axis=0)
+            if sample_px.ndim == 2:
+                max_dist = np.max(np.abs(sample_px - med), axis=1)
+                max_std = float(np.max(np.std(sample_px, axis=0)))
+            else:
+                max_dist = np.abs(sample_px - med)
+                max_std = float(np.std(sample_px))
+            if float(np.mean(max_dist <= 12.0)) >= 0.90 and max_std <= 9.0:
+                return np.clip(np.rint(med), 0, 255).astype(np.uint8)
+
+        # HF #7 modal fallback on original safe_inter (handles 99.9-100% masked bubbles & tiny-sample outliers).
+        inter_px = crop_img[safe_inter]
+        if len(inter_px) < 64:
+            return None
+        if inter_px.ndim == 2:
+            q = (inter_px // 8).astype(np.int64)
+            keys = (q[:, 0] << 16) | (q[:, 1] << 8) | q[:, 2]
+        else:
+            keys = (inter_px // 8).astype(np.int64)
+        uniq, counts = np.unique(keys, return_counts=True)
+        top_key = uniq[int(np.argmax(counts))]
+        inter_f = inter_px.astype(np.float32)
+        seed_med = np.median(inter_f[keys == top_key], axis=0)
+        dists_seed = (
+            np.max(np.abs(inter_f - seed_med), axis=1)
+            if inter_f.ndim == 2
+            else np.abs(inter_f - seed_med)
+        )
+        broad_seed = dists_seed <= 18.0
+        if int(np.count_nonzero(broad_seed)) < 48:
+            return None
+        med = np.median(inter_f[broad_seed], axis=0)
+        dists = (
+            np.max(np.abs(inter_f - med), axis=1)
+            if inter_f.ndim == 2
+            else np.abs(inter_f - med)
+        )
+        modal_mask = dists <= 12.0
+        if float(np.mean(modal_mask)) < 0.55:
+            return None
+        broad = dists <= 24.0
+        if not np.any(broad) or float(np.mean(dists[broad] <= 12.0)) < 0.90:
+            return None
+        modal_px = inter_f[modal_mask]
+        max_std = float(np.max(np.std(modal_px, axis=0))) if modal_px.ndim == 2 else float(np.std(modal_px))
+        if max_std > 9.0:
+            return None
+        if cls._is_banded_non_modal(safe_inter, modal_mask, hidden):
+            return None
+        return np.clip(np.rint(med), 0, 255).astype(np.uint8)
+
+    @classmethod
     def _fill_flat_bubble_interiors(
+        cls,
         result: np.ndarray,
         crop_img: np.ndarray,
         local_mask: np.ndarray,
@@ -411,21 +505,25 @@ class Inpainter:
             if not np.any(fill_px):
                 continue
 
-            sample = safe_inter & ~hidden
-            if int(np.count_nonzero(sample)) < 48:
-                continue
-            sample_px = crop_img[sample].astype(np.float32)
-            med = np.median(sample_px, axis=0)
-            if sample_px.ndim == 2:
-                max_dist = np.max(np.abs(sample_px - med), axis=1)
-                max_std = float(np.max(np.std(sample_px, axis=0)))
-            else:
-                max_dist = np.abs(sample_px - med)
-                max_std = float(np.std(sample_px))
-            if float(np.mean(max_dist <= 12.0)) < 0.90 or max_std > 9.0:
+            fill_val = cls._flat_bubble_fill_color(crop_img, safe_inter, hidden)
+            if fill_val is None:
                 continue
 
-            fill_val = np.clip(np.rint(med), 0, 255).astype(np.uint8)
+            # Expand fill to the 1px rim strip inside inter whose original pixel closely
+            # matches fill_val (dist <= 60), leaving contrasting border ink untouched.
+            rim_cand = (inter > 0) & (~safe_inter) & (local_mask > 127)
+            if np.any(rim_cand):
+                rim_px = crop_img[rim_cand].astype(np.float32)
+                fill_f = fill_val.astype(np.float32)
+                rim_dist = (
+                    np.max(np.abs(rim_px - fill_f), axis=1)
+                    if rim_px.ndim == 2
+                    else np.abs(rim_px - fill_f)
+                )
+                rim_keep = np.zeros(safe_inter.shape, dtype=bool)
+                rim_keep[rim_cand] = rim_dist <= 60.0
+                fill_px = fill_px | rim_keep
+
             result[cy1:cy2, cx1:cx2][fill_px] = fill_val
             local_mask[fill_px] = 0
             hidden = hidden | fill_px

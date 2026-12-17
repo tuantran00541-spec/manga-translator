@@ -481,3 +481,146 @@ def test_unconfirmed_box_stays_covered_but_out_of_repaint(monkeypatch):
     runner = _runner(monkeypatch, "review", {"pages": [{"boxes": [box]}]})
     assert runner._page_boxes(0) == [(0, 0, 5, 5)]
     assert runner._page_boxes(0, for_repaint=True) == []
+
+
+def test_clean_smoke_runs_fingerprint_check_without_nameerror(monkeypatch, tmp_path):
+    """HF #1 smoke: real AIModeRunner.clean() exercises get_pipeline() + fingerprint computation."""
+    from types import SimpleNamespace
+    import app.dependencies as deps
+    import app.page_processing as pp
+    import app.routers.chapters as ch_router
+
+    proc_dir = tmp_path / "processed"
+    chap_dir = proc_dir / CHAPTER
+    chap_dir.mkdir(parents=True)
+    clean_p = chap_dir / "clean_000.png"
+    assert cv2.imwrite(str(clean_p), np.full((60, 60, 3), 255, dtype=np.uint8))
+
+    monkeypatch.setattr(ai_job, "PROCESSED_DIR", proc_dir)
+    monkeypatch.setattr(deps, "get_pipeline", lambda: SimpleNamespace(detector="det", inpainter="inp"))
+    monkeypatch.setattr(pp, "compute_clean_pipeline_fingerprint", lambda d, i: "fp-v1")
+
+    manifest = {
+        "chapter_id": CHAPTER,
+        "pages": [{"original": "raw_000.png", "clean": "clean_000.png", "process_required": False, "clean_pipeline_fingerprint": "fp-v1"}],
+    }
+    runner = _runner(monkeypatch, "clean", manifest)
+
+    started: list = []
+
+    class _Jobs:
+        def start(self, *args, **kwargs):
+            started.append((args, kwargs))
+            return {"job_id": "j1", "status": "completed", "completed": 0}
+
+    monkeypatch.setattr(ch_router, "chapter_processing_jobs", _Jobs())
+    asyncio.run(runner.clean())
+    assert started == []  # fingerprint matches -> already-clean page kept with zero NameError
+
+
+def test_render_one_caps_repeated_attempts_and_records_ir4_blocker(monkeypatch):
+    """I-R4: exceeding MAX_PAGE_RENDER_ATTEMPTS stops rendering and records render_attempt_cap blocker."""
+    from app.ai_mode import job_rendering
+    from app.routers import export as export_router, render_commit as rc_router
+
+    region = {"x1": 10, "y1": 10, "x2": 100, "y2": 60}
+    manifest = {
+        "chapter_id": CHAPTER,
+        "pages": [{"original": "r0.png", "clean": "c0.png", "text_objects": [{"id": "t1", "region": region, "translation": "Hi"}]}],
+    }
+    runner = _runner(monkeypatch, "render", manifest)
+    monkeypatch.setattr(runner, "_ensure_objects", lambda idx: None)
+    monkeypatch.setattr(runner, "_recover_uncleaned_translated_regions", lambda idx: None)
+    render_calls = 0
+
+    def _fake_render(_req):
+        nonlocal render_calls
+        render_calls += 1
+        return {"skipped_objects": [], "layout_issue_types": {}}
+
+    monkeypatch.setattr(rc_router, "render_page", _fake_render)
+    monkeypatch.setattr(export_router, "_render_request_from_page", lambda cid, idx, pg: (idx, pg))
+    monkeypatch.setattr(job_rendering, "load_manifest_raw", lambda _c: manifest)
+    monkeypatch.setattr(job_rendering, "save_manifest_raw", lambda _c, _m: None)
+
+    for _ in range(job_rendering.MAX_PAGE_RENDER_ATTEMPTS):
+        asyncio.run(runner._render_one(0))
+    assert render_calls == job_rendering.MAX_PAGE_RENDER_ATTEMPTS
+
+    # Attempt past cap: must NOT call render_page again and must persist I-R4 blocker
+    asyncio.run(runner._render_one(0))
+    assert render_calls == job_rendering.MAX_PAGE_RENDER_ATTEMPTS
+    blockers = manifest["pages"][0].get("render_blockers") or []
+    assert any(b.get("reason") == "render_attempt_cap" for b in blockers)
+
+
+def test_ui_text_ghost_proposal_inpaint_builds_real_ink_mask(tmp_path, monkeypatch):
+    """B12: proposal regions (UI collage text) must build a real pixel mask and clean strokes."""
+    import cv2
+    from app.ai_mode import chapter_flow
+    from app.config import PROCESSED_DIR as _UNUSED
+
+    cid = "ui_b12_test"
+    raw_dir = tmp_path / "raw" / cid
+    proc_dir = tmp_path / "processed" / cid
+    raw_dir.mkdir(parents=True)
+    proc_dir.mkdir(parents=True)
+    img = np.full((120, 200, 3), 245, dtype=np.uint8)
+    cv2.putText(img, "avoid fatty", (24, 72), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (15, 15, 15), 2)
+    cv2.imwrite(str(raw_dir / "p0.png"), img)
+    cv2.imwrite(str(proc_dir / "c0.png"), img)
+
+    manifest = {
+        "chapter_id": cid,
+        "pages": [{
+            "original": str(raw_dir / "p0.png"),
+            "clean": str(proc_dir / "c0.png"),
+            "boxes": [{"id": "ui1", "x1": 15, "y1": 40, "x2": 180, "y2": 90, "safe_to_inpaint": False}],
+            "text_objects": [],
+        }],
+    }
+
+    captured_boxes = []
+
+    class _FakeInpainter:
+        def inpaint(self, image, boxes, **_kwargs):
+            captured_boxes.extend(boxes)
+            return np.full_like(image, 245)
+
+    class _FakePipeline:
+        inpainter = _FakeInpainter()
+
+    import app.config as cfg
+    monkeypatch.setattr(cfg, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(cfg, "PROCESSED_DIR", tmp_path / "processed")
+    monkeypatch.setattr(manifests, "get_manifest_lock", manifests.get_manifest_lock)
+    monkeypatch.setattr(manifests, "load_manifest_raw", lambda _c: manifest)
+    monkeypatch.setattr(manifests, "save_manifest_raw", lambda _c, _m: None)
+
+    chapter_flow._inpaint_proposal_regions(
+        cid, 0, [{"id": "ui1", "x1": 15, "y1": 40, "x2": 180, "y2": 90}], _FakePipeline()
+    )
+    assert len(captured_boxes) == 1
+    assert captured_boxes[0].mask is not None
+    assert int(np.count_nonzero(captured_boxes[0].mask)) > 0
+    assert manifest["pages"][0]["boxes"][0]["safe_to_inpaint"] is True
+
+
+def test_it3_low_render_contrast_guard():
+    """I-T3: bubble text contrast < 45 vs background is flagged cleanly."""
+    from PIL import Image
+    from app.render.page_renderer import _median_render_contrast
+
+    base = Image.new("RGB", (80, 40), (240, 240, 240))
+    cand_low = Image.new("RGB", (80, 40), (240, 240, 240))
+    cand_low.paste((225, 225, 225), (10, 10, 60, 30))
+    mask = np.zeros((40, 80), dtype=bool)
+    mask[10:30, 10:60] = True
+    contrast_low = _median_render_contrast(base, cand_low, mask, (10, 10, 60, 30))
+    assert contrast_low is not None and contrast_low < 45.0
+
+    cand_high = Image.new("RGB", (80, 40), (240, 240, 240))
+    cand_high.paste((20, 20, 20), (10, 10, 60, 30))
+    contrast_high = _median_render_contrast(base, cand_high, mask, (10, 10, 60, 30))
+    assert contrast_high is not None and contrast_high >= 45.0
+

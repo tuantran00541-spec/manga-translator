@@ -9,15 +9,15 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from PIL import Image
 
-from app.config import OUTPUT_DIR
+from app.config import OUTPUT_DIR, PROCESSED_DIR
 from app.editorial_gate import editorial_preflight
-from app.export_pages import FORMATS, ExportOptions, finish_page
+from app.export_pages import EXPORT_MAX_STRIP_HEIGHT, FORMATS, ExportOptions, finish_page
 from app.logging_config import logger
 from app.manifest_utils import atomic_replace, get_manifest_lock, load_manifest_raw, save_manifest_raw, urlify_manifest
 from app.routers.image import _current_rendered_path, _fallback_page_path
 from app.routers.render_commit import layout_conflict_reviews, render_page
 from app.schemas import RenderRequest
-from app.security import validate_chapter_id, validate_image_size
+from app.security import validate_chapter_id, validate_image_size, validate_managed_path
 from app.text_objects import ensure_page_text_objects
 from app.region_policy import text_object_in_preserve_region
 
@@ -630,6 +630,86 @@ def export_chapter(chapter_id: str, force: bool = False, format: str = "png", qu
     )
 
 
+def _item_export_height(item: dict) -> int:
+    core = item.get("core_range")
+    if isinstance(core, tuple) and len(core) == 2:
+        try:
+            span = int(core[1]) - int(core[0])
+            if span > 0:
+                return span
+        except (TypeError, ValueError):
+            pass
+    try:
+        with Image.open(item["path"]) as im:
+            return max(1, int(im.height))
+    except OSError:
+        return 1
+
+
+def _partition_stitch_items(
+    items: list[dict],
+    max_height: int = EXPORT_MAX_STRIP_HEIGHT,
+) -> list[list[dict]]:
+    """Split contiguous stitch slices into <= max_height chunks (B7)."""
+    if len(items) <= 1 or max_height <= 0:
+        return [items] if items else []
+    chunks: list[list[dict]] = []
+    cur: list[dict] = []
+    cur_h = 0
+    for item in items:
+        h = _item_export_height(item)
+        if cur and cur_h + h > max_height:
+            chunks.append(cur)
+            cur = [item]
+            cur_h = h
+        else:
+            cur.append(item)
+            cur_h += h
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def _refresh_stale_export_renders(chapter_id: str) -> None:
+    """B11: refresh renderable pages whose render signature is stale before export."""
+    stale: list[int] = []
+    with get_manifest_lock(chapter_id):
+        manifest = load_manifest_raw(chapter_id)
+        for page_index, page in enumerate(manifest.get("pages") or []):
+            if not isinstance(page, dict) or page.get("skipped") or page.get("process_required"):
+                continue
+            clean_rel = str(page.get("clean") or "").strip()
+            if not clean_rel:
+                continue
+            if _current_rendered_path(chapter_id, page_index, manifest) is not None:
+                continue
+            try:
+                clean_path = validate_managed_path(clean_rel, PROCESSED_DIR / chapter_id)
+                if clean_path.is_file():
+                    stale.append(page_index)
+            except (HTTPException, ValueError, OSError):
+                continue
+    for page_index in stale:
+        try:
+            with get_manifest_lock(chapter_id):
+                latest = load_manifest_raw(chapter_id)
+                pages = latest.get("pages") or []
+                if page_index >= len(pages):
+                    continue
+                page = pages[page_index]
+                if _current_rendered_path(chapter_id, page_index, latest) is not None:
+                    continue
+                req = _render_request_from_page(chapter_id, page_index, page)
+            render_page(req)
+        except Exception as exc:
+            logger.warning(
+                "B11 export auto-rerender failed for chapter {} page {}: {}",
+                chapter_id,
+                page_index + 1,
+                exc,
+            )
+
+
 def write_chapter_archive(chapter_id: str, force: bool = False, options: ExportOptions = ExportOptions()) -> Path:
     out_dir = OUTPUT_DIR / chapter_id
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -637,6 +717,7 @@ def write_chapter_archive(chapter_id: str, force: bool = False, options: ExportO
                                else f"chapter_{chapter_id}.{options.key}.{options.archive}")
     tmp_archive = out_dir / f"chapter_{chapter_id}.export.{uuid.uuid4().hex[:12]}.tmp"
 
+    _refresh_stale_export_renders(chapter_id)
     snapshot = _snapshot_export_inputs(chapter_id, force)
     groups: dict[int, list[dict]] = {}
     for item in snapshot:
@@ -647,44 +728,47 @@ def write_chapter_archive(chapter_id: str, force: bool = False, options: ExportO
     try:
         with zipfile.ZipFile(tmp_archive, "w", compression=zipfile.ZIP_STORED) as archive:
             written = 0
-            for output_index, source_page in enumerate(sorted(groups), start=1):
+            png_index = 0
+            for source_page in sorted(groups):
                 items = sorted(
                     groups[source_page],
                     key=lambda item: (int(item["slice_index"]), int(item["page_index"])),
                 )
                 _validate_stitch_group(source_page, items)
-                page_tmp = out_dir / (
-                    f"page_{output_index:03d}.export.{uuid.uuid4().hex[:12]}.png"
-                )
-                try:
+                for chunk in _partition_stitch_items(items):
+                    page_tmp = out_dir / (
+                        f"page_{png_index + 1:03d}.export.{uuid.uuid4().hex[:12]}.png"
+                    )
                     try:
-                        _stitch_png_to_file(
-                            [item["path"] for item in items],
-                            page_tmp,
-                            [item["core_range"] for item in items],
-                        )
-                    except ValueError as exc:
-                        # Physical cores are validated against the real image here, after
-                        # _validate_stitch_group checked manifest self-consistency; a
-                        # mismatch means stale geometry and must surface as a clean 409.
-                        raise HTTPException(
-                            409,
-                            f"Source page {source_page + 1} could not be stitched: {exc}",
-                        ) from exc
-                    if options.default:
-                        archive.write(page_tmp, arcname=f"page_{output_index:03d}.png")
-                    else:
-                        with Image.open(page_tmp) as stitched:
-                            files = finish_page(stitched, options)
-                        for data in files:
-                            written += 1
-                            archive.writestr(f"{options.prefix}{written:03d}.{FORMATS[options.fmt][1]}", data)
-                finally:
-                    if page_tmp.exists():
                         try:
-                            page_tmp.unlink()
-                        except OSError:
-                            pass
+                            _stitch_png_to_file(
+                                [item["path"] for item in chunk],
+                                page_tmp,
+                                [item["core_range"] for item in chunk],
+                            )
+                        except ValueError as exc:
+                            # Physical cores are validated against the real image here, after
+                            # _validate_stitch_group checked manifest self-consistency; a
+                            # mismatch means stale geometry and must surface as a clean 409.
+                            raise HTTPException(
+                                409,
+                                f"Source page {source_page + 1} could not be stitched: {exc}",
+                            ) from exc
+                        if options.default:
+                            png_index += 1
+                            archive.write(page_tmp, arcname=f"page_{png_index:03d}.png")
+                        else:
+                            with Image.open(page_tmp) as stitched:
+                                files = finish_page(stitched, options)
+                            for data in files:
+                                written += 1
+                                archive.writestr(f"{options.prefix}{written:03d}.{FORMATS[options.fmt][1]}", data)
+                    finally:
+                        if page_tmp.exists():
+                            try:
+                                page_tmp.unlink()
+                            except OSError:
+                                pass
 
         with get_manifest_lock(chapter_id):
             if not _export_snapshot_is_current(chapter_id, snapshot):

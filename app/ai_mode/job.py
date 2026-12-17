@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from fastapi import HTTPException
 
 from app.ai_mode.chapter_flow import ChapterFlowMixin
-from app.ai_mode.checkpoint import save_job_checkpoint
+from app.ai_mode.checkpoint import expire_repair_state, expire_waterfall_state, save_job_checkpoint
 from app.ai_mode.job_rendering import AIModeRenderingMixin
 from app.ai_mode.job_seams import AIModeSeamsMixin
 from app.config import OUTPUT_DIR, PROCESSED_DIR, RAW_DIR
@@ -106,7 +106,9 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         self.api_key = api_key
         self._cost_lock = threading.Lock()
         self._rescue_lock = threading.Lock()
+        self._attempt_lock = threading.Lock()
         self._hybrid_rescue_calls = 0
+        self._render_attempts: dict[int, int] = {}
         self._reserved_usd = 0.0
         self.settings = job.settings
         self.report = job.report
@@ -426,6 +428,10 @@ class AIModeJobManager:
                 or report.get("chapter_local_qc_pending")
             )
             job.status = "completed_with_blockers" if has_blockers else "completed"
+            if job.chapter_id and job.status == "completed":
+                if not report.get("translate_errors"):
+                    await asyncio.to_thread(expire_waterfall_state, job.chapter_id)
+                await asyncio.to_thread(expire_repair_state, job.chapter_id)
         except (AIModeCancelled, asyncio.CancelledError) as exc:
             job.cancel_requested = True
             job.status = "cancelled"

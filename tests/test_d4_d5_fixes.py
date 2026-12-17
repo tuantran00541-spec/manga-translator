@@ -229,3 +229,26 @@ def test_d4_prerender_rescue_uses_hybrid_api_when_enabled_else_falls_back_to_lam
     r2._recover_uncleaned_translated_regions(0)
     assert calls == ["lama:True"]
     assert r2.report.get("clean_rescue_lama") == 1
+
+    # Case 3: Repeated rescue call on identical clean bytes is skipped by 1-shot digest guard
+    calls.clear()
+    cv2.imwrite(str(clean_p), raw_bgr)
+    manifest["pages"][0].pop("rescue_attempted", None)
+    manifest["pages"][0].pop("rescue_clean_digest", None)
+    r3 = _Runner()
+    # Stub repaint as no-op so clean bytes don't change -> digest stays same, must NOT refire
+    monkeypatch.setattr(deps.pipeline, "repaint_mask", lambda *a, **kw: manifest)
+    r3._recover_uncleaned_translated_regions(0)
+    assert r3.report.get("clean_rescue_lama") == 1
+    r3._recover_uncleaned_translated_regions(0)
+    assert r3.report.get("clean_rescue_lama") == 1
+
+    # Case 4: Spotless clean + static deferred/residue metadata does NOT trigger rescue
+    manifest["pages"][0].pop("rescue_attempted", None)
+    manifest["pages"][0].pop("rescue_clean_digest", None)
+    manifest["pages"][0]["residue_regions"] = [{"x1": 10, "y1": 20, "x2": 200, "y2": 110}]
+    cv2.imwrite(str(clean_p), np.full_like(raw_bgr, 240))
+    r4 = _Runner()
+    r4._recover_uncleaned_translated_regions(0)
+    assert r4.report.get("clean_rescue_lama") is None
+

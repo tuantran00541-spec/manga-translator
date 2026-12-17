@@ -2680,7 +2680,7 @@ class KiuyhaTextDetector:
                     rows, cols = np.nonzero(mask)
                     mx1, my1 = int(cols.min()), int(rows.min())
                     mx2, my2 = int(cols.max()) + 1, int(rows.max()) + 1
-                    boxes.append(_text_box(
+                    cand_box = _text_box(
                         x1 + mx1,
                         y1 + my1,
                         x1 + mx2,
@@ -2688,7 +2688,9 @@ class KiuyhaTextDetector:
                         t.confidence,
                         mask[my1:my2, mx1:mx2].astype(np.uint8) * 255,
                         self.source_model,
-                    ))
+                    )
+                    cand_box.bubble_mask = bmask
+                    boxes.append(cand_box)
         return boxes
 
     def page_leftover_boxes(self, clean: np.ndarray) -> list[BubbleBox]:

@@ -92,3 +92,39 @@ def test_m1_manual_rectangle_fallback_box_mask_is_clipped(monkeypatch):
     manual_box.allow_rectangle_fallback = True
     built = build_mask(img.shape[:2], [manual_box], img, clamp_compact_bubbles=True)
     assert int(np.count_nonzero((built > 127) & rim_mask)) == 0
+
+
+def test_m1_shout_spiky_bubble_on_dark_background_protects_spikes(monkeypatch):
+    """B1 / I-M1: bright spiky shout bubble over dark artwork must still protect outer spikes."""
+    monkeypatch.delenv("MANGA_HARNESS_BUBBLE_RIM_GUARD", raising=False)
+    img = np.full((360, 360, 3), 28, dtype=np.uint8)  # dark scene exterior (< 95)
+    # Build star/spiky polygon contour around (180, 180)
+    pts = []
+    for i in range(16):
+        angle = i * (np.pi / 8.0)
+        radius = 145 if i % 2 == 0 else 85
+        pts.append((int(round(180 + radius * np.cos(angle))), int(round(180 + radius * np.sin(angle)))))
+    poly = np.array(pts, dtype=np.int32)
+    cv2.fillPoly(img, [poly], (255, 255, 255))
+    cv2.polylines(img, [poly], True, (10, 10, 10), 4)
+    cv2.putText(img, "NO!", (130, 195), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (10, 10, 10), 4)
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    rim_only = np.zeros(img.shape[:2], dtype=bool)
+    cv2.polylines(rim_only.view(np.uint8), [poly], True, 1, 4)
+
+    bx1, by1, bx2, by2 = 60, 60, 300, 300
+    ctd_mask = np.full((by2 - by1, bx2 - bx1), 255, dtype=np.uint8)
+    letters = np.zeros((by2 - by1, bx2 - bx1), dtype=bool)
+    letters[95:145, 70:170] = gray[155:205, 130:230] < 60
+    box = BubbleBox(
+        bx1, by1, bx2, by2, 0.95, ctd_mask,
+        safe_to_inpaint=True, letters=letters,
+    )
+    box.allow_rectangle_fallback = True
+    _attach_bubble_masks(img, [box])
+    built = build_mask(img.shape[:2], [box], img, clamp_compact_bubbles=True)
+    protected = bubble_border_protect_mask(img.shape[:2], [box], img)
+    assert protected is not None and np.any(protected)
+    assert int(np.count_nonzero((built > 127) & rim_only)) == 0
+

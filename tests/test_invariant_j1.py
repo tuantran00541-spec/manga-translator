@@ -201,3 +201,33 @@ def test_j1_finish_blockers_accepts_active_count_when_pages_are_skipped():
     assert blockers == []
     mismatch = manifests.finish_blockers(manifest, expected_page_count=3, rendered_current=lambda _p, _idx: True)
     assert [b["kind"] for b in mismatch] == ["stage_count_mismatch"]
+
+
+def test_j1_detects_stale_signature_via_rendered_current():
+    manifest = {"pages": [_page(clean_revision=3, render_revision=4, rendered_clean_revision=3)]}
+    assert finish_blockers(manifest) == []
+    blockers = finish_blockers(manifest, rendered_current=lambda _idx, _p: False)
+    assert [b["kind"] for b in blockers] == ["render_stale"]
+    assert blockers[0]["reason"] == "render_signature_stale"
+
+
+def test_it3_blocks_untranslated_dialogue_bubble_with_source_ink():
+    manifest = {
+        "pages": [
+            _page(
+                text_objects=[{
+                    "id": "t_lost",
+                    "container": "bubble",
+                    "verified_balloon": True,
+                    "vision_kind": "fragment",
+                    "typography_role": "sfx",
+                    "ocr_text": "APPARENTLY THEY HEAR...",
+                    "source_stroke_cov": 0.08,
+                    "translation": "",
+                }]
+            )
+        ]
+    }
+    blockers = finish_blockers(manifest)
+    assert [b["kind"] for b in blockers] == ["dialogue_missing_translation"]
+    assert blockers[0]["object_id"] == "t_lost"

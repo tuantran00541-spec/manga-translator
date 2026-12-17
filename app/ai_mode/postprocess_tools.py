@@ -31,6 +31,7 @@ from app.security import contains_secret_token, validate_chapter_id, validate_ma
 DEFAULT_POSTPROCESS_MAX_TOKENS = 33000
 DEFAULT_POSTPROCESS_MAX_TURNS = 5
 DEFAULT_POSTPROCESS_MAX_PAGES = 12
+DEFAULT_POSTPROCESS_READ_TIMEOUT_S = 600
 _MAX_IMAGES_PER_TURN = 4
 _MAX_KEEP_VERIFY_IMAGE_TURNS = 2
 
@@ -1355,7 +1356,7 @@ def _post_with_retry(
                 provider=provider,
                 api_key=api_key,
                 caller="ai_mode:postprocess",
-                timeout=(15, 180),
+                timeout=(15, DEFAULT_POSTPROCESS_READ_TIMEOUT_S),
                 allow_tool_strip=False,
             )
             code = getattr(resp, "status_code", 0) if resp is not None else 0
@@ -1387,8 +1388,10 @@ def run_postprocess_repair_for_pages(
     max_turns_per_page: int = DEFAULT_POSTPROCESS_MAX_TURNS,
     max_tokens: int = DEFAULT_POSTPROCESS_MAX_TOKENS,
     cancel_check=None,
+    progress_cb=None,
 ) -> dict[str, Any]:
     """Run the shared AI Mode post-processing tool loop."""
+    from app.ai_mode.checkpoint import load_repair_state, save_repair_state
     from app.ai_providers import api_base_candidates, auth_headers
     from app.api_proxy import proxy_post
     from app.manifest_utils import load_manifest_raw
@@ -1435,7 +1438,23 @@ def run_postprocess_repair_for_pages(
     if len(flagged_pages) > len(selected):
         stats["stop_reason"] = "max_pages_cap"
 
-    for item in selected:
+    loaded_repair = load_repair_state(chapter_id)
+    if isinstance(loaded_repair, dict) and str(loaded_repair.get("model") or "") == str(model or ""):
+        repair_state = {
+            "version": 1,
+            "model": str(model or ""),
+            "completed_pages": dict(loaded_repair.get("completed_pages") or {}),
+            "active_page": loaded_repair.get("active_page"),
+        }
+    else:
+        repair_state = {
+            "version": 1,
+            "model": str(model or ""),
+            "completed_pages": {},
+            "active_page": None,
+        }
+
+    for item_idx, item in enumerate(selected, start=1):
         if cancel_check is not None and cancel_check():
             stats["status"] = "partial_stopped"
             stats["stop_reason"] = "cancelled"
@@ -1446,12 +1465,55 @@ def run_postprocess_repair_for_pages(
             stats["stop_reason"] = "ledger_denied"
             break
 
-        stats["visited_pages"].append(pi + 1)
         manifest = load_manifest_raw(chapter_id)
         page = (manifest.get("pages") or [])[pi]
+        cur_clean_rev = int(page.get("clean_revision") or 0)
+        done_rec = (repair_state.get("completed_pages") or {}).get(str(pi))
+        if isinstance(done_rec, dict) and int(done_rec.get("clean_revision") or 0) == cur_clean_rev:
+            stats["visited_pages"].append(pi + 1)
+            outcome = str(done_rec.get("outcome") or "")
+            if outcome == "repaired":
+                stats["repaired_pages"].append(pi + 1)
+            elif outcome == "noop":
+                stats["noop_pages"].append(pi + 1)
+            if done_rec.get("turn_capped"):
+                stats["turn_capped_pages"].append(pi + 1)
+            stats["clean_changed_pixels"] += int(done_rec.get("clean_changed_pixels") or 0)
+            stats["render_changed_pixels"] += int(done_rec.get("render_changed_pixels") or 0)
+            stats["resolved_flags"] += int(done_rec.get("resolved_flags") or 0)
+            stats["tool_calls"] += int(done_rec.get("tool_calls") or 0)
+            for fn_k, fn_cnt in (done_rec.get("tool_breakdown") or {}).items():
+                stats["tool_breakdown"][fn_k] = stats["tool_breakdown"].get(fn_k, 0) + int(fn_cnt or 0)
+            for sp_p in done_rec.get("skipped_pages_updated") or []:
+                if sp_p not in stats["skipped_pages_updated"]:
+                    stats["skipped_pages_updated"].append(sp_p)
+            if progress_cb is not None:
+                progress_cb(item_idx, len(selected), f"Khôi phục rà soát lát {pi + 1} ({item_idx}/{len(selected)})")
+            continue
+
+        stats["visited_pages"].append(pi + 1)
         init_clean = _load_page_image_safe(chapter_id, pi, page, "clean")
         init_rend = _load_page_image_safe(chapter_id, pi, page, "rendered")
         init_skipped = bool(page.get("skipped"))
+        page_tool_calls = 0
+        page_tool_breakdown: dict[str, int] = {}
+        page_skipped_updates: list[int] = []
+
+        active_rec = repair_state.get("active_page")
+        if (
+            isinstance(active_rec, dict)
+            and int(active_rec.get("page_index", -1)) == pi
+            and int(active_rec.get("clean_revision") or 0) <= cur_clean_rev
+        ):
+            start_turn = min(max_turns_per_page, max(0, int(active_rec.get("turns_done") or 0)))
+            any_edit_attempted = bool(active_rec.get("any_edit_attempted"))
+            pending_rerender = bool(active_rec.get("pending_rerender"))
+            pi_skipped_changed = bool(active_rec.get("pi_skipped_changed"))
+        else:
+            start_turn = 0
+            any_edit_attempted = False
+            pending_rerender = False
+            pi_skipped_changed = False
 
         skipped_set = set(str(x) for x in (item.get("render_skipped_objects") or []))
         boxes_brief = [
@@ -1526,12 +1588,14 @@ def run_postprocess_repair_for_pages(
             {"role": "system", "content": sys_prompt},
             {"role": "user", "content": user_content},
         ]
-        any_edit_attempted = False
-        pending_rerender = False
-        pi_skipped_changed = False
-        finished_naturally = False
+        if start_turn > 0:
+            user_content.append({
+                "type": "text",
+                "text": f"[Khôi phục sau gián đoạn: đã chạy {start_turn}/{max_turns_per_page} lượt trước đó; chỉ sửa những lỗi vẫn còn trên ảnh compare hiện tại.]",
+            })
+        finished_naturally = start_turn >= max_turns_per_page
 
-        for _turn in range(max_turns_per_page):
+        for _turn in range(start_turn, max_turns_per_page):
             if cancel_check is not None and cancel_check():
                 stats["status"] = "partial_stopped"
                 stats["stop_reason"] = "cancelled"
@@ -1540,6 +1604,12 @@ def run_postprocess_repair_for_pages(
                 stats["status"] = "partial_stopped"
                 stats["stop_reason"] = "ledger_denied"
                 break
+            if progress_cb is not None:
+                progress_cb(
+                    item_idx - 1,
+                    len(selected),
+                    f"Rà soát hậu xử lý lát {pi + 1} ({item_idx}/{len(selected)}) · lượt {_turn + 1}/{max_turns_per_page}",
+                )
             payload = {
                 "model": model,
                 "messages": messages,
@@ -1604,6 +1674,8 @@ def run_postprocess_repair_for_pages(
                     )
                 stats["tool_calls"] += 1
                 stats["tool_breakdown"][fn_name] = stats["tool_breakdown"].get(fn_name, 0) + 1
+                page_tool_calls += 1
+                page_tool_breakdown[fn_name] = page_tool_breakdown.get(fn_name, 0) + 1
                 if result.get("reason") in {"hybrid_clean_disabled", "hybrid_clean_quota_reached"}:
                     stats["hybrid_clean_blocked"] += 1
 
@@ -1622,6 +1694,8 @@ def run_postprocess_repair_for_pages(
                     for cp in changed_pages:
                         if (cp + 1) not in stats["skipped_pages_updated"]:
                             stats["skipped_pages_updated"].append(cp + 1)
+                        if (cp + 1) not in page_skipped_updates:
+                            page_skipped_updates.append(cp + 1)
                     if pi in changed_pages:
                         any_edit_attempted = True
                         pi_skipped_changed = True
@@ -1688,8 +1762,21 @@ def run_postprocess_repair_for_pages(
                 messages.append({"role": "user", "content": img_parts})
                 _prune_old_verify_images(messages)
 
-        if not finished_naturally and stats["stop_reason"] not in {"cancelled", "ledger_denied"}:
+            repair_state["active_page"] = {
+                "page_index": pi,
+                "turns_done": _turn + 1,
+                "clean_revision": int(cur_after_turn.get("clean_revision") or 0),
+                "any_edit_attempted": any_edit_attempted,
+                "pending_rerender": pending_rerender,
+                "pi_skipped_changed": pi_skipped_changed,
+            }
+            save_repair_state(chapter_id, repair_state)
+
+        stopped_mid_page = stats["stop_reason"] in {"cancelled", "ledger_denied"}
+        turn_capped = False
+        if not finished_naturally and not stopped_mid_page:
             # Record hit turn cap when loop ended due to exhausting max_turns_per_page without natural stop.
+            turn_capped = True
             if (pi + 1) not in stats["turn_capped_pages"]:
                 stats["turn_capped_pages"].append(pi + 1)
 
@@ -1725,7 +1812,28 @@ def run_postprocess_repair_for_pages(
         )
         if any_edit_attempted and rerender_ok and visually_changed:
             stats["repaired_pages"].append(pi + 1)
+            outcome = "repaired"
         elif any_edit_attempted:
             stats["noop_pages"].append(pi + 1)
+            outcome = "noop"
+        else:
+            outcome = "untouched"
+
+        if not stopped_mid_page:
+            repair_state.setdefault("completed_pages", {})[str(pi)] = {
+                "outcome": outcome,
+                "turn_capped": turn_capped,
+                "clean_revision": int(final_page.get("clean_revision") or 0),
+                "clean_changed_pixels": max(0, clean_diff),
+                "render_changed_pixels": max(0, rend_diff),
+                "resolved_flags": cleared_flags,
+                "tool_calls": page_tool_calls,
+                "tool_breakdown": page_tool_breakdown,
+                "skipped_pages_updated": page_skipped_updates,
+            }
+            repair_state["active_page"] = None
+            save_repair_state(chapter_id, repair_state)
+            if progress_cb is not None:
+                progress_cb(item_idx, len(selected), f"Xong hậu xử lý lát {pi + 1} ({item_idx}/{len(selected)})")
 
     return stats

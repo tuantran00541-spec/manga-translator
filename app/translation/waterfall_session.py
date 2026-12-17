@@ -114,8 +114,8 @@ L4_COMPACT_AFTER_TURNS = 10
 L4_COMPACT_KEEP_TAIL_TURNS = 4
 L5_CHUNK_SIZE = 26
 MAX_PEEK_PAGES = 4
-PROXY_SAFE_READ_TIMEOUT_S = 180
-PROXY_SAFE_DIRECTOR_TIMEOUT_S = 210
+PROXY_SAFE_READ_TIMEOUT_S = 600
+PROXY_SAFE_DIRECTOR_TIMEOUT_S = 600
 _REJECTED_NONE_EFFORT_MODELS: set[tuple[str, str]] = set()
 
 VALID_L1_KINDS: frozenset[str] = frozenset({
@@ -421,6 +421,15 @@ def dedup_chapter_items(
 
     stats["kept"] = len(items)
     return items, dropped_by_page, stats
+
+
+def _recover_bubble_l1_fallback(it: WaterfallItem, t: str, k: str) -> tuple[str, str]:
+    """I-T3: recover OCR text for verified/bubble dialogue when L1 returns skip or blank."""
+    if (not t or k == "skip") and it.ocr_text and (it.verified_balloon or it.container_hint == "bubble"):
+        fb_t, fb_k = sanitize_l1_item(it.ocr_text, "speech", True)
+        if fb_t and fb_k != "skip":
+            return fb_t, fb_k
+    return t, k
 
 
 def sanitize_l1_item(raw_t: str, kind: str, verified_balloon: bool) -> tuple[str, str]:
@@ -1109,14 +1118,45 @@ class WaterfallSessionClient:
             image_digests=image_digests,
         )
         # Checkpoint state is only replayed when it was produced from the
-        # exact same content/model/prompt/notes. Anything else (including
-        # legacy v1 state and completed state) is expired, never replayed.
+        # exact same content/model/prompt/notes. When a prior run inferred
+        # manifest["setting"] after starting with input_setting=None, keep
+        # matching against input_setting=None so resume after render/finish
+        # crashes does not invalidate its own checkpoint.
         state_fresh = (
             isinstance(checkpoint_state, dict)
             and checkpoint_state.get("version") == WATERFALL_CHECKPOINT_VERSION
             and checkpoint_state.get("target_lang") == self.target_lang
             and is_state_fresh(checkpoint_state, fingerprint)
         )
+        if not state_fresh and isinstance(checkpoint_state, dict):
+            prior_input = checkpoint_state.get("input_setting")
+            inferred_l3 = str(
+                checkpoint_state.get("emitted_setting")
+                or ((checkpoint_state.get("l3") or {}).get("parsed") or {}).get("setting")
+                or ""
+            ).strip().lower()
+            cur_setting = str(existing_setting or "").strip().lower()
+            if prior_input is None and cur_setting and cur_setting == inferred_l3:
+                fallback_fp = compute_waterfall_fingerprint(
+                    items=items,
+                    provider_id=str(getattr(self.provider, "id", "") or ""),
+                    provider_base=str(getattr(self.provider, "api_base", "") or ""),
+                    model=self.model,
+                    target_lang=self.target_lang,
+                    story_notes=story_notes,
+                    existing_setting=None,
+                    series_characters=series_characters,
+                    series_glossary=series_glossary,
+                    image_digests=image_digests,
+                )
+                if (
+                    checkpoint_state.get("version") == WATERFALL_CHECKPOINT_VERSION
+                    and checkpoint_state.get("target_lang") == self.target_lang
+                    and is_state_fresh(checkpoint_state, fallback_fp)
+                ):
+                    fingerprint = fallback_fp
+                    existing_setting = None
+                    state_fresh = True
         if isinstance(checkpoint_state, dict) and checkpoint_state and not state_fresh:
             logger.warning(
                 "Discarding stale waterfall checkpoint (content/model/prompt/notes changed)",
@@ -1128,6 +1168,8 @@ class WaterfallSessionClient:
                 "version": WATERFALL_CHECKPOINT_VERSION,
                 "target_lang": self.target_lang,
                 "fingerprint": fingerprint,
+                "input_setting": existing_setting,
+                "emitted_setting": None,
                 "l1": {},
                 "l2": {},
                 "l3": None,
@@ -1137,6 +1179,8 @@ class WaterfallSessionClient:
             }
         )
         state["fingerprint"] = fingerprint
+        if "input_setting" not in state:
+            state["input_setting"] = existing_setting
         stage_stats: dict[str, dict[str, Any]] = {}
         errors: list[str] = []
 
@@ -1149,6 +1193,7 @@ class WaterfallSessionClient:
             cached = l1_cache.get(it.obj_id)
             if isinstance(cached, dict) and cached.get("sig") == it.sig:
                 t, k = sanitize_l1_item(cached.get("t", ""), cached.get("k", "skip"), it.verified_balloon)
+                t, k = _recover_bubble_l1_fallback(it, t, k)
                 it.raw_text = t
                 it.kind = k
                 it.l1_done = True
@@ -1273,10 +1318,7 @@ class WaterfallSessionClient:
                         rec = res_map.get(str(it.seq))
                         if rec is not None:
                             t, k = sanitize_l1_item(rec.get("t", ""), rec.get("k", "skip"), it.verified_balloon)
-                            if (not t or k == "skip") and it.ocr_text and (it.verified_balloon or it.container_hint == "bubble"):
-                                fb_t, fb_k = sanitize_l1_item(it.ocr_text, "speech", True)
-                                if fb_t and fb_k != "skip":
-                                    t, k = fb_t, fb_k
+                            t, k = _recover_bubble_l1_fallback(it, t, k)
                             it.raw_text = t
                             it.kind = k
                             it.l1_done = True
@@ -1530,6 +1572,9 @@ class WaterfallSessionClient:
 
         session_messages.append({"role": "assistant", "content": l3_raw})
         detected_setting = str(l3_parsed.get("setting") or existing_setting or "modern").strip().lower()
+        if state.get("emitted_setting") != detected_setting:
+            state["emitted_setting"] = detected_setting
+            self._save_state(state)
 
         # Turn 1.5: On-Demand Agentic peek_page escalation (up to MAX_PEEK_PAGES, 2 pages/call)
         peek_bucket = stage_stats.setdefault("t15_peek_page", {"calls": 0, "usage": {}, "cost_usd": 0.0})

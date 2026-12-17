@@ -262,11 +262,11 @@ class _BandGeometry:
 
     ring_outer_k: int = 15
     ring_inner_k: int = 19
-    roi_margin: int = 48
+    roi_margin: int = 64
     seed_ring_k: int = 9
     exterior_outer_k: int = 41
     exterior_inner_k: int = 15
-    near_raw_k: int = 61
+    near_raw_k: int = 81
     max_rim_attach_dist: int = 14
     thin_stroke_dist: int = 5
     protect_dilate_k: int = 13
@@ -363,8 +363,16 @@ def _bubble_border_band_cropped(raw: np.ndarray, gray: np.ndarray) -> np.ndarray
         & ~(cv2.dilate(raw_u8, np.ones((_BAND.exterior_inner_k, _BAND.exterior_inner_k), dtype=np.uint8)) > 0)
     )
     exterior_med = float(np.median(gray[exterior])) if np.any(exterior) else interior_med
-    if interior_med >= 110.0:
+    dark_exterior_bright_bubble = interior_med >= 110.0 and exterior_med < 95.0
+    light_exterior_dark_bubble = interior_med < 110.0 and exterior_med > 160.0
+    if dark_exterior_bright_bubble:
+        # White/bright bubble on dark artwork: ring outline contrasts against the bright interior
+        # even when dark exterior art prevents (gray < exterior_med - 30).
+        contrast = gray < min(105.0, interior_med - 75.0)
+    elif interior_med >= 110.0:
         contrast = (gray < interior_med - 60.0) & (gray < exterior_med - 30.0)
+    elif light_exterior_dark_bubble:
+        contrast = gray > max(150.0, interior_med + 75.0)
     else:
         contrast = (gray > interior_med + 60.0) & (gray > exterior_med + 30.0)
     ink = ring & contrast
@@ -379,6 +387,7 @@ def _bubble_border_band_cropped(raw: np.ndarray, gray: np.ndarray) -> np.ndarray
     dist_in = cv2.distanceTransform(raw_u8, cv2.DIST_L2, 3)
     dist_out = cv2.distanceTransform((~raw).astype(np.uint8), cv2.DIST_L2, 3)
     boundary_dist = np.where(raw, dist_in, dist_out)
+    rim_attach_dist = 8 if (dark_exterior_bright_bubble or light_exterior_dark_bubble) else _BAND.max_rim_attach_dist
     near = cv2.dilate(raw_u8, np.ones((_BAND.near_raw_k, _BAND.near_raw_k), dtype=np.uint8)) > 0
     near_ink = near & contrast
     n_comp, labels = cv2.connectedComponents(near_ink.astype(np.uint8), connectivity=8)
@@ -388,7 +397,7 @@ def _bubble_border_band_cropped(raw: np.ndarray, gray: np.ndarray) -> np.ndarray
         for lab in touching:
             comp = labels == lab
             thin = comp & (cv2.distanceTransform(comp.astype(np.uint8), cv2.DIST_L2, 3) <= _BAND.thin_stroke_dist)
-            allowed = comp & ((boundary_dist <= _BAND.max_rim_attach_dist) | thin)
+            allowed = comp & ((boundary_dist <= rim_attach_dist) | thin)
             # Geodesic growth from the ring-ink seeds through allowed
             # pixels: keep the allowed components that touch a seed.
             _n, allowed_labels = cv2.connectedComponents(
@@ -532,16 +541,32 @@ def bubble_border_protect_mask(
             rect_region[y1:y2, x1:x2] = True
             continue
         band = bubble_border_band(mask_shape, bmask, gray)
-        if band is None:
-            continue
-        pair = _bubble_interior_masks(mask_shape, bmask)
-        if pair is not None:
-            _safe, raw = pair
-            core = np.zeros(mask_shape, dtype=bool)
-            _place_letters(core, box)
-            if np.any(core):
-                band = band & ~(core & raw)
-        protected |= band
+        if band is not None:
+            pair = _bubble_interior_masks(mask_shape, bmask)
+            if pair is not None:
+                _safe, raw = pair
+                core = np.zeros(mask_shape, dtype=bool)
+                _place_letters(core, box)
+                if np.any(core):
+                    band = band & ~(core & raw)
+            protected |= band
+        bm_bbox = bmask.get("bbox")
+        if isinstance(bm_bbox, (list, tuple)) and len(bm_bbox) == 4:
+            try:
+                bx1, by1, bx2, by2 = (int(v) for v in bm_bbox)
+                if (
+                    box.x1 < bx1 - 16
+                    or box.y1 < by1 - 16
+                    or box.x2 > bx2 + 16
+                    or box.y2 > by2 + 16
+                ):
+                    rx1 = max(0, box.x1 - 12)
+                    ry1 = max(0, box.y1 - 12)
+                    rx2 = min(mask_shape[1], box.x2 + 12)
+                    ry2 = min(mask_shape[0], box.y2 + 12)
+                    rect_region[ry1:ry2, rx1:rx2] = True
+            except (TypeError, ValueError):
+                pass
     if np.any(rect_region):
         protected |= _border_ink_components(gray, rect_region, letters_union)
     return protected
@@ -704,7 +729,7 @@ def build_mask(
                         continue
                     precise = True
             if precise:
-                if box.mask_source == "panel_ink":
+                if box.mask_source in ("panel_ink", "border_protected_display"):
                     if precise_exact_mask is None:
                         precise_exact_mask = np.zeros_like(mask)
                     dest = precise_exact_mask[y1:y2, x1:x2]

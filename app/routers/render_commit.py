@@ -15,14 +15,16 @@ from app.config import OUTPUT_DIR
 from app.logging_config import logger
 from app.manifest_utils import (
     clear_render_fit_blockers, get_manifest_lock, load_manifest_raw,
-    publish_then_commit, publish_group_then_commit, record_render_fit_blockers,
-    save_manifest_raw, stamp_render_revision,
+    normalize_manifest_schema, publish_then_commit, publish_group_then_commit,
+    record_render_fit_blockers, save_manifest_raw, stamp_render_revision,
 )
 from app.ocr.visual_metadata import refresh_page_source_colors, set_source_color
 from app.pipelines import PipelineProfile, resolve_pipeline_profile
 from app.render.font_catalog import FontNotFoundError, load_font_catalog
-from app.render.identity import render_input_signature, stamp_render_artifact
-from app.render.global_seam import group_indices, group_key, mirror_style_changed, render_global_once
+from app.render.identity import _font_files_revision, render_input_signature, stamp_render_artifact
+from app.render.global_seam import (
+    cache_global_raster, group_indices, group_key, mirror_style_changed, render_global_once,
+)
 from app.render.font_selection import resolve_object_font
 from app.render.page_renderer import cleanup_tmp, render_boxes_legacy, render_text_objects, style_get
 from app.render.size_bands import chapter_size_bands
@@ -43,6 +45,7 @@ _LAYOUT_REASONS = {
     "placement_outside_bounds": "Nét chữ vượt vùng đã xác nhận, cần chỉnh bố cục.",
     "placement_overset": "Bản dịch dài hơn vùng chữ gốc có thể dàn ở cỡ đọc được.",
     "no_visible_ink": "Không có nét chữ hiển thị, cần kiểm tra màu, font hoặc vị trí.",
+    "low_render_contrast": "Chữ kết xuất có độ tương phản quá thấp so với nền, cần kiểm tra màu chữ hoặc nền.",
     "invalid_geometry": "Vùng chữ không hợp lệ.",
     "screen_sliver_skipped": "Phần chữ ở đường nối lát chưa được kết xuất.",
     "below_readable_floor": "Không thể kết xuất chữ ở kích thước đọc được.",
@@ -561,6 +564,8 @@ def _sync_render_fit_blockers(
         for obj in page.get("text_objects") or []
         if isinstance(obj, dict) and obj.get("id") and str(obj.get("id")) not in blocked_ids
     ]
+    if "_page_render_cap" not in blocked_ids:
+        fitted_ids.append("_page_render_cap")
     if fitted_ids:
         clear_render_fit_blockers(page, fitted_ids)
     if blockers:
@@ -596,7 +601,6 @@ def _commit_render(
         else:
             _persist_legacy_drafts(manifest, req, styles)
 
-        final_signature = render_input_signature(manifest, req.page_index)
         target_render_revision = max(
             int(page.get("render_revision") or 0) + 1,
             int(page.get("clean_revision") or 0),
@@ -620,8 +624,27 @@ def _commit_render(
             _sync_render_fit_blockers(
                 page, req.page_index, skipped_objects, layout_issue_types
             )
-            stamp_render_artifact(page, input_signature=final_signature, output_path=final_path)
             save_manifest_raw(req.chapter_id, manifest)
+            try:
+                reloaded = load_manifest_raw(req.chapter_id)
+            except Exception:
+                reloaded = None
+            if (
+                isinstance(reloaded, dict)
+                and 0 <= req.page_index < len(reloaded.get("pages") or [])
+                and reloaded["pages"][req.page_index].get("render_revision") == target_render_revision
+            ):
+                target_manifest = reloaded
+            else:
+                normalize_manifest_schema(manifest)
+                target_manifest = manifest
+            final_signature = render_input_signature(target_manifest, req.page_index)
+            stamp_render_artifact(
+                target_manifest["pages"][req.page_index],
+                input_signature=final_signature,
+                output_path=final_path,
+            )
+            save_manifest_raw(req.chapter_id, target_manifest, dirty_page_indices=())
         publish_then_commit(tmp_path, final_path, commit_manifest)
         return True, target_render_revision
 
@@ -693,32 +716,49 @@ def _commit_global_render(req, raster, metadata, group, snapshot_signature, snap
                     else:
                         page.pop(key, None)
                 page["render_global_generation"] = generation
-            bands = chapter_size_bands(pages)
-            from app.render.identity import _font_files_revision
-            shared_gkey = group_key([(index, pages[index]) for index in group_indices], bands)
-            shared_frev = _font_files_revision()
-            signatures = {
-                index: render_input_signature(
-                    manifest,
-                    index,
-                    size_bands=bands,
-                    precomputed_group_key=shared_gkey,
-                    precomputed_fonts_rev=shared_frev,
-                )
-                for index in indices
-            }
-
+            expected_revs: dict[int, int] = {}
             def commit_manifest():
-                for index, (_, final_path) in zip(indices, pairs):
+                for index in indices:
                     page = pages[index]
-                    stamp_render_revision(page)
+                    expected_revs[index] = stamp_render_revision(page)
                     _, skipped, _conflicts, issue_types = _global_page_result(raster, index)
                     _sync_render_fit_blockers(page, index, skipped, issue_types)
-                    stamp_render_artifact(page, input_signature=signatures[index], output_path=final_path)
                 save_manifest_raw(req.chapter_id, manifest)
+                try:
+                    reloaded = load_manifest_raw(req.chapter_id)
+                except Exception:
+                    reloaded = None
+                if (
+                    isinstance(reloaded, dict)
+                    and len(reloaded.get("pages") or []) == len(pages)
+                    and all(
+                        (reloaded["pages"][idx] or {}).get("render_revision") == expected_revs[idx]
+                        and (reloaded["pages"][idx] or {}).get("render_global_generation") == generation
+                        for idx in indices
+                    )
+                ):
+                    target_manifest = reloaded
+                else:
+                    normalize_manifest_schema(manifest)
+                    target_manifest = manifest
+                target_pages = target_manifest.get("pages") or []
+                bands = chapter_size_bands(target_pages)
+                shared_gkey = group_key([(index, target_pages[index]) for index in group_indices], bands)
+                shared_frev = _font_files_revision()
+                for index, (_, final_path) in zip(indices, pairs):
+                    sig = render_input_signature(
+                        target_manifest,
+                        index,
+                        size_bands=bands,
+                        precomputed_group_key=shared_gkey,
+                        precomputed_fonts_rev=shared_frev,
+                    )
+                    stamp_render_artifact(target_pages[index], input_signature=sig, output_path=final_path)
+                save_manifest_raw(req.chapter_id, target_manifest, dirty_page_indices=())
+                cache_global_raster(shared_gkey, raster)
 
             publish_group_then_commit(pairs, commit_manifest)
-            return True, pages[req.page_index]["render_revision"]
+            return True, expected_revs.get(req.page_index)
     finally:
         for temp_path, _ in pairs:
             cleanup_tmp(temp_path)
@@ -922,11 +962,12 @@ def get_available_fonts() -> list[dict]:
 @router.get("/fonts/{font_id}/file")
 def get_font_file(font_id: str) -> FileResponse:
     try:
-        path: Path = load_font_catalog().resolve(font_id)
+        resolved = load_font_catalog().resolve(font_id)
     except FontNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    if not path.is_file():
+    if not isinstance(resolved, Path) or not resolved.is_file():
         raise HTTPException(status_code=404, detail=f"Font file not found: {font_id}")
+    path = resolved
     media_type = _FONT_MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
     return FileResponse(
         path,

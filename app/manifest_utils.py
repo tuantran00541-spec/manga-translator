@@ -1062,6 +1062,7 @@ RENDER_FIT_FAILURE_GUARDS = frozenset({
     "skipped_collision",
     "placement_outside_bounds",
     "no_visible_ink",
+    "low_render_contrast",
     "placement_unverified",
     "invalid_geometry",
 })
@@ -1212,6 +1213,14 @@ def page_finish_blockers(
             "clean_revision": clean_revision,
             "render_revision": render_revision,
         })
+    elif rendered_current is not None and not rendered_current(page_index, page):
+        blockers.append({
+            "kind": "render_stale",
+            "page_index": int(page_index),
+            "reason": "render_signature_stale",
+            "clean_revision": clean_revision,
+            "render_revision": render_revision,
+        })
     if page.get("process_required"):
         blockers.append({
             "kind": "process_required",
@@ -1233,6 +1242,46 @@ def page_finish_blockers(
                 "page_index": int(page_index),
                 "object_id": str(oid),
                 "reason": "render_skipped",
+            })
+    # I-T3: dialogue bubble objects with source ink/text must never finish silently untranslated.
+    for obj in page.get("text_objects") or []:
+        if not isinstance(obj, dict):
+            continue
+        if (
+            obj.get("source_missing")
+            or obj.get("joined_into")
+            or obj.get("overlap_dropped")
+            or obj.get("seam_owner")
+            or obj.get("removed")
+            or obj.get("hallucination_blocked")
+        ):
+            continue
+        disposition = str(obj.get("editorial_disposition") or "").strip().lower()
+        if disposition in {"duplicate", "non_story", "noise", "preserve"}:
+            continue
+        is_bubble = bool(
+            obj.get("verified_balloon")
+            or str(obj.get("container") or "").strip().lower() in ("bubble", "spiky")
+        )
+        if not is_bubble:
+            continue
+        try:
+            stroke_cov = float(obj.get("source_stroke_cov") or 0.0)
+        except (TypeError, ValueError):
+            stroke_cov = 0.0
+        has_source = bool(
+            str(obj.get("ocr_text") or "").strip()
+            or str(obj.get("source_read") or "").strip()
+            or obj.get("source_cap_px") is not None
+            or stroke_cov > 0.02
+            or obj.get("i_t3_skipped_bubble")
+        )
+        if has_source and not str(obj.get("translation") or "").strip():
+            blockers.append({
+                "kind": "dialogue_missing_translation",
+                "page_index": int(page_index),
+                "object_id": str(obj.get("id") or ""),
+                "reason": "bubble dialogue has source text/ink but empty translation (I-T3)",
             })
     return blockers
 

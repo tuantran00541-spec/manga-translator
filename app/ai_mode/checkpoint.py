@@ -17,6 +17,7 @@ import app.manifest_utils as manifests
 
 CHECKPOINT_FILENAME = "ai_mode_job.json"
 WATERFALL_STATE_FILENAME = "waterfall_state.json"
+REPAIR_STATE_FILENAME = "postprocess_repair_state.json"
 RESUMABLE_STATUSES = frozenset({"interrupted", "failed", "cancelled"})
 ACTIVE_STATUSES = frozenset({"pending", "running"})
 
@@ -27,6 +28,10 @@ def checkpoint_path(chapter_id: str) -> Path:
 
 def waterfall_state_path(chapter_id: str) -> Path:
     return config.PROCESSED_DIR / chapter_id / WATERFALL_STATE_FILENAME
+
+
+def repair_state_path(chapter_id: str) -> Path:
+    return config.PROCESSED_DIR / chapter_id / REPAIR_STATE_FILENAME
 
 
 def state_fingerprint(payload: Any) -> str:
@@ -57,19 +62,54 @@ def is_state_fresh(state: Any, expected_fingerprint: str | None) -> bool:
     return str(state.get("fingerprint") or "") == str(expected_fingerprint)
 
 
-def save_waterfall_state(chapter_id: str, state: dict[str, Any]) -> Path | None:
+def _save_stage_state(chapter_id: str, path: Path, state: dict[str, Any], label: str) -> Path | None:
     if not chapter_id or not isinstance(state, dict):
         return None
     chapter_dir = config.PROCESSED_DIR / str(chapter_id)
     if not chapter_dir.is_dir():
         return None
-    path = waterfall_state_path(str(chapter_id))
     try:
         _atomic_write_json(path, {**state, "saved_at": time.time()})
         return path
     except OSError as exc:
-        logger.warning("Failed to persist waterfall state for {}: {}", chapter_id, exc)
+        logger.warning("Failed to persist {} state for {}: {}", label, chapter_id, exc)
         return None
+
+
+def _load_stage_state(
+    chapter_id: str,
+    path: Path,
+    *,
+    expected_fingerprint: str | None = None,
+    label: str,
+) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    if expected_fingerprint is not None and not is_state_fresh(data, expected_fingerprint):
+        logger.warning("Expiring stale {} state for {} (fingerprint mismatch)", label, chapter_id)
+        _clear_stage_state(path)
+        return None
+    return data
+
+
+def _clear_stage_state(path: Path) -> bool:
+    try:
+        if path.is_file():
+            path.unlink()
+            return True
+    except OSError:
+        pass
+    return False
+
+
+def save_waterfall_state(chapter_id: str, state: dict[str, Any]) -> Path | None:
+    return _save_stage_state(chapter_id, waterfall_state_path(str(chapter_id)), state, "waterfall")
 
 
 def load_waterfall_state(
@@ -82,33 +122,13 @@ def load_waterfall_state(
     completed state) is expired: the file is removed and None returned,
     so a rerun can never replay stale stage results.
     """
-    path = waterfall_state_path(chapter_id)
-    if not path.is_file():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    if expected_fingerprint is not None and not is_state_fresh(data, expected_fingerprint):
-        logger.warning(
-            "Expiring stale waterfall state for {} (fingerprint mismatch)", chapter_id,
-        )
-        clear_waterfall_state(chapter_id)
-        return None
-    return data
+    return _load_stage_state(
+        chapter_id, waterfall_state_path(chapter_id), expected_fingerprint=expected_fingerprint, label="waterfall"
+    )
 
 
 def clear_waterfall_state(chapter_id: str) -> bool:
-    path = waterfall_state_path(chapter_id)
-    try:
-        if path.is_file():
-            path.unlink()
-            return True
-    except OSError:
-        pass
-    return False
+    return _clear_stage_state(waterfall_state_path(chapter_id))
 
 
 def expire_waterfall_state(chapter_id: str) -> bool:
@@ -120,6 +140,27 @@ def expire_waterfall_state(chapter_id: str) -> bool:
     the call site; state is only ever kept for crash/failure resume.
     """
     return clear_waterfall_state(chapter_id)
+
+
+def save_repair_state(chapter_id: str, state: dict[str, Any]) -> Path | None:
+    return _save_stage_state(chapter_id, repair_state_path(str(chapter_id)), state, "repair")
+
+
+def load_repair_state(
+    chapter_id: str, *, expected_fingerprint: str | None = None,
+) -> dict[str, Any] | None:
+    return _load_stage_state(
+        chapter_id, repair_state_path(chapter_id), expected_fingerprint=expected_fingerprint, label="repair"
+    )
+
+
+def clear_repair_state(chapter_id: str) -> bool:
+    return _clear_stage_state(repair_state_path(chapter_id))
+
+
+def expire_repair_state(chapter_id: str) -> bool:
+    """Drop postprocess repair checkpoint once the chapter job finishes cleanly."""
+    return clear_repair_state(chapter_id)
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:

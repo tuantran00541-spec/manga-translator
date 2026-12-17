@@ -406,6 +406,41 @@ def test_flat_bubble_interior_fill_protects_white_bubble_and_skips_transparent_a
     assert filled_t is False
     assert int(np.count_nonzero(mask_t > 127)) > 0
 
+    # 3) HF #7 / I-C2: when mask covers 100% of safe_inter (0 unmasked sample pixels),
+    # modal fallback recovers the solid white fill + paints rim pixels within dist<=60 while
+    # preserving the black outline rim intact.
+    full_mask = np.zeros((300, 300), dtype=np.uint8)
+    for y in range(60, 241):
+        for x in range(60, 241):
+            if (x - 150) ** 2 + (y - 150) ** 2 <= 90 ** 2:
+                full_mask[y, x] = 255
+    full_mask_color = full_mask.copy()
+    result_full = img.copy()
+    filled_full = Inpainter._fill_flat_bubble_interiors(
+        result_full, img, full_mask, None, [box], (0, 0, 300, 300)
+    )
+    assert filled_full is True
+    # Interior text & paper spots inside radius <= 84 become clean white (fill_loss == 0)
+    assert int(result_full[150, 150].min()) == 255
+    # Contrasting black outline border pixels (radius 88..94) remain untouched (< 40)
+    assert int(result_full[150, 60].max()) < 40
+    # Masked dark rim pixels outside interior stay in full_mask or untouched rather than whitened
+    assert int(result_full[60, 150].max()) < 40
+
+    # 4) REPORT(6) #3: saturated colored flat bubble interior (pastel peach/gold BGR)
+    # must pass channel-wise std <= 9.0 rather than failing cross-channel std.
+    colored = np.full((300, 300, 3), 50, dtype=np.uint8)
+    cv2.circle(colored, (150, 150), 95, (10, 10, 10), -1)
+    cv2.circle(colored, (150, 150), 87, (130, 200, 250), -1)
+    cv2.putText(colored, "NO!", (115, 160), cv2.FONT_HERSHEY_DUPLEX, 1.0, (15, 15, 15), 2)
+    result_color = colored.copy()
+    filled_color = Inpainter._fill_flat_bubble_interiors(
+        result_color, colored, full_mask_color, None, [box], (0, 0, 300, 300)
+    )
+    assert filled_color is True
+    assert np.allclose(result_color[150, 150], np.array([130, 200, 250]), atol=4)
+
+
 
 def test_drop_overlapping_letters_keeps_repeated_dialogue_with_vision_source_read():
     from app.ai_mode.seams import drop_overlapping_letters

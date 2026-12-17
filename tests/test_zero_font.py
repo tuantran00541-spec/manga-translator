@@ -223,3 +223,15 @@ def test_full_dna_context_cache_and_fill_align_rotation():
     # Red channel dominant on rendered ink pixels
     ink_px = arr[arr.min(axis=2) < 120]
     assert len(ink_px) > 20 and ink_px[:, 0].mean() > ink_px[:, 2].mean() + 60
+
+
+def test_font_file_endpoint_returns_404_for_zero_font_spec():
+    from fastapi import HTTPException
+    from app.routers.render_commit import get_font_file
+
+    try:
+        get_font_file("default")
+    except HTTPException as exc:
+        assert exc.status_code == 404
+    else:
+        raise AssertionError("Expected HTTPException(404) for zero-font spec")

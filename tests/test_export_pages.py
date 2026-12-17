@@ -35,3 +35,16 @@ def test_a_page_is_resized_cut_and_encoded():
 def test_webp_cuts_a_page_taller_than_it_can_hold():
     files = finish_page(Image.new("RGB", (100, 20000), "white"), ExportOptions.parse("webp"))
     assert len(files) == 2 and all(Image.open(io.BytesIO(d)).height <= 16000 for d in files)
+
+
+def test_jpg_strip_height_caps_at_60000_pixels_and_splits_tall_strips():
+    from app.export_pages import EXPORT_MAX_STRIP_HEIGHT, _format_height_limit
+
+    opts = ExportOptions.parse("jpg", 80)
+    assert EXPORT_MAX_STRIP_HEIGHT == 60000
+    assert _format_height_limit(opts) == 60000
+    files = finish_page(Image.new("RGB", (100, 62000), "white"), opts)
+    heights = [Image.open(io.BytesIO(d)).height for d in files]
+    assert len(files) == 2
+    assert sum(heights) == 62000
+    assert all(h <= 60000 for h in heights)

@@ -16,6 +16,7 @@ MIN_SPLIT, MAX_SPLIT = 1000, 30000
 SPLIT_SEARCH_SHARE = 0.25
 WEBP_MAX_DIM = 16000
 JPEG_MAX_DIM = 65500
+EXPORT_MAX_STRIP_HEIGHT = 60000
 
 
 def _parse_int_option(value: object, *, default: int, name: str) -> int:
@@ -138,7 +139,7 @@ def _format_height_limit(options: ExportOptions) -> int:
     if options.fmt == "webp":
         return min(options.split or WEBP_MAX_DIM, WEBP_MAX_DIM)
     if options.fmt == "jpg":
-        return min(options.split or JPEG_MAX_DIM, JPEG_MAX_DIM)
+        return min(options.split or EXPORT_MAX_STRIP_HEIGHT, EXPORT_MAX_STRIP_HEIGHT)
     return options.split
 
 

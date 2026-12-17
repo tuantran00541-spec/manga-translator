@@ -168,8 +168,70 @@ def _fast_paste_preserve_page(chapter_id: str, pi: int, regions: list[dict]) -> 
         save_manifest_raw(chapter_id, cur)
 
 
+def _proposal_box_ink_mask(
+    orig_im,
+    clean_im,
+    src_box: dict | None,
+    rect: tuple[int, int, int, int],
+    preserve_regions: list[dict] | None,
+):
+    """Build a non-rectangular foreground ink mask for an uncleaned proposal box (B12)."""
+    import cv2
+    import numpy as np
+    from app.detector.ink_mask import fills_rectangle, flat_background_ink
+    from app.inpaint.cleanup_verification import retained_source_ink_stats
+    from app.mask_store import decode_mask_value
+
+    x1, y1, x2, y2 = rect
+    box_h, box_w = y2 - y1, x2 - x1
+    if box_h <= 0 or box_w <= 0:
+        return None
+    if isinstance(src_box, dict):
+        decoded = decode_mask_value(src_box.get("mask"))
+        if (
+            decoded is not None
+            and decoded.shape == (box_h, box_w)
+            and np.any(decoded)
+            and not fills_rectangle(decoded)
+        ):
+            return (decoded > 0).astype(np.uint8) * 255
+        letters = decode_mask_value(src_box.get("letters_mask"))
+        if letters is not None and letters.shape == (box_h, box_w) and np.any(letters):
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+            return cv2.dilate((letters > 0).astype(np.uint8) * 255, kernel)
+    if orig_im is not None and orig_im.shape[:2] == clean_im.shape[:2]:
+        ink_stats = retained_source_ink_stats(orig_im, clean_im, rect, preserve_regions=preserve_regions)
+        if ink_stats is not None:
+            (rx1, ry1, rx2, ry2), fg_mask, ink_cnt, _, _ = ink_stats
+            if ink_cnt > 0 and fg_mask.shape == (ry2 - ry1, rx2 - rx1):
+                local = np.zeros((box_h, box_w), dtype=np.uint8)
+                ox1, oy1 = max(x1, rx1), max(y1, ry1)
+                ox2, oy2 = min(x2, rx2), min(y2, ry2)
+                if ox2 > ox1 and oy2 > oy1:
+                    sub = fg_mask[oy1 - ry1:oy2 - ry1, ox1 - rx1:ox2 - rx1]
+                    local[oy1 - y1:oy2 - y1, ox1 - x1:ox2 - x1] = (sub > 0).astype(np.uint8) * 255
+                if np.any(local):
+                    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+                    return cv2.dilate(local, kernel)
+    crop = clean_im[y1:y2, x1:x2]
+    ink = flat_background_ink(crop)
+    if ink is not None and np.any(ink):
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+        return cv2.dilate((ink > 0).astype(np.uint8) * 255, kernel)
+    if crop.ndim == 3 and crop.shape[0] >= 4 and crop.shape[1] >= 4:
+        gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+        thresh, _ = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        pos = gray > thresh
+        fg = (~pos) if (np.count_nonzero(pos) > pos.size / 2) else pos
+        cov = float(np.count_nonzero(fg)) / float(max(1, fg.size))
+        if 0.005 <= cov <= 0.60:
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+            return cv2.dilate(fg.astype(np.uint8) * 255, kernel)
+    return None
+
+
 def _inpaint_proposal_regions(chapter_id: str, pi: int, proposal_rects: list[dict], pipeline) -> None:
-    from app.config import PROCESSED_DIR
+    from app.config import PROCESSED_DIR, RAW_DIR
     from app.detector.boxes import BubbleBox
     from app.image_io import read_image, write_image
     from app.manifest_utils import get_manifest_lock, invalidate_page_render, load_manifest_raw, save_manifest_raw
@@ -184,7 +246,21 @@ def _inpaint_proposal_regions(chapter_id: str, pi: int, proposal_rects: list[dic
         clean_im = read_image(clean_p)
         if clean_im is None:
             return
+        orig_im = None
+        if page.get("original"):
+            try:
+                orig_p = validate_managed_path(page["original"], RAW_DIR / chapter_id)
+                if orig_p.is_file():
+                    orig_im = read_image(orig_p)
+            except Exception:
+                orig_im = None
         h_im, w_im = clean_im.shape[:2]
+        boxes_by_id = {
+            str(b.get("id")): b
+            for b in (page.get("boxes") or [])
+            if isinstance(b, dict) and b.get("id")
+        }
+        preserves = page.get("preserve_regions") or None
         dedup_ids: set[str] = set()
         inpaint_boxes: list[BubbleBox] = []
         for item in proposal_rects:
@@ -200,10 +276,21 @@ def _inpaint_proposal_regions(chapter_id: str, pi: int, proposal_rects: list[dic
                 continue
             if x2 <= x1 or y2 <= y1:
                 continue
+            mask_arr = _proposal_box_ink_mask(
+                orig_im, clean_im, boxes_by_id.get(bid), (x1, y1, x2, y2), preserves
+            )
+            if mask_arr is None:
+                continue
             if bid:
                 dedup_ids.add(bid)
             inpaint_boxes.append(
-                BubbleBox(x1=x1, y1=y1, x2=x2, y2=y2, confidence=0.8, safe_to_inpaint=True)
+                BubbleBox(
+                    x1=x1, y1=y1, x2=x2, y2=y2,
+                    confidence=0.8,
+                    mask=mask_arr,
+                    mask_source="local_ink",
+                    safe_to_inpaint=True,
+                )
             )
         if not inpaint_boxes:
             return
@@ -213,7 +300,7 @@ def _inpaint_proposal_regions(chapter_id: str, pi: int, proposal_rects: list[dic
         updated = pipeline.inpainter.inpaint(
             clean_im,
             inpaint_boxes,
-            protected_regions=page.get("preserve_regions") or None,
+            protected_regions=preserves,
             **resolve_pipeline_profile(cur).inpaint_kwargs(),
         )
         write_image(clean_p, updated)
@@ -291,7 +378,7 @@ class ChapterFlowMixin:
         import threading
         from contextvars import copy_context
         from app import series_memory
-        from app.ai_mode.checkpoint import expire_waterfall_state, load_waterfall_state, save_waterfall_state
+        from app.ai_mode.checkpoint import load_waterfall_state, save_waterfall_state
         from app.ai_mode.job import _append
         from app.ai_mode.seams import seam_mirror_ids
         from app.config import RAW_DIR
@@ -381,10 +468,24 @@ class ChapterFlowMixin:
                     oid_set = set(oids)
                     for obj in latest["pages"][pi].get("text_objects") or []:
                         if isinstance(obj, dict) and str(obj.get("id")) in oid_set:
+                            is_bubble_obj = bool(
+                                obj.get("verified_balloon")
+                                or str(obj.get("container") or "").lower() in ("bubble", "spiky")
+                            )
                             obj["translation"] = ""
                             obj["translation_attempted"] = True
-                            obj["vision_kind"] = "fragment"
-                            obj["typography_role"] = "sfx"
+                            if is_bubble_obj:
+                                # L0 only drops a verified/bubble object when >=0.70 covered by a
+                                # surviving sibling on the same page; mark it as an explicit duplicate
+                                # rather than relabeling a dialogue bubble to fragment/sfx.
+                                obj["source_missing"] = True
+                                obj["editorial_disposition"] = "duplicate"
+                                obj["editorial_reviewed"] = True
+                                obj["cleanup_disposition"] = "covered_by_duplicate"
+                                obj["cleanup_reviewed"] = True
+                            else:
+                                obj["vision_kind"] = "fragment"
+                                obj["typography_role"] = "sfx"
                 save_manifest_raw(self.job.chapter_id, latest)
 
         ledger = self.job.request_ledger
@@ -527,17 +628,30 @@ class ChapterFlowMixin:
                     if not it.l1_done and not hall_reason:
                         unchecked_pages.add(pi + 1)
                         continue
+                    is_bubble = bool(
+                        obj.get("verified_balloon")
+                        or str(obj.get("container") or "").lower() in ("bubble", "spiky")
+                    )
                     obj["translation"] = ""
                     obj["translation_attempted"] = True
-                    obj["vision_kind"] = "fragment" if obj.get("verified_balloon") else "sfx"
-                    obj["typography_role"] = "sfx"
-                    if obj.get("verified_balloon") and not hall_reason and not str(obj.get("ocr_text") or "").strip():
+                    if is_bubble and not hall_reason:
+                        # I-T3: never silently downgrade a real bubble to fragment/sfx.
+                        cur_vk = str(obj.get("vision_kind") or "").strip().lower()
+                        if not cur_vk or cur_vk in ("skip", "fragment", "sfx"):
+                            obj["vision_kind"] = "speech"
+                        obj["typography_role"] = "dialogue"
                         obj["needs_review"] = True
+                        obj["i_t3_skipped_bubble"] = True
+                    else:
+                        obj["vision_kind"] = "fragment" if obj.get("verified_balloon") else "sfx"
+                        obj["typography_role"] = "sfx"
+                        if obj.get("verified_balloon") and not hall_reason and not str(obj.get("ocr_text") or "").strip():
+                            obj["needs_review"] = True
                     if hall_reason:
                         obj["hallucination_blocked"] = hall_reason
                         self.report["hallucinations_blocked"] = int(self.report.get("hallucinations_blocked") or 0) + 1
                     blank_count += 1
-                    if isinstance(obj.get("region"), dict) and not obj.get("verified_balloon"):
+                    if isinstance(obj.get("region"), dict) and not is_bubble:
                         art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
                     continue
                 if not it.vi_text:
@@ -602,8 +716,7 @@ class ChapterFlowMixin:
             record_chapter_coverage(latest, self.report)
             save_manifest_raw(self.job.chapter_id, latest)
 
-        if not wf_res.errors and not self.job.cancel_requested:
-            await asyncio.to_thread(expire_waterfall_state, self.job.chapter_id)
+        # Checkpoint expires only on terminal job completion in AIModeJobManager._run (HF #5).
 
         for pi, proposal_rects in uncleaned_proposals_by_page.items():
             try:

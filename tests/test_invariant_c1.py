@@ -135,3 +135,22 @@ def test_pipeline_fingerprint_stale_detection_and_page_leftover_boxes():
         ]
     }
     assert stale_clean_by_fingerprint(manifest, fp) == [1]
+
+
+def test_ic1_clean_bright_bubble_on_dark_background_produces_no_false_residual():
+    """I-C1: clean bright bubble surrounded by dark art must not invert Otsu polarity into residual ink."""
+    from app.detector.bubble_mask import derive_bubble_mask
+
+    raw = np.full((340, 400, 3), 24, dtype=np.uint8)
+    cv2.ellipse(raw, (200, 170), (140, 110), 0, 0, 360, (12, 12, 12), -1)
+    cv2.ellipse(raw, (200, 170), (132, 102), 0, 0, 360, (252, 252, 252), -1)
+    clean = raw.copy()
+    cv2.putText(raw, "HELLO!", (125, 180), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (15, 15, 15), 3)
+
+    bm = derive_bubble_mask(raw, (110, 130, 290, 210))
+    assert bm is not None and bm.get("kind") == "bubble"
+    target = BubbleBox(40, 40, 360, 300, 0.9, bubble_mask=bm)
+    cand = BubbleBox(40, 40, 360, 300, 0.5)  # simulate leftover candidate missing bubble_mask
+
+    # Cleaned white interior must produce ZERO Pass 2 residual boxes!
+    assert residual_gated_reclean_boxes(raw, clean, [cand], [target]) == []

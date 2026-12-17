@@ -635,7 +635,8 @@ def test_waterfall_caches_rejected_none_reasoning_effort_and_raises_timeout(monk
     import app.api_proxy as api_proxy
     import app.translation.waterfall_session as ws
 
-    assert ws.PROXY_SAFE_READ_TIMEOUT_S >= 180
+    assert ws.PROXY_SAFE_READ_TIMEOUT_S >= 600
+    assert ws.PROXY_SAFE_DIRECTOR_TIMEOUT_S >= 600
     ws._REJECTED_NONE_EFFORT_MODELS.clear()
 
     sent_payloads: list[dict] = []
@@ -943,6 +944,89 @@ def test_l5_chunks_include_adjacent_context_and_ignore_out_of_chunk_fixes(monkey
     assert "CONTEXT_BEFORE" in l5_user_prompts[1] and "#1 [" in l5_user_prompts[1] and "#2 [" in l5_user_prompts[1]
     # Out-of-chunk fix on #2 emitted inside chunk 2 must be filtered out; in-chunk fix on #3 applies
     assert list(res.applied_fixes.keys()) == ["3"]
+
+
+def test_l1_bubble_ocr_fallback_prevents_fragment_skip():
+    from app.translation.waterfall_session import WaterfallItem, _recover_bubble_l1_fallback
+
+    item = WaterfallItem(
+        seq=1,
+        page_index=0,
+        obj_id="b1",
+        region={"x1": 0, "y1": 0, "x2": 100, "y2": 80},
+        sig="s1",
+        verified_balloon=True,
+        container_hint="bubble",
+        ocr_text="APPARENTLY THEY HEAR EVERYTHING",
+    )
+    text, kind = _recover_bubble_l1_fallback(item, "", "skip")
+    assert text == "APPARENTLY THEY HEAR EVERYTHING"
+    assert kind == "speech"
+
+
+def test_waterfall_checkpoint_stays_fresh_when_run_inferred_setting(monkeypatch):
+    """REPORT(6) #1: inferred manifest['setting'] from run 1 must not invalidate its own checkpoint."""
+    import numpy as np
+    from app.translation.waterfall_session import WaterfallItem, WaterfallSessionClient
+
+    img = np.full((120, 200, 3), 255, dtype=np.uint8)
+    items = [
+        WaterfallItem(
+            seq=1,
+            page_index=0,
+            obj_id="t1",
+            region={"x1": 10, "y1": 10, "x2": 180, "y2": 80},
+            sig="sig1",
+            verified_balloon=True,
+            container_hint="bubble",
+            ocr_text="Hello there",
+        )
+    ]
+    client = WaterfallSessionClient(provider=_dummy_provider(), model="test-model", api_key="k", target_lang="vi")
+    calls = []
+
+    def fake_call(messages, **kwargs):
+        stage = kwargs.get("stage_tag") or ""
+        calls.append(stage)
+        if stage == "l1_ocr":
+            out = {"1": {"t": "Hello there", "k": "speech"}}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l2_grounding":
+            out = {"1": {"spk": "A", "to": "B", "tone": "casual", "cue": "talk", "conf": "high"}}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l3_director":
+            out = {"setting": "fantasy", "characters": {}, "address_matrix": {}, "glossary": {}, "speaker_map": {"1": "A"}, "inspect_pages": []}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l4_session":
+            out = {"1": "Chào đằng đó!"}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l5_qa":
+            out = {"fixes": {}}
+            return out, json.dumps(out), {}, 0.0
+        raise AssertionError(stage)
+
+    saved_states = []
+    client.checkpoint_save_cb = lambda st: saved_states.append(json.loads(json.dumps(st)))
+    monkeypatch.setattr(client, "_call_chat_json", fake_call)
+
+    res1 = client.run_chapter(items, image_loader=lambda _pi: img, existing_setting=None)
+    assert res1.setting == "fantasy"
+    assert len(calls) >= 4
+    ckpt_state = saved_states[-1]
+    assert ckpt_state["input_setting"] is None
+    assert ckpt_state["emitted_setting"] == "fantasy"
+
+    # Resume with manifest["setting"] == "fantasy" written by run 1 -> 0 LLM calls replayed!
+    calls.clear()
+    res2 = client.run_chapter(items, image_loader=lambda _pi: img, existing_setting="fantasy", checkpoint_state=ckpt_state)
+    assert calls == []
+    assert res2.items[0].vi_text == "Chào đằng đó!"
+
+    # Explicit different setting invalidates cleanly
+    calls.clear()
+    res3 = client.run_chapter(items, image_loader=lambda _pi: img, existing_setting="historical", checkpoint_state=ckpt_state)
+    assert len(calls) >= 4
+    assert res3.setting == "fantasy"
 
 
 

@@ -611,10 +611,19 @@ class PageProcessingMixin:
                 and (box.x1, box.y1, box.x2, box.y2) not in seen
             ]
             if page_cands:
-                page_leftovers = residual_gated_reclean_boxes(
-                    image, clean_image, page_cands, [],
-                    preserve_regions=preserve_regions or (),
-                )
+                # Pass effective_boxes as targets so bubble_mask metadata can be inherited,
+                # skipping non-candidate targets so only page_cands rectangles run.
+                page_leftovers = [
+                    box for box in residual_gated_reclean_boxes(
+                        image, clean_image, page_cands, effective_boxes,
+                        preserve_regions=preserve_regions or (),
+                    )
+                    if box.source_model == "page_post_clean_rescue"
+                    or any(
+                        box.x1 == c.x1 and box.y1 == c.y1 and box.x2 == c.x2 and box.y2 == c.y2
+                        for c in page_cands
+                    )
+                ]
                 page_leftovers = [
                     box for box in page_leftovers
                     if (box.x1, box.y1, box.x2, box.y2) not in seen

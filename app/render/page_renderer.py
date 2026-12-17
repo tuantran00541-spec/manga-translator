@@ -185,6 +185,24 @@ def _paste_ink(image, candidate, mask, box):
         image.paste(candidate.crop(box), box, Image.fromarray(mask[y1:y2, x1:x2]))
 
 
+def _median_render_contrast(
+    base: Image.Image,
+    candidate: Image.Image,
+    mask: np.ndarray,
+    box: tuple[int, int, int, int],
+) -> float | None:
+    x1, y1, x2, y2 = box
+    local_mask = mask[y1:y2, x1:x2]
+    if not np.any(local_mask):
+        return None
+    b_arr = np.asarray(base.crop(box).convert("RGB"), dtype=np.int16)
+    c_arr = np.asarray(candidate.crop(box).convert("RGB"), dtype=np.int16)
+    diffs = np.abs(c_arr - b_arr).max(axis=2)[local_mask]
+    if not diffs.size:
+        return None
+    return float(np.median(diffs))
+
+
 def _boxes_overlap(a, b):
     return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
 
@@ -1490,6 +1508,11 @@ def render_text_objects(
                     if box is None or item_stats.get("visible_glyph") is False:
                         verdict.update(guard="no_visible_ink", review=True)
                         continue
+                    if container in ("bubble", "spiky") or verified_balloon:
+                        median_contrast = _median_render_contrast(render_base, candidate, mask, box)
+                        if median_contrast is not None and median_contrast < 45.0:
+                            verdict.update(guard="low_render_contrast", review=True)
+                            continue
                     if style.get("safe_surface") is not None:
                         surface_frame, surface_mask = style["safe_surface"]
                         ax, ay, bx, by = surface_frame

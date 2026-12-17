@@ -270,3 +270,44 @@ def test_create_seam_mirrors_skips_owner_inside_preserve_region():
     assert create_seam_mirrors(manifest) == []
     assert manifest["pages"][1]["text_objects"] == []
 
+
+def test_group_key_invariant_to_identical_byte_rewrite_and_multi_slot_cache(tmp_path):
+    import os
+    from app.render.global_seam import cache_global_raster, group_key
+
+    p0 = tmp_path / "c0.png"
+    p1 = tmp_path / "c1.png"
+    Image.new("RGB", (40, 40), "white").save(p0)
+    Image.new("RGB", (40, 40), "white").save(p1)
+    raw_bytes = p0.read_bytes()
+
+    group = [
+        (0, {"original": str(p0), "clean": str(p0), "slice_index": 0, "source_page": 0, "boxes": [], "text_objects": []}),
+        (1, {"original": str(p1), "clean": str(p1), "slice_index": 1, "source_page": 0, "boxes": [], "text_objects": []}),
+    ]
+    k_before = group_key(group)
+    p0.write_bytes(raw_bytes)
+    os.utime(p0, (1_800_000_001, 1_800_000_001))
+    assert group_key(group) == k_before
+
+    # Two distinct keys + re-aliased post-commit key all coexist without 1-slot thrashing
+    calls = []
+
+    def open_img(_v, _r):
+        return Image.new("RGB", (40, 40), "white")
+
+    def render(clean, raw, syn):
+        calls.append(1)
+        return {}, [], set()
+
+    g_a = [(0, {"original": str(p0), "clean": str(p0), "slice_index": 0, "source_page": 0, "boxes": [], "text_objects": [{"id": "a", "region": {"x1": 0, "y1": 0, "x2": 10, "y2": 10}}], "stitch_core": {"source_y1": 0, "source_y2": 40, "core_source_y1": 0, "core_source_y2": 20, "core_y1": 0, "core_y2": 20, "source_height": 60}}),
+           (1, {"original": str(p1), "clean": str(p1), "slice_index": 1, "source_page": 0, "boxes": [], "text_objects": [], "stitch_core": {"source_y1": 20, "source_y2": 60, "core_source_y1": 20, "core_source_y2": 60, "core_y1": 0, "core_y2": 40, "source_height": 60}})]
+    r_a = render_global_once("multi-slot-key-a", g_a, open_img, render)
+    cache_global_raster("multi-slot-key-a-post-commit", r_a)
+    render_global_once("multi-slot-key-b", g_a, open_img, render)
+    assert calls == [1, 1]
+    assert render_global_once("multi-slot-key-a-post-commit", g_a, open_img, render) is r_a
+    assert render_global_once("multi-slot-key-a", g_a, open_img, render) is r_a
+    assert calls == [1, 1]
+
+
