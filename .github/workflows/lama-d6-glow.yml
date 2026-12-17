@@ -28,6 +28,10 @@ on:
         description: "torch CPU threads (2 = ft1000-proven speed on 4-vCPU runners)"
         type: number
         default: 2
+      s0_run_id:
+        description: "eval only: previous run id whose lama-d6-s0 artifact supplies the s0 ONNX (recovery)"
+        type: string
+        default: ""
       s1_run_id:
         description: "eval only: previous run id whose lama-d6-s1 artifact supplies the s1 ONNX (recovery)"
         type: string
@@ -165,6 +169,14 @@ jobs:
           pattern: lama-d6-s*-${{ github.run_id }}
           path: seeds
           merge-multiple: false
+      - name: Download s0 artifact from recovery-source run
+        if: inputs.s0_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: lama-d6-s0-${{ inputs.s0_run_id }}
+          run-id: ${{ inputs.s0_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: seeds/lama-d6-s0-${{ inputs.s0_run_id }}
       - name: Download s1 artifact from recovery-source run
         if: inputs.s1_run_id != ''
         uses: actions/download-artifact@v4
@@ -189,21 +201,43 @@ jobs:
       - name: Run P0 paired eval (embedded gate)
         env:
           INPUT_MODE: ${{ inputs.mode }}
+          INPUT_SEEDS: ${{ inputs.seeds }}
           MANGA_ORT_PROVIDER: cpu
         run: |
           set -o pipefail
           CASES_JSON="$(find cases_pkg -name cases.json | head -n 1)"
-          S0="$(find seeds -name 'lama-d6-s0-opset18.onnx' | head -n 1)"
-          S1="$(find seeds -name 'lama-d6-s1-opset18.onnx' | head -n 1)"
-          echo "cases=$CASES_JSON s0=$S0 s1=$S1"
-          test -n "$S0" && test -n "$S1"
+          test -n "$CASES_JSON"
+          test -f /tmp/dl/lama-winner-a125-opset18.onnx
+          # Dynamic candidate list: every lama-d6-s<N>-opset18.onnx found
+          # under seeds/ (just-trained seeds + any recovery-source seeds).
+          # One entry per seed; the current run's artifact wins on ties.
+          # Minimum requirement: each just-trained seed has a candidate,
+          # plus the control ONNX (checked above). eval_p0.py computes
+          # the seed-mean gate over all candidates passed in.
+          CAND_ARGS=()
+          declare -A SEEN_SEED=()
+          while IFS= read -r f; do
+            base="$(basename "$f")"
+            seed="${base#lama-d6-s}"; seed="${seed%-opset18.onnx}"
+            if [ -z "${SEEN_SEED[$seed]:-}" ]; then
+              SEEN_SEED[$seed]="$f"
+              CAND_ARGS+=(--cand-onnx "s$seed=$f")
+            fi
+          done < <(find seeds -name 'lama-d6-s*-opset18.onnx' | sort -t- -k3,3n)
+          echo "candidates: ${CAND_ARGS[*]}"
+          test "${#CAND_ARGS[@]}" -ge 1
+          for s in $(python3 -c "import json,os; print(' '.join(str(x) for x in json.loads(os.environ['INPUT_SEEDS'])))"); do
+            if [ -z "${SEEN_SEED[$s]:-}" ]; then
+              echo "missing candidate ONNX for just-trained seed s$s" >&2; exit 1
+            fi
+          done
           EXTRA=""
           if [ "$INPUT_MODE" = "smoke" ]; then EXTRA="--smoke --max-cases 6"; fi
           mkdir -p out
           python -u tools/lama-d6/eval_p0.py \
             --cases "$CASES_JSON" --data-root slices_pkg \
             --control-onnx /tmp/dl/lama-winner-a125-opset18.onnx \
-            --cand-onnx "s0=$S0" --cand-onnx "s1=$S1" \
+            "${CAND_ARGS[@]}" \
             --out out/lama-d6-eval $EXTRA 2>&1 | tee out/eval.log
           cat out/lama-d6-eval/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload eval results
