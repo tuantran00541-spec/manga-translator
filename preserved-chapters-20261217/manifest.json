@@ -585,5 +585,23 @@
     "md5": "84c538f46ae9ac137280f9291d7e77dd"
    }
   ]
+ },
+ {
+  "chapter": "ae346c21",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 594,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__ae346c21.zip.part00",
+    "size": 99614720,
+    "md5": "b8ddc383cf48f4a11a2e278309c8778d"
+   },
+   {
+    "name": "main-latest-wt__ae346c21.zip.part01",
+    "size": 59267942,
+    "md5": "677b9ed3b31fb8d4c04c76f048980b16"
+   }
+  ]
  }
 ]
