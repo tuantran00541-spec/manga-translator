@@ -41,14 +41,17 @@ def adaptive_dilate_mask(
     crop_img: np.ndarray | None = None,
     *,
     force_max_dilation: bool = False,
+    allow_escalation: bool = True,
+    base_kernel_size: int | None = None,
 ) -> np.ndarray:
     if not np.any(mask > 127):
         return mask
 
+    base_k = int(base_kernel_size) if base_kernel_size is not None else MASK_DILATE_KERNEL_SIZE
     initial_k = (
         MASK_ADAPTIVE_DILATE_KERNEL_SIZE
         if force_max_dilation
-        else MASK_DILATE_KERNEL_SIZE
+        else base_k
     )
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (initial_k, initial_k))
     dilated = cv2.dilate(mask, kernel, iterations=1)
@@ -65,19 +68,24 @@ def adaptive_dilate_mask(
             border_std = float(border_vals.std())
             border_med = float(np.median(border_vals))
             border_mad = 1.4826 * float(np.median(np.abs(border_vals - border_med)))
-            # Only escalate dilation when pervasive fringe/texture surrounds the mask rather than
-            # a small section grazing a speech-bubble border while >80% of the rim is clean flat paper.
-            if border_std > MASK_ADAPTIVE_BORDER_STD_THRESHOLD and (
+            is_textured = border_std > MASK_ADAPTIVE_BORDER_STD_THRESHOLD and (
                 border_mad > 8.0 or float(np.mean(np.abs(border_vals - border_med) > 18.0)) >= 0.20
-            ):
-                expanded_kernel = cv2.getStructuringElement(
-                    cv2.MORPH_ELLIPSE,
-                    (
-                        MASK_ADAPTIVE_DILATE_KERNEL_SIZE,
-                        MASK_ADAPTIVE_DILATE_KERNEL_SIZE,
-                    ),
-                )
-                dilated = cv2.dilate(mask, expanded_kernel, iterations=1)
+            )
+            if is_textured:
+                if allow_escalation:
+                    expanded_kernel = cv2.getStructuringElement(
+                        cv2.MORPH_ELLIPSE,
+                        (
+                            MASK_ADAPTIVE_DILATE_KERNEL_SIZE,
+                            MASK_ADAPTIVE_DILATE_KERNEL_SIZE,
+                        ),
+                    )
+                    dilated = cv2.dilate(mask, expanded_kernel, iterations=1)
+                elif initial_k > 3:
+                    # Non-compact art/screentone region: shrink to a 3x3 (1px) fringe
+                    # instead of expanding 7x7/9x9 into halftone dots or line-ink.
+                    tight_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+                    dilated = cv2.dilate(mask, tight_k, iterations=1)
 
     return dilated
 
@@ -818,6 +826,8 @@ def build_mask(
         mask,
         crop_img,
         force_max_dilation=force_max_dilation,
+        allow_escalation=False,
+        base_kernel_size=5,
     )
     if compact_mask is not None and compact_safe is not None:
         compact_dilated = adaptive_dilate_mask(

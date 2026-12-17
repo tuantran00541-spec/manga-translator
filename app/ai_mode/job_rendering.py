@@ -193,7 +193,7 @@ class AIModeRenderingMixin:
         preserves = page.get("preserve_regions") or []
         residue_list = [r for r in (page.get("residue_regions") or []) if isinstance(r, dict)]
         rescue_mask = np.zeros((h, w), dtype=np.uint8)
-        dilate_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+        dilate_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
 
         for obj in page.get("text_objects") or []:
             if not isinstance(obj, dict) or not str(obj.get("translation") or "").strip():
@@ -227,6 +227,21 @@ class AIModeRenderingMixin:
                 continue
             sub = rescue_mask[ry1:ry2, rx1:rx2]
             grown = cv2.dilate((fg_mask.astype(np.uint8) * 255), dilate_k)
+            bm = obj.get("bubble_mask")
+            bm_bbox = bm.get("bbox") if isinstance(bm, dict) and bm.get("kind") == "bubble" else None
+            if isinstance(bm_bbox, (list, tuple)) and len(bm_bbox) == 4:
+                try:
+                    bx1, by1, bx2, by2 = (int(v) for v in bm_bbox)
+                    pad = 4
+                    local_y, local_x = np.ogrid[ry1:ry2, rx1:rx2]
+                    inside_bubble = (
+                        (local_x >= bx1 + pad) & (local_x < bx2 - pad)
+                        & (local_y >= by1 + pad) & (local_y < by2 - pad)
+                    )
+                    if np.any(inside_bubble):
+                        grown = np.where(inside_bubble, grown, 0)
+                except (TypeError, ValueError):
+                    pass
             rescue_mask[ry1:ry2, rx1:rx2] = np.maximum(sub, grown)
 
         if int(np.count_nonzero(rescue_mask > 0)) < 24:

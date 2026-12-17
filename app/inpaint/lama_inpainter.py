@@ -1347,6 +1347,11 @@ class Inpainter:
                 crop = image[cy1:cy2, cx1:cx2]
 
         if not force_lama:
+            screentone_filled = try_screentone_fill(crop, local_mask, hole=hole)
+            if screentone_filled is not None:
+                self._metric_add("screentone_fill_regions")
+                return self._blend_painted(image, screentone_filled, local_mask, crop_box, feather, hole=hole)
+
             gradient_surface = smart_fill_gradient_surface(crop, local_mask, hole=hole)
             if gradient_surface is not None:
                 self._metric_add("smart_fill_regions")
@@ -1354,11 +1359,6 @@ class Inpainter:
                 filled = crop.copy()
                 filled[mask_bool] = gradient_surface
                 return self._blend_painted(image, filled, local_mask, crop_box, feather, hole=hole)
-
-            screentone_filled = try_screentone_fill(crop, local_mask, hole=hole)
-            if screentone_filled is not None:
-                self._metric_add("screentone_fill_regions")
-                return self._blend_painted(image, screentone_filled, local_mask, crop_box, feather, hole=hole)
 
         # Fast CPU bypass: tiny isolated specks (<= 180px) on low-edge backgrounds don't need
         # a full 512x512 LaMa ONNX forward pass; OpenCV Telea finishes in <0.5ms cleanly.
