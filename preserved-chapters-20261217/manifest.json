@@ -236,5 +236,43 @@
     "md5": "cbe070a888a015323275ebe725c732c4"
    }
   ]
+ },
+ {
+  "chapter": "4d89e6e3",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 764,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__4d89e6e3.zip.part00",
+    "size": 99614720,
+    "md5": "b0104fe219c2f63938185ad2581511dd"
+   },
+   {
+    "name": "main-latest-wt__4d89e6e3.zip.part01",
+    "size": 99614720,
+    "md5": "c97a6b11eb013c813c5fec57e709d86b"
+   },
+   {
+    "name": "main-latest-wt__4d89e6e3.zip.part02",
+    "size": 99614720,
+    "md5": "65513087f028dadfe49f928e3ee99fce"
+   },
+   {
+    "name": "main-latest-wt__4d89e6e3.zip.part03",
+    "size": 99614720,
+    "md5": "d4ded5acd312d547305013db9b19a09a"
+   },
+   {
+    "name": "main-latest-wt__4d89e6e3.zip.part04",
+    "size": 99614720,
+    "md5": "a163cf07fcf4351cdf24a3a1e9107d24"
+   },
+   {
+    "name": "main-latest-wt__4d89e6e3.zip.part05",
+    "size": 2210468,
+    "md5": "505d9075bbf705f7edb6cdcbc2a05568"
+   }
+  ]
  }
 ]
