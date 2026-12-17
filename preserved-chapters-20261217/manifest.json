@@ -885,5 +885,38 @@
     "md5": "b23e22f1e59fbe11f1ccfbfdba4e4444"
    }
   ]
+ },
+ {
+  "chapter": "f9708b9c",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 716,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__f9708b9c.zip.part00",
+    "size": 99614720,
+    "md5": "43ca572e7d4e7769645c181dfd8eb1d1"
+   },
+   {
+    "name": "main-latest-wt__f9708b9c.zip.part01",
+    "size": 99614720,
+    "md5": "8d977ae7be4f2d11ff958cb636e92ce0"
+   },
+   {
+    "name": "main-latest-wt__f9708b9c.zip.part02",
+    "size": 99614720,
+    "md5": "54b56048e5103bd74ebd8bc417a90817"
+   },
+   {
+    "name": "main-latest-wt__f9708b9c.zip.part03",
+    "size": 99614720,
+    "md5": "3a9ce450d972e609a523165333170a1d"
+   },
+   {
+    "name": "main-latest-wt__f9708b9c.zip.part04",
+    "size": 44180537,
+    "md5": "5577cd09c879ddae39dcd53a3383476e"
+   }
+  ]
  }
 ]
