@@ -137,5 +137,33 @@
     "md5": "5f6b220f6612a50ed37adafa004ff6e8"
    }
   ]
+ },
+ {
+  "chapter": "2696efe0",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 700,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__2696efe0.zip.part00",
+    "size": 99614720,
+    "md5": "aea0f19cc887badeb4e70c770a09852d"
+   },
+   {
+    "name": "main-latest-wt__2696efe0.zip.part01",
+    "size": 99614720,
+    "md5": "8af14a77a0c9dbbf961acf91c5be3fb4"
+   },
+   {
+    "name": "main-latest-wt__2696efe0.zip.part02",
+    "size": 99614720,
+    "md5": "eb1f1e2ca6fcbc699e55bd0f0a45f125"
+   },
+   {
+    "name": "main-latest-wt__2696efe0.zip.part03",
+    "size": 25005889,
+    "md5": "f68cfd6dfa6264ded37505055c6568c8"
+   }
+  ]
  }
 ]
