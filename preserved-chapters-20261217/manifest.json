@@ -713,5 +713,23 @@
     "md5": "c7a42c53b66b363524651e4dcfbaf631"
    }
   ]
+ },
+ {
+  "chapter": "c7783f0f",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 216,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__c7783f0f.zip.part00",
+    "size": 99614720,
+    "md5": "496a4c2c3d937c458e88acbaed3fb94b"
+   },
+   {
+    "name": "main-latest-wt__c7783f0f.zip.part01",
+    "size": 40406554,
+    "md5": "04d5fdef09b4b39ea135976fad30f6ca"
+   }
+  ]
  }
 ]
