@@ -89,5 +89,53 @@
     "md5": "23faea799156cdf47591382e33fc2a64"
    }
   ]
+ },
+ {
+  "chapter": "265b2723",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 1058,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__265b2723.zip.part00",
+    "size": 99614720,
+    "md5": "8f32de227a0836cd0d6921e0b66cd159"
+   },
+   {
+    "name": "main-latest-wt__265b2723.zip.part01",
+    "size": 99614720,
+    "md5": "eb18c9f64ab9f8123b11f0f52b7f71d8"
+   },
+   {
+    "name": "main-latest-wt__265b2723.zip.part02",
+    "size": 99614720,
+    "md5": "e82cef590146a3e9e3f677a163cc705b"
+   },
+   {
+    "name": "main-latest-wt__265b2723.zip.part03",
+    "size": 99614720,
+    "md5": "994638f35c9fbf40e1e1528e71941b30"
+   },
+   {
+    "name": "main-latest-wt__265b2723.zip.part04",
+    "size": 99614720,
+    "md5": "9228a01ec7dd2e937a3ef2393bcb09f4"
+   },
+   {
+    "name": "main-latest-wt__265b2723.zip.part05",
+    "size": 99614720,
+    "md5": "a75db6bb982ed8954f502e5ad2fdd151"
+   },
+   {
+    "name": "main-latest-wt__265b2723.zip.part06",
+    "size": 99614720,
+    "md5": "fb2ce52bdf00a9436a8cad35ff037678"
+   },
+   {
+    "name": "main-latest-wt__265b2723.zip.part07",
+    "size": 40610186,
+    "md5": "5f6b220f6612a50ed37adafa004ff6e8"
+   }
+  ]
  }
 ]
