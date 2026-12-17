@@ -1005,5 +1005,33 @@
     "md5": "bc52a64d4986e76b491d78114589135b"
    }
   ]
+ },
+ {
+  "chapter": "4007e9d5",
+  "source_worktree": "pr90-restore-wt",
+  "orig_files": 609,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "pr90-restore-wt__4007e9d5.zip.part00",
+    "size": 99614720,
+    "md5": "c567eea63f7c5c3656e7e68f8e6e00d2"
+   },
+   {
+    "name": "pr90-restore-wt__4007e9d5.zip.part01",
+    "size": 99614720,
+    "md5": "4eefb1424797c156457bada612ba16fd"
+   },
+   {
+    "name": "pr90-restore-wt__4007e9d5.zip.part02",
+    "size": 99614720,
+    "md5": "c35bb921ac934d024cf2cf2e28fa1429"
+   },
+   {
+    "name": "pr90-restore-wt__4007e9d5.zip.part03",
+    "size": 13978139,
+    "md5": "1c0f4ea6bf353966f119f26de39ed8b4"
+   }
+  ]
  }
 ]

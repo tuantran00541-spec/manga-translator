@@ -1,6 +1,6 @@
 # Preserved chapters 2026-12-17 — MANIFEST
 
-Chapter data bảo toàn từ main-latest-wt + pr90-restore-wt (xem audit-evidence-20261216 + DELETE-REPORT). Tổng: 41 mục chapter/shared, 136 file trên nhánh, 10.97 GB.
+Chapter data bảo toàn từ main-latest-wt + pr90-restore-wt (xem audit-evidence-20261216 + DELETE-REPORT). Tổng: 42 mục chapter/shared, 140 file trên nhánh, 11.28 GB.
 
 ## Cách khôi phục
 
@@ -148,3 +148,7 @@ Chapter data bảo toàn từ main-latest-wt + pr90-restore-wt (xem audit-eviden
 | 2b8befc6 | pr90-restore-wt | 846 | pr90-restore-wt__2b8befc6.zip.part01 | 99.6 | `9f06907d331866f045db1a16939c06e9` | OK |
 | 2b8befc6 | pr90-restore-wt | 846 | pr90-restore-wt__2b8befc6.zip.part02 | 39.1 | `28443900401dd0d0659a570c06b582f0` | OK |
 | 2cd67956 | pr90-restore-wt | 118 | pr90-restore-wt__2cd67956.zip | 31.9 | `bc52a64d4986e76b491d78114589135b` | OK |
+| 4007e9d5 | pr90-restore-wt | 609 | pr90-restore-wt__4007e9d5.zip.part00 | 99.6 | `c567eea63f7c5c3656e7e68f8e6e00d2` | OK |
+| 4007e9d5 | pr90-restore-wt | 609 | pr90-restore-wt__4007e9d5.zip.part01 | 99.6 | `4eefb1424797c156457bada612ba16fd` | OK |
+| 4007e9d5 | pr90-restore-wt | 609 | pr90-restore-wt__4007e9d5.zip.part02 | 99.6 | `c35bb921ac934d024cf2cf2e28fa1429` | OK |
+| 4007e9d5 | pr90-restore-wt | 609 | pr90-restore-wt__4007e9d5.zip.part03 | 14.0 | `1c0f4ea6bf353966f119f26de39ed8b4` | OK |
