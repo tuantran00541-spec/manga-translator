@@ -274,5 +274,33 @@
     "md5": "505d9075bbf705f7edb6cdcbc2a05568"
    }
   ]
+ },
+ {
+  "chapter": "50d9a6b4",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 899,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__50d9a6b4.zip.part00",
+    "size": 99614720,
+    "md5": "ced4e63c07b44cab28264ec0bb3fcdae"
+   },
+   {
+    "name": "main-latest-wt__50d9a6b4.zip.part01",
+    "size": 99614720,
+    "md5": "faa0c58d4c2f265f3d192a9e34d5a08e"
+   },
+   {
+    "name": "main-latest-wt__50d9a6b4.zip.part02",
+    "size": 99614720,
+    "md5": "7328f4eb84f5e411796f7df63e15691a"
+   },
+   {
+    "name": "main-latest-wt__50d9a6b4.zip.part03",
+    "size": 51430152,
+    "md5": "a03e68bfd3f6781c9767108ba93a4135"
+   }
+  ]
  }
 ]
