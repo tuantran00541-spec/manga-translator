@@ -23,6 +23,21 @@ on:
         required: true
         default: "ABLATE_MATCH_TONE,ABLATE_GRAIN,ABLATE_LINEWORK,__NOTRIM__,ABLATE_ZEROOUT"
         type: string
+      candidate_run_id:
+        description: "optional: run holding a candidate ONNX artifact; when set, bw + tone/glow64 run a second pass with the candidate staged as the model (paired candidate+DM10G vs winner+DM10G)"
+        required: false
+        default: ""
+        type: string
+      candidate_artifact:
+        description: "candidate artifact name in candidate_run_id"
+        required: false
+        default: ""
+        type: string
+      candidate_file:
+        description: "candidate ONNX filename inside the artifact"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -108,12 +123,31 @@ jobs:
             --pages "$PAGES" \
             --out "bw-out/bw-shard-${{ matrix.shard }}"
 
+      - name: Candidate pass (candidate staged as model, same pages/arms)
+        if: inputs.candidate_run_id != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
+          retry bash -c 'rm -rf candidate-dl && gh run download ${{ inputs.candidate_run_id }} --repo ${{ github.repository }} -n ${{ inputs.candidate_artifact }} -D candidate-dl'
+          F="$(find candidate-dl -name '${{ inputs.candidate_file }}' | head -n 1)"
+          test -n "$F"
+          cp "$F" gh-pkg/models/lama-winner.onnx
+          md5sum gh-pkg/models/lama-winner.onnx
+          PAGES=$(cat pages.txt)
+          if [ -z "$PAGES" ]; then echo "empty shard (smoke)"; exit 0; fi
+          python3 -u tools/lama-engram/dm10ng_bw_gate.py bw \
+            --pages "$PAGES" \
+            --out "bw-out-candidate/bw-shard-${{ matrix.shard }}"
+
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: lama-dm10ng-bw-shard-${{ matrix.shard }}
-          path: bw-out/
+          path: |
+            bw-out/
+            bw-out-candidate/
           if-no-files-found: warn
 
   tone_glow:
@@ -191,12 +225,28 @@ jobs:
           python3 -u tools/lama-engram/dm10ng_bw_gate.py tone --out bw-out/tone
           python3 -u tools/lama-engram/dm10ng_bw_gate.py glow64 --out bw-out/glow64
 
+      - name: Candidate pass (tone + glow64, candidate staged as model)
+        if: inputs.candidate_run_id != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          retry() { for i in 1 2 3 4 5 6; do "$@" && return 0; echo "retry $i: $*"; sleep $((i * 30)); done; return 1; }
+          retry bash -c 'rm -rf candidate-dl && gh run download ${{ inputs.candidate_run_id }} --repo ${{ github.repository }} -n ${{ inputs.candidate_artifact }} -D candidate-dl'
+          F="$(find candidate-dl -name '${{ inputs.candidate_file }}' | head -n 1)"
+          test -n "$F"
+          cp "$F" gh-pkg/models/lama-winner.onnx
+          md5sum gh-pkg/models/lama-winner.onnx
+          python3 -u tools/lama-engram/dm10ng_bw_gate.py tone --out bw-out-candidate/tone
+          python3 -u tools/lama-engram/dm10ng_bw_gate.py glow64 --out bw-out-candidate/glow64
+
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: lama-dm10ng-tone-glow
-          path: bw-out/
+          path: |
+            bw-out/
+            bw-out-candidate/
           if-no-files-found: warn
 
   analyze:
