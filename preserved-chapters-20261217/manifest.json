@@ -731,5 +731,33 @@
     "md5": "04d5fdef09b4b39ea135976fad30f6ca"
    }
   ]
+ },
+ {
+  "chapter": "c8a87405",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 561,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__c8a87405.zip.part00",
+    "size": 99614720,
+    "md5": "7d26333440536869d5bf4ac3dfa93050"
+   },
+   {
+    "name": "main-latest-wt__c8a87405.zip.part01",
+    "size": 99614720,
+    "md5": "2ffb40026113555c4f908bfe82ebee2e"
+   },
+   {
+    "name": "main-latest-wt__c8a87405.zip.part02",
+    "size": 99614720,
+    "md5": "1804cf9b225c111d42973169808a535a"
+   },
+   {
+    "name": "main-latest-wt__c8a87405.zip.part03",
+    "size": 37116705,
+    "md5": "436963d861837ae35251ed78123ca64b"
+   }
+  ]
  }
 ]
