@@ -813,5 +813,38 @@
     "md5": "a26e9add7a3fa666774b6655d3b3a7e5"
    }
   ]
+ },
+ {
+  "chapter": "db2082cb",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 922,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__db2082cb.zip.part00",
+    "size": 99614720,
+    "md5": "3f8264895df2f0689465ebef4e116550"
+   },
+   {
+    "name": "main-latest-wt__db2082cb.zip.part01",
+    "size": 99614720,
+    "md5": "58e79d45db980444185fb6e8e5fc02cc"
+   },
+   {
+    "name": "main-latest-wt__db2082cb.zip.part02",
+    "size": 99614720,
+    "md5": "25a1fb7dba9d5fc169d496516300d878"
+   },
+   {
+    "name": "main-latest-wt__db2082cb.zip.part03",
+    "size": 99614720,
+    "md5": "0d859572545b84e456c9b61dd732b9c9"
+   },
+   {
+    "name": "main-latest-wt__db2082cb.zip.part04",
+    "size": 31805461,
+    "md5": "2fffaed5f091c16b8228c1f97f5b71dc"
+   }
+  ]
  }
 ]
