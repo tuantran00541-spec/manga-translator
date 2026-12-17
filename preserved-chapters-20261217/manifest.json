@@ -335,5 +335,33 @@
     "md5": "24fc806686b48b2b72ddafca76520cc8"
    }
   ]
+ },
+ {
+  "chapter": "5fd74695",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 687,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__5fd74695.zip.part00",
+    "size": 99614720,
+    "md5": "0eb885095d59be27f7ad93318ffe111c"
+   },
+   {
+    "name": "main-latest-wt__5fd74695.zip.part01",
+    "size": 99614720,
+    "md5": "3f809637a3aa4612e3c631782fd60728"
+   },
+   {
+    "name": "main-latest-wt__5fd74695.zip.part02",
+    "size": 99614720,
+    "md5": "aa9d0036943dff23c9f8c968a9db01ff"
+   },
+   {
+    "name": "main-latest-wt__5fd74695.zip.part03",
+    "size": 15261922,
+    "md5": "0db26acb657ca303220027bf8cc7a3be"
+   }
+  ]
  }
 ]
