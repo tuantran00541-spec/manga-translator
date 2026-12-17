@@ -792,6 +792,7 @@ class Inpainter:
         reconstruct_broken_rims: bool = False,
         allow_mask_dilation_escalation: bool = True,
         prioritize_screentone: bool = False,
+        mask_dilate_kernel_size: int | None = None,
     ) -> np.ndarray:
         self._begin_metrics(boxes=len(boxes))
         if not boxes:
@@ -833,6 +834,7 @@ class Inpainter:
                 crop_img,
                 clamp_compact_bubbles=clamp_compact_bubbles,
                 allow_dilation_escalation=allow_mask_dilation_escalation,
+                base_kernel_size=mask_dilate_kernel_size,
             )
             local_mask = self._subtract_protected_regions(local_mask, crop_box, protected_regions)
             if len(cluster) == 1 and cluster[0].panel_fill is not None:

@@ -513,6 +513,7 @@ def test_manga_and_manhwa_profiles_are_strictly_encapsulated():
         "reconstruct_broken_rims": True,
         "allow_mask_dilation_escalation": False,
         "prioritize_screentone": True,
+        "mask_dilate_kernel_size": 5,
     }
     assert MANGA_PROFILE.render_kwargs() == {
         "allow_multi_box_merge": False,
@@ -532,6 +533,7 @@ def test_manga_and_manhwa_profiles_are_strictly_encapsulated():
         "reconstruct_broken_rims": False,
         "allow_mask_dilation_escalation": True,
         "prioritize_screentone": False,
+        "mask_dilate_kernel_size": 7,
     }
     assert MANHWA_PROFILE.render_kwargs() == {
         "allow_multi_box_merge": True,
@@ -634,8 +636,10 @@ def test_manga_fixes_isolated_from_manhwa_profile():
     manga_kw = MANGA_PROFILE.inpaint_kwargs()
     assert manhwa_kw["allow_mask_dilation_escalation"] is True
     assert manhwa_kw["prioritize_screentone"] is False
+    assert manhwa_kw["mask_dilate_kernel_size"] == 7
     assert manga_kw["allow_mask_dilation_escalation"] is False
     assert manga_kw["prioritize_screentone"] is True
+    assert manga_kw["mask_dilate_kernel_size"] == 5
 
     # High-contrast textured background: Manhwa profile keeps dilation escalation, Manga disables it.
     local_mask = np.zeros((21, 29), dtype=np.uint8)

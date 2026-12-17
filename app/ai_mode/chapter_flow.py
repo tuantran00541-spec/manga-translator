@@ -625,17 +625,26 @@ class ChapterFlowMixin:
                     self.job.chapter_id, pi, obj, page, it.raw_text, it.vi_text, raw_cache_wf,
                 )
                 if it.kind in ("title", "sfx") and not hall_reason:
-                    # Policy: keep chapter titles and SFX as preserved original artwork (no clean, no translation).
+                    is_bubble = bool(
+                        obj.get("verified_balloon")
+                        or str(obj.get("container") or "").lower() in ("bubble", "spiky")
+                    )
+                    # Policy: keep chapter titles and non-bubble SFX as preserved original artwork.
+                    # Never silently preserve a real bubble misclassified by L1 as sfx/title.
                     obj["translation"] = ""
                     obj["translation_attempted"] = True
                     obj["vision_kind"] = it.kind
                     obj["typography_role"] = role
-                    obj["editorial_disposition"] = "preserve"
-                    obj["editorial_reviewed"] = True
-                    clear_resolved_untranslated(obj)
-                    blank_count += 1
-                    if isinstance(obj.get("region"), dict):
-                        art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
+                    if is_bubble:
+                        obj["needs_review"] = True
+                        obj["i_t3_skipped_bubble"] = True
+                    else:
+                        obj["editorial_disposition"] = "preserve"
+                        obj["editorial_reviewed"] = True
+                        clear_resolved_untranslated(obj)
+                        blank_count += 1
+                        if isinstance(obj.get("region"), dict):
+                            art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
                     continue
                 if it.kind == "skip" or not it.raw_text or hall_reason:
                     if not it.l1_done and not hall_reason:

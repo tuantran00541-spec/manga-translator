@@ -1514,7 +1514,8 @@ class WaterfallSessionClient:
             pg_items = pending_l2_by_page[pi]
             if not any(it.kind in DIALOGUE_KINDS for it in pg_items):
                 for it in pg_items:
-                    it.conf = "high"
+                    if not it.conf:
+                        it.conf = "high"
                 del pending_l2_by_page[pi]
 
         l2_system_prompt = _with_reader_rulebook(

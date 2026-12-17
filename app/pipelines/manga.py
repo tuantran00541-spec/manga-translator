@@ -65,6 +65,7 @@ MANGA_PROFILE = PipelineProfile(
     reconstruct_broken_bubble_rims=True,
     allow_mask_dilation_escalation=False,
     prioritize_screentone=True,
+    mask_dilate_kernel_size=5,
     mask_l1_sibling_regions=True,
     patterned_bg_halo=True,
     compact_word_floor=True,

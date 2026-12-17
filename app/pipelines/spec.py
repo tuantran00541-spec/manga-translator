@@ -50,6 +50,7 @@ class PipelineProfile:
     reconstruct_broken_bubble_rims: bool = False
     allow_mask_dilation_escalation: bool = True
     prioritize_screentone: bool = False
+    mask_dilate_kernel_size: int = 7
     mask_l1_sibling_regions: bool = False
     patterned_bg_halo: bool = False
     compact_word_floor: bool = False
@@ -57,7 +58,7 @@ class PipelineProfile:
     inpaint_mode: InpaintMode = "webtoon_lama_x3"
     detector: DetectorProfile = field(default_factory=DetectorProfile)
 
-    def inpaint_kwargs(self) -> dict[str, bool]:
+    def inpaint_kwargs(self) -> dict[str, bool | int]:
         """Keyword flags passed to ``Inpainter.inpaint`` for this comic format."""
         return {
             "clamp_compact_bubbles": self.clamp_compact_bubble_masks,
@@ -65,6 +66,7 @@ class PipelineProfile:
             "reconstruct_broken_rims": self.reconstruct_broken_bubble_rims,
             "allow_mask_dilation_escalation": self.allow_mask_dilation_escalation,
             "prioritize_screentone": self.prioritize_screentone,
+            "mask_dilate_kernel_size": self.mask_dilate_kernel_size,
         }
 
     def render_kwargs(self) -> dict[str, bool]:

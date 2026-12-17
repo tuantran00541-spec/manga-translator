@@ -293,3 +293,95 @@ def test_ambiguous_error_is_never_free(monkeypatch, trusted, code, status):
     assert ledger.snapshot()["attempts"][0]["cost_usd"] is None
 
 
+def test_bubble_misclassified_as_sfx_is_not_silently_preserved(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    import app.config as cfg
+    from app import manifest_utils as manifests
+    from app.ai_mode import chapter_flow
+    from app.ai_mode.job import AIModeJob, AIModeRunner, AIModeSettings
+    from app.ai_providers import PROVIDERS
+    from app.translation.waterfall_session import WaterfallItem, WaterfallResult
+
+    raw_dir = tmp_path / "raw" / "a1b2c3d7"
+    proc_dir = tmp_path / "proc" / "a1b2c3d7"
+    raw_dir.mkdir(parents=True)
+    proc_dir.mkdir(parents=True)
+    img_path = raw_dir / "000.png"
+    from PIL import Image
+    Image.new("RGB", (200, 200), "white").save(img_path)
+
+    manifest = {
+        "chapter_id": "a1b2c3d7",
+        "pages": [
+            {
+                "original": str(img_path),
+                "width": 200,
+                "height": 200,
+                "text_objects": [
+                    {
+                        "id": "b1",
+                        "region": {"x1": 10, "y1": 10, "x2": 90, "y2": 80},
+                        "container": "bubble",
+                        "verified_balloon": True,
+                        "source_cap_px": 16,
+                    },
+                    {
+                        "id": "s1",
+                        "region": {"x1": 110, "y1": 10, "x2": 180, "y2": 80},
+                        "container": "free",
+                        "verified_balloon": False,
+                    },
+                ],
+            }
+        ],
+    }
+    monkeypatch.setattr(cfg, "RAW_DIR", raw_dir.parent)
+    monkeypatch.setattr(cfg, "PROCESSED_DIR", proc_dir.parent)
+    monkeypatch.setattr(manifests, "PROCESSED_DIR", proc_dir.parent)
+    manifests.save_manifest_raw("a1b2c3d7", manifest)
+
+    class _FakeWF:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def run_chapter(self, items, *_args, **_kwargs):
+            for it in items:
+                it.kind = "sfx"
+                it.raw_text = "WHOA"
+                it.l1_done = True
+            return WaterfallResult(
+                setting="modern",
+                director={},
+                peek_pages=[],
+                items=items,
+                applied_fixes={},
+                dropped_by_page={},
+            )
+
+    import app.series_memory as sm
+    import app.translation.waterfall_session as wf_mod
+    monkeypatch.setattr(wf_mod, "WaterfallSessionClient", _FakeWF)
+    monkeypatch.setattr(sm, "load", lambda *_a, **_k: {"notes": "", "characters": [], "typography": None})
+    job = AIModeJob(
+        job_id="j_sfx",
+        settings=AIModeSettings(url="https://example.com", provider="openai", model="m"),
+        chapter_id="a1b2c3d7",
+        stage="translate",
+        stages={"translate": {"done": 0, "total": 0, "detail": ""}},
+    )
+    runner = AIModeRunner(job, PROVIDERS["openai"], "k")
+    monkeypatch.setattr(runner, "_ensure_objects", lambda _idx: None)
+    asyncio.run(runner.chapter_waterfall_translate())
+
+    saved = manifests.load_manifest_raw("a1b2c3d7")
+    objs = {o["id"]: o for o in saved["pages"][0]["text_objects"]}
+    assert objs["b1"].get("editorial_disposition") != "preserve"
+    assert objs["b1"].get("needs_review") is True
+    assert objs["b1"].get("i_t3_skipped_bubble") is True
+    assert objs["s1"].get("editorial_disposition") == "preserve"
+    blockers = manifests.page_finish_blockers(saved["pages"][0], 0)
+    assert any(b.get("object_id") == "b1" and b.get("kind") == "dialogue_missing_translation" for b in blockers)
+
+
+

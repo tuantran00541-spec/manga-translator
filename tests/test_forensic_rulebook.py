@@ -49,6 +49,7 @@ def test_shared_rulebook_carries_all_rules_for_vietnamese():
     book = prompts.shared_rulebook("vi", "murim")
     assert prompts.UNTRUSTED_DATA_RULE in book
     assert prompts.CREDITS_BLANKING_RULE in book
+    assert "NEVER blank official author/artist/studio credits" in book
     assert "skip" in book.lower()
     assert prompts.SFX_RULE in book
     assert "sfx" in book.lower()
@@ -69,7 +70,7 @@ def test_vision_v2_prompt_byte_identical_after_rulebook_extraction():
     # Hashes updated after aligning CREDITS_BLANKING_RULE / SFX_RULE / title preserve policy.
     assert hashlib.sha256(
         prompts.system_prompt("Vietnamese", "vi", setting="murim").encode()
-    ).hexdigest() == "2f26459d5e5925fe40df3bb3bdf4f8599ae71ba3c044b2d0048f42978ea9626a"
+    ).hexdigest() == "eeebaa4506905e7f5eda9303f3f2d007d7230894c8a87dc563d593c0b7edf531"
     assert hashlib.sha256(
         prompts.text_system_prompt("Vietnamese", "vi", setting="modern").encode()
     ).hexdigest() == "5b11e0e99c21c030c52c5a1fa3e537b09fce74de7fbf5d165607848f6237e9f7"
