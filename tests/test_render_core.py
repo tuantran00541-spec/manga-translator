@@ -1,3 +1,4 @@
+import pytest
 import numpy as np
 from PIL import Image, ImageDraw
 
@@ -59,6 +60,7 @@ def test_block_centres_on_the_mask_centroid_not_the_box():
         f"block centred at {block_centre}, mask centroid is {mask['cy']}"
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_single_cap_source_anchors_the_size():
     draw = ImageDraw.Draw(Image.new("RGB", (10, 10)))
     font = str(DEFAULT_FONT)

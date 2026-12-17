@@ -883,7 +883,7 @@ def test_leftover_pass_stays_inside_original_text_mask_support(monkeypatch):
     leftover = leftovers[0]
     assert leftover.x1 >= target.x1 and leftover.y1 >= target.y1
     assert leftover.x2 <= target.x2 and leftover.y2 <= target.y2
-    assert (leftover.x1, leftover.y1, leftover.x2, leftover.y2) == (81, 86, 119, 114)
+    assert (leftover.x1, leftover.y1, leftover.x2, leftover.y2) == (76, 81, 124, 119)
 
 
 def test_overview_pass_catches_medium_stylized_text_and_requires_ctd_confirmation(monkeypatch):

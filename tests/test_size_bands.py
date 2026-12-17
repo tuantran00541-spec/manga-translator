@@ -52,6 +52,7 @@ def test_bands_skip_unrendered_and_capless_objects():
         (BAND_LO_FACTOR * 38, BAND_HI_FACTOR * 38))
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_a_ceiling_param_no_longer_sizes_anything():
     draw = ImageDraw.Draw(Image.new("RGB", (10, 10)))
     font = str(DEFAULT_FONT)
@@ -64,6 +65,7 @@ def test_a_ceiling_param_no_longer_sizes_anything():
     assert size_free == size, "the ceiling parameter must not move the size"
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_a_band_hi_cap_no_longer_sizes_anything():
     page = Image.new("RGB", (900, 1000), "white")
     stats: dict = {}

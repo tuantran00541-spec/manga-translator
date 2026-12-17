@@ -1,3 +1,4 @@
+import pytest
 import numpy as np
 from PIL import Image
 
@@ -21,6 +22,7 @@ def test_lettering_goes_where_the_source_lettering_was_inside_its_region():
     assert letter_box({}, (0, 0, 10, 10)) is None
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_a_box_that_shrinks_a_short_caption_well_below_the_source_size_gives_way():
     from app.render.text_renderer import render_text_in_box
 

@@ -282,7 +282,8 @@ class TestFingerprintExpiry(unittest.TestCase):
 class TestStageErrorNotDone(unittest.TestCase):
     def test_l5_error_not_done_and_blocker_then_rerun_qa(self):
         saved: list = []
-        result = _run(_FakeCaller(l5_fail=True), saved=saved)
+        # Echo English source text so 5a pre-filter flags untranslated leak and routes to L5 QA.
+        result = _run(_FakeCaller(l4_replies=[{"1": "RUN!", "2": "Đợi đã!"}], l5_fail=True), saved=saved)
         self.assertTrue(any("L5" in e for e in result.errors))
         self.assertEqual(result.blockers, result.errors)
         state = copy.deepcopy(saved[-1])
@@ -311,7 +312,7 @@ class TestStageErrorNotDone(unittest.TestCase):
         _run(_FakeCaller(), cleared=cleared)
         self.assertEqual(cleared, [True])
         cleared2: list = []
-        _run(_FakeCaller(l5_fail=True), cleared=cleared2)
+        _run(_FakeCaller(l4_replies=[{"1": "RUN!", "2": "Đợi đã!"}], l5_fail=True), cleared=cleared2)
         self.assertEqual(cleared2, [], "state kept for resume when a stage failed")
 
 

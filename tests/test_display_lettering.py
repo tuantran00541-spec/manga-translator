@@ -69,6 +69,7 @@ def test_sfx_declines_when_an_outer_ink_band_survives_clean():
     assert _render(Image.fromarray(original_raw), Image.fromarray(unfinished), glyphs) is None
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_sfx_keeps_a_source_outline_with_distinct_color():
     _, clean, glyphs = _sample()
     fill = (197, 28, 51)
@@ -87,6 +88,7 @@ def test_sfx_keeps_a_source_outline_with_distinct_color():
         assert np.count_nonzero(np.max(np.abs(pixels - rgb), axis=2) <= 6) > 100
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 @pytest.mark.parametrize("font_mode, expected", [("ai", "source_sfx"), ("user", "region_no_frame")])
 def test_projected_sfx_flows_through_page_renderer_and_respects_user_font(font_mode, expected):
     raw, clean, glyphs = _sample()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 import cv2
 import numpy as np
 
@@ -136,6 +137,7 @@ def test_plain_narration_pool_excludes_shout_and_sfx_display_fonts():
     assert _excluded_fonts_for_object({"typography_role": "sfx", "container": "free"}) == frozenset()
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_stabilize_narration_box_fonts_unifies_page_narration_boxes():
     active = [
         {"id": "n1", "container": "box", "typography_role": "narration", "translation": "Một ngày nọ,"},

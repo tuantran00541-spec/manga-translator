@@ -67,6 +67,7 @@ def test_chapter_memory_orders_by_slice_not_completion():
     assert [line["slice"] for line in memory.snapshot()["recent_lines"]] == [1, 4]
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_replacing_font_at_same_path_invalidates_loaded_font(tmp_path):
     import shutil
     from app.render.font_catalog import load_font_catalog
@@ -177,6 +178,7 @@ def test_join_stacked_lines_merges_ocr_text_for_editorial_gate():
     assert "partial_source_missing" not in reviewed_kinds
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_matching_font_px_handles_cascade_spec_without_missing_grapheme_crash():
     import json
     from app.config import DEFAULT_FONT

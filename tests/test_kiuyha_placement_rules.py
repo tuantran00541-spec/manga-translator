@@ -6,6 +6,7 @@
 4. Clean <-> Render sync: targeted inpaint of translated safe_to_inpaint=False text_proposal boxes.
 """
 from __future__ import annotations
+import pytest
 
 import asyncio
 from contextlib import nullcontext
@@ -74,6 +75,7 @@ def test_rule2_bubble_mask_is_clean_filters_leaks_and_keeps_clean_ovals():
     assert bubble_mask_is_clean(bmask_clean, kbox_short, art_img) is False
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_readable_floor_respects_small_source_cap_px_on_wide_pages():
     from pathlib import Path
     from app.render.text_renderer import render_text_in_box
@@ -100,6 +102,7 @@ def test_readable_floor_respects_small_source_cap_px_on_wide_pages():
 
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_raw_font_style_maps_cleanly_and_skips_pixel_matcher(monkeypatch):
     from app.render import visual_font_matcher
     from app.routers.render_commit import _resolve_snapshot_fonts

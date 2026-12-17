@@ -1,3 +1,4 @@
+import pytest
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -12,6 +13,7 @@ def _source(record, text):
     return np.asarray(image)[:, :, ::-1].copy(), {'region': {'x1': 5, 'y1': 5, 'x2': 620, 'y2': 110}, 'ocr_text': text}
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_source_match_abstains_without_ocr_and_on_noise():
     record = next(r for r in load_font_catalog().records if r.id == 'emphasis.anton')
     raw, obj = _source(record, 'HELLO WORLD')
@@ -22,6 +24,7 @@ def test_source_match_abstains_without_ocr_and_on_noise():
     assert match_font(np.zeros_like(raw), {**obj, 'ocr_text': 'HELLO'}, 'Chào') is None
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_source_match_recognises_distinct_font_from_raw():
     record = next(r for r in load_font_catalog().records if r.id == 'emphasis.anton')
     raw, obj = _source(record, 'ULTIMATE SWORD')
@@ -56,6 +59,7 @@ def test_group_respects_manual_and_different_source(monkeypatch):
     assert result['b']['font'] == 'manual'
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_snapshot_does_not_override_user_font(monkeypatch):
     from app.routers.render_commit import _resolve_snapshot_fonts
     from app.render import visual_font_matcher
@@ -118,6 +122,7 @@ def test_multichamber_group_uses_one_font_even_if_model_roles_differ(monkeypatch
     assert {item["font"] for item in resolved.values()} == {"font-0"}
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_non_latin_source_uses_style_match_when_no_exact_glyph_match(monkeypatch):
     from app.render import visual_font_matcher as matcher
     raw = np.zeros((100, 100, 3), dtype=np.uint8)
@@ -130,6 +135,7 @@ def test_non_latin_source_uses_style_match_when_no_exact_glyph_match(monkeypatch
     assert matcher.match_font(raw, obj, "Chào bạn")[1]["reason"] == "source_style_match"
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_series_prior_requires_matching_local_style_and_target_glyphs(monkeypatch):
     from app.render import visual_font_matcher as matcher
     profile = (.6, .4, .06, 1.5, .01)
@@ -146,6 +152,7 @@ def test_series_prior_requires_matching_local_style_and_target_glyphs(monkeypatc
     assert matcher.match_series_prior(None, {}, "Chào", prior) is None
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_multiline_bubble_crawls_and_matches_exact_core_font():
     from app.render.visual_font_matcher import CORE_AUTO_MATCH_FONTS, match_font
 
@@ -172,6 +179,7 @@ def test_multiline_bubble_crawls_and_matches_exact_core_font():
         assert meta["crawled_words"] >= 2
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_saturated_blue_ui_panel_matches_anton_and_never_picks_pruned_fonts():
     from app.render.visual_font_matcher import CORE_AUTO_MATCH_FONTS, match_font
 
@@ -196,6 +204,7 @@ def test_saturated_blue_ui_panel_matches_anton_and_never_picks_pruned_fonts():
     assert meta["reason"] == "source_glyph_match"
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_italicized_dialogue_sets_source_italic_without_bangers_hijack():
     from app.render.visual_font_matcher import CORE_AUTO_MATCH_FONTS, match_font
 
@@ -221,6 +230,7 @@ def test_italicized_dialogue_sets_source_italic_without_bangers_hijack():
     assert meta["source_shear"] >= 0.12
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_mismatched_ocr_text_abstains_cleanly():
     from app.render.visual_font_matcher import match_font
 
@@ -239,6 +249,7 @@ def test_mismatched_ocr_text_abstains_cleanly():
     assert match_font(bars, {"region": {"x1": 5, "y1": 5, "x2": 415, "y2": 115}, "source_read": "HELLO WORLD"}, "Xin chào") is None
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_mixed_script_source_routes_to_style_match(monkeypatch):
     from app.render import visual_font_matcher as matcher
 
@@ -253,6 +264,7 @@ def test_mixed_script_source_routes_to_style_match(monkeypatch):
     assert result is not None and result[1]["reason"] == "source_style_match"
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_glyph_cache_stores_only_thread_safe_primitives():
     from app.render.font_catalog import font_file_revision
     from app.render.glyph_crawler import _calibrated_font_metrics
@@ -263,6 +275,7 @@ def test_glyph_cache_stores_only_thread_safe_primitives():
     assert isinstance(metrics[0], int) and isinstance(metrics[1], int) and isinstance(metrics[2], float)
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_source_ink_handles_bgra_four_channel_ui_panel():
     from app.render.visual_font_matcher import match_font
 
@@ -276,6 +289,7 @@ def test_source_ink_handles_bgra_four_channel_ui_panel():
     assert result is not None and result[0] == "emphasis.anton"
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_page_stabilizer_unifies_soft_dialogue_bubbles_preferring_mac_dinh_3():
     from app.routers.render_commit import _stabilize_dialogue_bubble_fonts
 

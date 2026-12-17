@@ -656,15 +656,17 @@ class ChapterFlowMixin:
                         obj["needs_review"] = True
                         obj["i_t3_skipped_bubble"] = True
                     else:
-                        obj["vision_kind"] = "fragment" if obj.get("verified_balloon") else "sfx"
-                        obj["typography_role"] = "sfx"
+                        cur_vk = str(obj.get("vision_kind") or "").strip().lower()
+                        is_dialogue_kind = cur_vk in ("speech", "dialogue", "narration", "system", "ui")
+                        obj["vision_kind"] = "fragment" if obj.get("verified_balloon") else (cur_vk if is_dialogue_kind else "sfx")
+                        obj["typography_role"] = "dialogue" if is_dialogue_kind else "sfx"
                         if hall_reason == "watermark":
                             obj["editorial_disposition"] = "non_story"
                             obj["editorial_reviewed"] = True
-                        elif not is_bubble:
+                        elif not is_bubble and not is_dialogue_kind:
                             obj["editorial_disposition"] = "preserve"
                             obj["editorial_reviewed"] = True
-                        if obj.get("verified_balloon") and not hall_reason and not str(obj.get("ocr_text") or "").strip():
+                        if (obj.get("verified_balloon") or is_dialogue_kind) and not hall_reason and not str(obj.get("ocr_text") or "").strip():
                             obj["needs_review"] = True
                     if hall_reason:
                         obj["hallucination_blocked"] = hall_reason

@@ -1,3 +1,4 @@
+import pytest
 from pathlib import Path
 
 from PIL import Image
@@ -104,6 +105,7 @@ def test_export_request_sends_only_explicit_user_fonts():
     assert "plain" not in req.fonts, "a stored default is not a user pin"
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_chapter_rerender_does_not_turn_auto_or_ai_into_user_pins():
     page = _font_page()
     req = _render_request_from_page("abcd1234", 0, page)

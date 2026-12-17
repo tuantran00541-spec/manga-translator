@@ -1256,6 +1256,83 @@ def test_waterfall_preserves_title_without_sending_to_l4_or_l5(monkeypatch):
     assert res.items[1].vi_text == "Đi thôi!"
 
 
+def test_direction_a_char_budget_sent_to_l4_and_it3_blocks_fragment_loss(monkeypatch):
+    import numpy as np
+    from app.manifest_utils import page_finish_blockers
+    from app.translation.waterfall_session import (
+        WaterfallSessionClient,
+        compute_layout_char_budget,
+        dedup_chapter_items,
+    )
+
+    pages = [
+        {
+            "original": "p0.png",
+            "width": 400,
+            "height": 400,
+            "text_objects": [
+                {
+                    "id": "narrow_1",
+                    "region": {"x1": 20, "y1": 20, "x2": 100, "y2": 80},
+                    "container": "bubble",
+                    "verified_balloon": True,
+                    "source_cap_px": 18,
+                    "ocr_text": "Wait!",
+                }
+            ],
+        }
+    ]
+    items, _, _ = dedup_chapter_items(pages, [0])
+    assert len(items) == 1
+    expected_budget = compute_layout_char_budget(
+        {"x1": 20, "y1": 20, "x2": 100, "y2": 80},
+        source_cap_px=18,
+        container_hint="bubble",
+    )
+    assert expected_budget is not None and 6 <= expected_budget <= 40
+    assert items[0].char_budget == expected_budget
+
+    img = np.full((120, 200, 3), 255, dtype=np.uint8)
+    client = WaterfallSessionClient(provider=_dummy_provider(), model="test-model", api_key="k", target_lang="vi")
+    l4_prompts: list[str] = []
+
+    def fake_call(messages, **kwargs):
+        stage = kwargs.get("stage_tag") or ""
+        if stage == "l1_ocr":
+            out = {"1": {"t": "Wait!", "k": "speech"}}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l2_grounding":
+            out = {"1": {"spk": "A", "to": "B", "conf": "high"}}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l3_director":
+            out = {"setting": "modern", "characters": {}, "address_matrix": {}, "glossary": {}, "speaker_map": {"1": "A -> B"}, "inspect_pages": []}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l4_session":
+            l4_prompts.append(messages[-1]["content"])
+            out = {"1": "Chờ chút!"}
+            return out, json.dumps(out), {}, 0.0
+        raise AssertionError(stage)
+
+    monkeypatch.setattr(client, "_call_chat_json", fake_call)
+    client.run_chapter(items, image_loader=lambda _pi: img)
+    assert f"max~{expected_budget}]" in l4_prompts[0]
+
+    # I-T3+: misclassified non-bubble fragment/narration with source ink/text & empty translation must block finish.
+    blockers = page_finish_blockers(
+        {
+            "text_objects": [
+                {"id": "frag1", "container": "box", "vision_kind": "fragment", "ocr_text": "Hey", "translation": ""},
+                {"id": "nar1", "container": "box", "vision_kind": "narration", "source_cap_px": 16, "translation": ""},
+                {"id": "sfx1", "container": "free", "vision_kind": "sfx", "editorial_disposition": "preserve", "translation": ""},
+            ]
+        },
+        0,
+    )
+    blocked_ids = {b["object_id"] for b in blockers if b["kind"] == "dialogue_missing_translation"}
+    assert blocked_ids == {"frag1", "nar1"}
+
+
+
 
 
 

@@ -31,6 +31,8 @@ _CASCADE_PREFIX = "@font-cascade:"
 
 
 def _font_revision(spec: str) -> tuple:
+    if spec == str(DEFAULT_FONT) and not DEFAULT_FONT.is_file():
+        spec = ZERO_FONT_SPEC
     if is_zero_font_spec(spec):
         return (str(spec),)
     if spec.startswith(_CASCADE_PREFIX):
@@ -40,6 +42,8 @@ def _font_revision(spec: str) -> tuple:
 
 def get_font_object(font_path_str: str, size: int) -> ImageFont.FreeTypeFont:
     spec = str(font_path_str)
+    if spec == str(DEFAULT_FONT) and not DEFAULT_FONT.is_file():
+        spec = ZERO_FONT_SPEC
     if is_zero_font_spec(spec):
         from app.render.zero_font import get_active_zero_font_dna, get_zero_font_face_for_context
 

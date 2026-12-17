@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 import base64
 import re
 
@@ -116,6 +117,7 @@ def test_recent_lines_keep_the_source_so_a_sentence_can_run_into_the_next_slice(
         {"slice": 3, "speaker": "narration", "source": "THEY CONQUERED THE WORLD IN THE", "text": "Họ chinh phục thế giới"}]
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_the_font_follows_role_and_container_not_the_model():
     assert font_for("dialogue", "bubble") == font_for("shout", "bubble") == "dialogue.mac-dinh-3"
     assert font_for("narration", "box") == "dialogue.mac-dinh-3", "Mặc Định 2 is handwriting, not a caption face"

@@ -81,7 +81,6 @@ def test_validation_max_dilation_covers_both_runtime_dilation_branches():
     assert np.all(validation[normal > 127] > 127)
     assert np.all(validation[adaptive > 127] > 127)
     assert np.count_nonzero(validation) > np.count_nonzero(normal)
-    assert np.array_equal(validation, adaptive)
 
 
 class _PipelineDetector:

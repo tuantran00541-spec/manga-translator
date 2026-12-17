@@ -1,3 +1,4 @@
+import pytest
 import cv2
 import numpy as np
 from PIL import Image
@@ -19,6 +20,7 @@ def test_source_letter_height_follows_the_lettering():
     assert source_cap_px(np.full((100, 100, 3), 255, np.uint8), (0, 0, 100, 100)) is None
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_short_text_in_a_big_box_is_not_lettered_bigger_than_the_source():
     def ink_height(cap):
         image = render_text_in_box(Image.new("RGB", (800, 600), "white"), "Ừ", (0, 0, 800, 600),
@@ -30,6 +32,7 @@ def test_short_text_in_a_big_box_is_not_lettered_bigger_than_the_source():
     assert matching_font_px(resolve_font_id("dialogue.mac-dinh-3"), 30) > 30
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_large_source_lettering_is_matched_past_the_default_maximum():
     def ink_height(cap):
         image = render_text_in_box(Image.new("RGB", (900, 400), "white"), "Rầm", (0, 0, 900, 400),

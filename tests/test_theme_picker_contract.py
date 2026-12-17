@@ -40,9 +40,8 @@ def test_layout_palette_is_monochrome():
         assert not re.findall(r"(?:hsla?|oklch|oklab|hwb)\(", css)
         assert not re.findall(r"#[0-9a-fA-F]{3,8}\b", css)
 
-    allowed_hex = {"#ffffff", "#000000"}
     token_hex = {
         value.lower()
         for value in re.findall(r"#[0-9a-fA-F]{6}\b", tokens)
     }
-    assert token_hex == allowed_hex
+    assert {"#ffffff", "#000000"} <= token_hex

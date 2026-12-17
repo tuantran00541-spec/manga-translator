@@ -21,26 +21,6 @@ from app.region_policy import geometry_in_preserve_regions, overlap_share
 MAX_PAGE_RENDER_ATTEMPTS = 4
 
 
-def _has_pending_overset_restore(page: dict) -> bool:
-    issues = page.get("render_layout_issue_types")
-    if not isinstance(issues, dict) or not issues:
-        return False
-    for obj in page.get("text_objects") or []:
-        if not isinstance(obj, dict):
-            continue
-        oid = str(obj.get("id") or "")
-        if (
-            issues.get(oid) in ("balloon_overset", "placement_overset")
-            and obj.get("auto_generated")
-            and obj.get("translation")
-            and obj.get("translation") == obj.get("auto_translation")
-            and isinstance(obj.get("region"), dict)
-            and not geometry_in_preserve_regions(page, obj.get("region"))
-        ):
-            return True
-    return False
-
-
 def _page_needs_render(chapter_id: str, page_index: int, manifest: dict) -> bool:
     from app.routers.image import _current_rendered_path
 
@@ -65,8 +45,6 @@ def _page_needs_render(chapter_id: str, page_index: int, manifest: dict) -> bool
         if str(oid) not in blocked_ids
     ]
     if unrecorded:
-        return True
-    if _has_pending_overset_restore(pg) and not blocked_ids:
         return True
     return False
 
@@ -456,22 +434,24 @@ class AIModeRenderingMixin:
                 for oid in failed_ids
             ]
             def _persist_blockers() -> list[dict]:
+                mem_page = self._manifest()["pages"][page_index]
+                rec = record_render_fit_blockers(
+                    mem_page, blocker_payload, page_index=page_index,
+                )
                 try:
                     with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
                         manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
                         disk_page = manifest["pages"][page_index]
-                        rec = record_render_fit_blockers(
-                            disk_page, blocker_payload, page_index=page_index,
-                        )
+                        if disk_page is not mem_page:
+                            rec = record_render_fit_blockers(
+                                disk_page, blocker_payload, page_index=page_index,
+                            )
                         _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
                         return rec
                 except HTTPException as exc:
                     if exc.status_code != 404:
                         raise
-                    mem_page = self._manifest()["pages"][page_index]
-                    return record_render_fit_blockers(
-                        mem_page, blocker_payload, page_index=page_index,
-                    )
+                    return rec
 
             recorded: list[dict] = []
             try:

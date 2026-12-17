@@ -32,7 +32,6 @@ STAGES: tuple[tuple[str, str], ...] = (
     ("render", "Kết xuất ảnh"),
     ("finish", "Hoàn tất"),
 )
-RENDER_RESTORE_ATTEMPTS = 3
 POLL_SECONDS = 1.0
 MAX_RETAINED_JOBS = 16
 MAX_REPORT_ITEMS = 50

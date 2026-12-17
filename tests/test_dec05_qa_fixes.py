@@ -4,6 +4,7 @@
 3. Contact-sheet Cast & Pronoun Bible, complete SETTING_GUIDES, and OCR name unification guardrail.
 """
 from __future__ import annotations
+import pytest
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -11,6 +12,7 @@ from PIL import Image, ImageDraw
 from app.ai_providers import AIProvider
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_ordinary_speech_bubbles_keep_mac_dinh_3_without_visual_override(monkeypatch):
     from app.routers.render_commit import _resolve_snapshot_fonts
     from app.render import visual_font_matcher

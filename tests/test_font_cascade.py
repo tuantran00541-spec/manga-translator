@@ -1,3 +1,4 @@
+import pytest
 from PIL import Image, ImageDraw
 import numpy as np
 
@@ -12,6 +13,7 @@ def test_extended_graphemes_are_not_split():
     assert choose_faces("Aa\u0301",("first","second"),covers)==("first","second")
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_mixed_face_measurement_matches_raster():
     font = CascadeFont((str(DEFAULT_FONT),str(DEFAULT_FONT)+"#second"),30,
                        lambda path,size:get_font_object(str(DEFAULT_FONT),size),

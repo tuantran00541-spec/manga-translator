@@ -217,17 +217,6 @@ SCAN_PROMPT = (
 )
 
 
-CLEAN_REVIEW_PROMPT = (
-    "IMAGE: a sheet of manga before/after crop pairs (black tag = pair id). LEFT is raw with text; RIGHT is after erasure.\n"
-    f"SECURITY: {_UNTRUSTED_IMAGE_RULE}\n"
-    "TASK: Inspect ONLY the centered target text region of each pair (ignore unrelated text in outer margins, intact panel borders, and paper grain). "
-    "Flag a pair id in \"residue\" if RIGHT fails cleanup inside that centered target region due to EITHER:\n"
-    "  (1) leftover or untouched target text (intact letters, fragments, ghost strokes, or dark outlines where LEFT had target text), OR\n"
-    "  (2) obvious erasure damage inside the target area (heavy blurry smudges, blotches, or melted/warped background lines).\n"
-    'ANSWER with JSON only: {"residue":["<id>"]} ([] when all centered target regions are clean).'
-)
-
-
 LETTERING = (
     f'{_UNTRUSTED_IMAGE_RULE} '
     'Classify the candidate inside the marked rectangle. Ignore lettering outside it. '

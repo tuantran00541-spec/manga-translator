@@ -1,3 +1,5 @@
+import pytest
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_user_selection_wins_over_ai_and_auto():
     from app.render.font_selection import resolve_object_font
 
@@ -11,6 +13,7 @@ def test_user_selection_wins_over_ai_and_auto():
     assert metadata["reason"] == "explicit_user_selection"
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_valid_ai_selection_is_used_when_style_is_default():
     from app.render.font_selection import resolve_object_font
 
@@ -39,6 +42,7 @@ def test_unknown_ai_font_is_rejected_without_path_escape():
     assert metadata["reason"] == "ai_selection_rejected"
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_auto_objects_render_with_the_default_font():
     from app.render.font_selection import resolve_object_font
 
@@ -51,6 +55,7 @@ def test_auto_objects_render_with_the_default_font():
         assert metadata["reason"] == "auto_guide"
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_ai_may_delegate_to_auto():
     from app.render.font_selection import resolve_object_font
 
@@ -64,6 +69,7 @@ def test_ai_may_delegate_to_auto():
     assert metadata["reason"] == "auto_guide"
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_valid_ai_selection_is_used_for_auto_generated_objects():
     from app.render.font_selection import resolve_object_font
 
@@ -88,6 +94,7 @@ def test_unknown_user_font_falls_back_to_default():
     assert metadata["reason"] == "user_selection_rejected"
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_a_wide_framed_title_uses_source_proportions_when_font_is_auto():
     import base64
 

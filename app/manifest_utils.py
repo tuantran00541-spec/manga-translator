@@ -1263,7 +1263,9 @@ def page_finish_blockers(
             obj.get("verified_balloon")
             or str(obj.get("container") or "").strip().lower() in ("bubble", "spiky")
         )
-        if not is_bubble:
+        cur_vk = str(obj.get("vision_kind") or "").strip().lower()
+        is_dialogue_or_fragment = cur_vk in {"speech", "dialogue", "narration", "system", "ui", "fragment"}
+        if not is_bubble and not is_dialogue_or_fragment:
             continue
         try:
             stroke_cov = float(obj.get("source_stroke_cov") or 0.0)

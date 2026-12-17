@@ -215,6 +215,48 @@ def is_verbatim_non_translatable(raw_text: str) -> bool:
     return False
 
 
+def compute_layout_char_budget(
+    region: dict[str, Any] | None,
+    *,
+    bubble_mask: dict[str, Any] | None = None,
+    source_cap_px: float | int | None = None,
+    container_hint: str = "box",
+) -> int | None:
+    """Estimate conservative max Vietnamese characters that fit inside a text region at readable size."""
+    if not isinstance(region, dict):
+        return None
+    try:
+        x1, y1 = int(region.get("x1", 0)), int(region.get("y1", 0))
+        x2, y2 = int(region.get("x2", 0)), int(region.get("y2", 0))
+    except (TypeError, ValueError):
+        return None
+    w, h = max(1, x2 - x1), max(1, y2 - y1)
+    usable_w = float(w) * (0.76 if container_hint in ("bubble", "spiky") else 0.86)
+    usable_h = float(h) * (0.78 if container_hint in ("bubble", "spiky") else 0.88)
+    if isinstance(bubble_mask, dict) and isinstance(bubble_mask.get("rows"), list) and bubble_mask["rows"]:
+        widths: list[int] = []
+        for row in bubble_mask["rows"]:
+            if isinstance(row, list) and row:
+                row_span = sum(max(0, int(seg[1]) - int(seg[0])) for seg in row if isinstance(seg, (list, tuple)) and len(seg) >= 2)
+                if row_span > 0:
+                    widths.append(row_span)
+        if widths:
+            avg_span = sum(widths) / len(widths)
+            if avg_span > 0:
+                usable_w = min(usable_w, avg_span * 0.84)
+    try:
+        cap = float(source_cap_px) if source_cap_px is not None else 0.0
+    except (TypeError, ValueError):
+        cap = 0.0
+    if cap <= 0.0:
+        cap = max(12.0, min(26.0, min(w, h) * 0.22))
+    else:
+        cap = max(10.0, min(64.0, cap))
+    lines = max(1, int(usable_h / (cap * 1.45)))
+    chars_per_line = max(4, int(usable_w / (cap * 0.56)))
+    return max(6, lines * chars_per_line)
+
+
 @dataclass
 class WaterfallItem:
     seq: int
@@ -225,6 +267,7 @@ class WaterfallItem:
     verified_balloon: bool = False
     container_hint: str = "box"
     ocr_text: str = ""
+    char_budget: int | None = None
     raw_text: str = ""
     kind: str = "skip"
     spk: str = "?"
@@ -487,6 +530,12 @@ def dedup_chapter_items(
                 verified_balloon=vb,
                 container_hint=str(obj.get("container") or ("bubble" if vb else "box")),
                 ocr_text=str(obj.get("ocr_text") or "").strip(),
+                char_budget=compute_layout_char_budget(
+                    {"x1": x1, "y1": y1, "x2": x2, "y2": y2},
+                    bubble_mask=obj.get("bubble_mask") if isinstance(obj.get("bubble_mask"), dict) else None,
+                    source_cap_px=obj.get("source_cap_px"),
+                    container_hint=str(obj.get("container") or ("bubble" if vb else "box")),
+                ),
             )
             kept_on_page.append(item)
             items.append(item)
@@ -1581,7 +1630,8 @@ class WaterfallSessionClient:
             "Global unbreakable rules across ALL turns:\n"
             f"{vi_specific}"
             "5. Literal '\\n' in UI/title source means a line break; keep '\\n' ONLY for multi-row UI/title and NEVER insert '/'.\n"
-            "6. Output ONLY compact valid JSON with no markdown fences.",
+            "6. When a line includes max~N, keep the translation concise near or under N characters so it fits at readable size without dropping meaning.\n"
+            "7. Output ONLY compact valid JSON with no markdown fences.",
             self.target_lang, existing_setting,
             "Layer mapping: IDs reaching L4 already passed L1 skip filtering — translate EVERY ID given, "
             "never return an empty value; the rulebook blanking rules explain L1 skip decisions and must "
@@ -1850,12 +1900,14 @@ class WaterfallSessionClient:
             for it in batch_items:
                 sp = str(l4_spk_map.get(str(it.seq)) or "").strip()
                 pr = _lookup_address_pair(sp)
-                if sp and pr:
-                    line_list.append(f"#{it.seq} [{it.kind}|{sp}|{pr}]: {it.raw_text}")
-                elif sp:
-                    line_list.append(f"#{it.seq} [{it.kind}|{sp}]: {it.raw_text}")
-                else:
-                    line_list.append(f"#{it.seq} [{it.kind}]: {it.raw_text}")
+                meta_parts = [it.kind]
+                if sp:
+                    meta_parts.append(sp)
+                    if pr:
+                        meta_parts.append(pr)
+                if it.char_budget is not None and it.char_budget <= 140:
+                    meta_parts.append(f"max~{it.char_budget}")
+                line_list.append(f"#{it.seq} [{'|'.join(meta_parts)}]: {it.raw_text}")
             return (
                 f"TURN {batch_idx + 1} (TRANSLATE BATCH {batch_idx}/{len(l4_chunks)}): Translate ONLY these {len(batch_items)} IDs into natural "
                 f"{lang_label} as {L4_OUTPUT_FORMAT}, matching your CHAPTER_BIBLE and flowing smoothly from your prior "

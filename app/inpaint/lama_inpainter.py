@@ -756,6 +756,30 @@ class Inpainter:
             clipped[iy1 - cy1:iy2 - cy1, ix1 - cx1:ix2 - cx1] = 0
         return clipped
 
+    @staticmethod
+    def _restore_protected_regions(
+        result: np.ndarray,
+        source: np.ndarray,
+        protected_regions: list[dict] | None,
+    ) -> np.ndarray:
+        """Restore exact source pixels for protected regions after any feathered/AI composite."""
+        if not protected_regions:
+            return result
+        h, w = source.shape[:2]
+        for region in protected_regions:
+            if not isinstance(region, dict):
+                continue
+            try:
+                rx1, rx2 = sorted((int(region.get("x1", 0)), int(region.get("x2", 0))))
+                ry1, ry2 = sorted((int(region.get("y1", 0)), int(region.get("y2", 0))))
+            except (TypeError, ValueError):
+                continue
+            ix1, iy1 = max(0, rx1), max(0, ry1)
+            ix2, iy2 = min(w, rx2), min(h, ry2)
+            if ix2 > ix1 and iy2 > iy1:
+                result[iy1:iy2, ix1:ix2] = source[iy1:iy2, ix1:ix2]
+        return result
+
     def inpaint(
         self,
         image: np.ndarray,
@@ -980,7 +1004,7 @@ class Inpainter:
                 max_calls,
             )
 
-        return result
+        return self._restore_protected_regions(result, image, protected_regions)
 
     def inpaint_mask(
         self,

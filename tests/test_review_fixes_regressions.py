@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 import unicodedata
 
 import cv2
@@ -20,6 +21,7 @@ from app.schemas import RenderRequest
 from app.text_objects import _can_absorb, _sync_balloon_ocr
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_user_font_wins_when_ai_font_id_is_auto():
     obj = {"style": {"font": "dialogue.roboto"}, "font_selection_mode": "user"}
     font_id, mode, metadata = resolve_object_font(

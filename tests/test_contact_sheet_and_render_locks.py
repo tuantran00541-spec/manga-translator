@@ -1,5 +1,6 @@
 """Real failure-mode regressions caught on space-marine-ch1.pdf and chapter 8e95118f."""
 from __future__ import annotations
+import pytest
 
 import numpy as np
 from PIL import Image
@@ -31,6 +32,7 @@ def test_large_alert_box_with_noisy_tiny_source_cap_never_renders_ant_size():
     assert verdicts and verdicts[0]["size"] >= 22, f"Expected readable box font >=22px, got {verdicts}"
 
 
+@pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_dialogue_bubbles_on_same_page_do_not_flip_on_weak_style_match(monkeypatch):
     """Regression for space-marine-ch1 p017 / p089: weak per-bubble source_style_match jitter
     must not flip one ordinary dialogue bubble to sans-serif while sibling bubbles stay comic."""
