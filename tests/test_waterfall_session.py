@@ -1089,9 +1089,77 @@ def test_waterfall_verbatim_fast_path_skips_l4_and_l5_for_numbers_and_urls(monke
     assert len(l4_prompts) == 1
     assert "#1 " not in l4_prompts[0] and "#2 " not in l4_prompts[0]
     assert "#3 " in l4_prompts[0]
-    assert len(l5_prompts) == 1
-    assert "#1 " not in l5_prompts[0] and "#2 " not in l5_prompts[0]
+    # Clean single line -> 5a pre-filter skips L5 LLM call cleanly (0 tokens)
+    assert l5_prompts == []
     assert [it.vi_text for it in res.items] == ["12", "https://discord.gg/abc", "Xin chào!"]
+
+
+def test_waterfall_normalized_address_lookup_2a_skip_and_5a_prefilter(monkeypatch):
+    import numpy as np
+    from app.translation.waterfall_session import (
+        WaterfallItem,
+        WaterfallSessionClient,
+        needs_l5_qa_review,
+        normalize_speaker_pair,
+    )
+
+    assert normalize_speaker_pair("  Maid  →   Butler ") == "maid -> butler"
+    assert normalize_speaker_pair("Hero->Villain") == "hero -> villain"
+
+    clean_it = WaterfallItem(seq=1, page_index=0, obj_id="x1", region={"x1": 0, "y1": 0, "x2": 10, "y2": 10}, sig="s", raw_text="Hello", kind="speech")
+    clean_it.vi_before_qa = "Xin chào"
+    assert needs_l5_qa_review(clean_it, glossary={"sword": "kiếm"}, address_pair="tôi - ngài") is False
+
+    ui_bad = WaterfallItem(seq=2, page_index=0, obj_id="x2", region={"x1": 0, "y1": 0, "x2": 10, "y2": 10}, sig="s", raw_text="HP FULL", kind="ui")
+    ui_bad.vi_before_qa = "Tôi đầy máu"
+    assert needs_l5_qa_review(ui_bad) is True
+
+    gloss_bad = WaterfallItem(seq=3, page_index=0, obj_id="x3", region={"x1": 0, "y1": 0, "x2": 10, "y2": 10}, sig="s", raw_text="Draw the Sword!", kind="speech")
+    gloss_bad.vi_before_qa = "Rút dao ra!"
+    assert needs_l5_qa_review(gloss_bad, glossary={"Sword": "Kiếm"}) is True
+
+    img = np.full((120, 200, 3), 255, dtype=np.uint8)
+    # Page 0: narration only (2a skips L2); Page 1: dialogue with normalized address_matrix lookup
+    items = [
+        WaterfallItem(seq=1, page_index=0, obj_id="n0", region={"x1": 10, "y1": 10, "x2": 150, "y2": 50}, sig="s0", verified_balloon=False, container_hint="box", ocr_text="Chapter 1"),
+        WaterfallItem(seq=2, page_index=1, obj_id="d1", region={"x1": 10, "y1": 10, "x2": 150, "y2": 50}, sig="s1", verified_balloon=True, container_hint="bubble", ocr_text="Thank you"),
+    ]
+    client = WaterfallSessionClient(provider=_dummy_provider(), model="test-model", api_key="k", target_lang="vi")
+    l2_prompts = []
+    l4_prompts = []
+
+    def fake_call(messages, **kwargs):
+        stage = kwargs.get("stage_tag") or ""
+        if stage == "l1_ocr":
+            out = {"1": {"t": "Chapter 1", "k": "narration"}, "2": {"t": "Thank you", "k": "speech"}}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l2_grounding":
+            l2_prompts.append(messages[-1]["content"][0]["text"])
+            out = {"2": {"spk": "Maid", "to": "Butler", "tone": "polite", "cue": "bow", "conf": "high"}}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l3_director":
+            out = {
+                "setting": "modern",
+                "characters": {},
+                "address_matrix": {"Maid -> Butler": "tôi - ngài"},
+                "glossary": {},
+                "speaker_map": {"2": "maid->butler"},
+                "inspect_pages": [],
+            }
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l4_session":
+            l4_prompts.append(messages[-1]["content"])
+            out = {"1": "Chương 1", "2": "Cảm ơn ngài"}
+            return out, json.dumps(out), {}, 0.0
+        raise AssertionError(stage)
+
+    monkeypatch.setattr(client, "_call_chat_json", fake_call)
+    res = client.run_chapter(items, image_loader=lambda _pi: img)
+    assert len(l2_prompts) == 1
+    assert "#1 " not in l2_prompts[0] and "#2 " in l2_prompts[0]
+    assert "|maid->butler|tôi - ngài]" in l4_prompts[0]
+    assert [it.vi_text for it in res.items] == ["Chương 1", "Cảm ơn ngài"]
+
 
 
 

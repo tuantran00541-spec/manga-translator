@@ -144,6 +144,61 @@ _WATERMARK_RE = re.compile(
 _PURE_NUMBER_RE = re.compile(r"^[\d\s.,:%/\-+]+$")
 _URL_ONLY_RE = re.compile(r"(?:https?://\S+|discord\.gg/\S+)", re.I)
 _LATIN_WORD_RE = re.compile(r"[A-Za-z]{2,}")
+_UI_FIRST_PERSON_RE = re.compile(r"\b(?:tôi|mình|tớ|em|anh|chị|tao|ta)\b", re.I)
+_VI_PRONOUN_TOKENS_RE = re.compile(
+    r"\b(?:tôi|mình|tớ|tao|ta|bạn|cậu|mày|ngươi|anh|chị|em|cô|chú|bác|ông|bà|ngài|hắn|nó)\b",
+    re.I,
+)
+
+
+def normalize_speaker_pair(value: Any) -> str:
+    """Normalize 'Speaker -> Listener' keys for resilient address_matrix lookup."""
+    s = " ".join(str(value or "").strip().lower().split())
+    return re.sub(r"\s*(?:->|→|=>)\s*", " -> ", s)
+
+
+def needs_l5_qa_review(
+    it: WaterfallItem,
+    *,
+    target_lang: str = "vi",
+    allowed_terms: set[str] | frozenset[str] | None = None,
+    glossary: dict[str, str] | None = None,
+    address_pair: str = "",
+) -> bool:
+    """5a deterministic pre-filter: flag only items that show genuine risk for L5 LLM QA."""
+    vi = str(it.vi_before_qa or "").strip()
+    src = str(it.raw_text or "").strip()
+    if not vi:
+        return False
+    if it.conf == "low":
+        return True
+    if len(vi) <= 2 and len(src) >= 6:
+        return True
+
+    from app.translation.vision import _missing_diacritics, is_untranslated_leak
+
+    lang_norm = str(target_lang or "vi").strip().lower()
+    if is_untranslated_leak(vi, src, target_lang=lang_norm, allowed_terms=allowed_terms):
+        return True
+    if lang_norm == "vi":
+        if _missing_diacritics(vi):
+            return True
+        if it.kind in ("ui", "system") and _UI_FIRST_PERSON_RE.search(vi):
+            return True
+        if address_pair:
+            pair_tokens = {t.lower() for t in _VI_PRONOUN_TOKENS_RE.findall(address_pair)}
+            vi_tokens = {t.lower() for t in _VI_PRONOUN_TOKENS_RE.findall(vi)}
+            if pair_tokens and vi_tokens and not (vi_tokens <= pair_tokens):
+                return True
+    if isinstance(glossary, dict) and glossary:
+        src_low = src.lower()
+        vi_low = vi.lower()
+        for g_src, g_tr in glossary.items():
+            gs = str(g_src or "").strip().lower()
+            gt = str(g_tr or "").strip().lower()
+            if gs and gt and gs in src_low and gt not in vi_low:
+                return True
+    return False
 
 
 def is_verbatim_non_translatable(raw_text: str) -> bool:
@@ -1385,6 +1440,14 @@ class WaterfallSessionClient:
             else:
                 pending_l2_by_page.setdefault(it.page_index, []).append(it)
 
+        # 2a deterministic skip: pages with zero dialogue items need no visual speaker grounding.
+        for pi in list(pending_l2_by_page):
+            pg_items = pending_l2_by_page[pi]
+            if not any(it.kind in DIALOGUE_KINDS for it in pg_items):
+                for it in pg_items:
+                    it.conf = "high"
+                del pending_l2_by_page[pi]
+
         l2_system_prompt = _with_shared_rulebook(
             L2_SYSTEM_PROMPT, self.target_lang, existing_setting,
             "Layer mapping: you identify speakers only and never translate or blank anything; "
@@ -1704,12 +1767,25 @@ class WaterfallSessionClient:
 
         l4_spk_map = l3_parsed.get("speaker_map") if isinstance(l3_parsed.get("speaker_map"), dict) else {}
         l4_addr_map = l3_parsed.get("address_matrix") if isinstance(l3_parsed.get("address_matrix"), dict) else {}
+        l4_addr_norm_map = {
+            normalize_speaker_pair(k): str(v).strip()
+            for k, v in l4_addr_map.items()
+            if str(k or "").strip() and str(v or "").strip()
+        }
+
+        def _lookup_address_pair(sp: str) -> str:
+            if not sp:
+                return ""
+            direct = str(l4_addr_map.get(sp) or "").strip()
+            if direct:
+                return direct
+            return l4_addr_norm_map.get(normalize_speaker_pair(sp), "")
 
         def _format_l4_turn_prompt(batch_idx: int, batch_items: list[WaterfallItem]) -> str:
             line_list: list[str] = []
             for it in batch_items:
                 sp = str(l4_spk_map.get(str(it.seq)) or "").strip()
-                pr = str(l4_addr_map.get(sp) or "").strip() if sp else ""
+                pr = _lookup_address_pair(sp)
                 if sp and pr:
                     line_list.append(f"#{it.seq} [{it.kind}|{sp}|{pr}]: {it.raw_text}")
                 elif sp:
@@ -1925,7 +2001,19 @@ class WaterfallSessionClient:
                 fs_assistant,
             ]
             spk_map = l3_parsed.get("speaker_map") if isinstance(l3_parsed.get("speaker_map"), dict) else {}
-            l5_slices = [
+            l5_glossary = l3_parsed.get("glossary") if isinstance(l3_parsed.get("glossary"), dict) else None
+            flagged_l5_ids = {
+                it.obj_id
+                for it in translated_items
+                if needs_l5_qa_review(
+                    it,
+                    target_lang=self.target_lang,
+                    allowed_terms=l5_allowed_terms,
+                    glossary=l5_glossary,
+                    address_pair=_lookup_address_pair(str(spk_map.get(str(it.seq)) or "").strip()),
+                )
+            }
+            all_l5_slices = [
                 (
                     translated_items[max(0, i - 2) : i],
                     translated_items[i : i + L5_CHUNK_SIZE],
@@ -1933,7 +2021,11 @@ class WaterfallSessionClient:
                 )
                 for i in range(0, len(translated_items), L5_CHUNK_SIZE)
             ]
-            self._emit_progress(0, len(l5_slices), f"L5 Soát lỗi ({len(l5_slices)} cụm)")
+            l5_slices = [
+                slc for slc in all_l5_slices
+                if any(it.obj_id in flagged_l5_ids for it in slc[1])
+            ]
+            self._emit_progress(0, max(1, len(l5_slices)), f"L5 Soát lỗi ({len(l5_slices)} cụm)")
 
             from app.translation.vision import is_untranslated_leak
 
@@ -2009,37 +2101,38 @@ class WaterfallSessionClient:
 
             raw_fixes = {}
             l5_failed = False
-            # Warm prefix cache on chunk 1 first, then run remaining chunks in parallel!
-            p0, ch0, n0 = l5_slices[0]
-            fx0, u0, c0, e0 = _exec_l5_chunk(1, p0, ch0, n0)
-            if u0 or c0 is not None:
-                self._record_usage(l5_bucket, u0, c0)
-            if e0:
-                errors.append(e0)
-                l5_failed = True
-            raw_fixes.update(fx0)
-            done_l5 = 1
-            self._emit_progress(done_l5, len(l5_slices), f"L5 Soát lỗi {done_l5}/{len(l5_slices)}")
             l5_cancelled = False
-            if len(l5_slices) > 1:
-                if self.cancel_check():
-                    l5_cancelled = True
-                else:
-                    with ThreadPoolExecutor(max_workers=min(5, self.workers)) as pool:
-                        futs = {
-                            pool.submit(copy_context().run, _exec_l5_chunk, ci, pc, ch, nc): ci
-                            for ci, (pc, ch, nc) in enumerate(l5_slices[1:], start=2)
-                        }
-                        for fut in as_completed(futs):
-                            fxk, uk, ck, ek = fut.result()
-                            if uk or ck is not None:
-                                self._record_usage(l5_bucket, uk, ck)
-                            if ek:
-                                errors.append(ek)
-                                l5_failed = True
-                            raw_fixes.update(fxk)
-                            done_l5 += 1
-                            self._emit_progress(done_l5, len(l5_slices), f"L5 Soát lỗi {done_l5}/{len(l5_slices)}")
+            if l5_slices:
+                # Warm prefix cache on chunk 1 first, then run remaining chunks in parallel!
+                p0, ch0, n0 = l5_slices[0]
+                fx0, u0, c0, e0 = _exec_l5_chunk(1, p0, ch0, n0)
+                if u0 or c0 is not None:
+                    self._record_usage(l5_bucket, u0, c0)
+                if e0:
+                    errors.append(e0)
+                    l5_failed = True
+                raw_fixes.update(fx0)
+                done_l5 = 1
+                self._emit_progress(done_l5, len(l5_slices), f"L5 Soát lỗi {done_l5}/{len(l5_slices)}")
+                if len(l5_slices) > 1:
+                    if self.cancel_check():
+                        l5_cancelled = True
+                    else:
+                        with ThreadPoolExecutor(max_workers=min(5, self.workers)) as pool:
+                            futs = {
+                                pool.submit(copy_context().run, _exec_l5_chunk, ci, pc, ch, nc): ci
+                                for ci, (pc, ch, nc) in enumerate(l5_slices[1:], start=2)
+                            }
+                            for fut in as_completed(futs):
+                                fxk, uk, ck, ek = fut.result()
+                                if uk or ck is not None:
+                                    self._record_usage(l5_bucket, uk, ck)
+                                if ek:
+                                    errors.append(ek)
+                                    l5_failed = True
+                                raw_fixes.update(fxk)
+                                done_l5 += 1
+                                self._emit_progress(done_l5, len(l5_slices), f"L5 Soát lỗi {done_l5}/{len(l5_slices)}")
             # Any failed or cancelled chunk keeps L5 not-done so a rerun QA's again;
             # partial fixes still apply to this run's output.
             l5_done = (not l5_failed) and (not l5_cancelled) and (not self.cancel_check())
