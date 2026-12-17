@@ -511,6 +511,8 @@ def test_manga_and_manhwa_profiles_are_strictly_encapsulated():
         "clamp_compact_bubbles": True,
         "fill_flat_bubbles": True,
         "reconstruct_broken_rims": True,
+        "allow_mask_dilation_escalation": False,
+        "prioritize_screentone": True,
     }
     assert MANGA_PROFILE.render_kwargs() == {
         "allow_multi_box_merge": False,
@@ -528,6 +530,8 @@ def test_manga_and_manhwa_profiles_are_strictly_encapsulated():
         "clamp_compact_bubbles": True,
         "fill_flat_bubbles": False,
         "reconstruct_broken_rims": False,
+        "allow_mask_dilation_escalation": True,
+        "prioritize_screentone": False,
     }
     assert MANHWA_PROFILE.render_kwargs() == {
         "allow_multi_box_merge": True,
@@ -619,6 +623,38 @@ def test_manga_anti_junk_keeps_low_conf_flat_white_glyph_while_rejecting_art_noi
     textured = np.full((120, 120, 3), 80, dtype=np.uint8)
     textured[::2, :] = 140
     assert not _passes_manga_anti_junk(q_box, image=textured)
+
+
+def test_manga_fixes_isolated_from_manhwa_profile():
+    from app.detector.boxes import BubbleBox
+    from app.detector.mask_builder import build_mask
+    from app.pipelines import MANGA_PROFILE, MANHWA_PROFILE
+
+    manhwa_kw = MANHWA_PROFILE.inpaint_kwargs()
+    manga_kw = MANGA_PROFILE.inpaint_kwargs()
+    assert manhwa_kw["allow_mask_dilation_escalation"] is True
+    assert manhwa_kw["prioritize_screentone"] is False
+    assert manga_kw["allow_mask_dilation_escalation"] is False
+    assert manga_kw["prioritize_screentone"] is True
+
+    # High-contrast textured background: Manhwa profile keeps dilation escalation, Manga disables it.
+    local_mask = np.zeros((21, 29), dtype=np.uint8)
+    local_mask[10, 14] = 255
+    box = BubbleBox(
+        20, 15, 49, 36, 0.9, local_mask,
+        source_role="text_segmenter",
+        source_model="kiuyha-tuned-1023.onnx",
+        semantic_type="free_text",
+        safe_to_inpaint=True,
+    )
+    checker = np.full((60, 80, 3), 230, dtype=np.uint8)
+    yy, xx = np.indices(checker.shape[:2])
+    checker[(xx + yy) % 2 == 0] = 20
+
+    manhwa_mask = build_mask((60, 80), [box], checker, allow_dilation_escalation=manhwa_kw["allow_mask_dilation_escalation"])
+    manga_mask = build_mask((60, 80), [box], checker, allow_dilation_escalation=manga_kw["allow_mask_dilation_escalation"])
+    assert np.count_nonzero(manhwa_mask) > np.count_nonzero(manga_mask)
+
 
 
 

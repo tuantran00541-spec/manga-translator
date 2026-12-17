@@ -790,6 +790,8 @@ class Inpainter:
         clamp_compact_bubbles: bool = False,
         fill_flat_bubbles: bool = False,
         reconstruct_broken_rims: bool = False,
+        allow_mask_dilation_escalation: bool = True,
+        prioritize_screentone: bool = False,
     ) -> np.ndarray:
         self._begin_metrics(boxes=len(boxes))
         if not boxes:
@@ -830,6 +832,7 @@ class Inpainter:
                 [_local_box(b, cx1, cy1) for b in cluster],
                 crop_img,
                 clamp_compact_bubbles=clamp_compact_bubbles,
+                allow_dilation_escalation=allow_mask_dilation_escalation,
             )
             local_mask = self._subtract_protected_regions(local_mask, crop_box, protected_regions)
             if len(cluster) == 1 and cluster[0].panel_fill is not None:
@@ -898,7 +901,7 @@ class Inpainter:
                     continue
 
             orig_before = result[cy1:cy2, cx1:cx2].copy() if (use_hybrid_api and rescue_only and not is_closed_bubble_cluster) else None
-            if fill_flat_bubbles or reconstruct_broken_rims:
+            if fill_flat_bubbles or reconstruct_broken_rims or prioritize_screentone:
                 result = self._smart_paint_region(
                     result,
                     local_mask,
@@ -907,6 +910,7 @@ class Inpainter:
                     cluster=cluster,
                     fill_flat_bubbles=fill_flat_bubbles,
                     reconstruct_broken_rims=reconstruct_broken_rims,
+                    prioritize_screentone=prioritize_screentone,
                 )
             else:
                 result = self._smart_paint_region(result, local_mask, crop_box, hole=hole)
@@ -1310,6 +1314,7 @@ class Inpainter:
         cluster: list[BubbleBox] | None = None,
         fill_flat_bubbles: bool = False,
         reconstruct_broken_rims: bool = False,
+        prioritize_screentone: bool = False,
     ) -> np.ndarray:
         cx1, cy1, cx2, cy2 = crop_box
         crop = image[cy1:cy2, cx1:cx2]
@@ -1371,10 +1376,11 @@ class Inpainter:
                 crop = image[cy1:cy2, cx1:cx2]
 
         if not force_lama:
-            screentone_filled = try_screentone_fill(crop, local_mask, hole=hole)
-            if screentone_filled is not None:
-                self._metric_add("screentone_fill_regions")
-                return self._blend_painted(image, screentone_filled, local_mask, crop_box, feather, hole=hole)
+            if prioritize_screentone:
+                screentone_filled = try_screentone_fill(crop, local_mask, hole=hole)
+                if screentone_filled is not None:
+                    self._metric_add("screentone_fill_regions")
+                    return self._blend_painted(image, screentone_filled, local_mask, crop_box, feather, hole=hole)
 
             gradient_surface = smart_fill_gradient_surface(crop, local_mask, hole=hole)
             if gradient_surface is not None:
@@ -1383,6 +1389,12 @@ class Inpainter:
                 filled = crop.copy()
                 filled[mask_bool] = gradient_surface
                 return self._blend_painted(image, filled, local_mask, crop_box, feather, hole=hole)
+
+            if not prioritize_screentone:
+                screentone_filled = try_screentone_fill(crop, local_mask, hole=hole)
+                if screentone_filled is not None:
+                    self._metric_add("screentone_fill_regions")
+                    return self._blend_painted(image, screentone_filled, local_mask, crop_box, feather, hole=hole)
 
         # Fast CPU bypass: tiny isolated specks (<= 180px) on low-edge backgrounds don't need
         # a full 512x512 LaMa ONNX forward pass; OpenCV Telea finishes in <0.5ms cleanly.

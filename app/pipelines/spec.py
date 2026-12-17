@@ -48,6 +48,8 @@ class PipelineProfile:
     clamp_compact_bubble_masks: bool = False
     fill_flat_bubble_interiors: bool = False
     reconstruct_broken_bubble_rims: bool = False
+    allow_mask_dilation_escalation: bool = True
+    prioritize_screentone: bool = False
     mask_l1_sibling_regions: bool = False
     patterned_bg_halo: bool = False
     compact_word_floor: bool = False
@@ -61,6 +63,8 @@ class PipelineProfile:
             "clamp_compact_bubbles": self.clamp_compact_bubble_masks,
             "fill_flat_bubbles": self.fill_flat_bubble_interiors,
             "reconstruct_broken_rims": self.reconstruct_broken_bubble_rims,
+            "allow_mask_dilation_escalation": self.allow_mask_dilation_escalation,
+            "prioritize_screentone": self.prioritize_screentone,
         }
 
     def render_kwargs(self) -> dict[str, bool]:

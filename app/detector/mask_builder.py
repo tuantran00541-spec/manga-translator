@@ -678,6 +678,7 @@ def build_mask(
     force_max_dilation: bool = False,
     repair_ink: bool = True,
     clamp_compact_bubbles: bool = False,
+    allow_dilation_escalation: bool = True,
 ) -> np.ndarray:
     h, w = image_shape
     mask = np.zeros((h, w), dtype=np.uint8)
@@ -835,7 +836,7 @@ def build_mask(
         mask,
         crop_img,
         force_max_dilation=force_max_dilation,
-        allow_escalation=False,
+        allow_escalation=True if force_max_dilation else allow_dilation_escalation,
         base_kernel_size=5,
     )
     if compact_mask is not None and compact_safe is not None:
