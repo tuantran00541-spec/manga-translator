@@ -1,0 +1,42 @@
+[
+ {
+  "chapter": "035d7612",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 0,
+  "unzip_test": "EMPTY-DIRS-ONLY",
+  "files": []
+ },
+ {
+  "chapter": "10966fc7",
+  "source_worktree": "main-latest-wt",
+  "orig_files": 979,
+  "unzip_test": "OK",
+  "files": [
+   {
+    "name": "main-latest-wt__10966fc7.zip.part00",
+    "size": 99614720,
+    "md5": "e1b80683a38b2a3c1cb27b61740a07ff"
+   },
+   {
+    "name": "main-latest-wt__10966fc7.zip.part01",
+    "size": 99614720,
+    "md5": "d5ec4c6c8909ca942a77b82b42618de3"
+   },
+   {
+    "name": "main-latest-wt__10966fc7.zip.part02",
+    "size": 99614720,
+    "md5": "6c50dc25168139d0efe4727f72bb4a12"
+   },
+   {
+    "name": "main-latest-wt__10966fc7.zip.part03",
+    "size": 99614720,
+    "md5": "da6827b4804de7e7be41ac151ad70156"
+   },
+   {
+    "name": "main-latest-wt__10966fc7.zip.part04",
+    "size": 41484361,
+    "md5": "c5b327bc8b7c4171269d2a2122f8de92"
+   }
+  ]
+ }
+]

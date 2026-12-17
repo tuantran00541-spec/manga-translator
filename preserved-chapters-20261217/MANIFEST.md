@@ -1,0 +1,19 @@
+# Preserved chapters 2026-12-17 — MANIFEST
+
+Chapter data bảo toàn từ main-latest-wt + pr90-restore-wt (xem audit-evidence-20261216 + DELETE-REPORT). Tổng: 2 mục chapter/shared, 5 file trên nhánh, 0.44 GB.
+
+## Cách khôi phục
+
+- Zip thường: `unzip <zip>` → ra cây `data/processed/<id>`, `data/output/<id>`, `data/raw/<id>`; copy vào `data/` của worktree app.
+- Zip bị split (`.part00`, `.part01`, ...): ghép trước: `cat <zip>.part* > <zip>` rồi unzip như trên.
+- `_shared.zip`: chứa `data/series/*.json` + `data/inpaint_settings.json` (đường dẫn có tiền tố worktree).
+- Kiểm md5 từng file theo bảng dưới trước khi dùng.
+
+| Chapter | Nguồn | File gốc | File trên nhánh | Size (MB) | MD5 | unzip -t |
+|---|---|---|---|---|---|---|
+| 035d7612 | main-latest-wt | 0 | (thư mục rỗng, không zip) | 0 | — | EMPTY-DIRS-ONLY |
+| 10966fc7 | main-latest-wt | 979 | main-latest-wt__10966fc7.zip.part00 | 99.6 | `e1b80683a38b2a3c1cb27b61740a07ff` | OK |
+| 10966fc7 | main-latest-wt | 979 | main-latest-wt__10966fc7.zip.part01 | 99.6 | `d5ec4c6c8909ca942a77b82b42618de3` | OK |
+| 10966fc7 | main-latest-wt | 979 | main-latest-wt__10966fc7.zip.part02 | 99.6 | `6c50dc25168139d0efe4727f72bb4a12` | OK |
+| 10966fc7 | main-latest-wt | 979 | main-latest-wt__10966fc7.zip.part03 | 99.6 | `da6827b4804de7e7be41ac151ad70156` | OK |
+| 10966fc7 | main-latest-wt | 979 | main-latest-wt__10966fc7.zip.part04 | 41.5 | `c5b327bc8b7c4171269d2a2122f8de92` | OK |
