@@ -100,7 +100,7 @@ jobs:
           gh release download "$DS_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$DS_ASSET"
           gh release download kiuyha-eval-v1 --repo "$GITHUB_REPOSITORY" --pattern 'kiuyha-eval-v1.zip'
           curl --proto '=https' --tlsv1.2 -sSfL -o yolo26n.pt https://huggingface.co/Kiuyha/Manga-Bubble-YOLO/resolve/main/weights/yolo26n.pt
-          curl --proto '=https' --tlsv1.2 -sSfL -o yolo26s.onnx https://huggingface.co/Kiuyha/Manga-Bubble-YOLO/resolve/main/yolo26s.onnx
+          curl --proto '=https' --tlsv1.2 -sSfL -o yolo26s.onnx https://huggingface.co/Kiuyha/Manga-Bubble-YOLO/resolve/main/onnx/yolo26s.onnx
           if [ -n "$DS_MD5" ]; then
             echo "$DS_MD5  $DS_ASSET" | md5sum -c -
           else
