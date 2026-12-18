@@ -18,11 +18,11 @@ _ALLOWED_PROTOCOLS = frozenset({"openai", "gemini"})
 
 _VALID_REASONING_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high"})
 _REASONING_MODEL_RE = re.compile(
-    r"(?:^|/)(?:deepseek-(?:v4|r1)|qwen-?3|gpt-[56]|o[134](?:[-.]|$)|gemini-(?:2\.5|3)|gemma-4|agnes-)",
+    r"(?:^|/)(?:deepseek-(?:v4|r1)|qwen-?3|gpt-[56]|o[134](?:[-.]|$)|gemini-(?:2\.5|3)|gemma-4|agnes-|muse-ember\b)",
     re.I,
 )
-_QWEN3_MODEL_RE = re.compile(r"(?:^|/)qwen-?3(?:\b|[-.])", re.I)
-_AUX_MINIMAL_STAGES = frozenset({"scan", "review", "setting", "discover"})
+_QWEN3_MODEL_RE = re.compile(r"(?:^|/)(?:qwen-?3(?:\b|[-.])|muse-ember\b)", re.I)
+_AUX_MINIMAL_STAGES = frozenset({"scan", "review", "setting", "discover", "l2_grounding"})
 _QWEN3_DEFAULT_REASONING_MAX_TOKENS = 256
 _QWEN3_AUX_REASONING_MAX_TOKENS = 128
 _COST_TRACKING_PROVIDERS = frozenset({"deepseek", "minirouter", "openrouter"})
@@ -84,6 +84,10 @@ def reasoning_payload_fields(
         fields: dict = {"reasoning_effort": explicit_effort}
         if explicit_cap > 0:
             fields["reasoning"] = {"max_tokens": explicit_cap}
+        elif explicit_effort in {"minimal", "low"} and _QWEN3_MODEL_RE.search(str(model or "").strip()):
+            st = str(stage or "").strip().lower()
+            cap = _QWEN3_AUX_REASONING_MAX_TOKENS if (explicit_effort == "minimal" or st in _AUX_MINIMAL_STAGES) else _QWEN3_DEFAULT_REASONING_MAX_TOKENS
+            fields["reasoning"] = {"max_tokens": cap}
         return fields
 
     if env_effort in _VALID_REASONING_EFFORTS:

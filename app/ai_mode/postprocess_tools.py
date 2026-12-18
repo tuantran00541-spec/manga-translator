@@ -1636,6 +1636,8 @@ def run_postprocess_repair_for_pages(
                     len(selected),
                     f"Rà soát hậu xử lý lát {pi + 1} ({item_idx}/{len(selected)}) · lượt {_turn + 1}/{max_turns_per_page}",
                 )
+            from app.ai_providers import reasoning_payload_fields
+
             payload = {
                 "model": model,
                 "messages": messages,
@@ -1643,6 +1645,7 @@ def run_postprocess_repair_for_pages(
                 "tool_choice": "auto",
                 "max_tokens": max_tokens,
                 "temperature": 0.1,
+                **reasoning_payload_fields(model, stage="review", reasoning_effort="minimal"),
             }
             try:
                 raw_base = str(getattr(provider, "api_base", "") or "")

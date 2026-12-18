@@ -41,6 +41,16 @@ def test_reasoning_effort_bounds_qwen3_deepseek_gpt6_and_supports_env_override(m
         "reasoning_effort": "minimal",
         "reasoning": {"max_tokens": 512},
     }
+    monkeypatch.delenv("MANGA_TRANSLATION_REASONING_EFFORT", raising=False)
+    monkeypatch.delenv("MANGA_TRANSLATION_REASONING_MAX_TOKENS", raising=False)
+    assert reasoning_payload_fields("meta/muse-ember", stage="l5_qa", reasoning_effort="low") == {
+        "reasoning_effort": "low",
+        "reasoning": {"max_tokens": 256},
+    }
+    assert reasoning_payload_fields("meta/muse-ember", stage="review", reasoning_effort="minimal") == {
+        "reasoning_effort": "minimal",
+        "reasoning": {"max_tokens": 128},
+    }
 
 
 def test_provider_agnostic_cost_headers_and_family_bounds(monkeypatch):
