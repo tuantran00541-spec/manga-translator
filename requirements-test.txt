@@ -1,6 +1,6 @@
 # Dependency-light correctness suite. Model blobs and PaddleOCR stay out of
 # ordinary CI; real ONNX/OCR acceptance is owned by model-dependent workflows.
-pytest==8.3.5
+pytest==9.2.0
 numpy==2.3.5
 Pillow==13.0.0
 regex==2026.12.10
