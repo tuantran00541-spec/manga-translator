@@ -1,0 +1,207 @@
+name: Kiuyha 26n manga train
+
+# Kiuyha YOLO26n manga fine-tune (user order 2026-12-18: "fine tune bản
+# 26n đi cho nhẹ hơn"). Warm-start from Kiuyha/Manga-Bubble-YOLO yolo26n.pt,
+# train on the manga hard-case dataset (release input; hard classes:
+# A narrow vertical narration, B short isolated words, C SFX at frame
+# edge; labels eye-verified or exact synth — no pseudo-labels for hard
+# classes, 2026-11-29 lesson). imgsz 1280 matches the manga letterbox
+# inference path. Embedded eval in the SAME run: candidate vs manga
+# yolo26s baseline vs webtoon nextleg on the held-out test set
+# (per-class recall/precision, FP/page, Frieren p21/p06 cases, ONNX
+# size, CPU latency) + 371-GT audit regression via embedded_eval.
+# Candidate only: no deploy, no production weight changes.
+# Manual dispatch only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset_release:
+        description: "GitHub release tag holding the dataset asset"
+        type: string
+        default: kiuyha-26n-manga-v1
+      dataset_asset:
+        description: "dataset zip asset name (top folder = asset stem)"
+        type: string
+        default: kiuyha-26n-manga-data.zip
+      dataset_md5:
+        description: "md5 of the dataset asset (empty = warn only)"
+        type: string
+        default: ""
+      expect_train:
+        description: "expected train image count (0 = report only)"
+        type: number
+        default: 0
+      expect_val:
+        description: "expected val image count (0 = report only)"
+        type: number
+        default: 0
+      expect_test:
+        description: "expected test image count (0 = report only)"
+        type: number
+        default: 0
+      epochs:
+        description: "exact epochs (no time override)"
+        type: number
+        default: 40
+      iou_loss:
+        description: "IoU loss term (ciou=stock, siou, eiou)"
+        type: choice
+        options: [ciou, siou, eiou]
+        default: eiou
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  EVAL_MD5: 007f8b8383b7ccfb10c1615834dfb617
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: manga26n-s0
+            seed: 0
+          - arm: manga26n-s1
+            seed: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-kiuyha-py312-t2141-u84164
+
+      - name: Install Ultralytics on CPU torch
+        run: |
+          python -m pip install --only-binary :all: torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --only-binary :all: ultralytics==8.4.164 onnx==1.23.2 onnxslim==0.1.98
+          python -c "import torch, ultralytics; print('torch', torch.__version__, '| ultralytics', ultralytics.__version__)"
+
+      - name: Fetch dataset + start weights + eval pack (md5-checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DS_RELEASE: ${{ inputs.dataset_release }}
+          DS_ASSET: ${{ inputs.dataset_asset }}
+          DS_MD5: ${{ inputs.dataset_md5 }}
+          EXPECT_TRAIN: ${{ inputs.expect_train }}
+          EXPECT_VAL: ${{ inputs.expect_val }}
+          EXPECT_TEST: ${{ inputs.expect_test }}
+        run: |
+          gh release download "$DS_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$DS_ASSET"
+          gh release download kiuyha-eval-v1 --repo "$GITHUB_REPOSITORY" --pattern 'kiuyha-eval-v1.zip'
+          curl --proto '=https' --tlsv1.2 -sSfL -o yolo26n.pt https://huggingface.co/Kiuyha/Manga-Bubble-YOLO/resolve/main/weights/yolo26n.pt
+          curl --proto '=https' --tlsv1.2 -sSfL -o yolo26s.onnx https://huggingface.co/Kiuyha/Manga-Bubble-YOLO/resolve/main/yolo26s.onnx
+          if [ -n "$DS_MD5" ]; then
+            echo "$DS_MD5  $DS_ASSET" | md5sum -c -
+          else
+            echo "WARN: dataset_md5 empty - dataset asset NOT md5-verified"; md5sum "$DS_ASSET"
+          fi
+          echo "$EVAL_MD5  kiuyha-eval-v1.zip" | md5sum -c -
+          md5sum yolo26n.pt yolo26s.onnx
+          unzip -q -o "$DS_ASSET"
+          unzip -q -o kiuyha-eval-v1.zip
+          DATA_DIR="${DS_ASSET%.zip}"
+          test -d "$DATA_DIR/images/train" && test -d "$DATA_DIR/images/val" && test -d "$DATA_DIR/images/test" && test -f "$DATA_DIR/data.yaml" && test -f "$DATA_DIR/test_gt.json"
+          echo "DATA_DIR=$DATA_DIR" >> "$GITHUB_ENV"
+          EXPECT_TRAIN="$EXPECT_TRAIN" EXPECT_VAL="$EXPECT_VAL" EXPECT_TEST="$EXPECT_TEST" DATA_DIR="$DATA_DIR" python -c "
+          import os, pathlib
+          d = os.environ['DATA_DIR']
+          counts = {s: len(list(pathlib.Path(d, 'images', s).glob('*'))) for s in ('train', 'val', 'test')}
+          print(counts)
+          for s in ('train', 'val', 'test'):
+              e = int(os.environ['EXPECT_' + s.upper()])
+              if e > 0: assert counts[s] == e, (s, counts[s], e)
+          "
+          cat "$DATA_DIR/stats.json" || true
+
+      - name: IoU-loss smoke (siou/eiou only)
+        if: inputs.iou_loss != 'ciou'
+        run: python tools/kiuyha-retrain/train.py --iou-loss "${{ inputs.iou_loss }}" --imgsz 1280 --smoke
+
+      - name: Train (exact epochs, no time override)
+        run: |
+          sed -i "s#^path: .*#path: $PWD/$DATA_DIR#" "$DATA_DIR/data.yaml"
+          python tools/kiuyha-retrain/train.py --iou-loss "${{ inputs.iou_loss }}" \
+            --model yolo26n.pt --data "$DATA_DIR/data.yaml" \
+            --imgsz 1280 --batch 8 --workers 3 \
+            --epochs "${{ inputs.epochs }}" --seed "${{ matrix.seed }}" \
+            --freeze 0 --lr0 0.0005 \
+            --multi-scale --mixup 0.05 --copy-paste 0.10 --hsv-s 0.30 --hsv-v 0.30 --close-mosaic 5 \
+            --save-period 5 \
+            --arm "${{ matrix.arm }}" --project "$PWD/runs" 2>&1 | tee train-${{ matrix.arm }}.log
+          echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
+          echo "epochs done:"; wc -l runs/${{ matrix.arm }}/results.csv
+
+      - name: Keep best + last + epoch checkpoints
+        if: always()
+        run: |
+          cp runs/${{ matrix.arm }}/weights/best.pt ${{ matrix.arm }}-best.pt
+          cp runs/${{ matrix.arm }}/weights/last.pt ${{ matrix.arm }}-last.pt
+          for f in runs/${{ matrix.arm }}/weights/epoch*.pt; do cp "$f" "${{ matrix.arm }}-$(basename $f)"; done
+          cp runs/${{ matrix.arm }}/results.csv .
+          md5sum ${{ matrix.arm }}-*.pt | tee md5.txt
+          ls -la *.pt results.csv
+
+      - name: Export ONNX dynamic NMS-free (best + last + epochs)
+        run: |
+          for f in ${{ matrix.arm }}-best.pt ${{ matrix.arm }}-last.pt ${{ matrix.arm }}-epoch*.pt; do
+            yolo export model=$f format=onnx imgsz=1280 opset=17 dynamic=True
+          done
+          md5sum ${{ matrix.arm }}-*.onnx | tee -a md5.txt
+          ls -la *.onnx
+
+      - name: Install eval deps (CPU)
+        run: |
+          python -m pip install --only-binary :all: opencv-contrib-python-headless==4.10.0.84 onnxruntime==1.24.1 loguru==0.7.2 pillow
+          python -c "import cv2, onnxruntime; print('cv2', cv2.__version__, '| ort', onnxruntime.__version__)"
+
+      - name: Embedded eval - manga hard-case test set (candidate vs 26s vs nextleg)
+        env:
+          PYTHONPATH: "."
+        run: |
+          mkdir -p "eval-${{ matrix.arm }}"
+          python tools/kiuyha-26n-manga/eval.py \
+            --dataset "$DATA_DIR" \
+            --model "candidate-best=${{ matrix.arm }}-best.onnx" \
+            --model "candidate-last=${{ matrix.arm }}-last.onnx" \
+            --model "manga-26s-baseline=yolo26s.onnx" \
+            --model "webtoon-nextleg=models/kiuyha-tuned-nextleg.onnx" \
+            --out "eval-${{ matrix.arm }}" 2>&1 | tee "eval-${{ matrix.arm }}.log"
+          cat "eval-${{ matrix.arm }}/eval-summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Embedded eval - 371-GT audit regression (candidate best)
+        if: always()
+        env:
+          PYTHONPATH: "."
+          MANGA_ORT_PROVIDER: cpu
+          MANGA_KIUYHA_AUX_MODEL: ${{ github.workspace }}/models/kiuyha-tuned-new5.onnx
+        run: |
+          python tools/kiuyha-retrain/embedded_eval.py \
+            --onnx "${{ matrix.arm }}-best.onnx" \
+            --pack kiuyha-eval-v1 \
+            --out "eval-${{ matrix.arm }}/audit371" \
+            --arm "${{ matrix.arm }}-best (${{ inputs.iou_loss }}, imgsz1280, e${{ inputs.epochs }})" 2>&1 | tee -a "eval-${{ matrix.arm }}.log" || echo "WARN: 371-GT audit step failed (see log)"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: manga26n-${{ matrix.arm }}-${{ github.run_id }}
+          path: |
+            ${{ matrix.arm }}-*.pt
+            ${{ matrix.arm }}-*.onnx
+            results.csv
+            md5.txt
+            train-${{ matrix.arm }}.log
+            eval-${{ matrix.arm }}.log
+            eval-${{ matrix.arm }}/
+          retention-days: 30
