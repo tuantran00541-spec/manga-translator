@@ -106,7 +106,7 @@ jobs:
 
       - name: Fetch seed series memory from a previous run
         if: inputs.seed_artifact != ''
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: ${{ inputs.seed_artifact }}
           path: seed-from-artifact

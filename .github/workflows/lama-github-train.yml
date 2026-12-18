@@ -164,7 +164,7 @@ jobs:
 
       - name: Download resume checkpoint from previous leg
         if: inputs.resume_run_id != ''
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: lama-github-train-${{ inputs.resume_run_id }}
           run-id: ${{ inputs.resume_run_id }}
@@ -195,7 +195,7 @@ jobs:
 
       - name: Download eval target artifact (mode=eval)
         if: inputs.mode == 'eval'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: lama-github-train-${{ inputs.eval_run_id }}
           run-id: ${{ inputs.eval_run_id }}
@@ -204,7 +204,7 @@ jobs:
 
       - name: Download eval base artifact (alpha mốc, eval + train gate)
         if: (inputs.mode == 'eval' || (inputs.mode == 'train' && inputs.run_eval_gate == 'true')) && inputs.eval_base_run_id != ''
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: lama-github-train-${{ inputs.eval_base_run_id }}
           run-id: ${{ inputs.eval_base_run_id }}
