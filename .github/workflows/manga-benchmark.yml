@@ -53,7 +53,7 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
       MANGA_MODEL_PRICES_JSON: '{"deepseek/deepseek-v4.1-flash-1017": {"input": 0.1576, "output": 0.63}}'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: benchmark/manga-real-ab
 
