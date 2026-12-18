@@ -28,9 +28,9 @@ from app.config import BASE_DIR, OUTPUT_DIR, PROCESSED_DIR, RAW_DIR
 from app.logging_config import logger
 from app.security import contains_secret_token, validate_chapter_id, validate_managed_path
 
-DEFAULT_POSTPROCESS_MAX_TOKENS = 33000
-DEFAULT_POSTPROCESS_MAX_TURNS = 5
-DEFAULT_POSTPROCESS_MAX_PAGES = 12
+DEFAULT_POSTPROCESS_MAX_TOKENS = 8192
+DEFAULT_POSTPROCESS_MAX_TURNS = 2
+DEFAULT_POSTPROCESS_MAX_PAGES = 6
 DEFAULT_POSTPROCESS_READ_TIMEOUT_S = 600
 _MAX_IMAGES_PER_TURN = 4
 _MAX_KEEP_VERIFY_IMAGE_TURNS = 2
@@ -1250,6 +1250,17 @@ def _flagged_repair_pages(manifest: dict, *, include_unflagged: bool = False) ->
         ]
         if missing_ocr_objs:
             reasons.append(f"missing_ocr_objects={len(missing_ocr_objs)}")
+        missing_trans_objs = [
+            o for o in active_objs
+            if not o.get("source_missing")
+            and not o.get("seam_owner")
+            and str(o.get("translation_input_text") or o.get("source_read") or o.get("ocr_text") or "").strip()
+            and not str(o.get("translation") or "").strip()
+            and str(o.get("vision_kind") or "").strip().lower() not in {"sfx", "uploader_ad", "title", "skip"}
+            and str(o.get("editorial_disposition") or "").strip().lower() not in {"duplicate", "non_story", "noise", "preserve"}
+        ]
+        if missing_trans_objs:
+            reasons.append(f"missing_translation={len(missing_trans_objs)}")
         if not reasons:
             if not include_unflagged:
                 continue
@@ -1645,7 +1656,7 @@ def run_postprocess_repair_for_pages(
                 "tool_choice": "auto",
                 "max_tokens": max_tokens,
                 "temperature": 0.1,
-                **reasoning_payload_fields(model, stage="review", reasoning_effort="minimal"),
+                **reasoning_payload_fields(model, stage="review", reasoning_effort="minimal", reasoning_max_tokens=128),
             }
             try:
                 raw_base = str(getattr(provider, "api_base", "") or "")

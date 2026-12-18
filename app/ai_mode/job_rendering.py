@@ -321,6 +321,25 @@ class AIModeRenderingMixin:
             self.report["postprocess_tools"] = _skip_report("missing_api_key")
             return
         manifest = self._manifest()
+        _translatable = 0
+        _translated = 0
+        for _page in manifest.get("pages") or []:
+            for _o in _page.get("text_objects") or []:
+                if not isinstance(_o, dict) or _o.get("joined_into") or _o.get("overlap_dropped"):
+                    continue
+                if str(_o.get("vision_kind") or "").strip().lower() in {"sfx", "uploader_ad", "title", "skip"}:
+                    continue
+                if str(_o.get("editorial_disposition") or "").strip().lower() in {"duplicate", "non_story", "noise", "preserve"}:
+                    continue
+                if not str(_o.get("translation_input_text") or _o.get("source_read") or _o.get("ocr_text") or "").strip():
+                    continue
+                _translatable += 1
+                if str(_o.get("translation") or "").strip():
+                    _translated += 1
+        if _translatable and _translated < _translatable:
+            self.report["postprocess_tools"] = _skip_report(
+                f"pass2_incomplete:{_translated}/{_translatable}", 0)
+            return
         flagged = _flagged_repair_pages(manifest, include_unflagged=True)
         if not flagged:
             self.report["postprocess_tools"] = _skip_report("no_flagged_pages", 0)
@@ -342,7 +361,7 @@ class AIModeRenderingMixin:
         )
         active_total = len(self._active_pages())
         self._progress(active_total, active_total, f"Rà soát hậu xử lý ({len(flagged)} lát)")
-        max_pages = max(1, len(flagged))
+        max_pages = min(6, max(1, len(flagged)))
         stats = await asyncio.to_thread(
             run_postprocess_repair_for_pages,
             self.job.chapter_id,

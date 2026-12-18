@@ -25,6 +25,7 @@ import cv2
 import numpy as np
 
 from app.logging_config import logger
+from app.translation.token_budget import OutputTruncated
 from app.translation.waterfall_session import (
     VALID_L1_KINDS,
     WATERFALL_CHECKPOINT_VERSION,
@@ -38,7 +39,7 @@ from app.translation.waterfall_session import (
 )
 
 PAGES_PER_SHEET = 4
-PASS2_CHUNK_SIZE = 85
+PASS2_CHUNK_SIZE = 30
 TILE_MAX_W = 960
 TILE_MAX_H = 1360
 
@@ -208,6 +209,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             ],
             reasoning_effort="high",
             max_tokens=256000,
+            reasoning_max_tokens=16384,
             stage_tag="l1_read",
         )
         raw_items = data.get("items") if isinstance(data, dict) else None
@@ -222,8 +224,14 @@ class ReaderFirstClient(WaterfallSessionClient):
     ) -> dict[int, dict[str, Any]]:
         if not missed:
             return {}
+        out_all: dict[int, dict[str, Any]] = {}
+        for bstart in range(0, len(missed), 8):
+            out_all.update(self._rescue_batch(missed[bstart : bstart + 8], image_loader))
+        return out_all
+
+    def _rescue_batch(self, missed, image_loader):
         crops: list[np.ndarray] = []
-        for it in missed[:16]:
+        for it in missed:
             im = image_loader(it.page_index)
             if im is None:
                 continue
@@ -252,7 +260,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             strip[y_off : y_off + c.shape[0], : c.shape[1]] = c
             y_off += c.shape[0] + 6
         b64 = _encode_jpeg_b64(strip, quality=90)
-        ids = [it.seq for it in missed[:16]]
+        ids = [it.seq for it in missed]
         prompt = (
             f"Read these missed numbered boxes {ids} verbatim.\n"
             'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "?", "to": "?"}]}'
@@ -269,6 +277,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             ],
             reasoning_effort="high",
             max_tokens=256000,
+            reasoning_max_tokens=16384,
             stage_tag="l1_read",
         )
         out: dict[int, dict[str, Any]] = {}
@@ -279,6 +288,28 @@ class ReaderFirstClient(WaterfallSessionClient):
                 except (TypeError, ValueError):
                     pass
         return out
+
+
+    def _translate_chunk_resilient(self, chunk, **kwargs):
+        """Translate a chunk; on finish_reason=length split in half and retry."""
+        try:
+            return self._translate_script_chunk(chunk, **kwargs)
+        except OutputTruncated:
+            if len(chunk) <= 1:
+                raise
+            mid = len(chunk) // 2
+            merged: dict[str, Any] = {}
+            trans: list[dict[str, Any]] = []
+            for part in (chunk[:mid], chunk[mid:]):
+                res = self._translate_chunk_resilient(part, **kwargs)
+                if isinstance(res, dict):
+                    for k, v in res.items():
+                        if k != "translations":
+                            merged.setdefault(k, v)
+                    if isinstance(res.get("translations"), list):
+                        trans.extend(res["translations"])
+            merged["translations"] = trans
+            return merged
 
     def _translate_script_chunk(
         self,
@@ -315,6 +346,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             [{"role": "user", "content": prompt}],
             reasoning_effort="high",
             max_tokens=256000,
+            reasoning_max_tokens=16384,
             stage_tag="l4_translate",
         )
         return data if isinstance(data, dict) else {}
@@ -432,7 +464,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 it for it in items
                 if it.seq not in pass1_by_seq and not is_verbatim_non_translatable(it.ocr_text)
             ]
-            if missed and not errors:
+            if missed:
                 try:
                     rescued = self._rescue_missed_items(missed, image_loader)
                     pass1_by_seq.update(rescued)
@@ -497,7 +529,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             for start in range(0, len(script_lines), PASS2_CHUNK_SIZE):
                 chunk = script_lines[start : start + PASS2_CHUNK_SIZE]
                 try:
-                    res = self._translate_script_chunk(
+                    res = self._translate_chunk_resilient(
                         chunk,
                         story_notes=story_notes,
                         existing_setting=setting_out or existing_setting,
@@ -525,19 +557,21 @@ class ReaderFirstClient(WaterfallSessionClient):
 
             # Bounded rescue for any missing translations
             missed_lines = [line for line in script_lines if line["id"] not in trans_by_id]
-            if missed_lines and not errors:
-                try:
-                    rescue_res = self._translate_script_chunk(
-                        missed_lines,
-                        story_notes=story_notes,
-                        existing_setting=setting_out or existing_setting,
-                        known_characters=known_characters,
-                        known_address=known_address,
-                        known_glossary=known_glossary,
-                    )
-                    trans_by_id.update(_parse_translations(rescue_res))
-                except Exception as exc:
-                    errors.append(f"Reader-First Pass 2 rescue: {str(exc)[:180]}")
+            if missed_lines:
+                for rstart in range(0, len(missed_lines), PASS2_CHUNK_SIZE):
+                    rchunk = missed_lines[rstart : rstart + PASS2_CHUNK_SIZE]
+                    try:
+                        rescue_res = self._translate_chunk_resilient(
+                            rchunk,
+                            story_notes=story_notes,
+                            existing_setting=setting_out or existing_setting,
+                            known_characters=known_characters,
+                            known_address=known_address,
+                            known_glossary=known_glossary,
+                        )
+                        trans_by_id.update(_parse_translations(rescue_res))
+                    except Exception as exc:
+                        errors.append(f"Reader-First Pass 2 rescue: {str(exc)[:180]}")
 
         speaker_map: dict[str, str] = {}
         for it in items:
@@ -572,6 +606,17 @@ class ReaderFirstClient(WaterfallSessionClient):
                     "script_lines": len(script_lines),
                     "translated": len(trans_by_id),
                     "wall_s": wall_s,
+                    "pass1_items": len(items),
+                    "pass1_read": sum(1 for it in items if it.seq in pass1_by_seq),
+                    "pass1_recall": round(
+                        sum(1 for it in items if it.seq in pass1_by_seq) / len(items), 4
+                    ) if items else None,
+                    "pass1_missing_after_rescue": sum(
+                        1 for it in items
+                        if it.seq not in pass1_by_seq and not is_verbatim_non_translatable(it.ocr_text)
+                    ),
+                    "pass2_translated": len(trans_by_id),
+                    "pass2_total": len(script_lines),
                 }
             },
             prompt_cache={},

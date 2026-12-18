@@ -114,7 +114,7 @@ L4_COMPACT_AFTER_TURNS = 10
 L4_COMPACT_KEEP_TAIL_TURNS = 4
 L5_CHUNK_SIZE = 26
 MAX_PEEK_PAGES = 4
-PROXY_SAFE_READ_TIMEOUT_S = 600
+PROXY_SAFE_READ_TIMEOUT_S = 1800
 PROXY_SAFE_DIRECTOR_TIMEOUT_S = 600
 _REJECTED_NONE_EFFORT_MODELS: set[tuple[str, str]] = set()
 
@@ -988,6 +988,7 @@ class WaterfallSessionClient:
         *,
         reasoning_effort: str = "none",
         max_tokens: int = 33000,
+        reasoning_max_tokens: int | None = None,
         read_timeout_s: int = PROXY_SAFE_READ_TIMEOUT_S,
         stage_tag: str = "translate",
         retries: int = 2,
@@ -1015,6 +1016,7 @@ class WaterfallSessionClient:
                     api_key=key,
                     reasoning_effort=reasoning_effort,
                     max_tokens=max_tokens,
+                    reasoning_max_tokens=reasoning_max_tokens,
                     read_timeout_s=read_timeout_s,
                     stage_tag=stage_tag,
                 )
@@ -1037,6 +1039,7 @@ class WaterfallSessionClient:
         max_tokens: int,
         read_timeout_s: int,
         stage_tag: str,
+        reasoning_max_tokens: int | None = None,
     ) -> tuple[dict[str, Any], str, dict[str, Any], float | None]:
         url = str(self.provider.chat_url or "")
         if not url:
@@ -1064,6 +1067,7 @@ class WaterfallSessionClient:
             else:
                 fields = reasoning_payload_fields(
                     self.model, stage=stage_tag, reasoning_effort=reasoning_effort,
+                    reasoning_max_tokens=reasoning_max_tokens,
                 )
                 if not fields:
                     fields = {"reasoning_effort": reasoning_effort}

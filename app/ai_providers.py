@@ -18,10 +18,10 @@ _ALLOWED_PROTOCOLS = frozenset({"openai", "gemini"})
 
 _VALID_REASONING_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high"})
 _REASONING_MODEL_RE = re.compile(
-    r"(?:^|/)(?:deepseek-(?:v4|r1)|qwen-?3|gpt-[56]|o[134](?:[-.]|$)|gemini-(?:2\.5|3)|gemma-4|agnes-|muse-ember\b)",
+    r"(?:^|/)(?:deepseek-(?:v4|r1)|qwen-?[34]|gpt-[56]|o[134](?:[-.]|$)|gemini-(?:2\.5|3)|gemma-4|agnes-|muse-ember\b)",
     re.I,
 )
-_QWEN3_MODEL_RE = re.compile(r"(?:^|/)(?:qwen-?3(?:\b|[-.])|muse-ember\b)", re.I)
+_QWEN3_MODEL_RE = re.compile(r"(?:^|/)(?:qwen-?[34](?:\b|[-.])|muse-ember\b)", re.I)
 _AUX_MINIMAL_STAGES = frozenset({"scan", "review", "setting", "discover", "l2_grounding"})
 _QWEN3_DEFAULT_REASONING_MAX_TOKENS = 256
 _QWEN3_AUX_REASONING_MAX_TOKENS = 128
@@ -63,6 +63,7 @@ def reasoning_payload_fields(
     *,
     stage: str | None = None,
     reasoning_effort: str | None = None,
+    reasoning_max_tokens: int | None = None,
 ) -> dict:
     """Build provider-agnostic reasoning control fields for OpenAI-compatible payloads.
 
@@ -71,6 +72,9 @@ def reasoning_payload_fields(
     precisely without causing language leaks seen at 'none'.
     """
     explicit_effort = str(reasoning_effort or "").strip().lower()
+    if reasoning_max_tokens and int(reasoning_max_tokens) > 0:
+        effort = explicit_effort if explicit_effort in _VALID_REASONING_EFFORTS else "high"
+        return {"reasoning_effort": effort, "reasoning": {"max_tokens": int(reasoning_max_tokens)}}
     env_effort = os.getenv("MANGA_TRANSLATION_REASONING_EFFORT", "").strip().lower()
     cap_raw = os.getenv("MANGA_TRANSLATION_REASONING_MAX_TOKENS", "").strip()
     explicit_cap = 0
