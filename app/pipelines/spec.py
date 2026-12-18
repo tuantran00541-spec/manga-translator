@@ -51,6 +51,7 @@ class PipelineProfile:
     allow_mask_dilation_escalation: bool = True
     prioritize_screentone: bool = False
     mask_dilate_kernel_size: int = 7
+    dm10g_dilation: bool = False
     mask_l1_sibling_regions: bool = False
     patterned_bg_halo: bool = False
     compact_word_floor: bool = False
@@ -67,6 +68,7 @@ class PipelineProfile:
             "allow_mask_dilation_escalation": self.allow_mask_dilation_escalation,
             "prioritize_screentone": self.prioritize_screentone,
             "mask_dilate_kernel_size": self.mask_dilate_kernel_size,
+            "dm10g_dilation": self.dm10g_dilation,
         }
 
     def render_kwargs(self) -> dict[str, bool]:

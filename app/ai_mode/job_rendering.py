@@ -325,11 +325,14 @@ class AIModeRenderingMixin:
         if not flagged:
             self.report["postprocess_tools"] = _skip_report("no_flagged_pages", 0)
             return
+        ledger = getattr(self.job, "request_ledger", None)
+        enforce_budget = bool(((getattr(ledger, "_limits", None) or {})).get("enforce_budget", True))
         remaining = self._remaining_budget()
         if remaining is not None and remaining < 0.005:
-            self.report["postprocess_tools"] = _skip_report("budget_exhausted", len(flagged))
-            return
-        ledger = getattr(self.job, "request_ledger", None)
+            if enforce_budget:
+                self.report["postprocess_tools"] = _skip_report("budget_exhausted", len(flagged))
+                return
+            self.report["chapter_budget_exceeded"] = True
         if ledger is not None and not ledger.can_send("recovery"):
             self.report["postprocess_tools"] = _skip_report("ledger_denied", len(flagged))
             return

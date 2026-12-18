@@ -591,3 +591,29 @@ def test_render_collision_survives_manifest_and_export_without_erasing_translati
     assert summary["review_list"][0]["id"] == "b"
     saved = manifest_utils.load_manifest_raw(chapter)["pages"][0]
     assert saved["text_objects"][1]["translation"] == "WWWWWWWW"
+
+
+def test_allow_multi_box_merge_does_not_merge_when_chambers_empty(monkeypatch):
+    from app.render import page_renderer
+
+    clean = Image.new("RGB", (460, 220), "white")
+    draw = ImageDraw.Draw(clean)
+    draw.ellipse((20, 25, 220, 195), outline="black", width=4)
+    draw.ellipse((210, 25, 410, 195), outline="black", width=4)
+    left = _auto_object("a", (55, 70, 185, 145), "HELLO", None)
+    right = _auto_object("b", (245, 70, 375, 145), "WORLD", None)
+    style_maps = render_commit._request_style_maps(RenderRequest(chapter_id="sample", page_index=0, translations={}))
+    monkeypatch.setattr(page_renderer, "balloon_chambers", lambda _mask: ())
+
+    groups, _outlines = page_renderer._plan_balloon_lettering(
+        clean,
+        RenderRequest(chapter_id="sample", page_index=0, translations={}),
+        [left, right],
+        style_maps,
+        None,
+        (0, 220),
+        None,
+        allow_multi_box_merge=True,
+    )
+    assert groups == {}
+

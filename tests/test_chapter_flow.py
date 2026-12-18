@@ -384,4 +384,58 @@ def test_bubble_misclassified_as_sfx_is_not_silently_preserved(tmp_path, monkeyp
     assert any(b.get("object_id") == "b1" and b.get("kind") == "dialogue_missing_translation" for b in blockers)
 
 
+def test_recovery_requests_pool_is_isolated_when_configured():
+    ledger = RequestLedger()
+    ledger.configure_chapter(
+        budget_usd=0.30,
+        tracks_cost=False,
+        cancel_check=lambda: False,
+        total_requests=2,
+        recovery_requests=3,
+    )
+    for _ in range(2):
+        with ledger.admission("translation"):
+            pass
+    assert not ledger.can_send("primary")
+    assert ledger.can_send("recovery")
+    with request_lane("recovery"):
+        for _ in range(3):
+            with ledger.admission("ai_mode:postprocess"):
+                pass
+    assert not ledger.can_send("recovery")
+    summary = ledger.snapshot()
+    assert summary["lane_requests"] == {"primary": 2, "recovery": 3}
+    assert summary["remaining_requests"] == 0
+    assert summary["remaining_recovery_requests"] == 0
+
+
+def test_budget_exceeded_warns_without_blocking_when_enforce_budget_false():
+    ledger = RequestLedger()
+    ledger.configure_chapter(
+        budget_usd=0.01,
+        tracks_cost=True,
+        cancel_check=lambda: False,
+        provider_id="minirouter",
+        model="deepseek/deepseek-chat",
+        total_requests=5,
+        enforce_budget=False,
+    )
+    assert ledger.can_send("primary")
+    with ledger.admission("translation"):
+        ledger.record(
+            caller="translation",
+            provider_id="minirouter",
+            model="deepseek/deepseek-chat",
+            attempt=1,
+            elapsed_ms=10,
+            response={"usage": {"prompt_tokens": 100, "completion_tokens": 50}, "cost_usd": 0.05},
+        )
+    assert ledger.can_send("primary")
+    summary = ledger.snapshot()
+    assert summary["budget_exceeded"] is True
+    assert summary["admitted_requests"] == 1
+
+
+
+
 

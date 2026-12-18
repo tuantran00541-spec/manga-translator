@@ -14,6 +14,7 @@ import json
 import os
 import re
 
+from app.logging_config import logger
 from app.translation.provider_faults import fault_metadata, retry_after_seconds
 
 from app.translation.cost import (
@@ -82,6 +83,7 @@ class RequestLedger:
         self._limits = None
         self._sealed = False
         self._closed = False
+        self._budget_warned = False
         self._lanes = {"primary": 0, "recovery": 0}
         self._denials = {}
         self._unknown = 0
@@ -98,7 +100,8 @@ class RequestLedger:
 
     def seal_until_plan(self):
         with self._lock:
-            self._sealed = True
+            self._budget_warned = False
+        self._sealed = True
 
     def close_chapter(self):
         with self._lock:
@@ -113,13 +116,18 @@ class RequestLedger:
         provider_id="",
         model="",
         total_requests: int | None = None,
+        recovery_requests: int | None = None,
+        enforce_budget: bool = True,
     ):
         with self._lock:
             if self._closed or self._records or self._limits is not None:
                 raise RuntimeError("Chapter request plan must be configured before sending")
             total = CHAPTER_REQUEST_LIMIT if total_requests is None else max(1, int(total_requests))
             self._limits = {"budget_usd": float(budget_usd), "total": total,
-                            "tracks_cost": bool(tracks_cost)}
+                            "tracks_cost": bool(tracks_cost),
+                            "enforce_budget": bool(enforce_budget)}
+            if recovery_requests is not None:
+                self._limits["recovery_total"] = max(1, int(recovery_requests))
             self._planned_target = (provider_id, model)
             self._cancel_check = cancel_check
             self._sealed = False
@@ -209,9 +217,14 @@ class RequestLedger:
             return "unknown_request_lane"
         if self._attempt_bound_exceeded:
             return "attempt_cost_bound_exceeded"
-        # Lanes are reporting labels, never separate quotas. Every attempt
-        # consumes the same chapter allowance; unused primary quota rolls over.
-        if sum(self._lanes.values()) >= self._limits["total"]:
+        # When recovery_total is configured, recovery (postprocess/retranslate) has
+        # its own bounded pool so primary translation never starves visual repair.
+        recovery_total = self._limits.get("recovery_total")
+        if recovery_total is not None:
+            lane_cap = recovery_total if lane == "recovery" else self._limits["total"]
+            if self._lanes[lane] >= lane_cap:
+                return "chapter_request_limit"
+        elif sum(self._lanes.values()) >= self._limits["total"]:
             return "chapter_request_limit"
         if self._limits["tracks_cost"]:
             if self._unbounded_unknown:
@@ -224,7 +237,15 @@ class RequestLedger:
             if lane == "primary" and caller == "ai_mode:translate" and effective_budget >= 0.20:
                 effective_budget = effective_budget * 0.85
             if committed + bound > effective_budget + 1e-12:
-                return "budget_exhausted"
+                if self._limits.get("enforce_budget", True):
+                    return "budget_exhausted"
+                if not self._budget_warned:
+                    self._budget_warned = True
+                    logger.warning(
+                        "Chapter budget_usd exceeded (committed=${:.4f}, budget=${:.4f}); continuing with warning only",
+                        committed,
+                        effective_budget,
+                    )
         return None
 
     def can_send(self, lane="primary"):
@@ -385,17 +406,30 @@ class RequestLedger:
             _add_usage(stage["usage"], row["usage"])
         unknown = sum(row["cost_usd"] is None for row in rows)
         total_limit = limits["total"] if limits else CHAPTER_REQUEST_LIMIT
+        recovery_limit = limits.get("recovery_total") if limits else None
+        remaining = (
+            (max(0, total_limit - lanes["primary"]) if recovery_limit is not None else max(0, total_limit - sum(lanes.values())))
+            if governed
+            else None
+        )
         return {"requests": len(rows), "unknown_cost_requests": unknown,
                 "known_cost_usd": round(known, 6),
                 "reserved_unknown_usd": round(reserved, 6),
                 "reserved_estimated_usd": round(estimated_reserve, 6),
                 "unbounded_unknown_requests": unbounded,
                 "budget_committed_usd": round(known + reserved + estimated_reserve, 6),
+                "budget_exceeded": bool(
+                    limits and limits.get("tracks_cost")
+                    and (known + reserved + estimated_reserve) > float(limits.get("budget_usd") or 0.0) + 1e-12
+                ),
                 "total_cost_usd": round(known, 6) if rows and not unknown else None,
                 "stages": stages, "attempts": rows, "limits": limits,
                 "lane_requests": lanes, "denied_requests": denials,
                 "admitted_requests": sum(lanes.values()) if governed else None,
-                "remaining_requests": max(0, total_limit - sum(lanes.values())) if governed else None,
+                "remaining_requests": remaining,
+                "remaining_recovery_requests": (
+                    max(0, recovery_limit - lanes["recovery"]) if (governed and recovery_limit is not None) else None
+                ),
                 "closed": closed}
 
 

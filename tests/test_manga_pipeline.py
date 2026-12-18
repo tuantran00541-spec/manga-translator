@@ -514,6 +514,7 @@ def test_manga_and_manhwa_profiles_are_strictly_encapsulated():
         "allow_mask_dilation_escalation": False,
         "prioritize_screentone": True,
         "mask_dilate_kernel_size": 5,
+        "dm10g_dilation": True,
     }
     assert MANGA_PROFILE.render_kwargs() == {
         "allow_multi_box_merge": False,
@@ -534,6 +535,7 @@ def test_manga_and_manhwa_profiles_are_strictly_encapsulated():
         "allow_mask_dilation_escalation": True,
         "prioritize_screentone": False,
         "mask_dilate_kernel_size": 7,
+        "dm10g_dilation": False,
     }
     assert MANHWA_PROFILE.render_kwargs() == {
         "allow_multi_box_merge": True,
@@ -658,6 +660,29 @@ def test_manga_fixes_isolated_from_manhwa_profile():
     manhwa_mask = build_mask((60, 80), [box], checker, allow_dilation_escalation=manhwa_kw["allow_mask_dilation_escalation"])
     manga_mask = build_mask((60, 80), [box], checker, allow_dilation_escalation=manga_kw["allow_mask_dilation_escalation"])
     assert np.count_nonzero(manhwa_mask) > np.count_nonzero(manga_mask)
+
+
+def test_dm10g_is_isolated_per_profile(monkeypatch):
+    from app.inpaint.lama_inpainter import _dm10g_enabled
+    from app.pipelines import MANHWA_PROFILE
+
+    monkeypatch.delenv("MANGA_LAMA_DM10G", raising=False)
+    assert _dm10g_enabled(MANGA_PROFILE.inpaint_kwargs()["dm10g_dilation"]) is True
+    assert _dm10g_enabled(MANHWA_PROFILE.inpaint_kwargs()["dm10g_dilation"]) is False
+    monkeypatch.setenv("MANGA_LAMA_DM10G", "1")
+    assert _dm10g_enabled(MANHWA_PROFILE.inpaint_kwargs()["dm10g_dilation"]) is True
+
+
+def test_manga_detector_exposes_page_leftover_boxes():
+    from app.pipelines.manga import MangaTextDetector
+
+    assert hasattr(MangaTextDetector, "page_leftover_boxes")
+    det = MangaTextDetector.__new__(MangaTextDetector)
+    det.conf_threshold = 0.25
+    det.source_model = "kiuyha-manga-yolo26s.onnx"
+    det.raw_boxes = lambda image, conf_threshold=None: []
+    assert det.page_leftover_boxes(np.full((64, 64, 3), 255, dtype=np.uint8)) == []
+
 
 
 

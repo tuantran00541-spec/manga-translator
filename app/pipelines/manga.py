@@ -27,6 +27,7 @@ from app.detector.ink_mask import (
 )
 from app.detector.kiuyha_detector import (
     LETTERBOX_VALUE,
+    RESCUE_MIN_SCORE,
     STRIDE,
     _attach_bubble_masks,
     _clamp_to_core,
@@ -66,6 +67,7 @@ MANGA_PROFILE = PipelineProfile(
     allow_mask_dilation_escalation=False,
     prioritize_screentone=True,
     mask_dilate_kernel_size=5,
+    dm10g_dilation=True,
     mask_l1_sibling_regions=True,
     patterned_bg_halo=True,
     compact_word_floor=True,
@@ -481,15 +483,18 @@ class MangaTextDetector:
                 out.append((bx1, by1, bx2, by2, float(score)))
         return out
 
-    def raw_boxes(self, image: np.ndarray) -> list[tuple[int, int, int, int, float]]:
+    def raw_boxes(
+        self, image: np.ndarray, conf_threshold: float | None = None
+    ) -> list[tuple[int, int, int, int, float]]:
         h, w = image.shape[:2]
-        boxes = self._run_session(image, self.conf_threshold)
+        thresh = self.conf_threshold if conf_threshold is None else float(conf_threshold)
+        boxes = self._run_session(image, thresh)
         # Double-page spreads (landscape w >= 1.35 * h): run overlapping left/right halves too.
         if w >= int(1.35 * h) and w > 1400:
             half_w = int(round(w * 0.55))
             for x0 in (0, max(0, w - half_w)):
                 tile = image[:, x0:min(w, x0 + half_w)]
-                for bx1, by1, bx2, by2, score in self._run_session(tile, self.conf_threshold):
+                for bx1, by1, bx2, by2, score in self._run_session(tile, thresh):
                     boxes.append((x0 + bx1, by1, x0 + bx2, by2, score))
         return _dedupe_manga_raw_boxes(boxes)
 
@@ -617,8 +622,41 @@ class MangaTextDetector:
     def leftover_boxes(self, clean: np.ndarray, targets) -> list[BubbleBox]:
         """Conservative second-pass ink cleanup strictly bounded inside first-pass masks."""
         boxes: list[BubbleBox] = []
+        img_h, img_w = clean.shape[:2]
         for t in targets:
             if not still_reads(clean, (t.x1, t.y1, t.x2, t.y2)):
+                # Non-bubble text blocks (e.g. short top line split by a panel/wood line
+                # like "If" above "I stay in this pose,") can have their top line clipped
+                # outside t.y1; probe a tight strip immediately above t.y1 with CTD.
+                bmask = getattr(t, "bubble_mask", None)
+                is_open_bg = not (isinstance(bmask, dict) and bmask.get("kind") == "bubble")
+                if is_open_bg and (t.y2 - t.y1) >= 24:
+                    pad_y = min(96, max(48, (t.y2 - t.y1) // 2))
+                    sx1 = max(0, int(t.x1) - 16)
+                    sy1 = max(0, int(t.y1) - pad_y)
+                    sx2 = min(img_w, int(t.x2) + 16)
+                    sy2 = min(img_h, int(t.y1) + 12)
+                    if sx2 - sx1 >= 16 and sy2 - sy1 >= 16 and still_reads(clean, (sx1, sy1, sx2, sy2)):
+                        (lx1, ly1, lx2, ly2), lmask = letter_mask(clean, (sx1, sy1, sx2, sy2))
+                        ix1, iy1 = max(lx1, sx1), max(ly1, sy1)
+                        ix2, iy2 = min(lx2, sx2), min(ly2, sy2)
+                        if ix2 > ix1 and iy2 > iy1:
+                            clipped = lmask[iy1 - ly1:iy2 - ly1, ix1 - lx1:ix2 - lx1]
+                            if clipped.any():
+                                rows, cols = np.nonzero(clipped)
+                                mx1, my1 = int(cols.min()), int(rows.min())
+                                mx2, my2 = int(cols.max()) + 1, int(rows.max()) + 1
+                                boxes.append(
+                                    _text_box(
+                                        ix1 + mx1,
+                                        iy1 + my1,
+                                        ix1 + mx2,
+                                        iy1 + my2,
+                                        t.confidence,
+                                        clipped[my1:my2, mx1:mx2].astype(np.uint8) * 255,
+                                        self.source_model,
+                                    )
+                                )
                 continue
             (x1, y1, x2, y2), mask = letter_mask(clean, (t.x1, t.y1, t.x2, t.y2))
             if not mask.any():
@@ -656,6 +694,42 @@ class MangaTextDetector:
                 )
         return boxes
 
+    def page_leftover_boxes(self, clean: np.ndarray) -> list[BubbleBox]:
+        """Page-level post-clean rescue for Manga: re-scan cleaned page at RESCUE_MIN_SCORE."""
+        if clean is None or clean.size == 0:
+            return []
+        try:
+            raw = self.raw_boxes(clean, conf_threshold=RESCUE_MIN_SCORE)
+        except Exception:
+            return []
+        boxes: list[BubbleBox] = []
+        for item in raw or ():
+            if len(item) < 5:
+                continue
+            bx1, by1, bx2, by2, score = int(item[0]), int(item[1]), int(item[2]), int(item[3]), float(item[4])
+            if bx2 - bx1 < 8 or by2 - by1 < 8:
+                continue
+            if not still_reads(clean, (bx1, by1, bx2, by2)):
+                continue
+            (lx1, ly1, lx2, ly2), mask = letter_mask(clean, (bx1, by1, bx2, by2))
+            if not mask.any():
+                continue
+            rows, cols = np.nonzero(mask)
+            mx1, my1 = int(cols.min()), int(rows.min())
+            mx2, my2 = int(cols.max()) + 1, int(rows.max()) + 1
+            boxes.append(
+                _text_box(
+                    lx1 + mx1,
+                    ly1 + my1,
+                    lx1 + mx2,
+                    ly1 + my2,
+                    score,
+                    mask[my1:my2, mx1:mx2].astype(np.uint8) * 255,
+                    "page_post_clean_rescue",
+                )
+            )
+        return boxes
+
     def detect(self, image: np.ndarray) -> list[BubbleBox]:
         started = time.perf_counter()
         boxes = self.text_boxes(image)
@@ -665,6 +739,42 @@ class MangaTextDetector:
             "pipeline_profile": COMIC_FORMAT_MANGA,
             "model": self.source_model,
         }
+        return boxes
+
+    def page_leftover_boxes(self, clean: np.ndarray) -> list[BubbleBox]:
+        """Page-level post-clean rescue for Manga: re-scan cleaned page at RESCUE_MIN_SCORE."""
+        if clean is None or clean.size == 0:
+            return []
+        try:
+            raw = self.raw_boxes(clean, conf_threshold=RESCUE_MIN_SCORE)
+        except Exception:
+            return []
+        boxes: list[BubbleBox] = []
+        for item in raw or ():
+            if len(item) < 5:
+                continue
+            bx1, by1, bx2, by2, score = int(item[0]), int(item[1]), int(item[2]), int(item[3]), float(item[4])
+            if bx2 - bx1 < 8 or by2 - by1 < 8:
+                continue
+            if not still_reads(clean, (bx1, by1, bx2, by2)):
+                continue
+            (lx1, ly1, lx2, ly2), mask = letter_mask(clean, (bx1, by1, bx2, by2))
+            if not mask.any():
+                continue
+            rows, cols = np.nonzero(mask)
+            mx1, my1 = int(cols.min()), int(rows.min())
+            mx2, my2 = int(cols.max()) + 1, int(rows.max()) + 1
+            boxes.append(
+                _text_box(
+                    lx1 + mx1,
+                    ly1 + my1,
+                    lx1 + mx2,
+                    ly1 + my2,
+                    score,
+                    mask[my1:my2, mx1:mx2].astype(np.uint8) * 255,
+                    "page_post_clean_rescue",
+                )
+            )
         return boxes
 
     def last_metrics(self) -> dict[str, float | int | str]:

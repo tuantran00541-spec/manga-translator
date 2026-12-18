@@ -23,7 +23,7 @@ from app.inpaint.api_inpaint import (
     region_complexity_score,
 )
 from app.inpaint.clustering import cluster_boxes, compute_crop_region, compute_manual_crop_region, split_oversized_cluster_area
-from app.inpaint.screentone import try_screentone_fill
+from app.inpaint.screentone import try_screentone_fill, try_screentone_fill_with_mask
 from app.inpaint.smart_fill import (
     blend_painted,
     restore_inpaint_sharpness,
@@ -76,10 +76,14 @@ def _optional_env_flag(name: str) -> bool | None:
 _DM10G_ENV = "MANGA_LAMA_DM10G"
 
 
-def _dm10g_enabled() -> bool:
-    """DM10G model-side dilation (radius 10 + brightness guard); env 0 rolls back."""
+def _dm10g_enabled(profile_flag: bool | None = None) -> bool:
+    """DM10G model-side dilation (radius 10 + brightness guard); env overrides profile."""
     flag = _optional_env_flag(_DM10G_ENV)
-    return True if flag is None else flag
+    if flag is not None:
+        return flag
+    if profile_flag is not None:
+        return bool(profile_flag)
+    return True
 
 
 def _tight_cgroup_memory_limit() -> bool:
@@ -793,6 +797,7 @@ class Inpainter:
         allow_mask_dilation_escalation: bool = True,
         prioritize_screentone: bool = False,
         mask_dilate_kernel_size: int | None = None,
+        dm10g_dilation: bool | None = None,
     ) -> np.ndarray:
         self._begin_metrics(boxes=len(boxes))
         if not boxes:
@@ -903,7 +908,7 @@ class Inpainter:
                     continue
 
             orig_before = result[cy1:cy2, cx1:cx2].copy() if (use_hybrid_api and rescue_only and not is_closed_bubble_cluster) else None
-            if fill_flat_bubbles or reconstruct_broken_rims or prioritize_screentone:
+            if fill_flat_bubbles or reconstruct_broken_rims or prioritize_screentone or dm10g_dilation is not None:
                 result = self._smart_paint_region(
                     result,
                     local_mask,
@@ -913,6 +918,7 @@ class Inpainter:
                     fill_flat_bubbles=fill_flat_bubbles,
                     reconstruct_broken_rims=reconstruct_broken_rims,
                     prioritize_screentone=prioritize_screentone,
+                    dm10g_dilation=dm10g_dilation,
                 )
             else:
                 result = self._smart_paint_region(result, local_mask, crop_box, hole=hole)
@@ -1317,6 +1323,7 @@ class Inpainter:
         fill_flat_bubbles: bool = False,
         reconstruct_broken_rims: bool = False,
         prioritize_screentone: bool = False,
+        dm10g_dilation: bool | None = None,
     ) -> np.ndarray:
         cx1, cy1, cx2, cy2 = crop_box
         crop = image[cy1:cy2, cx1:cx2]
@@ -1327,6 +1334,13 @@ class Inpainter:
         mask_bool = local_mask > 127
         if not np.any(mask_bool):
             return image
+
+        if not force_lama and prioritize_screentone:
+            screentone_res = try_screentone_fill_with_mask(crop, local_mask, hole=hole)
+            if screentone_res is not None:
+                screentone_filled, screentone_mask = screentone_res
+                self._metric_add("screentone_fill_regions")
+                return self._blend_painted(image, screentone_filled, screentone_mask, crop_box, feather, hole=hole)
 
         has_neighbor_hole = bool(hole is not None and np.any((hole > 127) & ~mask_bool))
         fill_color = None if force_lama or has_neighbor_hole else self._smart_fill_color(crop, local_mask)
@@ -1340,10 +1354,21 @@ class Inpainter:
             tight_ring = (cv2.dilate(mask_bool.astype(np.uint8), ring_k) > 0) & ~hidden_bool
             if int(np.count_nonzero(tight_ring)) >= 40:
                 crop_gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+                outer_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (29, 29))
+                inner_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+                outer_band = (
+                    (cv2.dilate(mask_bool.astype(np.uint8), outer_k) > 0)
+                    & ~(cv2.dilate(mask_bool.astype(np.uint8), inner_k) > 0)
+                    & ~hidden_bool
+                )
+                is_white_halo_on_art = (
+                    int(np.count_nonzero(outer_band)) >= 40
+                    and float(np.mean(crop_gray[outer_band] >= 235)) < 0.75
+                )
                 ring_gray = crop_gray[tight_ring]
-                if float(np.mean(ring_gray >= 235)) >= 0.92 and float(np.std(ring_gray)) <= 12.0:
+                if not is_white_halo_on_art and float(np.mean(ring_gray >= 235)) >= 0.92 and float(np.std(ring_gray)) <= 12.0:
                     fill_color = np.clip(np.rint(np.median(crop[tight_ring], axis=0)), 0, 255).astype(np.uint8)
-                elif crop.ndim == 3:
+                elif not is_white_halo_on_art and crop.ndim == 3:
                     ring_px = crop[tight_ring].astype(np.float32)
                     med = np.median(ring_px, axis=0)
                     max_dist = np.max(np.abs(ring_px - med), axis=1)
@@ -1378,12 +1403,6 @@ class Inpainter:
                 crop = image[cy1:cy2, cx1:cx2]
 
         if not force_lama:
-            if prioritize_screentone:
-                screentone_filled = try_screentone_fill(crop, local_mask, hole=hole)
-                if screentone_filled is not None:
-                    self._metric_add("screentone_fill_regions")
-                    return self._blend_painted(image, screentone_filled, local_mask, crop_box, feather, hole=hole)
-
             gradient_surface = smart_fill_gradient_surface(crop, local_mask, hole=hole)
             if gradient_surface is not None:
                 self._metric_add("smart_fill_regions")
@@ -1415,7 +1434,9 @@ class Inpainter:
                         return self._blend_painted(image, painted, local_mask, crop_box, feather)
 
         self._metric_add("lama_regions")
-        out = self._lama_fill(image, crop, local_mask, crop_box, feather=feather, hole=hole)
+        out = self._lama_fill(
+            image, crop, local_mask, crop_box, feather=feather, hole=hole, dm10g_dilation=dm10g_dilation
+        )
         if reconstruct_broken_rims and flat_filled and cluster and orig_crop_for_rim is not None and orig_mask_for_rim is not None:
             self._reconstruct_broken_bubble_rims(
                 orig_crop_for_rim,
@@ -1427,7 +1448,8 @@ class Inpainter:
         return out
 
     def _lama_fill(self, image: np.ndarray, crop: np.ndarray, local_mask: np.ndarray, crop_box: tuple,
-                   feather: bool = False, hole: np.ndarray | None = None) -> np.ndarray:
+                   feather: bool = False, hole: np.ndarray | None = None,
+                   dm10g_dilation: bool | None = None) -> np.ndarray:
         write_mask = local_mask
         model_mask = local_mask
         crop_gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
@@ -1438,7 +1460,7 @@ class Inpainter:
         ys, xs = np.where(local_mask > 127)
         if len(ys) and not feather:
             side = min(int(ys.max()) - int(ys.min()) + 1, int(xs.max()) - int(xs.min()) + 1)
-            if _dm10g_enabled():
+            if _dm10g_enabled(dm10g_dilation):
                 # DM10G (deploy 2026-12-15): model-side dilation radius 10 covers the glow
                 # halo the CTD mask leaves outside, so LaMa may repaint it (ghost-glow cure;
                 # gate: B/W ghost -0.905, screentone outside-MAE delta 0). Brightness guard

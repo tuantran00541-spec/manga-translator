@@ -6,7 +6,7 @@ import numpy as np
 _PERIOD_MIN = 2.5
 _PERIOD_MAX = 18.0
 _FFT_PEAK_RATIO_MIN = 20.0
-_NCC_MIN = 0.78
+_NCC_MIN = 0.70
 _SEAM_NCC_MIN = 0.68
 
 
@@ -154,12 +154,32 @@ def _has_crossing_linework(crop: np.ndarray, mask_bool: np.ndarray, context: np.
     return False
 
 
-def try_screentone_fill(
+def _adjacent_white_halo(gray: np.ndarray, mask_bool: np.ndarray, hole_bool: np.ndarray | None = None) -> np.ndarray:
+    """Return flat white letter-halo pixels immediately touching mask_bool."""
+    flat_white = cv2.erode(gray, np.ones((5, 5), np.uint8)) >= 235
+    near = cv2.dilate(mask_bool.astype(np.uint8), np.ones((21, 21), np.uint8)) > 0
+    cand = flat_white & near & ~mask_bool
+    if hole_bool is not None:
+        cand &= ~hole_bool
+    if not np.any(cand):
+        return np.zeros_like(mask_bool, dtype=bool)
+    # Keep only halo components that actually touch a 3x3 dilation of mask_bool.
+    touch = cv2.dilate(mask_bool.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    num, labels = cv2.connectedComponents(cand.astype(np.uint8), connectivity=8)
+    keep = np.zeros_like(mask_bool, dtype=bool)
+    for cid in range(1, num):
+        comp = labels == cid
+        if np.any(comp & touch):
+            keep |= comp
+    return keep
+
+
+def try_screentone_fill_with_mask(
     crop: np.ndarray,
     local_mask: np.ndarray,
     hole: np.ndarray | None = None,
-) -> np.ndarray | None:
-    """Fill holes over regular manga screentones using phase-locked lattice shifting."""
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Fill holes (and adjacent white letter-halos) over regular manga screentones."""
     mask_bool = local_mask > 127
     if (
         crop.ndim != 3
@@ -168,14 +188,20 @@ def try_screentone_fill(
         or float((~mask_bool).mean()) < 0.35
     ):
         return None
-    hidden = mask_bool if hole is None else (mask_bool | (hole > 127))
+    hole_bool = (hole > 127) if hole is not None else None
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    halo_band = _adjacent_white_halo(gray, mask_bool, hole_bool)
+    fill_bool = mask_bool | halo_band
+    if float((~fill_bool).mean()) < 0.30:
+        fill_bool = mask_bool
+        halo_band = np.zeros_like(mask_bool, dtype=bool)
+    hidden = fill_bool if hole_bool is None else (fill_bool | hole_bool)
     clean_ctx = cv2.erode((~hidden).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
     if float(clean_ctx.mean()) < 0.30 or not _is_low_chroma(crop, clean_ctx):
         return None
-    if _has_crossing_linework(crop, mask_bool, clean_ctx):
+    if _has_crossing_linework(crop, fill_bool, clean_ctx):
         return None
 
-    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
     vectors = _best_lattice_vectors(gray, clean_ctx)
     if not vectors:
         return None
@@ -193,14 +219,14 @@ def try_screentone_fill(
             all_shifts.append((k1 * v1[0] + k2 * v2[0], k1 * v1[1] + k2 * v2[1]))
     all_shifts.sort(key=lambda s: s[0] * s[0] + s[1] * s[1])
 
-    my, mx = np.nonzero(mask_bool)
+    my, mx = np.nonzero(fill_bool)
     filled = crop.copy()
     votes_sum = np.zeros((my.size, 3), dtype=np.float32)
     votes_wt = np.zeros(my.size, dtype=np.float32)
     samples_kept = np.zeros(my.size, dtype=np.int32)
 
     for dx, dy in all_shifts:
-        remaining = samples_kept < 5
+        remaining = samples_kept < 1
         if not np.any(remaining):
             break
         sx = mx + dx
@@ -226,10 +252,10 @@ def try_screentone_fill(
 
     # Seam continuity verification: shifted context across outer rim should stay coherent.
     gray_filled = cv2.cvtColor(filled, cv2.COLOR_BGR2GRAY).astype(np.float32)
-    seam_band = (cv2.dilate(mask_bool.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & clean_ctx
+    seam_band = (cv2.dilate(fill_bool.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & clean_ctx
     if int(np.count_nonzero(seam_band)) >= 32:
         d1x, d1y = v1
-        sy_i, sx_i = np.nonzero(mask_bool)
+        sy_i, sx_i = np.nonzero(fill_bool)
         tx = sx_i + d1x
         ty = sy_i + d1y
         in_bounds = (tx >= 0) & (tx < w) & (ty >= 0) & (ty < h)
@@ -245,4 +271,15 @@ def try_screentone_fill(
                 if denom > 1e-3 and float(np.dot(a_c, b_c) / denom) < _SEAM_NCC_MIN:
                     return None
 
-    return filled
+    write_mask = (fill_bool.astype(np.uint8)) * 255
+    return filled, write_mask
+
+
+def try_screentone_fill(
+    crop: np.ndarray,
+    local_mask: np.ndarray,
+    hole: np.ndarray | None = None,
+) -> np.ndarray | None:
+    """Fill holes over regular manga screentones using phase-locked lattice shifting."""
+    res = try_screentone_fill_with_mask(crop, local_mask, hole=hole)
+    return None if res is None else res[0]

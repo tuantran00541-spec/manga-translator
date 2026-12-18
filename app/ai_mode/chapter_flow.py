@@ -502,6 +502,8 @@ class ChapterFlowMixin:
                 provider_id=self.provider.id,
                 model=self.settings.model,
                 total_requests=chapter_request_limit(len(indices), planned_calls),
+                recovery_requests=max(CHAPTER_REQUEST_LIMIT, len(indices) * 2),
+                enforce_budget=False,
             )
 
         if not items:
@@ -585,6 +587,53 @@ class ChapterFlowMixin:
         for err_msg in wf_res.errors:
             _append(self.report["translate_errors"], err_msg)
         self.report["waterfall_blockers"] = list(wf_res.blockers)
+
+        # Bounded OCR fallback for verified bubbles that L1 returned as skip/empty
+        # so I-T3 / postprocess / editorial gate have real source text instead of
+        # leaving a cleaned speech bubble silently blank.
+        skipped_bubbles = [
+            it for it in wf_res.items
+            if (it.verified_balloon or it.container_hint == "bubble")
+            and (it.kind == "skip" or not (it.raw_text or "").strip())
+            and not (it.ocr_text or "").strip()
+        ]
+        if skipped_bubbles:
+            try:
+                from app.dependencies import ocr as _ocr_engine
+                from app.ocr.service import OCRService
+
+                ocr_svc = OCRService(_ocr_engine, self.pipeline)
+                pre_manifest = load_manifest_raw(self.job.chapter_id)
+                src_lang = str(pre_manifest.get("source_lang") or self.settings.source_lang or "auto")
+                pages_ref = pre_manifest.get("pages") or []
+                for it in skipped_bubbles:
+                    if self.job.cancel_requested or not (0 <= it.page_index < len(pages_ref)):
+                        break
+                    p_objs = pages_ref[it.page_index].get("text_objects") or []
+                    t_obj = next(
+                        (o for o in p_objs if isinstance(o, dict) and str(o.get("id")) == it.obj_id),
+                        None,
+                    )
+                    s_boxes = (t_obj or {}).get("source_boxes") or []
+                    if not s_boxes:
+                        continue
+                    try:
+                        res = await asyncio.to_thread(
+                            ocr_svc.inspect_box_id,
+                            self.job.chapter_id,
+                            it.page_index,
+                            str(s_boxes[0]),
+                            src_lang,
+                        )
+                        rec_text = str((res or {}).get("text") or "").strip()
+                        if rec_text:
+                            it.ocr_text = rec_text
+                            it.raw_text = rec_text
+                            it.kind = "speech"
+                    except Exception:
+                        continue
+            except Exception:
+                pass
 
         spk_map = (wf_res.director.get("speaker_map") or {}) if isinstance(wf_res.director, dict) else {}
         art_preserve_by_page: dict[int, list[dict]] = {}
