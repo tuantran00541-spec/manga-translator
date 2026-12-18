@@ -26,7 +26,7 @@ jobs:
       shard_total: ${{ steps.cfg.outputs.shard_total }}
       echo_reasoning: ${{ steps.cfg.outputs.echo_reasoning }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Read the run settings
@@ -105,7 +105,7 @@ jobs:
       OUT: audit-results/terminal-bench-2-1/commandcode-minimax/run-${{ github.run_id }}/shard-${{ matrix.shard }}
       PORT: "18080"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-python@v5

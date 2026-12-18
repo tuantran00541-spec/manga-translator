@@ -61,7 +61,7 @@ jobs:
       OPENBLAS_NUM_THREADS: "1"
       MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON: ${{ vars.MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v5
         with:
