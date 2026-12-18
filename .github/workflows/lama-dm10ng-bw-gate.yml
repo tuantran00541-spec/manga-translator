@@ -142,7 +142,7 @@ jobs:
 
       - name: Upload results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lama-dm10ng-bw-shard-${{ matrix.shard }}
           path: |
@@ -241,7 +241,7 @@ jobs:
 
       - name: Upload results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lama-dm10ng-tone-glow
           path: |
@@ -303,7 +303,7 @@ jobs:
 
       - name: Upload analysis
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lama-dm10ng-bw-analysis
           path: analysis/

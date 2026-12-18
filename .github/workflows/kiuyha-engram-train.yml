@@ -205,7 +205,7 @@ jobs:
           md5sum ${{ matrix.arm }}-*.onnx | tee -a md5.txt
           ls -la *.onnx
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: engram-train-${{ matrix.arm }}-${{ github.run_id }}
@@ -275,7 +275,7 @@ jobs:
             fi
           done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: engram-${{ matrix.arm }}-${{ github.run_id }}
