@@ -10,7 +10,7 @@ playwright-stealth==2.0.3
 Pillow==13.0.0
 regex==2026.12.10
 numpy==2.3.5
-opencv-contrib-python==4.10.0.84
+opencv-contrib-python==5.1.0.95
 # OpenVINO EP is the validated x86-64 detector runtime; retain standard ORT elsewhere.
 onnxruntime-openvino==1.24.1; platform_system == "Windows" and platform_machine == "AMD64"
 onnxruntime-openvino==1.24.1; platform_system == "Linux" and platform_machine == "x86_64"
