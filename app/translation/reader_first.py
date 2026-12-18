@@ -206,8 +206,8 @@ class ReaderFirstClient(WaterfallSessionClient):
                     ],
                 }
             ],
-            reasoning_effort="low",
-            max_tokens=8192,
+            reasoning_effort="high",
+            max_tokens=256000,
             stage_tag="l1_read",
         )
         raw_items = data.get("items") if isinstance(data, dict) else None
@@ -267,8 +267,8 @@ class ReaderFirstClient(WaterfallSessionClient):
                     ],
                 }
             ],
-            reasoning_effort="low",
-            max_tokens=4096,
+            reasoning_effort="high",
+            max_tokens=256000,
             stage_tag="l1_read",
         )
         out: dict[int, dict[str, Any]] = {}
@@ -313,8 +313,8 @@ class ReaderFirstClient(WaterfallSessionClient):
         )
         data, _, _, _ = self._call_chat_json(
             [{"role": "user", "content": prompt}],
-            reasoning_effort="low",
-            max_tokens=16384,
+            reasoning_effort="high",
+            max_tokens=256000,
             stage_tag="l4_translate",
         )
         return data if isinstance(data, dict) else {}
@@ -402,10 +402,9 @@ class ReaderFirstClient(WaterfallSessionClient):
 
             if sheet_batches:
                 max_w = min(3, self.workers, len(sheet_batches))
-                ctx = copy_context()
                 with ThreadPoolExecutor(max_workers=max(1, max_w)) as pool:
                     futs = {
-                        pool.submit(ctx.run, self._read_sheet_batch, b64, b_items): idx
+                        pool.submit(copy_context().run, self._read_sheet_batch, b64, b_items): idx
                         for idx, (b64, b_items) in enumerate(sheet_batches)
                     }
                     done_sheets = 0

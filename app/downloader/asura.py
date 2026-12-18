@@ -33,7 +33,7 @@ def is_asura_chapter_asset(url: str) -> bool:
         parsed = urlparse(url)
     except ValueError:
         return False
-    return parsed.path.lower().startswith(_ASURA_CHAPTER_ASSET_PREFIX)
+    return parsed.path.lower().startswith((_ASURA_CHAPTER_ASSET_PREFIX, "/asura-images/chapters-restored/"))
 
 
 def filter_asura_chapter_assets(urls: list[str]) -> list[str]:
