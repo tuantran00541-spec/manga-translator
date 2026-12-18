@@ -130,13 +130,14 @@ jobs:
 
       - name: Train (exact epochs, no time override)
         run: |
+          free -m; df -h . | tail -1
           sed -i "s#^path: .*#path: $PWD/$DATA_DIR#" "$DATA_DIR/data.yaml"
           python tools/kiuyha-retrain/train.py --iou-loss "${{ inputs.iou_loss }}" \
             --model yolo26n.pt --data "$DATA_DIR/data.yaml" \
-            --imgsz 1280 --batch 8 --workers 3 \
+            --imgsz 1280 --batch 4 --workers 2 \
             --epochs "${{ inputs.epochs }}" --seed "${{ matrix.seed }}" \
             --freeze 0 --lr0 0.0005 \
-            --multi-scale --mixup 0.05 --copy-paste 0.10 --hsv-s 0.30 --hsv-v 0.30 --close-mosaic 5 \
+            --mixup 0.05 --copy-paste 0.10 --hsv-s 0.30 --hsv-v 0.30 --close-mosaic 5 \
             --save-period 5 \
             --arm "${{ matrix.arm }}" --project "$PWD/runs" 2>&1 | tee train-${{ matrix.arm }}.log
           echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
