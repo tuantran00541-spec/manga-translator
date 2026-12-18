@@ -79,7 +79,7 @@ jobs:
             pydantic==2.9.2 filelock==3.16.1 python-multipart==0.0.20
 
       - name: Restore detector and inpaint models
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             models/*.onnx

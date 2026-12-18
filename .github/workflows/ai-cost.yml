@@ -103,7 +103,7 @@ jobs:
 
       - name: Restore detector and inpaint models
         id: models
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             models/*.onnx

@@ -25,7 +25,7 @@ jobs:
       - name: Install deps (pinned to local rig versions)
         run: python -m pip install $PIP_PACKAGES
       - name: Cache release zips
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: /tmp/dl
           key: ctd-ablation-dl-v1
