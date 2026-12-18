@@ -99,7 +99,7 @@ jobs:
           if (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Manga Translator.lnk')) { throw 'the icon is still there' }
           if (-not (Test-Path (Join-Path $home_ 'chapters\raw\c0ffee01\page.txt'))) { throw 'the chapters were not kept' }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: MangaTranslator-Setup
           path: dist/MangaTranslator-Setup.exe

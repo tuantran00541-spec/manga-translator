@@ -140,7 +140,7 @@ jobs:
           fi
           ls -la "lama-d6-out-s$INPUT_SEED"
       - name: Upload seed artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: lama-d6-s${{ matrix.seed }}-${{ github.run_id }}
@@ -241,7 +241,7 @@ jobs:
             --out out/lama-d6-eval $EXTRA 2>&1 | tee out/eval.log
           cat out/lama-d6-eval/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload eval results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: lama-d6-eval-${{ inputs.mode }}

@@ -170,7 +170,7 @@ jobs:
           cat killswitch_out/summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload kill-switch artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always() && (inputs.mode == 'smoke' || inputs.mode == 'killswitch')
         with:
           name: ctd-engram-killswitch-${{ inputs.name }}
@@ -234,7 +234,7 @@ jobs:
 
       # Train artifact goes up BEFORE eval (user rule 2026-12-13).
       - name: Upload train artifacts (before eval)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always() && (inputs.mode == 'smoke' || inputs.mode == 'train')
         with:
           name: ctd-engram-train-${{ inputs.arm }}-${{ inputs.name }}-s${{ inputs.seed }}
@@ -326,7 +326,7 @@ jobs:
           fi
 
       - name: Upload eval artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always() && inputs.mode != 'killswitch'
         with:
           name: ctd-engram-eval-${{ inputs.mode }}-${{ inputs.name }}-${{ inputs.arm }}-s${{ inputs.seed }}
@@ -372,7 +372,7 @@ jobs:
           cat mine_out/mine_summary.json >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload mine artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always() && inputs.mode != 'killswitch'
         with:
           name: ctd-engram-mine-${{ inputs.mode }}-${{ inputs.name }}-${{ inputs.arm }}-s${{ inputs.seed }}
