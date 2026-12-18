@@ -73,7 +73,7 @@ jobs:
           python -m playwright install --with-deps chromium
 
       - name: Restore detector and inpaint models
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             models/*.onnx
