@@ -67,7 +67,7 @@ jobs:
           echo "chapter=${{ matrix.chapter }} run=$RUN"
       - uses: actions/checkout@v4
         if: steps.gate.outputs.run == '1'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: steps.gate.outputs.run == '1'
         with:
           python-version: "3.12"

@@ -16,7 +16,7 @@ jobs:
         slice: ["001_37", "001_38", "001_04", "001_80", "001_33", "001_36", "001_73"]
     steps:
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install deps (pinned to VM rig versions)

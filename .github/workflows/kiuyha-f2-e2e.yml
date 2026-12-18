@@ -110,7 +110,7 @@ jobs:
           path: appcopy-pin
 
       - name: Setup Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -232,7 +232,7 @@ jobs:
           ref: ${{ env.APP_REF }}
           path: appcopy-pin
       - name: Setup Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install pinned deps
@@ -281,7 +281,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Setup Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - uses: actions/download-artifact@v4
