@@ -87,7 +87,7 @@ def reasoning_payload_fields(
         elif explicit_effort in {"minimal", "low"} and _QWEN3_MODEL_RE.search(str(model or "").strip()):
             st = str(stage or "").strip().lower()
             cap = _QWEN3_AUX_REASONING_MAX_TOKENS if (explicit_effort == "minimal" or st in _AUX_MINIMAL_STAGES) else _QWEN3_DEFAULT_REASONING_MAX_TOKENS
-            fields["reasoning"] = {"max_tokens": cap}
+            return {"reasoning": {"max_tokens": cap}}
         return fields
 
     if env_effort in _VALID_REASONING_EFFORTS:

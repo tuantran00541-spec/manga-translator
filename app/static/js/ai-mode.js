@@ -911,7 +911,7 @@
       model: $("ai-mode-model").value.trim() || null,
       target_lang: $("ai-mode-target").value,
       comic_format: getSelectedComicFormat(),
-      execution_mode: "waterfall",
+      execution_mode: "reader_first",
       budget_usd: Number($("ai-mode-budget").value || 0.3),
       workers: typeof window.getWorkersSetting === "function" ? window.getWorkersSetting() : 2,
       story_notes: $("ai-mode-notes")?.value.trim() || "",

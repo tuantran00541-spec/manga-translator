@@ -410,10 +410,15 @@ class ChapterFlowMixin:
 
         manifest = self._manifest()
         source = manifest.get("source_lang") or site_language_hint(manifest.get("source_url")) or "auto"
+        use_reader_first = str(getattr(self.settings, "execution_mode", "waterfall") or "").strip().lower() == "reader_first"
         self.report["source_lang"] = source
-        self.report["execution_mode"] = "waterfall"
-        self.report["secondary_translation_policy"] = "waterfall_v2_5_hybrid_agent"
-        self.report["polish_policy"] = "l5_fewshot_qa_fork"
+        self.report["execution_mode"] = "reader_first" if use_reader_first else "waterfall"
+        self.report["secondary_translation_policy"] = (
+            "reader_first_2pass" if use_reader_first else "waterfall_v2_5_hybrid_agent"
+        )
+        self.report["polish_policy"] = (
+            "reader_first_chapter_context" if use_reader_first else "l5_fewshot_qa_fork"
+        )
         indices = self._active_pages()
 
         key = series_memory.series_key(self.settings.url)
@@ -555,18 +560,35 @@ class ChapterFlowMixin:
         existing_setting = parse_setting(cur_manifest.get("setting"))
         saved_state = await asyncio.to_thread(load_waterfall_state, self.job.chapter_id)
 
-        client = WaterfallSessionClient(
-            self.provider,
-            self.settings.model,
-            self.api_key,
-            target_lang=self.settings.target_lang,
-            workers=max(1, min(6, int(self.settings.workers or 4))),
-            cancel_check=lambda: self.job.cancel_requested,
-            progress_cb=lambda done, total, detail: self._progress(done, total, detail),
-            checkpoint_save_cb=lambda st: save_waterfall_state(self.job.chapter_id, st),
-            checkpoint_clear_cb=None,
-            mask_l1_siblings=profile.mask_l1_sibling_regions,
-        )
+        if use_reader_first:
+            from app.translation.reader_first import ReaderFirstClient
+
+            client = ReaderFirstClient(
+                self.provider,
+                self.settings.model,
+                self.api_key,
+                target_lang=self.settings.target_lang,
+                workers=max(1, min(6, int(self.settings.workers or 4))),
+                cancel_check=lambda: self.job.cancel_requested,
+                progress_cb=lambda done, total, detail: self._progress(done, total, detail),
+                checkpoint_save_cb=lambda st: save_waterfall_state(self.job.chapter_id, st),
+                checkpoint_clear_cb=None,
+                mask_l1_siblings=profile.mask_l1_sibling_regions,
+                reading_order=profile.reading_order,
+            )
+        else:
+            client = WaterfallSessionClient(
+                self.provider,
+                self.settings.model,
+                self.api_key,
+                target_lang=self.settings.target_lang,
+                workers=max(1, min(6, int(self.settings.workers or 4))),
+                cancel_check=lambda: self.job.cancel_requested,
+                progress_cb=lambda done, total, detail: self._progress(done, total, detail),
+                checkpoint_save_cb=lambda st: save_waterfall_state(self.job.chapter_id, st),
+                checkpoint_clear_cb=None,
+                mask_l1_siblings=profile.mask_l1_sibling_regions,
+            )
 
         with request_lane("primary"):
             ctx = copy_context()
@@ -863,8 +885,9 @@ class ChapterFlowMixin:
         self.job.cost_usd = summary["total_cost_usd"] if summary["requests"] else 0.0
         if self.provider.tracks_cost:
             self.report["chapter_budget_exceeded"] = ledger.known_cost() > self.settings.budget_usd + 1e-12
-        self._progress(
-            len(indices),
-            max(1, len(indices)),
-            f"Hoàn tất Thác nước V2.5 · {translated_count} vùng đã dịch · {len(wf_res.applied_fixes)} sửa lỗi L5",
+        done_msg = (
+            f"Hoàn tất Reader-First · {translated_count} vùng đã dịch"
+            if use_reader_first
+            else f"Hoàn tất Thác nước V2.5 · {translated_count} vùng đã dịch · {len(wf_res.applied_fixes)} sửa lỗi L5"
         )
+        self._progress(len(indices), max(1, len(indices)), done_msg)

@@ -43,6 +43,8 @@ class _AIModeBaseRequest(BaseModel):
     @classmethod
     def _execution_mode(cls, value: str | None) -> str:
         raw = str(value or "waterfall").strip().lower()
+        if raw in ("reader_first", "reader-first", "reader"):
+            return "reader_first"
         if raw in ("waterfall", "chapter", "contact_sheet", "legacy", ""):
             return "waterfall"
         raise ValueError(f"Unsupported execution_mode: {value}")

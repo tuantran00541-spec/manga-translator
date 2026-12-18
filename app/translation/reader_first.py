@@ -1,0 +1,581 @@
+"""Reader-First 2-pass chapter translation engine.
+
+Pass 1 (Visual Reader Sheets):
+  - Packs 4 annotated pages per sheet (2x2 RTL grid for manga, 1x4 strip for webtoon)
+    with red numbered `[#seq]` boxes.
+  - Reads exact source text, speaker (`spk`), listener (`to`), and `kind`
+    (`speech | thought | shout | narration | ui | title | sfx | skip`) in parallel.
+  - Runs 1 bounded crop-sheet rescue for any missed `[#seq]` IDs.
+
+Pass 2 (Chapter-Level Translation):
+  - Sends the entire chapter script (chunked at 85 items for long webtoons) in 1+ text
+    calls with full character/xưng hô context and `char_budget` constraints.
+  - Returns the standard `WaterfallResult` contract consumed by `chapter_flow.py`.
+"""
+from __future__ import annotations
+
+import base64
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
+import json
+import time
+from typing import Any, Callable
+
+import cv2
+import numpy as np
+
+from app.logging_config import logger
+from app.translation.waterfall_session import (
+    VALID_L1_KINDS,
+    WATERFALL_CHECKPOINT_VERSION,
+    WaterfallItem,
+    WaterfallResult,
+    WaterfallSessionClient,
+    compute_waterfall_fingerprint,
+    is_state_fresh,
+    is_verbatim_non_translatable,
+    normalize_speaker_pair,
+)
+
+PAGES_PER_SHEET = 4
+PASS2_CHUNK_SIZE = 85
+TILE_MAX_W = 960
+TILE_MAX_H = 1360
+
+
+def _encode_jpeg_b64(img: np.ndarray, quality: int = 88) -> str:
+    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
+    if not ok:
+        raise RuntimeError("Failed to encode Reader-First sheet JPEG")
+    return base64.b64encode(buf.tobytes()).decode("ascii")
+
+
+def _draw_annotated_tile(
+    im: np.ndarray,
+    page_items: list[WaterfallItem],
+    page_num: int,
+) -> np.ndarray:
+    h, w = im.shape[:2]
+    scale = min(1.0, TILE_MAX_W / max(1, w), TILE_MAX_H / max(1, h))
+    tw = max(1, int(round(w * scale)))
+    th = max(1, int(round(h * scale)))
+    tile = cv2.resize(im, (tw, th), interpolation=cv2.INTER_AREA) if scale < 1.0 else im.copy()
+    if tile.ndim == 2:
+        tile = cv2.cvtColor(tile, cv2.COLOR_GRAY2BGR)
+    elif tile.shape[2] == 4:
+        tile = cv2.cvtColor(tile, cv2.COLOR_BGRA2BGR)
+
+    # Page header badge
+    cv2.rectangle(tile, (4, 4), (74, 28), (20, 20, 20), -1)
+    cv2.putText(tile, f"P{page_num}", (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
+
+    for it in page_items:
+        r = it.region
+        x1 = max(0, min(tw - 1, int(round(r["x1"] * scale))))
+        y1 = max(0, min(th - 1, int(round(r["y1"] * scale))))
+        x2 = max(x1 + 2, min(tw, int(round(r["x2"] * scale))))
+        y2 = max(y1 + 2, min(th, int(round(r["y2"] * scale))))
+        cv2.rectangle(tile, (x1, y1), (x2, y2), (0, 0, 235), 2)
+        label = str(it.seq)
+        (lw, lh), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 1)
+        by2 = max(lh + 6, y1)
+        by1 = max(0, by2 - lh - 6)
+        bx2 = min(tw, x1 + lw + 8)
+        cv2.rectangle(tile, (x1, by1), (bx2, by2), (0, 0, 220), -1)
+        cv2.putText(tile, label, (x1 + 4, by2 - 4), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (255, 255, 255), 1, cv2.LINE_AA)
+    return tile
+
+
+def _compose_sheet(tiles: list[np.ndarray], *, rtl: bool) -> np.ndarray:
+    if len(tiles) == 1:
+        return tiles[0]
+    pad = 8
+    if rtl and len(tiles) >= 2:
+        # 2x2 RTL grid: [1 | 0] on top row, [3 | 2] on bottom row
+        row_w = max(t.shape[1] for t in tiles)
+        rows = []
+        for pair in (tiles[:2], tiles[2:4]):
+            if not pair:
+                continue
+            rh = max(t.shape[0] for t in pair)
+            canvas_row = np.full((rh, row_w * 2 + pad, 3), 24, dtype=np.uint8)
+            ordered = [pair[1], pair[0]] if len(pair) == 2 else [None, pair[0]]
+            for slot, tile in enumerate(ordered):
+                if tile is None:
+                    continue
+                x_off = slot * (row_w + pad)
+                canvas_row[: tile.shape[0], x_off : x_off + tile.shape[1]] = tile
+            rows.append(canvas_row)
+        if len(rows) == 1:
+            return rows[0]
+        total_h = rows[0].shape[0] + pad + rows[1].shape[0]
+        out = np.full((total_h, rows[0].shape[1], 3), 24, dtype=np.uint8)
+        out[: rows[0].shape[0], :] = rows[0]
+        out[rows[0].shape[0] + pad :, :] = rows[1]
+        return out
+
+    # Horizontal 1xN strip for webtoon slices (left-to-right)
+    max_h = max(t.shape[0] for t in tiles)
+    total_w = sum(t.shape[1] for t in tiles) + pad * (len(tiles) - 1)
+    out = np.full((max_h, total_w, 3), 24, dtype=np.uint8)
+    x_off = 0
+    for tile in tiles:
+        out[: tile.shape[0], x_off : x_off + tile.shape[1]] = tile
+        x_off += tile.shape[1] + pad
+    return out
+
+
+def _normalize_kind(raw_kind: Any) -> str:
+    k = str(raw_kind or "speech").strip().lower()
+    if k in VALID_L1_KINDS:
+        return k
+    if k in ("dialogue", "bubble"):
+        return "speech"
+    if k in ("system", "status"):
+        return "ui"
+    if k in ("credit", "credits", "watermark", "ad", "promo", "noise"):
+        return "skip"
+    return "speech"
+
+
+def _parse_translations(res: dict[str, Any]) -> dict[int, str]:
+    raw = res.get("translations")
+    out: dict[int, str] = {}
+    if isinstance(raw, list):
+        for tr in raw:
+            if isinstance(tr, dict) and "id" in tr:
+                try:
+                    tid = int(tr["id"])
+                    txt = str(tr.get("text") or tr.get("vi") or tr.get("translation") or "").strip()
+                    if txt:
+                        out[tid] = txt
+                except (TypeError, ValueError):
+                    pass
+    elif isinstance(raw, dict):
+        for k, v in raw.items():
+            try:
+                tid = int(k)
+                txt = str(v or "").strip()
+                if txt:
+                    out[tid] = txt
+            except (TypeError, ValueError):
+                pass
+    return out
+
+
+class ReaderFirstClient(WaterfallSessionClient):
+    """Reader-First 2-pass client compatible with `WaterfallSessionClient.run_chapter`."""
+
+    def __init__(self, *args, reading_order: str = "rtl_ttb", **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.reading_order = str(reading_order or "rtl_ttb").strip().lower()
+
+    def _read_sheet_batch(
+        self,
+        sheet_b64: str,
+        batch_items: list[WaterfallItem],
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        self._check_cancel()
+        ids = [it.seq for it in batch_items]
+        order_hint = (
+            "RTL manga order (top-right page/panel to bottom-left)"
+            if self.reading_order == "rtl_ttb"
+            else "top-to-bottom / left-to-right webtoon order"
+        )
+        prompt = (
+            f"Read every red numbered box in {order_hint}. "
+            f"Expected box IDs in this sheet: {ids}.\n"
+            "Act as a comic reader:\n"
+            "- `src`: exact verbatim source text inside the box (merge soft line wraps with spaces; keep real line breaks with \\n only for UI/titles).\n"
+            "- `spk`: speaker name or clear label (e.g. 'Narrator', 'System', or character name/role) from the art.\n"
+            "- `to`: listener name/label (or 'Reader' / 'All' / '?').\n"
+            "- `kind`: one of speech | thought | shout | narration | ui | title | sfx | skip.\n"
+            "Rules:\n"
+            "- `title`: chapter title / subtitle cards (preserve original art, do not translate).\n"
+            "- `sfx`: standalone sound effects drawn on art (preserve original art). Spoken cries inside speech/shout bubbles are `speech` or `shout`, NOT `sfx`.\n"
+            "- `skip`: scanlator/uploader credits, watermarks, URLs, promo/author-note ads at chapter end.\n"
+            'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "...", "to": "..."}]}'
+        )
+        data, _, usage, _ = self._call_chat_json(
+            [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{sheet_b64}"}},
+                    ],
+                }
+            ],
+            reasoning_effort="low",
+            max_tokens=8192,
+            stage_tag="l1_read",
+        )
+        raw_items = data.get("items") if isinstance(data, dict) else None
+        if not isinstance(raw_items, list):
+            raw_items = []
+        return raw_items, usage
+
+    def _rescue_missed_items(
+        self,
+        missed: list[WaterfallItem],
+        image_loader: Callable[[int], np.ndarray | None],
+    ) -> dict[int, dict[str, Any]]:
+        if not missed:
+            return {}
+        crops: list[np.ndarray] = []
+        for it in missed[:16]:
+            im = image_loader(it.page_index)
+            if im is None:
+                continue
+            h, w = im.shape[:2]
+            r = it.region
+            pad = 24
+            x1 = max(0, r["x1"] - pad)
+            y1 = max(0, r["y1"] - pad)
+            x2 = min(w, r["x2"] + pad)
+            y2 = min(h, r["y2"] + pad)
+            crop = im[y1:y2, x1:x2].copy()
+            if crop.ndim == 2:
+                crop = cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR)
+            elif crop.shape[2] == 4:
+                crop = cv2.cvtColor(crop, cv2.COLOR_BGRA2BGR)
+            cv2.rectangle(crop, (r["x1"] - x1, r["y1"] - y1), (r["x2"] - x1, r["y2"] - y1), (0, 0, 235), 2)
+            cv2.putText(crop, str(it.seq), (4, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 235), 2, cv2.LINE_AA)
+            crops.append(crop)
+        if not crops:
+            return {}
+        max_w = max(c.shape[1] for c in crops)
+        total_h = sum(c.shape[0] for c in crops) + 6 * (len(crops) - 1)
+        strip = np.full((total_h, max_w, 3), 24, dtype=np.uint8)
+        y_off = 0
+        for c in crops:
+            strip[y_off : y_off + c.shape[0], : c.shape[1]] = c
+            y_off += c.shape[0] + 6
+        b64 = _encode_jpeg_b64(strip, quality=90)
+        ids = [it.seq for it in missed[:16]]
+        prompt = (
+            f"Read these missed numbered boxes {ids} verbatim.\n"
+            'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "?", "to": "?"}]}'
+        )
+        data, _, _, _ = self._call_chat_json(
+            [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                    ],
+                }
+            ],
+            reasoning_effort="low",
+            max_tokens=4096,
+            stage_tag="l1_read",
+        )
+        out: dict[int, dict[str, Any]] = {}
+        for row in (data.get("items") or []):
+            if isinstance(row, dict) and "id" in row:
+                try:
+                    out[int(row["id"])] = row
+                except (TypeError, ValueError):
+                    pass
+        return out
+
+    def _translate_script_chunk(
+        self,
+        chunk: list[dict[str, Any]],
+        *,
+        story_notes: str,
+        existing_setting: str | None,
+        known_characters: dict[str, str],
+        known_address: dict[str, str],
+        known_glossary: dict[str, str],
+    ) -> dict[str, Any]:
+        self._check_cancel()
+        context_block = {
+            "target_lang": self.target_lang_name,
+            "story_notes": story_notes or "",
+            "setting": existing_setting or "",
+            "characters": known_characters,
+            "address_matrix": known_address,
+            "glossary": known_glossary,
+        }
+        prompt = (
+            f"You are an expert {self.target_lang_name} comic/manga translator.\n"
+            "1. Establish and lock natural character pronouns/registers (`characters` and `address_matrix` as 'Speaker -> Listener': 'self/other') across the chapter.\n"
+            "2. Translate EVERY item in `script` into natural, concise "
+            f"{self.target_lang_name} matching `spk`, `to`, `kind`, and staying <= `max_chars`.\n"
+            "3. Keep `ui`/`system` impersonal (never use first-person 'tôi/mình/ta').\n"
+            'Return ONLY JSON: {"setting": "...", "characters": {"Name": "note"}, '
+            '"address_matrix": {"A -> B": "self/other"}, "glossary": {"src": "tgt"}, '
+            '"translations": [{"id": 1, "text": "..."}]}\n\n'
+            f"context = {json.dumps(context_block, ensure_ascii=False)}\n"
+            f"script = {json.dumps(chunk, ensure_ascii=False)}"
+        )
+        data, _, _, _ = self._call_chat_json(
+            [{"role": "user", "content": prompt}],
+            reasoning_effort="low",
+            max_tokens=16384,
+            stage_tag="l4_translate",
+        )
+        return data if isinstance(data, dict) else {}
+
+    def run_chapter(
+        self,
+        items: list[WaterfallItem],
+        *,
+        image_loader: Callable[[int], np.ndarray | None],
+        dropped_by_page: dict[int, list[str]] | None = None,
+        story_notes: str = "",
+        existing_setting: str | None = None,
+        series_characters: dict[str, str] | None = None,
+        series_glossary: list[dict[str, str]] | None = None,
+        series_address: list[dict[str, str]] | None = None,
+        checkpoint_state: dict[str, Any] | None = None,
+    ) -> WaterfallResult:
+        t_start = time.time()
+        dropped_map = dict(dropped_by_page or {})
+        errors: list[str] = []
+        if not items:
+            return WaterfallResult(
+                setting=existing_setting or "",
+                director={"setting": existing_setting or "", "characters": {}, "address_matrix": {}, "glossary": {}, "speaker_map": {}},
+                peek_pages=[],
+                items=[],
+                applied_fixes={},
+                dropped_by_page=dropped_map,
+                stage_stats={"reader_first": {"calls": 0, "wall_s": 0.0}},
+            )
+
+        fp = compute_waterfall_fingerprint(
+            items=items,
+            provider_id=self.provider.id,
+            model=self.model,
+            target_lang=self.target_lang,
+            story_notes=story_notes,
+            existing_setting=existing_setting,
+            series_characters=series_characters,
+            series_glossary=series_glossary,
+            provider_base=self.provider.api_base or "",
+        )
+        state = dict(checkpoint_state) if is_state_fresh(checkpoint_state, fp) else {
+            "version": WATERFALL_CHECKPOINT_VERSION,
+            "fingerprint": fp,
+            "mode": "reader_first",
+        }
+
+        pass1_by_seq: dict[int, dict[str, Any]] = {}
+        saved_p1 = state.get("pass1_by_seq")
+        if isinstance(saved_p1, dict):
+            for k, v in saved_p1.items():
+                try:
+                    pass1_by_seq[int(k)] = dict(v)
+                except (TypeError, ValueError):
+                    pass
+
+        # Pass 1: Build 4-page sheets & read in parallel (skipping sheets already in checkpoint)
+        pages_map: dict[int, list[WaterfallItem]] = {}
+        for it in items:
+            pages_map.setdefault(it.page_index, []).append(it)
+        ordered_pages = sorted(pages_map.keys())
+        sheet_batches: list[tuple[str, list[WaterfallItem]]] = []
+
+        if not state.get("pass1_done"):
+            self._emit_progress(0, max(1, len(ordered_pages)), "Reader-First Pass 1: đang đọc trang truyện...")
+            rtl = self.reading_order == "rtl_ttb"
+            for start in range(0, len(ordered_pages), PAGES_PER_SHEET):
+                page_group = ordered_pages[start : start + PAGES_PER_SHEET]
+                group_items = [it for pi in page_group for it in pages_map[pi]]
+                if group_items and all(it.seq in pass1_by_seq for it in group_items):
+                    continue
+                tiles: list[np.ndarray] = []
+                batch_items: list[WaterfallItem] = []
+                for pi in page_group:
+                    im = image_loader(pi)
+                    if im is None:
+                        continue
+                    p_items = pages_map[pi]
+                    tiles.append(_draw_annotated_tile(im, p_items, pi + 1))
+                    batch_items.extend(p_items)
+                if tiles and batch_items:
+                    sheet_img = _compose_sheet(tiles, rtl=rtl)
+                    sheet_batches.append((_encode_jpeg_b64(sheet_img, quality=88), batch_items))
+
+            if sheet_batches:
+                max_w = min(3, self.workers, len(sheet_batches))
+                ctx = copy_context()
+                with ThreadPoolExecutor(max_workers=max(1, max_w)) as pool:
+                    futs = {
+                        pool.submit(ctx.run, self._read_sheet_batch, b64, b_items): idx
+                        for idx, (b64, b_items) in enumerate(sheet_batches)
+                    }
+                    done_sheets = 0
+                    for fut in as_completed(futs):
+                        idx = futs[fut]
+                        done_sheets += 1
+                        try:
+                            rows, _ = fut.result()
+                            for row in rows:
+                                if isinstance(row, dict) and "id" in row:
+                                    try:
+                                        pass1_by_seq[int(row["id"])] = row
+                                    except (TypeError, ValueError):
+                                        pass
+                        except Exception as exc:
+                            errors.append(f"Reader-First Pass 1 sheet {idx + 1}: {str(exc)[:180]}")
+                        self._emit_progress(
+                            done_sheets,
+                            len(sheet_batches) + 1,
+                            f"Reader-First Pass 1 · {done_sheets}/{len(sheet_batches)} sheet",
+                        )
+
+            # Bounded rescue for any missed box IDs (only if no sheet-level transport error)
+            missed = [
+                it for it in items
+                if it.seq not in pass1_by_seq and not is_verbatim_non_translatable(it.ocr_text)
+            ]
+            if missed and not errors:
+                try:
+                    rescued = self._rescue_missed_items(missed, image_loader)
+                    pass1_by_seq.update(rescued)
+                except Exception as exc:
+                    errors.append(f"Reader-First Pass 1 rescue: {str(exc)[:180]}")
+
+            state["pass1_done"] = not bool(errors)
+            state["pass1_by_seq"] = {str(k): v for k, v in pass1_by_seq.items()}
+            self._save_state(state)
+
+        # Apply Pass 1 results onto WaterfallItem
+        for it in items:
+            row = pass1_by_seq.get(it.seq)
+            if row is not None:
+                it.raw_text = str(row.get("src") or "").strip()
+                it.kind = _normalize_kind(row.get("kind"))
+                it.spk = str(row.get("spk") or "?").strip() or "?"
+                it.to = str(row.get("to") or "?").strip() or "?"
+                it.l1_done = True
+            elif is_verbatim_non_translatable(it.ocr_text):
+                it.raw_text = str(it.ocr_text).strip()
+                it.kind = "speech"
+                it.l1_done = True
+
+        # Pass 2: Full-chapter translation in 1+ text calls
+        known_characters: dict[str, str] = dict(series_characters or {})
+        known_address: dict[str, str] = {}
+        for row in (series_address or []):
+            if isinstance(row, dict) and row.get("from") and row.get("to"):
+                pair = normalize_speaker_pair(f"{row['from']} -> {row['to']}")
+                known_address[pair] = f"{row.get('self', '')}/{row.get('other', '')}".strip("/")
+        known_glossary: dict[str, str] = {}
+        for g in (series_glossary or []):
+            if isinstance(g, dict) and g.get("source") and g.get("target"):
+                known_glossary[str(g["source"]).strip()] = str(g["target"]).strip()
+
+        script_lines: list[dict[str, Any]] = []
+        for it in items:
+            if it.kind in ("title", "sfx", "skip") or not it.raw_text:
+                continue
+            if is_verbatim_non_translatable(it.raw_text):
+                it.vi_text = it.raw_text
+                it.vi_before_qa = it.raw_text
+                continue
+            script_lines.append({
+                "id": it.seq,
+                "src": it.raw_text,
+                "kind": it.kind,
+                "spk": it.spk,
+                "to": it.to,
+                "max_chars": int(it.char_budget or 60),
+            })
+
+        setting_out = str(existing_setting or "").strip()
+        trans_by_id: dict[int, str] = {}
+        if script_lines:
+            self._emit_progress(
+                max(1, len(sheet_batches)),
+                max(2, len(sheet_batches) + 1),
+                f"Reader-First Pass 2: đang dịch {len(script_lines)} câu...",
+            )
+            for start in range(0, len(script_lines), PASS2_CHUNK_SIZE):
+                chunk = script_lines[start : start + PASS2_CHUNK_SIZE]
+                try:
+                    res = self._translate_script_chunk(
+                        chunk,
+                        story_notes=story_notes,
+                        existing_setting=setting_out or existing_setting,
+                        known_characters=known_characters,
+                        known_address=known_address,
+                        known_glossary=known_glossary,
+                    )
+                    if str(res.get("setting") or "").strip() and not setting_out:
+                        setting_out = str(res["setting"]).strip()
+                    if isinstance(res.get("characters"), dict):
+                        for k, v in res["characters"].items():
+                            if str(k).strip() and str(v).strip():
+                                known_characters[str(k).strip()] = str(v).strip()
+                    if isinstance(res.get("address_matrix"), dict):
+                        for k, v in res["address_matrix"].items():
+                            if str(k).strip() and str(v).strip():
+                                known_address[normalize_speaker_pair(k)] = str(v).strip()
+                    if isinstance(res.get("glossary"), dict):
+                        for k, v in res["glossary"].items():
+                            if str(k).strip() and str(v).strip():
+                                known_glossary[str(k).strip()] = str(v).strip()
+                    trans_by_id.update(_parse_translations(res))
+                except Exception as exc:
+                    errors.append(f"Reader-First Pass 2 chunk {start // PASS2_CHUNK_SIZE + 1}: {str(exc)[:180]}")
+
+            # Bounded rescue for any missing translations
+            missed_lines = [line for line in script_lines if line["id"] not in trans_by_id]
+            if missed_lines and not errors:
+                try:
+                    rescue_res = self._translate_script_chunk(
+                        missed_lines,
+                        story_notes=story_notes,
+                        existing_setting=setting_out or existing_setting,
+                        known_characters=known_characters,
+                        known_address=known_address,
+                        known_glossary=known_glossary,
+                    )
+                    trans_by_id.update(_parse_translations(rescue_res))
+                except Exception as exc:
+                    errors.append(f"Reader-First Pass 2 rescue: {str(exc)[:180]}")
+
+        speaker_map: dict[str, str] = {}
+        for it in items:
+            if it.seq in trans_by_id:
+                it.vi_text = trans_by_id[it.seq]
+                it.vi_before_qa = it.vi_text
+            if it.spk and it.spk != "?":
+                speaker_map[str(it.seq)] = it.spk
+
+        wall_s = round(time.time() - t_start, 2)
+        logger.info(
+            "Reader-First finished: items={} translated={}/{} sheets={} wall={}s errors={}",
+            len(items), len(trans_by_id), len(script_lines), len(sheet_batches), wall_s, len(errors),
+        )
+        self._expire_state_after_success(errors)
+        return WaterfallResult(
+            setting=setting_out,
+            director={
+                "setting": setting_out,
+                "characters": known_characters,
+                "address_matrix": known_address,
+                "glossary": known_glossary,
+                "speaker_map": speaker_map,
+            },
+            peek_pages=[],
+            items=items,
+            applied_fixes={},
+            dropped_by_page=dropped_map,
+            stage_stats={
+                "reader_first": {
+                    "sheets": len(sheet_batches),
+                    "script_lines": len(script_lines),
+                    "translated": len(trans_by_id),
+                    "wall_s": wall_s,
+                }
+            },
+            prompt_cache={},
+            errors=errors,
+            blockers=list(errors),
+        )
