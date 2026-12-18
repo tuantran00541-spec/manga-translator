@@ -410,7 +410,7 @@ def test_auto_ink_is_darkened_over_local_white_and_manual_colour_is_respected():
     assert tuple(np.asarray(manual)[_ink_mask(base, manual)].min(axis=0)) == (160, 160, 160)
 
 
-def test_auto_composition_stays_clear_of_a_contour_and_overlapping_art():
+def test_auto_composition_overflows_but_keeps_the_kiuyha_frame_anchor():
     base = _oval()
     region = (62, 68, 375, 245)
     mask = _contour(base, region)
@@ -420,16 +420,12 @@ def test_auto_composition_stays_clear_of_a_contour_and_overlapping_art():
     out = base.copy()
     count, verdicts = _render(out, [obj])
     ink = _ink_mask(base, out)
-    allowed = np.zeros(ink.shape, np.uint8)
-    for y in range(base.height):
-        for a, b in mask_row_spans(mask, y):
-            allowed[y, a:b] = 1
-    allowed[np.asarray(base)[..., 0] < 130] = 0
-    clearance = cv2.distanceTransform(allowed, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
     placement = verdicts["one"]
+    x1, y1, x2, y2 = _mask_bbox(ink)
     assert count == 1 and placement["layout_score"] is not None
-    assert 2 <= placement["lines"] <= 5
-    assert clearance[ink].min() > placement["edge_clearance"]
+    assert placement["lines"] >= 6
+    assert abs((x1 + x2) / 2 - (region[0] + region[2]) / 2) <= 3
+    assert abs((y1 + y2) / 2 - (region[1] + region[3]) / 2) <= 8
 
 
 def test_verified_balloon_uses_clearance_for_each_row_of_accented_ink():

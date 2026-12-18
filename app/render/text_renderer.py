@@ -72,6 +72,9 @@ __all__ = [
     "list_available_fonts",
 ]
 
+# Rendered capitals sit slightly above the measured source cap height on the sizing harness.
+FRAME_MATCH_SLACK = 1.13
+
 
 
 
@@ -499,6 +502,8 @@ def _render_rotated_text_in_box(
         "verified_balloon": False,
         "lock_frame": False,
         "compose_layout": False,
+        "anchor_center": None,
+        "wrap_width": None,
         "stats": inner_stats,
     }
     render_text_in_box(patch, text, (0, 0, iw, ih), **inner_kwargs)
@@ -643,6 +648,8 @@ def render_text_in_box(
     patterned_bg_halo: bool = False,
     compact_word_floor: bool = False,
     allow_below_readable_fallback: bool = False,
+    anchor_center=None,
+    wrap_width: int | None = None,
 ) -> Image.Image:
     x1, y1, x2, y2 = (int(box[0]), int(box[1]), int(box[2]), int(box[3]))
     if x2 < x1:
@@ -695,6 +702,8 @@ def render_text_in_box(
                 verified_balloon=verified_balloon,
                 lock_frame=lock_frame,
                 safe_surface=safe_surface,
+                anchor_center=anchor_center,
+                wrap_width=wrap_width,
             ),
         )
     text = unicodedata.normalize("NFC", str(text).strip())
@@ -859,6 +868,7 @@ def render_text_in_box(
     block_top = None
     fixed_frame = None
     positioned = None
+    frame_anchored = False
     if target_size is not None:
         _readable_fixed = int(RENDER_MIN_READABLE_FONT_SIZE
                               * max(1.0, image.size[0] / REFERENCE_PAGE_WIDTH))
@@ -956,7 +966,9 @@ def render_text_in_box(
             compose_layout=compose_layout, optical_size_hint=optical_size_hint,
             bold=is_bold, glow=profile_glow_radius * 3, reserved_boxes=reserved_boxes,
             typography_role=typography_role, verified_balloon=verified_balloon, lock_frame=lock_frame,
-            safe_surface=safe_surface, compact_word_floor=compact_word_floor)
+            safe_surface=safe_surface, compact_word_floor=compact_word_floor,
+            anchor_center=anchor_center, wrap_width=wrap_width)
+        frame_anchored = bool(fit_stats.get("frame_anchored"))
         raw_w, raw_h = x2 - x1, y2 - y1
         pad = max(2, min(padding, int(min(raw_w, raw_h) * RENDER_PADDING_RATIO_MAX)))
         box_w, box_h = raw_w - pad * 2, raw_h - pad * 2
@@ -1029,6 +1041,9 @@ def render_text_in_box(
             stats["size_ceiling_px"] = fit_stats.get("size_ceiling_px")
             stats["mask_source"] = fit_stats.get("mask_source")
             stats["floor_px"] = fit_stats.get("floor_px")
+            stats["frame_anchored"] = fit_stats.get("frame_anchored", False)
+            stats["anchor_center"] = fit_stats.get("anchor_center")
+            stats["anchor_shift_px"] = fit_stats.get("anchor_shift_px")
             stats["lines_source"] = lines_source
             if positioned:
                 for key in ("layout_score", "edge_clearance", "preferred_size"):
@@ -1120,7 +1135,40 @@ def render_text_in_box(
                 max(ink_box[2], gbox[2]), max(ink_box[3], gbox[3]))
 
     # Hard post-layout containment guard: keep every raster glyph pixel strictly inside the frame.
-    if ink_box is not None:
+    if ink_box is not None and frame_anchored:
+        # The anchored block may overflow its Kiuyha frame; only the page bounds are hard limits.
+        ix1, iy1, ix2, iy2 = ink_box
+        if reserved_boxes:
+            def _blocked(box):
+                return [rb for rb in reserved_boxes
+                        if rb[0] < box[2] and box[0] < rb[2] and rb[1] < box[3] and box[1] < rb[3]]
+
+            for _ in range(4):
+                blockers = _blocked(ink_box)
+                if not blockers:
+                    break
+                ix1, iy1, ix2, iy2 = ink_box
+                choices = [
+                    (max(rb[2] for rb in blockers) - ix1, 0),
+                    (min(rb[0] for rb in blockers) - ix2, 0),
+                    (0, max(rb[3] for rb in blockers) - iy1),
+                    (0, min(rb[1] for rb in blockers) - iy2),
+                ]
+                choices = [c for c in choices
+                           if (c[0] or c[1]) and ix1 + c[0] >= 0 and iy1 + c[1] >= 0
+                           and ix2 + c[0] <= image.width and iy2 + c[1] <= image.height]
+                if not choices:
+                    break
+                sdx, sdy = min(choices, key=lambda c: abs(c[0]) + abs(c[1]))
+                line_layouts = [(sx + sdx, sy + sdy, ln) for sx, sy, ln in line_layouts]
+                glyph_layouts = [(sx + sdx, sy + sdy, ln) for sx, sy, ln in glyph_layouts]
+                glyph_boxes = [(gx0 + sdx, gy0 + sdy, gx1 + sdx, gy1 + sdy)
+                               for gx0, gy0, gx1, gy1 in glyph_boxes]
+                ink_box = (ix1 + sdx, iy1 + sdy, ix2 + sdx, iy2 + sdy)
+                if stats is not None:
+                    old = stats.get("anchor_shift_px") or (0, 0)
+                    stats["anchor_shift_px"] = (old[0] + sdx, old[1] + sdy)
+    elif ink_box is not None:
         ix1, iy1, ix2, iy2 = ink_box
         nudge_x = 0
         if ix2 - ix1 <= (x2 - x1):
@@ -1215,13 +1263,17 @@ def render_text_in_box(
     glyph = np.asarray(alpha) > 0
     if not glyph.any():
         raise MinimumReadableLayoutError("minimum readable layout: no drawable glyphs")
-    inside = np.zeros(glyph.shape, dtype=bool)
-    left, top, right, bottom = max(x1, fx0), max(y1, fy0), min(x2, fx1), min(y2, fy1)
-    if left < right and top < bottom:
-        inside[top-fy0:bottom-fy0, left-fx0:right-fx0] = True
-    if verified_balloon and _mask is not None and _mask.get("kind") == "bubble":
+    if frame_anchored:
+        # The anchored block may overflow its frame and, when larger than the page, the page itself.
+        inside = np.ones(glyph.shape, dtype=bool)
+    else:
+        inside = np.zeros(glyph.shape, dtype=bool)
+        left, top, right, bottom = max(x1, fx0), max(y1, fy0), min(x2, fx1), min(y2, fy1)
+        if left < right and top < bottom:
+            inside[top-fy0:bottom-fy0, left-fx0:right-fx0] = True
+    if not frame_anchored and verified_balloon and _mask is not None and _mask.get("kind") == "bubble":
         inside &= _interior(footprint_box, _mask, False).astype(bool)
-    if compose_layout and not positioned and _mask is not None and _mask.get("kind") == "bubble" and bg_bbox is None:
+    if not frame_anchored and compose_layout and not positioned and _mask is not None and _mask.get("kind") == "bubble" and bg_bbox is None:
         # Reuse the composition artwork exclusion on the same frame. A fallback
         # can change the layout search, not the protected artwork.
         frame = (x1, y1, x2, y2)
@@ -1231,18 +1283,19 @@ def render_text_in_box(
             if _exclude_art(art_safe, art_inside, image, frame, 0):
                 if left < right and top < bottom:
                     inside[top-fy0:bottom-fy0, left-fx0:right-fx0] &= art_safe[top-y1:bottom-y1, left-x1:right-x1]
-    if safe_surface is not None:
+    if not frame_anchored and safe_surface is not None:
         (sx0, sy0, sx1, sy1), surface = safe_surface
         clipped = np.zeros(glyph.shape, dtype=bool)
         ax0, ay0, ax1, ay1 = max(sx0, fx0), max(sy0, fy0), min(sx1, fx1), min(sy1, fy1)
         if ax0 < ax1 and ay0 < ay1:
             clipped[ay0-fy0:ay1-fy0, ax0-fx0:ax1-fx0] = surface[ay0-sy0:ay1-sy0, ax0-sx0:ax1-sx0]
         inside &= clipped
-    for bx1, by1, bx2, by2 in reserved_boxes:
-        a, b = max(0, bx1-fx0), min(fx1-fx0, bx2-fx0)
-        c, d = max(0, by1-fy0), min(fy1-fy0, by2-fy0)
-        if a < b and c < d:
-            inside[c:d, a:b] = False
+    if not frame_anchored:
+        for bx1, by1, bx2, by2 in reserved_boxes:
+            a, b = max(0, bx1-fx0), min(fx1-fx0, bx2-fx0)
+            c, d = max(0, by1-fy0), min(fy1-fy0, by2-fy0)
+            if a < b and c < d:
+                inside[c:d, a:b] = False
     if np.any(glyph & ~inside):
         raise MinimumReadableLayoutError("minimum readable layout: raster glyph outside safe frame")
     if profile_glow_radius:
@@ -1336,8 +1389,10 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
              keep_compounds: bool = False, compose_layout: bool = False,
              optical_size_hint: int | None = None, bold: bool = False, glow: int = 0,
              reserved_boxes: tuple = (), typography_role: str | None = None, verified_balloon: bool = False,
-             lock_frame: bool = False, safe_surface=None, compact_word_floor: bool = False):
+             lock_frame: bool = False, safe_surface=None, compact_word_floor: bool = False,
+             anchor_center=None, wrap_width: int | None = None):
     x1, y1, x2, y2 = (int(v) for v in box)
+    source_frame = (x1, y1, x2, y2)
     raw_w, raw_h = x2 - x1, y2 - y1
     pad = max(2, min(padding, int(min(raw_w, raw_h) * RENDER_PADDING_RATIO_MAX)))
     box_w, box_h = raw_w - pad * 2, raw_h - pad * 2
@@ -1356,7 +1411,7 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
         # Dots ("..." / "...?") are ~1/3 the height of capital "H"; avoid collapsing dot bubbles to 1px.
         if is_punct_only and effective_match_cap < 16 and len(text.strip()) <= 8 and raw_h >= 36:
             effective_match_cap = min(28.0, effective_match_cap * 3.0)
-        source_match = matching_font_px(font_path_str, int(round(effective_match_cap)))
+        source_match = int(round(matching_font_px(font_path_str, int(round(effective_match_cap))) * FRAME_MATCH_SLACK))
         # Never force a readable floor larger than the actual detected source lettering size.
         readable = min(readable, max(8, int(round(effective_match_cap * 0.85))))
     if enlarge:
@@ -1443,6 +1498,7 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
 
     if compose_layout and centered and image is not None:
         size_hint = optical_size_hint if isinstance(optical_size_hint, (int, float)) and math.isfinite(optical_size_hint) else None
+        frame_anchored = anchor_center is not None
         preferred = int(source_match or size_hint or (DEFAULT_BODY_FONT_SIZE * scale))
         container_key = str(container or "").lower()
         role_key = str(typography_role or "").lower()
@@ -1464,18 +1520,22 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                 round(DEFAULT_BODY_FONT_SIZE * 0.78 * scale),
                 round(ratio_cap * min(raw_w, raw_h)),
             )
-            if preferred < min_box_preferred:
+            # A frame-derived size is the ceiling for the box floor; never inflate past it.
+            if source_match is None and preferred < min_box_preferred:
                 preferred = max(preferred, min_box_preferred)
         if enlarge:
             preferred = round(preferred * 1.25)
         image_w, image_h = image_size
         inner_frame = (max(0, x1), max(0, y1), min(image_w, x2), min(image_h, y2))
-        options = dict(preferred=min(preferred, SOURCE_MATCH_MAX_FONT_SIZE, maximum_size * 2, MAX_RASTER_FONT_PX), floor=floor, stroke=stroke_w,
+        anchored_wrap = wrap_width if wrap_width else source_frame[2] - source_frame[0]
+        options = dict(preferred=min(preferred, SOURCE_MATCH_MAX_FONT_SIZE, MAX_RASTER_FONT_PX), floor=floor, stroke=stroke_w,
                        bold=bold, mask=mask if use_mask else None, ellipse=curved and not use_mask,
                        anchor=source_letter_box, reserved_boxes=reserved_boxes,
                        preserve_paragraph_shape=verified_balloon and container == "box" and typography_role == "title",
                        verified_balloon=verified_balloon and use_mask, safe_surface=safe_surface,
-                       exclude_box_art=(container_key == "box" and not use_mask))
+                       exclude_box_art=(container_key == "box" and not use_mask),
+                       frame_anchored=frame_anchored, anchor_center=anchor_center,
+                       wrap_width=anchored_wrap if frame_anchored else None)
         plan = compose_text(image, text, inner_frame, font_path_str, glow=glow, **options)
         omit_glow = plan is None and glow > 0
         if omit_glow:
@@ -1489,7 +1549,8 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
             if stats_out is not None:
                 stats_out.update(frame=inner_frame, frame_source=frame_source, floor_px=floor,
                                  composition=plan.lines, layout_score=plan.score,
-                                 edge_clearance=plan.clearance, preferred_size=plan.target, omit_glow=omit_glow)
+                                 edge_clearance=plan.clearance, preferred_size=plan.target, omit_glow=omit_glow,
+                                 frame_anchored=frame_anchored, anchor_center=anchor_center)
             return plan.size, [line for _, _, line in plan.lines], True, inner_frame
         fallbacks.append("compose_text_fallback")
 

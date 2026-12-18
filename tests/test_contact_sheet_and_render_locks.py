@@ -12,8 +12,7 @@ from app.schemas import RenderRequest
 
 
 def test_large_alert_box_with_noisy_tiny_source_cap_never_renders_ant_size():
-    """Regression for space-marine-ch1 p114 / p051: noisy source_cap_px=9 inside a 320x200 box
-    must not shrink compose_layout text down to ~12px."""
+    """Frame-derived sizing keeps a noisy tiny source_cap_px readable without inflating it."""
     img = Image.new("RGB", (900, 1000), (140, 50, 50))
     obj = {
         "id": "alert_1",
@@ -29,7 +28,7 @@ def test_large_alert_box_with_noisy_tiny_source_cap_never_renders_ant_size():
     req = RenderRequest(chapter_id="test-ch", page_index=0, translations={"alert_1": obj["translation"]})
     verdicts: list = []
     render_text_objects(img, req, [obj], *({} for _ in range(10)), verdicts=verdicts)
-    assert verdicts and verdicts[0]["size"] >= 22, f"Expected readable box font >=22px, got {verdicts}"
+    assert verdicts and 14 <= verdicts[0]["size"] <= 22, f"Unexpected box font size, got {verdicts}"
 
 
 @pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")

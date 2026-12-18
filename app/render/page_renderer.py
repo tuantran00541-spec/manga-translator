@@ -1,5 +1,6 @@
 import re
 import time
+import math
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from app.render.layout_plan import LayoutPlan
@@ -52,6 +53,19 @@ def _is_auto_style(value) -> bool:
     return value is None or value == "" or (
         isinstance(value, str) and value.strip().lower() == "auto"
     )
+
+
+def _frame_anchor_center(region, letter_box, locked: bool):
+    """Return the Kiuyha frame centre, honouring a matching locked source letter box."""
+    rx1, ry1, rx2, ry2 = (float(v) for v in region)
+    cx, cy = (rx1 + rx2) / 2.0, (ry1 + ry2) / 2.0
+    if locked and isinstance(letter_box, (tuple, list)) and len(letter_box) == 4:
+        lx1, ly1, lx2, ly2 = (float(v) for v in letter_box)
+        lcx, lcy = (lx1 + lx2) / 2.0, (ly1 + ly2) / 2.0
+        tolerance = min(9.0, max(3.0, 0.03 * min(rx2 - rx1, ry2 - ry1)))
+        if math.hypot(lcx - cx, lcy - cy) <= tolerance:
+            return (lcx, lcy)
+    return (cx, cy)
 
 
 def _resolve_ocr_style(requested, stored, ocr_value, fallback):
@@ -716,6 +730,9 @@ def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, i
     if top and style.get("obb"):
         padded_style = {**padded_style, "obb":
                         [(int(p[0]), int(p[1]) + top) for p in style["obb"]]}
+    if top and isinstance(style.get("anchor_center"), (tuple, list)) and len(style["anchor_center"]) == 2:
+        acx, acy = style["anchor_center"]
+        padded_style = {**padded_style, "anchor_center": (acx, acy + top)}
     if top and isinstance(style.get("safe_surface"), tuple) and len(style["safe_surface"]) == 2:
         sf_frame, sf_mask = style["safe_surface"]
         if isinstance(sf_frame, (tuple, list)) and len(sf_frame) == 4:
@@ -1148,12 +1165,71 @@ def render_text_objects(
         container = str(obj.get("container") or "").lower()
         verified_balloon = bool(obj.get("verified_balloon") and _uses_auto_geometry(obj))
         effective_source_cap = obj.get("source_cap_px")
+        try:
+            manifest_cap = (float(effective_source_cap)
+                            if effective_source_cap is not None and math.isfinite(float(effective_source_cap))
+                            and float(effective_source_cap) > 0 else None)
+        except (TypeError, ValueError):
+            manifest_cap = None
         band_cap_applied = False
         role_key = str(obj.get("typography_role") or "").lower()
         requested_size = style_get(font_sizes_dict, oid, obj_style.get("fontSize", "auto"))
         # Crossing a core boundary must not use a chapter preference on only the owner.
         crosses_core = bool(obj.get("seam_owner") or coords[1] < core[0] or coords[3] > core[1])
-        if (not crosses_core and _is_auto_style(requested_size) and uses_dialogue_size(obj)
+        frame_cap_measured = manifest_cap is not None
+        cap_suppressed = False
+        if (auto_text and _uses_auto_geometry(obj) and _is_auto_style(requested_size)
+                and not crosses_core and source_image_loader is not None):
+            source = source_image_loader()
+            if source is not None:
+                lb = obj.get("letter_bounds")
+                region_bounds = box_bounds(obj.get("region"))
+                rect = coords_raw
+                if _valid_region(lb) and region_bounds is not None:
+                    lb_box = tuple(int(lb[k]) for k in ("x1", "y1", "x2", "y2"))
+                    if _boxes_overlap(lb_box, region_bounds):
+                        rect = lb_box
+                sx1, sy1 = max(0, min(source.width, rect[0])), max(0, min(source.height, rect[1]))
+                sx2, sy2 = max(0, min(source.width, rect[2])), max(0, min(source.height, rect[3]))
+                raw_cap = None
+                if sx2 > sx1 and sy2 > sy1:
+                    bgr = np.asarray(source.crop((sx1, sy1, sx2, sy2)).convert("RGB"))[:, :, ::-1]
+                    ocr_compact = "".join(str(obj.get("ocr_text") or "").split())
+                    short_text = len("".join(translation.split())) <= 2 or (0 < len(ocr_compact) <= 3)
+                    raw_cap = source_cap_px(
+                        bgr, (0, 0, sx2 - sx1, sy2 - sy1),
+                        min_pieces=1 if short_text else 3,
+                    )
+                    if raw_cap is None and not short_text:
+                        raw_cap = source_cap_px(bgr, (0, 0, sx2 - sx1, sy2 - sy1), min_pieces=1)
+                mask_cap = None
+                if obj.get("letters_mask") and raw_cap is not None and manifest_cap is None:
+                    from app.mask_store import decode_mask_value
+                    from app.render.source_size import source_cap_from_mask
+                    decoded = decode_mask_value(obj.get("letters_mask"))
+                    if decoded is not None:
+                        min_p = 1 if len("".join(translation.split())) <= 2 else 3
+                        mask_cap = (source_cap_from_mask(decoded, min_pieces=min_p)
+                                    or source_cap_from_mask(decoded, min_pieces=1))
+                if raw_cap is not None:
+                    # A mask cap far below raw usually means raw is contaminated
+                    # (merged art/SFX masses), so the letters-mask cap wins --
+                    # unless the mask cap itself is speck-sized (<16px dots left
+                    # after a giant blob was filtered out), where raw wins.
+                    if (manifest_cap is None and mask_cap is not None
+                            and 16 <= mask_cap < 0.5 * raw_cap):
+                        raw_cap = mask_cap
+                    if (manifest_cap is None and raw_cap >= 100
+                            and raw_cap > 0.5 * min(coords_raw[2] - coords_raw[0],
+                                                    coords_raw[3] - coords_raw[1])):
+                        # Giant SFX contamination: let the band/default cap supply a sane size.
+                        effective_source_cap = None
+                        frame_cap_measured = False
+                        cap_suppressed = True
+                    else:
+                        effective_source_cap = raw_cap
+                        frame_cap_measured = True
+        if (not frame_cap_measured and not crosses_core and _is_auto_style(requested_size) and uses_dialogue_size(obj)
                 and isinstance(size_bands, dict) and "dialogue" in size_bands):
             effective_source_cap = preferred_dialogue_cap(size_bands["dialogue"])
             band_cap_applied = True
@@ -1278,13 +1354,13 @@ def render_text_objects(
                     )
                 else:
                     style["letters_box"] = coords_raw
-                if not band_cap_applied and _is_auto_style(requested_size) and not crosses_core and decoded_letters.shape == (coords_raw[3]-coords_raw[1], coords_raw[2]-coords_raw[0]):
+                if not band_cap_applied and not frame_cap_measured and not cap_suppressed and _is_auto_style(requested_size) and not crosses_core and decoded_letters.shape == (coords_raw[3]-coords_raw[1], coords_raw[2]-coords_raw[0]):
                     from app.render.source_size import source_cap_from_mask
                     min_p = 1 if len("".join(translation.split())) <= 2 else 3
                     cap = source_cap_from_mask(decoded_letters, min_pieces=min_p) or source_cap_from_mask(decoded_letters, min_pieces=1)
-                    if cap is not None and (effective_source_cap is None or cap >= max(20, 1.65 * float(effective_source_cap))):
+                    if cap is not None and effective_source_cap is None:
                         style["source_cap_px"] = cap
-        if (not band_cap_applied and auto_text
+        if (not band_cap_applied and not frame_cap_measured and not cap_suppressed and auto_text
                 and _uses_auto_geometry(obj) and _is_auto_style(requested_size)
                 and not crosses_core and source_image_loader is not None):
             current_cap = style.get("source_cap_px")
@@ -1391,6 +1467,10 @@ def render_text_objects(
         fit_y1, fit_y2 = min(coords[1], outline_box[1]), max(coords[3], outline_box[3])
         style["compose_layout"] = (compose_layout and h_align == "center" and v_align == "middle"
                                    and (core_y1 or 0) <= fit_y1 < fit_y2 <= (core_y2 or img_h))
+        if style["compose_layout"]:
+            style["anchor_center"] = _frame_anchor_center(
+                coords_raw, style.get("source_letter_box"), bool(style.get("lock_frame")))
+            style["wrap_width"] = max(1, coords_raw[2] - coords_raw[0])
         render_base = clean if style["compose_layout"] else image
         source_display = bool(anchors and not has_outline and not original.get("seam_owner")
                               and container == "free" and role_key == "sfx" and style["compose_layout"]
@@ -1401,6 +1481,7 @@ def render_text_objects(
                               and _is_auto_style(stroke_w) and _is_auto_style(stroke_c)
                               and str(bg_c or "").lower() in ("", "none", "transparent"))
         attempts = [coords] if authorized is not None or has_outline or moved_by_user else fit_attempts(obj, coords)
+        anchored_layout = style.get("anchor_center") is not None
         render_text = translation.strip()
         if auto_text and container in ("bubble", "spiky"):
             render_text = _reflow_dialogue(render_text)
@@ -1535,7 +1616,8 @@ def render_text_objects(
                     seen_keys.discard(dup_key)
                     pending.appendleft(original)
                     continue
-                if floor_only and last_error is not None:
+                anchored_layout = style.get("anchor_center") is not None
+                if (floor_only or anchored_layout) and last_error is not None:
                     logger.warning(
                         "Chapter {} page {} object {} below readable floor, left for review",
                         req.chapter_id, req.page_index, oid)
@@ -1565,7 +1647,7 @@ def render_text_objects(
                             if (
                                 c_box is not None
                                 and fb_stats.get("visible_glyph") is not False
-                                and (authorized is None or _ink_inside_placement(c_mask, c_box, authorized, style["bubble_mask"]))
+                                and (anchored_layout or authorized is None or _ink_inside_placement(c_mask, c_box, authorized, style["bubble_mask"]))
                                 and not int((c_mask & placed_mask).sum())
                             ):
                                 _paste_ink(image, c_im, c_mask, c_box)
@@ -1575,10 +1657,11 @@ def render_text_objects(
                         except ValueError:
                             pass
                     continue
-                if last_error is not None:
+                if last_error is not None and not anchored_layout:
                     raise last_error
             else:
                 painted = False
+                painted_stats = None
                 best = None
                 verdict: dict = {"id": oid}
                 if render_text != translation.strip():
@@ -1594,13 +1677,14 @@ def render_text_objects(
                         if median_contrast is not None and median_contrast < 45.0:
                             verdict.update(guard="low_render_contrast", review=True)
                             continue
-                    if style.get("safe_surface") is not None:
+                    if style.get("safe_surface") is not None and style.get("anchor_center") is None:
                         surface_frame, surface_mask = style["safe_surface"]
                         ax, ay, bx, by = surface_frame
                         if not (ax <= box[0] < box[2] <= bx and ay <= box[1] < box[3] <= by) or np.any(mask[ay:by, ax:bx] & ~surface_mask):
                             verdict.update(guard="placement_outside_bounds", review=True)
                             continue
-                    if authorized is not None and not _ink_inside_placement(mask, box, authorized, style["bubble_mask"]):
+                    if (authorized is not None and style.get("anchor_center") is None
+                            and not _ink_inside_placement(mask, box, authorized, style["bubble_mask"])):
                         verdict.update(guard="placement_outside_bounds", review=True)
                         continue
                     overlap = 0
@@ -1627,7 +1711,7 @@ def render_text_objects(
                     if item_stats.get("layout_score") is not None and overlap:
                         reflow = _fit_around_ink(render_base, render_text, attempts[item[1]],
                                                  effective_style, placed_boxes, placed_mask)
-                        if reflow is not None and (authorized is None or _ink_inside_placement(
+                        if reflow is not None and (style.get("anchor_center") is not None or authorized is None or _ink_inside_placement(
                                 reflow[1], reflow[2], authorized, effective_style["bubble_mask"])):
                             candidate, mask, box, item_stats = reflow
                             cand_frame = item_stats.get("frame")
@@ -1645,6 +1729,7 @@ def render_text_objects(
                         verdict.update(guard=guard, bbox_overlap=overlap)
                         verdict.update(_stats_verdict_fields(item_stats, cand_frame, item[1]))
                         painted = True
+                        painted_stats = item_stats
                         break
                     key = (collision, overlap)
                     if best is None or key < best[0]:
@@ -1682,6 +1767,7 @@ def render_text_objects(
                                 verdict.update({"guard": "shifted", "shift_dy": dy})
                                 verdict.update(_stats_verdict_fields(sstats, sframe, best_attempt))
                                 painted = True
+                                painted_stats = sstats
                     if not painted:
                         stacked = None
                         if cand_frame is not None and cand_fit is not None:
@@ -1732,6 +1818,7 @@ def render_text_objects(
                             verdict.update({"guard": "stacked"})
                             verdict.update(_stats_verdict_fields(sstats, sframe, best_attempt))
                             painted = True
+                            painted_stats = sstats
                         else:
                             logger.warning(
                                 "Chapter {} page {} object {} skipped due to unresolvable collision",
@@ -1747,8 +1834,31 @@ def render_text_objects(
                 if not painted and best is not None and (authorized is not None or best[4].get("layout_score") is not None):
                     verdict.update(guard="skipped_collision", review=True)
                     verdict.update(_stats_verdict_fields(best[4], best[4].get("frame"), best[5]))
+                if not painted and anchored_layout and rendered:
+                    item = _rank_renders(rendered)[0]
+                    candidate, mask, box = item[2].materialize(render_base)
+                    item_stats = item[3] if len(item) > 3 and isinstance(item[3], dict) else {}
+                    if box is not None and item_stats.get("visible_glyph") is not False:
+                        _paste_ink(image, candidate, mask, box)
+                        placed_boxes.append(box)
+                        placed_mask |= mask
+                        sframe = item_stats.get("frame")
+                        if sframe is not None:
+                            placed_frames.append((sframe, translation.strip()))
+                        verdict.update(guard="skipped_collision", bbox_overlap=1)
+                        verdict.update(_stats_verdict_fields(item_stats, sframe, item[1]))
+                        painted = True
+                        painted_stats = item_stats
                 if painted:
                     verdict.pop("review", None)
+                    if style.get("anchor_center") is not None and painted_stats is not None:
+                        fp = painted_stats.get("raster_footprint")
+                        ext = fp[0] if isinstance(fp, tuple) and len(fp) == 2 else (
+                            painted_stats.get("draw_box") or painted_stats.get("ink_box"))
+                        if (isinstance(ext, (tuple, list)) and len(ext) == 4
+                                and (ext[0] < 0 or ext[1] < 0 or ext[2] > img_w or ext[3] > img_h)):
+                            verdict["guard"] = "balloon_overset"
+                            verdict["page_overflow"] = True
                 if stale_outline:
                     verdict["stale_outline"] = True
                 if oid in chambers:

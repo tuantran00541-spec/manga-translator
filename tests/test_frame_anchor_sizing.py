@@ -1,0 +1,143 @@
+import numpy as np
+from PIL import Image, ImageDraw
+
+from app.render.font_catalog import resolve_font_id
+from app.render.source_size import matching_font_px
+from app.render.text_renderer import FRAME_MATCH_SLACK, render_text_in_box
+
+
+def _matched(cap: int) -> int:
+    return int(round(matching_font_px(str(resolve_font_id("default")), cap) * FRAME_MATCH_SLACK))
+
+
+def _ink(image, base):
+    return np.abs(np.asarray(image).astype(int) - np.asarray(base).astype(int)).max(axis=2) > 0
+
+
+def _ink_bbox(image, base):
+    ys, xs = np.nonzero(_ink(image, base))
+    assert xs.size, "expected visible lettering"
+    return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+
+
+def test_frame_derived_size_is_not_shrunk_to_fit_the_box():
+    base = Image.new("RGB", (600, 400), "white")
+    box = (220, 160, 340, 220)
+    stats: dict = {}
+    out = render_text_in_box(
+        base.copy(),
+        "To hơn khung này",
+        box,
+        fill="#000000",
+        font_name="default",
+        source_cap_px=60,
+        container="free",
+        compose_layout=True,
+        anchor_center=(280, 190),
+        stats=stats,
+    )
+    expected = _matched(60)
+    assert stats["size"] == expected
+    assert stats["size"] > box[3] - box[1]
+    ink = _ink_bbox(out, base)
+    assert ink[3] - ink[1] > box[3] - box[1], "glyph block should be allowed to overflow the frame"
+
+
+def test_frame_anchor_center_holds_when_the_block_overflows_the_frame():
+    base = Image.new("RGB", (700, 800), "white")
+    box = (260, 350, 440, 430)
+    center = (350, 390)
+    out = render_text_in_box(
+        base.copy(),
+        "Một khối chữ dài hơn khung nguồn rất nhiều để kiểm tra vị trí neo",
+        box,
+        fill="#000000",
+        font_name="default",
+        source_cap_px=36,
+        container="free",
+        compose_layout=True,
+        anchor_center=center,
+        stats={},
+    )
+    x1, y1, x2, y2 = _ink_bbox(out, base)
+    assert abs((x1 + x2) / 2.0 - center[0]) <= 2.5
+    assert abs((y1 + y2) / 2.0 - center[1]) <= 2.5
+    assert x1 < box[0] or x2 > box[2] or y1 < box[1] or y2 > box[3]
+
+
+def test_short_exclamation_is_not_inflated_by_the_box_floor():
+    base = Image.new("RGB", (600, 400), "white")
+    box = (180, 120, 420, 300)
+    stats: dict = {}
+    out = render_text_in_box(
+        base.copy(),
+        "HẢ?",
+        box,
+        fill="#000000",
+        font_name="default",
+        source_cap_px=12,
+        container="bubble",
+        compose_layout=True,
+        anchor_center=(300, 210),
+        stats=stats,
+    )
+    expected = _matched(12)
+    floor = min(round(34 * 0.78), round(0.15 * min(box[2] - box[0], box[3] - box[1])))
+    assert stats["size"] == expected
+    assert stats["size"] < floor
+    assert _ink(out, base).any()
+
+
+def test_zero_font_notes_punctuation_never_drops_lettering():
+    from app.render.zero_font import supports_zero_font_text
+
+    text = "Rét quá... Giá mà sàn nhà được sưởi kiểu ondol*..."
+    assert supports_zero_font_text(text)
+    assert supports_zero_font_text("*[]&|@=")
+    base = Image.new("RGB", (420, 220), "white")
+    out = render_text_in_box(
+        base.copy(),
+        text,
+        (40, 40, 380, 180),
+        fill="#000000",
+        font_name="default",
+        source_cap_px=24,
+        container="bubble",
+        compose_layout=True,
+        anchor_center=(210, 110),
+        stats={},
+    )
+    assert _ink(out, base).sum() > 40
+
+
+def test_frame_anchor_center_is_used_via_page_renderer():
+    from app.render.page_renderer import render_text_objects
+    from app.schemas import RenderRequest
+
+    base = Image.new("RGB", (500, 360), "white")
+    region = {"x1": 150, "y1": 110, "x2": 330, "y2": 210}
+    obj = {
+        "id": "one",
+        "region": region,
+        "auto_geometry": dict(region),
+        "auto_generated": True,
+        "translation": "Chữ tràn khung nhưng vẫn neo đúng tâm.",
+        "auto_translation": "Chữ tràn khung nhưng vẫn neo đúng tâm.",
+        "container": "bubble",
+        "typography_role": "dialogue",
+        "source_cap_px": 34,
+        "style": {"fontSize": "auto", "strokeWidth": 0},
+    }
+    req = RenderRequest(chapter_id="sample", page_index=0, translations={})
+    out = base.copy()
+    verdicts: list = []
+    from app.routers import render_commit
+
+    count = render_text_objects(out, req, [obj], *render_commit._request_style_maps(req).values(),
+                                verdicts=verdicts)
+    assert count == 1
+    x1, y1, x2, y2 = _ink_bbox(out, base)
+    rx = (region["x1"] + region["x2"]) / 2.0
+    ry = (region["y1"] + region["y2"]) / 2.0
+    assert abs((x1 + x2) / 2.0 - rx) <= 3.0
+    assert abs((y1 + y2) / 2.0 - ry) <= 3.0
