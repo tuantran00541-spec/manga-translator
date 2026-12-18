@@ -149,7 +149,7 @@ jobs:
         run: |
           python3 -m pip install --quiet --upgrade pip
           python3 -m pip install --quiet --only-binary :all: $PIP_PACKAGES
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: kiuyha-embedding-model
           path: emb-art
@@ -220,7 +220,7 @@ jobs:
         run: |
           python3 -m pip install --quiet --upgrade pip
           python3 -m pip install --quiet --only-binary :all: $PIP_PACKAGES
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: kiuyha-embedding-model
           path: emb-art
@@ -267,7 +267,7 @@ jobs:
       - name: Install deps
         run: |
           python3 -m pip install --quiet --only-binary :all: numpy==1.26.4 opencv-contrib-python-headless==4.10.0.84 Pillow==10.4.0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: kiuyha-embedding-*
           path: dl/
