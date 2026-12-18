@@ -1272,7 +1272,8 @@ def page_finish_blockers(
         except (TypeError, ValueError):
             stroke_cov = 0.0
         has_source = bool(
-            str(obj.get("ocr_text") or "").strip()
+            obj.get("verified_balloon")
+            or str(obj.get("ocr_text") or "").strip()
             or str(obj.get("source_read") or "").strip()
             or obj.get("source_cap_px") is not None
             or stroke_cov > 0.02

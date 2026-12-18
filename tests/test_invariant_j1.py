@@ -231,3 +231,22 @@ def test_it3_blocks_untranslated_dialogue_bubble_with_source_ink():
     blockers = finish_blockers(manifest)
     assert [b["kind"] for b in blockers] == ["dialogue_missing_translation"]
     assert blockers[0]["object_id"] == "t_lost"
+
+
+def test_it3_blocks_empty_verified_balloon_with_no_ocr_or_cap():
+    manifest = {
+        "pages": [
+            _page(
+                text_objects=[{
+                    "id": "t_empty_bubble",
+                    "container": "bubble",
+                    "verified_balloon": True,
+                    "ocr_text": "",
+                    "translation": "",
+                }]
+            )
+        ]
+    }
+    blockers = finish_blockers(manifest)
+    assert [b["kind"] for b in blockers] == ["dialogue_missing_translation"]
+    assert blockers[0]["object_id"] == "t_empty_bubble"

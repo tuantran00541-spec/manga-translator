@@ -144,7 +144,8 @@ def test_render_stage_leaves_a_slice_rendered_before_the_chapter_finishes_alone(
     def dots_ink() -> int:
         with Image.open(output / chapter / "page_001.png") as image:
             grey = image.convert("L").crop((100, 100, 282, 205))
-        return sum(1 for px in grey.getdata() if px < 128)
+        data_fn = getattr(grey, "get_flattened_data", grey.getdata)
+        return sum(1 for px in data_fn() if px < 128)
 
     small = dots_ink()
     manifest = manifests.load_manifest_raw(chapter)

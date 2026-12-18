@@ -856,7 +856,7 @@ L1_SYSTEM_PROMPT = (
     "- ui: game/system window, status panel, or nameplate card\n"
     "- title: chapter title or official author/artist/studio credit (preserve original art)\n"
     "- sfx: drawn sound effect on art (e.g. ブルル, 휘이잉, BAM!, WHOOSH — preserve original art)\n"
-    "- skip: unofficial scanlator/uploader/group credit, watermark/promo (ASURASCANS, etc.), "
+    "- skip: unofficial scanlator/uploader/group credit, watermark/promo/ad/recruitment/donation/afterword/chit-chat notice outside the story, "
     "tiny illegible/blurred decorative background text, or empty box with no readable letters.\n"
     "CRITICAL RULES:\n"
     "1. NEVER skip a crop tagged [BALLOON] if it contains ANY readable letters.\n"

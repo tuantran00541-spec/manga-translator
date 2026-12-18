@@ -1638,15 +1638,19 @@ def render_text_objects(
                             frame_bound=cand_frame)
                         if shifted_res is not None:
                             scandidate, smask, sbox_ink, sstats = shifted_res
-                            image.paste(scandidate)
-                            placed_boxes.append(sbox_ink)
-                            placed_mask |= smask
-                            sframe = sstats.get("frame") or cand_frame
-                            if sframe is not None:
-                                placed_frames.append((sframe, translation.strip()))
-                            verdict.update({"guard": "shifted", "shift_dy": dy})
-                            verdict.update(_stats_verdict_fields(sstats, sframe, best_attempt))
-                            painted = True
+                            b_outline = style.get("bubble_mask")
+                            if b_outline is None or _ink_inside_placement(
+                                smask, sbox_ink, cand_frame or (0, 0, img_w, img_h), b_outline
+                            ):
+                                image.paste(scandidate)
+                                placed_boxes.append(sbox_ink)
+                                placed_mask |= smask
+                                sframe = sstats.get("frame") or cand_frame
+                                if sframe is not None:
+                                    placed_frames.append((sframe, translation.strip()))
+                                verdict.update({"guard": "shifted", "shift_dy": dy})
+                                verdict.update(_stats_verdict_fields(sstats, sframe, best_attempt))
+                                painted = True
                     if not painted:
                         stacked = None
                         if cand_frame is not None and cand_fit is not None:
@@ -1681,8 +1685,12 @@ def render_text_objects(
                                         image, render_text, sbox, effective_style,
                                         placed_mask, frame_bound=cand_frame)
                                     if res is not None:
-                                        stacked = res
-                                        break
+                                        b_outline = style.get("bubble_mask")
+                                        if b_outline is None or _ink_inside_placement(
+                                            res[1], res[2], cand_frame or (0, 0, img_w, img_h), b_outline
+                                        ):
+                                            stacked = res
+                                            break
                         if stacked is not None:
                             scandidate, smask, sbox_ink, sstats = stacked
                             image.paste(scandidate)
