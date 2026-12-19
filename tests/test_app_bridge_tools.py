@@ -330,7 +330,7 @@ def test_app_repaint_restore_preserve_remove_and_box_text_tools(tmp_path, monkey
     ]
 
 
-def test_run_postprocess_repair_uses_33k_max_tokens_and_handles_hybrid_fallback(tmp_path, monkeypatch):
+def test_run_postprocess_repair_uses_8k_max_tokens_and_handles_hybrid_fallback(tmp_path, monkeypatch):
     cid, manifest, _, _ = _make_chapter_fixture(tmp_path, monkeypatch)
     import app.api_proxy as ap
     import app.dependencies as deps
@@ -835,6 +835,7 @@ def test_postprocess_nudges_model_when_flagged_page_gets_no_tool_calls(tmp_path,
     )
     assert len(calls) == 2, stats
     assert stats["visited_pages"] == [1]
+
 
 
 
