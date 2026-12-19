@@ -1094,7 +1094,7 @@ def render_text_objects(
         ):
             consumed.add(_oid)
             if verdicts is not None:
-                verdicts.append({"id": _oid, "guard": "dedup_frame"})
+                verdicts.append({"id": _oid, "guard": "dedup_frame", "review": True})
         else:
             _kept_same_text.append((_oid, _tr, _rect))
     pending = deque(objects)
@@ -1231,7 +1231,7 @@ def render_text_objects(
                     if raw_cap is None and not short_text:
                         raw_cap = source_cap_px(bgr, (0, 0, sx2 - sx1, sy2 - sy1), min_pieces=1)
                 mask_cap = None
-                if obj.get("letters_mask") and raw_cap is not None and manifest_cap is None:
+                if obj.get("letters_mask") and raw_cap is not None:
                     from app.mask_store import decode_mask_value
                     from app.render.source_size import source_cap_from_mask
                     decoded = decode_mask_value(obj.get("letters_mask"))
@@ -1244,16 +1244,20 @@ def render_text_objects(
                     # (merged art/SFX masses), so the letters-mask cap wins --
                     # unless the mask cap itself is speck-sized (<16px dots left
                     # after a giant blob was filtered out), where raw wins.
-                    if (manifest_cap is None and mask_cap is not None
-                            and 16 <= mask_cap < 0.5 * raw_cap):
+                    if mask_cap is not None and 16 <= mask_cap < 0.5 * raw_cap:
                         raw_cap = mask_cap
-                    if (manifest_cap is None and raw_cap >= 100
+                    if (raw_cap >= 100
                             and raw_cap > 0.5 * min(coords_raw[2] - coords_raw[0],
                                                     coords_raw[3] - coords_raw[1])):
-                        # Giant SFX contamination: let the band/default cap supply a sane size.
-                        effective_source_cap = None
-                        frame_cap_measured = False
-                        cap_suppressed = True
+                        # Giant SFX contamination: preserve healthy manifest_cap if present,
+                        # otherwise let the band/default cap supply a sane size.
+                        if manifest_cap is not None:
+                            effective_source_cap = manifest_cap
+                            frame_cap_measured = True
+                        else:
+                            effective_source_cap = None
+                            frame_cap_measured = False
+                            cap_suppressed = True
                     else:
                         effective_source_cap = raw_cap
                         frame_cap_measured = True
@@ -1909,6 +1913,9 @@ def render_text_objects(
                     if style.get("anchor_center") is not None and painted_stats is not None:
                         if painted_stats.get("anchor_shift_capped"):
                             verdict["anchor_shift_capped"] = True
+                            verdict["review"] = True
+                        if authorized is None and painted_stats.get("spills_letter_box"):
+                            verdict["art_overlap"] = True
                             verdict["review"] = True
                         fp = painted_stats.get("raster_footprint")
                         ext = fp[0] if isinstance(fp, tuple) and len(fp) == 2 else (
