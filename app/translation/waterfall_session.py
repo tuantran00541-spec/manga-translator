@@ -259,10 +259,12 @@ def compute_layout_char_budget(
 
 
 def effective_char_budget(char_budget: int | None, raw_text: str) -> int:
-    """Floor a layout budget at 90% of source length so concise translations fit."""
+    """Floor a layout budget at 90% of source length, capped at 2.5x capacity."""
     budget = int(char_budget or 60)
     src_len = len(str(raw_text or "").strip())
-    return max(budget, int(math.ceil(src_len * 0.9)))
+    src_floor = int(math.ceil(src_len * 0.9))
+    max_cap = max(budget, int(math.ceil(budget * 2.5)))
+    return max(budget, min(src_floor, max_cap))
 
 
 @dataclass
