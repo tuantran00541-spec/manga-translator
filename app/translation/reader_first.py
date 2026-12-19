@@ -26,6 +26,7 @@ import numpy as np
 
 from app.logging_config import logger
 from app.translation.token_budget import OutputTruncated
+from app.translation.prompts import NON_STORY_SKIP_TAXONOMY
 from app.translation.waterfall_session import (
     VALID_L1_KINDS,
     WATERFALL_CHECKPOINT_VERSION,
@@ -195,7 +196,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             "Rules:\n"
             "- `title`: chapter title / subtitle cards (preserve original art, do not translate).\n"
             "- `sfx`: standalone sound effects drawn on art (preserve original art). Spoken cries inside speech/shout bubbles are `speech` or `shout`, NOT `sfx`.\n"
-            "- `skip`: scanlator/uploader credits, watermarks, URLs, promo/author-note ads at chapter end.\n"
+            f"- `skip`: {NON_STORY_SKIP_TAXONOMY}.\n"
             'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "...", "to": "..."}]}'
         )
         data, _, usage, _ = self._call_chat_json(
@@ -338,6 +339,9 @@ class ReaderFirstClient(WaterfallSessionClient):
                 "glossary": stable["glossary"],
             }
             updates_block: dict[str, Any] = {}
+            cur_setting = str(existing_setting or "").strip()
+            if cur_setting and cur_setting != stable["setting"]:
+                updates_block["setting"] = cur_setting
             for name, current, key in (
                 ("characters", known_characters, "characters"),
                 ("address_matrix", known_address, "address"),
