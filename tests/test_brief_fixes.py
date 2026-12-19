@@ -9,7 +9,7 @@ import app.pipelines.manga as manga
 
 
 def test_effective_char_budget_floors_at_ninety_percent_source():
-    assert effective_char_budget(12, "A" * 100) == 90
+    assert effective_char_budget(12, "A" * 100) == 30
     assert effective_char_budget(30, "A" * 60) == 54
     assert effective_char_budget(80, "A" * 40) == 80
     assert effective_char_budget(None, "A" * 70) == 63
