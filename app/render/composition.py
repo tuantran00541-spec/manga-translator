@@ -214,114 +214,139 @@ def _track_tops(reference, minimum, maximum, height, step, lines, window_widths,
 
 def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke, bold,
                       glow, anchor_center, wrap_width, verified_balloon):
-    """Place the frame-derived size centred on the Kiuyha frame, allowing overflow."""
+    """Place the frame-derived size centred on the Kiuyha frame, allowing overflow.
+
+    Overflow past the frame (and modestly past the page edge) is allowed
+    at the preferred size; the composition fails (None) only when the
+    text is unletterable -- its block overflows the page even at the
+    readable floor -- so the caller records a fit blocker instead of
+    clip-painting mostly-lost text (I-R3).
+    """
     x1, y1, x2, y2 = frame
-    size = max(int(floor), int(preferred), 1)
+    floor_size = max(int(floor), 1)
+    top_size = max(floor_size, int(preferred), 1)
     normalized, words, ends = _word_spans(text)
     if not words or len(words) > 350:
         return None
     draw = ImageDraw.Draw(image)
-    font = get_font_object(font_path, size)
     edge = stroke + glow
     bold_extra = int(bold)
     target_w = max(1, int(wrap_width if wrap_width else (x2 - x1)))
     break_cost = _break_costs(normalized, words, ends, balloon=verified_balloon)
+    page_w, page_h = image.size
 
-    @lru_cache(maxsize=None)
-    def metric(start, end):
-        line = normalized[words[start][0]:words[end - 1][1]]
-        left, top, right, bottom = draw.textbbox((0, 0), line, font=font, stroke_width=edge)
-        return line, left, top, right + bold_extra, bottom + bold_extra
+    def layout(size):
+        font = get_font_object(font_path, size)
 
-    line_pairs = []
-    start = 0
-    while start < len(words):
-        para_end = ends[start]
-        costs = {start: 0.0}
-        previous = {}
-        for i in range(start, para_end):
-            if i not in costs:
-                continue
-            base = costs[i]
-            for j in range(i + 1, para_end + 1):
-                _line, left, _top, right, _bottom = metric(i, j)
-                width = right - left
-                if width > target_w and j > i + 1:
-                    break
-                ragged = max(0, target_w - width) / max(1, size)
-                over = max(0, width - target_w) / max(1, size)
-                value = base + ragged ** 2 + 8.0 * over ** 2 + break_cost.get(j, 0.0)
-                if j not in costs or value < costs[j]:
-                    costs[j] = value
-                    previous[j] = i
-                if width > target_w:
-                    break
-        if para_end not in previous:
+        @lru_cache(maxsize=None)
+        def metric(start, end):
+            line = normalized[words[start][0]:words[end - 1][1]]
+            left, top, right, bottom = draw.textbbox((0, 0), line, font=font, stroke_width=edge)
+            return line, left, top, right + bold_extra, bottom + bold_extra
+
+        line_pairs = []
+        start = 0
+        while start < len(words):
+            para_end = ends[start]
+            costs = {start: 0.0}
+            previous = {}
+            for i in range(start, para_end):
+                if i not in costs:
+                    continue
+                base = costs[i]
+                for j in range(i + 1, para_end + 1):
+                    _line, left, _top, right, _bottom = metric(i, j)
+                    width = right - left
+                    if width > target_w and j > i + 1:
+                        break
+                    ragged = max(0, target_w - width) / max(1, size)
+                    over = max(0, width - target_w) / max(1, size)
+                    value = base + ragged ** 2 + 8.0 * over ** 2 + break_cost.get(j, 0.0)
+                    if j not in costs or value < costs[j]:
+                        costs[j] = value
+                        previous[j] = i
+                    if width > target_w:
+                        break
+            if para_end not in previous:
+                return None
+            seq = []
+            j = para_end
+            while j > start:
+                i = previous[j]
+                seq.append((i, j))
+                j = i
+            seq.reverse()
+            line_pairs.extend(seq)
+            start = para_end
+
+        _, asc, _, desc = draw.textbbox((0, 0), normalized.replace("\n", " "), font=font,
+                                        stroke_width=edge)
+        ink_height = max(1, desc - asc + bold_extra)
+        step = max(round(size * 1.02), ink_height + max(2, round(size * 0.12)))
+        shadow = 1 if bold_extra else 0
+
+        def raster_ink(line):
+            left, top, right, bottom = draw.textbbox((0, 0), line, font=font, stroke_width=edge)
+            pad = max(4, int(edge) + bold_extra + 4)
+            tile = Image.new("L", (max(1, int(right - left) + 2 * pad),
+                                    max(1, int(bottom - top) + 2 * pad)), 0)
+            tile_draw = ImageDraw.Draw(tile)
+            ox, oy = int(round(pad - left)), int(round(pad - top))
+            for dy in range(1 + shadow):
+                for dx in range(1 + shadow):
+                    tile_draw.text((ox + dx, oy + dy), line, font=font, fill=255,
+                                   stroke_width=edge)
+            ys, xs = np.nonzero(np.asarray(tile))
+            if not xs.size:
+                return left, top, right, bottom
+            return (int(xs.min()) - ox, int(ys.min()) - oy,
+                    int(xs.max()) + 1 - ox, int(ys.max()) + 1 - oy)
+
+        rows = []
+        for index, (first, last) in enumerate(line_pairs):
+            line, _left, _top, _right, _bottom = metric(first, last)
+            left, top, right, bottom = raster_ink(line)
+            rel_x = -(left + right) / 2.0
+            rel_y = index * step
+            rows.append([line, rel_x, rel_y, rel_x + left, rel_y + top,
+                         rel_x + right, rel_y + bottom])
+        return rows
+
+    def block(rows):
+        return (min(row[3] for row in rows), max(row[5] for row in rows),
+                min(row[4] for row in rows), max(row[6] for row in rows))
+
+    rows = layout(top_size)
+    if rows is None:
+        return None
+    min_x, max_x, min_y, max_y = block(rows)
+    if max_x - min_x > page_w or max_y - min_y > page_h:
+        # Preferred size overflows the page: acceptable only when the text
+        # is letterable at the readable floor (block fits the page there).
+        # Otherwise it is a fit failure -> None so I-R3 records a blocker
+        # instead of clip-painting mostly-lost text.
+        floor_rows = layout(floor_size) if floor_size != top_size else rows
+        if floor_rows is None:
             return None
-        seq = []
-        j = para_end
-        while j > start:
-            i = previous[j]
-            seq.append((i, j))
-            j = i
-        seq.reverse()
-        line_pairs.extend(seq)
-        start = para_end
-
-    _, asc, _, desc = draw.textbbox((0, 0), normalized.replace("\n", " "), font=font,
-                                    stroke_width=edge)
-    ink_height = max(1, desc - asc + bold_extra)
-    step = max(round(size * 1.02), ink_height + max(2, round(size * 0.12)))
-    shadow = 1 if bold_extra else 0
-
-    def raster_ink(line):
-        left, top, right, bottom = draw.textbbox((0, 0), line, font=font, stroke_width=edge)
-        pad = max(4, int(edge) + bold_extra + 4)
-        tile = Image.new("L", (max(1, int(right - left) + 2 * pad),
-                                max(1, int(bottom - top) + 2 * pad)), 0)
-        tile_draw = ImageDraw.Draw(tile)
-        ox, oy = int(round(pad - left)), int(round(pad - top))
-        for dy in range(1 + shadow):
-            for dx in range(1 + shadow):
-                tile_draw.text((ox + dx, oy + dy), line, font=font, fill=255,
-                               stroke_width=edge)
-        ys, xs = np.nonzero(np.asarray(tile))
-        if not xs.size:
-            return left, top, right, bottom
-        return (int(xs.min()) - ox, int(ys.min()) - oy,
-                int(xs.max()) + 1 - ox, int(ys.max()) + 1 - oy)
-
-    rows = []
-    for index, (first, last) in enumerate(line_pairs):
-        line, _left, _top, _right, _bottom = metric(first, last)
-        left, top, right, bottom = raster_ink(line)
-        rel_x = -(left + right) / 2.0
-        rel_y = index * step
-        rows.append([line, rel_x, rel_y, rel_x + left, rel_y + top,
-                     rel_x + right, rel_y + bottom])
-    min_x = min(row[3] for row in rows)
-    max_x = max(row[5] for row in rows)
-    min_y = min(row[4] for row in rows)
-    max_y = max(row[6] for row in rows)
+        f_min_x, f_max_x, f_min_y, f_max_y = block(floor_rows)
+        if f_max_x - f_min_x > page_w or f_max_y - f_min_y > page_h:
+            return None
+    chosen = (top_size, rows, min_x, max_x, min_y, max_y)
+    size, rows, min_x, max_x, min_y, max_y = chosen
     if anchor_center is not None:
         ax, ay = float(anchor_center[0]), float(anchor_center[1])
     else:
         ax, ay = (x1 + x2) / 2.0, (y1 + y2) / 2.0
     dx = ax - (min_x + max_x) / 2.0
     dy = ay - (min_y + max_y) / 2.0
-    width_px = max_x - min_x
-    height_px = max_y - min_y
-    page_w, page_h = image.size
-    if width_px <= page_w:
-        if min_x + dx < 0:
-            dx = -min_x
-        elif max_x + dx > page_w:
-            dx = page_w - max_x
-    if height_px <= page_h:
-        if min_y + dy < 0:
-            dy = -min_y
-        elif max_y + dy > page_h:
-            dy = page_h - max_y
+    if min_x + dx < 0:
+        dx = -min_x
+    elif max_x + dx > page_w:
+        dx = page_w - max_x
+    if min_y + dy < 0:
+        dy = -min_y
+    elif max_y + dy > page_h:
+        dy = page_h - max_y
     lines = tuple((int(round(row[1] + dx)), int(round(row[2] + dy)), row[0]) for row in rows)
     gap = max(2, round(0.065 * min(max(1, x2 - x1), max(1, y2 - y1))))
     return Composition(size, lines, 0.0, gap, max(int(floor), int(preferred)))

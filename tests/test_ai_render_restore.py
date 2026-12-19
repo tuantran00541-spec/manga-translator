@@ -62,7 +62,7 @@ def test_render_chapter_restores_an_unletterable_object(tmp_path: Path, monkeypa
     # I-R3: the overflow renders with a recorded blocker; source pixels are not restored.
     assert result["chapter_render"]["restored_regions"] == 0, result["chapter_render"]
     assert result["chapter_render"]["restore_failures"] == [], result["chapter_render"]
-    assert result["chapter_render"]["fit_blockers"] == [], result["chapter_render"]
+    assert [b["id"] for b in result["chapter_render"]["fit_blockers"]] == ["tiny"], result["chapter_render"]
     assert result["chapter_render"]["finish_blocked"] is True
     assert result["chapter_render"]["finish_blockers"][0]["object_id"] == "tiny"
     manifest = manifests.load_manifest_raw(chapter)
@@ -227,7 +227,7 @@ def test_render_stage_restores_an_unletterable_object_and_requires_export_review
 
     manifest = manifests.load_manifest_raw(chapter)
     assert runner.report["restored_regions"] == 0, runner.report["render_errors"]
-    assert runner.report["render_fit_blockers"] == 0, runner.report
+    assert runner.report["render_fit_blockers"] == 1, runner.report
     assert manifest["pages"][0]["render_blockers"][0]["object_id"] == "tiny"
     assert manifest["pages"][0]["preserve_regions"] == []
     assert image_router._current_rendered_path(chapter, 0, manifest) is not None, "the slice must be rendered"
@@ -314,7 +314,7 @@ def test_render_stage_restores_skipped_object_even_after_translate_auto_rendered
 
     # Simulate auto-render at the end of translate_page_in_context:
     auto_res = render_commit.render_page(RenderRequest(chapter_id=chapter, page_index=0, translations={}))
-    assert auto_res["skipped_objects"] == []
+    assert auto_res["skipped_objects"] == ["tiny"]
 
     job = AIModeJob(job_id="j", settings=AIModeSettings(url="https://x", provider="openai", model="m"),
                     chapter_id=chapter, stage="render", stages={"render": {"done": 0, "total": 0, "detail": ""}})

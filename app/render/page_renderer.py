@@ -1625,10 +1625,15 @@ def render_text_objects(
                         req.chapter_id, req.page_index, oid)
                     if verdicts is not None:
                         guard = "below_readable_floor"
-                        if anchors:
-                            guard = "balloon_overset" if has_outline else "placement_overset"
-                        elif verified_balloon:
-                            guard = "balloon_overset"
+                        if not floor_only:
+                            # Overset relabel only for genuine placement failures;
+                            # pure floor failures stay below_readable_floor so
+                            # I-R3 records a fit blocker (render_commit keys
+                            # skipped_objects on the floor guards).
+                            if anchors:
+                                guard = "balloon_overset" if has_outline else "placement_overset"
+                            elif verified_balloon:
+                                guard = "balloon_overset"
                         verdicts.append({"id": oid, "guard": guard,
                                          "review": True})
                     # Paint at auto_fit minimum floor (down to MIN_FONT_SIZE=8) inside widest attempt when safe
