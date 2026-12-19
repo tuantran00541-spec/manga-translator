@@ -141,3 +141,28 @@ def test_frame_anchor_center_is_used_via_page_renderer():
     ry = (region["y1"] + region["y2"]) / 2.0
     assert abs((x1 + x2) / 2.0 - rx) <= 3.0
     assert abs((y1 + y2) / 2.0 - ry) <= 3.0
+
+
+def test_anchor_shift_is_capped_at_anchor_shift_cap():
+    from app.render.text_renderer import ANCHOR_SHIFT_CAP
+
+    base = Image.new("RGB", (600, 500), "white")
+    stats: dict = {}
+    # A huge reserved box covering the entire anchored frame would force >64px shift if uncapped.
+    render_text_in_box(
+        base.copy(),
+        "Xin chào",
+        (200, 200, 380, 280),
+        fill="#000000",
+        font_name="default",
+        source_cap_px=24,
+        container="bubble",
+        compose_layout=True,
+        anchor_center=(290, 240),
+        reserved_boxes=((50, 50, 550, 450),),
+        stats=stats,
+    )
+    shift_x, shift_y = stats.get("anchor_shift_px") or (0, 0)
+    assert abs(shift_x) <= ANCHOR_SHIFT_CAP
+    assert abs(shift_y) <= ANCHOR_SHIFT_CAP
+    assert stats.get("anchor_shift_capped") is True

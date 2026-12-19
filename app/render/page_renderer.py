@@ -1618,7 +1618,6 @@ def render_text_objects(
                     seen_keys.discard(dup_key)
                     pending.appendleft(original)
                     continue
-                anchored_layout = style.get("anchor_center") is not None
                 if (floor_only or anchored_layout) and last_error is not None:
                     logger.warning(
                         "Chapter {} page {} object {} below readable floor, left for review",
@@ -1735,6 +1734,9 @@ def render_text_objects(
                             placed_frames.append((cand_frame, translation.strip()))
                         verdict.update(guard=guard, bbox_overlap=overlap)
                         verdict.update(_stats_verdict_fields(item_stats, cand_frame, item[1]))
+                        if (anchored_layout and authorized is not None
+                                and not _ink_inside_placement(mask, box, authorized, style["bubble_mask"])):
+                            verdict["mask_overflow"] = True
                         painted = True
                         painted_stats = item_stats
                         break
@@ -1841,24 +1843,33 @@ def render_text_objects(
                 if not painted and best is not None and (authorized is not None or best[4].get("layout_score") is not None):
                     verdict.update(guard="skipped_collision", review=True)
                     verdict.update(_stats_verdict_fields(best[4], best[4].get("frame"), best[5]))
+                force_painted = False
                 if not painted and anchored_layout and rendered:
                     item = _rank_renders(rendered)[0]
                     candidate, mask, box = item[2].materialize(render_base)
                     item_stats = item[3] if len(item) > 3 and isinstance(item[3], dict) else {}
                     if box is not None and item_stats.get("visible_glyph") is not False:
+                        actual_collision = int((mask & placed_mask).sum())
                         _paste_ink(image, candidate, mask, box)
                         placed_boxes.append(box)
                         placed_mask |= mask
                         sframe = item_stats.get("frame")
                         if sframe is not None:
                             placed_frames.append((sframe, translation.strip()))
-                        verdict.update(guard="skipped_collision", bbox_overlap=1)
+                        verdict.update(guard="skipped_collision", bbox_overlap=actual_collision, review=True)
+                        if authorized is not None and not _ink_inside_placement(mask, box, authorized, style["bubble_mask"]):
+                            verdict["mask_overflow"] = True
                         verdict.update(_stats_verdict_fields(item_stats, sframe, item[1]))
                         painted = True
+                        force_painted = True
                         painted_stats = item_stats
                 if painted:
-                    verdict.pop("review", None)
+                    if not force_painted:
+                        verdict.pop("review", None)
                     if style.get("anchor_center") is not None and painted_stats is not None:
+                        if painted_stats.get("anchor_shift_capped"):
+                            verdict["anchor_shift_capped"] = True
+                            verdict["review"] = True
                         fp = painted_stats.get("raster_footprint")
                         ext = fp[0] if isinstance(fp, tuple) and len(fp) == 2 else (
                             painted_stats.get("draw_box") or painted_stats.get("ink_box"))
@@ -1866,6 +1877,8 @@ def render_text_objects(
                                 and (ext[0] < 0 or ext[1] < 0 or ext[2] > img_w or ext[3] > img_h)):
                             verdict["guard"] = "balloon_overset"
                             verdict["page_overflow"] = True
+                    if verdict.get("mask_overflow"):
+                        verdict["review"] = True
                 if stale_outline:
                     verdict["stale_outline"] = True
                 if oid in chambers:

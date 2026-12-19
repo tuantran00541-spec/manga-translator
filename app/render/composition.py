@@ -335,8 +335,7 @@ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke
         # the caller instead.
         if f_max_y - f_min_y > page_h:
             return None
-    chosen = (top_size, rows, min_x, max_x, min_y, max_y)
-    size, rows, min_x, max_x, min_y, max_y = chosen
+    size = top_size
     if anchor_center is not None:
         ax, ay = float(anchor_center[0]), float(anchor_center[1])
     else:

@@ -74,6 +74,8 @@ __all__ = [
 
 # Rendered capitals sit slightly above the measured source cap height on the sizing harness.
 FRAME_MATCH_SLACK = 1.13
+# Maximum cumulative displacement (px) reserved-box avoidance may push an anchored block.
+ANCHOR_SHIFT_CAP = 64
 
 
 
@@ -1044,6 +1046,7 @@ def render_text_in_box(
             stats["frame_anchored"] = fit_stats.get("frame_anchored", False)
             stats["anchor_center"] = fit_stats.get("anchor_center")
             stats["anchor_shift_px"] = fit_stats.get("anchor_shift_px")
+            stats["anchor_shift_capped"] = bool(fit_stats.get("anchor_shift_capped", False))
             stats["lines_source"] = lines_source
             if positioned:
                 for key in ("layout_score", "edge_clearance", "preferred_size"):
@@ -1143,6 +1146,7 @@ def render_text_in_box(
                 return [rb for rb in reserved_boxes
                         if rb[0] < box[2] and box[0] < rb[2] and rb[1] < box[3] and box[1] < rb[3]]
 
+            cum_dx, cum_dy = (stats.get("anchor_shift_px") or (0, 0)) if stats is not None else (0, 0)
             for _ in range(4):
                 blockers = _blocked(ink_box)
                 if not blockers:
@@ -1156,8 +1160,12 @@ def render_text_in_box(
                 ]
                 choices = [c for c in choices
                            if (c[0] or c[1]) and ix1 + c[0] >= 0 and iy1 + c[1] >= 0
-                           and ix2 + c[0] <= image.width and iy2 + c[1] <= image.height]
+                           and ix2 + c[0] <= image.width and iy2 + c[1] <= image.height
+                           and abs(cum_dx + c[0]) <= ANCHOR_SHIFT_CAP
+                           and abs(cum_dy + c[1]) <= ANCHOR_SHIFT_CAP]
                 if not choices:
+                    if stats is not None:
+                        stats["anchor_shift_capped"] = True
                     break
                 sdx, sdy = min(choices, key=lambda c: abs(c[0]) + abs(c[1]))
                 line_layouts = [(sx + sdx, sy + sdy, ln) for sx, sy, ln in line_layouts]
@@ -1165,9 +1173,12 @@ def render_text_in_box(
                 glyph_boxes = [(gx0 + sdx, gy0 + sdy, gx1 + sdx, gy1 + sdy)
                                for gx0, gy0, gx1, gy1 in glyph_boxes]
                 ink_box = (ix1 + sdx, iy1 + sdy, ix2 + sdx, iy2 + sdy)
+                cum_dx += sdx
+                cum_dy += sdy
                 if stats is not None:
-                    old = stats.get("anchor_shift_px") or (0, 0)
-                    stats["anchor_shift_px"] = (old[0] + sdx, old[1] + sdy)
+                    stats["anchor_shift_px"] = (cum_dx, cum_dy)
+            if stats is not None and _blocked(ink_box):
+                stats["anchor_shift_capped"] = True
     elif ink_box is not None:
         ix1, iy1, ix2, iy2 = ink_box
         nudge_x = 0
