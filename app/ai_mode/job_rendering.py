@@ -344,6 +344,25 @@ class AIModeRenderingMixin:
             self.report["postprocess_tools"] = _skip_report(
                 f"pass2_incomplete:{_translated}/{_translatable} ({pct}% < 95%)", 0)
             return
+        if _translatable and _translated < _translatable:
+            _missing_ids: list[str] = []
+            for _pg in (manifest.get("pages") or []):
+                for _o in (_pg.get("text_objects") or []):
+                    if not isinstance(_o, dict) or _o.get("deleted") or _o.get("preserve_original"):
+                        continue
+                    if str(_o.get("vision_kind") or "").strip().lower() in {"sfx", "uploader_ad", "title", "skip"}:
+                        continue
+                    if str(_o.get("editorial_disposition") or "").strip().lower() in {"duplicate", "non_story", "noise", "preserve"}:
+                        continue
+                    if not str(_o.get("translation_input_text") or _o.get("source_read") or _o.get("ocr_text") or "").strip():
+                        continue
+                    if not str(_o.get("translation") or "").strip():
+                        _o["needs_review"] = True
+                        _o.setdefault("review_reason", "missing_translation")
+                        if _o.get("id"):
+                            _missing_ids.append(str(_o["id"]))
+            if _missing_ids:
+                self.report["pass2_missing_translations"] = _missing_ids
         flagged = _flagged_repair_pages(manifest, include_unflagged=True)
         if not flagged:
             self.report["postprocess_tools"] = _skip_report("no_flagged_pages", 0)
