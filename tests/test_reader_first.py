@@ -205,3 +205,187 @@ def test_reader_first_partial_pass1_resume_skips_completed_sheets(monkeypatch: p
     assert not res2.errors
     assert l1_calls_run2 == 1
     assert all(it.vi_text == f"V{it.seq}" for it in items)
+
+
+def _rf_items(count: int, per_page: int = 4) -> list[WaterfallItem]:
+    return [
+        WaterfallItem(
+            seq=i + 1, page_index=i // per_page, obj_id=f"p{i // per_page}_b{i % per_page}",
+            region={"x1": 10, "y1": 10 + (i % per_page) * 30, "x2": 80, "y2": 35 + (i % per_page) * 30},
+            sig=f"s{i}", char_budget=30,
+        )
+        for i in range(count)
+    ]
+
+
+def _rf_sheet_rows(ids) -> dict:
+    return {"items": [{"id": i, "src": f"S{i}", "kind": "speech", "spk": "A", "to": "B"} for i in ids]}
+
+
+def test_reader_first_pass1_process_death_resume(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Server death (not a caught sheet error) mid-Pass-1 keeps read sheets."""
+    import copy as _copy
+
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    items = _rf_items(5, per_page=1)  # 2 sheets: seqs 1..4, then seq 5
+    img = np.full((120, 120, 3), 240, dtype=np.uint8)
+    saved_states: list[dict] = []
+
+    c1 = ReaderFirstClient(
+        provider, "meta/muse-ember", "test-key", target_lang="vi", workers=1,
+        checkpoint_save_cb=lambda st: saved_states.append(_copy.deepcopy(st)),
+    )
+    calls = {"l1": 0}
+
+    def die_on_second_sheet(messages, **kwargs):
+        if kwargs.get("stage_tag") == "l1_read":
+            calls["l1"] += 1
+            if calls["l1"] == 1:
+                return (_rf_sheet_rows(range(1, 5)), "{}", {}, 0.0)
+            raise KeyboardInterrupt("simulated VM death")
+        return ({"translations": []}, "{}", {}, 0.0)
+
+    monkeypatch.setattr(c1, "_call_chat_json", die_on_second_sheet)
+    with pytest.raises(KeyboardInterrupt):
+        c1.run_chapter(items, image_loader=lambda _pi: img)
+
+    # Sheet 1 must already be on disk even though the process "died".
+    assert saved_states, "no checkpoint saved before death"
+    assert set(saved_states[-1]["pass1_by_seq"].keys()) == {"1", "2", "3", "4"}
+    assert saved_states[-1]["pass1_done"] is False
+
+    c2 = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=1)
+    l1_run2 = {"n": 0}
+
+    def resume_calls(messages, **kwargs):
+        if kwargs.get("stage_tag") == "l1_read":
+            l1_run2["n"] += 1
+            return (_rf_sheet_rows([5]), "{}", {}, 0.0)
+        return ({"translations": [{"id": i, "text": f"V{i}"} for i in range(1, 6)]}, "{}", {}, 0.0)
+
+    monkeypatch.setattr(c2, "_call_chat_json", resume_calls)
+    res2 = c2.run_chapter(items, image_loader=lambda _pi: img, checkpoint_state=saved_states[-1])
+    assert not res2.errors
+    assert l1_run2["n"] == 1  # only the unread sheet is re-read
+    assert all(it.vi_text == f"V{it.seq}" for it in items)
+
+
+def test_reader_first_pass2_process_death_resume(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Death mid-Pass-2 keeps finished chunks; resume sends only the rest."""
+    import copy as _copy
+    import json as _json
+    import re as _re
+
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    total = PASS2_CHUNK_SIZE + 5
+    items = _rf_items(total, per_page=4)
+    img = np.full((200, 200, 3), 240, dtype=np.uint8)
+    saved_states: list[dict] = []
+
+    def script_ids(messages) -> list[int]:
+        text = messages[0]["content"]
+        m = _re.search(r"script = (\[.*\])", text, _re.S)
+        return [int(row["id"]) for row in _json.loads(m.group(1))] if m else []
+
+    c1 = ReaderFirstClient(
+        provider, "meta/muse-ember", "test-key", target_lang="vi", workers=1,
+        checkpoint_save_cb=lambda st: saved_states.append(_copy.deepcopy(st)),
+    )
+    state = {"l1": 0, "l4": 0}
+    sheet_id_groups = [list(range(1, 17)), list(range(17, 33)), list(range(33, total + 1))]
+
+    def die_on_second_chunk(messages, **kwargs):
+        tag = kwargs.get("stage_tag")
+        if tag == "l1_read":
+            group = sheet_id_groups[state["l1"]]
+            state["l1"] += 1
+            return (_rf_sheet_rows(group), "{}", {}, 0.0)
+        state["l4"] += 1
+        if state["l4"] == 1:
+            ids = script_ids(messages)
+            return (
+                {"setting": "fantasy", "translations": [{"id": i, "text": f"V{i}"} for i in ids]},
+                "{}", {}, 0.0,
+            )
+        raise KeyboardInterrupt("simulated VM death")
+
+    monkeypatch.setattr(c1, "_call_chat_json", die_on_second_chunk)
+    with pytest.raises(KeyboardInterrupt):
+        c1.run_chapter(items, image_loader=lambda _pi: img)
+
+    assert saved_states[-1]["pass1_done"] is True
+    assert len(saved_states[-1]["pass2_by_id"]) == PASS2_CHUNK_SIZE
+    assert saved_states[-1]["pass2_setting"] == "fantasy"
+
+    c2 = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=1)
+    run2 = {"l1": 0, "l4_ids": []}
+
+    def resume_calls(messages, **kwargs):
+        tag = kwargs.get("stage_tag")
+        if tag == "l1_read":
+            run2["l1"] += 1
+            return (_rf_sheet_rows([]), "{}", {}, 0.0)
+        ids = script_ids(messages)
+        run2["l4_ids"].extend(ids)
+        return ({"translations": [{"id": i, "text": f"V{i}"} for i in ids]}, "{}", {}, 0.0)
+
+    monkeypatch.setattr(c2, "_call_chat_json", resume_calls)
+    # Resume sees the manifest setting written by run 1's translate phase.
+    res2 = c2.run_chapter(
+        items, image_loader=lambda _pi: img,
+        existing_setting="fantasy", checkpoint_state=saved_states[-1],
+    )
+    assert not res2.errors
+    assert run2["l1"] == 0  # Pass 1 fully resumed, no re-reads
+    assert sorted(run2["l4_ids"]) == list(range(PASS2_CHUNK_SIZE + 1, total + 1))
+    assert all(it.vi_text == f"V{it.seq}" for it in items)
+
+
+def test_reader_first_checkpoint_survives_inferred_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Render-stage crash: inferred manifest setting must not discard state.
+
+    An explicitly different user setting still invalidates.
+    """
+    import copy as _copy
+
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    items = _rf_items(4, per_page=4)
+    img = np.full((200, 200, 3), 240, dtype=np.uint8)
+    saved_states: list[dict] = []
+
+    def full_calls(messages, **kwargs):
+        if kwargs.get("stage_tag") == "l1_read":
+            return (_rf_sheet_rows(range(1, 5)), "{}", {}, 0.0)
+        return (
+            {"setting": "fantasy", "translations": [{"id": i, "text": f"V{i}"} for i in range(1, 5)]},
+            "{}", {}, 0.0,
+        )
+
+    c1 = ReaderFirstClient(
+        provider, "meta/muse-ember", "test-key", target_lang="vi", workers=1,
+        checkpoint_save_cb=lambda st: saved_states.append(_copy.deepcopy(st)),
+    )
+    monkeypatch.setattr(c1, "_call_chat_json", full_calls)
+    res1 = c1.run_chapter(items, image_loader=lambda _pi: img, existing_setting=None)
+    assert res1.setting == "fantasy"
+    ckpt = saved_states[-1]
+    assert ckpt["pass2_setting"] == "fantasy"
+
+    # Crash after translate: manifest now carries setting="fantasy".
+    c2 = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=1)
+    calls2 = {"n": 0}
+
+    def counting_calls(messages, **kwargs):
+        calls2["n"] += 1
+        return full_calls(messages, **kwargs)
+
+    monkeypatch.setattr(c2, "_call_chat_json", counting_calls)
+    res2 = c2.run_chapter(items, image_loader=lambda _pi: img, existing_setting="fantasy", checkpoint_state=ckpt)
+    assert calls2["n"] == 0  # fully replayed from checkpoint
+    assert all(it.vi_text == f"V{it.seq}" for it in items)
+
+    # Explicit different setting invalidates cleanly.
+    calls2["n"] = 0
+    res3 = c2.run_chapter(items, image_loader=lambda _pi: img, existing_setting="historical", checkpoint_state=ckpt)
+    assert calls2["n"] > 0
+    assert res3.setting == "historical"

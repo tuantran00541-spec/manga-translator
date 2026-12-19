@@ -1343,3 +1343,122 @@ def test_direction_a_char_budget_sent_to_l4_and_it3_blocks_fragment_loss(monkeyp
 
 
 
+
+
+def test_waterfall_l1_process_death_resume(monkeypatch):
+    """Server death mid-L1: finished batches stay checkpointed and resume skips them."""
+    import copy as _copy
+
+    import numpy as np
+    from app.translation.waterfall_session import (
+        L1_GRID_BATCH_SIZE,
+        WaterfallItem,
+        WaterfallSessionClient,
+    )
+
+    img = np.full((160, 200, 3), 255, dtype=np.uint8)
+    total = L1_GRID_BATCH_SIZE + 3  # 2 L1 batches
+    items = [
+        WaterfallItem(
+            seq=i + 1, page_index=0, obj_id=f"t{i + 1}",
+            region={"x1": 10, "y1": 10 + i * 12, "x2": 180, "y2": 20 + i * 12},
+            sig=f"sig{i + 1}", verified_balloon=True, container_hint="bubble",
+            ocr_text=f"Line {i + 1}",
+        )
+        for i in range(total)
+    ]
+
+    def make_fake(die_on_l1_call: int | None, counter: dict):
+        def fake_call(messages, **kwargs):
+            stage = kwargs.get("stage_tag") or ""
+            counter[stage] = counter.get(stage, 0) + 1
+            if stage == "l1_ocr":
+                if die_on_l1_call is not None and counter[stage] == die_on_l1_call:
+                    raise KeyboardInterrupt("simulated VM death")
+                text = messages[1]["content"][0]["text"]
+                ids = [int(x) for x in text.rsplit(":", 1)[1].replace(",", " ").split()]
+                out = {str(i): {"t": f"Line {i}", "k": "speech"} for i in ids}
+                return out, json.dumps(out), {}, 0.0
+            if stage == "l2_grounding":
+                out = {str(i): {"spk": "A", "to": "B", "tone": "casual", "cue": "talk", "conf": "high"} for i in range(1, total + 1)}
+                return out, json.dumps(out), {}, 0.0
+            if stage == "l3_director":
+                out = {"setting": "fantasy", "characters": {}, "address_matrix": {}, "glossary": {}, "speaker_map": {}, "inspect_pages": []}
+                return out, json.dumps(out), {}, 0.0
+            if stage == "l4_session":
+                out = {str(i): f"V{i}" for i in range(1, total + 1)}
+                return out, json.dumps(out), {}, 0.0
+            if stage == "l5_qa":
+                return {"fixes": {}}, "{}", {}, 0.0
+            raise AssertionError(stage)
+        return fake_call
+
+    saved_states: list[dict] = []
+    c1 = WaterfallSessionClient(provider=_dummy_provider(), model="test-model", api_key="k", target_lang="vi", workers=1)
+    c1.checkpoint_save_cb = lambda st: saved_states.append(_copy.deepcopy(st))
+    counter1: dict = {}
+    monkeypatch.setattr(c1, "_call_chat_json", make_fake(die_on_l1_call=2, counter=counter1))
+    with pytest.raises(KeyboardInterrupt):
+        c1.run_chapter(items, image_loader=lambda _pi: img, existing_setting=None)
+
+    assert saved_states, "no checkpoint saved before death"
+    assert len(saved_states[-1]["l1"]) == L1_GRID_BATCH_SIZE
+
+    c2 = WaterfallSessionClient(provider=_dummy_provider(), model="test-model", api_key="k", target_lang="vi", workers=1)
+    counter2: dict = {}
+    monkeypatch.setattr(c2, "_call_chat_json", make_fake(die_on_l1_call=None, counter=counter2))
+    res2 = c2.run_chapter(items, image_loader=lambda _pi: img, existing_setting=None, checkpoint_state=saved_states[-1])
+    assert counter2.get("l1_ocr") == 1  # only the unfinished batch is re-read
+    assert all(it.vi_text == f"V{it.seq}" for it in res2.items if it.kind == "speech")
+
+
+def test_dedup_stable_across_source_missing_marking():
+    """Dedup output must not drift after run 1 marks duplicates source_missing.
+
+    The kept sibling's verified_balloon flag (donated by the dropped
+    duplicate) feeds the checkpoint fingerprint; losing the donation on
+    resume would discard the checkpoint.
+    """
+    import copy as _copy
+
+    from app.translation.waterfall_session import compute_content_fingerprint, dedup_chapter_items
+
+    def obj(oid, x1, y1, x2, y2, vb):
+        return {
+            "id": oid,
+            "region": {"x1": x1, "y1": y1, "x2": x2, "y2": y2},
+            "verified_balloon": vb,
+            "container": "bubble" if vb else "box",
+            "ocr_text": "Hello",
+        }
+
+    pages = [{
+        "original": "sliced/000_page.png",
+        "height": 400,
+        "text_objects": [
+            obj("keep", 10, 10, 110, 60, False),
+            obj("dup", 15, 12, 108, 58, True),  # >=70% covered by keep, donates vb
+            obj("solo", 10, 200, 110, 250, True),
+        ],
+    }]
+
+    items1, dropped1, _ = dedup_chapter_items(_copy.deepcopy(pages), [0])
+    assert dropped1[0] == ["dup"]
+    assert [it.obj_id for it in items1] == ["keep", "solo"]
+    assert items1[0].verified_balloon is True
+
+    # Simulate chapter_flow marking from run 1, then dedup again (resume).
+    pages2 = _copy.deepcopy(pages)
+    for o in pages2[0]["text_objects"]:
+        if o["id"] == "dup":
+            o["source_missing"] = True
+            o["editorial_disposition"] = "duplicate"
+    items2, dropped2, _ = dedup_chapter_items(pages2, [0])
+    assert [it.obj_id for it in items2] == ["keep", "solo"]
+    assert items2[0].verified_balloon is True
+    assert [(it.seq, it.obj_id, it.sig, it.verified_balloon) for it in items2] == [
+        (it.seq, it.obj_id, it.sig, it.verified_balloon) for it in items1
+    ]
+    fp1 = compute_content_fingerprint(items=items1, provider_id="p", model="m", target_lang="vi")
+    fp2 = compute_content_fingerprint(items=items2, provider_id="p", model="m", target_lang="vi")
+    assert fp1 == fp2

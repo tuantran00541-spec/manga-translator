@@ -33,7 +33,9 @@ from app.translation.waterfall_session import (
     WaterfallItem,
     WaterfallResult,
     WaterfallSessionClient,
+    compute_content_fingerprint,
     compute_waterfall_fingerprint,
+    setting_drift_acceptable,
     effective_char_budget,
     is_state_fresh,
     is_verbatim_non_translatable,
@@ -421,11 +423,34 @@ class ReaderFirstClient(WaterfallSessionClient):
             series_glossary=series_glossary,
             provider_base=self.provider.api_base or "",
         )
-        state = dict(checkpoint_state) if is_state_fresh(checkpoint_state, fp) else {
+        content_fp = compute_content_fingerprint(
+            items=items,
+            provider_id=self.provider.id,
+            model=self.model,
+            target_lang=self.target_lang,
+            story_notes=story_notes,
+            provider_base=self.provider.api_base or "",
+        )
+        # Accept the checkpoint when the full fingerprint matches, or when
+        # only setting/series drifted (this chapter's own translate phase
+        # writes the inferred setting to the manifest and finish learns
+        # series memory; neither may invalidate Pass 1 reads or finished
+        # Pass 2 translations after a render-stage crash).
+        state_fresh = is_state_fresh(checkpoint_state, fp) or (
+            isinstance(checkpoint_state, dict)
+            and checkpoint_state.get("version") == WATERFALL_CHECKPOINT_VERSION
+            and not checkpoint_state.get("completed")
+            and str(checkpoint_state.get("content_fingerprint") or "") == content_fp
+            and setting_drift_acceptable(checkpoint_state, existing_setting)
+        )
+        state = dict(checkpoint_state) if state_fresh else {
             "version": WATERFALL_CHECKPOINT_VERSION,
             "fingerprint": fp,
             "mode": "reader_first",
         }
+        state["fingerprint"] = fp
+        state["content_fingerprint"] = content_fp
+        state.setdefault("input_setting", existing_setting)
 
         pass1_by_seq: dict[int, dict[str, Any]] = {}
         usage_records: list[dict[str, Any]] = []
@@ -488,6 +513,11 @@ class ReaderFirstClient(WaterfallSessionClient):
                                         pass
                         except Exception as exc:
                             errors.append(f"Reader-First Pass 1 sheet {idx + 1}: {str(exc)[:180]}")
+                        # Persist after every sheet: a server/VM death
+                        # mid-Pass-1 must not lose sheets already read.
+                        state["pass1_done"] = False
+                        state["pass1_by_seq"] = {str(k): v for k, v in pass1_by_seq.items()}
+                        self._save_state(state)
                         self._emit_progress(
                             done_sheets,
                             len(sheet_batches) + 1,
@@ -556,22 +586,70 @@ class ReaderFirstClient(WaterfallSessionClient):
 
         setting_out = str(existing_setting or "").strip()
         trans_by_id: dict[int, str] = {}
+        # Restore Pass 2 progress persisted by a previous (crashed) run:
+        # finished translations and the context accumulated alongside them.
+        saved_p2 = state.get("pass2_by_id")
+        if isinstance(saved_p2, dict):
+            for k, v in saved_p2.items():
+                try:
+                    trans_by_id[int(k)] = str(v)
+                except (TypeError, ValueError):
+                    pass
+        if str(state.get("pass2_setting") or "").strip():
+            setting_out = str(state["pass2_setting"]).strip()
+        for state_key, target in (
+            ("pass2_characters", known_characters),
+            ("pass2_address", known_address),
+            ("pass2_glossary", known_glossary),
+        ):
+            saved_ctx = state.get(state_key)
+            if isinstance(saved_ctx, dict):
+                for k, v in saved_ctx.items():
+                    if str(k).strip() and str(v).strip():
+                        target[str(k).strip()] = str(v).strip()
+
+        def _persist_pass2() -> None:
+            state["pass2_by_id"] = {str(k): v for k, v in trans_by_id.items()}
+            state["pass2_setting"] = setting_out
+            state["pass2_characters"] = dict(known_characters)
+            state["pass2_address"] = dict(known_address)
+            state["pass2_glossary"] = dict(known_glossary)
+            self._save_state(state)
+
         if script_lines:
-            self._stable_pass2_context = {
-                "target_lang": self.target_lang_name,
-                "story_notes": story_notes or "",
-                "setting": setting_out,
-                "characters": dict(known_characters),
-                "address": dict(known_address),
-                "glossary": dict(known_glossary),
-            }
+            saved_stable = state.get("pass2_stable_context")
+            if isinstance(saved_stable, dict) and saved_stable.get("target_lang"):
+                self._stable_pass2_context = {
+                    "target_lang": str(saved_stable.get("target_lang") or self.target_lang_name),
+                    "story_notes": str(saved_stable.get("story_notes") or ""),
+                    "setting": str(saved_stable.get("setting") or ""),
+                    "characters": dict(saved_stable.get("characters") or {}),
+                    "address": dict(saved_stable.get("address") or {}),
+                    "glossary": dict(saved_stable.get("glossary") or {}),
+                }
+            else:
+                self._stable_pass2_context = {
+                    "target_lang": self.target_lang_name,
+                    "story_notes": story_notes or "",
+                    "setting": setting_out,
+                    "characters": dict(known_characters),
+                    "address": dict(known_address),
+                    "glossary": dict(known_glossary),
+                }
+                state["pass2_stable_context"] = dict(self._stable_pass2_context)
+                _persist_pass2()
             self._emit_progress(
                 max(1, len(sheet_batches)),
                 max(2, len(sheet_batches) + 1),
                 f"Reader-First Pass 2: đang dịch {len(script_lines)} câu...",
             )
             for start in range(0, len(script_lines), PASS2_CHUNK_SIZE):
-                chunk = script_lines[start : start + PASS2_CHUNK_SIZE]
+                chunk = [
+                    line for line in script_lines[start : start + PASS2_CHUNK_SIZE]
+                    if line["id"] not in trans_by_id
+                ]
+                if not chunk:
+                    continue
                 try:
                     res, chunk_usages = self._translate_chunk_resilient(
                         chunk,
@@ -597,6 +675,9 @@ class ReaderFirstClient(WaterfallSessionClient):
                             if str(k).strip() and str(v).strip():
                                 known_glossary[str(k).strip()] = str(v).strip()
                     trans_by_id.update(_parse_translations(res))
+                    # Persist after every chunk: a death mid-Pass-2 must
+                    # not re-translate finished chunks on resume.
+                    _persist_pass2()
                 except Exception as exc:
                     errors.append(f"Reader-First Pass 2 chunk {start // PASS2_CHUNK_SIZE + 1}: {str(exc)[:180]}")
 
@@ -616,6 +697,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                         )
                         usage_records.extend(rescue_usages)
                         trans_by_id.update(_parse_translations(rescue_res))
+                        _persist_pass2()
                     except Exception as exc:
                         errors.append(f"Reader-First Pass 2 rescue: {str(exc)[:180]}")
 

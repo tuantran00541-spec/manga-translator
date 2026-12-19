@@ -353,6 +353,61 @@ def compute_waterfall_fingerprint(
     })
 
 
+def compute_content_fingerprint(
+    *,
+    items: list[WaterfallItem],
+    provider_id: str,
+    model: str,
+    target_lang: str,
+    story_notes: str = "",
+    provider_base: str = "",
+    image_digests: dict[str, str] | None = None,
+) -> str:
+    """Fingerprint of checkpoint inputs that must never drift on resume.
+
+    Excludes existing_setting and series characters/glossary: those are
+    enriched by the chapter's own translate/render phases (inferred
+    setting written to the manifest, series memory learned at finish),
+    so including them makes a checkpoint invalidate itself after a
+    render-stage crash. Read caches (L1/L2, Reader-First Pass 1) do not
+    depend on setting/series, and translation caches replay their own
+    stored director context, so tolerating setting/series drift on
+    resume is safe; content/model/prompt/notes changes still discard.
+    """
+    return compute_waterfall_fingerprint(
+        items=items,
+        provider_id=provider_id,
+        model=model,
+        target_lang=target_lang,
+        story_notes=story_notes,
+        existing_setting=None,
+        series_characters=None,
+        series_glossary=None,
+        provider_base=provider_base,
+        image_digests=image_digests,
+    )
+
+
+def setting_drift_acceptable(state: dict[str, Any], existing_setting: str | None) -> bool:
+    """True when the current setting is the checkpoint's own setting.
+
+    Resume may tolerate setting drift only when the drift is
+    self-inflicted: the current setting equals the setting the
+    checkpoint started with (input_setting) or the one it inferred
+    itself (emitted/L3/Pass-2 setting, later written to the manifest).
+    An explicitly different user setting still invalidates.
+    """
+    cur = str(existing_setting or "").strip().lower()
+    prior_input = str(state.get("input_setting") or "").strip().lower()
+    emitted = str(
+        state.get("emitted_setting")
+        or ((state.get("l3") or {}).get("parsed") or {}).get("setting")
+        or state.get("pass2_setting")
+        or ""
+    ).strip().lower()
+    return cur == prior_input or (bool(emitted) and cur == emitted)
+
+
 def page_image_digest(image: Any) -> str:
     """Cheap sampled digest of a page image for checkpoint invalidation."""
     if image is None:
@@ -472,7 +527,6 @@ def dedup_chapter_items(
         raw_objs = [
             o for o in (page.get("text_objects") or [])
             if isinstance(o, dict) and o.get("id") and isinstance(o.get("region"), dict)
-            and not o.get("source_missing")
             and not o.get("joined_into")
             and not o.get("overlap_dropped")
             and not o.get("removed")
@@ -525,6 +579,14 @@ def dedup_chapter_items(
                 ),
                 None,
             )
+            if obj.get("source_missing"):
+                # Marked duplicate by a previous run's dedup. Never kept as
+                # an item, but its verified-balloon flag must still donate
+                # to the kept sibling exactly as it did in that run, or the
+                # resumed item set (and checkpoint fingerprint) drifts.
+                if dup_idx is not None and vb and not kept_on_page[dup_idx].verified_balloon:
+                    kept_on_page[dup_idx].verified_balloon = True
+                continue
             if dup_idx is not None:
                 if vb and not kept_on_page[dup_idx].verified_balloon:
                     kept_on_page[dup_idx].verified_balloon = True
@@ -1316,6 +1378,32 @@ class WaterfallSessionClient:
                     fingerprint = fallback_fp
                     existing_setting = None
                     state_fresh = True
+        content_fingerprint = compute_content_fingerprint(
+            items=items,
+            provider_id=str(getattr(self.provider, "id", "") or ""),
+            provider_base=str(getattr(self.provider, "api_base", "") or ""),
+            model=self.model,
+            target_lang=self.target_lang,
+            story_notes=story_notes,
+            image_digests=image_digests,
+        )
+        if not state_fresh and isinstance(checkpoint_state, dict):
+            # Setting/series enrichment produced by this chapter's own
+            # translate/render phases must not invalidate its checkpoint:
+            # accept when the content fingerprint (which excludes them)
+            # still matches. L3 replays from state, so translation caches
+            # stay consistent with the context they were produced under.
+            if (
+                checkpoint_state.get("version") == WATERFALL_CHECKPOINT_VERSION
+                and checkpoint_state.get("target_lang") == self.target_lang
+                and not checkpoint_state.get("completed")
+                and str(checkpoint_state.get("content_fingerprint") or "") == content_fingerprint
+                and setting_drift_acceptable(checkpoint_state, existing_setting)
+            ):
+                logger.info(
+                    "Resuming waterfall checkpoint across setting/series drift (content fingerprint match)",
+                )
+                state_fresh = True
         if isinstance(checkpoint_state, dict) and checkpoint_state and not state_fresh:
             logger.warning(
                 "Discarding stale waterfall checkpoint (content/model/prompt/notes changed)",
@@ -1338,6 +1426,7 @@ class WaterfallSessionClient:
             }
         )
         state["fingerprint"] = fingerprint
+        state["content_fingerprint"] = content_fingerprint
         if "input_setting" not in state:
             state["input_setting"] = existing_setting
         stage_stats: dict[str, dict[str, Any]] = {}
