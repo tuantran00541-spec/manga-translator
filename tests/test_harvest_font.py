@@ -1,0 +1,248 @@
+"""Unit tests for the harvested-stroke copy renderer (app/render/harvest_font.py)."""
+from __future__ import annotations
+
+import cv2
+import numpy as np
+import pytest
+
+from app.render import harvest_font as hf
+
+
+def _word_mask(word: str, h: int = 40) -> np.ndarray:
+    """Synthetic bold word mask via parametric zero-font rasterizer."""
+    from app.render.zero_font import _default_style, _render_word_probe_mask
+
+    m = _render_word_probe_mask(word, _default_style(), height=h)
+    assert m is not None and m.any()
+    return m.astype(np.uint8)
+
+
+def _glyph_mask(ch: str, h: int = 40) -> np.ndarray:
+    return _word_mask(ch, h)
+
+
+def test_split_word_chars_exact_count():
+    for word in ("HELLO", "WORLD", "TEST"):
+        glyphs = hf.split_word_chars(_word_mask(word), len(word))
+        assert glyphs is not None, word
+        assert len(glyphs) == len(word)
+        for gm, _box in glyphs:
+            assert gm.sum() >= 3
+
+
+def test_split_word_chars_dp_fallback():
+    # Touching letters (dilated) force the DP fallback path to still split.
+    m = _word_mask("HI")
+    m = cv2.dilate(m, np.ones((3, 3), np.uint8))
+    glyphs = hf.split_word_chars(m, 2)
+    assert glyphs is not None
+    assert len(glyphs) == 2
+
+
+def test_harvest_glyph_roundtrip_iou():
+    for ch in ("H", "O", "E", "A"):
+        gm = _glyph_mask(ch)
+        g = hf.harvest_glyph(gm)
+        assert g is not None, ch
+        alpha = hf._glyph_box_alpha(g, g.h)
+        r = (alpha > 0).astype(np.uint8)
+        m = gm[:r.shape[0], :r.shape[1]]
+        iou = (r & m).sum() / max(1, (r | m).sum())
+        assert iou > 0.55, (ch, iou)
+
+
+def test_radius_correction_shrinks_halo():
+    gm = _glyph_mask("O")
+    g = hf.harvest_glyph(gm)
+    assert g is not None
+    alpha = hf._glyph_box_alpha(g, g.h)
+    r = (alpha > 0).astype(np.uint8)
+    # Corrected render must not balloon beyond the source ink area.
+    assert r.sum() <= gm.sum() * 1.35
+
+
+def test_dot_stroke_preserved():
+    # Hand-built "!": stem + separate dot disk (parametric "!" is one stroke).
+    gm = np.zeros((44, 12), np.uint8)
+    gm[2:28, 4:8] = 1
+    cv2.circle(gm, (6, 38), 3, 1, -1)
+    g = hf.harvest_glyph(gm)
+    assert g is not None
+    assert len(g.strokes) >= 2, "stem + dot strokes expected"
+    alpha = hf._glyph_box_alpha(g, g.h)
+    r = (alpha > 0).astype(np.uint8)
+    n, _lbl = cv2.connectedComponents(r, 8)
+    assert n - 1 >= 2, "dot must render as a separate component"
+
+
+def _bank_from_word(word: str) -> hf.GlyphBank:
+    bank = hf.GlyphBank()
+    wm = _word_mask(word, 44)
+    glyphs = hf.split_word_chars(wm, len(word))
+    assert glyphs is not None
+    wh = wm.shape[0]
+    for ch, (gm, (gx1, gy1, gx2, gy2)) in zip(word, glyphs):
+        g = hf.harvest_glyph(gm)
+        assert g is not None
+        bank.add(ch, hf.BankEntry(glyph=g, rel_h=(gy2 - gy1) / wh,
+                                  rel_y0=gy1 / wh, rel_w=(gx2 - gx1) / wh))
+    return bank
+
+
+def test_bank_pick_identity():
+    bank = _bank_from_word("BOOM")
+    for ch in "BOM":
+        e = bank.pick(ch)
+        assert e is not None, ch
+    # B pick must look like B, not like O: identity to B template beats O template.
+    e_b = bank.pick("B")
+    ident_b = hf._identity_iou(e_b.glyph.mask, hf._parametric_mask("B"))
+    ident_o = hf._identity_iou(e_b.glyph.mask, hf._parametric_mask("O"))
+    assert ident_b > ident_o
+
+
+def test_vi_composition_marks():
+    bank = _bank_from_word("AEOUD")
+    for ch in ("Ấ", "Ơ", "Đ", "Ụ"):
+        alpha, adv, _pad = hf._char_alpha(bank, ch, 40.0, fidelity=False)
+        assert alpha is not None and alpha.any(), ch
+        assert adv > 0
+    # Stacked mark (circ+acute) must place ink above the base cap top.
+    alpha, _adv, _pad = hf._char_alpha(bank, "Ấ", 40.0, fidelity=False)
+    head = int(round(40 * 0.80))
+    assert alpha[:head, :].any(), "stacked marks must render above cap box"
+    # Dot below (Ụ) must place ink below the cap box.
+    alpha, _adv, _pad = hf._char_alpha(bank, "Ụ", 40.0, fidelity=False)
+    assert alpha[head + 40:, :].any(), "dot-below must render under cap box"
+
+
+def test_vi_coverage_and_fallback_entry():
+    bank = _bank_from_word("AEOUD")
+    assert hf.vi_coverage(bank, "ĐƯỢC") > 0.0
+    entry, how = bank.entry_for("Ấ")
+    assert entry is not None and how in ("exact", "base")
+    _entry, how = bank.entry_for("Z")
+    assert how == "missing"
+
+
+def test_synth_i_when_bank_lacks_i():
+    bank = _bank_from_word("HELO")
+    entry, how = bank.entry_for("I")
+    assert how == "synth_i"
+    alpha, adv, _pad = hf._char_alpha(bank, "Í", 40.0, fidelity=False)
+    assert alpha is not None and alpha.any()
+    assert adv > 0
+
+
+def test_word_probe_mask():
+    bank = _bank_from_word("HELLO")
+    pm = hf.harvest_word_probe_mask(bank, "HELLO", height=28)
+    assert pm is not None and pm.any()
+    assert hf.harvest_word_probe_mask(bank, "", height=28) is None
+
+
+def test_face_contract():
+    bank = _bank_from_word("HELLOAEOUD")
+    from app.render.zero_font import _default_style, zero_font_style_context
+
+    ctx = hf.HarvestContext(bank=bank)
+    with zero_font_style_context(_default_style()):
+        face = hf.get_harvest_face(48, ctx, dna=_default_style())
+        assert face.getlength("HELLO") > 0
+        assert face.getlength("HELLO WORLD") > face.getlength("HELLO")
+        bb = face.getbbox("HELLO")
+        assert bb[2] > bb[0] and bb[3] > bb[1]
+        tight, (x0, y0, x1, y1) = face._render_cached("ĐƯỢC")
+        assert tight.any()
+        assert x1 - x0 == tight.shape[1] and y1 - y0 == tight.shape[0]
+        ascent, descent = face.getmetrics()
+        assert ascent > 0 and descent > 0
+        mask, offset = face.getmask2("HELLO")
+        assert mask.size[0] > 0 and mask.size[1] > 0
+
+
+def test_face_missing_glyph_parametric_fallback():
+    bank = _bank_from_word("HELO")
+    from app.render.zero_font import _default_style, zero_font_style_context
+
+    ctx = hf.HarvestContext(bank=bank)
+    with zero_font_style_context(_default_style()):
+        face = hf.get_harvest_face(48, ctx, dna=_default_style())
+        # Z is missing from the bank: parametric fallback must still render ink.
+        tight, _bbox = face._render_cached("Z")
+        assert tight.any()
+
+
+def test_winner_pick_gate():
+    bank = _bank_from_word("HELLO")
+    from app.render.zero_font import _default_style
+
+    # Raw page: white bg with the word HELLO drawn dark in a box.
+    raw = np.full((120, 300, 3), 255, np.uint8)
+    wm = _word_mask("HELLO", 44)
+    sub = raw[30:30 + wm.shape[0], 20:20 + wm.shape[1]]
+    sub[wm > 0] = 0
+    box = (10, 20, 10 + wm.shape[1] + 20, 20 + wm.shape[0] + 20)
+    verdict = hf.decide_harvest(raw, box, "HELLO", "XIN CHÀO", _default_style(), bank, kind="speech")
+    assert verdict["coverage"] >= 0.0
+    assert verdict["use"] in (True, False)
+    if verdict["s_harv"] is not None and verdict["s_param"] is not None:
+        assert verdict["use"] == (verdict["s_harv"] > verdict["s_param"] + hf.WINNER_MARGIN
+                                   and verdict["coverage"] >= hf.COVERAGE_MIN)
+
+
+def test_env_kill_switch(monkeypatch):
+    monkeypatch.setenv("MANGA_HARVEST_FONT", "0")
+    assert hf.harvest_env_enabled() is False
+    monkeypatch.setenv("MANGA_HARVEST_FONT", "1")
+    assert hf.harvest_env_enabled() is True
+
+
+def test_context_roundtrip():
+    bank = _bank_from_word("HELO")
+    ctx = hf.HarvestContext(bank=bank, fidelity=True)
+    assert hf.get_active_harvest() is None
+    with hf.harvest_style_context(ctx):
+        assert hf.get_active_harvest() is ctx
+    assert hf.get_active_harvest() is None
+    with hf.harvest_style_context(None):
+        assert hf.get_active_harvest() is None
+
+
+def test_punctuation_routes_parametric():
+    # User-directed: punctuation glyphs take the parametric fallback.
+    bank = _bank_from_word("HELO")
+    for ch in ("!", "?", ".", ",", "…"):
+        alpha, _adv, _pad = hf._char_alpha(bank, ch, 40.0, fidelity=False)
+        assert alpha is None, ch
+        _entry, how = bank.entry_for(ch)
+        assert how == "punct"
+    assert hf.is_punct_only("!!!")
+    assert hf.is_punct_only("?!")
+    assert not hf.is_punct_only("WAIT!")
+    assert not hf.is_punct_only("OK")
+    # Punctuation counts as covered (parametric renders it by design).
+    assert hf.vi_coverage(bank, "HELO!") == 1.0
+    # Face still renders punctuation ink via parametric fallback.
+    from app.render.zero_font import _default_style, zero_font_style_context
+
+    ctx = hf.HarvestContext(bank=bank)
+    with zero_font_style_context(_default_style()):
+        face = hf.get_harvest_face(48, ctx, dna=_default_style())
+        tight, _bbox = face._render_cached("HELO!!!")
+        assert tight.any()
+        assert face.getlength("HELO!!!") > face.getlength("HELO")
+
+
+def test_punct_only_translation_takes_parametric_path():
+    bank = _bank_from_word("HELLO")
+    from app.render.zero_font import _default_style
+
+    raw = np.full((120, 300, 3), 255, np.uint8)
+    wm = _word_mask("HELLO", 44)
+    sub = raw[30:30 + wm.shape[0], 20:20 + wm.shape[1]]
+    sub[wm > 0] = 0
+    box = (10, 20, 10 + wm.shape[1] + 20, 20 + wm.shape[0] + 20)
+    verdict = hf.decide_harvest(raw, box, "HELLO", "!!!", _default_style(), bank, kind="speech")
+    assert verdict["use"] is False
+    assert verdict.get("reason") == "punct_only_parametric"

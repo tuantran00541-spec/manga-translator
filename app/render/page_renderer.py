@@ -677,6 +677,8 @@ def fit_attempts(obj: dict, coords: tuple[int, int, int, int]) -> list:
 def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, int], **style) -> Image.Image:
     zero_font_raw = style.pop("zero_font_raw", None)
     zero_font_dna = style.pop("zero_font_dna", None)
+    harvest_ctx = style.pop("harvest_ctx", None)
+    harvest_verdict = style.pop("harvest_verdict", None)
     width, height = image.size
     x1, x2 = max(0, box[0]), min(width, box[2])
     top, bottom = max(0, -box[1]), max(0, box[3] - height)
@@ -699,16 +701,20 @@ def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, i
         )
 
     if not (top or bottom):
-        with zero_font_style_context(zero_font_dna):
+        from app.render.harvest_font import harvest_style_context
+
+        with zero_font_style_context(zero_font_dna), harvest_style_context(harvest_ctx):
             out = render_text_in_box(image, text, (x1, box[1], x2, box[3]), **style)
         stats = style.get("stats")
+        if isinstance(stats, dict) and harvest_verdict is not None:
+            stats["harvest"] = harvest_verdict
         if (
             isinstance(stats, dict)
             and stats.get("visible_glyph")
             and stats.get("frame_source") in (None, "region_no_frame")
             and (is_zero_font_id(style.get("font_name")) or zero_font_env_enabled())
         ):
-            stats["frame_source"] = "zero_font"
+            stats["frame_source"] = "harvest_font" if harvest_ctx is not None else "zero_font"
         return out
     pixels = np.asarray(image)
     pad = ((top, bottom), (0, 0)) + (((0, 0),) if pixels.ndim == 3 else ())
@@ -741,10 +747,13 @@ def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, i
                 "safe_surface": ((int(sf_frame[0]), int(sf_frame[1]) + top, int(sf_frame[2]), int(sf_frame[3]) + top), sf_mask),
             }
     from app.render.zero_font import zero_font_style_context
+    from app.render.harvest_font import harvest_style_context
 
-    with zero_font_style_context(zero_font_dna):
+    with zero_font_style_context(zero_font_dna), harvest_style_context(harvest_ctx):
         canvas = render_text_in_box(canvas, text, (x1, box[1] + top, x2, box[3] + top), **padded_style)
     stats = style.get("stats")
+    if isinstance(stats, dict) and harvest_verdict is not None:
+        stats["harvest"] = harvest_verdict
     if isinstance(stats, dict):
         if stats.get("layout_plan") is not None:
             stats["layout_plan"] = stats["layout_plan"].shifted(0, -top)
@@ -1035,6 +1044,7 @@ def render_text_objects(
 
     objects = sorted(text_objects, key=_order_key)
     clean = image.copy() if len(objects) > 1 else image
+    _page_bank_state: dict = {"done": False, "bank": None}
     style_maps = (colors_dict, fonts_dict, font_sizes_dict, bolds_dict, stroke_w_dict, stroke_c_dict,
                   bg_colors_dict, radii_dict, horizontal_aligns_dict, vertical_aligns_dict)
     core = (core_y1 if core_y1 is not None else 0, core_y2 if core_y2 is not None else img_h)
@@ -1587,6 +1597,41 @@ def render_text_objects(
                     zf_extra["zero_font_dna"] = extract_source_typography_style(
                         src_bgr, tuple(int(v) for v in src_b), is_sfx=is_sfx_role
                     )
+                    try:
+                        from app.render.harvest_font import (
+                            FIDELITY_KINDS,
+                            HarvestContext,
+                            build_page_bank,
+                            decide_harvest,
+                            get_chapter_bank_cached,
+                            harvest_env_enabled,
+                        )
+
+                        if harvest_env_enabled():
+                            chapter_id = req.get("chapter_id") if isinstance(req, dict) else getattr(req, "chapter_id", "")
+                            bank = get_chapter_bank_cached(str(chapter_id or ""))
+                            if bank is None:
+                                if not _page_bank_state["done"]:
+                                    _page_bank_state["done"] = True
+                                    page_bank = build_page_bank(src_bgr, list(text_objects))
+                                    _page_bank_state["bank"] = (
+                                        page_bank if page_bank.instance_count() >= 40 else None
+                                    )
+                                bank = _page_bank_state["bank"]
+                            if bank is not None:
+                                kind = str(obj.get("vision_kind") or obj.get("kind") or "").lower()
+                                src_text = str(obj.get("source_read") or obj.get("ocr_text") or "")
+                                verdict = decide_harvest(
+                                    src_bgr, tuple(int(v) for v in src_b), src_text,
+                                    render_text, zf_extra["zero_font_dna"], bank, kind=kind,
+                                )
+                                zf_extra["harvest_verdict"] = verdict
+                                if verdict.get("use"):
+                                    zf_extra["harvest_ctx"] = HarvestContext(
+                                        bank=bank, fidelity=kind in FIDELITY_KINDS
+                                    )
+                    except Exception:
+                        pass
             effective_style = {**style, **zf_extra} if zf_extra else style
 
             floor_only = True
