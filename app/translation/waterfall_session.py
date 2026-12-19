@@ -48,6 +48,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 import hashlib
 import json
+import math
 import re
 import time
 from typing import Any, Callable
@@ -255,6 +256,13 @@ def compute_layout_char_budget(
     lines = max(1, int(usable_h / (cap * 1.45)))
     chars_per_line = max(4, int(usable_w / (cap * 0.56)))
     return max(6, lines * chars_per_line)
+
+
+def effective_char_budget(char_budget: int | None, raw_text: str) -> int:
+    """Floor a layout budget at 90% of source length so concise translations fit."""
+    budget = int(char_budget or 60)
+    src_len = len(str(raw_text or "").strip())
+    return max(budget, int(math.ceil(src_len * 0.9)))
 
 
 @dataclass
@@ -1911,8 +1919,10 @@ class WaterfallSessionClient:
                     meta_parts.append(sp)
                     if pr:
                         meta_parts.append(pr)
-                if it.char_budget is not None and it.char_budget <= 140:
-                    meta_parts.append(f"max~{it.char_budget}")
+                if it.char_budget is not None:
+                    budget = effective_char_budget(it.char_budget, it.raw_text)
+                    if budget <= 140:
+                        meta_parts.append(f"max~{budget}")
                 line_list.append(f"#{it.seq} [{'|'.join(meta_parts)}]: {it.raw_text}")
             return (
                 f"TURN {batch_idx + 1} (TRANSLATE BATCH {batch_idx}/{len(l4_chunks)}): Translate ONLY these {len(batch_items)} IDs into natural "

@@ -200,7 +200,10 @@ def _proposal_box_ink_mask(
             kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
             return cv2.dilate((letters > 0).astype(np.uint8) * 255, kernel)
     if orig_im is not None and orig_im.shape[:2] == clean_im.shape[:2]:
-        ink_stats = retained_source_ink_stats(orig_im, clean_im, rect, preserve_regions=preserve_regions)
+        ink_stats = retained_source_ink_stats(
+            orig_im, clean_im, rect, preserve_regions=preserve_regions,
+            bubble_mask=src_box.get("bubble_mask") if isinstance(src_box, dict) else None,
+        )
         if ink_stats is not None:
             (rx1, ry1, rx2, ry2), fg_mask, ink_cnt, _, _ = ink_stats
             if ink_cnt > 0 and fg_mask.shape == (ry2 - ry1, rx2 - rx1):

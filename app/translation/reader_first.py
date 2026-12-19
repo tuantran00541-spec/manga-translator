@@ -33,6 +33,7 @@ from app.translation.waterfall_session import (
     WaterfallResult,
     WaterfallSessionClient,
     compute_waterfall_fingerprint,
+    effective_char_budget,
     is_state_fresh,
     is_verbatim_non_translatable,
     normalize_speaker_pair,
@@ -221,13 +222,16 @@ class ReaderFirstClient(WaterfallSessionClient):
         self,
         missed: list[WaterfallItem],
         image_loader: Callable[[int], np.ndarray | None],
-    ) -> dict[int, dict[str, Any]]:
+    ) -> tuple[dict[int, dict[str, Any]], list[dict[str, Any]]]:
         if not missed:
-            return {}
+            return {}, []
         out_all: dict[int, dict[str, Any]] = {}
+        usages: list[dict[str, Any]] = []
         for bstart in range(0, len(missed), 8):
-            out_all.update(self._rescue_batch(missed[bstart : bstart + 8], image_loader))
-        return out_all
+            rows, usage = self._rescue_batch(missed[bstart : bstart + 8], image_loader)
+            out_all.update(rows)
+            usages.extend(usage)
+        return out_all, usages
 
     def _rescue_batch(self, missed, image_loader):
         crops: list[np.ndarray] = []
@@ -251,7 +255,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             cv2.putText(crop, str(it.seq), (4, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 235), 2, cv2.LINE_AA)
             crops.append(crop)
         if not crops:
-            return {}
+            return {}, []
         max_w = max(c.shape[1] for c in crops)
         total_h = sum(c.shape[0] for c in crops) + 6 * (len(crops) - 1)
         strip = np.full((total_h, max_w, 3), 24, dtype=np.uint8)
@@ -265,7 +269,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             f"Read these missed numbered boxes {ids} verbatim.\n"
             'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "?", "to": "?"}]}'
         )
-        data, _, _, _ = self._call_chat_json(
+        data, _, usage, _ = self._call_chat_json(
             [
                 {
                     "role": "user",
@@ -287,8 +291,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                     out[int(row["id"])] = row
                 except (TypeError, ValueError):
                     pass
-        return out
-
+        return out, [usage] if usage else []
 
     def _translate_chunk_resilient(self, chunk, **kwargs):
         """Translate a chunk; on finish_reason=length split in half and retry."""
@@ -300,16 +303,18 @@ class ReaderFirstClient(WaterfallSessionClient):
             mid = len(chunk) // 2
             merged: dict[str, Any] = {}
             trans: list[dict[str, Any]] = []
+            usages: list[dict[str, Any]] = []
             for part in (chunk[:mid], chunk[mid:]):
-                res = self._translate_chunk_resilient(part, **kwargs)
+                res, part_usages = self._translate_chunk_resilient(part, **kwargs)
                 if isinstance(res, dict):
                     for k, v in res.items():
                         if k != "translations":
                             merged.setdefault(k, v)
                     if isinstance(res.get("translations"), list):
                         trans.extend(res["translations"])
+                usages.extend(part_usages)
             merged["translations"] = trans
-            return merged
+            return merged, usages
 
     def _translate_script_chunk(
         self,
@@ -320,16 +325,38 @@ class ReaderFirstClient(WaterfallSessionClient):
         known_characters: dict[str, str],
         known_address: dict[str, str],
         known_glossary: dict[str, str],
-    ) -> dict[str, Any]:
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         self._check_cancel()
-        context_block = {
-            "target_lang": self.target_lang_name,
-            "story_notes": story_notes or "",
-            "setting": existing_setting or "",
-            "characters": known_characters,
-            "address_matrix": known_address,
-            "glossary": known_glossary,
-        }
+        stable = getattr(self, "_stable_pass2_context", None)
+        if stable is not None:
+            base_block = {
+                "target_lang": stable["target_lang"],
+                "story_notes": stable["story_notes"],
+                "setting": stable["setting"],
+                "characters": stable["characters"],
+                "address_matrix": stable["address"],
+                "glossary": stable["glossary"],
+            }
+            updates_block: dict[str, Any] = {}
+            for name, current, key in (
+                ("characters", known_characters, "characters"),
+                ("address_matrix", known_address, "address"),
+                ("glossary", known_glossary, "glossary"),
+            ):
+                added = {k: v for k, v in current.items() if stable[key].get(k) != v}
+                if added:
+                    updates_block[name] = added
+            context_block = base_block
+        else:
+            context_block = {
+                "target_lang": self.target_lang_name,
+                "story_notes": story_notes or "",
+                "setting": existing_setting or "",
+                "characters": known_characters,
+                "address_matrix": known_address,
+                "glossary": known_glossary,
+            }
+            updates_block = {}
         prompt = (
             f"You are an expert {self.target_lang_name} comic/manga translator.\n"
             "1. Establish and lock natural character pronouns/registers (`characters` and `address_matrix` as 'Speaker -> Listener': 'self/other') across the chapter.\n"
@@ -340,16 +367,17 @@ class ReaderFirstClient(WaterfallSessionClient):
             '"address_matrix": {"A -> B": "self/other"}, "glossary": {"src": "tgt"}, '
             '"translations": [{"id": 1, "text": "..."}]}\n\n'
             f"context = {json.dumps(context_block, ensure_ascii=False)}\n"
-            f"script = {json.dumps(chunk, ensure_ascii=False)}"
+            + (f"chapter_updates = {json.dumps(updates_block, ensure_ascii=False)}\n" if updates_block else "")
+            + f"script = {json.dumps(chunk, ensure_ascii=False)}"
         )
-        data, _, _, _ = self._call_chat_json(
+        data, _, usage, _ = self._call_chat_json(
             [{"role": "user", "content": prompt}],
             reasoning_effort="high",
             max_tokens=256000,
             reasoning_max_tokens=16384,
             stage_tag="l4_translate",
         )
-        return data if isinstance(data, dict) else {}
+        return (data if isinstance(data, dict) else {}), ([usage] if usage else [])
 
     def run_chapter(
         self,
@@ -396,6 +424,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         }
 
         pass1_by_seq: dict[int, dict[str, Any]] = {}
+        usage_records: list[dict[str, Any]] = []
         saved_p1 = state.get("pass1_by_seq")
         if isinstance(saved_p1, dict):
             for k, v in saved_p1.items():
@@ -444,7 +473,9 @@ class ReaderFirstClient(WaterfallSessionClient):
                         idx = futs[fut]
                         done_sheets += 1
                         try:
-                            rows, _ = fut.result()
+                            rows, usage = fut.result()
+                            if usage:
+                                usage_records.append(usage)
                             for row in rows:
                                 if isinstance(row, dict) and "id" in row:
                                     try:
@@ -466,8 +497,9 @@ class ReaderFirstClient(WaterfallSessionClient):
             ]
             if missed:
                 try:
-                    rescued = self._rescue_missed_items(missed, image_loader)
+                    rescued, rescue_usages = self._rescue_missed_items(missed, image_loader)
                     pass1_by_seq.update(rescued)
+                    usage_records.extend(rescue_usages)
                 except Exception as exc:
                     errors.append(f"Reader-First Pass 1 rescue: {str(exc)[:180]}")
 
@@ -515,12 +547,20 @@ class ReaderFirstClient(WaterfallSessionClient):
                 "kind": it.kind,
                 "spk": it.spk,
                 "to": it.to,
-                "max_chars": int(it.char_budget or 60),
+                "max_chars": effective_char_budget(it.char_budget, it.raw_text),
             })
 
         setting_out = str(existing_setting or "").strip()
         trans_by_id: dict[int, str] = {}
         if script_lines:
+            self._stable_pass2_context = {
+                "target_lang": self.target_lang_name,
+                "story_notes": story_notes or "",
+                "setting": setting_out,
+                "characters": dict(known_characters),
+                "address": dict(known_address),
+                "glossary": dict(known_glossary),
+            }
             self._emit_progress(
                 max(1, len(sheet_batches)),
                 max(2, len(sheet_batches) + 1),
@@ -529,7 +569,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             for start in range(0, len(script_lines), PASS2_CHUNK_SIZE):
                 chunk = script_lines[start : start + PASS2_CHUNK_SIZE]
                 try:
-                    res = self._translate_chunk_resilient(
+                    res, chunk_usages = self._translate_chunk_resilient(
                         chunk,
                         story_notes=story_notes,
                         existing_setting=setting_out or existing_setting,
@@ -537,6 +577,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                         known_address=known_address,
                         known_glossary=known_glossary,
                     )
+                    usage_records.extend(chunk_usages)
                     if str(res.get("setting") or "").strip() and not setting_out:
                         setting_out = str(res["setting"]).strip()
                     if isinstance(res.get("characters"), dict):
@@ -561,7 +602,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 for rstart in range(0, len(missed_lines), PASS2_CHUNK_SIZE):
                     rchunk = missed_lines[rstart : rstart + PASS2_CHUNK_SIZE]
                     try:
-                        rescue_res = self._translate_chunk_resilient(
+                        rescue_res, rescue_usages = self._translate_chunk_resilient(
                             rchunk,
                             story_notes=story_notes,
                             existing_setting=setting_out or existing_setting,
@@ -569,6 +610,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                             known_address=known_address,
                             known_glossary=known_glossary,
                         )
+                        usage_records.extend(rescue_usages)
                         trans_by_id.update(_parse_translations(rescue_res))
                     except Exception as exc:
                         errors.append(f"Reader-First Pass 2 rescue: {str(exc)[:180]}")
@@ -582,6 +624,17 @@ class ReaderFirstClient(WaterfallSessionClient):
                 speaker_map[str(it.seq)] = it.spk
 
         wall_s = round(time.time() - t_start, 2)
+        tot_prompt = 0
+        tot_cached = 0
+        for usage in usage_records:
+            pt, ct = self._extract_cache_counts(usage or {})
+            tot_prompt += pt
+            tot_cached += ct
+        prompt_cache = {
+            "prompt_tokens": tot_prompt,
+            "cached_tokens": tot_cached,
+            "hit_pct": round((100.0 * tot_cached / tot_prompt), 1) if tot_prompt > 0 else 0.0,
+        }
         logger.info(
             "Reader-First finished: items={} translated={}/{} sheets={} wall={}s errors={}",
             len(items), len(trans_by_id), len(script_lines), len(sheet_batches), wall_s, len(errors),
@@ -619,7 +672,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                     "pass2_total": len(script_lines),
                 }
             },
-            prompt_cache={},
+            prompt_cache=prompt_cache,
             errors=errors,
             blockers=list(errors),
         )

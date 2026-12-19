@@ -26,7 +26,7 @@ KIUYHA_TEXT_MODEL = _model_path("MANGA_KIUYHA_MODEL", KIUYHA_TEXT_MODELS[0])
 MANGA_TEXT_MODEL = _model_path("MANGA_MANGA_MODEL", "kiuyha-manga-yolo26s.onnx")
 MANGA_TEXT_MODEL_URL = os.getenv(
     "MANGA_MANGA_MODEL_URL",
-    "https://huggingface.co/Kiuyha/Manga-Bubble-YOLO/resolve/main/yolo26s.onnx",
+    "https://huggingface.co/Kiuyha/Manga-Bubble-YOLO/resolve/main/onnx/yolo26s.onnx",
 ).strip()
 LAMA_MODEL = _model_path("MANGA_LAMA_MODEL", "lama.onnx")
 # Winner step4500 (alpha 1.25 + B-combo baked into the export, opset18 MatMul;

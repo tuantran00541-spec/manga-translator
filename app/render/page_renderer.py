@@ -200,7 +200,12 @@ def _median_render_contrast(
     diffs = np.abs(c_arr - b_arr).max(axis=2)[local_mask]
     if not diffs.size:
         return None
-    return float(np.median(diffs))
+    # Footprint includes halo/stroke pixels identical to the background (e.g. white
+    # stroke on white paper); judge contrast on pixels the render actually changed.
+    visible = diffs[diffs > 0]
+    if not visible.size:
+        return 0.0
+    return float(np.median(visible))
 
 
 def _boxes_overlap(a, b):
@@ -1438,6 +1443,7 @@ def render_text_objects(
                             clean_bgr,
                             tuple(int(v) for v in check_rect),
                             preserve_regions=protected_regions,
+                            bubble_mask=obj.get("bubble_mask"),
                         )
                         if ink_stats is not None:
                             _, _, ink_cnt, ret_cnt, mean_diff = ink_stats

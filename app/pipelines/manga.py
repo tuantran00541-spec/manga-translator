@@ -46,6 +46,33 @@ from app.pipelines.spec import (
     PipelineProfile,
 )
 
+PAGE_RESCUE_MIN_SCORE = 0.30
+
+
+def _cap_mask_ratio(box: BubbleBox, max_ratio: float = 2.5) -> BubbleBox:
+    """Keep CTD mask growth within a bounded halo of its glyph seeds."""
+    mask = getattr(box, "mask", None)
+    letters = getattr(box, "letters", None)
+    if mask is None or letters is None:
+        return box
+    m = np.asarray(mask) > 127
+    l = np.asarray(letters, dtype=bool)
+    if m.shape != l.shape or not l.any():
+        return box
+    mpx, lpx = int(m.sum()), int(l.sum())
+    if mpx <= max_ratio * lpx:
+        return box
+    budget = int(round(max_ratio * lpx))
+    dist = cv2.distanceTransform((~l).astype(np.uint8), cv2.DIST_L2, 3)
+    vals = dist[m]
+    cut = float(np.partition(vals, min(len(vals), budget) - 1)[min(len(vals), budget) - 1])
+    capped = m & (dist <= cut)
+    if not capped.any():
+        return box
+    box = replace(box, mask=capped.astype(np.uint8) * 255)
+    return box
+
+
 MANGA_DETECTOR_PROFILE = DetectorProfile(
     key=COMIC_FORMAT_MANGA,
     model_path=None,  # Resolved dynamically to MANGA_TEXT_MODEL if present else KIUYHA_TEXT_MODEL
@@ -78,12 +105,22 @@ MANGA_PROFILE = PipelineProfile(
 
 
 def resolve_manga_model_path(override: Path | None = None) -> Path:
-    """Prefer the dedicated Manga YOLO26s model when installed; otherwise fall back safely."""
-    if override is not None and Path(override).is_file():
-        return Path(override)
+    """Resolve the dedicated Manga YOLO26s model, failing loudly when it is missing."""
+    if override is not None:
+        if Path(override).is_file():
+            return Path(override)
+        raise FileNotFoundError(f"Manga text detector model not found: {override}")
     if MANGA_TEXT_MODEL.is_file():
         return MANGA_TEXT_MODEL
-    return KIUYHA_TEXT_MODEL
+    from app.config import MANGA_TEXT_MODEL_URL
+
+    message = (
+        f"Manga text detector model missing: {MANGA_TEXT_MODEL} "
+        f"(download {MANGA_TEXT_MODEL_URL} or set MANGA_MANGA_MODEL); "
+        "refusing to fall back to the webtoon model."
+    )
+    logger.error(message)
+    raise FileNotFoundError(message)
 
 
 def detect_comic_format_from_images(raw_paths: list[Path]) -> str:
@@ -433,7 +470,10 @@ class MangaTextDetector:
         conf_threshold: float = MANGA_DETECTOR_CONFIDENCE,
         session=None,
     ):
-        resolved = resolve_manga_model_path(Path(model_path) if model_path is not None else None)
+        if session is not None:
+            resolved = Path(model_path) if model_path is not None else MANGA_TEXT_MODEL
+        else:
+            resolved = resolve_manga_model_path(Path(model_path) if model_path is not None else None)
         self.model_path = resolved
         self.source_model = resolved.name
         self.conf_threshold = float(conf_threshold)
@@ -601,6 +641,7 @@ class MangaTextDetector:
         _attach_bubble_masks(image, accepted)
         final = apply_final_nms(accepted, iou_threshold=0.45)
         _trim_compact_bubble_masks(final)
+        final = [_cap_mask_ratio(box) for box in final]
         if proposals:
             kept_proposals = []
             for prop in apply_final_nms(proposals, iou_threshold=0.45):
@@ -695,11 +736,11 @@ class MangaTextDetector:
         return boxes
 
     def page_leftover_boxes(self, clean: np.ndarray) -> list[BubbleBox]:
-        """Page-level post-clean rescue for Manga: re-scan cleaned page at RESCUE_MIN_SCORE."""
+        """Page-level post-clean rescue for Manga: re-scan cleaned page at a stricter score."""
         if clean is None or clean.size == 0:
             return []
         try:
-            raw = self.raw_boxes(clean, conf_threshold=RESCUE_MIN_SCORE)
+            raw = self.raw_boxes(clean, conf_threshold=PAGE_RESCUE_MIN_SCORE)
         except Exception:
             return []
         boxes: list[BubbleBox] = []
@@ -742,11 +783,11 @@ class MangaTextDetector:
         return boxes
 
     def page_leftover_boxes(self, clean: np.ndarray) -> list[BubbleBox]:
-        """Page-level post-clean rescue for Manga: re-scan cleaned page at RESCUE_MIN_SCORE."""
+        """Page-level post-clean rescue for Manga: re-scan cleaned page at a stricter score."""
         if clean is None or clean.size == 0:
             return []
         try:
-            raw = self.raw_boxes(clean, conf_threshold=RESCUE_MIN_SCORE)
+            raw = self.raw_boxes(clean, conf_threshold=PAGE_RESCUE_MIN_SCORE)
         except Exception:
             return []
         boxes: list[BubbleBox] = []

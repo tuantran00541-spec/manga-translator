@@ -15,6 +15,7 @@ def retained_source_ink_stats(
     *,
     preserve_regions=(),
     min_std: float = 12.0,
+    bubble_mask: dict | None = None,
 ) -> tuple[tuple[int, int, int, int], np.ndarray, int, int, float] | None:
     """Inspect whether raw foreground letter ink inside `rect` remains uncleaned in `clean`.
 
@@ -38,7 +39,21 @@ def retained_source_ink_stats(
 
     from app.render.source_size import _foreground_ink
 
-    fg = _foreground_ink(raw_gray) > 0
+    interior_crop: np.ndarray | None = None
+    if isinstance(bubble_mask, dict) and bubble_mask.get("kind") == "bubble":
+        from app.detector.mask_builder import _bubble_interior_masks
+
+        pair = _bubble_interior_masks((h, w), bubble_mask)
+        if pair is not None:
+            safe_sub = pair[0][y1:y2, x1:x2]
+            if int(np.count_nonzero(safe_sub)) >= 64:
+                interior_crop = safe_sub
+    if interior_crop is not None:
+        # Judge ink against the bubble's own fill tone, not inverted outer Otsu.
+        raw_bg = float(np.median(raw_gray[interior_crop]))
+        fg = interior_crop & (np.abs(raw_gray.astype(np.int16) - raw_bg) >= 24)
+    else:
+        fg = _foreground_ink(raw_gray) > 0
     for region in preserve_regions or ():
         if not isinstance(region, dict):
             continue

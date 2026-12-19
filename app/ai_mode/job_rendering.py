@@ -194,7 +194,10 @@ class AIModeRenderingMixin:
                 for sid in src_ids
             )
             overlaps_residue = any(overlap_share(reg, r) >= 0.25 for r in residue_list)
-            ink_stats = retained_source_ink_stats(raw_im, clean_im, rect, preserve_regions=preserves)
+            bm = obj.get("bubble_mask")
+            ink_stats = retained_source_ink_stats(
+                raw_im, clean_im, rect, preserve_regions=preserves, bubble_mask=bm
+            )
             if ink_stats is None:
                 continue
             (rx1, ry1, rx2, ry2), fg_mask, ink_cnt, ret_cnt, mean_diff = ink_stats
@@ -336,9 +339,10 @@ class AIModeRenderingMixin:
                 _translatable += 1
                 if str(_o.get("translation") or "").strip():
                     _translated += 1
-        if _translatable and _translated < _translatable:
+        if _translatable and _translated < 0.95 * _translatable:
+            pct = round(100.0 * _translated / _translatable, 1)
             self.report["postprocess_tools"] = _skip_report(
-                f"pass2_incomplete:{_translated}/{_translatable}", 0)
+                f"pass2_incomplete:{_translated}/{_translatable} ({pct}% < 95%)", 0)
             return
         flagged = _flagged_repair_pages(manifest, include_unflagged=True)
         if not flagged:
