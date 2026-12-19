@@ -121,6 +121,17 @@ def test_a_lone_exclamation_mark_has_a_source_size():
     assert 100 < source_cap_px(image, (0, 0, 157, 224), min_pieces=1) < 120
 
 
+def test_oval_speech_bubble_interior_is_not_measured_as_giant_letter():
+    # Dark scene around a rounded white speech bubble (~70% fill, >45% of crop area)
+    # previously caused _foreground_ink polarity flip to treat the bubble itself as a ~280px glyph.
+    image = np.full((300, 340, 3), 35, np.uint8)
+    cv2.ellipse(image, (170, 150), (150, 138), 0, 0, 360, (255, 255, 255), -1)
+    cv2.ellipse(image, (170, 150), (150, 138), 0, 0, 360, (10, 10, 10), 3)
+    cv2.putText(image, "GOLEM", (95, 160), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 2)
+    cap = source_cap_px(image, (0, 0, 340, 300), min_pieces=1)
+    assert cap is None or cap <= 40, cap
+
+
 def test_a_box_holding_lettering_plus_giant_sfx_reads_the_lettering_size():
     image = np.full((378, 675, 3), 255, np.uint8)
     cv2.putText(image, "I GOT IT.", (60, 200), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 0, 0), 3, cv2.LINE_8)

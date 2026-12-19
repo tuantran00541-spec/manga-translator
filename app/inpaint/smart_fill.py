@@ -90,6 +90,84 @@ def closed_flat_island_fill(
         return None
     mask_u8 = (dilated[sy1:sy2, sx1:sx2]).astype(np.uint8) * 255
     return med.astype(np.uint8), mask_u8, letters
+
+
+def try_flat_interior_letters_fill(
+    crop: np.ndarray,
+    letters_mask: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Fill enclosed glyph components sitting inside a uniform bubble interior.
+
+    Guards against bloated bubble masks touching spiky/sunburst rims by using
+    the tighter ``letters_mask``, dropping border-touching components and thin
+    outline arcs, and verifying both per-component and global surround flatness.
+    Returns ``(fill_bgr_u8, fill_mask_bool)`` or ``None``.
+    """
+    if crop.ndim != 3 or letters_mask is None or letters_mask.shape[:2] != crop.shape[:2]:
+        return None
+    ch, cw = crop.shape[:2]
+    if ch < 16 or cw < 16:
+        return None
+    fg = (letters_mask > 127).astype(np.uint8) if letters_mask.dtype != bool else letters_mask.astype(np.uint8)
+    if not fg.any():
+        return None
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(fg, connectivity=8)
+    ring = np.zeros((ch, cw), dtype=bool)
+    ring[:2, :] = True
+    ring[-2:, :] = True
+    ring[:, :2] = True
+    ring[:, -2:] = True
+    bad = set(np.unique(labels[ring]))
+    bad.discard(0)
+
+    candidates: list[tuple[int, np.ndarray, int]] = []
+    for lbl in range(1, n):
+        if lbl in bad:
+            continue
+        x, y, w, h, area = (int(v) for v in stats[lbl])
+        if area < 8:
+            continue
+        fill_ratio = float(area) / max(1, w * h)
+        if fill_ratio < 0.12 and (w > 0.50 * cw or h > 0.50 * ch):
+            continue
+        px1, py1 = max(0, x - 6), max(0, y - 6)
+        px2, py2 = min(cw, x + w + 6), min(ch, y + h + 6)
+        sub_fg = (labels[py1:py2, px1:px2] == lbl).astype(np.uint8)
+        sub_all = (fg[py1:py2, px1:px2] > 0).astype(np.uint8)
+        sub_near = (cv2.dilate(sub_fg, np.ones((13, 13), np.uint8)) > 0) & ~(
+            cv2.dilate(sub_all, np.ones((5, 5), np.uint8)) > 0
+        )
+        if not sub_near.any():
+            continue
+        px = crop[py1:py2, px1:px2][sub_near]
+        c_med = np.median(px, axis=0).astype(np.int16)
+        agree = float((np.max(np.abs(px.astype(np.int16) - c_med), axis=1) <= 18).mean())
+        if agree >= 0.90:
+            candidates.append((lbl, c_med, area))
+    if not candidates:
+        return None
+
+    # Anchor global fill color to the largest valid glyph cluster so specks on dark art outside
+    # the bubble rim are never painted with the bubble's white interior color.
+    dominant_med = max(candidates, key=lambda c: c[2])[1]
+    keep = np.zeros_like(fg)
+    for lbl, c_med, _area in candidates:
+        if int(np.max(np.abs(c_med - dominant_med))) <= 25:
+            keep[labels == lbl] = 1
+    if not keep.any():
+        return None
+
+    dil = cv2.dilate(keep * 255, np.ones((5, 5), np.uint8)) > 127
+    dil[ring] = False
+    near = (cv2.dilate(keep, np.ones((15, 15), np.uint8)) > 0) & ~dil & (fg == 0)
+    if not near.any():
+        return None
+    px = crop[near]
+    med = np.median(px, axis=0).astype(np.int16)
+    agree = float((np.max(np.abs(px.astype(np.int16) - med), axis=1) <= 18).mean())
+    if agree < 0.85:
+        return None
+    return med.astype(np.uint8), dil
 _TONE_MATCH_VALID_DRIFT_MAX = 24.0
 _TONE_MATCH_MIN_SHIFT = 0.5
 _SHARPNESS_MIN_CONTEXT_ACUTANCE = 3.0

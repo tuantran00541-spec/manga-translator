@@ -59,3 +59,22 @@ def test_closed_flat_mask_in_lama_inpainter_skips_lama() -> None:
     # All pixels inside the core should now match the flat background closely.
     diff = np.max(np.abs(out[20:100, 20:160].astype(np.int16) - np.array([235, 210, 180], dtype=np.int16)), axis=2)
     assert int((diff > 16).sum()) == 0
+
+
+def test_flat_interior_letters_fill_erases_text_and_keeps_spiky_rim() -> None:
+    from app.inpaint.smart_fill import try_flat_interior_letters_fill
+
+    img = np.full((240, 320, 3), 255, dtype=np.uint8)
+    # Draw a dark bubble outline around the perimeter and dark text in the middle.
+    cv2.ellipse(img, (160, 120), (145, 105), 0, 0, 360, (0, 0, 0), 4)
+    cv2.putText(img, "STOP!", (85, 132), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (0, 0, 0), 5, cv2.LINE_AA)
+    letters_mask = (cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) < 120).astype(np.uint8) * 255
+    res = try_flat_interior_letters_fill(img, letters_mask)
+    assert res is not None
+    fill_bgr, fill_mask = res
+    assert np.all(fill_bgr >= 245)
+    out = img.copy()
+    out[fill_mask] = fill_bgr
+    # Center text is erased to white, while the dark outer outline stays intact.
+    assert int((cv2.cvtColor(out[95:145, 70:250], cv2.COLOR_BGR2GRAY) < 200).sum()) == 0
+    assert int((cv2.cvtColor(out, cv2.COLOR_BGR2GRAY) < 50).sum()) > 1000

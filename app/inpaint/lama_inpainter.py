@@ -23,7 +23,7 @@ from app.inpaint.api_inpaint import (
     region_complexity_score,
 )
 from app.inpaint.clustering import cluster_boxes, compute_crop_region, compute_manual_crop_region, split_oversized_cluster_area
-from app.inpaint.screentone import try_screentone_fill, try_screentone_fill_with_mask
+from app.inpaint.screentone import try_screentone_fill_with_mask
 from app.inpaint.smart_fill import (
     blend_painted,
     restore_inpaint_sharpness,
@@ -31,6 +31,7 @@ from app.inpaint.smart_fill import (
     smart_fill_color,
     smart_fill_gradient_surface,
     smart_fill_surface,
+    try_flat_interior_letters_fill,
 )
 from app.detector.mask_builder import build_mask
 from app.logging_config import logger
@@ -926,6 +927,7 @@ class Inpainter:
                     continue
 
             orig_before = result[cy1:cy2, cx1:cx2].copy() if (use_hybrid_api and rescue_only and not is_closed_bubble_cluster) else None
+            smart_before = int(self.last_metrics().get("smart_fill_regions", 0))
             if fill_flat_bubbles or reconstruct_broken_rims or prioritize_screentone or dm10g_dilation is not None:
                 result = self._smart_paint_region(
                     result,
@@ -939,8 +941,9 @@ class Inpainter:
                     dm10g_dilation=dm10g_dilation,
                 )
             else:
-                result = self._smart_paint_region(result, local_mask, crop_box, hole=hole)
-            if use_hybrid_api and rescue_only and orig_before is not None and np.any(local_mask > 127):
+                result = self._smart_paint_region(result, local_mask, crop_box, hole=hole, cluster=cluster)
+            smart_handled = int(self.last_metrics().get("smart_fill_regions", 0)) > smart_before
+            if use_hybrid_api and rescue_only and orig_before is not None and not smart_handled and np.any(local_mask > 127):
                 # Measure rescue artifacts on the tighter inner mask (undoing adaptive dilation padding)
                 # so white margins outside letters don't dilute blur/seam detection.
                 core_eval = cv2.erode(
@@ -1429,12 +1432,6 @@ class Inpainter:
                 filled[mask_bool] = gradient_surface
                 return self._blend_painted(image, filled, local_mask, crop_box, feather, hole=hole)
 
-            if not prioritize_screentone:
-                screentone_filled = try_screentone_fill(crop, local_mask, hole=hole)
-                if screentone_filled is not None:
-                    self._metric_add("screentone_fill_regions")
-                    return self._blend_painted(image, screentone_filled, local_mask, crop_box, feather, hole=hole)
-
         # Fast CPU bypass: tiny isolated specks (<= 180px) on low-edge backgrounds don't need
         # a full 512x512 LaMa ONNX forward pass; OpenCV Telea finishes in <0.5ms cleanly.
         if not force_lama and hole is None:
@@ -1450,6 +1447,22 @@ class Inpainter:
                         telea_mask = mask_bool.astype(np.uint8) * 255
                         painted = cv2.inpaint(crop, telea_mask, 3, cv2.INPAINT_TELEA)
                         return self._blend_painted(image, painted, local_mask, crop_box, feather)
+
+        if not force_lama and hole is None and cluster and len(cluster) == 1:
+            box0 = cluster[0]
+            lmk = getattr(box0, "letters", None)
+            if lmk is None:
+                lmk = getattr(box0, "letters_mask", None)
+            if lmk is not None:
+                bx1, by1, bx2, by2 = box0.x1, box0.y1, box0.x2, box0.y2
+                b_crop = image[by1:by2, bx1:bx2]
+                flat_letters = try_flat_interior_letters_fill(b_crop, lmk)
+                if flat_letters is not None:
+                    fill_bgr, fill_mask = flat_letters
+                    out_img = image.copy()
+                    out_img[by1:by2, bx1:bx2][fill_mask] = fill_bgr
+                    self._metric_add("smart_fill_regions")
+                    return out_img
 
         self._metric_add("lama_regions")
         out = self._lama_fill(

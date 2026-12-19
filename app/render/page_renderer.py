@@ -1069,6 +1069,34 @@ def render_text_objects(
         allow_multi_box_merge=allow_multi_box_merge,
     )
     consumed = set()
+    # If two overlapping regions on the same page carry the exact same translation,
+    # keep the larger region and drop the smaller sliver before rendering.
+    _seen_by_area = []
+    for _o in objects:
+        _tr = str(_object_translation(req, _o) or "").strip()
+        _r = _o.get("region")
+        if not _tr or not isinstance(_r, dict) or not _o.get("id"):
+            continue
+        try:
+            _rx1, _ry1, _rx2, _ry2 = int(_r["x1"]), int(_r["y1"]), int(_r["x2"]), int(_r["y2"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        _area = max(0, _rx2 - _rx1) * max(0, _ry2 - _ry1)
+        _seen_by_area.append((_area, _o["id"], _tr, (_rx1, _ry1, _rx2, _ry2)))
+    _seen_by_area.sort(key=lambda item: item[0], reverse=True)
+    _kept_same_text: list[tuple[str, str, tuple[int, int, int, int]]] = []
+    for _area, _oid, _tr, _rect in _seen_by_area:
+        if any(
+            _ktr == _tr
+            and max(_rect[0], _kr[0]) < min(_rect[2], _kr[2])
+            and max(_rect[1], _kr[1]) <= min(_rect[3], _kr[3]) + 24
+            for _koid, _ktr, _kr in _kept_same_text
+        ):
+            consumed.add(_oid)
+            if verdicts is not None:
+                verdicts.append({"id": _oid, "guard": "dedup_frame"})
+        else:
+            _kept_same_text.append((_oid, _tr, _rect))
     pending = deque(objects)
     while pending:
         original = obj = pending.popleft()
@@ -1708,6 +1736,18 @@ def render_text_objects(
                                 dedup_frame = True
                             else:
                                 shared_frame = True
+                        elif (
+                            collision > 0
+                            and placed_words == translation.strip()
+                            and cand_frame is not None
+                            and placed_frame is not None
+                        ):
+                            # Two overlapping objects on the same page carrying identical
+                            # translated text must not paint on top of each other.
+                            dx_ok = max(cand_frame[0], placed_frame[0]) < min(cand_frame[2], placed_frame[2])
+                            dy_ok = max(cand_frame[1], placed_frame[1]) <= min(cand_frame[3], placed_frame[3]) + 24
+                            if dx_ok and dy_ok:
+                                dedup_frame = True
                     if dedup_frame:
                         verdict["guard"] = "dedup_frame"
                         continue
@@ -1844,7 +1884,7 @@ def render_text_objects(
                     verdict.update(guard="skipped_collision", review=True)
                     verdict.update(_stats_verdict_fields(best[4], best[4].get("frame"), best[5]))
                 force_painted = False
-                if not painted and anchored_layout and rendered:
+                if not painted and anchored_layout and rendered and verdict.get("guard") != "dedup_frame":
                     item = _rank_renders(rendered)[0]
                     candidate, mask, box = item[2].materialize(render_base)
                     item_stats = item[3] if len(item) > 3 and isinstance(item[3], dict) else {}

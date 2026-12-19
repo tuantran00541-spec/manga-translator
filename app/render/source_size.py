@@ -28,7 +28,11 @@ def _letter_pieces(ink: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     # while preserving legitimate giant display glyphs hugging tight letter_bounds.
     is_frame_outline = (w >= 0.92 * width) & (h >= 0.92 * height) & (fill_ratio < 0.35)
     is_wrapping_border = (borders_touched >= 3) & (area > 0.30 * ink.size)
-    is_monolithic_blob = (w > 0.75 * width) & (h > 0.90 * height) & (fill_ratio >= 0.85)
+    is_monolithic_blob = (
+        (w > 0.75 * width)
+        & (h > 0.80 * height)
+        & ((fill_ratio >= 0.85) | (area > 0.45 * ink.size))
+    )
     keep = (
         (area >= 12)
         & (h >= 5)
