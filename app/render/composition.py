@@ -329,7 +329,11 @@ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke
         if floor_rows is None:
             return None
         f_min_x, f_max_x, f_min_y, f_max_y = block(floor_rows)
-        if f_max_x - f_min_x > page_w or f_max_y - f_min_y > page_h:
+        # Height is the letterability test: a block taller than the page
+        # at the floor loses most lines to clipping. Width overflow from
+        # one unbreakable word stays paintable and is flagged overset by
+        # the caller instead.
+        if f_max_y - f_min_y > page_h:
             return None
     chosen = (top_size, rows, min_x, max_x, min_y, max_y)
     size, rows, min_x, max_x, min_y, max_y = chosen
