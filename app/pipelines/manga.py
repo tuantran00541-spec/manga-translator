@@ -63,7 +63,7 @@ def _cap_mask_ratio(box: BubbleBox, max_ratio: float = 2.5) -> BubbleBox:
     mpx, lpx = int(m.sum()), int(l.sum())
     if mpx <= max_ratio * lpx:
         return box
-    budget = int(round(max_ratio * lpx))
+    budget = max(1, int(math.floor(max_ratio * lpx)))
     dist = cv2.distanceTransform((~l).astype(np.uint8), cv2.DIST_L2, 3)
     vals = dist[m]
     cut = float(np.partition(vals, min(len(vals), budget) - 1)[min(len(vals), budget) - 1])
@@ -472,7 +472,11 @@ class MangaTextDetector:
         session=None,
     ):
         if session is not None:
-            resolved = Path(model_path) if model_path is not None else MANGA_TEXT_MODEL
+            resolved = (
+                resolve_manga_model_path(Path(model_path))
+                if model_path is not None
+                else MANGA_TEXT_MODEL
+            )
         else:
             resolved = resolve_manga_model_path(Path(model_path) if model_path is not None else None)
         self.model_path = resolved
