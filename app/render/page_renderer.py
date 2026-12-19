@@ -1233,8 +1233,10 @@ def render_text_objects(
                 and isinstance(size_bands, dict) and "dialogue" in size_bands):
             effective_source_cap = preferred_dialogue_cap(size_bands["dialogue"])
             band_cap_applied = True
-        elif not crosses_core and effective_source_cap is None and isinstance(size_bands, dict) and role_key in size_bands:
-            band = size_bands[role_key]
+        elif not crosses_core and effective_source_cap is None and isinstance(size_bands, dict):
+            # Source measurement failed: fall back to the chapter size band
+            # (role band, else the dialogue band) instead of box-fill sizing.
+            band = size_bands.get(role_key) or size_bands.get("dialogue")
             if isinstance(band, (list, tuple)) and len(band) == 2:
                 effective_source_cap = preferred_dialogue_cap(band)
         if (effective_source_cap is None and container == "free" and auto_text
