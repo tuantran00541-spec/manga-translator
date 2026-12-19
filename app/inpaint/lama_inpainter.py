@@ -12,7 +12,7 @@ from app.config import (
 )
 from app.detector.boxes import BubbleBox
 from app.detector.bubble_mask import mask_row_spans, shift_bubble_mask
-from app.detector.ink_mask import PANEL_INK_MASK, PAPER_INK_MASK
+from app.detector.ink_mask import CLOSED_FLAT_MASK, PANEL_INK_MASK, PAPER_INK_MASK
 from app.inpaint.api_inpaint import (
     AI_RESCUE_THRESHOLD,
     composite_api_region,
@@ -805,7 +805,7 @@ class Inpainter:
 
         result = image.copy()
         h, w = image.shape[:2]
-        local_sources = {PANEL_INK_MASK, PAPER_INK_MASK}
+        local_sources = {PANEL_INK_MASK, PAPER_INK_MASK, CLOSED_FLAT_MASK}
         raw_clusters = cluster_boxes([b for b in boxes if b.mask_source not in local_sources])
         raw_clusters.extend([b] for b in boxes if b.mask_source in local_sources)
         clusters: list[list[BubbleBox]] = []
@@ -849,6 +849,24 @@ class Inpainter:
                     result[box.y1:box.y2, box.x1:box.x2][ink] = box.panel_fill[ink]
                     self._metric_add("smart_fill_regions")
                 continue
+            if len(cluster) == 1 and cluster[0].mask_source == CLOSED_FLAT_MASK:
+                box = cluster[0]
+                ink = local_mask[box.y1 - cy1:box.y2 - cy1, box.x1 - cx1:box.x2 - cx1] > 127
+                if ink.any():
+                    bx1, by1 = max(0, box.x1 - 4), max(0, box.y1 - 4)
+                    bx2, by2 = min(w, box.x2 + 4), min(h, box.y2 + 4)
+                    pad_crop = image[by1:by2, bx1:bx2]
+                    pch, pcw = pad_crop.shape[:2]
+                    if pch >= 4 and pcw >= 4:
+                        ring = np.zeros((pch, pcw), dtype=bool)
+                        ring[:2, :] = True
+                        ring[-2:, :] = True
+                        ring[:, :2] = True
+                        ring[:, -2:] = True
+                        fill_bgr = np.median(pad_crop[ring], axis=0).astype(np.uint8)
+                        result[box.y1:box.y2, box.x1:box.x2][ink] = fill_bgr
+                        self._metric_add("smart_fill_regions")
+                        continue
             if len(cluster) == 1 and cluster[0].mask_source == PAPER_INK_MASK:
                 ink = local_mask > 127
                 if ink.any():

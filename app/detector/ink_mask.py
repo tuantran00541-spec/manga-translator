@@ -8,7 +8,10 @@ LOCAL_INK_MASK = "local_ink"
 CONTRAST_ARTWORK_MASK = "contrast_artwork"
 PAPER_INK_MASK = "isolated_paper_ink"
 PANEL_INK_MASK = "panel_ink"
-PRECISE_INK_MASK_SOURCES = frozenset({LOCAL_INK_MASK, CONTRAST_ARTWORK_MASK, PAPER_INK_MASK, PANEL_INK_MASK})
+CLOSED_FLAT_MASK = "closed_flat_island"
+PRECISE_INK_MASK_SOURCES = frozenset({
+    LOCAL_INK_MASK, CONTRAST_ARTWORK_MASK, PAPER_INK_MASK, PANEL_INK_MASK, CLOSED_FLAT_MASK,
+})
 
 
 def fills_rectangle(mask: np.ndarray) -> bool:

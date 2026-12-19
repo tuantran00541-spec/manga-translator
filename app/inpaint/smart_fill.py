@@ -33,6 +33,63 @@ from app.parameters import (
 )
 
 _TONE_MATCH_MAX_SHIFT = 18.0
+
+
+def closed_flat_island_fill(
+    image: np.ndarray,
+    core: tuple[int, int, int, int],
+    *,
+    pad: int = 4,
+    tol: int = 16,
+    border_agree: float = 0.96,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+    """Fast-path for text strictly enclosed inside any uniform-color flat region.
+
+    Returns ``(fill_bgr, mask_u8, letters_bool)`` sliced to ``core`` when the
+    outer 2px ring of the padded crop is uniform and no foreground component
+    touches that ring (guaranteeing no art line or bubble outline crosses into
+    the box). Returns ``None`` otherwise so the caller falls back to CTD/LaMa.
+    """
+    if image.ndim != 3:
+        return None
+    h, w = image.shape[:2]
+    x1, y1, x2, y2 = (max(0, min(w, int(core[0]))), max(0, min(h, int(core[1]))),
+                      max(0, min(w, int(core[2]))), max(0, min(h, int(core[3]))))
+    if x2 - x1 < 8 or y2 - y1 < 8:
+        return None
+    px1, py1 = max(0, x1 - pad), max(0, y1 - pad)
+    px2, py2 = min(w, x2 + pad), min(h, y2 + pad)
+    crop = image[py1:py2, px1:px2]
+    ch, cw = crop.shape[:2]
+    if ch < 12 or cw < 12:
+        return None
+    ring = np.zeros((ch, cw), dtype=bool)
+    ring[:2, :] = True
+    ring[-2:, :] = True
+    ring[:, :2] = True
+    ring[:, -2:] = True
+    med = np.median(crop[ring], axis=0).astype(np.int16)
+    diff_all = np.max(np.abs(crop.astype(np.int16) - med), axis=2)
+    is_bg = diff_all <= tol
+    if float(is_bg[ring].mean()) < border_agree:
+        return None
+    fg = (~is_bg).astype(np.uint8)
+    if not fg.any():
+        return None
+    _, labels, _, _ = cv2.connectedComponentsWithStats(fg, connectivity=8)
+    border_labels = set(np.unique(labels[ring]))
+    border_labels.discard(0)
+    if border_labels:
+        return None
+    dilated = cv2.dilate(fg, np.ones((3, 3), np.uint8), iterations=1) > 0
+    dilated[ring] = False
+    sy1, sy2 = y1 - py1, y2 - py1
+    sx1, sx2 = x1 - px1, x2 - px1
+    letters = fg[sy1:sy2, sx1:sx2] > 0
+    if not letters.any():
+        return None
+    mask_u8 = (dilated[sy1:sy2, sx1:sx2]).astype(np.uint8) * 255
+    return med.astype(np.uint8), mask_u8, letters
 _TONE_MATCH_VALID_DRIFT_MAX = 24.0
 _TONE_MATCH_MIN_SHIFT = 0.5
 _SHARPNESS_MIN_CONTEXT_ACUTANCE = 3.0

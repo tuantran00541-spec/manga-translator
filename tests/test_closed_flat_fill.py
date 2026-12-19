@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+from app.detector.boxes import BubbleBox
+from app.detector.ink_mask import CLOSED_FLAT_MASK
+from app.inpaint.smart_fill import closed_flat_island_fill
+
+
+def test_closed_flat_island_fill_white_black_and_colored() -> None:
+    for bg, fg in (
+        ((255, 255, 255), (0, 0, 0)),
+        ((20, 20, 20), (245, 245, 245)),
+        ((235, 210, 180), (30, 20, 10)),
+    ):
+        img = np.full((120, 180, 3), bg, dtype=np.uint8)
+        cv2.putText(img, "HI", (45, 78), cv2.FONT_HERSHEY_SIMPLEX, 1.8, fg, 4, cv2.LINE_AA)
+        res = closed_flat_island_fill(img, (20, 20, 160, 100))
+        assert res is not None
+        fill_bgr, mask_u8, letters = res
+        assert np.all(np.abs(fill_bgr.astype(int) - np.array(bg, dtype=int)) <= 1)
+        assert mask_u8.shape == (80, 140)
+        assert letters.shape == (80, 140)
+        assert letters.any()
+        assert np.all(mask_u8[letters] == 255)
+
+
+def test_closed_flat_island_fill_bails_when_line_touches_border() -> None:
+    img = np.full((120, 180, 3), 255, dtype=np.uint8)
+    cv2.putText(img, "HI", (45, 78), cv2.FONT_HERSHEY_SIMPLEX, 1.8, (0, 0, 0), 4, cv2.LINE_AA)
+    # Draw an art stroke entering from the left border into the box crop.
+    cv2.line(img, (0, 60), (80, 60), (0, 0, 0), 3)
+    assert closed_flat_island_fill(img, (20, 20, 160, 100)) is None
+
+
+def test_closed_flat_island_fill_ignores_empty_patch() -> None:
+    img = np.full((100, 100, 3), 240, dtype=np.uint8)
+    assert closed_flat_island_fill(img, (10, 10, 90, 90)) is None
+
+
+def test_closed_flat_mask_in_lama_inpainter_skips_lama() -> None:
+    from app.inpaint.lama_inpainter import Inpainter
+
+    img = np.full((120, 180, 3), (235, 210, 180), dtype=np.uint8)
+    cv2.putText(img, "HI", (45, 78), cv2.FONT_HERSHEY_SIMPLEX, 1.8, (20, 20, 20), 4, cv2.LINE_AA)
+    res = closed_flat_island_fill(img, (20, 20, 160, 100))
+    assert res is not None
+    _fill_bgr, mask_u8, letters = res
+    box = BubbleBox(
+        20, 20, 160, 100, 0.9, mask=mask_u8,
+        mask_source=CLOSED_FLAT_MASK, safe_to_inpaint=True,
+    )
+    inpainter = Inpainter()
+    out = inpainter.inpaint(img, [box])
+    metrics = inpainter.last_metrics()
+    assert metrics["lama_model_runs"] == 0
+    assert metrics["smart_fill_regions"] == 1
+    # All pixels inside the core should now match the flat background closely.
+    diff = np.max(np.abs(out[20:100, 20:160].astype(np.int16) - np.array([235, 210, 180], dtype=np.int16)), axis=2)
+    assert int((diff > 16).sum()) == 0

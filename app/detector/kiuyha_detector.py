@@ -20,6 +20,7 @@ from app.detector.bubble_mask import (
 )
 from app.detector.ctd_mask import letter_mask, probability, still_reads
 from app.detector.ink_mask import (
+    CLOSED_FLAT_MASK,
     LOCAL_INK_MASK,
     PRECISE_INK_MASK_SOURCES,
     expand_local_ink,
@@ -2484,6 +2485,20 @@ class KiuyhaTextDetector:
                         core=core, mask_source="border_protected_display",
                     ))
                     continue
+            from app.inpaint.smart_fill import closed_flat_island_fill
+
+            flat_hit = closed_flat_island_fill(image, core)
+            if flat_hit is not None:
+                _fill_bgr, flat_mask, flat_letters = flat_hit
+                if _passes_glyph_plausibility(
+                    image.shape[:2], core, flat_mask, flat_letters, score, is_aux=is_medium_aux,
+                ):
+                    add_box(_text_box(
+                        core[0], core[1], core[2], core[3], score, flat_mask, self.source_model, flat_letters,
+                        core=core, mask_source=CLOSED_FLAT_MASK,
+                    ))
+                    continue
+                continue
             (x1, y1, x2, y2), mask, letters = letter_mask(image, core, with_letters=True)
             # Kiuyha YOLO detects +/-90-deg and diagonal rotated text, where upright CTD
             # letter_mask misses or chops steeply tilted glyphs.

@@ -20,6 +20,7 @@ from app.config import KIUYHA_TEXT_MODEL, MANGA_TEXT_MODEL
 from app.detector.boxes import BubbleBox, apply_final_nms
 from app.detector.ctd_mask import letter_mask, still_reads
 from app.detector.ink_mask import (
+    CLOSED_FLAT_MASK,
     LOCAL_INK_MASK,
     expand_local_ink,
     fills_rectangle,
@@ -548,12 +549,22 @@ class MangaTextDetector:
             core = (x1, y1, x2, y2)
             sibling_cores = [c for j, c in enumerate(all_cores) if j != raw_idx]
             bw, bh = x2 - x1, y2 - y1
-            (mx1, my1, mx2, my2), mask, letters = letter_mask(image, core, with_letters=True)
+            from app.inpaint.smart_fill import closed_flat_island_fill
+
+            source = "text_segmenter"
+            flat_hit = closed_flat_island_fill(image, core)
+            if flat_hit is not None:
+                _fill_bgr, mask, letters = flat_hit
+                (mx1, my1, mx2, my2) = core
+                source = CLOSED_FLAT_MASK
+            else:
+                (mx1, my1, mx2, my2), mask, letters = letter_mask(image, core, with_letters=True)
 
             # Recover clipped top/bottom headline rows on large display titles (e.g. cover titles)
             # when segmented ink runs straight into the top/bottom edge of the YOLO box.
             if (
-                bw >= 260
+                source != CLOSED_FLAT_MASK
+                and bw >= 260
                 and bh >= 120
                 and mask.size
                 and letters is not None
@@ -579,7 +590,7 @@ class MangaTextDetector:
 
             # Fallback for white-on-dark, low-contrast, or screentone-embedded text.
             cov = (np.count_nonzero(mask) / float(mask.size)) if mask.size else 0.0
-            if (not mask.size or cov < 0.015 or fills_rectangle(mask)) and score >= 0.30:
+            if source != CLOSED_FLAT_MASK and (not mask.size or cov < 0.015 or fills_rectangle(mask)) and score >= 0.30:
                 enhanced = _enhanced_letter_mask(image, core)
                 if enhanced is not None:
                     erect, emask, eletters = enhanced
@@ -587,8 +598,7 @@ class MangaTextDetector:
                         (mx1, my1, mx2, my2), mask, letters = erect, emask, eletters
                         cov = np.count_nonzero(mask) / float(mask.size)
 
-            source = "text_segmenter"
-            if not mask.size or cov < 0.012 or fills_rectangle(mask) or letters is None or not np.any(letters):
+            if source != CLOSED_FLAT_MASK and (not mask.size or cov < 0.012 or fills_rectangle(mask) or letters is None or not np.any(letters)):
                 crop = image[y1:y2, x1:x2]
                 local_letters = flat_background_ink(crop)
                 local_mask = expand_local_ink(local_letters) if local_letters is not None else None
