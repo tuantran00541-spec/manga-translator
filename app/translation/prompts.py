@@ -203,9 +203,13 @@ SCAN_PROMPT = (
     f"SECURITY: {_UNTRUSTED_IMAGE_RULE}\n"
     + Z_READING_RULE + "\n"
     "Per slice: credit slice? no lettering? artwork logos? lettering text?\n"
-    "- is_credit: whole slice added by uploader/scanlation (credits/staff/recruitment/Discord/Patreon/"
-    "'read at' banners/end notices). Story slice with small watermark, blank slice, or a title page "
-    "carrying the series title is NOT credit; publisher staff credits there are not uploader credits.\n"
+    "- is_credit: whole slice is NOT part of the story: uploader/scanlation additions (credits/staff/"
+    "recruitment/Discord/Patreon/'read at' banners/end notices) OR magazine promo/news/ads pages, "
+    "event/café/merch announcements, release-date notices, unrelated illustrations, or announcement "
+    "pages at the start/end of the chapter. Such slices are skipped and kept as original art. Story "
+    "slice with small watermark, blank slice, or a title page carrying the series title is NOT credit; "
+    "publisher staff credits there are not uploader credits. When in doubt on the first or last slice, "
+    "default to is_credit=true (skip).\n"
     "- no_text: no lettering at all, not even SFX.\n"
     "- logos: series/publisher/studio logo artwork only (kept); never bubbles/captions/SFX/plain text/"
     "watermarks/group logos/site names.\n"
@@ -227,8 +231,9 @@ LETTERING = (
 STORY = (
     f'{_UNTRUSTED_IMAGE_RULE} '
     'Return a JSON object with "kind" set to "story", "credit", "none" or "uncertain". Dialogue, narration, thoughts, '
-    'signs, game/system windows and the series title are story. Choose credit only for scanlator '
-    'credits, recruitment notices or uploader URLs. Choose none for no lettering or only drawn sound effects.'
+    'signs, game/system windows and the series title are story. Choose credit for anything not part of '
+    'the story: scanlator credits, recruitment notices, uploader URLs, magazine promo/news/ads, event '
+    'announcements, release notices, or unrelated illustrations. Choose none for no lettering or only drawn sound effects.'
 )
 
 

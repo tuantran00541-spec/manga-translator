@@ -1459,7 +1459,7 @@ def run_postprocess_repair_for_pages(
         "2. Leftover source ink, smudges, or ghost strokes on Clean/Rendered -> call `clean_region` (`mode='lama'` or `'ai'`; switch to `'lama'` or `'standard'` if quota/disabled).\n"
         "3. Unboxed/missed speech bubble on Original missing from `boxes_brief` -> call `edit_box(action='add')`.\n"
         "4. Skipped/untranslated/source-echoed text, tiny text, off-center/clipped text, or overlapping text -> call `edit_text_layout`.\n"
-        "5. Entire slice is a non-story page (unofficial scanlator/uploader credit, ad/promo/recruitment/donation/Discord notice, or translator/uploader afterword/chit-chat — especially at chapter start/end) -> call `skip_pages`.\n"
+        "5. Entire slice is a non-story page (unofficial scanlator/uploader credit, ad/promo/recruitment/donation/Discord notice, translator/uploader afterword/chit-chat, magazine promo/news/ads page, event announcement, release notice, or unrelated illustration \u2014 especially at chapter start/end) -> call `skip_pages` so the original page is kept untouched. On the first or last slice, when in doubt between story and non-story, default to `skip_pages`.\n"
         "6. Call `inspect_region` ONLY when you need a higher-resolution crop or a different corner.\n"
         "Check `changed` and `changed_pixels` in tool results: if `changed=false` or `changed_pixels=0`, switch parameters/strategy (e.g. `mode='lama'`, expand box before increasing `fontSize`, or remove a misapplied `preserve_region`). "
         "Stop (without calling a tool) ONLY when Original | Clean | Rendered is clean, no dialogue is missing, no title/SFX/official credit was erased, and all rendered text is legible."
