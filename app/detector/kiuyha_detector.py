@@ -2498,7 +2498,6 @@ class KiuyhaTextDetector:
                         core=core, mask_source=CLOSED_FLAT_MASK,
                     ))
                     continue
-                continue
             (x1, y1, x2, y2), mask, letters = letter_mask(image, core, with_letters=True)
             # Kiuyha YOLO detects +/-90-deg and diagonal rotated text, where upright CTD
             # letter_mask misses or chops steeply tilted glyphs.
