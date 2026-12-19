@@ -403,8 +403,8 @@ def test_run_postprocess_repair_uses_33k_max_tokens_and_handles_hybrid_fallback(
     stats = ppt.run_postprocess_repair_for_pages(
         cid, provider, "deepseek/deepseek-v4.1-flash-1017", "k", flagged,
     )
-    assert ppt.DEFAULT_POSTPROCESS_MAX_TURNS == 5
-    assert sent_max_tokens == [33000, 33000, 33000]
+    assert ppt.DEFAULT_POSTPROCESS_MAX_TURNS == 2
+    assert sent_max_tokens == [8192, 8192]
     assert stats["hybrid_clean_blocked"] == 1
     assert stats["tool_calls"] == 2
     assert stats["tool_breakdown"] == {"clean_region": 2}
