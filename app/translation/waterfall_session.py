@@ -142,6 +142,7 @@ KIND_TO_TYPOGRAPHY_ROLE: dict[str, str] = {
     "narration": "narration",
     "ui": "system_ui",
     "title": "title",
+    "sfx": "sfx",
     "skip": "sfx",
 }
 

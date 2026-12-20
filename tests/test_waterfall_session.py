@@ -1462,3 +1462,12 @@ def test_dedup_stable_across_source_missing_marking():
     fp1 = compute_content_fingerprint(items=items1, provider_id="p", model="m", target_lang="vi")
     fp2 = compute_content_fingerprint(items=items2, provider_id="p", model="m", target_lang="vi")
     assert fp1 == fp2
+
+
+def test_sfx_kind_maps_to_sfx_typography_role():
+    # Regression: "sfx" had no entry in KIND_TO_TYPOGRAPHY_ROLE, so the
+    # .get(kind, "dialogue") fallback gave sfx objects the dialogue role.
+    from app.translation.waterfall_session import KIND_TO_TYPOGRAPHY_ROLE
+
+    assert KIND_TO_TYPOGRAPHY_ROLE["sfx"] == "sfx"
+    assert KIND_TO_TYPOGRAPHY_ROLE.get("sfx", "dialogue") == "sfx"
