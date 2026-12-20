@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import copy_context
+import copy
 import json
 import time
 from typing import Any, Callable
@@ -25,8 +26,8 @@ import cv2
 import numpy as np
 
 from app.logging_config import logger
-from app.translation.token_budget import OutputTruncated
-from app.translation.prompts import NON_STORY_SKIP_TAXONOMY
+from app.translation.token_budget import ContextOverflow, OutputTruncated
+from app.translation.prompts import NON_STORY_SKIP_TAXONOMY, shared_rulebook
 from app.translation.waterfall_session import (
     VALID_L1_KINDS,
     WATERFALL_CHECKPOINT_VERSION,
@@ -175,6 +176,20 @@ class ReaderFirstClient(WaterfallSessionClient):
         super().__init__(*args, **kwargs)
         self.reading_order = str(reading_order or "rtl_ttb").strip().lower()
 
+    @staticmethod
+    def _extract_cache_counts(usage: dict[str, Any]) -> tuple[int, int]:
+        pt = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
+        cached = int(
+            usage.get("cached_tokens")
+            or (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+            or (usage.get("input_tokens_details") or {}).get("cached_tokens")
+            or usage.get("prompt_cache_hit_tokens")
+            or usage.get("cache_read_input_tokens")
+            or usage.get("cached_content_token_count")
+            or 0
+        )
+        return pt, cached
+
     def _read_sheet_batch(
         self,
         sheet_b64: str,
@@ -188,8 +203,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             else "top-to-bottom / left-to-right webtoon order"
         )
         prompt = (
-            f"Read every red numbered box in {order_hint}. "
-            f"Expected box IDs in this sheet: {ids}.\n"
+            f"Read every red numbered box in {order_hint}.\n"
             "Act as a comic reader:\n"
             "- `src`: exact verbatim source text inside the box (merge soft line wraps with spaces; keep real line breaks with \\n only for UI/titles).\n"
             "- `spk`: speaker name or clear label (e.g. 'Narrator', 'System', or character name/role) from the art.\n"
@@ -199,7 +213,8 @@ class ReaderFirstClient(WaterfallSessionClient):
             "- `title`: chapter title / subtitle cards (preserve original art, do not translate).\n"
             "- `sfx`: standalone sound effects drawn on art (preserve original art). Spoken cries inside speech/shout bubbles are `speech` or `shout`, NOT `sfx`.\n"
             f"- `skip`: {NON_STORY_SKIP_TAXONOMY}.\n"
-            'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "...", "to": "..."}]}'
+            'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "...", "to": "..."}]}\n'
+            f"Expected box IDs in this sheet: {ids}."
         )
         data, _, usage, _ = self._call_chat_json(
             [
@@ -269,8 +284,9 @@ class ReaderFirstClient(WaterfallSessionClient):
         b64 = _encode_jpeg_b64(strip, quality=90)
         ids = [it.seq for it in missed]
         prompt = (
-            f"Read these missed numbered boxes {ids} verbatim.\n"
-            'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "?", "to": "?"}]}'
+            "Read these missed numbered boxes verbatim.\n"
+            'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "?", "to": "?"}]}\n'
+            f"Expected box IDs: {ids}."
         )
         data, _, usage, _ = self._call_chat_json(
             [
@@ -296,10 +312,15 @@ class ReaderFirstClient(WaterfallSessionClient):
                     pass
         return out, [usage] if usage else []
 
-    def _translate_chunk_resilient(self, chunk, **kwargs):
-        """Translate a chunk; on finish_reason=length split in half and retry."""
+    def _translate_chunk_resilient(self, chunk, *, history: list[dict[str, Any]] | None = None, **kwargs):
+        """Translate a chunk; reset multi-turn history on ContextOverflow, split on OutputTruncated."""
         try:
-            return self._translate_script_chunk(chunk, **kwargs)
+            return self._translate_script_chunk(chunk, history=history, **kwargs)
+        except ContextOverflow:
+            if history:
+                history.clear()
+                return self._translate_chunk_resilient(chunk, history=history, **kwargs)
+            raise
         except OutputTruncated:
             if len(chunk) <= 1:
                 raise
@@ -308,7 +329,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             trans: list[dict[str, Any]] = []
             usages: list[dict[str, Any]] = []
             for part in (chunk[:mid], chunk[mid:]):
-                res, part_usages = self._translate_chunk_resilient(part, **kwargs)
+                res, part_usages = self._translate_chunk_resilient(part, history=history, **kwargs)
                 if isinstance(res, dict):
                     for k, v in res.items():
                         if k != "translations":
@@ -328,6 +349,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         known_characters: dict[str, str],
         known_address: dict[str, str],
         known_glossary: dict[str, str],
+        history: list[dict[str, Any]] | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         self._check_cancel()
         stable = getattr(self, "_stable_pass2_context", None)
@@ -363,27 +385,48 @@ class ReaderFirstClient(WaterfallSessionClient):
                 "glossary": known_glossary,
             }
             updates_block = {}
-        prompt = (
-            f"You are an expert {self.target_lang_name} comic/manga translator.\n"
-            "1. Establish and lock natural character pronouns/registers (`characters` and `address_matrix` as 'Speaker -> Listener': 'self/other') across the chapter.\n"
-            "2. Translate EVERY item in `script` into natural, concise "
-            f"{self.target_lang_name} matching `spk`, `to`, `kind`, and staying <= `max_chars`.\n"
-            "3. Keep `ui`/`system` impersonal (never use first-person 'tôi/mình/ta').\n"
-            'Return ONLY JSON: {"setting": "...", "characters": {"Name": "note"}, '
-            '"address_matrix": {"A -> B": "self/other"}, "glossary": {"src": "tgt"}, '
-            '"translations": [{"id": 1, "text": "..."}]}\n\n'
-            f"context = {json.dumps(context_block, ensure_ascii=False)}\n"
-            + (f"chapter_updates = {json.dumps(updates_block, ensure_ascii=False)}\n" if updates_block else "")
-            + f"script = {json.dumps(chunk, ensure_ascii=False)}"
-        )
-        data, _, usage, _ = self._call_chat_json(
-            [{"role": "user", "content": prompt}],
+
+        if history:
+            # Multi-turn continuation: prior turns already carry instructions,
+            # rulebook, stable context, and earlier translated chunks as a
+            # byte-identical prefix so provider KV-caches hit on chunk 2+.
+            user_prompt = (
+                "Continue translating the next chunk in the same JSON schema, keeping "
+                "established setting, characters, address_matrix, and glossary consistent.\n"
+                + f"script = {json.dumps(chunk, ensure_ascii=False)}"
+            )
+            messages = [*history, {"role": "user", "content": user_prompt}]
+        else:
+            rulebook = shared_rulebook(self.target_lang, context_block["setting"] or None)
+            user_prompt = (
+                f"You are an expert {self.target_lang_name} comic/manga translator.\n"
+                "1. Establish and lock natural character pronouns/registers (`characters` and `address_matrix` as 'Speaker -> Listener': 'self/other') across the chapter.\n"
+                "2. Translate EVERY item in `script` into natural, concise "
+                f"{self.target_lang_name} matching `spk`, `to`, `kind`, and staying <= `max_chars`.\n"
+                "3. Keep `ui`/`system` impersonal (never use first-person 'tôi/mình/ta').\n"
+                f"{rulebook}\n"
+                'Return ONLY JSON: {"setting": "...", "characters": {"Name": "note"}, '
+                '"address_matrix": {"A -> B": "self/other"}, "glossary": {"src": "tgt"}, '
+                '"translations": [{"id": 1, "text": "..."}]}\n\n'
+                f"context = {json.dumps(context_block, ensure_ascii=False)}\n"
+                + (f"chapter_updates = {json.dumps(updates_block, ensure_ascii=False)}\n" if updates_block else "")
+                + f"script = {json.dumps(chunk, ensure_ascii=False)}"
+            )
+            messages = [{"role": "user", "content": user_prompt}]
+
+        data, raw_text, usage, _ = self._call_chat_json(
+            messages,
             reasoning_effort="high",
             max_tokens=256000,
             reasoning_max_tokens=16384,
             stage_tag="l4_translate",
         )
-        return (data if isinstance(data, dict) else {}), ([usage] if usage else [])
+        out_dict = data if isinstance(data, dict) else {}
+        if history is not None:
+            assistant_text = str(raw_text or "").strip() or json.dumps(out_dict, ensure_ascii=False)
+            history.append({"role": "user", "content": user_prompt})
+            history.append({"role": "assistant", "content": assistant_text})
+        return out_dict, ([usage] if usage else [])
 
     def run_chapter(
         self,
@@ -443,7 +486,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             and str(checkpoint_state.get("content_fingerprint") or "") == content_fp
             and setting_drift_acceptable(checkpoint_state, existing_setting)
         )
-        state = dict(checkpoint_state) if state_fresh else {
+        state = copy.deepcopy(checkpoint_state) if state_fresh else {
             "version": WATERFALL_CHECKPOINT_VERSION,
             "fingerprint": fp,
             "mode": "reader_first",
@@ -636,13 +679,14 @@ class ReaderFirstClient(WaterfallSessionClient):
                     "address": dict(known_address),
                     "glossary": dict(known_glossary),
                 }
-                state["pass2_stable_context"] = dict(self._stable_pass2_context)
+                state["pass2_stable_context"] = copy.deepcopy(self._stable_pass2_context)
                 _persist_pass2()
             self._emit_progress(
                 max(1, len(sheet_batches)),
                 max(2, len(sheet_batches) + 1),
                 f"Reader-First Pass 2: đang dịch {len(script_lines)} câu...",
             )
+            pass2_history: list[dict[str, Any]] = []
             for start in range(0, len(script_lines), PASS2_CHUNK_SIZE):
                 chunk = [
                     line for line in script_lines[start : start + PASS2_CHUNK_SIZE]
@@ -653,6 +697,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 try:
                     res, chunk_usages = self._translate_chunk_resilient(
                         chunk,
+                        history=pass2_history,
                         story_notes=story_notes,
                         existing_setting=setting_out or existing_setting,
                         known_characters=known_characters,
@@ -689,6 +734,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                     try:
                         rescue_res, rescue_usages = self._translate_chunk_resilient(
                             rchunk,
+                            history=pass2_history,
                             story_notes=story_notes,
                             existing_setting=setting_out or existing_setting,
                             known_characters=known_characters,

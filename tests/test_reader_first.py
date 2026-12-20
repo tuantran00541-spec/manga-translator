@@ -129,7 +129,7 @@ def test_reader_first_chunks_long_pass2(monkeypatch: pytest.MonkeyPatch) -> None
         translate_chunks.append(1)
         # Return translations for whichever IDs are in the prompt
         import json as _json
-        prompt_text = messages[0]["content"]
+        prompt_text = messages[-1]["content"]
         script_part = _json.loads(prompt_text.split("script = ", 1)[1])
         return (
             {
@@ -283,7 +283,7 @@ def test_reader_first_pass2_process_death_resume(monkeypatch: pytest.MonkeyPatch
     saved_states: list[dict] = []
 
     def script_ids(messages) -> list[int]:
-        text = messages[0]["content"]
+        text = messages[-1]["content"]
         m = _re.search(r"script = (\[.*\])", text, _re.S)
         return [int(row["id"]) for row in _json.loads(m.group(1))] if m else []
 
@@ -389,3 +389,87 @@ def test_reader_first_checkpoint_survives_inferred_setting(monkeypatch: pytest.M
     res3 = c2.run_chapter(items, image_loader=lambda _pi: img, existing_setting="historical", checkpoint_state=ckpt)
     assert calls2["n"] > 0
     assert res3.setting == "historical"
+
+
+def test_reader_first_pass1_puts_static_instructions_before_sheet_ids(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pass 1 must keep the static instruction prefix byte-identical across sheets."""
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    client = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=1)
+    items = _rf_items(8, per_page=1)  # 2 sheets: seqs 1..4 and 5..8
+    img = np.full((120, 120, 3), 240, dtype=np.uint8)
+    l1_prompts: list[str] = []
+
+    def capture(messages, **kwargs):
+        if kwargs.get("stage_tag") == "l1_read":
+            l1_prompts.append(messages[-1]["content"][0]["text"])
+            idx = len(l1_prompts)
+            ids = range(1, 5) if idx == 1 else range(5, 9)
+            return (_rf_sheet_rows(ids), "{}", {}, 0.0)
+        return ({"translations": [{"id": i, "text": f"V{i}"} for i in range(1, 9)]}, "{}", {}, 0.0)
+
+    monkeypatch.setattr(client, "_call_chat_json", capture)
+    res = client.run_chapter(items, image_loader=lambda _pi: img)
+    assert not res.errors
+    assert len(l1_prompts) == 2
+    p0, p1 = l1_prompts
+    marker = "Expected box IDs in this sheet:"
+    assert marker in p0 and marker in p1
+    prefix0, suffix0 = p0.split(marker, 1)
+    prefix1, suffix1 = p1.split(marker, 1)
+    assert prefix0 == prefix1 and len(prefix0) > 200
+    assert suffix0 != suffix1
+
+
+def test_reader_first_pass2_multiturn_prefix_and_overflow_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pass 2 accumulates multi-turn history for KV-cache hits and falls back on ContextOverflow."""
+    import json as _json
+    from app.translation.token_budget import ContextOverflow
+
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    client = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=1)
+    total = PASS2_CHUNK_SIZE * 2 + 2  # 3 chunks
+    items = _rf_items(total, per_page=4)
+    img = np.full((120, 120, 3), 240, dtype=np.uint8)
+
+    l4_calls: list[list[dict]] = []
+    overflow_triggered = {"done": False}
+
+    def fake_chat(messages, **kwargs):
+        if kwargs.get("stage_tag") == "l1_read":
+            return (_rf_sheet_rows(range(1, total + 1)), "{}", {}, 0.0)
+        l4_calls.append(list(messages))
+        last_text = messages[-1]["content"]
+        chunk = _json.loads(last_text.split("script = ", 1)[1])
+        # Simulate ContextOverflow on first attempt of chunk 3 (len(messages) == 5)
+        if len(messages) == 5 and not overflow_triggered["done"]:
+            overflow_triggered["done"] = True
+            raise ContextOverflow("context too long", usage={}, cost=0.0)
+        payload = {
+            "setting": "murim",
+            "characters": {"A": "hero"},
+            "translations": [{"id": r["id"], "text": f"V{r['id']}"} for r in chunk],
+        }
+        return (payload, _json.dumps(payload, ensure_ascii=False), {"prompt_tokens": 2000, "cache_read_input_tokens": 1500 if len(messages) > 1 else 0}, 0.0)
+
+    monkeypatch.setattr(client, "_call_chat_json", fake_chat)
+    res = client.run_chapter(items, image_loader=lambda _pi: img)
+    assert not res.errors
+    assert len(l4_calls) == 4  # chunk 1, chunk 2 (3 msgs), chunk 3 overflow (5 msgs), chunk 3 fallback (1 msg)
+    assert len(l4_calls[0]) == 1
+    assert "<rulebook>" in l4_calls[0][0]["content"]
+    # Chunk 2 carries exact [user1, assistant1] prefix for KV-cache hit
+    assert len(l4_calls[1]) == 3
+    assert l4_calls[1][0] == l4_calls[0][0]
+    assert l4_calls[1][1]["role"] == "assistant"
+    # Chunk 3 retried single-turn cleanly with learned setting in chapter_updates
+    assert len(l4_calls[3]) == 1
+    assert 'chapter_updates = ' in l4_calls[3][0]["content"]
+    assert '"setting": "murim"' in l4_calls[3][0]["content"]
+    assert res.prompt_cache["cached_tokens"] == 1500
+    assert all(it.vi_text == f"V{it.seq}" for it in items)
+
+
+def test_extract_cache_counts_supports_anthropic_gemini_and_responses_fields() -> None:
+    assert ReaderFirstClient._extract_cache_counts({"input_tokens": 1000, "cache_read_input_tokens": 700}) == (1000, 700)
+    assert ReaderFirstClient._extract_cache_counts({"prompt_tokens": 1200, "cached_content_token_count": 900}) == (1200, 900)
+    assert ReaderFirstClient._extract_cache_counts({"input_tokens": 800, "input_tokens_details": {"cached_tokens": 500}}) == (800, 500)
