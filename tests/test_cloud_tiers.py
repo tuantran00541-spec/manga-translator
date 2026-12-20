@@ -188,7 +188,7 @@ class CloudCallingRunner:
     def __getattr__(self, name):
         async def stage():
             if name == "translate":
-                from app.translation.helpers import _resolve_vision_provider
+                from app.translation.helpers import resolve_vision_provider
                 from app.routers.visual_qc import _resolve_configured_provider
                 from app.secret_store import get_provider_api_key
 
@@ -203,7 +203,7 @@ class CloudCallingRunner:
                     "translate", [("slice 0", image)], stage="translate",
                 )
                 assert result.data == {"ok": True}
-                assert _resolve_vision_provider("manga-cloud") is self.provider
+                assert resolve_vision_provider("manga-cloud") is self.provider
                 assert _resolve_configured_provider("manga-cloud") is self.provider
                 assert await asyncio.to_thread(get_provider_api_key, "manga-cloud") == self.api_key
         return stage
@@ -235,12 +235,12 @@ def test_ai_mode_runs_through_the_gateway_and_is_charged_for_one_chapter(stack, 
 
 
 def test_manga_cloud_is_unusable_outside_an_ai_mode_job(stack, monkeypatch):
-    from app.translation.helpers import _resolve_vision_provider
+    from app.translation.helpers import resolve_vision_provider
     from app.secret_store import get_provider_api_key
 
     _sign_in(stack, monkeypatch)
     with pytest.raises(ValueError):
-        _resolve_vision_provider("manga-cloud")
+        resolve_vision_provider("manga-cloud")
     assert get_provider_api_key("manga-cloud") is None
 
 

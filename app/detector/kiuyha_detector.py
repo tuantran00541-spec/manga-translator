@@ -71,6 +71,10 @@ MASKLESS_PIECE_SHARE = 0.25
 MASKLESS_DARK_DROP = 25
 MASKLESS_SMALL_BOX_AREA = 15000
 MASKLESS_MIN_COVERAGE = 0.02
+# Flat fast-path glyph fill bound: letter pixels may cover at most this
+# share of the flat island, mirroring the CTD path's fill gate so a
+# mostly-ink island (art block, not text) falls through to CTD.
+MASKLESS_MAX_LETTER_FILL = 0.45
 ROTATED_MIN_SCORE = PAGE_CONFIDENCE
 ROTATED_AUX_MIN_SCORE = 0.45
 NATIVE_AUX_CONFIDENCE = 0.25
@@ -2496,7 +2500,7 @@ class KiuyhaTextDetector:
                 _fill_bgr, flat_mask, flat_letters = flat_hit
                 flat_ok = (
                     score >= MASKLESS_MIN_SCORE
-                    and np.count_nonzero(flat_letters) <= 0.45 * flat_letters.size
+                    and np.count_nonzero(flat_letters) <= MASKLESS_MAX_LETTER_FILL * flat_letters.size
                     and _passes_glyph_plausibility(
                         image.shape[:2], core, flat_mask, flat_letters, score, is_aux=is_medium_aux,
                     )

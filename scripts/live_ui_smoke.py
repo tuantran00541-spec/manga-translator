@@ -119,12 +119,15 @@ def _exercise_font_picker(page: Page) -> None:
           const payload = await response.json();
           return {
             status: response.status,
-            count: Array.isArray(payload) ? payload.length : 0,
+            ids: Array.isArray(payload) ? payload.map((item) => item && item.id) : [],
             grouped: Array.isArray(payload) && payload.some((item) => item && item.category),
           };
         }"""
     )
-    if catalog["status"] != 200 or catalog["count"] < 3 or not catalog["grouped"]:
+    # Bundled font files were devendored for Zero-Font procedural glyphs;
+    # the catalog contract is the exact ID set, not a file count.
+    expected_ids = {"default", "zero-font.auto", "zero-font.sfx"}
+    if catalog["status"] != 200 or not expected_ids.issubset(set(catalog["ids"])) or not catalog["grouped"]:
         raise AssertionError(f"font catalog contract failed: {catalog}")
 
 

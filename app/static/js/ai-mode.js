@@ -558,12 +558,24 @@
     if (manualFilePane) manualFilePane.hidden = !isUpload;
   }
 
+  // Single owner of import-URL focus: the visible pane follows workMode.
+  // checkVisibility() stays correct under position:fixed containers where
+  // offsetParent silently returns null.
+  function focusImportUrlInput() {
+    const target = $(workMode === "manual" ? "chapter-url" : "ai-mode-url");
+    if (!target) return;
+    const visible = typeof target.checkVisibility === "function"
+      ? target.checkVisibility()
+      : target.offsetParent !== null;
+    if (visible) target.focus({ preventScroll: true });
+  }
+  window.focusImportUrlInput = focusImportUrlInput;
+
   function setWorkMode(next) {
     workMode = next === "manual" ? "manual" : "ai";
     if (scopeMode === "upload") scopeMode = "single";
     setScopeMode(scopeMode);
-    const target = $(workMode === "manual" ? "chapter-url" : "ai-mode-url");
-    if (target && target.offsetParent !== null) target.focus({ preventScroll: true });
+    focusImportUrlInput();
   }
 
   function setScopeMode(nextMode) {

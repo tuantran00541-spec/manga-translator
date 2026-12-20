@@ -425,20 +425,45 @@ def _blind_ctd(monkeypatch):
     monkeypatch.setattr(ctd_mask, "_session", InkModel(dark_below=0))
 
 
-def test_flat_lettering_the_segmenter_misses_uses_an_ink_mask(monkeypatch):
-    _blind_ctd(monkeypatch)
+def _shandong_image():
     image = np.full((1280, 1280, 3), (200, 180, 160), np.uint8)
     cv2.putText(image, "SHANDONG", (100, 160), cv2.FONT_HERSHEY_DUPLEX, 1.6, (60, 50, 40), 4, cv2.LINE_8)
-    boxes = KiuyhaTextDetector("unused", session=_BlobSession()).text_boxes(image)
-    assert len(boxes) == 1
-    box = boxes[0]
+    return image
+
+
+def _assert_ink_mask_box(image, box):
     glyphs = image[box.y1:box.y2, box.x1:box.x2, 0] == 60
     bg = image[box.y1:box.y2, box.x1:box.x2, 0] == 200
-    assert box.safe_to_inpaint and box.mask_source in {"local_ink", "closed_flat_island"}
+    assert box.safe_to_inpaint
     assert np.all(box.letters[glyphs]) and not np.any(box.letters & bg)
     assert np.all(box.mask[glyphs] == 255)
     assert np.count_nonzero(box.letters) < box.letters.size // 2
     assert np.count_nonzero(box.mask) < int(box.mask.size * 0.75)
+
+
+def test_flat_lettering_the_segmenter_misses_uses_the_flat_island_mask(monkeypatch):
+    # Flat background + flat lettering: the closed-flat fast-path is the
+    # deterministic winner (gate parity since a87d29f1), pinned exactly.
+    _blind_ctd(monkeypatch)
+    image = _shandong_image()
+    boxes = KiuyhaTextDetector("unused", session=_BlobSession()).text_boxes(image)
+    assert len(boxes) == 1
+    assert boxes[0].mask_source == "closed_flat_island"
+    _assert_ink_mask_box(image, boxes[0])
+
+
+def test_flat_lettering_without_the_flat_path_uses_a_local_ink_mask(monkeypatch):
+    # Same input with the flat fast-path disabled: the local-ink fallback
+    # must still produce the ink mask, pinned exactly.
+    from app.inpaint import smart_fill
+
+    _blind_ctd(monkeypatch)
+    monkeypatch.setattr(smart_fill, "closed_flat_island_fill", lambda image, core: None)
+    image = _shandong_image()
+    boxes = KiuyhaTextDetector("unused", session=_BlobSession()).text_boxes(image)
+    assert len(boxes) == 1
+    assert boxes[0].mask_source == "local_ink"
+    _assert_ink_mask_box(image, boxes[0])
 
 
 def test_one_connected_shape_the_letter_model_cannot_read_is_still_dropped(monkeypatch):
@@ -933,5 +958,7 @@ def test_rescue_skips_already_covered_low_boxes_without_running_ctd(monkeypatch)
     detector = KiuyhaTextDetector("unused", session=session)
     boxes = detector.text_boxes(image)
     assert len(boxes) == 1
+    assert boxes[0].mask_source == "closed_flat_island", "kept high box takes the flat fast-path"
     assert len(session.blobs) == 1, "dynamic session runs once; rescue reuses cached low boxes"
     assert all(tuple(call) != (115, 125, 255, 155) for call in ctd_calls), "covered low box is skipped before running CTD"
+    assert len(ctd_calls) <= 1, "CTD runs at most once across the kept and covered boxes"

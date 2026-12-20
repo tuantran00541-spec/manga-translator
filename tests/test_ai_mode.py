@@ -20,6 +20,13 @@ CHAPTER = "a1b2c3d5"
 SETTINGS = AIModeSettings(url="https://example.com/c/1", provider="openai", model="vision-test")
 
 
+def _stub_postprocess(runner, monkeypatch) -> None:
+    async def _skip_postprocess():
+        runner.report["postprocess_tools"] = {"status": "skipped", "stop_reason": "stubbed"}
+
+    monkeypatch.setattr(runner, "_run_postprocess_repair", _skip_postprocess)
+
+
 def _runner(monkeypatch, stage: str, manifest: dict, provider=None) -> AIModeRunner:
     job = ai_job.AIModeJob(
         job_id="j",
@@ -219,10 +226,7 @@ def test_render_stage_records_blocker_for_an_unletterable_object(monkeypatch):
     monkeypatch.setattr(runner, "_invalidate_renders", lambda indices: None)
     monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
 
-    async def _skip_postprocess():
-        runner.report["postprocess_tools"] = {"status": "skipped", "stop_reason": "stubbed"}
-
-    monkeypatch.setattr(runner, "_run_postprocess_repair", _skip_postprocess)
+    _stub_postprocess(runner, monkeypatch)
     asyncio.run(runner.render())
 
     # I-R3: a render HTTP failure becomes a blocker, never a source restore.
@@ -262,10 +266,7 @@ def test_render_stage_records_blocker_for_a_floor_skipped_object(monkeypatch):
     monkeypatch.setattr(runner, "_invalidate_renders", lambda indices: None)
     monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
 
-    async def _skip_postprocess():
-        runner.report["postprocess_tools"] = {"status": "skipped", "stop_reason": "stubbed"}
-
-    monkeypatch.setattr(runner, "_run_postprocess_repair", _skip_postprocess)
+    _stub_postprocess(runner, monkeypatch)
     asyncio.run(runner.render())
 
     # I-R3: the floor skip is recorded once; no restore, no re-render loop.
@@ -305,10 +306,7 @@ def test_render_stage_records_one_blocker_when_the_page_keeps_skipping(monkeypat
     monkeypatch.setattr(runner, "_invalidate_renders", lambda indices: None)
     monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
 
-    async def _skip_postprocess():
-        runner.report["postprocess_tools"] = {"status": "skipped", "stop_reason": "stubbed"}
-
-    monkeypatch.setattr(runner, "_run_postprocess_repair", _skip_postprocess)
+    _stub_postprocess(runner, monkeypatch)
     asyncio.run(runner.render())
 
     # I-R3: one render pass, one blocker; the gate (I-J1) owns any retry.
@@ -639,3 +637,34 @@ def test_it3_low_render_contrast_guard():
     contrast_high = _median_render_contrast(base, cand_high, mask, (10, 10, 60, 30))
     assert contrast_high is not None and contrast_high >= 45.0
 
+
+def test_postprocess_repair_404_skips_and_refreshes_render_total(monkeypatch):
+    """A missing on-disk manifest (404) during postprocess repair is a
+    tolerated skip, and the render stage total still refreshes so
+    finish_blockers never sees a stale page count."""
+    from fastapi import HTTPException
+
+    from app.ai_mode import postprocess_tools
+
+    manifest = {"pages": [{"text_objects": [
+        {"id": "t1", "translation_input_text": "hello", "translation": "xin chào"},
+    ]}]}
+    runner = _runner(monkeypatch, "render", manifest)
+    runner.job.stages["render"]["total"] = 99  # stale: active pages shrank since render start
+    active = [0, 1, 2]
+    monkeypatch.setattr(runner, "_active_pages", lambda: list(active))
+    monkeypatch.setattr(postprocess_tools, "_flagged_repair_pages", lambda m, include_unflagged=False: [0])
+
+    def _missing_manifest(*_args, **_kwargs):
+        active.pop()  # a restore round dropped a page before the manifest load failed
+        raise HTTPException(404, "manifest not found")
+
+    monkeypatch.setattr(postprocess_tools, "run_postprocess_repair_for_pages", _missing_manifest)
+
+    asyncio.run(runner._run_postprocess_repair())
+
+    report = runner.report["postprocess_tools"]
+    assert report["status"] == "skipped"
+    assert report["stop_reason"] == "manifest_missing"
+    assert report["flagged_pages"] == 1
+    assert runner.job.stages["render"]["total"] == 2

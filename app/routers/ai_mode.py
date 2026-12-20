@@ -15,7 +15,7 @@ from app.ai_providers import bind_cloud_job, normalize_provider_id, unbind_cloud
 from app.downloader.series_toc import discover_chapter_urls
 from app.manifest_utils import load_manifest_raw
 from app.parameters import PIPELINE_DEFAULT_WORKERS
-from app.translation.helpers import _resolve_text_provider, _resolve_vision_provider, validate_lang_code
+from app.translation.helpers import resolve_text_provider, resolve_vision_provider, validate_lang_code
 from app.secret_store import SecretStoreUnavailable, get_provider_api_key
 from app.security import MAX_REMOTE_URL_LENGTH, contains_secret_token, validate_chapter_id, validate_url
 
@@ -189,7 +189,7 @@ def _validate_cloud_translate(req: _AIModeBaseRequest) -> tuple[str | None, str 
 
 def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIModeSettings, object, str]:
     try:
-        provider = _resolve_vision_provider(req.provider)
+        provider = resolve_vision_provider(req.provider)
         model = validate_model_name(req.model, default=str(provider.default_qc_model or ""))
         api_key = get_provider_api_key(provider.id, provider_label=provider.label)
     except ValueError as exc:
@@ -204,7 +204,7 @@ def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIM
     text_api_key = ""
     if req.translate_provider and req.translate_model:
         try:
-            text_provider = _resolve_text_provider(req.translate_provider)
+            text_provider = resolve_text_provider(req.translate_provider)
             translate_model_name = validate_model_name(req.translate_model, default="")
             text_api_key = get_provider_api_key(text_provider.id, provider_label=text_provider.label)
         except ValueError as exc:
@@ -608,9 +608,9 @@ def _resolve_lane(role: str, provider_id: str, model: str, *, job_provider_id: s
         return cloud.cloud_provider(model), cloud_key
     try:
         provider = (
-            _resolve_vision_provider(provider_id)
+            resolve_vision_provider(provider_id)
             if role == "vision"
-            else _resolve_text_provider(provider_id)
+            else resolve_text_provider(provider_id)
         )
         api_key = get_provider_api_key(provider.id, provider_label=provider.label)
     except ValueError as exc:

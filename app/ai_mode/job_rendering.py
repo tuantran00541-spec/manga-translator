@@ -378,10 +378,14 @@ class AIModeRenderingMixin:
         if ledger is not None and not ledger.can_send("recovery"):
             self.report["postprocess_tools"] = _skip_report("ledger_denied", len(flagged))
             return
-        from app.ai_mode.postprocess_tools import (
-            _flagged_repair_pages,
-            run_postprocess_repair_for_pages,
-        )
+        def _refresh_render_total() -> None:
+            # Repair restore rounds can change the active page set; the
+            # render stage total must track it on every exit path so
+            # finish_blockers never records against a stale count.
+            render_stage = (self.job.stages or {}).get("render")
+            if isinstance(render_stage, dict):
+                render_stage["total"] = len(self._active_pages())
+
         active_total = len(self._active_pages())
         self._progress(active_total, active_total, f"Rà soát hậu xử lý ({len(flagged)} lát)")
         max_pages = min(6, max(1, len(flagged)))
@@ -405,11 +409,10 @@ class AIModeRenderingMixin:
             # stage; a missing on-disk manifest must not lose the stage's
             # I-R3 blocker recording (mirrors _persist_blockers tolerance).
             self.report["postprocess_tools"] = _skip_report("manifest_missing", len(flagged))
+            _refresh_render_total()
             return
         self.report["postprocess_tools"] = stats
-        render_stage = (self.job.stages or {}).get("render")
-        if isinstance(render_stage, dict):
-            render_stage["total"] = len(self._active_pages())
+        _refresh_render_total()
 
     async def _render_one(self, page_index: int) -> None:
         from app.routers.export import _render_request_from_page

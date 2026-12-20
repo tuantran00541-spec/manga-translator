@@ -55,10 +55,6 @@ def resolve_vision_provider(provider_id: str):
     return provider
 
 
-_resolve_text_provider = resolve_text_provider
-_resolve_vision_provider = resolve_vision_provider
-
-
 def prepare_page_balloons(chapter_id: str, page_index: int) -> int:
     from app.image_io import read_image
     from app.region_policy import page_preserve_regions
