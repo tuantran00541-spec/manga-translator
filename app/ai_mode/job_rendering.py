@@ -63,6 +63,14 @@ class AIModeRenderingMixin:
             current_save_manifest_raw(self.job.chapter_id, manifest)
             pipeline._sync_output_dir(self.job.chapter_id, manifest, indices)
 
+    def _active_page_total(self) -> int | None:
+        try:
+            return len(self._active_pages())
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            return None
+
     async def render(self) -> None:
         from app.render.global_seam import group_indices as _seam_group_indices
 
@@ -122,7 +130,9 @@ class AIModeRenderingMixin:
 
         await asyncio.gather(*(_run_group(rep, members) for rep, members in primary_reps))
         await self._run_postprocess_repair()
-        self._progress(total, total)
+        refreshed_total = self._active_page_total()
+        final_total = total if refreshed_total is None else refreshed_total
+        self._progress(final_total, final_total)
 
     def _recover_uncleaned_translated_regions(self, page_index: int) -> None:
         """Before rendering, rescue deferred/uncleaned translated regions via Hybrid Clean API (if enabled) or LaMa."""
@@ -384,7 +394,9 @@ class AIModeRenderingMixin:
             # finish_blockers never records against a stale count.
             render_stage = (self.job.stages or {}).get("render")
             if isinstance(render_stage, dict):
-                render_stage["total"] = len(self._active_pages())
+                refreshed_total = self._active_page_total()
+                if refreshed_total is not None:
+                    render_stage["total"] = refreshed_total
 
         active_total = len(self._active_pages())
         self._progress(active_total, active_total, f"Rà soát hậu xử lý ({len(flagged)} lát)")

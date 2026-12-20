@@ -1471,3 +1471,114 @@ def test_sfx_kind_maps_to_sfx_typography_role():
 
     assert KIND_TO_TYPOGRAPHY_ROLE["sfx"] == "sfx"
     assert KIND_TO_TYPOGRAPHY_ROLE.get("sfx", "dialogue") == "sfx"
+
+
+def test_sfx_kind_assignment_sets_sfx_typography_role(monkeypatch, tmp_path):
+    import app.config as config
+    import app.manifest_utils as mu
+    import app.series_memory as sm
+
+    raw_dir = tmp_path / "raw"
+    proc_dir = tmp_path / "processed"
+    (raw_dir / "ch1").mkdir(parents=True)
+    (proc_dir / "ch1").mkdir(parents=True)
+
+    import cv2
+
+    img = np.full((300, 300, 3), 240, dtype=np.uint8)
+    orig_path = raw_dir / "ch1" / "000.png"
+    clean_path = proc_dir / "ch1" / "000.png"
+    cv2.imwrite(str(orig_path), img)
+    cv2.imwrite(str(clean_path), img)
+
+    state_box = {"manifest": {
+        "chapter_id": "ch1",
+        "source_url": "https://example.com/ch1",
+        "pages": [{
+            "original": str(orig_path),
+            "clean": str(clean_path),
+            "width": 300,
+            "height": 300,
+            "boxes": [],
+            "text_objects": [{
+                "id": "sfx1",
+                "region": {"x1": 20, "y1": 20, "x2": 180, "y2": 90},
+                "verified_balloon": True,
+                "container": "bubble",
+                "translation": "",
+            }],
+        }],
+    }}
+
+    monkeypatch.setattr(config, "RAW_DIR", raw_dir)
+    monkeypatch.setattr(config, "PROCESSED_DIR", proc_dir)
+    monkeypatch.setattr(mu, "load_manifest_raw", lambda _cid: json.loads(json.dumps(state_box["manifest"])))
+    monkeypatch.setattr(mu, "save_manifest_raw", lambda _cid, data: state_box.__setitem__("manifest", json.loads(json.dumps(data))))
+    monkeypatch.setattr(sm, "load", lambda _k: {"notes": "", "characters": [], "names": [], "terms": [], "address": [], "chapters": [], "manual_keys": []})
+
+    def fake_run_chapter(self, items, **kwargs):
+        from app.translation.waterfall_session import WaterfallResult
+
+        items[0].raw_text = "BANG!"
+        items[0].kind = "sfx"
+        items[0].vi_text = ""
+        return WaterfallResult(
+            setting="modern",
+            director={"setting": "modern", "characters": {}, "address_matrix": {}, "glossary": {}, "speaker_map": {}},
+            peek_pages=[],
+            items=items,
+            applied_fixes={},
+            dropped_by_page={},
+            stage_stats={},
+            prompt_cache={},
+            errors=[],
+        )
+
+    monkeypatch.setattr(WaterfallSessionClient, "run_chapter", fake_run_chapter)
+
+    class _DummyRunner(ChapterFlowMixin):
+        def __init__(self):
+            self.provider = _dummy_provider()
+            self.api_key = "k"
+            self.settings = SimpleNamespace(
+                execution_mode="waterfall",
+                url="https://example.com/ch1",
+                model=self.provider.default_qc_model,
+                target_lang="vi",
+                budget_usd=0.30,
+                workers=2,
+                story_notes="",
+            )
+            self.job = SimpleNamespace(
+                chapter_id="ch1",
+                cancel_requested=False,
+                cost_usd=0.0,
+                request_ledger=RequestLedger(),
+            )
+            self.report = {"translate_errors": []}
+            self._series = None
+            self._memory = None
+
+        def _manifest(self):
+            return json.loads(json.dumps(state_box["manifest"]))
+
+        def _active_pages(self):
+            return [0]
+
+        def _join_stacked_lines(self, _indices):
+            pass
+
+        async def _create_seam_mirrors(self):
+            pass
+
+        async def _sync_seams(self):
+            pass
+
+        def _progress(self, done, total, detail=None, stage=None):
+            pass
+
+    asyncio.run(_DummyRunner().chapter_waterfall_translate())
+
+    committed = state_box["manifest"]["pages"][0]["text_objects"][0]
+    assert committed["typography_role"] == "sfx"
+    assert committed["vision_kind"] == "sfx"

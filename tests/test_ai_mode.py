@@ -668,3 +668,100 @@ def test_postprocess_repair_404_skips_and_refreshes_render_total(monkeypatch):
     assert report["stop_reason"] == "manifest_missing"
     assert report["flagged_pages"] == 1
     assert runner.job.stages["render"]["total"] == 2
+
+
+def test_render_refreshes_render_total_when_repair_shrinks_active_pages(monkeypatch):
+    import app.ai_mode.postprocess_tools as postprocess_tools
+
+    manifest = {"pages": [
+        {"text_objects": [
+            {"id": "t1", "translation_input_text": "hello", "translation": "xin chào"},
+        ]},
+        {"text_objects": []},
+    ]}
+    active = [0, 1]
+
+    def _render(req):
+        return {}
+
+    monkeypatch.setattr(render_commit, "render_page", _render)
+    monkeypatch.setattr(export_router, "_render_request_from_page", lambda chapter_id, index, page: index)
+    monkeypatch.setattr(image_router, "_current_rendered_path", lambda chapter_id, index, manifest: None)
+
+    job = ai_job.AIModeJob(job_id="j", settings=SETTINGS, chapter_id=CHAPTER, stage="render",
+                           stages={"render": {"done": 0, "total": 0, "detail": ""}})
+    runner = AIModeRunner(job, PROVIDERS["openai"], "key")
+    monkeypatch.setattr(runner, "_manifest", lambda: manifest)
+    monkeypatch.setattr(runner, "_active_pages", lambda: list(active))
+    monkeypatch.setattr(runner, "_ensure_objects", lambda index: None)
+    monkeypatch.setattr(runner, "_invalidate_renders", lambda indices: None)
+    monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
+
+    def _repair(*_args, **_kwargs):
+        active.pop()  # a restore round drops a page during postprocess repair
+        return {"status": "ok"}
+
+    monkeypatch.setattr(postprocess_tools, "run_postprocess_repair_for_pages", _repair)
+
+    asyncio.run(runner.render())
+
+    stage = runner.job.stages["render"]
+    assert stage["total"] == 1
+    assert stage["done"] == stage["total"]
+
+
+def test_render_tolerates_manifest_disappearing_during_postprocess_repair(monkeypatch, tmp_path):
+    from fastapi import HTTPException
+
+    import app.ai_mode.postprocess_tools as postprocess_tools
+
+    raw, processed, output = tmp_path / "raw", tmp_path / "processed", tmp_path / "output"
+    for root in (raw, processed, output):
+        (root / CHAPTER).mkdir(parents=True)
+    for module, names in (
+        (config, ("RAW_DIR", "PROCESSED_DIR", "OUTPUT_DIR")),
+        (ai_job, ("RAW_DIR", "PROCESSED_DIR", "OUTPUT_DIR")),
+        (render_commit, ("OUTPUT_DIR",)),
+        (export_router, ("OUTPUT_DIR",)),
+        (manifests, ("PROCESSED_DIR", "OUTPUT_DIR")),
+    ):
+        for name in names:
+            monkeypatch.setattr(module, name, {"RAW_DIR": raw, "PROCESSED_DIR": processed, "OUTPUT_DIR": output}[name])
+    manifests.save_manifest_raw(CHAPTER, {
+        "chapter_id": CHAPTER,
+        "pages": [{
+            "text_objects": [
+                {"id": "t1", "translation_input_text": "hello", "translation": "xin chào"},
+            ],
+            "skipped": False, "process_required": False,
+            "source_revision": 1, "clean_revision": 1, "render_revision": 0, "rendered": False,
+        }],
+    })
+    manifest_path = processed / CHAPTER / "manifest.json"
+    assert manifest_path.is_file()
+
+    monkeypatch.setattr(render_commit, "render_page", lambda req: {})
+    monkeypatch.setattr(export_router, "_render_request_from_page", lambda chapter_id, index, page: index)
+    monkeypatch.setattr(image_router, "_current_rendered_path", lambda chapter_id, index, manifest: None)
+
+    job = ai_job.AIModeJob(job_id="j", settings=SETTINGS, chapter_id=CHAPTER, stage="render",
+                           stages={"render": {"done": 0, "total": 0, "detail": ""}})
+    runner = AIModeRunner(job, PROVIDERS["openai"], "key")
+    monkeypatch.setattr(runner, "_ensure_objects", lambda index: None)
+    monkeypatch.setattr(runner, "_invalidate_renders", lambda indices: None)
+    monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
+
+    def _delete_and_404(*_args, **_kwargs):
+        manifest_path.unlink(missing_ok=True)
+        (processed / CHAPTER / "manifest.json.bak").unlink(missing_ok=True)
+        raise HTTPException(404, "manifest not found")
+
+    monkeypatch.setattr(postprocess_tools, "run_postprocess_repair_for_pages", _delete_and_404)
+
+    asyncio.run(runner.render())
+
+    report = runner.report["postprocess_tools"]
+    assert report["status"] == "skipped"
+    assert report["stop_reason"] == "manifest_missing"
+    stage = runner.job.stages["render"]
+    assert stage["done"] == stage["total"] == 1
