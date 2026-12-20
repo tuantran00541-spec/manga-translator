@@ -61,6 +61,25 @@ def test_closed_flat_mask_in_lama_inpainter_skips_lama() -> None:
     assert int((diff > 16).sum()) == 0
 
 
+def test_flat_interior_letters_fill_bails_when_main_glyphs_uncovered() -> None:
+    from app.inpaint.smart_fill import try_flat_interior_letters_fill
+
+    # Top half flat white, bottom half blue sky, black panel line between:
+    # big glyphs spanning the boundary have a non-flat surround (white + sky
+    # + line), so they cannot be flat-filled; a tiny enclosed dot on the
+    # white side can. The fill must bail to LaMa instead of painting only
+    # the dot and leaving the glyphs (BB ch.2 p122 "DA-DUM" geometry).
+    img = np.full((240, 320, 3), 255, dtype=np.uint8)
+    img[120:, :, 0] = 190
+    img[120:, :, 1] = 170
+    img[120:, :, 2] = 110
+    cv2.line(img, (40, 120), (280, 120), (0, 0, 0), 3)
+    cv2.putText(img, "DA", (110, 165), cv2.FONT_HERSHEY_SIMPLEX, 2.2, (0, 0, 0), 6, cv2.LINE_AA)
+    cv2.circle(img, (60, 60), 6, (0, 0, 0), -1)
+    letters_mask = (cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) < 120).astype(np.uint8) * 255
+    assert try_flat_interior_letters_fill(img, letters_mask) is None
+
+
 def test_flat_interior_letters_fill_erases_text_and_keeps_spiky_rim() -> None:
     from app.inpaint.smart_fill import try_flat_interior_letters_fill
 

@@ -157,6 +157,25 @@ def try_flat_interior_letters_fill(
     if not keep.any():
         return None
 
+    # Coverage guard: the caller treats any non-None result as "handled" and
+    # skips LaMa, so a fill covering only specks would leave the main glyphs
+    # unerased (BB ch.2 p122 "DA-DUM": 166px fill vs 46,522px glyphs). Bail
+    # to LaMa unless the kept components cover >=90% of candidate-eligible
+    # letter pixels. Border-touching and thin-arc components are rim ink by
+    # design (dropped above), so they do not count against coverage.
+    eligible_px = 0
+    for lbl in range(1, n):
+        if lbl in bad:
+            continue
+        _x, _y, w, h, area = (int(v) for v in stats[lbl])
+        if area < 8:
+            continue
+        if float(area) / max(1, w * h) < 0.12 and (w > 0.50 * cw or h > 0.50 * ch):
+            continue
+        eligible_px += area
+    if eligible_px > 0 and int(keep.sum()) < 0.90 * eligible_px:
+        return None
+
     dil = cv2.dilate(keep * 255, np.ones((5, 5), np.uint8)) > 127
     dil[ring] = False
     near = (cv2.dilate(keep, np.ones((15, 15), np.uint8)) > 0) & ~dil & (fg == 0)
