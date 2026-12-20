@@ -1453,6 +1453,7 @@ def render_zero_font_in_box(
         roi_bgr = roi_bgr * (1.0 - sh) + np.array([95.0, 95.0, 95.0]) * sh
 
     if zf_style["outline_color"] is not None:
+        base_rad = _stroke_radius(cap_h, zf_style, min_rad=1.0)
         ow = max(3, int(round(base_rad * 1.15)) * 2 + 1)
         dil = cv2.dilate((alpha * 255).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (ow, ow)))
         dil_a = cv2.GaussianBlur(dil.astype(np.float32) / 255.0, (3, 3), 0)[..., None]

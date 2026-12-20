@@ -225,6 +225,39 @@ def test_full_dna_context_cache_and_fill_align_rotation():
     assert len(ink_px) > 20 and ink_px[:, 0].mean() > ink_px[:, 2].mean() + 60
 
 
+def test_render_zero_font_in_box_with_outline_color():
+    """Regression: outline path must not NameError on base_rad (2026-12-20).
+
+    render_zero_font_in_box referenced base_rad, which only exists inside
+    _rasterize_styled_line_into; any outline_color render crashed. The fix
+    computes base_rad via _stroke_radius(cap_h, zf_style, min_rad=1.0),
+    matching the rasterizer call.
+    """
+    canvas = Image.new("RGB", (400, 200), (255, 255, 255))
+    out = render_zero_font_in_box(
+        canvas, "XIN CHAO", (20, 20, 380, 180),
+        stroke_width=3, stroke_color="#FF0000", fill="#000000",
+    )
+    assert out is not None
+    arr = np.asarray(out)
+    red = int(((arr[:, :, 0] > 150) & (arr[:, :, 1] < 100) & (arr[:, :, 2] < 100)).sum())
+    black = int((arr.max(axis=2) < 80).sum())
+    assert red > 200, f"outline pixels missing: {red}"
+    assert black > 200, f"fill ink missing: {black}"
+
+    # Control: no outline -> no red pixels, ink still renders.
+    ctl = render_zero_font_in_box(
+        Image.new("RGB", (400, 200), (255, 255, 255)), "XIN CHAO",
+        (20, 20, 380, 180), fill="#000000",
+    )
+    assert ctl is not None
+    carr = np.asarray(ctl)
+    cred = int(((carr[:, :, 0] > 150) & (carr[:, :, 1] < 100) & (carr[:, :, 2] < 100)).sum())
+    cblack = int((carr.max(axis=2) < 80).sum())
+    assert cred == 0
+    assert cblack > 200
+
+
 def test_font_file_endpoint_returns_404_for_zero_font_spec():
     from fastapi import HTTPException
     from app.routers.render_commit import get_font_file

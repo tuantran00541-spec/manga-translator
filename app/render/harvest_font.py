@@ -53,6 +53,9 @@ COVERAGE_MIN = 0.90
 FIDELITY_KINDS = {"sfx", "shout", "title"}
 _PICK_TOP_K = 8
 _PICK_MAX_CANDIDATES = 40
+_PICK_MED_SIM_FLOOR = 0.55
+_PICK_NORM_SIZE = 40
+_PICK_WIDTH_PEN = 0.15
 
 # User-directed (2026-12-19 22:40 +07): punctuation (! ? . , …) is left to the
 # translation model to generate naturally; code does not chase punctuation
@@ -173,7 +176,9 @@ class GlyphBank:
         self.meta: dict[str, Any] = {}
 
     def add(self, ch: str, entry: BankEntry) -> None:
-        self.entries[ch].append(entry)
+        with self._lock:
+            self.entries[ch].append(entry)
+            self._pick_cache.pop(ch, None)
 
     def chars(self) -> list[str]:
         return sorted(self.entries.keys())
@@ -222,6 +227,13 @@ class GlyphBank:
 # Segmentation (baseline CC+valley, DP fallback)
 # ---------------------------------------------------------------------------
 
+def _is_vertical_stack(a: list, b: list) -> bool:
+    """True when two boxes overlap in x but are stacked vertically (same glyph pieces)."""
+    if min(a[2], b[2]) - max(a[0], b[0]) <= 0:
+        return False
+    return min(a[3], b[3]) - max(a[1], b[1]) <= 0
+
+
 def split_word_chars(word_mask: np.ndarray, n_chars: int) -> list[tuple[np.ndarray, tuple[int, int, int, int]]] | None:
     """Split a word mask into n_chars glyph masks via CC + projection valleys."""
     m = (word_mask > 0).astype(np.uint8)
@@ -236,7 +248,8 @@ def split_word_chars(word_mask: np.ndarray, n_chars: int) -> list[tuple[np.ndarr
     comps.sort(key=lambda c: c[0])
     merged: list = []
     for c in comps:
-        if merged and c[0] < merged[-1][2] - 0.35 * max(1, (c[2] - c[0])):
+        if merged and (c[0] < merged[-1][2] - 0.35 * max(1, (c[2] - c[0]))
+                       or _is_vertical_stack(merged[-1], c)):
             m0 = merged[-1]
             m0[0] = min(m0[0], c[0]); m0[1] = min(m0[1], c[1])
             m0[2] = max(m0[2], c[2]); m0[3] = max(m0[3], c[3])
@@ -1066,6 +1079,39 @@ def _identity_iou(mask: np.ndarray, tmpl: np.ndarray | None) -> float:
     return iou - width_pen
 
 
+def _norm_glyph_mask(mask: np.ndarray, size: int = _PICK_NORM_SIZE) -> np.ndarray:
+    """Crop mask to ink bbox and resize to a square for shape comparison."""
+    m = (mask > 0).astype(np.uint8)
+    ys, xs = np.nonzero(m)
+    if len(xs) == 0:
+        return np.zeros((size, size), np.uint8)
+    crop = m[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    return cv2.resize(crop, (size, size), interpolation=cv2.INTER_NEAREST)
+
+
+def _mask_iou(a: np.ndarray, b: np.ndarray) -> float:
+    inter = int((a & b).sum())
+    union = int((a | b).sum())
+    return inter / union if union else 0.0
+
+
+def _self_render_iou(e: BankEntry) -> float:
+    """IoU of an entry's own render vs its source mask, padded to a common canvas."""
+    g = e.glyph
+    if g.mask is None:
+        return 0.0
+    r = _glyph_box_alpha(g, g.h)
+    r_bin = (r > 0).astype(np.uint8)
+    m = g.mask
+    H = max(r_bin.shape[0], m.shape[0])
+    W = max(r_bin.shape[1], m.shape[1])
+    a = np.zeros((H, W), np.uint8)
+    b = np.zeros((H, W), np.uint8)
+    a[:r_bin.shape[0], :r_bin.shape[1]] = r_bin
+    b[:m.shape[0], :m.shape[1]] = m
+    return _mask_iou(a, b)
+
+
 def _pick_entry(bank: GlyphBank, ch: str) -> BankEntry | None:
     lst = bank.entries.get(ch)
     if not lst:
@@ -1083,28 +1129,26 @@ def _pick_entry(bank: GlyphBank, ch: str) -> BankEntry | None:
             if score > best_score:
                 best, best_score = e, score
         return best
-    med_w = float(np.median([e.rel_w for e in lst]))
-    cand = [e for e in lst if abs(e.rel_w - med_w) <= 0.25 * max(0.2, med_w)] or lst
-    tmpl = _parametric_mask(ch)
-    rows: list[tuple[float, int, BankEntry]] = []
-    for idx, e in enumerate(cand[:_PICK_MAX_CANDIDATES]):
-        if e.glyph.mask is None:
+    rows: list[tuple[BankEntry, np.ndarray]] = []
+    for e in lst:
+        if e.glyph.mask is None or not e.glyph.mask.any():
             continue
-        rows.append((_identity_iou(e.glyph.mask, tmpl), idx, e))
+        rows.append((e, _norm_glyph_mask(e.glyph.mask)))
     if not rows:
-        cand_sorted = sorted(cand, key=lambda e: e.glyph.ink_area)
+        cand_sorted = sorted(lst, key=lambda e: e.glyph.ink_area)
         return cand_sorted[len(cand_sorted) // 2]
-    rows.sort(key=lambda r: -r[0])
-    best, best_score = None, -1.0
-    for ident, _idx, e in rows[:_PICK_TOP_K]:
-        g = e.glyph
-        r = _glyph_box_alpha(g, g.h)
-        r_bin = (r > 0).astype(np.uint8)
-        m = g.mask[:r_bin.shape[0], :r_bin.shape[1]]
-        inter = int((r_bin & m).sum())
-        union = int((r_bin | m).sum())
-        self_iou = inter / union if union else 0.0
-        score = ident * 0.7 + self_iou * 0.3
+    med = (np.median(np.stack([nm for _e, nm in rows], axis=0), axis=0) > 0).astype(np.uint8)
+    sims = [_mask_iou(nm, med) for _e, nm in rows]
+    if max(sims) < _PICK_MED_SIM_FLOOR:
+        return None
+    med_w = float(np.median([e.rel_w for e, _nm in rows]))
+    pens = [_PICK_WIDTH_PEN * abs(math.log(max(0.05, e.rel_w) / max(0.05, med_w)))
+            for e, _nm in rows]
+    order = sorted(range(len(rows)), key=lambda i: -(sims[i] * 0.7 - pens[i]))[:_PICK_TOP_K]
+    best, best_score = None, -1e9
+    for i in order:
+        e = rows[i][0]
+        score = sims[i] * 0.7 + _self_render_iou(e) * 0.3 - pens[i]
         if score > best_score:
             best, best_score = e, score
     return best
