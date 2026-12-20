@@ -1,3 +1,5 @@
+import json
+
 from app import ort_utils
 from app.runtime_responsiveness import detect_hardware_profile
 
@@ -6,8 +8,54 @@ def test_openvino_takes_the_text_detector_and_leaves_the_varying_inputs(monkeypa
     monkeypatch.setenv("MANGA_ORT_PROVIDER", "openvino")
     monkeypatch.setenv("MANGA_ORT_OPENVINO_SCOPE", "detectors")
     assert ort_utils._openvino_selected("models/kiuyha-tuned-1023.onnx")
-    assert not ort_utils._openvino_selected("models/ctd_seg.onnx")
+    assert ort_utils._openvino_selected("models/ctd_seg.onnx")
     assert not ort_utils._openvino_selected("models/lama-manga-dynamic.onnx")
+
+    monkeypatch.setenv("MANGA_ORT_OPENVINO_SCOPE", "all")
+    assert not ort_utils._openvino_selected("models/lama-winner-a125-opset18.onnx")
+
+
+def test_openvino_bf16_options_use_detector_thread_defaults(monkeypatch):
+    monkeypatch.delenv("MANGA_ORT_OPENVINO_THREADS", raising=False)
+
+    kiuyha = json.loads(
+        ort_utils._openvino_provider_options("models/kiuyha-tuned-nextleg.onnx")[
+            "load_config"
+        ]
+    )["CPU"]
+    ctd = json.loads(
+        ort_utils._openvino_provider_options("models/ctd_seg.onnx")["load_config"]
+    )["CPU"]
+
+    assert kiuyha["INFERENCE_PRECISION_HINT"] == "bf16"
+    assert kiuyha["INFERENCE_NUM_THREADS"] == "2"
+    assert ctd["INFERENCE_PRECISION_HINT"] == "bf16"
+    assert ctd["INFERENCE_NUM_THREADS"] == "4"
+
+
+def test_ctd_provider_stack_prefers_openvino_and_never_directml(monkeypatch):
+    monkeypatch.setenv("MANGA_ORT_PROVIDER", "auto")
+    monkeypatch.delenv("MANGA_ORT_OPENVINO_SCOPE", raising=False)
+    monkeypatch.delenv("MANGA_ORT_OPENVINO_THREADS", raising=False)
+    monkeypatch.setattr(
+        ort_utils.ort,
+        "get_available_providers",
+        lambda: [
+            "DmlExecutionProvider",
+            "OpenVINOExecutionProvider",
+            "CPUExecutionProvider",
+        ],
+    )
+
+    providers, backend = ort_utils._provider_stack("models/ctd_seg.onnx")
+
+    assert backend == "openvino"
+    assert providers[0][0] == "OpenVINOExecutionProvider"
+    assert providers[1] == "CPUExecutionProvider"
+    config = json.loads(providers[0][1]["load_config"])["CPU"]
+    assert config["INFERENCE_PRECISION_HINT"] == "bf16"
+    assert config["INFERENCE_NUM_THREADS"] == "4"
+    assert not ort_utils._directml_selected("models/ctd_seg.onnx")
 
 
 def test_hardware_auto_profile_enables_arena_on_desktop_and_protects_low_ram():

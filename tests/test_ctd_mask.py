@@ -19,6 +19,22 @@ def _full(image, box, mask):
     return full
 
 
+def test_ctd_session_is_built_through_make_session_and_cached(monkeypatch):
+    calls = []
+    sentinel = object()
+
+    def fake_make_session(model_path):
+        calls.append(model_path)
+        return sentinel
+
+    monkeypatch.setattr(ctd_mask, "_session", None)
+    monkeypatch.setattr(ctd_mask, "make_session", fake_make_session)
+
+    assert ctd_mask._get_session() is sentinel
+    assert ctd_mask._get_session() is sentinel
+    assert calls == [ctd_mask.CTD_MODEL]
+
+
 def test_the_model_sees_the_padded_box_at_full_and_half_size(ink_model):
     image = np.full((300, 700, 3), 235, np.uint8)
     cv2.putText(image, "HELLO", (120, 180), cv2.FONT_HERSHEY_DUPLEX, 2.0, (20, 20, 20), 5)

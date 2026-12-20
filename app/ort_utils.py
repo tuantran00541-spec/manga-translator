@@ -88,8 +88,14 @@ def _env_flag(name: str, default: bool) -> bool:
     return default
 
 
+def _is_ctd_model(model_path) -> bool:
+    name = Path(model_path).name.lower()
+    return name.startswith("ctd") or "_ctd" in name or "ctd_" in name
+
+
 def _is_detector_model(model_path) -> bool:
-    return "kiuyha" in Path(model_path).name.lower()
+    name = Path(model_path).name.lower()
+    return "kiuyha" in name or _is_ctd_model(model_path)
 
 
 def _is_lama_model(model_path) -> bool:
@@ -97,6 +103,10 @@ def _is_lama_model(model_path) -> bool:
 
 
 def _directml_selected(model_path) -> bool:
+    # CTD historically bypassed DirectML and now routes to OpenVINO/CPU only;
+    # keep that boundary explicit so Windows DML auto-selection cannot capture it.
+    if _is_ctd_model(model_path):
+        return False
     provider = os.environ.get(_PROVIDER_ENV, "auto").strip().lower()
     if provider in {"cpu", "ort", "onnxruntime", "openvino", "ov"}:
         return False
@@ -125,6 +135,10 @@ def _directml_provider_entry():
 
 
 def _openvino_selected(model_path) -> bool:
+    # The production LaMa graph is rejected by OpenVINO EP; never let an OV
+    # scope (including an explicit "all") capture a lama* model.
+    if _is_lama_model(model_path):
+        return False
     provider = os.environ.get(_PROVIDER_ENV, "auto").strip().lower()
     if provider in {"cpu", "ort", "onnxruntime"}:
         return False
@@ -139,14 +153,17 @@ def _openvino_selected(model_path) -> bool:
     return False
 
 
-def _openvino_provider_options() -> dict[str, str]:
-    default_threads = min(2, _configured_intra_op_threads())
+def _openvino_provider_options(model_path=None) -> dict[str, str]:
+    if model_path is not None and _is_ctd_model(model_path):
+        default_threads = 4
+    else:
+        default_threads = min(2, _configured_intra_op_threads())
     threads = _positive_env_int(_OPENVINO_THREADS_ENV, default_threads)
     streams = _positive_env_int(_OPENVINO_STREAMS_ENV, 1)
     config: dict[str, dict[str, str]] = {
         "CPU": {
             "PERFORMANCE_HINT": "LATENCY",
-            "INFERENCE_PRECISION_HINT": "f32",
+            "INFERENCE_PRECISION_HINT": "bf16",
             "NUM_STREAMS": str(streams),
             "INFERENCE_NUM_THREADS": str(threads),
         }
@@ -198,7 +215,7 @@ def _provider_stack(model_path):
         return ["CPUExecutionProvider"], "cpu"
 
     return [
-        ("OpenVINOExecutionProvider", _openvino_provider_options()),
+        ("OpenVINOExecutionProvider", _openvino_provider_options(model_path)),
         "CPUExecutionProvider",
     ], "openvino"
 
@@ -303,6 +320,27 @@ def make_session(
         str(model_path),
         sess_options=opts,
         providers=providers,
+    )
+    try:
+        active_providers = session.get_providers()
+    except Exception:
+        active_providers = []
+    ov_config = ""
+    if use_openvino:
+        try:
+            ov_config = str(
+                session.get_provider_options()
+                .get("OpenVINOExecutionProvider", {})
+                .get("load_config", "")
+            )
+        except Exception:
+            ov_config = ""
+    logger.info(
+        "ORT session model={} backend={} providers={} ov_load_config={}",
+        Path(model_path).name,
+        backend,
+        active_providers,
+        ov_config,
     )
     _drop_model_file_cache_hint(model_path)
 
