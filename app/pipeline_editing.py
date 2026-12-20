@@ -65,10 +65,12 @@ def _paint_residue(
     from app.detector.kiuyha_detector import letter_mask
 
     if clean is not None and clean.shape[:2] == mask.shape:
+        painted = False
         (x1, y1, x2, y2), strokes = letter_mask(clean, rect)
         if strokes.any():
             view = mask[y1:y2, x1:x2]
             view[strokes] = 255
+            painted = True
             # Fall through: union with ghost recovery below — a faint
             # clean-image speckle must not suppress full ghost repaint.
         if original is not None and original.shape[:2] == mask.shape:
@@ -101,7 +103,11 @@ def _paint_residue(
                 if ghost.any():
                     view = mask[gy1:gy2, gx1:gx2]
                     view[ghost] = 255
-                    return
+                    painted = True
+        if painted or (original is not None and original.shape[:2] == mask.shape):
+            # With an original to compare against, an empty ghost verdict is
+            # authoritative (letters already gone); without one, painting
+            # nothing means "nothing stands out" and the rect is repainted.
             return
     mask[rect[1]:rect[3], rect[0]:rect[2]] = 255
 

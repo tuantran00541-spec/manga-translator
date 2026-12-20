@@ -33,7 +33,6 @@ def test_missing_manga_model_fails_loudly(monkeypatch, tmp_path):
     present_webtoon = tmp_path / "nextleg.onnx"
     present_webtoon.write_bytes(b"x")
     monkeypatch.setattr(manga, "MANGA_TEXT_MODEL", missing)
-    monkeypatch.setattr(manga, "KIUYHA_TEXT_MODEL", present_webtoon)
     with pytest.raises(FileNotFoundError, match="refusing to fall back"):
         manga.resolve_manga_model_path()
     assert manga.resolve_manga_model_path(present_webtoon) == present_webtoon
