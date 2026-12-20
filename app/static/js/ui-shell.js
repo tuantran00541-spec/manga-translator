@@ -89,7 +89,7 @@
     closeSidebar();
     if (resolved === "import") {
       window.scrollTo({ top: 0, behavior: "instant" });
-      queueMicrotask(() => document.getElementById("ai-mode-url")?.focus({ preventScroll: true }));
+      queueMicrotask(() => document.getElementById("chapter-url")?.focus({ preventScroll: true }));
     }
   }
 
