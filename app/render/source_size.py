@@ -216,7 +216,7 @@ def _metrics(font_path: str) -> tuple[float, float, float]:
 
             harvest_ctx = get_active_harvest()
             if harvest_ctx is not None:
-                dna_key = (dna_key, "harvest", id(harvest_ctx.bank), bool(harvest_ctx.fidelity))
+                dna_key = (dna_key, "harvest", getattr(harvest_ctx.bank, "uid", id(harvest_ctx.bank)), bool(harvest_ctx.fidelity))
         except Exception:
             pass
     return _metrics_keyed(path_str, dna_key)

@@ -57,8 +57,9 @@ def get_font_object(font_path_str: str, size: int) -> ImageFont.FreeTypeFont:
                 harvest_ctx = get_active_harvest()
                 if harvest_ctx is not None:
                     return get_harvest_face(size_i, harvest_ctx, dna=get_active_zero_font_dna())
-            except Exception:
-                pass
+            except Exception as exc:
+                from app.logging_config import logger
+                logger.debug("harvest_font face fallback to zero_font: {}", exc)
             return get_zero_font_face_for_context(size_i)
     return _cached_font_object(spec, max(1, int(size)), _font_revision(spec))
 

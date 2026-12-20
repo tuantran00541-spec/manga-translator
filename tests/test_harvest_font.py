@@ -246,3 +246,42 @@ def test_punct_only_translation_takes_parametric_path():
     verdict = hf.decide_harvest(raw, box, "HELLO", "!!!", _default_style(), bank, kind="speech")
     assert verdict["use"] is False
     assert verdict.get("reason") == "punct_only_parametric"
+
+
+def test_glyph_bank_uid_and_bank_scoped_face_cache():
+    from app.render.harvest_font import GlyphBank, HarvestContext, get_harvest_face
+
+    b1 = GlyphBank()
+    b2 = GlyphBank()
+    assert b2.uid > b1.uid
+    f1 = get_harvest_face(24, HarvestContext(bank=b1, fidelity=False))
+    f1_again = get_harvest_face(24, HarvestContext(bank=b1, fidelity=False))
+    f2 = get_harvest_face(24, HarvestContext(bank=b2, fidelity=False))
+    assert f1 is f1_again
+    assert f1 is not f2
+    assert f1.bank is b1 and f2.bank is b2
+
+
+def test_get_chapter_bank_cached_caches_negative_result(tmp_path, monkeypatch):
+    from app import config as app_config
+    from app.render import harvest_font as hf
+
+    cid = "ch_neg_cache_test"
+    proc = tmp_path / "processed" / cid
+    proc.mkdir(parents=True)
+    (proc / "manifest.json").write_text('{"pages": []}', encoding="utf-8")
+    monkeypatch.setattr(app_config, "PROCESSED_DIR", tmp_path / "processed")
+    monkeypatch.setattr(app_config, "RAW_DIR", tmp_path / "raw")
+    hf._BANK_CACHE.clear()
+
+    calls = {"n": 0}
+    orig_build = hf.build_chapter_bank
+
+    def counting_build(*args, **kwargs):
+        calls["n"] += 1
+        return orig_build(*args, **kwargs)
+
+    monkeypatch.setattr(hf, "build_chapter_bank", counting_build)
+    assert hf.get_chapter_bank_cached(cid) is None
+    assert hf.get_chapter_bank_cached(cid) is None
+    assert calls["n"] == 1
