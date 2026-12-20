@@ -96,12 +96,18 @@ def _draw_annotated_tile(
     return tile
 
 
-def _compose_sheet(tiles: list[np.ndarray], *, rtl: bool) -> np.ndarray:
+def _compose_sheet(tiles: list[np.ndarray], *, rtl: bool, z_layout: bool = False) -> np.ndarray:
+    """Compose annotated tiles into one sheet image.
+
+    Manga (rtl=True): 2x2 grid. Default [1|0] / [3|2] puts page 0 top-right
+    (mirrored-Z story order). z_layout=True gives [0|1] / [2|3] so a
+    left-to-right Z scan follows story order; within-page manga order is
+    unchanged and stated in the Pass-1 prompt. Webtoon: 1xN strip.
+    """
     if len(tiles) == 1:
         return tiles[0]
     pad = 8
     if rtl and len(tiles) >= 2:
-        # 2x2 RTL grid: [1 | 0] on top row, [3 | 2] on bottom row
         row_w = max(t.shape[1] for t in tiles)
         rows = []
         for pair in (tiles[:2], tiles[2:4]):
@@ -109,7 +115,10 @@ def _compose_sheet(tiles: list[np.ndarray], *, rtl: bool) -> np.ndarray:
                 continue
             rh = max(t.shape[0] for t in pair)
             canvas_row = np.full((rh, row_w * 2 + pad, 3), 24, dtype=np.uint8)
-            ordered = [pair[1], pair[0]] if len(pair) == 2 else [None, pair[0]]
+            if z_layout:
+                ordered = [pair[0], pair[1]] if len(pair) == 2 else [pair[0], None]
+            else:
+                ordered = [pair[1], pair[0]] if len(pair) == 2 else [None, pair[0]]
             for slot, tile in enumerate(ordered):
                 if tile is None:
                     continue
@@ -188,9 +197,58 @@ def _script_line_hash(line: dict[str, Any]) -> str:
 class ReaderFirstClient(WaterfallSessionClient):
     """Reader-First 2-pass client compatible with `WaterfallSessionClient.run_chapter`."""
 
-    def __init__(self, *args, reading_order: str = "rtl_ttb", **kwargs) -> None:
+    def __init__(self, *args, reading_order: str = "rtl_ttb", sheet_layout: str = "rtl", **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.reading_order = str(reading_order or "rtl_ttb").strip().lower()
+        # Manga sheet layout: "rtl" = mirrored-Z grid (page 0 top-right);
+        # "z" = LTR Z grid (page 0 top-left). Webtoon strips ignore this.
+        self.sheet_layout = "z" if str(sheet_layout or "rtl").strip().lower() == "z" else "rtl"
+
+    def _reading_guidance(self) -> str:
+        """Stable Pass-1 reading-order block (cache-friendly prefix).
+
+        Wording reviewed by DS1214 (2026-12-20): APPROVE-WITH-EDITS; the
+        edits are applied here (off-panel speakers, double-lobe continuity,
+        narration vs thought, whispers, name-reveal discipline, and the
+        sheet-LTR/page-RTL separation line for the Z layout).
+        """
+        if self.reading_order == "rtl_ttb":
+            if self.sheet_layout == "z":
+                sheet_line = (
+                    "This sheet holds 4 manga pages in LTR Z order: top-left page first, "
+                    "then top-right, then bottom-left, then bottom-right.\n"
+                    "IMPORTANT: the left-to-right rule applies only to the order of the four pages. "
+                    "Inside each page, panels and bubbles remain right-to-left Japanese manga order; "
+                    "never read panels or bubbles left-to-right to match the page order.\n"
+                )
+            else:
+                sheet_line = (
+                    "This sheet holds 4 manga pages in mirrored-Z order: top-right page first, "
+                    "then top-left, then bottom-right, then bottom-left.\n"
+                )
+            return (
+                "Read every red numbered box in story order. "
+                + sheet_line
+                + "Page badges (P<n>) and red box numbers increase in story order; use them to confirm your reading order.\n"
+                "How to read manga:\n"
+                "- Within a page, read panels right-to-left and top-to-bottom: finish a panel row before dropping to the next. For irregular layouts (panels spanning rows, insets, diagonal gutters), follow the gutters: read a spanning panel where it starts and an inset in its placement order.\n"
+                "- Within a panel, read bubbles top-to-bottom and right-to-left: vertically stacked = top first; side-by-side = right first. Tails and question/reply flow override geometry.\n"
+                "- Follow each speech balloon's tail to its owner's mouth/face. A tail pointing outside the panel, or a phone/radio/crowd/off-panel voice, is an unseen speaker: use a stable source label (e.g. 'Voice outside', 'Crowd') and never give it to the nearest visible head; set `to` to the visible addressee if any. For a tail-less speech balloon, prefer the character whose mouth is open or who is looking at it, else the nearest/centered head.\n"
+                "- Scalloped cloud bubbles are `thought` of the character pointed to by a small-circle trail, or of the panel's centered character if there is none; a trail of small circles works like a tail. Spiky/jagged balloons are `shout`. Only rectangular caption boxes set apart from the art (printed narration style, no balloon outline) are `narration`, with no character `spk` or dialogue `to`; an oval/round balloon is never narration, even when its tail is hard to see at sheet scale — classify tail-less balloons as speech/thought by their content and speaker. Smooth tail-less text near a mouth is speech; internal monologue is `thought`, spoken self-talk is `speech`.\n"
+                "- In-panel dialogue is never `skip`: `skip` is only for non-story printed matter (credits, ads, watermarks, promo text), never for a character's words inside the story.\n"
+                "- Drawn sound-effect lettering is `sfx` with no `spk`/`to`, whether on the art or inside a bubble/shape, unless clearly a character's vocalized word. Small handwritten asides and whispers that are spoken words are `speech`/`thought`, not `sfx`; attribute whispers like speech, with the whispered-to listener as `to`.\n"
+                "- Read in story order: a reply follows its question, but do not force alternation when speakers overlap, interject, or shout together. Set `spk`/`to` from who addresses whom, not box number alone; in a group, a reply may address someone other than the last speaker. One speech split across two boxes (double-lobe bubble or continued text) has the same `spk` and `to` in both; never turn the second lobe into another speaker's reply.\n"
+                "- Keep one label per character across the whole sheet. Use a character's exact name only when this sheet explicitly reveals it (dialogue, caption, nameplate) and the match to a visible character is unambiguous; then reuse that exact spelling for that character's earlier and later boxes on this sheet. Never invent names, use outside knowledge, or label a character from a mention of someone absent. Until named, use one stable descriptive label (e.g. 'Girl', 'Mage') and never switch.\n"
+                "- Vertical CJK text reads in columns right-to-left, characters top-to-bottom; horizontal English/Latin text reads left-to-right, top-to-bottom. Furigana/ruby is a reading aid, not separate dialogue: transcribe the base text once.\n"
+            )
+        return (
+            "Read every red numbered box in top-to-bottom / left-to-right webtoon order. "
+            "The strip reads left to right in story order; page badges (P<n>) and red box numbers increase in story order.\n"
+            "- Within a slice, read panels and bubbles top-to-bottom.\n"
+            "- Follow each bubble's tail to the speaker; a reply follows its question, so set `spk`/`to` by who answers whom.\n"
+            "- Keep one label per character: once the story reveals a name, use it in every box; before that use one stable descriptive label and never switch labels for the same person.\n"
+            "- Small handwritten asides that are spoken words are `speech` or `thought`, not `sfx`.\n"
+        )
 
     @staticmethod
     def _extract_cache_counts(usage: dict[str, Any]) -> tuple[int, int]:
@@ -222,14 +280,9 @@ class ReaderFirstClient(WaterfallSessionClient):
     ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any] | None]:
         self._check_cancel()
         ids = [it.seq for it in batch_items]
-        order_hint = (
-            "RTL manga order (top-right page/panel to bottom-left)"
-            if self.reading_order == "rtl_ttb"
-            else "top-to-bottom / left-to-right webtoon order"
-        )
         prompt = (
-            f"Read every red numbered box in {order_hint}.\n"
-            "Act as a comic reader:\n"
+            self._reading_guidance()
+            + "Act as a comic reader:\n"
             "- `src`: exact verbatim source text inside the box (merge soft line wraps with spaces; keep real line breaks with \\n only for UI/titles).\n"
             "- `spk`: speaker name or clear label (e.g. 'Narrator', 'System', or character name/role) from the art.\n"
             "- `to`: listener name/label (or 'Reader' / 'All' / '?').\n"
@@ -314,6 +367,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         ids = [it.seq for it in missed]
         prompt = (
             "Read these missed numbered boxes verbatim.\n"
+            "Use the crop context for attribution: follow the bubble tail, then open mouth/gaze, else nearest head; an off-frame tail or phone/crowd voice is an off-panel speaker, not a visible character. Spoken asides and whispers are speech/thought, not sfx.\n"
             'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "?", "to": "?"}]}\n'
             f"Expected box IDs: {ids}."
         )
@@ -628,7 +682,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                     tiles.append(_draw_annotated_tile(im, p_items, pi + 1))
                     batch_items.extend(p_items)
                 if tiles and batch_items:
-                    sheet_img = _compose_sheet(tiles, rtl=rtl)
+                    sheet_img = _compose_sheet(tiles, rtl=rtl, z_layout=(self.sheet_layout == "z"))
                     sheet_batches.append((_encode_jpeg_b64(sheet_img, quality=88), batch_items))
 
             if sheet_batches:

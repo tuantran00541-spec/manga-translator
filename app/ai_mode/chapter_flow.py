@@ -590,6 +590,7 @@ class ChapterFlowMixin:
                 checkpoint_clear_cb=None,
                 mask_l1_siblings=profile.mask_l1_sibling_regions,
                 reading_order=profile.reading_order,
+                sheet_layout="z" if profile.reading_order == "rtl_ttb" else "rtl",
                 lane_router=getattr(self, "lane_router", None),
             )
         else:

@@ -32,6 +32,33 @@ def test_reader_first_compose_sheet_rtl_and_ltr() -> None:
     assert ltr_sheet.shape[1] == 80 * 4 + 8 * 3
 
 
+def test_reader_first_compose_sheet_z_layout_places_page0_top_left() -> None:
+    tiles = [np.full((100, 80, 3), 40 + i * 40, dtype=np.uint8) for i in range(4)]
+    rtl_sheet = _compose_sheet(tiles, rtl=True)
+    z_sheet = _compose_sheet(tiles, rtl=True, z_layout=True)
+    assert z_sheet.shape == rtl_sheet.shape
+    # Page 0 (value 40): top-right in RTL grid, top-left in Z grid.
+    assert rtl_sheet[0, 0, 0] == 80
+    assert rtl_sheet[0, 88, 0] == 40
+    assert z_sheet[0, 0, 0] == 40
+    assert z_sheet[0, 88, 0] == 80
+    # Page 2 (value 120): bottom-right in RTL grid, bottom-left in Z grid.
+    assert rtl_sheet[108, 88, 0] == 120
+    assert z_sheet[108, 0, 0] == 120
+
+
+def test_reader_first_reading_guidance_matches_layout() -> None:
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    rtl_client = ReaderFirstClient(provider, "m", "k", reading_order="rtl_ttb")
+    z_client = ReaderFirstClient(provider, "m", "k", reading_order="rtl_ttb", sheet_layout="z")
+    webtoon_client = ReaderFirstClient(provider, "m", "k", reading_order="ltr_ttb", sheet_layout="z")
+    assert "mirrored-Z" in rtl_client._reading_guidance()
+    assert "top-left page first" in z_client._reading_guidance()
+    assert "right-to-left" in z_client._reading_guidance()
+    assert "webtoon order" in webtoon_client._reading_guidance()
+    assert "mirrored-Z" not in webtoon_client._reading_guidance()
+
+
 def test_reader_first_client_run_chapter_with_rescue(monkeypatch: pytest.MonkeyPatch) -> None:
     provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
     client = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=2)
