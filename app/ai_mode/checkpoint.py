@@ -164,10 +164,35 @@ def expire_repair_state(chapter_id: str) -> bool:
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    """Write JSON so a hard kill can never leave a torn checkpoint behind.
+
+    Each writer uses its own temp file (concurrent saves previously shared
+    one ``.json.tmp`` and could interleave), the temp file is flushed and
+    fsynced before the atomic replace, and the directory is fsynced after
+    so the rename itself survives a VM death.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{time.time_ns()}.tmp")
+    try:
+        with tmp.open("w", encoding="utf-8") as fh:
+            fh.write(json.dumps(payload, ensure_ascii=False, indent=2))
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    finally:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+    try:
+        dir_fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    except OSError:
+        pass
 
 
 def _chapter_progress_summary(chapter_id: str) -> dict[str, Any]:
@@ -222,6 +247,27 @@ def save_job_checkpoint(job: Any) -> Path | None:
         return None
     settings_dict = asdict(job.settings)
     settings_dict["chapter_id"] = str(chapter_id)
+    ledger = getattr(job, "request_ledger", None)
+    ledger_snapshot = None
+    if ledger is not None and hasattr(ledger, "snapshot"):
+        try:
+            ledger_snapshot = ledger.snapshot()
+        except Exception:
+            ledger_snapshot = None
+    cost_usd = job.cost_usd
+    if ledger_snapshot and ledger_snapshot.get("requests"):
+        cost_usd = ledger_snapshot.get("total_cost_usd")
+        if cost_usd is None:
+            cost_usd = ledger_snapshot.get("known_cost_usd")
+    runner = getattr(job, "runner", None)
+    routes = None
+    if runner is not None and hasattr(runner, "routes_snapshot"):
+        try:
+            routes = runner.routes_snapshot()
+        except Exception:
+            routes = None
+        if not isinstance(routes, dict):
+            routes = None
     payload = {
         "version": 1,
         "job_id": str(job.job_id),
@@ -230,10 +276,14 @@ def save_job_checkpoint(job: Any) -> Path | None:
         "stage": job.stage,
         "stages": {k: dict(v) for k, v in (job.stages or {}).items()},
         "error": job.error,
-        "cost_usd": job.cost_usd,
+        "cost_usd": cost_usd,
         "created_at": float(job.created_at),
         "updated_at": float(job.updated_at or time.time()),
         "settings": settings_dict,
+        # Ledger + routes ride along so a resumed job keeps its cost
+        # accounting and lane fallbacks instead of restarting at $0.
+        "request_ledger": ledger_snapshot,
+        "routes": routes,
     }
     path = checkpoint_path(str(chapter_id))
     try:

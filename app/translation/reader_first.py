@@ -25,7 +25,9 @@ from typing import Any, Callable
 import cv2
 import numpy as np
 
+from app.ai_mode.checkpoint import state_fingerprint
 from app.logging_config import logger
+from app.translation.lane_routing import TEXT, VISION
 from app.translation.token_budget import ContextOverflow, OutputTruncated
 from app.translation.prompts import NON_STORY_SKIP_TAXONOMY, shared_rulebook
 from app.translation.waterfall_session import (
@@ -34,13 +36,16 @@ from app.translation.waterfall_session import (
     WaterfallItem,
     WaterfallResult,
     WaterfallSessionClient,
+    compute_base_content_fingerprint,
     compute_content_fingerprint,
     compute_waterfall_fingerprint,
+    route_content_fingerprint,
     setting_drift_acceptable,
     effective_char_budget,
     is_state_fresh,
     is_verbatim_non_translatable,
     normalize_speaker_pair,
+    page_image_digest,
 )
 
 PAGES_PER_SHEET = 4
@@ -169,6 +174,18 @@ def _parse_translations(res: dict[str, Any]) -> dict[int, str]:
     return out
 
 
+def _script_line_hash(line: dict[str, Any]) -> str:
+    """Hash of everything a Pass 2 translation depends on for one line."""
+    return state_fingerprint({
+        "id": line.get("id"),
+        "src": line.get("src") or "",
+        "kind": line.get("kind") or "",
+        "spk": line.get("spk") or "",
+        "to": line.get("to") or "",
+        "max_chars": line.get("max_chars"),
+    })
+
+
 class ReaderFirstClient(WaterfallSessionClient):
     """Reader-First 2-pass client compatible with `WaterfallSessionClient.run_chapter`."""
 
@@ -190,11 +207,20 @@ class ReaderFirstClient(WaterfallSessionClient):
         )
         return pt, cached
 
+    def _save_state(self, state: dict[str, Any]) -> None:
+        # Keep the checkpoint's route record current so a crash after a
+        # mid-job swap resumes with truthful provenance.
+        try:
+            state["routes"] = self.lane_router.snapshot()
+        except Exception:
+            pass
+        super()._save_state(state)
+
     def _read_sheet_batch(
         self,
         sheet_b64: str,
         batch_items: list[WaterfallItem],
-    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any] | None]:
         self._check_cancel()
         ids = [it.seq for it in batch_items]
         order_hint = (
@@ -234,22 +260,26 @@ class ReaderFirstClient(WaterfallSessionClient):
         raw_items = data.get("items") if isinstance(data, dict) else None
         if not isinstance(raw_items, list):
             raw_items = []
-        return raw_items, usage
+        return raw_items, usage, self._last_route_info()
 
     def _rescue_missed_items(
         self,
         missed: list[WaterfallItem],
         image_loader: Callable[[int], np.ndarray | None],
-    ) -> tuple[dict[int, dict[str, Any]], list[dict[str, Any]]]:
+    ) -> tuple[dict[int, dict[str, Any]], list[dict[str, Any]], dict[int, dict[str, Any]]]:
         if not missed:
-            return {}, []
+            return {}, [], {}
         out_all: dict[int, dict[str, Any]] = {}
         usages: list[dict[str, Any]] = []
+        routes: dict[int, dict[str, Any]] = {}
         for bstart in range(0, len(missed), 8):
-            rows, usage = self._rescue_batch(missed[bstart : bstart + 8], image_loader)
+            rows, usage, route_info = self._rescue_batch(missed[bstart : bstart + 8], image_loader)
             out_all.update(rows)
             usages.extend(usage)
-        return out_all, usages
+            if route_info:
+                for seq in rows:
+                    routes[seq] = route_info
+        return out_all, usages, routes
 
     def _rescue_batch(self, missed, image_loader):
         crops: list[np.ndarray] = []
@@ -273,7 +303,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             cv2.putText(crop, str(it.seq), (4, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 235), 2, cv2.LINE_AA)
             crops.append(crop)
         if not crops:
-            return {}, []
+            return {}, [], None
         max_w = max(c.shape[1] for c in crops)
         total_h = sum(c.shape[0] for c in crops) + 6 * (len(crops) - 1)
         strip = np.full((total_h, max_w, 3), 24, dtype=np.uint8)
@@ -310,7 +340,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                     out[int(row["id"])] = row
                 except (TypeError, ValueError):
                     pass
-        return out, [usage] if usage else []
+        return out, [usage] if usage else [], self._last_route_info()
 
     def _translate_chunk_resilient(self, chunk, *, history: list[dict[str, Any]] | None = None, **kwargs):
         """Translate a chunk; reset multi-turn history on ContextOverflow, split on OutputTruncated."""
@@ -455,35 +485,85 @@ class ReaderFirstClient(WaterfallSessionClient):
                 stage_stats={"reader_first": {"calls": 0, "wall_s": 0.0}},
             )
 
+        vision_route = self.lane_router.route_for(VISION)
+        text_route = self.lane_router.route_for(TEXT)
+        # Bind fingerprints to page pixels like the waterfall path: item
+        # signatures are coordinates only, so replaced raw pages with
+        # unchanged detections must not replay stale Pass 1 reads.
+        image_digests: dict[str, str] = {}
+        for page_index in sorted({it.page_index for it in items}):
+            try:
+                image_digests[str(page_index)] = page_image_digest(image_loader(page_index))
+            except Exception:
+                image_digests[str(page_index)] = "load-error"
         fp = compute_waterfall_fingerprint(
             items=items,
-            provider_id=self.provider.id,
-            model=self.model,
+            provider_id=vision_route.provider_id,
+            model=vision_route.model,
             target_lang=self.target_lang,
             story_notes=story_notes,
             existing_setting=existing_setting,
             series_characters=series_characters,
             series_glossary=series_glossary,
-            provider_base=self.provider.api_base or "",
+            provider_base=vision_route.provider_base,
+            image_digests=image_digests,
         )
-        content_fp = compute_content_fingerprint(
-            items=items,
-            provider_id=self.provider.id,
-            model=self.model,
-            target_lang=self.target_lang,
-            story_notes=story_notes,
-            provider_base=self.provider.api_base or "",
+        # Per-pass fingerprints: Pass 1 cache validity follows the vision
+        # lane, Pass 2 follows the text lane, and the route-less base
+        # fingerprint proves the checkpoint belongs to this content at all.
+        # Legacy single-route checkpoints carry only content_fingerprint,
+        # which equals the pass fingerprint of whichever lane still matches.
+        pass1_fp = route_content_fingerprint(
+            items=items, route=vision_route, target_lang=self.target_lang,
+            story_notes=story_notes, image_digests=image_digests,
+        )
+        pass2_fp = route_content_fingerprint(
+            items=items, route=text_route, target_lang=self.target_lang,
+            story_notes=story_notes, image_digests=image_digests,
+        )
+        content_fp = pass1_fp
+        base_fp = compute_base_content_fingerprint(
+            items=items, target_lang=self.target_lang, story_notes=story_notes,
+            image_digests=image_digests,
+        )
+        legacy_content_fp = (
+            str(checkpoint_state.get("content_fingerprint") or "")
+            if isinstance(checkpoint_state, dict) else ""
+        )
+        full_fp_match = is_state_fresh(checkpoint_state, fp)
+        pass1_ok = full_fp_match or (
+            isinstance(checkpoint_state, dict)
+            and (
+                str(checkpoint_state.get("pass1_fingerprint") or "") == pass1_fp
+                or legacy_content_fp == pass1_fp
+            )
+        )
+        pass2_route_ok = full_fp_match or (
+            isinstance(checkpoint_state, dict)
+            and (
+                str(checkpoint_state.get("pass2_fingerprint") or "") == pass2_fp
+                or legacy_content_fp == pass2_fp
+            )
+        )
+        base_ok = full_fp_match or (
+            isinstance(checkpoint_state, dict)
+            and (
+                str(checkpoint_state.get("base_content_fingerprint") or "") == base_fp
+                or legacy_content_fp in (pass1_fp, pass2_fp)
+            )
         )
         # Accept the checkpoint when the full fingerprint matches, or when
         # only setting/series drifted (this chapter's own translate phase
         # writes the inferred setting to the manifest and finish learns
         # series memory; neither may invalidate Pass 1 reads or finished
-        # Pass 2 translations after a render-stage crash).
-        state_fresh = is_state_fresh(checkpoint_state, fp) or (
+        # Pass 2 translations after a render-stage crash).  A lane swap is
+        # not drift: the base fingerprint still matches, and each pass keeps
+        # exactly the cache its own lane fingerprint validates.
+        state_fresh = full_fp_match or (
             isinstance(checkpoint_state, dict)
             and checkpoint_state.get("version") == WATERFALL_CHECKPOINT_VERSION
             and not checkpoint_state.get("completed")
-            and str(checkpoint_state.get("content_fingerprint") or "") == content_fp
+            and base_ok
             and setting_drift_acceptable(checkpoint_state, existing_setting)
         )
         state = copy.deepcopy(checkpoint_state) if state_fresh else {
@@ -491,8 +571,18 @@ class ReaderFirstClient(WaterfallSessionClient):
             "fingerprint": fp,
             "mode": "reader_first",
         }
+        if state_fresh and not pass1_ok:
+            # Vision lane changed: Pass 1 reads were produced by another
+            # model and must be re-read.  Pass 2 translations survive only
+            # where their script-line hash still matches (filtered below).
+            state["pass1_by_seq"] = {}
+            state["pass1_done"] = False
+            state["pass1_route_by_seq"] = {}
         state["fingerprint"] = fp
         state["content_fingerprint"] = content_fp
+        state["base_content_fingerprint"] = base_fp
+        state["pass1_fingerprint"] = pass1_fp
+        state["pass2_fingerprint"] = pass2_fp
         state.setdefault("input_setting", existing_setting)
 
         pass1_by_seq: dict[int, dict[str, Any]] = {}
@@ -502,6 +592,15 @@ class ReaderFirstClient(WaterfallSessionClient):
             for k, v in saved_p1.items():
                 try:
                     pass1_by_seq[int(k)] = dict(v)
+                except (TypeError, ValueError):
+                    pass
+        pass1_route_by_seq: dict[int, dict[str, Any]] = {}
+        saved_p1_routes = state.get("pass1_route_by_seq")
+        if isinstance(saved_p1_routes, dict):
+            for k, v in saved_p1_routes.items():
+                try:
+                    if isinstance(v, dict):
+                        pass1_route_by_seq[int(k)] = dict(v)
                 except (TypeError, ValueError):
                     pass
 
@@ -545,13 +644,16 @@ class ReaderFirstClient(WaterfallSessionClient):
                         idx = futs[fut]
                         done_sheets += 1
                         try:
-                            rows, usage = fut.result()
+                            rows, usage, route_info = fut.result()
                             if usage:
                                 usage_records.append(usage)
                             for row in rows:
                                 if isinstance(row, dict) and "id" in row:
                                     try:
-                                        pass1_by_seq[int(row["id"])] = row
+                                        seq = int(row["id"])
+                                        pass1_by_seq[seq] = row
+                                        if route_info:
+                                            pass1_route_by_seq[seq] = route_info
                                     except (TypeError, ValueError):
                                         pass
                         except Exception as exc:
@@ -560,6 +662,9 @@ class ReaderFirstClient(WaterfallSessionClient):
                         # mid-Pass-1 must not lose sheets already read.
                         state["pass1_done"] = False
                         state["pass1_by_seq"] = {str(k): v for k, v in pass1_by_seq.items()}
+                        state["pass1_route_by_seq"] = {
+                            str(k): v for k, v in pass1_route_by_seq.items()
+                        }
                         self._save_state(state)
                         self._emit_progress(
                             done_sheets,
@@ -574,14 +679,16 @@ class ReaderFirstClient(WaterfallSessionClient):
             ]
             if missed:
                 try:
-                    rescued, rescue_usages = self._rescue_missed_items(missed, image_loader)
+                    rescued, rescue_usages, rescue_routes = self._rescue_missed_items(missed, image_loader)
                     pass1_by_seq.update(rescued)
+                    pass1_route_by_seq.update(rescue_routes)
                     usage_records.extend(rescue_usages)
                 except Exception as exc:
                     errors.append(f"Reader-First Pass 1 rescue: {str(exc)[:180]}")
 
             state["pass1_done"] = not bool(errors)
             state["pass1_by_seq"] = {str(k): v for k, v in pass1_by_seq.items()}
+            state["pass1_route_by_seq"] = {str(k): v for k, v in pass1_route_by_seq.items()}
             self._save_state(state)
 
         # Apply Pass 1 results onto WaterfallItem
@@ -638,21 +745,55 @@ class ReaderFirstClient(WaterfallSessionClient):
                     trans_by_id[int(k)] = str(v)
                 except (TypeError, ValueError):
                     pass
-        if str(state.get("pass2_setting") or "").strip():
+        # A finished translation survives a lane swap only when the script
+        # line it was translated from is unchanged.  New checkpoints prove
+        # that per line with script hashes; legacy checkpoints (no hashes)
+        # keep translations only when both pass fingerprints still match.
+        script_hashes = {line["id"]: _script_line_hash(line) for line in script_lines}
+        saved_hashes = state.get("pass2_script_hashes")
+        if isinstance(saved_hashes, dict) and saved_hashes:
+            trans_by_id = {
+                seq: text for seq, text in trans_by_id.items()
+                if str(saved_hashes.get(str(seq)) or "") == script_hashes.get(seq)
+            }
+        elif not (pass1_ok and pass2_route_ok):
+            trans_by_id = {}
+        pass2_route_by_id: dict[int, dict[str, Any]] = {}
+        saved_p2_routes = state.get("pass2_route_by_id")
+        if isinstance(saved_p2_routes, dict):
+            for k, v in saved_p2_routes.items():
+                try:
+                    seq = int(k)
+                    if seq in trans_by_id and isinstance(v, dict):
+                        pass2_route_by_id[seq] = dict(v)
+                except (TypeError, ValueError):
+                    pass
+        # Pass 2 context (setting/cast/glossary) is script-derived: keep it
+        # across a text-lane swap, drop it when the vision lane re-read the
+        # chapter and no translation survived the hash filter.
+        keep_pass2_context = pass1_ok or bool(trans_by_id)
+        if keep_pass2_context and str(state.get("pass2_setting") or "").strip():
             setting_out = str(state["pass2_setting"]).strip()
-        for state_key, target in (
-            ("pass2_characters", known_characters),
-            ("pass2_address", known_address),
-            ("pass2_glossary", known_glossary),
-        ):
-            saved_ctx = state.get(state_key)
-            if isinstance(saved_ctx, dict):
-                for k, v in saved_ctx.items():
-                    if str(k).strip() and str(v).strip():
-                        target[str(k).strip()] = str(v).strip()
+        if keep_pass2_context:
+            for state_key, target in (
+                ("pass2_characters", known_characters),
+                ("pass2_address", known_address),
+                ("pass2_glossary", known_glossary),
+            ):
+                saved_ctx = state.get(state_key)
+                if isinstance(saved_ctx, dict):
+                    for k, v in saved_ctx.items():
+                        if str(k).strip() and str(v).strip():
+                            target[str(k).strip()] = str(v).strip()
 
         def _persist_pass2() -> None:
             state["pass2_by_id"] = {str(k): v for k, v in trans_by_id.items()}
+            state["pass2_script_hashes"] = {
+                str(seq): script_hashes[seq] for seq in trans_by_id if seq in script_hashes
+            }
+            state["pass2_route_by_id"] = {
+                str(k): v for k, v in pass2_route_by_id.items() if k in trans_by_id
+            }
             state["pass2_setting"] = setting_out
             state["pass2_characters"] = dict(known_characters)
             state["pass2_address"] = dict(known_address)
@@ -661,7 +802,7 @@ class ReaderFirstClient(WaterfallSessionClient):
 
         if script_lines:
             saved_stable = state.get("pass2_stable_context")
-            if isinstance(saved_stable, dict) and saved_stable.get("target_lang"):
+            if keep_pass2_context and isinstance(saved_stable, dict) and saved_stable.get("target_lang"):
                 self._stable_pass2_context = {
                     "target_lang": str(saved_stable.get("target_lang") or self.target_lang_name),
                     "story_notes": str(saved_stable.get("story_notes") or ""),
@@ -719,7 +860,12 @@ class ReaderFirstClient(WaterfallSessionClient):
                         for k, v in res["glossary"].items():
                             if str(k).strip() and str(v).strip():
                                 known_glossary[str(k).strip()] = str(v).strip()
-                    trans_by_id.update(_parse_translations(res))
+                    parsed_trans = _parse_translations(res)
+                    trans_by_id.update(parsed_trans)
+                    route_info = self._last_route_info()
+                    if route_info:
+                        for seq in parsed_trans:
+                            pass2_route_by_id[seq] = route_info
                     # Persist after every chunk: a death mid-Pass-2 must
                     # not re-translate finished chunks on resume.
                     _persist_pass2()
@@ -742,7 +888,12 @@ class ReaderFirstClient(WaterfallSessionClient):
                             known_glossary=known_glossary,
                         )
                         usage_records.extend(rescue_usages)
-                        trans_by_id.update(_parse_translations(rescue_res))
+                        parsed_rescue = _parse_translations(rescue_res)
+                        trans_by_id.update(parsed_rescue)
+                        route_info = self._last_route_info()
+                        if route_info:
+                            for seq in parsed_rescue:
+                                pass2_route_by_id[seq] = route_info
                         _persist_pass2()
                     except Exception as exc:
                         errors.append(f"Reader-First Pass 2 rescue: {str(exc)[:180]}")
@@ -772,6 +923,15 @@ class ReaderFirstClient(WaterfallSessionClient):
             len(items), len(trans_by_id), len(script_lines), len(sheet_batches), wall_s, len(errors),
         )
         self._expire_state_after_success(errors)
+        route_provenance: dict[str, dict[str, Any]] = {}
+        for it in items:
+            entry: dict[str, Any] = {}
+            if it.seq in pass1_route_by_seq:
+                entry["vision"] = pass1_route_by_seq[it.seq]
+            if it.seq in pass2_route_by_id:
+                entry["text"] = pass2_route_by_id[it.seq]
+            if entry:
+                route_provenance[str(it.seq)] = entry
         return WaterfallResult(
             setting=setting_out,
             director={
@@ -802,9 +962,13 @@ class ReaderFirstClient(WaterfallSessionClient):
                     ),
                     "pass2_translated": len(trans_by_id),
                     "pass2_total": len(script_lines),
+                    "routes": self.lane_router.snapshot(),
+                    "pass1_route_lines": len(pass1_route_by_seq),
+                    "pass2_route_lines": len(pass2_route_by_id),
                 }
             },
             prompt_cache=prompt_cache,
             errors=errors,
+            route_provenance=route_provenance,
             blockers=list(errors),
         )

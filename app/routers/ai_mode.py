@@ -187,7 +187,7 @@ def _validate_cloud_translate(req: _AIModeBaseRequest) -> tuple[str | None, str 
     return (cloud.CLOUD_PROVIDER_ID, validate_model_name(req.translate_model, default=""))
 
 
-def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIModeSettings]:
+def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIModeSettings, object, str]:
     try:
         provider = _resolve_vision_provider(req.provider)
         model = validate_model_name(req.model, default=str(provider.default_qc_model or ""))
@@ -200,6 +200,8 @@ def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIM
         raise HTTPException(409, f"Chưa cấu hình khóa API cho {provider.label}.")
 
     translate_provider_id = translate_model_name = None
+    text_provider = None
+    text_api_key = ""
     if req.translate_provider and req.translate_model:
         try:
             text_provider = _resolve_text_provider(req.translate_provider)
@@ -228,7 +230,7 @@ def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIM
         translate_provider=translate_provider_id,
         translate_model=translate_model_name,
     )
-    return provider, api_key, settings
+    return provider, api_key, settings, text_provider, text_api_key
 
 
 async def _start_cloud_job(
@@ -236,6 +238,8 @@ async def _start_cloud_job(
     req: _AIModeBaseRequest,
     translate_provider_id: str | None,
     translate_model_name: str | None,
+    ledger_carry: dict | None = None,
+    route_updates: dict | None = None,
 ) -> dict:
     reservation = await run_in_threadpool(cloud.reserve_job)
     provider = cloud.cloud_provider(str(reservation.get("model") or ""))
@@ -254,9 +258,23 @@ async def _start_cloud_job(
         translate_model=translate_model_name,
     )
     job_token = str(reservation["job_token"])
+    if route_updates:
+        for update in route_updates.values():
+            if isinstance(update, dict):
+                if not update.get("api_key"):
+                    update["api_key"] = job_token
+                if update.get("fallback_provider") is not None and not update.get("fallback_api_key"):
+                    update["fallback_api_key"] = job_token
     bound = bind_cloud_job(provider, job_token)
     try:
-        return ai_mode_jobs.start(settings, provider=provider, api_key=job_token, on_finish=_cloud_finish_hook(job_token))
+        return ai_mode_jobs.start(
+            settings, provider=provider, api_key=job_token,
+            on_finish=_cloud_finish_hook(job_token),
+            translate_provider=provider if translate_provider_id else None,
+            translate_api_key=job_token if translate_provider_id else "",
+            ledger_carry=ledger_carry,
+            route_updates=route_updates,
+        )
     except Exception:
         await run_in_threadpool(cloud.finish_job, job_token, "cancelled")
         raise
@@ -266,6 +284,15 @@ async def _start_cloud_job(
 
 @router.post("/start")
 async def start_ai_mode(req: AIModeStartRequest) -> dict:
+    return await _start_ai_mode(req)
+
+
+async def _start_ai_mode(
+    req: AIModeStartRequest,
+    *,
+    ledger_carry: dict | None = None,
+    route_updates: dict | None = None,
+) -> dict:
     if req.chapter_id:
         await run_in_threadpool(validate_chapter_id, req.chapter_id)
         await run_in_threadpool(load_manifest_raw, req.chapter_id)
@@ -278,11 +305,16 @@ async def start_ai_mode(req: AIModeStartRequest) -> dict:
                 raise HTTPException(400, "chapter_id chỉ dùng cục bộ; Manga Cloud bắt đầu từ URL.")
             translate_provider_id, translate_model_name = _validate_cloud_translate(req)
             try:
-                return await _start_cloud_job(req.url or "", req, translate_provider_id, translate_model_name)
+                return await _start_cloud_job(
+                    req.url or "", req, translate_provider_id, translate_model_name,
+                    ledger_carry=ledger_carry, route_updates=route_updates,
+                )
             except RuntimeError as exc:
                 raise HTTPException(409, str(exc)) from exc
 
-        provider, api_key, base_settings = await run_in_threadpool(_resolve_direct_execution, req)
+        provider, api_key, base_settings, text_provider, text_api_key = await run_in_threadpool(
+            _resolve_direct_execution, req
+        )
         settings = AIModeSettings(
             url=req.url or "",
             chapter_id=req.chapter_id,
@@ -300,7 +332,13 @@ async def start_ai_mode(req: AIModeStartRequest) -> dict:
             translate_model=base_settings.translate_model,
         )
         try:
-            return ai_mode_jobs.start(settings, provider=provider, api_key=api_key)
+            return ai_mode_jobs.start(
+                settings, provider=provider, api_key=api_key,
+                translate_provider=text_provider,
+                translate_api_key=text_api_key,
+                ledger_carry=ledger_carry,
+                route_updates=route_updates,
+            )
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from exc
 
@@ -338,10 +376,15 @@ async def start_ai_mode_queue(req: AIModeQueueStartRequest) -> dict:
             async def starter(item_settings: AIModeSettings) -> dict:
                 return await _start_cloud_job(item_settings.url, req, translate_provider_id, translate_model_name)
         else:
-            provider, api_key, base_settings = await run_in_threadpool(_resolve_direct_execution, req)
+            provider, api_key, base_settings, text_provider, text_api_key = await run_in_threadpool(
+                _resolve_direct_execution, req
+            )
 
             async def starter(item_settings: AIModeSettings) -> dict:
-                return ai_mode_jobs.start(item_settings, provider=provider, api_key=api_key)
+                return ai_mode_jobs.start(
+                    item_settings, provider=provider, api_key=api_key,
+                    translate_provider=text_provider, translate_api_key=text_api_key,
+                )
 
         try:
             return ai_mode_queues.start(
@@ -409,7 +452,42 @@ async def resume_ai_mode_job(chapter_id: str) -> dict:
         translate_provider=saved.get("translate_provider") or None,
         translate_model=saved.get("translate_model") or None,
     )
-    return await start_ai_mode(req)
+    # Restore lane fallbacks recorded in the checkpoint; current lane
+    # provider/model already ride in the saved settings above.
+    route_updates: dict = {}
+    saved_routes = checkpoint.get("routes")
+    if isinstance(saved_routes, dict) and isinstance(saved_routes.get("roles"), dict):
+        targets: dict[str, AIModeRouteTarget] = {}
+        for role, role_state in saved_routes["roles"].items():
+            if role not in ("vision", "text") or not isinstance(role_state, dict):
+                continue
+            fallback = role_state.get("fallback")
+            if not isinstance(fallback, dict) or not fallback.get("provider") or not fallback.get("model"):
+                continue
+            if role == "vision":
+                cur_provider, cur_model = req.provider, req.model or ""
+            else:
+                cur_provider = req.translate_provider or req.provider
+                cur_model = req.translate_model or req.model or ""
+            if cur_provider and cur_model:
+                targets[role] = AIModeRouteTarget(
+                    provider=str(cur_provider),
+                    model=str(cur_model),
+                    fallback_provider=str(fallback["provider"]),
+                    fallback_model=str(fallback["model"]),
+                )
+        if targets:
+            route_updates = await run_in_threadpool(
+                _route_updates_from_targets,
+                targets,
+                job_provider_id=req.provider,
+                cloud_key="",
+            )
+    return await _start_ai_mode(
+        req,
+        ledger_carry=checkpoint.get("request_ledger"),
+        route_updates=route_updates or None,
+    )
 
 
 @router.delete("/resumable/{chapter_id}")
@@ -432,6 +510,169 @@ async def cancel_ai_mode_queue(queue_id: str) -> dict:
         return ai_mode_queues.cancel(queue_id)
     except KeyError as exc:
         raise HTTPException(404, "Không tìm thấy hàng đợi Chế độ AI.") from exc
+
+
+class AIModeRouteTarget(BaseModel):
+    provider: str
+    model: str
+    fallback_provider: str | None = None
+    fallback_model: str | None = None
+    clear_fallback: bool = False
+
+    @field_validator("provider", "fallback_provider")
+    @classmethod
+    def _provider(cls, value: str | None) -> str | None:
+        return normalize_provider_id(value) if value else None
+
+    @field_validator("model")
+    @classmethod
+    def _model(cls, value: str) -> str:
+        value = (value or "").strip()
+        if not value:
+            raise ValueError("model must not be blank")
+        return validate_model_name(value, default="")
+
+    @field_validator("fallback_model")
+    @classmethod
+    def _fallback_model(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("fallback_model must not be blank")
+        return validate_model_name(value, default="")
+
+
+class AIModeRouteRequest(BaseModel):
+    """Mid-job lane swap: per-pass targets, or one target with ``pass``."""
+
+    vision: AIModeRouteTarget | None = None
+    text: AIModeRouteTarget | None = None
+    lane: Literal["vision", "text"] | None = Field(default=None, alias="pass")
+    provider: str | None = None
+    model: str | None = None
+    fallback_provider: str | None = None
+    fallback_model: str | None = None
+    clear_fallback: bool = False
+
+    model_config = {"populate_by_name": True}
+
+    @field_validator("provider", "fallback_provider")
+    @classmethod
+    def _provider(cls, value: str | None) -> str | None:
+        return normalize_provider_id(value) if value else None
+
+    @field_validator("model", "fallback_model")
+    @classmethod
+    def _model(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("model must not be blank")
+        return validate_model_name(value, default="")
+
+    @model_validator(mode="after")
+    def _at_least_one_lane(self) -> "AIModeRouteRequest":
+        if self.vision is None and self.text is None and not (self.lane and self.provider and self.model):
+            raise ValueError("Provide vision/text targets, or pass + provider + model")
+        return self
+
+    def targets(self) -> dict[str, AIModeRouteTarget]:
+        out: dict[str, AIModeRouteTarget] = {}
+        if self.vision is not None:
+            out["vision"] = self.vision
+        if self.text is not None:
+            out["text"] = self.text
+        if self.lane and self.provider and self.model:
+            out[self.lane] = AIModeRouteTarget(
+                provider=self.provider,
+                model=self.model,
+                fallback_provider=self.fallback_provider,
+                fallback_model=self.fallback_model,
+                clear_fallback=self.clear_fallback,
+            )
+        return out
+
+
+def _resolve_lane(role: str, provider_id: str, model: str, *, job_provider_id: str, cloud_key: str = ""):
+    """Resolve one lane target to (provider, api_key) with route-endpoint errors."""
+    if job_provider_id == cloud.CLOUD_PROVIDER_ID and provider_id != cloud.CLOUD_PROVIDER_ID:
+        # A cloud job's lanes stay on the cloud gateway: routing to a local
+        # provider would spend local keys against a cloud reservation and
+        # permanently break resume (cloud validation rejects local lanes).
+        raise HTTPException(400, "Cloud jobs can only route lanes to Manga Cloud")
+    if provider_id == cloud.CLOUD_PROVIDER_ID:
+        if job_provider_id != cloud.CLOUD_PROVIDER_ID:
+            raise HTTPException(400, "Manga Cloud chỉ dùng được cho tác vụ Manga Cloud.")
+        return cloud.cloud_provider(model), cloud_key
+    try:
+        provider = (
+            _resolve_vision_provider(provider_id)
+            if role == "vision"
+            else _resolve_text_provider(provider_id)
+        )
+        api_key = get_provider_api_key(provider.id, provider_label=provider.label)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except SecretStoreUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    if not api_key:
+        raise HTTPException(409, f"Chưa cấu hình khóa API cho {provider.label}.")
+    return provider, api_key
+
+
+def _route_updates_from_targets(
+    targets: dict[str, AIModeRouteTarget], *, job_provider_id: str, cloud_key: str = ""
+) -> dict:
+    updates: dict = {}
+    for role, target in targets.items():
+        provider, api_key = _resolve_lane(
+            role, target.provider, target.model,
+            job_provider_id=job_provider_id, cloud_key=cloud_key,
+        )
+        update: dict = {
+            "provider": provider,
+            "model": target.model,
+            "api_key": api_key,
+            "clear_fallback": target.clear_fallback,
+        }
+        if target.fallback_provider and target.fallback_model:
+            fb_provider, fb_key = _resolve_lane(
+                role, target.fallback_provider, target.fallback_model,
+                job_provider_id=job_provider_id, cloud_key=cloud_key,
+            )
+            update["fallback_provider"] = fb_provider
+            update["fallback_model"] = target.fallback_model
+            update["fallback_api_key"] = fb_key
+        updates[role] = update
+    return updates
+
+
+@router.post("/jobs/{job_id}/route")
+async def route_ai_mode_job(job_id: str, req: AIModeRouteRequest) -> dict:
+    """Swap vision/text lanes mid-job; applies to the next physical request."""
+    try:
+        job = ai_mode_jobs.get_job(job_id)
+    except KeyError as exc:
+        raise HTTPException(404, "Không tìm thấy tác vụ Chế độ AI.") from exc
+    runner = getattr(job, "runner", None)
+    # Cloud identity is immutable (job.cloud, set at start); settings.provider
+    # is rewritten by vision swaps and must not decide cloud-ness.
+    job_provider_id = (
+        cloud.CLOUD_PROVIDER_ID if getattr(job, "cloud", False) else job.settings.provider
+    )
+    cloud_key = str(getattr(runner, "api_key", "") or "") if job_provider_id == cloud.CLOUD_PROVIDER_ID else ""
+    updates = await run_in_threadpool(
+        _route_updates_from_targets,
+        req.targets(),
+        job_provider_id=job_provider_id,
+        cloud_key=cloud_key,
+    )
+    try:
+        return ai_mode_jobs.route(job_id, updates)
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.get("/jobs/{job_id}")

@@ -381,7 +381,7 @@ class ChapterFlowMixin:
         import threading
         from contextvars import copy_context
         from app import series_memory
-        from app.ai_mode.checkpoint import load_waterfall_state, save_waterfall_state
+        from app.ai_mode.checkpoint import load_waterfall_state, save_job_checkpoint, save_waterfall_state
         from app.ai_mode.job import _append
         from app.ai_mode.seams import seam_mirror_ids
         from app.config import RAW_DIR
@@ -505,7 +505,8 @@ class ChapterFlowMixin:
         if ledger._limits is None:
             ledger.configure_chapter(
                 budget_usd=self.settings.budget_usd,
-                tracks_cost=self.provider.tracks_cost,
+                tracks_cost=bool(self.provider.tracks_cost)
+                or bool(getattr(self.translate_provider, "tracks_cost", False)),
                 cancel_check=lambda: self.job.cancel_requested,
                 provider_id=self.provider.id,
                 model=self.settings.model,
@@ -563,6 +564,17 @@ class ChapterFlowMixin:
         existing_setting = parse_setting(cur_manifest.get("setting"))
         saved_state = await asyncio.to_thread(load_waterfall_state, self.job.chapter_id)
 
+        def _save_translate_checkpoint(st) -> None:
+            # Persist the job checkpoint (ledger + routes) on the same
+            # cadence as the translate state: stage-boundary saves alone
+            # lose mid-translate ledger rows when the server dies, which
+            # would silently reset cost accounting on resume (F5).
+            save_waterfall_state(self.job.chapter_id, st)
+            try:
+                save_job_checkpoint(self.job)
+            except Exception:
+                pass
+
         if use_reader_first:
             from app.translation.reader_first import ReaderFirstClient
 
@@ -574,10 +586,11 @@ class ChapterFlowMixin:
                 workers=max(1, min(6, int(self.settings.workers or 4))),
                 cancel_check=lambda: self.job.cancel_requested,
                 progress_cb=lambda done, total, detail: self._progress(done, total, detail),
-                checkpoint_save_cb=lambda st: save_waterfall_state(self.job.chapter_id, st),
+                checkpoint_save_cb=_save_translate_checkpoint,
                 checkpoint_clear_cb=None,
                 mask_l1_siblings=profile.mask_l1_sibling_regions,
                 reading_order=profile.reading_order,
+                lane_router=getattr(self, "lane_router", None),
             )
         else:
             client = WaterfallSessionClient(
@@ -588,9 +601,10 @@ class ChapterFlowMixin:
                 workers=max(1, min(6, int(self.settings.workers or 4))),
                 cancel_check=lambda: self.job.cancel_requested,
                 progress_cb=lambda done, total, detail: self._progress(done, total, detail),
-                checkpoint_save_cb=lambda st: save_waterfall_state(self.job.chapter_id, st),
+                checkpoint_save_cb=_save_translate_checkpoint,
                 checkpoint_clear_cb=None,
                 mask_l1_siblings=profile.mask_l1_sibling_regions,
+                lane_router=getattr(self, "lane_router", None),
             )
 
         with request_lane("primary"):
@@ -782,8 +796,24 @@ class ChapterFlowMixin:
                     obj["needs_review"] = True
                 else:
                     obj.pop("translation_language_issue", None)
-                obj["translation_source"] = self.provider.id
-                obj["translation_model"] = self.settings.model
+                provenance = (wf_res.route_provenance or {}).get(str(it.seq)) or {}
+                text_route = provenance.get("text") or {}
+                vision_route = provenance.get("vision") or {}
+                _router = getattr(self, "lane_router", None)
+                fallback_text = _router.route_for("text") if _router is not None else None
+                obj["translation_source"] = (
+                    text_route.get("provider")
+                    or (fallback_text.provider_id if fallback_text else self.provider.id)
+                )
+                obj["translation_model"] = (
+                    text_route.get("model")
+                    or (fallback_text.model if fallback_text else self.settings.model)
+                )
+                if vision_route:
+                    obj["vision_source"] = vision_route.get("provider") or ""
+                    obj["vision_model"] = vision_route.get("model") or ""
+                if provenance:
+                    obj["route_provenance"] = provenance
                 obj["source_read"] = it.raw_text
                 obj["translation_input_text"] = str(it.raw_text or obj.get("ocr_text") or "").strip()
                 obj["vision_kind"] = it.kind
@@ -875,18 +905,25 @@ class ChapterFlowMixin:
         self.report["address"] = [{"pair": str(k), "pronouns": str(v)} for k, v in dir_addr.items()]
         self.report["prompt_cache"] = wf_res.prompt_cache
         img_cache.clear()
+        self.report["routes"] = (
+            self.lane_router.snapshot() if getattr(self, "lane_router", None) is not None else {}
+        )
         self.report["waterfall"] = {
             "blockers": list(wf_res.blockers),
             "peek_pages": [p + 1 for p in wf_res.peek_pages],
             "l5_fixes": len(wf_res.applied_fixes),
             "l5_fix_samples": list(wf_res.applied_fixes.items())[:10],
             "stages": wf_res.stage_stats,
+            "routes": (
+                self.lane_router.snapshot() if getattr(self, "lane_router", None) is not None else {}
+            ),
+            "route_provenance_lines": len(wf_res.route_provenance or {}),
         }
         summary = ledger.snapshot()
         self.report["chapter_requests_used"] = summary["admitted_requests"]
         self.report["chapter_requests_remaining"] = summary["remaining_requests"]
         self.job.cost_usd = summary["total_cost_usd"] if summary["requests"] else 0.0
-        if self.provider.tracks_cost:
+        if self.provider.tracks_cost or getattr(self.translate_provider, "tracks_cost", False):
             self.report["chapter_budget_exceeded"] = ledger.known_cost() > self.settings.budget_usd + 1e-12
         done_msg = (
             f"Hoàn tất Reader-First · {translated_count} vùng đã dịch"

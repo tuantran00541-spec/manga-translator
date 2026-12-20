@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import copy
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import Any
 
 from fastapi import HTTPException
 
@@ -19,6 +21,8 @@ from app.logging_config import logger
 from app.manifest_utils import get_manifest_lock, get_page_lock, load_manifest_raw, save_manifest_raw
 from app.parameters import PIPELINE_DEFAULT_WORKERS
 from app.security import validate_managed_path
+from app.ai_providers import CLOUD_PROVIDER_ID
+from app.translation.lane_routing import TEXT, VISION, LaneRoute, LaneRouter
 from app.translation.request_ledger import RequestLedger, active_ledger
 
 __all__ = ["OUTPUT_DIR"]
@@ -79,6 +83,10 @@ class AIModeJob:
     updated_at: float = field(default_factory=time.time)
     task: asyncio.Task | None = field(default=None, repr=False)
     request_ledger: RequestLedger = field(default_factory=RequestLedger, repr=False)
+    runner: Any = field(default=None, repr=False)
+    # Immutable: set at start from the start provider.  Route swaps mutate
+    # settings.provider, so cloud identity must not be read from there.
+    cloud: bool = False
 
 
 def _detail(exc: Exception) -> str:
@@ -99,10 +107,28 @@ def pipeline_fix(chapter_id: str, page_index: int, rects: list) -> None:
 
 
 class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
-    def __init__(self, job: AIModeJob, provider, api_key: str):
+    def __init__(
+        self,
+        job: AIModeJob,
+        provider,
+        api_key: str,
+        *,
+        translate_provider=None,
+        translate_api_key: str = "",
+    ):
         self.job = job
         self.provider = provider
         self.api_key = api_key
+        self.translate_provider = translate_provider
+        self.translate_api_key = translate_api_key or ""
+        vision_route = LaneRoute(provider, str(job.settings.model or ""), api_key)
+        if translate_provider is not None and job.settings.translate_model:
+            text_route = LaneRoute(
+                translate_provider, str(job.settings.translate_model), self.translate_api_key or api_key
+            )
+        else:
+            text_route = vision_route
+        self.lane_router = LaneRouter(vision_route, text_route)
         self._cost_lock = threading.Lock()
         self._rescue_lock = threading.Lock()
         self._attempt_lock = threading.Lock()
@@ -124,7 +150,13 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             "intentional_blanks": 0, "blanks_settled": 0, "lines_joined": 0,
             "seam_copies": 0, "seam_mirrors_created": 0,
             "clean_rescue_ai": 0, "clean_rescue_lama": 0,
-            "execution_mode": "waterfall", "secondary_translation_policy": "", "polish_policy": "",
+            "execution_mode": (
+                "reader_first"
+                if str(job.settings.execution_mode or "").strip().lower() == "reader_first"
+                else "waterfall"
+            ),
+            "routes": self.lane_router.snapshot(),
+            "secondary_translation_policy": "", "polish_policy": "",
             "setting": "", "characters": [], "address": [], "glossary": {},
             "waterfall": {}, "waterfall_l0": {}, "waterfall_blockers": [],
             "postprocess_tools": {}, "prompt_cache": {}, "request_ledger": {},
@@ -138,6 +170,58 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         self._memory = None
         self._series: dict | None = None
         self._slice_total: int | None = None
+
+    def apply_route(
+        self,
+        role: str,
+        provider,
+        model: str,
+        api_key: str,
+        *,
+        fallback_provider=None,
+        fallback_model: str | None = None,
+        fallback_api_key: str = "",
+        clear_fallback: bool = False,
+        source: str = "route_endpoint",
+    ) -> dict:
+        """Swap one lane mid-job; applies to the next physical request."""
+        fallback = None
+        if fallback_provider is not None and fallback_model:
+            fallback = LaneRoute(fallback_provider, str(fallback_model), fallback_api_key or api_key)
+        event = self.lane_router.set_route(
+            role,
+            LaneRoute(provider, str(model), api_key),
+            fallback=fallback,
+            clear_fallback=clear_fallback,
+            source=source,
+        )
+        normalized = str(role or "").strip().lower()
+        if normalized in (VISION, "pass1", "pass_1", "primary"):
+            self.provider = provider
+            self.api_key = api_key
+            self.settings = replace(self.settings, provider=str(provider.id), model=str(model))
+        else:
+            self.translate_provider = provider
+            self.translate_api_key = api_key
+            self.settings = replace(
+                self.settings, translate_provider=str(provider.id), translate_model=str(model)
+            )
+        self.job.settings = self.settings
+        if getattr(provider, "tracks_cost", False):
+            if self.job.cost_usd is None:
+                self.job.cost_usd = 0.0
+            # Budget limits were frozen at chapter configure time from the
+            # start lanes; a swap to a paid lane must enable enforcement.
+            self.job.request_ledger.upgrade_cost_tracking(
+                provider_id=str(provider.id), model=str(model),
+            )
+        self.report["routes"] = self.lane_router.snapshot()
+        self.job.updated_at = time.time()
+        save_job_checkpoint(self.job)
+        return event
+
+    def routes_snapshot(self) -> dict:
+        return self.lane_router.snapshot()
 
     def _append_page_capped(self, items: list, value: dict) -> None:
         page = int(value.get("page") or 0)
@@ -374,20 +458,61 @@ class AIModeJobManager:
     def active_job(self) -> AIModeJob | None:
         return next((job for job in self._jobs.values() if job.status in {"pending", "running"}), None)
 
-    def start(self, settings: AIModeSettings, *, provider, api_key: str, on_finish=None) -> dict:
+    def start(
+        self,
+        settings: AIModeSettings,
+        *,
+        provider,
+        api_key: str,
+        on_finish=None,
+        translate_provider=None,
+        translate_api_key: str = "",
+        ledger_carry: dict | None = None,
+        route_updates: dict | None = None,
+    ) -> dict:
         if self.active_job() is not None:
             raise RuntimeError("An A.I mode job is already running")
         self._prune()
         job = AIModeJob(job_id=uuid.uuid4().hex, settings=settings)
+        job.cloud = str(getattr(provider, "id", "")) == CLOUD_PROVIDER_ID
         job.stages = {
             key: {"label": label, "status": "pending", "done": 0, "total": 0, "detail": "", "elapsed_s": None}
             for key, label in STAGES
         }
-        if not provider.tracks_cost:
+        tracks_cost = bool(provider.tracks_cost) or bool(
+            getattr(translate_provider, "tracks_cost", False)
+        )
+        if not tracks_cost:
             job.cost_usd = None
+        if ledger_carry:
+            job.request_ledger.seed_from_snapshot(ledger_carry)
+            if tracks_cost:
+                job.cost_usd = job.request_ledger.known_cost()
         job.request_ledger.seal_until_plan()
         self._jobs[job.job_id] = job
-        runner = self._runner_factory(job, provider, api_key)
+        try:
+            runner = self._runner_factory(
+                job, provider, api_key,
+                translate_provider=translate_provider,
+                translate_api_key=translate_api_key,
+            )
+        except TypeError:
+            runner = self._runner_factory(job, provider, api_key)
+        job.runner = runner
+        if route_updates and hasattr(runner, "apply_route"):
+            for role, update in route_updates.items():
+                if isinstance(update, dict) and update.get("provider") is not None:
+                    runner.apply_route(
+                        role,
+                        update["provider"],
+                        str(update.get("model") or ""),
+                        str(update.get("api_key") or ""),
+                        fallback_provider=update.get("fallback_provider"),
+                        fallback_model=update.get("fallback_model"),
+                        fallback_api_key=str(update.get("fallback_api_key") or ""),
+                        clear_fallback=bool(update.get("clear_fallback")),
+                        source="resume_checkpoint",
+                    )
         job.task = asyncio.get_running_loop().create_task(self._run(job, runner, on_finish))
         return self.snapshot(job.job_id)
 
@@ -466,6 +591,28 @@ class AIModeJobManager:
             job.cancel_requested = True
         return self.snapshot(job_id)
 
+    def route(self, job_id: str, updates: dict) -> dict:
+        """Apply mid-job lane swaps; returns the job snapshot."""
+        job = self._get(job_id)
+        if job.status not in {"pending", "running"}:
+            raise RuntimeError(f"Job is {job.status}; routes can only change while it runs")
+        runner = getattr(job, "runner", None)
+        if runner is None or not hasattr(runner, "apply_route"):
+            raise RuntimeError("Job runner does not support lane routing")
+        for role, update in updates.items():
+            runner.apply_route(
+                role,
+                update["provider"],
+                str(update.get("model") or ""),
+                str(update.get("api_key") or ""),
+                fallback_provider=update.get("fallback_provider"),
+                fallback_model=update.get("fallback_model"),
+                fallback_api_key=str(update.get("fallback_api_key") or ""),
+                clear_fallback=bool(update.get("clear_fallback")),
+                source="route_endpoint",
+            )
+        return self.snapshot(job_id)
+
     def snapshot(self, job_id: str) -> dict:
         job = self._get(job_id)
         ledger = job.request_ledger.snapshot()
@@ -478,6 +625,14 @@ class AIModeJobManager:
             if job.stage == "translate":
                 until = time.time() if job.status == "running" else job.updated_at
                 timings[phase] = round(timings.get(phase, 0.0) + max(0.0, until - progress["sampled_at"]), 3)
+        runner = getattr(job, "runner", None)
+        routes = (
+            runner.routes_snapshot()
+            if runner is not None and hasattr(runner, "routes_snapshot")
+            else {}
+        )
+        if routes:
+            report["routes"] = routes
         return {
             "job_id": job.job_id,
             "status": job.status,
@@ -487,17 +642,27 @@ class AIModeJobManager:
             "url": job.settings.url,
             "provider": job.settings.provider,
             "model": job.settings.model,
+            "translate_provider": job.settings.translate_provider,
+            "translate_model": job.settings.translate_model,
+            "routes": routes,
             "target_lang": job.settings.target_lang,
             "cost_usd": None if cost is None else round(cost, 6),
             "budget_usd": job.settings.budget_usd,
             "request_ledger": ledger,
-            "execution_mode": "waterfall",
+            "execution_mode": (
+                "reader_first"
+                if str(job.settings.execution_mode or "").strip().lower() == "reader_first"
+                else "waterfall"
+            ),
             "cancel_requested": job.cancel_requested,
             "error": job.error,
             "report": report,
             "created_at": job.created_at,
             "updated_at": job.updated_at,
         }
+
+    def get_job(self, job_id: str) -> AIModeJob:
+        return self._get(job_id)
 
     def _get(self, job_id: str) -> AIModeJob:
         job = self._jobs.get(job_id)

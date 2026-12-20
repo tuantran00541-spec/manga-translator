@@ -50,6 +50,7 @@ import hashlib
 import json
 import math
 import re
+import threading
 import time
 from typing import Any, Callable
 
@@ -75,6 +76,17 @@ from app.region_policy import text_object_in_preserve_region
 from app.security import validate_url
 from app.translation import prompts, retrieval
 from app.translation.cost import language_name, response_cost_usd
+from app.translation.lane_routing import (
+    TEXT,
+    VISION,
+    VISION_READ_TIMEOUT_S,
+    LaneCircuitOpen,
+    LaneRoute,
+    LaneRouter,
+    RouteLease,
+    role_for_messages,
+)
+from app.translation.request_ledger import route_context
 from app.translation.token_budget import BillableResponseError, ContextOverflow, OutputTruncated
 from app.visual_qc.deepseek_region_client import _extract_output_text, _safe_error_detail
 from app.visual_qc.gemini_interactions import (
@@ -302,6 +314,9 @@ class WaterfallResult:
     stage_stats: dict[str, dict[str, Any]] = field(default_factory=dict)
     prompt_cache: dict[str, Any] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
+    # Per-seq route provenance: {"<seq>": {"vision": {...}, "text": {...}}}
+    # naming the provider/model that actually read and translated the line.
+    route_provenance: dict[str, dict[str, Any]] = field(default_factory=dict)
     # Stage errors are blockers, not footnotes: a job whose translate stage
     # errored must not report plain "completed". Callers merge this into
     # their blocker accounting (same content as errors today).
@@ -384,6 +399,51 @@ def compute_content_fingerprint(
         series_characters=None,
         series_glossary=None,
         provider_base=provider_base,
+        image_digests=image_digests,
+    )
+
+
+def compute_base_content_fingerprint(
+    *,
+    items: list[WaterfallItem],
+    target_lang: str,
+    story_notes: str = "",
+    image_digests: dict[str, str] | None = None,
+) -> str:
+    """Route-less content fingerprint: what must match for any cache replay.
+
+    Per-pass fingerprints (``compute_content_fingerprint`` with a lane's
+    provider/model/base) decide which pass caches survive a lane swap; this
+    base fingerprint decides whether the checkpoint belongs to this chapter
+    content at all.
+    """
+    return compute_content_fingerprint(
+        items=items,
+        provider_id="",
+        model="",
+        target_lang=target_lang,
+        story_notes=story_notes,
+        provider_base="",
+        image_digests=image_digests,
+    )
+
+
+def route_content_fingerprint(
+    *,
+    items: list[WaterfallItem],
+    route: LaneRoute,
+    target_lang: str,
+    story_notes: str = "",
+    image_digests: dict[str, str] | None = None,
+) -> str:
+    """Content fingerprint bound to one lane route (per-pass cache validity)."""
+    return compute_content_fingerprint(
+        items=items,
+        provider_id=route.provider_id,
+        model=route.model,
+        target_lang=target_lang,
+        story_notes=story_notes,
+        provider_base=route.provider_base,
         image_digests=image_digests,
     )
 
@@ -984,6 +1044,39 @@ def _with_reader_rulebook(base: str, mapping: str) -> str:
     )
 
 
+def _checkpoint_lane_invalidation(
+    checkpoint_state: dict[str, Any],
+    *,
+    base_fingerprint: str,
+    vision_fingerprint: str,
+    text_fingerprint: str,
+) -> tuple[bool, bool] | None:
+    """Per-pass lane-change verdict for a waterfall checkpoint.
+
+    Returns ``(vision_changed, text_changed)`` when the checkpoint provably
+    belongs to this content (base fingerprint match, or legacy content
+    fingerprint match), else ``None``.  Legacy single-route checkpoints
+    recorded only the vision-route content fingerprint; their text stages
+    were produced by that same route, so the text lane counts as changed
+    whenever the current text fingerprint differs from it.
+    """
+    saved_base = str(checkpoint_state.get("base_content_fingerprint") or "")
+    saved_content = str(checkpoint_state.get("content_fingerprint") or "")
+    if saved_base:
+        if saved_base != base_fingerprint:
+            return None
+    elif saved_content != vision_fingerprint:
+        return None
+    saved_vision = str(checkpoint_state.get("vision_fingerprint") or "") or saved_content
+    vision_changed = saved_vision != vision_fingerprint
+    saved_text = str(checkpoint_state.get("text_fingerprint") or "")
+    if saved_text:
+        text_changed = saved_text != text_fingerprint
+    else:
+        text_changed = text_fingerprint != saved_content
+    return vision_changed, bool(vision_changed or text_changed)
+
+
 class WaterfallSessionClient:
     """Multi-tier Waterfall V2.5 + Hybrid Agent Session engine over any AIProvider."""
 
@@ -1000,10 +1093,19 @@ class WaterfallSessionClient:
         checkpoint_save_cb: Callable[[dict[str, Any]], None] | None = None,
         checkpoint_clear_cb: Callable[[], None] | None = None,
         mask_l1_siblings: bool = False,
+        lane_router: LaneRouter | None = None,
     ) -> None:
         self.provider = provider
         self.model = str(model or provider.default_qc_model or "").strip()
         self.api_key = str(api_key or "").strip()
+        # Per-pass lanes: vision = primary provider/model, text = translate_*
+        # route when configured.  A shared LaneRouter lets the job swap lanes
+        # mid-run; without one the client behaves exactly as the single-model
+        # client did.
+        self.lane_router = lane_router or LaneRouter(
+            LaneRoute(provider, self.model, self.api_key)
+        )
+        self._route_local = threading.local()
         self.target_lang = str(target_lang or "vi").strip().lower()
         self.target_lang_name = language_name(self.target_lang)
         self.workers = max(1, min(6, int(workers or 4)))
@@ -1042,20 +1144,25 @@ class WaterfallSessionClient:
         except Exception as exc:
             logger.warning("Waterfall checkpoint clear skipped: {}", str(exc)[:120])
 
-    def _resolve_api_key(self) -> str:
-        key = self.api_key
-        if self.provider.id != CLOUD_PROVIDER_ID and key:
+    def _resolve_api_key(self, route: LaneRoute | None = None) -> str:
+        provider = route.provider if route is not None else self.provider
+        key = route.api_key if route is not None else self.api_key
+        if provider.id != CLOUD_PROVIDER_ID and key:
             try:
                 from app.secret_store import get_provider_api_key, get_provider_api_keys
 
-                pool = get_provider_api_keys(self.provider.id, provider_label=self.provider.label)
+                pool = get_provider_api_keys(provider.id, provider_label=provider.label)
                 if len(pool) > 1 and key in pool:
-                    rotated = get_provider_api_key(self.provider.id, provider_label=self.provider.label)
+                    rotated = get_provider_api_key(provider.id, provider_label=provider.label)
                     if rotated:
                         return rotated.strip()
             except Exception:
                 pass
         return key
+
+    def _last_route_info(self) -> dict[str, Any] | None:
+        lease = getattr(self._route_local, "lease", None)
+        return lease.public() if isinstance(lease, RouteLease) else None
 
     def _call_chat_json(
         self,
@@ -1068,39 +1175,86 @@ class WaterfallSessionClient:
         stage_tag: str = "translate",
         retries: int = 2,
     ) -> tuple[dict[str, Any], str, dict[str, Any], float | None]:
-        """Send multi-turn messages via api_proxy.proxy_post so RequestLedger tracks everything."""
+        """Send multi-turn messages via api_proxy.proxy_post so RequestLedger tracks everything.
+
+        Each physical attempt acquires a fresh route lease for its lane
+        (vision for image-bearing requests, text otherwise), so a mid-job
+        route swap applies to the next attempt while an in-flight request
+        keeps the route it started with.  Transient failures feed the lane
+        circuit breaker; once it opens, later attempts use the lane's
+        fallback route or fail fast.
+        """
         if not messages or messages[-1].get("role") == "assistant":
             raise ValueError("Waterfall transport forbids trailing assistant prefill")
-        key = self._resolve_api_key()
-        if not key:
-            raise ValueError(f"{self.provider.label} API key is not configured")
+        role = role_for_messages(messages, stage_tag)
 
         last_exc: Exception | None = None
         for attempt in range(retries + 1):
             self._check_cancel()
+            lease = self.lane_router.acquire(role)
+            key = self._resolve_api_key(lease.route)
+            if not key:
+                raise ValueError(f"{lease.route.label} API key is not configured")
+            effective_timeout = int(read_timeout_s)
+            vision_capped = False
+            if role == VISION and not lease.fallback_used and self.lane_router.has_fallback(role):
+                # F2: with a failover path available, a hung vision upstream
+                # should surface in ~300s, not after the 1800s proxy ceiling.
+                # The fallback lease itself is NOT capped: it is the last
+                # resort, and cutting a slow-but-working fallback loses the
+                # sheet outright (kill_p1 measurement, 2026-12-20).
+                effective_timeout = min(effective_timeout, VISION_READ_TIMEOUT_S)
+                vision_capped = effective_timeout == VISION_READ_TIMEOUT_S
             try:
-                if self.provider.protocol == "gemini":
-                    return self._call_gemini_messages(
-                        messages,
-                        api_key=key,
-                        max_tokens=max_tokens,
-                        read_timeout_s=read_timeout_s,
-                    )
-                return self._call_openai_messages(
-                    messages,
-                    api_key=key,
-                    reasoning_effort=reasoning_effort,
-                    max_tokens=max_tokens,
-                    reasoning_max_tokens=reasoning_max_tokens,
-                    read_timeout_s=read_timeout_s,
-                    stage_tag=stage_tag,
-                )
+                with route_context(role, lease.generation):
+                    if lease.provider.protocol == "gemini":
+                        result = self._call_gemini_messages(
+                            messages,
+                            api_key=key,
+                            max_tokens=max_tokens,
+                            read_timeout_s=effective_timeout,
+                            route=lease,
+                            vision_capped=vision_capped,
+                        )
+                    else:
+                        result = self._call_openai_messages(
+                            messages,
+                            api_key=key,
+                            reasoning_effort=reasoning_effort,
+                            max_tokens=max_tokens,
+                            reasoning_max_tokens=reasoning_max_tokens,
+                            read_timeout_s=effective_timeout,
+                            stage_tag=stage_tag,
+                            route=lease,
+                            vision_capped=vision_capped,
+                        )
+                self.lane_router.record_success(lease)
+                self._route_local.lease = lease
+                return result
             except (ContextOverflow, OutputTruncated):
+                # The lane answered; truncation/overflow is a payload problem,
+                # not lane ill-health.
+                self.lane_router.record_success(lease)
+                self._route_local.lease = lease
+                raise
+            except LaneCircuitOpen:
                 raise
             except (RuntimeError, ValueError, OSError, HTTPException, requests.RequestException) as exc:
                 last_exc = exc
-                if attempt < retries and not self.cancel_check():
-                    time.sleep(min(3.0, 1.0 * (attempt + 1)))
+                if isinstance(exc, BillableResponseError):
+                    self.lane_router.record_success(lease)
+                    kind = "transient"
+                else:
+                    kind = self.lane_router.record_failure(lease, exc)
+                self._route_local.lease = lease
+                # Retry policy follows the failure class: transient failures
+                # retry; quota failures move to the next attempt so acquire()
+                # can fail over (the breaker is already open); auth and other
+                # permanent failures surface immediately instead of burning
+                # retries against a bad key or a malformed request.
+                if kind in ("transient", "quota") and attempt < retries and not self.cancel_check():
+                    if kind == "transient":
+                        time.sleep(min(3.0, 1.0 * (attempt + 1)))
                     continue
                 raise
         raise last_exc or RuntimeError("Waterfall LLM call failed")
@@ -1115,15 +1269,19 @@ class WaterfallSessionClient:
         read_timeout_s: int,
         stage_tag: str,
         reasoning_max_tokens: int | None = None,
+        route: RouteLease | None = None,
+        vision_capped: bool = False,
     ) -> tuple[dict[str, Any], str, dict[str, Any], float | None]:
-        url = str(self.provider.chat_url or "")
+        provider = route.provider if route is not None else self.provider
+        model = route.model if route is not None else self.model
+        url = str(provider.chat_url or "")
         if not url:
             raise ValueError("Provider does not have chat completions")
-        if not self.provider.builtin:
+        if not provider.builtin:
             validate_url(url)
 
         payload: dict[str, Any] = {
-            "model": self.model,
+            "model": model,
             "temperature": 0.0,
             "messages": messages,
             "max_tokens": max_tokens,
@@ -1132,16 +1290,16 @@ class WaterfallSessionClient:
         # Only request json_object when not using few-shot reasoning_content on strict gateways,
         # or always safe on OpenAI-compatible gateways.
         payload["response_format"] = {"type": "json_object"}
-        payload.update(self.provider.chat_completion_extras(self.model))
-        if self.provider.id == CLOUD_PROVIDER_ID or is_reasoning_model(self.model):
-            model_key = (str(self.provider.id or ""), str(self.model or ""))
+        payload.update(provider.chat_completion_extras(model))
+        if provider.id == CLOUD_PROVIDER_ID or is_reasoning_model(model):
+            model_key = (str(provider.id or ""), str(model or ""))
             if reasoning_effort == "none" and model_key in _REJECTED_NONE_EFFORT_MODELS:
                 payload.pop("thinking", None)
                 payload.pop("reasoning", None)
                 payload.pop("reasoning_effort", None)
             else:
                 fields = reasoning_payload_fields(
-                    self.model, stage=stage_tag, reasoning_effort=reasoning_effort,
+                    model, stage=stage_tag, reasoning_effort=reasoning_effort,
                     reasoning_max_tokens=reasoning_max_tokens,
                 )
                 if not fields:
@@ -1166,12 +1324,12 @@ class WaterfallSessionClient:
                 response, final_payload, _ = api_proxy.proxy_post(
                     url=url,
                     headers={
-                        **auth_headers(self.provider, api_key),
+                        **auth_headers(provider, api_key),
                         "Content-Type": "application/json",
-                        **stage_headers(self.provider, "translate"),
+                        **stage_headers(provider, "translate"),
                     },
                     payload=payload,
-                    provider=self.provider,
+                    provider=provider,
                     api_key=api_key,
                     caller="ai_mode:translate",
                     timeout=(TRANSLATION_CONNECT_TIMEOUT_SECONDS, timeout_read),
@@ -1179,7 +1337,11 @@ class WaterfallSessionClient:
                     is_gemini=False,
                     raise_on_image_split=False,
                     allow_image_strip=not has_images,
-                    allow_local=self.provider.builtin,
+                    allow_local=provider.builtin,
+                    # A capped vision call must surface its timeout to the
+                    # lane breaker at once; proxy-level network retries
+                    # would multiply the cap (300s x 3) before failover.
+                    transient_retries=0 if vision_capped else None,
                 )
                 if (
                     sent_none_effort
@@ -1187,24 +1349,24 @@ class WaterfallSessionClient:
                     and isinstance(final_payload, dict)
                     and final_payload.get("reasoning_effort") != "none"
                 ):
-                    _REJECTED_NONE_EFFORT_MODELS.add((str(self.provider.id or ""), str(self.model or "")))
+                    _REJECTED_NONE_EFFORT_MODELS.add((str(provider.id or ""), str(model or "")))
             except (requests.RequestException, HTTPException) as exc:
-                raise RuntimeError(f"{self.provider.label} waterfall request failed: {exc}") from exc
+                raise RuntimeError(f"{provider.label} waterfall request failed: {exc}") from exc
 
             status = int(getattr(response, "status_code", 0) or 0)
             if 300 <= status < 400:
-                raise RuntimeError(f"{self.provider.label} redirected waterfall request")
+                raise RuntimeError(f"{provider.label} redirected waterfall request")
             if not api_proxy.is_success_response(response):
                 detail = _safe_error_detail(response, api_key)
                 if api_proxy.CONTEXT_OVERFLOW_RE.search(detail):
-                    raise ContextOverflow(f"{self.provider.label} context overflow", {}, None)
-                raise RuntimeError(f"{self.provider.label} HTTP {status}: {detail}")
+                    raise ContextOverflow(f"{provider.label} context overflow", {}, None)
+                raise RuntimeError(f"{provider.label} HTTP {status}: {detail}")
 
             body = response.json()
             usage = body.get("usage") if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}
             cost = (
-                response_cost_usd(usage, self.provider.id, self.model, getattr(response, "headers", None))
-                if self.provider.tracks_cost
+                response_cost_usd(usage, provider.id, model, getattr(response, "headers", None))
+                if provider.tracks_cost
                 else None
             )
             choices = body.get("choices") if isinstance(body, dict) else None
@@ -1213,10 +1375,10 @@ class WaterfallSessionClient:
                 answer = _extract_output_text(body)
             except (TypeError, KeyError, ValueError) as exc:
                 if isinstance(first, dict) and first.get("finish_reason") == "length":
-                    raise OutputTruncated(f"{self.provider.label} finish_reason=length", usage, cost) from exc
-                raise BillableResponseError(f"{self.provider.label} returned no text", usage, cost) from exc
+                    raise OutputTruncated(f"{provider.label} finish_reason=length", usage, cost) from exc
+                raise BillableResponseError(f"{provider.label} returned no text", usage, cost) from exc
             if isinstance(first, dict) and first.get("finish_reason") == "length":
-                raise OutputTruncated(f"{self.provider.label} finish_reason=length", usage, cost)
+                raise OutputTruncated(f"{provider.label} finish_reason=length", usage, cost)
             try:
                 parsed = parse_json_object(answer)
             except (RuntimeError, ValueError) as exc:
@@ -1233,8 +1395,11 @@ class WaterfallSessionClient:
         api_key: str,
         max_tokens: int,
         read_timeout_s: int,
+        route: RouteLease | None = None,
+        vision_capped: bool = False,
     ) -> tuple[dict[str, Any], str, dict[str, Any], float | None]:
         """Flatten multi-turn messages cleanly for Gemini Interactions API."""
+        model = route.model if route is not None else self.model
         inputs: list[dict[str, Any]] = []
         for msg in messages:
             role = str(msg.get("role") or "user").upper()
@@ -1254,7 +1419,7 @@ class WaterfallSessionClient:
                             b64_data = url_str.split(";base64,", 1)[1]
                             inputs.append({"type": "image", "data": b64_data, "mime_type": "image/jpeg"})
         payload = {
-            "model": self.model,
+            "model": model,
             "store": False,
             "input": inputs,
             "response_format": {"type": "text", "mime_type": "application/json"},
@@ -1276,6 +1441,7 @@ class WaterfallSessionClient:
                 raise_on_image_split=False,
                 allow_image_strip=False,
                 allow_local=True,
+                transient_retries=0 if vision_capped else None,
             )
             status = int(getattr(response, "status_code", 0) or 0)
             if not api_proxy.is_success_response(response):
@@ -1326,11 +1492,27 @@ class WaterfallSessionClient:
                 image_digests[str(page_index)] = page_image_digest(image_loader(page_index))
             except Exception:
                 image_digests[str(page_index)] = "load-error"
+        vision_route = self.lane_router.route_for(VISION)
+        text_route = self.lane_router.route_for(TEXT)
+        base_content_fingerprint = compute_base_content_fingerprint(
+            items=items,
+            target_lang=self.target_lang,
+            story_notes=story_notes,
+            image_digests=image_digests,
+        )
+        vision_fingerprint = route_content_fingerprint(
+            items=items, route=vision_route, target_lang=self.target_lang,
+            story_notes=story_notes, image_digests=image_digests,
+        )
+        text_fingerprint = route_content_fingerprint(
+            items=items, route=text_route, target_lang=self.target_lang,
+            story_notes=story_notes, image_digests=image_digests,
+        )
         fingerprint = compute_waterfall_fingerprint(
             items=items,
-            provider_id=str(getattr(self.provider, "id", "") or ""),
-            provider_base=str(getattr(self.provider, "api_base", "") or ""),
-            model=self.model,
+            provider_id=vision_route.provider_id,
+            provider_base=vision_route.provider_base,
+            model=vision_route.model,
             target_lang=self.target_lang,
             story_notes=story_notes,
             existing_setting=existing_setting,
@@ -1360,9 +1542,9 @@ class WaterfallSessionClient:
             if prior_input is None and cur_setting and cur_setting == inferred_l3:
                 fallback_fp = compute_waterfall_fingerprint(
                     items=items,
-                    provider_id=str(getattr(self.provider, "id", "") or ""),
-                    provider_base=str(getattr(self.provider, "api_base", "") or ""),
-                    model=self.model,
+                    provider_id=vision_route.provider_id,
+                    provider_base=vision_route.provider_base,
+                    model=vision_route.model,
                     target_lang=self.target_lang,
                     story_notes=story_notes,
                     existing_setting=None,
@@ -1378,15 +1560,7 @@ class WaterfallSessionClient:
                     fingerprint = fallback_fp
                     existing_setting = None
                     state_fresh = True
-        content_fingerprint = compute_content_fingerprint(
-            items=items,
-            provider_id=str(getattr(self.provider, "id", "") or ""),
-            provider_base=str(getattr(self.provider, "api_base", "") or ""),
-            model=self.model,
-            target_lang=self.target_lang,
-            story_notes=story_notes,
-            image_digests=image_digests,
-        )
+        content_fingerprint = vision_fingerprint
         if not state_fresh and isinstance(checkpoint_state, dict):
             # Setting/series enrichment produced by this chapter's own
             # translate/render phases must not invalidate its checkpoint:
@@ -1404,6 +1578,38 @@ class WaterfallSessionClient:
                     "Resuming waterfall checkpoint across setting/series drift (content fingerprint match)",
                 )
                 state_fresh = True
+        invalidate_vision_stages = False
+        invalidate_text_stages = False
+        if isinstance(checkpoint_state, dict) and checkpoint_state:
+            # Per-pass fingerprint split: the route-less base fingerprint
+            # proves the checkpoint belongs to this content; each lane's own
+            # fingerprint then decides which stage caches survive a swap.
+            # This comparison must run on EVERY acceptance path: the full
+            # and content fingerprints bind only the vision route, so a
+            # text-only swap otherwise looks "fresh" and silently replays
+            # L3/L4/L5 output produced by the old text lane.
+            lane_change = _checkpoint_lane_invalidation(
+                checkpoint_state,
+                base_fingerprint=base_content_fingerprint,
+                vision_fingerprint=vision_fingerprint,
+                text_fingerprint=text_fingerprint,
+            )
+            if lane_change is not None:
+                if not state_fresh and (
+                    checkpoint_state.get("version") == WATERFALL_CHECKPOINT_VERSION
+                    and checkpoint_state.get("target_lang") == self.target_lang
+                    and not checkpoint_state.get("completed")
+                    and setting_drift_acceptable(checkpoint_state, existing_setting)
+                ):
+                    state_fresh = True
+                if state_fresh:
+                    invalidate_vision_stages, invalidate_text_stages = lane_change
+                    if invalidate_vision_stages or invalidate_text_stages:
+                        logger.info(
+                            "Resuming waterfall checkpoint across lane swap "
+                            "(vision_invalidated={}, text_invalidated={})",
+                            invalidate_vision_stages, invalidate_text_stages,
+                        )
         if isinstance(checkpoint_state, dict) and checkpoint_state and not state_fresh:
             logger.warning(
                 "Discarding stale waterfall checkpoint (content/model/prompt/notes changed)",
@@ -1425,12 +1631,50 @@ class WaterfallSessionClient:
                 "l5": None,
             }
         )
+        if invalidate_vision_stages:
+            state["l1"] = {}
+            state["l2"] = {}
+            state["peek"] = None
+        if invalidate_text_stages:
+            state["l3"] = None
+            state["l4"] = {}
+            state["l5"] = None
+            state["emitted_setting"] = None
+            state.pop("l3_spk_filled", None)
         state["fingerprint"] = fingerprint
         state["content_fingerprint"] = content_fingerprint
+        state["base_content_fingerprint"] = base_content_fingerprint
+        state["vision_fingerprint"] = vision_fingerprint
+        state["text_fingerprint"] = text_fingerprint
+        state["routes"] = self.lane_router.snapshot()
         if "input_setting" not in state:
             state["input_setting"] = existing_setting
         stage_stats: dict[str, dict[str, Any]] = {}
         errors: list[str] = []
+        # Per-line routed-model provenance (seq -> {"vision":..,"text":..}),
+        # persisted in the checkpoint so resume keeps attribution.
+        route_provenance: dict[str, dict[str, Any]] = {}
+        if isinstance(state.get("route_provenance"), dict):
+            route_provenance = {
+                str(k): dict(v) for k, v in state["route_provenance"].items()
+                if isinstance(v, dict)
+            }
+        if invalidate_vision_stages:
+            for entry in route_provenance.values():
+                entry.pop("vision", None)
+        if invalidate_text_stages:
+            for entry in route_provenance.values():
+                entry.pop("text", None)
+        state["route_provenance"] = route_provenance
+        _prov_lock = threading.Lock()
+
+        def _record_provenance(items_seq, role: str) -> None:
+            info = self._last_route_info()
+            if not info:
+                return
+            with _prov_lock:
+                for seq in items_seq:
+                    route_provenance.setdefault(str(seq), {})[role] = info
 
         # ------------------------------------------------------------------
         # PHASE 1A (L1): Micro-Vision OCR & Kind Classifier (parallel, none)
@@ -1494,6 +1738,7 @@ class WaterfallSessionClient:
                     msgs, reasoning_effort="none", max_tokens=33000, stage_tag="l1_ocr",
                 )
                 usages.append((u, c))
+                _record_provenance([it.seq for it in batch], "vision")
                 for it in batch:
                     k = str(it.seq)
                     val = parsed.get(k) or parsed.get(f"#{k}")
@@ -2053,6 +2298,7 @@ class WaterfallSessionClient:
                 return
 
             self._record_usage(l4_bucket, u4, c4)
+            _record_provenance([it.seq for it in sub_chunk], "text")
             parsed_chunk = parse_l4_translations(res, sub_chunk)
             # Serialize only validated entries so partial placeholder echoes
             # never stay in session history to reinforce themselves later.
@@ -2206,7 +2452,7 @@ class WaterfallSessionClient:
                     "role": "assistant",
                     "content": '{"fixes":{"901":{"reason":"System/UI phải vô nhân xưng","vi":"BẠN SẼ BỊ XÓA BỎ"},"903":{"reason":"Quản gia là nam, phải gọi ông/ngài","vi":"ÔNG KHÔNG BIẾT SAO?"}}}',
                 }
-                if self.provider.protocol == "openai" and is_reasoning_model(self.model):
+                if text_route.provider.protocol == "openai" and is_reasoning_model(text_route.model):
                     fs_assistant["reasoning_content"] = (
                         "#901 System tự xưng 'ta' sai -> vô nhân xưng. #902 đúng. "
                         "#903 hầu gái gọi quản gia nam 'cô' sai -> 'ông/ngài'. Xong."
@@ -2222,7 +2468,7 @@ class WaterfallSessionClient:
                     "role": "assistant",
                     "content": '{"fixes":{"901":{"reason":"System notification must stay impersonal","vi":"YOU WILL BE DELETED"}}}',
                 }
-                if self.provider.protocol == "openai" and is_reasoning_model(self.model):
+                if text_route.provider.protocol == "openai" and is_reasoning_model(text_route.model):
                     fs_assistant["reasoning_content"] = "#901 System wrong subject. #902 OK. Done."
 
             l5_prefix = [
@@ -2418,4 +2664,5 @@ class WaterfallSessionClient:
             prompt_cache=prompt_cache,
             errors=errors,
             blockers=list(errors),
+            route_provenance=route_provenance,
         )

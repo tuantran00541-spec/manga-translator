@@ -26,6 +26,19 @@ from app.translation.cost import (
 
 active_ledger: ContextVar[RequestLedger | None] = ContextVar("translation_request_ledger", default=None)
 active_lane: ContextVar[str] = ContextVar("chapter_request_lane", default="primary")
+active_route_role: ContextVar[str] = ContextVar("chapter_route_role", default="")
+active_route_generation: ContextVar[int] = ContextVar("chapter_route_generation", default=0)
+
+
+@contextmanager
+def route_context(role: str, generation: int = 0):
+    role_token = active_route_role.set(str(role or ""))
+    gen_token = active_route_generation.set(int(generation or 0))
+    try:
+        yield
+    finally:
+        active_route_generation.reset(gen_token)
+        active_route_role.reset(role_token)
 
 # One waterfall budget for all physical sends in a Chapter-first job.
 CHAPTER_REQUEST_LIMIT = 90
@@ -51,6 +64,13 @@ _TOKEN_FIELDS = frozenset({
     "cache_creation_input_tokens", "prompt_token_count", "candidates_token_count",
 })
 _DETAIL_FIELDS = frozenset({"prompt_tokens_details", "completion_tokens_details", "input_tokens_details", "output_tokens_details"})
+
+
+def _safe_int(value, default: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
 
 
 def _tokens(raw):
@@ -92,6 +112,7 @@ class RequestLedger:
         self._reserved_estimated = 0.0
         self._in_flight_reserved = 0.0
         self._attempt_bound_exceeded = False
+        self._seeded_carry = False
         try:
             table = json.loads(os.getenv("MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON", "{}"))
         except (ValueError, OverflowError):
@@ -107,6 +128,97 @@ class RequestLedger:
         with self._lock:
             self._closed = True
 
+    def seed_from_snapshot(self, snapshot) -> bool:
+        """Restore a prior run's ledger rows so resume keeps cost accounting.
+
+        Rows are re-validated field by field (the ledger never stores payloads
+        or credentials); counters are recomputed from the rows rather than
+        trusted from the snapshot totals.
+        """
+        if not isinstance(snapshot, dict):
+            return False
+        attempts = snapshot.get("attempts")
+        if not isinstance(attempts, list) or not attempts:
+            return False
+        rows = []
+        for raw in attempts:
+            if not isinstance(raw, dict):
+                continue
+            cost = raw.get("cost_usd")
+            if cost is not None:
+                try:
+                    cost = float(cost)
+                except (TypeError, ValueError, OverflowError):
+                    cost = None
+                if cost is not None and (not math.isfinite(cost) or cost < 0):
+                    cost = None
+            reserved = raw.get("reserved_usd")
+            try:
+                reserved = float(reserved or 0.0)
+            except (TypeError, ValueError, OverflowError):
+                reserved = 0.0
+            if not math.isfinite(reserved) or reserved < 0:
+                reserved = 0.0
+            status = raw.get("status")
+            rows.append({
+                "stage": str(raw.get("stage") or "other")[:40],
+                "lane": str(raw.get("lane") or "primary")[:40],
+                "route_role": str(raw.get("route_role") or "")[:20],
+                "route_generation": _safe_int(raw.get("route_generation"), 0),
+                "provider": str(raw.get("provider") or "")[:120],
+                "provider_base": str(raw.get("provider_base") or "")[:300],
+                "model": str(raw.get("model") or "")[:200],
+                "routed_provider": str(raw.get("routed_provider") or raw.get("provider") or "")[:120],
+                "routed_model": str(raw.get("routed_model") or raw.get("model") or "")[:200],
+                "response_model": str(raw.get("response_model") or "")[:200],
+                "attempt": _safe_int(raw.get("attempt"), 1),
+                "status": status if type(status) is int else 0,
+                "elapsed_ms": _safe_int(raw.get("elapsed_ms"), 0),
+                "finish_reason": raw.get("finish_reason") if raw.get("finish_reason") in {
+                    "stop", "length", "content_filter", "tool_calls", "function_call"} else None,
+                "usage": _tokens(raw.get("usage") or {}),
+                "cost_usd": cost,
+                "cost_source": str(raw.get("cost_source") or "unknown")[:40],
+                "billing_state": str(raw.get("billing_state") or "unknown")[:40],
+                "reserved_usd": reserved,
+                "provider_error_code": str(raw.get("provider_error_code") or "")[:120] or None,
+                "provider_request_id": None,
+                "retryable": bool(raw.get("retryable")),
+                "retry_after_s": None,
+                "carried_over": True,
+            })
+        if not rows:
+            return False
+        with self._lock:
+            if self._records or self._limits is not None or self._closed:
+                return False
+            for idx, row in enumerate(rows, start=1):
+                row["request_id"] = idx
+            self._records = rows
+            self._known_cost = sum(r["cost_usd"] for r in rows if r["cost_usd"] is not None)
+            self._unknown = sum(1 for r in rows if r["cost_usd"] is None)
+            self._reserved_unknown = sum(
+                r["reserved_usd"] for r in rows if r["cost_usd"] is None)
+            self._reserved_estimated = sum(
+                r["reserved_usd"] for r in rows if r["cost_usd"] is not None)
+            self._unbounded_unknown = sum(
+                1 for r in rows if r["cost_usd"] is None and not r["reserved_usd"])
+            lanes = snapshot.get("lane_requests")
+            if isinstance(lanes, dict):
+                for lane in ("primary", "recovery"):
+                    try:
+                        self._lanes[lane] = max(0, int(lanes.get(lane) or 0))
+                    except (TypeError, ValueError):
+                        pass
+            denials = snapshot.get("denied_requests")
+            if isinstance(denials, dict):
+                self._denials = {
+                    str(k)[:80]: max(0, int(v)) for k, v in denials.items()
+                    if isinstance(v, int) and not isinstance(v, bool)
+                }
+            self._seeded_carry = True
+        return True
+
     def configure_chapter(
         self,
         *,
@@ -120,7 +232,7 @@ class RequestLedger:
         enforce_budget: bool = True,
     ):
         with self._lock:
-            if self._closed or self._records or self._limits is not None:
+            if self._closed or self._limits is not None or (self._records and not self._seeded_carry):
                 raise RuntimeError("Chapter request plan must be configured before sending")
             total = CHAPTER_REQUEST_LIMIT if total_requests is None else max(1, int(total_requests))
             self._limits = {"budget_usd": float(budget_usd), "total": total,
@@ -131,6 +243,23 @@ class RequestLedger:
             self._planned_target = (provider_id, model)
             self._cancel_check = cancel_check
             self._sealed = False
+
+    def upgrade_cost_tracking(self, *, provider_id: str = "", model: str = "") -> bool:
+        """Enable budget enforcement after a mid-job swap to a paid lane.
+
+        ``configure_chapter`` froze ``tracks_cost`` from the lanes present
+        at chapter start; without this upgrade a swap from a free/cloud
+        lane to a paid provider would spend outside the budget cap.
+        Returns True when enforcement was newly enabled.
+        """
+        with self._lock:
+            if self._limits is None or self._closed:
+                return False
+            changed = not self._limits.get("tracks_cost")
+            self._limits["tracks_cost"] = True
+            if provider_id or model:
+                self._planned_target = (provider_id, model)
+            return bool(changed)
 
     # Provider-agnostic conservative per-attempt bounds by model family so
     # any gateway (MiniRouter, OpenRouter, DeepSeek, DashScope, custom OpenAI)
@@ -296,7 +425,7 @@ class RequestLedger:
                     self._in_flight_reserved = max(0.0, self._in_flight_reserved - in_flight_bound)
                     self._cond.notify_all()
 
-    def record(self, *, caller, provider_id, model, attempt, elapsed_ms, response=None, stream=False, trusted_gateway=False):
+    def record(self, *, caller, provider_id, model, attempt, elapsed_ms, response=None, stream=False, trusted_gateway=False, provider_base=""):
         status = getattr(response, "status_code", 0)
         status = status if type(status) is int else 0
         body = {}
@@ -352,8 +481,22 @@ class RequestLedger:
         if not isinstance(reason, str) or reason not in {"stop", "length", "content_filter", "tool_calls", "function_call"}:
             reason = None
         stage = caller.split(":", 1)[-1] if caller.startswith("ai_mode:") else ("vision" if caller.startswith("translation") else "other")
+        # The model the upstream reports back is the closest app-side evidence
+        # of what actually ran; keep it beside the model we sent.
+        response_model = body.get("model")
+        if not isinstance(response_model, str) or len(response_model) > 200 or any(
+            ch.isspace() or ord(ch) < 32 for ch in response_model
+        ):
+            response_model = ""
         # Stage/provider/model are application configuration, never the payload.
-        row = {"stage": stage, "lane": active_lane.get(), "provider": provider_id, "model": model,
+        row = {"stage": stage, "lane": active_lane.get(),
+               "route_role": active_route_role.get(),
+               "route_generation": active_route_generation.get(),
+               "provider": provider_id, "provider_base": str(provider_base or "")[:300],
+               "model": model,
+               "routed_provider": provider_id,
+               "routed_model": response_model or model,
+               "response_model": response_model,
                "attempt": attempt, "status": status, "elapsed_ms": elapsed_ms,
                "finish_reason": reason, "usage": _tokens(raw), "cost_usd": cost,
                "cost_source": source, "billing_state": billing_state,
@@ -395,6 +538,7 @@ class RequestLedger:
             closed = self._closed
             denials = dict(self._denials)
         stages = {}
+        routes = {}
         for row in rows:
             stage = stages.setdefault(row["stage"], {"requests": 0, "unknown_cost_requests": 0,
                                                     "known_cost_usd": 0.0, "usage": {}})
@@ -404,6 +548,24 @@ class RequestLedger:
             else:
                 stage["known_cost_usd"] += row["cost_usd"]
             _add_usage(stage["usage"], row["usage"])
+            route_key = ":".join((
+                str(row.get("route_role") or ""), str(row.get("provider") or ""),
+                str(row.get("routed_model") or row.get("model") or ""),
+            ))
+            route = routes.setdefault(route_key, {
+                "route_role": row.get("route_role") or "",
+                "provider": row.get("provider") or "",
+                "provider_base": row.get("provider_base") or "",
+                "model": row.get("model") or "",
+                "routed_model": row.get("routed_model") or row.get("model") or "",
+                "requests": 0, "ok_requests": 0, "known_cost_usd": 0.0, "usage": {},
+            })
+            route["requests"] += 1
+            if 200 <= int(row.get("status") or 0) < 300:
+                route["ok_requests"] += 1
+            if row["cost_usd"] is not None:
+                route["known_cost_usd"] += row["cost_usd"]
+            _add_usage(route["usage"], row["usage"])
         unknown = sum(row["cost_usd"] is None for row in rows)
         total_limit = limits["total"] if limits else CHAPTER_REQUEST_LIMIT
         recovery_limit = limits.get("recovery_total") if limits else None
@@ -423,7 +585,8 @@ class RequestLedger:
                     and (known + reserved + estimated_reserve) > float(limits.get("budget_usd") or 0.0) + 1e-12
                 ),
                 "total_cost_usd": round(known, 6) if rows and not unknown else None,
-                "stages": stages, "attempts": rows, "limits": limits,
+                "stages": stages, "routes": routes, "attempts": rows, "limits": limits,
+                "carried_over_requests": sum(1 for r in rows if r.get("carried_over")),
                 "lane_requests": lanes, "denied_requests": denials,
                 "admitted_requests": sum(lanes.values()) if governed else None,
                 "remaining_requests": remaining,

@@ -1205,6 +1205,7 @@ def proxy_post(
     allow_image_strip: bool = False,
     post_fn: Callable | None = None,
     allow_local: bool = False,
+    transient_retries: int | None = None,
 ) -> tuple[requests.Response, dict, dict]:
     """Send a model API request with full error listening, 429/quota skipping, and auto-rescue.
 
@@ -1285,16 +1286,20 @@ def proxy_post(
                     observe_attempt(caller=caller, provider_id=provider_id, model=attempt_model,
                                     attempt=attempt, elapsed_ms=round((time.monotonic() - attempt_started) * 1000),
                                     response=getattr(error, "response", None), stream=current_stream,
-                                    trusted_gateway=trusted_minirouter(provider_id, current_url))
+                                    trusted_gateway=trusted_minirouter(provider_id, current_url),
+                                    provider_base=api_base)
                     raise
                 observe_attempt(caller=caller, provider_id=provider_id, model=attempt_model,
                                 attempt=attempt, elapsed_ms=round((time.monotonic() - attempt_started) * 1000),
                                 response=response, stream=current_stream,
-                                trusted_gateway=trusted_minirouter(provider_id, current_url))
+                                trusted_gateway=trusted_minirouter(provider_id, current_url),
+                                provider_base=api_base)
         except requests.RequestException as exc:
             detail = f"{provider_label} {type(exc).__name__}: {redact_secret(str(exc), api_key)[:180]}"
             errors_seen.append({"attempt": attempt, "status": 0, "category": "network_error", "detail": detail})
-            if attempt <= MAX_RESCUES_PER_CALL and transient_attempts < 2:
+            if attempt <= MAX_RESCUES_PER_CALL and transient_attempts < (
+                2 if transient_retries is None else max(0, int(transient_retries))
+            ):
                 transient_attempts += 1
                 if current_stream:
                     current_stream = False
@@ -1537,7 +1542,7 @@ def proxy_post(
             current_payload["model"] = str(current_payload["model"])[7:]
             rescued_desc = "Chuẩn hóa tên model (bỏ tiền tố models/)"
             rescue_types.append("model_not_found")
-        elif category == "transient_5xx" and transient_attempts < 2:
+        elif category == "transient_5xx" and transient_attempts < (2 if transient_retries is None else max(0, int(transient_retries))):
             delay = retry_after_seconds(getattr(response, "headers", None))
             # Do not retry earlier than requested; leave long cooldowns for
             # later chapter recovery rather than sleeping indefinitely.

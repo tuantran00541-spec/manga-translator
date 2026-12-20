@@ -45,12 +45,18 @@ def test_retranslate_is_its_own_gateway_stage(monkeypatch):
 class _Jobs:
     def __init__(self):
         self.settings = None
+        self.translate_provider = None
+        self.translate_api_key = ""
 
     def active_job(self):
         return None
 
-    def start(self, settings, *, provider, api_key, on_finish=None):
+    def start(self, settings, *, provider, api_key, on_finish=None,
+              translate_provider=None, translate_api_key="", ledger_carry=None,
+              route_updates=None):
         self.settings = settings
+        self.translate_provider = translate_provider
+        self.translate_api_key = translate_api_key
         return {"job_id": "job-1"}
 
 
