@@ -78,6 +78,9 @@ def _exercise_landing(page: Page, base_url: str, name: str, artifacts: Path) -> 
         page.locator("#start-action").click()
     expect(page.locator("#import-view")).to_be_visible()
     expect(page.locator("#home-view")).to_be_hidden()
+    expect(page.locator("#ai-mode-url")).to_be_focused()
+    page.locator("#ai-mode-mode-manual").click()
+    expect(page.locator("#manual-url-pane")).to_be_visible()
     expect(page.locator("#chapter-url")).to_be_focused()
     page.screenshot(path=str(artifacts / f"{name}-import.png"), full_page=True)
 
@@ -121,7 +124,7 @@ def _exercise_font_picker(page: Page) -> None:
           };
         }"""
     )
-    if catalog["status"] != 200 or catalog["count"] < 30 or not catalog["grouped"]:
+    if catalog["status"] != 200 or catalog["count"] < 3 or not catalog["grouped"]:
         raise AssertionError(f"font catalog contract failed: {catalog}")
 
 

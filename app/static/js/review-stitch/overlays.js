@@ -45,6 +45,8 @@ function _webFontFamily(fontId) {
 function _ensureWebFont(fontId) {
   const cleanId = String(fontId || "default").trim() || "default";
   const family = _webFontFamily(cleanId);
+  // Zero-Font entries are procedural (no font file); loading one would 404.
+  if (cleanId === "default" || cleanId.startsWith("zero-font")) return family;
   if (typeof FontFace !== "function" || !document.fonts) return family;
   if (_loadedWebFonts.has(family)) return family;
   const url = `/api/fonts/${encodeURIComponent(cleanId)}/file`;

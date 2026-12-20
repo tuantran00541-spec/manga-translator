@@ -562,6 +562,8 @@
     workMode = next === "manual" ? "manual" : "ai";
     if (scopeMode === "upload") scopeMode = "single";
     setScopeMode(scopeMode);
+    const target = $(workMode === "manual" ? "chapter-url" : "ai-mode-url");
+    if (target && target.offsetParent !== null) target.focus({ preventScroll: true });
   }
 
   function setScopeMode(nextMode) {

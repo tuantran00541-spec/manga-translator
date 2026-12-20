@@ -89,7 +89,11 @@
     closeSidebar();
     if (resolved === "import") {
       window.scrollTo({ top: 0, behavior: "instant" });
-      queueMicrotask(() => document.getElementById("chapter-url")?.focus({ preventScroll: true }));
+      queueMicrotask(() => {
+        const visible = Array.from(document.querySelectorAll('#import-view input[type="url"]'))
+          .find((input) => input.offsetParent !== null);
+        visible?.focus({ preventScroll: true });
+      });
     }
   }
 
