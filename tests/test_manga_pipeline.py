@@ -81,7 +81,7 @@ def test_rtl_z_order_orders_right_to_left_within_rows_and_top_to_bottom():
     assert [x["id"] for x in rtl_z_order(items)] == ["top_right", "top_left", "bot_right", "bot_left"]
 
 
-def test_manga_detector_handles_end2end_yolo26_and_filters_low_conf_speckles(monkeypatch):
+def test_manga_detector_handles_end2end_yolo26_and_filters_low_conf_speckles(monkeypatch, tmp_path):
     from app.pipelines import manga as manga_mod
 
     img = np.full((1280, 1280, 3), 245, dtype=np.uint8)
@@ -109,7 +109,9 @@ def test_manga_detector_handles_end2end_yolo26_and_filters_low_conf_speckles(mon
 
     monkeypatch.setattr(manga_mod, "letter_mask", fake_letter_mask)
 
-    det = MangaTextDetector("kiuyha-manga-yolo26s.onnx", session=sess)
+    model_file = tmp_path / "kiuyha-manga-yolo26s.onnx"
+    model_file.write_bytes(b"")
+    det = MangaTextDetector(str(model_file), session=sess)
     boxes = det.detect(img)
     assert len(boxes) == 1
     assert boxes[0].x1 >= 780 and boxes[0].x2 <= 1020
@@ -548,7 +550,7 @@ def test_manga_and_manhwa_profiles_are_strictly_encapsulated():
     assert MANHWA_PROFILE.use_global_seam is True
 
 
-def test_manga_detector_keeps_overlapping_separate_bubbles_apart(monkeypatch):
+def test_manga_detector_keeps_overlapping_separate_bubbles_apart(monkeypatch, tmp_path):
     """D-1: attach bubble_mask before final NMS so separate-lobe bubbles with IoU > 0.45 stay split."""
     from app.pipelines import manga as manga_mod
 
@@ -590,7 +592,9 @@ def test_manga_detector_keeps_overlapping_separate_bubbles_apart(monkeypatch):
 
     from app.detector.boxes import box_iou
 
-    det = MangaTextDetector("kiuyha-manga-yolo26s.onnx", session=sess)
+    model_file = tmp_path / "kiuyha-manga-yolo26s.onnx"
+    model_file.write_bytes(b"")
+    det = MangaTextDetector(str(model_file), session=sess)
     boxes = det.detect(img)
     assert len(boxes) == 2
     assert box_iou(boxes[0], boxes[1]) > 0.45

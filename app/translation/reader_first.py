@@ -37,7 +37,6 @@ from app.translation.waterfall_session import (
     WaterfallResult,
     WaterfallSessionClient,
     compute_base_content_fingerprint,
-    compute_content_fingerprint,
     compute_waterfall_fingerprint,
     route_content_fingerprint,
     setting_drift_acceptable,

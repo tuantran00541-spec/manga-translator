@@ -22,7 +22,7 @@ from app.manifest_utils import get_manifest_lock, get_page_lock, load_manifest_r
 from app.parameters import PIPELINE_DEFAULT_WORKERS
 from app.security import validate_managed_path
 from app.ai_providers import CLOUD_PROVIDER_ID
-from app.translation.lane_routing import TEXT, VISION, LaneRoute, LaneRouter
+from app.translation.lane_routing import VISION, LaneRoute, LaneRouter
 from app.translation.request_ledger import RequestLedger, active_ledger
 
 __all__ = ["OUTPUT_DIR"]

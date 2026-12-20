@@ -218,6 +218,11 @@ def test_render_stage_records_blocker_for_an_unletterable_object(monkeypatch):
     monkeypatch.setattr(runner, "_ensure_objects", lambda index: None)
     monkeypatch.setattr(runner, "_invalidate_renders", lambda indices: None)
     monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
+
+    async def _skip_postprocess():
+        runner.report["postprocess_tools"] = {"status": "skipped", "stop_reason": "stubbed"}
+
+    monkeypatch.setattr(runner, "_run_postprocess_repair", _skip_postprocess)
     asyncio.run(runner.render())
 
     # I-R3: a render HTTP failure becomes a blocker, never a source restore.
@@ -256,6 +261,11 @@ def test_render_stage_records_blocker_for_a_floor_skipped_object(monkeypatch):
     monkeypatch.setattr(runner, "_ensure_objects", lambda index: None)
     monkeypatch.setattr(runner, "_invalidate_renders", lambda indices: None)
     monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
+
+    async def _skip_postprocess():
+        runner.report["postprocess_tools"] = {"status": "skipped", "stop_reason": "stubbed"}
+
+    monkeypatch.setattr(runner, "_run_postprocess_repair", _skip_postprocess)
     asyncio.run(runner.render())
 
     # I-R3: the floor skip is recorded once; no restore, no re-render loop.
@@ -294,6 +304,11 @@ def test_render_stage_records_one_blocker_when_the_page_keeps_skipping(monkeypat
     monkeypatch.setattr(runner, "_ensure_objects", lambda index: None)
     monkeypatch.setattr(runner, "_invalidate_renders", lambda indices: None)
     monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
+
+    async def _skip_postprocess():
+        runner.report["postprocess_tools"] = {"status": "skipped", "stop_reason": "stubbed"}
+
+    monkeypatch.setattr(runner, "_run_postprocess_repair", _skip_postprocess)
     asyncio.run(runner.render())
 
     # I-R3: one render pass, one blocker; the gate (I-J1) owns any retry.

@@ -2487,12 +2487,26 @@ class KiuyhaTextDetector:
                     continue
             from app.inpaint.smart_fill import closed_flat_island_fill
 
-            flat_hit = closed_flat_island_fill(image, core)
+            # Medium-aux (overview) cores require CTD confirmation; the flat
+            # fast-path must not bypass it. Flat acceptance mirrors the CTD
+            # path's false-positive gates: score floor, glyph fill bound, and
+            # piece evidence on non-small cores; otherwise fall through to CTD.
+            flat_hit = None if is_medium_aux else closed_flat_island_fill(image, core)
             if flat_hit is not None:
                 _fill_bgr, flat_mask, flat_letters = flat_hit
-                if _passes_glyph_plausibility(
-                    image.shape[:2], core, flat_mask, flat_letters, score, is_aux=is_medium_aux,
-                ):
+                flat_ok = (
+                    score >= MASKLESS_MIN_SCORE
+                    and np.count_nonzero(flat_letters) <= 0.45 * flat_letters.size
+                    and _passes_glyph_plausibility(
+                        image.shape[:2], core, flat_mask, flat_letters, score, is_aux=is_medium_aux,
+                    )
+                )
+                if flat_ok and flat_letters.size > MASKLESS_SMALL_BOX_AREA:
+                    flat_ok = (
+                        _dark_pieces(image, core) >= MASKLESS_MIN_PIECES
+                        or _bright_pieces(image, core) >= MASKLESS_MIN_PIECES
+                    )
+                if flat_ok:
                     add_box(_text_box(
                         core[0], core[1], core[2], core[3], score, flat_mask, self.source_model, flat_letters,
                         core=core, mask_source=CLOSED_FLAT_MASK,
@@ -2650,7 +2664,7 @@ class KiuyhaTextDetector:
             source = getattr(t, "mask_source", "")
             bmask = getattr(t, "bubble_mask", None)
             has_verified_bubble = isinstance(bmask, dict) and bmask.get("kind") == "bubble" and bool(bmask.get("rows"))
-            if source in PRECISE_INK_MASK_SOURCES:
+            if source in PRECISE_INK_MASK_SOURCES and source != CLOSED_FLAT_MASK:
                 continue
             if source == "border_protected_display" and not has_verified_bubble:
                 continue

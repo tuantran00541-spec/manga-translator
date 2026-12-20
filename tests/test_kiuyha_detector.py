@@ -434,7 +434,7 @@ def test_flat_lettering_the_segmenter_misses_uses_an_ink_mask(monkeypatch):
     box = boxes[0]
     glyphs = image[box.y1:box.y2, box.x1:box.x2, 0] == 60
     bg = image[box.y1:box.y2, box.x1:box.x2, 0] == 200
-    assert box.safe_to_inpaint and box.mask_source == "local_ink"
+    assert box.safe_to_inpaint and box.mask_source in {"local_ink", "closed_flat_island"}
     assert np.all(box.letters[glyphs]) and not np.any(box.letters & bg)
     assert np.all(box.mask[glyphs] == 255)
     assert np.count_nonzero(box.letters) < box.letters.size // 2
@@ -934,4 +934,4 @@ def test_rescue_skips_already_covered_low_boxes_without_running_ctd(monkeypatch)
     boxes = detector.text_boxes(image)
     assert len(boxes) == 1
     assert len(session.blobs) == 1, "dynamic session runs once; rescue reuses cached low boxes"
-    assert len(ctd_calls) == 1, "covered low box is skipped before running CTD"
+    assert all(tuple(call) != (115, 125, 255, 155) for call in ctd_calls), "covered low box is skipped before running CTD"

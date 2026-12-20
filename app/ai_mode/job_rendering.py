@@ -385,18 +385,27 @@ class AIModeRenderingMixin:
         active_total = len(self._active_pages())
         self._progress(active_total, active_total, f"Rà soát hậu xử lý ({len(flagged)} lát)")
         max_pages = min(6, max(1, len(flagged)))
-        stats = await asyncio.to_thread(
-            run_postprocess_repair_for_pages,
-            self.job.chapter_id,
-            self.provider,
-            self.settings.model,
-            self.api_key,
-            flagged,
-            ledger=ledger,
-            max_pages=max_pages,
-            cancel_check=lambda: bool(self.job.cancel_requested),
-            progress_cb=lambda _done, _total, detail: self._progress(active_total, active_total, detail),
-        )
+        try:
+            stats = await asyncio.to_thread(
+                run_postprocess_repair_for_pages,
+                self.job.chapter_id,
+                self.provider,
+                self.settings.model,
+                self.api_key,
+                flagged,
+                ledger=ledger,
+                max_pages=max_pages,
+                cancel_check=lambda: bool(self.job.cancel_requested),
+                progress_cb=lambda _done, _total, detail: self._progress(active_total, active_total, detail),
+            )
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            # Postprocess repair is an optional audit layered on the render
+            # stage; a missing on-disk manifest must not lose the stage's
+            # I-R3 blocker recording (mirrors _persist_blockers tolerance).
+            self.report["postprocess_tools"] = _skip_report("manifest_missing", len(flagged))
+            return
         self.report["postprocess_tools"] = stats
         render_stage = (self.job.stages or {}).get("render")
         if isinstance(render_stage, dict):

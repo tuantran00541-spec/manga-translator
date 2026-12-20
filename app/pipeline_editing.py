@@ -69,7 +69,8 @@ def _paint_residue(
         if strokes.any():
             view = mask[y1:y2, x1:x2]
             view[strokes] = 255
-            return
+            # Fall through: union with ghost recovery below — a faint
+            # clean-image speckle must not suppress full ghost repaint.
         if original is not None and original.shape[:2] == mask.shape:
             (gx1, gy1, gx2, gy2), _grown, seed = letter_mask(original, rect, with_letters=True)
             if seed.any():
