@@ -285,3 +285,236 @@ def test_get_chapter_bank_cached_caches_negative_result(tmp_path, monkeypatch):
     assert hf.get_chapter_bank_cached(cid) is None
     assert hf.get_chapter_bank_cached(cid) is None
     assert calls["n"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Pick consensus / identity gate / splitter stack regressions (2026-12-20
+# review of the glyph-poisoning fix on 72e288d3e).
+# ---------------------------------------------------------------------------
+
+def _entry_from_mask(gm: np.ndarray, word_h: int = 48) -> hf.BankEntry:
+    g = hf.harvest_glyph(gm)
+    assert g is not None
+    ys, xs = np.nonzero(gm)
+    return hf.BankEntry(glyph=g, rel_h=(ys.max() - ys.min() + 1) / word_h,
+                        rel_y0=ys.min() / word_h, rel_w=(xs.max() - xs.min() + 1) / word_h)
+
+
+def _glyph_variant(ch: str, h: int = 44, dilate: int = 0, erode: int = 0) -> np.ndarray:
+    m = _glyph_mask(ch, h)
+    if dilate:
+        m = cv2.dilate(m, np.ones((dilate, dilate), np.uint8))
+    if erode:
+        m = cv2.erode(m, np.ones((erode, erode), np.uint8))
+    return m
+
+
+def _ident(mask: np.ndarray, ch: str) -> float:
+    return hf._identity_iou(mask, hf._parametric_mask(ch))
+
+
+def test_pick_consensus_rejects_poisoned_minority():
+    # 3 true N + 1 X mislabeled as N: consensus must pick an N-like glyph.
+    bank = hf.GlyphBank()
+    bank.add("N", _entry_from_mask(_glyph_variant("N", 44)))
+    bank.add("N", _entry_from_mask(_glyph_variant("N", 40, dilate=3)))
+    bank.add("N", _entry_from_mask(_glyph_variant("N", 48, erode=3)))
+    bank.add("N", _entry_from_mask(_glyph_variant("X", 44)))
+    pick = bank.pick("N")
+    assert pick is not None
+    assert _ident(pick.glyph.mask, "N") > _ident(pick.glyph.mask, "X")
+
+
+def test_pick_below_floor_returns_none():
+    # Four unrelated garbage blobs: no coherent median -> parametric fallback.
+    bank = hf.GlyphBank()
+    rng = np.random.default_rng(11)
+    for _ in range(4):
+        gm = (rng.random((40, 30)) > 0.9).astype(np.uint8)
+        gm = cv2.morphologyEx(gm, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+        if gm.sum() < 20:
+            gm[5:35, 5:25] = 1
+        bank.add("Q", _entry_from_mask(gm))
+    assert bank.pick("Q") is None
+
+
+def test_pick_majority_poison_rejected_by_letter_gate():
+    # 3 X + 1 N mislabeled as N (majority poisoning): consensus alone picks
+    # an X (its median IS X). The letter gate must reject the letter ->
+    # parametric fallback renders a correct N. Fails on pre-gate code.
+    bank = hf.GlyphBank()
+    bank.add("N", _entry_from_mask(_glyph_variant("X", 44)))
+    bank.add("N", _entry_from_mask(_glyph_variant("X", 40, dilate=3)))
+    bank.add("N", _entry_from_mask(_glyph_variant("X", 48, erode=3)))
+    bank.add("N", _entry_from_mask(_glyph_variant("N", 44)))
+    bank.add("X", _entry_from_mask(_glyph_variant("X", 44)))
+    bank.add("X", _entry_from_mask(_glyph_variant("X", 42, dilate=3)))
+    bank.add("X", _entry_from_mask(_glyph_variant("X", 46, erode=3)))
+    bank.add("H", _entry_from_mask(_glyph_variant("H", 44)))
+    bank.add("H", _entry_from_mask(_glyph_variant("H", 42, dilate=3)))
+    bank.add("O", _entry_from_mask(_glyph_variant("O", 44)))
+    bank.add("O", _entry_from_mask(_glyph_variant("O", 42, dilate=3)))
+    bank.add("M", _entry_from_mask(_glyph_variant("M", 44)))
+    bank.add("M", _entry_from_mask(_glyph_variant("M", 42, dilate=3)))
+    assert bank.pick("N") is None
+    # The healthy X letter is unaffected.
+    assert bank.pick("X") is not None
+
+
+def test_pick_two_style_letter_kept():
+    # One letter in two styles (thin + bold): votes scatter, gate stays open.
+    bank = hf.GlyphBank()
+    bank.add("N", _entry_from_mask(_glyph_variant("N", 44)))
+    bank.add("N", _entry_from_mask(_glyph_variant("N", 44, dilate=5)))
+    bank.add("N", _entry_from_mask(_glyph_variant("N", 42, dilate=3)))
+    bank.add("N", _entry_from_mask(_glyph_variant("N", 46, erode=3)))
+    bank.add("X", _entry_from_mask(_glyph_variant("X", 44)))
+    bank.add("H", _entry_from_mask(_glyph_variant("H", 44)))
+    bank.add("O", _entry_from_mask(_glyph_variant("O", 44)))
+    bank.add("M", _entry_from_mask(_glyph_variant("M", 44)))
+    pick = bank.pick("N")
+    assert pick is not None
+    assert _ident(pick.glyph.mask, "N") > _ident(pick.glyph.mask, "X")
+
+
+def test_pick_singleton_poison_rejected_by_gate():
+    # One X mislabeled as N (singleton: consensus cannot see it). The
+    # cross-letter gate must reject it -> parametric fallback, not render X.
+    bank = hf.GlyphBank()
+    bank.add("N", _entry_from_mask(_glyph_variant("X", 44)))
+    bank.add("X", _entry_from_mask(_glyph_variant("X", 44)))
+    bank.add("X", _entry_from_mask(_glyph_variant("X", 42, dilate=3)))
+    bank.add("H", _entry_from_mask(_glyph_variant("H", 44)))
+    bank.add("O", _entry_from_mask(_glyph_variant("O", 44)))
+    assert bank.pick("N") is None
+
+
+def test_pick_singleton_true_letter_kept():
+    # A genuine singleton N must survive the gate.
+    bank = hf.GlyphBank()
+    bank.add("N", _entry_from_mask(_glyph_variant("N", 44)))
+    bank.add("X", _entry_from_mask(_glyph_variant("X", 44)))
+    bank.add("X", _entry_from_mask(_glyph_variant("X", 42, dilate=3)))
+    bank.add("H", _entry_from_mask(_glyph_variant("H", 44)))
+    bank.add("O", _entry_from_mask(_glyph_variant("O", 44)))
+    bank.add("M", _entry_from_mask(_glyph_variant("M", 44)))
+    pick = bank.pick("N")
+    assert pick is not None
+    assert _ident(pick.glyph.mask, "N") > _ident(pick.glyph.mask, "X")
+
+
+def test_pick_wi_contamination_rescued_by_gate():
+    # W bank holding one W and one I: consensus alone picks the I (it covers
+    # the union median); the gate must fall through to the true W.
+    bank = hf.GlyphBank()
+    bank.add("W", _entry_from_mask(_glyph_variant("W", 44)))
+    bank.add("W", _entry_from_mask(_glyph_variant("I", 44)))
+    bank.add("I", _entry_from_mask(_glyph_variant("I", 44)))
+    bank.add("I", _entry_from_mask(_glyph_variant("I", 42, dilate=3)))
+    bank.add("H", _entry_from_mask(_glyph_variant("H", 44)))
+    bank.add("O", _entry_from_mask(_glyph_variant("O", 44)))
+    pick = bank.pick("W")
+    assert pick is not None
+    assert _ident(pick.glyph.mask, "W") > _ident(pick.glyph.mask, "I")
+
+
+def _bang_mask(h: int = 44, stem_w: int = 4, dot_r: int = 3, dx: int = 0) -> np.ndarray:
+    """Hand-built '!': stem + separate dot (dot center shifted dx px)."""
+    m = np.zeros((h, 14), np.uint8)
+    m[2:h - 12, 5:5 + stem_w] = 1
+    cv2.circle(m, (5 + stem_w // 2 + dx, h - 5), dot_r, 1, -1)
+    return m
+
+
+def _qmark_mask(h: int = 44) -> np.ndarray:
+    m = np.zeros((h, 20), np.uint8)
+    cv2.ellipse(m, (10, 13), (7, 9), 0, 180, 430, 1, 4)
+    m[18:26, 8:12] = 1
+    cv2.circle(m, (10, h - 5), 3, 1, -1)
+    return m
+
+
+def _hstack(parts, gap: int = 6) -> np.ndarray:
+    H = max(p.shape[0] for p in parts)
+    W = sum(p.shape[1] for p in parts) + gap * (len(parts) - 1)
+    out = np.zeros((H, W), np.uint8)
+    x = 0
+    for p in parts:
+        out[:p.shape[0], x:x + p.shape[1]] |= p
+        x += p.shape[1] + gap
+    return out
+
+
+def test_split_bang_counts_one_slot():
+    # "HEY!" with a two-piece "!": exactly 4 glyphs, "!" glyph holds both pieces.
+    mask = _hstack([_glyph_mask("H"), _glyph_mask("E"), _glyph_mask("Y"), _bang_mask()])
+    glyphs = hf.split_word_chars(mask, 4)
+    assert glyphs is not None and len(glyphs) == 4
+    bang = glyphs[3][0]
+    n, _lbl = cv2.connectedComponents((bang > 0).astype(np.uint8), 8)
+    assert n - 1 == 2, "stem + dot must land in one glyph slot"
+
+
+def test_split_double_bang_and_question_bang():
+    glyphs = hf.split_word_chars(_hstack([_bang_mask(), _bang_mask()]), 2)
+    assert glyphs is not None and len(glyphs) == 2
+    glyphs = hf.split_word_chars(_hstack([_qmark_mask(), _bang_mask()]), 2)
+    assert glyphs is not None and len(glyphs) == 2
+
+
+def test_split_quote_not_merged_into_letter():
+    # A quote blob hovering over A's right edge is its own glyph: the split
+    # must yield A / quote / B with A intact (not A sliced by a valley cut).
+    def ink_crop(m):
+        ys, xs = np.nonzero(m)
+        return m[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+
+    qm = np.zeros((64, 72), np.uint8)
+    ac = ink_crop(_glyph_variant("A", 44))
+    qm[10:10 + ac.shape[0], 2:2 + ac.shape[1]] |= ac
+    qm[2:8, 31:37] = 1  # quote blob, x-overlaps A's right edge by 2px
+    bc = ink_crop(_glyph_variant("B", 44))
+    qm[10:10 + bc.shape[0], 39:39 + bc.shape[1]] |= bc
+    glyphs = hf.split_word_chars(qm, 3)
+    assert glyphs is not None and len(glyphs) == 3
+    a_box = glyphs[0][1]
+    assert a_box[2] - a_box[0] >= ac.shape[1] - 1, "A must not be sliced"
+    q_box = glyphs[1][1]
+    assert q_box[3] - q_box[1] <= 8, "middle glyph is the quote blob"
+
+
+def test_is_vertical_stack_guards():
+    # Genuine "!" dot+stem (BB geometry: ratio 0.43, dot 6px in 27px word).
+    assert hf._is_vertical_stack([144, 21, 151, 27], [148, 0, 157, 18], 27)
+    # Quote blob over a letter: 2px overlap of a 6px piece -> no merge.
+    assert not hf._is_vertical_stack([2, 10, 33, 61], [31, 2, 37, 8], 64)
+    # Apostrophe next to a letter body: ratio 0.14 -> no merge.
+    assert not hf._is_vertical_stack([0, 0, 8, 14], [7, 21, 14, 34], 64)
+    # Same x-range but y-overlapping boxes are not a stack.
+    assert not hf._is_vertical_stack([0, 0, 10, 20], [2, 10, 8, 30], 40)
+
+
+def test_self_render_iou_tiny_glyph_no_crash():
+    for hh, ww in [(3, 3), (2, 5), (3, 10), (2, 2)]:
+        gm = np.ones((hh, ww), np.uint8)
+        g = hf.HarvestGlyph(h=hh, w=ww, strokes=[], ink_area=int(gm.sum()), mask=gm)
+        e = hf.BankEntry(glyph=g, rel_h=0.1, rel_y0=0.0, rel_w=0.1)
+        assert hf._self_render_iou(e) == 0.0
+    # Real glyph whose mask is far smaller than its render: padded, no crash.
+    g = hf.harvest_glyph(_glyph_mask("O"))
+    assert g is not None
+    g.mask = np.ones((3, 3), np.uint8)
+    e = hf.BankEntry(glyph=g, rel_h=0.9, rel_y0=0.0, rel_w=0.7)
+    assert 0.0 <= hf._self_render_iou(e) <= 1.0
+
+
+def test_pick_norm_and_median_caches():
+    bank = _bank_from_word("BOOM")
+    e = bank.entries["B"][0]
+    assert e.norm_mask() is e.norm_mask()
+    m1 = bank.letter_median("B")
+    assert m1 is bank.letter_median("B")
+    pick1 = bank.pick("B")
+    bank.add("B", _entry_from_mask(_glyph_variant("B", 40, dilate=3)))
+    assert bank.letter_median("B") is not m1, "add must invalidate medians"
+    assert bank.pick("B") is not None and pick1 is not None

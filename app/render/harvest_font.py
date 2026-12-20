@@ -52,10 +52,34 @@ WINNER_MARGIN = 0.02
 COVERAGE_MIN = 0.90
 FIDELITY_KINDS = {"sfx", "shout", "title"}
 _PICK_TOP_K = 8
-_PICK_MAX_CANDIDATES = 40
 _PICK_MED_SIM_FLOOR = 0.55
 _PICK_NORM_SIZE = 40
 _PICK_WIDTH_PEN = 0.15
+# Cross-letter identity gate (2026-12-20 review fix): same-typeface signals
+# only — parametric-template identity was measured unusable as a gate (true
+# BB picks score 0.12-0.46 vs thin templates, margins to -0.43, overlapping
+# every poison probe). Three measured layers, calibrated on BB1-3 + WHA1-3
+# banks (zero true picks rejected there):
+# - Letter gate: instances vote for their nearest letter median; if >= 40%
+#   vote clearly (delta 0.05) for ONE other letter, the letter itself is
+#   majority-foreign (true max 0.377; 3X+1N probe 0.50) -> parametric.
+# - Candidate margin: a candidate must not match another letter's median
+#   better than its own by more than 0.20 (true min margin -0.116).
+# - Small-n bar: at n<=2 the own median is degenerate (self/union), so a
+#   candidate matching another letter at >= 0.75 is rejected (true max
+#   0.718; singleton X-as-N probe 0.757).
+# See harvest-review-fix-20261220/REPORT.md for the full calibration tables.
+_PICK_GATE_MARGIN = -0.20
+_PICK_GATE_SMALL_N = 2
+_PICK_GATE_OTHER_SIM = 0.75
+_PICK_GATE_VOTE_DELTA = 0.05
+_PICK_GATE_CONC = 0.40
+_PICK_GATE_CONC_MIN_N = 4
+# Vertical-stack merge guards: genuine "!" dot+stem merges measure x-overlap
+# ratio >= 0.333 and dot height >= 0.22 of word height (BB/WHA calibration);
+# quote/apostrophe stacks measure ratio <= 0.33 with piece height <= 0.09.
+_VSTACK_MIN_OVERLAP_RATIO = 0.30
+_VSTACK_MIN_PIECE_H_FRAC = 0.15
 
 # User-directed (2026-12-19 22:40 +07): punctuation (! ? . , …) is left to the
 # translation model to generate naturally; code does not chase punctuation
@@ -147,6 +171,16 @@ class BankEntry:
     rel_y0: float  # glyph top / word height
     rel_w: float   # glyph width / word height
     _ink_rel_w: float | None = field(default=None, repr=False)
+    _norm_mask: np.ndarray | None = field(default=None, repr=False)
+    _self_iou: float | None = field(default=None, repr=False)
+
+    def norm_mask(self) -> np.ndarray | None:
+        """Cached 40x40 normalized source mask (None when maskless)."""
+        if self._norm_mask is None:
+            if self.glyph.mask is None or not self.glyph.mask.any():
+                return None
+            self._norm_mask = _norm_glyph_mask(self.glyph.mask)
+        return self._norm_mask
 
     def advance_rel(self) -> float:
         """Honest advance (word-height units): max(box width, rendered ink width)."""
@@ -171,6 +205,8 @@ class GlyphBank:
         self.uid: int = next(_BANK_UID_COUNTER)
         self.entries: dict[str, list[BankEntry]] = defaultdict(list)
         self._pick_cache: dict[str, BankEntry | None] = {}
+        self._median_cache: dict[str, np.ndarray | None] = {}
+        self._support_cache: dict[str, int] = {}
         self._face_cache: OrderedDict[tuple, Any] = OrderedDict()
         self._lock = threading.RLock()
         self.meta: dict[str, Any] = {}
@@ -178,7 +214,46 @@ class GlyphBank:
     def add(self, ch: str, entry: BankEntry) -> None:
         with self._lock:
             self.entries[ch].append(entry)
-            self._pick_cache.pop(ch, None)
+            # Picks depend on other letters' medians (identity gate), so any
+            # add can move any letter's pick: clear both caches wholesale.
+            self._pick_cache.clear()
+            self._median_cache.clear()
+            self._support_cache.clear()
+
+    def letter_median(self, ch: str) -> np.ndarray | None:
+        """Median normalized mask over the letter's mask-bearing instances."""
+        if ch in self._median_cache:
+            return self._median_cache[ch]
+        norms = [nm for e in self.entries.get(ch, []) if (nm := e.norm_mask()) is not None]
+        med = None
+        if norms:
+            med = (np.median(np.stack(norms, axis=0), axis=0) > 0).astype(np.uint8)
+        self._median_cache[ch] = med
+        return med
+
+    def median_support(self, ch: str) -> int:
+        """Mask-bearing instance count behind a letter's median."""
+        if ch in self._support_cache:
+            return self._support_cache[ch]
+        n = sum(1 for e in self.entries.get(ch, []) if e.norm_mask() is not None)
+        self._support_cache[ch] = n
+        return n
+
+    def reference_medians(self, exclude: str) -> list[tuple[str, np.ndarray]]:
+        """(letter, median) pairs usable as identity-gate references.
+
+        Only medians backed by >= 2 instances count: a single-instance
+        "median" is just that instance, and instance-to-instance similarity
+        is too noisy to gate on.
+        """
+        out = []
+        for oc in self.entries:
+            if oc == exclude or self.median_support(oc) < 2:
+                continue
+            om = self.letter_median(oc)
+            if om is not None:
+                out.append((oc, om))
+        return out
 
     def chars(self) -> list[str]:
         return sorted(self.entries.keys())
@@ -227,11 +302,22 @@ class GlyphBank:
 # Segmentation (baseline CC+valley, DP fallback)
 # ---------------------------------------------------------------------------
 
-def _is_vertical_stack(a: list, b: list) -> bool:
-    """True when two boxes overlap in x but are stacked vertically (same glyph pieces)."""
-    if min(a[2], b[2]) - max(a[0], b[0]) <= 0:
+def _is_vertical_stack(a: list, b: list, word_h: int) -> bool:
+    """True when two boxes are pieces of one glyph stacked vertically ("!" dot+stem).
+
+    Requires x-overlap of at least _VSTACK_MIN_OVERLAP_RATIO of the narrower
+    box and both pieces at least _VSTACK_MIN_PIECE_H_FRAC of the word height,
+    so quote/apostrophe marks hovering over a neighbouring letter stay
+    separate glyphs instead of merging into it.
+    """
+    overlap = min(a[2], b[2]) - max(a[0], b[0])
+    if overlap <= 0:
         return False
-    return min(a[3], b[3]) - max(a[1], b[1]) <= 0
+    if min(a[3], b[3]) - max(a[1], b[1]) > 0:
+        return False
+    if overlap < _VSTACK_MIN_OVERLAP_RATIO * max(1, min(a[2] - a[0], b[2] - b[0])):
+        return False
+    return min(a[3] - a[1], b[3] - b[1]) >= _VSTACK_MIN_PIECE_H_FRAC * max(1, word_h)
 
 
 def split_word_chars(word_mask: np.ndarray, n_chars: int) -> list[tuple[np.ndarray, tuple[int, int, int, int]]] | None:
@@ -249,7 +335,7 @@ def split_word_chars(word_mask: np.ndarray, n_chars: int) -> list[tuple[np.ndarr
     merged: list = []
     for c in comps:
         if merged and (c[0] < merged[-1][2] - 0.35 * max(1, (c[2] - c[0]))
-                       or _is_vertical_stack(merged[-1], c)):
+                       or _is_vertical_stack(merged[-1], c, m.shape[0])):
             m0 = merged[-1]
             m0[0] = min(m0[0], c[0]); m0[1] = min(m0[1], c[1])
             m0[2] = max(m0[2], c[2]); m0[3] = max(m0[3], c[3])
@@ -1097,8 +1183,11 @@ def _mask_iou(a: np.ndarray, b: np.ndarray) -> float:
 
 def _self_render_iou(e: BankEntry) -> float:
     """IoU of an entry's own render vs its source mask, padded to a common canvas."""
+    if e._self_iou is not None:
+        return e._self_iou
     g = e.glyph
     if g.mask is None:
+        e._self_iou = 0.0
         return 0.0
     r = _glyph_box_alpha(g, g.h)
     r_bin = (r > 0).astype(np.uint8)
@@ -1109,7 +1198,8 @@ def _self_render_iou(e: BankEntry) -> float:
     b = np.zeros((H, W), np.uint8)
     a[:r_bin.shape[0], :r_bin.shape[1]] = r_bin
     b[:m.shape[0], :m.shape[1]] = m
-    return _mask_iou(a, b)
+    e._self_iou = _mask_iou(a, b)
+    return e._self_iou
 
 
 def _pick_entry(bank: GlyphBank, ch: str) -> BankEntry | None:
@@ -1131,27 +1221,64 @@ def _pick_entry(bank: GlyphBank, ch: str) -> BankEntry | None:
         return best
     rows: list[tuple[BankEntry, np.ndarray]] = []
     for e in lst:
-        if e.glyph.mask is None or not e.glyph.mask.any():
-            continue
-        rows.append((e, _norm_glyph_mask(e.glyph.mask)))
+        nm = e.norm_mask()
+        if nm is not None:
+            rows.append((e, nm))
     if not rows:
         cand_sorted = sorted(lst, key=lambda e: e.glyph.ink_area)
         return cand_sorted[len(cand_sorted) // 2]
-    med = (np.median(np.stack([nm for _e, nm in rows], axis=0), axis=0) > 0).astype(np.uint8)
-    sims = [_mask_iou(nm, med) for _e, nm in rows]
+    med = bank.letter_median(ch)
+    flat = np.stack([nm.ravel() for _e, nm in rows]).astype(np.float64)
+    med_f = med.ravel().astype(np.float64)
+    inter = flat @ med_f
+    sims = (inter / np.maximum(1.0, flat.sum(axis=1) + med_f.sum() - inter)).tolist()
     if max(sims) < _PICK_MED_SIM_FLOOR:
         return None
+    # Cross-letter similarities for every row against every reference median
+    # (support >= 2), as one batched IoU matrix: rows x references.
+    refs = bank.reference_medians(ch)
+    if refs:
+        ref_flat = np.stack([om.ravel() for _oc, om in refs]).astype(np.float64)
+        inter_o = flat @ ref_flat.T
+        iou_o = inter_o / np.maximum(
+            1.0, flat.sum(axis=1)[:, None] + ref_flat.sum(axis=1)[None, :] - inter_o)
+        other_idx = np.argmax(iou_o, axis=1)
+        other_sim = iou_o[np.arange(len(rows)), other_idx]
+    else:
+        other_idx = np.full(len(rows), -1)
+        other_sim = np.full(len(rows), -1.0)
+    # Letter gate: if a concentrated bloc of instances clearly matches one
+    # other letter's median, the letter is majority-foreign (its own median
+    # is poisoned, so consensus cannot be trusted) -> parametric fallback.
+    if len(rows) >= _PICK_GATE_CONC_MIN_N and refs:
+        votes: dict[int, int] = {}
+        for i in range(len(rows)):
+            if other_sim[i] - sims[i] > _PICK_GATE_VOTE_DELTA:
+                votes[int(other_idx[i])] = votes.get(int(other_idx[i]), 0) + 1
+        if votes and max(votes.values()) / len(rows) >= _PICK_GATE_CONC:
+            return None
     med_w = float(np.median([e.rel_w for e, _nm in rows]))
     pens = [_PICK_WIDTH_PEN * abs(math.log(max(0.05, e.rel_w) / max(0.05, med_w)))
             for e, _nm in rows]
-    order = sorted(range(len(rows)), key=lambda i: -(sims[i] * 0.7 - pens[i]))[:_PICK_TOP_K]
-    best, best_score = None, -1e9
+    consensus = sorted(range(len(rows)), key=lambda i: -(sims[i] * 0.7 - pens[i]))
+    top = consensus[:_PICK_TOP_K]
+    scored = sorted(top, key=lambda i: -(sims[i] * 0.7 + _self_render_iou(rows[i][0]) * 0.3 - pens[i]))
+    # Candidate gate: walk candidates in pick order (top-K by final score,
+    # then the rest by consensus) and take the first that is not a clearly
+    # better match to another letter's median. At n<=2 the own median is
+    # degenerate (self/union), so acceptance uses the absolute other-sim bar.
+    order = scored + [i for i in consensus if i not in set(scored)]
     for i in order:
         e = rows[i][0]
-        score = sims[i] * 0.7 + _self_render_iou(e) * 0.3 - pens[i]
-        if score > best_score:
-            best, best_score = e, score
-    return best
+        other = float(other_sim[i])
+        if other < 0:
+            return e
+        if sims[i] - other < _PICK_GATE_MARGIN:
+            continue
+        if len(rows) <= _PICK_GATE_SMALL_N and other >= _PICK_GATE_OTHER_SIM:
+            continue
+        return e
+    return None
 
 
 # ---------------------------------------------------------------------------
