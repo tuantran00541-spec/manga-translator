@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from app.config import KIUYHA_TEXT_MODEL, MANGA_TEXT_MODEL
+from app.config import MANGA_TEXT_MODEL
 from app.detector.boxes import BubbleBox, apply_final_nms
 from app.detector.ctd_mask import letter_mask, still_reads
 from app.detector.ink_mask import (
@@ -28,7 +28,6 @@ from app.detector.ink_mask import (
 )
 from app.detector.kiuyha_detector import (
     LETTERBOX_VALUE,
-    RESCUE_MIN_SCORE,
     STRIDE,
     _attach_bubble_masks,
     _clamp_to_core,
@@ -747,42 +746,6 @@ class MangaTextDetector:
                         self.source_model,
                     )
                 )
-        return boxes
-
-    def page_leftover_boxes(self, clean: np.ndarray) -> list[BubbleBox]:
-        """Page-level post-clean rescue for Manga: re-scan cleaned page at a stricter score."""
-        if clean is None or clean.size == 0:
-            return []
-        try:
-            raw = self.raw_boxes(clean, conf_threshold=PAGE_RESCUE_MIN_SCORE)
-        except Exception:
-            return []
-        boxes: list[BubbleBox] = []
-        for item in raw or ():
-            if len(item) < 5:
-                continue
-            bx1, by1, bx2, by2, score = int(item[0]), int(item[1]), int(item[2]), int(item[3]), float(item[4])
-            if bx2 - bx1 < 8 or by2 - by1 < 8:
-                continue
-            if not still_reads(clean, (bx1, by1, bx2, by2)):
-                continue
-            (lx1, ly1, lx2, ly2), mask = letter_mask(clean, (bx1, by1, bx2, by2))
-            if not mask.any():
-                continue
-            rows, cols = np.nonzero(mask)
-            mx1, my1 = int(cols.min()), int(rows.min())
-            mx2, my2 = int(cols.max()) + 1, int(rows.max()) + 1
-            boxes.append(
-                _text_box(
-                    lx1 + mx1,
-                    ly1 + my1,
-                    lx1 + mx2,
-                    ly1 + my2,
-                    score,
-                    mask[my1:my2, mx1:mx2].astype(np.uint8) * 255,
-                    "page_post_clean_rescue",
-                )
-            )
         return boxes
 
     def detect(self, image: np.ndarray) -> list[BubbleBox]:

@@ -79,34 +79,14 @@ on:
         description: "far = outside dilate(mask, far_px)"
         type: number
         default: 3
-      tversky_alpha:
-        description: "Tversky FP weight"
+      loss_params:
+        description: "loss knobs 'tversky_alpha,tversky_beta,dice_w,tversky_w,focal_gamma,ohem_frac'"
         type: string
-        default: "0.6"
-      tversky_beta:
-        description: "Tversky FN weight"
-        type: string
-        default: "0.4"
+        default: "0.6,0.4,1.0,0.0,1.0,0.6"
       hn_repeat:
         description: "hard-negative sampling multiplier"
         type: string
         default: "2.0"
-      dice_w:
-        description: "Dice loss weight"
-        type: string
-        default: "1.0"
-      tversky_w:
-        description: "Tversky loss weight"
-        type: string
-        default: "0.0"
-      focal_gamma:
-        description: "focal gamma on BCE term (0 = off)"
-        type: string
-        default: "1.0"
-      ohem_frac:
-        description: "soft-OHEM negative mining fraction (0.6 focuses on top 60% hard negatives)"
-        type: string
-        default: "0.6"
       scale_jitter:
         description: "multi-scale resize range 'lo,hi' before 256x256 crop"
         type: string
@@ -255,19 +235,18 @@ jobs:
           INPUT_NEG_WEIGHT: ${{ inputs.neg_weight }}
           INPUT_FAR_MULT: ${{ inputs.far_mult }}
           INPUT_FAR_PX: ${{ inputs.far_px }}
-          INPUT_TVERSKY_ALPHA: ${{ inputs.tversky_alpha }}
-          INPUT_TVERSKY_BETA: ${{ inputs.tversky_beta }}
           INPUT_HN_REPEAT: ${{ inputs.hn_repeat }}
           INPUT_HN_WEIGHT_MULT: ${{ inputs.hn_weight_mult }}
           INPUT_REPEAT_SPEC: ${{ inputs.repeat_spec }}
-          INPUT_DICE_W: ${{ inputs.dice_w }}
-          INPUT_TVERSKY_W: ${{ inputs.tversky_w }}
-          INPUT_FOCAL_GAMMA: ${{ inputs.focal_gamma }}
-          INPUT_OHEM_FRAC: ${{ inputs.ohem_frac }}
+          INPUT_LOSS_PARAMS: ${{ inputs.loss_params }}
           INPUT_SCALE_JITTER: ${{ inputs.scale_jitter }}
           INPUT_PHOTOMETRIC_P: ${{ inputs.photometric_p }}
         run: |
           [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name: $INPUT_NAME" >&2; exit 1; }
+          IFS=',' read -r INPUT_TVERSKY_ALPHA INPUT_TVERSKY_BETA INPUT_DICE_W INPUT_TVERSKY_W INPUT_FOCAL_GAMMA INPUT_OHEM_FRAC <<< "$INPUT_LOSS_PARAMS"
+          for v in "$INPUT_TVERSKY_ALPHA" "$INPUT_TVERSKY_BETA" "$INPUT_DICE_W" "$INPUT_TVERSKY_W" "$INPUT_FOCAL_GAMMA" "$INPUT_OHEM_FRAC"; do
+            [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "invalid loss_params component: '$v' in '$INPUT_LOSS_PARAMS'" >&2; exit 1; }
+          done
           DS=$(dirname "$(find work -name dataset.json | head -1)")
           LR_MIN=$(python -c "import os; print(float(os.environ['INPUT_LR'])/10)")
           python tools/ctd-aft-precision/train_precision.py \

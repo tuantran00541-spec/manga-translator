@@ -31,7 +31,7 @@ import json
 import math
 import os
 import threading
-from collections import Counter, OrderedDict, defaultdict
+from collections import OrderedDict, defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -40,7 +40,6 @@ from typing import Any, Callable
 
 import cv2
 import numpy as np
-from PIL import Image, ImageFont
 
 HARVEST_FONT_ID = "harvest-font.auto"
 HARVEST_ENV = "MANGA_HARVEST_FONT"

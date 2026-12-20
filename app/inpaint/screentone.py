@@ -274,12 +274,3 @@ def try_screentone_fill_with_mask(
     write_mask = (fill_bool.astype(np.uint8)) * 255
     return filled, write_mask
 
-
-def try_screentone_fill(
-    crop: np.ndarray,
-    local_mask: np.ndarray,
-    hole: np.ndarray | None = None,
-) -> np.ndarray | None:
-    """Fill holes over regular manga screentones using phase-locked lattice shifting."""
-    res = try_screentone_fill_with_mask(crop, local_mask, hole=hole)
-    return None if res is None else res[0]

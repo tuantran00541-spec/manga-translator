@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 
 from app.inpaint.lama_inpainter import Inpainter
-from app.inpaint.screentone import try_screentone_fill
+from app.inpaint.screentone import try_screentone_fill_with_mask
 from app.inpaint.smart_fill import match_boundary_tone, restore_ambient_grain, smart_fill_gradient_surface
 
 
@@ -86,7 +86,8 @@ def test_screentone_phase_locked_synthesis_and_grain_guard():
     corrupted = img.copy()
     corrupted[mask > 127] = 180
 
-    filled = try_screentone_fill(corrupted, mask)
+    res = try_screentone_fill_with_mask(corrupted, mask)
+    filled = None if res is None else res[0]
     assert filled is not None
     mae = float(np.mean(np.abs(filled[mask > 127].astype(np.float32) - img[mask > 127].astype(np.float32))))
     assert mae < 4.0, f"expected crisp halftone reconstruction, got MAE={mae}"

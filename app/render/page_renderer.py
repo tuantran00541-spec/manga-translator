@@ -1,32 +1,24 @@
-import re
 import time
 import math
 from collections import defaultdict, deque
-from dataclasses import dataclass
-from app.render.layout_plan import LayoutPlan
-from pathlib import Path
-from statistics import median
 
 import numpy as np
 from PIL import Image
 from fastapi import HTTPException
 
 from app.logging_config import logger
-from app.detector.bubble_mask import clip_bubble_mask, shift_bubble_mask
-from app.render.balloon_layout import _edge_distances, anchor_coverage, balloon_chambers, box_bounds, owning_chamber, verified_outline
-from app.render.composition import _interior
-from app.render.display_lettering import render_source_sfx
+from app.detector.bubble_mask import clip_bubble_mask
+from app.render.balloon_layout import anchor_coverage, balloon_chambers, box_bounds, verified_outline
 from app.render.font_metrics import MinimumReadableLayoutError, parse_color
 from app.render.placement import (
-    anchor_union, bubble_mask_is_clean, covers_source_ink, detector_anchors, detector_position,
-    ink_window, source_ink_bounds, user_position, free_text_surface,
+    anchor_union, covers_source_ink, detector_anchors, detector_position,
+    ink_window, user_position, free_text_surface,
 )
 from app.render.size_bands import preferred_dialogue_cap, uses_dialogue_size
 from app.ocr.visual_metadata import has_manual_color_profile, has_raw_color_profile
 from app.render.source_size import source_cap_px, source_ink_hex
 from app.render.text_fitting import _derived_mask
 from app.render.text_renderer import render_text_in_box
-from app.region_policy import page_preserve_regions
 from app.schemas import RenderRequest
 from app.text_objects import source_box_ids
 from app.translation.vision import PLACEHOLDER_TRANSLATIONS, collapse_repeated_lines
@@ -70,13 +62,7 @@ from app.render._page_renderer_helpers import (
     _reflow_dialogue,
     _object_translation,
     _default_color,
-    _same_lettering_style,
-    _fragment_direction,
-    _nearby_balloon_anchors,
-    _has_neck_between_anchors,
     _plan_balloon_lettering,
-    LETTER_MARGIN,
-    FIT_INSET,
     letter_box,
     fit_attempts,
     _render_in_region,
@@ -84,6 +70,23 @@ from app.render._page_renderer_helpers import (
     cleanup_tmp,
     render_boxes_legacy,
 )
+
+# Names re-exported for routers/tests and monkeypatch points resolved through
+# this module (see _page_renderer_helpers._get_render_text_in_box).
+__all__ = [
+    "RenderRequest",
+    "render_text_objects",
+    "render_text_in_box",
+    "balloon_chambers",
+    "style_get",
+    "_ink_mask",
+    "_mask_bbox",
+    "_render_diff",
+    "_candidate_footprint",
+    "letter_box",
+    "cleanup_tmp",
+    "render_boxes_legacy",
+]
 
 
 def render_text_objects(
