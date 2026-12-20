@@ -26,6 +26,7 @@ the same Pillow face contract as ZeroFontFace.
 """
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import os
@@ -117,6 +118,7 @@ class HarvestGlyph:
     strokes: list[Stroke]
     ink_area: int
     mask: np.ndarray | None = None  # source glyph mask (for pick + fidelity upgrade)
+    gray: np.ndarray | None = field(default=None, repr=False)
     _fidelity: "HarvestGlyph | None" = field(default=None, repr=False)
 
     def fidelity_glyph(self) -> "HarvestGlyph":
@@ -126,7 +128,7 @@ class HarvestGlyph:
         out = self
         if self.mask is not None:
             try:
-                fg = _harvest_glyph_fidelity(self.mask)
+                fg = _harvest_glyph_fidelity(self.mask, gray=self.gray)
                 if fg is not None:
                     out = fg
             except Exception:
@@ -155,12 +157,18 @@ class BankEntry:
         return max(self.rel_w, self._ink_rel_w)
 
 
+_BANK_UID_COUNTER = itertools.count(1)
+_BANK_FACE_CACHE_MAX = 24
+
+
 class GlyphBank:
     """Chapter (or page) bank of harvested glyph instances keyed by char."""
 
     def __init__(self) -> None:
+        self.uid: int = next(_BANK_UID_COUNTER)
         self.entries: dict[str, list[BankEntry]] = defaultdict(list)
         self._pick_cache: dict[str, BankEntry | None] = {}
+        self._face_cache: OrderedDict[tuple, Any] = OrderedDict()
         self._lock = threading.RLock()
         self.meta: dict[str, Any] = {}
 
@@ -634,10 +642,11 @@ def harvest_glyph(gmask: np.ndarray, gray: np.ndarray | None = None) -> HarvestG
     if not strokes:
         return None
     return HarvestGlyph(h=g.shape[0], w=g.shape[1], strokes=strokes,
-                        ink_area=int(g.sum()), mask=g.astype(np.uint8))
+                        ink_area=int(g.sum()), mask=g.astype(np.uint8),
+                        gray=None if gray is None else gray.astype(np.uint8))
 
 
-def _harvest_glyph_fidelity(gmask: np.ndarray, iters: int = 1) -> HarvestGlyph | None:
+def _harvest_glyph_fidelity(gmask: np.ndarray, iters: int = 1, gray: np.ndarray | None = None) -> HarvestGlyph | None:
     """v8f harvest: merged strokes + asymmetric raycast radii + DT/offset correction."""
     g = (gmask > 0).astype(np.uint8)
     if g.sum() < 8:
@@ -651,6 +660,7 @@ def _harvest_glyph_fidelity(gmask: np.ndarray, iters: int = 1) -> HarvestGlyph |
     if not lines:
         return None
     mask_f = gp.astype(np.float32)
+    gp_gray = _zero_padded(gray.astype(np.float32), pad) if gray is not None and gray.shape[:2] == g.shape[:2] else None
     strokes: list[Stroke] = []
     for pts in lines:
         if len(pts) < 2:
@@ -670,8 +680,12 @@ def _harvest_glyph_fidelity(gmask: np.ndarray, iters: int = 1) -> HarvestGlyph |
         right = np.minimum(_ray_extent_batch(mask_f, xs, ys, normals[:, 0], normals[:, 1], max_rs), caps)
         left = np.clip(_smooth1d(left), 0.4, 40.0)
         right = np.clip(_smooth1d(right), 0.4, 40.0)
+        darkness = (
+            np.clip((255.0 - gp_gray[yi, xi].astype(np.float64)) / 255.0, 0.05, 1.0)
+            if gp_gray is not None else None
+        )
         strokes.append(Stroke(pts=pts, widths=left + right, left=left, right=right,
-                              normals=normals, r0=r0s))
+                              normals=normals, r0=r0s, darkness=darkness))
     if not strokes:
         return None
     glyph = HarvestGlyph(h=gp.shape[0], w=gp.shape[1], strokes=strokes,
@@ -884,7 +898,8 @@ def _word_targets(raw_bgr: np.ndarray, box: tuple[int, int, int, int], src_text:
     return [(m, w) for m, w in gc.extract_crawl_words(clean, src_text) if len(w) >= 2]
 
 
-def _bank_add_object(bank: GlyphBank, raw_bgr: np.ndarray, obj: dict) -> tuple[int, int]:
+def _bank_add_object(bank: GlyphBank, raw_bgr: np.ndarray, obj: dict, *,
+                     gray: np.ndarray | None = None) -> tuple[int, int]:
     src = (obj.get("source_read") or obj.get("ocr_text") or "").strip()
     if len(src) < 3:
         return 0, 0
@@ -893,7 +908,8 @@ def _bank_add_object(bank: GlyphBank, raw_bgr: np.ndarray, obj: dict) -> tuple[i
         box = (int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"]))
     except (KeyError, TypeError, ValueError):
         return 0, 0
-    gray = cv2.cvtColor(raw_bgr, cv2.COLOR_BGR2GRAY) if raw_bgr.ndim == 3 else raw_bgr
+    if gray is None:
+        gray = cv2.cvtColor(raw_bgr, cv2.COLOR_BGR2GRAY) if raw_bgr.ndim == 3 else raw_bgr
     n_words = n_seg = 0
     for wmask, word in _word_targets(raw_bgr, box, src):
         chars = [c for c in word if not c.isspace()]
@@ -926,9 +942,10 @@ def _bank_add_object(bank: GlyphBank, raw_bgr: np.ndarray, obj: dict) -> tuple[i
 
 def build_page_bank(raw_bgr: np.ndarray, objects: list[dict]) -> GlyphBank:
     bank = GlyphBank()
+    gray = cv2.cvtColor(raw_bgr, cv2.COLOR_BGR2GRAY) if raw_bgr.ndim == 3 else raw_bgr
     n_words = n_seg = 0
     for obj in objects:
-        a, b = _bank_add_object(bank, raw_bgr, obj)
+        a, b = _bank_add_object(bank, raw_bgr, obj, gray=gray)
         n_words += a
         n_seg += b
     bank.meta = {"scope": "page", "words": n_words, "segmented": n_seg}
@@ -947,8 +964,9 @@ def build_chapter_bank(chapter_id: str, manifest: dict,
         raw = raw_loader(pi)
         if raw is None:
             continue
+        gray = cv2.cvtColor(raw, cv2.COLOR_BGR2GRAY) if raw.ndim == 3 else raw
         for obj in objs:
-            a, b = _bank_add_object(bank, raw, obj)
+            a, b = _bank_add_object(bank, raw, obj, gray=gray)
             n_words += a
             n_seg += b
     bank.meta = {"scope": "chapter", "chapter_id": chapter_id, "words": n_words,
@@ -957,7 +975,7 @@ def build_chapter_bank(chapter_id: str, manifest: dict,
     return bank
 
 
-_BANK_CACHE: OrderedDict[str, tuple[tuple, GlyphBank]] = OrderedDict()
+_BANK_CACHE: OrderedDict[str, tuple[tuple, GlyphBank | None]] = OrderedDict()
 _BANK_CACHE_LOCK = threading.RLock()
 _BANK_CACHE_MAX = 2
 
@@ -994,24 +1012,25 @@ def get_chapter_bank_cached(chapter_id: str) -> GlyphBank | None:
                 return None
 
         bank = build_chapter_bank(cid, manifest, raw_loader)
-        if bank.instance_count() < 40:
-            return None
+        cached_val: GlyphBank | None = bank if bank.instance_count() >= 40 else None
         with _BANK_CACHE_LOCK:
-            _BANK_CACHE[cid] = (key, bank)
+            _BANK_CACHE[cid] = (key, cached_val)
             _BANK_CACHE.move_to_end(cid)
             while len(_BANK_CACHE) > _BANK_CACHE_MAX:
                 _BANK_CACHE.popitem(last=False)
-        return bank
+        return cached_val
     except Exception:
         return None
 
 
 _TMPL_CACHE: dict[str, np.ndarray | None] = {}
+_TMPL_CACHE_LOCK = threading.Lock()
 
 
 def _parametric_mask(ch: str) -> np.ndarray | None:
-    if ch in _TMPL_CACHE:
-        return _TMPL_CACHE[ch]
+    with _TMPL_CACHE_LOCK:
+        if ch in _TMPL_CACHE:
+            return _TMPL_CACHE[ch]
     out = None
     try:
         from app.render.zero_font import _default_style, _render_word_probe_mask
@@ -1021,7 +1040,8 @@ def _parametric_mask(ch: str) -> np.ndarray | None:
             out = pm.astype(np.uint8)
     except Exception:
         out = None
-    _TMPL_CACHE[ch] = out
+    with _TMPL_CACHE_LOCK:
+        _TMPL_CACHE[ch] = out
     return out
 
 
@@ -1156,8 +1176,8 @@ def _render_entry_alpha(entry: BankEntry, cap_h: float, *, fidelity: bool) -> tu
     return canvas, pad
 
 
-def _char_alpha(bank: GlyphBank, ch: str, cap_h: float, *, fidelity: bool,
-                fallback_face: "HarvestFontFace | None" = None) -> tuple[np.ndarray | None, float, int]:
+def _char_alpha(bank: GlyphBank, ch: str, cap_h: float, *,
+                fidelity: bool) -> tuple[np.ndarray | None, float, int]:
     """Alpha for one VI char (base + v2 marks), advance px, and left pad.
 
     Canvas height = HEAD + cap_h + FOOT so stacked marks/dots are not clipped;
@@ -1450,17 +1470,20 @@ def _make_harvest_face_class():
             self.bank = bank
             self.fidelity = fidelity
             self._line_cache: dict[str, tuple[np.ndarray | None, float, int]] = {}
+            self._line_lock = threading.Lock()
 
         def getname(self):  # type: ignore[override]
             return ("HarvestFont", "Regular")
 
         def _line(self, text: str) -> tuple[np.ndarray | None, float, int]:
             key = str(text or "")
-            hit = self._line_cache.get(key)
+            with self._line_lock:
+                hit = self._line_cache.get(key)
             if hit is None:
                 hit = _line_alpha(self.bank, key, self._cap_h,
                                    fidelity=self.fidelity, fallback_face=self)
-                self._line_cache[key] = hit
+                with self._line_lock:
+                    self._line_cache[key] = hit
             return hit
 
         def getlength(self, text, *args, **kwargs):  # type: ignore[override]
@@ -1553,35 +1576,38 @@ def _make_harvest_face_class():
 
 
 _HarvestFontFace = None
+_HARVEST_CLASS_LOCK = threading.Lock()
 
 
 def __getattr__(name: str):  # lazy class creation to avoid import cycles
     global _HarvestFontFace
     if name == "HarvestFontFace":
         if _HarvestFontFace is None:
-            _HarvestFontFace = _make_harvest_face_class()
+            with _HARVEST_CLASS_LOCK:
+                if _HarvestFontFace is None:
+                    _HarvestFontFace = _make_harvest_face_class()
         return _HarvestFontFace
     raise AttributeError(name)
 
 
-_FACE_CACHE: OrderedDict[tuple, Any] = OrderedDict()
-_FACE_CACHE_MAX = 48
-
-
 def get_harvest_face(size: int, ctx: HarvestContext, dna: dict[str, Any] | None = None):
-    """Cached HarvestFontFace for (bank, size, fidelity, dna)."""
+    """Cached HarvestFontFace scoped to ctx.bank (thread-safe, GC-friendly)."""
     try:
         from app.render.zero_font import _dna_key
 
-        key = (id(ctx.bank), int(size), bool(ctx.fidelity), _dna_key(dna))
+        key = (int(size), bool(ctx.fidelity), _dna_key(dna))
     except Exception:
-        key = (id(ctx.bank), int(size), bool(ctx.fidelity), "")
-    hit = _FACE_CACHE.get(key)
-    if hit is not None:
-        _FACE_CACHE.move_to_end(key)
-        return hit
-    face = __getattr__("HarvestFontFace")(int(size), ctx.bank, dna=dna, fidelity=ctx.fidelity)
-    _FACE_CACHE[key] = face
-    while len(_FACE_CACHE) > _FACE_CACHE_MAX:
-        _FACE_CACHE.popitem(last=False)
+        key = (int(size), bool(ctx.fidelity), "")
+    bank = ctx.bank
+    with bank._lock:
+        hit = bank._face_cache.get(key)
+        if hit is not None:
+            bank._face_cache.move_to_end(key)
+            return hit
+    face = __getattr__("HarvestFontFace")(int(size), bank, dna=dna, fidelity=ctx.fidelity)
+    with bank._lock:
+        bank._face_cache[key] = face
+        bank._face_cache.move_to_end(key)
+        while len(bank._face_cache) > _BANK_FACE_CACHE_MAX:
+            bank._face_cache.popitem(last=False)
     return face
