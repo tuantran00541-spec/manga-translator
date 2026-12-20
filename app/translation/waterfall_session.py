@@ -49,6 +49,7 @@ from difflib import SequenceMatcher
 import hashlib
 import json
 import math
+import os
 import re
 import threading
 import time
@@ -128,6 +129,15 @@ L4_COMPACT_KEEP_TAIL_TURNS = 4
 L5_CHUNK_SIZE = 26
 MAX_PEEK_PAGES = 4
 PROXY_SAFE_READ_TIMEOUT_S = 1800
+
+# When a lane's breaker is open and no fallback exists, wait out the
+# cooldown (bounded) instead of failing the call outright: fail-fast here
+# dropped whole L1 batches during a 120s DS 429 window (wf_full
+# measurement, 2026-12-20 — 72 items never read).  The budget covers two
+# full 120s cooldowns plus slack; cancel checks run during the wait.
+CIRCUIT_WAIT_BUDGET_S = max(
+    0.0, float(os.environ.get("MANGA_LANE_CIRCUIT_WAIT_BUDGET_S") or 300.0)
+)
 PROXY_SAFE_DIRECTOR_TIMEOUT_S = 600
 _REJECTED_NONE_EFFORT_MODELS: set[tuple[str, str]] = set()
 
@@ -1183,16 +1193,37 @@ class WaterfallSessionClient:
         route swap applies to the next attempt while an in-flight request
         keeps the route it started with.  Transient failures feed the lane
         circuit breaker; once it opens, later attempts use the lane's
-        fallback route or fail fast.
+        fallback route, or — with no fallback — wait out the cooldown
+        within CIRCUIT_WAIT_BUDGET_S instead of dropping the call.
         """
         if not messages or messages[-1].get("role") == "assistant":
             raise ValueError("Waterfall transport forbids trailing assistant prefill")
         role = role_for_messages(messages, stage_tag)
 
         last_exc: Exception | None = None
-        for attempt in range(retries + 1):
+        circuit_waited_s = 0.0
+        attempt = 0
+        while attempt <= retries:
             self._check_cancel()
-            lease = self.lane_router.acquire(role)
+            try:
+                lease = self.lane_router.acquire(role)
+            except LaneCircuitOpen as exc:
+                # No usable fallback: the lane may recover when the breaker
+                # cools down.  Wait (bounded, cancel-aware) and retry the
+                # acquire without consuming a physical attempt; only fail
+                # fast once the wait budget is exhausted.
+                wait_s = max(0.0, float(exc.retry_in_s or 0.0))
+                if circuit_waited_s + wait_s > CIRCUIT_WAIT_BUDGET_S:
+                    raise
+                deadline = time.monotonic() + wait_s
+                while True:
+                    self._check_cancel()
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    time.sleep(min(5.0, remaining))
+                circuit_waited_s += wait_s
+                continue
             key = self._resolve_api_key(lease.route)
             if not key:
                 raise ValueError(f"{lease.route.label} API key is not configured")
@@ -1238,8 +1269,21 @@ class WaterfallSessionClient:
                 self.lane_router.record_success(lease)
                 self._route_local.lease = lease
                 raise
-            except LaneCircuitOpen:
-                raise
+            except LaneCircuitOpen as exc:
+                # Same no-fallback cooldown wait as the acquire path above;
+                # does not consume a physical attempt.
+                wait_s = max(0.0, float(exc.retry_in_s or 0.0))
+                if circuit_waited_s + wait_s > CIRCUIT_WAIT_BUDGET_S:
+                    raise
+                deadline = time.monotonic() + wait_s
+                while True:
+                    self._check_cancel()
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    time.sleep(min(5.0, remaining))
+                circuit_waited_s += wait_s
+                continue
             except (RuntimeError, ValueError, OSError, HTTPException, requests.RequestException) as exc:
                 last_exc = exc
                 if isinstance(exc, BillableResponseError):
@@ -1256,6 +1300,7 @@ class WaterfallSessionClient:
                 if kind in ("transient", "quota") and attempt < retries and not self.cancel_check():
                     if kind == "transient":
                         time.sleep(min(3.0, 1.0 * (attempt + 1)))
+                    attempt += 1
                     continue
                 raise
         raise last_exc or RuntimeError("Waterfall LLM call failed")
