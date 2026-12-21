@@ -168,9 +168,3 @@ def snapshot(*, now: float | None = None) -> dict[str, Any]:
                 "window_resets_at": float(entry.get("window_start") or stamp) + WEEK_S,
             }
     return out
-
-
-def reset_for_tests() -> None:
-    global _STATE
-    with _LOCK:
-        _STATE = None

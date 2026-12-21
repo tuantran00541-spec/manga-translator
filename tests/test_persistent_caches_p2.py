@@ -177,7 +177,9 @@ def test_compare_cache_misses_when_rendered_content_changes(tmp_path, monkeypatc
 def test_file_to_data_url_memoized_deterministic_and_bounded(tmp_path, monkeypatch):
     from app.ai_mode import postprocess_compare as pc
 
-    pc._clear_data_url_memo()
+    with pc._data_url_memo_lock:
+        pc._data_url_memo.clear()
+        pc._data_url_memo_chars = 0
     img = tmp_path / "c.png"
     cv2.imwrite(str(img), np.full((500, 700, 3), (210, 210, 210), dtype=np.uint8))
 
@@ -208,7 +210,7 @@ def test_file_to_data_url_memoized_deterministic_and_bounded(tmp_path, monkeypat
         p = tmp_path / f"m{i}.png"
         cv2.imwrite(str(p), np.full((60, 60, 3), (i % 250, 100, 100), dtype=np.uint8))
         assert pc._file_to_data_url(p)
-    assert pc._data_url_memo_size() <= pc._DATA_URL_MEMO_MAX_ENTRIES
+    assert len(pc._data_url_memo) <= pc._DATA_URL_MEMO_MAX_ENTRIES
 
 
 # ---------------------------------------------------------------- translation cache

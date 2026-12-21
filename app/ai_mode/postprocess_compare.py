@@ -702,18 +702,6 @@ _data_url_memo_chars = 0
 _data_url_memo_lock = threading.Lock()
 
 
-def _clear_data_url_memo() -> None:
-    global _data_url_memo_chars
-    with _data_url_memo_lock:
-        _data_url_memo.clear()
-        _data_url_memo_chars = 0
-
-
-def _data_url_memo_size() -> int:
-    with _data_url_memo_lock:
-        return len(_data_url_memo)
-
-
 def _memo_get(key: tuple[str, int, int, int | None]) -> str | None:
     with _data_url_memo_lock:
         hit = _data_url_memo.get(key)

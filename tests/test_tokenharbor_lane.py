@@ -13,9 +13,9 @@ from app.translation.lane_routing import LaneCircuitOpen, LaneRoute, LaneRouter
 @pytest.fixture(autouse=True)
 def _budget_file(tmp_path, monkeypatch):
     monkeypatch.setenv("MANGA_FREE_BUDGET_PATH", str(tmp_path / "free_budget.json"))
-    free_budget.reset_for_tests()
+    free_budget._STATE = None
     yield
-    free_budget.reset_for_tests()
+    free_budget._STATE = None
 
 
 def _route(provider_id: str, model: str) -> LaneRoute:
