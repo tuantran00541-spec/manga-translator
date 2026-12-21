@@ -61,11 +61,22 @@ def file_sha256(path: Path) -> str | None:
 class ContentAddressedStore:
     """Atomic, hash-verified, LRU/TTL-capped blob store keyed by hex digest."""
 
-    def __init__(self, root: Path, *, max_bytes: int, ttl_s: float) -> None:
+    def __init__(self, root: Path, *, max_bytes: int, ttl_s: float, max_entries: int = 20000) -> None:
         self.root = Path(root)
         self.max_bytes = int(max_bytes)
         self.ttl_s = float(ttl_s)
+        # Inode bound: each entry is two files, and byte caps alone let
+        # hundreds of thousands of tiny entries exhaust a file-count
+        # quota long before the byte cap bites.
+        self.max_entries = int(max_entries)
         self._lock = threading.Lock()
+        # In-memory index (key -> [size, last_access, created_at]),
+        # loaded lazily once from disk. Eviction and cap accounting run
+        # from the index; the directory is scanned only at load, never
+        # per put. last_access updates on get() touch the index only;
+        # dirty metas flush in batches on put/evict.
+        self._index: dict[str, list] | None = None
+        self._dirty_meta: set[str] = set()
 
     # -- paths ---------------------------------------------------------
 
@@ -108,6 +119,60 @@ class ContentAddressedStore:
                 p.unlink(missing_ok=True)
             except OSError:
                 pass
+        if self._index is not None:
+            self._index.pop(key, None)
+        self._dirty_meta.discard(key)
+
+    def _ensure_index_locked(self) -> dict[str, list]:
+        if self._index is not None:
+            return self._index
+        index: dict[str, list] = {}
+        if self.root.is_dir():
+            now = time.time()
+            seen_keys: set[str] = set()
+            for meta_path in self.root.glob(f"*/*{_META_SUFFIX}"):
+                meta = self._read_meta(meta_path)
+                if meta is None:
+                    continue
+                key = str(meta.get("key") or meta_path.name[: -len(_META_SUFFIX)])
+                seen_keys.add(key)
+                if self._expired(meta, now):
+                    self._drop(key)
+                    continue
+                index[key] = [
+                    int(meta.get("size") or 0),
+                    float(meta.get("last_access") or 0),
+                    float(meta.get("created_at") or 0),
+                ]
+            # Orphan payloads (crash between payload and meta write)
+            # have no meta file and would otherwise leak inodes forever.
+            for payload_path in self.root.glob(f"*/*{_SUFFIX}"):
+                key = payload_path.name[: -len(_SUFFIX)]
+                if key not in seen_keys:
+                    try:
+                        payload_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+        self._index = index
+        return index
+
+    def _flush_dirty_meta_locked(self) -> None:
+        if not self._dirty_meta or self._index is None:
+            return
+        for key in list(self._dirty_meta):
+            entry = self._index.get(key)
+            if entry is None:
+                continue
+            _payload_path, meta_path = self._paths(key)
+            meta = self._read_meta(meta_path)
+            if meta is None:
+                continue
+            meta["last_access"] = entry[1]
+            try:
+                self._atomic_write(meta_path, canonical_json(meta).encode("utf-8"))
+            except OSError:
+                pass
+        self._dirty_meta.clear()
 
     # -- public API ----------------------------------------------------
 
@@ -122,9 +187,11 @@ class ContentAddressedStore:
                 return None
 
     def _get_locked(self, key: str) -> bytes | None:
+        index = self._ensure_index_locked()
         payload_path, meta_path = self._paths(key)
         meta = self._read_meta(meta_path)
         if meta is None:
+            index.pop(key, None)
             return None
         now = time.time()
         if self._expired(meta, now):
@@ -138,17 +205,15 @@ class ContentAddressedStore:
             logger.warning("persistent cache: corrupt entry {} dropped", key[:12])
             self._drop(key)
             return None
-        meta["last_access"] = now
-        try:
-            self._atomic_write(meta_path, canonical_json(meta).encode("utf-8"))
-        except OSError:
-            pass
+        # LRU touch is in-memory only; the sidecar flushes in batches.
+        entry = index.get(key)
+        if entry is not None:
+            entry[1] = now
+            self._dirty_meta.add(key)
+            if len(self._dirty_meta) >= 64:
+                self._flush_dirty_meta_locked()
         return data
 
-    def get_meta(self, key: str) -> dict[str, Any] | None:
-        with self._lock:
-            _payload, meta_path = self._paths(key)
-            return self._read_meta(meta_path)
 
     def put(self, key: str, payload: bytes, metadata: dict[str, Any] | None = None) -> bool:
         """Store ``payload`` under ``key`` atomically, then enforce caps."""
@@ -156,6 +221,7 @@ class ContentAddressedStore:
             return False
         with self._lock:
             try:
+                index = self._ensure_index_locked()
                 payload_path, meta_path = self._paths(key)
                 now = time.time()
                 existing = self._read_meta(meta_path)
@@ -170,52 +236,43 @@ class ContentAddressedStore:
                 }
                 self._atomic_write(payload_path, payload)
                 self._atomic_write(meta_path, canonical_json(meta).encode("utf-8"))
+                index[key] = [len(payload), now, created]
+                self._dirty_meta.discard(key)
                 self._evict_locked(protect=key)
+                self._flush_dirty_meta_locked()
                 return True
             except OSError:
                 return False
 
     def _evict_locked(self, *, protect: str) -> None:
-        """Drop expired entries, then LRU-evict until under the byte cap."""
-        if not self.root.is_dir():
-            return
+        """LRU-evict from the in-memory index until under both caps."""
+        index = self._ensure_index_locked()
         now = time.time()
-        entries: list[tuple[float, int, str]] = []  # (last_access, size, key)
         total = 0
-        for meta_path in self.root.glob(f"*/*{_META_SUFFIX}"):
-            meta = self._read_meta(meta_path)
-            if meta is None:
-                continue
-            key = str(meta.get("key") or meta_path.name[: -len(_META_SUFFIX)])
-            if self._expired(meta, now):
+        entries: list[tuple[float, int, str]] = []
+        for key, (size, last_access, created) in list(index.items()):
+            if self.ttl_s > 0 and created > 0 and (now - created) > self.ttl_s:
                 self._drop(key)
                 continue
-            size = int(meta.get("size") or 0)
-            entries.append((float(meta.get("last_access") or 0), size, key))
+            entries.append((last_access, size, key))
             total += size
-        if self.max_bytes <= 0 or total <= self.max_bytes:
+        over_bytes = self.max_bytes > 0 and total > self.max_bytes
+        over_entries = self.max_entries > 0 and len(entries) > self.max_entries
+        if not over_bytes and not over_entries:
             return
         entries.sort()  # oldest last_access first
+        remaining = len(entries)
         for _access, size, key in entries:
-            if total <= self.max_bytes:
+            if (self.max_bytes <= 0 or total <= self.max_bytes) and remaining <= self.max_entries:
                 break
-            if key == protect and len(entries) > 1:
+            if key == protect and remaining > 1:
                 continue
             if key == protect:
                 break  # single oversized entry: keep it, cap is soft
             self._drop(key)
             total -= size
+            remaining -= 1
 
-    def stats(self) -> dict[str, int]:
-        count = 0
-        total = 0
-        if self.root.is_dir():
-            for meta_path in self.root.glob(f"*/*{_META_SUFFIX}"):
-                meta = self._read_meta(meta_path)
-                if meta is not None:
-                    count += 1
-                    total += int(meta.get("size") or 0)
-        return {"entries": count, "bytes": total}
 
 
 # ---------------------------------------------------------------- registry

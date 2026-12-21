@@ -10,7 +10,7 @@ from app.config import OUTPUT_DIR, PROCESSED_DIR, RAW_DIR
 from app.dependencies import pipeline
 from app.logging_config import logger
 from app.manifest_utils import bump_page_revision, get_manifest_lock, get_page_lock, invalidate_page_render, load_manifest_raw, save_manifest_raw, urlify_manifest
-from app.page_processing_jobs import ChapterProcessingJobManager
+from app.page_processing_jobs import ChapterProcessingBusy, ChapterProcessingJobManager
 from app.parameters import PIPELINE_DEFAULT_WORKERS
 from app.pipelines import normalize_comic_format
 from app.pipeline import StaleProcessingStateError
@@ -30,7 +30,7 @@ from app.security import (
     validate_chapter_id,
     validate_url,
 )
-from app.upload_utils import read_upload_limited
+from app.upload_utils import stream_upload_to_file
 from app.text_objects import ensure_page_text_objects
 
 router = APIRouter(prefix="/api", tags=["chapters"])
@@ -261,21 +261,32 @@ async def create_chapter_from_upload(
     if len(files) > MAX_UPLOAD_FILES:
         raise HTTPException(400, f"Too many files: max {MAX_UPLOAD_FILES} per upload")
 
+    # Stream uploads to a temp dir instead of buffering the whole
+    # chapter (up to MAX_UPLOAD_TOTAL_BYTES) in RAM.
+    import tempfile
+    from pathlib import Path as _Path
+
+    tmp_dir = _Path(tempfile.mkdtemp(prefix="chapter-upload-"))
     uploads = []
     total_bytes = 0
-    for f in files:
-        remaining = MAX_UPLOAD_TOTAL_BYTES - total_bytes
-        try:
-            data = await read_upload_limited(f, remaining)
-        except HTTPException as exc:
-            if exc.status_code == 413:
-                raise HTTPException(
-                    413,
-                    f"Total upload size exceeds {MAX_UPLOAD_TOTAL_BYTES // (1024*1024)}MB",
-                ) from exc
-            raise
-        total_bytes += len(data)
-        uploads.append((f.filename or "unnamed", data))
+    try:
+        for i, f in enumerate(files):
+            remaining = MAX_UPLOAD_TOTAL_BYTES - total_bytes
+            dest = tmp_dir / f"upload_{i:04d}"
+            try:
+                written = await stream_upload_to_file(f, dest, remaining)
+            except HTTPException as exc:
+                if exc.status_code == 413:
+                    raise HTTPException(
+                        413,
+                        f"Total upload size exceeds {MAX_UPLOAD_TOTAL_BYTES // (1024*1024)}MB",
+                    ) from exc
+                raise
+            total_bytes += written
+            uploads.append((f.filename or "unnamed", dest))
+    except BaseException:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise
 
     chapter_id = _allocate_chapter_id()
     workers_n = _clamp_workers(workers)
@@ -301,6 +312,8 @@ async def create_chapter_from_upload(
         _cleanup_uncommitted_chapter(chapter_id)
         logger.opt(exception=True).error("Chapter {} operation 'create_chapter_from_upload' failed: {}", chapter_id, exc)
         raise HTTPException(500, "Upload chapter failed") from exc
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 @router.post("/process/chapter")
@@ -312,6 +325,8 @@ async def start_chapter_processing(req: ProcessPagesRequest) -> dict:
             page_indices=page_indices,
             workers=workers,
         )
+    except ChapterProcessingBusy as exc:
+        raise HTTPException(409, "Chương đang được xử lý với tập trang khác; hãy đợi tác vụ hiện tại xong.") from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 

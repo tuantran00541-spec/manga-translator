@@ -4,7 +4,7 @@ import copy
 import re
 import unicodedata
 
-__all__ = ["join_stacked_lines"]
+__all__ = ["set_letter_bounds"]
 
 OWNER_SHARE = 0.5
 LETTERING_KEYS = (
@@ -273,7 +273,28 @@ def _global_bubble(obj: dict, offset: int) -> dict:
     return {**obj, "bubble_mask": {**mask, "bbox": [x1, y1 + offset, x2, y2 + offset]}}
 
 
-def _owner(pages: list, page_index: int, obj: dict, *, skip_mirrors: bool = False):
+def _neighbor_candidates(pages: list, page_index: int, other_index: int,
+                         *, skip_mirrors: bool = False):
+    """(candidate, rect) pairs on a neighbor page eligible as seam owner."""
+    page = pages[page_index]
+    other = pages[other_index]
+    other_core = _core(other)
+    if other.get("skipped") or other_core is None or other.get("source_page") != page.get("source_page"):
+        return None
+    pairs = []
+    for candidate in other.get("text_objects") or []:
+        if not isinstance(candidate, dict) or candidate.get("joined_into") \
+                or candidate.get("overlap_dropped") \
+                or (skip_mirrors and candidate.get("seam_owner")):
+            continue
+        other_rect = _rect(candidate, other_core[0])
+        if other_rect is not None:
+            pairs.append((candidate, other_rect))
+    return other_core, pairs
+
+
+def _owner(pages: list, page_index: int, obj: dict, *, skip_mirrors: bool = False,
+           candidates_cache: dict | None = None):
     page = pages[page_index]
     core = _core(page)
     rect = _rect(obj, core[0]) if core else None
@@ -282,16 +303,18 @@ def _owner(pages: list, page_index: int, obj: dict, *, skip_mirrors: bool = Fals
     for other_index in (page_index - 1, page_index + 1):
         if not 0 <= other_index < len(pages):
             continue
-        other = pages[other_index]
-        other_core = _core(other)
-        if other.get("skipped") or other_core is None or other.get("source_page") != page.get("source_page"):
+        cache_key = (page_index, other_index, skip_mirrors)
+        if candidates_cache is not None and cache_key in candidates_cache:
+            found_candidates = candidates_cache[cache_key]
+        else:
+            found_candidates = _neighbor_candidates(
+                pages, page_index, other_index, skip_mirrors=skip_mirrors)
+            if candidates_cache is not None:
+                candidates_cache[cache_key] = found_candidates
+        if found_candidates is None:
             continue
-        best = max(((candidate, other_rect) for candidate in other.get("text_objects") or []
-                    if isinstance(candidate, dict) and not candidate.get("joined_into")
-                    and not candidate.get("overlap_dropped")
-                    and not (skip_mirrors and candidate.get("seam_owner"))
-                    and (other_rect := _rect(candidate, other_core[0]))),
-                   key=lambda item: _shared(rect, item[1]), default=None)
+        other_core, pairs = found_candidates
+        best = max(pairs, key=lambda item: _shared(rect, item[1]), default=None)
         if best is None or _shared(rect, best[1]) < OWNER_SHARE:
             continue
         if not _source_texts_agree(obj, best[0]):
@@ -425,22 +448,35 @@ def drop_duplicated_leading_text(manifest: dict) -> list[int]:
                 and not obj.get("overlap_dropped") and not obj.get("source_missing")
                 and str(obj.get("translation") or "").strip()
                 and _rect(obj, 0) is not None]
-        objs.sort(key=lambda obj: (_rect(obj, 0)[1], _rect(obj, 0)[0]))
-        for lower_index, lower in enumerate(objs):
-            lower_words = _norm_words(lower.get("translation"))
+        # Precompute rect/words/speaker once per object; the pair loop
+        # must not recompute normalized words in its inner iterations.
+        records = [
+            {
+                "obj": obj,
+                "rect": _rect(obj, 0),
+                "words": _norm_words(obj.get("translation")),
+                "speaker": str(obj.get("speaker") or "").strip().lower(),
+            }
+            for obj in objs
+        ]
+        records.sort(key=lambda rec: (rec["rect"][1], rec["rect"][0]))
+        for lower_index, lower_rec in enumerate(records):
+            lower = lower_rec["obj"]
+            lower_words = lower_rec["words"]
             if len(lower_words) < 4:
                 continue
-            lower_rect = _rect(lower, 0)
-            lower_speaker = str(lower.get("speaker") or "").strip().lower()
+            lower_rect = lower_rec["rect"]
+            lower_speaker = lower_rec["speaker"]
             lower_verified = bool(lower.get("verified_balloon"))
-            for upper in objs[:lower_index]:
-                upper_speaker = str(upper.get("speaker") or "").strip().lower()
+            for upper_rec in records[:lower_index]:
+                upper = upper_rec["obj"]
+                upper_speaker = upper_rec["speaker"]
                 if lower_speaker and upper_speaker and lower_speaker != upper_speaker:
                     continue
-                upper_words = _norm_words(upper.get("translation"))
+                upper_words = upper_rec["words"]
                 if len(upper_words) < 3:
                     continue
-                upper_rect = _rect(upper, 0)
+                upper_rect = upper_rec["rect"]
                 stacked = _dup_stacked(upper_rect, lower_rect)
                 if not stacked:
                     # Allow adjacent/diagonal double-lobe bubbles within tight proximity.
@@ -486,6 +522,7 @@ def drop_duplicated_leading_text(manifest: dict) -> list[int]:
                 if str(lower.get("auto_translation") or "") == old:
                     lower["auto_translation"] = trimmed
                 lower_words = _norm_words(trimmed)
+                lower_rec["words"] = lower_words
                 if page_index not in changed:
                     changed.append(page_index)
                 if len(lower_words) < 4:
@@ -497,9 +534,10 @@ def seam_mirror_ids(manifest: dict, page_index: int) -> set[str]:
     pages = manifest.get("pages") or []
     if not 0 <= page_index < len(pages) or not isinstance(pages[page_index], dict):
         return set()
+    cache: dict = {}
     return {str(obj["id"]) for obj in pages[page_index].get("text_objects") or []
             if isinstance(obj, dict) and obj.get("id") and not obj.get("joined_into")
-            and _owner(pages, page_index, obj) is not None}
+            and _owner(pages, page_index, obj, candidates_cache=cache) is not None}
 
 
 def sync_seam_mirrors(manifest: dict) -> list[int]:
@@ -507,6 +545,7 @@ def sync_seam_mirrors(manifest: dict) -> list[int]:
 
     pages = manifest.get("pages") or []
     changed: list[int] = []
+    candidates_cache: dict = {}
     for page_index, page in enumerate(pages):
         if not isinstance(page, dict) or page.get("skipped"):
             continue
@@ -514,7 +553,7 @@ def sync_seam_mirrors(manifest: dict) -> list[int]:
         for obj in page.get("text_objects") or []:
             if not isinstance(obj, dict) or obj.get("joined_into") or obj.get("overlap_dropped"):
                 continue
-            found = _owner(pages, page_index, obj)
+            found = _owner(pages, page_index, obj, candidates_cache=candidates_cache)
             if found is None or not str(found[1].get("translation") or "").strip():
                 continue
             owner_page, owner = found
@@ -758,15 +797,32 @@ def _is_repeated_token(word: str) -> bool:
     return len(word) >= 6 and bool(_REPEATED_TOKEN_RE.match(word))
 
 
-def _text_duplicate_kind(a_text: str, b_text: str) -> str | None:
-    """I-T2 text match: exact duplicate or long-tail duplicate.
+def _bubble_bboxes_overlap(a: dict, b: dict) -> bool:
+    """True when both objects carry bubble-mask bboxes that intersect.
 
-    Returns ``"exact"``, ``"tail"`` or None. A tail duplicate means the
-    shorter text is the suffix of the longer one (>= 3 words, or a single
-    repeated laughter token such as HAHAHAHA split across two objects, or
-    a >= 8-char suffix) — the Star HAHAHAHA split shape.
+    A shared bubble (``_same_bubble``) requires bbox overlap >= 0.5, so
+    disjoint or missing bboxes rule it out without the full check.
     """
-    words_a, words_b = _norm_words(a_text), _norm_words(b_text)
+    ma, mb = a.get("bubble_mask"), b.get("bubble_mask")
+    if not isinstance(ma, dict) or not isinstance(mb, dict):
+        return False
+    ba, bb = ma.get("bbox"), mb.get("bbox")
+    if not (isinstance(ba, (list, tuple)) and isinstance(bb, (list, tuple))
+            and len(ba) == 4 and len(bb) == 4):
+        return False
+    try:
+        ax1, ay1, ax2, ay2 = (int(v) for v in ba)
+        bx1, by1, bx2, by2 = (int(v) for v in bb)
+    except (TypeError, ValueError):
+        return False
+    return min(ax2, bx2) > max(ax1, bx1) and min(ay2, by2) > max(ay1, by1)
+
+
+
+def _text_duplicate_kind_words(words_a: list[str], words_b: list[str]) -> str | None:
+    """I-T2 text match on precomputed normalized words: exact or
+    long-tail duplicate (shorter is the suffix of the longer, >= 3
+    words, a repeated laughter token, or a >= 8-char suffix)."""
     if not words_a or not words_b:
         return None
     if words_a == words_b:
@@ -812,30 +868,43 @@ def enforce_overlap_text_invariant(manifest: dict) -> list[tuple[int, str]]:
         ]
         # Keeper: bubble owner first (verified balloon), then reading
         # order — the first lettering of a bubble owns its text.
-        objects.sort(key=lambda obj: (
-            not obj.get("verified_balloon"),
-            _letter_rect(obj)[1],
-            _letter_rect(obj)[0],
-            -_area(_letter_rect(obj)),
-            str(obj.get("id") or ""),
+        # Rects/words are precomputed once per object; the pair loop
+        # must not recompute them per comparison.
+        records = [
+            {"obj": obj, "rect": _letter_rect(obj),
+             "words": _norm_words(obj.get("translation"))}
+            for obj in objects
+        ]
+        records.sort(key=lambda rec: (
+            not rec["obj"].get("verified_balloon"),
+            rec["rect"][1],
+            rec["rect"][0],
+            -_area(rec["rect"]),
+            str(rec["obj"].get("id") or ""),
         ))
         kept: list[dict] = []
-        for obj in objects:
-            rect = _letter_rect(obj)
-            dup_of = None
+        for rec in records:
+            obj = rec["obj"]
+            rect = rec["rect"]
+            words = rec["words"]
+            dup_rec = None
             dup_kind = None
-            for other in kept:
-                other_rect = _letter_rect(other)
+            for other_rec in kept:
+                other = other_rec["obj"]
+                other_rect = other_rec["rect"]
+                overlaps = _rect_iou(rect, other_rect) > 0
+                if not overlaps:
+                    # Cheap prefilter: disjoint letters can only match
+                    # via a shared bubble, which needs overlapping
+                    # bubble-mask bboxes.
+                    if not _bubble_bboxes_overlap(obj, other):
+                        continue
                 if _separate_lobes(obj, other):
                     continue
-                overlaps = _rect_iou(rect, other_rect) > 0
                 same_bubble = _same_bubble(obj, other)
                 if not overlaps and not same_bubble:
                     continue
-                kind = _text_duplicate_kind(
-                    str(obj.get("translation") or ""),
-                    str(other.get("translation") or ""),
-                )
+                kind = _text_duplicate_kind_words(words, other_rec["words"])
                 if kind is None:
                     continue
                 # Exact duplicates with disjoint letters need a shared
@@ -843,21 +912,20 @@ def enforce_overlap_text_invariant(manifest: dict) -> list[tuple[int, str]]:
                 # the mask failed to separate can legitimately repeat a
                 # short interjection.
                 if kind == "exact" and not overlaps:
-                    if not same_bubble or len(_norm_words(obj.get("translation"))) < 3:
+                    if not same_bubble or len(words) < 3:
                         continue
-                dup_of, dup_kind = other, kind
+                dup_rec, dup_kind = other_rec, kind
                 break
-            if dup_of is None:
-                kept.append(obj)
+            if dup_rec is None:
+                kept.append(rec)
                 continue
-            if dup_kind == "tail" and len(_norm_words(obj.get("translation"))) > len(
-                _norm_words(dup_of.get("translation"))
-            ):
+            dup_of = dup_rec["obj"]
+            if dup_kind == "tail" and len(words) > len(dup_rec["words"]):
                 # The complete line owns the bubble; the earlier fragment
                 # (e.g. a split HAHAHAHA) is the duplicate.
-                kept.remove(dup_of)
+                kept.remove(dup_rec)
                 dup_of, obj = obj, dup_of
-                kept.append(dup_of)
+                kept.append(rec)
             obj["overlap_dropped_translation"] = obj["translation"]
             obj["overlap_keeper_id"] = str(dup_of.get("id") or "")
             obj["overlap_disposition"] = f"i_t2_{dup_kind}_duplicate"
@@ -910,125 +978,7 @@ STACK_CENTRE = 0.15
 STACK_LETTER_GAP = 0.75
 
 
-def _letters_continue(upper: dict, lower: dict) -> bool:
-    a, b = upper.get("letter_bounds"), lower.get("letter_bounds")
-    if not (isinstance(a, dict) and isinstance(b, dict)):
-        return True
-    try:
-        gap = int(b["y1"]) - int(a["y2"])
-        shorter = min(int(a["y2"]) - int(a["y1"]), int(b["y2"]) - int(b["y1"]))
-    except (KeyError, TypeError, ValueError):
-        return True
-    return shorter <= 0 or gap <= STACK_LETTER_GAP * shorter
 
 
-def _stacked(upper, lower) -> bool:
-    h = min(upper[3] - upper[1], lower[3] - lower[1])
-    min_w = min(upper[2] - upper[0], lower[2] - lower[0])
-    if h <= 0 or min_w <= 0:
-        return False
-    gap = lower[1] - upper[3]
-    across = min(upper[2], lower[2]) - max(upper[0], lower[0])
-    wider = max(upper[2] - upper[0], lower[2] - lower[0])
-    offset = abs((upper[0] + upper[2]) - (lower[0] + lower[2])) / 2
-    return (-STACK_TUCK * h <= gap <= STACK_GAP * h and offset <= STACK_CENTRE * wider
-            and across >= STACK_OVERLAP * min_w)
 
 
-def join_stacked_lines(manifest: dict, page_indices: list[int]) -> int:
-    pages = manifest.get("pages") or []
-    joined = 0
-    for page_index in page_indices:
-        if not 0 <= page_index < len(pages):
-            continue
-        page = pages[page_index]
-        if not isinstance(page, dict) or page.get("skipped"):
-            continue
-        lines = sorted((obj for obj in page.get("text_objects") or []
-                        if isinstance(obj, dict) and obj.get("id") and not obj.get("source_missing")
-                        and not obj.get("verified_balloon")
-                        and str(obj.get("typography_role") or "").lower() != "sfx"
-                        and str(obj.get("vision_kind") or "").lower() not in ("sfx", "fragment")
-                        and not obj.get("joined_into") and not str(obj.get("translation") or "").strip()
-                        and _rect(obj, 0) is not None),
-                       key=lambda obj: (_rect(obj, 0)[1], _rect(obj, 0)[0]))
-        group = list(range(len(lines)))
-
-        def root(i: int) -> int:
-            while group[i] != i:
-                group[i] = group[group[i]]
-                i = group[i]
-            return i
-
-        for i, upper in enumerate(lines):
-            for j in range(i + 1, len(lines)):
-                a, b = _rect(upper, 0), _rect(lines[j], 0)
-                pair = sorted(((a, upper), (b, lines[j])), key=lambda item: item[0][1])
-                ca = str(pair[0][1].get("container") or "").lower()
-                cb = str(pair[1][1].get("container") or "").lower()
-                if ca != cb and ("free" in (ca, cb) or "bubble" in (ca, cb)):
-                    continue
-                if (_stacked(pair[0][0], pair[1][0]) and _letters_continue(pair[0][1], pair[1][1])
-                        and not _separate_lobes(pair[0][1], pair[1][1])):
-                    group[root(j)] = root(i)
-        blocks: dict[int, list[dict]] = {}
-        for i, obj in enumerate(lines):
-            blocks.setdefault(root(i), []).append(obj)
-        for block in blocks.values():
-            if len(block) < 2:
-                continue
-            rects = [_rect(obj, 0) for obj in block]
-            top = block[0]
-            letter_items = [(obj.get("region"), obj.get("letters_mask")) for obj in block]
-            merged_region = {"x1": min(r[0] for r in rects), "y1": min(r[1] for r in rects),
-                             "x2": max(r[2] for r in rects), "y2": max(r[3] for r in rects)}
-            top["region"] = merged_region
-            top["auto_geometry"] = dict(merged_region)
-            existing_joined = [str(j_id) for j_id in (top.get("joined_lines") or []) if j_id is not None]
-            top["joined_lines"] = list(dict.fromkeys(
-                existing_joined + [str(obj["id"]) for obj in block[1:]]
-            ))
-            merged_sources = list(dict.fromkeys(
-                str(ref) for obj in block for ref in (obj.get("source_boxes") or []) if ref is not None
-            ))
-            if merged_sources:
-                top["source_boxes"] = merged_sources
-            ocr_parts = [str(obj.get("ocr_text") or "").strip() for obj in block if str(obj.get("ocr_text") or "").strip()]
-            if ocr_parts:
-                top["ocr_text"] = "\n".join(ocr_parts)
-            auto_ocr_parts = [str(obj.get("auto_ocr_text") or "").strip() for obj in block if str(obj.get("auto_ocr_text") or "").strip()]
-            if auto_ocr_parts:
-                top["auto_ocr_text"] = "\n".join(auto_ocr_parts)
-            caps = [
-                float(obj["source_cap_px"])
-                for obj in block
-                if isinstance(obj.get("source_cap_px"), (int, float)) and float(obj["source_cap_px"]) > 0
-            ]
-            if caps:
-                caps_sorted = sorted(caps)
-                top["source_cap_px"] = int(round(caps_sorted[len(caps_sorted) // 2]))
-            top.pop("ocr_text_region", None)
-            _apply_merged_masks(top, block, letter_items, merged_region)
-            bounds = [obj.get("letter_bounds") for obj in block]
-            if all(isinstance(b, dict) for b in bounds):
-                try:
-                    parsed = [
-                        (int(b["x1"]), int(b["y1"]), int(b["x2"]), int(b["y2"]))
-                        for b in bounds
-                    ]
-                except (KeyError, TypeError, ValueError):
-                    top.pop("letter_bounds", None)
-                else:
-                    top["letter_bounds"] = {
-                        "x1": min(b[0] for b in parsed),
-                        "y1": min(b[1] for b in parsed),
-                        "x2": max(b[2] for b in parsed),
-                        "y2": max(b[3] for b in parsed),
-                    }
-            else:
-                top.pop("letter_bounds", None)
-            for obj in block[1:]:
-                obj["joined_into"] = str(top["id"])
-                obj["translation"] = ""
-            joined += len(block) - 1
-    return joined

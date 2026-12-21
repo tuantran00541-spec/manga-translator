@@ -15,6 +15,14 @@ from app.export_pages import EXPORT_MAX_STRIP_HEIGHT, FORMATS, ExportOptions, fi
 from app.logging_config import logger
 from app.manifest_utils import atomic_replace, get_manifest_lock, load_manifest_raw, save_manifest_raw, urlify_manifest
 from app.routers.image import _current_rendered_path, _fallback_page_path
+
+
+def _sig_ctx(manifest: dict):
+    try:
+        from app.ai_mode.job_rendering import _signature_context
+        return _signature_context(manifest)
+    except Exception:
+        return None, None
 from app.routers.render_commit import layout_conflict_reviews, render_page
 from app.schemas import RenderRequest
 from app.security import validate_chapter_id, validate_image_size, validate_managed_path
@@ -675,13 +683,15 @@ def _refresh_stale_export_renders(chapter_id: str) -> None:
     stale: list[int] = []
     with get_manifest_lock(chapter_id):
         manifest = load_manifest_raw(chapter_id)
+        _b, _f = _sig_ctx(manifest)
         for page_index, page in enumerate(manifest.get("pages") or []):
             if not isinstance(page, dict) or page.get("skipped") or page.get("process_required"):
                 continue
             clean_rel = str(page.get("clean") or "").strip()
             if not clean_rel:
                 continue
-            if _current_rendered_path(chapter_id, page_index, manifest) is not None:
+            if _current_rendered_path(chapter_id, page_index, manifest,
+                                      size_bands=_b, precomputed_fonts_rev=_f) is not None:
                 continue
             try:
                 clean_path = validate_managed_path(clean_rel, PROCESSED_DIR / chapter_id)

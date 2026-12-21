@@ -162,12 +162,27 @@ def _load_font_catalog(root: Path, catalog_revision: tuple, directory_revision: 
 load_font_catalog.cache_clear = _load_font_catalog.cache_clear
 
 
+_font_library_revision_cache: dict[tuple, tuple] = {}
+
+
 def font_library_revision() -> tuple:
+    # Memoized on the catalog + font-directory revisions (the same key
+    # load_font_catalog uses): per-page render-signature probes must not
+    # re-stat every font file. An in-place font content edit that keeps
+    # name/size/mtime identical is not a supported mutation path.
+    key = (font_file_revision(_catalog_path()), font_file_revision(DEFAULT_FONT.parent),
+           font_file_revision(DEFAULT_FONT))
+    cached = _font_library_revision_cache.get(key)
+    if cached is not None:
+        return cached
     catalog = load_font_catalog()
     paths = {DEFAULT_FONT, *(record.path for record in catalog.records), *catalog.aliases.values()}
-    return (font_file_revision(_catalog_path()),
-            tuple((str(record.id), str(record.path)) for record in catalog.records),
-            tuple(font_file_revision(path) for path in sorted(paths)))
+    revision = (font_file_revision(_catalog_path()),
+                tuple((str(record.id), str(record.path)) for record in catalog.records),
+                tuple(font_file_revision(path) for path in sorted(paths)))
+    _font_library_revision_cache.clear()
+    _font_library_revision_cache[key] = revision
+    return revision
 
 
 def resolve_font_id(font_id: str | None) -> Path | str:

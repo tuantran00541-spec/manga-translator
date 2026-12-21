@@ -177,7 +177,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
     def create_chapter_from_uploads(
         self,
         chapter_id: str,
-        uploads: list[tuple[str, bytes]],
+        uploads: list[tuple[str, "bytes | Path"]],
         workers: int = PIPELINE_DEFAULT_WORKERS,
         comic_format: str | None = None,
     ) -> dict:
@@ -197,8 +197,6 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
 
         def keep(filename: str, data: bytes, from_zip: bool) -> None:
             nonlocal taken, total_bytes
-            taken += 1
-            total_bytes += len(data)
             try:
                 fmt = validate_upload_image(data, filename)
             except HTTPException as exc:
@@ -206,26 +204,39 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                     raise
                 logger.warning("Skip {} in the archive: {}", filename, exc.detail)
                 return
+            # Quota counts accepted images only: rejected archive
+            # entries must not consume the file/byte limits and starve
+            # valid images later in the archive.
+            taken += 1
+            total_bytes += len(data)
             out_path = raw_dir / f"{len(raw_paths):03d}{ext_map.get(fmt, '.png')}"
             out_path.write_bytes(data)
             raw_paths.append(out_path)
 
-        for filename, data in uploads:
+        for filename, payload in uploads:
             if taken >= MAX_UPLOAD_FILES or total_bytes >= MAX_UPLOAD_TOTAL_BYTES:
                 if total_bytes >= MAX_UPLOAD_TOTAL_BYTES:
                     logger.warning(f"Vượt quá giới hạn tổng dung lượng {MAX_UPLOAD_TOTAL_BYTES // (1024*1024)}MB")
                 else:
                     logger.warning(f"Vượt quá giới hạn {MAX_UPLOAD_FILES} files")
                 break
-            is_zip = filename.lower().endswith((".zip", ".cbz")) or zipfile.is_zipfile(io.BytesIO(data))
+            # Payloads may be on-disk temp files (streamed uploads):
+            # only one file's bytes are held in RAM at a time, and
+            # archives are opened in place instead of via BytesIO.
+            payload_path = payload if isinstance(payload, Path) else None
+            payload_size = payload_path.stat().st_size if payload_path is not None else len(payload)
+            is_zip = filename.lower().endswith((".zip", ".cbz")) or zipfile.is_zipfile(
+                payload_path if payload_path is not None else io.BytesIO(payload))
             if not is_zip:
-                if total_bytes + len(data) > MAX_UPLOAD_TOTAL_BYTES:
+                if total_bytes + payload_size > MAX_UPLOAD_TOTAL_BYTES:
                     logger.warning(f"Skip {filename}: tổng dung lượng vượt {MAX_UPLOAD_TOTAL_BYTES // (1024*1024)}MB")
                     break
+                data = payload_path.read_bytes() if payload_path is not None else payload
                 keep(filename, data, False)
                 continue
             try:
-                with zipfile.ZipFile(io.BytesIO(data)) as z:
+                zip_source = payload_path if payload_path is not None else io.BytesIO(payload)
+                with zipfile.ZipFile(zip_source) as z:
                     for name in sorted(z.namelist(), key=natural_sort_key):
                         if taken >= MAX_UPLOAD_FILES:
                             logger.warning(f"Đã đạt giới hạn {MAX_UPLOAD_FILES} ảnh từ ZIP")

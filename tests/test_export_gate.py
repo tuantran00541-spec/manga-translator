@@ -106,7 +106,7 @@ def test_export_auto_rerenders_stale_signature_pages(tmp_path, monkeypatch):
     is_stale = True
     rerender_calls = []
 
-    def fake_current(_cid, _pi, m):
+    def fake_current(_cid, _pi, m, **_kw):
         return None if is_stale else rendered_p
 
     def fake_render(req):

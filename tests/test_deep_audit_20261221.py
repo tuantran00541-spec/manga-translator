@@ -1,0 +1,408 @@
+"""Regression tests for the 2026-12-21 deep-audit defect/security fixes."""
+import http.server
+import os
+import socketserver
+import threading
+
+import cv2
+import numpy as np
+import pytest
+from PIL import Image
+
+
+# --- IN-1: rotated render must forward allow_below_readable_fallback ---
+
+def test_rotated_below_readable_fallback_renders():
+    from app.render.text_renderer import render_text_in_box
+
+    img = Image.new("RGB", (690, 1280), "white")
+    out = render_text_in_box(
+        img, "Bái kiến Chưởng môn!", (132, 20, 283, 110),
+        angle_deg=-21.56, obb=[[154, 67], [252, 28], [259, 47], [161, 85]],
+        source_cap_px=25, compose_layout=True, lock_frame=True,
+        source_letter_box=(132, 20, 283, 110), anchor_center=(207.5, 65.0),
+        wrap_width=151, allow_below_readable_fallback=True,
+    )
+    arr = np.asarray(out)
+    ink = int((arr[20:110, 132:283] < 200).any(axis=2).sum())
+    assert ink > 100, f"rotated fallback rendered no ink ({ink})"
+
+
+# --- IN-3: punctuation dots render near source dot height ---
+
+def test_punct_dots_match_source_height():
+    from app.render.text_renderer import render_text_in_box
+
+    img = Image.new("RGB", (200, 120), "white")
+    out = render_text_in_box(
+        img, "...", (20, 40, 120, 80), source_cap_px=7,
+        allow_below_readable_fallback=True,
+    )
+    arr = np.asarray(out)
+    ink = (arr < 200).any(axis=2)
+    ys = np.where(ink.any(axis=1))[0]
+    assert len(ys), "no dots rendered"
+    height = int(ys.max() - ys.min() + 1)
+    assert height >= 4, f"dots {height}px tall for source cap 7 (collapsed)"
+
+
+# --- IN-2: rotated boxes keep full ink coverage in the destructive mask ---
+
+def test_rotated_box_mask_covers_slanted_ink():
+    from app.detector.boxes import BubbleBox
+    from app.detector.mask_builder import build_mask
+
+    # Synthetic slanted text: three dark strokes rotated -20 degrees.
+    img = np.full((200, 300, 3), 255, np.uint8)
+    for i in range(3):
+        cv2.line(img, (60 + i * 40, 130), (110 + i * 40, 70), (0, 0, 0), 6)
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    ink = gray < 128
+    # Sparse letters seed: sample every 5th ink pixel (CTD-on-slanted analog).
+    letters = np.zeros_like(ink)
+    ys, xs = np.where(ink)
+    letters[ys[::5], xs[::5]] = True
+    mask = (letters.astype(np.uint8) * 255)
+    box = BubbleBox(40, 50, 240, 150, 1.0, mask[50:150, 40:240].copy(),
+                    mask_source="text_segmenter", safe_to_inpaint=True,
+                    letters=letters[50:150, 40:240].copy(), angle_deg=-20.0)
+    full = build_mask((200, 300), [box], img, clamp_compact_bubbles=True)
+    covered = int(((full > 127) & ink).sum())
+    total = int(ink.sum())
+    assert covered / total >= 0.9, f"rotated ink coverage {covered}/{total}"
+
+
+# --- IN-2 gate: verifier flags repainted-but-retained ink ---
+
+def test_verify_cleanup_flags_retained_ink():
+    from app.inpaint.cleanup_verification import verify_cleanup
+
+    raw = np.full((100, 200, 3), 255, np.uint8)
+    cv2.putText(raw, "HELLO", (20, 60), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 0, 0), 3)
+    # "Clean" that repainted the strokes slightly differently (delta > 8
+    # at edges) but left the glyphs readable.
+    clean = cv2.GaussianBlur(raw.copy(), (3, 3), 0)
+    letters = (cv2.cvtColor(raw, cv2.COLOR_BGR2GRAY) < 128).astype(np.uint8) * 255
+    page = {"boxes": [{
+        "id": "b1", "x1": 0, "y1": 0, "x2": 200, "y2": 100,
+        "safe_to_inpaint": True, "_letters_array": letters,
+    }]}
+    verify_cleanup(page, raw, clean, ())
+    assert page["residue_regions"], "retained ink not flagged"
+    assert page["cleanup_verified"] is False
+
+
+def test_verify_cleanup_passes_erased_ink():
+    from app.inpaint.cleanup_verification import verify_cleanup
+
+    raw = np.full((100, 200, 3), 255, np.uint8)
+    cv2.putText(raw, "HELLO", (20, 60), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 0, 0), 3)
+    clean = np.full((100, 200, 3), 255, np.uint8)
+    letters = (cv2.cvtColor(raw, cv2.COLOR_BGR2GRAY) < 128).astype(np.uint8) * 255
+    page = {"boxes": [{
+        "id": "b1", "x1": 0, "y1": 0, "x2": 200, "y2": 100,
+        "safe_to_inpaint": True, "_letters_array": letters,
+    }]}
+    verify_cleanup(page, raw, clean, ())
+    assert page["residue_regions"] == []
+    assert page["cleanup_verified"] is True
+
+
+# --- FR-2: punctuation reads are never skip/SFX; skipped ink blocks finish ---
+
+def test_sanitize_l1_punctuation_is_speech():
+    from app.translation.waterfall_session import sanitize_l1_item
+
+    assert sanitize_l1_item("...", "sfx", False) == ("...", "speech")
+    assert sanitize_l1_item("?!", "speech", False) == ("?!", "speech")
+
+
+def test_i_t3_blocks_skipped_ink_object():
+    from app.manifest_utils import page_finish_blockers
+
+    page = {
+        "rendered": True, "clean_revision": 1, "render_revision": 1,
+        "rendered_clean_revision": 1,
+        "text_objects": [{
+            "id": "t1", "vision_kind": "fragment", "typography_role": "dialogue",
+            "i_t3_skipped_ink": True, "source_stroke_cov": 0.05,
+            "translation": "",
+        }],
+    }
+    blockers = page_finish_blockers(page, 0)
+    assert any(b["kind"] == "dialogue_missing_translation" for b in blockers)
+
+
+# --- FR-3: harvest punctuation predicate covers symbol glyphs ---
+
+def test_harvest_punct_only_covers_box_glyph():
+    from app.render.harvest_font import is_punct_only
+
+    assert is_punct_only("□ □ □") is True
+    assert is_punct_only("...") is True
+    assert is_punct_only("abc") is False
+
+
+# --- SEC: gateway chunked case, fallbacks SSRF, MCP downgrade, env allowlist ---
+
+def test_gateway_chunked_mixed_case_rejected():
+    import asyncio
+
+    from gateway.app import create_app
+    from gateway.mailer import Mailer
+    from gateway.store import Store
+    from gateway.app import Upstream
+
+    import tempfile
+    from pathlib import Path
+
+    store = Store(Path(tempfile.mkdtemp()) / "gw.sqlite")
+    app = create_app(store, Upstream("http://127.0.0.1:9", "", "m", 0, 0), "admin",
+                     mailer=Mailer(api_key="", sender="", dev_mode=True))
+    from fastapi.testclient import TestClient
+
+    client = TestClient(app, raise_server_exceptions=False)
+    resp = client.post("/v1/auth/start", content=b"{}",
+                       headers={"Transfer-Encoding": "Chunked", "Content-Type": "application/json"})
+    assert resp.status_code == 413
+
+
+def test_fallbacks_curl_blocks_loopback():
+    from app.agent import fallbacks
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b"INTERNAL"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    srv = socketserver.TCPServer(("127.0.0.1", 0), Handler)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        code = fallbacks.cmd_curl(["-s", f"http://127.0.0.1:{port}/secret"])
+        assert code != 0
+    finally:
+        srv.shutdown()
+
+
+def test_mcp_env_allowlist_strips_secrets():
+    from app.agent.mcp import clean_config
+
+    out = clean_config({"command": "npx", "env_allowlist": ["GEMINI_API_KEY", "HOME", "MY_TOKEN"]})
+    assert out.get("env_allowlist") == ["HOME"]
+
+
+def test_secret_store_source_reported():
+    from app.secret_store import store_source
+
+    assert store_source() in ("os_secure_storage", "local_file")
+
+
+# --- Archaeology P1: skipped-bubble OCR fallback must be reachable ---
+
+def test_chapter_flow_fallback_references_exist():
+    import pathlib
+
+    src = pathlib.Path("app/ai_mode/chapter_flow.py").read_text()
+    assert "self.pipeline" not in src
+    assert "self.settings.source_lang" not in src
+    # The fallback must log, not swallow.
+    assert "skipped-bubble OCR fallback failed" in src
+
+
+def test_ocr_service_constructs_with_dependencies_pipeline():
+    from app.dependencies import ocr as ocr_engine
+    from app.dependencies import pipeline
+    from app.ocr.service import OCRService
+
+    svc = OCRService(ocr_engine, pipeline)
+    assert svc is not None
+
+
+# --- 03-hardcode: config-driven gateway trust + single price source ---
+
+def test_trusted_gateway_follows_configured_api_base():
+    from app.translation.provider_faults import trusted_gateway
+
+    assert trusted_gateway("anything", "https://api.minirouter.sh/v1/chat/completions", "https://api.minirouter.sh/v1")
+    assert not trusted_gateway("minirouter", "https://evil.example/v1", "https://api.minirouter.sh/v1")
+    assert not trusted_gateway("minirouter", "http://api.minirouter.sh/v1", "https://api.minirouter.sh/v1")
+    assert not trusted_gateway("deepseek", "https://api.deepseek.com/chat/completions", "https://api.deepseek.com")
+
+
+def test_pricing_table_is_model_keyed():
+    from app.translation.cost import usage_cost_usd
+
+    usage = {"prompt_tokens": 1_000_000, "prompt_cache_hit_tokens": 900_000, "completion_tokens": 100_000}
+    direct = usage_cost_usd(usage, "deepseek", "deepseek-v4-flash")
+    ds1017 = usage_cost_usd(usage, "minirouter", "deepseek/deepseek-v4.1-flash-1017")
+    ds1214 = usage_cost_usd(usage, "minirouter", "deepseek/deepseek-v4.1-flash-1214")
+    assert direct == pytest.approx(0.04452)
+    assert ds1017 == pytest.approx(0.0407925)
+    assert ds1214 == pytest.approx(0.05439)
+    assert usage_cost_usd(usage, "openai", "gpt-5-mini") is None
+
+
+# --- 05-correctness regressions ---
+
+def test_resume_request_constructs_for_url_started_job():
+    from app.routers.ai_mode import AIModeStartRequest
+
+    # Resume passes chapter_id as the one source; the saved URL rides
+    # separately into settings (resume_source_url).
+    req = AIModeStartRequest(url=None, chapter_id="ch1", provider="gemini", model="m")
+    assert req.chapter_id == "ch1" and req.url is None
+
+
+def test_lane_swap_mirror_invalidates_text_sticky_generation():
+    from types import SimpleNamespace
+
+    from app.translation.lane_routing import TEXT, VISION, LaneRoute, LaneRouter
+
+    def route(pid, model):
+        return LaneRoute(provider=SimpleNamespace(id=pid, api_base=f"https://{pid}.example"), model=model, api_key="k")
+
+    router = LaneRouter(route("p1", "m1"))
+    gen_before = router.generation(TEXT)
+    router.set_route(VISION, route("p2", "m2"))
+    assert router.generation(TEXT) == gen_before + 1
+    assert router.route_for(TEXT).provider_id == "p2"
+
+
+def test_gateway_add_cost_never_drives_balance_negative(tmp_path):
+    from gateway.store import Store
+
+    store = Store(str(tmp_path / "gw.db"), fee_rate=0.05)
+    account_id, _ = store.create_account("a@b.co")
+    store.adjust(account_id, 2.0, "seed")
+    job_id, _, cap = store.reserve_job(account_id, 0.315)
+    store.begin_request(job_id, 0.001)
+    store.add_cost(job_id, 5.0, prompt_tokens=1_000_000, completion_tokens=1_000_000, released_usd=0.001)
+    import sqlite3
+
+    conn = sqlite3.connect(str(tmp_path / "gw.db"))
+    balance, held = conn.execute("SELECT balance_micros, held_micros FROM accounts").fetchone()
+    charged, cost_usd, cap_usd = conn.execute("SELECT charged_micros, cost_usd, cost_cap_usd FROM jobs").fetchone()
+    assert balance >= 0 and held >= 0
+    assert charged <= 2_000_000
+    assert cost_usd == 5.0  # true upstream cost still recorded
+
+
+def test_reader_first_cache_key_depends_on_genre_and_format():
+    from app.translation.reader_first import ReaderFirstClient
+
+    client = object.__new__(ReaderFirstClient)
+    client.target_lang = "vi"
+    line = {"src": "Hello", "kind": "speech", "spk": "A", "to": "B", "max_chars": 20}
+    base = client._pass2_line_key(line, "ctx", "model-x")
+    murim = client._pass2_line_key(line, "ctx", "model-x", "murim", "manhwa")
+    manga = client._pass2_line_key(line, "ctx", "model-x", None, "manga")
+    assert base != murim
+    assert base != manga
+    assert murim != manga
+
+
+def test_processing_busy_when_page_set_not_covered():
+    import asyncio
+
+    from app.page_processing_jobs import ChapterProcessingBusy, ChapterProcessingJobManager
+
+    async def scenario():
+        manager = ChapterProcessingJobManager(lambda *a, **k: None)
+        first = manager.start("ch1", page_indices=[0, 1], workers=1)
+        # Covered subset reuses.
+        reused = manager.start("ch1", page_indices=[1], workers=1)
+        assert reused["job_id"] == first["job_id"]
+        # Uncovered page set is busy, not silently reused.
+        with pytest.raises(ChapterProcessingBusy):
+            manager.start("ch1", page_indices=[2], workers=1)
+
+    asyncio.run(scenario())
+
+
+# --- 12-stability regressions ---
+
+def test_check_models_reports_manga_detector_for_manga_format(tmp_path, monkeypatch):
+    import app.config as config
+
+    monkeypatch.setattr(config, "MANGA_TEXT_MODEL", tmp_path / "kiuyha-manga-yolo26s.onnx")
+    assert "kiuyha-manga-yolo26s.onnx" in config.check_models("manga")
+    assert "kiuyha-manga-yolo26s.onnx" not in config.check_models("manhwa")
+
+
+def test_persistent_cache_entry_cap_and_orphan_sweep(tmp_path):
+    from app.persistent_cache import ContentAddressedStore
+
+    store = ContentAddressedStore(tmp_path / "cache", max_bytes=10**9, ttl_s=0, max_entries=5)
+    for i in range(12):
+        assert store.put(f"{i:064x}", b"x" * 10)
+    files = list((tmp_path / "cache").rglob("*"))
+    entries = [f for f in files if f.is_file()]
+    assert len(entries) <= 10  # 5 entries x 2 files
+    # Orphan payload (crash between payload and meta write) is swept
+    # when a fresh store loads its index.
+    orphan_dir = tmp_path / "cache" / "ab"
+    orphan_dir.mkdir(parents=True, exist_ok=True)
+    orphan = orphan_dir / ("ab" + "0" * 62 + ".bin")
+    orphan.write_bytes(b"orphan")
+    fresh = ContentAddressedStore(tmp_path / "cache", max_bytes=10**9, ttl_s=0, max_entries=5)
+    fresh.put("f" * 64, b"y")
+    assert not orphan.exists()
+
+
+def test_repair_selection_advances_past_completed_pages(tmp_path, monkeypatch):
+    import app.ai_mode.checkpoint as ckpt
+    import app.config as config
+    import app.manifest_utils as manifest_utils
+    from app.ai_mode.postprocess_tools import run_postprocess_repair_for_pages
+
+    cid = "a1b2c3d4"
+    proc = tmp_path / "processed"
+    (proc / cid).mkdir(parents=True)
+    monkeypatch.setattr(config, "PROCESSED_DIR", proc)
+    monkeypatch.setattr(manifest_utils, "PROCESSED_DIR", proc)
+    pages = []
+    for i in range(10):
+        pages.append({
+            "clean_revision": 1,
+            "text_objects": [{"id": f"o{i}", "translation": f"T{i}", "vision_kind": "speech",
+                              "region": {"x1": 0, "y1": 0, "x2": 10, "y2": 10}}],
+        })
+    import json as _json
+
+    (proc / cid / "manifest.json").write_text(_json.dumps({"chapter_id": cid, "pages": pages}))
+
+    # Pre-complete pages 0-5 with matching digests via a first run's
+    # state shape: compute digests the same way the loop does.
+    import hashlib
+
+    def digest(page):
+        rows = []
+        for obj in page["text_objects"]:
+            region = obj["region"]
+            rows.append([obj["id"], obj["translation"], obj["vision_kind"],
+                         [region[k] for k in ("x1", "y1", "x2", "y2")], False])
+        payload = _json.dumps({"clean_revision": 1, "objects": rows}, ensure_ascii=False, sort_keys=True)
+        return hashlib.sha256(payload.encode()).hexdigest()[:16]
+
+    completed = {str(i): {"outcome": "noop", "clean_revision": 1, "page_digest": digest(pages[i])} for i in range(6)}
+    ckpt.save_repair_state(cid, {"version": 1, "model": "m", "completed_pages": completed, "active_page": None})
+
+    flagged = [{"page_index": i} for i in range(10)]
+    from types import SimpleNamespace
+
+    provider = SimpleNamespace(id="openai", api_base="https://api.openai.com/v1")
+    stats = run_postprocess_repair_for_pages(
+        cid, provider, "m", "key", flagged, max_pages=6,
+        cancel_check=lambda: True,
+    )
+    # Selection advanced past the 6 completed pages: only 4 pending
+    # pages remain, so the per-run cap no longer binds.
+    assert stats.get("repair_restored_pages") == 6
+    assert stats.get("stop_reason") == "cancelled"

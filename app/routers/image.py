@@ -39,9 +39,12 @@ def _fallback_page_path(chapter_id: str, page: dict) -> Path | None:
     return _page_file_path(chapter_id, page, "original")
 
 
-def _current_rendered_path(chapter_id: str, page_index: int, manifest: dict) -> Path | None:
+def _current_rendered_path(chapter_id: str, page_index: int, manifest: dict,
+                           *, size_bands=None, precomputed_fonts_rev=None) -> Path | None:
     path = _rendered_file_path(chapter_id, page_index)
-    if render_artifact_is_current(manifest, page_index, path):
+    if render_artifact_is_current(manifest, page_index, path,
+                                  size_bands=size_bands,
+                                  precomputed_fonts_rev=precomputed_fonts_rev):
         return path
     return None
 

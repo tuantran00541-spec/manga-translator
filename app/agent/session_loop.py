@@ -210,8 +210,37 @@ class AgentLoopMixin:
         self._deadline = time.time() + seconds - grace
         self._notice_at = self._deadline - grace * 2
 
+    def _item_size(self, item: dict) -> int:
+        """Serialized size of one history item, memoized per item.
+
+        History items are append-mostly; re-serializing the whole
+        history on every size probe made each turn O(history). The
+        memo key fingerprints content/calls/masked so in-place
+        mutations (masking, clipping) invalidate the entry.
+        """
+        cache = getattr(self, "_item_size_cache", None)
+        if cache is None:
+            cache = {}
+            self._item_size_cache = cache
+        content = item.get("content") or ""
+        calls = item.get("calls") or []
+        fingerprint = (
+            hash(content), len(content), len(calls),
+            bool(item.get("masked")),
+            hash(str(calls)) if calls else 0,
+        )
+        key = id(item)
+        hit = cache.get(key)
+        if hit is not None and hit[0] == fingerprint:
+            return hit[1]
+        size = len(json.dumps(item, ensure_ascii=False))
+        if len(cache) > 4096:
+            cache.clear()
+        cache[key] = (fingerprint, size)
+        return size
+
     def _size(self) -> int:
-        return sum(len(json.dumps(item, ensure_ascii=False)) for item in self.history)
+        return sum(self._item_size(item) for item in self.history)
 
     def _transcript(self, items: list[dict]) -> str:
         rows = []
@@ -257,7 +286,7 @@ class AgentLoopMixin:
             return max((i for i, item in enumerate(self.history) if item["role"] == "user"), default=0)
         total = 0
         for i in range(len(self.history) - 1, -1, -1):
-            total += len(json.dumps(self.history[i], ensure_ascii=False))
+            total += self._item_size(self.history[i])
             if total >= keep:
                 j = i
                 while j < len(self.history) and self.history[j]["role"] == "tool":

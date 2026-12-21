@@ -229,6 +229,9 @@ def render_artifact_is_current(
     manifest: dict,
     page_index: int,
     output_path: Path,
+    *,
+    size_bands=None,
+    precomputed_fonts_rev=None,
 ) -> bool:
     pages = manifest.get("pages", [])
     if page_index < 0 or page_index >= len(pages):
@@ -243,7 +246,10 @@ def render_artifact_is_current(
     if not expected_signature or not isinstance(expected_output_revision, (list, tuple)):
         return False
     try:
-        current_signature = render_input_signature(manifest, page_index)
+        current_signature = render_input_signature(
+            manifest, page_index,
+            size_bands=size_bands, precomputed_fonts_rev=precomputed_fonts_rev,
+        )
         current_output_revision = file_revision(output_path)
         stored_output_revision = tuple(int(value) for value in expected_output_revision)
     except (IndexError, OSError, TypeError, ValueError):
