@@ -271,6 +271,7 @@ def install_harvest_rs(python: Path, target: Path, uv: str | None) -> bool:
         return False
     try:
         wheel = target / ".cache" / HARVEST_RS_FILE
+        wheel.parent.mkdir(parents=True, exist_ok=True)
         download(HARVEST_RS_URL, wheel, HARVEST_RS_SHA256)
         if uv:
             run(uv, "pip", "install", "-q", "--python", python, wheel)

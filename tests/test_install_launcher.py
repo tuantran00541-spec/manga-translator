@@ -496,8 +496,7 @@ def test_install_harvest_rs_downloads_and_installs_the_pinned_wheel(tmp_path, mo
 
     def fake_download(url, path, expected, attempts=4):
         seen["download"] = (url, expected)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"wheel")
+        path.write_bytes(b"wheel")  # like real download(): parent must exist
 
     def fake_run(*args, cwd=None):
         seen.setdefault("runs", []).append(args)
