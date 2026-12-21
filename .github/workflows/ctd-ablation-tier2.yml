@@ -142,7 +142,7 @@ jobs:
             --pattern ctd-ablation-assets.zip --dir /tmp/dl
           unzip -q -o /tmp/dl/ctd-ablation-assets.zip -d /tmp/assets
           echo "ASSETS_DIR=/tmp/assets/ctd-ablation-assets" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: appstage-*
           path: artifacts
