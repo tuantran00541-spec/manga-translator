@@ -1189,7 +1189,13 @@ def run_postprocess_repair_for_pages(
             isinstance(active_rec, dict)
             and int(active_rec.get("page_index", -1)) == pi
             and int(active_rec.get("clean_revision") or 0) == cur_clean_rev
-            and str(active_rec.get("page_digest") or "") == _repair_page_digest(page)
+            # Legacy active records predate page_digest: exact revision
+            # match still restores them; digest-bearing records must
+            # also match the current page digest.
+            and (
+                not str(active_rec.get("page_digest") or "")
+                or str(active_rec.get("page_digest")) == _repair_page_digest(page)
+            )
         ):
             # Legacy checkpoints stored only turns_done (total model turns);
             # treat it as decision turns spent — conservative, never grants
