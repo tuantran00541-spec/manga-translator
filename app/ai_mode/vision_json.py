@@ -37,6 +37,7 @@ class VisionJSONResult:
     data: dict
     usage: dict
     estimated_cost_usd: float | None
+    model: str = ""
 
 
 def parse_json_object(content: str) -> dict:
@@ -116,6 +117,7 @@ def _merge_vision_results(parts: list[VisionJSONResult]) -> VisionJSONResult:
         _merge_json_dicts([part.data for part in parts]),
         usage,
         round(sum(costs), 6) if len(costs) == len(parts) and costs else None,
+        next((part.model for part in reversed(parts) if part.model), ""),
     )
 
 
@@ -130,7 +132,17 @@ def request_vision_json(
     max_tokens: int = 2048,
     reasoning_effort: str | None = None,
     stage: str | None = None,
+    lane_router=None,
+    lane_probe_fn=None,
 ) -> VisionJSONResult:
+    if lane_router is not None:
+        # D1: the job's vision lane owns routing; the static provider/model
+        # arguments only seed key rotation and image-cap chunking.
+        from app.translation.lane_routing import VISION as _VISION
+
+        _route0 = lane_router.route_for(_VISION)
+        provider, model = _route0.provider, _route0.model
+        api_key = _route0.api_key or api_key
     key = str(api_key or "").strip()
     if provider.id != CLOUD_PROVIDER_ID and key:
         try:
@@ -161,6 +173,7 @@ def request_vision_json(
             request_vision_json(
                 provider, model, key, prompt, chunk,
                 schema=schema, max_tokens=max_tokens, reasoning_effort=reasoning_effort, stage=stage,
+                lane_router=lane_router, lane_probe_fn=lane_probe_fn,
             )
             for chunk in chunks
         ])
@@ -168,18 +181,59 @@ def request_vision_json(
         encoded = [part for label, image in images for part in encode_image_strips(image, label)]
         if len(encoded) > len(images):
             prompt += GENERIC_OVERLAPPING_STRIPS
-        if provider.protocol == "gemini":
-            return _gemini(model, key, prompt, encoded, schema=schema, max_tokens=max_tokens)
-        return _openai(
-            provider,
-            model,
-            key,
-            prompt,
-            encoded,
-            max_tokens=max_tokens,
-            reasoning_effort=reasoning_effort,
-            stage=stage,
+
+        def _dispatch(call_provider, call_model, call_key):
+            if call_provider.protocol == "gemini":
+                return _gemini(call_model, call_key, prompt, encoded, schema=schema, max_tokens=max_tokens)
+            return _openai(
+                call_provider,
+                call_model,
+                call_key,
+                prompt,
+                encoded,
+                max_tokens=max_tokens,
+                reasoning_effort=reasoning_effort,
+                stage=stage,
+            )
+
+        if lane_router is None:
+            return _dispatch(provider, model, key)
+        # D1: each physical attempt acquires a fresh vision lease, so the
+        # call follows swaps, feeds the breaker, and fails over instead of
+        # retrying a dead lane; permanent circuits fail fast (D3).
+        from app.translation.lane_routing import (
+            VISION as _VISION,
+            acquire_with_wait,
+            circuit_wait_budget_s,
+            default_lane_probe,
         )
+
+        probe = lane_probe_fn or (lambda route: default_lane_probe(route, route.api_key or key))
+        for attempt in range(3):
+            lease, _waited = acquire_with_wait(
+                lane_router, _VISION,
+                budget_s=circuit_wait_budget_s(),
+                probe_fn=probe,
+            )
+            try:
+                result = _dispatch(lease.provider, lease.model, lease.api_key or key)
+                lane_router.record_success(lease)
+                return result
+            except api_proxy.ImageLimitExceeded:
+                lane_router.record_success(lease)  # payload limit, not lane ill-health
+                raise
+            except (ContextOverflow, OutputTruncated):
+                lane_router.record_success(lease)
+                raise
+            except BillableResponseError:
+                lane_router.record_success(lease)
+                raise
+            except RuntimeError as exc:
+                kind = lane_router.record_failure(lease, exc)
+                if kind in ("transient", "quota") and attempt < 2:
+                    continue
+                raise
+        raise RuntimeError("vision request failed")  # pragma: no cover - loop always returns/raises
     except api_proxy.ImageLimitExceeded as exc:
         if len(images) <= 1:
             raise RuntimeError(f"{provider.label} rejected image payload: {exc.detail}") from exc
@@ -196,6 +250,8 @@ def request_vision_json(
                 max_tokens=max_tokens,
                 reasoning_effort=reasoning_effort,
                 stage=stage,
+                lane_router=lane_router,
+                lane_probe_fn=lane_probe_fn,
             )
             for chunk in chunks
         ]
@@ -282,7 +338,7 @@ def _openai(provider, model, api_key, prompt, encoded, *, max_tokens, reasoning_
             data = parse_json_object(answer)
         except (RuntimeError, ValueError) as exc:
             raise BillableResponseError(str(exc), usage, cost) from exc
-        return VisionJSONResult(data, usage, cost)
+        return VisionJSONResult(data, usage, cost, model)
     finally:
         if response is not None and hasattr(response, "close"):
             response.close()
@@ -337,7 +393,7 @@ def _gemini(model, api_key, prompt, encoded, *, schema, max_tokens) -> VisionJSO
         except (TypeError, KeyError, ValueError) as exc:
             raise RuntimeError("Gemini returned no text") from exc
         usage = body.get("usage") if isinstance(body, dict) and isinstance(body.get("usage"), dict) else {}
-        return VisionJSONResult(parse_json_object(answer), usage, None)
+        return VisionJSONResult(parse_json_object(answer), usage, None, model)
     finally:
         if response is not None and hasattr(response, "close"):
             response.close()

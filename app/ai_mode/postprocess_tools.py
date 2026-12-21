@@ -1409,6 +1409,31 @@ def _post_with_retry(
     return last_resp, payload, {}
 
 
+def _audit_turn_route(lane_router, provider, model: str, api_key: str, *, cancel_check=None, probe_fn=None):
+    """Resolve the route for one postprocess audit turn.
+
+    With a LaneRouter (D1, 2026-12-21) the audit acquires a fresh vision
+    lease per turn, so it follows mid-job swaps, feeds the circuit
+    breaker, and fails over to the lane fallback instead of hammering a
+    dead primary (wf_kill_vision: 36 attempts vs dead Ember, 0 ok).
+    Permanent circuits fail fast via ``acquire_with_wait``.  Without a
+    router the legacy static route is returned unchanged.
+    """
+    if lane_router is None:
+        return provider, model, api_key, None
+    from app.translation.lane_routing import VISION, acquire_with_wait, circuit_wait_budget_s, default_lane_probe
+
+    probe = probe_fn or (lambda route: default_lane_probe(route, route.api_key or api_key))
+    lease, _waited = acquire_with_wait(
+        lane_router,
+        VISION,
+        budget_s=circuit_wait_budget_s(),
+        cancel_check=cancel_check,
+        probe_fn=probe,
+    )
+    return lease.provider, lease.model, lease.api_key or api_key, lease
+
+
 def run_postprocess_repair_for_pages(
     chapter_id: str,
     provider,
@@ -1422,6 +1447,8 @@ def run_postprocess_repair_for_pages(
     max_tokens: int = DEFAULT_POSTPROCESS_MAX_TOKENS,
     cancel_check=None,
     progress_cb=None,
+    lane_router=None,
+    lane_probe_fn=None,
 ) -> dict[str, Any]:
     """Run the shared AI Mode post-processing tool loop."""
     from app.ai_mode.checkpoint import load_repair_state, save_repair_state
@@ -1446,6 +1473,7 @@ def run_postprocess_repair_for_pages(
         "render_changed_pixels": 0,
         "resolved_flags": 0,
         "errors": [],
+        "audit_calls_by_model": {},
     }
     if not flagged_pages:
         return stats
@@ -1649,40 +1677,93 @@ def run_postprocess_repair_for_pages(
                 )
             from app.ai_providers import reasoning_payload_fields
 
-            payload = {
-                "model": model,
-                "messages": messages,
-                "tools": POSTPROCESS_TOOL_SCHEMAS,
-                "tool_choice": "auto",
-                "max_tokens": max_tokens,
-                "temperature": 0.1,
-                **reasoning_payload_fields(model, stage="review", reasoning_effort="minimal", reasoning_max_tokens=128),
-            }
-            try:
-                raw_base = str(getattr(provider, "api_base", "") or "")
-                bases = api_base_candidates(raw_base) if raw_base else []
-                base_url = (bases[0] if bases else raw_base).rstrip("/")
-                if not base_url:
-                    raise RuntimeError("Provider has no api_base configured")
-                url = f"{base_url}/chat/completions"
-                headers = auth_headers(provider, api_key) if provider is not None else {"Authorization": f"Bearer {api_key}"}
-                with request_lane("recovery"):
-                    resp, _final_payload, _meta = _post_with_retry(
-                        proxy_post,
-                        url=url,
-                        headers=headers,
-                        payload=payload,
-                        provider=provider,
-                        api_key=api_key,
-                        cancel_check=cancel_check,
+            resp = None
+            turn_failed = False
+            for _attempt in range(2):
+                if cancel_check is not None and cancel_check():
+                    stats["status"] = "partial_stopped"
+                    stats["stop_reason"] = "cancelled"
+                    turn_failed = True
+                    break
+                try:
+                    turn_provider, turn_model, turn_key, lease = _audit_turn_route(
+                        lane_router, provider, model, api_key,
+                        cancel_check=cancel_check, probe_fn=lane_probe_fn,
                     )
-            except Exception as exc:
-                stats["errors"].append(f"p{pi + 1}: {str(exc)[:140]}")
-                break
-            if resp is None or getattr(resp, "status_code", 0) != 200:
+                except Exception as exc:
+                    # Lane circuit open (permanent, or transient budget
+                    # exhausted): record it and stop this page's audit —
+                    # explicit degradation, never a silent hammer loop.
+                    stats["errors"].append(f"p{pi + 1}: lane unavailable: {str(exc)[:120]}")
+                    turn_failed = True
+                    break
+                payload = {
+                    "model": turn_model,
+                    "messages": messages,
+                    "tools": POSTPROCESS_TOOL_SCHEMAS,
+                    "tool_choice": "auto",
+                    "max_tokens": max_tokens,
+                    "temperature": 0.1,
+                    **reasoning_payload_fields(turn_model, stage="review", reasoning_effort="minimal", reasoning_max_tokens=128),
+                }
+                try:
+                    raw_base = str(getattr(turn_provider, "api_base", "") or "")
+                    bases = api_base_candidates(raw_base) if raw_base else []
+                    base_url = (bases[0] if bases else raw_base).rstrip("/")
+                    if not base_url:
+                        raise RuntimeError("Provider has no api_base configured")
+                    url = f"{base_url}/chat/completions"
+                    headers = auth_headers(turn_provider, turn_key) if turn_provider is not None else {"Authorization": f"Bearer {turn_key}"}
+                    with request_lane("recovery"):
+                        if lease is None:
+                            resp, _final_payload, _meta = _post_with_retry(
+                                proxy_post,
+                                url=url,
+                                headers=headers,
+                                payload=payload,
+                                provider=turn_provider,
+                                api_key=turn_key,
+                                cancel_check=cancel_check,
+                            )
+                        else:
+                            resp, _final_payload, _meta = proxy_post(
+                                url=url,
+                                headers=headers,
+                                payload=payload,
+                                provider=turn_provider,
+                                api_key=turn_key,
+                                caller="ai_mode:postprocess",
+                                timeout=(15, DEFAULT_POSTPROCESS_READ_TIMEOUT_S),
+                                allow_tool_strip=False,
+                            )
+                            stats["audit_calls_by_model"][turn_model] = (
+                                int(stats["audit_calls_by_model"].get(turn_model) or 0) + 1
+                            )
+                except Exception as exc:
+                    kind = lane_router.record_failure(lease, exc) if lease is not None else "other"
+                    if lease is not None and kind in ("transient", "quota") and _attempt == 0:
+                        time.sleep(0.8)
+                        continue
+                    stats["errors"].append(f"p{pi + 1}: {str(exc)[:140]}")
+                    turn_failed = True
+                    break
+                if resp is not None and getattr(resp, "status_code", 0) == 200:
+                    if lease is not None:
+                        lane_router.record_success(lease)
+                    break
                 code = getattr(resp, "status_code", 0) if resp is not None else 0
+                kind = (
+                    lane_router.record_failure(lease, RuntimeError(f"HTTP {code}"))
+                    if lease is not None else "other"
+                )
+                if lease is not None and kind in ("transient", "quota") and _attempt == 0:
+                    time.sleep(0.8)
+                    continue
                 err_txt = str(getattr(resp, "text", "") or "")[:180].replace("\n", " ")
                 stats["errors"].append(f"p{pi + 1}: HTTP {code} {err_txt}".strip())
+                turn_failed = True
+                break
+            if turn_failed:
                 break
             try:
                 data = resp.json()
@@ -1905,4 +1986,9 @@ def run_postprocess_repair_for_pages(
             if progress_cb is not None:
                 progress_cb(item_idx, len(selected), f"Xong hậu xử lý lát {pi + 1} ({item_idx}/{len(selected)})")
 
+    if lane_router is not None:
+        try:
+            stats["lane"] = lane_router.snapshot()["roles"].get("vision", {})
+        except Exception:
+            pass
     return stats

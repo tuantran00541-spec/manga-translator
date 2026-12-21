@@ -412,6 +412,7 @@ class AIModeRenderingMixin:
                 ledger=ledger,
                 max_pages=max_pages,
                 cancel_check=lambda: bool(self.job.cancel_requested),
+                lane_router=getattr(self, "lane_router", None),
                 progress_cb=lambda _done, _total, detail: self._progress(active_total, active_total, detail),
             )
         except HTTPException as exc:
