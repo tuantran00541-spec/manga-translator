@@ -171,3 +171,147 @@ def test_run_raises_when_the_cpu_fallback_also_fails(model_paths):
     ):
         with pytest.raises(RuntimeError, match="Output names mismatch"):
             inpainter._run_lama(canvas, mask)
+
+
+class _TransientFailingSession:
+    """Session whose run() dies once with a transient allocation failure."""
+
+    def run(self, *_args, **_kwargs):
+        raise RuntimeError("Failed to allocate memory for output: bad_alloc")
+
+
+def _ready_inpainter(model_path):
+    inpainter = Inpainter()
+    inpainter._prefer_dynamic = True
+    inpainter.lama_model_path = model_path
+    inpainter.dynamic_lama = True
+    inpainter.image_input = "image"
+    inpainter.mask_input = "mask"
+    inpainter.output_name = "inpainted"
+    inpainter.lama_contract = None
+    return inpainter
+
+
+def test_transient_run_failure_rebuilds_on_cpu_without_pinning_it(model_paths):
+    winner, _fallback, _fixed = model_paths
+    inpainter = _ready_inpainter(winner)
+    inpainter.session = _TransientFailingSession()
+
+    cpu_session = _WorkingSession()
+    rebuilds = []
+
+    def make_session_recording(path, **kwargs):
+        rebuilds.append(kwargs.get("providers_override"))
+        return cpu_session
+
+    with patch.object(lama_module, "make_session", side_effect=make_session_recording):
+        out = inpainter._run_session({})
+
+    assert out is not None
+    assert rebuilds == [["CPUExecutionProvider"]]
+    # A transient failure must not lose the preferred provider for the
+    # whole process: no permanent pin, only a bounded cooldown.
+    assert inpainter._cpu_session_fallback is False
+    assert inpainter._cpu_fallback_until > 0
+
+
+def test_transient_cpu_cooldown_retries_the_preferred_provider_after_expiry(
+    model_paths,
+):
+    winner, _fallback, _fixed = model_paths
+    inpainter = _ready_inpainter(winner)
+    inpainter.session = _TransientFailingSession()
+
+    cpu_session = _WorkingSession()
+    preferred_session = _WorkingSession()
+    overrides = []
+
+    def make_session_recording(path, **kwargs):
+        overrides.append(kwargs.get("providers_override"))
+        if kwargs.get("providers_override"):
+            return cpu_session
+        return preferred_session
+
+    with patch.object(lama_module, "make_session", side_effect=make_session_recording):
+        inpainter._run_session({})
+        assert inpainter.session is cpu_session
+
+        # Cooldown still active: the CPU session keeps serving.
+        inpainter._run_session({})
+        assert inpainter.session is cpu_session
+        assert overrides == [["CPUExecutionProvider"]]
+
+        # Cooldown expired: the next run retries the preferred provider.
+        inpainter._cpu_fallback_until = 1.0  # monotonic past
+        inpainter._run_session({})
+        assert inpainter.session is preferred_session
+        assert overrides == [["CPUExecutionProvider"], None]
+        assert inpainter._cpu_fallback_until == 0
+        assert inpainter._cpu_session_fallback is False
+
+
+def test_permanent_run_failure_still_pins_cpu_for_the_process(model_paths):
+    winner, _fallback, _fixed = model_paths
+    inpainter = _ready_inpainter(winner)
+    inpainter.session = _FailingSession()
+
+    cpu_session = _WorkingSession()
+    with patch.object(
+        lama_module, "make_session", side_effect=lambda *_a, **_k: cpu_session
+    ):
+        inpainter._run_session({})
+        assert inpainter._cpu_session_fallback is True
+
+        # Even with any cooldown long past, a pinned fallback never
+        # retries the preferred provider.
+        inpainter._cpu_fallback_until = 1.0
+        inpainter._run_session({})
+        assert inpainter.session is cpu_session
+
+
+def test_concurrent_run_failures_rebuild_the_cpu_session_once(model_paths):
+    import threading
+
+    winner, _fallback, _fixed = model_paths
+    inpainter = _ready_inpainter(winner)
+
+    barrier = threading.Barrier(2)
+
+    class _BarrierFailingSession:
+        def run(self, *_args, **_kwargs):
+            # Hold both threads inside run() so both fail against the
+            # same session before either can rebuild it.
+            barrier.wait(timeout=10)
+            raise RuntimeError("Output names mismatch between OpenVINO and ONNX")
+
+    inpainter.session = _BarrierFailingSession()
+    cpu_session = _WorkingSession()
+    rebuilds = []
+    rebuild_lock = threading.Lock()
+
+    def make_cpu_session(path, **kwargs):
+        with rebuild_lock:
+            rebuilds.append(path)
+        return cpu_session
+
+    results = {}
+    errors = {}
+
+    def worker(name):
+        try:
+            results[name] = inpainter._run_session({})
+        except Exception as exc:  # pragma: no cover - failure path
+            errors[name] = exc
+
+    with patch.object(lama_module, "make_session", side_effect=make_cpu_session):
+        threads = [threading.Thread(target=worker, args=(name,)) for name in "ab"]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+
+    assert not errors
+    assert set(results) == {"a", "b"}
+    assert len(rebuilds) == 1
+    assert inpainter.session is cpu_session
+    assert cpu_session.calls == 2
