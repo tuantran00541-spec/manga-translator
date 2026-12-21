@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from fastapi import HTTPException
+from loguru import logger
 
 from app.ai_mode.job_compat import _j
 from app.ai_mode.job_utils import append_capped, detail
@@ -133,7 +134,12 @@ class AIModeRenderingMixin:
             try:
                 from app.ai_mode.checkpoint import load_render_state
                 loaded = load_render_state(chapter_id)
-            except Exception:
+            except Exception as exc:
+                logger.warning(
+                    "Render checkpoint load failed for chapter {}: {}; "
+                    "resuming without checkpoint hits",
+                    chapter_id, exc,
+                )
                 loaded = None
             if isinstance(loaded, dict):
                 try:
@@ -158,9 +164,22 @@ class AIModeRenderingMixin:
             return False
         try:
             from app.ai_mode.checkpoint import save_render_state
-            return save_render_state(chapter_id, state) is not None
-        except Exception:
+            saved = save_render_state(chapter_id, state)
+        except Exception as exc:
+            logger.warning(
+                "Render checkpoint persist failed for chapter {}: {}; "
+                "checkpoint entry not recorded",
+                chapter_id, exc,
+            )
             return False
+        if saved is None:
+            logger.warning(
+                "Render checkpoint persist for chapter {} returned no path; "
+                "checkpoint entry not recorded",
+                chapter_id,
+            )
+            return False
+        return True
 
     def _store_render_checkpoint_entry(self, page_index: int, entry: dict | None) -> bool:
         if not isinstance(entry, dict):
@@ -214,7 +233,11 @@ class AIModeRenderingMixin:
                 "rendered_clean_revision": int(page.get("rendered_clean_revision") or 0),
                 "completed_at": time.time(),
             }
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "Render checkpoint entry build failed for chapter {} page {}: {}",
+                getattr(self.job, "chapter_id", ""), page_index, exc,
+            )
             return None
 
     def _render_checkpoint_hit(
@@ -231,7 +254,12 @@ class AIModeRenderingMixin:
 
             signature = render_input_signature(manifest, page_index)
             digest = content_digest(path)
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "Render checkpoint hit check failed for chapter {} page {}: {}; "
+                "treating as a miss",
+                getattr(self.job, "chapter_id", ""), page_index, exc,
+            )
             return False
         if str(entry.get("input_signature") or "") != signature:
             return False
@@ -257,24 +285,44 @@ class AIModeRenderingMixin:
         try:
             output_revision = list(file_revision(Path(output_path)))
 
-            def _persist() -> None:
+            def _persist() -> bool:
                 with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
                     manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
                     pages = manifest.get("pages") or []
                     if not 0 <= page_index < len(pages) or not isinstance(pages[page_index], dict):
-                        return
+                        return False
                     page = pages[page_index]
                     page["rendered"] = True
                     page["render_identity_version"] = RENDER_IDENTITY_VERSION
                     page["render_input_signature"] = str(entry.get("input_signature") or "")
                     page["render_output_revision"] = output_revision
                     _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
+                    return True
 
-            _persist()
+            if not _persist():
+                logger.warning(
+                    "Render checkpoint stamp skipped for chapter {} page {}: "
+                    "page missing from manifest; not counted as a hit",
+                    chapter_id, page_index,
+                )
+                return False
             return True
         except HTTPException as exc:
-            return exc.status_code == 404
-        except Exception:
+            # A missing manifest means the stamp was never written; the
+            # page must not count as a checkpoint hit (mirrors the
+            # render-total semantics: 404 = no stamp, no hit).
+            logger.warning(
+                "Render checkpoint stamp failed for chapter {} page {}: "
+                "manifest unavailable (HTTP {}); not counted as a hit",
+                chapter_id, page_index, exc.status_code,
+            )
+            return False
+        except Exception as exc:
+            logger.warning(
+                "Render checkpoint stamp failed for chapter {} page {}: {}; "
+                "not counted as a hit",
+                chapter_id, page_index, exc,
+            )
             return False
 
     def _apply_render_stamp_to_snapshot(
@@ -291,8 +339,11 @@ class AIModeRenderingMixin:
             page["render_identity_version"] = RENDER_IDENTITY_VERSION
             page["render_input_signature"] = str(entry.get("input_signature") or "")
             page["render_output_revision"] = list(file_revision(Path(output_path)))
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "Render checkpoint snapshot stamp failed for chapter {} page {}: {}",
+                getattr(self.job, "chapter_id", ""), page_index, exc,
+            )
 
     def _prepare_render_checkpoint(self, indices: list[int], manifest: dict | None = None) -> None:
         from app.routers.image import _current_rendered_path
@@ -303,14 +354,24 @@ class AIModeRenderingMixin:
         if not isinstance(manifest, dict):
             try:
                 manifest = self._manifest()
-            except Exception:
+            except Exception as exc:
+                logger.warning(
+                    "Render checkpoint prepare skipped for chapter {}: "
+                    "manifest load failed: {}",
+                    chapter_id, exc,
+                )
                 return
         state = self._load_render_checkpoint()
         entries = {str(k): v for k, v in (state.get("pages") or {}).items()}
         for page_index in indices:
             try:
                 output_path = _render_output_path(chapter_id, page_index)
-            except Exception:
+            except Exception as exc:
+                logger.warning(
+                    "Render checkpoint prepare failed for chapter {} page {}: "
+                    "output path resolution failed: {}",
+                    chapter_id, page_index, exc,
+                )
                 output_path = None
             entry = entries.get(str(page_index))
             if output_path is not None and self._render_checkpoint_hit(manifest, page_index, entry, output_path):
@@ -322,7 +383,12 @@ class AIModeRenderingMixin:
             if output_path is not None:
                 try:
                     current = _current_rendered_path(chapter_id, page_index, manifest)
-                except Exception:
+                except Exception as exc:
+                    logger.warning(
+                        "Render checkpoint prepare failed for chapter {} page {}: "
+                        "current-render probe failed: {}",
+                        chapter_id, page_index, exc,
+                    )
                     current = None
             if current is not None and not _has_unrecorded_skipped(manifest, page_index):
                 adopt_path = current if isinstance(current, Path) else output_path
@@ -343,7 +409,12 @@ class AIModeRenderingMixin:
             return
         try:
             manifest = self._manifest()
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "Render checkpoint save skipped for chapter {}: "
+                "manifest load failed: {}",
+                chapter_id, exc,
+            )
             return
         if not isinstance(manifest, dict):
             return
@@ -351,13 +422,23 @@ class AIModeRenderingMixin:
             try:
                 if _current_rendered_path(chapter_id, page_index, manifest) is None:
                     continue
-            except Exception:
+            except Exception as exc:
+                logger.warning(
+                    "Render checkpoint save skipped for chapter {} page {}: "
+                    "current-render probe failed: {}",
+                    chapter_id, page_index, exc,
+                )
                 continue
             if _has_unrecorded_skipped(manifest, page_index):
                 continue
             try:
                 output_path = _render_output_path(chapter_id, page_index)
-            except Exception:
+            except Exception as exc:
+                logger.warning(
+                    "Render checkpoint save skipped for chapter {} page {}: "
+                    "output path resolution failed: {}",
+                    chapter_id, page_index, exc,
+                )
                 continue
             entry = self._render_checkpoint_entry(manifest, page_index, output_path)
             if entry is not None:
@@ -371,7 +452,12 @@ class AIModeRenderingMixin:
             return
         try:
             manifest = self._manifest()
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "Render checkpoint refresh skipped for chapter {}: "
+                "manifest load failed: {}",
+                chapter_id, exc,
+            )
             return
         if not isinstance(manifest, dict):
             return
@@ -381,12 +467,22 @@ class AIModeRenderingMixin:
                 continue
             try:
                 current = _current_rendered_path(chapter_id, page_index, manifest)
-            except Exception:
+            except Exception as exc:
+                logger.warning(
+                    "Render checkpoint refresh failed for chapter {} page {}: "
+                    "current-render probe failed: {}",
+                    chapter_id, page_index, exc,
+                )
                 current = None
             if current is not None and not _has_unrecorded_skipped(manifest, page_index):
                 try:
                     output_path = _render_output_path(chapter_id, page_index)
-                except Exception:
+                except Exception as exc:
+                    logger.warning(
+                        "Render checkpoint refresh skipped for chapter {} page {}: "
+                        "output path resolution failed: {}",
+                        chapter_id, page_index, exc,
+                    )
                     continue
                 entry = self._render_checkpoint_entry(manifest, page_index, output_path)
                 if entry is not None:

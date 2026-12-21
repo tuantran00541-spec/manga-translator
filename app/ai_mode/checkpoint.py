@@ -92,7 +92,11 @@ def _load_stage_state(
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError) as exc:
+        logger.warning(
+            "Failed to load {} state for {} from {}: {}; treating as no checkpoint",
+            label, chapter_id, path, exc,
+        )
         return None
     if not isinstance(data, dict):
         return None
@@ -108,8 +112,8 @@ def _clear_stage_state(path: Path) -> bool:
         if path.is_file():
             path.unlink()
             return True
-    except OSError:
-        pass
+    except OSError as exc:
+        logger.warning("Failed to clear checkpoint state {}: {}", path, exc)
     return False
 
 

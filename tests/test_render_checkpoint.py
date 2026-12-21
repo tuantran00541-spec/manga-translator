@@ -4,6 +4,8 @@ import asyncio
 from dataclasses import replace
 
 import pytest
+from fastapi import HTTPException
+from loguru import logger
 from PIL import Image
 
 import app.ai_mode.job as ai_job
@@ -405,3 +407,119 @@ def test_postprocess_refresh_drops_stale_and_restores_missing_entries(tmp_path, 
     assert refreshed["pages"]["0"]["input_signature"] == render_input_signature(
         manifests.load_manifest_raw(CHAPTER), 0
     )
+
+
+def _capture_warnings():
+    messages: list[str] = []
+    sink_id = logger.add(
+        lambda text: messages.append(str(text)),
+        format="{level} {message}",
+        level="WARNING",
+    )
+    return messages, sink_id
+
+
+def test_restore_stamp_does_not_count_hit_when_manifest_missing(tmp_path, monkeypatch):
+    # Finding 5: a manifest 404 during stamp restore must not count the
+    # page as a checkpoint hit -- it was never stamped.
+    processed, output = _build_chapter(tmp_path / "chapter", monkeypatch)
+    calls = []
+    runner = _new_runner(monkeypatch, FakeRender(output, calls))
+    asyncio.run(runner.render())
+    assert calls == [0, 1, 2, 3]
+    entry = ckpt.load_render_state(CHAPTER)["pages"]["0"]
+    snapshot = manifests.load_manifest_raw(CHAPTER)
+
+    def _missing(_chapter_id):
+        raise HTTPException(status_code=404, detail="manifest missing")
+
+    monkeypatch.setattr(ai_job, "load_manifest_raw", _missing)
+
+    messages, sink_id = _capture_warnings()
+    try:
+        stamped = runner._restore_render_checkpoint_stamp(
+            0, entry, output / "page_000.png"
+        )
+    finally:
+        logger.remove(sink_id)
+    assert stamped is False
+    assert any("render checkpoint" in message.lower() for message in messages)
+
+    fresh = _new_runner(monkeypatch, FakeRender(output, []))
+    fresh.report["render_checkpoint"] = {"hits": 0, "adopted": 0, "misses": 0, "saved": 0}
+    fresh._prepare_render_checkpoint([0], snapshot)
+    assert fresh.report["render_checkpoint"]["hits"] == 0
+
+
+def test_checkpoint_write_failure_logs_warning_and_degrades(tmp_path, monkeypatch):
+    # Finding 11: a checkpoint write failure (disk full, permissions) must
+    # degrade gracefully but observably -- warning logged, no crash, and
+    # the in-memory entry rolled back so no phantom hit is recorded.
+    processed, output = _build_chapter(tmp_path / "chapter", monkeypatch)
+    runner = _new_runner(monkeypatch, FakeRender(output, []))
+    manifest = manifests.load_manifest_raw(CHAPTER)
+    out_path = output / "page_000.png"
+    out_path.write_bytes(b"RENDERED-PAGE-0")
+    entry = runner._render_checkpoint_entry(manifest, 0, out_path)
+    assert entry is not None
+
+    def _disk_full(_chapter_id, _state):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(ckpt, "save_render_state", _disk_full)
+
+    messages, sink_id = _capture_warnings()
+    try:
+        stored = runner._store_render_checkpoint_entry(0, entry)
+    finally:
+        logger.remove(sink_id)
+    assert stored is False
+    assert any("No space left on device" in message for message in messages)
+    assert "0" not in runner._load_render_checkpoint()["pages"]
+
+
+def test_checkpoint_read_failure_logs_warning_and_degrades(tmp_path, monkeypatch):
+    # Finding 11 (read side): a checkpoint load failure must log a warning
+    # instead of silently disabling resume.
+    _build_chapter(tmp_path / "chapter", monkeypatch)
+    runner = _new_runner(monkeypatch, FakeRender(tmp_path, []))
+    runner._render_checkpoint_state = None
+
+    def _boom(_chapter_id):
+        raise RuntimeError("corrupt checkpoint store")
+
+    monkeypatch.setattr(ckpt, "load_render_state", _boom)
+
+    messages, sink_id = _capture_warnings()
+    try:
+        state = runner._load_render_checkpoint()
+    finally:
+        logger.remove(sink_id)
+    assert state["pages"] == {}
+    assert any("corrupt checkpoint store" in message for message in messages)
+
+
+def test_clean_content_edit_without_revision_bump_invalidates_checkpoint(
+    tmp_path, monkeypatch
+):
+    # Finding 12 probe: editing clean-image bytes without touching any
+    # revision number must change the input signature and re-render the
+    # page -- a revision-only signature would false-hit here.
+    processed, output = _build_chapter(tmp_path / "chapter", monkeypatch)
+    calls = []
+    asyncio.run(_new_runner(monkeypatch, FakeRender(output, calls)).render())
+    assert calls == [0, 1, 2, 3]
+
+    manifest_before = manifests.load_manifest_raw(CHAPTER)
+    signature_before = render_input_signature(manifest_before, 1)
+    clean_revision_before = manifest_before["pages"][1]["clean_revision"]
+
+    Image.new("RGB", (16, 16), (10, 20, 30)).save(processed / "clean_001.png")
+
+    manifest_after = manifests.load_manifest_raw(CHAPTER)
+    assert manifest_after["pages"][1]["clean_revision"] == clean_revision_before
+    assert render_input_signature(manifest_after, 1) != signature_before
+
+    resume_calls = []
+    asyncio.run(_new_runner(monkeypatch, FakeRender(output, resume_calls)).render())
+    assert resume_calls == [1]
