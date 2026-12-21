@@ -343,8 +343,13 @@ class TestL4Placeholder(unittest.TestCase):
                       "rescue must use a different (array) format")
 
     def test_still_missing_after_rescue_is_blocker(self):
-        caller = _FakeCaller(l4_replies=[{"id": "translation"}, {"id": "translation"}])
+        # D2 (2026-12-21): L4 cleanup now runs two sweeps, so the fake must
+        # stay placeholder-echoing through turn + sweep 1 + sweep 2 for the
+        # IDs to remain missing and surface as blockers.
+        caller = _FakeCaller(l4_replies=[{"id": "translation"}, {"id": "translation"},
+                                         {"id": "translation"}])
         result = _run(caller)
+        self.assertEqual(len(caller.prompts_for("l4_session")), 3)
         self.assertTrue(any("L4" in e for e in result.errors))
         self.assertEqual(result.blockers, result.errors)
 
