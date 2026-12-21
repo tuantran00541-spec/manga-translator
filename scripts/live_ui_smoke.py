@@ -63,6 +63,17 @@ def _review_layout_chain(page: Page) -> list[dict]:
     )
 
 
+def _shot_dark(page: Page, path: Path, *, full_page: bool = False) -> None:
+    """Screenshot the current view in the dark theme, then restore system."""
+    page.evaluate("window.setAppTheme('dark')")
+    expect(page.locator("html")).to_have_attribute("data-resolved-theme", "dark")
+    # Let token-driven color transitions (--motion-fast) settle so the
+    # capture shows final colors, not a mid-transition blend.
+    page.wait_for_timeout(400)
+    page.screenshot(path=str(path), full_page=full_page)
+    page.evaluate("window.setAppTheme('system')")
+
+
 def _exercise_landing(page: Page, base_url: str, name: str, artifacts: Path) -> None:
     page.goto(base_url, wait_until="networkidle")
     expect(page.locator("#home-view")).to_be_visible()
@@ -83,6 +94,7 @@ def _exercise_landing(page: Page, base_url: str, name: str, artifacts: Path) -> 
     expect(page.locator("#manual-url-pane")).to_be_visible()
     expect(page.locator("#chapter-url")).to_be_focused()
     page.screenshot(path=str(artifacts / f"{name}-import.png"), full_page=True)
+    _shot_dark(page, artifacts / f"{name}-import-dark.png", full_page=True)
 
     if name == "mobile":
         page.locator("#sidebar-toggle").click()
@@ -96,6 +108,7 @@ def _exercise_landing(page: Page, base_url: str, name: str, artifacts: Path) -> 
         page.locator("#theme-select").select_option("system")
     expect(page.locator("#home-view")).to_be_visible()
     page.screenshot(path=str(artifacts / f"{name}-home.png"), full_page=True)
+    _shot_dark(page, artifacts / f"{name}-home-dark.png", full_page=True)
 
 
 def _select_text_object(page: Page) -> None:
@@ -560,6 +573,7 @@ def _exercise_editing(page: Page, base_url: str, artifacts: Path) -> None:
     page.locator('.review-proof-row[data-object-id="bubble-b"] .review-proof-translation').fill("Sửa trong bảng soát")
     _until(lambda: obj(1, lambda o: o["id"] == "bubble-b")["translation"] == "Sửa trong bảng soát", "an edit in the panel")
     page.screenshot(path=str(artifacts / "editing-proof-panel.png"))
+    _shot_dark(page, artifacts / "editing-proof-panel-dark.png")
 
     close_btn = page.locator(".review-proof-close")
     if close_btn.is_visible():
@@ -625,6 +639,7 @@ def main() -> None:
                 if name == "mobile" and metrics["imageWidth"] < metrics["viewportWidth"] * 0.6:
                     raise AssertionError(f"mobile image is unexpectedly collapsed: {metrics}")
                 page.screenshot(path=str(args.artifacts / f"{name}.png"), full_page=True)
+                _shot_dark(page, args.artifacts / f"{name}-review-dark.png", full_page=True)
 
                 page.reload(wait_until="networkidle")
                 _wait_for_review(page)
