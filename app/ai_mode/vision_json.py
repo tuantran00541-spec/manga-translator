@@ -134,6 +134,7 @@ def request_vision_json(
     stage: str | None = None,
     lane_router=None,
     lane_probe_fn=None,
+    cancel_check=None,
 ) -> VisionJSONResult:
     if lane_router is not None:
         # D1: the job's vision lane owns routing; the static provider/model
@@ -157,6 +158,8 @@ def request_vision_json(
             pass
     if not key:
         raise ValueError(f"{provider.label} API key is not configured")
+    if cancel_check is not None and cancel_check():
+        raise RuntimeError("cancelled")
     wrapped_cap = api_proxy.get_wrapped_image_cap(str(provider.api_base or "").rstrip("/"), model, api_key=key)
     if wrapped_cap and len(images) > wrapped_cap:
         chunks = [images[idx : idx + wrapped_cap] for idx in range(0, len(images), wrapped_cap)]
@@ -173,7 +176,7 @@ def request_vision_json(
             request_vision_json(
                 provider, model, key, prompt, chunk,
                 schema=schema, max_tokens=max_tokens, reasoning_effort=reasoning_effort, stage=stage,
-                lane_router=lane_router, lane_probe_fn=lane_probe_fn,
+                lane_router=lane_router, lane_probe_fn=lane_probe_fn, cancel_check=cancel_check,
             )
             for chunk in chunks
         ])
@@ -204,15 +207,19 @@ def request_vision_json(
         from app.translation.lane_routing import (
             VISION as _VISION,
             acquire_with_wait,
+            cancel_aware_sleep,
             circuit_wait_budget_s,
             default_lane_probe,
         )
 
         probe = lane_probe_fn or (lambda route: default_lane_probe(route, route.api_key or key))
         for attempt in range(3):
+            if cancel_check is not None and cancel_check():
+                raise RuntimeError("cancelled")
             lease, _waited = acquire_with_wait(
                 lane_router, _VISION,
                 budget_s=circuit_wait_budget_s(),
+                cancel_check=cancel_check,
                 probe_fn=probe,
             )
             try:
@@ -228,9 +235,17 @@ def request_vision_json(
             except BillableResponseError:
                 lane_router.record_success(lease)
                 raise
-            except RuntimeError as exc:
+            except Exception as exc:
+                # Every dispatch failure is accounted, not only
+                # RuntimeError: unwrapped transport errors
+                # (Timeout/RequestException escaping a dispatch path),
+                # validate_url HTTPExceptions and ValueErrors must reach
+                # the breaker exactly like the RuntimeErrors _openai and
+                # _gemini wrap today.
                 kind = lane_router.record_failure(lease, exc)
                 if kind in ("transient", "quota") and attempt < 2:
+                    if kind == "transient" and cancel_aware_sleep(0.8, cancel_check):
+                        raise RuntimeError("cancelled") from exc
                     continue
                 raise
         raise RuntimeError("vision request failed")  # pragma: no cover - loop always returns/raises
@@ -252,6 +267,7 @@ def request_vision_json(
                 stage=stage,
                 lane_router=lane_router,
                 lane_probe_fn=lane_probe_fn,
+                cancel_check=cancel_check,
             )
             for chunk in chunks
         ]
