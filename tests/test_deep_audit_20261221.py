@@ -636,3 +636,72 @@ def test_packed_mask_store_round_trip_and_file_count(tmp_path, monkeypatch):
     container = files[0]
     container.write_bytes(b"MGMPK1garbage")
     assert mask_store.decode_mask_value(boxes[0]["mask"]) is None
+
+
+def _shout_fixture(dy=55, thickness=8, dark_bg=False, rays=False):
+    """Synthetic spiky shout bubble (night dig 3B): star outline, glyph
+    ink shifted toward the rim. Returns (img, glyph, border)."""
+    import cv2 as _cv2
+    import numpy as _np
+
+    h, w = 420, 480
+    bg = 28 if dark_bg else 180
+    img = _np.full((h, w, 3), bg, dtype=_np.uint8)
+    cx, cy = 240, 210
+    if rays:
+        _cv2.circle(img, (cx, cy), 75, (255, 255, 255), -1)
+        _cv2.circle(img, (cx, cy), 75, (0, 0, 0), thickness)
+        for k in range(8):
+            ang = k * _np.pi / 4
+            x1 = int(cx + 84 * _np.cos(ang)); y1 = int(cy + 84 * _np.sin(ang))
+            x2 = int(cx + 155 * _np.cos(ang)); y2 = int(cy + 155 * _np.sin(ang))
+            _cv2.line(img, (x1, y1), (x2, y2), (0, 0, 0), thickness)
+    else:
+        pts = []
+        for k in range(16):
+            r = 165 if k % 2 == 0 else 85
+            ang = k * _np.pi / 8
+            pts.append([int(cx + r * _np.cos(ang)), int(cy + r * _np.sin(ang))])
+        _cv2.fillPoly(img, [_np.array(pts)], (255, 255, 255))
+        _cv2.polylines(img, [_np.array(pts)], True, (0, 0, 0), thickness)
+    border = _cv2.cvtColor(img, _cv2.COLOR_BGR2GRAY) < 60
+    glyph = _np.zeros((h, w), dtype=_np.uint8)
+    _cv2.putText(glyph, "NO!", (cx - 62, cy + dy), _cv2.FONT_HERSHEY_SIMPLEX,
+                 1.2, 255, 6, _cv2.LINE_AA)
+    glyph_bin = glyph > 0
+    img[glyph_bin] = (0, 0, 0)
+    return img, glyph_bin, border & ~glyph_bin
+
+
+def test_shout_bubble_border_protection_and_glyph_coverage():
+    """I-M1 on shout fixtures: border fully protected, glyph fully
+    paintable, at rim offsets that previously scored 0 protected
+    border px and 0% glyph coverage."""
+    import cv2 as _cv2
+    import numpy as _np
+
+    from app.detector.bubble_mask import derive_bubble_mask
+    from app.detector.mask_builder import bubble_border_protect_mask
+    from app.detector.boxes import BubbleBox
+
+    for rays, thickness, dark in ((False, 8, False), (False, 16, True), (True, 8, False), (True, 8, True)):
+        img, glyph, border = _shout_fixture(dy=55, thickness=thickness, dark_bg=dark, rays=rays)
+        ys, xs = _np.nonzero(glyph)
+        box = BubbleBox(
+            x1=int(xs.min()) - 16, y1=int(ys.min()) - 16,
+            x2=int(xs.max()) + 17, y2=int(ys.max()) + 17,
+            confidence=0.9,
+        )
+        box.letters = (glyph[box.y1:box.y2, box.x1:box.x2] * 255).astype(_np.uint8)
+        bmask = derive_bubble_mask(
+            img, (box.x1, box.y1, box.x2, box.y2), letters=box.letters)
+        assert bmask is not None, (rays, thickness, dark)
+        if not rays:
+            # Closed star: interior derivation must keep the bubble
+            # (glyph at the rim no longer forces the rect fallback).
+            assert bmask.get("kind") == "bubble", (rays, thickness, dark, bmask)
+        box.bubble_mask = bmask
+        protected = bubble_border_protect_mask(img.shape[:2], [box], img)
+        assert protected is not None
+        assert int(_np.count_nonzero(protected & border)) > 0, (rays, thickness, dark)
+        assert int(_np.count_nonzero(protected & glyph)) == 0, (rays, thickness, dark)

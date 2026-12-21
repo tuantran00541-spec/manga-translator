@@ -446,6 +446,22 @@ def _derive_from_crop(image, box, seed, letters, crop=None, margin_share=None,
         # Bridge thin (<=5px) horizontal text slits touching the outline without expanding outer curved walls.
         filled = cv2.morphologyEx(filled, cv2.MORPH_CLOSE, np.ones((7, 1), np.uint8))
         interior = filled > 0
+        if letter_mask_crop is not None:
+            # Glyph ink touching the rim notches the flooded contour:
+            # the filled interior then excludes those glyph pixels,
+            # coverage drops, and the mask undershoots (night dig 3B).
+            # Union letter ink near the filled interior and refill so
+            # spans/coverage describe a hole-free interior that
+            # contains the glyph cores.
+            near = cv2.dilate(filled, np.ones((13, 13), np.uint8)) > 0
+            joined = interior | (near & letter_mask_crop)
+            if not np.array_equal(joined, interior):
+                refilled = np.zeros(interior.shape, np.uint8)
+                contours, _ = cv2.findContours(
+                    joined.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                cv2.drawContours(refilled, contours, -1, 255, -1)
+                refilled = cv2.morphologyEx(refilled, cv2.MORPH_CLOSE, np.ones((7, 1), np.uint8))
+                interior = refilled > 0
         filled_area = int(np.count_nonzero(interior))
         max_share = _FLOOD_MAX_BOX_SHARE_SHORT if is_short_bubble_candidate else _FLOOD_MAX_BOX_SHARE
         if filled_area > max_share * box_area:

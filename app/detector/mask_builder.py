@@ -283,35 +283,6 @@ class _BandGeometry:
 _BAND = _BandGeometry()
 
 
-def _ring_only_ink(comp: np.ndarray) -> np.ndarray:
-    """Keep only component ink near the boundary of its filled shape.
-
-    A bubble outline merged with letter strokes forms one component; the
-    outline ink hugs the filled shape's boundary while letters sit deeper
-    inside. Restricting protection to a boundary band keeps stray letter
-    ink (e.g. a line the letters mask missed) paintable.
-    """
-    # Pad so the flood seed is guaranteed background even when the
-    # component touches its bbox edge (spike tips do).
-    padded = np.pad(comp.astype(np.uint8), 3)
-    ff = padded.copy()
-    ff_mask = np.zeros((ff.shape[0] + 2, ff.shape[1] + 2), np.uint8)
-    cv2.floodFill(ff, ff_mask, (0, 0), 2)
-    filled = (ff != 2)[3:-3, 3:-3]
-    # Outline ink straddles the filled boundary (~2px inside); a thin
-    # inner band keeps it while letter strokes sitting deeper inside
-    # (ghost line bottoms merged into the outline component) stay
-    # paintable.
-    # The boundary band must reach the stroke core: antialiased outline ink
-    # (gray < 60) sits 4-6px inside the filled shape's outer fringe, so a
-    # 7x7 erosion left the core unprotected (I-M1: band covered only the
-    # fringe). 15x15 erosion keeps ink within ~7px of the boundary while
-    # letter strokes merged deeper inside stay paintable.
-    outer = cv2.dilate(filled.astype(np.uint8), np.ones((_BAND.ring_outer_k, _BAND.ring_outer_k), np.uint8)) > 0
-    inner = cv2.erode(filled.astype(np.uint8), np.ones((_BAND.ring_inner_k, _BAND.ring_inner_k), np.uint8)) > 0
-    return comp & outer & ~inner
-
-
 def bubble_border_band(
     image_shape: tuple[int, int], bmask: dict, gray: np.ndarray | None
 ) -> np.ndarray | None:
@@ -405,7 +376,11 @@ def _bubble_border_band_cropped(raw: np.ndarray, gray: np.ndarray) -> np.ndarray
         for lab in touching:
             comp = labels == lab
             thin = comp & (cv2.distanceTransform(comp.astype(np.uint8), cv2.DIST_L2, 3) <= _BAND.thin_stroke_dist)
-            allowed = comp & ((boundary_dist <= rim_attach_dist) | thin)
+            # Exterior outline ink (spikes/rays beyond the interior) is
+            # protected without the thin-stroke/boundary caps: thick or
+            # disconnected shout outlines live outside raw, and capping
+            # them left up to 44.7% of border pixels paintable (dig 3B).
+            allowed = comp & ((boundary_dist <= rim_attach_dist) | thin | ~raw)
             # Geodesic growth from the ring-ink seeds through allowed
             # pixels: keep the allowed components that touch a seed.
             _n, allowed_labels = cv2.connectedComponents(
@@ -465,30 +440,35 @@ def _border_ink_components_cropped(gray: np.ndarray, region: np.ndarray, letters
         ink = region & (gray > med + 60.0) & (gray > border_med + 40.0)
     if int(np.count_nonzero(ink)) < 80:
         return protected
+    # Geometry-complete protection (night dig 3B): the old ring
+    # topology test (w/h >= 40, >= 3 sides, fill <= 0.4) missed tight
+    # arcs, disconnected rays and thick borders entirely (0 protected
+    # border px on shout fixtures). Protect contrast ink that touches
+    # the region's outer band, subtracting the letter core instead of
+    # skipping letter-overlapping components wholesale.
+    letter_core = None
+    if letters is not None:
+        letter_core = cv2.dilate(letters.astype(np.uint8), np.ones((5, 5), dtype=np.uint8)) > 0
     n, labels, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=8)
     for i in range(1, n):
         x, y, w, h, area = (int(v) for v in stats[i])
-        if area < 80 or w < 40 or h < 40:
-            continue
-        if area / float(w * h) > 0.4:
+        if area < 16:
             continue
         comp = labels[y:y + h, x:x + w] == i
-        sides = 0
-        if np.any(comp[:3, :]):
-            sides += 1
-        if np.any(comp[-3:, :]):
-            sides += 1
-        if np.any(comp[:, :3]):
-            sides += 1
-        if np.any(comp[:, -3:]):
-            sides += 1
-        if sides < 3:
+        touches_band = bool(np.any(comp & border_band[y:y + h, x:x + w]))
+        ring_like = (
+            w >= 40 and h >= 40 and area / float(w * h) <= 0.4
+            and sum((bool(np.any(comp[:3, :])), bool(np.any(comp[-3:, :])),
+                     bool(np.any(comp[:, :3])), bool(np.any(comp[:, -3:])))) >= 3
+        )
+        if not (touches_band or ring_like):
             continue
-        if letters is not None:
-            overlap = int(np.count_nonzero(comp & letters[y:y + h, x:x + w]))
-            if overlap > 0.25 * area:
-                continue
-        protected[y:y + h, x:x + w] |= _ring_only_ink(comp)
+        keep = comp
+        if letter_core is not None:
+            keep = comp & ~letter_core[y:y + h, x:x + w]
+        if int(np.count_nonzero(keep)) < 16:
+            continue
+        protected[y:y + h, x:x + w] |= keep
     if np.any(protected):
         protected = cv2.dilate(
             protected.astype(np.uint8),
@@ -566,10 +546,11 @@ def bubble_border_protect_mask(
                 if np.any(core):
                     band = band & ~(core & raw)
             protected |= band
-        is_spiky_shout = (
-            str(getattr(box, "container", "") or "").lower() == "spiky"
-            or str(getattr(box, "semantic_type", "") or "").lower() == "shout"
-        )
+        # No container/semantic shout tag exists in production
+        # (BubbleBox has no container field; stress-4 semantic_type is
+        # never "shout"), so spiky handling keys on geometry only
+        # (dig 3B): the box extends past the bubble bbox, or the
+        # interior is strongly non-rectangular (spiky/star fill).
         bm_bbox = bmask.get("bbox")
         extends_past_bm = False
         if isinstance(bm_bbox, (list, tuple)) and len(bm_bbox) == 4:
@@ -581,9 +562,23 @@ def bubble_border_protect_mask(
                     or box.x2 > bx2 + 16
                     or box.y2 > by2 + 16
                 )
+                if not extends_past_bm and pair is None:
+                    # No usable interior geometry: any box overhang
+                    # past the bubble bbox gets the rect-region guard.
+                    extends_past_bm = (
+                        box.x1 < bx1 or box.y1 < by1 or box.x2 > bx2 or box.y2 > by2)
+                if not extends_past_bm and pair is not None:
+                    raw = pair[1]
+                    ys, xs = np.nonzero(raw)
+                    if ys.size:
+                        bbox_area = max(1, (int(xs.max()) - int(xs.min()) + 1)
+                                        * (int(ys.max()) - int(ys.min()) + 1))
+                        fill_ratio = float(ys.size) / float(bbox_area)
+                        extends_past_bm = fill_ratio < 0.82 and (
+                            box.x1 < bx1 or box.y1 < by1 or box.x2 > bx2 or box.y2 > by2)
             except (TypeError, ValueError):
                 extends_past_bm = False
-        if is_spiky_shout or extends_past_bm:
+        if extends_past_bm:
             rx1 = max(0, box.x1 - 14)
             ry1 = max(0, box.y1 - 14)
             rx2 = min(mask_shape[1], box.x2 + 14)
