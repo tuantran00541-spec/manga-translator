@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import weakref
 from dataclasses import dataclass, field, replace
 
 import cv2
@@ -10,6 +11,10 @@ from app.detector.ink_mask import PAPER_INK_MASK
 from app.parameters import DETECTOR_FINAL_NMS_IOU, DETECTOR_NMS_SCORE_FLOOR
 
 SEPARATE_LOBE_MAX_SHARED = 0.10
+
+# verified_mask scan cache: id(box) -> (weakref, key, result). Kept
+# outside BubbleBox so the dataclass stays a pure record.
+_VERIFIED_MASK_CACHE: dict[int, tuple] = {}
 
 
 def _mask_spans(mask: dict) -> list[tuple[int, int, list[tuple[int, int]]]]:
@@ -105,20 +110,21 @@ class BubbleBox:
     obb: list[tuple[int, int]] | None = field(default=None, compare=False, repr=False)
     angle_deg: float = field(default=0.0, compare=False, repr=False)
 
-    _verified_cache: tuple | None = field(default=None, compare=False, repr=False)
-
     @property
     def verified_mask(self) -> bool:
-        # Cache the full-mask scan; the key covers every input to the
-        # predicate (mask identity, shape, box extents). Mask arrays are
-        # only ever replaced, never mutated in place on a BubbleBox
-        # (cleanup_verification copies before editing), and replace()
-        # builds a fresh instance, so the cached value stays exact.
+        # Cache the full-mask scan outside the dataclass (BubbleBox stays
+        # a pure record; an internal-only field would turn every
+        # externally-known field into a deslop field-leak). The key
+        # covers every input to the predicate (mask identity, shape, box
+        # extents). Mask arrays are only ever replaced, never mutated in
+        # place on a BubbleBox (cleanup_verification copies before
+        # editing), and replace() builds a fresh instance, so the cached
+        # value stays exact. Entries are evicted by weakref callback.
         key = (id(self.mask), self.x1, self.y1, self.x2, self.y2,
                None if self.mask is None else self.mask.shape)
-        cached = self._verified_cache
-        if cached is not None and cached[0] == key:
-            return cached[1]
+        entry = _VERIFIED_MASK_CACHE.get(id(self))
+        if entry is not None and entry[0]() is self and entry[1] == key:
+            return entry[2]
         h = self.y2 - self.y1
         w = self.x2 - self.x1
         result = (
@@ -127,7 +133,13 @@ class BubbleBox:
             and self.mask.shape == (h, w)
             and bool(np.any(self.mask > 0))
         )
-        self._verified_cache = (key, result)
+        box_id = id(self)
+        _VERIFIED_MASK_CACHE[box_id] = (
+            weakref.ref(self, lambda _ref, bid=box_id:
+                        _VERIFIED_MASK_CACHE.pop(bid, None)),
+            key,
+            result,
+        )
         return result
 
 
