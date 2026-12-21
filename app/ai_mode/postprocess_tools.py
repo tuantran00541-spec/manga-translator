@@ -18,11 +18,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-import cv2
 import numpy as np
 from fastapi import HTTPException
 
-from app.config import BASE_DIR, OUTPUT_DIR, PROCESSED_DIR, RAW_DIR
+from app.config import BASE_DIR, RAW_DIR
 from app.logging_config import logger
 from app.security import contains_secret_token, validate_chapter_id, validate_managed_path
 

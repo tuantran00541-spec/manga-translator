@@ -76,7 +76,6 @@ def _make_chapter_fixture(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(app_cfg, "RAW_DIR", raw_dir)
     monkeypatch.setattr(app_cfg, "PROCESSED_DIR", proc_dir)
     monkeypatch.setattr(ppt, "RAW_DIR", raw_dir)
-    monkeypatch.setattr(ppt, "PROCESSED_DIR", proc_dir)
     monkeypatch.setattr(ppt, "BASE_DIR", tmp_path)
     monkeypatch.setattr(app_bridge, "BASE_DIR", tmp_path)
     monkeypatch.setattr(m_utils, "load_manifest_raw", lambda c: manifest)
@@ -92,7 +91,6 @@ def test_inspect_page_comparison_handles_boolean_rendered_flag_from_output_dir(t
     rend_img = np.full((300, 240, 3), (120, 200, 250), dtype=np.uint8)
     cv2.imwrite(str(out_dir / cid / "page_000.png"), rend_img)
     manifest["pages"][0]["rendered"] = True  # real manifest stores bool True
-    monkeypatch.setattr(ppt, "OUTPUT_DIR", out_dir)
     import app.config as app_cfg
     monkeypatch.setattr(app_cfg, "OUTPUT_DIR", out_dir)
 
@@ -806,7 +804,6 @@ def test_postprocess_nudges_model_when_flagged_page_gets_no_tool_calls(tmp_path,
     proc_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(cfg, "PROCESSED_DIR", tmp_path / "processed")
     monkeypatch.setattr(mu, "PROCESSED_DIR", tmp_path / "processed")
-    monkeypatch.setattr(ppt, "PROCESSED_DIR", tmp_path / "processed")
     monkeypatch.setattr(ckpt.config, "PROCESSED_DIR", tmp_path / "processed")
 
     manifest = {
