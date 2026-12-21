@@ -58,6 +58,9 @@ jobs:
       - name: Run source sanity checks
         run: python scripts/release_sanity.py
 
+      - name: Check design-token contrast (WCAG)
+        run: python scripts/contrast_check.py
+
       - name: Check deslop architectural ratchet
         run: |
           curl -fsSL -o deslop-please.tar.gz https://github.com/deterministic-machines/deslop-please/releases/download/v0.3.0/deslop-please-x86_64-unknown-linux-musl-v0.3.0.tar.gz
