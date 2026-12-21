@@ -17,8 +17,10 @@ WINDOWS = os.name == "nt"
 TORCH = "torch==2.5.1"
 TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
 # Winner step4500 opset18 (alpha 1.25 + B-combo baked in; deployed 2026-12-14).
+# F1 rename (2026-12-21): slash-free tensor names, CPU bit-identical, lets the
+# OpenVINO EP run the graph (ORT 1.24.1 constant-output name bug workaround).
 LAMA_URL = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/lama-winner-a125-opset18.onnx"
-LAMA_SHA256 = "d1e315e31ec83ee5904a294a8478d823a035c95dfc4e38887a4599647e94ea6f"
+LAMA_SHA256 = "ec3c633cc68cbdec7967b1c2c72351eedd4216d56abba76d9e1327bd74af23e2"
 LAMA_FILE = "lama-winner-a125-opset18.onnx"
 # Previous dynamic model, kept as install fallback (app falls back to it too).
 LAMA_FALLBACK_URL = "https://huggingface.co/ogkalu/lama-manga-onnx-dynamic/resolve/main/lama-manga-dynamic.onnx"
@@ -122,7 +124,10 @@ def sha256(path: Path) -> str:
 
 def download(url: str, path: Path, expected: str | None, attempts: int = 4) -> None:
     if path.is_file():
-        return
+        # A pinned hash defines the managed file's content: keep a matching
+        # file, replace a stale one so model updates reach existing installs.
+        if not expected or sha256(path) == expected:
+            return
     if not url.startswith("https://"):
         raise ValueError(f"only https downloads are allowed: {url}")
     part = path.with_name(path.name + ".part")

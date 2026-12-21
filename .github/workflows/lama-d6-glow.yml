@@ -193,7 +193,7 @@ jobs:
           curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/slices.zip "$BASE/hayai-eval-v1/hayai-eval-slices-v1.zip"
           curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/cases.zip "$BASE/hayai-eval-v1/p0-oracle-cases-full-v1.zip"
           curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/lama-winner-a125-opset18.onnx "$BASE/models-v1/lama-winner-a125-opset18.onnx"
-          echo "f6066a53e9907c2a4b2284ac71b69cde  /tmp/dl/lama-winner-a125-opset18.onnx" | md5sum -c -
+          echo "7e43932e79f78a9a3d1347e95b23f533  /tmp/dl/lama-winner-a125-opset18.onnx" | md5sum -c -
           unzip -q -o /tmp/dl/slices.zip -d slices_pkg
           unzip -q -o /tmp/dl/cases.zip -d cases_pkg
           find cases_pkg -name cases.json

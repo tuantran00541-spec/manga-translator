@@ -96,7 +96,7 @@ HARDNEG_MASK_DIRTY = 100
 FP_MASK_DIRTY = 200
 KIUYHA_MD5 = "01026e2082a6717a9a1b232313533e01"
 CTD_MD5 = "c06e98fd6c3ba380f8dd7aaab36f6f2c"
-LAMA_MD5 = "f6066a53e9907c2a4b2284ac71b69cde"
+LAMA_MD5 = "7e43932e79f78a9a3d1347e95b23f533"
 DIALOGUE_STRATA = {"flat_dialogue", "screentone", "glow"}
 SHARDS = {
     "p0a": {"kind": "p0", "series": ["wudang", "ch124"]},

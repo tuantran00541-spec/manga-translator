@@ -10,7 +10,7 @@ Rig: `oracle_mask_rig.py` · Workflow: `.github/workflows/p0-oracle-mask.yml`
 ## Arms (per case = one box on one slice)
 
 LaMa winner `lama-winner-a125-opset18.onnx` (models-v1, md5
-`f6066a53e9907c2a4b2284ac71b69cde`) cleans the original slice
+`7e43932e79f78a9a3d1347e95b23f533`) cleans the original slice
 single-pass (app `Inpainter.inpaint`, `force_lama`, crop pad 48, no
 leftover loop) under:
 

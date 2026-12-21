@@ -61,7 +61,7 @@ jobs:
           mkdir -p /tmp/dl data
           curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/data.zip "$BASE/${{ inputs.data_release }}/${{ inputs.data_asset }}"
           curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/lama-winner-a125-opset18.onnx "$BASE/models-v1/lama-winner-a125-opset18.onnx"
-          echo "f6066a53e9907c2a4b2284ac71b69cde  /tmp/dl/lama-winner-a125-opset18.onnx" | md5sum -c -
+          echo "7e43932e79f78a9a3d1347e95b23f533  /tmp/dl/lama-winner-a125-opset18.onnx" | md5sum -c -
           echo "01026e2082a6717a9a1b232313533e01  models/kiuyha-tuned-nextleg.onnx" | md5sum -c -
           echo "c06e98fd6c3ba380f8dd7aaab36f6f2c  models/ctd_seg.onnx" | md5sum -c -
           unzip -q -o /tmp/dl/data.zip -d data

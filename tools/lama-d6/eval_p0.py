@@ -5,7 +5,7 @@ Paired design: every case is cleaned by the production app Inpainter
 (force_lama, crop pad 48, DM10G model-side dilation radius 10 +
 brightness guard ON) under the SAME CTD mask M1 -- the only difference
 between arms is the LaMa ONNX weights. Control = winner
-(lama-winner-a125-opset18.onnx, md5 f6066a53...) + DM10G = current
+(lama-winner-a125-opset18.onnx, md5 7e43932e...) + DM10G = current
 production. Candidates = lama-d6-s{seed} exports.
 
 Cases: P0 lock glow (40) + screentone (22). Metrics per arm via the

@@ -135,15 +135,29 @@ def test_steps_are_numbered_and_timed(monkeypatch, capsys):
     assert "[1/2] Một" in out and "[2/2] Hai" in out and "5 giây" in out and "1 phút 05 giây" in out
 
 
-def test_an_existing_model_is_kept_and_a_bad_download_is_refused(tmp_path, monkeypatch):
+def test_an_existing_model_with_the_pinned_hash_is_kept_and_a_bad_download_is_refused(tmp_path, monkeypatch):
     kept = tmp_path / "mine.onnx"
     kept.write_bytes(b"my own model")
-    install.download("https://unused.invalid/x", kept, "0" * 64)
+    pinned = install.hashlib.sha256(b"my own model").hexdigest()
+    install.download("https://unused.invalid/x", kept, pinned)
     assert kept.read_bytes() == b"my own model"
     monkeypatch.setattr(install.urllib.request, "urlopen", lambda *_a, **_k: _Response(b"tampered"))
     with pytest.raises(SystemExit):
         install.download("https://example.invalid/model.onnx", tmp_path / "new.onnx", "0" * 64)
     assert not (tmp_path / "new.onnx").exists() and not (tmp_path / "new.onnx.part").exists()
+
+
+def test_a_stale_model_file_is_replaced_when_the_pinned_hash_changes(tmp_path, monkeypatch):
+    stale = tmp_path / "lama-winner-a125-opset18.onnx"
+    stale.write_bytes(b"old graph")
+    fresh = b"renamed graph"
+    monkeypatch.setattr(install.urllib.request, "urlopen", lambda *_a, **_k: _Response(fresh))
+    install.download(
+        "https://example.invalid/lama.onnx",
+        stale,
+        install.hashlib.sha256(fresh).hexdigest(),
+    )
+    assert stale.read_bytes() == fresh
 
 
 def test_a_broken_download_resumes_where_it_stopped(tmp_path, monkeypatch):

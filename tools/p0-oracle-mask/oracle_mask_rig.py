@@ -105,7 +105,7 @@ SILVER_DILATE_PX = 3
 SILVER_CLIP_PAD = 24
 INK_DEV_THR = 25.0                    # dev_o gate for ink-residual map
 MIN_GLOW_CASES = 3
-LAMA_MD5_EXPECTED = "f6066a53e9907c2a4b2284ac71b69cde"
+LAMA_MD5_EXPECTED = "7e43932e79f78a9a3d1347e95b23f533"
 
 
 # --------------------------------------------------------------------------
