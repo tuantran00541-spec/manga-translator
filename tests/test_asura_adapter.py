@@ -59,7 +59,7 @@ def test_registry_falls_through_to_js_adapter_on_static_gap(monkeypatch, tmp_pat
                 path = output_dir / f"{index:03d}.png"
                 Image.new("RGB", (10, 10), "white").save(path)
                 paths.append(path)
-            return paths
+            return paths, []
 
     monkeypatch.setattr(registry, "ASURA_STATIC_ADAPTER", StaticAdapter())
     monkeypatch.setattr(registry, "ASURA_JS_ADAPTER", JsAdapter())

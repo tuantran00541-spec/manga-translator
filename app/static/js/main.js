@@ -52,6 +52,28 @@ async function finishSuccessfulProcessing(chapterId) {
   }
 }
 
+async function finishPartialProcessing(chapterId, snapshot) {
+  // Partial clean (4A): committed pages are usable, failed pages stay
+  // pending. Refresh like a success, but warn which pages still need
+  // processing instead of silently treating the run as done.
+  if (chapterId !== currentChapterId) return;
+  await refreshChapterManifest(chapterId);
+  if (chapterId !== currentChapterId) return;
+  const failed = Array.isArray(snapshot?.failed_indices) ? snapshot.failed_indices : [];
+  const label = failed.length
+    ? failed.map((index) => Number(index) + 1).join(", ")
+    : "";
+  showToast(
+    label
+      ? `Đã xử lý một phần: lát ${label} lỗi, bấm xử lý lại để thử tiếp.`
+      : "Đã xử lý một phần: một số lát lỗi, bấm xử lý lại để thử tiếp.",
+    "error",
+  );
+  if (document.body?.dataset?.appStage === "preview") {
+    renderReview();
+  }
+}
+
 async function finishFailedProcessing(chapterId, snapshot, { reconnect = false } = {}) {
   if (chapterId !== currentChapterId) return;
   try {
@@ -98,6 +120,8 @@ async function monitorProcessingJob(initialSnapshot, chapterId, options = {}) {
     setProcessingUi(snapshot);
     if (snapshot?.status === "completed") {
       await finishSuccessfulProcessing(chapterId);
+    } else if (snapshot?.status === "completed_with_errors") {
+      await finishPartialProcessing(chapterId, snapshot);
     } else if (snapshot?.status === "failed") {
       await finishFailedProcessing(chapterId, snapshot, { reconnect });
     }

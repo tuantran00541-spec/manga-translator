@@ -180,6 +180,26 @@ def _ensure_idle() -> None:
         raise HTTPException(409, "Một tác vụ hoặc hàng đợi Chế độ AI khác đang chạy.")
 
 
+def _free_inodes() -> int:
+    from app.config import PROCESSED_DIR
+
+    try:
+        st = os.statvfs(PROCESSED_DIR)
+        return int(st.f_favail) if st.f_files else -1
+    except (OSError, AttributeError):
+        return -1
+
+
+def _download_resumable(chapter_id: str) -> bool:
+    """True when a chapter has partial-download state but no manifest yet (4A)."""
+    from app.config import PROCESSED_DIR, RAW_DIR
+
+    return (
+        not (PROCESSED_DIR / chapter_id / "manifest.json").is_file()
+        and (RAW_DIR / chapter_id / "download_state.json").is_file()
+    )
+
+
 def _validate_cloud_translate(req: _AIModeBaseRequest) -> tuple[str | None, str | None]:
     if not (req.translate_provider and req.translate_model):
         return (None, None)
@@ -295,10 +315,12 @@ async def _start_ai_mode(
     route_updates: dict | None = None,
     resume_source_url: str = "",
     report_carry: dict | None = None,
+    auto_resume_attempts: int = 0,
 ) -> dict:
     if req.chapter_id:
         await run_in_threadpool(validate_chapter_id, req.chapter_id)
-        await run_in_threadpool(load_manifest_raw, req.chapter_id)
+        if not await run_in_threadpool(_download_resumable, req.chapter_id):
+            await run_in_threadpool(load_manifest_raw, req.chapter_id)
     else:
         await run_in_threadpool(validate_url, req.url)
     # Model preflight (local execution only; cloud runs models
@@ -318,13 +340,6 @@ async def _start_ai_mode(
         # File-count (inode) preflight: a chapter writes thousands of
         # small files (masks, locks, state); starting one with a nearly
         # exhausted file quota kills it mid-stage with Errno 122.
-        def _free_inodes() -> int:
-            try:
-                st = os.statvfs(PROCESSED_DIR)
-                return int(st.f_favail) if st.f_files else -1
-            except (OSError, AttributeError):
-                return -1
-
         free_inodes = await run_in_threadpool(_free_inodes)
         if 0 <= free_inodes < 5000:
             raise HTTPException(
@@ -376,6 +391,7 @@ async def _start_ai_mode(
                 ledger_carry=ledger_carry,
                 route_updates=route_updates,
                 report_carry=report_carry,
+                auto_resume_attempts=auto_resume_attempts,
             )
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from exc
@@ -458,10 +474,21 @@ async def list_resumable_ai_mode_jobs() -> dict:
 
 @router.post("/resumable/{chapter_id}/resume")
 async def resume_ai_mode_job(chapter_id: str) -> dict:
+    return await _resume_chapter_job(chapter_id)
+
+
+async def _resume_chapter_job(
+    chapter_id: str, *, auto_resume_attempts: int | None = None
+) -> dict:
+    """Resume a checkpointed job without HTTP (4A: shared by the manual
+    endpoint and bounded auto-resume). Manual resume is never blocked
+    by the auto-resume cap or block flag."""
     from app.ai_mode.checkpoint import load_job_checkpoint
 
     await run_in_threadpool(validate_chapter_id, chapter_id)
-    manifest = await run_in_threadpool(load_manifest_raw, chapter_id)
+    manifest: dict = {}
+    if not await run_in_threadpool(_download_resumable, chapter_id):
+        manifest = await run_in_threadpool(load_manifest_raw, chapter_id)
     checkpoint = await run_in_threadpool(load_job_checkpoint, chapter_id)
     if not checkpoint or not isinstance(checkpoint.get("settings"), dict):
         raise HTTPException(404, "Không tìm thấy điểm lưu Chế độ AI cho chương này.")
@@ -527,7 +554,119 @@ async def resume_ai_mode_job(chapter_id: str) -> dict:
         route_updates=route_updates or None,
         resume_source_url=str(saved.get("url") or ""),
         report_carry=checkpoint.get("report_errors") if isinstance(checkpoint.get("report_errors"), dict) else None,
+        auto_resume_attempts=(
+            int(checkpoint.get("auto_resume_attempts") or 0)
+            if auto_resume_attempts is None
+            else int(auto_resume_attempts)
+        ),
     )
+
+
+def _auto_resume_preflight(saved: dict) -> str | None:
+    """Gate an automatic resume before it consumes an attempt (4A).
+
+    Returns None when the resume may proceed, "transient" when a
+    condition that can clear by itself blocks it (missing models,
+    inode quota, secret store down, no API key yet), and "validation"
+    when the saved settings can never start (unknown provider/model).
+    """
+    from app.config import check_models
+
+    if check_models(str(saved.get("comic_format") or "manhwa")):
+        return "transient"
+    free_inodes = _free_inodes()
+    if 0 <= free_inodes < 5000:
+        return "transient"
+    try:
+        provider = resolve_vision_provider(str(saved.get("provider") or ""))
+        validate_model_name(str(saved.get("model") or ""), default=str(provider.default_qc_model or ""))
+        api_key = get_provider_api_key(provider.id, provider_label=provider.label)
+    except ValueError:
+        return "validation"
+    except SecretStoreUnavailable:
+        return "transient"
+    if not api_key:
+        return "transient"
+    return None
+
+
+async def _auto_resume_interrupted() -> None:
+    """Restart interrupted jobs once at startup, bounded (4A).
+
+    Only status=="interrupted" checkpoints qualify — never failed,
+    cancelled, completed_with_blockers, or cloud jobs. Attempts are
+    persisted and capped; validation failures are marked blocked so
+    no future boot retries them. Manual resume stays available.
+    """
+    from app.ai_mode.checkpoint import (
+        MAX_AUTO_RESUME_ATTEMPTS,
+        bump_auto_resume_attempts,
+        list_resumable_jobs,
+        mark_auto_resume_blocked,
+    )
+    from app.logging_config import logger
+
+    try:
+        while True:
+            if ai_mode_jobs.active_job() is not None or ai_mode_queues.active_queue() is not None:
+                return
+            items = await run_in_threadpool(list_resumable_jobs, active_chapter_ids=set())
+            candidates = [
+                item for item in items
+                if item.get("status") == "interrupted"
+                and not item.get("auto_resume_blocked")
+                and int(item.get("auto_resume_attempts") or 0) < MAX_AUTO_RESUME_ATTEMPTS
+                and isinstance(item.get("settings"), dict)
+                and str(item["settings"].get("provider") or "") != cloud.CLOUD_PROVIDER_ID
+            ]
+            if not candidates:
+                return
+            candidate = candidates[0]
+            chapter_id = str(candidate.get("chapter_id") or "")
+            if not chapter_id:
+                return
+            preflight = await run_in_threadpool(
+                _auto_resume_preflight, candidate["settings"]
+            )
+            if preflight == "transient":
+                logger.info(
+                    "Auto-resume for chapter {} deferred (preflight: transient)", chapter_id
+                )
+                return
+            if preflight == "validation":
+                await run_in_threadpool(mark_auto_resume_blocked, chapter_id, "validation")
+                continue
+            attempts = await run_in_threadpool(bump_auto_resume_attempts, chapter_id)
+            if attempts is None:
+                return
+            try:
+                await _resume_chapter_job(chapter_id, auto_resume_attempts=attempts)
+            except HTTPException as exc:
+                if exc.status_code in (400, 404):
+                    await run_in_threadpool(
+                        mark_auto_resume_blocked, chapter_id, "validation"
+                    )
+                    continue
+                logger.warning(
+                    "Auto-resume for chapter {} stopped: HTTP {}", chapter_id, exc.status_code
+                )
+                return
+            except Exception:
+                logger.opt(exception=True).warning(
+                    "Auto-resume for chapter {} failed unexpectedly", chapter_id
+                )
+                return
+            logger.info(
+                "Auto-resumed interrupted chapter {} (attempt {}/{})",
+                chapter_id, attempts, MAX_AUTO_RESUME_ATTEMPTS,
+            )
+            # One job at a time: wait for it to finish before the next.
+            while ai_mode_jobs.active_job() is not None:
+                await asyncio.sleep(2)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.opt(exception=True).warning("Auto-resume loop stopped unexpectedly")
 
 
 @router.delete("/resumable/{chapter_id}")

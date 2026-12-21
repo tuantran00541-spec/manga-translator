@@ -15,7 +15,7 @@ from app.logging_config import logger
 MAX_RETAINED_PROCESS_JOBS = 32
 MAX_PROCESS_JOB_ERRORS = 10
 _ACTIVE_STATUSES = {"pending", "running"}
-_TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
+_TERMINAL_STATUSES = {"completed", "completed_with_errors", "failed", "cancelled"}
 
 
 class ChapterProcessingBusy(RuntimeError):
@@ -35,6 +35,7 @@ class ChapterProcessingJob:
     status: str = "pending"
     completed: int = 0
     done_indices: list[int] = field(default_factory=list)
+    failed_indices: list[int] = field(default_factory=list)
     current_batch: list[int] = field(default_factory=list)
     errors: list[dict] = field(default_factory=list)
     screen: Callable | None = field(default=None, repr=False)
@@ -134,6 +135,15 @@ class ChapterProcessingJobManager:
                 "This chapter is already being processed.",
             )
             return
+        except OSError as exc:
+            # A quota OSError creating the lock file must fail the job,
+            # not wedge it in "pending" while callers poll forever (4A).
+            self._fail_job(
+                job,
+                type(exc).__name__,
+                str(exc) or "Processing lock failed",
+            )
+            return
 
         try:
             self._set_running(job)
@@ -154,7 +164,7 @@ class ChapterProcessingJobManager:
                     job.completed = min(len(completed_indices), total)
                     job.updated_at = time.time()
 
-            self._process_plan(
+            result = self._process_plan(
                 job.chapter_id,
                 list(job.page_indices),
                 job.workers,
@@ -162,6 +172,43 @@ class ChapterProcessingJobManager:
                 **({"screen": job.screen} if job.screen is not None else {}),
                 **({"cancel_check": job.cancel_check} if job.cancel_check is not None else {}),
             )
+            # Partial outcome (4A): process_pages returns the manifest
+            # with last_processing_run.failed_pages instead of raising
+            # when some pages committed. Failed indices are reported
+            # separately and never counted as done.
+            partial_errors: list[dict] = []
+            if isinstance(result, dict):
+                run = result.get("last_processing_run") or {}
+                if isinstance(run, dict):
+                    failed = [
+                        int(idx) for idx in (run.get("failed_page_indices") or [])
+                        if isinstance(idx, int) or str(idx).isdigit()
+                    ]
+                    for entry in run.get("failed_pages") or []:
+                        if isinstance(entry, dict):
+                            partial_errors.append({
+                                "page_index": entry.get("page_index"),
+                                "error_type": str(entry.get("error_type") or "Error"),
+                                "message": str(entry.get("message") or ""),
+                            })
+                    final_save_error = run.get("final_save_error")
+                    if isinstance(final_save_error, dict):
+                        partial_errors.append({
+                            "page_index": None,
+                            "error_type": str(final_save_error.get("error_type") or "Error"),
+                            "message": str(final_save_error.get("message") or ""),
+                        })
+                    if failed or partial_errors:
+                        with self._lock:
+                            job.failed_indices = failed
+                            failed_set = set(failed)
+                            completed_indices -= failed_set
+                            job.done_indices = [
+                                idx for idx in job.done_indices if idx not in failed_set
+                            ]
+                            for entry in partial_errors:
+                                if len(job.errors) < MAX_PROCESS_JOB_ERRORS:
+                                    job.errors.append(entry)
             with self._lock:
                 job.completed = min(len(completed_indices), total)
                 job.current_batch = []
@@ -172,7 +219,10 @@ class ChapterProcessingJobManager:
             else:
                 if self._on_completed is not None:
                     self._on_completed(job.chapter_id)
-                self._complete_job(job)
+                self._complete_job(
+                    job,
+                    status="completed_with_errors" if partial_errors else "completed",
+                )
         except Exception as exc:
             logger.opt(exception=True).error(
                 "Chapter {} background processing job {} failed: {}",
@@ -233,6 +283,7 @@ class ChapterProcessingJobManager:
             "completed": min(job.completed, total),
             "remaining": max(0, total - job.completed),
             "done_indices": list(job.done_indices),
+            "failed_indices": list(job.failed_indices),
             "current_batch": list(job.current_batch),
             "errors": list(job.errors),
             "created_at": job.created_at,

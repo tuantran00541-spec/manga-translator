@@ -1,4 +1,5 @@
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 import mimetypes
 import os
 from pathlib import Path
@@ -95,6 +96,12 @@ async def lifespan(app: FastAPI):
     if interrupted_jobs:
         logger.warning("Marked {} interrupted A.I mode job(s) as resumable", interrupted_jobs)
 
+    # Bounded auto-resume (4A): interrupted jobs restart themselves in
+    # the background (attempt-capped, preflight-gated); the task is
+    # cancelled on shutdown and never blocks startup.
+    auto_resume_task = asyncio.create_task(ai_mode._auto_resume_interrupted())
+    app.state.auto_resume_task = auto_resume_task
+
     missing = check_models()
     if missing:
         logger.warning(
@@ -123,7 +130,12 @@ async def lifespan(app: FastAPI):
                 name="lama-preload",
                 daemon=True,
             ).start()
-    yield
+    try:
+        yield
+    finally:
+        auto_resume_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await auto_resume_task
 
 
 def register_javascript_mime_type() -> None:

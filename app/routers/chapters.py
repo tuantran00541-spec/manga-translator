@@ -8,6 +8,7 @@ from filelock import FileLock, Timeout
 
 from app.config import OUTPUT_DIR, PROCESSED_DIR, RAW_DIR
 from app.dependencies import pipeline
+from app.downloader.registry import ChapterDownloadIncomplete
 from app.logging_config import logger
 from app.manifest_utils import bump_page_revision, get_manifest_lock, get_page_lock, invalidate_page_render, load_manifest_raw, save_manifest_raw, urlify_manifest
 from app.page_processing_jobs import ChapterProcessingBusy, ChapterProcessingJobManager
@@ -59,6 +60,14 @@ def _allocate_chapter_id() -> str:
 def _cleanup_uncommitted_chapter(chapter_id: str) -> None:
     manifest_path = PROCESSED_DIR / chapter_id / "manifest.json"
     if manifest_path.exists():
+        return
+    if (RAW_DIR / chapter_id / "download_state.json").exists():
+        # Partial download (4A): raw pages + state (and any A.I job
+        # checkpoint) must survive so the download can resume instead
+        # of restarting from zero.
+        logger.info(
+            "Chapter {}: keeping partial download for resume", chapter_id
+        )
         return
     _CHAPTER_LIST_CACHE.pop(chapter_id, None)
     for root in (RAW_DIR, PROCESSED_DIR, OUTPUT_DIR):
@@ -221,9 +230,22 @@ def set_workflow_checkpoint(req: WorkflowCheckpointRequest) -> dict:
 
 
 @router.post("/chapter")
-def create_chapter(req: ChapterRequest) -> dict:
+def create_chapter_route(req: ChapterRequest) -> dict:
+    return create_chapter(req)
+
+
+def create_chapter(req: ChapterRequest, *, chapter_id: str | None = None) -> dict:
+    # Internal entry point: chapter_id is pre-allocated only by the
+    # A.I job (never accepted from HTTP clients) so its checkpoint can
+    # persist before the download starts (4A).
     validate_url(req.url)
-    chapter_id = _allocate_chapter_id()
+    if chapter_id is None:
+        chapter_id = _allocate_chapter_id()
+    else:
+        # Pre-allocated by the A.I job so its checkpoint could persist
+        # before the download started (4A).
+        validate_chapter_id(chapter_id)
+        (RAW_DIR / chapter_id).mkdir(parents=True, exist_ok=True)
     workers = _clamp_workers(req.workers)
     logger.info(f"Creating chapter {chapter_id} from {req.url} (workers={workers})")
     try:
@@ -234,6 +256,17 @@ def create_chapter(req: ChapterRequest) -> dict:
             comic_format=req.comic_format,
         )
         return urlify_manifest(manifest)
+    except ChapterDownloadIncomplete as exc:
+        logger.warning(
+            "Chapter {} download incomplete: {} image(s) failed; partial download kept for resume",
+            chapter_id,
+            len(exc.failures),
+        )
+        raise HTTPException(
+            502,
+            f"Tải chương chưa hoàn tất (chương {chapter_id}): "
+            f"{len(exc.failures)} ảnh lỗi — tiếp tục tác vụ để tải phần còn thiếu.",
+        ) from exc
     except HTTPException:
         _cleanup_uncommitted_chapter(chapter_id)
         raise

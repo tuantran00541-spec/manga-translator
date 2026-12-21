@@ -44,37 +44,85 @@ class BaseAdapter(ABC):
         output_dir: Path,
         *,
         referer: str,
-    ) -> list[Path]:
+    ) -> tuple[list[Path], list[dict]]:
+        """Download every URL with per-URL fault isolation (4A).
+
+        Returns (successful paths in URL-index order, failures). One
+        failed URL never aborts the batch: remaining pages still
+        download, and the caller persists the failure list so a resume
+        fetches only the missing pages. A valid image already on disk
+        at the deterministic target path is skipped (resume), a corrupt
+        one is replaced.
+        """
         output_dir.mkdir(parents=True, exist_ok=True)
         urls = self._dedupe(image_urls)
         if not urls:
-            return []
+            return [], []
 
-        work: list[tuple[str, Path]] = []
+        work: list[tuple[int, str, Path]] = []
         for i, img_url in enumerate(urls):
             ext = self._guess_ext(img_url)
-            work.append((img_url, output_dir / f"{i:03d}{ext}"))
+            work.append((i, img_url, output_dir / f"{i:03d}{ext}"))
 
-        max_workers = min(DOWNLOAD_WORKER_LIMIT, len(work))
+        succeeded: dict[int, Path] = {}
+        failures: list[dict] = []
+
+        def record_failure(index: int, url: str, exc: Exception) -> None:
+            failures.append({
+                "index": index,
+                "url": url,
+                "error_type": type(exc).__name__,
+                "message": str(exc)[:200],
+            })
+            logger.warning(
+                "Image download failed for page {} ({}): {}: {}",
+                index, url, type(exc).__name__, str(exc)[:150],
+            )
+
+        pending: list[tuple[int, str, Path]] = []
+        for index, img_url, out_path in work:
+            if self._is_valid_image_file(out_path):
+                succeeded[index] = out_path
+            else:
+                pending.append((index, img_url, out_path))
+
+        max_workers = min(DOWNLOAD_WORKER_LIMIT, len(pending)) if pending else 1
         if max_workers <= 1:
-            for img_url, out_path in work:
-                self._download_file(img_url, out_path, referer=referer)
-            return [path for _url, path in work]
-
-        with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="chapter-download") as pool:
-            futures = {
-                pool.submit(self._download_file, img_url, out_path, referer): out_path
-                for img_url, out_path in work
-            }
-            try:
+            for index, img_url, out_path in pending:
+                try:
+                    self._download_file(img_url, out_path, referer=referer)
+                    succeeded[index] = out_path
+                except Exception as exc:
+                    record_failure(index, img_url, exc)
+        else:
+            with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="chapter-download") as pool:
+                futures = {
+                    pool.submit(self._download_file, img_url, out_path, referer): (index, img_url, out_path)
+                    for index, img_url, out_path in pending
+                }
                 for future in as_completed(futures):
-                    future.result()
-            except Exception:
-                for pending in futures:
-                    pending.cancel()
-                raise
+                    index, img_url, out_path = futures[future]
+                    try:
+                        future.result()
+                        succeeded[index] = out_path
+                    except Exception as exc:
+                        record_failure(index, img_url, exc)
 
-        return [path for _url, path in work]
+        failures.sort(key=lambda item: item["index"])
+        return [succeeded[i] for i in sorted(succeeded)], failures
+
+    @staticmethod
+    def _is_valid_image_file(path: Path) -> bool:
+        try:
+            if not path.is_file() or path.stat().st_size <= 0:
+                return False
+            from PIL import Image
+
+            with Image.open(path) as image:
+                image.verify()
+            return True
+        except Exception:
+            return False
 
     def _download_file(self, url: str, out_path: Path, referer: str) -> None:
         headers = dict(self.headers)

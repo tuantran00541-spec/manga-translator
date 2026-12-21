@@ -67,7 +67,11 @@ def test_a_plain_page_keeps_its_comic_pages_and_drops_icons_and_thumbnails(monke
     monkeypatch.setattr(registry.GenericStaticAdapter, "_download_file", fake_download)
     pages = registry.download_chapter("https://comic.example/ep1.html", tmp_path)
     assert [path.name for path in pages] == ["001.jpg", "002.jpg"]
-    assert sorted(path.name for path in tmp_path.iterdir()) == ["001.jpg", "002.jpg"]
+    # download_state.json stays until the pipeline builds the manifest
+    # (4A partial-download resume); it is not a page image.
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "001.jpg", "002.jpg", "download_state.json",
+    ]
 
 
 def test_the_browser_path_drops_a_wide_svg_site_logo(monkeypatch, tmp_path):

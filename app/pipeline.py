@@ -166,13 +166,58 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         raw_dir = RAW_DIR / chapter_id
         raw_paths = fetch_chapter_images(chapter_url, raw_dir)
         logger.info(f"Chapter {chapter_id}: downloaded {len(raw_paths)} raw images")
-        return self._build_chapter_from_raw_paths(
+        manifest = self._build_chapter_from_raw_paths(
             chapter_id,
             raw_paths,
             source_url=chapter_url,
             workers=workers,
             comic_format=comic_format,
         )
+        # The manifest now exists; the partial-download state has served
+        # its purpose. It is removed only here, after a successful build,
+        # so an ingest failure keeps raw pages resumable (4A).
+        (raw_dir / "download_state.json").unlink(missing_ok=True)
+        return manifest
+
+    def resume_download_chapter(
+        self,
+        chapter_id: str,
+        workers: int = PIPELINE_DEFAULT_WORKERS,
+        comic_format: str | None = None,
+    ) -> dict:
+        """Finish a partial download from its persisted download_state.json.
+
+        Only missing/failed URLs are fetched (valid files on disk are
+        skipped by the adapter); the chapter manifest is then built from
+        the complete raw page set (4A).
+        """
+        import json as _json
+
+        from app.downloader.registry import resume_download_chapter as resume_fetch
+
+        raw_dir = RAW_DIR / chapter_id
+        state_path = raw_dir / "download_state.json"
+        try:
+            state = _json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ValueError(
+                f"Chapter {chapter_id}: no resumable download state"
+            ) from exc
+        if not isinstance(state, dict) or not state.get("image_urls"):
+            raise ValueError(f"Chapter {chapter_id}: no resumable download state")
+        raw_paths = resume_fetch(raw_dir)
+        logger.info(
+            f"Chapter {chapter_id}: resumed download complete ({len(raw_paths)} raw images)"
+        )
+        manifest = self._build_chapter_from_raw_paths(
+            chapter_id,
+            raw_paths,
+            source_url=str(state.get("source_url") or "") or None,
+            workers=workers,
+            comic_format=comic_format or state.get("comic_format"),
+        )
+        state_path.unlink(missing_ok=True)
+        return manifest
 
     def create_chapter_from_uploads(
         self,
@@ -471,6 +516,12 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                         page_data.get("processing_metrics") or {}
                     )
                     target_page["process_required"] = False
+                    # Persist the clean fingerprint so stale-clean detection
+                    # (stale_clean_by_fingerprint) can see what produced this
+                    # page; it was computed but dropped on commit (4A).
+                    target_page["clean_pipeline_fingerprint"] = page_data.get(
+                        "clean_pipeline_fingerprint"
+                    )
                     bump_page_revision(target_page, "process_revision")
                     clean_revision = bump_page_revision(
                         target_page, "clean_revision"
@@ -623,7 +674,6 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
             }
             for future in as_completed(futures):
                 idx = futures[future]
-                deferred_for_ai = False
                 try:
                     page_idx, page_data, snapshot = future.result()
                     if cancel_check is not None and cancel_check():
@@ -631,7 +681,6 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                         continue
                     if chapter_hybrid_batch and page_data.get("_deferred_ai"):
                         pending_ai_pages.append((page_idx, page_data, snapshot))
-                        deferred_for_ai = True
                     elif self._commit_processed_page(
                         chapter_id,
                         processed_dir,
@@ -640,6 +689,10 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                         snapshot,
                     ):
                         committed_indices.append(page_idx)
+                        # Progress means committed work only: a failed or
+                        # stale-discarded page must never count as done (4A).
+                        if progress_callback is not None:
+                            progress_callback(idx)
                     else:
                         discarded_stale_indices.append(page_idx)
                 except Exception as exc:
@@ -650,9 +703,6 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                         exc,
                     )
                     errors.append((idx, exc))
-                finally:
-                    if progress_callback is not None and not deferred_for_ai:
-                        progress_callback(idx)
 
         if cancel_check is not None and cancel_check():
             for _, data, _ in pending_ai_pages:
@@ -725,6 +775,14 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 "requested_page_indices": [item[0] for item in work_items],
                 "committed_page_indices": sorted(committed_indices),
                 "failed_page_indices": failed_indices,
+                "failed_pages": [
+                    {
+                        "page_index": page_index,
+                        "error_type": type(exc).__name__,
+                        "message": str(exc)[:200],
+                    }
+                    for page_index, exc in errors
+                ],
                 "discarded_stale_page_indices": discarded_stale_indices,
                 "discarded_stale_pages": [
                     {"page_index": page_index, "reason": "processing_state_changed"}
@@ -750,7 +808,24 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                     **inpaint_totals,
                 },
             }
-            save_manifest_raw(chapter_id, manifest)
+            try:
+                save_manifest_raw(chapter_id, manifest)
+            except Exception as exc:
+                # Per-page commits are already durable; a failed final
+                # save (e.g. Errno 122 on the manifest temp file) must not
+                # discard them. Record it as a stage-level partial error
+                # on the returned manifest instead (4A).
+                logger.opt(exception=True).error(
+                    "Chapter {} final manifest save after processing failed: {}",
+                    chapter_id,
+                    exc,
+                )
+                manifest["last_processing_run"]["final_save_error"] = {
+                    "error_type": type(exc).__name__,
+                    "message": str(exc)[:200],
+                }
+                if not committed_indices:
+                    raise
 
         if errors:
             first_exc = errors[0][1]
@@ -759,10 +834,18 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                     f"Chapter {chapter_id}: All requested pages failed to process. "
                     f"First error (page {failed_indices[0]}): {first_exc}"
                 ) from first_exc
-            raise RuntimeError(
-                f"Chapter {chapter_id}: Failed to process {len(errors)} page(s) "
-                f"(indices: {failed_indices}). First error: {first_exc}"
-            ) from first_exc
+            # Partial outcome: committed pages stay committed and the
+            # failed pages stay process_required for a later resume;
+            # callers read last_processing_run.failed_pages (4A).
+            logger.warning(
+                "Chapter {}: {} page(s) failed to process (indices: {}); "
+                "{} committed page(s) kept. First error: {}",
+                chapter_id,
+                len(errors),
+                failed_indices,
+                len(committed_indices),
+                first_exc,
+            )
 
         if discarded_stale_indices and not committed_indices:
             raise StaleProcessingStateError(
@@ -904,6 +987,8 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                     snapshot,
                 ):
                     committed_indices.append(page_idx)
+                    if progress_callback is not None:
+                        progress_callback(page_idx)
                 else:
                     discarded_stale_indices.append(page_idx)
             except Exception as exc:
@@ -916,8 +1001,6 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 errors.append((page_idx, exc))
             finally:
                 self._discard_page_temporaries(page_data)
-                if progress_callback is not None:
-                    progress_callback(page_idx)
 
     def mark_skipped(self, chapter_id: str, page_indices: list[int], skipped: bool) -> dict:
         indices = sorted({int(idx) for idx in page_indices if int(idx) >= 0})

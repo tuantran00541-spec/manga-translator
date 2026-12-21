@@ -93,6 +93,10 @@ class AIModeJob:
     # Immutable: set at start from the start provider.  Route swaps mutate
     # settings.provider, so cloud identity must not be read from there.
     cloud: bool = False
+    # Bounded auto-resume accounting (4A): persisted in the checkpoint so
+    # repeated VM restarts cannot restart a job forever.
+    auto_resume_attempts: int = 0
+    auto_resume_blocked: str | None = None
 
 
 def pipeline_fix(chapter_id: str, page_index: int, rects: list) -> None:
@@ -143,12 +147,12 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         # stages append to them instead of restarting from empty.
         _carried_errors = {
             key: list(self.report.get(key) or [])
-            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "render_errors")
+            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "render_errors", "clean_errors")
         }
         self.report.update({
             "page_numbering": "1-based",
             "repainted_regions": 0, "repaint_pages": [], "qc_flagged": 0, "qc_errors": [],
-            "translated": 0, "unreadable": 0, "review_flags": 0, "translate_errors": [], "render_errors": [],
+            "translated": 0, "unreadable": 0, "review_flags": 0, "translate_errors": [], "render_errors": [], "clean_errors": [],
             "editorial_blockers": 0, "editorial_blocker_details": [], "blocker_samples": [], "source_lang": None,
             "restored_regions": 0, "review_list": [], "repaint_retried": 0, "residue_left": [],
             "render_fit_blockers": 0, "render_layout_blockers": 0, "render_layout_details": [],
@@ -278,22 +282,50 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         ]
 
     async def download(self) -> None:
+        comic_format = getattr(self.settings, "comic_format", "manhwa") or "manhwa"
         if self.settings.chapter_id:
             self.job.chapter_id = str(self.settings.chapter_id)
+            chapter_id = self.job.chapter_id
+            if (PROCESSED_DIR / chapter_id / "manifest.json").is_file():
+                manifest = await asyncio.to_thread(self._manifest)
+                self._progress(1, 1, f"{len(manifest.get('pages') or [])} lát")
+                return
+            if (RAW_DIR / chapter_id / "download_state.json").is_file():
+                # Partial download from an interrupted/failed run: fetch
+                # only the missing pages, then build the manifest (4A).
+                from app.dependencies import get_pipeline
+
+                self._progress(0, 1, "Đang tải tiếp phần ảnh còn thiếu")
+                manifest = await asyncio.to_thread(
+                    get_pipeline().resume_download_chapter,
+                    chapter_id,
+                    workers=self.settings.workers,
+                    comic_format=comic_format,
+                )
+                self._progress(1, 1, f"{len(manifest.get('pages') or [])} lát")
+                return
             manifest = await asyncio.to_thread(self._manifest)
             self._progress(1, 1, f"{len(manifest.get('pages') or [])} lát")
             return
-        from app.routers.chapters import create_chapter
+        from app.routers.chapters import _allocate_chapter_id, create_chapter
         from app.schemas import ChapterRequest
 
         self._progress(0, 1, "Đang tải ảnh từ nguồn")
+        # Allocate the chapter id BEFORE downloading and persist a
+        # checkpoint immediately: a crash or partial download then
+        # leaves a resumable job instead of orphaned raw pages (4A).
+        chapter_id = await asyncio.to_thread(_allocate_chapter_id)
+        self.job.chapter_id = chapter_id
+        (PROCESSED_DIR / chapter_id).mkdir(parents=True, exist_ok=True)
+        save_job_checkpoint(self.job)
         manifest = await asyncio.to_thread(
             create_chapter,
             ChapterRequest(
                 url=self.settings.url,
                 workers=self.settings.workers,
-                comic_format=getattr(self.settings, "comic_format", "manhwa") or "manhwa",
+                comic_format=comic_format,
             ),
+            chapter_id=chapter_id,
         )
         self.job.chapter_id = str(manifest["chapter_id"])
         self._progress(1, 1, f"{len(manifest.get('pages') or [])} lát")
@@ -350,7 +382,7 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
                 busy_id = busy.snapshot["job_id"]
                 while True:
                     busy_snapshot = chapter_processing_jobs.snapshot(busy_id)
-                    if busy_snapshot["status"] in {"completed", "failed", "cancelled"}:
+                    if busy_snapshot["status"] in {"completed", "completed_with_errors", "failed", "cancelled"}:
                         break
                     self._check_cancel()
                     await asyncio.sleep(POLL_SECONDS)
@@ -378,13 +410,32 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         while True:
             snapshot = chapter_processing_jobs.snapshot(job_id)
             self._progress(already_clean + snapshot["completed"], len(indices))
-            if snapshot["status"] in {"completed", "failed", "cancelled"}:
+            if snapshot["status"] in {"completed", "completed_with_errors", "failed", "cancelled"}:
                 break
             await asyncio.sleep(POLL_SECONDS)
         self._check_cancel()
         if snapshot["status"] == "failed":
             errors = "; ".join(str(item.get("message")) for item in snapshot.get("errors") or [])
             raise AIModeFailed(f"Tẩy nền thất bại: {errors or 'lỗi không xác định'}")
+        if snapshot["status"] == "completed_with_errors":
+            # Mirror render's isolation (4A): committed pages proceed,
+            # failed pages stay process_required and surface as
+            # clean_errors blockers; a resume re-cleans only them.
+            clean_errors = self.report.setdefault("clean_errors", [])
+            for item in snapshot.get("errors") or []:
+                if len(clean_errors) >= MAX_REPORT_ITEMS:
+                    break
+                page_index = item.get("page_index")
+                label = f"Lát {int(page_index) + 1}" if isinstance(page_index, int) else "Tẩy nền"
+                clean_errors.append(
+                    f"{label}: {item.get('error_type') or 'Error'}: {item.get('message') or ''}"[:220]
+                )
+            logger.warning(
+                "Chapter {} clean finished with {} page error(s) (isolated): {}",
+                self.job.chapter_id,
+                len(snapshot.get("failed_indices") or []),
+                snapshot.get("failed_indices"),
+            )
         self._check_cancel()
 
     def _images(self, page_index: int, second_key: str, second_root) -> tuple:
@@ -516,13 +567,15 @@ class AIModeJobManager:
         ledger_carry: dict | None = None,
         route_updates: dict | None = None,
         report_carry: dict | None = None,
+        auto_resume_attempts: int = 0,
     ) -> dict:
         if self.active_job() is not None:
             raise RuntimeError("An A.I mode job is already running")
         self._prune()
         job = AIModeJob(job_id=uuid.uuid4().hex, settings=settings)
+        job.auto_resume_attempts = int(auto_resume_attempts or 0)
         if isinstance(report_carry, dict):
-            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "render_errors"):
+            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "render_errors", "clean_errors"):
                 carried = report_carry.get(key)
                 if isinstance(carried, list) and carried:
                     job.report[key] = list(carried)
@@ -594,6 +647,7 @@ class AIModeJobManager:
                 or report.get("render_fit_blockers")
                 or report.get("render_layout_blockers")
                 or report.get("translate_errors")
+                or report.get("clean_errors")
                 or report.get("waterfall_blockers")
                 or waterfall_report.get("blockers")
                 or report.get("translate_out_of_budget")

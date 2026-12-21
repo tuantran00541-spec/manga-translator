@@ -24,7 +24,7 @@ def test_download_chapter_empty_filtered_pages_returns_existing_files(tmp_path, 
             return ["http://example.com/a.png", "http://example.com/b.png"]
 
         def download_urls(self, urls, output_dir, referer):
-            return _write_small_images(Path(output_dir), len(urls))
+            return _write_small_images(Path(output_dir), len(urls)), []
 
     class JsAdapter(registry.GenericStaticAdapter):
         def extract_image_urls(self, chapter_url):

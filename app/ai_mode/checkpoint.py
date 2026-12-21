@@ -24,6 +24,9 @@ RENDER_STATE_FILENAME = "render_state.json"
 REVIEW_STATE_FILENAME = "review_state.json"
 RESUMABLE_STATUSES = frozenset({"interrupted", "failed", "cancelled"})
 ACTIVE_STATUSES = frozenset({"pending", "running"})
+# Bounded auto-resume (4A): an interrupted job restarts itself at most
+# this many times across server restarts; manual resume is unbounded.
+MAX_AUTO_RESUME_ATTEMPTS = 3
 
 
 def checkpoint_path(chapter_id: str) -> Path:
@@ -412,8 +415,10 @@ def save_job_checkpoint(job: Any) -> Path | None:
         # translate, or render failures recorded before the crash.
         "report_errors": {
             key: list((getattr(job, "report", None) or {}).get(key) or [])
-            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "render_errors")
+            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "render_errors", "clean_errors")
         },
+        "auto_resume_attempts": int(getattr(job, "auto_resume_attempts", 0) or 0),
+        "auto_resume_blocked": getattr(job, "auto_resume_blocked", None),
     }
     path = checkpoint_path(str(chapter_id))
     try:
@@ -484,6 +489,63 @@ def mark_interrupted_jobs() -> int:
     return marked
 
 
+def bump_auto_resume_attempts(chapter_id: str) -> int | None:
+    """Atomically consume one auto-resume attempt; return the new count.
+
+    Incremented BEFORE the resumed job starts, so a crash during the
+    auto-resumed run still counts against the cap on the next boot (4A).
+    """
+    data = load_job_checkpoint(chapter_id)
+    if data is None:
+        return None
+    attempts = int(data.get("auto_resume_attempts") or 0) + 1
+    data["auto_resume_attempts"] = attempts
+    data["updated_at"] = time.time()
+    try:
+        _atomic_write_json(checkpoint_path(chapter_id), data)
+    except OSError as exc:
+        logger.warning("Failed to bump auto-resume attempts for {}: {}", chapter_id, exc)
+        return None
+    return attempts
+
+
+def mark_auto_resume_blocked(chapter_id: str, reason: str) -> bool:
+    """Persist that auto-resume must never retry this checkpoint (4A)."""
+    data = load_job_checkpoint(chapter_id)
+    if data is None:
+        return False
+    data["auto_resume_blocked"] = str(reason)
+    data["updated_at"] = time.time()
+    try:
+        _atomic_write_json(checkpoint_path(chapter_id), data)
+        return True
+    except OSError as exc:
+        logger.warning("Failed to mark auto-resume blocked for {}: {}", chapter_id, exc)
+        return False
+
+
+def _download_state_progress(chapter_id: str) -> dict[str, Any] | None:
+    """Progress summary for a chapter whose download never finished (4A)."""
+    state_path = config.RAW_DIR / chapter_id / "download_state.json"
+    if not state_path.is_file():
+        return None
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(state, dict):
+        return None
+    urls = state.get("image_urls") or []
+    return {
+        "title": str(state.get("source_url") or chapter_id),
+        "total_slices": len(urls) if isinstance(urls, list) else 0,
+        "cleaned_slices": 0,
+        "translated_slices": 0,
+        "rendered_slices": 0,
+        "download_incomplete": True,
+    }
+
+
 def list_resumable_jobs(*, active_chapter_ids: set[str] | None = None) -> list[dict[str, Any]]:
     """Return interrupted/failed/cancelled A.I mode jobs that can be resumed from disk."""
     if not config.PROCESSED_DIR.exists():
@@ -496,14 +558,19 @@ def list_resumable_jobs(*, active_chapter_ids: set[str] | None = None) -> list[d
         chapter_id = chapter_dir.name
         if chapter_id in active_ids:
             continue
-        if not (chapter_dir / "manifest.json").is_file():
-            continue
         data = load_job_checkpoint(chapter_id)
         if not data or data.get("status") not in RESUMABLE_STATUSES:
             continue
-        progress = _chapter_progress_summary(chapter_id)
-        if not progress:
-            continue
+        if (chapter_dir / "manifest.json").is_file():
+            progress = _chapter_progress_summary(chapter_id)
+            if not progress:
+                continue
+        else:
+            # No manifest yet: resumable only when a partial download
+            # left state behind (4A); anything else is not a chapter.
+            progress = _download_state_progress(chapter_id)
+            if not progress:
+                continue
         items.append({**data, "progress": progress})
     items.sort(key=lambda item: float(item.get("updated_at") or 0.0), reverse=True)
     return items
