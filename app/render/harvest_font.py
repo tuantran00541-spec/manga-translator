@@ -90,12 +90,18 @@ PUNCT_CHARS = set("!?.,…:;()[]{}<>«»\"'‘’“”–—-*/\\|@#%&+=~^_`·�
 
 
 def is_punct_char(ch: str) -> bool:
-    return ch in PUNCT_CHARS
+    if ch in PUNCT_CHARS:
+        return True
+    # Unicode punctuation/symbol categories cover □, CJK punctuation, etc.,
+    # which the explicit set misses (render path treats them as punct too).
+    import unicodedata
+
+    return unicodedata.category(ch)[:1] in ("P", "S")
 
 
 def is_punct_only(text: str) -> bool:
     s = [c for c in str(text or "") if not c.isspace()]
-    return bool(s) and all(c in PUNCT_CHARS for c in s)
+    return bool(s) and all(is_punct_char(c) for c in s)
 
 __all__ = [
     "HARVEST_FONT_ID",
@@ -600,7 +606,11 @@ def _merged_strokes(skel: np.ndarray) -> list[np.ndarray]:
 
     edges: list[list[int]] = []
     visited: set[tuple[int, int]] = set()
-    starts = special if special else {0}
+    # Sorted start order is the single deterministic reference shared
+    # with the native kernel's sorted mode; set iteration order would
+    # make the Python lane diverge from the native lane (and across
+    # CPython builds).
+    starts = sorted(special) if special else [0]
     for s in starts:
         for nb in neigh[s]:
             if ek(s, nb) in visited:
@@ -1472,7 +1482,7 @@ def _char_alpha(bank: GlyphBank, ch: str, cap_h: float, *,
         elif tm == "tilde":
             pts = [(cx - mw / 2, yb - mh * 0.35), (cx - mw * 0.15, yt),
                    (cx + mw * 0.15, yb), (cx + mw / 2, yt + mh * 0.35)]
-        else:  # hook
+        else:  # default hook accent
             pts = [(cx - mw * 0.16, yt + mh * 0.20), (cx + mw * 0.14, yt),
                    (cx + mw * 0.20, yt + mh * 0.45), (cx - mw * 0.04, yb)]
         full = np.maximum(full, _stroke_alpha([(pts, wmed * (0.80 if stacked else 0.92))], H, full.shape[1]))

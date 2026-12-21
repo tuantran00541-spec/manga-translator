@@ -247,6 +247,8 @@ class PageProcessingMixin:
                                 1.0, None,
                                 letters=rec.get("_letters_array") or decode_mask_value(rec.get("letters_mask")),
                                 bubble_mask=rec.get("bubble_mask"),
+                                obb=rec.get("obb"),
+                                angle_deg=float(rec.get("angle_deg") or 0.0),
                             )
                         )
                     except (KeyError, TypeError, ValueError):
@@ -482,6 +484,8 @@ class PageProcessingMixin:
                     deferred_reason=record.get("deferred_reason"),
                     letters=record.get("_letters_array"), bubble_mask=record.get("bubble_mask"),
                     core=None if record.get("geometry_overridden") else record.get("_core"),
+                    obb=record.get("obb"),
+                    angle_deg=float(record.get("angle_deg") or 0.0),
                 )
                 if record.get("geometry_overridden") or record.get("ai_recovered"):
                     _effective.allow_rectangle_fallback = False

@@ -260,6 +260,7 @@ def residual_gated_reclean_boxes(
             ocr_eligible=bool(getattr(source_box, "ocr_eligible", False)),
             letters=(mask > 0),
             bubble_mask=bubble_mask,
+            angle_deg=float(getattr(source_box, "angle_deg", 0.0) or 0.0),
         ))
         covered.append(tuple(int(v) for v in rect))
 
@@ -366,9 +367,35 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
             continue
         checked.add((x1, y1, x2, y2))
         delta = np.max(np.abs(before.astype(np.int16) - after.astype(np.int16)), axis=2)
+        # Ink persistence, not pixel identity: LaMa can repaint a stroke
+        # slightly differently while the glyph stays readable, and the
+        # fg-expanded selection dilutes the retained fraction with halo
+        # pixels that did change. Judge the letters seed itself: seed
+        # pixels that were dark ink in raw and are still dark in clean.
+        # (Delta-based fractions score ~0.3-0.5 even for erased glyphs:
+        # letters masks carry light anti-aliased edge pixels.)
+        raw_gray_box = cv2.cvtColor(before, cv2.COLOR_BGR2GRAY)
+        clean_gray_box = cv2.cvtColor(after, cv2.COLOR_BGR2GRAY)
+        raw_bg = float(np.median(raw_gray_box))
+        seed_only = seed > 0
+        for region in preserve_regions or []:
+            a, b = max(x1, int(region["x1"])), max(y1, int(region["y1"]))
+            c, d = min(x2, int(region["x2"])), min(y2, int(region["y2"]))
+            if c > a and d > b:
+                seed_only[b-y1:d-y1, a-x1:c-x1] = False
+        # Polarity-agnostic: ink is seed pixels far from the fill tone;
+        # retained ink stays far from it on the same side in clean.
+        raw_dev = raw_gray_box.astype(np.int16) - int(raw_bg)
+        clean_dev = clean_gray_box.astype(np.int16) - int(raw_bg)
+        raw_ink = seed_only & (np.abs(raw_dev) >= 40)
+        ink_n = int(np.count_nonzero(raw_ink))
+        seed_retained = (
+            float(np.count_nonzero(raw_ink & (np.abs(clean_dev) >= 24) & (np.sign(clean_dev) == np.sign(raw_dev)))) / ink_n
+            if ink_n >= 16 else 0.0
+        )
         retained = selected & (delta <= 8)
         retain_threshold = 0.55 if (raw_std >= 12.0 and sel_count >= 16) else 0.75
-        if np.count_nonzero(retained) / sel_count >= retain_threshold:
+        if seed_retained >= 0.25 or np.count_nonzero(retained) / sel_count >= retain_threshold:
             issues.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2,
                            "box_id": box.get("id"), "reason": "retained_source_ink"})
     page["residue_regions"] = issues

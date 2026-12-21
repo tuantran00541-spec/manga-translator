@@ -128,6 +128,8 @@ def _local_box(b: BubbleBox, cx1: int, cy1: int) -> BubbleBox:
         bubble_mask=shift_bubble_mask(b.bubble_mask, -cx1, -cy1),
         panel_fill=b.panel_fill,
         core=None if b.core is None else (b.core[0]-cx1, b.core[1]-cy1, b.core[2]-cx1, b.core[3]-cy1),
+        obb=None if b.obb is None else [(x - cx1, y - cy1) for x, y in b.obb],
+        angle_deg=float(getattr(b, "angle_deg", 0.0) or 0.0),
     )
     if hasattr(b, "allow_rectangle_fallback"):
         local.allow_rectangle_fallback = b.allow_rectangle_fallback

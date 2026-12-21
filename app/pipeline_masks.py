@@ -678,6 +678,8 @@ class PipelineMasksMixin:
                 needs_review=bool(box.get("needs_review")),
                 source_role=str(box.get("source_role") or "unknown"),
                 deferred_reason=box.get("deferred_reason"),
+                obb=box.get("obb"),
+                angle_deg=float(box.get("angle_deg") or 0.0),
             )
             box_object.letters = _ed("decode_mask_value", decode_mask_value)(box.get("letters_mask"))
             box_object.bubble_mask = box.get("bubble_mask")

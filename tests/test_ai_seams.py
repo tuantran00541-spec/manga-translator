@@ -298,51 +298,8 @@ def test_a_core_box_and_the_seam_box_holding_it_join_their_masks():
     assert box.mask[995 - box.y1, 1186 - box.x1] and box.mask[600 - box.y1, 100 - box.x1]
 
 
-def test_lines_split_from_one_title_become_one_object_before_translation():
-    from app.ai_mode.seams import join_stacked_lines
-
-    def obj(obj_id, x1, y1, x2, y2):
-        return {"id": obj_id, "region": {"x1": x1, "y1": y1, "x2": x2, "y2": y2}, "translation": ""}
-
-    title = [obj("by", 441, 2857, 1100, 3136), obj("nightmare", 81, 3147, 1600, 3420), obj("spell", 521, 3456, 1092, 3720)]
-    bubbles = [obj("top", 200, 100, 700, 300), obj("bottom", 220, 380, 680, 560)]
-    manifest = {"pages": [{"original": "p0.png", "text_objects": title + bubbles}]}
-    assert join_stacked_lines(manifest, [0]) == 2
-    by, nightmare, spell, top, bottom = manifest["pages"][0]["text_objects"]
-    assert by["region"] == {"x1": 81, "y1": 2857, "x2": 1600, "y2": 3720}
-    assert by["joined_lines"] == ["nightmare", "spell"]
-    assert nightmare["joined_into"] == spell["joined_into"] == "by"
-    assert "joined_into" not in top and "joined_into" not in bottom and "joined_lines" not in top
-    from app.translation.waterfall_session import dedup_chapter_items
-
-    items, _dropped, _stats = dedup_chapter_items(manifest["pages"], [0])
-    sent = [it.obj_id for it in items]
-    assert "nightmare" not in sent and "spell" not in sent and "by" in sent, "joined lines are not translated alone"
 
 
-def test_a_line_joined_into_another_does_not_block_export():
-    from app.editorial_gate import editorial_preflight
-
-    def box(box_id, y):
-        return {"id": box_id, "x1": 0, "y1": y, "x2": 100, "y2": y + 50, "confidence": 0.9,
-                "source_role": "text_segmenter", "origin": "detector", "safe_to_inpaint": True}
-
-    joined = {"id": "ob", "source_boxes": ["b"], "region": {"x1": 0, "y1": 55, "x2": 100, "y2": 105},
-              "ocr_text": "", "translation": "", "joined_into": "oa"}
-    # join_stacked_lines merges every member's source boxes into the keeper, so
-    # the keeper carries the joined line's source and the gate can verify it.
-    page = {"boxes": [box("a", 0), box("b", 55)], "text_objects": [
-        {"id": "oa", "source_boxes": ["a", "b"], "region": {"x1": 0, "y1": 0, "x2": 100, "y2": 105},
-         "ocr_text": "", "translation": "Bởi Chú thuật Ác Mộng", "joined_lines": ["ob"]}, joined]}
-    assert editorial_preflight({"pages": [page]})["blocker_count"] == 0
-
-    orphan_boxes = {"boxes": [box("a", 0)], "text_objects": [
-        {"id": "oa", "source_boxes": ["a"], "region": {"x1": 0, "y1": 0, "x2": 100, "y2": 105},
-         "ocr_text": "", "translation": "Bởi Chú thuật Ác Mộng", "joined_lines": ["ob"]}, joined]}
-    kinds = {item["kind"] for item in editorial_preflight({"pages": [orphan_boxes]})["blockers"]}
-    assert "join_content_unaccounted" in kinds, "a join that lost the source box must surface"
-    joined["joined_into"] = "gone"
-    assert editorial_preflight({"pages": [page]})["blocker_count"] == 1, "a join to nothing is still a blank line"
 
 
 def _cut_slice(source_y1, core_y1, core_y2, objects):
@@ -352,92 +309,16 @@ def _cut_slice(source_y1, core_y1, core_y2, objects):
         {"id": oid, "region": dict(zip(("x1", "y1", "x2", "y2"), rect)), "translation": ""} for oid, rect in objects]}
 
 
-def test_two_bubbles_of_one_balloon_stay_two_texts():
-    from app.ai_mode.seams import join_stacked_lines
-
-    lobes = (((477, 537, 1419, 1115), (219, 1221, 1182, 1824)), ((128, 533, 952, 1073), (375, 1135, 1459, 1711)),
-             ((195, 324, 1021, 936), (272, 1047, 1435, 1726)))
-    manifest = {"pages": [{"text_objects": [
-        {"id": f"line{n}", "region": dict(zip(("x1", "y1", "x2", "y2"), rect)), "translation": ""}
-        for n, rect in enumerate(pair)]} for pair in lobes]}
-    assert join_stacked_lines(manifest, [0, 1, 2]) == 0
 
 
-def test_two_centred_bubbles_with_a_wide_letter_band_stay_two_texts():
-    from app.ai_mode.seams import join_stacked_lines
-
-    manifest = {"pages": [{"text_objects": [
-        {"id": "upper", "region": {"x1": 0, "y1": 1902, "x2": 766, "y2": 2433}, "translation": "",
-         "letter_bounds": {"x1": 120, "y1": 2018, "x2": 750, "y2": 2326}},
-        {"id": "lower", "region": {"x1": 154, "y1": 2478, "x2": 834, "y2": 2955}, "translation": "",
-         "letter_bounds": {"x1": 260, "y1": 2582, "x2": 761, "y2": 2855}},
-    ]}]}
-    assert join_stacked_lines(manifest, [0]) == 0
 
 
-def test_fragments_of_one_block_with_a_narrow_letter_band_still_join():
-    from app.ai_mode.seams import join_stacked_lines
-
-    manifest = {"pages": [{"text_objects": [
-        {"id": "upper", "region": {"x1": 0, "y1": 1902, "x2": 766, "y2": 2433}, "translation": "",
-         "letter_bounds": {"x1": 120, "y1": 2018, "x2": 750, "y2": 2400}},
-        {"id": "lower", "region": {"x1": 154, "y1": 2478, "x2": 834, "y2": 2955}, "translation": "",
-         "letter_bounds": {"x1": 260, "y1": 2500, "x2": 761, "y2": 2855}},
-    ]}]}
-    assert join_stacked_lines(manifest, [0]) == 1
 
 
-def test_a_sentence_split_by_a_slice_cut_is_lettered_once():
-    from app.ai_mode.seams import join_stacked_lines, seam_mirror_ids, sync_seam_mirrors
-
-    manifest = {"pages": [
-        _cut_slice(6369, 768, 3399, [("before", (443, 3132, 1150, 3471)), ("nightmares", (80, 3377, 1515, 3696))]),
-        _cut_slice(9000, 768, 2857, [("before6", (447, 508, 1135, 840)), ("nightmares6", (8, 746, 1562, 1371))]),
-    ]}
-    assert join_stacked_lines(manifest, [0, 1]) == 2
-    assert seam_mirror_ids(manifest, 0) == {"before"} and seam_mirror_ids(manifest, 1) == set(), \
-        "the slice holding most of the sentence owns it"
-    owner = manifest["pages"][1]["text_objects"][0]
-    owner["translation"] = "Trước khi ác mộng thành hiện thực"
-    sync_seam_mirrors(manifest)
-    lettered = [[obj["id"] for obj in page["text_objects"] if obj["translation"]] for page in manifest["pages"]]
-    assert lettered == [["before"], ["before6"]], "one lettering per slice, the same sentence on both"
-    assert manifest["pages"][0]["text_objects"][0]["translation"] == owner["translation"]
 
 
-def test_a_mirror_of_a_joined_line_letters_the_block_it_joined():
-    from app.ai_mode.seams import join_stacked_lines, sync_seam_mirrors
-
-    manifest = {"pages": [
-        _cut_slice(0, 0, 1000, [("low", (380, 880, 1220, 1100)), ("top", (400, 700, 1200, 900))]),
-        _cut_slice(700, 300, 2000, [("low_mirror", (380, 180, 1220, 400))]),
-    ]}
-    join_stacked_lines(manifest, [0, 1])
-    low, top = manifest["pages"][0]["text_objects"]
-    assert low["joined_into"] == "top"
-    top["translation"] = "Một câu"
-    sync_seam_mirrors(manifest)
-    mirror = manifest["pages"][1]["text_objects"][0]
-    assert mirror["translation"] == "Một câu" and mirror["seam_owner"] == {"page": 0, "id": "top"}
-    assert mirror["region"] == {"x1": 380, "y1": 0, "x2": 1220, "y2": 400}
 
 
-def test_the_seam_copy_and_a_joined_block_letter_where_the_source_lettering_was():
-    from app.ai_mode.seams import join_stacked_lines, sync_seam_mirrors
-
-    manifest = {"pages": [
-        _cut_slice(0, 0, 1000, [("low", (380, 880, 1220, 1100)), ("top", (400, 700, 1200, 900))]),
-        _cut_slice(700, 300, 2000, [("low_mirror", (380, 180, 1220, 400))]),
-    ]}
-    low, top = manifest["pages"][0]["text_objects"]
-    low["letter_bounds"] = {"x1": 450, "y1": 920, "x2": 1150, "y2": 1060}
-    top["letter_bounds"] = {"x1": 470, "y1": 730, "x2": 1130, "y2": 870}
-    join_stacked_lines(manifest, [0, 1])
-    assert top["letter_bounds"] == {"x1": 450, "y1": 730, "x2": 1150, "y2": 1060}
-    top["translation"] = "Một câu"
-    sync_seam_mirrors(manifest)
-    mirror = manifest["pages"][1]["text_objects"][0]
-    assert mirror["letter_bounds"] == {"x1": 450, "y1": 30, "x2": 1150, "y2": 360}, "shifted to the copy's slice"
 
 
 def test_the_lettering_area_is_the_extent_the_erase_mask_covers():

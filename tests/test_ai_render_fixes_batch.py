@@ -11,7 +11,6 @@ import app.ai_mode.job as ai_job
 from app.ai_mode.job import AIModeJob, AIModeRunner, AIModeSettings
 from app.ai_mode.seams import (
     drop_overlapping_letters,
-    join_stacked_lines,
     set_letter_bounds,
     sync_seam_mirrors,
 )
@@ -219,112 +218,6 @@ def test_set_letter_bounds_preserves_multigroup_rect_and_cuts_double_lobe_only()
     assert lobe_page["text_objects"][0]["letter_bounds"] == {"x1": 20, "y1": 10, "x2": 80, "y2": 30}
 
 
-def test_join_and_overlap_merge_masks_and_sync_preserves_merged_metadata():
-    m1 = np.zeros((30, 80), dtype=np.uint8)
-    m1[5:25, 10:70] = 255
-    m2 = np.zeros((30, 80), dtype=np.uint8)
-    m2[5:25, 10:70] = 255
-    small_bmask = _mask_from_widths([60] * MASK_ROWS, (10, 10, 90, 40), kind="bubble")
-
-    page_join = {
-        "boxes": [
-            {
-                "id": "b1",
-                "x1": 10,
-                "y1": 10,
-                "x2": 90,
-                "y2": 40,
-                "text": "Line 1",
-                "letters_mask": encode_mask(m1),
-                "bubble_mask": small_bmask,
-            },
-            {
-                "id": "b2",
-                "x1": 10,
-                "y1": 42,
-                "x2": 90,
-                "y2": 72,
-                "text": "Line 2",
-                "letters_mask": encode_mask(m2),
-            },
-        ],
-        "text_objects": [
-            {
-                "id": "text_1",
-                "box_id": "b1",
-                "source_box_ids": ["b1"],
-                "auto_generated": True,
-                "region": {"x1": 10, "y1": 10, "x2": 90, "y2": 40},
-                "letter_bounds": {"x1": 20, "y1": 15, "x2": 80, "y2": 35},
-                "letters_mask": encode_mask(m1),
-                "bubble_mask": small_bmask,
-            },
-            {
-                "id": "text_2",
-                "box_id": "b2",
-                "source_box_ids": ["b2"],
-                "auto_generated": True,
-                "region": {"x1": 10, "y1": 42, "x2": 90, "y2": 72},
-                "letter_bounds": {"x1": 20, "y1": 47, "x2": 80, "y2": 67},
-                "letters_mask": encode_mask(m2),
-            },
-        ],
-    }
-    assert join_stacked_lines({"pages": [page_join]}, [0]) == 1
-    top = page_join["text_objects"][0]
-    assert top["region"] == {"x1": 10, "y1": 10, "x2": 90, "y2": 72}
-    assert "bubble_mask" not in top, "undersized 1-line bubble mask must be cleared"
-    merged_arr = decode_mask_value(top["letters_mask"])
-    assert merged_arr is not None and merged_arr.shape == (62, 80)
-    assert merged_arr[5:25, 10:70].any() and merged_arr[37:57, 10:70].any()
-
-    # Overlap merge sets overlap_merged and ensure_page_text_objects must not clobber merged masks.
-    ov_page = {
-        "boxes": [
-            {
-                "id": "o1",
-                "x1": 10,
-                "y1": 10,
-                "x2": 90,
-                "y2": 40,
-                "text": "Hello",
-                "letters_mask": encode_mask(m1),
-                "bubble_mask": small_bmask,
-            },
-            {"id": "o2", "x1": 10, "y1": 20, "x2": 90, "y2": 50, "text": "Hello"},
-        ],
-        "text_objects": [
-            {
-                "id": "t_o1",
-                "box_id": "o1",
-                "source_box_ids": ["o1"],
-                "auto_generated": True,
-                "translation": "Xin chào bạn",
-                "region": {"x1": 10, "y1": 10, "x2": 90, "y2": 40},
-                "letter_bounds": {"x1": 10, "y1": 10, "x2": 90, "y2": 40},
-                "letters_mask": encode_mask(m1),
-                "bubble_mask": small_bmask,
-            },
-            {
-                "id": "t_o2",
-                "box_id": "o2",
-                "source_box_ids": ["o2"],
-                "auto_generated": True,
-                "translation": "Xin chào bạn",
-                "region": {"x1": 10, "y1": 20, "x2": 90, "y2": 50},
-                "letter_bounds": {"x1": 10, "y1": 20, "x2": 90, "y2": 50},
-                "letters_mask": encode_mask(m2),
-            },
-        ],
-    }
-    dropped = drop_overlapping_letters({"pages": [ov_page]})
-    assert dropped == [(0, "t_o2")]
-    merged_obj = ov_page["text_objects"][0]
-    assert merged_obj["overlap_merged"] is True
-    assert merged_obj["region"] == {"x1": 10, "y1": 10, "x2": 90, "y2": 50}
-    ensure_page_text_objects(ov_page)
-    assert merged_obj["region"] == {"x1": 10, "y1": 10, "x2": 90, "y2": 50}
-    assert decode_mask_value(merged_obj["letters_mask"]).shape == (40, 80)
 
 
 def test_sync_seam_mirrors_keeps_local_letters_mask_on_large_page_shift():

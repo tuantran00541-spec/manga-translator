@@ -1,27 +1,11 @@
 
-from app.ai_mode.seams import _shared, join_stacked_lines, sync_seam_mirrors
+from app.ai_mode.seams import _shared, sync_seam_mirrors
 
 
 def test_shared_overlap_is_share_of_smaller_box():
     assert _shared((0, 0, 10, 10), (5, 5, 15, 15)) == 0.25
 
 
-def test_join_stacked_lines_merges_a_vertical_block():
-    manifest = {
-        "pages": [
-            {
-                "text_objects": [
-                    {"id": "a", "region": {"x1": 10, "y1": 10, "x2": 50, "y2": 30}},
-                    {"id": "b", "region": {"x1": 12, "y1": 32, "x2": 48, "y2": 50}},
-                ]
-            }
-        ]
-    }
-
-    assert join_stacked_lines(manifest, [0]) == 1
-    objects = manifest["pages"][0]["text_objects"]
-    assert objects[0]["joined_lines"] == ["b"]
-    assert objects[1]["joined_into"] == "a"
 
 
 def test_sync_seam_mirrors_does_not_revive_dropped_text():

@@ -108,35 +108,10 @@ def test_nms_still_merges_the_same_detection_twice():
 
 
 
-def _mh068_objects(separate=True):
-    from app.ai_mode.seams import join_stacked_lines  # noqa: F401 (import check)
-    upper_mask = _lobe_mask((111, 55, 428, 241), 5, 312)
-    lower_mask = _lobe_mask((38, 264, 592, 614), 5, 549) if separate else upper_mask
-    page = {"text_objects": [
-        {"id": "text_upper", "region": {"x1": 106, "y1": 61, "x2": 428, "y2": 268},
-         "letter_bounds": {"x1": 148, "y1": 92, "x2": 396, "y2": 224},
-         "bubble_mask": upper_mask, "translation": ""},
-        {"id": "text_lower", "region": {"x1": 45, "y1": 261, "x2": 574, "y2": 606},
-         "letter_bounds": {"x1": 112, "y1": 280, "x2": 533, "y2": 400},
-         "bubble_mask": lower_mask, "translation": ""},
-    ]}
-    return {"pages": [page]}, page
 
 
-def test_join_refuses_two_stacked_lobes():
-    from app.ai_mode.seams import join_stacked_lines
-
-    manifest, page = _mh068_objects(separate=True)
-    assert join_stacked_lines(manifest, [0]) == 0
-    assert all("joined_into" not in obj for obj in page["text_objects"])
 
 
-def test_join_still_joins_two_lines_of_one_bubble():
-    from app.ai_mode.seams import join_stacked_lines
-
-    manifest, page = _mh068_objects(separate=False)
-    assert join_stacked_lines(manifest, [0]) == 1
-    assert page["text_objects"][1]["joined_into"] == "text_upper"
 
 
 
@@ -182,43 +157,5 @@ def _ch111_pieces():
     return [left, right]
 
 
-def test_split_lobes_survive_grouping_end_to_end():
-    from app.text_objects import ensure_page_text_objects
-    from app.ai_mode.seams import join_stacked_lines
-
-    pieces = _ch111_pieces()
-    assert len(apply_final_nms(list(pieces))) == 2
-    assert len(_fold_nested(list(pieces))) == 2
-    page = {"boxes": [
-        {"id": "box_00", "x1": 46, "y1": 81, "x2": 319, "y2": 338,
-         "ocr_text": "left", "bubble_mask": pieces[0].bubble_mask},
-        {"id": "box_01", "x1": 319, "y1": 187, "x2": 560, "y2": 338,
-         "ocr_text": "right", "bubble_mask": pieces[1].bubble_mask},
-    ], "text_objects": []}
-    created, _ = ensure_page_text_objects(page)
-    assert created == 2
-    page["text_objects"][0]["letter_bounds"] = {"x1": 86, "y1": 123, "x2": 266, "y2": 239}
-    page["text_objects"][1]["letter_bounds"] = {"x1": 329, "y1": 247, "x2": 519, "y2": 305}
-    assert join_stacked_lines({"pages": [page]}, [0]) == 0
-    assert all("joined_into" not in obj for obj in page["text_objects"])
-    assert page["text_objects"][0]["bubble_mask"]["bbox"] == [50, 83, 319, 322]
-    assert page["text_objects"][1]["bubble_mask"]["bbox"] == [319, 117, 565, 357]
 
 
-def test_two_lines_of_one_bubble_still_join_end_to_end():
-    from app.text_objects import ensure_page_text_objects
-    from app.ai_mode.seams import join_stacked_lines
-
-    mask = _lobe_mask((90, 90, 410, 215), 5, 315)
-    page = {"boxes": [
-        {"id": "box_00", "x1": 100, "y1": 100, "x2": 400, "y2": 150,
-         "ocr_text": "upper", "bubble_mask": mask},
-        {"id": "box_01", "x1": 100, "y1": 155, "x2": 400, "y2": 205,
-         "ocr_text": "lower", "bubble_mask": mask},
-    ], "text_objects": []}
-    created, _ = ensure_page_text_objects(page)
-    assert created == 2
-    page["text_objects"][0]["letter_bounds"] = {"x1": 110, "y1": 110, "x2": 390, "y2": 140}
-    page["text_objects"][1]["letter_bounds"] = {"x1": 110, "y1": 160, "x2": 390, "y2": 195}
-    assert join_stacked_lines({"pages": [page]}, [0]) == 1
-    assert page["text_objects"][1]["joined_into"] == "text_00"

@@ -994,13 +994,13 @@ def _write_manifest_file(
     backup_path: Path,
     backup_tmp: Path,
 ) -> None:
-    """I-J1: bounded-retry manifest write with space-failure fallbacks.
+    """I-J1: bounded-retry manifest write with a space-failure fallback.
 
-    Retries transient OSErrors a bounded number of times; on ENOSPC/EDQUOT
-    (Errno 122 killed jobs mid-render with no retry) it falls back to a
-    compact manifest write, and if even that fails it preserves a separate
-    translations checkpoint before re-raising so translated work is never
-    lost with the manifest.
+    The payload is serialized compact once (see below) and retried a
+    bounded number of times on transient OSErrors; if every attempt
+    fails (Errno 122 killed jobs mid-render with no retry) it preserves
+    a separate translations checkpoint before re-raising so translated
+    work is never lost with the manifest.
     """
     # Serialize once, before the retry loop: the manifest object does not
     # change between attempts, and per-page fragments whose marshal
@@ -1010,7 +1010,6 @@ def _write_manifest_file(
     # write/fsync/backup time and disk quota.
     payload, new_fragment_cache = _manifest_json_bytes(manifest, str(final_path))
     last_error: OSError | None = None
-    compact = False
     for attempt in range(_MANIFEST_WRITE_RETRIES + 1):
         try:
             with tmp_path.open("wb") as output:
@@ -1042,8 +1041,6 @@ def _write_manifest_file(
             last_error = exc
             if attempt >= _MANIFEST_WRITE_RETRIES:
                 break
-            if exc.errno in _MANIFEST_SPACE_ERRNOS:
-                compact = True
             time.sleep(0.05 * (attempt + 1))
     checkpoint = _write_translations_checkpoint(processed_dir, manifest)
     if checkpoint is not None:
@@ -1397,6 +1394,7 @@ def page_finish_blockers(
             or obj.get("source_cap_px") is not None
             or stroke_cov > 0.02
             or obj.get("i_t3_skipped_bubble")
+            or obj.get("i_t3_skipped_ink")
         )
         if has_source and not str(obj.get("translation") or "").strip():
             blockers.append({

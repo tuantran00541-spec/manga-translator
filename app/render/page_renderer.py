@@ -24,12 +24,6 @@ from app.text_objects import source_box_ids
 from app.translation.vision import PLACEHOLDER_TRANSLATIONS, collapse_repeated_lines
 
 
-# Wall-clock budget for the collision-retry optimization at the bottom of
-# render_text_objects: a first pass that already spent this much time must not
-# trigger up to four additional full-page re-renders of the same objects.
-_RETRY_TIME_BUDGET_S = 12.0
-
-
 from app.render._page_renderer_helpers import (
     _RETRY_TIME_BUDGET_S,
     style_get,
@@ -886,8 +880,8 @@ def render_text_objects(
                             and cand_frame is not None
                             and placed_frame is not None
                         ):
-                            # Two overlapping objects on the same page carrying identical
-                            # translated text must not paint on top of each other.
+                            # Same overlap-dedup rule as the pre-render
+                            # pass above: identical text must not paint twice.
                             dx_ok = max(cand_frame[0], placed_frame[0]) < min(cand_frame[2], placed_frame[2])
                             dy_ok = max(cand_frame[1], placed_frame[1]) <= min(cand_frame[3], placed_frame[3]) + 24
                             if dx_ok and dy_ok:
@@ -1101,9 +1095,8 @@ def render_text_objects(
                 headers={"X-Failed-Object-Id": str(oid)},
             ) from e
 
-    # Try several priority orders without displacing already rendered objects.
-    # The optimization is bounded by a wall-clock budget: a first pass that already
-    # consumed the budget must not trigger up to four more full-page renders.
+    # Try several priority orders without displacing already rendered
+    # objects, bounded by _RETRY_TIME_BUDGET_S (see helpers module).
     if (not _priority and 2 <= len(text_objects) <= 40
             and time.monotonic() - started < _RETRY_TIME_BUDGET_S):
         new_verdicts = verdicts[verdict_start:]

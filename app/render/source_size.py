@@ -224,3 +224,23 @@ def _metrics(font_path: str) -> tuple[float, float, float]:
 
 def matching_font_px(font_path, cap_px: int) -> int:
     return max(1, round(cap_px / max(0.3, _metrics(str(font_path))[0])))
+
+
+def punct_glyph_ratio(font_path, text: str) -> float:
+    """Rendered glyph height / font px for a punctuation-only string.
+
+    Dots sit at ~0.2-0.3 of the capital-H height matching_font_px assumes,
+    so sizing "..." by H-cap collapses the dots. Measure the actual string.
+    """
+    from app.render.font_metrics import get_font_object
+
+    sample = str(text or "").strip() or "."
+    font = get_font_object(str(font_path), 100)
+    draw = ImageDraw.Draw(Image.new("RGB", (8, 8)))
+    _, top, _, bottom = draw.textbbox((0, 0), sample, font=font)
+    return max(0.05, (bottom - top) / 100)
+
+
+def punct_font_px(font_path, dot_px: int, text: str) -> int:
+    """Font px whose punctuation glyphs render dot_px tall."""
+    return max(1, round(dot_px / punct_glyph_ratio(font_path, text)))

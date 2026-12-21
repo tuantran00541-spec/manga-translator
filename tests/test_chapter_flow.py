@@ -242,7 +242,7 @@ def test_unknown_503_reservation_is_not_reported_as_settled(monkeypatch):
         ledger.record(caller="translation", provider_id="minirouter", model="test",
                       attempt=1, elapsed_ms=1, response=Response(), trusted_gateway=True)
     assert not ledger.can_send()
-    assert ledger.budget_spent() == .08
+    assert ledger.known_cost() + ledger._reserved_unknown + ledger._reserved_estimated == .08
     assert ledger.known_cost() == 0
     assert ledger.snapshot()["total_cost_usd"] is None
     assert ledger.snapshot()["attempts"][0]["billing_state"] == "pending_settlement"

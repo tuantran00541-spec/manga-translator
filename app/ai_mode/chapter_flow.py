@@ -644,11 +644,12 @@ class ChapterFlowMixin:
         if skipped_bubbles:
             try:
                 from app.dependencies import ocr as _ocr_engine
+                from app.dependencies import pipeline as _pipeline
                 from app.ocr.service import OCRService
 
-                ocr_svc = OCRService(_ocr_engine, self.pipeline)
+                ocr_svc = OCRService(_ocr_engine, _pipeline)
                 pre_manifest = load_manifest_raw(self.job.chapter_id)
-                src_lang = str(pre_manifest.get("source_lang") or self.settings.source_lang or "auto")
+                src_lang = str(pre_manifest.get("source_lang") or "auto")
                 pages_ref = pre_manifest.get("pages") or []
                 for it in skipped_bubbles:
                     if self.job.cancel_requested or not (0 <= it.page_index < len(pages_ref)):
@@ -676,8 +677,12 @@ class ChapterFlowMixin:
                             it.kind = "speech"
                     except Exception:
                         continue
-            except Exception:
-                pass
+            except Exception as exc:
+                # Never swallow silently: a dead fallback leaves verified
+                # bubbles blank with no signal anywhere.
+                self.report.setdefault("translate_errors", []).append(
+                    f"skipped-bubble OCR fallback failed: {type(exc).__name__}: {exc}"
+                )
 
         spk_map = (wf_res.director.get("speaker_map") or {}) if isinstance(wf_res.director, dict) else {}
         art_preserve_by_page: dict[int, list[dict]] = {}
@@ -766,21 +771,42 @@ class ChapterFlowMixin:
                     else:
                         cur_vk = str(obj.get("vision_kind") or "").strip().lower()
                         is_dialogue_kind = cur_vk in ("speech", "dialogue", "narration", "system", "ui")
-                        obj["vision_kind"] = "fragment" if obj.get("verified_balloon") else (cur_vk if is_dialogue_kind else "skip")
-                        obj["typography_role"] = "dialogue" if is_dialogue_kind else "sfx"
-                        if hall_reason == "watermark" or (it.kind == "skip" and not is_bubble and not is_dialogue_kind):
-                            obj["editorial_disposition"] = "non_story"
-                            obj["editorial_reviewed"] = True
-                        elif not is_bubble and not is_dialogue_kind:
-                            obj["editorial_disposition"] = "preserve"
-                            obj["editorial_reviewed"] = True
+                        try:
+                            stroke_cov = float(obj.get("source_stroke_cov") or 0.0)
+                        except (TypeError, ValueError):
+                            stroke_cov = 0.0
+                        # A skip verdict on a box with real source ink (e.g. a
+                        # punctuation-only "..." / "?" crop L1 calls "no
+                        # readable letters") must never silently erase the
+                        # glyphs: keep pixels, flag review, let I-T3 block.
+                        has_ink = bool(
+                            stroke_cov > 0.02
+                            or obj.get("source_cap_px") is not None
+                            or str(obj.get("source_read") or "").strip()
+                        )
+                        if it.kind == "skip" and not hall_reason and has_ink and not is_dialogue_kind:
+                            obj["vision_kind"] = "fragment"
+                            obj["typography_role"] = "dialogue"
+                            obj["needs_review"] = True
+                            obj["i_t3_skipped_ink"] = True
+                            obj.pop("editorial_disposition", None)
+                            obj.pop("editorial_reviewed", None)
+                        else:
+                            obj["vision_kind"] = "fragment" if obj.get("verified_balloon") else (cur_vk if is_dialogue_kind else "skip")
+                            obj["typography_role"] = "dialogue" if is_dialogue_kind else "sfx"
+                            if hall_reason == "watermark" or (it.kind == "skip" and not is_bubble and not is_dialogue_kind):
+                                obj["editorial_disposition"] = "non_story"
+                                obj["editorial_reviewed"] = True
+                            elif not is_bubble and not is_dialogue_kind:
+                                obj["editorial_disposition"] = "preserve"
+                                obj["editorial_reviewed"] = True
                         if (obj.get("verified_balloon") or is_dialogue_kind) and not hall_reason and not str(obj.get("ocr_text") or "").strip():
                             obj["needs_review"] = True
                     if hall_reason:
                         obj["hallucination_blocked"] = hall_reason
                         self.report["hallucinations_blocked"] = int(self.report.get("hallucinations_blocked") or 0) + 1
                     blank_count += 1
-                    if isinstance(obj.get("region"), dict) and not is_bubble and hall_reason != "watermark" and it.kind != "skip":
+                    if isinstance(obj.get("region"), dict) and not is_bubble and hall_reason != "watermark" and (it.kind != "skip" or obj.get("i_t3_skipped_ink")):
                         art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
                     continue
                 if not it.vi_text:
@@ -861,7 +887,10 @@ class ChapterFlowMixin:
             record_chapter_coverage(latest, self.report)
             save_manifest_raw(self.job.chapter_id, latest)
 
-        # Checkpoint expires only on terminal job completion in AIModeJobManager._run (HF #5).
+        # Checkpoints expire only on clean completion in
+        # AIModeJobManager._run (HF #5); completed_with_blockers keeps
+        # them so the user can resume without re-translating, and the
+        # repair-state page digest guards against stale skips.
 
         for pi, proposal_rects in uncleaned_proposals_by_page.items():
             try:

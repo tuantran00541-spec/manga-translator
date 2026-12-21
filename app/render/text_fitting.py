@@ -585,7 +585,7 @@ def _measured_width(draw, text: str, font, stroke_w: int = 0, bold_extra: int = 
     return max(0, int(gx1 - gx0) + int(bold_extra))
 
 
-def _actual_block_height(draw, lines: Sequence[str], font, line_height: int, stroke_w: int = 0, bold_extra: int = 0) -> int:
+def _actual_block_height(draw, lines: Sequence[str], font, line_height: int, stroke_w: int = 0, bold_extra: int = 0, glyph_only: bool = False) -> int:
     if not lines:
         return 0
     min_y = None
@@ -599,6 +599,11 @@ def _actual_block_height(draw, lines: Sequence[str], font, line_height: int, str
         max_y = bot if max_y is None else max(max_y, bot)
     nominal_h = line_height * len(lines)
     ink_h = max(0, (max_y or 0) - (min_y or 0))
+    if glyph_only and len(lines) == 1:
+        # Punctuation-only single line: the nominal line box (ascender space
+        # dots never use) would cap the font far below the source dot size;
+        # placement anchors on glyph ink, so fit on glyph height.
+        return ink_h
     return max(nominal_h, ink_h)
 
 
@@ -630,9 +635,13 @@ def _fits(
     draw, text: str, box_w: int, box_h: int, font_path_str: str, size: int, stroke_w: int,
     curved: bool = False, bands=None, anchor_y: int | None = None,
     keep_compounds: bool = False, bold_extra: int = 0, split_tokens: bool = True,
+    glyph_only: bool = False,
 ) -> tuple[bool, list[str]]:
     if box_w <= 0 or box_h <= 0 or not str(text or "").strip():
         return False, []
+    # Punctuation-only strings fit on glyph height: dots never use the
+    # ascender space the nominal line box reserves.
+    glyph_only = glyph_only or not any(ch.isalnum() for ch in str(text))
     font = get_font_object(font_path_str, size)
     lines = _wrap_text(
         draw, text, font, box_w, keep_compounds=keep_compounds,
@@ -643,7 +652,7 @@ def _fits(
     line_height = _calc_line_height(draw, font, stroke_w=stroke_w)
     if line_height <= 0:
         return False, lines
-    total_h = _actual_block_height(draw, lines, font, line_height, stroke_w=stroke_w, bold_extra=bold_extra)
+    total_h = _actual_block_height(draw, lines, font, line_height, stroke_w=stroke_w, bold_extra=bold_extra, glyph_only=glyph_only)
     widths = [_measured_width(draw, line, font, stroke_w=stroke_w, bold_extra=bold_extra) for line in lines]
     whole = _preserves_wrapped_text(text, lines, split_tokens=split_tokens)
     fits = whole and total_h <= box_h and max(widths) <= box_w
@@ -662,7 +671,7 @@ def _fits(
                     if spans is None:
                         continue
                     cand = _wrap_to_spans(draw, text, font, spans, stroke_w + int(bool(bold_extra)), keep_compounds=keep_compounds)
-                    if cand is None or _actual_block_height(draw, cand, font, line_height, stroke_w=stroke_w, bold_extra=bold_extra) > box_h:
+                    if cand is None or _actual_block_height(draw, cand, font, line_height, stroke_w=stroke_w, bold_extra=bold_extra, glyph_only=glyph_only) > box_h:
                         continue
                     if len(cand) == k:
                         fitted_to_bands = cand

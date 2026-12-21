@@ -38,12 +38,10 @@ __all__ = [
     "clear_zero_font_face_cache",
     "decompose_vi_char",
     "extract_source_typography_style",
-    "fit_style_dna_inverse",
     "get_active_zero_font_dna",
     "get_glyph_strokes",
     "get_zero_font_face_for_context",
     "is_zero_font_id",
-    "render_zero_font_in_box",
     "supports_zero_font_text",
     "zero_font_env_enabled",
     "zero_font_style_context",
@@ -983,8 +981,6 @@ def _stroke_radius(cap_h: float, dna: dict[str, Any], *, min_rad: float = 0.85) 
     return max(min_rad, cap_h * float(dna.get("thickness", 0.068)) * 0.86)
 
 
-def _line_gap_for_text(text: str) -> float:
-    return 0.36 if any(_is_cjk_char(c) for c in text) else 0.78
 
 
 def _rasterize_styled_line_into(
@@ -1128,99 +1124,6 @@ def _score_word_fit(raw_norm: np.ndarray, raw_dt: np.ndarray, raw_dil: np.ndarra
     return float(0.65 * soft_dice + 0.35 * exact_iou - 0.55 * chamfer - 0.35 * width_pen)
 
 
-def fit_style_dna_inverse(
-    raw_bgr: np.ndarray | None,
-    box: tuple[int, int, int, int],
-    source_text: str = "",
-    *,
-    is_sfx: bool = False,
-) -> dict[str, Any]:
-    """Inverse Style Fitter (Pillar 2): starts from fast analytical StyleDNA and
-    optimizes (aspect, thickness, slant, nib_contrast, superellipse, terminal)
-    against the raw ink mask via glyph_crawler's DT + Soft-Dice objective."""
-    st = extract_source_typography_style(raw_bgr, box, is_sfx=is_sfx)
-    if raw_bgr is None or not str(source_text or "").strip():
-        return st
-
-    from app.render import glyph_crawler as gc
-
-    H, W = raw_bgr.shape[:2]
-    reg = {
-        "x1": max(0, min(W, int(box[0]))),
-        "y1": max(0, min(H, int(box[1]))),
-        "x2": max(0, min(W, int(box[2]))),
-        "y2": max(0, min(H, int(box[3]))),
-    }
-    ink = source_ink(raw_bgr, {"region": reg})
-    if ink is None:
-        return st
-    clean = gc.clean_ink_components(ink)
-    if clean is None:
-        return st
-    pairs = gc.extract_crawl_words(clean, source_text)
-    pairs = [(m, w) for m, w in pairs if supports_zero_font_text(w) and len(w) >= 2][:2]
-    if not pairs:
-        return st
-
-    ch = gc.CRAWL_HEIGHT
-    targets = []
-    for raw_m, word in pairs:
-        rh, rw = raw_m.shape[:2]
-        nw = max(6, min(260, int(round(rw * (ch / max(1.0, float(rh)))))))
-        rn = gc.resize_binary(raw_m, nw, ch)
-        if rn.sum() < 12:
-            continue
-        pad = 6
-        p_rn = np.pad(rn, ((pad, pad), (pad, pad)), mode="constant", constant_values=0)
-        targets.append((word, p_rn, cv2.distanceTransform(1 - p_rn, cv2.DIST_L2, 3), cv2.dilate(p_rn, np.ones((3, 3), np.uint8))))
-    if not targets:
-        return st
-
-    gc_shear = gc.estimate_shear([m for m, _ in pairs])
-    if abs(gc_shear) >= 0.06:
-        st["slant"] = float(np.clip(gc_shear, -0.30, 0.30))
-        slant_grid = [st["slant"], max(-0.30, st["slant"] - 0.06), min(0.30, st["slant"] + 0.06)]
-    else:
-        st["slant"] = 0.0
-        slant_grid = [0.0]
-
-    def eval_dna(cand: dict[str, Any]) -> float:
-        scores = []
-        for word, p_rn, dt, dil in targets:
-            pm = _render_word_probe_mask(word, cand, height=ch)
-            scores.append(_score_word_fit(p_rn, dt, dil, pm))
-        return float(np.mean(scores))
-
-    best = dict(st)
-    init_score = eval_dna(best)
-    best_score = init_score
-
-    grid_schedule: list[tuple[str, list[Any]]] = [
-        ("aspect", [0.42, 0.50, 0.58, 0.68, 0.78, 0.88]),
-        ("thickness", [0.045, 0.062, 0.082, 0.105, 0.128]),
-        ("slant", slant_grid),
-        ("nib_contrast", [1.0, 1.5, 2.1, 2.6]),
-        ("superellipse", [0.0, 0.45, 0.90]),
-        ("terminal", ["round", "flat", "serif"]),
-    ]
-    for key, values in grid_schedule:
-        cur_val = best[key]
-        for val in values:
-            if val == cur_val:
-                continue
-            cand = dict(best)
-            cand[key] = val
-            if key == "terminal" and val == "serif" and cand["nib_contrast"] < 1.5:
-                cand["nib_contrast"] = 1.85
-            sc = eval_dna(cand)
-            if sc > best_score + 0.004:
-                best_score = sc
-                best = cand
-
-    best["fit_init_score"] = round(init_score, 4)
-    best["fit_score"] = round(best_score, 4)
-    best["fit_gain"] = round(best_score - init_score, 4)
-    return best
 
 
 # ---------------------------------------------------------------------------
@@ -1277,212 +1180,8 @@ def _wrap_text(text: str, max_units: float) -> list[str]:
     return lines or [str(text or "").strip()]
 
 
-def _parse_hex_to_bgr(color: Any) -> list[float] | None:
-    if isinstance(color, (tuple, list)) and len(color) >= 3:
-        return [float(color[2]), float(color[1]), float(color[0])]
-    s = str(color or "").strip().lstrip("#")
-    if len(s) == 6:
-        try:
-            r, g, b = int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16)
-            return [float(b), float(g), float(r)]
-        except ValueError:
-            return None
-    return None
 
 
-def render_zero_font_in_box(
-    image: Image.Image,
-    text: str,
-    box: tuple[int, int, int, int],
-    *,
-    raw_image: Image.Image | None = None,
-    stats: dict | None = None,
-    **style: Any,
-) -> Image.Image | None:
-    """Render `text` into `box` using 100% pure-code Zero-Font engine.
-    Returns None if text contains unsupported scripts (e.g. CJK Hanzi/Kanji) so caller falls back."""
-    clean_text = str(text or "").strip()
-    if not clean_text or not supports_zero_font_text(clean_text):
-        return None
-
-    W, H = image.size
-    x1, y1, x2, y2 = (max(0, int(box[0])), max(0, int(box[1])), min(W, int(box[2])), min(H, int(box[3])))
-    # Respect closed bubble_mask bbox if provided
-    bmask = style.get("bubble_mask")
-    if isinstance(bmask, dict) and bmask.get("kind") == "bubble" and isinstance(bmask.get("bbox"), (list, tuple)) and len(bmask["bbox"]) == 4:
-        bx1, by1, bx2, by2 = (int(v) for v in bmask["bbox"])
-        pad_x = max(4, int((bx2 - bx1) * 0.12))
-        pad_y = max(4, int((by2 - by1) * 0.12))
-        if (bx2 - pad_x) - (bx1 + pad_x) >= 24 and (by2 - pad_y) - (by1 + pad_y) >= 20:
-            x1, y1, x2, y2 = max(0, bx1 + pad_x), max(0, by1 + pad_y), min(W, bx2 - pad_x), min(H, by2 - pad_y)
-
-    bw, bh = x2 - x1, y2 - y1
-    if bw < 16 or bh < 14:
-        return None
-
-    raw_bgr = None
-    if raw_image is not None:
-        raw_bgr = np.asarray(raw_image.convert("RGB"))[:, :, ::-1]
-    src_box = style.get("source_letter_box") or box
-    is_sfx = (
-        str(style.get("role") or style.get("typography_role") or "").lower() == "sfx"
-        or str(style.get("font_name") or "").strip().lower() == ZERO_FONT_SFX_ID
-    )
-    if isinstance(style.get("style_dna"), dict):
-        zf_style = {**_default_style(), **style["style_dna"]}
-    elif style.get("inverse_fit") and raw_bgr is not None and style.get("source_text"):
-        zf_style = fit_style_dna_inverse(
-            raw_bgr, tuple(int(v) for v in src_box), str(style.get("source_text") or ""), is_sfx=is_sfx
-        )
-    else:
-        zf_style = extract_source_typography_style(raw_bgr, tuple(int(v) for v in src_box), is_sfx=is_sfx)
-
-    # Honor explicit user color / stroke / bold overrides if provided
-    user_col = _parse_hex_to_bgr(style.get("fill") or style.get("text_color") or style.get("color"))
-    if user_col is not None and not style.get("auto_color", False):
-        zf_style["c_top"] = user_col
-        zf_style["c_bot"] = user_col
-    if style.get("is_bold"):
-        zf_style["thickness"] = min(0.132, zf_style["thickness"] * 1.25)
-    user_sw = style.get("stroke_width")
-    user_sc = _parse_hex_to_bgr(style.get("stroke_color"))
-    if isinstance(user_sw, (int, float)) and user_sw > 0 and user_sc is not None:
-        zf_style["outline_color"] = user_sc
-
-    aspect = zf_style["aspect"]
-
-    def _block_height(lines_list: list[str], cap: float) -> float:
-        if not lines_list:
-            return 0.0
-        gaps = sum(_line_gap_for_text(ln) * cap for ln in lines_list[:-1])
-        return len(lines_list) * cap + gaps + cap * 0.52
-
-    # Choose optimal cap height & word wrapping to fill box cleanly
-    req_size = style.get("font_size")
-    best_cap, best_lines = 12.0, [clean_text]
-    if isinstance(req_size, (int, float)) and req_size > 0:
-        if float(req_size) > 2048:
-            from app.render.font_cascade import MinimumReadableLayoutError
-
-            raise MinimumReadableLayoutError("minimum readable layout: font allocation exceeds safe raster limit")
-        cap_try = float(req_size) * 0.72
-        max_u = max(3.0, (bw * 0.92) / max(1.0, cap_try * aspect))
-        best_lines = _wrap_text(clean_text, max_u)
-        tot_h = _block_height(best_lines, cap_try)
-        max_lw = max(_line_units(ln) for ln in best_lines) * cap_try * aspect
-        if tot_h > bh * 1.05 or max_lw > bw * 1.05:
-            from app.render.font_cascade import MinimumReadableLayoutError
-
-            raise MinimumReadableLayoutError("minimum readable layout: glyph block exceeds frame")
-        best_cap = cap_try
-    else:
-        src_cap = style.get("source_cap_px")
-        cap_hi = min(float(bh) * 0.65, 96.0)
-        if isinstance(src_cap, (int, float)) and math.isfinite(src_cap) and src_cap > 0 and not is_sfx:
-            cap_hi = min(cap_hi, max(16.0, float(src_cap) * 1.45))
-        lo, hi = min(11.0, cap_hi), max(11.0, cap_hi)
-        for _ in range(14):
-            mid = 0.5 * (lo + hi)
-            max_u = max(2.5, (bw * 0.92) / max(1.0, mid * aspect))
-            cand_lines = _wrap_text(clean_text, max_u)
-            tot_h = _block_height(cand_lines, mid)
-            max_lw = max(_line_units(ln) for ln in cand_lines) * mid * aspect
-            if tot_h <= bh * 0.94 and max_lw <= bw * 0.95:
-                best_cap, best_lines = mid, cand_lines
-                lo = mid
-            else:
-                hi = mid
-
-    cap_h = max(10.0, best_cap)
-
-    # Render only within padded local ROI for maximum speed
-    pad_roi = max(16, int(cap_h * 0.8))
-    rx1, ry1 = max(0, x1 - pad_roi), max(0, y1 - pad_roi)
-    rx2, ry2 = min(W, x2 + pad_roi), min(H, y2 + pad_roi)
-    rw_px, rh_px = rx2 - rx1, ry2 - ry1
-    ss = 2
-    mask_hi = np.zeros((rh_px * ss, rw_px * ss), dtype=np.uint8)
-
-    total_h = len(best_lines) * cap_h + sum(_line_gap_for_text(ln) * cap_h for ln in best_lines[:-1])
-    v_align = str(style.get("vertical_align") or "middle").lower()
-    if v_align == "top":
-        y_cur = float(y1 - ry1) + cap_h * 0.16
-    elif v_align == "bottom":
-        y_cur = (y1 - ry1) + max(0.0, bh - total_h) + cap_h * 0.16
-    else:
-        y_cur = (y1 - ry1) + (bh - total_h) * 0.5 + cap_h * 0.16
-    align = str(style.get("horizontal_align") or style.get("align") or "center").lower()
-    jitter = float(zf_style.get("jitter", 0.0))
-    rng = np.random.default_rng(42)
-
-    for ln in best_lines:
-        vis_ln = _visual_line_order(ln)
-        is_rtl_line = any(_is_arabic_char(c) for c in vis_ln)
-        advs = [_cached_glyph_splines(c)[0] * aspect * cap_h for c in vis_ln]
-        sp = (0.04 if is_rtl_line else 0.16) * aspect * cap_h
-        lw = sum(advs) + sp * max(0, len(vis_ln) - 1) if is_rtl_line else _line_units(vis_ln) * aspect * cap_h
-        if align == "left":
-            x_cur = float(x1 - rx1)
-        elif align == "right":
-            x_cur = float(x2 - rx1) - lw
-        else:
-            x_cur = (x1 - rx1) + (bw - lw) * 0.5
-        _rasterize_styled_line_into(
-            mask_hi, vis_ln, x_cur, y_cur, cap_h, zf_style,
-            ss=ss, min_rad=1.0, jitter=jitter, rng=rng, draw_arabic_join=True,
-        )
-        y_cur += cap_h * (1.0 + _line_gap_for_text(ln))
-
-    angle_deg = float(style.get("angle_deg") or 0.0)
-    if abs(angle_deg) >= 1.5:
-        cx_hi, cy_hi = (rw_px * ss) * 0.5, (rh_px * ss) * 0.5
-        rot_m = cv2.getRotationMatrix2D((cx_hi, cy_hi), -angle_deg, 1.0)
-        mask_hi = cv2.warpAffine(mask_hi, rot_m, (rw_px * ss, rh_px * ss), flags=cv2.INTER_LINEAR, borderValue=0)
-
-    alpha = cv2.resize(mask_hi, (rw_px, rh_px), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
-    ys_m, xs_m = np.nonzero(alpha > 0.15)
-    if len(xs_m) == 0:
-        return None
-
-    canvas_rgb = np.asarray(image.convert("RGB")).copy()
-    roi_bgr = canvas_rgb[ry1:ry2, rx1:rx2, ::-1].astype(np.float32)
-
-    if zf_style["shadow"]:
-        k_v = max(9, int(round(cap_h * (0.36 if zf_style["shadow_vertical"] else 0.16))) | 1)
-        k_h = 5 if zf_style["shadow_vertical"] else max(7, int(round(cap_h * 0.12)) | 1)
-        sh = np.clip(cv2.GaussianBlur(alpha, (k_h, k_v), 0) * 0.58, 0.0, 0.65)[..., None]
-        roi_bgr = roi_bgr * (1.0 - sh) + np.array([95.0, 95.0, 95.0]) * sh
-
-    if zf_style["outline_color"] is not None:
-        base_rad = _stroke_radius(cap_h, zf_style, min_rad=1.0)
-        ow = max(3, int(round(base_rad * 1.15)) * 2 + 1)
-        dil = cv2.dilate((alpha * 255).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (ow, ow)))
-        dil_a = cv2.GaussianBlur(dil.astype(np.float32) / 255.0, (3, 3), 0)[..., None]
-        roi_bgr = roi_bgr * (1.0 - dil_a) + np.array(zf_style["outline_color"], dtype=np.float32) * dil_a
-
-    c_top = np.array(zf_style["c_top"], dtype=np.float32)
-    c_bot = np.array(zf_style["c_bot"], dtype=np.float32)
-    y_min, y_max = float(ys_m.min()), float(ys_m.max())
-    grad_t = np.clip((np.arange(rh_px, dtype=np.float32) - y_min) / max(1.0, y_max - y_min), 0.0, 1.0)
-    fill_col = c_top[None, :] * (1.0 - grad_t[:, None]) + c_bot[None, :] * grad_t[:, None]
-    fill_img = np.broadcast_to(fill_col[:, None, :], (rh_px, rw_px, 3))
-    roi_bgr = roi_bgr * (1.0 - alpha[..., None]) + fill_img * alpha[..., None]
-
-    canvas_rgb[ry1:ry2, rx1:rx2] = np.clip(roi_bgr[:, :, ::-1], 0, 255).astype(np.uint8)
-    ink_box = (rx1 + int(xs_m.min()), ry1 + int(ys_m.min()), rx1 + int(xs_m.max()) + 1, ry1 + int(ys_m.max()) + 1)
-    if isinstance(stats, dict):
-        stats.update(
-            ink_box=ink_box,
-            draw_box=ink_box,
-            fit_box=(x1, y1, x2, y2),
-            frame=(x1, y1, x2, y2),
-            frame_source="zero_font",
-            lines=len(best_lines),
-            font_size=int(round(cap_h / 0.72)),
-            size=int(round(cap_h / 0.72)),
-            visible_glyph=True,
-        )
-    return Image.fromarray(canvas_rgb, mode="RGB")
 
 
 @lru_cache(maxsize=4096)

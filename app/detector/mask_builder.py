@@ -540,6 +540,14 @@ def bubble_border_protect_mask(
         _place_letters(letters_union, box)
         bmask = getattr(box, "bubble_mask", None)
         if not isinstance(bmask, dict) or bmask.get("kind") != "bubble":
+            # Rotated boxes: the ring-like ink in the rect region is the
+            # slanted glyph strokes themselves (the CTD letters mask is
+            # sparse/misaligned on slanted text, so the overlap exemption
+            # misses them). Protecting them clips the destructive mask and
+            # clean keeps the source text. Verified bubbles keep the band
+            # protection below.
+            if abs(float(getattr(box, "angle_deg", 0.0) or 0.0)) > 1.5:
+                continue
             # Rect-kind / unverified boxes: guard ring-like outline ink near
             # the box so a spilling mask cannot eat an unverified rim.
             x1 = max(0, box.x1 - 12)
@@ -803,6 +811,33 @@ def build_mask(
                         compact_safe |= safe
                         placed_compact = True
             if not placed_compact:
+                if abs(float(getattr(box, "angle_deg", 0.0) or 0.0)) > 1.5 and crop_img is not None:
+                    # Slanted text: the CTD letters mask samples the strokes
+                    # sparsely, so the stored mask misses stroke cores and
+                    # LaMa reconstructs the glyphs from what remains. Union
+                    # foreground ink near the letters seed (same expansion
+                    # the cleanup verifier uses) so coverage is complete.
+                    from app.render.source_size import _foreground_ink
+
+                    window = crop_img[y1:y2, x1:x2]
+                    if window.size:
+                        gray_w = cv2.cvtColor(window, cv2.COLOR_BGR2GRAY) if window.ndim == 3 else window
+                        fg = _foreground_ink(gray_w) > 0
+                        letters = getattr(box, "letters", None)
+                        if letters is not None and np.asarray(letters).shape == box.mask.shape:
+                            seed = np.asarray(letters, dtype=bool)[y1 - box.y1:y2 - box.y1, x1 - box.x1:x2 - box.x1]
+                        else:
+                            seed = src > 127
+                        if np.any(seed) and np.any(fg):
+                            # Component-level inclusion: a glyph component
+                            # touched by the seed halo is taken whole (pixel
+                            # halos miss stroke parts between sparse samples).
+                            halo = cv2.dilate(seed.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+                            _n, labels = cv2.connectedComponents(fg.astype(np.uint8), connectivity=8)
+                            touched = np.unique(labels[halo & fg])
+                            extra = np.isin(labels, touched[touched > 0])
+                            if np.any(extra):
+                                src = np.maximum(src, (extra.astype(np.uint8) * 255))
                 dest = mask[y1:y2, x1:x2]
                 mask[y1:y2, x1:x2] = np.maximum(dest, src)
                 box_rects.append((max(0, box.x1), max(0, box.y1), min(w, box.x2), min(h, box.y2)))

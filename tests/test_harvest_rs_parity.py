@@ -8,9 +8,11 @@ time; this suite pins the same contracts on the fixture subset so it runs
 in CI, including on windows-latest (Harvest RS Windows workflow).
 
 Contracts:
-- trace / merged (set-order mode) / ellipse / split-DP: bit-identical.
-- merged (sorted mode, the default): deterministic; aggregate source-IoU
-  over the fidelity fixture not worse than set-order.
+- trace / merged (sorted mode, the single deterministic reference in
+  both lanes) / ellipse / split-DP: bit-identical.
+- merged (native set-order legacy mode): deterministic self-repeat only;
+  it no longer matches the Python lane and exists only behind
+  MANGA_HARVEST_RS_SORTED=0 for archaeology.
 - stamp (render_glyph_alpha + _stroke_alpha): tolerance parity — every
   pixel within 2 gray levels except ALPHA_FLOOR flips (50 vs 0), which the
   2026-12-21 visual gate judged indistinguishable.
@@ -93,12 +95,12 @@ def test_trace_bit_identical(data, native):
 
 
 @needs_rs
-def test_merged_setorder_bit_identical(data, native):
+def test_merged_sorted_bit_identical(data, native):
     for i in range(int(data["skel_n"][0])):
         sk = data[f"skel{i}"]
         native(False)
         ref = hf._merged_strokes(sk)
-        native(True, sorted_mode=False)
+        native(True, sorted_mode=True)
         assert _lines_equal(ref, hf._merged_strokes(sk)), f"skeleton {i}"
 
 

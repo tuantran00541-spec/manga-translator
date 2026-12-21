@@ -706,6 +706,9 @@ def render_text_in_box(
                 safe_surface=safe_surface,
                 anchor_center=anchor_center,
                 wrap_width=wrap_width,
+                allow_below_readable_fallback=allow_below_readable_fallback,
+                compact_word_floor=compact_word_floor,
+                patterned_bg_halo=patterned_bg_halo,
             ),
         )
     text = unicodedata.normalize("NFC", str(text).strip())
@@ -1419,12 +1422,18 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
     if isinstance(source_cap_px, (int, float)) and math.isfinite(source_cap_px) and source_cap_px > 0:
         from app.render.source_size import matching_font_px
         effective_match_cap = float(source_cap_px)
-        # Dots ("..." / "...?") are ~1/3 the height of capital "H"; avoid collapsing dot bubbles to 1px.
-        if is_punct_only and effective_match_cap < 16 and len(text.strip()) <= 8 and raw_h >= 36:
-            effective_match_cap = min(28.0, effective_match_cap * 3.0)
-        source_match = int(round(matching_font_px(font_path_str, int(round(effective_match_cap))) * FRAME_MATCH_SLACK))
-        # Never force a readable floor larger than the actual detected source lettering size.
-        readable = min(readable, max(8, int(round(effective_match_cap * 0.85))))
+        if is_punct_only:
+            # Size by the punctuation glyph's own height, not capital H:
+            # H-based matching renders dots at ~1/4 of the source dot size.
+            from app.render.source_size import punct_font_px, punct_glyph_ratio
+
+            source_match = int(round(punct_font_px(font_path_str, int(round(effective_match_cap)), text) * FRAME_MATCH_SLACK))
+            # Readable floor in dot terms: dots stay >= ~4px at the floor.
+            readable = min(readable, max(8, min(source_match, int(math.ceil(4.0 / punct_glyph_ratio(font_path_str, text))))))
+        else:
+            source_match = int(round(matching_font_px(font_path_str, int(round(effective_match_cap))) * FRAME_MATCH_SLACK))
+            # Never force a readable floor larger than the actual detected source lettering size.
+            readable = min(readable, max(8, int(round(effective_match_cap * 0.85))))
     if enlarge:
         floor = max(readable, enlarged_min)
     else:
