@@ -139,3 +139,159 @@ def test_index_and_favicon_do_not_depend_on_the_working_directory(tmp_path, monk
     assert str(main.index().path) == str(main.BASE_DIR / "app" / "templates" / "index.html")
     assert str(main.favicon().path) == str(main.BASE_DIR / "app" / "static" / "favicon.ico")
     assert set(main._runtime_state()["models"]["detector"]) == {"resident", "session_loaded"}
+
+
+class _WarmSession:
+    def __init__(self, providers=None, run_error=None, block_event=None):
+        self.providers = providers or ["OpenVINOExecutionProvider", "CPUExecutionProvider"]
+        self.run_error = run_error
+        self.block_event = block_event
+        self.run_calls = []
+
+    def get_providers(self):
+        return list(self.providers)
+
+    def run(self, output_names, feed):
+        self.run_calls.append((output_names, sorted(feed)))
+        if self.block_event is not None:
+            assert self.block_event.wait(timeout=2)
+        if self.run_error is not None:
+            raise self.run_error
+        return [None]
+
+
+def _configure_warm_session(inpainter, session, dynamic=True):
+    def configure(loaded, model_path, *, expected_dynamic):
+        inpainter.session = loaded
+        inpainter.lama_model_path = model_path
+        inpainter.dynamic_lama = bool(dynamic)
+        inpainter.image_input = "image"
+        inpainter.mask_input = "mask"
+        inpainter.output_name = "inpainted"
+
+    return configure
+
+
+def test_preload_runs_warmup_shapes_and_job_waits(monkeypatch):
+    inpainter = Inpainter()
+    inpainter._prefer_dynamic = False
+    session = _WarmSession()
+    monkeypatch.setattr(
+        lama_module, "INPAINT_PRELOAD_WARM_SHAPES", ((160, 192), (192, 192))
+    )
+    with patch.object(lama_module, "make_session", return_value=session), patch.object(
+        inpainter,
+        "_configure_loaded_session",
+        side_effect=_configure_warm_session(inpainter, session),
+    ):
+        inpainter.begin_preload()
+        inpainter.preload()
+    assert len(session.run_calls) == 2
+    assert session.run_calls[0][0] == ["inpainted"]
+    assert session.run_calls[0][1] == ["image", "mask"]
+
+
+def test_preload_skips_warmup_on_cpu_provider(monkeypatch):
+    inpainter = Inpainter()
+    inpainter._prefer_dynamic = False
+    session = _WarmSession(providers=["CPUExecutionProvider"])
+    with patch.object(lama_module, "make_session", return_value=session), patch.object(
+        inpainter,
+        "_configure_loaded_session",
+        side_effect=_configure_warm_session(inpainter, session),
+    ):
+        inpainter.begin_preload()
+        inpainter.preload()
+    assert session.run_calls == []
+
+
+def test_preload_warmup_failure_keeps_session_usable(monkeypatch):
+    inpainter = Inpainter()
+    inpainter._prefer_dynamic = False
+    session = _WarmSession(run_error=RuntimeError("warmup failed"))
+    monkeypatch.setattr(
+        lama_module, "INPAINT_PRELOAD_WARM_SHAPES", ((160, 192), (192, 192))
+    )
+    with patch.object(lama_module, "make_session", return_value=session), patch.object(
+        inpainter,
+        "_configure_loaded_session",
+        side_effect=_configure_warm_session(inpainter, session),
+    ):
+        inpainter.begin_preload()
+        inpainter.preload()
+        inpainter._ensure_session()
+    assert inpainter.session is session
+    assert inpainter.session_load_status()["state"] == "ready"
+    assert len(session.run_calls) == 2
+
+
+def test_job_waits_for_preload_without_duplicate_session(monkeypatch):
+    inpainter = Inpainter()
+    inpainter._prefer_dynamic = False
+    release = threading.Event()
+    session = _WarmSession(block_event=release)
+    calls = []
+
+    def fake_make_session(*_args, **_kwargs):
+        calls.append(1)
+        return session
+
+    monkeypatch.setattr(
+        lama_module, "INPAINT_PRELOAD_WARM_SHAPES", ((160, 192),)
+    )
+    with patch.object(lama_module, "make_session", side_effect=fake_make_session), patch.object(
+        inpainter,
+        "_configure_loaded_session",
+        side_effect=_configure_warm_session(inpainter, session),
+    ):
+        inpainter.begin_preload()
+        preload_thread = threading.Thread(target=inpainter.preload)
+        preload_thread.start()
+        job_done = threading.Event()
+
+        def job():
+            inpainter._ensure_session()
+            job_done.set()
+
+        job_thread = threading.Thread(target=job)
+        job_thread.start()
+        assert not job_done.wait(timeout=0.2)
+        release.set()
+        preload_thread.join(timeout=2)
+        job_thread.join(timeout=2)
+
+    assert job_done.is_set()
+    assert calls == [1]
+    assert inpainter.session is session
+
+
+def test_preload_warmup_can_be_disabled_by_constant(monkeypatch):
+    inpainter = Inpainter()
+    inpainter._prefer_dynamic = False
+    session = _WarmSession()
+    monkeypatch.setattr(lama_module, "INPAINT_PRELOAD_WARMUP_ENABLED", False)
+    with patch.object(lama_module, "make_session", return_value=session), patch.object(
+        inpainter,
+        "_configure_loaded_session",
+        side_effect=_configure_warm_session(inpainter, session),
+    ):
+        inpainter.begin_preload()
+        inpainter.preload()
+    assert session.run_calls == []
+
+
+def test_preload_skips_warmup_on_low_memory_profile(monkeypatch):
+    inpainter = Inpainter()
+    inpainter._prefer_dynamic = False
+    session = _WarmSession()
+    monkeypatch.setattr(
+        lama_module, "detect_hardware_profile", lambda: {"low_memory": True}
+    )
+    with patch.object(lama_module, "make_session", return_value=session), patch.object(
+        inpainter,
+        "_configure_loaded_session",
+        side_effect=_configure_warm_session(inpainter, session),
+    ):
+        inpainter.begin_preload()
+        inpainter.preload()
+    assert session.run_calls == []

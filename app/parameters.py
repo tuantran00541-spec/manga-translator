@@ -80,6 +80,17 @@ def _env_float(
 
 USE_DYNAMIC_LAMA = _env_bool("MANGA_USE_DYNAMIC_LAMA", True)
 INPAINT_PRELOAD_ENABLED = _env_bool("MANGA_INPAINT_PRELOAD", True)
+INPAINT_PRELOAD_WARMUP_ENABLED = _env_bool(
+    "MANGA_INPAINT_PRELOAD_WARMUP", True
+)
+# Top-5 WHA LaMa canvas shapes (also the first five distinct shapes seen).
+INPAINT_PRELOAD_WARM_SHAPES = (
+    (160, 192),
+    (192, 192),
+    (224, 288),
+    (224, 224),
+    (288, 288),
+)
 FIXED_LAMA_CONCURRENT_INFERENCE = _env_bool(
     "MANGA_FIXED_LAMA_CONCURRENT_INFERENCE", False
 )

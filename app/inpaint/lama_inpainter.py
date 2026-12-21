@@ -50,6 +50,8 @@ from app.parameters import (
     INPAINT_NATIVE_TILE_EDGE_DENSITY_MIN,
     INPAINT_NATIVE_TILE_ENABLED,
     INPAINT_NATIVE_TILE_MASK_AREA_MIN,
+    INPAINT_PRELOAD_WARM_SHAPES,
+    INPAINT_PRELOAD_WARMUP_ENABLED,
     INPAINT_SIZE,
     LAMA_MASK_DILATE_MAX,
     MANUAL_DILATION_SCALE,
@@ -60,6 +62,7 @@ from app.parameters import (
     SMART_FILL_CANNY_LOW,
     USE_DYNAMIC_LAMA,
 )
+from app.runtime_responsiveness import detect_hardware_profile
 
 _FIXED_LAMA_RECYCLE_ENV = "MANGA_FIXED_LAMA_SESSION_RECYCLE"
 
@@ -165,6 +168,11 @@ class Inpainter(LamaSessionRecoveryMixin):
         self._session_load_state = "idle"
         self._session_load_ms = None
         self._session_load_error = None
+        self._preload_done = threading.Event()
+        self._preload_done.set()
+        self._preload_requested = False
+        self._preload_warmed = False
+        self._preload_serial_lock = threading.Lock()
         self.session = None
         self.image_input = None
         self.mask_input = None
@@ -237,8 +245,68 @@ class Inpainter(LamaSessionRecoveryMixin):
                 "failed": self._session_load_error is not None,
             }
 
+    def begin_preload(self) -> None:
+        """Mark startup preload pending before the background thread starts."""
+        self._preload_requested = True
+        self._preload_done.clear()
+
     def preload(self) -> None:
-        self._ensure_session()
+        with self._preload_serial_lock:
+            if self._preload_warmed:
+                return
+            if not self._preload_requested:
+                self._preload_requested = True
+                self._preload_done.clear()
+            started = time.perf_counter()
+            try:
+                self._ensure_session(wait_for_preload=False)
+                self._warmup_preloaded_shapes()
+            finally:
+                self._preload_done.set()
+                self._preload_warmed = self.session is not None
+            if self._preload_warmed:
+                logger.info(
+                    "Inpaint preload complete in {:.1f} ms",
+                    (time.perf_counter() - started) * 1000.0,
+                )
+
+    def _warmup_preloaded_shapes(self) -> None:
+        if not INPAINT_PRELOAD_WARMUP_ENABLED:
+            return
+        session = self.session
+        if session is None or not self.dynamic_lama:
+            return
+        if not (self.image_input and self.mask_input and self.output_name):
+            return
+        try:
+            providers = list(session.get_providers())
+        except Exception:
+            return
+        if providers == ["CPUExecutionProvider"]:
+            return
+        try:
+            if detect_hardware_profile().get("low_memory"):
+                return
+        except Exception:
+            pass
+        for height, width in INPAINT_PRELOAD_WARM_SHAPES:
+            feed = {
+                self.image_input: np.full(
+                    (1, 3, height, width), 0.5, dtype=np.float32
+                ),
+                self.mask_input: np.zeros(
+                    (1, 1, height, width), dtype=np.float32
+                ),
+            }
+            try:
+                session.run([self.output_name], feed)
+            except Exception as exc:
+                logger.warning(
+                    "Inpaint preload warmup failed for {}x{}: {}",
+                    height,
+                    width,
+                    type(exc).__name__,
+                )
 
     def _configure_loaded_session(
         self,
@@ -267,11 +335,15 @@ class Inpainter(LamaSessionRecoveryMixin):
         )
         self.session = session
 
-    def _ensure_session(self) -> None:
+    def _ensure_session(self, *, wait_for_preload: bool = True) -> None:
         if self.session is not None:
+            if wait_for_preload:
+                self._preload_done.wait()
             return
         with self._session_lock:
             if self.session is not None:
+                if wait_for_preload:
+                    self._preload_done.wait()
                 return
 
             prefer_dynamic = self._prefer_dynamic
@@ -344,6 +416,8 @@ class Inpainter(LamaSessionRecoveryMixin):
                 load_ms,
                 self.dynamic_lama,
             )
+        if wait_for_preload:
+            self._preload_done.wait()
 
     def _recycle_fixed_session_if_needed(self) -> None:
         if (

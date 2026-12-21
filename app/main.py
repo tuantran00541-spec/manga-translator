@@ -104,9 +104,14 @@ async def lifespan(app: FastAPI):
     else:
         logger.info("ONNX models OK")
         if INPAINT_PRELOAD_ENABLED:
+            inpainter = pipeline.inpainter
+            begin_preload = getattr(inpainter, "begin_preload", None)
+            if callable(begin_preload):
+                begin_preload()
+
             def _preload_inpaint() -> None:
                 try:
-                    pipeline.inpainter.preload()
+                    inpainter.preload()
                 except Exception:
                     logger.exception(
                         "Startup inpaint model preparation failed; "
