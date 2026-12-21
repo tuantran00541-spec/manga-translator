@@ -86,7 +86,22 @@ def _configured_price_usd(usage: dict, model: str) -> float | None:
         return None
     prompt = max(0, int(usage.get("prompt_tokens") or 0))
     completion = max(0, int(usage.get("completion_tokens") or 0))
-    return (prompt * in_rate + completion * out_rate) / 1_000_000.0
+    # Cache-rewarding lanes (e.g. MiniRouter DeepSeek) bill cached prompt
+    # tokens at a steep cache-read discount; pricing them at the full input
+    # rate overstates chapter cost by up to ~50x on the cached share.
+    cache_rate = _settled_cost(entry.get("cache_read"))
+    cached = 0
+    if cache_rate is not None:
+        details = usage.get("prompt_tokens_details") or {}
+        raw_cached = details.get("cached_tokens")
+        if raw_cached is None:
+            raw_cached = usage.get("prompt_cache_hit_tokens")
+        cached = min(prompt, max(0, int(raw_cached or 0)))
+    return (
+        (prompt - cached) * in_rate
+        + cached * (cache_rate or 0.0)
+        + completion * out_rate
+    ) / 1_000_000.0
 
 
 def reported_response_cost_usd(usage: dict, headers) -> float | None:

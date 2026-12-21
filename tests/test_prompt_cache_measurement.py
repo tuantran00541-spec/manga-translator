@@ -221,3 +221,46 @@ def test_ai_mode_js_shows_overall_breakdown_and_money_note() -> None:
     assert "pc.pass1" in js
     assert "pc.pass2" in js
     assert "hit% token ≠ % tiền" in js
+
+
+def test_configured_price_honors_cache_read_discount(monkeypatch):
+    """Configured per-model pricing must bill cached prompt tokens at the
+    cache-read rate, not the full input rate (MiniRouter DS1017 vision lane:
+    input $0.07875/1M, cache_read $0.001575/1M)."""
+    import json as _json
+
+    from app.translation.cost import response_cost_usd
+
+    monkeypatch.setenv(
+        "MANGA_MODEL_PRICES_JSON",
+        _json.dumps(
+            {
+                "deepseek/deepseek-v4.1-flash-1017": {
+                    "input": 0.07875,
+                    "output": 0.315,
+                    "cache_read": 0.001575,
+                }
+            }
+        ),
+    )
+    usage = {
+        "prompt_tokens": 10707,
+        "completion_tokens": 38,
+        "prompt_tokens_details": {"cached_tokens": 10496},
+    }
+    cost = response_cost_usd(
+        usage, "minirouter", "deepseek/deepseek-v4.1-flash-1017", None
+    )
+    expected = (211 * 0.07875 + 10496 * 0.001575 + 38 * 0.315) / 1_000_000
+    assert cost == pytest.approx(expected)
+    # Without a cache_read entry the old full-rate math is preserved.
+    monkeypatch.setenv(
+        "MANGA_MODEL_PRICES_JSON",
+        _json.dumps(
+            {"deepseek/deepseek-v4.1-flash-1017": {"input": 0.07875, "output": 0.315}}
+        ),
+    )
+    cost_full = response_cost_usd(
+        usage, "minirouter", "deepseek/deepseek-v4.1-flash-1017", None
+    )
+    assert cost_full == pytest.approx((10707 * 0.07875 + 38 * 0.315) / 1_000_000)
