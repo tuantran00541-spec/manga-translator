@@ -367,15 +367,35 @@ def default_lane_probe(route: LaneRoute, api_key: str = "") -> str:
 class LaneRouter:
     """Thread-safe per-pass route table with circuit breakers."""
 
-    def __init__(self, vision: LaneRoute, text: LaneRoute | None = None):
+    def __init__(
+        self,
+        vision: LaneRoute,
+        text: LaneRoute | None = None,
+        *,
+        vision_fallback: LaneRoute | None = None,
+        text_fallback: LaneRoute | None = None,
+        budget_guard: Callable[[LaneRoute], bool] | None = None,
+    ):
         self._lock = threading.Lock()
         self._text_explicit = text is not None
         self._lanes: dict[str, _LaneState] = {
-            VISION: _LaneState(route=vision),
-            TEXT: _LaneState(route=text or vision),
+            VISION: _LaneState(route=vision, fallback=vision_fallback),
+            TEXT: _LaneState(route=text or vision, fallback=text_fallback),
         }
         self._breakers: dict[tuple[str, str, str, str], dict[str, Any]] = {}
         self._history: list[dict[str, Any]] = []
+        # Optional weekly free-token budget guard: returns False when the
+        # route's free budget is exhausted, which engages the fallback
+        # exactly like a quota-open breaker (never a chapter failure).
+        self._budget_guard = budget_guard
+
+    def _budget_blocked(self, route: LaneRoute) -> bool:
+        if self._budget_guard is None:
+            return False
+        try:
+            return not bool(self._budget_guard(route))
+        except Exception:
+            return False  # a broken guard must never block a chapter
 
     # -- route management -------------------------------------------------
     def set_route(
@@ -465,6 +485,19 @@ class LaneRouter:
         with self._lock:
             lane = self._lanes[role]
             primary_open = self._breaker_open(role, lane.route, now)
+            if not primary_open and self._budget_blocked(lane.route):
+                # Weekly free budget exhausted: quota-open the primary so
+                # the fallback engages; the chapter never fails on budget.
+                breaker = self._breaker(role, lane.route)
+                breaker["failures"] = max(int(breaker.get("failures") or 0), BREAKER_THRESHOLD)
+                breaker["open_until"] = now + BREAKER_OPEN_S
+                breaker["failure_class"] = "quota"
+                lane.open_until = breaker["open_until"]
+                self._history.append({
+                    "ts": time.time(), "event": "free_budget_exhausted", "role": role,
+                    "route": lane.route.public(), "generation": lane.generation,
+                })
+                primary_open = True
             if not primary_open:
                 if lane.fallback_active:
                     lane.fallback_active = False
@@ -473,7 +506,11 @@ class LaneRouter:
                         "to": lane.route.public(), "generation": lane.generation,
                     })
                 return RouteLease(role=role, route=lane.route, generation=lane.generation)
-            if lane.fallback is not None and not self._breaker_open(role, lane.fallback, now):
+            if (
+                lane.fallback is not None
+                and not self._breaker_open(role, lane.fallback, now)
+                and not self._budget_blocked(lane.fallback)
+            ):
                 if not lane.fallback_active:
                     lane.fallback_active = True
                     self._history.append({

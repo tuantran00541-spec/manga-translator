@@ -12,7 +12,7 @@ from app.routers.ai_mode import AIModeStartRequest
 
 
 def test_provider_registry_uses_fixed_https_endpoints():
-    assert set(PROVIDERS) == {"gemini", "deepseek", "openai", "openrouter"}
+    assert set(PROVIDERS) == {"gemini", "deepseek", "openai", "openrouter", "tokenharbor"}
     assert PROVIDERS["openai"].chat_url == "https://api.openai.com/v1/chat/completions"
     assert all(provider.api_base.startswith("https://") for provider in PROVIDERS.values())
 

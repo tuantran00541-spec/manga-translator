@@ -25,8 +25,8 @@ _QWEN3_MODEL_RE = re.compile(r"(?:^|/)(?:qwen-?[34](?:\b|[-.])|muse-ember\b)", r
 _AUX_MINIMAL_STAGES = frozenset({"scan", "review", "setting", "discover", "l2_grounding"})
 _QWEN3_DEFAULT_REASONING_MAX_TOKENS = 256
 _QWEN3_AUX_REASONING_MAX_TOKENS = 128
-_COST_TRACKING_PROVIDERS = frozenset({"deepseek", "minirouter", "openrouter"})
-_COST_TRACKING_HOSTS = frozenset({"api.minirouter.sh", "openrouter.ai", "api.deepseek.com"})
+_COST_TRACKING_PROVIDERS = frozenset({"deepseek", "minirouter", "openrouter", "tokenharbor"})
+_COST_TRACKING_HOSTS = frozenset({"api.minirouter.sh", "openrouter.ai", "api.deepseek.com", "tokenharbor.ai"})
 
 
 def is_deepseek_v41_model(model: str | None) -> bool:
@@ -203,6 +203,24 @@ PROVIDERS: dict[str, AIProvider] = {
         supports_visual_qc=True,
         supports_translation=True,
         tracks_cost=False,
+    ),
+    "tokenharbor": AIProvider(
+        id="tokenharbor",
+        label="TokenHarbor",
+        protocol="openai",
+        api_base="https://tokenharbor.ai/v1",
+        # Free route probed 2026-12-21: vision works, append-only cache
+        # hits 99.7%; weekly free budget 2M tokens (see free_budget).
+        default_qc_model=os.getenv("TOKENHARBOR_VISUAL_QC_MODEL", "deepseek-v4.1-flash:free"),
+        default_translation_model=os.getenv(
+            "MANGA_TOKENHARBOR_TRANSLATION_MODEL", "deepseek-v4.1-flash:free"
+        ),
+        env_names=("TOKENHARBOR_API_KEY",),
+        request_profile="standard",
+        image_transport="data_url",
+        supports_visual_qc=True,
+        supports_translation=True,
+        tracks_cost=True,
     ),
     "openrouter": AIProvider(
         id="openrouter",
