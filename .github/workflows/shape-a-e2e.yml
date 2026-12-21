@@ -1,0 +1,120 @@
+name: Shape A fused-post e2e
+
+# Chapter-scale defect gate + memory-stability + clean-stage timing for the
+# Shape A fused ctd_post (rust/ctd-rs). Arm P = Python post
+# (MANGA_CTD_RS_POST=0, bit-exact kernels on), Arm R = fused native post.
+# Same cached Kiuyha raw boxes both arms; production process_pages path.
+# D2 (gemini-decision-2) scoring runs locally from the uploaded cleans.
+# Chapter slices live in the shape-a-e2e-data release (kept out of git
+# history); the fetch step below downloads + sha256-verifies them.
+# Gate evidence: run 50802298684 PASS (2026-12-21).
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: shape-a-e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  SHAPE_A_E2E_OUT: ${{ github.workspace }}/tools/shape-a-e2e/out
+  LAMA_URL: https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/lama-winner-a125-opset18.onnx
+  LAMA_SHA256: ec3c633cc68cbdec7967b1c2c72351eedd4216d56abba76d9e1327bd74af23e2
+  SLICED_URL: https://github.com/tuantran00541-spec/manga-translator/releases/download/shape-a-e2e-data/shape-a-e2e-sliced.zip
+  SLICED_SHA256: a3e2b7dbde39825ddcd6ab2073c4e4163d5c5b19a7d228820a2627d33cf9ef92
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-test.txt
+
+      - name: Install Python deps (requirements-test + OpenVINO ORT)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-test.txt
+          python -m pip uninstall -y onnxruntime
+          python -m pip install "onnxruntime-openvino==1.24.1"
+          python -c "import onnxruntime as ort; print(ort.__version__, ort.get_available_providers())"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build + install Rust kernels (ctd_rs, harvest_rs)
+        run: |
+          python -m pip install "maturin>=1.7,<2.0"
+          python -m pip install ./rust/ctd-rs ./rust/harvest-rs
+          python -c "import ctd_rs, harvest_rs; print('ctd_rs', ctd_rs.__file__); print('harvest_rs', harvest_rs.__file__)"
+
+      - name: Verify tracked models + download LaMa winner
+        run: |
+          ls -la models/kiuyha-tuned-nextleg.onnx models/kiuyha-tuned-new5.onnx models/ctd_seg.onnx
+          curl -fL "$LAMA_URL" -o models/lama-winner-a125-opset18.onnx
+          echo "$LAMA_SHA256  models/lama-winner-a125-opset18.onnx" | sha256sum -c -
+
+      - name: Fetch chapter slices (shape-a-e2e-data release)
+        run: |
+          curl -fL "$SLICED_URL" -o "$RUNNER_TEMP/shape-a-e2e-sliced.zip"
+          echo "$SLICED_SHA256  $RUNNER_TEMP/shape-a-e2e-sliced.zip" | sha256sum -c -
+          python -c "import zipfile; zipfile.ZipFile('$RUNNER_TEMP/shape-a-e2e-sliced.zip').extractall('tools/shape-a-e2e/data')"
+          ls tools/shape-a-e2e/data/sliced/*.png | wc -l
+
+      - name: Build chapters (BB ch.2 slices)
+        run: python tools/shape-a-e2e/build_chapters.py
+
+      - name: Detect once (cache Kiuyha raw boxes)
+        run: python tools/shape-a-e2e/detect_cache.py
+
+      - name: Arm P (Python post, MANGA_CTD_RS_POST=0)
+        run: python tools/shape-a-e2e/drive_arm.py P 50
+
+      - name: Arm R (fused native post)
+        run: python tools/shape-a-e2e/drive_arm.py R 50
+
+      - name: Compare (mask IoU, clean diff, worst pages)
+        run: python tools/shape-a-e2e/compare.py
+
+      - name: Transient memory (tracemalloc B/px)
+        run: |
+          MANGA_CTD_RS_POST=0 python tools/shape-a-e2e/transient.py P
+          MANGA_CTD_RS_POST=1 python tools/shape-a-e2e/transient.py R
+
+      - name: Subset timing (fused vs bit-exact split)
+        run: |
+          MANGA_CTD_RS_POST=0 python tools/shape-a-e2e/subset_timing.py P
+          MANGA_CTD_RS_POST=1 python tools/shape-a-e2e/subset_timing.py R
+          MANGA_CTD_RS=0 python tools/shape-a-e2e/subset_timing.py N
+
+      - name: Collect manifests + headline summary
+        run: |
+          cp data/processed/5a11a001/manifest.json "$SHAPE_A_E2E_OUT/results/manifest_P.json"
+          cp data/processed/5a11a002/manifest.json "$SHAPE_A_E2E_OUT/results/manifest_R.json"
+          python tools/shape-a-e2e/summary.py
+
+      - name: Upload results (JSONs, RSS logs, worst pages)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shape-a-e2e-results
+          path: |
+            tools/shape-a-e2e/out/results/
+            tools/shape-a-e2e/out/worst/
+          retention-days: 14
+
+      - name: Upload all cleans (for local D2 scoring)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shape-a-e2e-cleans
+          path: tools/shape-a-e2e/out/cleans/
+          retention-days: 14

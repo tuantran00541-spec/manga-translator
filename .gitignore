@@ -66,3 +66,8 @@ models/.ov-cache/
 # Rust native kernels (rust/harvest-rs): build output stays local
 rust/**/target/
 *.pyd
+
+# Shape A e2e harness: chapter slices ship in the shape-a-e2e-data
+# release, never in git history; run output stays local.
+tools/shape-a-e2e/data/sliced/
+tools/shape-a-e2e/out/
