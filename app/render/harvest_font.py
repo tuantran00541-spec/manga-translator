@@ -41,6 +41,8 @@ from typing import Any, Callable
 import cv2
 import numpy as np
 
+from app.render import harvest_native as _hn
+
 HARVEST_FONT_ID = "harvest-font.auto"
 HARVEST_ENV = "MANGA_HARVEST_FONT"
 
@@ -443,6 +445,19 @@ def _split_word_chars_dp(word_mask: np.ndarray, n_chars: int):
         ys, xs = np.nonzero(m)
         return [(m[ys.min():ys.max() + 1, xs.min():xs.max() + 1],
                  (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))]
+    cuts = _hn.split_dp_cuts(m, n_chars)
+    if cuts is not None:
+        glyphs = []
+        for s in range(n_chars):
+            a, b = cuts[s], cuts[s + 1]
+            sub = m[:, a:b]
+            ys, xs = np.nonzero(sub)
+            if len(xs) == 0:
+                return None
+            gx1, gx2 = a + int(xs.min()), a + int(xs.max()) + 1
+            gy1, gy2 = int(ys.min()), int(ys.max()) + 1
+            glyphs.append((m[gy1:gy2, gx1:gx2], (gx1, gy1, gx2, gy2)))
+        return glyphs
     colsum = m.sum(axis=0).astype(np.float64)
     smooth = np.convolve(np.pad(colsum, 1, mode="edge"), np.ones(3) / 3, mode="valid")
     _, lbl = cv2.connectedComponents(m, 8)
@@ -532,6 +547,9 @@ def _skeleton_graph(skel: np.ndarray):
 
 
 def _trace_skeleton(skel: np.ndarray) -> list[np.ndarray]:
+    got = _hn.trace_skeleton(skel)
+    if got is not None:
+        return got
     pts_arr, neigh = _skeleton_graph(skel)
     if len(pts_arr) == 0:
         return []
@@ -568,6 +586,9 @@ def _trace_skeleton(skel: np.ndarray) -> list[np.ndarray]:
 
 def _merged_strokes(skel: np.ndarray) -> list[np.ndarray]:
     """Skeleton edges merged at branch nodes by straightest continuation."""
+    got = _hn.merged_strokes(skel)
+    if got is not None:
+        return got
     pts_arr, neigh = _skeleton_graph(skel)
     if len(pts_arr) == 0:
         return []
@@ -899,6 +920,9 @@ def _render_ellipse(glyph: HarvestGlyph, target_h: int, ss: int = 2,
     scale = target_h / max(1, glyph.h)
     W0 = max(4, int(round(glyph.w * scale)))
     pad = _pad_for(glyph, scale)
+    got = _hn.ellipse_alpha(glyph, target_h, ss, darkness, pad)
+    if got is not None:
+        return got
     W, H = W0 + 2 * pad, target_h + 2 * pad
     Hs, Ws = H * ss, W * ss
     idmap = -np.ones((Hs, Ws), np.int32)
@@ -981,6 +1005,9 @@ def render_glyph_alpha(glyph: HarvestGlyph, target_h: int, *, fidelity: bool = F
             return _render_ellipse(fg, target_h, ss=2, darkness=True)
         if any(st.left is not None for st in glyph.strokes):
             return _render_ellipse(glyph, target_h, ss=2, darkness=True)
+    got = _hn.stamp_alpha(glyph, target_h, ss, ALPHA_FLOOR)
+    if got is not None:
+        return got
     scale = target_h / max(1, glyph.h)
     W0 = max(4, int(round(glyph.w * scale)))
     pad = _pad_for(glyph, scale)
@@ -1324,6 +1351,9 @@ def _ink_bbox(alpha: np.ndarray):
 
 
 def _stroke_alpha(strokes: list[tuple[list, float]], H: int, W: int, ss: int = 3) -> np.ndarray:
+    got = _hn.stroke_alpha(strokes, H, W, ss, ALPHA_FLOOR)
+    if got is not None:
+        return got
     canvas = np.zeros((H * ss, W * ss), np.uint8)
     for pts, width in strokes:
         pts_arr = np.array(pts, dtype=np.float64) * ss

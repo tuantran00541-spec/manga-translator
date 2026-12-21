@@ -62,3 +62,7 @@ deploy/gateway.env
 # local render/test outputs
 artifacts/
 models/.ov-cache/
+
+# Rust native kernels (rust/harvest-rs): build output stays local
+rust/**/target/
+*.pyd

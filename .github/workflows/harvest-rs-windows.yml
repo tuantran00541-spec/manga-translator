@@ -1,0 +1,44 @@
+name: Harvest RS Windows
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+
+jobs:
+  windows-wheel:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-test.txt
+      - name: Rust toolchain
+        run: |
+          rustc --version
+          cargo --version
+      - name: Install test runtime and maturin
+        run: |
+          python -m pip install -r requirements-test.txt
+          python -m pip install "maturin>=1.7,<2.0"
+      - name: Build abi3 wheel
+        working-directory: rust/harvest-rs
+        run: |
+          maturin build --release --interpreter python
+          Get-ChildItem target/wheels | Format-List Name, Length
+      - name: Install wheel and run parity tests
+        shell: pwsh
+        run: |
+          $wheel = (Get-ChildItem rust/harvest-rs/target/wheels/*.whl).FullName
+          python -m pip install $wheel
+          python -c "import harvest_rs; print('harvest_rs import ok')"
+          python -m pytest -q -rs tests/test_harvest_rs_parity.py
+      - name: Upload wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: harvest-rs-windows-wheel
+          path: rust/harvest-rs/target/wheels/*.whl
