@@ -15,7 +15,7 @@ jobs:
       matrix:
         include:
           - variant: openvino
-            ort_package: "onnxruntime-openvino==1.24.1 openvino==2025.4.0"
+            ort_package: "onnxruntime-openvino==1.24.1 openvino==2025.4.1"
           - variant: no-openvino
             ort_package: "onnxruntime==1.32.0"
     steps:
