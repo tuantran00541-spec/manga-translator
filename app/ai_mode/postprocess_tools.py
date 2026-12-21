@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import copy
 import json
-import time
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +23,7 @@ from fastapi import HTTPException
 from app.config import BASE_DIR, RAW_DIR
 from app.logging_config import logger
 from app.security import contains_secret_token, validate_chapter_id, validate_managed_path
+from app.translation.lane_routing import cancel_aware_sleep
 
 from app.ai_mode.postprocess_compare import (  # noqa: E402,F401  (re-exported)
     COMPARE_JPEG_QUALITY,
@@ -1135,13 +1135,16 @@ def _post_with_retry(
             code = getattr(resp, "status_code", 0) if resp is not None else 0
             if code in {429, 502, 503, 504} and attempt == 0:
                 last_resp = resp
-                time.sleep(0.8)
+                # Cancel-aware backoff: a cancelled job must not sit out
+                # the full 0.8s; the loop-top check raises on abort.
+                cancel_aware_sleep(0.8, cancel_check)
                 continue
             return resp, final_payload, meta
         except Exception as exc:
             last_exc = exc
             if attempt == 0 and not (cancel_check is not None and cancel_check()):
-                time.sleep(0.8)
+                if cancel_aware_sleep(0.8, cancel_check):
+                    raise RuntimeError("cancelled") from exc
                 continue
             raise
     if last_exc is not None:
@@ -1495,6 +1498,17 @@ def run_postprocess_repair_for_pages(
                                 cancel_check=cancel_check,
                             )
                         else:
+                            # Direct proxy_post is deliberate here (not
+                            # _post_with_retry): each _attempt re-acquires
+                            # a fresh lease above, so a retry follows
+                            # swaps/fallback and feeds the breaker between
+                            # attempts.  _post_with_retry would retry the
+                            # stale route in place and double-count
+                            # attempts.  Both branches call proxy_post
+                            # with identical arguments (payload handling
+                            # and rescues live inside proxy_post); the
+                            # shared cancel-aware backoff below keeps
+                            # their cancel latency equal.
                             resp, _final_payload, _meta = proxy_post(
                                 url=url,
                                 headers=headers,
@@ -1511,7 +1525,11 @@ def run_postprocess_repair_for_pages(
                 except Exception as exc:
                     kind = lane_router.record_failure(lease, exc) if lease is not None else "other"
                     if lease is not None and kind in ("transient", "quota") and _attempt == 0:
-                        time.sleep(0.8)
+                        if cancel_aware_sleep(0.8, cancel_check):
+                            stats["status"] = "partial_stopped"
+                            stats["stop_reason"] = "cancelled"
+                            turn_failed = True
+                            break
                         continue
                     stats["errors"].append(f"p{pi + 1}: {str(exc)[:140]}")
                     turn_failed = True
@@ -1526,7 +1544,11 @@ def run_postprocess_repair_for_pages(
                     if lease is not None else "other"
                 )
                 if lease is not None and kind in ("transient", "quota") and _attempt == 0:
-                    time.sleep(0.8)
+                    if cancel_aware_sleep(0.8, cancel_check):
+                        stats["status"] = "partial_stopped"
+                        stats["stop_reason"] = "cancelled"
+                        turn_failed = True
+                        break
                     continue
                 err_txt = str(getattr(resp, "text", "") or "")[:180].replace("\n", " ")
                 stats["errors"].append(f"p{pi + 1}: HTTP {code} {err_txt}".strip())
