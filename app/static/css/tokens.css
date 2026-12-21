@@ -7,6 +7,11 @@
   --surface-overlay: rgba(0, 0, 0, 0.35);
   --surface-input: color-mix(in srgb, #ffffff 96%, #000000);
   --surface-canvas-deep: color-mix(in srgb, #ffffff 95%, #000000);
+  /* Media surface (log/code): dark in BOTH themes, text is always light. */
+  --surface-media: #171717;
+  --text-on-media: #fafafa;
+  --text-on-media-muted: color-mix(in srgb, #ffffff 68%, transparent);
+  --border-on-media: color-mix(in srgb, #ffffff 16%, transparent);
   --border-subtle: color-mix(in srgb, #000000 12%, transparent);
   --border-strong: color-mix(in srgb, #000000 22%, transparent);
   --text-primary: #000000;
@@ -18,14 +23,25 @@
   --accent-pressed: color-mix(in srgb, #000000 76%, #ffffff);
   --accent-contrast: #ffffff;
   --accent-soft: color-mix(in srgb, #000000 7%, transparent);
+  /* Status 3-tier: solid / muted bg (--*-soft) / text on solid (--on-*) / text on muted (--on-*-muted). */
   --success: #15803d;
   --success-soft: rgba(22, 163, 74, 0.12);
+  --on-success: #ffffff;
+  --on-success-muted: #166534;
   --warning: #b45309;
   --warning-soft: rgba(217, 119, 6, 0.12);
+  --on-warning: #ffffff;
+  --on-warning-muted: #92400e;
   --danger: #b91c1c;
   --danger-hover: #991b1b;
   --danger-strong: #991b1b;
   --danger-soft: rgba(220, 38, 38, 0.12);
+  --on-danger: #ffffff;
+  --on-danger-muted: #991b1b;
+  --info: #1d4ed8;
+  --info-soft: rgba(37, 99, 235, 0.12);
+  --on-info: #ffffff;
+  --on-info-muted: #1e40af;
   --focus-ring: #2563eb;
   --selection-bg: #eff6ff;
   --selection-border: #2563eb;
@@ -34,27 +50,57 @@
   --format-manga: #7e22ce;
   --format-manga-bg: #f3e8ff;
   --selection: rgba(37, 99, 235, .18);
-  
+
   --text-quiet: color-mix(in srgb, var(--text-primary) 65%, transparent);
   --line-quiet: color-mix(in srgb, var(--text-primary) 10%, transparent);
   --surface-quiet: color-mix(in srgb, var(--text-primary) 6%, transparent);
-  --shadow-quiet: 0 4px 20px color-mix(in srgb, #000000 7%, transparent);
-  --shadow-lift: 0 8px 30px color-mix(in srgb, #000000 13%, transparent);
+  /* Elevation: 1 = card, 2 = popover/panel, 3 = toast/modal. */
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.05);
+  --elev-2: 0 4px 12px rgba(0, 0, 0, 0.09), 0 2px 4px rgba(0, 0, 0, 0.05);
+  --elev-3: 0 12px 32px rgba(0, 0, 0, 0.14), 0 4px 8px rgba(0, 0, 0, 0.07);
+  --shadow-quiet: var(--elev-1);
+  --shadow-lift: var(--elev-2);
+  --shadow-subtle: var(--elev-1);
+  --shadow-panel: var(--elev-2);
+  --shadow-float: var(--elev-3);
   --font-ui: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "Cascadia Mono", "Consolas", monospace;
+  /* Type scale: base 13 x 1.2^step. */
+  --fs-caption: 11px;
+  --fs-small: 12px;
+  --fs-body: 13px;
+  --fs-emph: 15.6px;
+  --fs-title: 18.7px;
+  --fs-display: 22.5px;
+  --fw-regular: 400;
+  --fw-medium: 550;
+  --fw-semibold: 650;
+  --fw-bold: 750;
+  /* Spacing: single 4px grid. */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
+  --space-7: 28px;
   --space-8: 32px;
-  --radius-xs: 4px;
-  --radius-sm: 7px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --space-9: 36px;
+  --space-10: 40px;
+  /* Radius by role: thumb/chip, button/input, card/panel, page surface, pill. */
+  --radius-inner: 4px;
+  --radius-element: 8px;
+  --radius-container: 12px;
+  --radius-page: 20px;
   --radius-pill: 999px;
-  --control-height: 38px;
+  /* Controls + motion. */
+  --control-sm: 28px;
+  --control-md: 34px;
+  --control-lg: 40px;
+  --motion-fast: 125ms;
+  --motion-med: 250ms;
+  --motion-normal: var(--motion-med);
+  --ease-standard: cubic-bezier(.2, .6, .2, 1);
   --topbar-height: 72px;
   --ps-tool-rail: 52px;
   --ps-dock-width: 310px;
@@ -62,8 +108,6 @@
   --review-docbar-height: 38px;
   --app-header-height: 72px;
   --sticky-header-offset: 72px;
-  --motion-fast: 130ms ease;
-  --motion-normal: 190ms ease;
   --sidebar-width: 252px;
   --studio-rail-width: 224px;
   --studio-rail-collapsed: 0px;
@@ -72,9 +116,6 @@
   --dock-backdrop: none;
   --dock-bg: var(--surface-app);
   --dock-border: var(--border-subtle);
-  --shadow-subtle: none;
-  --shadow-panel: none;
-  --shadow-float: none;
   --z-canvas: 0;
   --z-panel: 20;
   --z-toolbar: 80;
@@ -97,6 +138,10 @@ body:not([data-app-stage="landing"]) {
   --surface-overlay: rgba(0, 0, 0, 0.6);
   --surface-input: color-mix(in srgb, #000000 85%, #ffffff);
   --surface-canvas-deep: color-mix(in srgb, #000000 94%, #ffffff);
+  --surface-media: #0a0a0a;
+  --text-on-media: #fafafa;
+  --text-on-media-muted: color-mix(in srgb, #ffffff 68%, transparent);
+  --border-on-media: color-mix(in srgb, #ffffff 16%, transparent);
   --border-subtle: color-mix(in srgb, #ffffff 11%, transparent);
   --border-strong: color-mix(in srgb, #ffffff 20%, transparent);
   --text-primary: #ffffff;
@@ -110,12 +155,22 @@ body:not([data-app-stage="landing"]) {
   --accent-soft: color-mix(in srgb, #ffffff 9%, transparent);
   --success: #22c55e;
   --success-soft: rgba(34, 197, 94, 0.14);
+  --on-success: #052e16;
+  --on-success-muted: #86efac;
   --warning: #f59e0b;
   --warning-soft: rgba(245, 158, 11, 0.14);
+  --on-warning: #451a03;
+  --on-warning-muted: #fcd34d;
   --danger: #f87171;
   --danger-hover: #ef4444;
   --danger-strong: #ef4444;
   --danger-soft: rgba(239, 68, 68, 0.16);
+  --on-danger: #450a0a;
+  --on-danger-muted: #fca5a5;
+  --info: #60a5fa;
+  --info-soft: rgba(96, 165, 250, 0.16);
+  --on-info: #172554;
+  --on-info-muted: #bfdbfe;
   --focus-ring: #3b82f6;
   --selection-bg: #0f1b30;
   --selection-border: #3b82f6;
@@ -124,11 +179,9 @@ body:not([data-app-stage="landing"]) {
   --format-manga: #c084fc;
   --format-manga-bg: #271733;
   --selection: rgba(59, 130, 246, .28);
-  --shadow-quiet: 0 4px 20px rgba(0, 0, 0, 0.32);
-  --shadow-lift: 0 10px 34px rgba(0, 0, 0, 0.48);
-  --shadow-subtle: none;
-  --shadow-panel: none;
-  --shadow-float: 0 12px 36px rgba(0, 0, 0, 0.5);
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --elev-2: 0 4px 12px rgba(0, 0, 0, 0.45), 0 2px 4px rgba(0, 0, 0, 0.35);
+  --elev-3: 0 12px 32px rgba(0, 0, 0, 0.55), 0 4px 8px rgba(0, 0, 0, 0.4);
 }
 
 @media (max-width: 1000px) {

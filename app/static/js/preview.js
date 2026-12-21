@@ -360,7 +360,7 @@ function renderPreview() {
 
   const skipBtn = document.createElement("button");
   skipBtn.type = "button";
-  skipBtn.className = `ui-btn ${page.skipped ? "ui-btn-primary" : "ui-btn-ghost"} skip-btn koharu-full-btn`;
+  skipBtn.className = `ui-btn ${page.skipped ? "is-active" : "ui-btn-secondary"} skip-btn koharu-full-btn`;
   skipBtn.textContent = page.skipped ? "Đã bỏ qua · Chọn để khôi phục" : "Bỏ qua lát ảnh";
   skipBtn.addEventListener("click", async () => {
     await toggleSkip(previewActivePageIndex, surface, skipBtn);
@@ -439,10 +439,10 @@ function renderPreview() {
   const setDrawActive = (active) => {
     surface.classList.toggle("draw-excluded-active", active);
     topDrawBtn.classList.toggle("active", active);
-    topDrawBtn.classList.toggle("ui-btn-primary", active);
+    topDrawBtn.classList.toggle("is-active", active);
     topDrawLabel.textContent = active ? "Đang đánh dấu · Xong" : "Đánh dấu vùng giữ nguyên";
     sideDrawBtn.classList.toggle("active", active);
-    sideDrawBtn.classList.toggle("ui-btn-primary", active);
+    sideDrawBtn.classList.toggle("is-active", active);
     sideDrawBtn.textContent = active ? "Kết thúc đánh dấu" : "Đánh dấu vùng";
   };
 

@@ -863,7 +863,7 @@
         const sum = el("summary", "settings-model-summary");
         const nameCode = el("code", "settings-model-id", modelId);
         const isDefault = modelId === activeModel;
-        const pickBtn = button(isDefault ? "Đang chọn" : "Chọn mặc định", `ui-btn ui-btn-compact ${isDefault ? "ui-btn-primary" : "ui-btn-ghost"}`);
+        const pickBtn = button(isDefault ? "Đang chọn" : "Chọn mặc định", `ui-btn ui-btn-compact ${isDefault ? "is-active" : "ui-btn-ghost"}`);
         pickBtn.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();

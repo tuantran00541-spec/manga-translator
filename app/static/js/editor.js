@@ -260,8 +260,7 @@ function setEditorTool(tool) {
   document.querySelectorAll(".editor-tool-btn").forEach((btn) => {
     const active = btn.dataset.tool === tool;
     btn.classList.toggle("active", active);
-    btn.classList.toggle("ui-btn-primary", active);
-    btn.classList.toggle("ui-btn-ghost", !active);
+    btn.classList.toggle("is-active", active);
     if (btn.dataset.tool) btn.setAttribute("aria-pressed", String(active));
   });
 }

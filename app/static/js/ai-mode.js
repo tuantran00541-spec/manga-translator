@@ -739,6 +739,11 @@
 
     const open = $("ai-mode-open");
     open.hidden = running || !job.chapter_id;
+    const runBtn = $("ai-mode-run");
+    if (runBtn) {
+      runBtn.classList.toggle("ui-btn-primary", open.hidden);
+      runBtn.classList.toggle("ui-btn-secondary", !open.hidden);
+    }
     setRunning(running, { isQueue: false });
 
     const report = $("ai-mode-report");
@@ -847,6 +852,11 @@
     }
     const open = $("ai-mode-open");
     if (open) open.hidden = true;
+    const runBtn = $("ai-mode-run");
+    if (runBtn) {
+      runBtn.classList.add("ui-btn-primary");
+      runBtn.classList.remove("ui-btn-secondary");
+    }
     const report = $("ai-mode-report");
     if (report) report.hidden = true;
     setRunning(running, { isQueue: true });
