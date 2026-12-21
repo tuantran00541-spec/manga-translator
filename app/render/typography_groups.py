@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from app.render.balloon_layout import balloon_chambers, box_bounds, owning_chamber, verified_outline
-from app.render.visual_font_matcher import ink_profile, similar_profiles, source_ink
+from app.render.font_profiles import ink_profile, similar_profiles
+from app.render.source_ink import source_ink
 from app.render.font_catalog import resolve_font_id
 from app.render.font_metrics import font_draws_text
 

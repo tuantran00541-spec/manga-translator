@@ -162,6 +162,10 @@ class HarvestGlyph:
         self._fidelity = out
         return out
 
+    def source_mask(self) -> np.ndarray | None:
+        """Source glyph mask when present and non-empty."""
+        return self.mask if self.mask is not None and self.mask.any() else None
+
 
 @dataclass
 class BankEntry:
@@ -176,10 +180,31 @@ class BankEntry:
     def norm_mask(self) -> np.ndarray | None:
         """Cached 40x40 normalized source mask (None when maskless)."""
         if self._norm_mask is None:
-            if self.glyph.mask is None or not self.glyph.mask.any():
+            mask = self.glyph.source_mask()
+            if mask is None:
                 return None
-            self._norm_mask = _norm_glyph_mask(self.glyph.mask)
+            self._norm_mask = _norm_glyph_mask(mask)
         return self._norm_mask
+
+    def self_render_iou(self) -> float:
+        """IoU of this entry's own render vs its source mask, padded to a common canvas."""
+        if self._self_iou is not None:
+            return self._self_iou
+        g = self.glyph
+        m = g.source_mask()
+        if m is None:
+            self._self_iou = 0.0
+            return 0.0
+        r = _glyph_box_alpha(g, g.h)
+        r_bin = (r > 0).astype(np.uint8)
+        height = max(r_bin.shape[0], m.shape[0])
+        width = max(r_bin.shape[1], m.shape[1])
+        a = np.zeros((height, width), np.uint8)
+        b = np.zeros((height, width), np.uint8)
+        a[:r_bin.shape[0], :r_bin.shape[1]] = r_bin
+        b[:m.shape[0], :m.shape[1]] = m
+        self._self_iou = _mask_iou(a, b)
+        return self._self_iou
 
     def advance_rel(self) -> float:
         """Honest advance (word-height units): max(box width, rendered ink width)."""
@@ -209,6 +234,24 @@ class GlyphBank:
         self._face_cache: OrderedDict[tuple, Any] = OrderedDict()
         self._lock = threading.RLock()
         self.meta: dict[str, Any] = {}
+
+    def set_meta(self, meta: dict[str, Any]) -> None:
+        with self._lock:
+            self.meta = dict(meta)
+
+    def get_cached_face(self, key) -> Any | None:
+        with self._lock:
+            hit = self._face_cache.get(key)
+            if hit is not None:
+                self._face_cache.move_to_end(key)
+            return hit
+
+    def put_cached_face(self, key, face: Any) -> None:
+        with self._lock:
+            self._face_cache[key] = face
+            self._face_cache.move_to_end(key)
+            while len(self._face_cache) > _BANK_FACE_CACHE_MAX:
+                self._face_cache.popitem(last=False)
 
     def add(self, ch: str, entry: BankEntry) -> None:
         with self._lock:
@@ -984,7 +1027,7 @@ def _glyph_box_alpha(glyph: HarvestGlyph, target_h: int, *, fidelity: bool = Fal
 
 def _word_targets(raw_bgr: np.ndarray, box: tuple[int, int, int, int], src_text: str):
     from app.render import glyph_crawler as gc
-    from app.render.visual_font_matcher import source_ink
+    from app.render.source_ink import source_ink
 
     reg = {"x1": box[0], "y1": box[1], "x2": box[2], "y2": box[3]}
     ink = source_ink(raw_bgr, {"region": reg})
@@ -1046,7 +1089,7 @@ def build_page_bank(raw_bgr: np.ndarray, objects: list[dict]) -> GlyphBank:
         a, b = _bank_add_object(bank, raw_bgr, obj, gray=gray)
         n_words += a
         n_seg += b
-    bank.meta = {"scope": "page", "words": n_words, "segmented": n_seg}
+    bank.set_meta({"scope": "page", "words": n_words, "segmented": n_seg})
     return bank
 
 
@@ -1067,9 +1110,9 @@ def build_chapter_bank(chapter_id: str, manifest: dict,
             a, b = _bank_add_object(bank, raw, obj, gray=gray)
             n_words += a
             n_seg += b
-    bank.meta = {"scope": "chapter", "chapter_id": chapter_id, "words": n_words,
-                 "segmented": n_seg, "instances": bank.instance_count(),
-                 "chars": len(bank.entries)}
+    bank.set_meta({"scope": "chapter", "chapter_id": chapter_id, "words": n_words,
+                   "segmented": n_seg, "instances": bank.instance_count(),
+                   "chars": len(bank.entries)})
     return bank
 
 
@@ -1182,23 +1225,7 @@ def _mask_iou(a: np.ndarray, b: np.ndarray) -> float:
 
 def _self_render_iou(e: BankEntry) -> float:
     """IoU of an entry's own render vs its source mask, padded to a common canvas."""
-    if e._self_iou is not None:
-        return e._self_iou
-    g = e.glyph
-    if g.mask is None:
-        e._self_iou = 0.0
-        return 0.0
-    r = _glyph_box_alpha(g, g.h)
-    r_bin = (r > 0).astype(np.uint8)
-    m = g.mask
-    H = max(r_bin.shape[0], m.shape[0])
-    W = max(r_bin.shape[1], m.shape[1])
-    a = np.zeros((H, W), np.uint8)
-    b = np.zeros((H, W), np.uint8)
-    a[:r_bin.shape[0], :r_bin.shape[1]] = r_bin
-    b[:m.shape[0], :m.shape[1]] = m
-    e._self_iou = _mask_iou(a, b)
-    return e._self_iou
+    return e.self_render_iou()
 
 
 def _pick_entry(bank: GlyphBank, ch: str) -> BankEntry | None:
@@ -1211,7 +1238,8 @@ def _pick_entry(bank: GlyphBank, ch: str) -> BankEntry | None:
         for e in lst:
             if e.rel_w > 0.5 or e.rel_h < 0.55:
                 continue
-            ident = _identity_iou(e.glyph.mask, tmpl) if e.glyph.mask is not None else 0.0
+            mask = e.glyph.source_mask()
+            ident = _identity_iou(mask, tmpl) if mask is not None else 0.0
             if ident < 0.30:
                 continue
             score = ident * 0.7 + (1.0 - min(1.0, abs(e.rel_w - 0.26))) * 0.3
@@ -1769,15 +1797,9 @@ def get_harvest_face(size: int, ctx: HarvestContext, dna: dict[str, Any] | None 
     except Exception:
         key = (int(size), bool(ctx.fidelity), "")
     bank = ctx.bank
-    with bank._lock:
-        hit = bank._face_cache.get(key)
-        if hit is not None:
-            bank._face_cache.move_to_end(key)
-            return hit
+    hit = bank.get_cached_face(key)
+    if hit is not None:
+        return hit
     face = __getattr__("HarvestFontFace")(int(size), bank, dna=dna, fidelity=ctx.fidelity)
-    with bank._lock:
-        bank._face_cache[key] = face
-        bank._face_cache.move_to_end(key)
-        while len(bank._face_cache) > _BANK_FACE_CACHE_MAX:
-            bank._face_cache.popitem(last=False)
+    bank.put_cached_face(key, face)
     return face

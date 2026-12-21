@@ -196,7 +196,7 @@ def drawable(font_path, text: str) -> tuple[Path | str, str]:
     font_path = Path(font_path)
     if font_draws_text(font_path, text):
         return font_path, text
-    from app.render.visual_font_matcher import rank_fallbacks
+    from app.render.font_profiles import rank_fallbacks
     bundled = tuple(dict.fromkeys(str(path) for path in
         (DEFAULT_FONT, *(record.path for record in load_font_catalog().records if record.path.is_file()))
         if str(path) != str(font_path)))

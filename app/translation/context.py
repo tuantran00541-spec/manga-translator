@@ -22,6 +22,7 @@ text_system_prompt = _prompts.text_system_prompt
 
 import threading
 from collections import deque
+from collections.abc import Mapping
 
 from app.translation.retrieval import select_context
 
@@ -117,6 +118,79 @@ class ChapterMemory:
                     glossary[kind] = list(glossary.get(kind) or []) + entries
                 settled = {**settled, "glossary": glossary}
         return select_context(settled, recent, objects, protected=self._protected_sources, full=full)
+
+    def character_notes(self) -> dict[str, str]:
+        with self._lock:
+            return dict(self.characters)
+
+    def seed_characters(self, entries) -> None:
+        """Merge prior-known characters with caps, cleaning, and baseline history."""
+        if isinstance(entries, Mapping):
+            raw_items = entries.items()
+        else:
+            raw_items = (
+                (entry.get("name"), entry.get("note"))
+                for entry in entries or []
+                if isinstance(entry, Mapping)
+            )
+        with self._lock:
+            for raw_name, raw_note in raw_items:
+                name = _clean(raw_name)
+                note = _clean(raw_note)
+                if not name or not note:
+                    continue
+                if name not in self.characters and len(self.characters) >= MAX_CHARACTERS:
+                    continue
+                self.characters[name] = note
+                self._character_history[name] = {-1: note}
+
+    def seed_address(self, entries) -> None:
+        """Merge prior-known address pairs with caps, cleaning, and baseline history."""
+        if isinstance(entries, Mapping):
+            raw_items = entries.items()
+        else:
+            raw_items = (
+                ((entry.get("from"), entry.get("to")), {key: entry.get(key) for key in ("self", "other")})
+                for entry in entries or []
+                if isinstance(entry, Mapping)
+            )
+        with self._lock:
+            for raw_pair, raw_terms in raw_items:
+                pair, terms = self._seed_address_entry(raw_pair, raw_terms)
+                if pair is None:
+                    continue
+                if pair not in self.address and len(self.address) >= MAX_ADDRESS_PAIRS:
+                    continue
+                self.address[pair] = dict(terms)
+                self._address_history[pair] = {-1: dict(terms)}
+
+    @staticmethod
+    def _seed_address_entry(raw_pair, raw_terms):
+        if isinstance(raw_pair, (tuple, list)) and len(raw_pair) == 2:
+            frm, to = _clean(raw_pair[0]), _clean(raw_pair[1])
+            terms_source = raw_terms
+        elif isinstance(raw_pair, str) and "->" in raw_pair:
+            parts = raw_pair.split("->", 1)
+            frm, to = _clean(parts[0]), _clean(parts[1])
+            terms_source = raw_terms
+        else:
+            return None, {}
+        if not frm or not to:
+            return None, {}
+        if isinstance(terms_source, Mapping):
+            terms = {key: _clean(terms_source.get(key)) for key in ("self", "other") if key in terms_source}
+        elif isinstance(terms_source, str):
+            r_text = terms_source.strip()
+            sep = "/" if "/" in r_text else ("-" if "-" in r_text else None)
+            if sep is None:
+                return None, {}
+            slf, oth = (part.strip() for part in r_text.split(sep, 1))
+            terms = {"self": _clean(slf), "other": _clean(oth)}
+        else:
+            terms = {}
+        if not (terms.get("self") or terms.get("other")):
+            return None, {}
+        return (frm, to), terms
 
     def _ordered_lines(self, slice_number: int) -> list[dict]:
         lines = self._line_history[slice_number]

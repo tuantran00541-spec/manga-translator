@@ -9,12 +9,11 @@ import uuid
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from fastapi import HTTPException
-
 from app.ai_mode.chapter_flow import ChapterFlowMixin
 from app.ai_mode.checkpoint import expire_repair_state, expire_waterfall_state, save_job_checkpoint
 from app.ai_mode.job_rendering import AIModeRenderingMixin
 from app.ai_mode.job_seams import AIModeSeamsMixin
+from app.ai_mode.job_utils import MAX_REPORT_ITEMS, detail as _detail
 from app.config import OUTPUT_DIR, PROCESSED_DIR, RAW_DIR
 from app.image_io import read_image
 from app.logging_config import logger
@@ -38,7 +37,6 @@ STAGES: tuple[tuple[str, str], ...] = (
 )
 POLL_SECONDS = 1.0
 MAX_RETAINED_JOBS = 16
-MAX_REPORT_ITEMS = 50
 
 
 class AIModeCancelled(Exception):
@@ -87,17 +85,6 @@ class AIModeJob:
     # Immutable: set at start from the start provider.  Route swaps mutate
     # settings.provider, so cloud identity must not be read from there.
     cloud: bool = False
-
-
-def _detail(exc: Exception) -> str:
-    if isinstance(exc, HTTPException):
-        return str(exc.detail)
-    return str(exc) or type(exc).__name__
-
-
-def _append(items: list, value) -> None:
-    if len(items) < MAX_REPORT_ITEMS:
-        items.append(value)
 
 
 def pipeline_fix(chapter_id: str, page_index: int, rects: list) -> None:
@@ -663,6 +650,32 @@ class AIModeJobManager:
 
     def get_job(self, job_id: str) -> AIModeJob:
         return self._get(job_id)
+
+    def find_job(self, job_id: str) -> AIModeJob | None:
+        return self._jobs.get(job_id)
+
+    async def wait_for_job(self, job_id: str) -> dict:
+        """Await a job task, or poll its snapshot until terminal."""
+        job = self.find_job(job_id)
+        if job is not None and job.task is not None:
+            try:
+                await job.task
+            except asyncio.CancelledError:
+                try:
+                    self.cancel(job_id)
+                except KeyError:
+                    pass
+                if not job.task.cancelled():
+                    raise
+            except Exception:
+                pass
+        else:
+            while True:
+                snap = self.snapshot(job_id)
+                if snap.get("status") not in {"pending", "running"}:
+                    return snap
+                await asyncio.sleep(0.05)
+        return self.snapshot(job_id)
 
     def _get(self, job_id: str) -> AIModeJob:
         job = self._jobs.get(job_id)

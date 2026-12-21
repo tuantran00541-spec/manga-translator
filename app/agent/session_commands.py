@@ -758,11 +758,13 @@ class AgentCommandsMixin:
     def _start_mcp(self, row: dict) -> None:
         name, status = row["name"], self.mcp_status[row["name"]]
         try:
-            server = mcp.Server(name, row["config"], self.workspace.root)
+            server = mcp.Server(
+                name, row["config"], self.workspace.root,
+                media_dir=self._outputs_dir() / "mcp-media",
+            )
         except Exception as exc:
             status.update(state="failed", error=f"{type(exc).__name__}: {exc}"[:300])
             return
-        server.media_dir = self._outputs_dir() / "mcp-media"
         with self._mcp_lock:
             self.mcp_servers[name] = server
             self._offer_mcp_tools(name, row["scope"])

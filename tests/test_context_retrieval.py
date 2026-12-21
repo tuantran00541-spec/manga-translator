@@ -59,3 +59,46 @@ def test_temporal_snapshot_excludes_future_and_preserves_older_address():
     _, later = memory.snapshot_for(6, [])
     assert later["address"][0]["other"] == "ngươi"
     assert memory.snapshot()["characters"][0]["note"] == "enemy"
+
+
+def test_seed_methods_respect_caps_and_update_existing_entries():
+    from app.translation.context import MAX_ADDRESS_PAIRS, MAX_CHARACTERS
+
+    memory = ChapterMemory()
+    memory.seed_characters({f"char{i}": f"note {i}" for i in range(MAX_CHARACTERS + 2)})
+    notes = memory.character_notes()
+    assert len(notes) == MAX_CHARACTERS
+    assert notes["char0"] == "note 0"
+    assert f"char{MAX_CHARACTERS}" not in notes
+    notes["char0"] = "tampered"
+    assert memory.character_notes()["char0"] == "note 0"
+
+    memory.seed_characters({"char0": "  updated   note  ", "overflow": "drop me"})
+    notes = memory.character_notes()
+    assert notes["char0"] == "updated note"
+    assert "overflow" not in notes
+
+    pairs = {("A", f"B{i}"): {"self": "ta", "other": "ban"} for i in range(MAX_ADDRESS_PAIRS + 2)}
+    memory.seed_address(pairs)
+    address = memory.snapshot()["address"]
+    assert len(address) == MAX_ADDRESS_PAIRS
+    assert {"from": "A", "to": "B0", "self": "ta", "other": "ban"} in address
+    assert {"from": "A", "to": f"B{MAX_ADDRESS_PAIRS}", "self": "ta", "other": "ban"} not in address
+    memory.seed_address({("A", "B0"): {"self": "tôi", "other": "cậu"}, ("K", "L"): {"self": "anh", "other": "em"}})
+    address = memory.snapshot()["address"]
+    assert {"from": "A", "to": "B0", "self": "tôi", "other": "cậu"} in address
+    assert not any(a["from"] == "K" and a["to"] == "L" for a in address)
+
+
+def test_seeded_entries_are_visible_in_slice_snapshots_and_roundtrip():
+    memory = ChapterMemory()
+    memory.seed_characters({"Alice": "hero"})
+    memory.seed_address({"Alice->Bob": "ta/ngươi"})
+    for slice_number in (0, 5):
+        _settled, recent = memory.snapshot_for(slice_number, [])
+        assert recent["characters"] == [{"name": "Alice", "note": "hero"}]
+        assert recent["address"] == [{"from": "Alice", "to": "Bob", "self": "ta", "other": "ngươi"}]
+
+    from_list = ChapterMemory()
+    from_list.seed_characters([{"name": "  Carol ", "note": "  mage "}])
+    assert from_list.character_notes() == {"Carol": "mage"}

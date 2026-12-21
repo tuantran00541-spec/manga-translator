@@ -49,7 +49,7 @@ __all__ = [
     "zero_font_style_context",
 ]
 
-from app.render.visual_font_matcher import source_ink
+from app.render.source_ink import source_ink
 
 ZERO_FONT_ID = "zero-font.auto"
 ZERO_FONT_SFX_ID = "zero-font.sfx"

@@ -492,11 +492,11 @@ class _HttpTransport:
 
 class Server:
 
-    def __init__(self, name: str, config: dict, cwd: Path):
+    def __init__(self, name: str, config: dict, cwd: Path, media_dir: Path | None = None):
         self.name, self.cwd = name, cwd
         self.config = _expand(config)
         self.timeout = float(self.config.get("timeout") or REQUEST_TIMEOUT)
-        self.media_dir: Path | None = None
+        self.media_dir: Path | None = media_dir
         self.tools_stale = False
         self.restarts = 0
         self._connect()

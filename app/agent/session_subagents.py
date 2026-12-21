@@ -208,8 +208,8 @@ class AgentSubagentsMixin:
             return clip(f"{job.read().strip()}\n[exit code {job.code}; it left processes running, which keep running as {kept}: "
                         f"read their output with job_output, stop them with job_stop]{warning}", 400_000)
         if finished:
-            job.out.join(5)
-        output = job.out.text().strip()
+            job.join_output(5)
+        output = job.output_text().strip()
         code = job.code
         job.stop()
         status = f"[exit code {code}]" if finished else f"[stopped after {limit} s]"
@@ -249,12 +249,12 @@ class AgentSubagentsMixin:
             end = time.time() + max(0, min(120, int(wait or 0)))
         except (TypeError, ValueError) as exc:
             raise ToolError("wait_s must be a whole number of seconds") from exc
-        while job.code is None and time.time() < end and len(job.out.data) == job.cursor and not self._stop:
+        while job.code is None and time.time() < end and job.output_size() == job.cursor and not self._stop:
             time.sleep(0.25)
         while settle and job.code is None and time.time() < end and not self._stop:
-            seen = len(job.out.data)
+            seen = job.output_size()
             time.sleep(0.25)
-            if len(job.out.data) == seen:
+            if job.output_size() == seen:
                 break
         text = job.read()
         state = "running" if job.code is None else f"exited with code {job.code}" + (", and what it started still runs" if _ses("_alive")(job) else "")

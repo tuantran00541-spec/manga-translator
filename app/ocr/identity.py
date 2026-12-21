@@ -267,7 +267,7 @@ def stamp_machine_cache(
     box["ocr_retry_applied"] = bool(_metadata_value(metadata, "retry_applied", False))
 
     text_color = str(_metadata_value(metadata, "text_color", "") or "").strip()
-    from app.ocr.visual_metadata import has_raw_color_profile, normalize_color_profile, set_source_color
+    from app.ocr.color_profile import has_raw_color_profile, normalize_color_profile, set_source_color
 
     color_profile = normalize_color_profile(_metadata_value(metadata, "color_profile"))
     existing_profile = normalize_color_profile(box.get("ocr_color_profile"))

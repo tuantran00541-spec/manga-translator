@@ -184,6 +184,15 @@ class Run:
         self.cursor += len(chunk)
         return sandbox.decode_output(chunk)
 
+    def output_text(self) -> str:
+        return self.out.text()
+
+    def join_output(self, timeout: float | None = None) -> None:
+        self.out.join(timeout)
+
+    def output_size(self) -> int:
+        return len(self.out.data)
+
     def write(self, text: str) -> None:
         raise OSError("a created tool does not read input")
 

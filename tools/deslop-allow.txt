@@ -1,0 +1,11 @@
+# Deslop architectural-debt ratchet for the app-only scan.
+# Only the entries below are suppressed; new diagnostics fail CI.
+# Each entry has a `# reason:` comment explaining why it remains.
+# reason: app-level coupling via deferred imports; module-level SCC is smaller; breaking it is an architecture program - ratchet pins membership
+module-cycle app.agent,app.ai_mode,app.api_proxy,app.dependencies,app.detector,app.downloader,app.editorial_gate,app.export_pages,app.inpaint,app.manifest_utils,app.ocr,app.optimized_pipeline,app.page_processing,app.pipeline,app.pipeline_editing,app.pipeline_masks,app.pipelines,app.render,app.routers,app.schemas,app.text_objects,app.translation,app.visual_qc
+# reason: intentional mutual recursion - CascadeFont callback + cache wrappers
+tangle app.render.font_metrics._cached_covers_grapheme,app.render.font_metrics._cached_draws_char,app.render.font_metrics._cached_font_object,app.render.font_metrics._cached_missing_glyph_mask,app.render.font_metrics._covers_grapheme,app.render.font_metrics._draws_char,app.render.font_metrics._missing_glyph_mask,app.render.font_metrics.get_font_object
+# reason: split deferred; kiuyha/waterfall are hot, actively-changing modules
+long-file app/detector/kiuyha_detector.py
+# reason: split deferred; kiuyha/waterfall are hot, actively-changing modules
+long-file app/translation/waterfall_session.py

@@ -7,6 +7,7 @@ import threading
 from fastapi import HTTPException
 
 from app.ai_mode.job_compat import _j
+from app.ai_mode.job_utils import append_capped, detail
 from app import series_memory
 from app.config import OUTPUT_DIR
 from app.manifest_utils import (
@@ -432,8 +433,6 @@ class AIModeRenderingMixin:
         from app.routers.render_commit import render_page
 
         chapter_id = self.job.chapter_id
-        append_fn = _j("_append")
-        detail_fn = _j("_detail")
 
         def _next_render_attempt() -> int:
             lock = getattr(self, "_attempt_lock", None)
@@ -526,9 +525,9 @@ class AIModeRenderingMixin:
             try:
                 recorded = await asyncio.to_thread(_persist_blockers)
             except Exception as exc:
-                append_fn(
+                append_capped(
                     self.report["render_errors"],
-                    f"Lát {page_index + 1}: ghi blocker kết xuất thất bại: {detail_fn(exc)[:150]}",
+                    f"Lát {page_index + 1}: ghi blocker kết xuất thất bại: {detail(exc)[:150]}",
                 )
             self.report["render_fit_blockers"] = (
                 int(self.report.get("render_fit_blockers") or 0) + len(recorded)
@@ -545,7 +544,7 @@ class AIModeRenderingMixin:
 
         page = await asyncio.to_thread(lambda: self._manifest()["pages"][page_index])
         if attempt_num > MAX_PAGE_RENDER_ATTEMPTS:
-            append_fn(
+            append_capped(
                 self.report["render_errors"],
                 f"Lát {page_index + 1}: vượt trần kết xuất ({MAX_PAGE_RENDER_ATTEMPTS} lượt) — đã chặn vòng lặp vô hạn (I-R4).",
             )
@@ -554,8 +553,8 @@ class AIModeRenderingMixin:
         try:
             result = await render_current_page()
         except HTTPException as exc:
-            detail = detail_fn(exc)
-            append_fn(self.report["render_errors"], f"Lát {page_index + 1}: {detail[:200]}")
+            error_detail = detail(exc)
+            append_capped(self.report["render_errors"], f"Lát {page_index + 1}: {error_detail[:200]}")
             header_oid = str((getattr(exc, "headers", None) or {}).get("X-Failed-Object-Id") or "").strip()
             obj = next((
                 item for item in page.get("text_objects") or []

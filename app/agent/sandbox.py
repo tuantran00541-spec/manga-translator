@@ -390,8 +390,8 @@ class Job:
             if self.own_scratch:
                 shutil.rmtree(self.scratch, ignore_errors=True)
             raise
-        self.out = _Capture(self.stdout, lambda: _kill_group(self.proc))
-        self.out.start()
+        self._out = _Capture(self.stdout, lambda: _kill_group(self.proc))
+        self._out.start()
         self.cursor = 0
 
     def close_input(self) -> None:
@@ -413,9 +413,18 @@ class Job:
             raise OSError("the job no longer reads input") from exc
 
     def read(self) -> str:
-        data = self.out.read_from(self.cursor)
+        data = self._out.read_from(self.cursor)
         self.cursor += len(data)
         return decode_output(data)
+
+    def output_text(self) -> str:
+        return self._out.text()
+
+    def join_output(self, timeout: float | None = None) -> None:
+        self._out.join(timeout)
+
+    def output_size(self) -> int:
+        return self._out.size()
 
     @property
     def code(self) -> int | None:
@@ -439,7 +448,7 @@ class Job:
                 self.proc.wait(timeout=5)
             except (OSError, subprocess.TimeoutExpired):
                 pass
-        self.out.join(5)
+        self._out.join(5)
         for stream in (self.stdin, self.stdout):
             try:
                 if stream is not None:
@@ -494,6 +503,10 @@ class _Capture(threading.Thread):
     def read_from(self, offset: int) -> bytes:
         with self._lock:
             return bytes(self.data[offset:])
+
+    def size(self) -> int:
+        with self._lock:
+            return len(self.data)
 
     def text(self) -> str:
         with self._lock:

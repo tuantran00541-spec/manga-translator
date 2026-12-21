@@ -59,7 +59,7 @@ class AgentSession(
     def __init__(self, session_id: str, provider, api_key: str, model: str, workspace: Workspace, mode: str, *,
                  complete=client.complete, store: Path | None = None, trust: context.TrustStore | None = None,
                  depth: int = 0, home: Path | None = None, parent: "AgentSession | None" = None,
-                 agent: agents.Agent | None = None):
+                 agent: agents.Agent | None = None, find_provider=None, list_providers=None):
         keys = [api_key] if isinstance(api_key, str) else [k for k in api_key if k]
         self.id, self.provider, self.model = session_id, provider, model
         self.api_keys, self.api_key = keys, keys[0] if keys else ""
@@ -108,7 +108,8 @@ class AgentSession(
         self._watch = watch.Watch(workspace.root)
         self._repl: repl.Kernel | None = None
         self._branches: dict[str, tuple[Path, dict]] = {}
-        self.find_provider = self.list_providers = None
+        self.find_provider = find_provider
+        self.list_providers = list_providers
         self._intent_request = 0
         self._answers: list[str] = []
         self._paid_models: set[str] = set()
@@ -251,9 +252,11 @@ class AgentSessionManager:
         if mode not in MODES:
             raise ValueError(f"mode must be one of {', '.join(MODES)}")
         session_id = session_id or uuid.uuid4().hex[:16]
-        session = AgentSession(session_id, provider, api_key, model, workspace, mode, complete=complete,
-                               store=self._path(session_id), trust=self.trust, home=self.home)
-        session.find_provider, session.list_providers = self.find_provider, self.list_providers
+        session = AgentSession(
+            session_id, provider, api_key, model, workspace, mode, complete=complete,
+            store=self._path(session_id), trust=self.trust, home=self.home,
+            find_provider=self.find_provider, list_providers=self.list_providers,
+        )
         if restore_data is not None:
             session.restore(restore_data)
         to_close: list[AgentSession] = []

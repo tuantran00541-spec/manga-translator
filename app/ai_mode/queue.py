@@ -11,7 +11,8 @@ from typing import Awaitable, Callable
 
 from fastapi import HTTPException
 
-from app.ai_mode.job import AIModeJobManager, AIModeSettings, _detail
+from app.ai_mode.job import AIModeJobManager, AIModeSettings
+from app.ai_mode.job_utils import detail as _detail
 from app.logging_config import logger
 
 MAX_QUEUE_URLS = 500
@@ -154,23 +155,7 @@ class AIModeQueueManager:
             pass
 
     async def _wait_for_job(self, job_id: str) -> dict:
-        job = self._job_manager._jobs.get(job_id)
-        if job is not None and job.task is not None:
-            try:
-                await job.task
-            except asyncio.CancelledError:
-                self._safe_cancel_job(job_id)
-                if not job.task.cancelled():
-                    raise
-            except Exception:
-                pass
-        else:
-            while True:
-                snap = self._job_manager.snapshot(job_id)
-                if snap.get("status") not in {"pending", "running"}:
-                    return snap
-                await asyncio.sleep(0.05)
-        return self._job_manager.snapshot(job_id)
+        return await self._job_manager.wait_for_job(job_id)
 
     def _finalize_queue_status(self, queue: AIModeQueue) -> None:
         if queue.cancel_requested:

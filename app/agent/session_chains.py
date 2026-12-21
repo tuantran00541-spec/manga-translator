@@ -126,8 +126,8 @@ class AgentChainsMixin:
             time.sleep(0.05)
         finished = job.code is not None
         if finished:
-            job.out.join(5)
-        output, code_ = job.out.text().strip(), job.code
+            job.join_output(5)
+        output, code_ = job.output_text().strip(), job.code
         job.stop()
         server.join(2)
         return f"{output}\n[{f'exit code {code_}' if finished else f'stopped after {BRANCH_TIMEOUT} s'}]"

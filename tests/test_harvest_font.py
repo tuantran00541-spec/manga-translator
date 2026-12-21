@@ -518,3 +518,63 @@ def test_pick_norm_and_median_caches():
     bank.add("B", _entry_from_mask(_glyph_variant("B", 40, dilate=3)))
     assert bank.letter_median("B") is not m1, "add must invalidate medians"
     assert bank.pick("B") is not None and pick1 is not None
+
+
+def test_bank_entry_self_render_iou_caches(monkeypatch):
+    g = hf.harvest_glyph(_glyph_mask("O"))
+    assert g is not None
+    e = hf.BankEntry(glyph=g, rel_h=0.9, rel_y0=0.0, rel_w=0.7)
+    calls = {"n": 0}
+    real = hf._glyph_box_alpha
+
+    def counting(glyph, size):
+        calls["n"] += 1
+        return real(glyph, size)
+
+    monkeypatch.setattr(hf, "_glyph_box_alpha", counting)
+    first = e.self_render_iou()
+    second = e.self_render_iou()
+    assert first == second
+    assert calls["n"] == 1
+    assert hf._self_render_iou(e) == first
+    assert calls["n"] == 1
+
+
+def test_glyph_bank_face_cache_lru_and_eviction():
+    bank = hf.GlyphBank()
+    for index in range(hf._BANK_FACE_CACHE_MAX + 2):
+        bank.put_cached_face(("key", index), object())
+    assert bank.get_cached_face(("key", 0)) is None
+    assert bank.get_cached_face(("key", 1)) is None
+    assert bank.get_cached_face(("key", hf._BANK_FACE_CACHE_MAX + 1)) is not None
+
+    lru = hf.GlyphBank()
+    for index in range(hf._BANK_FACE_CACHE_MAX):
+        lru.put_cached_face(index, object())
+    assert lru.get_cached_face(0) is not None
+    lru.put_cached_face("new", object())
+    assert lru.get_cached_face(1) is None
+    assert lru.get_cached_face(0) is not None
+
+
+def test_glyph_bank_set_meta_roundtrip():
+    bank = hf.GlyphBank()
+    bank.set_meta({"scope": "page", "words": 2})
+    assert bank.meta == {"scope": "page", "words": 2}
+    built = hf.build_page_bank(np.zeros((12, 12, 3), np.uint8), [])
+    assert built.meta["scope"] == "page"
+
+
+def test_harvest_glyph_source_mask_none_and_empty():
+    missing = hf.HarvestGlyph(h=4, w=4, strokes=[], ink_area=0, mask=None)
+    assert missing.source_mask() is None
+    empty = hf.HarvestGlyph(h=4, w=4, strokes=[], ink_area=0, mask=np.zeros((4, 4), np.uint8))
+    assert empty.source_mask() is None
+    mask = np.zeros((4, 4), np.uint8)
+    mask[1, 1] = 1
+    present = hf.HarvestGlyph(h=4, w=4, strokes=[], ink_area=1, mask=mask)
+    assert present.source_mask() is mask
+    entry = hf.BankEntry(glyph=present, rel_h=0.5, rel_y0=0.0, rel_w=0.5)
+    assert entry.norm_mask() is entry.norm_mask()
+    maskless_entry = hf.BankEntry(glyph=empty, rel_h=0.5, rel_y0=0.0, rel_w=0.5)
+    assert maskless_entry.norm_mask() is None

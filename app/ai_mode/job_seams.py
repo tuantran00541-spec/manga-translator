@@ -5,6 +5,7 @@ import asyncio
 from fastapi import HTTPException
 
 from app.ai_mode.job_compat import _j
+from app.ai_mode.job_utils import append_capped, detail
 from app.manifest_utils import (
     get_manifest_lock,
     invalidate_page_render,
@@ -47,9 +48,9 @@ class AIModeSeamsMixin:
             try:
                 await asyncio.to_thread(_j("pipeline_fix"), self.job.chapter_id, page_index, page_rects)
             except (HTTPException, RuntimeError, ValueError, OSError) as exc:
-                _j("_append")(
+                append_capped(
                     self.report["translate_errors"],
-                    f"Lát {page_index + 1}: xóa chữ chờ ghép thất bại: {_j('_detail')(exc)[:150]}",
+                    f"Lát {page_index + 1}: xóa chữ chờ ghép thất bại: {detail(exc)[:150]}",
                 )
         if created:
             self.report["seam_mirrors_created"] = self.report.get("seam_mirrors_created", 0) + len(created)

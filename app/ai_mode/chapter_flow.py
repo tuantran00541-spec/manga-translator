@@ -28,6 +28,7 @@ class _BoundedImageDict(OrderedDict):
 
 from fastapi import HTTPException
 
+from app.ai_mode.job_utils import append_capped, detail
 from app.translation.request_ledger import CHAPTER_REQUEST_LIMIT, request_lane
 
 MAX_CHAPTER_REQUEST_LIMIT = 240
@@ -353,8 +354,6 @@ def glossary_names_from_cast(cast_chars, learned_terms=None) -> list[dict[str, s
 
 class ChapterFlowMixin:
     async def chapter_local_review(self):
-        from app.ai_mode.job import _append, _detail
-
         indices = self._active_pages()
         self.report["review_strategy"] = "local_mask_and_ctd"
         self.report["review_sheets"] = 0
@@ -372,7 +371,7 @@ class ChapterFlowMixin:
                 if boxes:
                     await self._verify_repaint(index, list(boxes))
             except (HTTPException, RuntimeError, ValueError, OSError, KeyError) as exc:
-                _append(self.report["qc_errors"], f"Lát {index + 1}: {_detail(exc)[:160]}")
+                append_capped(self.report["qc_errors"], f"Lát {index + 1}: {detail(exc)[:160]}")
                 self.report["chapter_local_qc_pending"].append(index + 1)
             self._progress(done, len(indices), "Kiểm tra nền cục bộ")
 
@@ -382,7 +381,6 @@ class ChapterFlowMixin:
         from contextvars import copy_context
         from app import series_memory
         from app.ai_mode.checkpoint import load_waterfall_state, save_job_checkpoint, save_waterfall_state
-        from app.ai_mode.job import _append
         from app.ai_mode.seams import seam_mirror_ids
         from app.config import RAW_DIR
         from app.dependencies import pipeline
@@ -431,8 +429,7 @@ class ChapterFlowMixin:
             series_memory.settled_glossary(series, {}),
             protected_sources=protected_glossary_sources({}, series.get("manual_keys")),
         )
-        for entry in series["characters"]:
-            self._memory.characters[entry["name"]] = entry["note"]
+        self._memory.seed_characters(series["characters"])
 
         with get_manifest_lock(self.job.chapter_id):
             latest = load_manifest_raw(self.job.chapter_id)
@@ -618,14 +615,14 @@ class ChapterFlowMixin:
                 dropped_by_page=dropped_by_page,
                 story_notes=self.settings.story_notes or series["notes"],
                 existing_setting=existing_setting,
-                series_characters=dict(self._memory.characters) or None,
+                series_characters=self._memory.character_notes() or None,
                 series_glossary=settled_glossary or None,
                 series_address=settled_address or None,
                 checkpoint_state=saved_state,
             )
 
         for err_msg in wf_res.errors:
-            _append(self.report["translate_errors"], err_msg)
+            append_capped(self.report["translate_errors"], err_msg)
         self.report["waterfall_blockers"] = list(wf_res.blockers)
 
         # Bounded OCR fallback for verified bubbles that L1 returned as skip/empty
@@ -881,20 +878,8 @@ class ChapterFlowMixin:
         dir_addr = director.get("address_matrix") if isinstance(director.get("address_matrix"), dict) else {}
         dir_gloss = director.get("glossary") if isinstance(director.get("glossary"), dict) else {}
         if self._memory is not None:
-            for cname, cnote in dir_chars.items():
-                if str(cname).strip() and str(cnote).strip():
-                    self._memory.characters[str(cname).strip()] = str(cnote).strip()
-            for pair_str, pron_str in dir_addr.items():
-                p_text = str(pair_str or "").strip()
-                r_text = str(pron_str or "").strip()
-                if "->" not in p_text or not r_text:
-                    continue
-                frm, to = (part.strip() for part in p_text.split("->", 1))
-                sep = "/" if "/" in r_text else ("-" if "-" in r_text else None)
-                if frm and to and sep:
-                    slf, oth = (part.strip() for part in r_text.split(sep, 1))
-                    if slf or oth:
-                        self._memory.address[(frm, to)] = {"self": slf, "other": oth}
+            self._memory.seed_characters(dir_chars)
+            self._memory.seed_address(dir_addr)
         learned_terms = [
             {"source": str(k).strip(), "target": str(v).strip()}
             for k, v in dir_gloss.items()

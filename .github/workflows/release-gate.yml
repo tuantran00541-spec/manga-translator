@@ -58,6 +58,17 @@ jobs:
       - name: Run source sanity checks
         run: python scripts/release_sanity.py
 
+      - name: Check deslop architectural ratchet
+        run: |
+          curl -fsSL -o deslop-please.tar.gz https://github.com/deterministic-machines/deslop-please/releases/download/v0.3.0/deslop-please-x86_64-unknown-linux-musl-v0.3.0.tar.gz
+          echo "e14473cc75c707dbfb277cecebc336ba88de27412dfc534da69b24513ac98676  deslop-please.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/deslop-please"
+          tar -xzf deslop-please.tar.gz -C "$RUNNER_TEMP/deslop-please"
+          DESLOP_BIN="$(find "$RUNNER_TEMP/deslop-please" -type f -name deslop-please | head -n 1)"
+          test -n "$DESLOP_BIN"
+          chmod +x "$DESLOP_BIN"
+          python scripts/deslop_ratchet.py --bin "$DESLOP_BIN"
+
       - name: Run processing responsiveness regression
         run: python scripts/process_responsiveness_sanity.py
 
