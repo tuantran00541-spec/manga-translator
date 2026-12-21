@@ -140,6 +140,17 @@ def check_top_level_python_reachability() -> None:
         if path.name == "__init__.py":
             continue
         tree = ast.parse(source, filename=str(path))
+        # Tokens inside __all__ lists do not count as references: an
+        # exported-but-uncalled name is still dead (join_stacked_lines
+        # passed this gate for weeks on its __all__ entry alone).
+        all_tokens: Counter[str] = Counter()
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets
+            ):
+                for sub in ast.walk(node.value):
+                    if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                        all_tokens[sub.value] += 1
         for node in tree.body:
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 continue
@@ -148,10 +159,49 @@ def check_top_level_python_reachability() -> None:
             name = node.name
             if name.startswith("__") and name.endswith("__"):
                 continue
-            if token_counts.get(name, 0) == 1:
+            refs = token_counts.get(name, 0) - 1 - all_tokens.get(name, 0)
+            if refs <= 0:
                 failures.append(
                     f"{path}:{node.lineno}: {type(node).__name__} {name} has no textual reference"
                 )
+            # Methods: a name with zero attribute references anywhere in
+            # app/ + run.py is dead even if tests exercise it.
+            if isinstance(node, ast.ClassDef):
+                for item in node.body:
+                    if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        continue
+                    if item.decorator_list:
+                        continue
+                    mname = item.name
+                    if mname.startswith("__") and mname.endswith("__"):
+                        continue
+                    if mname in ("setUp", "tearDown"):
+                        continue
+                    attr_refs = len(re.findall(rf"\.{re.escape(mname)}\b", all_source))
+                    quoted_refs = len(re.findall(rf"[\"']{re.escape(mname)}[\"']", all_source))
+                    if attr_refs == 0 and quoted_refs == 0:
+                        # Legitimate zero-attribute-reference methods:
+                        # - Workspace._tool_*: dispatched via getattr(self, "_tool_" + name)
+                        # - _NoCookiePolicy.return_ok/set_ok: http.cookiejar.CookiePolicy interface
+                        # - ZeroFontFace.getname/get_variation_*: PIL FreeTypeFont interface emulation
+                        # - ChapterMemory.snapshot_for: per-slice snapshot feature, wiring OPEN
+                        if (
+                            mname.startswith("_tool_")
+                            or node.name == "Context"  # plugin-facing API surface
+                            or (node.name, mname) in {
+                                ("_NoCookiePolicy", "return_ok"),
+                                ("_NoCookiePolicy", "set_ok"),
+                                ("ZeroFontFace", "getname"),
+                                ("ZeroFontFace", "get_variation_axes"),
+                                ("ZeroFontFace", "get_variation_names"),
+                                ("ChapterMemory", "snapshot_for"),
+                                ("AgentLoopMixin", "set_deadline"),  # public harness API
+                            }
+                        ):
+                            continue
+                        failures.append(
+                            f"{path}:{item.lineno}: method {node.name}.{mname} has no attribute reference"
+                        )
 
     _fail("Unreachable top-level definitions found:", failures)
     print("Top-level definition reachability OK")

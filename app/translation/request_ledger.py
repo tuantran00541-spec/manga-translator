@@ -309,7 +309,7 @@ class RequestLedger:
             value = self._attempt_bounds.get(str(model))
         if value is None:
             value = self._attempt_bounds.get(f"{provider_id}:*")
-        if value is None and has_authoritative_token_pricing(provider_id):
+        if value is None and has_authoritative_token_pricing(provider_id, model):
             return 0.02
         if value is None:
             model_name = str(model or "").strip()
@@ -465,7 +465,7 @@ class RequestLedger:
         bound = self._attempt_bound(provider_id, model)
         reserved = bound if cost is None and (bounded_chapter
                     or (trusted_gateway and not stream and status in (502, 503, 504))) else 0.0
-        if bounded_chapter and source == "estimated" and not has_authoritative_token_pricing(provider_id):
+        if bounded_chapter and source == "estimated" and not has_authoritative_token_pricing(provider_id, model):
             reserved = max(0.0, bound - cost)
         billing_state = ("confirmed_free" if source == "confirmed_free" else
                          "settled" if source == "provider_reported" else
@@ -520,9 +520,6 @@ class RequestLedger:
                 if not reserved:
                     self._unbounded_unknown += 1
 
-    def budget_spent(self):
-        with self._lock:
-            return self._known_cost + self._reserved_unknown + self._reserved_estimated
 
     def known_cost(self):
         with self._lock:

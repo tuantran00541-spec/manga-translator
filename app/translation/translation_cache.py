@@ -6,9 +6,11 @@ not, so re-running a chapter skips AI calls for lines whose translation
 inputs are unchanged. The key covers everything a translation depends on —
 target language, normalized source text, kind, speaker/addressee, a digest
 of the translation context (setting / characters / address matrix /
-glossary / series memory), the character budget, the prompt version, and
-the producing model. Any of those changing is a miss by construction, so a
-stale-context translation can never be served.
+glossary / series memory), the character budget, the producing model, and
+the prompt version — which itself hashes the shared rulebook for the
+chapter's genre and comic format, so a genre/format change is a miss too.
+Any of those changing is a miss by construction, so a stale-context
+translation can never be served.
 
 Entries are versioned (``TRANSLATION_CACHE_VERSION`` is part of every key),
 TTL- and size-capped by the underlying store. Chunk-context entries store

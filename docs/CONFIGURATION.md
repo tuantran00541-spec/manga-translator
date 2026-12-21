@@ -12,7 +12,6 @@ GOOGLE_API_KEY
 DEEPSEEK_API_KEY
 OPENAI_API_KEY
 OPENROUTER_API_KEY
-EXPLABS_API_KEY
 ~~~
 
 The settings UI discovers a provider's models through `/models`, caches listings cleanly per provider, selects exact model IDs, and registers custom OpenAI-compatible providers. Custom endpoints must be public HTTPS URLs using `protocol="openai"`, and credentials are never accepted inside the API URL.
@@ -47,7 +46,7 @@ Detection, inpainting, OCR and rendering thresholds are fixed constants in `app/
 
 | Area | Variables |
 | --- | --- |
-| Models & Processing | `MANGA_KIUYHA_MODEL` (default `kiuyha-tuned-1023.onnx`; also supports `kiuyha-tuned-transient-1024.onnx`), `MANGA_PIPELINE_DEFAULT_WORKERS`, `MANGA_PIPELINE_SLICE_WORKER_LIMIT`, `MANGA_USE_DYNAMIC_LAMA`, `MANGA_INPAINT`, `MANGA_INPAINT_PRELOAD`, `MANGA_FIXED_LAMA_*` |
+| Models & Processing | `MANGA_KIUYHA_MODEL` (default `kiuyha-tuned-nextleg.onnx`; also supports `kiuyha-tuned-dm5s2.onnx`, `kiuyha-tuned-new5.onnx`), `MANGA_PIPELINE_DEFAULT_WORKERS`, `MANGA_USE_DYNAMIC_LAMA`, `MANGA_INPAINT_PRELOAD`, `MANGA_FIXED_LAMA_*`, `MANGA_MAX_PAGE_WIDTH`, `MANGA_CONFIDENCE` |
 | ONNX Runtime & GPU | `MANGA_ORT_PROVIDER` (`auto` \| `dml` \| `directml` \| `openvino` \| `cpu`), `MANGA_ORT_DIRECTML_SCOPE` (`all` default \| `lama` \| `detectors` \| `off`), `MANGA_ORT_DIRECTML_DEVICE_ID` (GPU index on multi-GPU Windows machines), `MANGA_ORT_REQUIRE_PROVIDER`, `MANGA_ORT_INTRA_OP_THREADS`, `MANGA_ORT_OPENVINO_*`, `MANGA_ORT_CPU_MEM_ARENA`, `MANGA_ORT_MEM_PATTERN`, `MANGA_ORT_SERIALIZE_INFERENCE` |
 | OCR | `MANGA_PPOCRV6_TIER`, `MANGA_PPOCRV6_TEXTLINE_ORIENTATION`, `MANGA_OCR_TARGET_SELECTION`, `MANGA_OCR_IMAGE_CACHE_MB`, `MANGA_OCR_JOB_CONCURRENCY_LIMIT`, `MANGA_OCR_JOB_ACTIVE_LIMIT` |
 | AI Models & Timeouts | `GEMINI_VISUAL_QC_MODEL`, `GEMINI_VISUAL_QC_TIMEOUT_SECONDS`, `DEEPSEEK_VISUAL_QC_MODEL`, `MANGA_DEEPSEEK_TRANSLATION_MODEL`, `MANGA_MODEL_PRICES_JSON`, `MANGA_TRANSLATION_CONNECT_TIMEOUT_SECONDS`, `MANGA_TRANSLATION_READ_TIMEOUT_SECONDS` |

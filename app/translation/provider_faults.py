@@ -1,4 +1,11 @@
-"""Conservative MiniRouter fault classification; no raw error text is retained."""
+"""Conservative gateway fault classification; no raw error text is retained.
+
+The no-charge fault codes below are MiniRouter's published contract
+(https://minirouter.sh/docs/errors): pre-dispatch / route-selection
+failures ran no upstream model inference. They are applied only when the
+provider's configured api_base carries that contract (see
+AIProvider.fault_contract) and the request URL actually went to that host.
+"""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -26,13 +33,26 @@ _OTHER = {"insufficient_credits", "spend_limit_exceeded", "usage_limit_exceeded"
           "account_suspended", "trial_temporarily_unavailable", "free_quota_exceeded"}
 
 
-def trusted_minirouter(provider_id, url):
+def trusted_gateway(provider_id, url, api_base=None):
+    """True only when the provider's configured api_base host carries a
+    documented no-charge fault contract and the request URL went to that
+    same host (https, default port, no userinfo). The configured api_base
+    is the authority, not the provider id string."""
     try:
+        from app.ai_providers import fault_contract_for_host
+
+        base_host = (urlparse(api_base or "").hostname or "").lower()
+        if not base_host or not fault_contract_for_host(base_host):
+            return False
         u = urlparse(url)
-        return (provider_id == "minirouter" and u.scheme == "https"
-                and u.hostname == "api.minirouter.sh" and u.port in (None, 443)
-                and not u.username and not u.password)
-    except (TypeError, ValueError):
+        return (
+            u.scheme == "https"
+            and (u.hostname or "").lower() == base_host
+            and u.port in (None, 443)
+            and not u.username
+            and not u.password
+        )
+    except Exception:
         return False
 
 

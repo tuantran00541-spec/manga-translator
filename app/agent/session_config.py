@@ -7,7 +7,7 @@ from app.agent.tools import KIND, SPECS
 
 MODES = ("ask", "edits", "bypass")
 HANDS_OFF = ("bypass",)
-MAX_STEPS = 300
+from app.parameters import AGENT_MAX_STEPS as MAX_STEPS  # noqa: F401 (re-exported for session modules)
 LOOK_ONLY = frozenset({"read_file", "list_dir", "search", "glob", "symbols", "todo_write", "think"})
 MAX_JOBS = 8
 MAX_SCHEDULES = 10

@@ -4,11 +4,7 @@ import json
 import math
 import os
 
-from app.parameters import (
-    DEEPSEEK_INPUT_CACHE_HIT_USD_PER_M as INPUT_CACHE_HIT_USD_PER_M,
-    DEEPSEEK_INPUT_CACHE_MISS_USD_PER_M as INPUT_CACHE_MISS_USD_PER_M,
-    DEEPSEEK_OUTPUT_USD_PER_M as OUTPUT_USD_PER_M,
-)
+from app.parameters import MODEL_PRICE_TABLE
 
 
 def language_name(code: str) -> str:
@@ -40,25 +36,50 @@ _COST_HEADERS = (
 _USAGE_COST_FIELDS = ("cost", "total_cost", "cost_usd")
 
 
-def has_authoritative_token_pricing(provider_id: str) -> bool:
-    """Return True when built-in token pricing matches the provider's direct billing."""
-    return str(provider_id or "").strip().lower() == "deepseek"
+def _builtin_price_entry(provider_id: str, model: str = "") -> dict | None:
+    provider = str(provider_id or "").strip().lower()
+    name = str(model or "").strip().lower()
+    best: tuple[int, dict] | None = None
+    for key, entry in MODEL_PRICE_TABLE.items():
+        prov, _, needle = key.partition(":")
+        if prov != provider:
+            continue
+        if name:
+            if needle and needle not in name:
+                continue
+        elif needle != provider:
+            # No model named: only the provider's family-default entry
+            # (needle == provider id) applies.
+            continue
+        if best is None or len(needle) > best[0]:
+            best = (len(needle), entry)
+    return best[1] if best else None
 
 
-def usage_cost_usd(usage: dict, provider_id: str = "deepseek") -> float | None:
-    if not has_authoritative_token_pricing(provider_id) or not isinstance(usage, dict):
+def has_authoritative_token_pricing(provider_id: str, model: str = "") -> bool:
+    """True when the built-in price table covers this provider/model."""
+    return _builtin_price_entry(provider_id, model) is not None
+
+
+def usage_cost_usd(usage: dict, provider_id: str = "deepseek", model: str = "") -> float | None:
+    entry = _builtin_price_entry(provider_id, model)
+    if entry is None or not isinstance(usage, dict):
         return None
     if not all(key in usage and usage[key] is not None for key in ("prompt_tokens", "completion_tokens")):
         return None
     prompt = max(0, int(usage.get("prompt_tokens") or 0))
     hit = max(0, int(usage.get("prompt_cache_hit_tokens") or 0))
+    if hit == 0:
+        from app.translation.prompt_cache import extract_usage_cache
+
+        hit = min(prompt, extract_usage_cache(usage)["cached_tokens"])
     miss_raw = usage.get("prompt_cache_miss_tokens")
     miss = max(0, int(miss_raw)) if miss_raw is not None else max(0, prompt - hit)
     completion = max(0, int(usage.get("completion_tokens") or 0))
     return (
-        hit * INPUT_CACHE_HIT_USD_PER_M
-        + miss * INPUT_CACHE_MISS_USD_PER_M
-        + completion * OUTPUT_USD_PER_M
+        hit * float(entry.get("cache_read") or entry["input"])
+        + miss * float(entry["input"])
+        + completion * float(entry["output"])
     ) / 1_000_000.0
 
 
@@ -86,9 +107,9 @@ def _configured_price_usd(usage: dict, model: str) -> float | None:
         return None
     prompt = max(0, int(usage.get("prompt_tokens") or 0))
     completion = max(0, int(usage.get("completion_tokens") or 0))
-    # Cache-rewarding lanes (e.g. MiniRouter DeepSeek) bill cached prompt
-    # tokens at a steep cache-read discount; pricing them at the full input
-    # rate overstates chapter cost by up to ~50x on the cached share.
+    # Cache-rewarding providers bill cached prompt tokens at a steep
+    # cache-read discount; pricing them at the full input rate
+    # overstates chapter cost by up to ~50x on the cached share.
     cache_rate = _settled_cost(entry.get("cache_read"))
     cached = 0
     if cache_rate is not None:
@@ -121,7 +142,8 @@ def response_cost_usd(usage: dict, provider_id: str, model: str, headers) -> flo
     cost = reported_response_cost_usd(usage, headers)
     if cost is not None:
         return cost
-    cost = usage_cost_usd(usage, provider_id)
+    # Operator-configured prices override the built-in table.
+    cost = _configured_price_usd(usage or {}, model)
     if cost is not None:
         return cost
-    return _configured_price_usd(usage or {}, model)
+    return usage_cost_usd(usage, provider_id, model)

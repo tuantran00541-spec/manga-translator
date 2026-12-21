@@ -181,7 +181,7 @@ sequenceDiagram
 ```mermaid
 flowchart TD
     A["Page image (BGR)"] --> B["KiuyhaTextDetector.detect()"]
-    B --> C["Multi-pass kiuyha-tuned-1023.onnx (DirectML/CPU)<br/>(skip blank tiles, single-window shortcut, dark-bg invert, UI braille)"]
+    B --> C["Multi-pass kiuyha-tuned-nextleg.onnx (OpenVINO BF16/CPU)<br/>(skip blank tiles, single-window shortcut, dark-bg invert, UI braille)"]
     C --> D["CTD mask (ctd_seg.onnx, adaptive scale, INTER_CUBIC,<br/>BORDER_REPLICATE, coarse prob ≥ 0.32) + ±45°/90° fallback"]
     D --> E["Recursive multi-bubble split (find_waist, 19 shapes)<br/>+ 16-spike PCA star join attaching tilted OBB & angle_deg"]
     E --> F["page_processing: filter excluded regions,<br/>persist angle_deg/obb, apply_final_nms (IoU 0.35)"]

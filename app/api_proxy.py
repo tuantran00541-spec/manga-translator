@@ -1263,7 +1263,7 @@ def proxy_post(
     pending_found_url: str | None = None
 
     from app.translation.request_ledger import observe_attempt, request_admission, active_ledger, RequestLimitReached
-    from app.translation.provider_faults import trusted_minirouter, fault_metadata, retry_after_seconds
+    from app.translation.provider_faults import trusted_gateway, fault_metadata, retry_after_seconds
 
     for attempt in range(1, MAX_RESCUES_PER_CALL + 2):
         response = None
@@ -1286,13 +1286,13 @@ def proxy_post(
                     observe_attempt(caller=caller, provider_id=provider_id, model=attempt_model,
                                     attempt=attempt, elapsed_ms=round((time.monotonic() - attempt_started) * 1000),
                                     response=getattr(error, "response", None), stream=current_stream,
-                                    trusted_gateway=trusted_minirouter(provider_id, current_url),
+                                    trusted_gateway=trusted_gateway(provider_id, current_url, api_base),
                                     provider_base=api_base)
                     raise
                 observe_attempt(caller=caller, provider_id=provider_id, model=attempt_model,
                                 attempt=attempt, elapsed_ms=round((time.monotonic() - attempt_started) * 1000),
                                 response=response, stream=current_stream,
-                                trusted_gateway=trusted_minirouter(provider_id, current_url),
+                                trusted_gateway=trusted_gateway(provider_id, current_url, api_base),
                                 provider_base=api_base)
         except requests.RequestException as exc:
             detail = f"{provider_label} {type(exc).__name__}: {redact_secret(str(exc), api_key)[:180]}"
@@ -1372,7 +1372,7 @@ def proxy_post(
 
         detail = _safe_error_detail(response, api_key)
         category = classify_http_error(status_code, detail, current_payload, is_gemini=is_gemini)
-        trusted = trusted_minirouter(provider_id, current_url)
+        trusted = trusted_gateway(provider_id, current_url, api_base)
         error_body = {}
         if trusted and not current_stream:
             try:

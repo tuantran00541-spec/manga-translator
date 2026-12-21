@@ -72,9 +72,6 @@ class ChapterMemory:
                 out[kind].append(dict(entry))
         return out
 
-    def learned_glossary(self):
-        with self._lock:
-            return self._new_glossary()
 
     def settled(self) -> dict:
         return {**({"glossary": self.glossary} if self.glossary else {}), **({"story_notes": self.notes} if self.notes else {})}

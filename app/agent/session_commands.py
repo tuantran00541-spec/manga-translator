@@ -208,7 +208,8 @@ class AgentCommandsMixin:
 
     def snapshot(self, after: int = 0, rev: str = "") -> dict:
         with self._lock:
-            sandbox_info = {"mode": self.workspace.policy.mode, "network": self.workspace.policy.network, "backend": sandbox.backend()}
+            sandbox_info = {"mode": self.workspace.policy.mode, "network": self.workspace.policy.network, "backend": sandbox.backend(),
+                            "network_enforced": self.workspace.policy.network_enforced()}
             info = self._info()
             digest = hashlib.sha256(json.dumps([info, sandbox_info], sort_keys=True, default=str).encode()).hexdigest()[:12]
             snap = {"id": self.id, "status": self.status, "provider": self.provider.id, "provider_label": self.provider.label,

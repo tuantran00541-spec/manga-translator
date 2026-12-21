@@ -27,6 +27,15 @@ _QWEN3_DEFAULT_REASONING_MAX_TOKENS = 256
 _QWEN3_AUX_REASONING_MAX_TOKENS = 128
 _COST_TRACKING_PROVIDERS = frozenset({"deepseek", "minirouter", "openrouter"})
 _COST_TRACKING_HOSTS = frozenset({"api.minirouter.sh", "openrouter.ai", "api.deepseek.com"})
+# Gateways whose published error contract states that specific pre-dispatch
+# fault codes ran no upstream inference and are not charged. Keyed by host so
+# a custom provider pointing at the gateway inherits the contract from its
+# configured api_base, not from its id string.
+_FAULT_CONTRACT_BY_HOST = {"api.minirouter.sh": "minirouter"}
+
+
+def fault_contract_for_host(host: str) -> str:
+    return _FAULT_CONTRACT_BY_HOST.get((host or "").lower(), "")
 
 
 def is_deepseek_v41_model(model: str | None) -> bool:
@@ -128,6 +137,10 @@ class AIProvider:
     supports_translation: bool = False
     tracks_cost: bool = False
     builtin: bool = True
+    # Documented gateway contract under which specific pre-dispatch fault
+    # codes are free (no upstream inference ran). "" = no such contract;
+    # fault classification then never treats an attempt as free.
+    fault_contract: str = ""
 
     @property
     def chat_url(self) -> str | None:
@@ -195,8 +208,8 @@ PROVIDERS: dict[str, AIProvider] = {
         label="OpenAI",
         protocol="openai",
         api_base="https://api.openai.com/v1",
-        default_qc_model="gpt-5-mini",
-        default_translation_model="gpt-5-mini",
+        default_qc_model=os.getenv("OPENAI_VISUAL_QC_MODEL", "gpt-5-mini"),
+        default_translation_model=os.getenv("OPENAI_TRANSLATION_MODEL", "gpt-5-mini"),
         env_names=("OPENAI_API_KEY",),
         request_profile="standard",
         image_transport="data_url",
@@ -209,8 +222,8 @@ PROVIDERS: dict[str, AIProvider] = {
         label="OpenRouter",
         protocol="openai",
         api_base="https://openrouter.ai/api/v1",
-        default_qc_model="google/gemini-2.5-flash",
-        default_translation_model="google/gemini-2.5-flash",
+        default_qc_model=os.getenv("OPENROUTER_VISUAL_QC_MODEL", "google/gemini-2.5-flash"),
+        default_translation_model=os.getenv("OPENROUTER_TRANSLATION_MODEL", "google/gemini-2.5-flash"),
         env_names=("OPENROUTER_API_KEY",),
         request_profile="standard",
         image_transport="data_url",
@@ -408,6 +421,7 @@ def resolve_provider(
         supports_translation=True,
         tracks_cost=(normalized in _COST_TRACKING_PROVIDERS or host in _COST_TRACKING_HOSTS),
         builtin=False,
+        fault_contract=_FAULT_CONTRACT_BY_HOST.get(host, ""),
     )
 
 

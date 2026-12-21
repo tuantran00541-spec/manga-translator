@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 from typing import Callable
 
+from app.parameters import AGENT_MAX_STEPS
+
 from app.agent import context, plugin_api, roles
 
 GROUPS = {
@@ -34,7 +36,7 @@ def group_of(tool: str) -> str | None:
 
 def load_profile(workspace: Path, home: Path) -> dict:
     profile: dict = {"disable": [], "loop": "default", "echo_reasoning": None, "keep_jobs": False, "subagent_model": "",
-                     "compact_model": "", "untrusted_guard": True, "intent": True, "token_budget": 10_000_000, "max_steps": 300,
+                     "compact_model": "", "untrusted_guard": True, "intent": True, "token_budget": 10_000_000, "max_steps": AGENT_MAX_STEPS,
                      "models": {}, "prices": {}, "vision": None, "isolate_writers": True, "max_output_tokens": 8192, "goal_turns": 8, "stream_rules": [], "notes_context": False,
                      "timeout_to_background": True, "compact_at_tokens": 900_000, "context_window": 0, "fallback_models": [], "prewalk_model": "",
                      "replace": {}, "roles": {}, "model_roles": {}, "model_sources": {}, "plugins": {}, "adapters": {}, "skills_on": []}

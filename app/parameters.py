@@ -21,6 +21,17 @@ def _env_bool(name: str, default: bool) -> bool:
     return bool(default)
 
 
+def _env_raw(name: str, aliases: tuple[str, ...] = ()) -> str:
+    raw = os.getenv(name, "").strip()
+    if raw:
+        return raw
+    for alias in aliases:
+        raw = os.getenv(alias, "").strip()
+        if raw:
+            return raw
+    return ""
+
+
 def _env_int(
     name: str,
     default: int,
@@ -28,8 +39,9 @@ def _env_int(
     minimum: int | None = None,
     maximum: int | None = None,
     odd: bool = False,
+    aliases: tuple[str, ...] = (),
 ) -> int:
-    raw = os.getenv(name, "").strip()
+    raw = _env_raw(name, aliases)
     try:
         value = int(raw) if raw else int(default)
     except ValueError:
@@ -52,8 +64,9 @@ def _env_float(
     *,
     minimum: float | None = None,
     maximum: float | None = None,
+    aliases: tuple[str, ...] = (),
 ) -> float:
-    raw = os.getenv(name, "").strip()
+    raw = _env_raw(name, aliases)
     try:
         value = float(raw) if raw else float(default)
     except ValueError:
@@ -73,9 +86,6 @@ FIXED_LAMA_CONCURRENT_INFERENCE = _env_bool(
 
 PIPELINE_DEFAULT_WORKERS = _env_int(
     "MANGA_PIPELINE_DEFAULT_WORKERS", recommended_workers(), minimum=1, maximum=32
-)
-PIPELINE_SLICE_WORKER_LIMIT = _env_int(
-    "MANGA_PIPELINE_SLICE_WORKER_LIMIT", 4, minimum=1, maximum=64
 )
 DOWNLOAD_WORKER_LIMIT = _env_int(
     "MANGA_DOWNLOAD_WORKERS", 4, minimum=1, maximum=8
@@ -122,8 +132,8 @@ KIUYHA_F2_ALLNMS_OVERLAP_SHARE = _env_float(
     "MANGA_KIUYHA_F2_ALLNMS_OVERLAP_SHARE", 0.5, minimum=0.0, maximum=1.0
 )
 DETECTOR_CONFIDENCE_MAX = 0.999998
-MANGA_MAX_PAGE_WIDTH = _env_int("MANGA_MANGA_MAX_WIDTH", 2800, minimum=800, maximum=6000)
-MANGA_DETECTOR_CONFIDENCE = _env_float("MANGA_MANGA_CONFIDENCE", 0.25, minimum=0.05, maximum=0.95)
+MANGA_MAX_PAGE_WIDTH = _env_int("MANGA_MAX_PAGE_WIDTH", 2800, minimum=800, maximum=6000, aliases=("MANGA_MANGA_MAX_WIDTH",))
+MANGA_DETECTOR_CONFIDENCE = _env_float("MANGA_CONFIDENCE", 0.25, minimum=0.05, maximum=0.95, aliases=("MANGA_MANGA_CONFIDENCE",))
 EDITORIAL_STORY_CANDIDATE_CONFIDENCE = 0.70
 DETECTOR_NMS_SCORE_FLOOR = 0.05
 DETECTION_CONTENT_STD_MIN = 24.0
@@ -171,8 +181,6 @@ MANUAL_CROP_PADDING = 72
 MANUAL_MIN_DILATION = 9
 MANUAL_MAX_DILATION = 15
 MANUAL_DILATION_SCALE = 0.025
-LAMA_MASK_DILATE_SCALE = 0.03
-LAMA_MASK_DILATE_MIN = 3
 LAMA_MASK_DILATE_MAX = 25
 MANUAL_FEATHER_RADIUS = 3
 MANUAL_TILE_OVERLAP = 64
@@ -261,13 +269,17 @@ RENDER_PADDING_RATIO_MAX = 0.08
 RENDER_AUTO_STROKE_WIDTH = 2
 RENDER_STROKE_WIDTH_MAX = 12
 
-DEEPSEEK_INPUT_CACHE_HIT_USD_PER_M = 0.0028
-DEEPSEEK_INPUT_CACHE_MISS_USD_PER_M = 0.14
-DEEPSEEK_OUTPUT_USD_PER_M = 0.28
-
-TRANSLATION_PREFLIGHT_MIN_TOKENS = 1000
-TRANSLATION_PREFLIGHT_PROMPT_OVERHEAD = 2500
-TRANSLATION_PREFLIGHT_OUTPUT_MULTIPLIER = 2.0
+# Built-in token prices (USD per 1M tokens), verified 2026-12-21. Single
+# source for client-side budget accounting; MANGA_MODEL_PRICES_JSON
+# overrides per model. Keys are "provider:model-substring"; the longest
+# matching model substring wins. "cache_read" bills cached prompt tokens.
+MODEL_PRICE_TABLE = {
+    # DeepSeek direct API (api.deepseek.com) published rates.
+    "deepseek:deepseek": {"input": 0.14, "output": 0.28, "cache_read": 0.0028},
+    # MiniRouter DeepSeek V4.1 Flash builds (verified 2026-12-15 / 2026-12-21).
+    "minirouter:deepseek-v4.1-flash-1214": {"input": 0.105, "output": 0.42, "cache_read": 0.0021},
+    "minirouter:deepseek-v4.1-flash-1017": {"input": 0.07875, "output": 0.315, "cache_read": 0.001575},
+}
 
 REMOTE_CHUNK_BYTES = 64 * 1024
 DOWNLOAD_RETRY_ATTEMPTS = 4
@@ -277,3 +289,17 @@ DOWNLOAD_JS_MIN_IMAGE_WIDTH = 300
 DOWNLOAD_JS_MAX_SCROLL_ROUNDS = 30
 DOWNLOAD_JS_STABLE_ROUNDS = 3
 DOWNLOAD_JS_SCROLL_WAIT_MS = 400
+
+# AI-mode postprocess + visual QC operational limits (single source;
+# previously duplicated as literals in postprocess_tools,
+# postprocess_audit_routing, and visual_qc).
+POSTPROCESS_MAX_TOKENS = _env_int("MANGA_POSTPROCESS_MAX_TOKENS", 8192, minimum=256, maximum=262144)
+POSTPROCESS_MAX_TURNS = _env_int("MANGA_POSTPROCESS_MAX_TURNS", 3, minimum=1, maximum=32)
+POSTPROCESS_MAX_INSPECT_TURNS = _env_int("MANGA_POSTPROCESS_MAX_INSPECT_TURNS", 2, minimum=0, maximum=16)
+POSTPROCESS_MAX_PAGES = _env_int("MANGA_POSTPROCESS_MAX_PAGES", 999, minimum=1, maximum=10000)
+POSTPROCESS_READ_TIMEOUT_S = _env_int("MANGA_POSTPROCESS_READ_TIMEOUT_S", 600, minimum=30, maximum=7200)
+QC_MAX_SIDE = _env_int("MANGA_QC_MAX_SIDE", 2048, minimum=256, maximum=8192)
+
+# Agent harness step ceiling (single source; profile defaults and the
+# session loop both read this).
+AGENT_MAX_STEPS = _env_int("MANGA_AGENT_MAX_STEPS", 300, minimum=1, maximum=10000)

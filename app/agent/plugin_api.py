@@ -80,8 +80,6 @@ class Context:
     def turn(self) -> dict:
         return self._session._turn()
 
-    def run_calls(self, calls: list[dict]) -> None:
-        self._session._run_calls(calls)
 
     def append(self, message: dict) -> None:
         self._session.history.append(dict(message))
