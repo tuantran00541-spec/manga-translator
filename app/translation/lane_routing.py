@@ -447,6 +447,12 @@ class LaneRouter:
         with self._lock:
             return self._lanes[self._role(role)].generation
 
+    def is_circuit_open(self, role: str, route: LaneRoute | None = None) -> bool:
+        role = self._role(role)
+        with self._lock:
+            lane = self._lanes[role]
+            return self._breaker_open(role, route or lane.route, time.monotonic())
+
     # -- request lifecycle --------------------------------------------------
     def acquire(self, role: str) -> RouteLease:
         """Return the route for the next physical request on ``role``.

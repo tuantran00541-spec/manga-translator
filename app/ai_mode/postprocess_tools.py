@@ -24,7 +24,8 @@ from fastapi import HTTPException
 from app.config import BASE_DIR, RAW_DIR
 from app.logging_config import logger
 from app.security import contains_secret_token, validate_chapter_id, validate_managed_path
-from app.translation.lane_routing import cancel_aware_sleep
+from app.translation.cache_epoch import CacheEpochTracker
+from app.translation.lane_routing import cancel_aware_sleep, failure_status
 
 from app.ai_mode.postprocess_compare import (  # noqa: E402,F401  (re-exported)
     COMPARE_JPEG_QUALITY,
@@ -57,7 +58,7 @@ DEFAULT_POSTPROCESS_MAX_TOKENS = 8192
 # Non-mutating turns (inspect/unknown/text-only/failed repairs) are free of
 # the repair budget but capped absolutely per page at
 # DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS: exhausting them forces a decision
-# turn (inspect tool removed) regardless of prior edits or defect type
+# turn (inspect calls rejected in-handler) regardless of prior edits or defect type
 # (measured 2026-12-21: with a flat 2-turn cap, 45.7% of visited pages
 # burned both turns inspecting and never decided; review 2026-12-21 P2-7
 # showed the old conditional force let post-edit/visual_audit pages inspect
@@ -74,6 +75,8 @@ DEFAULT_POSTPROCESS_READ_TIMEOUT_S = 600
 # live in postprocess_compare with the comparison builder.
 _MAX_KEEP_VERIFY_IMAGE_TURNS = 2
 _MAX_INSPECT_CALLS_PER_TURN = 2
+# Serialized-message ceiling before rebuilding a fresh session (cold start).
+_POSTPROCESS_CONTEXT_CHAR_BUDGET = 1_200_000
 
 # Comparison-composite encoding. The old path downscaled the whole 3-panel
 # union crop to 1280px total (~420px/panel at best, far less for union
@@ -1181,29 +1184,93 @@ def _post_with_retry(
     return last_resp, payload, {}
 
 
-def _audit_turn_route(lane_router, provider, model: str, api_key: str, *, cancel_check=None, probe_fn=None):
+def _route_circuit_open(lane_router, role: str, route) -> bool:
+    checker = getattr(lane_router, "is_circuit_open", None)
+    if callable(checker):
+        try:
+            return bool(checker(role, route))
+        except Exception:
+            pass
+    try:
+        return bool((((lane_router.snapshot() or {}).get("roles") or {}).get(role) or {}).get("circuit_open"))
+    except Exception:
+        return False
+
+
+def _resolve_audit_key(lease, fallback_key: str, sticky: dict[str, Any] | None, *, force_rotate: bool) -> str:
+    route = lease.route
+    provider = route.provider
+    route_key = str(route.api_key or fallback_key or "")
+    if str(getattr(provider, "id", "")) not in ("", "manga-cloud") and route_key:
+        try:
+            from app.secret_store import get_provider_api_keys
+
+            pool = get_provider_api_keys(provider.id, provider_label=getattr(provider, "label", None))
+            if pool:
+                prev_key = str((sticky or {}).get("key") or "").strip()
+                if force_rotate:
+                    base = prev_key if prev_key in pool else (route_key if route_key in pool else pool[0])
+                    if len(pool) > 1 and base in pool:
+                        base = pool[(pool.index(base) + 1) % len(pool)]
+                    chosen = base
+                elif prev_key and prev_key in pool:
+                    chosen = prev_key
+                else:
+                    chosen = route_key if route_key in pool else pool[0]
+                return str(chosen).strip()
+        except Exception:
+            pass
+    return route_key
+
+
+def _audit_turn_route(
+    lane_router, provider, model: str, api_key: str, *,
+    cancel_check=None, probe_fn=None, sticky: dict[str, Any] | None = None,
+):
     """Resolve the route for one postprocess audit turn.
 
-    With a LaneRouter (D1, 2026-12-21) the audit acquires a fresh vision
-    lease per turn, so it follows mid-job swaps, feeds the circuit
-    breaker, and fails over to the lane fallback instead of hammering a
-    dead primary (wf_kill_vision: 36 attempts vs dead Ember, 0 ok).
-    Permanent circuits fail fast via ``acquire_with_wait``.  Without a
-    router the legacy static route is returned unchanged.
+    With a LaneRouter and a per-page ``sticky`` dict the vision lease/key is
+    reused across turns and reacquired only on generation change, an open
+    breaker, or a 429/quota/auth failure.  Without ``sticky`` each call
+    acquires a fresh lease (legacy behavior).
     """
     if lane_router is None:
         return provider, model, api_key, None
     from app.translation.lane_routing import VISION, acquire_with_wait, circuit_wait_budget_s, default_lane_probe
 
     probe = probe_fn or (lambda route: default_lane_probe(route, route.api_key or api_key))
-    lease, _waited = acquire_with_wait(
-        lane_router,
-        VISION,
-        budget_s=circuit_wait_budget_s(),
-        cancel_check=cancel_check,
-        probe_fn=probe,
-    )
-    return lease.provider, lease.model, lease.api_key or api_key, lease
+    lease = None
+    rotate_key = False
+    if sticky is not None:
+        prev_lease = sticky.get("lease")
+        force = bool(sticky.get("force_reacquire"))
+        rotate_key = bool(sticky.get("rotate_key"))
+        reusable = (
+            prev_lease is not None
+            and not force
+            and prev_lease.generation == lane_router.generation(VISION)
+            and not _route_circuit_open(lane_router, VISION, prev_lease.route)
+        )
+        if reusable:
+            lease = prev_lease
+    if lease is None:
+        lease, _waited = acquire_with_wait(
+            lane_router,
+            VISION,
+            budget_s=circuit_wait_budget_s(),
+            cancel_check=cancel_check,
+            probe_fn=probe,
+        )
+        if sticky is not None:
+            sticky["lease"] = lease
+            sticky["force_reacquire"] = False
+            sticky["rotate_key"] = False
+    if sticky is not None:
+        key = _resolve_audit_key(lease, api_key, sticky, force_rotate=rotate_key)
+        sticky["key"] = key
+    else:
+        key = lease.api_key or api_key
+    return lease.provider, lease.model, key, lease
 
 
 def run_postprocess_repair_for_pages(
@@ -1247,11 +1314,15 @@ def run_postprocess_repair_for_pages(
         "resolved_flags": 0,
         "errors": [],
         "audit_calls_by_model": {},
+        "cache_cold_starts": 0,
+        "cache_epochs": 0,
+        "cache_epoch_divergences": [],
     }
     if not flagged_pages:
         return stats
 
     ai_calls_state = {"used": 0}
+    cache_epoch_tracker = CacheEpochTracker()
     sys_prompt = (
         "You are the AI Mode Manga Post-Processing Agent. "
         "Turn 1 always attaches the Original | Clean | Rendered comparison image; after each effective edit tool call, the system automatically re-renders and attaches a new comparison image for immediate verification.\n"
@@ -1470,15 +1541,11 @@ def run_postprocess_repair_for_pages(
                         ),
                     })
 
+        initial_user_content = user_content
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": sys_prompt},
-            {"role": "user", "content": user_content},
+            {"role": "user", "content": initial_user_content},
         ]
-        if start_turn > 0:
-            user_content.append({
-                "type": "text",
-                "text": f"[Khôi phục sau gián đoạn: đã chạy {start_turn}/{max_turns_per_page} lượt trước đó; chỉ sửa những lỗi vẫn còn trên ảnh compare hiện tại.]",
-            })
         finished_naturally = False
         undecided = False
         has_concrete_defects = any(r != "visual_audit" for r in (item.get("reasons") or []))
@@ -1495,6 +1562,23 @@ def run_postprocess_repair_for_pages(
                 "content": _decision_required_text(
                     pi, item, "and a decision was already required before the interruption."),
             })
+        if start_turn > 0:
+            messages.append({
+                "role": "user",
+                "content": (
+                    f"[Khôi phục sau gián đoạn: đã chạy {start_turn}/{max_turns_per_page} "
+                    "lượt trước đó; chỉ sửa những lỗi vẫn còn trên ảnh compare hiện tại.]"
+                ),
+            })
+        repairs_landed: list[str] = []
+        cold_floor = 0
+        page_session_id = f"postprocess:p{pi}"
+        sticky_route: dict[str, Any] = {
+            "lease": None,
+            "key": None,
+            "force_reacquire": False,
+            "rotate_key": False,
+        }
 
         def _save_active_state(clean_revision: int) -> None:
             repair_state["active_page"] = {
@@ -1532,6 +1616,30 @@ def run_postprocess_repair_for_pages(
                 )
             from app.ai_providers import reasoning_payload_fields
 
+            bulk_chars = len(json.dumps(messages, ensure_ascii=False))
+            if total_turns > 0 and len(messages) > 2 and bulk_chars > max(
+                _POSTPROCESS_CONTEXT_CHAR_BUDGET, cold_floor
+            ):
+                verdict_state = "decision required" if forced_next else "inspect permitted"
+                repairs_txt = ", ".join(dict.fromkeys(repairs_landed)) or "none"
+                summary_txt = (
+                    f"[Session restarted after context limit: page={pi}; "
+                    f"Flags: {', '.join(item.get('reasons') or [])}; "
+                    f"Repairs landed: {repairs_txt}; "
+                    f"turns used={total_turns}, decision turns={decision_turns}/{max_turns_per_page}, "
+                    f"free turns={free_turns}; verdict state: {verdict_state}. "
+                    "Continue from the initial comparison above.]"
+                )
+                messages = [
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": copy.deepcopy(initial_user_content)},
+                    {"role": "user", "content": summary_txt},
+                ]
+                stats["cache_cold_starts"] = int(stats.get("cache_cold_starts") or 0) + 1
+                cold_floor = int(
+                    len(json.dumps(messages, ensure_ascii=False)) * 1.1
+                )
+
             resp = None
             turn_failed = False
             for _attempt in range(2):
@@ -1544,6 +1652,7 @@ def run_postprocess_repair_for_pages(
                     turn_provider, turn_model, turn_key, lease = _audit_turn_route(
                         lane_router, provider, model, api_key,
                         cancel_check=cancel_check, probe_fn=lane_probe_fn,
+                        sticky=sticky_route,
                     )
                 except Exception as exc:
                     # Lane circuit open (permanent, or transient budget
@@ -1552,10 +1661,7 @@ def run_postprocess_repair_for_pages(
                     stats["errors"].append(f"p{pi + 1}: lane unavailable: {str(exc)[:120]}")
                     turn_failed = True
                     break
-                turn_tools = (
-                    [s for s in POSTPROCESS_TOOL_SCHEMAS if s["function"]["name"] != "inspect_page_comparison"]
-                    if forced_next else POSTPROCESS_TOOL_SCHEMAS
-                )
+                turn_tools = POSTPROCESS_TOOL_SCHEMAS
                 payload = {
                     "model": turn_model,
                     "messages": messages,
@@ -1617,6 +1723,12 @@ def run_postprocess_repair_for_pages(
                             )
                 except Exception as exc:
                     kind = lane_router.record_failure(lease, exc) if lease is not None else "other"
+                    status = failure_status(exc)
+                    if lane_router is not None and (
+                        kind in ("quota", "auth") or status == 429 or "429" in str(exc)
+                    ):
+                        sticky_route["force_reacquire"] = True
+                        sticky_route["rotate_key"] = True
                     if lease is not None and kind in ("transient", "quota") and _attempt == 0:
                         if cancel_aware_sleep(0.8, cancel_check):
                             stats["status"] = "partial_stopped"
@@ -1636,6 +1748,9 @@ def run_postprocess_repair_for_pages(
                     lane_router.record_failure(lease, RuntimeError(f"HTTP {code}"))
                     if lease is not None else "other"
                 )
+                if lane_router is not None and (kind in ("quota", "auth") or code == 429):
+                    sticky_route["force_reacquire"] = True
+                    sticky_route["rotate_key"] = True
                 if lease is not None and kind in ("transient", "quota") and _attempt == 0:
                     if cancel_aware_sleep(0.8, cancel_check):
                         stats["status"] = "partial_stopped"
@@ -1655,6 +1770,41 @@ def run_postprocess_repair_for_pages(
             except Exception as exc:
                 stats["errors"].append(f"p{pi + 1}: invalid JSON ({exc})")
                 break
+            usage = data.get("usage") if isinstance(data, dict) else {}
+            usage = usage if isinstance(usage, dict) else {}
+            prompt_tokens = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
+            cached_tokens = int(
+                usage.get("cached_tokens")
+                or (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+                or (usage.get("input_tokens_details") or {}).get("cached_tokens")
+                or usage.get("prompt_cache_hit_tokens")
+                or usage.get("cache_read_input_tokens")
+                or usage.get("cached_content_token_count")
+                or 0
+            )
+            epoch_event = cache_epoch_tracker.record(
+                page_session_id,
+                stage="postprocess",
+                model=turn_model,
+                lane=str(getattr(lease, "role", "vision") if lease is not None else "vision"),
+                key=turn_key,
+                reasoning_effort="minimal",
+                tools=turn_tools,
+                messages=payload.get("messages") or messages,
+                cached_tokens=cached_tokens,
+                prompt_tokens=prompt_tokens,
+            )
+            stats["cache_epochs"] = int(stats.get("cache_epochs") or 0) + 1
+            divergence = epoch_event.get("divergence")
+            if isinstance(divergence, dict) and divergence.get("components"):
+                divs = stats.setdefault("cache_epoch_divergences", [])
+                divs.append({
+                    "page": pi + 1,
+                    "epoch": epoch_event.get("epoch"),
+                    **divergence,
+                })
+                if len(divs) > 50:
+                    del divs[:-50]
 
             tool_calls = msg.get("tool_calls") or []
             if not tool_calls:
@@ -1786,6 +1936,7 @@ def run_postprocess_repair_for_pages(
                         if isinstance(focus_edit, dict):
                             turn_edited_regions.append(focus_edit)
                         turn_edited_names.append(fn_name)
+                        repairs_landed.append(fn_name)
 
                 # Tool messages are appended after image batching below so
                 # inspect results carry their image_parts_sent/partial
@@ -1837,7 +1988,6 @@ def run_postprocess_repair_for_pages(
                             len(shown_images), len(pending_labeled_images), unsent_labels),
                     })
                 messages.append({"role": "user", "content": img_parts})
-                _prune_old_verify_images(messages)
 
             # Turn accounting (one state machine): a turn where a repair
             # actually landed consumes the decision budget; every other turn

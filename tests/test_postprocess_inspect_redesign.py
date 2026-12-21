@@ -222,10 +222,10 @@ def test_inspect_budget_exhaustion_forces_decision_turn(tmp_path, monkeypatch):
         {"content": "done", "tool_calls": []},
     ]
     stats, executed, seen_tools = _run_loop(tmp_path, monkeypatch, script)
-    # after 2 free inspect turns the next turn must exclude the inspect tool
-    forced = [t for t in seen_tools if "inspect_page_comparison" not in t]
-    assert forced, f"no forced-decision turn seen; tools per turn: {seen_tools}"
-    assert "clean_region" in forced[0]
+    # tools stay constant across turns; forced turns reject inspect in-handler
+    assert all(t == seen_tools[0] for t in seen_tools)
+    assert "inspect_page_comparison" in seen_tools[0]
+    assert executed.count("clean_region") == 1
     assert stats["turn_capped_pages"] == []
 
 
@@ -316,8 +316,9 @@ def test_resume_restores_forced_decision(tmp_path, monkeypatch):
     ]
     stats, executed, seen_tools = _run_loop(
         tmp_path, monkeypatch, script, seed_repair_state=seed)
-    assert "inspect_page_comparison" not in seen_tools[0], (
-        f"resumed run re-offered inspect instead of forcing a decision: {seen_tools}")
+    assert all(t == seen_tools[0] for t in seen_tools)
+    # resumed forced turn rejected model inspect (only direct crops executed)
+    assert executed.count("inspect_page_comparison") == 2
     assert executed.count("clean_region") == 1
     assert stats["turn_capped_pages"] == []
     assert stats["undecided_pages"] == []
@@ -352,9 +353,7 @@ def test_failed_mutating_call_keeps_forced_state(tmp_path, monkeypatch):
         {"content": "done", "tool_calls": []},
     ]
     stats, executed, seen_tools = _run_loop(tmp_path, monkeypatch, script)
-    assert "inspect_page_comparison" not in seen_tools[2]  # forced turn
-    assert "inspect_page_comparison" not in seen_tools[3], (
-        f"failed repair cleared the forced state: {seen_tools}")
+    assert all(t == seen_tools[0] for t in seen_tools)
     assert executed.count("clean_region") == 2
     assert stats["undecided_pages"] == []
     assert stats["turn_capped_pages"] == []
@@ -745,6 +744,9 @@ _TALL_RESIDUE = [{"x1": 100, "y1": 50, "x2": 130, "y2": 4046}]
 
 def test_multipart_payload_sends_all_parts_turn1_and_inspect(tmp_path, monkeypatch):
     cid, manifest = _tall_fixture(tmp_path, monkeypatch, residue_regions=list(_TALL_RESIDUE))
+    # Huge image payloads would trip the postprocess context guard; this test
+    # isolates multi-part batching/append history.
+    monkeypatch.setattr(ppt, "_POSTPROCESS_CONTEXT_CHAR_BUDGET", 10**9)
     ref = ppt.execute_postprocess_tool(cid, "inspect_page_comparison", {"page_index": 0})
     assert ref["ok"] is True
     n_parts = len(ref["crop_paths"])
@@ -774,6 +776,7 @@ def test_multipart_over_cap_partial_names_unsent_both_turns(tmp_path, monkeypatc
         {"x1": 280, "y1": 50, "x2": 310, "y2": 4046},
     ]
     cid, manifest = _tall_fixture(tmp_path, monkeypatch, residue_regions=three_tall)
+    monkeypatch.setattr(ppt, "_POSTPROCESS_CONTEXT_CHAR_BUDGET", 10**9)
     ref = ppt.execute_postprocess_tool(cid, "inspect_page_comparison", {"page_index": 0})
     assert ref["ok"] is True
     n_parts = len(ref["crop_paths"])

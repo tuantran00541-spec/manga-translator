@@ -75,6 +75,7 @@ from app.region_policy import text_object_in_preserve_region
 from app.security import validate_url
 from app.translation import prompts, retrieval
 from app.translation.cost import language_name, response_cost_usd
+from app.translation.cache_epoch import CacheEpochTracker
 from app.translation.lane_routing import (
     TEXT,
     VISION,
@@ -88,6 +89,7 @@ from app.translation.lane_routing import (
     circuit_wait_budget_s,
     dead_probe_threshold,
     default_lane_probe,
+    failure_status,
     probe_interval_s,
     role_for_messages,
 )
@@ -128,7 +130,9 @@ L1_GRID_BATCH_SIZE = 8
 L2_MAX_PAGES_PER_CALL = 2
 L2_MAX_ITEMS_PER_CALL = 14
 L4_TURN_SIZE = 26
-L4_COMPACT_AFTER_TURNS = 10
+# 40 turns x ~26 items x ~30 tokens/item ≈ 31k source + ~31k JSON output,
+# plus the L3 script (~10-20k): ~70-80k tokens, well under a 256k context.
+L4_COMPACT_AFTER_TURNS = 40
 L4_COMPACT_KEEP_TAIL_TURNS = 4
 L5_CHUNK_SIZE = 26
 MAX_PEEK_PAGES = 4
@@ -1137,6 +1141,11 @@ class WaterfallSessionClient:
         # a fake); None means the default GET /models probe.
         self._lane_probe_fn = None
         self._route_local = threading.local()
+        self._sticky_lock = threading.Lock()
+        self._route_stickies: dict[tuple[str, str], dict[str, Any]] = {}
+        self._key_stickies: dict[tuple[str, str], str] = {}
+        self._cache_epoch_tracker = CacheEpochTracker()
+        self.cache_epoch_events: list[dict[str, Any]] = []
         self.target_lang = str(target_lang or "vi").strip().lower()
         self.target_lang_name = language_name(self.target_lang)
         self.workers = max(1, min(6, int(workers or 4)))
@@ -1175,21 +1184,96 @@ class WaterfallSessionClient:
         except Exception as exc:
             logger.warning("Waterfall checkpoint clear skipped: {}", str(exc)[:120])
 
-    def _resolve_api_key(self, route: LaneRoute | None = None) -> str:
+    def _resolve_api_key(
+        self,
+        route: LaneRoute | None = None,
+        *,
+        session_id: str | None = None,
+        force_rotate: bool = False,
+    ) -> str:
         provider = route.provider if route is not None else self.provider
         key = route.api_key if route is not None else self.api_key
         if provider.id != CLOUD_PROVIDER_ID and key:
             try:
-                from app.secret_store import get_provider_api_key, get_provider_api_keys
+                from app.secret_store import get_provider_api_keys
 
                 pool = get_provider_api_keys(provider.id, provider_label=provider.label)
-                if len(pool) > 1 and key in pool:
-                    rotated = get_provider_api_key(provider.id, provider_label=provider.label)
-                    if rotated:
-                        return rotated.strip()
+                if pool:
+                    cache_key = (
+                        str(provider.id),
+                        str(session_id or (route.key if route is not None else provider.id)),
+                    )
+                    with self._sticky_lock:
+                        sticky_key = self._key_stickies.get(cache_key)
+                    if force_rotate:
+                        base = (
+                            sticky_key if sticky_key in pool
+                            else (key if key in pool else pool[0])
+                        )
+                        if len(pool) > 1 and base in pool:
+                            base = pool[(pool.index(base) + 1) % len(pool)]
+                        chosen = base
+                    elif sticky_key and sticky_key in pool:
+                        chosen = sticky_key
+                    else:
+                        chosen = key if key in pool else pool[0]
+                    chosen = str(chosen).strip()
+                    with self._sticky_lock:
+                        self._key_stickies[cache_key] = chosen
+                    return chosen
             except Exception:
                 pass
         return key
+
+    @staticmethod
+    def _cache_session_id(stage_tag: str) -> str:
+        tag = str(stage_tag or "translate").strip()
+        if tag in ("l3_director", "l3_speaker_fill", "peek_page", "l4_session") or tag.startswith(("l3_", "l4_")):
+            return "waterfall-session"
+        return tag or "translate"
+
+    def _sticky_lease_usable(self, role: str, lease: RouteLease | None) -> bool:
+        if lease is None:
+            return False
+        try:
+            if lease.generation != self.lane_router.generation(role):
+                return False
+        except Exception:
+            return False
+        checker = getattr(self.lane_router, "is_circuit_open", None)
+        if callable(checker):
+            try:
+                if checker(role, lease.route):
+                    return False
+            except Exception:
+                pass
+        return True
+
+    def _record_cache_epoch(
+        self,
+        session_id: str,
+        stage_tag: str,
+        lease: RouteLease,
+        key: str,
+        reasoning_effort: str,
+        messages: list[dict[str, Any]],
+        result: tuple[dict[str, Any], str, dict[str, Any], float | None],
+    ) -> None:
+        usage = result[2] if len(result) > 2 and isinstance(result[2], dict) else {}
+        prompt_tokens, cached_tokens = self._extract_cache_counts(usage)
+        event = self._cache_epoch_tracker.record(
+            session_id,
+            stage=stage_tag,
+            model=lease.model,
+            lane=lease.role,
+            key=key,
+            reasoning_effort=reasoning_effort,
+            tools=None,
+            messages=messages,
+            cached_tokens=cached_tokens,
+            prompt_tokens=prompt_tokens,
+        )
+        self.cache_epoch_events.append(event)
 
     def _last_route_info(self) -> dict[str, Any] | None:
         lease = getattr(self._route_local, "lease", None)
@@ -1246,6 +1330,8 @@ class WaterfallSessionClient:
         if not messages or messages[-1].get("role") == "assistant":
             raise ValueError("Waterfall transport forbids trailing assistant prefill")
         role = role_for_messages(messages, stage_tag)
+        session_id = self._cache_session_id(stage_tag)
+        sticky_slot = (role, session_id)
 
         last_exc: Exception | None = None
         circuit_waited_s = 0.0
@@ -1258,11 +1344,33 @@ class WaterfallSessionClient:
             # LaneCircuitOpen at once.  Waiting never consumes an attempt.
             # A lease acquired by the LaneCircuitOpen handler below is
             # reused here instead of discarded and re-acquired.
+            lease: RouteLease | None = None
+            rotate_key = False
             if pending_lease is not None:
                 lease, pending_lease = pending_lease, None
+                with self._sticky_lock:
+                    st = self._route_stickies.setdefault(sticky_slot, {})
+                    st["lease"] = lease
+                    st["force_reacquire"] = False
+                    st["rotate_key"] = False
             else:
-                lease, circuit_waited_s = self._acquire_lane(role, circuit_waited_s)
-            key = self._resolve_api_key(lease.route)
+                with self._sticky_lock:
+                    sticky = self._route_stickies.get(sticky_slot) or {}
+                    sticky_lease = sticky.get("lease")
+                    force_reacquire = bool(sticky.get("force_reacquire"))
+                    rotate_key = bool(sticky.get("rotate_key"))
+                if not force_reacquire and self._sticky_lease_usable(role, sticky_lease):
+                    lease = sticky_lease
+                else:
+                    lease, circuit_waited_s = self._acquire_lane(role, circuit_waited_s)
+                    with self._sticky_lock:
+                        st = self._route_stickies.setdefault(sticky_slot, {})
+                        st["lease"] = lease
+                        st["force_reacquire"] = False
+                        st["rotate_key"] = False
+            key = self._resolve_api_key(
+                lease.route, session_id=session_id, force_rotate=rotate_key,
+            )
             if not key:
                 raise ValueError(f"{lease.route.label} API key is not configured")
             effective_timeout = int(read_timeout_s)
@@ -1300,6 +1408,14 @@ class WaterfallSessionClient:
                         )
                 self.lane_router.record_success(lease)
                 self._route_local.lease = lease
+                with self._sticky_lock:
+                    st = self._route_stickies.setdefault(sticky_slot, {})
+                    st["lease"] = lease
+                    st["force_reacquire"] = False
+                    st["rotate_key"] = False
+                self._record_cache_epoch(
+                    session_id, stage_tag, lease, key, reasoning_effort, messages, result,
+                )
                 return result
             except (ContextOverflow, OutputTruncated):
                 # The lane answered; truncation/overflow is a payload problem,
@@ -1317,6 +1433,11 @@ class WaterfallSessionClient:
                 # re-acquiring repeated the router's fallback/history side
                 # effects and opened a needless swap race window.
                 pending_lease, circuit_waited_s = self._acquire_lane(role, circuit_waited_s)
+                with self._sticky_lock:
+                    st = self._route_stickies.setdefault(sticky_slot, {})
+                    st["lease"] = pending_lease
+                    st["force_reacquire"] = False
+                    st["rotate_key"] = False
                 continue
             except (RuntimeError, ValueError, OSError, HTTPException, requests.RequestException) as exc:
                 last_exc = exc
@@ -1326,6 +1447,12 @@ class WaterfallSessionClient:
                 else:
                     kind = self.lane_router.record_failure(lease, exc)
                 self._route_local.lease = lease
+                status = failure_status(exc)
+                if kind in ("quota", "auth") or status == 429 or "429" in str(exc):
+                    with self._sticky_lock:
+                        st = self._route_stickies.setdefault(sticky_slot, {})
+                        st["force_reacquire"] = True
+                        st["rotate_key"] = True
                 # Retry policy follows the failure class: transient failures
                 # retry; quota failures move to the next attempt so acquire()
                 # can fail over (the breaker is already open); auth and other
@@ -2263,10 +2390,10 @@ class WaterfallSessionClient:
                                 "type": "image_url",
                                 "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode("ascii")},
                             })
-                    session_messages.append({"role": "user", "content": peek_usr})
+                    fork_messages = [*session_messages, {"role": "user", "content": peek_usr}]
                     try:
                         pk_parsed, pk_raw, upk, cpk = self._call_chat_json(
-                            session_messages,
+                            fork_messages,
                             reasoning_effort="low",
                             max_tokens=33000,
                             stage_tag="peek_page",
@@ -2280,11 +2407,11 @@ class WaterfallSessionClient:
                         errors.append(f"peek_page {sub_pages}: {str(exc)[:120]}")
                         peek_failed = True
                         pk_raw = "{}"
-                    # Context hygiene: compact image out immediately, keep text ruling!
-                    session_messages[-1] = {
+                    # Main branch stays append-only: text summary + ruling only.
+                    session_messages.append({
                         "role": "user",
                         "content": f"TOOL RESULT peek_page({sub_pages}): [high-res pages inspected and closed to save context]. Confirm updates.",
-                    }
+                    })
                     session_messages.append({"role": "assistant", "content": pk_raw or "{}"})
                 l3_parsed.setdefault("speaker_map", {}).update(merged_pk_updates["speaker_updates"])
                 l3_parsed.setdefault("address_matrix", {}).update(merged_pk_updates["address_updates"])
@@ -2318,6 +2445,13 @@ class WaterfallSessionClient:
             else:
                 l4_targets.append(it)
         l4_chunks = [l4_targets[i : i + L4_TURN_SIZE] for i in range(0, len(l4_targets), L4_TURN_SIZE)]
+        # Low if the full target list or any chunk qualifies; fixed for the session.
+        l4_session_effort = (
+            "low"
+            if should_use_l4_reasoning(l4_targets)
+            or any(should_use_l4_reasoning(ch) for ch in l4_chunks)
+            else "none"
+        )
         l4_turn_pairs = 0
 
         l4_spk_map = l3_parsed.get("speaker_map") if isinstance(l3_parsed.get("speaker_map"), dict) else {}
@@ -2364,13 +2498,13 @@ class WaterfallSessionClient:
                 tail_msgs = session_messages[-(L4_COMPACT_KEEP_TAIL_TURNS * 2):]
                 session_messages = session_messages[:session_anchor_len] + tail_msgs
                 l4_turn_pairs = L4_COMPACT_KEEP_TAIL_TURNS
+                l4_bucket["cold_starts"] = int(l4_bucket.get("cold_starts") or 0) + 1
 
             session_messages.append({"role": "user", "content": turn_prompt})
-            l4_effort = "low" if should_use_l4_reasoning(sub_chunk) else "none"
             try:
                 res, _raw, u4, c4 = self._call_chat_json(
                     session_messages,
-                    reasoning_effort=l4_effort,
+                    reasoning_effort=l4_session_effort,
                     max_tokens=33000,
                     stage_tag="l4_session",
                 )
@@ -2465,7 +2599,7 @@ class WaterfallSessionClient:
                     try:
                         l4_bucket["cleanup_calls"] = int(l4_bucket.get("cleanup_calls") or 0) + 1
                         res, raw, um, cm = self._call_chat_json(
-                            session_messages, reasoning_effort="none", max_tokens=33000, stage_tag="l4_session",
+                            session_messages, reasoning_effort=l4_session_effort, max_tokens=33000, stage_tag="l4_session",
                         )
                     except OutputTruncated:
                         half_chunk = m_chunk[: max(1, len(m_chunk) // 2)]
@@ -2479,7 +2613,7 @@ class WaterfallSessionClient:
                         m_chunk = half_chunk
                         l4_bucket["cleanup_calls"] = int(l4_bucket.get("cleanup_calls") or 0) + 1
                         res, raw, um, cm = self._call_chat_json(
-                            session_messages, reasoning_effort="none", max_tokens=33000, stage_tag="l4_session",
+                            session_messages, reasoning_effort=l4_session_effort, max_tokens=33000, stage_tag="l4_session",
                         )
                     self._record_usage(l4_bucket, um, cm)
                     parsed_chunk = parse_l4_translations(res, m_chunk)

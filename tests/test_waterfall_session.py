@@ -150,12 +150,21 @@ def test_waterfall_client_e2e_peek_compaction_guardrails_and_checkpoint_resume(m
     ]
 
     recorded_calls: list[dict] = []
+    prefix_hashes: dict[str, str] = {}
     l1_call_count = 0
+
+    def _msgs_hash(msgs):
+        import hashlib
+        return hashlib.sha256(
+            json.dumps(msgs, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
 
     def fake_call_chat_json(self, messages, *, reasoning_effort="none", max_tokens=2048, read_timeout_s=120, stage_tag="translate", retries=2):
         nonlocal l1_call_count
         # Guardrail: NEVER send trailing assistant prefill!
         assert messages[-1]["role"] != "assistant"
+        if stage_tag == "l3_director":
+            prefix_hashes["l3"] = _msgs_hash(messages[:2])
         recorded_calls.append({
             "stage": stage_tag,
             "reasoning_effort": reasoning_effort,
@@ -199,17 +208,25 @@ def test_waterfall_client_e2e_peek_compaction_guardrails_and_checkpoint_resume(m
             return data, json.dumps(data, ensure_ascii=False), usage, 0.0008
 
         if stage_tag == "peek_page":
-            # Verify 768px image was actually attached to the peek_page call!
+            # Verify 768px image was actually attached to the peek_page fork!
             last_content = messages[-1]["content"]
             assert isinstance(last_content, list)
             assert any(isinstance(p, dict) and p.get("type") == "image_url" for p in last_content)
+            prefix_hashes["peek"] = _msgs_hash(messages[:-1])
             data = {"speaker_updates": {"1": "Maid -> Butler"}, "address_updates": {"Maid -> Butler": "tôi - ngài"}}
             return data, json.dumps(data, ensure_ascii=False), usage, 0.0003
 
         if stage_tag == "l4_session":
-            # Verify peek_page image was COMPACTED OUT before L4 turns!
+            # Verify peek fork left main session append-only: text summary only, no image.
             for m in messages:
                 assert not (isinstance(m.get("content"), list) and any(p.get("type") == "image_url" for p in m["content"]))
+            assert _msgs_hash(messages[:2]) == prefix_hashes["l3"]
+            assert _msgs_hash(messages[:3]) == prefix_hashes["peek"]
+            assert any(
+                isinstance(m.get("content"), str)
+                and "TOOL RESULT peek_page" in m["content"] and "closed to save context" in m["content"]
+                for m in messages
+            )
             data = {
                 "1": "Cô không biết sao?!",  # deliberately wrong pronoun so L5 fixes it
                 "2": "Vâng, thưa cô.",
@@ -1582,3 +1599,107 @@ def test_sfx_kind_assignment_sets_sfx_typography_role(monkeypatch, tmp_path):
     committed = state_box["manifest"]["pages"][0]["text_objects"][0]
     assert committed["typography_role"] == "sfx"
     assert committed["vision_kind"] == "sfx"
+
+
+# ------------------------- cache fixes 2026-12-21 (chunk 2)
+
+def _fake_l1_l2_l3_l4(n, kinds_by_seq, conf_by_seq, l4_calls, *,
+                      snapshot_l4=None):
+    def fake_call(messages, **kwargs):
+        stage = kwargs.get("stage_tag") or ""
+        if stage == "l1_ocr":
+            out = {
+                str(i): {"t": f"Source {i}", "k": kinds_by_seq.get(i, "speech")}
+                for i in range(1, n + 1)
+            }
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l2_grounding":
+            out = {
+                str(i): {
+                    "spk": "A", "to": "B", "conf": conf_by_seq.get(i, "high"),
+                }
+                for i in range(1, n + 1)
+            }
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l3_director":
+            out = {
+                "setting": "modern", "characters": {}, "address_matrix": {},
+                "glossary": {},
+                "speaker_map": {str(i): "A -> B" for i in range(1, n + 1)},
+                "inspect_pages": [],
+            }
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l4_session":
+            prompt = messages[-1]["content"]
+            import re
+            ids = re.findall(r"#(\d+)", prompt)
+            l4_calls.append({
+                "effort": kwargs.get("reasoning_effort"),
+                "messages": [json.loads(json.dumps(m)) for m in messages] if snapshot_l4 else None,
+            })
+            out = {i: f"Bản dịch {i}" for i in ids}
+            return out, json.dumps(out), {}, 0.0
+        if stage == "l5_qa":
+            return {"fixes": {}}, json.dumps({"fixes": {}}), {}, 0.0
+        raise AssertionError(stage)
+    return fake_call
+
+
+def _l4_test_items(n):
+    return [
+        WaterfallItem(
+            seq=i, page_index=0, obj_id=f"o{i}",
+            region={"x1": 10, "y1": 10 + i, "x2": 90, "y2": 50 + i},
+            sig=f"s{i}", verified_balloon=True, container_hint="bubble",
+            ocr_text=f"Text {i}",
+        )
+        for i in range(1, n + 1)
+    ]
+
+
+def test_l4_reasoning_effort_fixed_across_mixed_chunks(monkeypatch):
+    import app.translation.waterfall_session as ws
+
+    monkeypatch.setattr(ws, "L4_TURN_SIZE", 4)
+    kinds = {1: "speech", 2: "speech", 3: "narration", 4: "narration",
+             5: "narration", 6: "narration", 7: "narration", 8: "narration"}
+    conf = {1: "low", 2: "low", 3: "high", 4: "high",
+            5: "high", 6: "high", 7: "high", 8: "high"}
+    l4_calls: list[dict] = []
+    img = np.full((120, 200, 3), 255, dtype=np.uint8)
+    client = WaterfallSessionClient(provider=_dummy_provider(), model="test-model",
+                                    api_key="k", target_lang="vi")
+    monkeypatch.setattr(
+        client, "_call_chat_json",
+        _fake_l1_l2_l3_l4(8, kinds, conf, l4_calls),
+    )
+    res = client.run_chapter(_l4_test_items(8), image_loader=lambda _pi: img)
+    assert len(l4_calls) == 2, l4_calls
+    assert {c["effort"] for c in l4_calls} == {"low"}, l4_calls
+    assert res.errors == []
+
+
+def test_l4_compaction_threshold_and_cold_start(monkeypatch):
+    import app.translation.waterfall_session as ws
+
+    assert ws.L4_COMPACT_AFTER_TURNS == 40
+    monkeypatch.setattr(ws, "L4_COMPACT_AFTER_TURNS", 2)
+    monkeypatch.setattr(ws, "L4_COMPACT_KEEP_TAIL_TURNS", 1)
+    monkeypatch.setattr(ws, "L4_TURN_SIZE", 2)
+    l4_calls: list[dict] = []
+    img = np.full((120, 200, 3), 255, dtype=np.uint8)
+    client = WaterfallSessionClient(provider=_dummy_provider(), model="test-model",
+                                    api_key="k", target_lang="vi")
+    kinds = {i: "speech" for i in range(1, 7)}
+    conf = {i: "high" for i in range(1, 7)}
+    monkeypatch.setattr(
+        client, "_call_chat_json",
+        _fake_l1_l2_l3_l4(6, kinds, conf, l4_calls, snapshot_l4=True),
+    )
+    res = client.run_chapter(_l4_test_items(6), image_loader=lambda _pi: img)
+    assert len(l4_calls) == 3
+    lens = [len(c["messages"]) for c in l4_calls]
+    assert lens == [4, 6, 6], lens
+    anchor = l4_calls[0]["messages"][:3]
+    assert l4_calls[2]["messages"][:3] == anchor
+    assert res.stage_stats["l4_session"]["cold_starts"] == 1
