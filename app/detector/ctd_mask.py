@@ -39,6 +39,16 @@ def _get_session():
     global _session
     with _lock:
         if _session is None:
+            # Session config comes from make_session. Its CPU path keeps
+            # the values CTD's old raw session pinned explicitly
+            # (ORT_ENABLE_ALL, sequential, inter_op=1 via
+            # ORT_INTER_OP_THREADS, intra=configured threads, arena +
+            # mem-pattern on) — pinned by
+            # test_ctd_cpu_session_config_matches_the_pre_make_session_values.
+            # The one deliberate divergence: on low-memory machines the
+            # hardware profile turns arena + mem-pattern off (OOM
+            # protection shared by every model), where the old CTD code
+            # hardcoded them on.
             _session = make_session(CTD_MODEL)
     return _session
 

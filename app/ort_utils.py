@@ -25,6 +25,7 @@ _OPENVINO_SCOPE_ENV = "MANGA_ORT_OPENVINO_SCOPE"
 _OPENVINO_THREADS_ENV = "MANGA_ORT_OPENVINO_THREADS"
 _OPENVINO_STREAMS_ENV = "MANGA_ORT_OPENVINO_STREAMS"
 _OPENVINO_CACHE_ENV = "MANGA_ORT_OPENVINO_CACHE_DIR"
+_OPENVINO_PRECISION_ENV = "MANGA_ORT_OPENVINO_PRECISION"
 _DIRECTML_SCOPE_ENV = "MANGA_ORT_DIRECTML_SCOPE"
 _DIRECTML_DEVICE_ENV = "MANGA_ORT_DIRECTML_DEVICE_ID"
 _ORT_INFERENCE_LOCK = threading.RLock()
@@ -36,7 +37,49 @@ try:
     # to caller bugs like bad feeds or test control-flow exceptions).
     ORT_RUN_FAILURES: tuple[type[BaseException], ...] = (_OrtFail, RuntimeError)
 except Exception:  # pragma: no cover - ORT layout differs
+    _OrtFail = None
     ORT_RUN_FAILURES = (RuntimeError,)
+
+# Message fragments marking a run failure as transient pressure (memory
+# exhaustion clears; the graph/EP combination itself is fine).
+_TRANSIENT_RUN_FAILURE_MARKERS = (
+    "bad_alloc",
+    "out of memory",
+    "failed to allocate",
+    "cannot allocate",
+    "allocation failed",
+    "memory allocation",
+    "not enough memory",
+)
+
+# Message fragments marking a run failure as a graph/EP incompatibility
+# that will recur on every run with this provider (the proven case is the
+# ORT 1.24.1 OV-EP output-names mismatch on slash-named graphs).
+_PERMANENT_RUN_FAILURE_MARKERS = (
+    "output names mismatch",
+    "output-names mismatch",
+    "not implemented",
+    "unsupported",
+)
+
+
+def is_permanent_ort_run_failure(exc: BaseException) -> bool:
+    """True when a session.run() failure will recur on this provider.
+
+    Permanent failures (EP/graph rejection) justify pinning the CPU
+    provider for the process. Everything else — allocation pressure and
+    unexplained RuntimeErrors — is transient: the caller rebuilds on CPU
+    for now but retries the preferred provider after a bounded cooldown
+    instead of losing it for the whole session.
+    """
+    if isinstance(exc, MemoryError):
+        return False
+    message = str(exc).lower()
+    if any(marker in message for marker in _TRANSIENT_RUN_FAILURE_MARKERS):
+        return False
+    if _OrtFail is not None and isinstance(exc, _OrtFail):
+        return True
+    return any(marker in message for marker in _PERMANENT_RUN_FAILURE_MARKERS)
 
 
 def _cpu_count() -> int:
@@ -115,6 +158,90 @@ def _is_lama_winner_model(model_path) -> bool:
     return "lama-winner" in Path(model_path).name.lower()
 
 
+# Pre-F1 dynamic LaMa graph: its slash-named constants (10k+ '/' tensor
+# names, e.g. 'generator/Constant') trip the ORT 1.24.1 OV-EP
+# output-names mismatch at the first run. It can never run on OpenVINO,
+# so OV selection excludes it outright instead of failing once per
+# process and rebuilding on CPU.
+_OV_INCOMPATIBLE_LAMA_GRAPHS = frozenset({"lama-manga-dynamic.onnx"})
+
+
+def _is_ov_incompatible_lama_graph(model_path) -> bool:
+    return Path(model_path).name.lower() in _OV_INCOMPATIBLE_LAMA_GRAPHS
+
+
+_CPUINFO_PATH = Path("/proc/cpuinfo")
+_BF16_CPUINFO_FLAGS = frozenset({"avx512_bf16", "amx_bf16", "bf16"})
+_BF16_SUPPORT_UNSET = object()
+_bf16_support_cache = _BF16_SUPPORT_UNSET
+
+
+def _numpy_bf16_support() -> bool | None:
+    """BF16 verdict from numpy's CPUID feature table, or None if unknown.
+
+    numpy is a hard dependency and its feature table is cross-platform
+    (AVX512BF16 / AMX_BF16 on x86, BF16 on ARM), so it is the primary
+    probe on Windows too, where /proc/cpuinfo does not exist.
+    """
+    try:
+        from numpy._core._multiarray_umath import __cpu_features__ as features
+    except Exception:
+        try:
+            from numpy.core._multiarray_umath import __cpu_features__ as features
+        except Exception:
+            return None
+    if not isinstance(features, dict) or not features:
+        return None
+    return any(
+        bool(enabled) and str(name).upper().endswith("BF16")
+        for name, enabled in features.items()
+    )
+
+
+def _cpuinfo_bf16_support() -> bool | None:
+    """BF16 verdict from /proc/cpuinfo flags (Linux), or None if unreadable."""
+    try:
+        text = _CPUINFO_PATH.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        key, sep, value = line.partition(":")
+        if sep and key.strip().lower() in {"flags", "features"}:
+            return bool(_BF16_CPUINFO_FLAGS & set(value.lower().split()))
+    return None
+
+
+def _detect_bf16_support() -> bool | None:
+    verdict = _numpy_bf16_support()
+    if verdict is not None:
+        return verdict
+    return _cpuinfo_bf16_support()
+
+
+def _cpu_supports_bf16() -> bool | None:
+    """Cached BF16 capability: True/False when probed, None if undetectable."""
+    global _bf16_support_cache
+    if _bf16_support_cache is _BF16_SUPPORT_UNSET:
+        _bf16_support_cache = _detect_bf16_support()
+    return _bf16_support_cache
+
+
+def _openvino_precision_hint() -> str:
+    """INFERENCE_PRECISION_HINT for OV sessions, gated on BF16 support.
+
+    MANGA_ORT_OPENVINO_PRECISION forces bf16/fp32; otherwise a CPU probed
+    without BF16 (no AVX512-BF16 / AMX-BF16) gets the f32 hint so OV runs
+    its fp32 path, while capable and undetectable CPUs keep bf16 (the OV
+    CPU plugin itself executes FP32 where BF16 hardware is absent).
+    """
+    override = os.environ.get(_OPENVINO_PRECISION_ENV, "").strip().lower()
+    if override == "bf16":
+        return "bf16"
+    if override in {"fp32", "f32"}:
+        return "f32"
+    return "f32" if _cpu_supports_bf16() is False else "bf16"
+
+
 def _directml_selected(model_path) -> bool:
     # CTD historically bypassed DirectML and now routes to OpenVINO/CPU only;
     # keep that boundary explicit so Windows DML auto-selection cannot capture it.
@@ -155,19 +282,25 @@ def _directml_provider_entry():
 
 
 def _openvino_selected(model_path) -> bool:
+    # The known-old dynamic LaMa graph provably fails on OV (see
+    # _OV_INCOMPATIBLE_LAMA_GRAPHS); CPU is its only working provider, so
+    # no scope — not even "all" — selects OpenVINO for it.
+    if _is_ov_incompatible_lama_graph(model_path):
+        return False
     provider = os.environ.get(_PROVIDER_ENV, "auto").strip().lower()
     if provider in {"cpu", "ort", "onnxruntime"}:
         return False
     if provider not in {"auto", "openvino", "ov"}:
         return False
 
-    scope = os.environ.get(_OPENVINO_SCOPE_ENV, "detectors").strip().lower()
+    scope = os.environ.get(_OPENVINO_SCOPE_ENV, "production").strip().lower()
     if scope in {"", "all"}:
         return True
-    if scope in {"detector", "detectors"}:
+    if scope in {"production", "detector", "detectors"}:
         # Default production scope: the three OV models (Kiuyha, CTD, LaMa).
         # LaMa ships the F1 renamed graph (slash-free tensor names), which
         # removes the ORT 1.24.1 OV-EP constant-output name bug trigger.
+        # "detectors" stays as a legacy alias for the same set.
         return _is_detector_model(model_path) or _is_lama_model(model_path)
     if scope in {"lama", "inpaint", "inpainter"}:
         return _is_lama_model(model_path)
@@ -187,7 +320,7 @@ def _openvino_provider_options(model_path=None) -> dict[str, str]:
     config: dict[str, dict[str, str]] = {
         "CPU": {
             "PERFORMANCE_HINT": "LATENCY",
-            "INFERENCE_PRECISION_HINT": "bf16",
+            "INFERENCE_PRECISION_HINT": _openvino_precision_hint(),
             "NUM_STREAMS": str(streams),
             "INFERENCE_NUM_THREADS": str(threads),
         }
