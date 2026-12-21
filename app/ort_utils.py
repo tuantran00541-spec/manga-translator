@@ -650,6 +650,19 @@ def make_session(
         active_providers = session.get_providers()
     except Exception:
         active_providers = []
+    if use_openvino and "OpenVINOExecutionProvider" not in active_providers:
+        # ORT silently falls back to CPU when the OV EP shared library
+        # cannot load (proven on windows-latest: onnxruntime-openvino
+        # without the `openvino` package -> openvino.dll missing,
+        # Error 126). The session still works, but every OV speedup
+        # and the BF16 precision hint are gone; say so loudly.
+        logger.warning(
+            "ORT OpenVINO EP did not activate for model={} "
+            "(providers={}); running on CPU. Install the matching "
+            "`openvino` package alongside onnxruntime-openvino.",
+            Path(model_path).name,
+            active_providers,
+        )
     ov_config = ""
     if use_openvino:
         try:
