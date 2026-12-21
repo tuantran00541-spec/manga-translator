@@ -509,15 +509,6 @@ class RequestLedger:
         with self._lock:
             row["request_id"] = len(self._records) + 1
             self._records.append(row)
-        # Weekly free-token budget accounting (settled responses only).
-        if status == 200 and raw:
-            try:
-                from app.translation.free_budget import record_usage
-
-                record_usage(provider_id, model, raw)
-            except Exception:
-                pass
-        with self._lock:
             if cost is not None:
                 self._known_cost += cost
                 self._reserved_estimated += reserved

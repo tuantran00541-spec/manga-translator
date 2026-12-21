@@ -37,10 +37,6 @@ class _AIModeBaseRequest(BaseModel):
     images_per_request: int = Field(default=2, ge=1, le=8)
     translate_provider: str | None = None
     translate_model: str | None = None
-    fallback_provider: str | None = None
-    fallback_model: str | None = None
-    fallback_translate_provider: str | None = None
-    fallback_translate_model: str | None = None
     comic_format: Literal["auto", "manhwa", "manga"] = "manhwa"
 
     @field_validator("execution_mode")
@@ -61,17 +57,6 @@ class _AIModeBaseRequest(BaseModel):
     @field_validator("translate_model")
     @classmethod
     def _translate_model(cls, value: str | None) -> str | None:
-        value = (value or "").strip()
-        return validate_model_name(value, default="") if value else None
-
-    @field_validator("fallback_provider", "fallback_translate_provider")
-    @classmethod
-    def _fallback_provider(cls, value: str | None) -> str | None:
-        return normalize_provider_id(value) if value else None
-
-    @field_validator("fallback_model", "fallback_translate_model")
-    @classmethod
-    def _fallback_model(cls, value: str | None) -> str | None:
         value = (value or "").strip()
         return validate_model_name(value, default="") if value else None
 
@@ -202,24 +187,7 @@ def _validate_cloud_translate(req: _AIModeBaseRequest) -> tuple[str | None, str 
     return (cloud.CLOUD_PROVIDER_ID, validate_model_name(req.translate_model, default=""))
 
 
-def _resolve_fallback(provider_id, model, *, vision: bool):
-    """Resolve one optional lane fallback; (provider, model, key) or Nones."""
-    if not (provider_id and model):
-        return None, None, ""
-    try:
-        resolved = resolve_vision_provider(provider_id) if vision else resolve_text_provider(provider_id)
-        model_name = validate_model_name(model, default="")
-        key = get_provider_api_key(resolved.id, provider_label=resolved.label)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    except SecretStoreUnavailable as exc:
-        raise HTTPException(503, str(exc)) from exc
-    if not key:
-        raise HTTPException(409, f"Chưa cấu hình khóa API cho {resolved.label}.")
-    return resolved, model_name, key
-
-
-def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIModeSettings, object, str, dict]:
+def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIModeSettings, object, str]:
     try:
         provider = resolve_vision_provider(req.provider)
         model = validate_model_name(req.model, default=str(provider.default_qc_model or ""))
@@ -247,19 +215,6 @@ def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIM
             raise HTTPException(409, f"Chưa cấu hình khóa API cho {text_provider.label}.")
         translate_provider_id = text_provider.id
 
-    fb_provider, fb_model, fb_key = _resolve_fallback(
-        req.fallback_provider, req.fallback_model, vision=True
-    )
-    fbt_provider, fbt_model, fbt_key = _resolve_fallback(
-        req.fallback_translate_provider, req.fallback_translate_model, vision=False
-    )
-    fallbacks = {
-        "fallback_provider": fb_provider,
-        "fallback_api_key": fb_key,
-        "fallback_translate_provider": fbt_provider,
-        "fallback_translate_api_key": fbt_key,
-    }
-
     settings = AIModeSettings(
         url="",
         provider=provider.id,
@@ -274,12 +229,8 @@ def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIM
         comic_format=req.comic_format,
         translate_provider=translate_provider_id,
         translate_model=translate_model_name,
-        fallback_provider=fb_provider.id if fb_provider else None,
-        fallback_model=fb_model,
-        fallback_translate_provider=fbt_provider.id if fbt_provider else None,
-        fallback_translate_model=fbt_model,
     )
-    return provider, api_key, settings, text_provider, text_api_key, fallbacks
+    return provider, api_key, settings, text_provider, text_api_key
 
 
 async def _start_cloud_job(
@@ -361,7 +312,7 @@ async def _start_ai_mode(
             except RuntimeError as exc:
                 raise HTTPException(409, str(exc)) from exc
 
-        provider, api_key, base_settings, text_provider, text_api_key, fallbacks = await run_in_threadpool(
+        provider, api_key, base_settings, text_provider, text_api_key = await run_in_threadpool(
             _resolve_direct_execution, req
         )
         settings = AIModeSettings(
@@ -379,17 +330,12 @@ async def _start_ai_mode(
             comic_format=base_settings.comic_format,
             translate_provider=base_settings.translate_provider,
             translate_model=base_settings.translate_model,
-            fallback_provider=base_settings.fallback_provider,
-            fallback_model=base_settings.fallback_model,
-            fallback_translate_provider=base_settings.fallback_translate_provider,
-            fallback_translate_model=base_settings.fallback_translate_model,
         )
         try:
             return ai_mode_jobs.start(
                 settings, provider=provider, api_key=api_key,
                 translate_provider=text_provider,
                 translate_api_key=text_api_key,
-                **fallbacks,
                 ledger_carry=ledger_carry,
                 route_updates=route_updates,
             )
@@ -430,7 +376,7 @@ async def start_ai_mode_queue(req: AIModeQueueStartRequest) -> dict:
             async def starter(item_settings: AIModeSettings) -> dict:
                 return await _start_cloud_job(item_settings.url, req, translate_provider_id, translate_model_name)
         else:
-            provider, api_key, base_settings, text_provider, text_api_key, fallbacks = await run_in_threadpool(
+            provider, api_key, base_settings, text_provider, text_api_key = await run_in_threadpool(
                 _resolve_direct_execution, req
             )
 
@@ -438,7 +384,6 @@ async def start_ai_mode_queue(req: AIModeQueueStartRequest) -> dict:
                 return ai_mode_jobs.start(
                     item_settings, provider=provider, api_key=api_key,
                     translate_provider=text_provider, translate_api_key=text_api_key,
-                    **fallbacks,
                 )
 
         try:
@@ -506,10 +451,6 @@ async def resume_ai_mode_job(chapter_id: str) -> dict:
         comic_format=str(saved.get("comic_format") or manifest.get("comic_format") or "manhwa"),
         translate_provider=saved.get("translate_provider") or None,
         translate_model=saved.get("translate_model") or None,
-        fallback_provider=saved.get("fallback_provider") or None,
-        fallback_model=saved.get("fallback_model") or None,
-        fallback_translate_provider=saved.get("fallback_translate_provider") or None,
-        fallback_translate_model=saved.get("fallback_translate_model") or None,
     )
     # Restore lane fallbacks recorded in the checkpoint; current lane
     # provider/model already ride in the saved settings above.

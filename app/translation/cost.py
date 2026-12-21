@@ -123,17 +123,6 @@ def response_cost_usd(usage: dict, provider_id: str, model: str, headers) -> flo
     cost = reported_response_cost_usd(usage, headers)
     if cost is not None:
         return cost
-    # TokenHarbor ``:free`` routes are catalog-priced at $0 (verified
-    # 2026-12-21); settled usage on them costs nothing, it only draws
-    # down the weekly free-token budget (see free_budget).
-    if (
-        str(provider_id or "").strip().lower() == "tokenharbor"
-        and str(model or "").strip().lower().endswith(":free")
-        and isinstance(usage, dict)
-        and usage.get("prompt_tokens") is not None
-        and usage.get("completion_tokens") is not None
-    ):
-        return 0.0
     cost = usage_cost_usd(usage, provider_id)
     if cost is not None:
         return cost

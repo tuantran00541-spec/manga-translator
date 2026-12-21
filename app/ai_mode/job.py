@@ -66,12 +66,6 @@ class AIModeSettings:
     images_per_request: int = 2
     translate_provider: str | None = None
     translate_model: str | None = None
-    # Lane fallbacks: engaged on quota/429/breaker-open (incl. weekly
-    # free-token budget exhaustion) so a chapter never fails on a lane.
-    fallback_provider: str | None = None
-    fallback_model: str | None = None
-    fallback_translate_provider: str | None = None
-    fallback_translate_model: str | None = None
     chapter_id: str | None = None
     execution_mode: str = "waterfall"
     comic_format: str = "manhwa"
@@ -114,57 +108,25 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         *,
         translate_provider=None,
         translate_api_key: str = "",
-        fallback_provider=None,
-        fallback_api_key: str = "",
-        fallback_translate_provider=None,
-        fallback_translate_api_key: str = "",
     ):
         self.job = job
         self.provider = provider
         self.api_key = api_key
         self.translate_provider = translate_provider
         self.translate_api_key = translate_api_key or ""
-
-        def _free_budget_guard(route) -> bool:
-            from app.translation.free_budget import exhausted
-
-            return not exhausted(route.provider_id)
-
         vision_route = LaneRoute(provider, str(job.settings.model or ""), api_key)
-        vision_fallback = (
-            LaneRoute(fallback_provider, str(job.settings.fallback_model or ""), fallback_api_key or api_key)
-            if fallback_provider is not None and job.settings.fallback_model
-            else None
-        )
-        text_fallback = (
-            LaneRoute(
-                fallback_translate_provider,
-                str(job.settings.fallback_translate_model or ""),
-                fallback_translate_api_key or fallback_api_key or api_key,
-            )
-            if fallback_translate_provider is not None and job.settings.fallback_translate_model
-            else None
-        )
         if translate_provider is not None and job.settings.translate_model:
             text_route = LaneRoute(
                 translate_provider, str(job.settings.translate_model), self.translate_api_key or api_key
             )
             # Explicit Pass-2 lane: swaps of the vision lane must not touch it.
-            self.lane_router = LaneRouter(
-                vision_route, text_route,
-                vision_fallback=vision_fallback, text_fallback=text_fallback,
-                budget_guard=_free_budget_guard,
-            )
+            self.lane_router = LaneRouter(vision_route, text_route)
         else:
             # No Pass-2 lane configured: the text lane is implicit and must
             # follow the vision lane (LaneRouter mirrors text when text=None;
             # passing vision_route as text would mark it "explicit" and freeze
             # it at the start route after a mid-job vision swap).
-            self.lane_router = LaneRouter(
-                vision_route,
-                vision_fallback=vision_fallback, text_fallback=text_fallback,
-                budget_guard=_free_budget_guard,
-            )
+            self.lane_router = LaneRouter(vision_route)
         self._cost_lock = threading.Lock()
         self._rescue_lock = threading.Lock()
         self._attempt_lock = threading.Lock()
@@ -505,10 +467,6 @@ class AIModeJobManager:
         on_finish=None,
         translate_provider=None,
         translate_api_key: str = "",
-        fallback_provider=None,
-        fallback_api_key: str = "",
-        fallback_translate_provider=None,
-        fallback_translate_api_key: str = "",
         ledger_carry: dict | None = None,
         route_updates: dict | None = None,
     ) -> dict:
@@ -537,10 +495,6 @@ class AIModeJobManager:
                 job, provider, api_key,
                 translate_provider=translate_provider,
                 translate_api_key=translate_api_key,
-                fallback_provider=fallback_provider,
-                fallback_api_key=fallback_api_key,
-                fallback_translate_provider=fallback_translate_provider,
-                fallback_translate_api_key=fallback_translate_api_key,
             )
         except TypeError:
             runner = self._runner_factory(job, provider, api_key)
@@ -690,12 +644,6 @@ class AIModeJobManager:
         report["prompt_cache"] = merge_prompt_cache_with_ledger(
             report.get("prompt_cache"), ledger
         )
-        try:
-            from app.translation.free_budget import snapshot as free_budget_snapshot
-
-            report["free_budget"] = free_budget_snapshot()
-        except Exception:
-            report["free_budget"] = {}
         return {
             "job_id": job.job_id,
             "status": job.status,
