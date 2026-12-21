@@ -559,6 +559,10 @@ class ChapterFlowMixin:
             if isinstance(a, dict) and a.get("from") and a.get("to")
         ]
         existing_setting = parse_setting(cur_manifest.get("setting"))
+        from app.translation.genre_menus import parse_genre, select_genre
+
+        manifest_genre = parse_genre(cur_manifest.get("genre"))
+        comic_format = str(cur_manifest.get("comic_format") or getattr(self.settings, "comic_format", "manhwa") or "manhwa")
         saved_state = await asyncio.to_thread(load_waterfall_state, self.job.chapter_id)
 
         def _save_translate_checkpoint(st) -> None:
@@ -615,6 +619,8 @@ class ChapterFlowMixin:
                 dropped_by_page=dropped_by_page,
                 story_notes=self.settings.story_notes or series["notes"],
                 existing_setting=existing_setting,
+                genre=manifest_genre,
+                comic_format=comic_format,
                 series_characters=self._memory.character_notes() or None,
                 series_glossary=settled_glossary or None,
                 series_address=settled_address or None,
@@ -685,6 +691,12 @@ class ChapterFlowMixin:
             latest = load_manifest_raw(self.job.chapter_id)
             if parse_setting(wf_res.setting) and parse_setting(latest.get("setting")) is None:
                 latest["setting"] = parse_setting(wf_res.setting)
+            if parse_genre(latest.get("genre")) is None:
+                latest["genre"] = select_genre(
+                    parse_setting(latest.get("setting")) or existing_setting,
+                    manifest_genre,
+                    comic_format,
+                )
             if wf_res.director:
                 latest["cast_bible"] = {
                     k: wf_res.director[k]

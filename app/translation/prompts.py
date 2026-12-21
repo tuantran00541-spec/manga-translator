@@ -106,7 +106,9 @@ def parse_setting(value) -> str | None:
     return key if key in SETTING_REGISTERS else None
 
 
-def shared_rulebook(target_lang: str = "vi", setting: str | None = None) -> str:
+def shared_rulebook(target_lang: str = "vi", setting: str | None = None, *,
+                    genre: str | None = None, comic_format: str | None = None,
+                    tick: bool = True) -> str:
     """The one rulebook every translation mode shares (vision/contact/waterfall).
 
     Modes add only their own output-schema delta on top of this; they must not
@@ -114,6 +116,13 @@ def shared_rulebook(target_lang: str = "vi", setting: str | None = None) -> str:
     the vision output field — modes with a different schema map it to their
     own empty-output field. Hán Việt names + register apply to Vietnamese
     targets only.
+
+    Vietnamese chapters carry a terse genre menu (app.translation.genre_menus)
+    INSTEAD of the prose REGISTER line: manga gets the universal 3-item menu,
+    webtoon its genre menu (series/manifest ``genre`` override first, then
+    the classified ``setting`` mapping, then the generic webtoon fallback).
+    ``tick=False`` omits the menu-tick output spec for layers whose output
+    schema cannot carry it (QA fixes).
     """
     lines = [
         "<rulebook>",
@@ -124,7 +133,9 @@ def shared_rulebook(target_lang: str = "vi", setting: str | None = None) -> str:
     ]
     if str(target_lang or "").lower() in {"vi", "vie", "vietnamese"}:
         lines.append(f"- NAMES: {HAN_VIET_NAME_RULE}")
-        lines.append(f"- REGISTER: {setting_register(setting)}")
+        from app.translation.genre_menus import genre_menu_lines
+
+        lines.extend(genre_menu_lines(setting, genre, comic_format, tick=tick))
     lines.append("</rulebook>")
     return "\n".join(lines)
 

@@ -355,6 +355,8 @@ def compute_waterfall_fingerprint(
     series_glossary: list[dict[str, str]] | None = None,
     provider_base: str = "",
     image_digests: dict[str, str] | None = None,
+    genre: str | None = None,
+    comic_format: str | None = None,
 ) -> str:
     """Hash everything that must invalidate a waterfall checkpoint.
 
@@ -369,8 +371,10 @@ def compute_waterfall_fingerprint(
         "prompts": state_fingerprint([
             L1_SYSTEM_PROMPT, L2_SYSTEM_PROMPT, L2_T1_TAIL, L3_T1_TAIL,
             L4_OUTPUT_FORMAT, L4_RESCUE_FORMAT,
-            prompts.shared_rulebook(target_lang, existing_setting),
+            prompts.shared_rulebook(target_lang, existing_setting, genre=genre, comic_format=comic_format),
         ]),
+        "genre": str(genre or ""),
+        "comic_format": str(comic_format or ""),
         "provider_id": str(provider_id or ""),
         "provider_base": str(provider_base or ""),
         "model": str(model or ""),
@@ -1041,14 +1045,18 @@ L3_T1_TAIL = (
 )
 
 
-def _with_shared_rulebook(base: str, target_lang: str, setting: str | None, mapping: str) -> str:
+def _with_shared_rulebook(base: str, target_lang: str, setting: str | None, mapping: str,
+                          *, genre: str | None = None, comic_format: str | None = None,
+                          tick: bool = True) -> str:
     """Append the one shared rulebook (prompts.shared_rulebook) to a layer prompt.
 
     Waterfall layers must not re-write Hán Việt/register/untrusted/SFX/credits
     rules; ``mapping`` only states how the rulebook's empty-output field maps
     onto this layer's own output format, which stays unchanged.
     """
-    return base + "\n" + prompts.shared_rulebook(target_lang, setting) + "\n" + mapping
+    return base + "\n" + prompts.shared_rulebook(
+        target_lang, setting, genre=genre, comic_format=comic_format, tick=tick
+    ) + "\n" + mapping
 
 
 def _with_reader_rulebook(base: str, mapping: str) -> str:
@@ -1557,6 +1565,8 @@ class WaterfallSessionClient:
         series_glossary: list[dict[str, str]] | None = None,
         series_address: list[dict[str, str]] | None = None,
         checkpoint_state: dict[str, Any] | None = None,
+        genre: str | None = None,
+        comic_format: str | None = None,
     ) -> WaterfallResult:
         """Execute full Waterfall V2.5 + Hybrid Agent Session on deduplicated chapter items."""
         image_digests: dict[str, str] = {}
@@ -1592,6 +1602,8 @@ class WaterfallSessionClient:
             series_characters=series_characters,
             series_glossary=series_glossary,
             image_digests=image_digests,
+            genre=genre,
+            comic_format=comic_format,
         )
         # Checkpoint state is only replayed when it was produced from the
         # exact same content/model/prompt/notes. When a prior run inferred
@@ -1624,6 +1636,8 @@ class WaterfallSessionClient:
                     series_characters=series_characters,
                     series_glossary=series_glossary,
                     image_digests=image_digests,
+                    genre=genre,
+                    comic_format=comic_format,
                 )
                 if (
                     checkpoint_state.get("version") == WATERFALL_CHECKPOINT_VERSION
@@ -2061,7 +2075,8 @@ class WaterfallSessionClient:
             self.target_lang, existing_setting,
             "Layer mapping: IDs reaching L4 already passed L1 skip filtering — translate EVERY ID given, "
             "never return an empty value; the rulebook blanking rules explain L1 skip decisions and must "
-            "not be re-applied here. Hán Việt names + register above lock the CHAPTER_BIBLE and every turn.",
+            "not be re-applied here. Hán Việt names + genre menu above lock the CHAPTER_BIBLE and every turn.",
+            genre=genre, comic_format=comic_format,
         )
 
         sel_chars, sel_gloss, sel_addr = retrieval.prioritize_series_context(
@@ -2538,8 +2553,9 @@ class WaterfallSessionClient:
                 "Do NOT rewrite lines that are already accurate and natural.\n"
                 f"Output compact JSON: {{\"fixes\":{{\"id\":{{\"reason\":\"short reason\",\"vi\":\"corrected {lang_label}\"}}}}}}.",
                 self.target_lang, detected_setting,
-                "Layer mapping: judge fixes against the rulebook (Hán Việt names, register, credits/SFX); "
+                "Layer mapping: judge fixes against the rulebook (Hán Việt names, genre menu, credits/SFX); "
                 "never propose an empty \"vi\" — blanking was decided at L1, this layer only corrects text.",
+                genre=genre, comic_format=comic_format, tick=False,
             )
             if self.target_lang == "vi":
                 fs_user = (

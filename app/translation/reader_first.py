@@ -433,6 +433,8 @@ class ReaderFirstClient(WaterfallSessionClient):
         known_address: dict[str, str],
         known_glossary: dict[str, str],
         history: list[dict[str, Any]] | None = None,
+        genre: str | None = None,
+        comic_format: str | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         self._check_cancel()
         stable = getattr(self, "_stable_pass2_context", None)
@@ -480,7 +482,10 @@ class ReaderFirstClient(WaterfallSessionClient):
             )
             messages = [*history, {"role": "user", "content": user_prompt}]
         else:
-            rulebook = shared_rulebook(self.target_lang, context_block["setting"] or None)
+            rulebook = shared_rulebook(
+                self.target_lang, context_block["setting"] or None,
+                genre=genre, comic_format=comic_format,
+            )
             user_prompt = (
                 f"You are an expert {self.target_lang_name} comic/manga translator.\n"
                 "1. Establish and lock natural character pronouns/registers (`characters` and `address_matrix` as 'Speaker -> Listener': 'self/other') across the chapter.\n"
@@ -490,6 +495,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 f"{rulebook}\n"
                 'Return ONLY JSON: {"setting": "...", "characters": {"Name": "note"}, '
                 '"address_matrix": {"A -> B": "self/other"}, "glossary": {"src": "tgt"}, '
+                '"menu": [{"id": "C1", "done": true, "evidence": []}], '
                 '"translations": [{"id": 1, "text": "..."}]}\n\n'
                 f"context = {json.dumps(context_block, ensure_ascii=False)}\n"
                 + (f"chapter_updates = {json.dumps(updates_block, ensure_ascii=False)}\n" if updates_block else "")
@@ -523,6 +529,8 @@ class ReaderFirstClient(WaterfallSessionClient):
         series_glossary: list[dict[str, str]] | None = None,
         series_address: list[dict[str, str]] | None = None,
         checkpoint_state: dict[str, Any] | None = None,
+        genre: str | None = None,
+        comic_format: str | None = None,
     ) -> WaterfallResult:
         t_start = time.time()
         dropped_map = dict(dropped_by_page or {})
@@ -560,6 +568,8 @@ class ReaderFirstClient(WaterfallSessionClient):
             series_glossary=series_glossary,
             provider_base=vision_route.provider_base,
             image_digests=image_digests,
+            genre=genre,
+            comic_format=comic_format,
         )
         # Per-pass fingerprints: Pass 1 cache validity follows the vision
         # lane, Pass 2 follows the text lane, and the route-less base
@@ -897,6 +907,8 @@ class ReaderFirstClient(WaterfallSessionClient):
                         known_characters=known_characters,
                         known_address=known_address,
                         known_glossary=known_glossary,
+                        genre=genre,
+                        comic_format=comic_format,
                     )
                     usage_records.extend(chunk_usages)
                     if str(res.get("setting") or "").strip() and not setting_out:

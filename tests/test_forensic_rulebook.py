@@ -55,7 +55,13 @@ def test_shared_rulebook_carries_all_rules_for_vietnamese():
     assert "sfx" in book.lower()
     assert prompts.HAN_VIET_NAME_RULE in book
     assert "Lý Diệp" in book
-    assert prompts.setting_register("murim") in book
+    # Genre menu replaces the prose REGISTER line (2026-12-21 menu design):
+    # the murim menu carries the same pronoun bans + Hán-Việt discipline.
+    from app.translation.genre_menus import MURIM_MENU
+
+    assert MURIM_MENU in book
+    assert "No tớ/cậu/bạn/mình/tôi" in book
+    assert prompts.setting_register("murim") not in book
 
 
 def test_shared_rulebook_non_vietnamese_omits_register_and_han_viet():

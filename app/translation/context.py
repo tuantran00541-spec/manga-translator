@@ -17,6 +17,15 @@ _VIETNAMESE_VISION_ADDON = _prompts._VIETNAMESE_VISION_ADDON
 parse_setting = _prompts.parse_setting
 setting_register = _prompts.setting_register
 setting_question = _prompts.setting_question
+
+from app.translation import genre_menus as _genre_menus
+
+GENRE_MENUS = _genre_menus.GENRE_MENUS
+GENRE_DESCRIPTIONS = _genre_menus.GENRE_DESCRIPTIONS
+SETTING_TO_GENRE = _genre_menus.SETTING_TO_GENRE
+parse_genre = _genre_menus.parse_genre
+select_genre = _genre_menus.select_genre
+menu_block = _genre_menus.menu_block
 system_prompt = _prompts.system_prompt
 text_system_prompt = _prompts.text_system_prompt
 
