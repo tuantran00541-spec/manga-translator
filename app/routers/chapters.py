@@ -452,6 +452,18 @@ def _set_page_preserve_regions(chapter_id: str, page_index: int, regions: list[R
         if page_index >= len(pages):
             raise HTTPException(400, f"Invalid page_index: {page_index}")
         page = pages[page_index]
+        from app.region_policy import preserve_region_speech_conflicts
+        conflicts = sorted({
+            oid for region in payload
+            for oid in preserve_region_speech_conflicts(page, region)
+        })
+        if conflicts:
+            raise HTTPException(
+                409,
+                "Preserve region overlaps active speech object(s): "
+                + ", ".join(conflicts)
+                + "; translate or review them instead of preserving",
+            )
         changed = page.get("preserve_regions", []) != payload
         page["preserve_regions"] = payload
         if changed:

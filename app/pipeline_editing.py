@@ -342,6 +342,19 @@ class PipelineEditingMixin(PipelineMasksMixin):
             page = manifest["pages"][page_index]
             if page.get("skipped") or page.get("process_required") or not page.get("clean"):
                 raise ValueError("Page must be active and processed before preserving regions")
+            # Preserve regions lock artwork; they must never swallow an
+            # active speech object (night dig 2A P5/P7).
+            from app.region_policy import preserve_region_speech_conflicts
+            conflicts = sorted({
+                oid for region in added
+                for oid in preserve_region_speech_conflicts(page, region)
+            })
+            if conflicts:
+                raise ValueError(
+                    "preserve_region overlaps active speech object(s): "
+                    + ", ".join(conflicts)
+                    + "; use clean_region/edit_text_layout instead"
+                )
             plan = seam_preserve_plan(manifest, page_index, added)
         if not plan:
             return manifest

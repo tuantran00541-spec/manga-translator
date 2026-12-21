@@ -1359,6 +1359,23 @@ def page_finish_blockers(
                 "object_id": str(oid),
                 "reason": "render_skipped",
             })
+    # Preserve conflict: an active speech object inside a preserve
+    # region renders nothing (raw pixels restored) and is invisible to
+    # every completeness guard. Surface it as a blocker instead of a
+    # silent blank (night dig 2A P8; BB1 p146 witness).
+    from app.region_policy import geometry_in_preserve_regions, is_active_speech_object
+
+    for obj in page.get("text_objects") or []:
+        if not isinstance(obj, dict) or not obj.get("id"):
+            continue
+        if is_active_speech_object(obj) and geometry_in_preserve_regions(page, obj.get("region")):
+            blockers.append({
+                "kind": "preserve_conflict",
+                "page_index": int(page_index),
+                "object_id": str(obj["id"]),
+                "reason": "speech_object_inside_preserve_region",
+            })
+
     # I-T3: dialogue bubble objects with source ink/text must never finish silently untranslated.
     for obj in page.get("text_objects") or []:
         if not isinstance(obj, dict):

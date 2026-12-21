@@ -406,3 +406,53 @@ def test_repair_selection_advances_past_completed_pages(tmp_path, monkeypatch):
     # pages remain, so the per-run cap no longer binds.
     assert stats.get("repair_restored_pages") == 6
     assert stats.get("stop_reason") == "cancelled"
+
+
+def test_preserve_region_never_swallows_active_speech():
+    """Night dig 2A: preserve geometry must not suppress active speech,
+    and creating a preserve region over speech is refused."""
+    from app.region_policy import (
+        is_active_speech_object,
+        preserve_region_speech_conflicts,
+        text_object_in_preserve_region,
+    )
+
+    region = {"x1": 0, "y1": 0, "x2": 100, "y2": 100}
+    speech = {
+        "id": "t1", "region": {"x1": 10, "y1": 10, "x2": 90, "y2": 60},
+        "vision_kind": "speech", "translation": "Chào!",
+    }
+    sfx = {
+        "id": "t2", "region": {"x1": 10, "y1": 10, "x2": 90, "y2": 60},
+        "vision_kind": "sfx", "translation": "",
+        "editorial_disposition": "preserve",
+    }
+    page = {"preserve_regions": [region], "text_objects": [speech, sfx]}
+    assert is_active_speech_object(speech)
+    assert not is_active_speech_object(sfx)
+    # Geometry stays pure (seam/render suppression semantics); the
+    # conflict surfaces as a finish blocker instead.
+    assert text_object_in_preserve_region(page, speech) is True
+    assert text_object_in_preserve_region(page, sfx) is True
+    assert preserve_region_speech_conflicts(page, region) == ["t1"]
+
+    from app.manifest_utils import page_finish_blockers
+
+    page2 = {
+        "text_objects": [speech],
+        "preserve_regions": [region],
+        "boxes": [],
+    }
+    kinds = [b["kind"] for b in page_finish_blockers(page2, 0)]
+    assert "preserve_conflict" in kinds
+
+
+def test_art_text_predicate_keeps_sfx_and_rejects_dialogue():
+    from app.ai_mode.chapter_flow import _looks_like_art_text
+
+    assert _looks_like_art_text("SHAAA", "sfx")
+    assert _looks_like_art_text("HUFF HUFF", "sfx")
+    assert _looks_like_art_text("BOOM BOOM BOOM", "sfx")
+    assert _looks_like_art_text("Chapter 12", "title")
+    assert not _looks_like_art_text("ARE YOU READY?", "sfx")
+    assert not _looks_like_art_text("We have to leave now", "sfx")

@@ -83,7 +83,43 @@ def geometry_in_preserve_regions(page: dict, geometry: dict | None) -> bool:
     return False
 
 
+DIALOGUE_VISION_KINDS = frozenset({"speech", "dialogue", "narration", "thought", "shout", "system", "ui", "fragment"})
+
+
+def is_active_speech_object(obj: dict) -> bool:
+    """A text object that must be translated/rendered, not preserved as art.
+
+    Preserve regions exist for non-speech artwork (titles, drawn SFX).
+    An object with dialogue evidence — a dialogue vision kind or a
+    non-empty translation — and no preserve disposition of its own is
+    active speech: preserve geometry must never suppress it.
+    """
+    if not isinstance(obj, dict):
+        return False
+    if str(obj.get("editorial_disposition") or "").strip().lower() == "preserve":
+        return False
+    if str(obj.get("translation") or "").strip():
+        return True
+    return str(obj.get("vision_kind") or "").strip().lower() in DIALOGUE_VISION_KINDS
+
+
+def preserve_region_speech_conflicts(page: dict, region: dict) -> list[str]:
+    """Ids of active speech objects a candidate preserve region would swallow."""
+    conflicts: list[str] = []
+    for obj in (page.get("text_objects") or []) if isinstance(page, dict) else []:
+        if not isinstance(obj, dict) or not obj.get("id"):
+            continue
+        if is_active_speech_object(obj) and geometry_in_preserve_regions(
+                {"preserve_regions": [region]}, obj.get("region")):
+            conflicts.append(str(obj["id"]))
+    return conflicts
+
+
 def text_object_in_preserve_region(page: dict, obj: dict) -> bool:
+    # Pure geometry: preserve regions restore raw pixels, so rendering
+    # or seam-mirroring an object inside one would double-paint. Active
+    # speech inside a preserve region is a conflict to surface as a
+    # blocker (page_finish_blockers), not to render over the art.
     return geometry_in_preserve_regions(page, obj.get("region") if isinstance(obj, dict) else None)
 
 

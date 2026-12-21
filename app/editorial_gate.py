@@ -240,6 +240,17 @@ def apply_review_disposition(
                     changed = True
         elif disposition not in EDITORIAL_DISPOSITIONS:
             raise ValueError(f"Invalid editorial disposition: {editorial_disposition}")
+        elif disposition == "preserve" and any(
+            str(obj.get("vision_kind") or "").strip().lower()
+            in {"speech", "dialogue", "narration", "thought", "shout", "system", "ui", "fragment"}
+            or str(obj.get("translation") or "").strip()
+            or obj.get("verified_balloon")
+            for obj in refs
+        ):
+            raise ValueError(
+                "preserve disposition conflicts with speech object(s) on this box; "
+                "translate or review them instead"
+            )
         else:
             if box.get("editorial_disposition") != disposition:
                 box["editorial_disposition"] = disposition

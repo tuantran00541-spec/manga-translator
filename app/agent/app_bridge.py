@@ -227,7 +227,17 @@ def _update_text(_session, args: dict) -> str:
                     if obj is None:
                         raise ToolError(f"text object {obj_id!r} not found on page {page_index}")
                     if "editorial_disposition" in item:
-                        obj["editorial_disposition"] = item["editorial_disposition"]
+                        from app.editorial_gate import EDITORIAL_DISPOSITIONS
+                        from app.region_policy import is_active_speech_object
+                        disposition = str(item["editorial_disposition"] or "").strip().lower()
+                        if disposition not in EDITORIAL_DISPOSITIONS:
+                            raise ToolError(
+                                f"invalid editorial_disposition: {item['editorial_disposition']!r}")
+                        if disposition == "preserve" and is_active_speech_object(obj):
+                            raise ToolError(
+                                "preserve disposition conflicts with active speech object "
+                                f"{obj_id!r}; translate or review it instead")
+                        obj["editorial_disposition"] = disposition
                     if "editorial_reviewed" in item:
                         obj["editorial_reviewed"] = bool(item["editorial_reviewed"])
                     invalidate_page_render(manifest, page_index)

@@ -138,6 +138,33 @@ def _region_overlaps_any(reg: dict, others: list[dict]) -> bool:
     return False
 
 
+def _looks_like_art_text(text: str, kind: str) -> bool:
+    """Strict non-speech evidence for title/sfx auto-preserve.
+
+    Titles are artwork by policy. SFX art is short onomatopoeia: one
+    token, a repeated token (BOOM BOOM), two shouted tokens (HUFF
+    HUFF), or short CJK/kana/hangul lettering. Anything sentence-like
+    is dialogue until reviewed — rotation alone never decides.
+    """
+    if kind == "title":
+        return True
+    cleaned = str(text or "").strip()
+    if not cleaned:
+        return True
+    cjk = sum(1 for ch in cleaned if "\u3040" <= ch <= "\u30ff" or "\u4e00" <= ch <= "\u9fff" or "\uac00" <= ch <= "\ud7a3")
+    if cjk:
+        return cjk <= 8
+    tokens = re.findall(r"[A-Za-zÀ-ỹ]+", cleaned)
+    if len(tokens) <= 1:
+        return True
+    lowered = [t.lower() for t in tokens]
+    if len(set(lowered)) == 1:
+        return True
+    if len(tokens) == 2 and all(t.isupper() for t in tokens):
+        return True
+    return False
+
+
 def _fast_paste_preserve_page(chapter_id: str, pi: int, regions: list[dict]) -> None:
     from app.config import PROCESSED_DIR, RAW_DIR
     from app.image_io import read_image, write_image
@@ -733,6 +760,22 @@ class ChapterFlowMixin:
                         obj.get("verified_balloon")
                         or str(obj.get("container") or "").lower() in ("bubble", "spiky")
                     )
+                    if not is_bubble and not _looks_like_art_text(it.raw_text, it.kind):
+                        # L1 called it sfx/title but the text reads as
+                        # dialogue (rotated speech outside a verified
+                        # bubble): never silently preserve speech as art
+                        # (night dig 2A P1). Flag for review; I-T3 sees
+                        # it via source_read/vision_kind.
+                        obj["translation_attempted"] = True
+                        obj["needs_review"] = True
+                        obj["review_reason"] = "sfx_speech_conflict"
+                        obj["vision_kind"] = "speech"
+                        obj["typography_role"] = "dialogue"
+                        obj["source_read"] = it.raw_text
+                        obj["translation_input_text"] = str(
+                            it.raw_text or obj.get("ocr_text") or "").strip()
+                        unchecked_pages.add(pi + 1)
+                        continue
                     # Policy: keep chapter titles and non-bubble SFX as preserved original artwork.
                     # Never silently preserve a real bubble misclassified by L1 as sfx/title.
                     obj["translation"] = ""
@@ -797,7 +840,7 @@ class ChapterFlowMixin:
                             if hall_reason == "watermark" or (it.kind == "skip" and not is_bubble and not is_dialogue_kind):
                                 obj["editorial_disposition"] = "non_story"
                                 obj["editorial_reviewed"] = True
-                            elif not is_bubble and not is_dialogue_kind:
+                            elif not is_bubble and not is_dialogue_kind and not obj.get("i_t3_skipped_ink"):
                                 obj["editorial_disposition"] = "preserve"
                                 obj["editorial_reviewed"] = True
                         if (obj.get("verified_balloon") or is_dialogue_kind) and not hall_reason and not str(obj.get("ocr_text") or "").strip():
@@ -806,7 +849,14 @@ class ChapterFlowMixin:
                         obj["hallucination_blocked"] = hall_reason
                         self.report["hallucinations_blocked"] = int(self.report.get("hallucinations_blocked") or 0) + 1
                     blank_count += 1
-                    if isinstance(obj.get("region"), dict) and not is_bubble and hall_reason != "watermark" and (it.kind != "skip" or obj.get("i_t3_skipped_ink")):
+                    # Preserve regions are for non-speech art only: a
+                    # skipped-ink dialogue/fragment object keeps its
+                    # review flag and blocker, never a preserve region
+                    # (night dig 2A P2).
+                    if (isinstance(obj.get("region"), dict) and not is_bubble
+                            and hall_reason != "watermark"
+                            and it.kind in ("title", "sfx")
+                            and not obj.get("i_t3_skipped_ink")):
                         art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
                     continue
                 if not it.vi_text:
