@@ -28,6 +28,11 @@ from app.logging_config import logger
 
 _SUFFIX = ".bin"
 _META_SUFFIX = ".json"
+# Single-file entry format (night dig 3A): magic + uint32 meta length
+# + meta JSON + payload, one inode per entry instead of two. Legacy
+# two-file entries (payload .bin + meta .json sidecar) remain readable
+# and migrate on rewrite.
+_ENTRY_MAGIC = b"MGCA1"
 
 
 def canonical_json(obj: Any) -> str:
@@ -106,6 +111,38 @@ class ContentAddressedStore:
         except (OSError, ValueError):
             return None
 
+    @staticmethod
+    def _encode_entry(meta: dict[str, Any], payload: bytes) -> bytes:
+        meta_bytes = canonical_json(meta).encode("utf-8")
+        return _ENTRY_MAGIC + len(meta_bytes).to_bytes(4, "big") + meta_bytes + payload
+
+    def _read_entry(self, key: str) -> tuple[dict[str, Any], bytes] | None:
+        """(meta, payload) for an entry in either on-disk format."""
+        payload_path, meta_path = self._paths(key)
+        try:
+            raw = payload_path.read_bytes()
+        except OSError:
+            return None
+        if raw.startswith(_ENTRY_MAGIC):
+            if len(raw) < len(_ENTRY_MAGIC) + 4:
+                return None
+            meta_len = int.from_bytes(
+                raw[len(_ENTRY_MAGIC):len(_ENTRY_MAGIC) + 4], "big")
+            meta_end = len(_ENTRY_MAGIC) + 4 + meta_len
+            if meta_end > len(raw):
+                return None
+            try:
+                meta = json.loads(raw[len(_ENTRY_MAGIC) + 4:meta_end].decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                return None
+            if not isinstance(meta, dict):
+                return None
+            return meta, raw[meta_end:]
+        meta = self._read_meta(meta_path)
+        if meta is None:
+            return None
+        return meta, raw
+
     def _expired(self, meta: dict[str, Any], now: float) -> bool:
         if self.ttl_s <= 0:
             return False
@@ -129,13 +166,16 @@ class ContentAddressedStore:
         index: dict[str, list] = {}
         if self.root.is_dir():
             now = time.time()
-            seen_keys: set[str] = set()
-            for meta_path in self.root.glob(f"*/*{_META_SUFFIX}"):
-                meta = self._read_meta(meta_path)
-                if meta is None:
+            for payload_path in self.root.glob(f"*/*{_SUFFIX}"):
+                key = payload_path.name[: -len(_SUFFIX)]
+                entry = self._read_entry(key)
+                if entry is None:
+                    # Orphan/corrupt payload (crash mid-write in the
+                    # legacy two-file format, or a torn entry): drop
+                    # it rather than leaking the inode forever.
+                    self._drop(key)
                     continue
-                key = str(meta.get("key") or meta_path.name[: -len(_META_SUFFIX)])
-                seen_keys.add(key)
+                meta, _payload = entry
                 if self._expired(meta, now):
                     self._drop(key)
                     continue
@@ -144,15 +184,6 @@ class ContentAddressedStore:
                     float(meta.get("last_access") or 0),
                     float(meta.get("created_at") or 0),
                 ]
-            # Orphan payloads (crash between payload and meta write)
-            # have no meta file and would otherwise leak inodes forever.
-            for payload_path in self.root.glob(f"*/*{_SUFFIX}"):
-                key = payload_path.name[: -len(_SUFFIX)]
-                if key not in seen_keys:
-                    try:
-                        payload_path.unlink(missing_ok=True)
-                    except OSError:
-                        pass
         self._index = index
         return index
 
@@ -163,13 +194,15 @@ class ContentAddressedStore:
             entry = self._index.get(key)
             if entry is None:
                 continue
-            _payload_path, meta_path = self._paths(key)
-            meta = self._read_meta(meta_path)
-            if meta is None:
+            current = self._read_entry(key)
+            if current is None:
                 continue
+            meta, payload = current
             meta["last_access"] = entry[1]
+            payload_path, meta_path = self._paths(key)
             try:
-                self._atomic_write(meta_path, canonical_json(meta).encode("utf-8"))
+                self._atomic_write(payload_path, self._encode_entry(meta, payload))
+                meta_path.unlink(missing_ok=True)
             except OSError:
                 pass
         self._dirty_meta.clear()
@@ -188,18 +221,14 @@ class ContentAddressedStore:
 
     def _get_locked(self, key: str) -> bytes | None:
         index = self._ensure_index_locked()
-        payload_path, meta_path = self._paths(key)
-        meta = self._read_meta(meta_path)
-        if meta is None:
+        entry = self._read_entry(key)
+        if entry is None:
             index.pop(key, None)
             return None
+        meta, data = entry
         now = time.time()
         if self._expired(meta, now):
             self._drop(key)
-            return None
-        try:
-            data = payload_path.read_bytes()
-        except OSError:
             return None
         if len(data) != int(meta.get("size") or -1) or sha256_hex(data) != meta.get("sha256"):
             logger.warning("persistent cache: corrupt entry {} dropped", key[:12])
@@ -224,7 +253,8 @@ class ContentAddressedStore:
                 index = self._ensure_index_locked()
                 payload_path, meta_path = self._paths(key)
                 now = time.time()
-                existing = self._read_meta(meta_path)
+                existing_entry = self._read_entry(key)
+                existing = existing_entry[0] if existing_entry else None
                 created = float(existing.get("created_at") or now) if existing else now
                 meta: dict[str, Any] = {
                     **(metadata or {}),
@@ -234,8 +264,8 @@ class ContentAddressedStore:
                     "created_at": created,
                     "last_access": now,
                 }
-                self._atomic_write(payload_path, payload)
-                self._atomic_write(meta_path, canonical_json(meta).encode("utf-8"))
+                self._atomic_write(payload_path, self._encode_entry(meta, payload))
+                meta_path.unlink(missing_ok=True)
                 index[key] = [len(payload), now, created]
                 self._dirty_meta.discard(key)
                 self._evict_locked(protect=key)

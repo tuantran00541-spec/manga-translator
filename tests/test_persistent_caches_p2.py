@@ -25,11 +25,16 @@ def test_store_roundtrip_atomic_and_corruption(tmp_path):
     store = ContentAddressedStore(tmp_path / "s", max_bytes=10_000, ttl_s=3600)
     store.put("a" * 64, b"hello", {"kind": "x"})
     assert store.get("a" * 64) == b"hello"
-    meta = json.loads((tmp_path / "s" / "aa" / ("a" * 64 + ".json")).read_text())
+    # Single-file entry: magic + meta header + payload (one inode).
+    entry_path = tmp_path / "s" / "aa" / ("a" * 64 + ".bin")
+    raw = entry_path.read_bytes()
+    assert raw.startswith(b"MGCA1")
+    meta_len = int.from_bytes(raw[5:9], "big")
+    meta = json.loads(raw[9:9 + meta_len])
     assert meta["size"] == 5 and meta["kind"] == "x"
+    assert not (tmp_path / "s" / "aa" / ("a" * 64 + ".json")).exists()
     # tampered payload must not be served
-    payload = tmp_path / "s" / "aa" / ("a" * 64 + ".bin")
-    payload.write_bytes(b"evil!")
+    entry_path.write_bytes(raw[:-1] + b"X")
     assert store.get("a" * 64) is None
 
 
