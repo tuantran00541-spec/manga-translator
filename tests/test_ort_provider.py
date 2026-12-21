@@ -647,3 +647,66 @@ def test_ctd_cpu_session_config_protects_low_memory_machines(monkeypatch):
     assert opts.enable_mem_pattern is False
     assert opts.inter_op_num_threads == 1
     assert opts.intra_op_num_threads == 3
+
+
+def test_requirements_pin_openvino_runtime_beside_the_ov_wheel():
+    # onnxruntime-openvino does not bundle the OpenVINO runtime: without
+    # the matching `openvino` package the EP shared library fails to
+    # load (openvino.dll missing, proven on windows-latest 2026-12-21)
+    # and ORT silently falls back to CPU. The pins must travel together
+    # on every platform where the OV wheel is selected.
+    from pathlib import Path
+
+    requirements = (
+        Path(__file__).resolve().parent.parent / "requirements.txt"
+    ).read_text(encoding="utf-8")
+    lines = [line.strip() for line in requirements.splitlines() if line.strip()]
+    for marker in (
+        'platform_system == "Windows" and platform_machine == "AMD64"',
+        'platform_system == "Linux" and platform_machine == "x86_64"',
+    ):
+        assert any(
+            line.startswith("onnxruntime-openvino==") and marker in line
+            for line in lines
+        ), marker
+        assert any(
+            line.startswith("openvino==") and marker in line for line in lines
+        ), marker
+
+
+def test_make_session_warns_when_openvino_ep_fails_to_activate(monkeypatch):
+    # ORT reports the requested backend as openvino yet runs on CPU
+    # when the EP library cannot load. make_session must surface that
+    # silent fallback as a warning instead of a plain INFO line.
+    from app.logging_config import logger
+
+    warnings = []
+    sink_id = logger.add(lambda message: warnings.append(str(message)), level="WARNING")
+    try:
+        class _CpuOnlySession:
+            def get_providers(self):
+                return ["CPUExecutionProvider"]
+
+            def get_provider_options(self):
+                return {}
+
+        monkeypatch.setattr(
+            ort_utils.ort,
+            "InferenceSession",
+            lambda *args, **kwargs: _CpuOnlySession(),
+        )
+        monkeypatch.setattr(
+            ort_utils,
+            "_provider_stack",
+            lambda model_path: (
+                [("OpenVINOExecutionProvider", {}), "CPUExecutionProvider"],
+                "openvino",
+            ),
+        )
+        ort_utils.make_session("models/kiuyha-tuned-nextleg.onnx")
+    finally:
+        logger.remove(sink_id)
+
+    assert any(
+        "OpenVINO EP did not activate" in message for message in warnings
+    ), warnings
