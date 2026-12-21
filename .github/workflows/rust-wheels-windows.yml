@@ -100,7 +100,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'test runtime install failed' }
           # Wheels declare no Python deps (buffer-protocol numpy); --no-deps
           # mirrors scripts/install.py so CI proves the shipped path.
-          & $py -m pip install --no-deps dist-wheels\harvest_rs-*.whl dist-wheels\ctd_rs-*.whl
+          # pwsh does not expand globs for native commands: resolve first.
+          $wheelFiles = @(Get-ChildItem dist-wheels/*.whl | ForEach-Object { $_.FullName })
+          & $py -m pip install --no-deps $wheelFiles
           if ($LASTEXITCODE -ne 0) { throw 'wheel install failed' }
           & $py -c "import harvest_rs, ctd_rs; print('harvest_rs + ctd_rs import ok, ctd_rs threads:', ctd_rs.rs_threads())"
           if ($LASTEXITCODE -ne 0) { throw 'native modules do not import' }
