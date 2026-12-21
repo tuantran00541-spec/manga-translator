@@ -9,6 +9,7 @@ import time
 import cv2
 import numpy as np
 
+from app.detector import ctd_native as _cn
 from app.logging_config import logger
 from app.model_contracts import decode_lama_output
 from app.ort_utils import ORT_RUN_FAILURES, is_permanent_ort_run_failure, make_session
@@ -163,10 +164,12 @@ class LamaSessionRecoveryMixin:
     def _run_lama(self, canvas: np.ndarray, mask_canvas: np.ndarray) -> np.ndarray:
         self._ensure_session()
         self._metric_add("lama_model_runs")
-        crop_rgb = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
-        img_blob = np.ascontiguousarray(
-            (crop_rgb.astype(np.float32) / 255.0).transpose(2, 0, 1)[None]
-        )
+        img_blob = _cn.blob_pack(canvas)
+        if img_blob is None:
+            crop_rgb = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
+            img_blob = np.ascontiguousarray(
+                (crop_rgb.astype(np.float32) / 255.0).transpose(2, 0, 1)[None]
+            )
         mask_blob = np.ascontiguousarray(
             (mask_canvas > 127).astype(np.float32)[None, None]
         )

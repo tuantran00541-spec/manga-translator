@@ -9,6 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from app.detector import ctd_native as _cn
 from app.detector.boxes import BubbleBox, _merge_mask_evidence, apply_final_nms
 from app.detector.bubble_mask import (
     GAP_MIN_CONTAINMENT,
@@ -1694,7 +1695,9 @@ class KiuyhaTextDetector:
             else cv2.resize(image, (rw, rh), interpolation=cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR)
         )
         canvas[pad_y:pad_y + rh, pad_x:pad_x + rw] = resized
-        blob = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB).astype(np.float32).transpose(2, 0, 1)[None] / 255.0
+        blob = _cn.blob_pack(canvas)
+        if blob is None:
+            blob = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB).astype(np.float32).transpose(2, 0, 1)[None] / 255.0
         rows = _rows(session.run(None, {input_name: blob})[0], conf_threshold)
         boxes = []
         for x1, y1, x2, y2, score in rows:

@@ -17,6 +17,7 @@ import numpy as np
 from PIL import Image
 
 from app.config import MANGA_TEXT_MODEL
+from app.detector import ctd_native as _cn
 from app.detector.boxes import BubbleBox, apply_final_nms
 from app.detector.ctd_mask import letter_mask, still_reads
 from app.detector.ink_mask import (
@@ -512,9 +513,11 @@ class MangaTextDetector:
         )
         canvas = np.full((in_h, in_w, 3), LETTERBOX_VALUE, np.uint8)
         canvas[:nh, :nw] = resized
-        blob = np.ascontiguousarray(
-            canvas[:, :, ::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255.0
-        )
+        blob = _cn.blob_pack(canvas)
+        if blob is None:
+            blob = np.ascontiguousarray(
+                canvas[:, :, ::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255.0
+            )
         raw_out = self.session.run(None, {self.input_name: blob})[0]
         rows = _rows(raw_out, conf_threshold)
         out: list[tuple[int, int, int, int, float]] = []

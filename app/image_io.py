@@ -13,6 +13,14 @@ from PIL import Image
 from app.security import MAX_IMAGE_PIXELS
 
 
+def _ctd_native():
+    # Deferred import: a module-level app.detector edge from image_io
+    # would grow the deslop module-cycle SCC (ratchet pins membership).
+    from app.detector import ctd_native
+
+    return ctd_native
+
+
 def _advise_file_cache_drop(file_obj) -> None:
     if not hasattr(os, "posix_fadvise") or not hasattr(os, "POSIX_FADV_DONTNEED"):
         return
@@ -60,15 +68,18 @@ def write_image(path: Path, image: np.ndarray) -> None:
     if image is None or getattr(image, "size", 0) == 0:
         raise ValueError(f"Cannot write empty image to {path}")
     extension = path.suffix or ".png"
-    params = [cv2.IMWRITE_PNG_COMPRESSION, 1] if extension.lower() == ".png" else []
-    success, buffer = cv2.imencode(extension, image, params)
-    if not success:
-        raise ValueError(f"Could not encode image for {path}")
+    encoded = _ctd_native().png_bytes(image) if extension.lower() == ".png" else None
+    if encoded is None:
+        params = [cv2.IMWRITE_PNG_COMPRESSION, 1] if extension.lower() == ".png" else []
+        success, buffer = cv2.imencode(extension, image, params)
+        if not success:
+            raise ValueError(f"Could not encode image for {path}")
+        encoded = memoryview(buffer)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     try:
         with tmp_path.open("wb") as output_file:
-            output_file.write(memoryview(buffer))
+            output_file.write(encoded)
             output_file.flush()
             _advise_file_cache_drop(output_file)
         os.replace(tmp_path, path)
@@ -83,6 +94,9 @@ def write_image(path: Path, image: np.ndarray) -> None:
 def encode_mask(mask: np.ndarray | None) -> str | None:
     if mask is None or getattr(mask, "size", 0) == 0:
         return None
+    encoded = _ctd_native().png_bytes(mask)
+    if encoded is not None:
+        return base64.b64encode(encoded).decode("ascii")
     success, buffer = cv2.imencode(".png", mask)
     if not success:
         return None

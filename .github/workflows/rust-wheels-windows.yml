@@ -1,0 +1,173 @@
+name: Rust Wheels Windows
+
+# Builds the two PyO3 abi3 wheels (harvest_rs + ctd_rs) for Windows and
+# runs their parity suites. Only when dispatched with publish=true does it
+# upload the ctd_rs wheel to the models-v1 release; scripts/install.py
+# then fetches it by sha256-pinned URL (non-fatally) at install time.
+# The harvest_rs wheel is already published + pinned (run 50754684448);
+# publish never clobbers it — a harvest republish needs its own pin bump.
+# wheels.json in the artifact is the sha256 record for the pin commit.
+#
+# Dispatch-only by design: wheel builds never fire on push. Publishing is
+# a deliberate second step so a green build can be inspected (artifact +
+# sha256 in the step summary) before users' installers see it.
+#
+# Supersets harvest-rs-windows.yml (harvest only, artifact only); that
+# workflow is left untouched until the coordinator retires it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Upload the ctd_rs wheel to the models-v1 release (then bump its sha256 pin in scripts/install.py)"
+        type: boolean
+        default: false
+        required: false
+
+# One run at a time per ref; never cancel mid-publish.
+concurrency:
+  group: rust-wheels-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-wheels:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      # contents: write is only exercised by the publish step
+      # (gh release upload); the build/test steps never write.
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          # 3.11 is the abi3 floor (Cargo: abi3-py311); wheels built here
+          # install on every Python >= 3.11 the app venv may use.
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-test.txt
+
+      - name: Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Tool versions
+        run: |
+          python --version
+          rustc --version
+          cargo --version
+
+      - name: Install maturin
+        run: python -m pip install "maturin>=1.7,<2.0"
+
+      - name: Build harvest_rs abi3 wheel
+        working-directory: rust/harvest-rs
+        run: |
+          maturin build --release --interpreter python
+          if ($LASTEXITCODE -ne 0) { throw 'harvest_rs wheel build failed' }
+          Get-ChildItem target/wheels | Format-List Name, Length
+
+      - name: Build ctd_rs abi3 wheel
+        working-directory: rust/ctd-rs
+        run: |
+          maturin build --release --interpreter python
+          if ($LASTEXITCODE -ne 0) { throw 'ctd_rs wheel build failed' }
+          Get-ChildItem target/wheels | Format-List Name, Length
+
+      - name: Collect wheels and verify abi3 win_amd64 tags
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist-wheels | Out-Null
+          Copy-Item rust/harvest-rs/target/wheels/*.whl dist-wheels/
+          Copy-Item rust/ctd-rs/target/wheels/*.whl dist-wheels/
+          $wheels = @(Get-ChildItem dist-wheels/*.whl)
+          if ($wheels.Count -ne 2) { throw "expected exactly 2 wheels, got $($wheels.Count): $($wheels.Name -join ', ')" }
+          foreach ($w in $wheels) {
+            if ($w.Name -notlike '*abi3*win_amd64*.whl') { throw "wheel is not abi3 win_amd64: $($w.Name)" }
+            Write-Host "$($w.Name)  $([math]::Round($w.Length / 1KB)) KB"
+          }
+
+      # Parity tests import app modules (tests/conftest.py pulls in
+      # app.detector.ctd_mask -> onnxruntime), so the venv gets the repo's
+      # dependency-light test runtime, not bare numpy+opencv.
+      - name: Create test venv and install wheels
+        shell: pwsh
+        run: |
+          python -m venv .venv-wheels
+          $py = '.venv-wheels\Scripts\python.exe'
+          & $py -m pip install -q --upgrade pip
+          & $py -m pip install -q -r requirements-test.txt
+          if ($LASTEXITCODE -ne 0) { throw 'test runtime install failed' }
+          # Wheels declare no Python deps (buffer-protocol numpy); --no-deps
+          # mirrors scripts/install.py so CI proves the shipped path.
+          & $py -m pip install --no-deps dist-wheels\harvest_rs-*.whl dist-wheels\ctd_rs-*.whl
+          if ($LASTEXITCODE -ne 0) { throw 'wheel install failed' }
+          & $py -c "import harvest_rs, ctd_rs; print('harvest_rs + ctd_rs import ok, ctd_rs threads:', ctd_rs.rs_threads())"
+          if ($LASTEXITCODE -ne 0) { throw 'native modules do not import' }
+          # Parity suites skip native cases when the wheel is missing;
+          # assert presence so a silent all-skip can never pass green.
+          & $py -c "from app.render import harvest_native as hn; assert hn.HAVE_RS, 'harvest_rs not visible to the app'"
+          if ($LASTEXITCODE -ne 0) { throw 'harvest_rs not visible to the app' }
+
+      - name: Run harvest_rs parity tests
+        shell: pwsh
+        run: |
+          .venv-wheels\Scripts\python.exe -m pytest -q -rs tests/test_harvest_rs_parity.py
+          if ($LASTEXITCODE -ne 0) { throw 'harvest_rs parity tests failed' }
+
+      - name: Run ctd_rs parity tests (when present)
+        shell: pwsh
+        run: |
+          if (Test-Path tests/test_ctd_rs_parity.py) {
+            .venv-wheels\Scripts\python.exe -m pytest -q -rs tests/test_ctd_rs_parity.py
+            if ($LASTEXITCODE -ne 0) { throw 'ctd_rs parity tests failed' }
+          } else {
+            Write-Host 'tests/test_ctd_rs_parity.py not present yet; ctd_rs covered by import smoke only'
+          }
+
+      - name: Write wheels.json (sha256 record for the install.py pins)
+        shell: pwsh
+        run: |
+          @'
+          import hashlib, json, os, pathlib
+
+          wheels = sorted(pathlib.Path("dist-wheels").glob("*.whl"))
+          manifest = {}
+          for module in ("harvest_rs", "ctd_rs"):
+              matches = [w for w in wheels if w.name.startswith(module + "-")]
+              assert len(matches) == 1, f"{module}: expected 1 wheel, got {[w.name for w in matches]}"
+              wheel = matches[0]
+              assert "abi3" in wheel.name and "win_amd64" in wheel.name, wheel.name
+              digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+              manifest[module] = {"file": wheel.name, "sha256": digest}
+              print(f"{module}: {wheel.name}  sha256={digest}  {wheel.stat().st_size} bytes")
+          pathlib.Path("wheels.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              rows = "\n".join(f"| {m} | `{v['file']}` | `{v['sha256']}` |" for m, v in sorted(manifest.items()))
+              with open(summary, "a", encoding="utf-8") as fh:
+                  fh.write("## Rust wheels (abi3, win_amd64)\n\n| module | file | sha256 |\n|---|---|---|\n" + rows + "\n")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'wheels.json generation failed' }
+          Get-Content wheels.json
+
+      - name: Upload wheels + wheels.json artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-wheels-windows
+          path: |
+            dist-wheels/*.whl
+            wheels.json
+          if-no-files-found: error
+
+      - name: Publish ctd_rs wheel to models-v1 release
+        if: ${{ inputs.publish }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # ctd only: the harvest_rs asset is live + sha256-pinned in
+          # scripts/install.py; clobbering it would break that pin.
+          gh release upload models-v1 dist-wheels/ctd_rs-*.whl --clobber
+          gh release view models-v1 --json assets --jq '.assets[] | select(.name | endswith(".whl")) | "\(.name)  \(.size) bytes"'
+          echo "Next: set CTD_RS_SHA256 in scripts/install.py to the ctd_rs sha256 from wheels.json above."

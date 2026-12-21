@@ -1,0 +1,23 @@
+[package]
+name = "ctd-rs"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Native CTD mask kernels for manga-translator (PyO3, abi3): fused post chain, distance, blob pack, coarse-prob merge, PNG encode"
+
+[lib]
+name = "ctd_rs"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["python"]
+python = ["dep:pyo3"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py311"], optional = true }
+rayon = "1"
+png = "0.17"
+
+[profile.release]
+lto = true
+opt-level = 3

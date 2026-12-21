@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 
 from app.config import CTD_MODEL
+from app.detector import ctd_native as _cn
 from app.knobs import knob
 from app.ort_utils import make_session
 
@@ -62,13 +63,18 @@ def _prob(img: np.ndarray, scale: float) -> np.ndarray:
         im = img
     ih, iw = im.shape[:2]
     im = cv2.copyMakeBorder(im, 0, (-ih) % STRIDE, 0, (-iw) % STRIDE, cv2.BORDER_REPLICATE)
-    x = (cv2.cvtColor(im, cv2.COLOR_BGR2RGB).transpose(2, 0, 1)[None] / 255).astype(np.float32)
+    x = _cn.blob_pack(im)
+    if x is None:
+        x = (cv2.cvtColor(im, cv2.COLOR_BGR2RGB).transpose(2, 0, 1)[None] / 255).astype(np.float32)
     p = _get_session().run(None, {"images": x})[0][0, 0][:ih, :iw]
     return cv2.resize(p, (w, h), interpolation=cv2.INTER_LINEAR) if scale != 1 else p
 
 
 def _merge_coarse_prob(sharp: np.ndarray, coarse: np.ndarray, *, min_coarse: float = 0.32) -> np.ndarray:
     """Keep high-res stroke edges crisp while never dropping letters or faded SFX strokes seen by coarse scale."""
+    merged = _cn.merge_coarse(sharp, coarse, THRESHOLD, min_coarse)
+    if merged is not None:
+        return merged
     fill = (sharp < THRESHOLD) & (
         (coarse >= min_coarse)
         | ((coarse >= THRESHOLD) & (sharp >= 0.08))
@@ -128,6 +134,9 @@ def _centres(bg: np.ndarray, count: int = 4) -> np.ndarray:
 
 
 def _distance(a: np.ndarray, centers: np.ndarray) -> np.ndarray:
+    dist = _cn.distance(a, centers)
+    if dist is not None:
+        return dist
     nearest = None
     for centre in centers:
         diff = a - centre
@@ -316,6 +325,15 @@ def letter_mask(image: np.ndarray, box: tuple[int, int, int, int], *, with_lette
     bx1, by1, bx2, by2 = first
     crop = image[by1:by2, bx1:bx2]
     prob = probability(crop)
+    native = _cn.post(
+        image, first, prob,
+        threshold=THRESHOLD, ring=RING, reach_k=REACH, outline=OUTLINE,
+        edge=EDGE, chain=CHAIN, fringe_k=FRINGE, fringe_near=FRINGE_NEAR,
+        fringe_fade=FRINGE_FADE, fringe_tol=FRINGE_TOLERANCE,
+        fringe_flat_share=FRINGE_FLAT_SHARE, fringe_ink_share=FRINGE_INK_SHARE)
+    if native is not None:
+        grown, seed, _size = native
+        return ((bx1, by1, bx2, by2), grown, seed) if with_letters else ((bx1, by1, bx2, by2), grown)
     seed = _faint_letters(prob > THRESHOLD, prob)
     ex1, ey1, ex2, ey2 = max(0, bx1 - RING), max(0, by1 - RING), min(w, bx2 + RING), min(h, by2 + RING)
     ring = np.ones((ey2 - ey1, ex2 - ex1), bool)
