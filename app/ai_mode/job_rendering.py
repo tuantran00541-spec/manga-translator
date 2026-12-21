@@ -15,7 +15,6 @@ from app import series_memory
 from app.config import OUTPUT_DIR
 from app.manifest_utils import (
     get_manifest_lock,
-    invalidate_page_render,
     load_manifest_raw,
     save_manifest_raw,
 )
@@ -59,7 +58,32 @@ def _render_entries_match(left: dict | None, right: dict | None) -> bool:
     )
 
 
-def _page_needs_render(chapter_id: str, page_index: int, manifest: dict) -> bool:
+def _signature_context(manifest: dict):
+    """Chapter-wide render-signature inputs, computed once per pass.
+
+    Bare per-page signature probes recompute chapter size bands (O(P*Q))
+    and the font-library revision for every page, making checkpoint /
+    finish / export loops quadratic. Compute both once and thread them.
+    Returns (size_bands, fonts_rev); either may be None on failure, in
+    which case the signature code falls back to computing it per page.
+    """
+    bands = None
+    frev = None
+    try:
+        from app.render.size_bands import chapter_size_bands
+        bands = chapter_size_bands(manifest.get("pages") or [])
+    except Exception:
+        bands = None
+    try:
+        from app.render.font_catalog import font_library_revision
+        frev = font_library_revision()
+    except Exception:
+        frev = None
+    return bands, frev
+
+
+def _page_needs_render(chapter_id: str, page_index: int, manifest: dict,
+                       *, size_bands=None, precomputed_fonts_rev=None) -> bool:
     from app.routers.image import _current_rendered_path
 
     pages = manifest.get("pages") or []
@@ -68,7 +92,9 @@ def _page_needs_render(chapter_id: str, page_index: int, manifest: dict) -> bool
     pg = pages[page_index]
     if pg.get("skipped"):
         return False
-    if _current_rendered_path(chapter_id, page_index, manifest) is None:
+    if _current_rendered_path(chapter_id, page_index, manifest,
+                              size_bands=size_bands,
+                              precomputed_fonts_rev=precomputed_fonts_rev) is None:
         return True
     # I-R3: a fit failure already recorded as a blocker awaits a human fix,
     # not another render attempt. Only unrecorded skipped/overset objects
@@ -90,18 +116,6 @@ def _page_needs_render(chapter_id: str, page_index: int, manifest: dict) -> bool
 class AIModeRenderingMixin:
     """Render stage, skipped-object restore loop, and finalization for AIModeRunner."""
 
-    def _invalidate_renders(self, indices: list[int]) -> None:
-        from app.dependencies import pipeline
-        from app.manifest_utils import invalidate_page_render, save_manifest_raw as current_save_manifest_raw
-
-        with _j("get_manifest_lock", get_manifest_lock)(self.job.chapter_id):
-            manifest = _j("load_manifest_raw", load_manifest_raw)(self.job.chapter_id)
-            for page_index in indices:
-                invalidate_page_render(manifest, page_index)
-            current_save_manifest_raw(self.job.chapter_id, manifest)
-            pipeline._sync_output_dir(self.job.chapter_id, manifest, indices)
-        for page_index in indices:
-            self._drop_render_checkpoint_entry(page_index)
 
     def _render_checkpoint_lock(self) -> threading.Lock:
         lock = getattr(self, "_render_checkpoint_lock_obj", None)
@@ -181,6 +195,52 @@ class AIModeRenderingMixin:
             return False
         return True
 
+    # Checkpoint persistence is batched: each persist rewrites the
+    # whole state file with fsyncs, so per-page persists cost O(P)
+    # whole-file writes per render pass. Entries are verified hints
+    # (signature + digest checked on hit), so losing the last few
+    # unflushed entries to a crash only re-renders those pages.
+    _RENDER_CHECKPOINT_FLUSH_EVERY = 8
+
+    def _flush_render_checkpoint(self) -> bool:
+        """Persist batched checkpoint changes.
+
+        On failure the unflushed changes roll back to their pre-batch
+        values, so a disk-full checkpoint store degrades observably
+        (warning from the persist path) and never records a phantom
+        hit that a restart would not see.
+        """
+        with self._render_checkpoint_lock():
+            return self._flush_render_checkpoint_locked()
+
+    def _note_render_checkpoint_dirty_unlocked(self, key: str, previous) -> bool:
+        dirty = getattr(self, "_render_checkpoint_dirty_keys", None)
+        if dirty is None:
+            dirty = {}
+            self._render_checkpoint_dirty_keys = dirty
+        if key not in dirty:
+            dirty[key] = previous
+        if len(dirty) >= self._RENDER_CHECKPOINT_FLUSH_EVERY:
+            return self._flush_render_checkpoint_locked()
+        return True
+
+    def _flush_render_checkpoint_locked(self) -> bool:
+        dirty = getattr(self, "_render_checkpoint_dirty_keys", None)
+        if not dirty:
+            return True
+        if self._persist_render_checkpoint_unlocked():
+            dirty.clear()
+            return True
+        state = self._load_render_checkpoint_unlocked()
+        pages = state.setdefault("pages", {})
+        for key, previous in dirty.items():
+            if previous is None:
+                pages.pop(key, None)
+            else:
+                pages[key] = previous
+        dirty.clear()
+        return False
+
     def _store_render_checkpoint_entry(self, page_index: int, entry: dict | None) -> bool:
         if not isinstance(entry, dict):
             return False
@@ -192,11 +252,7 @@ class AIModeRenderingMixin:
             if _render_entries_match(existing, entry):
                 return False
             pages[key] = entry
-            if not self._persist_render_checkpoint_unlocked():
-                if existing is None:
-                    pages.pop(key, None)
-                else:
-                    pages[key] = existing
+            if not self._note_render_checkpoint_dirty_unlocked(key, existing):
                 return False
             metrics = self._render_checkpoint_metrics_unlocked()
             metrics["saved"] = int(metrics.get("saved") or 0) + 1
@@ -210,12 +266,12 @@ class AIModeRenderingMixin:
             if key not in pages:
                 return False
             existing = pages.pop(key)
-            if not self._persist_render_checkpoint_unlocked():
-                pages[key] = existing
+            if not self._note_render_checkpoint_dirty_unlocked(key, existing):
                 return False
             return True
 
-    def _render_checkpoint_entry(self, manifest: dict, page_index: int, output_path) -> dict | None:
+    def _render_checkpoint_entry(self, manifest: dict, page_index: int, output_path,
+                                 *, size_bands=None, precomputed_fonts_rev=None) -> dict | None:
         try:
             from app.render.identity import file_revision, render_input_signature
             from app.render.global_seam import content_digest
@@ -226,7 +282,9 @@ class AIModeRenderingMixin:
             page = pages[page_index]
             path = Path(output_path)
             return {
-                "input_signature": render_input_signature(manifest, page_index),
+                "input_signature": render_input_signature(
+                    manifest, page_index,
+                    size_bands=size_bands, precomputed_fonts_rev=precomputed_fonts_rev),
                 "output_digest": content_digest(path),
                 "output_revision": list(file_revision(path)),
                 "render_revision": int(page.get("render_revision") or 0),
@@ -241,7 +299,8 @@ class AIModeRenderingMixin:
             return None
 
     def _render_checkpoint_hit(
-        self, manifest: dict, page_index: int, entry: dict | None, output_path
+        self, manifest: dict, page_index: int, entry: dict | None, output_path,
+        *, size_bands=None, precomputed_fonts_rev=None,
     ) -> bool:
         if not isinstance(entry, dict):
             return False
@@ -252,7 +311,9 @@ class AIModeRenderingMixin:
             from app.render.identity import render_input_signature
             from app.render.global_seam import content_digest
 
-            signature = render_input_signature(manifest, page_index)
+            signature = render_input_signature(
+                manifest, page_index,
+                size_bands=size_bands, precomputed_fonts_rev=precomputed_fonts_rev)
             digest = content_digest(path)
         except Exception as exc:
             logger.warning(
@@ -363,6 +424,7 @@ class AIModeRenderingMixin:
                 return
         state = self._load_render_checkpoint()
         entries = {str(k): v for k, v in (state.get("pages") or {}).items()}
+        _bands, _frev = _signature_context(manifest)
         for page_index in indices:
             try:
                 output_path = _render_output_path(chapter_id, page_index)
@@ -374,7 +436,9 @@ class AIModeRenderingMixin:
                 )
                 output_path = None
             entry = entries.get(str(page_index))
-            if output_path is not None and self._render_checkpoint_hit(manifest, page_index, entry, output_path):
+            if output_path is not None and self._render_checkpoint_hit(
+                    manifest, page_index, entry, output_path,
+                    size_bands=_bands, precomputed_fonts_rev=_frev):
                 if self._restore_render_checkpoint_stamp(page_index, entry, output_path):
                     self._apply_render_stamp_to_snapshot(manifest, page_index, entry, output_path)
                     self._bump_render_checkpoint_metric("hits")
@@ -382,7 +446,9 @@ class AIModeRenderingMixin:
             current = None
             if output_path is not None:
                 try:
-                    current = _current_rendered_path(chapter_id, page_index, manifest)
+                    current = _current_rendered_path(
+                        chapter_id, page_index, manifest,
+                        size_bands=_bands, precomputed_fonts_rev=_frev)
                 except Exception as exc:
                     logger.warning(
                         "Render checkpoint prepare failed for chapter {} page {}: "
@@ -393,13 +459,16 @@ class AIModeRenderingMixin:
             if current is not None and not _has_unrecorded_skipped(manifest, page_index):
                 adopt_path = current if isinstance(current, Path) else output_path
                 adopted_entry = (
-                    self._render_checkpoint_entry(manifest, page_index, adopt_path)
+                    self._render_checkpoint_entry(
+                        manifest, page_index, adopt_path,
+                        size_bands=_bands, precomputed_fonts_rev=_frev)
                     if adopt_path is not None else None
                 )
                 if adopted_entry is not None and self._store_render_checkpoint_entry(page_index, adopted_entry):
                     self._bump_render_checkpoint_metric("adopted")
                 continue
             self._bump_render_checkpoint_metric("misses")
+        self._flush_render_checkpoint()
 
     def _checkpoint_current_pages(self, indices: list[int]) -> None:
         from app.routers.image import _current_rendered_path
@@ -418,9 +487,12 @@ class AIModeRenderingMixin:
             return
         if not isinstance(manifest, dict):
             return
+        _bands, _frev = _signature_context(manifest)
         for page_index in indices:
             try:
-                if _current_rendered_path(chapter_id, page_index, manifest) is None:
+                if _current_rendered_path(
+                        chapter_id, page_index, manifest,
+                        size_bands=_bands, precomputed_fonts_rev=_frev) is None:
                     continue
             except Exception as exc:
                 logger.warning(
@@ -440,9 +512,12 @@ class AIModeRenderingMixin:
                     chapter_id, page_index, exc,
                 )
                 continue
-            entry = self._render_checkpoint_entry(manifest, page_index, output_path)
+            entry = self._render_checkpoint_entry(
+                manifest, page_index, output_path,
+                size_bands=_bands, precomputed_fonts_rev=_frev)
             if entry is not None:
                 self._store_render_checkpoint_entry(page_index, entry)
+        self._flush_render_checkpoint()
 
     def _refresh_render_checkpoint(self) -> None:
         from app.routers.image import _current_rendered_path
@@ -462,6 +537,7 @@ class AIModeRenderingMixin:
         if not isinstance(manifest, dict):
             return
         pages = manifest.get("pages") or []
+        _bands, _frev = _signature_context(manifest)
         for page_index, page in enumerate(pages):
             if not isinstance(page, dict):
                 continue
@@ -471,7 +547,9 @@ class AIModeRenderingMixin:
                 self._drop_render_checkpoint_entry(page_index)
                 continue
             try:
-                current = _current_rendered_path(chapter_id, page_index, manifest)
+                current = _current_rendered_path(
+                    chapter_id, page_index, manifest,
+                    size_bands=_bands, precomputed_fonts_rev=_frev)
             except Exception as exc:
                 logger.warning(
                     "Render checkpoint refresh failed for chapter {} page {}: "
@@ -489,11 +567,14 @@ class AIModeRenderingMixin:
                         chapter_id, page_index, exc,
                     )
                     continue
-                entry = self._render_checkpoint_entry(manifest, page_index, output_path)
+                entry = self._render_checkpoint_entry(
+                    manifest, page_index, output_path,
+                    size_bands=_bands, precomputed_fonts_rev=_frev)
                 if entry is not None:
                     self._store_render_checkpoint_entry(page_index, entry)
             else:
                 self._drop_render_checkpoint_entry(page_index)
+        self._flush_render_checkpoint()
 
     def _active_page_total(self) -> int | None:
         try:
@@ -543,24 +624,53 @@ class AIModeRenderingMixin:
 
         async def _run_group(rep_index: int, members: list[int]) -> None:
             nonlocal done
-            async with gate:
-                self._check_cancel()
-                manifest = self._manifest()
-                if any(_page_needs_render(chapter_id, m, manifest) for m in members):
-                    await self._render_one(rep_index)
-                # Catch any individual member that still needs rendering (e.g. skipped-object or overset restore)
-                if len(members) > 1:
-                    manifest_after = self._manifest()
-                    for m in members:
-                        if m == rep_index:
-                            continue
-                        self._check_cancel()
-                        attempts = getattr(self, "_render_attempts", {})
-                        if int(attempts.get(m, 0)) >= MAX_PAGE_RENDER_ATTEMPTS:
-                            continue
-                        if _page_needs_render(chapter_id, m, manifest_after):
-                            await self._render_one(m)
-            await asyncio.to_thread(self._checkpoint_current_pages, members)
+            try:
+                async with gate:
+                    self._check_cancel()
+                    manifest = self._manifest()
+                    _b, _f = _signature_context(manifest)
+                    if any(_page_needs_render(chapter_id, m, manifest,
+                                               size_bands=_b, precomputed_fonts_rev=_f)
+                           for m in members):
+                        await self._render_one(rep_index)
+                    # Catch any individual member that still needs rendering (e.g. skipped-object or overset restore)
+                    if len(members) > 1:
+                        manifest_after = self._manifest()
+                        _b2, _f2 = _signature_context(manifest_after)
+                        for m in members:
+                            if m == rep_index:
+                                continue
+                            self._check_cancel()
+                            attempts = getattr(self, "_render_attempts", {})
+                            if int(attempts.get(m, 0)) >= MAX_PAGE_RENDER_ATTEMPTS:
+                                continue
+                            if _page_needs_render(chapter_id, m, manifest_after,
+                                                   size_bands=_b2, precomputed_fonts_rev=_f2):
+                                await self._render_one(m)
+            except (asyncio.CancelledError,):
+                raise
+            except Exception as exc:
+                if type(exc).__name__ == "AIModeCancelled":
+                    raise
+                # Per-page fault isolation: a transient I/O failure
+                # (quota, lock contention) on one page group must not
+                # fail the whole chapter. Completed pages stay
+                # checkpointed; the failed pages surface as render
+                # errors/blockers and a resume re-renders only them.
+                for m in members:
+                    append_capped(
+                        self.report.setdefault("render_errors", []),
+                        f"Lát {m + 1}: {type(exc).__name__}: {exc}"[:220],
+                    )
+                logger.opt(exception=True).warning(
+                    "Render group {} failed (isolated): {}", members, type(exc).__name__
+                )
+            try:
+                await asyncio.to_thread(self._checkpoint_current_pages, members)
+            except Exception as exc:
+                logger.opt(exception=True).warning(
+                    "Render checkpoint persist failed for {}: {}", members, type(exc).__name__
+                )
             done += len(members)
             self._progress(min(done, total), total)
 
@@ -849,7 +959,10 @@ class AIModeRenderingMixin:
                 raise
             self.report["postprocess_tools"] = _skip_report("manifest_missing", flagged_count)
             return
-        max_pages = min(6, max(1, len(flagged)))
+        # No artificial page cap: the ledger/budget gates bound spend,
+        # and the repair checkpoint advances across runs. A small cap
+        # here left most flagged pages unaudited (stress-4: 6 of 181).
+        max_pages = max(1, len(flagged))
         try:
             stats = await asyncio.to_thread(
                 run_postprocess_repair_for_pages,
@@ -1034,7 +1147,9 @@ class AIModeRenderingMixin:
             render_page(_render_request_from_page(chapter_id, page_index, page))
 
         def _rendered_current_in(cur_manifest: dict):
-            return lambda pi, _p, _m=cur_manifest: _current_rendered_path(chapter_id, pi, _m) is not None
+            _b, _f = _signature_context(cur_manifest)
+            return lambda pi, _p, _m=cur_manifest, _b=_b, _f=_f: _current_rendered_path(
+                chapter_id, pi, _m, size_bands=_b, precomputed_fonts_rev=_f) is not None
 
         def _run_finish_gate_and_save() -> tuple[dict, list[dict]]:
             manifest_cur = self._manifest()

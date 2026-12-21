@@ -396,20 +396,26 @@ class ReaderFirstClient(WaterfallSessionClient):
                     pass
         return out, [usage] if usage else [], self._last_route_info()
 
-    def _pass2_prompt_version(self) -> str:
+    def _pass2_prompt_version(self, genre: str | None = None, comic_format: str | None = None) -> str:
         """Prompt identity for semantic-cache keys.
 
         Hashes the shared rulebook (the static bulk of the Pass 2 prompt)
         so a rulebook edit busts cached translations automatically; bump
         the ``rf-pass2-v1`` prefix when the inline instruction skeleton in
-        ``_translate_script_chunk`` changes.
+        ``_translate_script_chunk`` changes. Genre and comic_format select
+        different rulebook menus, so they are part of the identity: a
+        cached line produced under one menu must never replay under
+        another. (Setting is covered by the context digest.)
         """
         digest = hashlib.sha256(
-            shared_rulebook(self.target_lang, None).encode("utf-8")
+            shared_rulebook(
+                self.target_lang, None, genre=genre, comic_format=comic_format
+            ).encode("utf-8")
         ).hexdigest()[:12]
         return f"rf-pass2-v1:{digest}"
 
-    def _pass2_line_key(self, line: dict[str, Any], ctx_digest: str, model_id: str) -> str:
+    def _pass2_line_key(self, line: dict[str, Any], ctx_digest: str, model_id: str,
+                        genre: str | None = None, comic_format: str | None = None) -> str:
         return translation_cache_key(
             target_lang=self.target_lang,
             source_text=str(line.get("src") or ""),
@@ -418,7 +424,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             to=str(line.get("to") or ""),
             context_digest=ctx_digest,
             max_chars=line.get("max_chars"),
-            prompt_version=self._pass2_prompt_version(),
+            prompt_version=self._pass2_prompt_version(genre, comic_format),
             model=model_id,
         )
 
@@ -925,10 +931,10 @@ class ReaderFirstClient(WaterfallSessionClient):
             _tcache = get_translation_cache()
             _p2_ctx_digest = _semantic_context_digest(self._stable_pass2_context)
             _p2_model_id = self._text_route_model_id()
-            _p2_prompt_version = self._pass2_prompt_version()
+            _p2_prompt_version = self._pass2_prompt_version(genre, comic_format)
             _line_by_id = {line["id"]: line for line in script_lines}
             _p2_line_keys = {
-                line["id"]: self._pass2_line_key(line, _p2_ctx_digest, _p2_model_id)
+                line["id"]: self._pass2_line_key(line, _p2_ctx_digest, _p2_model_id, genre, comic_format)
                 for line in script_lines
             }
 
@@ -966,7 +972,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                         line = _line_by_id.get(seq)
                         if line is not None:
                             _tcache.put(
-                                self._pass2_line_key(line, _p2_ctx_digest, produced),
+                                self._pass2_line_key(line, _p2_ctx_digest, produced, genre, comic_format),
                                 text, route=route_info,
                             )
                 except Exception:

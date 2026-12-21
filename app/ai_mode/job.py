@@ -11,6 +11,7 @@ from typing import Any
 
 from app.ai_mode.chapter_flow import ChapterFlowMixin
 from app.ai_mode.checkpoint import (
+    cleanup_chapter_lock_files,
     expire_render_state,
     expire_repair_state,
     expire_waterfall_state,
@@ -137,6 +138,12 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         self._reserved_usd = 0.0
         self.settings = job.settings
         self.report = job.report
+        # Error lists carried from a resumed checkpoint survive init;
+        # stages append to them instead of restarting from empty.
+        _carried_errors = {
+            key: list(self.report.get(key) or [])
+            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "render_errors")
+        }
         self.report.update({
             "page_numbering": "1-based",
             "repainted_regions": 0, "repaint_pages": [], "qc_flagged": 0, "qc_errors": [],
@@ -166,6 +173,9 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             "chapter_requests_used": 0, "chapter_unchecked_slices": [],
             "manifest": "",
         })
+        for _key, _carried in _carried_errors.items():
+            if _carried:
+                self.report[_key] = _carried
         self._report_page_counts: dict[tuple[int, int], int] = {}
         self._memory = None
         self._series: dict | None = None
@@ -288,7 +298,7 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         self._progress(1, 1, f"{len(manifest.get('pages') or [])} lát")
 
     async def clean(self) -> None:
-        from app.page_processing_jobs import ChapterProcessingJobManager
+        from app.page_processing_jobs import ChapterProcessingBusy, ChapterProcessingJobManager
         from app.routers.chapters import chapter_processing_jobs
 
         indices = self._active_pages()
@@ -318,16 +328,51 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             self._progress(len(indices), len(indices), f"Đã giữ lại {len(indices)} lát đã tẩy nền")
             return
         already_clean = len(indices) - len(pending_indices)
-        snapshot = chapter_processing_jobs.start(
-            self.job.chapter_id,
-            page_indices=pending_indices,
-            workers=self.settings.workers,
-            **(
-                {"cancel_check": lambda: self.job.cancel_requested}
-                if isinstance(chapter_processing_jobs, ChapterProcessingJobManager)
-                else {}
-            ),
-        )
+        # Another flow may hold the chapter's processing slot with a
+        # different page set: wait for it to finish, then start ours.
+        # Reuse is only sound when the active job covers our pages.
+        snapshot = None
+        for _attempt in range(4):
+            try:
+                snapshot = chapter_processing_jobs.start(
+                    self.job.chapter_id,
+                    page_indices=pending_indices,
+                    workers=self.settings.workers,
+                    **(
+                        {"cancel_check": lambda: self.job.cancel_requested}
+                        if isinstance(chapter_processing_jobs, ChapterProcessingJobManager)
+                        else {}
+                    ),
+                )
+                break
+            except ChapterProcessingBusy as busy:
+                busy_id = busy.snapshot["job_id"]
+                while True:
+                    busy_snapshot = chapter_processing_jobs.snapshot(busy_id)
+                    if busy_snapshot["status"] in {"completed", "failed", "cancelled"}:
+                        break
+                    self._check_cancel()
+                    await asyncio.sleep(POLL_SECONDS)
+                # The other job may have cleaned some of our pages.
+                manifest = self._manifest()
+                pages = manifest.get("pages") or []
+                stale_fp = set(stale_clean_by_fingerprint(manifest, current_fp))
+                pending_indices = [
+                    idx for idx in indices
+                    if not (
+                        0 <= idx < len(pages)
+                        and pages[idx].get("clean")
+                        and not pages[idx].get("process_required")
+                        and idx not in stale_fp
+                        and (PROCESSED_DIR / self.job.chapter_id / str(pages[idx]["clean"])).is_file()
+                    )
+                ]
+                if not pending_indices:
+                    self._progress(len(indices), len(indices), f"Đã giữ lại {len(indices)} lát đã tẩy nền")
+                    return
+                already_clean = len(indices) - len(pending_indices)
+        if snapshot is None:
+            raise AIModeFailed("Tẩy nền thất bại: chương đang bận xử lý tập trang khác")
         job_id = snapshot["job_id"]
         while True:
             snapshot = chapter_processing_jobs.snapshot(job_id)
@@ -469,11 +514,17 @@ class AIModeJobManager:
         translate_api_key: str = "",
         ledger_carry: dict | None = None,
         route_updates: dict | None = None,
+        report_carry: dict | None = None,
     ) -> dict:
         if self.active_job() is not None:
             raise RuntimeError("An A.I mode job is already running")
         self._prune()
         job = AIModeJob(job_id=uuid.uuid4().hex, settings=settings)
+        if isinstance(report_carry, dict):
+            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "render_errors"):
+                carried = report_carry.get(key)
+                if isinstance(carried, list) and carried:
+                    job.report[key] = list(carried)
         job.cloud = str(getattr(provider, "id", "")) == CLOUD_PROVIDER_ID
         job.stages = {
             key: {"label": label, "status": "pending", "done": 0, "total": 0, "detail": "", "elapsed_s": None}
@@ -585,6 +636,10 @@ class AIModeJobManager:
                 job.report.get("prompt_cache"), ledger
             )
             save_job_checkpoint(job)
+            if job.chapter_id and job.status in ("completed", "completed_with_blockers", "failed", "cancelled"):
+                # Terminal: per-page lock files have no holder left;
+                # reclaim their inodes (one per page, never unlinked).
+                await asyncio.to_thread(cleanup_chapter_lock_files, job.chapter_id)
             if on_finish is not None:
                 try:
                     await asyncio.to_thread(on_finish, job)

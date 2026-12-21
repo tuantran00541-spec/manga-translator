@@ -195,6 +195,28 @@ def expire_render_state(chapter_id: str) -> bool:
     return clear_render_state(chapter_id)
 
 
+def cleanup_chapter_lock_files(chapter_id: str) -> int:
+    """Remove per-page lock files for a finished chapter.
+
+    Page locks are one file per page and were never unlinked, so a
+    180-page chapter permanently costs ~180 inodes. Called only at
+    terminal job states, when no AI-mode work holds page locks; a
+    later manual page operation recreates the lock file it needs.
+    """
+    chapter_dir = config.PROCESSED_DIR / str(chapter_id)
+    removed = 0
+    try:
+        for lock_path in chapter_dir.glob("page_*.lock"):
+            try:
+                lock_path.unlink(missing_ok=True)
+                removed += 1
+            except OSError:
+                pass
+    except OSError:
+        pass
+    return removed
+
+
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     """Write JSON so a hard kill can never leave a torn checkpoint behind.
 
@@ -336,6 +358,13 @@ def save_job_checkpoint(job: Any) -> Path | None:
         # accounting and lane fallbacks instead of restarting at $0.
         "request_ledger": ledger_snapshot,
         "routes": routes,
+        # Accumulated per-stage error lists live only in job.report;
+        # journal them so a crash/resume does not silently lose QC,
+        # translate, or render failures recorded before the crash.
+        "report_errors": {
+            key: list((getattr(job, "report", None) or {}).get(key) or [])
+            for key in ("qc_errors", "chapter_local_qc_pending", "translate_errors", "render_errors")
+        },
     }
     path = checkpoint_path(str(chapter_id))
     try:

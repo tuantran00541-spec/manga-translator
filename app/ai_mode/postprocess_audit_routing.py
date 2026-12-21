@@ -11,7 +11,7 @@ from typing import Any
 
 from app.translation.lane_routing import cancel_aware_sleep
 
-DEFAULT_POSTPROCESS_READ_TIMEOUT_S = 600
+from app.parameters import POSTPROCESS_READ_TIMEOUT_S as DEFAULT_POSTPROCESS_READ_TIMEOUT_S
 
 
 def _post_with_retry(

@@ -76,7 +76,7 @@ def _cap_mask_ratio(box: BubbleBox, max_ratio: float = 2.5) -> BubbleBox:
 
 MANGA_DETECTOR_PROFILE = DetectorProfile(
     key=COMIC_FORMAT_MANGA,
-    model_path=None,  # Resolved dynamically to MANGA_TEXT_MODEL if present else KIUYHA_TEXT_MODEL
+    model_path=None,  # resolve_manga_model_path: missing manga model is a hard error (no webtoon fallback)
     conf_threshold=MANGA_DETECTOR_CONFIDENCE,
     max_detect_width=MANGA_MAX_PAGE_WIDTH,
     allow_end2end_contract=True,

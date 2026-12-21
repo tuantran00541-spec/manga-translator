@@ -87,7 +87,7 @@ def ensure_directories() -> None:
         d.mkdir(parents=True, exist_ok=True)
 
 
-def check_models() -> list[str]:
+def check_models(comic_format: str | None = None) -> list[str]:
     missing = []
     for path in REQUIRED_MODELS:
         if not path.is_file():
@@ -98,4 +98,8 @@ def check_models() -> list[str]:
         and not LAMA_MODEL.is_file()
     ):
         missing.append(LAMA_DYNAMIC_MODEL.name)
+    # The manga pipeline refuses the webtoon detector fallback, so a
+    # manga-format chapter cannot run without its own detector weights.
+    if str(comic_format or "").strip().lower() == "manga" and not MANGA_TEXT_MODEL.is_file():
+        missing.append(MANGA_TEXT_MODEL.name)
     return missing

@@ -418,15 +418,31 @@ class Store:
 
     def add_cost(self, job_id: str, cost: float, prompt_tokens: int = 0, completion_tokens: int = 0,
                  released_usd: float = 0.0) -> float:
-        charge = self.price_micros(cost)
+        cost = max(0.0, cost)
         release = self.price_micros(released_usd)
         with self._write() as db:
-            account_id = db.execute("SELECT account_id FROM jobs WHERE id = ?", (job_id,)).fetchone()["account_id"]
+            row = db.execute(
+                "SELECT account_id, cost_usd, cost_cap_usd FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+            account_id = row["account_id"]
+            account = db.execute(
+                "SELECT balance_micros, held_micros FROM accounts WHERE id = ?", (account_id,)
+            ).fetchone()
+            # The upstream call already ran, so its true cost is recorded
+            # in cost_usd; the amount actually charged to the account is
+            # clamped so the balance never goes negative and the job
+            # never charges past its cap. The uncharged remainder stays
+            # visible as cost_usd*(1+fee) exceeding charged_micros, and
+            # begin_request blocks further requests once cost_usd is
+            # over the cap.
+            cap_room_usd = max(0.0, float(row["cost_cap_usd"]) - float(row["cost_usd"]))
+            chargeable_usd = min(cost, cap_room_usd)
+            charge = min(self.price_micros(chargeable_usd), int(account["balance_micros"]))
             db.execute(
                 "UPDATE jobs SET cost_usd = cost_usd + ?, prompt_tokens = prompt_tokens + ?, "
                 "completion_tokens = completion_tokens + ?, reserved_usd = MAX(0, reserved_usd - ?), "
                 "charged_micros = charged_micros + ? WHERE id = ?",
-                (max(0.0, cost), max(0, prompt_tokens), max(0, completion_tokens), max(0.0, released_usd), charge, job_id),
+                (cost, max(0, prompt_tokens), max(0, completion_tokens), max(0.0, released_usd), charge, job_id),
             )
             db.execute("UPDATE accounts SET balance_micros = balance_micros - ?, "
                        "held_micros = MAX(0, held_micros - ?) WHERE id = ?", (charge, release, account_id))

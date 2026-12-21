@@ -39,13 +39,12 @@ def _make_runner(monkeypatch, manifest_fn):
     monkeypatch.setattr(export_router, "_render_request_from_page",
                         lambda chapter_id, index, page: index)
     monkeypatch.setattr(image_router, "_current_rendered_path",
-                        lambda chapter_id, index, manifest: None)
+                        lambda chapter_id, index, manifest, **_kw: None)
     job = ai_job.AIModeJob(job_id="j", settings=SETTINGS, chapter_id=CHAPTER, stage="render",
                            stages={"render": {"done": 0, "total": 0, "detail": ""}})
     runner = AIModeRunner(job, PROVIDERS["openai"], "key")
     monkeypatch.setattr(runner, "_manifest", manifest_fn)
     monkeypatch.setattr(runner, "_ensure_objects", lambda index: None)
-    monkeypatch.setattr(runner, "_invalidate_renders", lambda indices: None)
     monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
     return runner
 
@@ -129,12 +128,11 @@ def _disk_runner(monkeypatch, tmp_path, pages):
     monkeypatch.setattr(export_router, "_render_request_from_page",
                         lambda chapter_id, index, page: index)
     monkeypatch.setattr(image_router, "_current_rendered_path",
-                        lambda chapter_id, index, manifest: None)
+                        lambda chapter_id, index, manifest, **_kw: None)
     job = ai_job.AIModeJob(job_id="j", settings=SETTINGS, chapter_id=CHAPTER, stage="render",
                            stages={"render": {"done": 0, "total": 0, "detail": ""}})
     runner = AIModeRunner(job, PROVIDERS["openai"], "key")
     monkeypatch.setattr(runner, "_ensure_objects", lambda index: None)
-    monkeypatch.setattr(runner, "_invalidate_renders", lambda indices: None)
     monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
     return runner, manifests
 

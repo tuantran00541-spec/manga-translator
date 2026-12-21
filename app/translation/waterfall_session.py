@@ -734,6 +734,10 @@ def sanitize_l1_item(raw_t: str, kind: str, verified_balloon: bool) -> tuple[str
         return "", "skip"
     if _WATERMARK_RE.search(text):
         return "", "skip"
+    # Punctuation-only reads ("...", "?", "?!") are readable dialogue
+    # content, never SFX/skip material: the model echoes them verbatim.
+    if not any(ch.isalnum() for ch in text):
+        return text, "speech"
     # Standalone short katakana/hangul SFX outside verified balloons -> skip.
     if not verified_balloon and len(text) <= 8 and _SFX_ONLY_RE.match(text):
         return "", "skip"
@@ -1033,7 +1037,7 @@ L1_SYSTEM_PROMPT = (
     "notices, unrelated illustrations, or printed magazine layout that is not part of the story. "
     "When a crop looks like promo/magazine print rather than a story panel, default to skip.\n"
     "CRITICAL RULES:\n"
-    "1. NEVER skip a crop tagged [BALLOON] if it contains ANY readable letters.\n"
+    "1. NEVER skip a crop tagged [BALLOON] if it contains ANY readable letters. Punctuation-only crops (..., ?, ?!, !!) are readable story content: read them as speech with t set to the exact punctuation, never skip.\n"
     "2. ALWAYS read ALL clearly legible English/source story words — including stylized muttering/obsession text walls (e.g. repeated OVERTIME / UNPAID WORK) and screams (e.g. AAGH!, WAIT!).\n"
     "3. Read EVERY crop in the grid — do NOT omit any ID.\n"
     "4. For speech/thought/shout/narration, merge soft line wraps into spaces so each bubble is one fluent sentence; if a crop mixes dialogue with an adjacent drawn SFX, read ONLY the dialogue and omit the SFX. Keep '\\n' ONLY for distinct UI rows/headings.\n"
@@ -1248,6 +1252,15 @@ class WaterfallSessionClient:
             return False
         try:
             if lease.generation != self.lane_router.generation(role):
+                return False
+            # A lease for a route the lane no longer points at is stale
+            # even if generations coincidentally match. Fallback leases
+            # legitimately point at the lane's fallback route.
+            current = self.lane_router.route_for(role)
+            fallback = self.lane_router.fallback_for(role)
+            if lease.route.key != current.key and not (
+                lease.fallback_used and fallback is not None and lease.route.key == fallback.key
+            ):
                 return False
         except Exception:
             return False
@@ -2742,7 +2755,7 @@ class WaterfallSessionClient:
                 l4_bucket["cleanup_sweeps"] = sweep_no
                 l4_bucket["cleanup_recovered"].append(recovered)
                 missing_l4 = _l4_missing()
-        still_missing_l4 = [it for it in l1_kept if str(it.seq) not in translations]
+        still_missing_l4 = _l4_missing()
         if still_missing_l4:
             errors.append(
                 f"L4 missing translations for {len(still_missing_l4)} ID(s): "

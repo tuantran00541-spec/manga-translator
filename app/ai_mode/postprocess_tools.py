@@ -56,7 +56,13 @@ from app.ai_mode.postprocess_compare import (  # noqa: E402,F401  (re-exported)
     prune_agent_crops,
 )
 
-DEFAULT_POSTPROCESS_MAX_TOKENS = 8192
+from app.parameters import (
+    POSTPROCESS_MAX_INSPECT_TURNS as DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS,
+    POSTPROCESS_MAX_PAGES as DEFAULT_POSTPROCESS_MAX_PAGES,
+    POSTPROCESS_MAX_TOKENS as DEFAULT_POSTPROCESS_MAX_TOKENS,
+    POSTPROCESS_MAX_TURNS as DEFAULT_POSTPROCESS_MAX_TURNS,
+    POSTPROCESS_READ_TIMEOUT_S as DEFAULT_POSTPROCESS_READ_TIMEOUT_S,
+)
 # Decision turns: model turns where a repair (mutating) call actually lands
 # (ok, and changed where the tool reports it) or a final verdict is given.
 # Non-mutating turns (inspect/unknown/text-only/failed repairs) are free of
@@ -67,14 +73,10 @@ DEFAULT_POSTPROCESS_MAX_TOKENS = 8192
 # burned both turns inspecting and never decided; review 2026-12-21 P2-7
 # showed the old conditional force let post-edit/visual_audit pages inspect
 # until the hard cap).
-DEFAULT_POSTPROCESS_MAX_TURNS = 3
-DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS = 2
 # A forced decision turn that lands no successful repair is re-forced this
 # many times (the model sees the failure and can correct its call); after
 # that the page ends undecided instead of looping.
 _MAX_FORCED_DECISION_RETRIES = 1
-DEFAULT_POSTPROCESS_MAX_PAGES = 6
-DEFAULT_POSTPROCESS_READ_TIMEOUT_S = 600
 # The multi-part image batch cap (_MAX_IMAGES_PER_TURN) and batching policy
 # live in postprocess_compare with the comparison builder.
 _MAX_KEEP_VERIFY_IMAGE_TURNS = 2
@@ -882,7 +884,8 @@ def execute_postprocess_tool(
                     res["message"] = "Clean pixels already matched original inside target region."
                 return res
 
-            # action == "remove" or "clear"
+            # "clear" touches preserve_regions only; boxes are removed
+            # solely under action == "remove".
             targets = _normalize_regions(args.get("regions"), args.get("region")) if action == "remove" else []
             removed_count = 0
             removed_rects: list[dict[str, Any]] = []
@@ -1165,6 +1168,30 @@ def run_postprocess_repair_for_pages(
     from app.manifest_utils import load_manifest_raw
     from app.translation.request_ledger import request_lane
 
+    def _repair_page_digest(page: dict) -> str:
+        """Identity of what repair judged: clean revision + every
+        object's translation/region/kind. A re-translate or edit that
+        leaves clean_revision untouched still busts the skip."""
+        import hashlib
+
+        rows = []
+        for obj in page.get("text_objects") or []:
+            if not isinstance(obj, dict):
+                continue
+            region = obj.get("region") or {}
+            rows.append([
+                str(obj.get("id") or ""),
+                str(obj.get("translation") or ""),
+                str(obj.get("vision_kind") or obj.get("kind") or ""),
+                [region.get(k) for k in ("x1", "y1", "x2", "y2")],
+                bool(obj.get("removed")),
+            ])
+        payload = json.dumps(
+            {"clean_revision": int(page.get("clean_revision") or 0), "objects": rows},
+            ensure_ascii=False, sort_keys=True,
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
     stats: dict[str, Any] = {
         "status": "no_flagged_pages" if not flagged_pages else "completed",
         "stop_reason": None,
@@ -1210,14 +1237,6 @@ def run_postprocess_repair_for_pages(
         "Stop (without calling a tool) ONLY when Original | Clean | Rendered is clean, no dialogue is missing, no title/SFX/official credit was erased, and all rendered text is legible."
     )
 
-    must_visit = [item for item in flagged_pages if item.get("render_skipped_objects")]
-    must_indices = {int(item["page_index"]) for item in must_visit}
-    rest_slots = max(0, max(1, int(max_pages)) - len(must_visit))
-    rest = [item for item in flagged_pages if int(item["page_index"]) not in must_indices][:rest_slots]
-    selected = must_visit + rest
-    if len(flagged_pages) > len(selected):
-        stats["stop_reason"] = "max_pages_cap"
-
     loaded_repair = load_repair_state(chapter_id)
     if isinstance(loaded_repair, dict) and str(loaded_repair.get("model") or "") == str(model or ""):
         repair_state = {
@@ -1234,6 +1253,46 @@ def run_postprocess_repair_for_pages(
             "active_page": None,
         }
 
+    # Pages already repaired against the current page digest are done:
+    # exclude them BEFORE applying the per-run cap, or the checkpoint
+    # turns the cap into a permanent first-N-pages-only audit and the
+    # remaining flagged pages are never visited on rerun/resume.
+    def _already_repaired(item: dict) -> bool:
+        pi = int(item["page_index"])
+        done_rec = (repair_state.get("completed_pages") or {}).get(str(pi))
+        if not isinstance(done_rec, dict):
+            return False
+        try:
+            manifest_now = load_manifest_raw(chapter_id)
+            page_now = (manifest_now.get("pages") or [])[pi]
+        except Exception:
+            return False
+        return (
+            int(done_rec.get("clean_revision") or 0) == int(page_now.get("clean_revision") or 0)
+            and str(done_rec.get("page_digest") or "") == _repair_page_digest(page_now)
+        )
+
+    restored_flagged = [item for item in flagged_pages if _already_repaired(item)]
+    pending_flagged = [item for item in flagged_pages if not _already_repaired(item)]
+    stats["repair_restored_pages"] = len(restored_flagged)
+    must_visit = [item for item in pending_flagged if item.get("render_skipped_objects")]
+    must_indices = {int(item["page_index"]) for item in must_visit}
+    rest_slots = max(0, max(1, int(max_pages)) - len(must_visit))
+    rest = [item for item in pending_flagged if int(item["page_index"]) not in must_indices][:rest_slots]
+    capped_pending = must_visit + rest
+    if len(pending_flagged) > len(capped_pending):
+        stats["stop_reason"] = "max_pages_cap"
+    # Restored pages still flow through the loop's restore branch so
+    # visited_pages and replayed stats keep their established meaning;
+    # only the cap accounting excludes them.
+    capped_indices = {int(item["page_index"]) for item in capped_pending}
+    restored_indices = {int(item["page_index"]) for item in restored_flagged}
+    selected = [
+        item for item in flagged_pages
+        if int(item["page_index"]) in capped_indices
+        or int(item["page_index"]) in restored_indices
+    ]
+
     for item_idx, item in enumerate(selected, start=1):
         if cancel_check is not None and cancel_check():
             stats["status"] = "partial_stopped"
@@ -1249,7 +1308,11 @@ def run_postprocess_repair_for_pages(
         page = (manifest.get("pages") or [])[pi]
         cur_clean_rev = int(page.get("clean_revision") or 0)
         done_rec = (repair_state.get("completed_pages") or {}).get(str(pi))
-        if isinstance(done_rec, dict) and int(done_rec.get("clean_revision") or 0) == cur_clean_rev:
+        if (
+            isinstance(done_rec, dict)
+            and int(done_rec.get("clean_revision") or 0) == cur_clean_rev
+            and str(done_rec.get("page_digest") or "") == _repair_page_digest(page)
+        ):
             stats["visited_pages"].append(pi + 1)
             outcome = str(done_rec.get("outcome") or "")
             if outcome == "repaired":
@@ -1418,11 +1481,8 @@ def run_postprocess_repair_for_pages(
         finished_naturally = False
         undecided = False
         has_concrete_defects = any(r != "visual_audit" for r in (item.get("reasons") or []))
-        # Repair-or-clear enforcement, one state machine: non-mutating turns
-        # (inspect/unknown/text-only/failed repairs) draw on an absolute
-        # per-page free budget; exhausting it forces decision turns (inspect
-        # tool removed) until a repair lands, a verdict is given, the
-        # decision budget ends, or forced retries run out (undecided).
+        # Repair-or-clear state machine: see the turn-accounting
+        # contract at the top of this module.
         page_inspect_calls = 0
         hard_turn_cap = max_turns_per_page + DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS + 3
         if forced_next:
@@ -1858,13 +1918,9 @@ def run_postprocess_repair_for_pages(
                     })
                 messages.append({"role": "user", "content": img_parts})
 
-            # Turn accounting (one state machine): a turn where a repair
-            # actually landed consumes the decision budget; every other turn
-            # (inspect/unknown/failed repairs) draws on the absolute free
-            # budget. Once the free budget is spent, turns stay forced until
-            # a verdict, the decision budget ends, or forced retries run
-            # out — a forced turn with no landed repair is re-forced once,
-            # then the page ends undecided.
+            # Turn accounting per the module-top contract; a forced
+            # turn with no landed repair is re-forced once, then the
+            # page ends undecided.
             total_turns += 1
             if turn_decision_calls > 0:
                 decision_turns += 1
@@ -1973,6 +2029,7 @@ def run_postprocess_repair_for_pages(
                 "decision_turns": decision_turns,
                 "free_turns": free_turns,
                 "clean_revision": int(final_page.get("clean_revision") or 0),
+                "page_digest": _repair_page_digest(final_page),
                 "clean_changed_pixels": max(0, clean_diff),
                 "render_changed_pixels": max(0, rend_diff),
                 "resolved_flags": cleared_flags,

@@ -30,7 +30,11 @@ SETTINGS = AIModeSettings(
 )
 
 
-class SimulatedCrash(RuntimeError):
+class SimulatedCrash(BaseException):
+    # BaseException, not Exception: this models process death (kill/OOM),
+    # which no in-process handler can catch. Ordinary render exceptions
+    # are now isolated per page group (ST-2) and must not abort the job,
+    # so they cannot double as a crash simulation.
     pass
 
 
@@ -365,25 +369,6 @@ def test_render_state_expires_only_on_clean_job_completion(tmp_path, monkeypatch
     assert ckpt.load_render_state(chapter_id) is not None
 
 
-def test_invalidate_renders_drops_checkpoint_entries(tmp_path, monkeypatch):
-    from app.dependencies import pipeline
-
-    processed, output = _build_chapter(tmp_path / "chapter", monkeypatch)
-    calls = []
-    runner = _new_runner(monkeypatch, FakeRender(output, calls))
-    asyncio.run(runner.render())
-    assert calls == [0, 1, 2, 3]
-    monkeypatch.setattr(pipeline, "_sync_output_dir", lambda *args, **kwargs: None)
-    runner._invalidate_renders([1])
-
-    state = ckpt.load_render_state(CHAPTER)
-    assert "1" not in state["pages"]
-    assert set(state["pages"]) == {"0", "2", "3"}
-    assert manifests.load_manifest_raw(CHAPTER)["pages"][1]["rendered"] is False
-
-    resume_calls = []
-    asyncio.run(_new_runner(monkeypatch, FakeRender(output, resume_calls)).render())
-    assert resume_calls == [1]
 
 
 def test_postprocess_refresh_drops_stale_and_restores_missing_entries(tmp_path, monkeypatch):
@@ -488,10 +473,14 @@ def test_checkpoint_write_failure_logs_warning_and_degrades(tmp_path, monkeypatc
 
     messages, sink_id = _capture_warnings()
     try:
+        # Persistence is batched: the store records in memory, the
+        # flush is where the write failure surfaces and rolls back.
         stored = runner._store_render_checkpoint_entry(0, entry)
+        flushed = runner._flush_render_checkpoint()
     finally:
         logger.remove(sink_id)
-    assert stored is False
+    assert stored is True
+    assert flushed is False
     assert any("No space left on device" in message for message in messages)
     assert "0" not in runner._load_render_checkpoint()["pages"]
 

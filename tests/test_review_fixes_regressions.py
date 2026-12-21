@@ -7,7 +7,6 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-from app.ai_mode.seams import join_stacked_lines
 from app.detector.kiuyha_detector import _restore_outline_glyphs
 from app.inpaint import lama_inpainter
 from app.inpaint.lama_inpainter import Inpainter
@@ -107,41 +106,6 @@ def test_manual_object_not_locked_out_when_source_boxes_present():
     assert not any(v.get("guard") == "placement_outside_bounds" for v in verdicts)
 
 
-def test_join_stacked_lines_merges_source_boxes_and_skips_only_verified_balloons():
-    manifest = {
-        "pages": [
-            {
-                "balloons": [{"id": "bal-1"}],
-                "text_objects": [
-                    {
-                        "id": "obj-balloon",
-                        "verified_balloon": True,
-                        "region": {"x1": 20, "y1": 20, "x2": 120, "y2": 50},
-                        "source_boxes": ["b0"],
-                    },
-                    {
-                        "id": "obj-1",
-                        "region": {"x1": 20, "y1": 100, "x2": 140, "y2": 130},
-                        "source_boxes": ["b1"],
-                        "source_cap_px": 20,
-                    },
-                    {
-                        "id": "obj-2",
-                        "region": {"x1": 22, "y1": 136, "x2": 138, "y2": 166},
-                        "source_boxes": ["b2"],
-                        "source_cap_px": 20,
-                    },
-                ],
-            }
-        ]
-    }
-    joined = join_stacked_lines(manifest, [0])
-    assert joined == 1
-    objs = {o["id"]: o for o in manifest["pages"][0]["text_objects"]}
-    assert "joined_lines" not in objs["obj-balloon"]
-    assert objs["obj-1"]["joined_lines"] == ["obj-2"]
-    assert objs["obj-1"]["source_boxes"] == ["b1", "b2"]
-    assert objs["obj-2"]["joined_into"] == "obj-1"
 
 
 def test_compose_text_normalizes_nfd_vietnamese_and_leading_quote_forward_word():

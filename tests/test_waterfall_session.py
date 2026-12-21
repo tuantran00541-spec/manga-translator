@@ -460,7 +460,9 @@ def test_request_ledger_parallel_admission_enforces_in_flight_budget():
         tracks_cost=True,
         cancel_check=lambda: False,
         provider_id="minirouter",
-        model="deepseek/deepseek-v4.1-flash-1017",  # family bound = 0.05
+        # Unpriced DeepSeek-family snapshot: no authoritative price
+        # entry, so the conservative family bound (0.05) applies.
+        model="deepseek/deepseek-v4.1-flash-9999",
     )
     # Two concurrent in-flight requests (2 * 0.05 = 0.10) succeed; a 3rd in-flight is denied!
     with ledger.admission("ai_mode:translate"):
@@ -1271,6 +1273,9 @@ def test_waterfall_preserves_title_without_sending_to_l4_or_l5(monkeypatch):
     assert "#1 " not in l4_prompts[0] and "#2 " in l4_prompts[0]
     assert res.items[0].kind == "title" and res.items[0].vi_text == ""
     assert res.items[1].vi_text == "Đi thôi!"
+    # Title/SFX items are verbatim by design, never "missing" from L4.
+    assert not any("L4 missing" in e for e in res.errors)
+    assert res.errors == []
 
 
 def test_direction_a_char_budget_sent_to_l4_and_it3_blocks_fragment_loss(monkeypatch):

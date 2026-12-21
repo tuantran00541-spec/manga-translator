@@ -213,7 +213,7 @@ def test_render_stage_records_blocker_for_an_unletterable_object(monkeypatch):
 
     monkeypatch.setattr(render_commit, "render_page", render)
     monkeypatch.setattr(export_router, "_render_request_from_page", lambda chapter_id, index, page: index)
-    monkeypatch.setattr(image_router, "_current_rendered_path", lambda chapter_id, index, manifest: None)
+    monkeypatch.setattr(image_router, "_current_rendered_path", lambda chapter_id, index, manifest, **_kw: None)
     monkeypatch.setattr(pipeline, "preserve_and_reinpaint",
                         lambda chapter_id, index, regions, **_kwargs: preserved.append((index, regions)), raising=False)
 
@@ -223,7 +223,6 @@ def test_render_stage_records_blocker_for_an_unletterable_object(monkeypatch):
     monkeypatch.setattr(runner, "_manifest", lambda: manifest)
     monkeypatch.setattr(runner, "_active_pages", lambda: [0])
     monkeypatch.setattr(runner, "_ensure_objects", lambda index: None)
-    monkeypatch.setattr(runner, "_invalidate_renders", lambda indices: None)
     monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
 
     _stub_postprocess(runner, monkeypatch)
@@ -253,7 +252,7 @@ def test_render_stage_records_blocker_for_a_floor_skipped_object(monkeypatch):
 
     monkeypatch.setattr(render_commit, "render_page", render)
     monkeypatch.setattr(export_router, "_render_request_from_page", lambda chapter_id, index, page: index)
-    monkeypatch.setattr(image_router, "_current_rendered_path", lambda chapter_id, index, manifest: None)
+    monkeypatch.setattr(image_router, "_current_rendered_path", lambda chapter_id, index, manifest, **_kw: None)
     monkeypatch.setattr(pipeline, "preserve_and_reinpaint",
                         lambda chapter_id, index, regions, **_kwargs: preserved.append((index, regions)), raising=False)
 
@@ -263,7 +262,6 @@ def test_render_stage_records_blocker_for_a_floor_skipped_object(monkeypatch):
     monkeypatch.setattr(runner, "_manifest", lambda: manifest)
     monkeypatch.setattr(runner, "_active_pages", lambda: [0])
     monkeypatch.setattr(runner, "_ensure_objects", lambda index: None)
-    monkeypatch.setattr(runner, "_invalidate_renders", lambda indices: None)
     monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
 
     _stub_postprocess(runner, monkeypatch)
@@ -293,7 +291,7 @@ def test_render_stage_records_one_blocker_when_the_page_keeps_skipping(monkeypat
 
     monkeypatch.setattr(render_commit, "render_page", render)
     monkeypatch.setattr(export_router, "_render_request_from_page", lambda chapter_id, index, page: index)
-    monkeypatch.setattr(image_router, "_current_rendered_path", lambda chapter_id, index, manifest: None)
+    monkeypatch.setattr(image_router, "_current_rendered_path", lambda chapter_id, index, manifest, **_kw: None)
     monkeypatch.setattr(pipeline, "preserve_and_reinpaint",
                         lambda chapter_id, index, regions, **_kwargs: preserved.append((index, regions)), raising=False)
 
@@ -303,7 +301,6 @@ def test_render_stage_records_one_blocker_when_the_page_keeps_skipping(monkeypat
     monkeypatch.setattr(runner, "_manifest", lambda: manifest)
     monkeypatch.setattr(runner, "_active_pages", lambda: [0])
     monkeypatch.setattr(runner, "_ensure_objects", lambda index: None)
-    monkeypatch.setattr(runner, "_invalidate_renders", lambda indices: None)
     monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
 
     _stub_postprocess(runner, monkeypatch)
@@ -686,7 +683,7 @@ def test_render_refreshes_render_total_when_repair_shrinks_active_pages(monkeypa
 
     monkeypatch.setattr(render_commit, "render_page", _render)
     monkeypatch.setattr(export_router, "_render_request_from_page", lambda chapter_id, index, page: index)
-    monkeypatch.setattr(image_router, "_current_rendered_path", lambda chapter_id, index, manifest: None)
+    monkeypatch.setattr(image_router, "_current_rendered_path", lambda chapter_id, index, manifest, **_kw: None)
 
     job = ai_job.AIModeJob(job_id="j", settings=SETTINGS, chapter_id=CHAPTER, stage="render",
                            stages={"render": {"done": 0, "total": 0, "detail": ""}})
@@ -694,7 +691,6 @@ def test_render_refreshes_render_total_when_repair_shrinks_active_pages(monkeypa
     monkeypatch.setattr(runner, "_manifest", lambda: manifest)
     monkeypatch.setattr(runner, "_active_pages", lambda: list(active))
     monkeypatch.setattr(runner, "_ensure_objects", lambda index: None)
-    monkeypatch.setattr(runner, "_invalidate_renders", lambda indices: None)
     monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
 
     def _repair(*_args, **_kwargs):
@@ -742,13 +738,12 @@ def test_render_tolerates_manifest_disappearing_during_postprocess_repair(monkey
 
     monkeypatch.setattr(render_commit, "render_page", lambda req: {})
     monkeypatch.setattr(export_router, "_render_request_from_page", lambda chapter_id, index, page: index)
-    monkeypatch.setattr(image_router, "_current_rendered_path", lambda chapter_id, index, manifest: None)
+    monkeypatch.setattr(image_router, "_current_rendered_path", lambda chapter_id, index, manifest, **_kw: None)
 
     job = ai_job.AIModeJob(job_id="j", settings=SETTINGS, chapter_id=CHAPTER, stage="render",
                            stages={"render": {"done": 0, "total": 0, "detail": ""}})
     runner = AIModeRunner(job, PROVIDERS["openai"], "key")
     monkeypatch.setattr(runner, "_ensure_objects", lambda index: None)
-    monkeypatch.setattr(runner, "_invalidate_renders", lambda indices: None)
     monkeypatch.setattr(runner, "_settle_blanks", lambda: 0)
 
     def _delete_and_404(*_args, **_kwargs):

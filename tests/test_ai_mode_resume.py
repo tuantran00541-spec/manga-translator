@@ -82,7 +82,7 @@ def test_checkpoint_persists_marks_interrupted_and_lists_resumable(tmp_path, mon
         provider="openai",
         model="deepseek/deepseek-v4.1-flash-1017-free",
         target_lang="vi",
-        execution_mode="contact_sheet",
+        execution_mode="waterfall",
         chapter_id=chapter_id,
     )
     job = AIModeJob(
@@ -132,7 +132,7 @@ def test_clean_and_review_skip_already_completed_slices_on_resume(tmp_path, monk
         provider="openai",
         model="deepseek/deepseek-v4.1-flash-1017-free",
         target_lang="vi",
-        execution_mode="contact_sheet",
+        execution_mode="waterfall",
         chapter_id=chapter_id,
     )
     job = AIModeJob(job_id="job_resume", settings=settings, status="running", stage="clean", chapter_id=chapter_id)

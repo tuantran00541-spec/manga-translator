@@ -86,33 +86,6 @@ def test_mark_skipped_writes_fallback_into_output_dir(monkeypatch, tmp_path):
 
 
 
-def test_invalidate_renders_drops_stale_output_files(monkeypatch):
-    manifest = _manifest_with_pages([
-        {"rendered": True, "skipped": False},
-        {"rendered": True, "skipped": False},
-    ])
-    saved = []
-    synced = []
-    monkeypatch.setattr(ai_job, "get_manifest_lock", lambda *_: nullcontext())
-    monkeypatch.setattr(ai_job, "load_manifest_raw", lambda _: manifest)
-    monkeypatch.setattr(manifests, "save_manifest_raw", lambda *_a, **_k: saved.append(True))
-
-    job = ai_job.AIModeJob(
-        job_id="j", settings=SETTINGS, chapter_id=CHAPTER, stage="render",
-        cost_usd=None, stages={"render": {"done": 0, "total": 0, "detail": ""}},
-    )
-    runner = AIModeRunner(job, PROVIDERS["openai"], "key")
-    from app.dependencies import pipeline as pipeline_instance
-
-    monkeypatch.setattr(
-        pipeline_instance, "_sync_output_dir",
-        lambda chapter_id, m, indices: synced.append((chapter_id, indices)),
-    )
-    runner._invalidate_renders([0, 1])
-
-    assert all(not page.get("rendered") for page in manifest["pages"])
-    assert saved, "the manifest must still be saved"
-    assert synced == [(CHAPTER, [0, 1])], "invalidating must sync (delete) the stale files (M2)"
 
 
 def test_failed_render_commit_drops_stale_output(monkeypatch, tmp_path):

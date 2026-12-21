@@ -406,6 +406,9 @@ class LaneRouter:
                 self._breakers.pop((TEXT, *text_lane.route.key), None)
                 self._breakers.pop((TEXT, *route.key), None)
                 text_lane.route = route
+                # Bump the text generation too: sticky leases keyed on
+                # generation must not survive a mirrored swap.
+                text_lane.generation += 1
                 text_lane.consecutive_transient_failures = 0
                 text_lane.open_until = 0.0
                 text_lane.fallback_active = False

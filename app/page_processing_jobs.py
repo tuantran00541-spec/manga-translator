@@ -18,6 +18,14 @@ _ACTIVE_STATUSES = {"pending", "running"}
 _TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
 
 
+class ChapterProcessingBusy(RuntimeError):
+    """An active processing job for the chapter covers a different page set."""
+
+    def __init__(self, snapshot: dict) -> None:
+        super().__init__("chapter processing busy with a different page set")
+        self.snapshot = snapshot
+
+
 @dataclass
 class ChapterProcessingJob:
     job_id: str
@@ -71,7 +79,12 @@ class ChapterProcessingJobManager:
             if active_id:
                 active = self._jobs.get(active_id)
                 if active is not None and active.status in _ACTIVE_STATUSES:
-                    return self._snapshot_locked(active, reused=True)
+                    # Reuse only when the active job covers every
+                    # requested page; otherwise the caller would wait on
+                    # a job that never processes its pages.
+                    if set(planned) <= set(active.page_indices):
+                        return self._snapshot_locked(active, reused=True)
+                    raise ChapterProcessingBusy(self._snapshot_locked(active, reused=True))
                 self._active_by_chapter.pop(chapter_id, None)
 
             self._prune_locked()

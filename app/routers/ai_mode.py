@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import os
 
 from typing import Literal
 from fastapi import APIRouter, HTTPException
@@ -252,7 +253,7 @@ async def _start_cloud_job(
         budget_usd=float(reservation.get("cost_cap_usd") or req.budget_usd),
         workers=req.workers,
         story_notes=req.story_notes,
-        execution_mode="waterfall",
+        execution_mode=req.execution_mode,
         comic_format=req.comic_format,
         translate_provider=translate_provider_id,
         translate_model=translate_model_name,
@@ -292,12 +293,45 @@ async def _start_ai_mode(
     *,
     ledger_carry: dict | None = None,
     route_updates: dict | None = None,
+    resume_source_url: str = "",
+    report_carry: dict | None = None,
 ) -> dict:
     if req.chapter_id:
         await run_in_threadpool(validate_chapter_id, req.chapter_id)
         await run_in_threadpool(load_manifest_raw, req.chapter_id)
     else:
         await run_in_threadpool(validate_url, req.url)
+    # Model preflight (local execution only; cloud runs models
+    # server-side): a chapter that cannot finish (missing detector /
+    # LaMa weights, e.g. a fresh worktree) must fail at start with the
+    # missing list, not die mid-clean after burning API calls.
+    if req.provider != cloud.CLOUD_PROVIDER_ID:
+        from app.config import PROCESSED_DIR, check_models
+
+        missing_models = await run_in_threadpool(check_models, req.comic_format)
+        if missing_models:
+            raise HTTPException(
+                503,
+                "Thiếu model bắt buộc: " + ", ".join(missing_models)
+                + ". Chạy trình cài đặt để tải model rồi thử lại.",
+            )
+        # File-count (inode) preflight: a chapter writes thousands of
+        # small files (masks, locks, state); starting one with a nearly
+        # exhausted file quota kills it mid-stage with Errno 122.
+        def _free_inodes() -> int:
+            try:
+                st = os.statvfs(PROCESSED_DIR)
+                return int(st.f_favail) if st.f_files else -1
+            except (OSError, AttributeError):
+                return -1
+
+        free_inodes = await run_in_threadpool(_free_inodes)
+        if 0 <= free_inodes < 5000:
+            raise HTTPException(
+                503,
+                f"Sắp hết quota file trên đĩa (còn {free_inodes} file). "
+                "Hãy dọn dữ liệu chương cũ rồi thử lại.",
+            )
     async with _START_LOCK:
         _ensure_idle()
         if req.provider == cloud.CLOUD_PROVIDER_ID:
@@ -316,7 +350,10 @@ async def _start_ai_mode(
             _resolve_direct_execution, req
         )
         settings = AIModeSettings(
-            url=req.url or "",
+            # A resumed chapter_id job keeps its original source URL in
+            # settings (series-memory keying) even though the start
+            # request itself carries chapter_id as its one source.
+            url=req.url or resume_source_url or "",
             chapter_id=req.chapter_id,
             provider=base_settings.provider,
             model=base_settings.model,
@@ -338,6 +375,7 @@ async def _start_ai_mode(
                 translate_api_key=text_api_key,
                 ledger_carry=ledger_carry,
                 route_updates=route_updates,
+                report_carry=report_carry,
             )
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from exc
@@ -367,7 +405,7 @@ async def start_ai_mode_queue(req: AIModeQueueStartRequest) -> dict:
                 budget_usd=req.budget_usd,
                 workers=req.workers,
                 story_notes=req.story_notes,
-                execution_mode="waterfall",
+                execution_mode=req.execution_mode,
                 comic_format=req.comic_format,
                 translate_provider=translate_provider_id,
                 translate_model=translate_model_name,
@@ -437,7 +475,7 @@ async def resume_ai_mode_job(chapter_id: str) -> dict:
     except (TypeError, ValueError) as exc:
         raise HTTPException(400, f"Điểm lưu Chế độ AI có tham số số không hợp lệ: {exc}") from exc
     req = AIModeStartRequest(
-        url=str(saved.get("url") or "") or None,
+        url=None,
         chapter_id=chapter_id,
         provider=str(saved.get("provider") or "gemini"),
         model=str(saved.get("model") or ""),
@@ -487,6 +525,8 @@ async def resume_ai_mode_job(chapter_id: str) -> dict:
         req,
         ledger_carry=checkpoint.get("request_ledger"),
         route_updates=route_updates or None,
+        resume_source_url=str(saved.get("url") or ""),
+        report_carry=checkpoint.get("report_errors") if isinstance(checkpoint.get("report_errors"), dict) else None,
     )
 
 

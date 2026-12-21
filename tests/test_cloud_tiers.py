@@ -16,6 +16,7 @@ from app import cloud
 from app.ai_mode.job import AIModeJobManager
 from app.ai_mode.vision_json import request_vision_json
 from gateway.app import Upstream, create_app
+from gateway.mailer import Mailer
 from gateway.store import Store
 
 ADMIN = "admin-secret"
@@ -61,6 +62,7 @@ class Stack:
             self.store,
             Upstream(self.upstream_url, UPSTREAM_KEY, "vision-upstream", 0.28, 0.42),
             ADMIN,
+            mailer=Mailer(api_key="", sender="", dev_mode=True),
         )
         self.url, self._gw = _serve(gateway)
         self.api = f"{self.url}/v1"
@@ -260,6 +262,10 @@ def test_an_own_key_needs_no_balance(stack, monkeypatch):
             return stage
 
     monkeypatch.setattr(ai_mode_router, "ai_mode_jobs", AIModeJobManager(runner_factory=OwnKeyRunner))
+    # Model preflight (ST-1) is production behavior; this test runs
+    # without model files, so report none missing.
+    import app.config as app_config
+    monkeypatch.setattr(app_config, "check_models", lambda *_a, **_k: [])
     snapshot = _start(ai_mode_router.AIModeStartRequest(url="https://example.com/c/1", provider="deepseek",
                                                         images_per_request=5))
     assert snapshot["status"] == "completed" and seen == {"provider": "deepseek", "key": "sk-own", "images": 5}

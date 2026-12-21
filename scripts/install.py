@@ -31,6 +31,11 @@ CTD_URL = "https://github.com/zyddnys/manga-image-translator/releases/download/b
 CTD_SHA256 = "1a86ace74961413cbd650002e7bb4dcec4980ffa21b2f19b86933372071d718f"
 CTD_SEG_URL = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/ctd_seg.onnx"
 CTD_SEG_SHA256 = "8a0820470be7a118713083de61b8ec966c106e7f53024490a01c68d889915e60"
+# Dedicated manga-format detector (the manga pipeline refuses the webtoon
+# fallback, so manga chapters cannot run without it).
+MANGA_DETECTOR_URL = "https://huggingface.co/Kiuyha/Manga-Bubble-YOLO/resolve/main/onnx/yolo26s.onnx"
+MANGA_DETECTOR_SHA256 = "030961ef6041b17d43103e17c8b4dbd8840067e89d8898a4a12081bfe702b7cc"
+MANGA_DETECTOR_FILE = "kiuyha-manga-yolo26s.onnx"
 # harvest-rs native render lane (optional accelerator; the app falls back to
 # the exact Python paths when the wheel is absent). Wheel built + parity-tested
 # on windows-latest (run 50754684448); abi3-py311 covers Python 3.11+.
@@ -506,6 +511,10 @@ def main(argv: list[str] | None = None) -> None:
         print("    không tải được model LaMa mới, dùng model dự phòng…", flush=True)
         download(LAMA_FALLBACK_URL, target / "models" / LAMA_FALLBACK_FILE, LAMA_FALLBACK_SHA256)
     build_ctd(target, uv)
+    try:
+        download(MANGA_DETECTOR_URL, target / "models" / MANGA_DETECTOR_FILE, MANGA_DETECTOR_SHA256)
+    except SystemExit:
+        print("    không tải được model detector manga; chương manga sẽ báo thiếu model khi bắt đầu…", flush=True)
     steps.next("Tạo lệnh `manga`" + (" và biểu tượng trên desktop" if WINDOWS else ""))
     shim = install_command(python, target, home)
     note(str(shim))
