@@ -50,9 +50,9 @@ def test_call_waits_out_breaker_cooldown_without_fallback(monkeypatch) -> None:
 
 def test_call_still_fails_after_wait_budget_exhausted(monkeypatch) -> None:
     monkeypatch.setattr(lane_routing, "BREAKER_OPEN_S", 30.0)
-    monkeypatch.setattr(
-        "app.translation.waterfall_session.CIRCUIT_WAIT_BUDGET_S", 0.5, raising=False
-    )
+    # Lane wait knobs parse in one place (lane_routing helpers, read at
+    # acquire time), so the budget is set through the env var.
+    monkeypatch.setenv("MANGA_LANE_CIRCUIT_WAIT_BUDGET_S", "0.5")
     router = LaneRouter(_route("vision-a"))  # no fallback
     client = ReaderFirstClient(
         _provider(), "vision-a", "test-key",

@@ -10,11 +10,14 @@ missing after sweep 2 are blocker-reported, never silently dropped.
 D3: the flat 300s circuit wait is replaced by transient-vs-permanent
 classification. Transient lanes (429/queueing/timeout/5xx) wait with
 periodic probes and resume the moment a probe succeeds; permanent lanes
-(401/403 auth, 404 model, 400-class, quota) fail fast; a lane that dies
-permanently mid-wait (probe flips permanent, or repeated connection
-refusals) aborts the wait early instead of burning the whole budget.
-Probes are GET /models health checks: they never consume a physical
-attempt and never enter the routed-model ledger.
+(401/403 auth, quota) fail fast; a lane that dies permanently mid-wait
+(probe flips permanent, or repeated connection refusals) aborts the wait
+early instead of burning the whole budget. Probe endpoint-shape answers
+(400/404/405/3xx from GET /models) are inconclusive, never permanent: a
+gateway without /models must not falsely kill a transient lane (review
+fix 2026-12-21); a genuinely wrong route still fails fast at the
+physical attempt. Probes are GET /models health checks: they never
+consume a physical attempt and never enter the routed-model ledger.
 """
 
 from __future__ import annotations
@@ -91,8 +94,14 @@ def test_classify_probe_outcomes() -> None:
     assert classify_probe(429, None) == "transient"
     assert classify_probe(503, None) == "transient"
     assert classify_probe(401, None) == "permanent"
-    assert classify_probe(404, None) == "permanent"
-    assert classify_probe(400, None) == "permanent"
+    assert classify_probe(402, None) == "permanent"
+    assert classify_probe(403, None) == "permanent"
+    # Endpoint-shape answers are inconclusive (review fix 2026-12-21):
+    # a gateway without /models must not falsely kill a transient lane.
+    assert classify_probe(404, None) == "transient"
+    assert classify_probe(405, None) == "transient"
+    assert classify_probe(400, None) == "transient"
+    assert classify_probe(302, None) == "transient"
     assert classify_probe(None, requests.Timeout("read timed out")) == "transient"
     assert classify_probe(None, requests.ConnectionError("Connection refused")) == "unreachable"
 
@@ -215,7 +224,7 @@ _SHEET_MSG = [{"role": "user", "content": [
 
 def test_transient_burst_recovers_via_probe_zero_lost(monkeypatch) -> None:
     monkeypatch.setattr(lane_routing, "BREAKER_OPEN_S", 120.0)
-    monkeypatch.setattr("app.translation.waterfall_session.PROBE_INTERVAL_S", 0.05)
+    monkeypatch.setenv("MANGA_LANE_PROBE_INTERVAL_S", "0.05")
     router = LaneRouter(_route("vision-a"))  # no fallback
     client = ReaderFirstClient(
         _provider(), "vision-a", "test-key",
@@ -276,7 +285,7 @@ def test_permanent_auth_lane_fails_fast_in_transport(monkeypatch) -> None:
 
 def test_lane_dying_mid_wait_aborts_transport_call(monkeypatch) -> None:
     monkeypatch.setattr(lane_routing, "BREAKER_OPEN_S", 120.0)
-    monkeypatch.setattr("app.translation.waterfall_session.PROBE_INTERVAL_S", 0.05)
+    monkeypatch.setenv("MANGA_LANE_PROBE_INTERVAL_S", "0.05")
     router = LaneRouter(_route("vision-a"))
     client = ReaderFirstClient(
         _provider(), "vision-a", "test-key",
