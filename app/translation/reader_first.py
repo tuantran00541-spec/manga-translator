@@ -841,7 +841,9 @@ class ReaderFirstClient(WaterfallSessionClient):
         if isinstance(saved_p2, dict):
             for k, v in saved_p2.items():
                 try:
-                    trans_by_id[int(k)] = str(v)
+                    text = str(v).strip()
+                    if text:
+                        trans_by_id[int(k)] = text
                 except (TypeError, ValueError):
                     pass
         # A finished translation survives a lane swap only when the script
@@ -1109,6 +1111,17 @@ class ReaderFirstClient(WaterfallSessionClient):
                     except Exception as exc:
                         errors.append(f"Reader-First Pass 2 rescue: {str(exc)[:180]}")
 
+            # Rescue exhaustion must surface: a line still untranslated
+            # after the bounded rescue is a named error (and therefore a
+            # finish blocker), never a silently blank speech bubble.
+            still_missing = [line["id"] for line in script_lines if line["id"] not in trans_by_id]
+            if still_missing:
+                errors.append(
+                    "Reader-First Pass 2: "
+                    f"{len(still_missing)} line(s) untranslated after rescue "
+                    f"(seq {', '.join(str(seq) for seq in still_missing[:12])})"
+                )
+
         speaker_map: dict[str, str] = {}
         for it in items:
             if it.seq in trans_by_id:
@@ -1164,6 +1177,9 @@ class ReaderFirstClient(WaterfallSessionClient):
                         if it.seq not in pass1_by_seq and not is_verbatim_non_translatable(it.ocr_text)
                     ),
                     "pass2_translated": len(trans_by_id),
+                    "pass2_missing_after_rescue": sum(
+                        1 for line in script_lines if line["id"] not in trans_by_id
+                    ),
                     "pass2_total": len(script_lines),
                     "routes": self.lane_router.snapshot(),
                     "pass1_route_lines": len(pass1_route_by_seq),

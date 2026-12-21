@@ -500,3 +500,39 @@ def test_extract_cache_counts_supports_anthropic_gemini_and_responses_fields() -
     assert ReaderFirstClient._extract_cache_counts({"input_tokens": 1000, "cache_read_input_tokens": 700}) == (1000, 700)
     assert ReaderFirstClient._extract_cache_counts({"prompt_tokens": 1200, "cached_content_token_count": 900}) == (1200, 900)
     assert ReaderFirstClient._extract_cache_counts({"input_tokens": 800, "input_tokens_details": {"cached_tokens": 500}}) == (800, 500)
+
+
+def test_reader_first_pass2_rescue_exhaustion_surfaces_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A speech line the model leaves empty in both Pass 2 and the bounded
+    rescue must surface as a named error (finish blocker), not a silently
+    blank bubble."""
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    client = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=2)
+    items = [
+        WaterfallItem(seq=1, page_index=0, obj_id="p0_b0", region={"x1": 10, "y1": 10, "x2": 120, "y2": 80}, sig="s1", char_budget=30),
+        WaterfallItem(seq=2, page_index=0, obj_id="p0_b1", region={"x1": 130, "y1": 10, "x2": 220, "y2": 80}, sig="s2", char_budget=30),
+    ]
+
+    def fake_call_chat_json(messages, **kwargs):
+        if kwargs.get("stage_tag") == "l1_read":
+            return (
+                {"items": [
+                    {"id": 1, "src": "Hello!", "kind": "speech", "spk": "Fern", "to": "Frieren"},
+                    {"id": 2, "src": "Let's go.", "kind": "speech", "spk": "Frieren", "to": "Fern"},
+                ]},
+                "{}", {"prompt_tokens": 100, "completion_tokens": 50}, 0.001,
+            )
+        # Pass 2 and rescue both leave seq=2 empty.
+        return (
+            {"setting": "Quiet forest", "translations": [{"id": 1, "vi": "Xin chào!"}, {"id": 2, "vi": "  "}]},
+            "{}", {"prompt_tokens": 80, "completion_tokens": 40}, 0.0005,
+        )
+
+    monkeypatch.setattr(client, "_call_chat_json", fake_call_chat_json)
+    img = np.full((300, 260, 3), 240, dtype=np.uint8)
+    res = client.run_chapter(items, image_loader=lambda _pi: img)
+
+    assert items[0].vi_text == "Xin chào!"
+    assert items[1].vi_text == ""
+    assert any("untranslated after rescue" in e and "2" in e for e in res.errors), res.errors
+    assert res.stage_stats["reader_first"]["pass2_missing_after_rescue"] == 1
