@@ -348,6 +348,39 @@ def quadratic_design(
     return np.stack((np.ones_like(x), x, y, x * x, x * y, y * y), axis=1)
 
 
+def _lstsq_small(design: np.ndarray, values: np.ndarray) -> np.ndarray:
+    """Least-squares coefficients for the 6-column quadratic design.
+
+    Normal equations in float64 plus one iterative-refinement step: the
+    design columns ([1, x, y, x^2, xy, y^2] on [-1, 1]) are well
+    conditioned, so squaring the condition number stays far inside
+    float64 precision, and the 6x6 solve replaces an SVD over every ring
+    pixel. Systems the float32 SVD solver would treat as rank-deficient
+    fall back to np.linalg.lstsq, preserving its minimum-norm solution
+    exactly where normal equations would amplify a null direction.
+    """
+    a = design.astype(np.float64, copy=False)
+    b = values.astype(np.float64, copy=False)
+    ata = a.T @ a
+    atb = a.T @ b
+    try:
+        eig = np.linalg.eigvalsh(ata)
+        # Eigenvalues are squared singular values. Mirror the float32
+        # gelsd rank cutoff (sigma ratio <= eps32 * max(M, N)) with a 4x
+        # margin so near-singular ring geometry keeps oracle semantics.
+        cutoff = 4.0 * float(np.finfo(np.float32).eps) * max(design.shape)
+        if eig[-1] <= 0.0 or eig[0] <= eig[-1] * cutoff * cutoff:
+            raise np.linalg.LinAlgError("rank-deficient Gram matrix")
+        coef = np.linalg.solve(ata, atb)
+        coef = coef + np.linalg.solve(ata, atb - ata @ coef)
+        if not np.all(np.isfinite(coef)):
+            raise np.linalg.LinAlgError("non-finite coefficients")
+    except np.linalg.LinAlgError:
+        coef, *_ = np.linalg.lstsq(design, values, rcond=None)
+        return coef
+    return coef.astype(design.dtype, copy=False)
+
+
 def smart_fill_surface(
     crop: np.ndarray,
     local_mask: np.ndarray,
@@ -369,7 +402,7 @@ def smart_fill_surface(
     for _ in range(3):
         if int(np.count_nonzero(inliers)) < max(24, design.shape[1] * 4):
             return None
-        coef, *_ = np.linalg.lstsq(design[inliers], values[inliers], rcond=None)
+        coef = _lstsq_small(design[inliers], values[inliers])
         residual = np.max(np.abs(design @ coef - values), axis=1)
         refined = residual <= SMART_FILL_SURFACE_RESIDUAL_MAX * 2.0
         if np.array_equal(refined, inliers):
@@ -423,7 +456,7 @@ def smart_fill_gradient_surface(
     coef = None
     for _ in range(4):
         w_sqrt = np.sqrt(weights)[:, None]
-        coef, *_ = np.linalg.lstsq(design * w_sqrt, values * w_sqrt, rcond=None)
+        coef = _lstsq_small(design * w_sqrt, values * w_sqrt)
         res = np.linalg.norm(design @ coef - values, axis=1)
         scale = max(1.5, 1.4826 * float(np.median(res)))
         # Huber-style downweighting of stray outline/ink pixels on the ring
