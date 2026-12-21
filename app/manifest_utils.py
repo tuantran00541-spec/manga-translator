@@ -830,6 +830,10 @@ def load_manifest_raw(chapter_id: str) -> dict:
 
 
 _MANIFEST_WRITE_RETRIES = 3
+
+# (mtime_ns, size) of the manifest file this process last wrote, per path.
+# Lets _write_manifest_file skip re-parsing a known-valid existing file.
+_LAST_WRITTEN_MANIFEST: dict[str, tuple[int, int]] = {}
 _MANIFEST_SPACE_ERRNOS = {28, 122}  # ENOSPC, EDQUOT
 
 
@@ -910,28 +914,37 @@ def _write_manifest_file(
     for attempt in range(_MANIFEST_WRITE_RETRIES + 1):
         try:
             with tmp_path.open("w", encoding="utf-8") as output:
-                if compact:
-                    json.dump(
-                        manifest,
-                        output,
-                        ensure_ascii=False,
-                        separators=(",", ":"),
-                    )
-                else:
-                    json.dump(
-                        manifest,
-                        output,
-                        ensure_ascii=False,
-                        indent=2,
-                    )
+                # Always compact: indent=2 inflates a chapter manifest
+                # ~7x (21.6MB vs 3.2MB measured) and every reader parses
+                # JSON, so whitespace only costs write/fsync/backup time
+                # and disk quota. `compact` now only gates the retry path.
+                json.dump(
+                    manifest,
+                    output,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
                 output.flush()
                 os.fsync(output.fileno())
             if final_path.is_file():
-                existing_valid = _load_valid_manifest_json(final_path)
-                if existing_valid is not None:
-                    backup_tmp.write_bytes(final_path.read_bytes())
-                    atomic_replace(backup_tmp, backup_path)
+                # Skip re-parsing the existing manifest when it is byte-for-
+                # byte the file this process wrote last (mtime+size match):
+                # it is valid by construction. Any external change falls
+                # back to the full validation parse.
+                stat = final_path.stat()
+                known_valid = _LAST_WRITTEN_MANIFEST.get(str(final_path)) == (
+                    stat.st_mtime_ns, stat.st_size)
+                if known_valid or _load_valid_manifest_json(final_path) is not None:
+                    # Rotate instead of copying: rename is O(1) and a crash
+                    # between the two renames leaves manifest.json missing
+                    # with a valid .bak, which load_manifest_raw recovers.
+                    atomic_replace(final_path, backup_path)
             atomic_replace(tmp_path, final_path)
+            try:
+                stat = final_path.stat()
+                _LAST_WRITTEN_MANIFEST[str(final_path)] = (stat.st_mtime_ns, stat.st_size)
+            except OSError:
+                _LAST_WRITTEN_MANIFEST.pop(str(final_path), None)
             return
         except OSError as exc:
             last_error = exc
@@ -1021,15 +1034,29 @@ def save_manifest_raw(
 
 
 def urlify_manifest(manifest: dict) -> dict:
-    result = copy.deepcopy(manifest)
-    chapter_id = result["chapter_id"]
-    for i, page in enumerate(result["pages"]):
-        page["original"] = f"/api/image/{chapter_id}/{i}/original"
-        if page.get("clean"):
-            page["clean"] = f"/api/image/{chapter_id}/{i}/clean"
-        for box in page.get("boxes", []):
-            box.pop("mask", None)
-            box.pop("letters_mask", None)
+    # Copy only the levels mutated below (top dict, page dicts, box dicts).
+    # A full deepcopy walks every bubble-mask row list (the bulk of a
+    # chapter manifest) on every API poll; nested structures are shared
+    # because callers only JSON-serialize the result.
+    chapter_id = manifest["chapter_id"]
+    pages = []
+    for i, page in enumerate(manifest["pages"]):
+        p = dict(page)
+        p["original"] = f"/api/image/{chapter_id}/{i}/original"
+        if p.get("clean"):
+            p["clean"] = f"/api/image/{chapter_id}/{i}/clean"
+        boxes = page.get("boxes")
+        if boxes is not None:
+            new_boxes = []
+            for box in boxes:
+                b = dict(box)
+                b.pop("mask", None)
+                b.pop("letters_mask", None)
+                new_boxes.append(b)
+            p["boxes"] = new_boxes
+        pages.append(p)
+    result = dict(manifest)
+    result["pages"] = pages
     return result
 
 

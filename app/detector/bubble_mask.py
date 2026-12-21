@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from collections import OrderedDict
 
 import cv2
 import numpy as np
@@ -107,10 +108,20 @@ def _rows_from_spans(spans: list[tuple[int, int, list[tuple[int, int]]]],
     bx1, by1, bx2, by2 = bbox
     height = max(1, by2 - by1)
     rows: list[list[list[int]]] = []
+    # Band sweep: sort span indices by sy1 once and roll the active set
+    # across bands instead of rescanning every span per band. The active
+    # multiset per band is unchanged; slice merging is order-insensitive.
+    order = sorted(range(len(spans)), key=lambda k: spans[k][0])
+    ptr = 0
+    active_idx: list[int] = []
     for i in range(MASK_ROWS):
         band_y1 = by1 + (i * height) // MASK_ROWS
         band_y2 = by1 + ((i + 1) * height) // MASK_ROWS
-        active = [(sy1, sy2, xs) for sy1, sy2, xs in spans if sy2 > band_y1 and sy1 < band_y2]
+        while ptr < len(order) and spans[order[ptr]][0] < band_y2:
+            active_idx.append(order[ptr])
+            ptr += 1
+        active_idx = [k for k in active_idx if spans[k][1] > band_y1]
+        active = [spans[k] for k in active_idx]
         if not active:
             rows.append([])
             continue
@@ -203,23 +214,82 @@ def _seed_for(box: tuple[int, int, int, int], seed, letters) -> tuple[int, int]:
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 
+_FLOOD_RING_OK = np.zeros(13, dtype=bool)
+_FLOOD_RING_OK[[1, 2, 3, 5, 8, 12]] = True
+
+
 def _flood_seed(mask: np.ndarray, seed: tuple[int, int]) -> tuple[int, int] | None:
+    """First zero pixel in expanding square rings around the seed.
+
+    The original scan checks the center, then rings of Chebyshev radius
+    1, 2, 3, 5, 8, 12 in row-major order within each ring, returning the
+    first zero. Equivalent: among zero pixels whose Chebyshev distance
+    from the seed is in {1, 2, 3, 5, 8, 12}, pick the minimum by
+    (distance, dy, dx). One argwhere over the 25x25 window replaces up
+    to six per-ring gathers.
+    """
     h, w = mask.shape[:2]
-    sx, sy = seed
-    if 0 <= sx < w and 0 <= sy < h and mask[sy, sx] == 0:
-        return sx, sy
-    for radius in (1, 2, 3, 5, 8, 12):
-        for dy in range(-radius, radius + 1):
-            for dx in range(-radius, radius + 1):
-                if max(abs(dx), abs(dy)) != radius:
-                    continue
-                x, y = sx + dx, sy + dy
-                if 0 <= x < w and 0 <= y < h and mask[y, x] == 0:
-                    return x, y
-    return None
+    x0, y0 = seed
+    if 0 <= x0 < w and 0 <= y0 < h and mask[y0, x0] == 0:
+        return (x0, y0)
+    wx1, wy1 = max(0, x0 - 12), max(0, y0 - 12)
+    wx2, wy2 = min(w, x0 + 13), min(h, y0 + 13)
+    if wx2 <= wx1 or wy2 <= wy1:
+        return None
+    zeros = np.argwhere(mask[wy1:wy2, wx1:wx2] == 0)
+    if zeros.size == 0:
+        return None
+    dy = zeros[:, 0] + (wy1 - y0)
+    dx = zeros[:, 1] + (wx1 - x0)
+    cheb = np.abs(dy)
+    np.maximum(cheb, np.abs(dx), out=cheb)
+    on_ring = _FLOOD_RING_OK[cheb]
+    if not on_ring.any():
+        return None
+    dy, dx, cheb = dy[on_ring], dx[on_ring], cheb[on_ring]
+    # Composite key: (cheb, dy, dx) lexicographic in one argmin.
+    key = cheb * 1024 + (dy + 12) * 32 + (dx + 12)
+    idx = int(np.argmin(key))
+    return (x0 + int(dx[idx]), y0 + int(dy[idx]))
 
 
-def derive_bubble_mask(image, box, *, seed=None, letters=None) -> dict:
+class PageEdges:
+    """Full-page grayscale, computed once per page.
+
+    derive_bubble_mask slices gray per crop (pointwise, exact) instead
+    of running cvtColor per box and margin share. Blur and Canny stay
+    crop-local (GaussianBlur reflects at the crop border and Canny
+    hysteresis propagates along edge chains, so full-page edges are NOT
+    identical to crop-local edges near a crop border) — except for the
+    full-page fallback crop, where the crop-local computation IS the
+    full-page computation and full_edges() caches it per page.
+    """
+
+    def __init__(self, image: np.ndarray):
+        if image.ndim == 3 and image.shape[2] >= 3:
+            self.gray = cv2.cvtColor(image[..., :3], cv2.COLOR_BGR2GRAY)
+        elif image.ndim == 3 and image.shape[2] == 1:
+            self.gray = image[..., 0]
+        else:
+            self.gray = image
+        self._full_edges: np.ndarray | None = None
+
+    def gray_slice(self, crop: tuple[int, int, int, int]) -> np.ndarray:
+        ox1, oy1, ox2, oy2 = crop
+        return self.gray[oy1:oy2, ox1:ox2]
+
+    def full_edges(self) -> np.ndarray:
+        # Edges for the full-page fallback crop. Identical to the
+        # crop-local computation when the crop is the whole page, but
+        # computed once per page instead of once per fallback box.
+        if self._full_edges is None:
+            blurred = cv2.GaussianBlur(self.gray, (3, 3), 0)
+            edges = cv2.Canny(blurred, _CANNY_LOW, _CANNY_HIGH, L2gradient=True)
+            self._full_edges = cv2.dilate(edges, np.ones((3, 3), np.uint8), iterations=1)
+        return self._full_edges
+
+
+def derive_bubble_mask(image, box, *, seed=None, letters=None, page_edges: PageEdges | None = None) -> dict:
     if image is None or getattr(image, "ndim", 0) < 2:
         return _none_mask(tuple(box))
     x1, y1, x2, y2 = (int(v) for v in box)
@@ -238,13 +308,13 @@ def derive_bubble_mask(image, box, *, seed=None, letters=None) -> dict:
     for share in shares:
         state["crop_edge_leak"] = False
         mask = _derive_from_crop(image, (x1, y1, x2, y2), (sx, sy), letters,
-                                 margin_share=share, _state=state)
+                                 margin_share=share, _state=state, _page_edges=page_edges)
         if mask is not None:
             return mask
     if max(width, height) > 2000 and state["crop_edge_leak"]:
         return _rect_mask((cx1, cy1, cx2, cy2))
     full = _derive_from_crop(image, (x1, y1, x2, y2), (sx, sy), letters,
-                             crop=(0, 0, width, height))
+                             crop=(0, 0, width, height), _page_edges=page_edges)
     if full is not None:
         return full
     return _rect_mask((cx1, cy1, cx2, cy2))
@@ -267,7 +337,8 @@ def _seed_candidates(box: tuple[int, int, int, int],
 
 
 def _derive_from_crop(image, box, seed, letters, crop=None, margin_share=None,
-                      _state: dict[str, bool] | None = None) -> dict | None:
+                      _state: dict[str, bool] | None = None,
+                      _page_edges: PageEdges | None = None) -> dict | None:
     x1, y1, x2, y2 = box
     height, width = image.shape[:2]
     if crop is None:
@@ -276,21 +347,29 @@ def _derive_from_crop(image, box, seed, letters, crop=None, margin_share=None,
         crop = (max(0, x1 - margin), max(0, y1 - margin),
                 min(width, x2 + margin), min(height, y2 + margin))
     ox1, oy1, ox2, oy2 = crop
-    crop_img = image[oy1:oy2, ox1:ox2]
-    if crop_img.size == 0:
+    ch, cw = oy2 - oy1, ox2 - ox1
+    if ch <= 0 or cw <= 0:
         return None
-    ch, cw = crop_img.shape[:2]
     box_area = max(1, (x2 - x1) * (y2 - y1))
 
-    if crop_img.ndim == 3 and crop_img.shape[2] >= 3:
-        gray = cv2.cvtColor(crop_img[..., :3], cv2.COLOR_BGR2GRAY)
-    elif crop_img.ndim == 3 and crop_img.shape[2] == 1:
-        gray = crop_img[..., 0]
+    if _page_edges is not None:
+        gray = _page_edges.gray_slice(crop)
     else:
-        gray = crop_img
-    blurred = cv2.GaussianBlur(gray, (3, 3), 0)
-    edges = cv2.Canny(blurred, _CANNY_LOW, _CANNY_HIGH, L2gradient=True)
-    edges = cv2.dilate(edges, np.ones((3, 3), np.uint8), iterations=1)
+        crop_img = image[oy1:oy2, ox1:ox2]
+        if crop_img.size == 0:
+            return None
+        if crop_img.ndim == 3 and crop_img.shape[2] >= 3:
+            gray = cv2.cvtColor(crop_img[..., :3], cv2.COLOR_BGR2GRAY)
+        elif crop_img.ndim == 3 and crop_img.shape[2] == 1:
+            gray = crop_img[..., 0]
+        else:
+            gray = crop_img
+    if _page_edges is not None and crop == (0, 0, width, height):
+        edges = _page_edges.full_edges()
+    else:
+        blurred = cv2.GaussianBlur(gray, (3, 3), 0)
+        edges = cv2.Canny(blurred, _CANNY_LOW, _CANNY_HIGH, L2gradient=True)
+        edges = cv2.dilate(edges, np.ones((3, 3), np.uint8), iterations=1)
 
     letter_points = None
     letter_mask_crop = None
@@ -305,6 +384,11 @@ def _derive_from_crop(image, box, seed, letters, crop=None, margin_share=None,
             valid = (lx_all >= 0) & (lx_all < cw) & (ly_all >= 0) & (ly_all < ch)
             letter_mask_crop[ly_all[valid], lx_all[valid]] = True
 
+    # Per-seed floodFill (kept from the original: it visits only the
+    # flooded region, cheaper than a full-crop connectedComponents pass
+    # when the first seeds already succeed). The wins here are the
+    # vectorized _flood_seed, page-cached gray, vectorized row spans and
+    # the swept _rows_from_spans.
     best = None
     visited = np.zeros(edges.shape, dtype=bool)
     box_diag = max(1.0, float(max(x2 - x1, y2 - y1)))
@@ -440,16 +524,7 @@ def _derive_from_crop(image, box, seed, letters, crop=None, margin_share=None,
             interior[by1 - oy1:by2 - oy1, bx1 - ox1:bx2 - ox1].sum()
             < _MIN_FILL_RATIO * (bx2 - bx1) * (by2 - by1)):
         return None
-    spans: list[tuple[int, int, list[tuple[int, int]]]] = []
-    for y in range(by1 - oy1, by2 - oy1):
-        row = np.flatnonzero(interior[y])
-        if len(row) == 0:
-            continue
-        breaks = np.flatnonzero(np.diff(row) != 1)
-        starts = np.r_[0, breaks + 1]
-        ends = np.r_[breaks, len(row) - 1]
-        runs = [(int(row[s]) + ox1, int(row[e]) + 1 + ox1) for s, e in zip(starts, ends)]
-        spans.append((y + oy1, y + oy1 + 1, runs))
+    spans = _interior_row_spans(interior, bx1, by1, bx2, by2, ox1, oy1)
     rows = _rows_from_spans(spans, (bx1, by1, bx2, by2))
     if sum(1 for row in rows if row) < _MIN_NONEMPTY_ROWS:
         return None
@@ -461,6 +536,34 @@ def _derive_from_crop(image, box, seed, letters, crop=None, margin_share=None,
         "pixel_spans": _exact_spans(spans, (bx1, by1, bx2, by2), inset=MASK_INSET_PX),
         "kind": "bubble",
     }
+
+
+def _interior_row_spans(interior: np.ndarray, bx1: int, by1: int, bx2: int, by2: int,
+                        ox1: int, oy1: int) -> list[tuple[int, int, list[tuple[int, int]]]]:
+    """Per-row runs of `interior` within its bbox, vectorized.
+
+    Identical output to scanning each row with flatnonzero/diff: runs are
+    (start, end) absolute-x pairs in row-major order, empty rows skipped.
+    """
+    sub = interior[by1 - oy1:by2 - oy1, bx1 - ox1:bx2 - ox1]
+    h, w = sub.shape
+    if h == 0 or w == 0:
+        return []
+    padded = np.zeros((h, w + 2), dtype=np.int8)
+    padded[:, 1:-1] = sub
+    d = np.diff(padded, axis=1)
+    sy, sx = np.nonzero(d == 1)
+    _ey, ex = np.nonzero(d == -1)
+    if len(sy) == 0:
+        return []
+    row_starts = np.flatnonzero(np.r_[True, sy[1:] != sy[:-1]])
+    row_ends = np.r_[row_starts[1:], len(sy)]
+    spans: list[tuple[int, int, list[tuple[int, int]]]] = []
+    for rs, re_ in zip(row_starts, row_ends):
+        y = int(sy[rs])
+        runs = [(int(sx[k]) + bx1, int(ex[k]) + bx1) for k in range(rs, re_)]
+        spans.append((y + by1, y + by1 + 1, runs))
+    return spans
 
 
 def _band_index(y1: int, height: int, y: int) -> int:
@@ -1027,6 +1130,26 @@ def _valid_mask_bbox(mask: dict) -> bool:
     return x2 > x1 and y2 > y1
 
 
+# Exact-row spans per mask dict, cached across merge calls. Keyed by id()
+# with a strong ref to the dict in the value (prevents id reuse); bounded.
+# Cached span lists are only read by _rows_from_spans/_exact_spans.
+_EXACT_SPANS_CACHE: OrderedDict = OrderedDict()
+_EXACT_SPANS_CACHE_MAX = 512
+
+
+def _mask_spans_exact_cached(mask: dict) -> list[tuple[int, int, list[tuple[int, int]]]]:
+    key = id(mask)
+    hit = _EXACT_SPANS_CACHE.get(key)
+    if hit is not None and hit[0] is mask:
+        _EXACT_SPANS_CACHE.move_to_end(key)
+        return hit[1]
+    spans = _mask_spans(mask, exact_rows=True)
+    _EXACT_SPANS_CACHE[key] = (mask, spans)
+    if len(_EXACT_SPANS_CACHE) > _EXACT_SPANS_CACHE_MAX:
+        _EXACT_SPANS_CACHE.popitem(last=False)
+    return spans
+
+
 def merge_bubble_masks(masks: list[dict | None]) -> dict | None:
     usable = [
         m for m in masks
@@ -1042,7 +1165,7 @@ def merge_bubble_masks(masks: list[dict | None]) -> dict | None:
         return copy.deepcopy(usable[0])
     spans: list[tuple[int, int, list[tuple[int, int]]]] = []
     for mask in usable:
-        spans.extend(_mask_spans(mask, exact_rows=True))
+        spans.extend(_mask_spans_exact_cached(mask))
     xs = [v for _, _, intervals in spans for p, q in intervals for v in (p, q)]
     ys = [v for a, b, _ in spans for v in (a, b)]
     if not xs or not ys:

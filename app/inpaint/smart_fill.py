@@ -69,7 +69,9 @@ def closed_flat_island_fill(
     ring[:, :2] = True
     ring[:, -2:] = True
     med = np.median(crop[ring], axis=0).astype(np.int16)
-    diff_all = np.max(np.abs(crop.astype(np.int16) - med), axis=2)
+    # cv2.absdiff computes the same per-channel |a-b| (med is 0..255)
+    # without materializing an int16 copy of the whole crop.
+    diff_all = np.max(cv2.absdiff(crop, tuple(float(v) for v in med)), axis=2)
     is_bg = diff_all <= tol
     if float(is_bg[ring].mean()) < border_agree:
         return None
@@ -150,10 +152,9 @@ def try_flat_interior_letters_fill(
     # Anchor global fill color to the largest valid glyph cluster so specks on dark art outside
     # the bubble rim are never painted with the bubble's white interior color.
     dominant_med = max(candidates, key=lambda c: c[2])[1]
-    keep = np.zeros_like(fg)
-    for lbl, c_med, _area in candidates:
-        if int(np.max(np.abs(c_med - dominant_med))) <= 25:
-            keep[labels == lbl] = 1
+    keep_ids = [lbl for lbl, c_med, _area in candidates
+                if int(np.max(np.abs(c_med - dominant_med))) <= 25]
+    keep = np.isin(labels, np.asarray(keep_ids)).astype(np.uint8) if keep_ids else np.zeros_like(fg)
     if not keep.any():
         return None
 
@@ -213,29 +214,47 @@ def smart_fill_color(crop: np.ndarray, local_mask: np.ndarray) -> np.ndarray | N
     if int(np.count_nonzero(ring)) < SMART_FILL_RING_PIXELS_MIN:
         return None
 
+    ring_gray = gray[ring]
+    ring_pixels = crop[ring]
+    white_ratio = float((ring_gray > SMART_FILL_WHITE_LEVEL).mean())
+    black_ratio = float((ring_gray < SMART_FILL_BLACK_LEVEL).mean())
+    ring_std = float(ring_gray.std())
+    median_gray = float(np.median(ring_gray))
+
+    # Early exit: every acceptance branch below needs one of these ring
+    # preconditions; when none can pass, skip the context dilation, LAB
+    # conversion and Canny pass entirely. Same return value (None).
+    white_possible = white_ratio >= SMART_FILL_WHITE_RATIO_MIN and ring_std <= SMART_FILL_WHITE_STD_MAX
+    black_possible = black_ratio >= SMART_FILL_BLACK_RATIO_MIN and ring_std <= SMART_FILL_BLACK_STD_MAX
+    mid_possible = (SMART_FILL_MIDTONE_MIN <= median_gray <= SMART_FILL_MIDTONE_MAX
+                    and ring_std <= SMART_FILL_MIDTONE_STD_MAX)
+    if not (white_possible or black_possible or mid_possible):
+        return None
+
     context_margin = margin * SMART_FILL_CONTEXT_MARGIN_FACTOR
     context_kernel = cv2.getStructuringElement(
         cv2.MORPH_ELLIPSE,
         (context_margin * 2 + 1, context_margin * 2 + 1),
     )
     context = (cv2.dilate(mask_bool.astype(np.uint8), context_kernel) > 0) & non_mask
-
-    ring_gray = gray[ring]
     context_gray = gray[context]
-    ring_pixels = crop[ring]
     context_std = float(context_gray.std())
 
     chroma_safe = True
     if crop.ndim == 3 and crop.shape[2] == 3:
-        lab = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB)
-        ring_ab = lab[ring, 1:3].astype(np.float32, copy=False)
-        context_ab = lab[context, 1:3].astype(np.float32, copy=False)
+        # BGR2LAB is per-pixel: convert only ring+context pixels.
+        both = ring | context
+        lab_sub = cv2.cvtColor(crop[both].reshape(-1, 1, 3), cv2.COLOR_BGR2LAB).reshape(-1, 3)
+        ring_ab = lab_sub[ring[both], 1:3].astype(np.float32, copy=False)
+        context_ab = lab_sub[context[both], 1:3].astype(np.float32, copy=False)
         ring_chroma_std = float(np.max(ring_ab.std(axis=0))) if ring_ab.size else 0.0
         context_chroma_std = float(np.max(context_ab.std(axis=0))) if context_ab.size else 0.0
         chroma_safe = bool(
             ring_chroma_std <= SMART_FILL_CHROMA_STD_MAX
             and context_chroma_std <= SMART_FILL_CHROMA_STD_MAX
         )
+    if not chroma_safe:
+        return None
 
     edges = cv2.Canny(
         gray,
@@ -245,15 +264,8 @@ def smart_fill_color(crop: np.ndarray, local_mask: np.ndarray) -> np.ndarray | N
     ) > 0
     context_edge_density = float(edges[context].mean())
 
-    white_ratio = float((ring_gray > SMART_FILL_WHITE_LEVEL).mean())
-    black_ratio = float((ring_gray < SMART_FILL_BLACK_LEVEL).mean())
-    ring_std = float(ring_gray.std())
-    median_gray = float(np.median(ring_gray))
-
     if (
-        chroma_safe
-        and white_ratio >= SMART_FILL_WHITE_RATIO_MIN
-        and ring_std <= SMART_FILL_WHITE_STD_MAX
+        white_possible
         and context_std <= SMART_FILL_FULL_STD_MAX
         and context_edge_density <= SMART_FILL_EDGE_DENSITY_MAX
     ):
@@ -262,9 +274,7 @@ def smart_fill_color(crop: np.ndarray, local_mask: np.ndarray) -> np.ndarray | N
             return np.median(white_pixels, axis=0).astype(np.uint8)
 
     if (
-        chroma_safe
-        and black_ratio >= SMART_FILL_BLACK_RATIO_MIN
-        and ring_std <= SMART_FILL_BLACK_STD_MAX
+        black_possible
         and context_std <= SMART_FILL_BLACK_STD_MAX
         and context_edge_density <= SMART_FILL_BLACK_EDGE_DENSITY_MAX
     ):
@@ -273,9 +283,7 @@ def smart_fill_color(crop: np.ndarray, local_mask: np.ndarray) -> np.ndarray | N
             return np.median(black_pixels, axis=0).astype(np.uint8)
 
     if (
-        chroma_safe
-        and SMART_FILL_MIDTONE_MIN <= median_gray <= SMART_FILL_MIDTONE_MAX
-        and ring_std <= SMART_FILL_MIDTONE_STD_MAX
+        mid_possible
         and context_std <= SMART_FILL_MIDTONE_STD_MAX
         and context_edge_density <= SMART_FILL_BLACK_EDGE_DENSITY_MAX
     ):
@@ -299,19 +307,26 @@ def ring_fill_color(crop: np.ndarray, local_mask: np.ndarray) -> np.ndarray | No
     ring = grown & ~hole
     if int(np.count_nonzero(ring)) < SMART_FILL_RING_PIXELS_MIN:
         return None
-    lab = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB).astype(np.float32)
-    diff = lab - np.median(lab[ring], axis=0)
-    off = ring & (np.einsum("...k,...k->...", diff, diff) > SMART_FILL_RING_TOLERANCE ** 2)
+    # LAB distance is per-pixel: compute it on ring pixels only instead
+    # of materializing a full-crop float32 LAB image + einsum.
+    ring_lab = cv2.cvtColor(crop[ring].reshape(-1, 1, 3), cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float32)
+    diff = ring_lab - np.median(ring_lab, axis=0)
+    off = np.zeros(ring.shape, dtype=bool)
+    off[ring] = np.einsum("...k,...k->...", diff, diff) > SMART_FILL_RING_TOLERANCE ** 2
     near = band(SMART_FILL_RING_NEAR_PX) & ~hole
     if np.count_nonzero(near & off) > (1.0 - SMART_FILL_RING_AGREE) * np.count_nonzero(near):
         return None
     touching = cv2.dilate(hole_u8, np.ones((3, 3), np.uint8)) > 0
     outer = grown & ~(cv2.erode(grown.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
     count, parts = cv2.connectedComponents(off.astype(np.uint8))
-    for label in range(1, count):
-        part = parts == label
-        if (part & touching).any() and (part & outer).any():
-            return None
+    # A part blocks the fill iff it touches both bands; two uniques
+    # replace the per-label full-crop scans with the same predicate.
+    touch_ids = np.unique(parts[touching])
+    outer_ids = np.unique(parts[outer])
+    touch_ids = touch_ids[touch_ids > 0]
+    outer_ids = outer_ids[outer_ids > 0]
+    if touch_ids.size and outer_ids.size and np.intersect1d(touch_ids, outer_ids, assume_unique=True).size:
+        return None
     return np.median(crop[ring & ~off], axis=0).astype(np.uint8)
 
 

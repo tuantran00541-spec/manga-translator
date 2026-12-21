@@ -13,6 +13,7 @@ from app.detector.boxes import BubbleBox, _merge_mask_evidence, apply_final_nms
 from app.detector.bubble_mask import (
     GAP_MIN_CONTAINMENT,
     GAP_MIN_SIDE_SHARE,
+    PageEdges,
     _letters_inside_mask,
     derive_bubble_mask,
     find_waist,
@@ -259,10 +260,11 @@ def _downgrade_ui_container_masks(boxes: list[BubbleBox]) -> None:
 
 
 def _attach_bubble_masks(image: np.ndarray, boxes: list[BubbleBox]) -> None:
+    page_edges = PageEdges(image) if boxes else None
     for box in boxes:
         box.bubble_mask = derive_bubble_mask(
             image, (box.x1, box.y1, box.x2, box.y2),
-            letters=getattr(box, "letters", None))
+            letters=getattr(box, "letters", None), page_edges=page_edges)
         _trim_bubble_mask(box)
     _split_shared_union_masks(boxes)
     _downgrade_ui_container_masks(boxes)

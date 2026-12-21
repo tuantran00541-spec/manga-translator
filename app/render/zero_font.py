@@ -1226,6 +1226,7 @@ def fit_style_dna_inverse(
 # ---------------------------------------------------------------------------
 # 5. Layout, Wrapping & Main Entry Point
 # ---------------------------------------------------------------------------
+@lru_cache(maxsize=8192)
 def _line_units(line: str) -> float:
     u = 0.0
     prev = ""
@@ -1556,6 +1557,9 @@ class ZeroFontFace(ImageFont.FreeTypeFont):
         self._mask_cache: OrderedDict[tuple[str, int], tuple[np.ndarray, tuple[int, int, int, int]]] = OrderedDict()
         self._mask_cache_bytes = 0
         self._cache_lock = threading.RLock()
+        # getbbox is a pure function of (text, stroke_width, anchor) for a
+        # fixed size/dna face; layout DP calls it per word-span per size.
+        self._bbox_cache: dict[tuple, tuple[int, int, int, int]] = {}
 
     def getname(self) -> tuple[str, str]:
         return (self.family, self.style)
@@ -1637,6 +1641,29 @@ class ZeroFontFace(ImageFont.FreeTypeFont):
         return dx, 0
 
     def getbbox(
+        self,
+        text: str,
+        mode: str = "",
+        direction: str | None = None,
+        features: Any = None,
+        language: str | None = None,
+        stroke_width: int = 0,
+        anchor: str | None = None,
+    ) -> tuple[int, int, int, int]:
+        # font_cascade passes OpenType features/language through; only
+        # cache the plain calls whose full input set is in the key.
+        if features is not None or language is not None:
+            return self._getbbox_compute(text, mode, direction, features, language, stroke_width, anchor)
+        key = (text, mode, direction, stroke_width, anchor)
+        hit = self._bbox_cache.get(key)
+        if hit is not None:
+            return hit
+        result = self._getbbox_compute(text, mode, direction, features, language, stroke_width, anchor)
+        if len(self._bbox_cache) < 8192:
+            self._bbox_cache[key] = result
+        return result
+
+    def _getbbox_compute(
         self,
         text: str,
         mode: str = "",

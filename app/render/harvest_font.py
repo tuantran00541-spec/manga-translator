@@ -511,23 +511,23 @@ def _split_word_chars_dp(word_mask: np.ndarray, n_chars: int):
 # Skeleton tracing + harvest
 # ---------------------------------------------------------------------------
 
+_SKELETON_OFFSETS = ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1))
+
+
 def _skeleton_graph(skel: np.ndarray):
     pts_arr = np.argwhere(skel > 0)
     H, W = skel.shape
-    idx = -np.ones((H, W), np.int32)
-    if len(pts_arr):
-        idx[pts_arr[:, 0], pts_arr[:, 1]] = np.arange(len(pts_arr))
-    neigh: list[list[int]] = []
-    for y, x in pts_arr:
-        nb = []
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                if dy == 0 and dx == 0:
-                    continue
-                yy, xx = y + dy, x + dx
-                if 0 <= yy < H and 0 <= xx < W and idx[yy, xx] >= 0:
-                    nb.append(int(idx[yy, xx]))
-        neigh.append(nb)
+    if len(pts_arr) == 0:
+        return pts_arr, []
+    # Pad the index map once and gather the 8 neighbor columns vectorized.
+    # Offset order matches the original (dy, dx) row-major scan, so each
+    # neighbor list is identical to the per-point loop version.
+    idx = -np.ones((H + 2, W + 2), np.int32)
+    idx[pts_arr[:, 0] + 1, pts_arr[:, 1] + 1] = np.arange(len(pts_arr))
+    ys = pts_arr[:, 0] + 1
+    xs = pts_arr[:, 1] + 1
+    mat = np.stack([idx[ys + dy, xs + dx] for dy, dx in _SKELETON_OFFSETS], axis=1)
+    neigh = [row[row >= 0].tolist() for row in mat]
     return pts_arr, neigh
 
 

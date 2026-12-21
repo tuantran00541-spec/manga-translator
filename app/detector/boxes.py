@@ -47,12 +47,22 @@ def _spans_overlap_area(
     a: list[tuple[int, int, list[tuple[int, int]]]],
     b: list[tuple[int, int, list[tuple[int, int]]]],
 ) -> int:
+    # Both span lists are y-sorted with internally disjoint bands (MASK_ROWS
+    # partitions), so a two-pointer sweep visits each overlapping pair once.
+    # Integer arithmetic identical to the nested-loop version.
     shared = 0
-    for ay1, ay2, axs in a:
-        for by1, by2, bxs in b:
-            overlap_y = min(ay2, by2) - max(ay1, by1)
-            if overlap_y > 0:
-                shared += overlap_y * _intervals_overlap(axs, bxs)
+    i = j = 0
+    na, nb = len(a), len(b)
+    while i < na and j < nb:
+        ay1, ay2, axs = a[i]
+        by1, by2, bxs = b[j]
+        overlap_y = min(ay2, by2) - max(ay1, by1)
+        if overlap_y > 0:
+            shared += overlap_y * _intervals_overlap(axs, bxs)
+        if ay2 <= by2:
+            i += 1
+        else:
+            j += 1
     return shared
 
 
@@ -95,16 +105,30 @@ class BubbleBox:
     obb: list[tuple[int, int]] | None = field(default=None, compare=False, repr=False)
     angle_deg: float = field(default=0.0, compare=False, repr=False)
 
+    _verified_cache: tuple | None = field(default=None, compare=False, repr=False)
+
     @property
     def verified_mask(self) -> bool:
+        # Cache the full-mask scan; the key covers every input to the
+        # predicate (mask identity, shape, box extents). Mask arrays are
+        # only ever replaced, never mutated in place on a BubbleBox
+        # (cleanup_verification copies before editing), and replace()
+        # builds a fresh instance, so the cached value stays exact.
+        key = (id(self.mask), self.x1, self.y1, self.x2, self.y2,
+               None if self.mask is None else self.mask.shape)
+        cached = self._verified_cache
+        if cached is not None and cached[0] == key:
+            return cached[1]
         h = self.y2 - self.y1
         w = self.x2 - self.x1
-        return (
+        result = (
             self.mask is not None
             and self.mask.ndim == 2
             and self.mask.shape == (h, w)
             and bool(np.any(self.mask > 0))
         )
+        self._verified_cache = (key, result)
+        return result
 
 
 def box_iou(a: BubbleBox, b: BubbleBox) -> float:
@@ -198,11 +222,26 @@ def _nms_group(members: list[BubbleBox], iou_threshold: float) -> list[BubbleBox
         return [members[i] for i in kept]
     buckets = {index: [members[index]] for index in kept}
     singles: list[BubbleBox] = []
+    # Vectorized IoU of every member against the kept set. float64 ops match
+    # box_iou exactly (integer areas, one division); argmax keeps the
+    # first-max tie-break of max(). Removes the double box_iou call per box.
+    kept_arr = np.array([[members[k].x1, members[k].y1, members[k].x2, members[k].y2]
+                         for k in kept], dtype=np.float64)
+    mem_arr = np.array([[b.x1, b.y1, b.x2, b.y2] for b in members], dtype=np.float64)
+    ix1 = np.maximum(mem_arr[:, None, 0], kept_arr[None, :, 0])
+    iy1 = np.maximum(mem_arr[:, None, 1], kept_arr[None, :, 1])
+    ix2 = np.minimum(mem_arr[:, None, 2], kept_arr[None, :, 2])
+    iy2 = np.minimum(mem_arr[:, None, 3], kept_arr[None, :, 3])
+    inter = np.maximum(0.0, ix2 - ix1) * np.maximum(0.0, iy2 - iy1)
+    area_m = np.maximum(0.0, mem_arr[:, 2] - mem_arr[:, 0]) * np.maximum(0.0, mem_arr[:, 3] - mem_arr[:, 1])
+    area_k = np.maximum(0.0, kept_arr[:, 2] - kept_arr[:, 0]) * np.maximum(0.0, kept_arr[:, 3] - kept_arr[:, 1])
+    iou_mat = inter / np.maximum(1.0, area_m[:, None] + area_k[None, :] - inter)
+    best_k = np.argmax(iou_mat, axis=1)
     for index, box in enumerate(members):
         if index in buckets or not box.verified_mask:
             continue
-        target = max(kept, key=lambda k: box_iou(box, members[k]))
-        if box_iou(box, members[target]) > iou_threshold:
+        target = kept[int(best_k[index])]
+        if float(iou_mat[index, int(best_k[index])]) > iou_threshold:
             if bubble_masks_are_separate_lobes(box.bubble_mask, members[target].bubble_mask):
                 singles.append(box)
             else:
