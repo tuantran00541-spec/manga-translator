@@ -1,0 +1,201 @@
+"""LaMa session run/recovery mixin.
+
+Split out of lama_inpainter.py to keep that module under the deslop
+long-file ceiling; behavior is unchanged (same methods, same state).
+"""
+
+import time
+
+import cv2
+import numpy as np
+
+from app.logging_config import logger
+from app.model_contracts import decode_lama_output
+from app.ort_utils import ORT_RUN_FAILURES, is_permanent_ort_run_failure, make_session
+from app.parameters import FIXED_LAMA_CONCURRENT_INFERENCE
+
+# How long a transient LaMa run failure (e.g. allocation pressure) keeps
+# sessions on CPU before the preferred provider is retried.
+_TRANSIENT_CPU_COOLDOWN_SECONDS = 120.0
+
+
+class LamaSessionRecoveryMixin:
+    def _cpu_fallback_active(self) -> bool:
+        """True while sessions must rebuild on CPU (pinned or cooling down)."""
+        return self._cpu_session_fallback or time.monotonic() < self._cpu_fallback_until
+
+    def _rebuild_cpu_session_locked(self):
+        """Swap in a CPU-only session; caller must hold _session_lock."""
+        is_dynamic = bool(self.dynamic_lama)
+        self.session = make_session(
+            self.lama_model_path,
+            serialize_inference=(
+                not is_dynamic and not FIXED_LAMA_CONCURRENT_INFERENCE
+            ),
+            enable_cpu_mem_arena=True if is_dynamic else None,
+            enable_mem_pattern=True if is_dynamic else None,
+            providers_override=["CPUExecutionProvider"],
+        )
+        self._session_run_count = 0
+        return self.session
+
+    def _maybe_restore_preferred_session(self) -> None:
+        """Retry the preferred provider once a transient cooldown expires."""
+        if self._cpu_session_fallback or not self._cpu_fallback_until:
+            return
+        if time.monotonic() < self._cpu_fallback_until:
+            return
+        with self._session_lock:
+            # Re-check inside the lock: another thread may have restored
+            # the session or pinned the CPU fallback meanwhile.
+            if self._cpu_session_fallback or not self._cpu_fallback_until:
+                return
+            if time.monotonic() < self._cpu_fallback_until:
+                return
+            is_dynamic = bool(self.dynamic_lama)
+            try:
+                session = make_session(
+                    self.lama_model_path,
+                    serialize_inference=(
+                        not is_dynamic and not FIXED_LAMA_CONCURRENT_INFERENCE
+                    ),
+                    enable_cpu_mem_arena=True if is_dynamic else None,
+                    enable_mem_pattern=True if is_dynamic else None,
+                )
+            except Exception:
+                logger.exception(
+                    "LaMa preferred-provider restore failed for {}; "
+                    "staying on CPU for another cooldown",
+                    self.lama_model_path,
+                )
+                self._cpu_fallback_until = (
+                    time.monotonic() + _TRANSIENT_CPU_COOLDOWN_SECONDS
+                )
+                return
+            self.session = session
+            self._session_run_count = 0
+            self._cpu_fallback_until = 0.0
+            logger.info(
+                "LaMa transient CPU cooldown expired; preferred provider "
+                "restored for {}",
+                self.lama_model_path,
+            )
+
+    def _run_session(self, feed: dict) -> np.ndarray:
+        """Run the LaMa session, rebuilding once on CPU if the run fails.
+
+        Session creation can succeed while the first run() fails (ORT 1.24.1
+        OV-EP constant-output name bug on pre-F1 slash-named graphs). The CPU
+        rebuild keeps clean working on any graph/provider combination; the
+        model and contract are unchanged, so only the session object swaps.
+
+        A permanent failure (EP/graph rejection) pins CPU for the process;
+        a transient one (e.g. allocation pressure) only starts a bounded
+        CPU cooldown, after which the preferred provider is retried.
+        """
+        self._maybe_restore_preferred_session()
+        session = self.session
+        try:
+            return session.run([self.output_name], feed)[0]
+        except ORT_RUN_FAILURES as exc:
+            return self._recover_from_run_failure(session, exc, feed, depth=0)
+
+    def _recover_from_run_failure(
+        self, failed_session, exc: BaseException, feed: dict, *, depth: int
+    ) -> np.ndarray:
+        with self._session_lock:
+            if self.session is not failed_session:
+                # Another thread already rebuilt the session after failing
+                # on the same one (double-checked locking): retry on the
+                # current session instead of rebuilding a second time.
+                session = self.session
+                rebuilt_here = False
+            elif self._cpu_session_fallback:
+                # The pinned CPU session itself failed; nothing to fall
+                # back to.
+                raise
+            else:
+                if is_permanent_ort_run_failure(exc):
+                    self._cpu_session_fallback = True
+                    self._cpu_fallback_until = 0.0
+                else:
+                    self._cpu_fallback_until = (
+                        time.monotonic() + _TRANSIENT_CPU_COOLDOWN_SECONDS
+                    )
+                logger.exception(
+                    "LaMa session run failed for {}; rebuilding on "
+                    "CPUExecutionProvider",
+                    self.lama_model_path,
+                )
+                session = self._rebuild_cpu_session_locked()
+                rebuilt_here = True
+        if rebuilt_here or depth >= 1:
+            return session.run([self.output_name], feed)[0]
+        try:
+            return session.run([self.output_name], feed)[0]
+        except ORT_RUN_FAILURES as retry_exc:
+            # The session another thread swapped in failed as well; recover
+            # against it once (bounded by depth).
+            return self._recover_from_run_failure(
+                session, retry_exc, feed, depth=depth + 1
+            )
+
+    def _run_lama(self, canvas: np.ndarray, mask_canvas: np.ndarray) -> np.ndarray:
+        self._ensure_session()
+        self._metric_add("lama_model_runs")
+        crop_rgb = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
+        img_blob = np.ascontiguousarray(
+            (crop_rgb.astype(np.float32) / 255.0).transpose(2, 0, 1)[None]
+        )
+        mask_blob = np.ascontiguousarray(
+            (mask_canvas > 127).astype(np.float32)[None, None]
+        )
+        # Dynamic LaMa ignores masked input pixels (X3 ablation B5); keep zeroing only on fixed 512.
+        if not self.dynamic_lama:
+            img_blob = np.ascontiguousarray(img_blob * (1.0 - mask_blob))
+        feed = {self.image_input: img_blob, self.mask_input: mask_blob}
+
+        if self.dynamic_lama or not self._serialize_fixed_inference:
+            model_started_at = time.perf_counter()
+            output = self._run_session(feed)
+            self._metric_add(
+                "lama_model_ms",
+                round((time.perf_counter() - model_started_at) * 1000.0),
+            )
+            if not self.dynamic_lama:
+                self._session_run_count += 1
+        else:
+            lock_started_at = time.perf_counter()
+            with self._session_lock:
+                self._metric_add(
+                    "session_lock_wait_ms",
+                    round((time.perf_counter() - lock_started_at) * 1000.0),
+                )
+                self._recycle_fixed_session_if_needed()
+                model_started_at = time.perf_counter()
+                output = self._run_session(feed)
+                measured_model_ms = (
+                    time.perf_counter() - model_started_at
+                ) * 1000.0
+                timing_provider = getattr(self.session, "last_run_timing", None)
+                run_timing = (
+                    timing_provider()
+                    if callable(timing_provider)
+                    else {
+                        "global_lock_wait_ms": 0.0,
+                        "model_run_ms": measured_model_ms,
+                    }
+                )
+                self._metric_add(
+                    "ort_global_lock_wait_ms",
+                    round(run_timing["global_lock_wait_ms"]),
+                )
+                self._metric_add(
+                    "lama_model_ms",
+                    round(run_timing["model_run_ms"]),
+                )
+                self._session_run_count += 1
+
+        painted_rgb = decode_lama_output(output, self.lama_contract)
+        return cv2.cvtColor(painted_rgb, cv2.COLOR_RGB2BGR)
+

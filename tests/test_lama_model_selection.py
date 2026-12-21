@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pytest
 
 import app.inpaint.lama_inpainter as lama_module
+import app.inpaint.lama_session as lama_session_module
 from app.inpaint.lama_inpainter import Inpainter, _lama_model_candidates
 
 
@@ -135,8 +136,8 @@ def test_run_falls_back_to_a_cpu_session_when_the_first_run_fails(model_paths):
     decoded = np.zeros((16, 16, 3), dtype=np.uint8)
 
     with patch.object(lama_module, "make_session", side_effect=make_cpu_session), patch.object(
-        lama_module, "decode_lama_output", return_value=decoded
-    ):
+        lama_session_module, "make_session", side_effect=make_cpu_session
+    ), patch.object(lama_session_module, "decode_lama_output", return_value=decoded):
         out = inpainter._run_lama(canvas, mask)
         # Second run reuses the CPU session; no further rebuild.
         out2 = inpainter._run_lama(canvas, mask)
@@ -167,7 +168,7 @@ def test_run_raises_when_the_cpu_fallback_also_fails(model_paths):
     mask = np.zeros((16, 16), dtype=np.uint8)
 
     with patch.object(
-        lama_module, "make_session", side_effect=lambda *_a, **_k: _FailingSession()
+        lama_session_module, "make_session", side_effect=lambda *_a, **_k: _FailingSession()
     ):
         with pytest.raises(RuntimeError, match="Output names mismatch"):
             inpainter._run_lama(canvas, mask)
@@ -204,7 +205,7 @@ def test_transient_run_failure_rebuilds_on_cpu_without_pinning_it(model_paths):
         rebuilds.append(kwargs.get("providers_override"))
         return cpu_session
 
-    with patch.object(lama_module, "make_session", side_effect=make_session_recording):
+    with patch.object(lama_session_module, "make_session", side_effect=make_session_recording):
         out = inpainter._run_session({})
 
     assert out is not None
@@ -232,7 +233,7 @@ def test_transient_cpu_cooldown_retries_the_preferred_provider_after_expiry(
             return cpu_session
         return preferred_session
 
-    with patch.object(lama_module, "make_session", side_effect=make_session_recording):
+    with patch.object(lama_session_module, "make_session", side_effect=make_session_recording):
         inpainter._run_session({})
         assert inpainter.session is cpu_session
 
@@ -257,7 +258,7 @@ def test_permanent_run_failure_still_pins_cpu_for_the_process(model_paths):
 
     cpu_session = _WorkingSession()
     with patch.object(
-        lama_module, "make_session", side_effect=lambda *_a, **_k: cpu_session
+        lama_session_module, "make_session", side_effect=lambda *_a, **_k: cpu_session
     ):
         inpainter._run_session({})
         assert inpainter._cpu_session_fallback is True
@@ -303,7 +304,7 @@ def test_concurrent_run_failures_rebuild_the_cpu_session_once(model_paths):
         except Exception as exc:  # pragma: no cover - failure path
             errors[name] = exc
 
-    with patch.object(lama_module, "make_session", side_effect=make_cpu_session):
+    with patch.object(lama_session_module, "make_session", side_effect=make_cpu_session):
         threads = [threading.Thread(target=worker, args=(name,)) for name in "ab"]
         for thread in threads:
             thread.start()
