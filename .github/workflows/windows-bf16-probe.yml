@@ -1,0 +1,79 @@
+name: Windows BF16 probe
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: openvino
+            ort_package: "onnxruntime-openvino==1.24.1"
+          - variant: no-openvino
+            ort_package: "onnxruntime==1.32.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Report runner CPU
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_Processor |
+            Select-Object Name, Manufacturer, MaxClockSpeed, NumberOfCores, NumberOfLogicalProcessors |
+            Format-List
+          Get-CimInstance Win32_ComputerSystem |
+            Select-Object Manufacturer, Model, TotalPhysicalMemory |
+            Format-List
+
+      - name: Install probe runtime (installer ORT pins)
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy==2.3.5" "${{ matrix.ort_package }}" "loguru==0.8.0" "psutil==7.2.2"
+          python -m pip list | Select-String -Pattern "onnxruntime|openvino|numpy"
+
+      - name: Download LaMa winner model (models-v1 release)
+        shell: pwsh
+        run: |
+          $url = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/lama-winner-a125-opset18.onnx"
+          $dest = "models/lama-winner-a125-opset18.onnx"
+          Invoke-WebRequest -Uri $url -OutFile $dest
+          $hash = (Get-FileHash $dest -Algorithm SHA256).Hash.ToLower()
+          Write-Host "lama sha256: $hash"
+          if ($hash -ne "ec3c633cc68cbdec7967b1c2c72351eedd4216d56abba76d9e1327bd74af23e2") {
+            throw "LaMa sha256 mismatch"
+          }
+
+      - name: Run BF16 detection probe
+        shell: pwsh
+        run: |
+          python scripts/windows_bf16_probe.py --variant "${{ matrix.variant }}" --out "bf16-probe-${{ matrix.variant }}.json"
+
+      - name: Publish probe summary
+        if: always()
+        shell: pwsh
+        run: |
+          $file = "bf16-probe-${{ matrix.variant }}.json"
+          if (Test-Path $file) {
+            "## BF16 probe (${{ matrix.variant }})" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            '```json' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            Get-Content $file | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            '```' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bf16-probe-${{ matrix.variant }}
+          path: bf16-probe-${{ matrix.variant }}.json
+          if-no-files-found: ignore
