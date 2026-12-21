@@ -144,7 +144,7 @@ class Run:
     def __init__(self, kernel: "Kernel", folder: Path, run_id: str, note: str):
         self.kernel, self.started, self.cursor, self.note = kernel, time.time(), 0, note
         self.command = "created tool"
-        self.out = _Out(folder / f"{run_id}.out")
+        self._out = _Out(folder / f"{run_id}.out")
         self.done = folder / f"{run_id}.done"
         self.final: int | None = None
 
@@ -173,25 +173,25 @@ class Run:
             else:
                 self.final = worker.code if worker is not None and worker.code else -9
             return self.final
-        if self.out.total > sandbox.RUNAWAY_BYTES:
+        if self._out.total > sandbox.RUNAWAY_BYTES:
             self.kernel.close()
             self.final = -9
             return self.final
         return None
 
     def read(self) -> str:
-        chunk = self.out.read_from(self.cursor)
+        chunk = self._out.read_from(self.cursor)
         self.cursor += len(chunk)
         return sandbox.decode_output(chunk)
 
     def output_text(self) -> str:
-        return self.out.text()
+        return self._out.text()
 
     def join_output(self, timeout: float | None = None) -> None:
-        self.out.join(timeout)
+        self._out.join(timeout)
 
     def output_size(self) -> int:
-        return len(self.out.data)
+        return len(self._out.data)
 
     def write(self, text: str) -> None:
         raise OSError("a created tool does not read input")
@@ -202,7 +202,7 @@ class Run:
             self.kernel.close()
             current = self._read_done_code()
         self.final = current if current is not None else -9
-        for path in (self.out.path, self.done):
+        for path in (self._out.path, self.done):
             try:
                 path.unlink(missing_ok=True)
             except OSError:

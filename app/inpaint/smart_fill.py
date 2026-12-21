@@ -94,6 +94,20 @@ def closed_flat_island_fill(
     return med.astype(np.uint8), mask_u8, letters
 
 
+def _is_eligible_letter_component(area: int, w: int, h: int, cw: int, ch: int) -> bool:
+    """Candidate-eligible letter component: not a speck, not a thin rim arc.
+
+    Single source for the letters-fill candidate filter and the coverage
+    guard's eligible-pixel denominator, so the two cannot drift apart.
+    Border-touching components are excluded separately by the caller.
+    """
+    if area < 8:
+        return False
+    if float(area) / max(1, w * h) < 0.12 and (w > 0.50 * cw or h > 0.50 * ch):
+        return False
+    return True
+
+
 def try_flat_interior_letters_fill(
     crop: np.ndarray,
     letters_mask: np.ndarray,
@@ -123,15 +137,14 @@ def try_flat_interior_letters_fill(
     bad.discard(0)
 
     candidates: list[tuple[int, np.ndarray, int]] = []
+    eligible_px = 0
     for lbl in range(1, n):
         if lbl in bad:
             continue
         x, y, w, h, area = (int(v) for v in stats[lbl])
-        if area < 8:
+        if not _is_eligible_letter_component(area, w, h, cw, ch):
             continue
-        fill_ratio = float(area) / max(1, w * h)
-        if fill_ratio < 0.12 and (w > 0.50 * cw or h > 0.50 * ch):
-            continue
+        eligible_px += area
         px1, py1 = max(0, x - 6), max(0, y - 6)
         px2, py2 = min(cw, x + w + 6), min(ch, y + h + 6)
         sub_fg = (labels[py1:py2, px1:px2] == lbl).astype(np.uint8)
@@ -162,18 +175,9 @@ def try_flat_interior_letters_fill(
     # skips LaMa, so a fill covering only specks would leave the main glyphs
     # unerased (BB ch.2 p122 "DA-DUM": 166px fill vs 46,522px glyphs). Bail
     # to LaMa unless the kept components cover >=90% of candidate-eligible
-    # letter pixels. Border-touching and thin-arc components are rim ink by
+    # letter pixels (eligible_px, accumulated with the candidate filter
+    # above). Border-touching and thin-arc components are rim ink by
     # design (dropped above), so they do not count against coverage.
-    eligible_px = 0
-    for lbl in range(1, n):
-        if lbl in bad:
-            continue
-        _x, _y, w, h, area = (int(v) for v in stats[lbl])
-        if area < 8:
-            continue
-        if float(area) / max(1, w * h) < 0.12 and (w > 0.50 * cw or h > 0.50 * ch):
-            continue
-        eligible_px += area
     if eligible_px > 0 and int(keep.sum()) < 0.90 * eligible_px:
         return None
 

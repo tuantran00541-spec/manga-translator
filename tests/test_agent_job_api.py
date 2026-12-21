@@ -4,7 +4,7 @@ import shlex
 import sys
 import time
 
-from app.agent import sandbox
+from app.agent import repl, sandbox
 
 
 def _command(script: str) -> str:
@@ -38,3 +38,18 @@ def test_job_public_output_api_exposes_captured_output(tmp_path):
         assert "second-line" in text
     finally:
         job.stop()
+
+
+def test_repl_run_output_is_private_and_accessors_work(tmp_path):
+    import types
+
+    kernel = types.SimpleNamespace(job=None, close=lambda: None)
+    run = repl.Run(kernel, tmp_path, "run1", "")
+    (tmp_path / "run1.out").write_bytes(b"hello\n")
+    assert not hasattr(run, "out")
+    assert run.output_text() == "hello\n"
+    assert run.output_size() == 6
+    assert run.read() == "hello\n"
+    run.join_output(1)
+    run.stop()
+    assert not (tmp_path / "run1.out").exists()

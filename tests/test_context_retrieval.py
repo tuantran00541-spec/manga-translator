@@ -102,3 +102,74 @@ def test_seeded_entries_are_visible_in_slice_snapshots_and_roundtrip():
     from_list = ChapterMemory()
     from_list.seed_characters([{"name": "  Carol ", "note": "  mage "}])
     assert from_list.character_notes() == {"Carol": "mage"}
+
+
+def test_seed_characters_preserves_series_empty_and_long_notes():
+    # Pre-deslop series seeding copied entries verbatim; series clean() allows
+    # an empty note and notes up to 160 chars (ChapterMemory.update's limit).
+    memory = ChapterMemory()
+    memory.seed_characters([
+        {"name": "Alice", "note": ""},
+        {"name": "Bob", "note": "x" * 120},
+        {"name": "  ", "note": "no name"},
+    ])
+    assert memory.character_notes() == {"Alice": "", "Bob": "x" * 120}
+
+
+def test_seed_characters_require_note_matches_director_filtering():
+    # Pre-deslop director seeding required both name and note non-empty.
+    memory = ChapterMemory()
+    memory.seed_characters(
+        {"A": "", "B": "   ", "C": "hero", "": "nameless"}, require_note=True,
+    )
+    assert memory.character_notes() == {"C": "hero"}
+
+
+def test_seed_address_arrow_parsing_parity():
+    memory = ChapterMemory()
+    memory.seed_address({
+        " A -> B ": " ta / ngươi ",
+        "C->D": "anh-em",
+        "E->F": "nosep",
+        "->G": "ta/ngươi",
+        "H->": "ta/ngươi",
+        "I->J": "/",
+        "K->L": "ta/",
+        "M->N": "",
+        "no arrow": "ta/ngươi",
+    })
+    address = {(a["from"], a["to"]): a for a in memory.snapshot()["address"]}
+    assert address[("A", "B")] == {"from": "A", "to": "B", "self": "ta", "other": "ngươi"}
+    assert address[("C", "D")] == {"from": "C", "to": "D", "self": "anh", "other": "em"}
+    assert address[("K", "L")] == {"from": "K", "to": "L", "self": "ta", "other": ""}
+    assert set(address) == {("A", "B"), ("C", "D"), ("K", "L")}
+
+
+def test_seed_after_update_preserves_slice_history():
+    # Director seeding happens after translation; pre-deslop it overwrote the
+    # current values only, leaving per-slice history for snapshot_for intact.
+    memory = ChapterMemory()
+    memory.update(1, {"characters": [{"name": "A", "note": "friend"}],
+                      "address": [{"from": "A", "to": "B", "self": "tôi", "other": "cậu"}]},
+                  {"a": "past"}, ["a"])
+    memory.update(5, {"characters": [{"name": "A", "note": "enemy"}],
+                      "address": [{"from": "A", "to": "B", "self": "ta", "other": "ngươi"}]},
+                  {"b": "future"}, ["b"])
+    memory.seed_characters({"A": "director"}, require_note=True)
+    memory.seed_address({"A->B": "anh/em"})
+
+    _settled, before = memory.snapshot_for(2, [])
+    assert before["characters"] == [{"name": "A", "note": "friend"}]
+    assert before["address"] == [{"from": "A", "to": "B", "self": "tôi", "other": "cậu"}]
+    _settled, later = memory.snapshot_for(6, [])
+    assert later["characters"] == [{"name": "A", "note": "enemy"}]
+    assert later["address"] == [{"from": "A", "to": "B", "self": "ta", "other": "ngươi"}]
+    assert memory.snapshot()["characters"] == [{"name": "A", "note": "director"}]
+    assert memory.snapshot()["address"] == [{"from": "A", "to": "B", "self": "anh", "other": "em"}]
+
+    # Re-seeding a seed-only entry still replaces its baseline.
+    fresh = ChapterMemory()
+    fresh.seed_characters({"A": "hero"})
+    fresh.seed_characters({"A": "mage"})
+    _settled, recent = fresh.snapshot_for(0, [])
+    assert recent["characters"] == [{"name": "A", "note": "mage"}]

@@ -123,8 +123,15 @@ class ChapterMemory:
         with self._lock:
             return dict(self.characters)
 
-    def seed_characters(self, entries) -> None:
-        """Merge prior-known characters with caps, cleaning, and baseline history."""
+    def seed_characters(self, entries, *, require_note: bool = False) -> None:
+        """Merge prior-known characters with caps, cleaning, and baseline history.
+
+        Series entries may carry an empty note (series clean() keeps them);
+        director entries historically required a note, hence ``require_note``.
+        Seeding overwrites the current note but never erases per-slice
+        history recorded by update(): only a missing or seed-only baseline
+        is (re)set, matching the pre-deslop direct assignment.
+        """
         if isinstance(entries, Mapping):
             raw_items = entries.items()
         else:
@@ -136,16 +143,22 @@ class ChapterMemory:
         with self._lock:
             for raw_name, raw_note in raw_items:
                 name = _clean(raw_name)
-                note = _clean(raw_note)
-                if not name or not note:
+                note = _clean(raw_note, MAX_LINE_CHARS)
+                if not name or (require_note and not note):
                     continue
                 if name not in self.characters and len(self.characters) >= MAX_CHARACTERS:
                     continue
                 self.characters[name] = note
-                self._character_history[name] = {-1: note}
+                history = self._character_history.get(name)
+                if history is None or not any(idx >= 0 for idx in history):
+                    self._character_history[name] = {-1: note}
 
     def seed_address(self, entries) -> None:
-        """Merge prior-known address pairs with caps, cleaning, and baseline history."""
+        """Merge prior-known address pairs with caps, cleaning, and baseline history.
+
+        Like seed_characters, per-slice history from update() is preserved;
+        only a missing or seed-only baseline is (re)set.
+        """
         if isinstance(entries, Mapping):
             raw_items = entries.items()
         else:
@@ -162,7 +175,9 @@ class ChapterMemory:
                 if pair not in self.address and len(self.address) >= MAX_ADDRESS_PAIRS:
                     continue
                 self.address[pair] = dict(terms)
-                self._address_history[pair] = {-1: dict(terms)}
+                history = self._address_history.get(pair)
+                if history is None or not any(idx >= 0 for idx in history):
+                    self._address_history[pair] = {-1: dict(terms)}
 
     @staticmethod
     def _seed_address_entry(raw_pair, raw_terms):
@@ -178,7 +193,7 @@ class ChapterMemory:
         if not frm or not to:
             return None, {}
         if isinstance(terms_source, Mapping):
-            terms = {key: _clean(terms_source.get(key)) for key in ("self", "other") if key in terms_source}
+            terms = {key: _clean(terms_source.get(key)) for key in ("self", "other") if _clean(terms_source.get(key))}
         elif isinstance(terms_source, str):
             r_text = terms_source.strip()
             sep = "/" if "/" in r_text else ("-" if "-" in r_text else None)

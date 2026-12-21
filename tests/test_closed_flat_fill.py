@@ -80,6 +80,39 @@ def test_flat_interior_letters_fill_bails_when_main_glyphs_uncovered() -> None:
     assert try_flat_interior_letters_fill(img, letters_mask) is None
 
 
+def test_eligible_letter_component_predicate_boundaries() -> None:
+    from app.inpaint.smart_fill import _is_eligible_letter_component
+
+    # Specks below the area floor never count.
+    assert not _is_eligible_letter_component(7, 3, 3, 320, 240)
+    assert _is_eligible_letter_component(8, 3, 3, 320, 240)
+    # Thin wide/tall arcs are rim ink; solid or small components count.
+    assert not _is_eligible_letter_component(100, 200, 100, 320, 240)
+    assert not _is_eligible_letter_component(100, 100, 200, 320, 240)
+    assert _is_eligible_letter_component(100, 20, 20, 320, 240)
+    # Boundaries are exclusive: ratio == 0.12 and width == 50% still count.
+    assert _is_eligible_letter_component(120, 200, 5, 320, 240)
+    assert _is_eligible_letter_component(100, 160, 100, 320, 240)
+
+
+def test_flat_interior_letters_fill_ignores_specks_and_border_ink_in_coverage() -> None:
+    from app.inpaint.smart_fill import try_flat_interior_letters_fill
+
+    img = np.full((240, 320, 3), 255, dtype=np.uint8)
+    cv2.putText(img, "HI", (120, 135), cv2.FONT_HERSHEY_SIMPLEX, 1.8, (0, 0, 0), 4, cv2.LINE_AA)
+    # Border-touching bar (rim ink) plus many sub-8px specks: neither class
+    # may count against the coverage guard, so the glyph fill must proceed.
+    cv2.rectangle(img, (0, 0), (319, 10), (0, 0, 0), -1)
+    for i in range(80):
+        x, y = 10 + (i % 16) * 19, 180 + (i // 16) * 10
+        cv2.rectangle(img, (x, y), (x + 1, y + 1), (0, 0, 0), -1)
+    letters_mask = (cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) < 120).astype(np.uint8) * 255
+    res = try_flat_interior_letters_fill(img, letters_mask)
+    assert res is not None
+    _fill_bgr, fill_mask = res
+    assert not fill_mask[:2, :].any()
+
+
 def test_flat_interior_letters_fill_erases_text_and_keeps_spiky_rim() -> None:
     from app.inpaint.smart_fill import try_flat_interior_letters_fill
 

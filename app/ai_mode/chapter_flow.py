@@ -878,7 +878,7 @@ class ChapterFlowMixin:
         dir_addr = director.get("address_matrix") if isinstance(director.get("address_matrix"), dict) else {}
         dir_gloss = director.get("glossary") if isinstance(director.get("glossary"), dict) else {}
         if self._memory is not None:
-            self._memory.seed_characters(dir_chars)
+            self._memory.seed_characters(dir_chars, require_note=True)
             self._memory.seed_address(dir_addr)
         learned_terms = [
             {"source": str(k).strip(), "target": str(v).strip()}
