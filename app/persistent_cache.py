@@ -1,0 +1,251 @@
+"""Content-addressed persistent disk cache (cache review 2026-12-21 P2-9/10).
+
+One small store shared by the compare-image cache and the semantic
+translation cache. Entries live under ``<root>/<key[:2]>/<key>.bin`` with a
+``<key>.json`` metadata sidecar (payload sha256, size, timestamps, caller
+metadata). Writes are atomic (tmp file + ``os.replace`` in the same
+directory); reads verify the payload hash so a torn or tampered entry is a
+miss, never bad data. Eviction is LRU by last-access with a byte cap, and
+entries expire by TTL from creation. The store is deliberately separate
+from per-job temp dirs and checkpoints: nothing here is deleted when a job
+completes, which is the whole point of a persistent cache.
+
+Cache failures must never break the caller: every public method swallows
+OSError and degrades to a miss / no-op.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from app import config
+from app.logging_config import logger
+
+_SUFFIX = ".bin"
+_META_SUFFIX = ".json"
+
+
+def canonical_json(obj: Any) -> str:
+    """Deterministic JSON for key material (sorted keys, compact)."""
+    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def sha256_hex(data: bytes | str) -> str:
+    if isinstance(data, str):
+        data = data.encode("utf-8")
+    return hashlib.sha256(data).hexdigest()
+
+
+def content_key(parts: dict[str, Any]) -> str:
+    """Content address for a dict of key parts."""
+    return sha256_hex(canonical_json(parts))
+
+
+def file_sha256(path: Path) -> str | None:
+    """Streaming sha256 of a file's bytes, or None when unreadable."""
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+class ContentAddressedStore:
+    """Atomic, hash-verified, LRU/TTL-capped blob store keyed by hex digest."""
+
+    def __init__(self, root: Path, *, max_bytes: int, ttl_s: float) -> None:
+        self.root = Path(root)
+        self.max_bytes = int(max_bytes)
+        self.ttl_s = float(ttl_s)
+        self._lock = threading.Lock()
+
+    # -- paths ---------------------------------------------------------
+
+    def _paths(self, key: str) -> tuple[Path, Path]:
+        shard = self.root / key[:2]
+        return shard / f"{key}{_SUFFIX}", shard / f"{key}{_META_SUFFIX}"
+
+    # -- io helpers ----------------------------------------------------
+
+    @staticmethod
+    def _atomic_write(path: Path, data: bytes) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            tmp.write_bytes(data)
+            os.replace(tmp, path)
+        finally:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    def _read_meta(self, meta_path: Path) -> dict[str, Any] | None:
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            return meta if isinstance(meta, dict) else None
+        except (OSError, ValueError):
+            return None
+
+    def _expired(self, meta: dict[str, Any], now: float) -> bool:
+        if self.ttl_s <= 0:
+            return False
+        created = float(meta.get("created_at") or 0)
+        return created > 0 and (now - created) > self.ttl_s
+
+    def _drop(self, key: str) -> None:
+        payload_path, meta_path = self._paths(key)
+        for p in (payload_path, meta_path):
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    # -- public API ----------------------------------------------------
+
+    def get(self, key: str) -> bytes | None:
+        """Payload for ``key`` or None (miss / expired / corrupt)."""
+        if not key:
+            return None
+        with self._lock:
+            try:
+                return self._get_locked(key)
+            except OSError:
+                return None
+
+    def _get_locked(self, key: str) -> bytes | None:
+        payload_path, meta_path = self._paths(key)
+        meta = self._read_meta(meta_path)
+        if meta is None:
+            return None
+        now = time.time()
+        if self._expired(meta, now):
+            self._drop(key)
+            return None
+        try:
+            data = payload_path.read_bytes()
+        except OSError:
+            return None
+        if len(data) != int(meta.get("size") or -1) or sha256_hex(data) != meta.get("sha256"):
+            logger.warning("persistent cache: corrupt entry {} dropped", key[:12])
+            self._drop(key)
+            return None
+        meta["last_access"] = now
+        try:
+            self._atomic_write(meta_path, canonical_json(meta).encode("utf-8"))
+        except OSError:
+            pass
+        return data
+
+    def get_meta(self, key: str) -> dict[str, Any] | None:
+        with self._lock:
+            _payload, meta_path = self._paths(key)
+            return self._read_meta(meta_path)
+
+    def put(self, key: str, payload: bytes, metadata: dict[str, Any] | None = None) -> bool:
+        """Store ``payload`` under ``key`` atomically, then enforce caps."""
+        if not key:
+            return False
+        with self._lock:
+            try:
+                payload_path, meta_path = self._paths(key)
+                now = time.time()
+                existing = self._read_meta(meta_path)
+                created = float(existing.get("created_at") or now) if existing else now
+                meta: dict[str, Any] = {
+                    **(metadata or {}),
+                    "key": key,
+                    "sha256": sha256_hex(payload),
+                    "size": len(payload),
+                    "created_at": created,
+                    "last_access": now,
+                }
+                self._atomic_write(payload_path, payload)
+                self._atomic_write(meta_path, canonical_json(meta).encode("utf-8"))
+                self._evict_locked(protect=key)
+                return True
+            except OSError:
+                return False
+
+    def _evict_locked(self, *, protect: str) -> None:
+        """Drop expired entries, then LRU-evict until under the byte cap."""
+        if not self.root.is_dir():
+            return
+        now = time.time()
+        entries: list[tuple[float, int, str]] = []  # (last_access, size, key)
+        total = 0
+        for meta_path in self.root.glob(f"*/*{_META_SUFFIX}"):
+            meta = self._read_meta(meta_path)
+            if meta is None:
+                continue
+            key = str(meta.get("key") or meta_path.name[: -len(_META_SUFFIX)])
+            if self._expired(meta, now):
+                self._drop(key)
+                continue
+            size = int(meta.get("size") or 0)
+            entries.append((float(meta.get("last_access") or 0), size, key))
+            total += size
+        if self.max_bytes <= 0 or total <= self.max_bytes:
+            return
+        entries.sort()  # oldest last_access first
+        for _access, size, key in entries:
+            if total <= self.max_bytes:
+                break
+            if key == protect and len(entries) > 1:
+                continue
+            if key == protect:
+                break  # single oversized entry: keep it, cap is soft
+            self._drop(key)
+            total -= size
+
+    def stats(self) -> dict[str, int]:
+        count = 0
+        total = 0
+        if self.root.is_dir():
+            for meta_path in self.root.glob(f"*/*{_META_SUFFIX}"):
+                meta = self._read_meta(meta_path)
+                if meta is not None:
+                    count += 1
+                    total += int(meta.get("size") or 0)
+        return {"entries": count, "bytes": total}
+
+
+# ---------------------------------------------------------------- registry
+
+_STORES: dict[tuple[str, int, float], ContentAddressedStore] = {}
+_STORES_LOCK = threading.Lock()
+
+
+def get_store(
+    subdir: str,
+    *,
+    max_bytes_env: str,
+    default_max_bytes: int,
+    ttl_env: str,
+    default_ttl_s: float,
+) -> ContentAddressedStore | None:
+    """Shared store for ``cache_dir()/<subdir>`` (None when cache disabled).
+
+    Keyed by resolved root + caps so an env change (tests) yields a fresh
+    store instead of a stale singleton.
+    """
+    if not config.persistent_cache_enabled():
+        return None
+    root = config.cache_dir() / subdir
+    max_bytes = config.cache_env_int(max_bytes_env, default_max_bytes)
+    ttl_s = config.cache_env_float(ttl_env, default_ttl_s)
+    cache_key = (str(root), max_bytes, ttl_s)
+    with _STORES_LOCK:
+        store = _STORES.get(cache_key)
+        if store is None:
+            store = ContentAddressedStore(root, max_bytes=max_bytes, ttl_s=ttl_s)
+            _STORES[cache_key] = store
+        return store

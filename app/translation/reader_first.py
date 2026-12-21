@@ -18,6 +18,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import copy_context
 import copy
+import hashlib
 import json
 import time
 from typing import Any, Callable
@@ -33,6 +34,12 @@ from app.translation.prompts import NON_STORY_SKIP_TAXONOMY, shared_rulebook
 from app.translation.prompt_cache import (
     extract_cache_counts,
     prompt_cache_report_from_stage_usages,
+)
+from app.translation.translation_cache import (
+    chunk_context_key,
+    context_digest as _semantic_context_digest,
+    get_translation_cache,
+    translation_cache_key,
 )
 from app.translation.waterfall_session import (
     VALID_L1_KINDS,
@@ -388,6 +395,32 @@ class ReaderFirstClient(WaterfallSessionClient):
                 except (TypeError, ValueError):
                     pass
         return out, [usage] if usage else [], self._last_route_info()
+
+    def _pass2_prompt_version(self) -> str:
+        """Prompt identity for semantic-cache keys.
+
+        Hashes the shared rulebook (the static bulk of the Pass 2 prompt)
+        so a rulebook edit busts cached translations automatically; bump
+        the ``rf-pass2-v1`` prefix when the inline instruction skeleton in
+        ``_translate_script_chunk`` changes.
+        """
+        digest = hashlib.sha256(
+            shared_rulebook(self.target_lang, None).encode("utf-8")
+        ).hexdigest()[:12]
+        return f"rf-pass2-v1:{digest}"
+
+    def _pass2_line_key(self, line: dict[str, Any], ctx_digest: str, model_id: str) -> str:
+        return translation_cache_key(
+            target_lang=self.target_lang,
+            source_text=str(line.get("src") or ""),
+            kind=str(line.get("kind") or ""),
+            spk=str(line.get("spk") or ""),
+            to=str(line.get("to") or ""),
+            context_digest=ctx_digest,
+            max_chars=line.get("max_chars"),
+            prompt_version=self._pass2_prompt_version(),
+            model=model_id,
+        )
 
     def _translate_chunk_resilient(self, chunk, *, history: list[dict[str, Any]] | None = None, **kwargs):
         """Translate a chunk; reset multi-turn history on ContextOverflow, split on OutputTruncated."""
@@ -882,6 +915,78 @@ class ReaderFirstClient(WaterfallSessionClient):
                 }
                 state["pass2_stable_context"] = copy.deepcopy(self._stable_pass2_context)
                 _persist_pass2()
+            # P2-10 semantic cache: lines whose translation inputs are
+            # unchanged since a previous run are restored without an AI
+            # call. The context digest covers the stable Pass 2 context
+            # (setting/cast/address/glossary incl. series memory, story
+            # notes); glossary or model changes miss by construction.
+            # Chunk-context entries restore the context a cached chunk
+            # established, so skipping a chunk does not lose its learning.
+            _tcache = get_translation_cache()
+            _p2_ctx_digest = _semantic_context_digest(self._stable_pass2_context)
+            _p2_model_id = self._text_route_model_id()
+            _p2_prompt_version = self._pass2_prompt_version()
+            _line_by_id = {line["id"]: line for line in script_lines}
+            _p2_line_keys = {
+                line["id"]: self._pass2_line_key(line, _p2_ctx_digest, _p2_model_id)
+                for line in script_lines
+            }
+
+            def _p2_range_context_key(range_lines: list[dict[str, Any]]) -> str:
+                return chunk_context_key(
+                    item_keys=[_p2_line_keys[line["id"]] for line in range_lines],
+                    context_digest=_p2_ctx_digest,
+                    prompt_version=_p2_prompt_version,
+                    model=_p2_model_id,
+                )
+
+            def _p2_apply_chunk_context(updates: dict[str, Any]) -> None:
+                nonlocal setting_out
+                new_setting = str(updates.get("setting") or "").strip()
+                if new_setting and not setting_out:
+                    setting_out = new_setting
+                for name, target in (
+                    ("characters", known_characters),
+                    ("address_matrix", known_address),
+                    ("glossary", known_glossary),
+                ):
+                    added = updates.get(name)
+                    if isinstance(added, dict):
+                        for k, v in added.items():
+                            if str(k).strip() and str(v).strip():
+                                target[str(k).strip()] = str(v).strip()
+
+            def _p2_store_translations(parsed: dict[int, str]) -> None:
+                if _tcache is None or not parsed:
+                    return
+                try:
+                    produced = self._produced_model_id()
+                    route_info = self._last_route_info()
+                    for seq, text in parsed.items():
+                        line = _line_by_id.get(seq)
+                        if line is not None:
+                            _tcache.put(
+                                self._pass2_line_key(line, _p2_ctx_digest, produced),
+                                text, route=route_info,
+                            )
+                except Exception:
+                    pass  # cache trouble never fails a translation
+
+            if _tcache is not None:
+                try:
+                    for line in script_lines:
+                        seq = line["id"]
+                        if seq in trans_by_id:
+                            continue
+                        hit = _tcache.get(_p2_line_keys[seq])
+                        if hit is not None:
+                            trans_by_id[seq] = hit["translation"]
+                            route = hit.get("route")
+                            if isinstance(route, dict) and route.get("model"):
+                                pass2_route_by_id[seq] = route
+                except Exception:
+                    pass
+
             self._emit_progress(
                 max(1, len(sheet_batches)),
                 max(2, len(sheet_batches) + 1),
@@ -889,12 +994,26 @@ class ReaderFirstClient(WaterfallSessionClient):
             )
             pass2_history: list[dict[str, Any]] = []
             for start in range(0, len(script_lines), PASS2_CHUNK_SIZE):
-                chunk = [
-                    line for line in script_lines[start : start + PASS2_CHUNK_SIZE]
-                    if line["id"] not in trans_by_id
-                ]
+                range_lines = script_lines[start : start + PASS2_CHUNK_SIZE]
+                chunk = [line for line in range_lines if line["id"] not in trans_by_id]
                 if not chunk:
+                    # Fully restored range (checkpoint and/or semantic
+                    # cache): replay the context this range established in
+                    # the run that produced it, when cached.
+                    if _tcache is not None:
+                        try:
+                            cached_ctx = _tcache.get_chunk_context(
+                                _p2_range_context_key(range_lines)
+                            )
+                            if cached_ctx:
+                                _p2_apply_chunk_context(cached_ctx)
+                        except Exception:
+                            pass
                     continue
+                _pre_setting = setting_out
+                _pre_characters = dict(known_characters)
+                _pre_address = dict(known_address)
+                _pre_glossary = dict(known_glossary)
                 try:
                     res, chunk_usages = self._translate_chunk_resilient(
                         chunk,
@@ -928,6 +1047,29 @@ class ReaderFirstClient(WaterfallSessionClient):
                     if route_info:
                         for seq in parsed_trans:
                             pass2_route_by_id[seq] = route_info
+                    _p2_store_translations(parsed_trans)
+                    if _tcache is not None:
+                        try:
+                            _tcache.put_chunk_context(
+                                _p2_range_context_key(range_lines),
+                                {
+                                    "setting": setting_out if setting_out != _pre_setting else "",
+                                    "characters": {
+                                        k: v for k, v in known_characters.items()
+                                        if _pre_characters.get(k) != v
+                                    },
+                                    "address_matrix": {
+                                        k: v for k, v in known_address.items()
+                                        if _pre_address.get(k) != v
+                                    },
+                                    "glossary": {
+                                        k: v for k, v in known_glossary.items()
+                                        if _pre_glossary.get(k) != v
+                                    },
+                                },
+                            )
+                        except Exception:
+                            pass
                     # Persist after every chunk: a death mid-Pass-2 must
                     # not re-translate finished chunks on resume.
                     _persist_pass2()
@@ -956,6 +1098,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                         if route_info:
                             for seq in parsed_rescue:
                                 pass2_route_by_id[seq] = route_info
+                        _p2_store_translations(parsed_rescue)
                         _persist_pass2()
                     except Exception as exc:
                         errors.append(f"Reader-First Pass 2 rescue: {str(exc)[:180]}")

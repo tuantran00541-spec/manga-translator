@@ -8,6 +8,40 @@ PROCESSED_DIR = BASE_DIR / "data" / "processed"
 OUTPUT_DIR = BASE_DIR / "data" / "output"
 MODELS_DIR = BASE_DIR / "models"
 LOGS_DIR = BASE_DIR / "logs"
+CACHE_DIR = BASE_DIR / "data" / "cache"
+
+
+def cache_dir() -> Path:
+    """Shared persistent-cache root (P2 caches survive job completion).
+
+    ``MANGA_CACHE_DIR`` overrides the default ``data/cache`` so tests and
+    deployments can relocate or isolate the cache without code changes.
+    Resolved on every call: the value is read at store-construction time,
+    never frozen at import.
+    """
+    override = os.getenv("MANGA_CACHE_DIR", "").strip()
+    return Path(override) if override else CACHE_DIR
+
+
+def persistent_cache_enabled() -> bool:
+    """Kill switch for the P2 persistent caches (default on)."""
+    return os.getenv("MANGA_PERSISTENT_CACHE", "1").strip().lower() not in {
+        "0", "false", "no", "off",
+    }
+
+
+def cache_env_int(name: str, default: int) -> int:
+    try:
+        return max(0, int(os.getenv(name, "") or default))
+    except ValueError:
+        return default
+
+
+def cache_env_float(name: str, default: float) -> float:
+    try:
+        return max(0.0, float(os.getenv(name, "") or default))
+    except ValueError:
+        return default
 
 def _model_path(env_var: str, default_name: str) -> Path:
     override = os.getenv(env_var, "").strip()
@@ -49,7 +83,7 @@ WORKERS = int(os.getenv("WORKERS", "1"))
 
 
 def ensure_directories() -> None:
-    for d in (RAW_DIR, PROCESSED_DIR, OUTPUT_DIR, MODELS_DIR, LOGS_DIR):
+    for d in (RAW_DIR, PROCESSED_DIR, OUTPUT_DIR, MODELS_DIR, LOGS_DIR, cache_dir()):
         d.mkdir(parents=True, exist_ok=True)
 
 

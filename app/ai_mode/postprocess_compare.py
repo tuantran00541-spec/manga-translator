@@ -8,9 +8,12 @@ these names for its existing callers.
 from __future__ import annotations
 
 import base64
+from collections import OrderedDict
 import hashlib
 import itertools
 import json
+import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +22,7 @@ import numpy as np
 from fastapi import HTTPException
 
 from app import config
+from app.persistent_cache import content_key, file_sha256, get_store
 from app.security import validate_managed_path
 
 
@@ -48,6 +52,136 @@ def _allowed_max_dim(panel_w: int) -> int:
     return int(COMPARE_MAX_DIM * panel_w / (COMPARE_MIN_PANEL_W + COMPARE_FLOOR_GUARD))
 
 _CROP_SEQ = itertools.count(1)
+
+# --- P2-9: content-addressed compare cache ---------------------------------
+# Composites are deterministic given (page image bytes, revisions, regions,
+# pad, layout constants, encoder settings), so they are cached on disk under
+# the shared cache dir and reused across inspects, retries, resumes, and
+# reruns. The cache is separate from the per-job _agent_crops temp dir:
+# prune_agent_crops(keep_latest=0) at job completion must not delete it.
+# Bump COMPARE_CODE_VERSION whenever the builder's pixel output changes in a
+# way the layout constants below do not already capture.
+COMPARE_CACHE_VERSION = 1
+COMPARE_CODE_VERSION = "compare-builder-v1"
+_COMPARE_CACHE_MAX_BYTES = 512 * 1024 * 1024
+_COMPARE_CACHE_TTL_S = 30 * 24 * 3600.0
+
+
+def _compare_store():
+    return get_store(
+        "compare",
+        max_bytes_env="MANGA_COMPARE_CACHE_MAX_BYTES",
+        default_max_bytes=_COMPARE_CACHE_MAX_BYTES,
+        ttl_env="MANGA_COMPARE_CACHE_TTL_S",
+        default_ttl_s=_COMPARE_CACHE_TTL_S,
+    )
+
+
+def build_compare_cache_key(
+    *,
+    original_sha256: str,
+    clean_sha256: str,
+    rendered_sha256: str,
+    clean_revision: int,
+    render_revision: int,
+    rendered_clean_revision: int,
+    regions: list[dict[str, int]],
+    pad: int,
+) -> tuple[str, dict[str, Any]]:
+    """Content address for one comparison build, with its key metadata.
+
+    The key covers the page image content hashes (original/clean/rendered
+    bytes), the clean/render revisions, the exact regions and pad, every
+    layout constant that shapes the composite, the encoder settings, and
+    the cache/code versions — any change to any of them is a miss.
+    """
+    meta: dict[str, Any] = {
+        "cache_version": COMPARE_CACHE_VERSION,
+        "code_version": COMPARE_CODE_VERSION,
+        "original_sha256": str(original_sha256 or "absent"),
+        "clean_sha256": str(clean_sha256 or "absent"),
+        "rendered_sha256": str(rendered_sha256 or "absent"),
+        "clean_revision": int(clean_revision or 0),
+        "render_revision": int(render_revision or 0),
+        "rendered_clean_revision": int(rendered_clean_revision or 0),
+        "regions": [
+            [int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"])] for r in regions
+        ],
+        "pad": int(pad),
+        "layout": {
+            "COMPARE_MIN_PANEL_W": COMPARE_MIN_PANEL_W,
+            "COMPARE_MAX_DIM": COMPARE_MAX_DIM,
+            "COMPARE_HEADER_H": COMPARE_HEADER_H,
+            "COMPARE_PANEL_SEP": COMPARE_PANEL_SEP,
+            "COMPARE_FLOOR_GUARD": COMPARE_FLOOR_GUARD,
+            "COMPARE_MAX_REGIONS": COMPARE_MAX_REGIONS,
+        },
+        "encoder": {
+            "composite_format": "png",
+            "jpeg_quality": COMPARE_JPEG_QUALITY,
+            "max_dim": COMPARE_MAX_DIM,
+            "png_threshold_px": 640 * 480,
+        },
+    }
+    return content_key(meta), meta
+
+
+def _page_image_path(chapter_id: str, page_index: int, page: dict, role: str) -> Path | None:
+    """On-disk path _load_page_image_safe would read for ``role`` (or None)."""
+
+    def _path_key(key: str, root_dir: Path) -> Path | None:
+        p = page.get(key)
+        if not isinstance(p, str) or not p.strip():
+            return None
+        try:
+            mp = validate_managed_path(p, root_dir / chapter_id)
+            return mp if mp.is_file() else None
+        except HTTPException:
+            return None
+
+    if role == "original":
+        return _path_key("original", config.RAW_DIR)
+    if role == "clean":
+        return _path_key("clean", config.PROCESSED_DIR) or _path_key("cleaned", config.PROCESSED_DIR)
+    if role == "rendered":
+        found = _path_key("rendered", config.PROCESSED_DIR)
+        if found is not None:
+            return found
+        cand = config.OUTPUT_DIR / chapter_id / f"page_{page_index:03d}.png"
+        return cand if cand.is_file() else None
+    return None
+
+
+def _compare_cache_key_for_page(
+    chapter_id: str, page_index: int, page: dict, regions: list[dict[str, int]], pad: int,
+) -> tuple[str, dict[str, Any]] | None:
+    """Cache key for this build, or None when content cannot be hashed.
+
+    Hashing failure (unreadable file) disables caching for the call rather
+    than risking a key that does not reflect the pixels.
+    """
+    hashes: dict[str, str] = {}
+    for role in ("original", "clean", "rendered"):
+        path = _page_image_path(chapter_id, page_index, page, role)
+        if path is None:
+            hashes[role] = "absent"
+            continue
+        digest = file_sha256(path)
+        if digest is None:
+            return None
+        hashes[role] = digest
+    if all(v == "absent" for v in hashes.values()):
+        return None
+    return build_compare_cache_key(
+        original_sha256=hashes["original"],
+        clean_sha256=hashes["clean"],
+        rendered_sha256=hashes["rendered"],
+        clean_revision=int(page.get("clean_revision") or 0),
+        render_revision=int(page.get("render_revision") or 0),
+        rendered_clean_revision=int(page.get("rendered_clean_revision") or 0),
+        regions=regions,
+        pad=pad,
+    )
 
 
 def _normalize_regions(raw_regions, single_region=None, *, max_regions: int = 40) -> list[dict[str, int]]:
@@ -260,13 +394,14 @@ def _region_context(page: dict, item: dict, region: dict[str, int]) -> dict[str,
     return {"region": region, "flags": flags, "objects": objects, "boxes": boxes}
 
 
-def _build_page_comparison(
+def _build_page_comparison_uncached(
     chapter_id: str,
     page_index: int,
     page: dict,
     regions: list[dict[str, int]],
     *,
     pad: int,
+    name_token: str | None = None,
 ) -> tuple[list[dict[str, Any]], list[int]]:
     """Comparison image(s): a row per region (tall regions tiled into
     vertical bands), Original|Clean|Rendered panels at readable scale.
@@ -386,11 +521,17 @@ def _build_page_comparison(
             b = r["crop_box"]
             g_union = _union_regions([g_union, {"x1": b[0], "y1": b[1], "x2": b[2], "y2": b[3]}]) if g_union else {"x1": b[0], "y1": b[1], "x2": b[2], "y2": b[3]}
         assert g_union is not None
-        digest = hashlib.sha1(
-            f"{page_index}:compare:{g_union['x1']},{g_union['y1']},{g_union['x2']},{g_union['y2']}:{gi}/{len(groups)}".encode()
-        ).hexdigest()[:8]
-        seq = next(_CROP_SEQ)
-        out_path = crops_dir / f"p{page_index:03d}_compare_{digest}_{seq}.png"
+        if name_token:
+            # Deterministic name: identical content+regions always land on
+            # the same path with identical bytes (cache materialization
+            # uses the same scheme).
+            out_path = crops_dir / f"p{page_index:03d}_compare_{name_token}_{gi}.png"
+        else:
+            digest = hashlib.sha1(
+                f"{page_index}:compare:{g_union['x1']},{g_union['y1']},{g_union['x2']},{g_union['y2']}:{gi}/{len(groups)}".encode()
+            ).hexdigest()[:8]
+            seq = next(_CROP_SEQ)
+            out_path = crops_dir / f"p{page_index:03d}_compare_{digest}_{seq}.png"
         write_image(out_path, out_img)
         composites.append({
             "path": out_path,
@@ -404,8 +545,134 @@ def _build_page_comparison(
     return composites, crop_box
 
 
+def _materialize_cached_comparison(
+    store, key: str, chapter_id: str, page_index: int,
+) -> tuple[list[dict[str, Any]], list[int]] | None:
+    """Rebuild the composite list from cached bytes, or None on any gap."""
+    raw = store.get(key)
+    if raw is None:
+        return None
+    try:
+        manifest = json.loads(raw.decode("utf-8"))
+        entries = manifest["composites"]
+        crop_box = [int(v) for v in manifest["crop_box"]]
+    except (ValueError, UnicodeDecodeError, KeyError, TypeError):
+        return None
+    crops_dir = config.PROCESSED_DIR / chapter_id / "_agent_crops"
+    crops_dir.mkdir(parents=True, exist_ok=True)
+    composites: list[dict[str, Any]] = []
+    for i, entry in enumerate(entries, start=1):
+        data = store.get(str(entry.get("subkey") or ""))
+        if data is None:
+            return None
+        out_path = crops_dir / f"p{page_index:03d}_compare_{key[:12]}_{i}.png"
+        if file_sha256(out_path) != entry.get("sha256"):
+            tmp = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp")
+            try:
+                tmp.write_bytes(data)
+                os.replace(tmp, out_path)
+            finally:
+                tmp.unlink(missing_ok=True)
+        composites.append({
+            "path": out_path,
+            "size": [int(entry["size"][0]), int(entry["size"][1])],
+            "panel_w": int(entry["panel_w"]),
+            "crop_box": [int(v) for v in entry["crop_box"]],
+            "regions": [int(v) for v in entry["regions"]],
+        })
+    if not composites:
+        return None
+    return composites, crop_box
+
+
+def _store_comparison(
+    store, key: str, meta: dict[str, Any],
+    composites: list[dict[str, Any]], crop_box: list[int],
+) -> None:
+    """Persist a freshly built comparison (composite PNGs + manifest)."""
+    entries: list[dict[str, Any]] = []
+    for i, comp in enumerate(composites, start=1):
+        try:
+            data = Path(comp["path"]).read_bytes()
+        except OSError:
+            return
+        subkey = content_key({
+            "compare_key": key,
+            "part": i,
+            "crop_box": comp["crop_box"],
+            "regions": comp["regions"],
+            "size": comp["size"],
+            "panel_w": comp["panel_w"],
+        })
+        if not store.put(subkey, data, {"kind": "compare_composite", "compare_key": key}):
+            return
+        entries.append({
+            "subkey": subkey,
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "size": comp["size"],
+            "panel_w": comp["panel_w"],
+            "crop_box": comp["crop_box"],
+            "regions": comp["regions"],
+        })
+    manifest = {"crop_box": crop_box, "composites": entries}
+    store.put(
+        key,
+        json.dumps(manifest, ensure_ascii=False, sort_keys=True).encode("utf-8"),
+        {"kind": "compare_manifest", **meta},
+    )
+
+
+def _build_page_comparison(
+    chapter_id: str,
+    page_index: int,
+    page: dict,
+    regions: list[dict[str, int]],
+    *,
+    pad: int,
+) -> tuple[list[dict[str, Any]], list[int]]:
+    """Comparison composites, served from the content-addressed cache when
+    the page content, revisions, regions, and layout are unchanged.
+
+    A hit skips image decode, panel building, and PNG encode entirely and
+    returns byte-identical composites, which also keeps provider-side
+    image caching stable. Cache trouble of any kind falls back to a fresh
+    build; the cache never changes what the model sees.
+    """
+    store = _compare_store()
+    keyed = None
+    if store is not None:
+        try:
+            keyed = _compare_cache_key_for_page(chapter_id, page_index, page, regions, pad)
+        except Exception:
+            keyed = None
+    if store is not None and keyed is not None:
+        key, meta = keyed
+        try:
+            hit = _materialize_cached_comparison(store, key, chapter_id, page_index)
+        except Exception:
+            hit = None
+        if hit is not None:
+            composites, crop_box = hit
+            prune_agent_crops(chapter_id, keep_latest=max(24, len(composites) * 2))
+            return composites, crop_box
+        composites, crop_box = _build_page_comparison_uncached(
+            chapter_id, page_index, page, regions, pad=pad, name_token=key[:12],
+        )
+        try:
+            _store_comparison(store, key, meta, composites, crop_box)
+        except Exception:
+            pass
+        return composites, crop_box
+    return _build_page_comparison_uncached(chapter_id, page_index, page, regions, pad=pad)
+
+
 def prune_agent_crops(chapter_id: str, *, keep_latest: int = 0) -> None:
-    """Prune temporary _agent_crops PNGs (keep_latest=0 removes all on finish)."""
+    """Prune temporary _agent_crops PNGs (keep_latest=0 removes all on finish).
+
+    Only the per-job temp dir is pruned. The shared content-addressed
+    compare cache under the cache dir is deliberately untouched so a
+    rerun after job completion still hits it (P2-9).
+    """
     crops_dir = config.PROCESSED_DIR / chapter_id / "_agent_crops"
     if not crops_dir.is_dir():
         return
@@ -421,6 +688,54 @@ def prune_agent_crops(chapter_id: str, *, keep_latest: int = 0) -> None:
                 pass
     except OSError:
         pass
+
+
+# --- P2-9: data-URL memo ----------------------------------------------------
+# Encoding (decode + resize + PNG/JPEG + base64) repeats on every inspect,
+# retry, and resume of the same composite. Memoize by file content hash +
+# encoder parameters in a bounded LRU; identical inputs return the identical
+# string, so provider-side image caching sees stable bytes.
+_DATA_URL_MEMO_MAX_ENTRIES = 48
+_DATA_URL_MEMO_MAX_CHARS = 48 * 1024 * 1024
+_data_url_memo: "OrderedDict[tuple[str, int, int, int | None], str]" = OrderedDict()
+_data_url_memo_chars = 0
+_data_url_memo_lock = threading.Lock()
+
+
+def _clear_data_url_memo() -> None:
+    global _data_url_memo_chars
+    with _data_url_memo_lock:
+        _data_url_memo.clear()
+        _data_url_memo_chars = 0
+
+
+def _data_url_memo_size() -> int:
+    with _data_url_memo_lock:
+        return len(_data_url_memo)
+
+
+def _memo_get(key: tuple[str, int, int, int | None]) -> str | None:
+    with _data_url_memo_lock:
+        hit = _data_url_memo.get(key)
+        if hit is not None:
+            _data_url_memo.move_to_end(key)
+        return hit
+
+
+def _memo_put(key: tuple[str, int, int, int | None], value: str) -> None:
+    global _data_url_memo_chars
+    with _data_url_memo_lock:
+        old = _data_url_memo.pop(key, None)
+        if old is not None:
+            _data_url_memo_chars -= len(old)
+        _data_url_memo[key] = value
+        _data_url_memo_chars += len(value)
+        while (
+            len(_data_url_memo) > _DATA_URL_MEMO_MAX_ENTRIES
+            or _data_url_memo_chars > _DATA_URL_MEMO_MAX_CHARS
+        ) and len(_data_url_memo) > 1:
+            _k, evicted = _data_url_memo.popitem(last=False)
+            _data_url_memo_chars -= len(evicted)
 
 
 def _file_to_data_url(
@@ -443,6 +758,12 @@ def _file_to_data_url(
     """
     if not path.is_file():
         return None
+    digest = file_sha256(path)
+    memo_key = (digest, int(max_dim), int(jpeg_quality), panel_w) if digest else None
+    if memo_key is not None:
+        hit = _memo_get(memo_key)
+        if hit is not None:
+            return hit
     im = cv2.imread(str(path))
     if im is None:
         return None
@@ -462,7 +783,10 @@ def _file_to_data_url(
         mime = "image/jpeg"
     if not ok:
         return None
-    return f"data:{mime};base64," + base64.b64encode(buf.tobytes()).decode("ascii")
+    url = f"data:{mime};base64," + base64.b64encode(buf.tobytes()).decode("ascii")
+    if memo_key is not None:
+        _memo_put(memo_key, url)
+    return url
 
 
 # Multi-part comparisons (tall stacks / long slices split for the panel

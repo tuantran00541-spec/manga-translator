@@ -1113,6 +1113,9 @@ class AIModeRenderingMixin:
             report_path.write_text(json.dumps(self.report, ensure_ascii=False, indent=1), encoding="utf-8")
             from app.ai_mode.postprocess_tools import prune_agent_crops
 
+            # Temp crops only: the shared content-addressed compare cache
+            # and semantic translation cache live under the cache dir and
+            # must survive job completion for reruns (P2-9/10).
             prune_agent_crops(chapter_id, keep_latest=0)
 
         await asyncio.to_thread(_finalize_reports_and_memory)

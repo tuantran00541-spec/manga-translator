@@ -101,6 +101,11 @@ from app.translation.lane_routing import (
 )
 from app.translation.request_ledger import route_context
 from app.translation.token_budget import BillableResponseError, ContextOverflow, OutputTruncated
+from app.translation.translation_cache import (
+    context_digest as _semantic_context_digest,
+    get_translation_cache,
+    translation_cache_key,
+)
 from app.visual_qc.deepseek_region_client import _extract_output_text, _safe_error_detail
 from app.visual_qc.gemini_interactions import (
     GEMINI_INTERACTIONS_URL,
@@ -1284,6 +1289,25 @@ class WaterfallSessionClient:
     def _last_route_info(self) -> dict[str, Any] | None:
         lease = getattr(self._route_local, "lease", None)
         return lease.public() if isinstance(lease, RouteLease) else None
+
+    def _text_route_model_id(self) -> str:
+        """``provider/model`` identity of the current text route.
+
+        Semantic-cache keys include this so a translation produced by one
+        model is never served as another model's output.
+        """
+        try:
+            route = self.lane_router.route_for(TEXT)
+            return f"{route.provider_id}/{route.model}"
+        except Exception:
+            return str(self.model or "")
+
+    def _produced_model_id(self) -> str:
+        """Model identity that produced the most recent call's output."""
+        info = self._last_route_info()
+        if info and info.get("model"):
+            return f"{info.get('provider') or ''}/{info['model']}"
+        return self._text_route_model_id()
 
     def _probe_lane(self, route: LaneRoute) -> str:
         """Health-probe a lane during a circuit wait (GET /models).
@@ -2478,6 +2502,69 @@ class WaterfallSessionClient:
                 return direct
             return l4_addr_norm_map.get(normalize_speaker_pair(sp), "")
 
+        # P2-10 semantic cache: seed checkpoint-missing items from the
+        # persistent translation cache so a rerun after checkpoint deletion
+        # skips unchanged lines. The context digest is the session anchor
+        # (CHAPTER_BIBLE + rulebook the model actually saw); any bible,
+        # glossary, prompt, or model change misses by construction. Seeded
+        # items flow through the existing checkpoint turn-skip below, which
+        # appends their synthetic history turns.
+        _tcache = get_translation_cache()
+        _l4_prompt_version = "wf-l4-v1:" + hashlib.sha256(
+            (L4_OUTPUT_FORMAT + L4_RESCUE_FORMAT).encode("utf-8")
+        ).hexdigest()[:12]
+        _l4_context_digest = _semantic_context_digest({
+            "anchor_messages": session_messages[:session_anchor_len],
+            "director": {
+                "setting": l3_parsed.get("setting") or "",
+                "characters": l3_parsed.get("characters") or {},
+                "address_matrix": l3_parsed.get("address_matrix") or {},
+                "glossary": l3_parsed.get("glossary") or {},
+            },
+        })
+        _l4_model_id = self._text_route_model_id()
+
+        def _l4_item_key(it: WaterfallItem, model_id: str) -> str:
+            return translation_cache_key(
+                target_lang=self.target_lang,
+                source_text=it.raw_text,
+                kind=it.kind,
+                spk=str(l4_spk_map.get(str(it.seq)) or ""),
+                to="",
+                context_digest=_l4_context_digest,
+                max_chars=(
+                    effective_char_budget(it.char_budget, it.raw_text)
+                    if it.char_budget is not None else None
+                ),
+                prompt_version=_l4_prompt_version,
+                model=model_id,
+            )
+
+        def _l4_semantic_store(items: list[WaterfallItem], parsed: dict[str, str]) -> None:
+            if _tcache is None:
+                return
+            try:
+                produced = self._produced_model_id()
+                route_info = self._last_route_info()
+                for it in items:
+                    clean_tr = parsed.get(str(it.seq))
+                    if clean_tr and not is_placeholder_translation(clean_tr):
+                        _tcache.put(_l4_item_key(it, produced), clean_tr, route=route_info)
+            except Exception:
+                pass  # cache trouble never fails a translation
+
+        if _tcache is not None:
+            try:
+                for it in l4_targets:
+                    existing = l4_cache.get(it.obj_id)
+                    if existing and not is_placeholder_translation(existing):
+                        continue
+                    hit = _tcache.get(_l4_item_key(it, _l4_model_id))
+                    if hit is not None:
+                        l4_cache[it.obj_id] = hit["translation"]
+            except Exception:
+                pass
+
         def _format_l4_turn_prompt(batch_idx: int, batch_items: list[WaterfallItem]) -> str:
             line_list: list[str] = []
             for it in batch_items:
@@ -2542,6 +2629,7 @@ class WaterfallSessionClient:
                 if clean_tr:
                     translations[str(it.seq)] = clean_tr
                     l4_cache[it.obj_id] = clean_tr
+            _l4_semantic_store(sub_chunk, parsed_chunk)
 
         for ci, chunk in enumerate(l4_chunks, start=1):
             self._check_cancel()
@@ -2635,6 +2723,7 @@ class WaterfallSessionClient:
                             translations[str(it.seq)] = clean_tr
                             l4_cache[it.obj_id] = clean_tr
                             recovered += 1
+                    _l4_semantic_store(m_chunk, parsed_chunk)
                     self._save_state(state)
                 except Exception as exc:
                     errors.append(f"L4 missing cleanup sweep {sweep_no}: {str(exc)[:140]}")
