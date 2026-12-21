@@ -15,7 +15,7 @@ jobs:
       matrix:
         include:
           - variant: openvino
-            ort_package: "onnxruntime-openvino==1.24.1"
+            ort_package: "onnxruntime-openvino==1.24.1 openvino==2025.4.0"
           - variant: no-openvino
             ort_package: "onnxruntime==1.32.0"
     steps:
@@ -39,7 +39,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          python -m pip install "numpy==2.3.5" "${{ matrix.ort_package }}" "loguru==0.8.0" "psutil==7.2.2"
+          python -m pip install "numpy==2.3.5" ${{ matrix.ort_package }} "loguru==0.8.0" "psutil==7.2.2"
           python -m pip list | Select-String -Pattern "onnxruntime|openvino|numpy"
 
       - name: Download LaMa winner model (models-v1 release)
