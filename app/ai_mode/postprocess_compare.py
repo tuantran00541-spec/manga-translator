@@ -166,17 +166,27 @@ def _page_flag_item(page: dict) -> dict[str, Any]:
     return items[0] if items else {"reasons": ["visual_audit"], "focus_region": None}
 
 
-def _comparison_regions(page: dict, item: dict, args: dict) -> list[dict[str, int]]:
-    """Regions one comparison look must cover.
+def _comparison_regions(
+    page: dict, item: dict, args: dict,
+) -> tuple[list[dict[str, int]], int, list[dict[str, int]]]:
+    """Regions one comparison look must cover, with cap accounting.
 
     An explicit focus (region/obj_id/box_index) yields exactly that region.
-    Otherwise every flagged defect site is shown (residue, render failures,
-    render-skipped objects), deduplicated and capped — the old tool showed
+    Otherwise flagged defect sites are collected highest-severity first
+    (render-skipped objects, render failures, residue, unverified/deferred),
+    deduplicated, and capped at COMPARE_MAX_REGIONS — the old tool showed
     one union crop of all sites downscaled past readability, which is what
     forced the model into repeated zoom inspects.
+
+    Returns (shown, total_regions, omitted): total counts every distinct
+    flagged region found and omitted lists the regions the cap dropped, so
+    callers report them instead of silently hiding defects (review
+    2026-12-21 P1-2: the residue-first order dropped a render-skipped
+    object behind 3 residues while the prompt claimed every flagged
+    region was shown).
     """
     if isinstance(args.get("region"), dict) or args.get("obj_id") or args.get("box_index") is not None:
-        return [_resolve_target_region(page, args)]
+        return [_resolve_target_region(page, args)], 1, []
     regions: list[dict[str, int]] = []
 
     def _add(reg: Any) -> None:
@@ -190,14 +200,14 @@ def _comparison_regions(page: dict, item: dict, args: dict) -> list[dict[str, in
             return
         regions.append(norm)
 
-    for reg in item.get("residue_regions") or []:
-        _add(reg)
-    for reg in item.get("render_failure_regions") or []:
-        _add(reg)
     skipped = set(str(x) for x in (item.get("render_skipped_objects") or []))
     for obj in page.get("text_objects") or []:
         if isinstance(obj, dict) and str(obj.get("id") or "") in skipped:
             _add(obj.get("region"))
+    for reg in item.get("render_failure_regions") or []:
+        _add(reg)
+    for reg in item.get("residue_regions") or []:
+        _add(reg)
     for reg in (item.get("unverified_regions") or []) + (item.get("deferred_regions") or []):
         _add(reg)
     if not regions:
@@ -208,7 +218,7 @@ def _comparison_regions(page: dict, item: dict, args: dict) -> list[dict[str, in
         w, h = int(page.get("width") or 0), int(page.get("height") or 0)
         if w > 0 and h > 0:
             regions.append({"x1": 0, "y1": 0, "x2": w, "y2": h})
-    return regions[:COMPARE_MAX_REGIONS]
+    return regions[:COMPARE_MAX_REGIONS], len(regions), regions[COMPARE_MAX_REGIONS:]
 
 
 def _region_context(page: dict, item: dict, region: dict[str, int]) -> dict[str, Any]:
@@ -452,6 +462,102 @@ def _file_to_data_url(
     if not ok:
         return None
     return f"data:{mime};base64," + base64.b64encode(buf.tobytes()).decode("ascii")
+
+
+# Multi-part comparisons (tall stacks / long slices split for the panel
+# readability floor) attach several images per inspect call. Policy
+# (review 2026-12-21 P2-10): every part is sent, up to this per-batch cap
+# (the documented 20-images-per-request provider limit), identically on
+# turn 1, inspect turns, and verify crops; beyond the cap the batch is
+# partial and the unsent parts are named. Measured 2026-12-21 on textured
+# content: a 12-part tall comparison averages ~290KB/part, so a full
+# 20-part batch is ~5.8MB raw (~7.7MB base64), far under the 32MB body cap.
+_MAX_IMAGES_PER_TURN = 20
+
+
+def _comparison_image_parts(result: dict[str, Any], label: str) -> list[tuple[str, str, int]]:
+    """Encode every composite part of an inspect result.
+
+    Returns (label, data_url, part_index) per encoded part, part_index
+    being the part's position in crop_paths order. A comparison can span
+    several composites (panel readability floor); all parts must reach the
+    model or whole regions go unseen. Falls back to the single-path fields
+    for results built before multi-part support.
+    """
+    paths = result.get("_crop_abs_paths") or (
+        [result["_crop_abs_path"]] if result.get("_crop_abs_path") else []
+    )
+    panel_ws = result.get("_panel_ws") or [None] * len(paths)
+    parts: list[tuple[str, str, int]] = []
+    for i, (path, panel_w) in enumerate(zip(paths, panel_ws)):
+        durl = _file_to_data_url(Path(path), panel_w=panel_w)
+        if durl:
+            suffix = f" (part {i + 1}/{len(paths)})" if len(paths) > 1 else ""
+            parts.append((f"{label}{suffix}", durl, i))
+    return parts
+
+
+def _batch_comparison_images(
+    pending: list[tuple[str, str, dict[str, Any] | None, int]],
+) -> tuple[list[tuple[str, str]], list[str]]:
+    """Apply the one image-batch policy to a turn's comparison parts.
+
+    ``pending`` entries are (label, data_url, owner_result, part_index) in
+    presentation order. Every part is shown up to _MAX_IMAGES_PER_TURN;
+    beyond the cap the batch is partial. Returns (shown, unsent_labels)
+    and annotates each owner result with image_parts_sent /
+    image_parts_partial / unsent_image_parts / unsent_crop_paths so the
+    tool JSON the model reads names exactly what it did not see (review
+    2026-12-21 P2-10: inspect turns silently kept the 6 oldest parts
+    while the text claimed "newest", and turn 1 had no cap at all).
+    """
+    shown: list[tuple[str, str]] = []
+    unsent_labels: list[str] = []
+    sent_indices: dict[int, set[int]] = {}
+    unsent_entries: dict[int, list[tuple[str, int]]] = {}
+    for idx, (label, durl, owner, part_index) in enumerate(pending):
+        if idx < _MAX_IMAGES_PER_TURN:
+            shown.append((label, durl))
+            if owner is not None:
+                sent_indices.setdefault(id(owner), set()).add(part_index)
+        else:
+            unsent_labels.append(label)
+            if owner is not None:
+                unsent_entries.setdefault(id(owner), []).append((label, part_index))
+    seen_owners: set[int] = set()
+    for _label, _durl, owner, _part_index in pending:
+        if owner is None or id(owner) in seen_owners:
+            continue
+        seen_owners.add(id(owner))
+        sent = sent_indices.get(id(owner), set())
+        crop_paths = owner.get("crop_paths")
+        unsent_parts = [label for label, _i in unsent_entries.get(id(owner), [])]
+        if isinstance(crop_paths, list) and crop_paths:
+            # Any crop path not among the sent indices is unsent — batch-cap
+            # overflow and encode failures alike.
+            unsent_idx = [i for i in range(len(crop_paths)) if i not in sent]
+            owner["unsent_crop_paths"] = [crop_paths[i] for i in unsent_idx]
+            named_idx = {i for _label, i in unsent_entries.get(id(owner), [])}
+            unsent_parts += [
+                f"(part {i + 1}/{len(crop_paths)})"
+                for i in unsent_idx if i not in named_idx
+            ]
+            owner["image_parts_partial"] = bool(unsent_idx)
+        else:
+            owner["image_parts_partial"] = bool(unsent_parts)
+        owner["image_parts_sent"] = len(sent)
+        owner["unsent_image_parts"] = unsent_parts
+    return shown, unsent_labels
+
+
+def _partial_image_notice(shown_count: int, total_count: int, unsent_labels: list[str]) -> str:
+    """Model-facing notice for a capped image batch: counts + unsent names."""
+    return (
+        f"(Partial image batch: showing {shown_count}/{total_count} comparison parts "
+        f"in order; unsent parts: {'; '.join(unsent_labels)}. "
+        "Inspect unsent regions with a focused inspect_page_comparison region call "
+        "before deciding.)"
+    )
 
 
 def _flagged_repair_pages(manifest: dict, *, include_unflagged: bool = False) -> list[dict[str, Any]]:

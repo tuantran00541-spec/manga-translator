@@ -2,8 +2,9 @@
 and the interactive Agent bridge.
 
 Provides 6 focused, strictly validated tools:
-  1. inspect_page_comparison — one-look Original|Clean|Rendered comparison of every
-     flagged region at readable scale, with translations + defect flags attached
+  1. inspect_page_comparison — one-look Original|Clean|Rendered comparison of flagged
+     regions (highest priority first, omissions reported) at readable scale, with
+     translations + defect flags attached
   2. clean_region     — repaint brush (standard | lama | ai [Hybrid Clean gated] | reset)
   3. preserve_region  — add/remove/clear preserve_regions or raw-restore brush
   4. edit_box         — add / resize / remove detection boxes with auto re-inpaint
@@ -30,13 +31,17 @@ from app.ai_mode.postprocess_compare import (  # noqa: E402,F401  (re-exported)
     COMPARE_MAX_DIM,
     COMPARE_MAX_REGIONS,
     COMPARE_MIN_PANEL_W,
+    _MAX_IMAGES_PER_TURN,
+    _batch_comparison_images,
     _build_page_comparison,
+    _comparison_image_parts,
     _comparison_regions,
     _file_to_data_url,
     _flagged_repair_pages,
     _load_page_image_safe,
     _normalize_regions,
     _page_flag_item,
+    _partial_image_notice,
     _rect_iou,
     _region_context,
     _resolve_target_region,
@@ -53,9 +58,8 @@ DEFAULT_POSTPROCESS_MAX_TURNS = 3
 DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS = 2
 DEFAULT_POSTPROCESS_MAX_PAGES = 6
 DEFAULT_POSTPROCESS_READ_TIMEOUT_S = 600
-# Multi-part comparisons (tall stacks / long slices split for the panel
-# readability floor) attach several images per inspect call.
-_MAX_IMAGES_PER_TURN = 6
+# The multi-part image batch cap (_MAX_IMAGES_PER_TURN) and batching policy
+# live in postprocess_compare with the comparison builder.
 _MAX_KEEP_VERIFY_IMAGE_TURNS = 2
 _MAX_INSPECT_CALLS_PER_TURN = 2
 
@@ -93,11 +97,15 @@ _STYLE_ALIAS_MAP = {
 # Single source of truth for tool descriptions shared between AI Mode loop and app_bridge.
 POSTPROCESS_TOOL_DOCS: dict[str, str] = {
     "inspect_page_comparison": (
-        "ONE look that suffices to decide: returns an Original|Clean|Rendered comparison of every "
-        "flagged region on the page (or one focused region via region/obj_id/box_index) at readable "
-        "scale, together with each region's translation, detection boxes, and defect flags. "
+        "ONE look that suffices to decide: returns an Original|Clean|Rendered comparison of the "
+        "page's flagged regions at readable scale (highest priority first — render-skipped and "
+        f"render-failure regions before residue — up to {COMPARE_MAX_REGIONS} regions; the result reports total_regions "
+        "and omitted_regions and lists any omitted regions, which a focused region/obj_id/box_index "
+        "call inspects uncapped), together with each shown region's translation, detection boxes, "
+        "and defect flags. "
         "Tall stacks and long slices arrive as several comparison parts (crop_paths) so panels "
-        "stay readable — view every part before deciding. "
+        "stay readable — view every part sent before deciding; if image_parts_partial is true, "
+        "the unsent parts are named in unsent_crop_paths. "
         "After this call, either call the matching repair tool or reply NO_DEFECTS_VERIFIED — "
         "do not inspect repeatedly."
     ),
@@ -294,26 +302,6 @@ def _rel_path(path_str: str | None) -> str:
         return p.relative_to(BASE_DIR.resolve(strict=False)).as_posix()
     except (OSError, ValueError):
         return str(path_str)
-
-
-def _comparison_image_parts(result: dict[str, Any], label: str) -> list[tuple[str, str]]:
-    """Encode every composite part of an inspect result as (label, data_url).
-
-    A comparison can span several composites (panel readability floor);
-    all parts must reach the model or whole regions go unseen. Falls back
-    to the single-path fields for results built before multi-part support.
-    """
-    paths = result.get("_crop_abs_paths") or (
-        [result["_crop_abs_path"]] if result.get("_crop_abs_path") else []
-    )
-    panel_ws = result.get("_panel_ws") or [None] * len(paths)
-    parts: list[tuple[str, str]] = []
-    for i, (path, panel_w) in enumerate(zip(paths, panel_ws), start=1):
-        durl = _file_to_data_url(Path(path), panel_w=panel_w)
-        if durl:
-            suffix = f" (part {i}/{len(paths)})" if len(paths) > 1 else ""
-            parts.append((f"{label}{suffix}", durl))
-    return parts
 
 
 def check_hybrid_clean_available(ai_calls_used: int = 0) -> dict[str, Any]:
@@ -682,13 +670,29 @@ def execute_postprocess_tool(
         if name == "inspect_page_comparison":
             pad = max(0, min(200, int(args.get("pad") if args.get("pad") is not None else 32)))
             item = _page_flag_item(page)
-            regions = _comparison_regions(page, item, args)
+            regions, total_regions, omitted_list = _comparison_regions(page, item, args)
             composites, crop_box = _build_page_comparison(
                 chapter_id, page_index, page, regions, pad=pad,
             )
             first = composites[0]
             reasons = [str(r) for r in (item.get("reasons") or [])]
             concrete = any(r != "visual_audit" for r in reasons)
+            if omitted_list:
+                instruction = (
+                    f"This comparison shows {len(regions)} of {total_regions} flagged regions "
+                    "(highest priority first: render-skipped/render-failure before residue). "
+                    f"Omitted regions: {json.dumps(omitted_list, ensure_ascii=False)}. "
+                    "Inspect each omitted region with inspect_page_comparison using a focused "
+                    "region (focused calls are not capped), or repair it directly from its flags. "
+                    "Reply NO_DEFECTS_VERIFIED only after every region — shown and omitted — "
+                    "is verified clean."
+                )
+            else:
+                instruction = (
+                    "This comparison shows every flagged region with its translation. "
+                    "Now call the matching repair tool for each real defect, "
+                    "or reply NO_DEFECTS_VERIFIED only if every region is truly clean."
+                )
             return {
                 "ok": True,
                 "tool": name,
@@ -714,13 +718,13 @@ def execute_postprocess_tool(
                 "_panel_ws": [c["panel_w"] for c in composites],
                 "page_flags": reasons,
                 "regions": [_region_context(page, item, r) for r in regions],
+                "total_regions": total_regions,
+                "omitted_regions": len(omitted_list),
+                "omitted_region_list": omitted_list,
+                "image_parts_total": len(composites),
                 "decision": {
                     "required": concrete,
-                    "instruction": (
-                        "This comparison shows every flagged region with its translation. "
-                        "Now call the matching repair tool for each real defect, "
-                        "or reply NO_DEFECTS_VERIFIED only if every region is truly clean."
-                    ),
+                    "instruction": instruction,
                 },
             }
 
@@ -1270,7 +1274,9 @@ def run_postprocess_repair_for_pages(
         "3. Unboxed/missed speech bubble on Original missing from `boxes_brief` -> call `edit_box(action='add')`.\n"
         "4. Skipped/untranslated/source-echoed text, tiny text, off-center/clipped text, or overlapping text -> call `edit_text_layout`.\n"
         "5. Entire slice is a non-story page (unofficial scanlator/uploader credit, ad/promo/recruitment/donation/Discord notice, translator/uploader afterword/chit-chat, magazine promo/news/ads page, event announcement, release notice, or unrelated illustration \u2014 especially at chapter start/end) -> call `skip_pages` so the original page is kept untouched. On the first or last slice, when in doubt between story and non-story, default to `skip_pages`.\n"
-        "6. The Turn 1 comparison already shows every flagged region at readable scale with translations. "
+        "6. The Turn 1 comparison shows the highest-priority flagged regions at readable scale with translations; "
+        "if the Turn 1 notice or an inspect result reports omitted regions (omitted_regions > 0), those regions are NOT shown — "
+        "call `inspect_page_comparison` with a focused region for each omitted region before deciding. "
         "Call `inspect_page_comparison` ONLY for a region the Turn 1 comparison does not cover; one look must suffice — "
         "after looking, call the matching repair tool or reply NO_DEFECTS_VERIFIED. Inspect turns are limited and do not extend your repair budget.\n"
         "Check `changed` and `changed_pixels` in tool results: if `changed=false` or `changed_pixels=0`, switch parameters/strategy (e.g. `mode='lama'`, expand box before increasing `fontSize`, or remove a misapplied `preserve_region`). "
@@ -1435,11 +1441,33 @@ def run_postprocess_repair_for_pages(
                 ai_calls_state=ai_calls_state,
             )
             if init_crop.get("ok"):
-                for label_txt, durl in _comparison_image_parts(
-                    init_crop, f"[Ảnh compare lượt 1: page={pi} crop_box={init_crop.get('crop_box')}]",
-                ):
+                turn1_pending = [
+                    (label_txt, durl, init_crop, part_idx)
+                    for label_txt, durl, part_idx in _comparison_image_parts(
+                        init_crop, f"[Ảnh compare lượt 1: page={pi} crop_box={init_crop.get('crop_box')}]",
+                    )
+                ]
+                shown_turn1, unsent_turn1 = _batch_comparison_images(turn1_pending)
+                for label_txt, durl in shown_turn1:
                     user_content.append({"type": "text", "text": label_txt})
                     user_content.append({"type": "image_url", "image_url": {"url": durl}})
+                if unsent_turn1:
+                    user_content.append({
+                        "type": "text",
+                        "text": _partial_image_notice(
+                            len(shown_turn1), len(turn1_pending), unsent_turn1),
+                    })
+                if int(init_crop.get("omitted_regions") or 0) > 0:
+                    user_content.append({
+                        "type": "text",
+                        "text": (
+                            f"[Turn 1 comparison shows {len(init_crop.get('regions') or [])} of "
+                            f"{init_crop.get('total_regions')} flagged regions; omitted regions "
+                            f"(inspect each with a focused inspect_page_comparison region call "
+                            f"before NO_DEFECTS_VERIFIED): "
+                            f"{json.dumps(init_crop.get('omitted_region_list') or [], ensure_ascii=False)}]"
+                        ),
+                    })
 
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": sys_prompt},
@@ -1628,7 +1656,8 @@ def run_postprocess_repair_for_pages(
                     "content": (
                         f"Decision required: page {pi} has open flags "
                         f"({', '.join(item.get('reasons') or [])}) and no repair has been attempted. "
-                        "The comparison image already shows every flagged region with its translation. "
+                        "The comparison image shows the flagged regions it covers with their translations; "
+                        "any omitted regions are listed in the inspect result (omitted_region_list) and still count as open flags. "
                         "Call the matching repair tool now (`clean_region`, `preserve_region`, `edit_box`, `edit_text_layout`, or `skip_pages`), "
                         "or reply `NO_DEFECTS_VERIFIED` only if the comparison truly has zero defects. "
                         "Inspecting again is not available on this turn."
@@ -1641,7 +1670,8 @@ def run_postprocess_repair_for_pages(
                 "tool_calls": tool_calls,
             }
             messages.append(assistant_msg)
-            pending_labeled_images: list[tuple[str, str]] = []
+            pending_labeled_images: list[tuple[str, str, dict[str, Any] | None, int]] = []
+            turn_tool_results: list[tuple[dict[str, Any], dict[str, Any]]] = []
             turn_edited_regions: list[dict[str, int]] = []
             turn_edited_names: list[str] = []
             turn_needs_rerender = False
@@ -1677,7 +1707,8 @@ def run_postprocess_repair_for_pages(
                             "error": "inspect_budget_per_turn",
                             "message": (
                                 f"At most {_MAX_INSPECT_CALLS_PER_TURN} inspect_page_comparison calls per turn. "
-                                "The comparison already returned shows every flagged region with its translation — "
+                                "The comparison already returned shows the flagged regions it covers with their translations "
+                                "(omitted regions, if any, are listed in its result) — "
                                 "call the matching repair tool now, or reply NO_DEFECTS_VERIFIED."
                             ),
                         }
@@ -1703,7 +1734,10 @@ def run_postprocess_repair_for_pages(
                 result.pop("_crop_abs_path", None)
                 result.pop("_crop_abs_paths", None)
                 result.pop("_panel_ws", None)
-                pending_labeled_images.extend(crop_parts)
+                pending_labeled_images.extend(
+                    (label_txt, durl, result, part_idx)
+                    for label_txt, durl, part_idx in crop_parts
+                )
 
                 if fn_name == "skip_pages":
                     changed_pages = [int(x) for x in (result.get("changed_pages") or [])]
@@ -1733,11 +1767,10 @@ def run_postprocess_repair_for_pages(
                             turn_edited_regions.append(focus_edit)
                         turn_edited_names.append(fn_name)
 
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": str(tc.get("id") or ""),
-                    "content": json.dumps(result, ensure_ascii=False),
-                })
+                # Tool messages are appended after image batching below so
+                # inspect results carry their image_parts_sent/partial
+                # annotation into the JSON the model reads.
+                turn_tool_results.append((tc, result))
 
             # Auto-rerender and attach fresh visual compare crop after mutating edits so the model sees pixel results immediately.
             cur_after_turn = (load_manifest_raw(chapter_id).get("pages") or [])[pi]
@@ -1757,21 +1790,31 @@ def run_postprocess_repair_for_pages(
                         ai_calls_state=ai_calls_state,
                     )
                     if after_crop.get("ok"):
-                        pending_labeled_images.extend(_comparison_image_parts(
-                            after_crop,
-                            f"[Sau khi chạy {', '.join(dict.fromkeys(turn_edited_names))} tại page={pi} crop_box={after_crop.get('crop_box')}]",
-                        ))
+                        pending_labeled_images.extend(
+                            (label_txt, durl, after_crop, part_idx)
+                            for label_txt, durl, part_idx in _comparison_image_parts(
+                                after_crop,
+                                f"[Sau khi chạy {', '.join(dict.fromkeys(turn_edited_names))} tại page={pi} crop_box={after_crop.get('crop_box')}]",
+                            )
+                        )
 
-            if pending_labeled_images:
+            shown_images, unsent_labels = _batch_comparison_images(pending_labeled_images)
+            for tc_done, result_done in turn_tool_results:
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": str(tc_done.get("id") or ""),
+                    "content": json.dumps(result_done, ensure_ascii=False),
+                })
+            if shown_images:
                 img_parts: list[dict[str, Any]] = []
-                shown = pending_labeled_images[:_MAX_IMAGES_PER_TURN]
-                for label_txt, durl in shown:
+                for label_txt, durl in shown_images:
                     img_parts.append({"type": "text", "text": label_txt})
                     img_parts.append({"type": "image_url", "image_url": {"url": durl}})
-                if len(pending_labeled_images) > _MAX_IMAGES_PER_TURN:
+                if unsent_labels:
                     img_parts.append({
                         "type": "text",
-                        "text": f"(Chỉ hiển thị {_MAX_IMAGES_PER_TURN}/{len(pending_labeled_images)} ảnh crop mới nhất; thu hẹp số inspect mỗi lượt nếu cần xem hết.)",
+                        "text": _partial_image_notice(
+                            len(shown_images), len(pending_labeled_images), unsent_labels),
                     })
                 messages.append({"role": "user", "content": img_parts})
                 _prune_old_verify_images(messages)
