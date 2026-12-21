@@ -478,3 +478,55 @@ def test_manga_prints_the_link_of_the_running_app_and_opens_nothing(monkeypatch,
     monkeypatch.setattr(run, "_serve", lambda *a, **k: pytest.fail("a second server was started"))
     run.main(["--link"])
     assert run._url(run.PORT) in capsys.readouterr().out
+
+
+def test_harvest_rs_wheel_only_applies_to_windows_x64(monkeypatch):
+    monkeypatch.setattr(install, "WINDOWS", True)
+    assert install.harvest_rs_wheel_applies("AMD64")
+    assert install.harvest_rs_wheel_applies("x86_64")
+    assert not install.harvest_rs_wheel_applies("ARM64")
+    monkeypatch.setattr(install, "WINDOWS", False)
+    assert not install.harvest_rs_wheel_applies("x86_64")
+
+
+def test_install_harvest_rs_downloads_and_installs_the_pinned_wheel(tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "WINDOWS", True)
+    monkeypatch.setattr(install.platform, "machine", lambda: "AMD64")
+    seen = {}
+
+    def fake_download(url, path, expected, attempts=4):
+        seen["download"] = (url, expected)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"wheel")
+
+    def fake_run(*args, cwd=None):
+        seen.setdefault("runs", []).append(args)
+
+    monkeypatch.setattr(install, "download", fake_download)
+    monkeypatch.setattr(install, "run", fake_run)
+    monkeypatch.setattr(install.subprocess, "run",
+                        lambda *a, **k: type("R", (), {"returncode": 0})())
+    assert install.install_harvest_rs(Path("python"), tmp_path, "uv") is True
+    assert seen["download"] == (install.HARVEST_RS_URL, install.HARVEST_RS_SHA256)
+    assert any("harvest_rs-0.1.0-cp311-abi3-win_amd64.whl" in " ".join(map(str, r)) for r in seen["runs"])
+
+
+def test_install_harvest_rs_failure_is_never_fatal(tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "WINDOWS", True)
+    monkeypatch.setattr(install.platform, "machine", lambda: "AMD64")
+
+    def boom(*a, **k):
+        raise SystemExit("hash mismatch")
+
+    monkeypatch.setattr(install, "download", boom)
+    assert install.install_harvest_rs(Path("python"), tmp_path, None) is False
+
+
+def test_install_harvest_rs_skips_non_windows_without_downloading(tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "WINDOWS", False)
+
+    def boom(*a, **k):
+        raise AssertionError("must not download")
+
+    monkeypatch.setattr(install, "download", boom)
+    assert install.install_harvest_rs(Path("python"), tmp_path, None) is False

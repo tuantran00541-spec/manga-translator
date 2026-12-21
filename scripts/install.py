@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -30,6 +31,12 @@ CTD_URL = "https://github.com/zyddnys/manga-image-translator/releases/download/b
 CTD_SHA256 = "1a86ace74961413cbd650002e7bb4dcec4980ffa21b2f19b86933372071d718f"
 CTD_SEG_URL = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/ctd_seg.onnx"
 CTD_SEG_SHA256 = "8a0820470be7a118713083de61b8ec966c106e7f53024490a01c68d889915e60"
+# harvest-rs native render lane (optional accelerator; the app falls back to
+# the exact Python paths when the wheel is absent). Wheel built + parity-tested
+# on windows-latest (run 50754684448); abi3-py311 covers Python 3.11+.
+HARVEST_RS_URL = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/harvest_rs-0.1.0-cp311-abi3-win_amd64.whl"
+HARVEST_RS_SHA256 = "55409d33ee9aeedcd6d65d869f73c63ef44355ea75dd96e63965344f0113330e"
+HARVEST_RS_FILE = "harvest_rs-0.1.0-cp311-abi3-win_amd64.whl"
 KEEP = frozenset({".venv", "models", "data", "logs", ".cache"})
 MARKER = ".manga-install.json"
 FREE_GB_NEEDED = 5
@@ -253,6 +260,33 @@ def install_packages(python: Path, target: Path, uv: str | None, exact: bool) ->
         print("    Chưa cài được Chromium: vẫn dùng được ảnh/ZIP, chỉ tải chương từ vài trang web là cần nó.")
 
 
+def harvest_rs_wheel_applies(machine: str | None = None) -> bool:
+    return WINDOWS and (machine or platform.machine()).upper() in {"AMD64", "X86_64"}
+
+
+def install_harvest_rs(python: Path, target: Path, uv: str | None) -> bool:
+    """Install the optional harvest-rs wheel. Never fatal: any failure keeps
+    the Python fallback lane and the install continues."""
+    if not harvest_rs_wheel_applies():
+        return False
+    try:
+        wheel = target / ".cache" / HARVEST_RS_FILE
+        download(HARVEST_RS_URL, wheel, HARVEST_RS_SHA256)
+        if uv:
+            run(uv, "pip", "install", "-q", "--python", python, wheel)
+        else:
+            run(python, "-m", "pip", "install", "-q", wheel)
+        probe = subprocess.run([str(python), "-c", "import harvest_rs"],
+                               capture_output=True)
+        if probe.returncode != 0:
+            raise RuntimeError("harvest_rs import failed after install")
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 - optional accelerator
+        note(f"không cài được harvest-rs ({exc}); app vẫn chạy bằng đường Python")
+        return False
+    note("đã cài harvest-rs (tăng tốc render)")
+    return True
+
+
 def remove_old_caches() -> None:
     old = Path.home() / ".cache" / "huggingface" / "hub" / "models--kha-white--manga-ocr-base"
     if old.is_dir():
@@ -423,6 +457,7 @@ def main(argv: list[str] | None = None) -> None:
     python = ensure_venv(target, uv)
     steps.next("Cài thư viện (lần đầu mất vài phút, lần cập nhật nhanh hơn nhiều)")
     install_packages(python, target, uv, exact=target != ROOT)
+    install_harvest_rs(python, target, uv)
     if target != ROOT:
         remove_old_caches()
     steps.next("Tải model")
