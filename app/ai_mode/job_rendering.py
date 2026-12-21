@@ -463,7 +463,12 @@ class AIModeRenderingMixin:
             return
         pages = manifest.get("pages") or []
         for page_index, page in enumerate(pages):
-            if not isinstance(page, dict) or page.get("skipped"):
+            if not isinstance(page, dict):
+                continue
+            if page.get("skipped"):
+                # A skipped page renders nothing; a checkpoint entry stored
+                # before the skip is stale state, drop it (P3-12).
+                self._drop_render_checkpoint_entry(page_index)
                 continue
             try:
                 current = _current_rendered_path(chapter_id, page_index, manifest)

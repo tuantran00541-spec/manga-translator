@@ -134,9 +134,23 @@ def _tool_call(name, args=None, cid="c1"):
             "function": {"name": name, "arguments": json.dumps(args or {"page_index": 0})}}
 
 
-def _run_loop(tmp_path, monkeypatch, script, *, residue=True):
+def _run_loop(tmp_path, monkeypatch, script, *, residue=True,
+              seed_repair_state=None, saved_states=None):
     """Script = list of assistant messages returned per model turn."""
     cid, manifest = _fixture(tmp_path, monkeypatch, residue=residue)
+    if seed_repair_state is not None or saved_states is not None:
+        import copy
+
+        import app.ai_mode.checkpoint as ckpt
+
+        monkeypatch.setattr(ckpt, "load_repair_state", lambda c: seed_repair_state)
+
+        def _save(chapter_id, state):
+            if saved_states is not None:
+                saved_states.append(copy.deepcopy(state))
+            return None
+
+        monkeypatch.setattr(ckpt, "save_repair_state", _save)
     crop_png = tmp_path / "crop.png"
     cv2.imwrite(str(crop_png), np.full((80, 200, 3), (210, 210, 210), dtype=np.uint8))
 
@@ -149,6 +163,9 @@ def _run_loop(tmp_path, monkeypatch, script, *, residue=True):
                     "crop_box": [0, 0, 100, 80], "size": [200, 80],
                     "crop_path": "crop.png", "_crop_abs_path": str(crop_png),
                     "regions": [], "page_flags": [], "decision": {"required": True}}
+        if name == "clean_region" and (args or {}).get("mode") not in (None, "standard", "lama", "ai", "reset"):
+            return {"ok": False, "tool": name, "error": "invalid_mode",
+                    "message": f"Invalid clean_region mode {(args or {}).get('mode')!r}"}
         if name in {"clean_region", "preserve_region", "edit_box", "edit_text_layout"}:
             return {"ok": True, "tool": name, "page_index": 0, "changed": True,
                     "changed_pixels": 500, "_focus_region": {"x1": 20, "y1": 30, "x2": 120, "y2": 90}}
@@ -253,6 +270,113 @@ def test_unknown_tool_turn_is_free_and_self_corrects(tmp_path, monkeypatch):
     stats, executed, _seen = _run_loop(tmp_path, monkeypatch, script)
     assert stats["turn_capped_pages"] == []
     assert executed.count("clean_region") == 1
+
+
+# --------------------------- review 2026-12-21 P2-7/8/9: turn state machine
+
+def test_inspect_cap_absolute_after_successful_edit(tmp_path, monkeypatch):
+    # P2-7A: one successful repair must not unbound later inspect turns.
+    script = [
+        {"content": "", "tool_calls": [_tool_call("clean_region", {"page_index": 0, "mode": "lama"})]},
+        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison")]},
+    ]
+    stats, executed, seen_tools = _run_loop(tmp_path, monkeypatch, script)
+    assert executed.count("clean_region") == 1
+    assert len(seen_tools) <= 5, f"inspect loop ran {len(seen_tools)} LLM turns"
+    assert stats["turn_capped_pages"] == []
+    assert stats["undecided_pages"] == [1] or stats["repaired_pages"] == [1]
+
+
+def test_inspect_cap_absolute_visual_audit_page(tmp_path, monkeypatch):
+    # P2-7B: a visual_audit-only page gets the same absolute inspect cap.
+    script = [
+        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison")]},
+    ]
+    stats, _executed, seen_tools = _run_loop(tmp_path, monkeypatch, script, residue=False)
+    assert len(seen_tools) <= 4, f"visual_audit inspect loop ran {len(seen_tools)} LLM turns"
+    assert stats["turn_capped_pages"] == []
+    assert stats["undecided_pages"] == [1]
+
+
+def test_resume_restores_forced_decision(tmp_path, monkeypatch):
+    # P2-8: checkpoint with free budget spent + forced_used must resume forced.
+    seed = {
+        "version": 1, "model": "test-model", "completed_pages": {},
+        "active_page": {
+            "page_index": 0, "clean_revision": 0, "turns_done": 2,
+            "decision_turns_done": 0, "free_turns_done": 2,
+            "forced_used": True, "any_edit_attempted": False,
+            "pending_rerender": False, "pi_skipped_changed": False,
+        },
+    }
+    script = [
+        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison")]},
+        {"content": "", "tool_calls": [_tool_call("clean_region", {"page_index": 0, "mode": "lama"})]},
+        {"content": "done", "tool_calls": []},
+    ]
+    stats, executed, seen_tools = _run_loop(
+        tmp_path, monkeypatch, script, seed_repair_state=seed)
+    assert "inspect_page_comparison" not in seen_tools[0], (
+        f"resumed run re-offered inspect instead of forcing a decision: {seen_tools}")
+    assert executed.count("clean_region") == 1
+    assert stats["turn_capped_pages"] == []
+    assert stats["undecided_pages"] == []
+
+
+def test_text_only_nudge_persists_repair_state(tmp_path, monkeypatch):
+    # P2-8: the text-only decision nudge must checkpoint forced state.
+    saved: list = []
+    script = [
+        {"content": "looks fine to me", "tool_calls": []},
+        {"content": "NO_DEFECTS_VERIFIED", "tool_calls": []},
+    ]
+    stats, _executed, _seen = _run_loop(tmp_path, monkeypatch, script, saved_states=saved)
+    assert stats["undecided_pages"] == []
+    forced_saves = [
+        s for s in saved
+        if isinstance(s.get("active_page"), dict) and s["active_page"].get("forced_next")
+    ]
+    assert forced_saves, f"nudge turn never persisted forced_next; saves: {saved}"
+    assert forced_saves[0]["active_page"]["free_turns_done"] >= 1
+
+
+def test_failed_mutating_call_keeps_forced_state(tmp_path, monkeypatch):
+    # P2-9: a forced turn whose repair call fails (ok:false) must not count
+    # as a decision nor silently re-offer inspect; the model gets a re-forced
+    # turn to land a valid repair.
+    script = [
+        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison")]},
+        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison")]},
+        {"content": "", "tool_calls": [_tool_call("clean_region", {"page_index": 0, "mode": "bogus"})]},
+        {"content": "", "tool_calls": [_tool_call("clean_region", {"page_index": 0, "mode": "lama"})]},
+        {"content": "done", "tool_calls": []},
+    ]
+    stats, executed, seen_tools = _run_loop(tmp_path, monkeypatch, script)
+    assert "inspect_page_comparison" not in seen_tools[2]  # forced turn
+    assert "inspect_page_comparison" not in seen_tools[3], (
+        f"failed repair cleared the forced state: {seen_tools}")
+    assert executed.count("clean_region") == 2
+    assert stats["undecided_pages"] == []
+    assert stats["turn_capped_pages"] == []
+
+
+def test_repeated_failed_mutating_calls_end_undecided(tmp_path, monkeypatch):
+    # P2-9: forced turns that only produce failed mutating calls (bad mode,
+    # then malformed JSON args) end undecided, never silently decided.
+    bad_json = {"id": "c9", "type": "function",
+                "function": {"name": "clean_region", "arguments": "{not json"}}
+    script = [
+        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison")]},
+        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison")]},
+        {"content": "", "tool_calls": [_tool_call("clean_region", {"page_index": 0, "mode": "bogus"})]},
+        {"content": "", "tool_calls": [bad_json]},
+        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison")]},
+    ]
+    stats, _executed, seen_tools = _run_loop(tmp_path, monkeypatch, script)
+    assert len(seen_tools) <= 4, f"failed-repair loop ran {len(seen_tools)} LLM turns"
+    assert stats["undecided_pages"] == [1]
+    assert stats["turn_capped_pages"] == []
+    assert stats["repaired_pages"] == []
 
 
 # --------------------------------------- panel readability floor (review D8)

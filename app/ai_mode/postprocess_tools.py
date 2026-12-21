@@ -50,12 +50,22 @@ from app.ai_mode.postprocess_compare import (  # noqa: E402,F401  (re-exported)
 )
 
 DEFAULT_POSTPROCESS_MAX_TOKENS = 8192
-# Decision turns: model turns that contain a repair (mutating) call or a
-# final verdict. Inspect-only turns are free (bounded separately) so looking
-# never eats the repair budget (measured 2026-12-21: with a flat 2-turn cap,
-# 45.7% of visited pages burned both turns inspecting and never decided).
+# Decision turns: model turns where a repair (mutating) call actually lands
+# (ok, and changed where the tool reports it) or a final verdict is given.
+# Non-mutating turns (inspect/unknown/text-only/failed repairs) are free of
+# the repair budget but capped absolutely per page at
+# DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS: exhausting them forces a decision
+# turn (inspect tool removed) regardless of prior edits or defect type
+# (measured 2026-12-21: with a flat 2-turn cap, 45.7% of visited pages
+# burned both turns inspecting and never decided; review 2026-12-21 P2-7
+# showed the old conditional force let post-edit/visual_audit pages inspect
+# until the hard cap).
 DEFAULT_POSTPROCESS_MAX_TURNS = 3
 DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS = 2
+# A forced decision turn that lands no successful repair is re-forced this
+# many times (the model sees the failure and can correct its call); after
+# that the page ends undecided instead of looping.
+_MAX_FORCED_DECISION_RETRIES = 1
 DEFAULT_POSTPROCESS_MAX_PAGES = 6
 DEFAULT_POSTPROCESS_READ_TIMEOUT_S = 600
 # The multi-part image batch cap (_MAX_IMAGES_PER_TURN) and batching policy
@@ -82,6 +92,31 @@ POSTPROCESS_TOOL_NAMES = (
 MUTATING_TOOL_NAMES = frozenset({
     "clean_region", "preserve_region", "edit_box", "edit_text_layout", "skip_pages",
 })
+
+
+def _mutating_call_succeeded(fn_name: str, result: dict) -> bool:
+    """True only when a mutating call actually landed: ok, and changed
+    where the tool reports it (skip_pages reports changed_pages). Failed
+    calls (bad args, ok:false, no-change) never count as a decision."""
+    if not isinstance(result, dict) or not result.get("ok"):
+        return False
+    if "changed" in result:
+        return bool(result.get("changed"))
+    if fn_name == "skip_pages":
+        return bool(result.get("changed_pages"))
+    return True
+
+
+def _decision_required_text(pi: int, item: dict, detail: str) -> str:
+    return (
+        f"Decision required: page {pi} has open flags "
+        f"({', '.join(item.get('reasons') or [])}) {detail} "
+        "The comparison image shows the flagged regions it covers with their translations; "
+        "any omitted regions are listed in the inspect result (omitted_region_list) and still count as open flags. "
+        "Call the matching repair tool now (`clean_region`, `preserve_region`, `edit_box`, `edit_text_layout`, or `skip_pages`), "
+        "or reply `NO_DEFECTS_VERIFIED` only if the comparison truly has zero defects. "
+        "Inspecting again is not available on this turn."
+    )
 
 
 _STYLE_ALIAS_MAP = {
@@ -1367,13 +1402,27 @@ def run_postprocess_repair_for_pages(
                 active_rec.get("decision_turns_done", active_rec.get("turns_done") or 0))))
             free_turns = max(0, int(active_rec.get("free_turns_done") or 0))
             forced_used = bool(active_rec.get("forced_used"))
+            forced_next = bool(active_rec.get("forced_next"))
+            forced_failures = max(0, int(active_rec.get("forced_failures") or 0))
             any_edit_attempted = bool(active_rec.get("any_edit_attempted"))
             pending_rerender = bool(active_rec.get("pending_rerender"))
             pi_skipped_changed = bool(active_rec.get("pi_skipped_changed"))
+            # Re-derive the forced state: a checkpoint saved after a force
+            # was issued (or by a build that never stored forced_next) must
+            # resume forced, never silently re-offer free inspect turns.
+            if not forced_next and decision_turns < max_turns_per_page and (
+                (forced_used and not any_edit_attempted)
+                or free_turns >= DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS
+            ):
+                forced_next = True
+            if forced_next:
+                forced_used = True
         else:
             decision_turns = 0
             free_turns = 0
             forced_used = False
+            forced_next = False
+            forced_failures = 0
             any_edit_attempted = False
             pending_rerender = False
             pi_skipped_changed = False
@@ -1481,13 +1530,35 @@ def run_postprocess_repair_for_pages(
         finished_naturally = False
         undecided = False
         has_concrete_defects = any(r != "visual_audit" for r in (item.get("reasons") or []))
-        # Repair-or-clear enforcement: a concrete-defect page must end with a
-        # repair call or NO_DEFECTS_VERIFIED. Inspect/unknown-only turns are
-        # free but bounded; exhausting them (or answering text-only) forces
-        # one decision turn with the inspect tool removed.
-        forced_next = False
+        # Repair-or-clear enforcement, one state machine: non-mutating turns
+        # (inspect/unknown/text-only/failed repairs) draw on an absolute
+        # per-page free budget; exhausting it forces decision turns (inspect
+        # tool removed) until a repair lands, a verdict is given, the
+        # decision budget ends, or forced retries run out (undecided).
         page_inspect_calls = 0
         hard_turn_cap = max_turns_per_page + DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS + 3
+        if forced_next:
+            messages.append({
+                "role": "user",
+                "content": _decision_required_text(
+                    pi, item, "and a decision was already required before the interruption."),
+            })
+
+        def _save_active_state(clean_revision: int) -> None:
+            repair_state["active_page"] = {
+                "page_index": pi,
+                "turns_done": total_turns,
+                "decision_turns_done": decision_turns,
+                "free_turns_done": free_turns,
+                "forced_used": forced_used,
+                "forced_next": forced_next,
+                "forced_failures": forced_failures,
+                "clean_revision": int(clean_revision or 0),
+                "any_edit_attempted": any_edit_attempted,
+                "pending_rerender": pending_rerender,
+                "pi_skipped_changed": pi_skipped_changed,
+            }
+            save_repair_state(chapter_id, repair_state)
 
         while total_turns < hard_turn_cap:
             if decision_turns >= max_turns_per_page and not forced_next:
@@ -1640,6 +1711,9 @@ def run_postprocess_repair_for_pages(
                 if "NO_DEFECTS_VERIFIED" in content_txt or not has_concrete_defects or any_edit_attempted:
                     finished_naturally = True
                     break
+                # Text-only evasion on a concrete-defect page: a non-mutating
+                # turn, so it draws on the free budget like an inspect turn.
+                free_turns += 1
                 if forced_next or forced_used:
                     # Forced decision turn produced neither a repair nor a
                     # clear verdict: record undecided instead of looping.
@@ -1653,16 +1727,10 @@ def run_postprocess_repair_for_pages(
                 })
                 messages.append({
                     "role": "user",
-                    "content": (
-                        f"Decision required: page {pi} has open flags "
-                        f"({', '.join(item.get('reasons') or [])}) and no repair has been attempted. "
-                        "The comparison image shows the flagged regions it covers with their translations; "
-                        "any omitted regions are listed in the inspect result (omitted_region_list) and still count as open flags. "
-                        "Call the matching repair tool now (`clean_region`, `preserve_region`, `edit_box`, `edit_text_layout`, or `skip_pages`), "
-                        "or reply `NO_DEFECTS_VERIFIED` only if the comparison truly has zero defects. "
-                        "Inspecting again is not available on this turn."
-                    ),
+                    "content": _decision_required_text(
+                        pi, item, "and no repair has been attempted."),
                 })
+                _save_active_state(cur_clean_rev)
                 continue
             assistant_msg: dict[str, Any] = {
                 "role": "assistant",
@@ -1676,7 +1744,7 @@ def run_postprocess_repair_for_pages(
             turn_edited_names: list[str] = []
             turn_needs_rerender = False
             turn_inspect_executed = 0
-            turn_mutating_calls = 0
+            turn_decision_calls = 0
             was_forced_turn = forced_next
             forced_next = False
 
@@ -1714,12 +1782,12 @@ def run_postprocess_repair_for_pages(
                         }
                     else:
                         turn_inspect_executed += 1
-                if fn_name in MUTATING_TOOL_NAMES:
-                    turn_mutating_calls += 1
                 if parsed_args is not None:
                     result = execute_postprocess_tool(
                         chapter_id, fn_name, parsed_args, ai_calls_state=ai_calls_state,
                     )
+                if fn_name in MUTATING_TOOL_NAMES and _mutating_call_succeeded(fn_name, result):
+                    turn_decision_calls += 1
                 stats["tool_calls"] += 1
                 stats["tool_breakdown"][fn_name] = stats["tool_breakdown"].get(fn_name, 0) + 1
                 page_tool_calls += 1
@@ -1819,48 +1887,59 @@ def run_postprocess_repair_for_pages(
                 messages.append({"role": "user", "content": img_parts})
                 _prune_old_verify_images(messages)
 
-            # Turn accounting: mutating turns consume the repair budget;
-            # inspect/unknown-only turns are free but bounded. Exhausting
-            # the free budget on a concrete-defect page forces a decision
-            # turn (inspect tool removed) next.
+            # Turn accounting (one state machine): a turn where a repair
+            # actually landed consumes the decision budget; every other turn
+            # (inspect/unknown/failed repairs) draws on the absolute free
+            # budget. Once the free budget is spent, turns stay forced until
+            # a verdict, the decision budget ends, or forced retries run
+            # out — a forced turn with no landed repair is re-forced once,
+            # then the page ends undecided.
             total_turns += 1
-            if turn_mutating_calls > 0:
+            if turn_decision_calls > 0:
                 decision_turns += 1
-            else:
-                free_turns += 1
+                forced_failures = 0
                 if (
-                    has_concrete_defects
-                    and not any_edit_attempted
-                    and free_turns >= DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS
-                    and not forced_used
+                    free_turns >= DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS
+                    and decision_turns < max_turns_per_page
                 ):
                     forced_used = True
                     forced_next = True
                     messages.append({
                         "role": "user",
-                        "content": (
-                            f"Decision required: page {pi} has open flags "
-                            f"({', '.join(item.get('reasons') or [])}) and the inspect budget is exhausted. "
-                            "Call the matching repair tool now (`clean_region`, `preserve_region`, `edit_box`, `edit_text_layout`, or `skip_pages`), "
-                            "or reply `NO_DEFECTS_VERIFIED` only if the comparison truly has zero defects. "
-                            "Inspecting again is not available on this turn."
-                        ),
+                        "content": _decision_required_text(
+                            pi, item, "and the inspect budget is exhausted."),
                     })
-                elif was_forced_turn and has_concrete_defects and not any_edit_attempted:
-                    undecided = True
+            else:
+                free_turns += 1
+                if was_forced_turn:
+                    forced_failures += 1
+                    if (
+                        forced_failures <= _MAX_FORCED_DECISION_RETRIES
+                        and decision_turns < max_turns_per_page
+                    ):
+                        forced_used = True
+                        forced_next = True
+                        messages.append({
+                            "role": "user",
+                            "content": _decision_required_text(
+                                pi, item,
+                                "and the previous decision turn landed no successful repair."),
+                        })
+                    else:
+                        undecided = True
+                elif free_turns >= DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS:
+                    if decision_turns < max_turns_per_page:
+                        forced_used = True
+                        forced_next = True
+                        messages.append({
+                            "role": "user",
+                            "content": _decision_required_text(
+                                pi, item, "and the inspect budget is exhausted."),
+                        })
+                    else:
+                        undecided = True
 
-            repair_state["active_page"] = {
-                "page_index": pi,
-                "turns_done": total_turns,
-                "decision_turns_done": decision_turns,
-                "free_turns_done": free_turns,
-                "forced_used": forced_used,
-                "clean_revision": int(cur_after_turn.get("clean_revision") or 0),
-                "any_edit_attempted": any_edit_attempted,
-                "pending_rerender": pending_rerender,
-                "pi_skipped_changed": pi_skipped_changed,
-            }
-            save_repair_state(chapter_id, repair_state)
+            _save_active_state(int(cur_after_turn.get("clean_revision") or 0))
             if undecided:
                 break
 

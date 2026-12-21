@@ -409,6 +409,24 @@ def test_postprocess_refresh_drops_stale_and_restores_missing_entries(tmp_path, 
     )
 
 
+def test_postprocess_refresh_drops_entries_for_skipped_pages(tmp_path, monkeypatch):
+    # P3-12 (review 2026-12-21): a page skipped after its render checkpoint
+    # entry was stored must lose the stale entry on refresh.
+    processed, output = _build_chapter(tmp_path / "chapter", monkeypatch)
+    calls = []
+    asyncio.run(_new_runner(monkeypatch, FakeRender(output, calls)).render())
+    assert set(ckpt.load_render_state(CHAPTER)["pages"]) == {"0", "1", "2", "3"}
+
+    manifest = manifests.load_manifest_raw(CHAPTER)
+    manifest["pages"][1]["skipped"] = True
+    manifests.save_manifest_raw(CHAPTER, manifest)
+
+    runner = _new_runner(monkeypatch, FakeRender(output, []))
+    runner._refresh_render_checkpoint()
+    refreshed = ckpt.load_render_state(CHAPTER)
+    assert set(refreshed["pages"]) == {"0", "2", "3"}
+
+
 def _capture_warnings():
     messages: list[str] = []
     sink_id = logger.add(
