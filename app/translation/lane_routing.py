@@ -79,17 +79,39 @@ VISION_READ_TIMEOUT_S = max(30, _env_int("MANGA_VISION_READ_TIMEOUT_S", 300))
 
 
 class LaneCircuitOpen(RuntimeError):
-    """The lane's circuit breaker is open and no fallback route is available."""
+    """The lane's circuit breaker is open and no fallback route is available.
 
-    def __init__(self, role: str, provider_id: str, model: str, retry_in_s: float):
+    ``failure_class`` carries the classification of the failure that opened
+    the breaker (or that a probe confirmed while waiting).  Only
+    ``transient`` lanes are worth waiting for: auth/quota/other permanent
+    failures and probe-confirmed dead lanes must fail fast instead of
+    burning the whole circuit-wait budget (D3 redesign, 2026-12-21).
+    """
+
+    def __init__(
+        self,
+        role: str,
+        provider_id: str,
+        model: str,
+        retry_in_s: float,
+        failure_class: str = "transient",
+        last_status: int | None = None,
+    ):
         self.role = role
         self.provider_id = provider_id
         self.model = model
         self.retry_in_s = retry_in_s
+        self.failure_class = failure_class
+        self.last_status = last_status
         super().__init__(
             f"{role} lane circuit open for {provider_id}:{model}; "
             f"retry in {retry_in_s:.0f}s or POST a new route"
         )
+
+    @property
+    def wait_worthy(self) -> bool:
+        """True when waiting may heal the lane (transient failure only)."""
+        return self.failure_class == "transient"
 
 
 @dataclass(frozen=True)
@@ -217,6 +239,86 @@ def failure_status(exc: BaseException | None) -> int | None:
     return int(match.group(1)) if match else None
 
 
+# Failure classes that must fail fast instead of waiting out a cooldown:
+# the lane will not heal by itself (bad key, exhausted quota, wrong model,
+# malformed request, or a probe-confirmed dead endpoint).
+PERMANENT_CLASSES = frozenset({"auth", "quota", "other", "permanent", "unreachable"})
+
+
+def is_permanent_class(kind: str) -> bool:
+    return str(kind or "") in PERMANENT_CLASSES
+
+
+def classify_probe(status: int | None, exc: BaseException | None) -> str:
+    """Classify a lane health probe: ``ok``/``transient``/``permanent``/``unreachable``.
+
+    A 2xx from the models endpoint means the lane answers again.  Transient
+    statuses and timeouts keep the wait alive (the lane may be queueing);
+    auth/404/400-class answers prove the lane is dead for this route;
+    connection refusals count toward the dead-lane threshold.
+    """
+    if status is not None:
+        if 200 <= status < 300:
+            return "ok"
+        kind = classify_failure(None, status)
+        return "transient" if kind == "transient" else "permanent"
+    if exc is not None:
+        seen: set[int] = set()
+        current: BaseException | None = exc
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            name = type(current).__name__.lower()
+            text = str(current).lower()
+            if "connection" in name or "connection refused" in text or "connection reset" in text:
+                return "unreachable"
+            if "timeout" in name or "timed out" in text:
+                return "transient"
+            current = current.__cause__ or current.__context__
+        if classify_failure(exc) == "transient":
+            return "transient"
+    return "transient"  # inconclusive probe: keep waiting until cooldown
+
+
+def circuit_wait_budget_s() -> float:
+    """Circuit-wait budget ceiling (seconds), env-tunable.
+
+    The ceiling applies only to lanes still showing transient signs;
+    permanent lanes fail fast long before it (see :func:`acquire_with_wait`).
+    """
+    return max(0.0, _env_float("MANGA_LANE_CIRCUIT_WAIT_BUDGET_S", 300.0))
+
+
+def default_lane_probe(route: LaneRoute, api_key: str = "") -> str:
+    """Cheap health probe: GET the provider's models endpoint.
+
+    Probes deliberately bypass ``proxy_post`` so they never consume a
+    physical attempt and never enter the routed-model ledger; they are
+    recorded only as router history events.
+    """
+    provider = route.provider
+    key = str(api_key or route.api_key or "").strip()
+    if not key:
+        return "permanent"  # no credential configured: waiting cannot heal it
+    try:
+        from app.ai_providers import auth_headers
+        from app.downloader.http import safe_get
+
+        response = safe_get(
+            provider.models_url,
+            headers={"Accept": "application/json", **auth_headers(provider, key)},
+            timeout=(5, 10),
+            stream=True,
+            max_redirects=0,
+        )
+        try:
+            return classify_probe(int(getattr(response, "status_code", 0) or 0) or None, None)
+        finally:
+            if hasattr(response, "close"):
+                response.close()
+    except Exception as exc:  # probe must never raise into the wait loop
+        return classify_probe(None, exc)
+
+
 class LaneRouter:
     """Thread-safe per-pass route table with circuit breakers."""
 
@@ -333,19 +435,77 @@ class LaneRouter:
                     fallback_used=True,
                 )
             retry_in = self._breaker_retry_in(role, lane.route, now)
-            raise LaneCircuitOpen(role, lane.route.provider_id, lane.route.model, retry_in)
+            breaker = self._breakers.get((role, *lane.route.key)) or {}
+            raise LaneCircuitOpen(
+                role, lane.route.provider_id, lane.route.model, retry_in,
+                failure_class=str(breaker.get("failure_class") or "transient"),
+                last_status=breaker.get("last_status"),
+            )
 
     def record_success(self, lease: RouteLease) -> None:
         with self._lock:
             breaker = self._breaker(lease.role, lease.route)
             breaker["failures"] = 0
             breaker["open_until"] = 0.0
+            breaker["failure_class"] = "transient"
+            breaker["last_status"] = 200
             lane = self._lanes[lease.role]
             if lease.route.key == lane.route.key:
                 lane.consecutive_transient_failures = 0
                 lane.open_until = 0.0
                 lane.last_status = 200
                 lane.last_error = ""
+
+    def close_breaker(self, role: str, route: LaneRoute, *, source: str = "probe") -> None:
+        """Close a route's breaker after a successful health probe."""
+        role = self._role(role)
+        with self._lock:
+            breaker = self._breaker(role, route)
+            breaker["failures"] = 0
+            breaker["open_until"] = 0.0
+            breaker["failure_class"] = "transient"
+            breaker["last_status"] = 200
+            lane = self._lanes[role]
+            if route.key == lane.route.key:
+                lane.consecutive_transient_failures = 0
+                lane.open_until = 0.0
+            self._history.append({
+                "ts": time.time(), "event": "circuit_closed", "role": role,
+                "route": route.public(), "source": source,
+                "generation": lane.generation,
+            })
+
+    def mark_lane_dead(
+        self, role: str, route: LaneRoute, failure_class: str,
+        status: int | None = None, *, source: str = "probe",
+    ) -> None:
+        """Mark a route permanently dead so later acquires fail fast."""
+        role = self._role(role)
+        with self._lock:
+            breaker = self._breaker(role, route)
+            breaker["failures"] = max(int(breaker.get("failures") or 0), BREAKER_THRESHOLD)
+            breaker["open_until"] = time.monotonic() + BREAKER_OPEN_S
+            breaker["failure_class"] = failure_class
+            breaker["last_status"] = status
+            lane = self._lanes[role]
+            if route.key == lane.route.key:
+                lane.open_until = breaker["open_until"]
+                lane.last_status = status
+            self._history.append({
+                "ts": time.time(), "event": "lane_dead", "role": role,
+                "route": route.public(), "failure_class": failure_class,
+                "status": status, "source": source, "generation": lane.generation,
+            })
+
+    def record_probe(self, role: str, route: LaneRoute, outcome: str) -> None:
+        """History-only probe accounting (never the routed-model ledger)."""
+        role = self._role(role)
+        with self._lock:
+            self._history.append({
+                "ts": time.time(), "event": "lane_probe", "role": role,
+                "route": route.public(), "outcome": outcome,
+                "generation": self._lanes[role].generation,
+            })
 
     def record_failure(
         self,
@@ -365,6 +525,8 @@ class LaneRouter:
             if kind not in ("transient", "quota"):
                 return kind
             breaker = self._breaker(lease.role, lease.route)
+            breaker["failure_class"] = kind
+            breaker["last_status"] = code
             breaker["failures"] = int(breaker.get("failures") or 0) + 1
             if kind == "quota":
                 # Quota exhaustion does not heal by retrying: open now.
@@ -396,6 +558,10 @@ class LaneRouter:
                     "fallback_active": lane.fallback_active,
                     "circuit_open": self._breaker_open(role, lane.route, now),
                     "circuit_retry_in_s": round(self._breaker_retry_in(role, lane.route, now), 1),
+                    "failure_class": str(
+                        (self._breakers.get((role, *lane.route.key)) or {}).get("failure_class")
+                        or "transient"
+                    ),
                     "consecutive_transient_failures": lane.consecutive_transient_failures,
                     "last_status": lane.last_status,
                     "last_error": lane.last_error,
@@ -415,7 +581,10 @@ class LaneRouter:
 
     def _breaker(self, role: str, route: LaneRoute) -> dict[str, Any]:
         key = (role, *route.key)
-        return self._breakers.setdefault(key, {"failures": 0, "open_until": 0.0})
+        return self._breakers.setdefault(key, {
+            "failures": 0, "open_until": 0.0,
+            "failure_class": "transient", "last_status": None,
+        })
 
     def _breaker_open(self, role: str, route: LaneRoute, now: float) -> bool:
         breaker = self._breakers.get((role, *route.key))
@@ -426,6 +595,92 @@ class LaneRouter:
         if not breaker:
             return 0.0
         return max(0.0, float(breaker.get("open_until") or 0.0) - now)
+
+
+def acquire_with_wait(
+    router: LaneRouter,
+    role: str,
+    *,
+    budget_s: float,
+    cancel_check=None,
+    probe_fn=None,
+    probe_interval_s: float = 10.0,
+    dead_probe_threshold: int = 3,
+    sleep_fn=time.sleep,
+    monotonic=time.monotonic,
+) -> tuple[RouteLease, float]:
+    """Acquire a lease, waiting only while the lane shows transient signs.
+
+    D3 redesign (2026-12-21): the flat cooldown wait stalled every call up
+    to the full budget against lanes that were dead for good.  Now:
+
+    - a permanent-class circuit (auth/quota/other, or probe-confirmed
+      dead) fails fast with no waiting at all;
+    - a transient circuit waits in probe intervals: a successful probe
+      closes the breaker and resumes at once, a permanent probe answer
+      aborts the wait, and ``dead_probe_threshold`` consecutive connection
+      refusals mark the lane dead;
+    - ``budget_s`` remains the ceiling for lanes still showing transient
+      signs, and the wait stays cancel-aware throughout.
+
+    Probes never consume a physical attempt and never enter the
+    routed-model ledger; they are recorded as router history events only.
+    Returns ``(lease, waited_s)``.
+    """
+    started = monotonic()
+    dead_probes = 0
+    while True:
+        try:
+            return router.acquire(role), monotonic() - started
+        except LaneCircuitOpen as exc:
+            if not exc.wait_worthy:
+                raise
+            waited = monotonic() - started
+            remaining = float(budget_s) - waited
+            if remaining <= 0:
+                raise
+            if cancel_check is not None and cancel_check():
+                raise RuntimeError("cancelled") from exc
+            nap = min(float(probe_interval_s), remaining)
+            if exc.retry_in_s > 0:
+                nap = min(nap, max(0.05, float(exc.retry_in_s)))
+            # Sleep in small slices so cancellation stays responsive.
+            nap_end = monotonic() + nap
+            while True:
+                slice_s = nap_end - monotonic()
+                if slice_s <= 0:
+                    break
+                if cancel_check is not None and cancel_check():
+                    raise RuntimeError("cancelled") from exc
+                sleep_fn(min(2.0, slice_s))
+            if probe_fn is None:
+                continue
+            route = router.route_for(role)
+            try:
+                outcome = str(probe_fn(route) or "transient")
+            except Exception as probe_exc:  # a broken probe must not kill the wait
+                outcome = classify_probe(None, probe_exc)
+            router.record_probe(role, route, outcome)
+            if outcome == "ok":
+                router.close_breaker(role, route)
+                dead_probes = 0
+                continue
+            if outcome == "permanent":
+                router.mark_lane_dead(role, route, "permanent")
+                raise LaneCircuitOpen(
+                    role, route.provider_id, route.model, 0.0,
+                    failure_class="permanent",
+                ) from exc
+            if outcome == "unreachable":
+                dead_probes += 1
+                if dead_probes >= max(1, int(dead_probe_threshold)):
+                    router.mark_lane_dead(role, route, "unreachable")
+                    raise LaneCircuitOpen(
+                        role, route.provider_id, route.model, 0.0,
+                        failure_class="unreachable",
+                    ) from exc
+            else:  # transient: lane still showing signs of life
+                dead_probes = 0
 
 
 def messages_have_images(messages: list[dict[str, Any]]) -> bool:

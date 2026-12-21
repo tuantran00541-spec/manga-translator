@@ -85,6 +85,8 @@ from app.translation.lane_routing import (
     LaneRoute,
     LaneRouter,
     RouteLease,
+    acquire_with_wait,
+    default_lane_probe,
     role_for_messages,
 )
 from app.translation.request_ledger import route_context
@@ -135,8 +137,17 @@ PROXY_SAFE_READ_TIMEOUT_S = 1800
 # dropped whole L1 batches during a 120s DS 429 window (wf_full
 # measurement, 2026-12-20 — 72 items never read).  The budget covers two
 # full 120s cooldowns plus slack; cancel checks run during the wait.
+# D3 redesign (2026-12-21): the budget is only a ceiling for lanes still
+# showing transient signs — permanent lanes fail fast, and periodic
+# health probes resume the call the moment a transient lane recovers.
 CIRCUIT_WAIT_BUDGET_S = max(
     0.0, float(os.environ.get("MANGA_LANE_CIRCUIT_WAIT_BUDGET_S") or 300.0)
+)
+PROBE_INTERVAL_S = max(
+    0.05, float(os.environ.get("MANGA_LANE_PROBE_INTERVAL_S") or 10.0)
+)
+DEAD_PROBE_THRESHOLD = max(
+    1, int(os.environ.get("MANGA_LANE_DEAD_PROBE_THRESHOLD") or 3)
 )
 PROXY_SAFE_DIRECTOR_TIMEOUT_S = 600
 _REJECTED_NONE_EFFORT_MODELS: set[tuple[str, str]] = set()
@@ -1116,6 +1127,9 @@ class WaterfallSessionClient:
         self.lane_router = lane_router or LaneRouter(
             LaneRoute(provider, self.model, self.api_key)
         )
+        # Injectable lane health probe for circuit waits (tests substitute
+        # a fake); None means the default GET /models probe.
+        self._lane_probe_fn = None
         self._route_local = threading.local()
         self.target_lang = str(target_lang or "vi").strip().lower()
         self.target_lang_name = language_name(self.target_lang)
@@ -1175,6 +1189,31 @@ class WaterfallSessionClient:
         lease = getattr(self._route_local, "lease", None)
         return lease.public() if isinstance(lease, RouteLease) else None
 
+    def _probe_lane(self, route: LaneRoute) -> str:
+        """Health-probe a lane during a circuit wait (GET /models).
+
+        Probes bypass proxy_post: they consume no physical attempt and
+        never enter the routed-model ledger.
+        """
+        return default_lane_probe(route, self._resolve_api_key(route))
+
+    def _acquire_lane(self, role: str, waited_s: float) -> tuple[RouteLease, float]:
+        """Acquire a lease, waiting only while the lane looks transient.
+
+        Permanent lanes fail fast; transient lanes are probed periodically
+        and resume on the first successful probe (D3 redesign).
+        """
+        lease, waited = acquire_with_wait(
+            self.lane_router,
+            role,
+            budget_s=max(0.0, CIRCUIT_WAIT_BUDGET_S - waited_s),
+            cancel_check=self.cancel_check,
+            probe_fn=self._lane_probe_fn or self._probe_lane,
+            probe_interval_s=PROBE_INTERVAL_S,
+            dead_probe_threshold=DEAD_PROBE_THRESHOLD,
+        )
+        return lease, waited_s + waited
+
     def _call_chat_json(
         self,
         messages: list[dict[str, Any]],
@@ -1193,8 +1232,10 @@ class WaterfallSessionClient:
         route swap applies to the next attempt while an in-flight request
         keeps the route it started with.  Transient failures feed the lane
         circuit breaker; once it opens, later attempts use the lane's
-        fallback route, or — with no fallback — wait out the cooldown
-        within CIRCUIT_WAIT_BUDGET_S instead of dropping the call.
+        fallback route, or — with no fallback — wait within
+        CIRCUIT_WAIT_BUDGET_S while the lane still shows transient signs
+        (probed periodically, resumed on recovery; permanent lanes fail
+        fast) instead of dropping the call.
         """
         if not messages or messages[-1].get("role") == "assistant":
             raise ValueError("Waterfall transport forbids trailing assistant prefill")
@@ -1205,25 +1246,10 @@ class WaterfallSessionClient:
         attempt = 0
         while attempt <= retries:
             self._check_cancel()
-            try:
-                lease = self.lane_router.acquire(role)
-            except LaneCircuitOpen as exc:
-                # No usable fallback: the lane may recover when the breaker
-                # cools down.  Wait (bounded, cancel-aware) and retry the
-                # acquire without consuming a physical attempt; only fail
-                # fast once the wait budget is exhausted.
-                wait_s = max(0.0, float(exc.retry_in_s or 0.0))
-                if circuit_waited_s + wait_s > CIRCUIT_WAIT_BUDGET_S:
-                    raise
-                deadline = time.monotonic() + wait_s
-                while True:
-                    self._check_cancel()
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        break
-                    time.sleep(min(5.0, remaining))
-                circuit_waited_s += wait_s
-                continue
+            # No usable fallback: wait only while the lane looks transient
+            # (probed, cancel-aware, budget-bounded); permanent lanes raise
+            # LaneCircuitOpen at once.  Waiting never consumes an attempt.
+            lease, circuit_waited_s = self._acquire_lane(role, circuit_waited_s)
             key = self._resolve_api_key(lease.route)
             if not key:
                 raise ValueError(f"{lease.route.label} API key is not configured")
@@ -1269,20 +1295,11 @@ class WaterfallSessionClient:
                 self.lane_router.record_success(lease)
                 self._route_local.lease = lease
                 raise
-            except LaneCircuitOpen as exc:
-                # Same no-fallback cooldown wait as the acquire path above;
-                # does not consume a physical attempt.
-                wait_s = max(0.0, float(exc.retry_in_s or 0.0))
-                if circuit_waited_s + wait_s > CIRCUIT_WAIT_BUDGET_S:
-                    raise
-                deadline = time.monotonic() + wait_s
-                while True:
-                    self._check_cancel()
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        break
-                    time.sleep(min(5.0, remaining))
-                circuit_waited_s += wait_s
+            except LaneCircuitOpen:
+                # Same transient-only wait as the acquire path above; the
+                # re-acquire does not consume a physical attempt.  Permanent
+                # lanes re-raise from _acquire_lane immediately.
+                _lease, circuit_waited_s = self._acquire_lane(role, circuit_waited_s)
                 continue
             except (RuntimeError, ValueError, OSError, HTTPException, requests.RequestException) as exc:
                 last_exc = exc
@@ -2388,28 +2405,40 @@ class WaterfallSessionClient:
                     session_messages.pop()  # drop failed user turn cleanly
             self._emit_progress(ci, len(l4_chunks), f"L4 Dịch phiên {ci}/{len(l4_chunks)}")
 
-        # Bounded chunked cleanup inside the same session if any IDs were missed.
-        missing_l4 = [
-            it for it in l1_kept
-            if it.kind not in ("title", "sfx") and str(it.seq) not in translations
-        ]
-        if missing_l4 and not self.cancel_check():
-            for m_start in range(0, len(missing_l4), L4_TURN_SIZE):
+        # Bounded chunked cleanup inside the same session if any IDs were
+        # missed.  D2 (2026-12-21): a second sweep re-asks IDs that survive
+        # sweep 1 (3-11/case in test round 2); IDs still missing after
+        # sweep 2 are blocker-reported below, never silently dropped.
+        def _l4_missing() -> list[WaterfallItem]:
+            return [
+                it for it in l1_kept
+                if it.kind not in ("title", "sfx") and str(it.seq) not in translations
+            ]
+
+        def _l4_cleanup_sweep(sweep_no: int, missing: list[WaterfallItem]) -> int:
+            recovered = 0
+            for m_start in range(0, len(missing), L4_TURN_SIZE):
                 if self.cancel_check():
                     break
-                m_chunk = missing_l4[m_start:m_start + L4_TURN_SIZE]
+                m_chunk = missing[m_start:m_start + L4_TURN_SIZE]
                 m_lines = "\n".join(
                     f"#{it.seq} [{it.kind}]: {it.raw_text}" for it in m_chunk
+                )
+                lead = (
+                    "Translate these missed IDs"
+                    if sweep_no == 1
+                    else "Second attempt: these IDs are still missing after a cleanup pass; translate every one of them"
                 )
                 session_messages.append({
                     "role": "user",
                     "content": (
-                        f"Translate these missed IDs into {lang_label}. "
+                        f"{lead} into {lang_label}. "
                         f"Reply with {L4_RESCUE_FORMAT}:\n{m_lines}"
                     ),
                 })
                 try:
                     try:
+                        l4_bucket["cleanup_calls"] = int(l4_bucket.get("cleanup_calls") or 0) + 1
                         res, raw, um, cm = self._call_chat_json(
                             session_messages, reasoning_effort="none", max_tokens=33000, stage_tag="l4_session",
                         )
@@ -2419,10 +2448,11 @@ class WaterfallSessionClient:
                             f"#{it.seq} [{it.kind}]: {it.raw_text}" for it in half_chunk
                         )
                         session_messages[-1]["content"] = (
-                            f"Translate these missed IDs into {lang_label}. "
+                            f"{lead} into {lang_label}. "
                             f"Reply with {L4_RESCUE_FORMAT}:\n{half_lines}"
                         )
                         m_chunk = half_chunk
+                        l4_bucket["cleanup_calls"] = int(l4_bucket.get("cleanup_calls") or 0) + 1
                         res, raw, um, cm = self._call_chat_json(
                             session_messages, reasoning_effort="none", max_tokens=33000, stage_tag="l4_session",
                         )
@@ -2437,10 +2467,25 @@ class WaterfallSessionClient:
                         if clean_tr:
                             translations[str(it.seq)] = clean_tr
                             l4_cache[it.obj_id] = clean_tr
+                            recovered += 1
                     self._save_state(state)
                 except Exception as exc:
-                    errors.append(f"L4 missing cleanup: {str(exc)[:140]}")
+                    errors.append(f"L4 missing cleanup sweep {sweep_no}: {str(exc)[:140]}")
                     session_messages.pop()
+            return recovered
+
+        missing_l4 = _l4_missing()
+        if missing_l4 and not self.cancel_check():
+            l4_bucket["cleanup_sweeps"] = 0
+            l4_bucket["cleanup_recovered"] = []
+            l4_bucket["cleanup_calls"] = 0
+            for sweep_no in (1, 2):
+                if not missing_l4 or self.cancel_check():
+                    break
+                recovered = _l4_cleanup_sweep(sweep_no, missing_l4)
+                l4_bucket["cleanup_sweeps"] = sweep_no
+                l4_bucket["cleanup_recovered"].append(recovered)
+                missing_l4 = _l4_missing()
         still_missing_l4 = [it for it in l1_kept if str(it.seq) not in translations]
         if still_missing_l4:
             errors.append(
