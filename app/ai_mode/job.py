@@ -10,7 +10,12 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from app.ai_mode.chapter_flow import ChapterFlowMixin
-from app.ai_mode.checkpoint import expire_repair_state, expire_waterfall_state, save_job_checkpoint
+from app.ai_mode.checkpoint import (
+    expire_render_state,
+    expire_repair_state,
+    expire_waterfall_state,
+    save_job_checkpoint,
+)
 from app.ai_mode.job_rendering import AIModeRenderingMixin
 from app.ai_mode.job_seams import AIModeSeamsMixin
 from app.ai_mode.job_utils import MAX_REPORT_ITEMS, detail as _detail
@@ -119,6 +124,8 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         self._cost_lock = threading.Lock()
         self._rescue_lock = threading.Lock()
         self._attempt_lock = threading.Lock()
+        self._render_checkpoint_lock_obj = threading.Lock()
+        self._render_checkpoint_state: dict | None = None
         self._hybrid_rescue_calls = 0
         self._render_attempts: dict[int, int] = {}
         self._reserved_usd = 0.0
@@ -543,6 +550,7 @@ class AIModeJobManager:
                 if not report.get("translate_errors"):
                     await asyncio.to_thread(expire_waterfall_state, job.chapter_id)
                 await asyncio.to_thread(expire_repair_state, job.chapter_id)
+                await asyncio.to_thread(expire_render_state, job.chapter_id)
         except (AIModeCancelled, asyncio.CancelledError) as exc:
             job.cancel_requested = True
             job.status = "cancelled"

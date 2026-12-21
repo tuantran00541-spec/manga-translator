@@ -18,6 +18,7 @@ import app.manifest_utils as manifests
 CHECKPOINT_FILENAME = "ai_mode_job.json"
 WATERFALL_STATE_FILENAME = "waterfall_state.json"
 REPAIR_STATE_FILENAME = "postprocess_repair_state.json"
+RENDER_STATE_FILENAME = "render_state.json"
 RESUMABLE_STATUSES = frozenset({"interrupted", "failed", "cancelled"})
 ACTIVE_STATUSES = frozenset({"pending", "running"})
 
@@ -32,6 +33,10 @@ def waterfall_state_path(chapter_id: str) -> Path:
 
 def repair_state_path(chapter_id: str) -> Path:
     return config.PROCESSED_DIR / chapter_id / REPAIR_STATE_FILENAME
+
+
+def render_state_path(chapter_id: str) -> Path:
+    return config.PROCESSED_DIR / chapter_id / RENDER_STATE_FILENAME
 
 
 def state_fingerprint(payload: Any) -> str:
@@ -161,6 +166,27 @@ def clear_repair_state(chapter_id: str) -> bool:
 def expire_repair_state(chapter_id: str) -> bool:
     """Drop postprocess repair checkpoint once the chapter job finishes cleanly."""
     return clear_repair_state(chapter_id)
+
+
+def save_render_state(chapter_id: str, state: dict[str, Any]) -> Path | None:
+    return _save_stage_state(chapter_id, render_state_path(str(chapter_id)), state, "render")
+
+
+def load_render_state(
+    chapter_id: str, *, expected_fingerprint: str | None = None,
+) -> dict[str, Any] | None:
+    return _load_stage_state(
+        chapter_id, render_state_path(chapter_id), expected_fingerprint=expected_fingerprint, label="render"
+    )
+
+
+def clear_render_state(chapter_id: str) -> bool:
+    return _clear_stage_state(render_state_path(chapter_id))
+
+
+def expire_render_state(chapter_id: str) -> bool:
+    """Drop render checkpoint once the chapter job finishes cleanly."""
+    return clear_render_state(chapter_id)
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -306,7 +332,8 @@ def load_job_checkpoint(chapter_id: str) -> dict[str, Any] | None:
 
 
 def clear_job_checkpoint(chapter_id: str) -> bool:
-    clear_waterfall_state(chapter_id)
+    cleared = clear_waterfall_state(chapter_id)
+    cleared = clear_render_state(chapter_id) or cleared
     path = checkpoint_path(chapter_id)
     try:
         if path.is_file():
@@ -314,7 +341,7 @@ def clear_job_checkpoint(chapter_id: str) -> bool:
             return True
     except OSError:
         pass
-    return False
+    return cleared
 
 
 def mark_interrupted_jobs() -> int:

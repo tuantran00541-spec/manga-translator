@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+import time
+from pathlib import Path
 
 from fastapi import HTTPException
 
@@ -20,6 +22,40 @@ from app.region_policy import geometry_in_preserve_regions, overlap_share
 
 
 MAX_PAGE_RENDER_ATTEMPTS = 4
+
+
+def _has_unrecorded_skipped(manifest: dict, page_index: int) -> bool:
+    pages = manifest.get("pages") or []
+    if not 0 <= page_index < len(pages) or not isinstance(pages[page_index], dict):
+        return False
+    page = pages[page_index]
+    blocked_ids = {
+        str(entry.get("object_id"))
+        for entry in page.get("render_blockers") or []
+        if isinstance(entry, dict) and entry.get("object_id")
+    }
+    return any(
+        str(oid) not in blocked_ids
+        for oid in page.get("render_skipped_objects") or []
+    )
+
+
+def _render_output_path(chapter_id: str, page_index: int) -> Path:
+    try:
+        from app.routers.image import _rendered_file_path
+        return _rendered_file_path(chapter_id, page_index)
+    except Exception:
+        from app.config import OUTPUT_DIR as output_root
+        return output_root / str(chapter_id) / f"page_{page_index:03d}.png"
+
+
+def _render_entries_match(left: dict | None, right: dict | None) -> bool:
+    if not isinstance(left, dict) or not isinstance(right, dict):
+        return False
+    return (
+        {key: value for key, value in left.items() if key != "completed_at"}
+        == {key: value for key, value in right.items() if key != "completed_at"}
+    )
 
 
 def _page_needs_render(chapter_id: str, page_index: int, manifest: dict) -> bool:
@@ -63,6 +99,300 @@ class AIModeRenderingMixin:
                 invalidate_page_render(manifest, page_index)
             current_save_manifest_raw(self.job.chapter_id, manifest)
             pipeline._sync_output_dir(self.job.chapter_id, manifest, indices)
+        for page_index in indices:
+            self._drop_render_checkpoint_entry(page_index)
+
+    def _render_checkpoint_lock(self) -> threading.Lock:
+        lock = getattr(self, "_render_checkpoint_lock_obj", None)
+        if lock is None:
+            lock = threading.Lock()
+            self._render_checkpoint_lock_obj = lock
+        return lock
+
+    def _render_checkpoint_metrics_unlocked(self) -> dict:
+        metrics = self.report.get("render_checkpoint")
+        if not isinstance(metrics, dict):
+            metrics = {}
+            self.report["render_checkpoint"] = metrics
+        for key in ("hits", "adopted", "misses", "saved"):
+            metrics[key] = int(metrics.get(key) or 0)
+        return metrics
+
+    def _bump_render_checkpoint_metric(self, key: str, amount: int = 1) -> None:
+        with self._render_checkpoint_lock():
+            metrics = self._render_checkpoint_metrics_unlocked()
+            metrics[key] = int(metrics.get(key) or 0) + int(amount)
+
+    def _load_render_checkpoint_unlocked(self) -> dict:
+        state = getattr(self, "_render_checkpoint_state", None)
+        if isinstance(state, dict):
+            return state
+        chapter_id = str(self.job.chapter_id or "")
+        pages: dict[str, dict] = {}
+        if chapter_id:
+            try:
+                from app.ai_mode.checkpoint import load_render_state
+                loaded = load_render_state(chapter_id)
+            except Exception:
+                loaded = None
+            if isinstance(loaded, dict):
+                try:
+                    version = int(loaded.get("version") or 0)
+                except (TypeError, ValueError):
+                    version = 0
+                raw_pages = loaded.get("pages")
+                if version == 1 and isinstance(raw_pages, dict):
+                    pages = {str(k): dict(v) for k, v in raw_pages.items() if isinstance(v, dict)}
+        state = {"version": 1, "chapter_id": chapter_id, "pages": pages}
+        self._render_checkpoint_state = state
+        return state
+
+    def _load_render_checkpoint(self) -> dict:
+        with self._render_checkpoint_lock():
+            return self._load_render_checkpoint_unlocked()
+
+    def _persist_render_checkpoint_unlocked(self) -> bool:
+        chapter_id = str(self.job.chapter_id or "")
+        state = getattr(self, "_render_checkpoint_state", None)
+        if not chapter_id or not isinstance(state, dict):
+            return False
+        try:
+            from app.ai_mode.checkpoint import save_render_state
+            return save_render_state(chapter_id, state) is not None
+        except Exception:
+            return False
+
+    def _store_render_checkpoint_entry(self, page_index: int, entry: dict | None) -> bool:
+        if not isinstance(entry, dict):
+            return False
+        key = str(page_index)
+        with self._render_checkpoint_lock():
+            state = self._load_render_checkpoint_unlocked()
+            pages = state.setdefault("pages", {})
+            existing = pages.get(key)
+            if _render_entries_match(existing, entry):
+                return False
+            pages[key] = entry
+            if not self._persist_render_checkpoint_unlocked():
+                if existing is None:
+                    pages.pop(key, None)
+                else:
+                    pages[key] = existing
+                return False
+            metrics = self._render_checkpoint_metrics_unlocked()
+            metrics["saved"] = int(metrics.get("saved") or 0) + 1
+            return True
+
+    def _drop_render_checkpoint_entry(self, page_index: int) -> bool:
+        key = str(page_index)
+        with self._render_checkpoint_lock():
+            state = self._load_render_checkpoint_unlocked()
+            pages = state.setdefault("pages", {})
+            if key not in pages:
+                return False
+            existing = pages.pop(key)
+            if not self._persist_render_checkpoint_unlocked():
+                pages[key] = existing
+                return False
+            return True
+
+    def _render_checkpoint_entry(self, manifest: dict, page_index: int, output_path) -> dict | None:
+        try:
+            from app.render.identity import file_revision, render_input_signature
+            from app.render.global_seam import content_digest
+
+            pages = manifest.get("pages") or []
+            if not 0 <= page_index < len(pages) or not isinstance(pages[page_index], dict):
+                return None
+            page = pages[page_index]
+            path = Path(output_path)
+            return {
+                "input_signature": render_input_signature(manifest, page_index),
+                "output_digest": content_digest(path),
+                "output_revision": list(file_revision(path)),
+                "render_revision": int(page.get("render_revision") or 0),
+                "rendered_clean_revision": int(page.get("rendered_clean_revision") or 0),
+                "completed_at": time.time(),
+            }
+        except Exception:
+            return None
+
+    def _render_checkpoint_hit(
+        self, manifest: dict, page_index: int, entry: dict | None, output_path
+    ) -> bool:
+        if not isinstance(entry, dict):
+            return False
+        path = Path(output_path)
+        try:
+            if not path.is_file():
+                return False
+            from app.render.identity import render_input_signature
+            from app.render.global_seam import content_digest
+
+            signature = render_input_signature(manifest, page_index)
+            digest = content_digest(path)
+        except Exception:
+            return False
+        if str(entry.get("input_signature") or "") != signature:
+            return False
+        if str(entry.get("output_digest") or "") != digest:
+            return False
+        pages = manifest.get("pages") or []
+        if not 0 <= page_index < len(pages) or not isinstance(pages[page_index], dict):
+            return False
+        page = pages[page_index]
+        try:
+            if int(entry.get("render_revision") or 0) != int(page.get("render_revision") or 0):
+                return False
+        except (TypeError, ValueError):
+            return False
+        return not _has_unrecorded_skipped(manifest, page_index)
+
+    def _restore_render_checkpoint_stamp(
+        self, page_index: int, entry: dict, output_path
+    ) -> bool:
+        from app.render.identity import RENDER_IDENTITY_VERSION, file_revision
+
+        chapter_id = str(self.job.chapter_id)
+        try:
+            output_revision = list(file_revision(Path(output_path)))
+
+            def _persist() -> None:
+                with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
+                    manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
+                    pages = manifest.get("pages") or []
+                    if not 0 <= page_index < len(pages) or not isinstance(pages[page_index], dict):
+                        return
+                    page = pages[page_index]
+                    page["rendered"] = True
+                    page["render_identity_version"] = RENDER_IDENTITY_VERSION
+                    page["render_input_signature"] = str(entry.get("input_signature") or "")
+                    page["render_output_revision"] = output_revision
+                    _j("save_manifest_raw", save_manifest_raw)(chapter_id, manifest)
+
+            _persist()
+            return True
+        except HTTPException as exc:
+            return exc.status_code == 404
+        except Exception:
+            return False
+
+    def _apply_render_stamp_to_snapshot(
+        self, manifest: dict, page_index: int, entry: dict, output_path
+    ) -> None:
+        try:
+            from app.render.identity import RENDER_IDENTITY_VERSION, file_revision
+
+            pages = manifest.get("pages") or []
+            if not 0 <= page_index < len(pages) or not isinstance(pages[page_index], dict):
+                return
+            page = pages[page_index]
+            page["rendered"] = True
+            page["render_identity_version"] = RENDER_IDENTITY_VERSION
+            page["render_input_signature"] = str(entry.get("input_signature") or "")
+            page["render_output_revision"] = list(file_revision(Path(output_path)))
+        except Exception:
+            pass
+
+    def _prepare_render_checkpoint(self, indices: list[int], manifest: dict | None = None) -> None:
+        from app.routers.image import _current_rendered_path
+
+        chapter_id = str(self.job.chapter_id or "")
+        if not chapter_id:
+            return
+        if not isinstance(manifest, dict):
+            try:
+                manifest = self._manifest()
+            except Exception:
+                return
+        state = self._load_render_checkpoint()
+        entries = {str(k): v for k, v in (state.get("pages") or {}).items()}
+        for page_index in indices:
+            try:
+                output_path = _render_output_path(chapter_id, page_index)
+            except Exception:
+                output_path = None
+            entry = entries.get(str(page_index))
+            if output_path is not None and self._render_checkpoint_hit(manifest, page_index, entry, output_path):
+                if self._restore_render_checkpoint_stamp(page_index, entry, output_path):
+                    self._apply_render_stamp_to_snapshot(manifest, page_index, entry, output_path)
+                    self._bump_render_checkpoint_metric("hits")
+                    continue
+            current = None
+            if output_path is not None:
+                try:
+                    current = _current_rendered_path(chapter_id, page_index, manifest)
+                except Exception:
+                    current = None
+            if current is not None and not _has_unrecorded_skipped(manifest, page_index):
+                adopt_path = current if isinstance(current, Path) else output_path
+                adopted_entry = (
+                    self._render_checkpoint_entry(manifest, page_index, adopt_path)
+                    if adopt_path is not None else None
+                )
+                if adopted_entry is not None and self._store_render_checkpoint_entry(page_index, adopted_entry):
+                    self._bump_render_checkpoint_metric("adopted")
+                continue
+            self._bump_render_checkpoint_metric("misses")
+
+    def _checkpoint_current_pages(self, indices: list[int]) -> None:
+        from app.routers.image import _current_rendered_path
+
+        chapter_id = str(self.job.chapter_id or "")
+        if not chapter_id:
+            return
+        try:
+            manifest = self._manifest()
+        except Exception:
+            return
+        if not isinstance(manifest, dict):
+            return
+        for page_index in indices:
+            try:
+                if _current_rendered_path(chapter_id, page_index, manifest) is None:
+                    continue
+            except Exception:
+                continue
+            if _has_unrecorded_skipped(manifest, page_index):
+                continue
+            try:
+                output_path = _render_output_path(chapter_id, page_index)
+            except Exception:
+                continue
+            entry = self._render_checkpoint_entry(manifest, page_index, output_path)
+            if entry is not None:
+                self._store_render_checkpoint_entry(page_index, entry)
+
+    def _refresh_render_checkpoint(self) -> None:
+        from app.routers.image import _current_rendered_path
+
+        chapter_id = str(self.job.chapter_id or "")
+        if not chapter_id:
+            return
+        try:
+            manifest = self._manifest()
+        except Exception:
+            return
+        if not isinstance(manifest, dict):
+            return
+        pages = manifest.get("pages") or []
+        for page_index, page in enumerate(pages):
+            if not isinstance(page, dict) or page.get("skipped"):
+                continue
+            try:
+                current = _current_rendered_path(chapter_id, page_index, manifest)
+            except Exception:
+                current = None
+            if current is not None and not _has_unrecorded_skipped(manifest, page_index):
+                try:
+                    output_path = _render_output_path(chapter_id, page_index)
+                except Exception:
+                    continue
+                entry = self._render_checkpoint_entry(manifest, page_index, output_path)
+                if entry is not None:
+                    self._store_render_checkpoint_entry(page_index, entry)
+            else:
+                self._drop_render_checkpoint_entry(page_index)
 
     def _active_page_total(self) -> int | None:
         try:
@@ -76,6 +406,9 @@ class AIModeRenderingMixin:
         from app.render.global_seam import group_indices as _seam_group_indices
 
         chapter_id = self.job.chapter_id
+        self.report["render_checkpoint"] = {"hits": 0, "adopted": 0, "misses": 0, "saved": 0}
+        with self._render_checkpoint_lock():
+            self._render_checkpoint_state = None
         self.report["blanks_settled"] = await asyncio.to_thread(self._settle_blanks)
         indices = self._active_pages()
         total = len(indices)
@@ -126,11 +459,14 @@ class AIModeRenderingMixin:
                             continue
                         if _page_needs_render(chapter_id, m, manifest_after):
                             await self._render_one(m)
+            await asyncio.to_thread(self._checkpoint_current_pages, members)
             done += len(members)
             self._progress(min(done, total), total)
 
+        await asyncio.to_thread(self._prepare_render_checkpoint, indices, manifest_snap)
         await asyncio.gather(*(_run_group(rep, members) for rep, members in primary_reps))
         await self._run_postprocess_repair()
+        await asyncio.to_thread(self._refresh_render_checkpoint)
         refreshed_total = self._active_page_total()
         final_total = total if refreshed_total is None else refreshed_total
         self._progress(final_total, final_total)
@@ -566,6 +902,7 @@ class AIModeRenderingMixin:
         failed_ids = fit_failure_ids(result, page)
         if failed_ids:
             await record_fit_blockers(failed_ids, (result or {}).get("layout_issue_types"))
+        await asyncio.to_thread(self._checkpoint_current_pages, [page_index])
 
     async def finish(self) -> None:
         from app.editorial_gate import record_chapter_coverage
