@@ -27,6 +27,7 @@ from app.parameters import PIPELINE_DEFAULT_WORKERS
 from app.security import validate_managed_path
 from app.ai_providers import CLOUD_PROVIDER_ID
 from app.translation.lane_routing import VISION, LaneRoute, LaneRouter
+from app.translation.prompt_cache import merge_prompt_cache_with_ledger
 from app.translation.request_ledger import RequestLedger, active_ledger
 
 __all__ = ["OUTPUT_DIR"]
@@ -578,6 +579,11 @@ class AIModeJobManager:
             ledger = job.request_ledger.snapshot()
             if ledger["requests"]:
                 job.cost_usd = ledger["total_cost_usd"]
+            # Persist the postprocess-inclusive cache measurement even when
+            # the job ended before the render finalize step could write it.
+            job.report["prompt_cache"] = merge_prompt_cache_with_ledger(
+                job.report.get("prompt_cache"), ledger
+            )
             save_job_checkpoint(job)
             if on_finish is not None:
                 try:
@@ -633,6 +639,11 @@ class AIModeJobManager:
         )
         if routes:
             report["routes"] = routes
+        # Live-merge so the UI shows postprocess cache while it is still
+        # running, not only after the final report is written.
+        report["prompt_cache"] = merge_prompt_cache_with_ledger(
+            report.get("prompt_cache"), ledger
+        )
         return {
             "job_id": job.job_id,
             "status": job.status,

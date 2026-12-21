@@ -1073,6 +1073,13 @@ class AIModeRenderingMixin:
             self.report["render_layout_details"] = layout_reviews
             self.job.request_ledger.close_chapter()
             self.report["request_ledger"] = self.job.request_ledger.snapshot()
+            # Final cache measurement: recompute from the closed ledger so
+            # postprocess attempts (which ran after chapter_flow) count.
+            from app.translation.prompt_cache import merge_prompt_cache_with_ledger
+
+            self.report["prompt_cache"] = merge_prompt_cache_with_ledger(
+                self.report.get("prompt_cache"), self.report["request_ledger"]
+            )
             key = series_memory.series_key(self.settings.url)
             # A chapter that failed the editorial preflight must not teach the series:
             # its translations can be blank, dropped or still unresolved, and memory

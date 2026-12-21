@@ -30,6 +30,10 @@ from app.logging_config import logger
 from app.translation.lane_routing import TEXT, VISION
 from app.translation.token_budget import ContextOverflow, OutputTruncated
 from app.translation.prompts import NON_STORY_SKIP_TAXONOMY, shared_rulebook
+from app.translation.prompt_cache import (
+    extract_cache_counts,
+    prompt_cache_report_from_stage_usages,
+)
 from app.translation.waterfall_session import (
     VALID_L1_KINDS,
     WATERFALL_CHECKPOINT_VERSION,
@@ -252,17 +256,7 @@ class ReaderFirstClient(WaterfallSessionClient):
 
     @staticmethod
     def _extract_cache_counts(usage: dict[str, Any]) -> tuple[int, int]:
-        pt = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
-        cached = int(
-            usage.get("cached_tokens")
-            or (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
-            or (usage.get("input_tokens_details") or {}).get("cached_tokens")
-            or usage.get("prompt_cache_hit_tokens")
-            or usage.get("cache_read_input_tokens")
-            or usage.get("cached_content_token_count")
-            or 0
-        )
-        return pt, cached
+        return extract_cache_counts(usage)
 
     def _save_state(self, state: dict[str, Any]) -> None:
         # Keep the checkpoint's route record current so a crash after a
@@ -649,7 +643,10 @@ class ReaderFirstClient(WaterfallSessionClient):
         state.setdefault("input_setting", existing_setting)
 
         pass1_by_seq: dict[int, dict[str, Any]] = {}
-        usage_records: list[dict[str, Any]] = []
+        # Pass 1 / Pass 2 cache is measured separately: Pass 1 sheets have
+        # little shared prefix, Pass 2 is the append-only history session.
+        pass1_usage_records: list[dict[str, Any]] = []
+        pass2_usage_records: list[dict[str, Any]] = []
         saved_p1 = state.get("pass1_by_seq")
         if isinstance(saved_p1, dict):
             for k, v in saved_p1.items():
@@ -709,7 +706,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                         try:
                             rows, usage, route_info = fut.result()
                             if usage:
-                                usage_records.append(usage)
+                                pass1_usage_records.append(usage)
                             for row in rows:
                                 if isinstance(row, dict) and "id" in row:
                                     try:
@@ -745,7 +742,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                     rescued, rescue_usages, rescue_routes = self._rescue_missed_items(missed, image_loader)
                     pass1_by_seq.update(rescued)
                     pass1_route_by_seq.update(rescue_routes)
-                    usage_records.extend(rescue_usages)
+                    pass1_usage_records.extend(rescue_usages)
                 except Exception as exc:
                     errors.append(f"Reader-First Pass 1 rescue: {str(exc)[:180]}")
 
@@ -910,7 +907,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                         genre=genre,
                         comic_format=comic_format,
                     )
-                    usage_records.extend(chunk_usages)
+                    pass2_usage_records.extend(chunk_usages)
                     if str(res.get("setting") or "").strip() and not setting_out:
                         setting_out = str(res["setting"]).strip()
                     if isinstance(res.get("characters"), dict):
@@ -952,7 +949,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                             known_address=known_address,
                             known_glossary=known_glossary,
                         )
-                        usage_records.extend(rescue_usages)
+                        pass2_usage_records.extend(rescue_usages)
                         parsed_rescue = _parse_translations(rescue_res)
                         trans_by_id.update(parsed_rescue)
                         route_info = self._last_route_info()
@@ -972,17 +969,9 @@ class ReaderFirstClient(WaterfallSessionClient):
                 speaker_map[str(it.seq)] = it.spk
 
         wall_s = round(time.time() - t_start, 2)
-        tot_prompt = 0
-        tot_cached = 0
-        for usage in usage_records:
-            pt, ct = self._extract_cache_counts(usage or {})
-            tot_prompt += pt
-            tot_cached += ct
-        prompt_cache = {
-            "prompt_tokens": tot_prompt,
-            "cached_tokens": tot_cached,
-            "hit_pct": round((100.0 * tot_cached / tot_prompt), 1) if tot_prompt > 0 else 0.0,
-        }
+        prompt_cache = prompt_cache_report_from_stage_usages(
+            {"pass1": pass1_usage_records, "pass2": pass2_usage_records}
+        )
         logger.info(
             "Reader-First finished: items={} translated={}/{} sheets={} wall={}s errors={}",
             len(items), len(trans_by_id), len(script_lines), len(sheet_batches), wall_s, len(errors),

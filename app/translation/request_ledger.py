@@ -22,6 +22,7 @@ from app.translation.cost import (
     reported_response_cost_usd,
     response_cost_usd,
 )
+from app.translation.prompt_cache import prompt_cache_report_from_attempts
 
 
 active_ledger: ContextVar[RequestLedger | None] = ContextVar("translation_request_ledger", default=None)
@@ -61,9 +62,11 @@ _TOKEN_FIELDS = frozenset({
     "prompt_tokens", "completion_tokens", "total_tokens", "input_tokens", "output_tokens",
     "reasoning_tokens", "thoughts_tokens", "cached_tokens", "cached_content_token_count",
     "prompt_cache_hit_tokens", "prompt_cache_miss_tokens", "cache_read_input_tokens",
-    "cache_creation_input_tokens", "prompt_token_count", "candidates_token_count",
+    "cache_creation_input_tokens", "cache_creation_tokens",
+    "ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens",
+    "prompt_token_count", "candidates_token_count",
 })
-_DETAIL_FIELDS = frozenset({"prompt_tokens_details", "completion_tokens_details", "input_tokens_details", "output_tokens_details"})
+_DETAIL_FIELDS = frozenset({"prompt_tokens_details", "completion_tokens_details", "input_tokens_details", "output_tokens_details", "cache_creation"})
 
 
 def _safe_int(value, default: int) -> int:
@@ -585,6 +588,7 @@ class RequestLedger:
                     and (known + reserved + estimated_reserve) > float(limits.get("budget_usd") or 0.0) + 1e-12
                 ),
                 "total_cost_usd": round(known, 6) if rows and not unknown else None,
+                "prompt_cache": prompt_cache_report_from_attempts(rows),
                 "stages": stages, "routes": routes, "attempts": rows, "limits": limits,
                 "carried_over_requests": sum(1 for r in rows if r.get("carried_over")),
                 "lane_requests": lanes, "denied_requests": denials,

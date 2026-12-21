@@ -76,6 +76,12 @@ from app.security import validate_url
 from app.translation import prompts, retrieval
 from app.translation.cost import language_name, response_cost_usd
 from app.translation.cache_epoch import CacheEpochTracker
+from app.translation.prompt_cache import (
+    add_usage_to_bucket,
+    empty_cache_bucket,
+    extract_cache_counts,
+    prompt_cache_report_from_stage_buckets,
+)
 from app.translation.lane_routing import (
     TEXT,
     VISION,
@@ -1666,19 +1672,15 @@ class WaterfallSessionClient:
     def _record_usage(bucket: dict[str, Any], usage: dict[str, Any], cost: float | None) -> None:
         bucket["calls"] = bucket.get("calls", 0) + 1
         sum_usage_dicts(bucket.setdefault("usage", {}), usage)
+        # Per-call cache counters: summed usage alone cannot say how many
+        # calls actually hit, so track hits as each call lands.
+        add_usage_to_bucket(bucket.setdefault("prompt_cache", empty_cache_bucket()), usage)
         if cost is not None:
             bucket["cost_usd"] = round(float(bucket.get("cost_usd") or 0.0) + float(cost), 6)
 
     @staticmethod
     def _extract_cache_counts(usage: dict[str, Any]) -> tuple[int, int]:
-        pt = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
-        cached = int(
-            usage.get("cached_tokens")
-            or (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
-            or usage.get("prompt_cache_hit_tokens")
-            or 0
-        )
-        return pt, cached
+        return extract_cache_counts(usage)
 
     def run_chapter(
         self,
@@ -2052,7 +2054,13 @@ class WaterfallSessionClient:
                 applied_fixes={},
                 dropped_by_page=dropped_by_page or {},
                 stage_stats=stage_stats,
-                prompt_cache={"prompt_tokens": 0, "cached_tokens": 0, "hit_pct": 0.0},
+                prompt_cache=prompt_cache_report_from_stage_buckets(
+                    {
+                        name: (st.get("prompt_cache") if isinstance(st, dict) else None)
+                        or empty_cache_bucket()
+                        for name, st in stage_stats.items()
+                    }
+                ),
                 errors=errors,
                 blockers=list(errors),
             )
@@ -2889,18 +2897,16 @@ class WaterfallSessionClient:
             it.qa_reason = reason
             applied_fixes[k] = {"old": it.vi_before_qa, "new": new_vi, "reason": reason}
 
-        # Aggregate prompt cache summary across all phases
-        tot_prompt = 0
-        tot_cached = 0
-        for st in stage_stats.values():
-            pt, ct = self._extract_cache_counts(st.get("usage") or {})
-            tot_prompt += pt
-            tot_cached += ct
-        prompt_cache = {
-            "prompt_tokens": tot_prompt,
-            "cached_tokens": tot_cached,
-            "hit_pct": round((100.0 * tot_cached / tot_prompt), 1) if tot_prompt > 0 else 0.0,
-        }
+        # Aggregate prompt cache summary across all phases. Per-stage
+        # buckets were tracked per call in _record_usage; the ledger merge
+        # in chapter_flow later adds postprocess on top of this.
+        prompt_cache = prompt_cache_report_from_stage_buckets(
+            {
+                name: (st.get("prompt_cache") if isinstance(st, dict) else None)
+                or empty_cache_bucket()
+                for name, st in stage_stats.items()
+            }
+        )
 
         if not self.cancel_check():
             self._expire_state_after_success(errors)

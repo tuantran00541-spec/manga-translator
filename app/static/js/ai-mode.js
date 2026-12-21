@@ -650,7 +650,24 @@
       lines.push(`Đã dịch ${r.translated || 0} vùng chữ${extras.length ? ` (${extras.join(", ")})` : ""}`);
     }
     if (r.waterfall?.l5_fixes) lines.push(`L5 QA đã soát và sửa ${r.waterfall.l5_fixes} câu dịch`);
-    if (r.prompt_cache?.prompt_tokens) lines.push(`KV-Cache: ${r.prompt_cache.hit_pct ?? 0}% (${r.prompt_cache.cached_tokens || 0}/${r.prompt_cache.prompt_tokens})`);
+    const pc = r.prompt_cache?.overall?.prompt_tokens != null ? r.prompt_cache : (job.request_ledger?.prompt_cache || r.prompt_cache);
+    if (pc?.prompt_tokens || pc?.overall?.prompt_tokens) {
+      const fmtCache = (label, b) => {
+        if (!b || (!b.prompt_tokens && !b.calls)) return null;
+        const creation = b.cache_creation_tokens ? `, tạo cache ${b.cache_creation_tokens}` : "";
+        return `${label}: ${b.hit_pct ?? 0}% (${b.cached_tokens || 0}/${b.prompt_tokens || 0} token, ${b.calls_with_hit || 0}/${b.calls || 0} call hit${creation})`;
+      };
+      const overall = pc.overall || pc;
+      lines.push(`KV-Cache tổng: ${overall.hit_pct ?? pc.hit_pct ?? 0}% (${overall.cached_tokens || 0}/${overall.prompt_tokens || 0} token, ${overall.calls_with_hit || 0}/${overall.calls || 0} call hit)`);
+      const breakdown = [
+        fmtCache("dịch", pc.translate),
+        fmtCache("Pass 1 đọc", pc.pass1),
+        fmtCache("Pass 2 dịch", pc.pass2),
+        fmtCache("postprocess", pc.postprocess),
+      ].filter(Boolean);
+      if (breakdown.length) lines.push(`KV-Cache theo giai đoạn: ${breakdown.join(" · ")}`);
+      lines.push("Lưu ý: hit% token ≠ % tiền tiết kiệm — giá cached/miss, token ảnh, reasoning và output khác nhau theo provider.");
+    }
     if (r.render_fit_blockers) lines.push(`${r.render_fit_blockers} vùng không vừa khung chữ (blocker I-R3)`);
     if (r.chapter_unchecked_slices?.length) lines.push(`${r.chapter_unchecked_slices.length} lát chưa qua kiểm tra độ phủ: lát ${r.chapter_unchecked_slices.slice(0, 8).join(", ")}`);
     if (r.editorial_blockers) {

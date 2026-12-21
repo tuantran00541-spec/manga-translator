@@ -29,6 +29,7 @@ class _BoundedImageDict(OrderedDict):
 from fastapi import HTTPException
 
 from app.ai_mode.job_utils import append_capped, detail
+from app.translation.prompt_cache import merge_prompt_cache_with_ledger
 from app.translation.request_ledger import CHAPTER_REQUEST_LIMIT, request_lane
 
 MAX_CHAPTER_REQUEST_LIMIT = 240
@@ -901,7 +902,12 @@ class ChapterFlowMixin:
         self.report["glossary"] = {"names": learned_names, "terms": learned_terms}
         self.report["characters"] = [{"name": str(k), "note": str(v)} for k, v in dir_chars.items()]
         self.report["address"] = [{"pair": str(k), "pronouns": str(v)} for k, v in dir_addr.items()]
-        self.report["prompt_cache"] = wf_res.prompt_cache
+        # Measure from the ledger (HTTP 200 attempts), not wf_res alone:
+        # wf_res knows nothing about postprocess, which runs later and is
+        # merged again at final-report time. Pass1/pass2 buckets ride along.
+        self.report["prompt_cache"] = merge_prompt_cache_with_ledger(
+            wf_res.prompt_cache, ledger.snapshot()
+        )
         img_cache.clear()
         self.report["routes"] = (
             self.lane_router.snapshot() if getattr(self, "lane_router", None) is not None else {}
