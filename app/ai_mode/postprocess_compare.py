@@ -1,0 +1,506 @@
+"""One-look page comparison + flagged-page ranking for postprocess repair.
+
+Split out of postprocess_tools (deslop long-file ratchet): everything the
+inspect_page_comparison tool needs to build its Original|Clean|Rendered
+composite and rank flagged pages lives here; postprocess_tools re-exports
+these names for its existing callers.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import itertools
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+from fastapi import HTTPException
+
+from app import config
+from app.security import validate_managed_path
+
+
+COMPARE_MIN_PANEL_W = 420
+COMPARE_MAX_DIM = 1600
+COMPARE_JPEG_QUALITY = 88
+COMPARE_MAX_REGIONS = 3
+
+_CROP_SEQ = itertools.count(1)
+
+
+def _normalize_regions(raw_regions, single_region=None, *, max_regions: int = 40) -> list[dict[str, int]]:
+    items = raw_regions
+    if items is None and isinstance(single_region, dict):
+        items = [single_region]
+    if not isinstance(items, list) or not items:
+        raise ValueError("regions must be a non-empty list of {x1, y1, x2, y2}")
+    if len(items) > max_regions:
+        raise ValueError(f"at most {max_regions} regions per call")
+    out: list[dict[str, int]] = []
+    for r in items:
+        if not isinstance(r, dict):
+            raise ValueError("each region must be an object {x1, y1, x2, y2}")
+        missing = [k for k in ("x1", "y1", "x2", "y2") if r.get(k) is None]
+        if missing:
+            raise ValueError(
+                f"region is missing required field(s): {', '.join(missing)} "
+                f"(need all of x1, y1, x2, y2; got {sorted(r)})"
+            )
+        for k in ("x1", "y1", "x2", "y2"):
+            if isinstance(r[k], bool):
+                raise ValueError(f"region.{k} must be an integer, not bool")
+        x1, y1, x2, y2 = int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"])
+        if x2 <= x1 or y2 <= y1:
+            raise ValueError(f"invalid empty region ({x1},{y1},{x2},{y2})")
+        out.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2})
+    return out
+
+
+def _union_regions(regions: list[dict[str, Any]]) -> dict[str, int] | None:
+    xs1, ys1, xs2, ys2 = [], [], [], []
+    for r in regions:
+        if not isinstance(r, dict):
+            continue
+        try:
+            for k in ("x1", "y1", "x2", "y2"):
+                if isinstance(r[k], bool):
+                    raise ValueError(f"region.{k} must be an integer, not bool")
+            x1, y1, x2, y2 = int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if x2 > x1 and y2 > y1:
+            xs1.append(x1)
+            ys1.append(y1)
+            xs2.append(x2)
+            ys2.append(y2)
+    if not xs1:
+        return None
+    return {"x1": min(xs1), "y1": min(ys1), "x2": max(xs2), "y2": max(ys2)}
+
+
+def _load_page_image_safe(chapter_id: str, page_index: int, page: dict, role: str) -> np.ndarray | None:
+    from app.image_io import read_image
+
+    def _read_key(key: str, root_dir: Path) -> np.ndarray | None:
+        p = page.get(key)
+        if not isinstance(p, str) or not p.strip():
+            return None
+        try:
+            mp = validate_managed_path(p, root_dir / chapter_id)
+            return read_image(mp) if mp.is_file() else None
+        except HTTPException:
+            return None
+
+    if role == "original":
+        return _read_key("original", config.RAW_DIR)
+    if role == "clean":
+        im = _read_key("clean", config.PROCESSED_DIR)
+        return im if im is not None else _read_key("cleaned", config.PROCESSED_DIR)
+    if role == "rendered":
+        im = _read_key("rendered", config.PROCESSED_DIR)
+        if im is not None:
+            return im
+        cand = config.OUTPUT_DIR / chapter_id / f"page_{page_index:03d}.png"
+        return read_image(cand) if cand.is_file() else None
+    return None
+
+
+def _resolve_target_region(page: dict, args: dict) -> dict[str, int]:
+    if isinstance(args.get("region"), dict):
+        return _normalize_regions(None, args["region"], max_regions=1)[0]
+    obj_id = str(args.get("obj_id") or "").strip()
+    if obj_id:
+        for obj in page.get("text_objects") or []:
+            if isinstance(obj, dict) and str(obj.get("id") or "") == obj_id and isinstance(obj.get("region"), dict):
+                return _normalize_regions(None, obj["region"], max_regions=1)[0]
+        raise ValueError(f"text object {obj_id!r} not found")
+    if args.get("box_index") is not None:
+        bi = int(args["box_index"])
+        boxes = page.get("boxes") or []
+        if not 0 <= bi < len(boxes) or not isinstance(boxes[bi], dict):
+            raise ValueError(f"box_index {bi} out of range")
+        b = boxes[bi]
+        return _normalize_regions(None, {"x1": b["x1"], "y1": b["y1"], "x2": b["x2"], "y2": b["y2"]}, max_regions=1)[0]
+    raise ValueError("provide region {x1,y1,x2,y2}, obj_id, or box_index")
+
+
+def _rect_iou(a: dict, b: dict) -> float:
+    try:
+        ax1, ay1, ax2, ay2 = int(a["x1"]), int(a["y1"]), int(a["x2"]), int(a["y2"])
+        bx1, by1, bx2, by2 = int(b["x1"]), int(b["y1"]), int(b["x2"]), int(b["y2"])
+    except (KeyError, TypeError, ValueError):
+        return 0.0
+    ix = max(0, min(ax2, bx2) - max(ax1, bx1))
+    iy = max(0, min(ay2, by2) - max(ay1, by1))
+    inter = ix * iy
+    if inter <= 0:
+        return 0.0
+    union = max(1, (ax2 - ax1) * (ay2 - ay1) + (bx2 - bx1) * (by2 - by1) - inter)
+    return inter / union
+
+
+def _page_flag_item(page: dict) -> dict[str, Any]:
+    """Flag reasons/regions for one page, via the shared flag collector."""
+    items = _flagged_repair_pages({"pages": [page]}, include_unflagged=True)
+    return items[0] if items else {"reasons": ["visual_audit"], "focus_region": None}
+
+
+def _comparison_regions(page: dict, item: dict, args: dict) -> list[dict[str, int]]:
+    """Regions one comparison look must cover.
+
+    An explicit focus (region/obj_id/box_index) yields exactly that region.
+    Otherwise every flagged defect site is shown (residue, render failures,
+    render-skipped objects), deduplicated and capped — the old tool showed
+    one union crop of all sites downscaled past readability, which is what
+    forced the model into repeated zoom inspects.
+    """
+    if isinstance(args.get("region"), dict) or args.get("obj_id") or args.get("box_index") is not None:
+        return [_resolve_target_region(page, args)]
+    regions: list[dict[str, int]] = []
+
+    def _add(reg: Any) -> None:
+        if not isinstance(reg, dict):
+            return
+        try:
+            norm = _normalize_regions(None, reg, max_regions=1)[0]
+        except Exception:
+            return
+        if any(_rect_iou(norm, r) >= 0.5 for r in regions):
+            return
+        regions.append(norm)
+
+    for reg in item.get("residue_regions") or []:
+        _add(reg)
+    for reg in item.get("render_failure_regions") or []:
+        _add(reg)
+    skipped = set(str(x) for x in (item.get("render_skipped_objects") or []))
+    for obj in page.get("text_objects") or []:
+        if isinstance(obj, dict) and str(obj.get("id") or "") in skipped:
+            _add(obj.get("region"))
+    for reg in (item.get("unverified_regions") or []) + (item.get("deferred_regions") or []):
+        _add(reg)
+    if not regions:
+        focus = item.get("focus_region")
+        if isinstance(focus, dict):
+            _add(focus)
+    if not regions:
+        w, h = int(page.get("width") or 0), int(page.get("height") or 0)
+        if w > 0 and h > 0:
+            regions.append({"x1": 0, "y1": 0, "x2": w, "y2": h})
+    return regions[:COMPARE_MAX_REGIONS]
+
+
+def _region_context(page: dict, item: dict, region: dict[str, int]) -> dict[str, Any]:
+    """Decision context for one compared region: flags, objects, boxes."""
+    flags: list[str] = []
+    if any(isinstance(r, dict) and _rect_iou(region, r) > 0 for r in (item.get("residue_regions") or [])):
+        flags.append("residue_regions: leftover source ink may remain — clean_region")
+    if any(isinstance(r, dict) and _rect_iou(region, r) > 0 for r in (item.get("render_failure_regions") or [])):
+        flags.append("render_failure: rendered text failed here — preserve_region or edit_text_layout")
+    skipped = set(str(x) for x in (item.get("render_skipped_objects") or []))
+    objects: list[dict[str, Any]] = []
+    for obj in page.get("text_objects") or []:
+        if not isinstance(obj, dict) or obj.get("joined_into") or obj.get("overlap_dropped"):
+            continue
+        oreg = obj.get("region")
+        if not isinstance(oreg, dict) or _rect_iou(region, oreg) <= 0:
+            continue
+        oid = str(obj.get("id") or "")
+        objects.append({
+            "id": oid,
+            "region": oreg,
+            "ocr_text": str(obj.get("ocr_text") or "")[:80],
+            "translation": str(obj.get("translation") or "")[:160],
+            "typography_role": obj.get("typography_role"),
+            "render_skipped": oid in skipped,
+        })
+        if oid in skipped:
+            flags.append(f"render_skipped_objects: {oid} not rendered — edit_text_layout")
+        if not str(obj.get("translation") or "").strip() and str(obj.get("ocr_text") or "").strip():
+            flags.append(f"missing_translation: {oid} has source text but no translation — edit_text_layout")
+    boxes: list[dict[str, Any]] = []
+    for i, b in enumerate(page.get("boxes") or []):
+        if not isinstance(b, dict) or b.get("removed") or b.get("overlap_context_only"):
+            continue
+        breg = {"x1": b.get("x1"), "y1": b.get("y1"), "x2": b.get("x2"), "y2": b.get("y2")}
+        if all(isinstance(v, (int, float)) for v in breg.values()) and _rect_iou(region, breg) > 0:
+            boxes.append({"index": i, **breg, "safe_to_inpaint": bool(b.get("safe_to_inpaint"))})
+    return {"region": region, "flags": flags, "objects": objects, "boxes": boxes}
+
+
+def _build_page_comparison(
+    chapter_id: str,
+    page_index: int,
+    page: dict,
+    regions: list[dict[str, int]],
+    *,
+    pad: int,
+) -> tuple[Path, list[int], list[int]]:
+    """One comparison image: a row per region, Original|Clean|Rendered
+    panels at readable scale (small crops upscaled, never downscaled past
+    COMPARE_MIN_PANEL_W per panel before encoding)."""
+    from app.image_io import write_image
+
+    orig = _load_page_image_safe(chapter_id, page_index, page, "original")
+    clean = _load_page_image_safe(chapter_id, page_index, page, "clean")
+    rend = _load_page_image_safe(chapter_id, page_index, page, "rendered")
+    ref = orig if orig is not None else (clean if clean is not None else rend)
+    if ref is None:
+        raise ValueError("no page images found on disk")
+    h, w = ref.shape[:2]
+
+    def _panel(im, cx1, cy1, cx2, cy2, label):
+        if im is None:
+            return None
+        if im.shape[:2] != (h, w):
+            im = cv2.resize(im, (w, h), interpolation=cv2.INTER_AREA)
+        c = im[cy1:cy2, cx1:cx2].copy()
+        if c.shape[1] < COMPARE_MIN_PANEL_W:
+            s = COMPARE_MIN_PANEL_W / c.shape[1]
+            c = cv2.resize(c, (COMPARE_MIN_PANEL_W, max(1, int(c.shape[0] * s))), interpolation=cv2.INTER_CUBIC)
+        hdr = np.full((24, c.shape[1], 3), (32, 36, 44), dtype=np.uint8)
+        cv2.putText(hdr, label, (6, 17), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (240, 240, 240), 1, cv2.LINE_AA)
+        return np.vstack([hdr, c])
+
+    rows: list[np.ndarray] = []
+    union: dict[str, int] | None = None
+    for ri, region in enumerate(regions, start=1):
+        cx1, cy1 = max(0, region["x1"] - pad), max(0, region["y1"] - pad)
+        cx2, cy2 = min(w, region["x2"] + pad), min(h, region["y2"] + pad)
+        if cx2 <= cx1 or cy2 <= cy1:
+            continue
+        union = _union_regions([union, {"x1": cx1, "y1": cy1, "x2": cx2, "y2": cy2}]) if union else {"x1": cx1, "y1": cy1, "x2": cx2, "y2": cy2}
+        panels = []
+        for label, im in (("Original", orig), ("Clean", clean), ("Rendered", rend)):
+            p = _panel(im, cx1, cy1, cx2, cy2, f"R{ri} {label}")
+            if p is not None:
+                panels.append(p)
+        if not panels:
+            continue
+        row_h = max(p.shape[0] for p in panels)
+        normed = []
+        for p in panels:
+            if p.shape[0] < row_h:
+                p = np.vstack([p, np.full((row_h - p.shape[0], p.shape[1], 3), (32, 36, 44), dtype=np.uint8)])
+            normed.append(p)
+        sep = np.full((row_h, 4, 3), (120, 120, 120), dtype=np.uint8)
+        row = normed[0]
+        for p in normed[1:]:
+            row = np.hstack([row, sep, p])
+        rows.append(row)
+    if not rows or union is None:
+        raise ValueError("no available images to compare")
+    row_w = max(r.shape[1] for r in rows)
+    stacked = []
+    for r in rows:
+        if r.shape[1] < row_w:
+            r = np.hstack([r, np.full((r.shape[0], row_w - r.shape[1], 3), (32, 36, 44), dtype=np.uint8)])
+        stacked.append(r)
+    out_img = stacked[0]
+    for r in stacked[1:]:
+        out_img = np.vstack([out_img, np.full((4, row_w, 3), (120, 120, 120), dtype=np.uint8), r])
+
+    crops_dir = config.PROCESSED_DIR / chapter_id / "_agent_crops"
+    crops_dir.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha1(
+        f"{page_index}:compare:{union['x1']},{union['y1']},{union['x2']},{union['y2']}:{len(rows)}".encode()
+    ).hexdigest()[:8]
+    seq = next(_CROP_SEQ)
+    out_path = crops_dir / f"p{page_index:03d}_compare_{digest}_{seq}.png"
+    write_image(out_path, out_img)
+    prune_agent_crops(chapter_id, keep_latest=24)
+    crop_box = [union["x1"], union["y1"], union["x2"], union["y2"]]
+    return out_path, crop_box, [int(out_img.shape[1]), int(out_img.shape[0])]
+
+
+def prune_agent_crops(chapter_id: str, *, keep_latest: int = 0) -> None:
+    """Prune temporary _agent_crops PNGs (keep_latest=0 removes all on finish)."""
+    crops_dir = config.PROCESSED_DIR / chapter_id / "_agent_crops"
+    if not crops_dir.is_dir():
+        return
+    try:
+        files = sorted(crops_dir.glob("*.png"), key=lambda p: p.stat().st_mtime_ns)
+        drop = files if keep_latest <= 0 else files[:-keep_latest]
+        for path in drop:
+            path.unlink(missing_ok=True)
+        if keep_latest <= 0:
+            try:
+                crops_dir.rmdir()
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def _file_to_data_url(path: Path, max_dim: int = COMPARE_MAX_DIM, jpeg_quality: int = COMPARE_JPEG_QUALITY) -> str | None:
+    """Encode a comparison composite for the model.
+
+    Fidelity is set by the 2026-12-21 probe (defect judgment per encoding
+    level), not guessed: panels arrive already upscaled to readable width,
+    so the cap here only bounds total payload; small composites stay
+    lossless PNG so tiny glyphs don't suffer JPEG ringing.
+    """
+    if not path.is_file():
+        return None
+    im = cv2.imread(str(path))
+    if im is None:
+        return None
+    h, w = im.shape[:2]
+    if max(h, w) > max_dim:
+        s = max_dim / float(max(h, w))
+        im = cv2.resize(im, (max(1, int(w * s)), max(1, int(h * s))), interpolation=cv2.INTER_AREA)
+        h, w = im.shape[:2]
+    if h * w <= 640 * 480:
+        ok, buf = cv2.imencode(".png", im)
+        mime = "image/png"
+    else:
+        ok, buf = cv2.imencode(".jpg", im, [int(cv2.IMWRITE_JPEG_QUALITY), jpeg_quality])
+        mime = "image/jpeg"
+    if not ok:
+        return None
+    return f"data:{mime};base64," + base64.b64encode(buf.tobytes()).decode("ascii")
+
+
+def _flagged_repair_pages(manifest: dict, *, include_unflagged: bool = False) -> list[dict[str, Any]]:
+    """Collect active pages for repair/visual audit, ranked by severity (0 AI tokens)."""
+    flagged: list[dict[str, Any]] = []
+    for idx, page in enumerate(manifest.get("pages") or []):
+        if not isinstance(page, dict) or page.get("skipped") or page.get("process_required"):
+            continue
+        preserves = [p for p in (page.get("preserve_regions") or []) if isinstance(p, dict)]
+        reasons: list[str] = []
+        residue = [
+            r for r in (page.get("residue_regions") or [])
+            if isinstance(r, dict) and not any(_rect_iou(r, p) >= 0.25 for p in preserves)
+        ]
+        skipped_objs = [str(x) for x in (page.get("render_skipped_objects") or []) if x]
+        issues_map = page.get("render_layout_issue_types") if isinstance(page.get("render_layout_issue_types"), dict) else {}
+        uncleaned_objs = [
+            str(oid) for oid, guard in issues_map.items()
+            if guard == "uncleaned_source_box" and str(oid) not in skipped_objs
+        ]
+        render_failures = [
+            dict(rv["region"])
+            for rv in (page.get("auto_restore_reviews") or [])
+            if isinstance(rv, dict) and rv.get("reason") == "render_failure" and isinstance(rv.get("region"), dict)
+        ]
+        det_issues = list(page.get("detection_issues") or [])
+        if residue:
+            reasons.append(f"residue_regions={len(residue)}")
+        if skipped_objs:
+            reasons.append(f"render_skipped_objects={len(skipped_objs)}")
+        if uncleaned_objs:
+            reasons.append(f"uncleaned_source_box={len(uncleaned_objs)}")
+        if render_failures:
+            reasons.append(f"render_failure_restores={len(render_failures)}")
+        if det_issues:
+            reasons.append(f"detection_issues={len(det_issues)}")
+        active_objs = [
+            o for o in (page.get("text_objects") or [])
+            if isinstance(o, dict) and not o.get("joined_into") and not o.get("overlap_dropped")
+        ]
+        cleaned_box_ids = {
+            str(b.get("id") or "")
+            for b in (page.get("boxes") or [])
+            if isinstance(b, dict) and b.get("id") and not b.get("removed") and b.get("safe_to_inpaint")
+        }
+        missing_ocr_objs = [
+            o for o in active_objs
+            if not o.get("source_missing")
+            and not o.get("seam_owner")
+            and not str(o.get("ocr_text") or "").strip()
+            and not str(o.get("translation") or "").strip()
+            and str(o.get("editorial_disposition") or "").strip().lower() not in {"duplicate", "non_story", "noise", "preserve"}
+            and not (
+                o.get("translation_attempted")
+                and str(o.get("vision_kind") or "").strip().lower() in {"sfx", "uploader_ad"}
+                and not o.get("verified_balloon")
+            )
+            and (
+                bool(o.get("verified_balloon"))
+                or bool({str(x) for x in (o.get("source_boxes") or [])} & cleaned_box_ids)
+            )
+            and not any(
+                isinstance(o.get("region"), dict) and _rect_iou(o["region"], p) >= 0.25
+                for p in preserves
+            )
+        ]
+        if missing_ocr_objs:
+            reasons.append(f"missing_ocr_objects={len(missing_ocr_objs)}")
+        missing_trans_objs = [
+            o for o in active_objs
+            if not o.get("source_missing")
+            and not o.get("seam_owner")
+            and str(o.get("translation_input_text") or o.get("source_read") or o.get("ocr_text") or "").strip()
+            and not str(o.get("translation") or "").strip()
+            and str(o.get("vision_kind") or "").strip().lower() not in {"sfx", "uploader_ad", "title", "skip"}
+            and str(o.get("editorial_disposition") or "").strip().lower() not in {"duplicate", "non_story", "noise", "preserve"}
+        ]
+        if missing_trans_objs:
+            reasons.append(f"missing_translation={len(missing_trans_objs)}")
+        if not reasons:
+            if not include_unflagged:
+                continue
+            reasons.append("visual_audit")
+
+        active_boxes = [
+            b for b in (page.get("boxes") or [])
+            if isinstance(b, dict) and not b.get("removed") and not b.get("overlap_context_only")
+        ]
+        det_weight = 3 if (active_boxes or active_objs) else 1
+        severity = (
+            len(skipped_objs) * 20
+            + len(render_failures) * 15
+            + len(missing_ocr_objs) * 12
+            + (len(residue) + len(uncleaned_objs)) * 10
+            + len(det_issues) * det_weight
+        )
+
+        skipped_regions = [
+            dict(obj["region"])
+            for obj in active_objs
+            if str(obj.get("id") or "") in (skipped_objs + uncleaned_objs) and isinstance(obj.get("region"), dict)
+        ]
+        missing_ocr_regions = [
+            dict(obj["region"])
+            for obj in missing_ocr_objs
+            if isinstance(obj.get("region"), dict)
+        ]
+        unverified_coords = [
+            {"x1": int(r["x1"]), "y1": int(r["y1"]), "x2": int(r["x2"]), "y2": int(r["y2"])}
+            for r in (page.get("unverified_regions") or [])
+            if isinstance(r, dict) and all(k in r for k in ("x1", "y1", "x2", "y2"))
+        ]
+        deferred_coords = [
+            {"x1": int(r["x1"]), "y1": int(r["y1"]), "x2": int(r["x2"]), "y2": int(r["y2"])}
+            for r in (page.get("deferred_regions") or [])
+            if isinstance(r, dict) and all(k in r for k in ("x1", "y1", "x2", "y2"))
+        ]
+        focus_region = (
+            _union_regions(residue)
+            or _union_regions(skipped_regions + render_failures + missing_ocr_regions)
+            or _union_regions(unverified_coords + deferred_coords)
+            or _union_regions(active_boxes or active_objs)
+        )
+        if focus_region is None:
+            w, h = int(page.get("width") or 0), int(page.get("height") or 0)
+            if w > 0 and h > 0:
+                focus_region = {"x1": 0, "y1": 0, "x2": w, "y2": h}
+
+        flagged.append({
+            "page_index": idx,
+            "severity": severity,
+            "reasons": reasons,
+            "residue_regions": residue[:10],
+            "render_skipped_objects": skipped_objs[:10],
+            "render_failure_regions": render_failures[:10],
+            "detection_issues": det_issues[:10],
+            "unverified_regions": unverified_coords[:10],
+            "deferred_regions": deferred_coords[:10],
+            "focus_region": focus_region,
+        })
+    flagged.sort(key=lambda item: (-int(item.get("severity") or 0), int(item["page_index"])))
+    return flagged
+
+

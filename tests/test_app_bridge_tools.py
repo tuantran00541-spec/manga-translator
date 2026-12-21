@@ -93,6 +93,8 @@ def test_inspect_page_comparison_handles_boolean_rendered_flag_from_output_dir(t
     cv2.imwrite(str(out_dir / cid / "page_000.png"), rend_img)
     manifest["pages"][0]["rendered"] = True  # real manifest stores bool True
     monkeypatch.setattr(ppt, "OUTPUT_DIR", out_dir)
+    import app.config as app_cfg
+    monkeypatch.setattr(app_cfg, "OUTPUT_DIR", out_dir)
 
     res = ppt.execute_postprocess_tool(cid, "inspect_page_comparison", {
         "page_index": 0, "region": {"x1": 20, "y1": 30, "x2": 120, "y2": 90}, "pad": 10,
