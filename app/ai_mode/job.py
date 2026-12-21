@@ -642,6 +642,15 @@ class AIModeJobManager:
                 # Terminal: per-page lock files have no holder left;
                 # reclaim their inodes (one per page, never unlinked).
                 await asyncio.to_thread(cleanup_chapter_lock_files, job.chapter_id)
+                # _agent_crops are regenerable compare composites; prune
+                # at every terminal state, not only successful finalize
+                # (night dig 3A).
+                try:
+                    from app.ai_mode.postprocess_compare import prune_agent_crops
+
+                    await asyncio.to_thread(prune_agent_crops, job.chapter_id, keep_latest=0)
+                except Exception:
+                    pass
             if on_finish is not None:
                 try:
                     await asyncio.to_thread(on_finish, job)

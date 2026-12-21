@@ -40,6 +40,7 @@ _STALE_TEMP_PATTERNS = (
     "manual_lama_mask_*.tmp.png",
     "page_*.rendering.*.tmp",
     "masks/**/*.tmp.png",
+    "masks/*.tmp.masks",
     ".page-*.artifact-txn.json.*.tmp",
     ".*.rollback",
 )

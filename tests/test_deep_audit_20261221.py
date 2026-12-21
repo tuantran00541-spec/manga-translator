@@ -559,3 +559,80 @@ def test_review_and_repair_state_corrupt_shape_degrades(tmp_path, monkeypatch):
     ckpt.clear_job_checkpoint(cid)
     assert ckpt.load_repair_state(cid) is None
     assert ckpt.load_review_state(cid) is None
+
+
+def test_packed_mask_store_round_trip_and_file_count(tmp_path, monkeypatch):
+    """Night dig 3A: one container per page replaces ~2 sidecar files
+    per box; decode is byte-identical; legacy refs migrate on save."""
+    import base64 as _b64
+
+    import cv2 as _cv2
+    import numpy as _np
+
+    import app.config as config
+    import app.mask_store as mask_store
+
+    proc = tmp_path / "processed"
+    cid = "a1b2c3d4"
+    (proc / cid).mkdir(parents=True)
+    monkeypatch.setattr(config, "PROCESSED_DIR", proc)
+    monkeypatch.setattr(mask_store, "PROCESSED_DIR", proc)
+
+    def png_bytes(seed: int) -> bytes:
+        arr = _np.full((12, 9), seed % 256, dtype=_np.uint8)
+        arr[2:5, 3:6] = 255
+        ok, buf = _cv2.imencode(".png", arr)
+        assert ok
+        return buf.tobytes()
+
+    boxes = []
+    originals = {}
+    for i in range(6):
+        box = {"id": f"box_{i}"}
+        for key in ("mask", "letters_mask"):
+            raw = png_bytes(i * 7 + (1 if key == "letters_mask" else 0))
+            originals[(i, key)] = raw
+            box[key] = _b64.b64encode(raw).decode()
+        boxes.append(box)
+
+    packed = mask_store.externalize_page_masks(proc / cid, 0, boxes)
+    assert packed == 12
+    masks_root = proc / cid / "masks"
+    files = [p for p in masks_root.rglob("*") if p.is_file()]
+    assert len(files) == 1 and files[0].suffix == ".masks"
+    assert not (masks_root / "page_000").exists()
+    for i, box in enumerate(boxes):
+        for key in ("mask", "letters_mask"):
+            assert box[key].startswith("@mask:") and "#" in box[key]
+            decoded = mask_store.decode_mask_value(box[key])
+            expected = _cv2.imdecode(
+                _np.frombuffer(originals[(i, key)], dtype=_np.uint8),
+                _cv2.IMREAD_GRAYSCALE)
+            assert _np.array_equal(decoded, expected)
+
+    # Idempotent: repacking unchanged content reuses the container.
+    again = [dict(b) for b in boxes]
+    mask_store.externalize_page_masks(proc / cid, 0, again)
+    files2 = [p for p in masks_root.rglob("*") if p.is_file()]
+    assert files2 == files
+    assert [b["mask"] for b in again] == [b["mask"] for b in boxes]
+
+    # Legacy sidecar refs still decode and migrate on next externalize.
+    legacy_dir = masks_root / "page_001"
+    legacy_dir.mkdir(parents=True)
+    raw = png_bytes(99)
+    (legacy_dir / "box_0.deadbeef.png").write_bytes(raw)
+    legacy_box = {"id": "box_0", "mask": f"@mask:{cid}/masks/page_001/box_0.deadbeef.png"}
+    assert _np.array_equal(
+        mask_store.decode_mask_value(legacy_box["mask"]),
+        _cv2.imdecode(_np.frombuffer(raw, dtype=_np.uint8), _cv2.IMREAD_GRAYSCALE))
+    mask_store.externalize_page_masks(proc / cid, 1, [legacy_box])
+    assert "#" in legacy_box["mask"]
+    removed = mask_store.prune_page_masks(proc / cid, 1, [legacy_box])
+    assert removed == 1
+    assert not legacy_dir.exists()
+
+    # Corrupt container degrades to None, never raises.
+    container = files[0]
+    container.write_bytes(b"MGMPK1garbage")
+    assert mask_store.decode_mask_value(boxes[0]["mask"]) is None
