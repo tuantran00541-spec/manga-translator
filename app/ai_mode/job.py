@@ -118,9 +118,14 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             text_route = LaneRoute(
                 translate_provider, str(job.settings.translate_model), self.translate_api_key or api_key
             )
+            # Explicit Pass-2 lane: swaps of the vision lane must not touch it.
+            self.lane_router = LaneRouter(vision_route, text_route)
         else:
-            text_route = vision_route
-        self.lane_router = LaneRouter(vision_route, text_route)
+            # No Pass-2 lane configured: the text lane is implicit and must
+            # follow the vision lane (LaneRouter mirrors text when text=None;
+            # passing vision_route as text would mark it "explicit" and freeze
+            # it at the start route after a mid-job vision swap).
+            self.lane_router = LaneRouter(vision_route)
         self._cost_lock = threading.Lock()
         self._rescue_lock = threading.Lock()
         self._attempt_lock = threading.Lock()

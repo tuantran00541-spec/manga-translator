@@ -1545,16 +1545,22 @@ def run_postprocess_repair_for_pages(
                             # and rescues live inside proxy_post); the
                             # shared cancel-aware backoff below keeps
                             # their cancel latency equal.
-                            resp, _final_payload, _meta = proxy_post(
-                                url=url,
-                                headers=headers,
-                                payload=payload,
-                                provider=turn_provider,
-                                api_key=turn_key,
-                                caller="ai_mode:postprocess",
-                                timeout=(15, DEFAULT_POSTPROCESS_READ_TIMEOUT_S),
-                                allow_tool_strip=False,
-                            )
+                            # Ledger provenance: record the role (vision) and
+                            # route generation of the lease this audit turn used.
+                            from app.translation.request_ledger import route_context
+                            from app.translation.lane_routing import VISION
+
+                            with route_context(VISION, lease.generation):
+                                resp, _final_payload, _meta = proxy_post(
+                                    url=url,
+                                    headers=headers,
+                                    payload=payload,
+                                    provider=turn_provider,
+                                    api_key=turn_key,
+                                    caller="ai_mode:postprocess",
+                                    timeout=(15, DEFAULT_POSTPROCESS_READ_TIMEOUT_S),
+                                    allow_tool_strip=False,
+                                )
                             stats["audit_calls_by_model"][turn_model] = (
                                 int(stats["audit_calls_by_model"].get(turn_model) or 0) + 1
                             )

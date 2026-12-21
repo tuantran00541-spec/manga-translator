@@ -211,6 +211,7 @@ def request_vision_json(
             circuit_wait_budget_s,
             default_lane_probe,
         )
+        from app.translation.request_ledger import route_context
 
         probe = lane_probe_fn or (lambda route: default_lane_probe(route, route.api_key or key))
         for attempt in range(3):
@@ -223,7 +224,10 @@ def request_vision_json(
                 probe_fn=probe,
             )
             try:
-                result = _dispatch(lease.provider, lease.model, lease.api_key or key)
+                # Ledger provenance: the request row must record the role
+                # (vision) and route generation of the lease it served.
+                with route_context(_VISION, lease.generation):
+                    result = _dispatch(lease.provider, lease.model, lease.api_key or key)
                 lane_router.record_success(lease)
                 return result
             except api_proxy.ImageLimitExceeded:

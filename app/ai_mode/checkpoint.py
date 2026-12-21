@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
 import time
+import uuid
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -202,13 +204,33 @@ def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     so the rename itself survives a VM death.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{time.time_ns()}.tmp")
+    # Unique per call even when two threads hit the coarse Windows clock in
+    # the same tick (time_ns() alone can collide there, sharing one tmp and
+    # making a concurrent os.replace fail with FileNotFoundError).
+    tmp = path.with_name(
+        f".{path.name}.{os.getpid()}.{threading.get_ident()}.{time.time_ns()}.{uuid.uuid4().hex[:8]}.tmp"
+    )
     try:
         with tmp.open("w", encoding="utf-8") as fh:
             fh.write(json.dumps(payload, ensure_ascii=False, indent=2))
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        # On Windows os.replace can raise PermissionError (WinError 32)
+        # while another reader/writer has the destination open; retry a
+        # few times with a short backoff instead of failing the save
+        # (mirrors manifest_utils.atomic_replace).
+        last_error: PermissionError | None = None
+        for attempt in range(8):
+            try:
+                os.replace(tmp, path)
+                last_error = None
+                break
+            except PermissionError as exc:
+                last_error = exc
+                if attempt < 7:
+                    time.sleep(0.05)
+        if last_error is not None:
+            raise last_error
     finally:
         try:
             if tmp.exists():
