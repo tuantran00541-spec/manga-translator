@@ -111,7 +111,7 @@ class LaneCircuitOpen(RuntimeError):
     @property
     def wait_worthy(self) -> bool:
         """True when waiting may heal the lane (transient failure only)."""
-        return self.failure_class == "transient"
+        return not is_permanent_class(self.failure_class)
 
 
 @dataclass(frozen=True)

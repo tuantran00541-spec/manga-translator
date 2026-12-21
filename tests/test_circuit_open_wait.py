@@ -71,3 +71,11 @@ def test_call_still_fails_after_wait_budget_exhausted(monkeypatch) -> None:
             ]}],
             stage_tag="l1_read",
         )
+
+
+def test_wait_worthy_only_for_transient_failure_classes():
+    for kind in ("auth", "quota", "other", "permanent", "unreachable"):
+        exc = LaneCircuitOpen("text", "p", "m", 0.0, failure_class=kind)
+        assert not exc.wait_worthy, kind
+    exc = LaneCircuitOpen("text", "p", "m", 0.0, failure_class="transient")
+    assert exc.wait_worthy
