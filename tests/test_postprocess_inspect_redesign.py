@@ -253,3 +253,125 @@ def test_unknown_tool_turn_is_free_and_self_corrects(tmp_path, monkeypatch):
     stats, executed, _seen = _run_loop(tmp_path, monkeypatch, script)
     assert stats["turn_capped_pages"] == []
     assert executed.count("clean_region") == 1
+
+
+# --------------------------------------- panel readability floor (review D8)
+# The 1600px encode cap must never shrink a panel below the 420px floor the
+# fidelity probe chose: stacking tall regions (or one long whole-page slice)
+# into a single composite made the cap scale the whole image down past
+# readability. The builder must split into multiple composites instead.
+
+def _big_fixture(tmp_path: Path, monkeypatch, *, w: int, h: int, residue_regions):
+    raw_dir = tmp_path / "raw"
+    proc_dir = tmp_path / "processed"
+    out_dir = tmp_path / "output"
+    cid = "deadbeef"
+    (raw_dir / cid).mkdir(parents=True)
+    (proc_dir / cid).mkdir(parents=True)
+    (out_dir / cid).mkdir(parents=True)
+    orig_path = raw_dir / cid / "001.png"
+    clean_path = proc_dir / cid / "clean_001.png"
+    rend_path = proc_dir / cid / "rendered_001.png"
+    cv2.imwrite(str(orig_path), np.full((h, w, 3), (240, 240, 240), dtype=np.uint8))
+    cv2.imwrite(str(clean_path), np.full((h, w, 3), (200, 220, 240), dtype=np.uint8))
+    cv2.imwrite(str(rend_path), np.full((h, w, 3), (180, 240, 200), dtype=np.uint8))
+    manifest = {
+        "chapter_id": cid,
+        "pages": [{
+            "original": str(orig_path), "clean": str(clean_path), "rendered": str(rend_path),
+            "width": w, "height": h, "skipped": False, "clean_revision": 0,
+            "boxes": [], "text_objects": [], "preserve_regions": [],
+            "residue_regions": residue_regions,
+        }],
+    }
+    import app.config as app_cfg
+    import app.manifest_utils as m_utils
+
+    monkeypatch.setattr(app_cfg, "RAW_DIR", raw_dir)
+    monkeypatch.setattr(app_cfg, "PROCESSED_DIR", proc_dir)
+    monkeypatch.setattr(ppt, "RAW_DIR", raw_dir)
+    monkeypatch.setattr(app_cfg, "OUTPUT_DIR", out_dir)
+    monkeypatch.setattr(ppt, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(m_utils, "load_manifest_raw", lambda c: manifest)
+    monkeypatch.setattr(m_utils, "save_manifest_raw", lambda c, m: None)
+    monkeypatch.setattr(m_utils, "get_manifest_lock", lambda c: nullcontext())
+    monkeypatch.setattr(ppt, "load_manifest_raw", lambda c: manifest, raising=False)
+    return cid, manifest
+
+
+def _encoded_panel_widths(res) -> list[float]:
+    """Panel width the model actually sees, per composite, after encoding."""
+    import base64
+
+    abs_paths = res.get("_crop_abs_paths") or [res["_crop_abs_path"]]
+    panel_ws = res.get("_panel_ws") or [None] * len(abs_paths)
+    widths: list[float] = []
+    for path, panel_w in zip(abs_paths, panel_ws):
+        raw = cv2.imread(str(path))
+        assert raw is not None
+        w0 = raw.shape[1]
+        pw0 = float(panel_w) if panel_w else (w0 - 8) / 3  # 3 panels + 2x4px separators
+        durl = ppt._file_to_data_url(Path(path))
+        assert durl
+        buf = np.frombuffer(base64.b64decode(durl.split(",", 1)[1]), dtype=np.uint8)
+        enc = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+        assert enc is not None
+        widths.append(pw0 * enc.shape[1] / w0)
+    return widths
+
+
+def test_three_stacked_regions_keep_panels_readable_after_encoding(tmp_path, monkeypatch):
+    regions = [
+        {"x1": 50, "y1": 50, "x2": 250, "y2": 450},
+        {"x1": 50, "y1": 550, "x2": 250, "y2": 950},
+        {"x1": 50, "y1": 1050, "x2": 250, "y2": 1450},
+    ]
+    cid, _m = _big_fixture(tmp_path, monkeypatch, w=600, h=1500, residue_regions=regions)
+    res = ppt.execute_postprocess_tool(cid, "inspect_page_comparison", {"page_index": 0})
+    assert res["ok"] is True
+    widths = _encoded_panel_widths(res)
+    assert widths, "no composite encoded"
+    assert min(widths) >= ppt.COMPARE_MIN_PANEL_W, (
+        f"encode cap shrank panels below the readability floor: {widths}"
+    )
+    # stacking three tall rows in one image cannot satisfy the floor, so the
+    # comparison must arrive as multiple composites covering all 3 regions
+    assert len(widths) >= 2
+    seen = sorted({r for c in res.get("composites", []) for r in c["regions"]})
+    assert seen == [1, 2, 3]
+
+
+def test_whole_page_long_slice_keeps_panels_readable_after_encoding(tmp_path, monkeypatch):
+    cid, _m = _big_fixture(tmp_path, monkeypatch, w=800, h=6000, residue_regions=[])
+    res = ppt.execute_postprocess_tool(cid, "inspect_page_comparison", {"page_index": 0})
+    assert res["ok"] is True
+    widths = _encoded_panel_widths(res)
+    assert widths, "no composite encoded"
+    assert min(widths) >= ppt.COMPARE_MIN_PANEL_W, (
+        f"encode cap shrank long-slice panels below the readability floor: {widths}"
+    )
+    assert len(widths) >= 2, "a 6000px slice cannot fit one readable composite"
+    # tiles together cover the full slice height without gaps
+    boxes = [c["crop_box"] for c in res.get("composites", [])]
+    assert boxes
+    assert min(b[1] for b in boxes) == 0
+    assert max(b[3] for b in boxes) == 6000
+    spans = sorted((b[1], b[3]) for b in boxes)
+    for (_, prev_end), (next_start, _) in zip(spans, spans[1:]):
+        assert next_start <= prev_end, f"gap between tiles: {spans}"
+
+
+def test_encoder_never_downscales_below_panel_floor(tmp_path):
+    # Defense in depth: even a hand-fed tall composite must not be encoded
+    # below the floor when its panel width is known.
+    import base64
+
+    tall = tmp_path / "tall.png"
+    cv2.imwrite(str(tall), np.full((2600, 1268, 3), (210, 210, 210), dtype=np.uint8))
+    durl = ppt._file_to_data_url(tall, panel_w=420)
+    assert durl
+    buf = np.frombuffer(base64.b64decode(durl.split(",", 1)[1]), dtype=np.uint8)
+    enc = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+    assert enc is not None
+    panel_after = 420 * enc.shape[1] / 1268
+    assert panel_after >= ppt.COMPARE_MIN_PANEL_W, f"panel shrank to {panel_after}"

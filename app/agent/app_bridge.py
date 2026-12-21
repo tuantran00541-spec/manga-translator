@@ -527,6 +527,8 @@ def _run_shared_postprocess_tool(args: dict, tool_name: str, mapped_args: dict) 
     chapter_id = str(args.get("chapter_id") or "").strip()
     res = execute_postprocess_tool(chapter_id, tool_name, mapped_args)
     res.pop("_crop_abs_path", None)
+    res.pop("_crop_abs_paths", None)
+    res.pop("_panel_ws", None)
     if not res.get("ok"):
         # Return structured Hybrid Clean disable/quota notice so the model can switch modes cleanly.
         if res.get("reason") in {"hybrid_clean_disabled", "hybrid_clean_quota_reached"}:
@@ -792,7 +794,7 @@ def register(reg) -> None:
         (
             {
                 "name": "app_crop_inspect",
-                "description": POSTPROCESS_TOOL_DOCS["inspect_page_comparison"] + " Returns crop_path for tools.view_image.",
+                "description": POSTPROCESS_TOOL_DOCS["inspect_page_comparison"] + " Returns crop_paths for tools.view_image — view every part.",
                 "parameters": {
                     "type": "object", "required": ["chapter_id", "page_index"],
                     "properties": {

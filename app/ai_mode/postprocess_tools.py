@@ -53,7 +53,9 @@ DEFAULT_POSTPROCESS_MAX_TURNS = 3
 DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS = 2
 DEFAULT_POSTPROCESS_MAX_PAGES = 6
 DEFAULT_POSTPROCESS_READ_TIMEOUT_S = 600
-_MAX_IMAGES_PER_TURN = 4
+# Multi-part comparisons (tall stacks / long slices split for the panel
+# readability floor) attach several images per inspect call.
+_MAX_IMAGES_PER_TURN = 6
 _MAX_KEEP_VERIFY_IMAGE_TURNS = 2
 _MAX_INSPECT_CALLS_PER_TURN = 2
 
@@ -94,6 +96,8 @@ POSTPROCESS_TOOL_DOCS: dict[str, str] = {
         "ONE look that suffices to decide: returns an Original|Clean|Rendered comparison of every "
         "flagged region on the page (or one focused region via region/obj_id/box_index) at readable "
         "scale, together with each region's translation, detection boxes, and defect flags. "
+        "Tall stacks and long slices arrive as several comparison parts (crop_paths) so panels "
+        "stay readable — view every part before deciding. "
         "After this call, either call the matching repair tool or reply NO_DEFECTS_VERIFIED — "
         "do not inspect repeatedly."
     ),
@@ -290,6 +294,26 @@ def _rel_path(path_str: str | None) -> str:
         return p.relative_to(BASE_DIR.resolve(strict=False)).as_posix()
     except (OSError, ValueError):
         return str(path_str)
+
+
+def _comparison_image_parts(result: dict[str, Any], label: str) -> list[tuple[str, str]]:
+    """Encode every composite part of an inspect result as (label, data_url).
+
+    A comparison can span several composites (panel readability floor);
+    all parts must reach the model or whole regions go unseen. Falls back
+    to the single-path fields for results built before multi-part support.
+    """
+    paths = result.get("_crop_abs_paths") or (
+        [result["_crop_abs_path"]] if result.get("_crop_abs_path") else []
+    )
+    panel_ws = result.get("_panel_ws") or [None] * len(paths)
+    parts: list[tuple[str, str]] = []
+    for i, (path, panel_w) in enumerate(zip(paths, panel_ws), start=1):
+        durl = _file_to_data_url(Path(path), panel_w=panel_w)
+        if durl:
+            suffix = f" (part {i}/{len(paths)})" if len(paths) > 1 else ""
+            parts.append((f"{label}{suffix}", durl))
+    return parts
 
 
 def check_hybrid_clean_available(ai_calls_used: int = 0) -> dict[str, Any]:
@@ -659,9 +683,10 @@ def execute_postprocess_tool(
             pad = max(0, min(200, int(args.get("pad") if args.get("pad") is not None else 32)))
             item = _page_flag_item(page)
             regions = _comparison_regions(page, item, args)
-            out_path, crop_box, size = _build_page_comparison(
+            composites, crop_box = _build_page_comparison(
                 chapter_id, page_index, page, regions, pad=pad,
             )
+            first = composites[0]
             reasons = [str(r) for r in (item.get("reasons") or [])]
             concrete = any(r != "visual_audit" for r in reasons)
             return {
@@ -671,9 +696,22 @@ def execute_postprocess_tool(
                 "page_index": page_index,
                 "kind": "compare",
                 "crop_box": crop_box,
-                "size": size,
-                "crop_path": _rel_path(str(out_path)),
-                "_crop_abs_path": str(out_path),
+                "size": first["size"],
+                "crop_path": _rel_path(str(first["path"])),
+                "crop_paths": [_rel_path(str(c["path"])) for c in composites],
+                "composites": [
+                    {
+                        "crop_path": _rel_path(str(c["path"])),
+                        "size": c["size"],
+                        "panel_w": c["panel_w"],
+                        "crop_box": c["crop_box"],
+                        "regions": c["regions"],
+                    }
+                    for c in composites
+                ],
+                "_crop_abs_path": str(first["path"]),
+                "_crop_abs_paths": [str(c["path"]) for c in composites],
+                "_panel_ws": [c["panel_w"] for c in composites],
                 "page_flags": reasons,
                 "regions": [_region_context(page, item, r) for r in regions],
                 "decision": {
@@ -1396,13 +1434,11 @@ def run_postprocess_repair_for_pages(
                 {"page_index": pi, "pad": 32},
                 ai_calls_state=ai_calls_state,
             )
-            if init_crop.get("ok") and init_crop.get("_crop_abs_path"):
-                durl = _file_to_data_url(Path(init_crop["_crop_abs_path"]))
-                if durl:
-                    user_content.append({
-                        "type": "text",
-                        "text": f"[Ảnh compare lượt 1: page={pi} crop_box={init_crop.get('crop_box')}]",
-                    })
+            if init_crop.get("ok"):
+                for label_txt, durl in _comparison_image_parts(
+                    init_crop, f"[Ảnh compare lượt 1: page={pi} crop_box={init_crop.get('crop_box')}]",
+                ):
+                    user_content.append({"type": "text", "text": label_txt})
                     user_content.append({"type": "image_url", "image_url": {"url": durl}})
 
         messages: list[dict[str, Any]] = [
@@ -1655,14 +1691,13 @@ def run_postprocess_repair_for_pages(
                     stats["hybrid_clean_blocked"] += 1
 
                 focus_edit = result.pop("_focus_region", None)
-                abs_crop = result.pop("_crop_abs_path", None)
-                if abs_crop:
-                    durl = _file_to_data_url(Path(abs_crop))
-                    if durl:
-                        pending_labeled_images.append((
-                            f"[inspect_page_comparison p{pi} crop_box={result.get('crop_box')}]",
-                            durl,
-                        ))
+                crop_parts = _comparison_image_parts(
+                    result, f"[inspect_page_comparison p{pi} crop_box={result.get('crop_box')}]",
+                )
+                result.pop("_crop_abs_path", None)
+                result.pop("_crop_abs_paths", None)
+                result.pop("_panel_ws", None)
+                pending_labeled_images.extend(crop_parts)
 
                 if fn_name == "skip_pages":
                     changed_pages = [int(x) for x in (result.get("changed_pages") or [])]
@@ -1715,13 +1750,11 @@ def run_postprocess_repair_for_pages(
                         {"page_index": pi, "region": verify_r, "pad": 32},
                         ai_calls_state=ai_calls_state,
                     )
-                    if after_crop.get("ok") and after_crop.get("_crop_abs_path"):
-                        durl = _file_to_data_url(Path(after_crop["_crop_abs_path"]))
-                        if durl:
-                            pending_labeled_images.append((
-                                f"[Sau khi chạy {', '.join(dict.fromkeys(turn_edited_names))} tại page={pi} crop_box={after_crop.get('crop_box')}]",
-                                durl,
-                            ))
+                    if after_crop.get("ok"):
+                        pending_labeled_images.extend(_comparison_image_parts(
+                            after_crop,
+                            f"[Sau khi chạy {', '.join(dict.fromkeys(turn_edited_names))} tại page={pi} crop_box={after_crop.get('crop_box')}]",
+                        ))
 
             if pending_labeled_images:
                 img_parts: list[dict[str, Any]] = []

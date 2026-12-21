@@ -25,6 +25,26 @@ COMPARE_MIN_PANEL_W = 420
 COMPARE_MAX_DIM = 1600
 COMPARE_JPEG_QUALITY = 88
 COMPARE_MAX_REGIONS = 3
+COMPARE_HEADER_H = 24
+COMPARE_PANEL_SEP = 4
+# Guard band for the readability floor: packing math targets 422px panels
+# after encoding so the encoder's integer truncation of the scaled width
+# can never land a panel at 419px.
+COMPARE_FLOOR_GUARD = 2
+
+
+def _allowed_max_dim(panel_w: int) -> int:
+    """Largest composite max-dimension whose COMPARE_MAX_DIM encode cap
+    still leaves a panel of ``panel_w`` px at/above the readability floor.
+
+    Encoding scales by COMPARE_MAX_DIM / max(W, H); requiring the scaled
+    panel to stay >= COMPARE_MIN_PANEL_W + COMPARE_FLOOR_GUARD gives
+    max(W, H) <= COMPARE_MAX_DIM * panel_w / (floor + guard). Composites
+    are packed/tiled to respect this bound instead of letting the cap
+    shrink stacked or long-slice panels past readability (review D8:
+    3 stacked regions encoded to 293px panels, a 6000px slice to 212px).
+    """
+    return int(COMPARE_MAX_DIM * panel_w / (COMPARE_MIN_PANEL_W + COMPARE_FLOOR_GUARD))
 
 _CROP_SEQ = itertools.count(1)
 
@@ -236,10 +256,16 @@ def _build_page_comparison(
     regions: list[dict[str, int]],
     *,
     pad: int,
-) -> tuple[Path, list[int], list[int]]:
-    """One comparison image: a row per region, Original|Clean|Rendered
-    panels at readable scale (small crops upscaled, never downscaled past
-    COMPARE_MIN_PANEL_W per panel before encoding)."""
+) -> tuple[list[dict[str, Any]], list[int]]:
+    """Comparison image(s): a row per region (tall regions tiled into
+    vertical bands), Original|Clean|Rendered panels at readable scale.
+
+    Panels are upscaled to COMPARE_MIN_PANEL_W, and rows are packed into
+    as many composites as needed so the COMPARE_MAX_DIM encode cap can
+    never shrink a panel below that floor (see _allowed_max_dim). One
+    call may therefore return several composites; together they cover
+    every region/band exactly once. Returns (composites, crop_box) with
+    each composite {path, size, panel_w, crop_box, regions}."""
     from app.image_io import write_image
 
     orig = _load_page_image_safe(chapter_id, page_index, page, "original")
@@ -250,20 +276,29 @@ def _build_page_comparison(
         raise ValueError("no page images found on disk")
     h, w = ref.shape[:2]
 
-    def _panel(im, cx1, cy1, cx2, cy2, label):
+    def _norm(im):
         if im is None:
             return None
         if im.shape[:2] != (h, w):
             im = cv2.resize(im, (w, h), interpolation=cv2.INTER_AREA)
+        return im
+
+    avail = [(label, _norm(im)) for label, im in
+             (("Original", orig), ("Clean", clean), ("Rendered", rend))]
+    avail = [(label, im) for label, im in avail if im is not None]
+    if not avail:
+        raise ValueError("no available images to compare")
+
+    def _panel(im, cx1, cy1, cx2, cy2, label):
         c = im[cy1:cy2, cx1:cx2].copy()
         if c.shape[1] < COMPARE_MIN_PANEL_W:
             s = COMPARE_MIN_PANEL_W / c.shape[1]
             c = cv2.resize(c, (COMPARE_MIN_PANEL_W, max(1, int(c.shape[0] * s))), interpolation=cv2.INTER_CUBIC)
-        hdr = np.full((24, c.shape[1], 3), (32, 36, 44), dtype=np.uint8)
+        hdr = np.full((COMPARE_HEADER_H, c.shape[1], 3), (32, 36, 44), dtype=np.uint8)
         cv2.putText(hdr, label, (6, 17), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (240, 240, 240), 1, cv2.LINE_AA)
         return np.vstack([hdr, c])
 
-    rows: list[np.ndarray] = []
+    rows: list[dict[str, Any]] = []
     union: dict[str, int] | None = None
     for ri, region in enumerate(regions, start=1):
         cx1, cy1 = max(0, region["x1"] - pad), max(0, region["y1"] - pad)
@@ -271,47 +306,91 @@ def _build_page_comparison(
         if cx2 <= cx1 or cy2 <= cy1:
             continue
         union = _union_regions([union, {"x1": cx1, "y1": cy1, "x2": cx2, "y2": cy2}]) if union else {"x1": cx1, "y1": cy1, "x2": cx2, "y2": cy2}
-        panels = []
-        for label, im in (("Original", orig), ("Clean", clean), ("Rendered", rend)):
-            p = _panel(im, cx1, cy1, cx2, cy2, f"R{ri} {label}")
-            if p is not None:
-                panels.append(p)
-        if not panels:
-            continue
-        row_h = max(p.shape[0] for p in panels)
-        normed = []
-        for p in panels:
-            if p.shape[0] < row_h:
-                p = np.vstack([p, np.full((row_h - p.shape[0], p.shape[1], 3), (32, 36, 44), dtype=np.uint8)])
-            normed.append(p)
-        sep = np.full((row_h, 4, 3), (120, 120, 120), dtype=np.uint8)
-        row = normed[0]
-        for p in normed[1:]:
-            row = np.hstack([row, sep, p])
-        rows.append(row)
+        crop_w, crop_h = cx2 - cx1, cy2 - cy1
+        panel_w = max(crop_w, COMPARE_MIN_PANEL_W)
+        scale_up = panel_w / crop_w
+        # Tile tall crops so one row alone already respects the floor:
+        # panel height int(band_h * scale_up) + header must stay within
+        # the allowed max dimension for this panel width.
+        max_band_h = max(1, int((_allowed_max_dim(panel_w) - COMPARE_HEADER_H) / scale_up))
+        bands = [(y, min(cy2, y + max_band_h)) for y in range(cy1, cy2, max_band_h)]
+        for bi, (by1, by2) in enumerate(bands, start=1):
+            suffix = f".{bi}" if len(bands) > 1 else ""
+            panels = [_panel(im, cx1, by1, cx2, by2, f"R{ri}{suffix} {label}") for label, im in avail]
+            row_h = max(p.shape[0] for p in panels)
+            normed = []
+            for p in panels:
+                if p.shape[0] < row_h:
+                    p = np.vstack([p, np.full((row_h - p.shape[0], p.shape[1], 3), (32, 36, 44), dtype=np.uint8)])
+                normed.append(p)
+            sep = np.full((row_h, COMPARE_PANEL_SEP, 3), (120, 120, 120), dtype=np.uint8)
+            row = normed[0]
+            for p in normed[1:]:
+                row = np.hstack([row, sep, p])
+            rows.append({
+                "img": row, "panel_w": panel_w, "region": ri,
+                "crop_box": [cx1, by1, cx2, by2],
+            })
     if not rows or union is None:
         raise ValueError("no available images to compare")
-    row_w = max(r.shape[1] for r in rows)
-    stacked = []
-    for r in rows:
-        if r.shape[1] < row_w:
-            r = np.hstack([r, np.full((r.shape[0], row_w - r.shape[1], 3), (32, 36, 44), dtype=np.uint8)])
-        stacked.append(r)
-    out_img = stacked[0]
-    for r in stacked[1:]:
-        out_img = np.vstack([out_img, np.full((4, row_w, 3), (120, 120, 120), dtype=np.uint8), r])
+
+    # Pack rows into composites: a composite is valid only while its
+    # max dimension respects the floor for its narrowest panel.
+    groups: list[list[dict[str, Any]]] = []
+    cur: list[dict[str, Any]] = []
+    cur_w = cur_h = 0
+    cur_min_panel = 0
+    for row in rows:
+        rw, rh = int(row["img"].shape[1]), int(row["img"].shape[0])
+        if cur:
+            cand_w = max(cur_w, rw)
+            cand_h = cur_h + COMPARE_PANEL_SEP + rh
+            cand_min = min(cur_min_panel, int(row["panel_w"]))
+            if max(cand_w, cand_h) <= _allowed_max_dim(cand_min):
+                cur.append(row)
+                cur_w, cur_h, cur_min_panel = cand_w, cand_h, cand_min
+                continue
+            groups.append(cur)
+        cur = [row]
+        cur_w, cur_h, cur_min_panel = rw, rh, int(row["panel_w"])
+    if cur:
+        groups.append(cur)
 
     crops_dir = config.PROCESSED_DIR / chapter_id / "_agent_crops"
     crops_dir.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.sha1(
-        f"{page_index}:compare:{union['x1']},{union['y1']},{union['x2']},{union['y2']}:{len(rows)}".encode()
-    ).hexdigest()[:8]
-    seq = next(_CROP_SEQ)
-    out_path = crops_dir / f"p{page_index:03d}_compare_{digest}_{seq}.png"
-    write_image(out_path, out_img)
-    prune_agent_crops(chapter_id, keep_latest=24)
+    composites: list[dict[str, Any]] = []
+    for gi, group in enumerate(groups, start=1):
+        row_w = max(int(r["img"].shape[1]) for r in group)
+        stacked = []
+        for r in group:
+            img = r["img"]
+            if img.shape[1] < row_w:
+                img = np.hstack([img, np.full((img.shape[0], row_w - img.shape[1], 3), (32, 36, 44), dtype=np.uint8)])
+            stacked.append(img)
+        out_img = stacked[0]
+        for img in stacked[1:]:
+            out_img = np.vstack([out_img, np.full((COMPARE_PANEL_SEP, row_w, 3), (120, 120, 120), dtype=np.uint8), img])
+        g_union: dict[str, int] | None = None
+        for r in group:
+            b = r["crop_box"]
+            g_union = _union_regions([g_union, {"x1": b[0], "y1": b[1], "x2": b[2], "y2": b[3]}]) if g_union else {"x1": b[0], "y1": b[1], "x2": b[2], "y2": b[3]}
+        assert g_union is not None
+        digest = hashlib.sha1(
+            f"{page_index}:compare:{g_union['x1']},{g_union['y1']},{g_union['x2']},{g_union['y2']}:{gi}/{len(groups)}".encode()
+        ).hexdigest()[:8]
+        seq = next(_CROP_SEQ)
+        out_path = crops_dir / f"p{page_index:03d}_compare_{digest}_{seq}.png"
+        write_image(out_path, out_img)
+        composites.append({
+            "path": out_path,
+            "size": [int(out_img.shape[1]), int(out_img.shape[0])],
+            "panel_w": min(int(r["panel_w"]) for r in group),
+            "crop_box": [g_union["x1"], g_union["y1"], g_union["x2"], g_union["y2"]],
+            "regions": sorted({int(r["region"]) for r in group}),
+        })
+    prune_agent_crops(chapter_id, keep_latest=max(24, len(composites) * 2))
     crop_box = [union["x1"], union["y1"], union["x2"], union["y2"]]
-    return out_path, crop_box, [int(out_img.shape[1]), int(out_img.shape[0])]
+    return composites, crop_box
 
 
 def prune_agent_crops(chapter_id: str, *, keep_latest: int = 0) -> None:
@@ -333,13 +412,23 @@ def prune_agent_crops(chapter_id: str, *, keep_latest: int = 0) -> None:
         pass
 
 
-def _file_to_data_url(path: Path, max_dim: int = COMPARE_MAX_DIM, jpeg_quality: int = COMPARE_JPEG_QUALITY) -> str | None:
+def _file_to_data_url(
+    path: Path,
+    max_dim: int = COMPARE_MAX_DIM,
+    jpeg_quality: int = COMPARE_JPEG_QUALITY,
+    panel_w: int | None = None,
+) -> str | None:
     """Encode a comparison composite for the model.
 
     Fidelity is set by the 2026-12-21 probe (defect judgment per encoding
     level), not guessed: panels arrive already upscaled to readable width,
     so the cap here only bounds total payload; small composites stay
     lossless PNG so tiny glyphs don't suffer JPEG ringing.
+
+    The builder packs composites so the cap alone respects the panel
+    floor; ``panel_w`` is a second guard for any other caller: the scale
+    is floored so encoding can never push a panel below
+    COMPARE_MIN_PANEL_W (a taller payload beats unreadable glyphs).
     """
     if not path.is_file():
         return None
@@ -349,8 +438,11 @@ def _file_to_data_url(path: Path, max_dim: int = COMPARE_MAX_DIM, jpeg_quality: 
     h, w = im.shape[:2]
     if max(h, w) > max_dim:
         s = max_dim / float(max(h, w))
-        im = cv2.resize(im, (max(1, int(w * s)), max(1, int(h * s))), interpolation=cv2.INTER_AREA)
-        h, w = im.shape[:2]
+        if panel_w:
+            s = max(s, min(1.0, (COMPARE_MIN_PANEL_W + COMPARE_FLOOR_GUARD) / float(panel_w)))
+        if s < 1.0:
+            im = cv2.resize(im, (max(1, int(w * s)), max(1, int(h * s))), interpolation=cv2.INTER_AREA)
+            h, w = im.shape[:2]
     if h * w <= 640 * 480:
         ok, buf = cv2.imencode(".png", im)
         mime = "image/png"
