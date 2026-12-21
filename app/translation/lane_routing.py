@@ -26,7 +26,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 VISION = "vision"
 TEXT = "text"
@@ -249,29 +249,25 @@ def failure_status(exc: BaseException | None) -> int | None:
     return int(match.group(1)) if match else None
 
 
-# Failure classes that must fail fast instead of waiting out a cooldown:
-# the lane will not heal by itself (bad key, exhausted quota, wrong model,
-# malformed request, or a probe-confirmed dead endpoint).
-PERMANENT_CLASSES = frozenset({"auth", "quota", "other", "permanent", "unreachable"})
-
-
-def is_permanent_class(kind: str) -> bool:
-    return str(kind or "") in PERMANENT_CLASSES
-
-
 def classify_probe(status: int | None, exc: BaseException | None) -> str:
     """Classify a lane health probe: ``ok``/``transient``/``permanent``/``unreachable``.
 
-    A 2xx from the models endpoint means the lane answers again.  Transient
-    statuses and timeouts keep the wait alive (the lane may be queueing);
-    auth/404/400-class answers prove the lane is dead for this route;
-    connection refusals count toward the dead-lane threshold.
+    A 2xx from the models endpoint means the lane answers again.  Only
+    auth-class (401/403) and quota (402) answers prove the lane cannot heal
+    by waiting.  Endpoint-shape answers (400/404/405, 3xx redirects — the
+    probe runs with ``max_redirects=0``) are inconclusive: a gateway may
+    serve chat completions without exposing ``/models`` at all, so they
+    keep the wait alive like a transient sign instead of falsely killing a
+    lane that is merely rate-limited.  A genuinely wrong route still fails
+    fast at the physical attempt, whose own classification is permanent.
+    Transient statuses and timeouts keep the wait alive (the lane may be
+    queueing); connection refusals count toward the dead-lane threshold.
     """
     if status is not None:
         if 200 <= status < 300:
             return "ok"
         kind = classify_failure(None, status)
-        return "transient" if kind == "transient" else "permanent"
+        return "permanent" if kind in ("auth", "quota") else "transient"
     if exc is not None:
         seen: set[int] = set()
         current: BaseException | None = exc
@@ -296,6 +292,45 @@ def circuit_wait_budget_s() -> float:
     permanent lanes fail fast long before it (see :func:`acquire_with_wait`).
     """
     return max(0.0, _env_float("MANGA_LANE_CIRCUIT_WAIT_BUDGET_S", 300.0))
+
+
+def probe_interval_s() -> float:
+    """Seconds between lane health probes during a circuit wait (env-tunable)."""
+    return max(0.05, _env_float("MANGA_LANE_PROBE_INTERVAL_S", 10.0))
+
+
+def dead_probe_threshold() -> int:
+    """Consecutive connection refusals that trip a lane's breaker as unreachable."""
+    return max(1, _env_int("MANGA_LANE_DEAD_PROBE_THRESHOLD", 3))
+
+
+def cancel_aware_sleep(
+    seconds: float,
+    cancel_check: Callable[[], bool] | None = None,
+    *,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    monotonic: Callable[[], float] = time.monotonic,
+    slice_s: float = 0.05,
+) -> bool:
+    """Sleep up to ``seconds``, aborting promptly on cancellation.
+
+    Retry backoffs must never hold a cancelled job hostage for their full
+    duration: the sleep runs in short slices and re-checks cancellation
+    between them.  Returns True when cancellation cut the sleep short.
+    """
+    total = max(0.0, float(seconds))
+    if cancel_check is None:
+        if total > 0:
+            sleep_fn(total)
+        return False
+    deadline = monotonic() + total
+    while True:
+        if cancel_check():
+            return True
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            return bool(cancel_check())
+        sleep_fn(min(float(slice_s), remaining))
 
 
 def default_lane_probe(route: LaneRoute, api_key: str = "") -> str:
@@ -485,11 +520,19 @@ class LaneRouter:
                 "generation": lane.generation,
             })
 
-    def mark_lane_dead(
+    def trip_breaker_permanent(
         self, role: str, route: LaneRoute, failure_class: str,
         status: int | None = None, *, source: str = "probe",
     ) -> None:
-        """Mark a route permanently dead so later acquires fail fast."""
+        """Open a route's breaker immediately with a permanent failure class.
+
+        Despite the historical "mark lane dead" name this is time-boxed
+        like every breaker trip: the breaker stays open for
+        ``BREAKER_OPEN_S`` with a permanent failure class (so circuit
+        waits fail fast instead of burning their budget), then expires
+        and the lane is retried.  A successful probe, a route swap, or a
+        successful request revives it sooner.  It is not a permanent ban.
+        """
         role = self._role(role)
         with self._lock:
             breaker = self._breaker(role, route)
@@ -502,7 +545,7 @@ class LaneRouter:
                 lane.open_until = breaker["open_until"]
                 lane.last_status = status
             self._history.append({
-                "ts": time.time(), "event": "lane_dead", "role": role,
+                "ts": time.time(), "event": "breaker_tripped_permanent", "role": role,
                 "route": route.public(), "failure_class": failure_class,
                 "status": status, "source": source, "generation": lane.generation,
             })
@@ -624,12 +667,12 @@ def acquire_with_wait(
     D3 redesign (2026-12-21): the flat cooldown wait stalled every call up
     to the full budget against lanes that were dead for good.  Now:
 
-    - a permanent-class circuit (auth/quota/other, or probe-confirmed
-      dead) fails fast with no waiting at all;
+    - a permanent-class circuit (auth/quota/other, or a probe-tripped
+      breaker) fails fast with no waiting at all;
     - a transient circuit waits in probe intervals: a successful probe
       closes the breaker and resumes at once, a permanent probe answer
       aborts the wait, and ``dead_probe_threshold`` consecutive connection
-      refusals mark the lane dead;
+      refusals trip the breaker as unreachable;
     - ``budget_s`` remains the ceiling for lanes still showing transient
       signs, and the wait stays cancel-aware throughout.
 
@@ -676,7 +719,7 @@ def acquire_with_wait(
                 dead_probes = 0
                 continue
             if outcome == "permanent":
-                router.mark_lane_dead(role, route, "permanent")
+                router.trip_breaker_permanent(role, route, "permanent")
                 raise LaneCircuitOpen(
                     role, route.provider_id, route.model, 0.0,
                     failure_class="permanent",
@@ -684,7 +727,7 @@ def acquire_with_wait(
             if outcome == "unreachable":
                 dead_probes += 1
                 if dead_probes >= max(1, int(dead_probe_threshold)):
-                    router.mark_lane_dead(role, route, "unreachable")
+                    router.trip_breaker_permanent(role, route, "unreachable")
                     raise LaneCircuitOpen(
                         role, route.provider_id, route.model, 0.0,
                         failure_class="unreachable",

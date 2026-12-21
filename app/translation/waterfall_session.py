@@ -86,7 +86,11 @@ from app.translation.lane_routing import (
     LaneRouter,
     RouteLease,
     acquire_with_wait,
+    cancel_aware_sleep,
+    circuit_wait_budget_s,
+    dead_probe_threshold,
     default_lane_probe,
+    probe_interval_s,
     role_for_messages,
 )
 from app.translation.request_ledger import route_context
@@ -140,15 +144,11 @@ PROXY_SAFE_READ_TIMEOUT_S = 1800
 # D3 redesign (2026-12-21): the budget is only a ceiling for lanes still
 # showing transient signs — permanent lanes fail fast, and periodic
 # health probes resume the call the moment a transient lane recovers.
-CIRCUIT_WAIT_BUDGET_S = max(
-    0.0, float(os.environ.get("MANGA_LANE_CIRCUIT_WAIT_BUDGET_S") or 300.0)
-)
-PROBE_INTERVAL_S = max(
-    0.05, float(os.environ.get("MANGA_LANE_PROBE_INTERVAL_S") or 10.0)
-)
-DEAD_PROBE_THRESHOLD = max(
-    1, int(os.environ.get("MANGA_LANE_DEAD_PROBE_THRESHOLD") or 3)
-)
+# Lane wait knobs (budget / probe interval / dead-probe threshold) parse
+# in exactly one place — lane_routing.circuit_wait_budget_s() /
+# probe_interval_s() / dead_probe_threshold() — read at acquire time so
+# every lane consumer sees the same values and invalid env input falls
+# back to defaults instead of crashing this module's import.
 PROXY_SAFE_DIRECTOR_TIMEOUT_S = 600
 _REJECTED_NONE_EFFORT_MODELS: set[tuple[str, str]] = set()
 
@@ -1206,11 +1206,11 @@ class WaterfallSessionClient:
         lease, waited = acquire_with_wait(
             self.lane_router,
             role,
-            budget_s=max(0.0, CIRCUIT_WAIT_BUDGET_S - waited_s),
+            budget_s=max(0.0, circuit_wait_budget_s() - waited_s),
             cancel_check=self.cancel_check,
             probe_fn=self._lane_probe_fn or self._probe_lane,
-            probe_interval_s=PROBE_INTERVAL_S,
-            dead_probe_threshold=DEAD_PROBE_THRESHOLD,
+            probe_interval_s=probe_interval_s(),
+            dead_probe_threshold=dead_probe_threshold(),
         )
         return lease, waited_s + waited
 
@@ -1233,7 +1233,7 @@ class WaterfallSessionClient:
         keeps the route it started with.  Transient failures feed the lane
         circuit breaker; once it opens, later attempts use the lane's
         fallback route, or — with no fallback — wait within
-        CIRCUIT_WAIT_BUDGET_S while the lane still shows transient signs
+        circuit_wait_budget_s() while the lane still shows transient signs
         (probed periodically, resumed on recovery; permanent lanes fail
         fast) instead of dropping the call.
         """
@@ -1244,12 +1244,18 @@ class WaterfallSessionClient:
         last_exc: Exception | None = None
         circuit_waited_s = 0.0
         attempt = 0
+        pending_lease: RouteLease | None = None
         while attempt <= retries:
             self._check_cancel()
             # No usable fallback: wait only while the lane looks transient
             # (probed, cancel-aware, budget-bounded); permanent lanes raise
             # LaneCircuitOpen at once.  Waiting never consumes an attempt.
-            lease, circuit_waited_s = self._acquire_lane(role, circuit_waited_s)
+            # A lease acquired by the LaneCircuitOpen handler below is
+            # reused here instead of discarded and re-acquired.
+            if pending_lease is not None:
+                lease, pending_lease = pending_lease, None
+            else:
+                lease, circuit_waited_s = self._acquire_lane(role, circuit_waited_s)
             key = self._resolve_api_key(lease.route)
             if not key:
                 raise ValueError(f"{lease.route.label} API key is not configured")
@@ -1298,8 +1304,13 @@ class WaterfallSessionClient:
             except LaneCircuitOpen:
                 # Same transient-only wait as the acquire path above; the
                 # re-acquire does not consume a physical attempt.  Permanent
-                # lanes re-raise from _acquire_lane immediately.
-                _lease, circuit_waited_s = self._acquire_lane(role, circuit_waited_s)
+                # lanes re-raise from _acquire_lane immediately.  The
+                # acquired lease is handed to the next loop iteration
+                # (pending_lease) rather than discarded: RouteLease is a
+                # stateless snapshot, so discarding leaked nothing, but
+                # re-acquiring repeated the router's fallback/history side
+                # effects and opened a needless swap race window.
+                pending_lease, circuit_waited_s = self._acquire_lane(role, circuit_waited_s)
                 continue
             except (RuntimeError, ValueError, OSError, HTTPException, requests.RequestException) as exc:
                 last_exc = exc
@@ -1316,7 +1327,8 @@ class WaterfallSessionClient:
                 # retries against a bad key or a malformed request.
                 if kind in ("transient", "quota") and attempt < retries and not self.cancel_check():
                     if kind == "transient":
-                        time.sleep(min(3.0, 1.0 * (attempt + 1)))
+                        if cancel_aware_sleep(min(3.0, 1.0 * (attempt + 1)), self.cancel_check):
+                            self._check_cancel()
                     attempt += 1
                     continue
                 raise
