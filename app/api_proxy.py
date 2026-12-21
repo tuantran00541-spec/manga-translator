@@ -99,7 +99,7 @@ OPTIONAL_FIELDS = (
 # edit_box/edit_text_layout silently left the model unable to fix anything
 # while believing it still could (forensic audit 2026-12-12, step 6).
 REPAIR_TOOL_ORDER = (
-    "inspect_region",
+    "inspect_page_comparison",
     "edit_box",
     "edit_text_layout",
     "clean_region",

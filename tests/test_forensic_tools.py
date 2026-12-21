@@ -35,7 +35,7 @@ def _walk_objects(node):
 def test_postprocess_schemas_are_closed_and_region_corners_required():
     by_name = {t["function"]["name"]: t["function"] for t in ppt.POSTPROCESS_TOOL_SCHEMAS}
     assert set(by_name) == {
-        "inspect_region", "clean_region", "preserve_region",
+        "inspect_page_comparison", "clean_region", "preserve_region",
         "edit_box", "edit_text_layout", "skip_pages",
     }
     for name, fn in by_name.items():
@@ -47,7 +47,7 @@ def test_postprocess_schemas_are_closed_and_region_corners_required():
                 continue
             item = schema["items"] if prop == "regions" else schema
             assert item["required"] == ["x1", "y1", "x2", "y2"], (name, prop)
-    assert by_name["inspect_region"]["parameters"]["required"] == ["page_index"]
+    assert by_name["inspect_page_comparison"]["parameters"]["required"] == ["page_index"]
     assert by_name["clean_region"]["parameters"]["required"] == ["page_index", "mode"]
     assert by_name["preserve_region"]["parameters"]["required"] == ["page_index", "action"]
     assert by_name["edit_box"]["parameters"]["required"] == ["page_index", "action"]

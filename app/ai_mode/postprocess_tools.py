@@ -2,7 +2,8 @@
 and the interactive Agent bridge.
 
 Provides 6 focused, strictly validated tools:
-  1. inspect_region   — 1:1 crop (original | clean | rendered | 3-panel compare)
+  1. inspect_page_comparison — one-look Original|Clean|Rendered comparison of every
+     flagged region at readable scale, with translations + defect flags attached
   2. clean_region     — repaint brush (standard | lama | ai [Hybrid Clean gated] | reset)
   3. preserve_region  — add/remove/clear preserve_regions or raw-restore brush
   4. edit_box         — add / resize / remove detection boxes with auto re-inpaint
@@ -29,11 +30,41 @@ from app.logging_config import logger
 from app.security import contains_secret_token, validate_chapter_id, validate_managed_path
 
 DEFAULT_POSTPROCESS_MAX_TOKENS = 8192
-DEFAULT_POSTPROCESS_MAX_TURNS = 2
+# Decision turns: model turns that contain a repair (mutating) call or a
+# final verdict. Inspect-only turns are free (bounded separately) so looking
+# never eats the repair budget (measured 2026-12-21: with a flat 2-turn cap,
+# 45.7% of visited pages burned both turns inspecting and never decided).
+DEFAULT_POSTPROCESS_MAX_TURNS = 3
+DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS = 2
 DEFAULT_POSTPROCESS_MAX_PAGES = 6
 DEFAULT_POSTPROCESS_READ_TIMEOUT_S = 600
 _MAX_IMAGES_PER_TURN = 4
 _MAX_KEEP_VERIFY_IMAGE_TURNS = 2
+_MAX_INSPECT_CALLS_PER_TURN = 2
+
+# Comparison-composite encoding. The old path downscaled the whole 3-panel
+# union crop to 1280px total (~420px/panel at best, far less for union
+# crops), which made glyphs unreadable and forced repeated zoom inspects.
+# Panels are upscaled to a readable minimum width and the composite is
+# encoded at moderate JPEG quality; fidelity probe 2026-12-21
+# (~/workspace/inspect-redesign-20261221/) measured defect-judgment
+# accuracy per encoding level before these values were chosen.
+COMPARE_MIN_PANEL_W = 420
+COMPARE_MAX_DIM = 1600
+COMPARE_JPEG_QUALITY = 88
+COMPARE_MAX_REGIONS = 3
+
+POSTPROCESS_TOOL_NAMES = (
+    "inspect_page_comparison",
+    "clean_region",
+    "preserve_region",
+    "edit_box",
+    "edit_text_layout",
+    "skip_pages",
+)
+MUTATING_TOOL_NAMES = frozenset({
+    "clean_region", "preserve_region", "edit_box", "edit_text_layout", "skip_pages",
+})
 
 _CROP_SEQ = itertools.count(1)
 
@@ -49,9 +80,12 @@ _STYLE_ALIAS_MAP = {
 
 # Single source of truth for tool descriptions shared between AI Mode loop and app_bridge.
 POSTPROCESS_TOOL_DOCS: dict[str, str] = {
-    "inspect_region": (
-        "Crop a crisp image around a target (region {x1,y1,x2,y2}, obj_id, or box_index) "
-        "from original, clean, rendered, or a 3-panel side-by-side 'compare' view."
+    "inspect_page_comparison": (
+        "ONE look that suffices to decide: returns an Original|Clean|Rendered comparison of every "
+        "flagged region on the page (or one focused region via region/obj_id/box_index) at readable "
+        "scale, together with each region's translation, detection boxes, and defect flags. "
+        "After this call, either call the matching repair tool or reply NO_DEFECTS_VERIFIED — "
+        "do not inspect repeatedly."
     ),
     "clean_region": (
         "Clean/inpaint leftover text residue, incomplete erasure, or missed ink in rectangular regions, "
@@ -114,8 +148,8 @@ POSTPROCESS_TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
-            "name": "inspect_region",
-            "description": POSTPROCESS_TOOL_DOCS["inspect_region"],
+            "name": "inspect_page_comparison",
+            "description": POSTPROCESS_TOOL_DOCS["inspect_page_comparison"],
             "parameters": {
                 "type": "object",
                 "required": ["page_index"],
@@ -124,7 +158,6 @@ POSTPROCESS_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "obj_id": {"type": "string"},
                     "box_index": {"type": "integer"},
                     "region": _region_schema(),
-                    "kind": {"type": "string", "enum": ["compare", "original", "clean", "rendered"]},
                     "pad": {"type": "integer"},
                 },
             },
@@ -644,7 +677,106 @@ def _refresh_resolved_page_flags(
         return cleared
 
 
-def _build_compare_image(chapter_id: str, page_index: int, page: dict, region: dict[str, int], *, kind: str, pad: int) -> tuple[Path, list[int], list[int]]:
+def _page_flag_item(page: dict) -> dict[str, Any]:
+    """Flag reasons/regions for one page, via the shared flag collector."""
+    items = _flagged_repair_pages({"pages": [page]}, include_unflagged=True)
+    return items[0] if items else {"reasons": ["visual_audit"], "focus_region": None}
+
+
+def _comparison_regions(page: dict, item: dict, args: dict) -> list[dict[str, int]]:
+    """Regions one comparison look must cover.
+
+    An explicit focus (region/obj_id/box_index) yields exactly that region.
+    Otherwise every flagged defect site is shown (residue, render failures,
+    render-skipped objects), deduplicated and capped — the old tool showed
+    one union crop of all sites downscaled past readability, which is what
+    forced the model into repeated zoom inspects.
+    """
+    if isinstance(args.get("region"), dict) or args.get("obj_id") or args.get("box_index") is not None:
+        return [_resolve_target_region(page, args)]
+    regions: list[dict[str, int]] = []
+
+    def _add(reg: Any) -> None:
+        if not isinstance(reg, dict):
+            return
+        try:
+            norm = _normalize_regions(None, reg, max_regions=1)[0]
+        except Exception:
+            return
+        if any(_rect_iou(norm, r) >= 0.5 for r in regions):
+            return
+        regions.append(norm)
+
+    for reg in item.get("residue_regions") or []:
+        _add(reg)
+    for reg in item.get("render_failure_regions") or []:
+        _add(reg)
+    skipped = set(str(x) for x in (item.get("render_skipped_objects") or []))
+    for obj in page.get("text_objects") or []:
+        if isinstance(obj, dict) and str(obj.get("id") or "") in skipped:
+            _add(obj.get("region"))
+    for reg in (item.get("unverified_regions") or []) + (item.get("deferred_regions") or []):
+        _add(reg)
+    if not regions:
+        focus = item.get("focus_region")
+        if isinstance(focus, dict):
+            _add(focus)
+    if not regions:
+        w, h = int(page.get("width") or 0), int(page.get("height") or 0)
+        if w > 0 and h > 0:
+            regions.append({"x1": 0, "y1": 0, "x2": w, "y2": h})
+    return regions[:COMPARE_MAX_REGIONS]
+
+
+def _region_context(page: dict, item: dict, region: dict[str, int]) -> dict[str, Any]:
+    """Decision context for one compared region: flags, objects, boxes."""
+    flags: list[str] = []
+    if any(isinstance(r, dict) and _rect_iou(region, r) > 0 for r in (item.get("residue_regions") or [])):
+        flags.append("residue_regions: leftover source ink may remain — clean_region")
+    if any(isinstance(r, dict) and _rect_iou(region, r) > 0 for r in (item.get("render_failure_regions") or [])):
+        flags.append("render_failure: rendered text failed here — preserve_region or edit_text_layout")
+    skipped = set(str(x) for x in (item.get("render_skipped_objects") or []))
+    objects: list[dict[str, Any]] = []
+    for obj in page.get("text_objects") or []:
+        if not isinstance(obj, dict) or obj.get("joined_into") or obj.get("overlap_dropped"):
+            continue
+        oreg = obj.get("region")
+        if not isinstance(oreg, dict) or _rect_iou(region, oreg) <= 0:
+            continue
+        oid = str(obj.get("id") or "")
+        objects.append({
+            "id": oid,
+            "region": oreg,
+            "ocr_text": str(obj.get("ocr_text") or "")[:80],
+            "translation": str(obj.get("translation") or "")[:160],
+            "typography_role": obj.get("typography_role"),
+            "render_skipped": oid in skipped,
+        })
+        if oid in skipped:
+            flags.append(f"render_skipped_objects: {oid} not rendered — edit_text_layout")
+        if not str(obj.get("translation") or "").strip() and str(obj.get("ocr_text") or "").strip():
+            flags.append(f"missing_translation: {oid} has source text but no translation — edit_text_layout")
+    boxes: list[dict[str, Any]] = []
+    for i, b in enumerate(page.get("boxes") or []):
+        if not isinstance(b, dict) or b.get("removed") or b.get("overlap_context_only"):
+            continue
+        breg = {"x1": b.get("x1"), "y1": b.get("y1"), "x2": b.get("x2"), "y2": b.get("y2")}
+        if all(isinstance(v, (int, float)) for v in breg.values()) and _rect_iou(region, breg) > 0:
+            boxes.append({"index": i, **breg, "safe_to_inpaint": bool(b.get("safe_to_inpaint"))})
+    return {"region": region, "flags": flags, "objects": objects, "boxes": boxes}
+
+
+def _build_page_comparison(
+    chapter_id: str,
+    page_index: int,
+    page: dict,
+    regions: list[dict[str, int]],
+    *,
+    pad: int,
+) -> tuple[Path, list[int], list[int]]:
+    """One comparison image: a row per region, Original|Clean|Rendered
+    panels at readable scale (small crops upscaled, never downscaled past
+    COMPARE_MIN_PANEL_W per panel before encoding)."""
     from app.image_io import write_image
 
     orig = _load_page_image_safe(chapter_id, page_index, page, "original")
@@ -654,47 +786,69 @@ def _build_compare_image(chapter_id: str, page_index: int, page: dict, region: d
     if ref is None:
         raise ValueError("no page images found on disk")
     h, w = ref.shape[:2]
-    cx1, cy1 = max(0, region["x1"] - pad), max(0, region["y1"] - pad)
-    cx2, cy2 = min(w, region["x2"] + pad), min(h, region["y2"] + pad)
-    if cx2 <= cx1 or cy2 <= cy1:
-        raise ValueError("crop region falls outside page bounds")
 
-    def _crop_of(im):
+    def _panel(im, cx1, cy1, cx2, cy2, label):
         if im is None:
             return None
         if im.shape[:2] != (h, w):
             im = cv2.resize(im, (w, h), interpolation=cv2.INTER_AREA)
-        return im[cy1:cy2, cx1:cx2].copy()
+        c = im[cy1:cy2, cx1:cx2].copy()
+        if c.shape[1] < COMPARE_MIN_PANEL_W:
+            s = COMPARE_MIN_PANEL_W / c.shape[1]
+            c = cv2.resize(c, (COMPARE_MIN_PANEL_W, max(1, int(c.shape[0] * s))), interpolation=cv2.INTER_CUBIC)
+        hdr = np.full((24, c.shape[1], 3), (32, 36, 44), dtype=np.uint8)
+        cv2.putText(hdr, label, (6, 17), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (240, 240, 240), 1, cv2.LINE_AA)
+        return np.vstack([hdr, c])
 
-    if kind == "compare":
+    rows: list[np.ndarray] = []
+    union: dict[str, int] | None = None
+    for ri, region in enumerate(regions, start=1):
+        cx1, cy1 = max(0, region["x1"] - pad), max(0, region["y1"] - pad)
+        cx2, cy2 = min(w, region["x2"] + pad), min(h, region["y2"] + pad)
+        if cx2 <= cx1 or cy2 <= cy1:
+            continue
+        union = _union_regions([union, {"x1": cx1, "y1": cy1, "x2": cx2, "y2": cy2}]) if union else {"x1": cx1, "y1": cy1, "x2": cx2, "y2": cy2}
         panels = []
         for label, im in (("Original", orig), ("Clean", clean), ("Rendered", rend)):
-            c = _crop_of(im)
-            if c is None:
-                continue
-            hdr = np.full((24, c.shape[1], 3), (32, 36, 44), dtype=np.uint8)
-            cv2.putText(hdr, label, (6, 17), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (240, 240, 240), 1, cv2.LINE_AA)
-            panels.append(np.vstack([hdr, c]))
+            p = _panel(im, cx1, cy1, cx2, cy2, f"R{ri} {label}")
+            if p is not None:
+                panels.append(p)
         if not panels:
-            raise ValueError("no available images to compare")
-        sep = np.full((panels[0].shape[0], 4, 3), (120, 120, 120), dtype=np.uint8)
-        out_img = panels[0]
-        for p_img in panels[1:]:
-            out_img = np.hstack([out_img, sep, p_img])
-    else:
-        src_map = {"original": orig, "clean": clean, "rendered": rend}
-        out_img = _crop_of(src_map[kind])
-        if out_img is None:
-            raise ValueError(f"{kind} image is not available for page {page_index}")
+            continue
+        row_h = max(p.shape[0] for p in panels)
+        normed = []
+        for p in panels:
+            if p.shape[0] < row_h:
+                p = np.vstack([p, np.full((row_h - p.shape[0], p.shape[1], 3), (32, 36, 44), dtype=np.uint8)])
+            normed.append(p)
+        sep = np.full((row_h, 4, 3), (120, 120, 120), dtype=np.uint8)
+        row = normed[0]
+        for p in normed[1:]:
+            row = np.hstack([row, sep, p])
+        rows.append(row)
+    if not rows or union is None:
+        raise ValueError("no available images to compare")
+    row_w = max(r.shape[1] for r in rows)
+    stacked = []
+    for r in rows:
+        if r.shape[1] < row_w:
+            r = np.hstack([r, np.full((r.shape[0], row_w - r.shape[1], 3), (32, 36, 44), dtype=np.uint8)])
+        stacked.append(r)
+    out_img = stacked[0]
+    for r in stacked[1:]:
+        out_img = np.vstack([out_img, np.full((4, row_w, 3), (120, 120, 120), dtype=np.uint8), r])
 
     crops_dir = PROCESSED_DIR / chapter_id / "_agent_crops"
     crops_dir.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.sha1(f"{page_index}:{kind}:{cx1},{cy1},{cx2},{cy2}".encode()).hexdigest()[:8]
+    digest = hashlib.sha1(
+        f"{page_index}:compare:{union['x1']},{union['y1']},{union['x2']},{union['y2']}:{len(rows)}".encode()
+    ).hexdigest()[:8]
     seq = next(_CROP_SEQ)
-    out_path = crops_dir / f"p{page_index:03d}_{kind}_{digest}_{seq}.png"
+    out_path = crops_dir / f"p{page_index:03d}_compare_{digest}_{seq}.png"
     write_image(out_path, out_img)
     prune_agent_crops(chapter_id, keep_latest=24)
-    return out_path, [cx1, cy1, cx2, cy2], [int(out_img.shape[1]), int(out_img.shape[0])]
+    crop_box = [union["x1"], union["y1"], union["x2"], union["y2"]]
+    return out_path, crop_box, [int(out_img.shape[1]), int(out_img.shape[0])]
 
 
 def prune_agent_crops(chapter_id: str, *, keep_latest: int = 0) -> None:
@@ -735,6 +889,15 @@ def execute_postprocess_tool(
 
     if not isinstance(args, dict):
         return {"ok": False, "error": "invalid_args", "message": "Tool arguments must be a JSON object."}
+    if name not in POSTPROCESS_TOOL_NAMES:
+        return {
+            "ok": False,
+            "error": "unknown_tool",
+            "message": (
+                f"Unknown tool {name!r}. Valid tools: {', '.join(POSTPROCESS_TOOL_NAMES)}. "
+                "Call one of these, or reply NO_DEFECTS_VERIFIED if the comparison shows no defect."
+            ),
+        }
     try:
         validate_chapter_id(chapter_id)
     except HTTPException as exc:
@@ -766,23 +929,35 @@ def execute_postprocess_tool(
     page = pages[page_index]
 
     try:
-        if name == "inspect_region":
-            kind = str(args.get("kind") or "compare").strip().lower()
-            if kind not in {"original", "clean", "rendered", "compare"}:
-                raise ValueError("kind must be 'original', 'clean', 'rendered', or 'compare'")
-            pad = max(0, min(200, int(args.get("pad") if args.get("pad") is not None else 40)))
-            r = _resolve_target_region(page, args)
-            out_path, crop_box, size = _build_compare_image(chapter_id, page_index, page, r, kind=kind, pad=pad)
+        if name == "inspect_page_comparison":
+            pad = max(0, min(200, int(args.get("pad") if args.get("pad") is not None else 32)))
+            item = _page_flag_item(page)
+            regions = _comparison_regions(page, item, args)
+            out_path, crop_box, size = _build_page_comparison(
+                chapter_id, page_index, page, regions, pad=pad,
+            )
+            reasons = [str(r) for r in (item.get("reasons") or [])]
+            concrete = any(r != "visual_audit" for r in reasons)
             return {
                 "ok": True,
                 "tool": name,
                 "chapter_id": chapter_id,
                 "page_index": page_index,
-                "kind": kind,
+                "kind": "compare",
                 "crop_box": crop_box,
                 "size": size,
                 "crop_path": _rel_path(str(out_path)),
                 "_crop_abs_path": str(out_path),
+                "page_flags": reasons,
+                "regions": [_region_context(page, item, r) for r in regions],
+                "decision": {
+                    "required": concrete,
+                    "instruction": (
+                        "This comparison shows every flagged region with its translation. "
+                        "Now call the matching repair tool for each real defect, "
+                        "or reply NO_DEFECTS_VERIFIED only if every region is truly clean."
+                    ),
+                },
             }
 
         if name == "clean_region":
@@ -1154,14 +1329,21 @@ def execute_postprocess_tool(
                     )
             return res
 
-        return {"ok": False, "error": "unknown_tool", "message": f"Unknown post-processing tool: {name!r}"}
+        return {"ok": False, "error": "unknown_tool", "message": f"Unknown tool {name!r}. Valid tools: {', '.join(POSTPROCESS_TOOL_NAMES)}."}
     except HTTPException as exc:
         return {"ok": False, "error": f"http_{exc.status_code}", "message": str(exc.detail)}
     except Exception as exc:
         return {"ok": False, "error": "tool_error", "message": str(exc)}
 
 
-def _file_to_data_url(path: Path, max_dim: int = 1280) -> str | None:
+def _file_to_data_url(path: Path, max_dim: int = COMPARE_MAX_DIM, jpeg_quality: int = COMPARE_JPEG_QUALITY) -> str | None:
+    """Encode a comparison composite for the model.
+
+    Fidelity is set by the 2026-12-21 probe (defect judgment per encoding
+    level), not guessed: panels arrive already upscaled to readable width,
+    so the cap here only bounds total payload; small composites stay
+    lossless PNG so tiny glyphs don't suffer JPEG ringing.
+    """
     if not path.is_file():
         return None
     im = cv2.imread(str(path))
@@ -1172,12 +1354,11 @@ def _file_to_data_url(path: Path, max_dim: int = 1280) -> str | None:
         s = max_dim / float(max(h, w))
         im = cv2.resize(im, (max(1, int(w * s)), max(1, int(h * s))), interpolation=cv2.INTER_AREA)
         h, w = im.shape[:2]
-    # Keep smaller crops lossless PNG so tiny glyphs (~8-12px) don't suffer JPEG ringing.
     if h * w <= 640 * 480:
         ok, buf = cv2.imencode(".png", im)
         mime = "image/png"
     else:
-        ok, buf = cv2.imencode(".jpg", im, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+        ok, buf = cv2.imencode(".jpg", im, [int(cv2.IMWRITE_JPEG_QUALITY), jpeg_quality])
         mime = "image/jpeg"
     if not ok:
         return None
@@ -1465,6 +1646,7 @@ def run_postprocess_repair_for_pages(
         "repaired_pages": [],
         "noop_pages": [],
         "turn_capped_pages": [],
+        "undecided_pages": [],
         "skipped_pages_updated": [],
         "tool_calls": 0,
         "tool_breakdown": {},
@@ -1488,7 +1670,9 @@ def run_postprocess_repair_for_pages(
         "3. Unboxed/missed speech bubble on Original missing from `boxes_brief` -> call `edit_box(action='add')`.\n"
         "4. Skipped/untranslated/source-echoed text, tiny text, off-center/clipped text, or overlapping text -> call `edit_text_layout`.\n"
         "5. Entire slice is a non-story page (unofficial scanlator/uploader credit, ad/promo/recruitment/donation/Discord notice, translator/uploader afterword/chit-chat, magazine promo/news/ads page, event announcement, release notice, or unrelated illustration \u2014 especially at chapter start/end) -> call `skip_pages` so the original page is kept untouched. On the first or last slice, when in doubt between story and non-story, default to `skip_pages`.\n"
-        "6. Call `inspect_region` ONLY when you need a higher-resolution crop or a different corner.\n"
+        "6. The Turn 1 comparison already shows every flagged region at readable scale with translations. "
+        "Call `inspect_page_comparison` ONLY for a region the Turn 1 comparison does not cover; one look must suffice — "
+        "after looking, call the matching repair tool or reply NO_DEFECTS_VERIFIED. Inspect turns are limited and do not extend your repair budget.\n"
         "Check `changed` and `changed_pixels` in tool results: if `changed=false` or `changed_pixels=0`, switch parameters/strategy (e.g. `mode='lama'`, expand box before increasing `fontSize`, or remove a misapplied `preserve_region`). "
         "Stop (without calling a tool) ONLY when Original | Clean | Rendered is clean, no dialogue is missing, no title/SFX/official credit was erased, and all rendered text is legible."
     )
@@ -1541,6 +1725,8 @@ def run_postprocess_repair_for_pages(
                 stats["noop_pages"].append(pi + 1)
             if done_rec.get("turn_capped"):
                 stats["turn_capped_pages"].append(pi + 1)
+            if done_rec.get("undecided"):
+                stats["undecided_pages"].append(pi + 1)
             stats["clean_changed_pixels"] += int(done_rec.get("clean_changed_pixels") or 0)
             stats["render_changed_pixels"] += int(done_rec.get("render_changed_pixels") or 0)
             stats["resolved_flags"] += int(done_rec.get("resolved_flags") or 0)
@@ -1568,15 +1754,25 @@ def run_postprocess_repair_for_pages(
             and int(active_rec.get("page_index", -1)) == pi
             and int(active_rec.get("clean_revision") or 0) <= cur_clean_rev
         ):
-            start_turn = min(max_turns_per_page, max(0, int(active_rec.get("turns_done") or 0)))
+            # Legacy checkpoints stored only turns_done (total model turns);
+            # treat it as decision turns spent — conservative, never grants
+            # extra budget on resume.
+            decision_turns = min(max_turns_per_page, max(0, int(
+                active_rec.get("decision_turns_done", active_rec.get("turns_done") or 0))))
+            free_turns = max(0, int(active_rec.get("free_turns_done") or 0))
+            forced_used = bool(active_rec.get("forced_used"))
             any_edit_attempted = bool(active_rec.get("any_edit_attempted"))
             pending_rerender = bool(active_rec.get("pending_rerender"))
             pi_skipped_changed = bool(active_rec.get("pi_skipped_changed"))
         else:
-            start_turn = 0
+            decision_turns = 0
+            free_turns = 0
+            forced_used = False
             any_edit_attempted = False
             pending_rerender = False
             pi_skipped_changed = False
+        total_turns = decision_turns + free_turns
+        start_turn = total_turns
 
         skipped_set = set(str(x) for x in (item.get("render_skipped_objects") or []))
         boxes_brief = [
@@ -1634,8 +1830,8 @@ def run_postprocess_repair_for_pages(
         if focus is not None:
             init_crop = execute_postprocess_tool(
                 chapter_id,
-                "inspect_region",
-                {"page_index": pi, "region": focus, "kind": "compare", "pad": 48},
+                "inspect_page_comparison",
+                {"page_index": pi, "pad": 32},
                 ai_calls_state=ai_calls_state,
             )
             if init_crop.get("ok") and init_crop.get("_crop_abs_path"):
@@ -1656,11 +1852,21 @@ def run_postprocess_repair_for_pages(
                 "type": "text",
                 "text": f"[Khôi phục sau gián đoạn: đã chạy {start_turn}/{max_turns_per_page} lượt trước đó; chỉ sửa những lỗi vẫn còn trên ảnh compare hiện tại.]",
             })
-        finished_naturally = start_turn >= max_turns_per_page
+        finished_naturally = False
+        undecided = False
         has_concrete_defects = any(r != "visual_audit" for r in (item.get("reasons") or []))
-        tool_nudge_sent = False
+        # Repair-or-clear enforcement: a concrete-defect page must end with a
+        # repair call or NO_DEFECTS_VERIFIED. Inspect/unknown-only turns are
+        # free but bounded; exhausting them (or answering text-only) forces
+        # one decision turn with the inspect tool removed.
+        forced_next = False
+        page_inspect_calls = 0
+        hard_turn_cap = max_turns_per_page + DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS + 3
 
-        for _turn in range(start_turn, max_turns_per_page):
+        while total_turns < hard_turn_cap:
+            if decision_turns >= max_turns_per_page and not forced_next:
+                break
+            _turn = total_turns
             if cancel_check is not None and cancel_check():
                 stats["status"] = "partial_stopped"
                 stats["stop_reason"] = "cancelled"
@@ -1697,10 +1903,14 @@ def run_postprocess_repair_for_pages(
                     stats["errors"].append(f"p{pi + 1}: lane unavailable: {str(exc)[:120]}")
                     turn_failed = True
                     break
+                turn_tools = (
+                    [s for s in POSTPROCESS_TOOL_SCHEMAS if s["function"]["name"] != "inspect_page_comparison"]
+                    if forced_next else POSTPROCESS_TOOL_SCHEMAS
+                )
                 payload = {
                     "model": turn_model,
                     "messages": messages,
-                    "tools": POSTPROCESS_TOOL_SCHEMAS,
+                    "tools": turn_tools,
                     "tool_choice": "auto",
                     "max_tokens": max_tokens,
                     "temperature": 0.1,
@@ -1775,30 +1985,33 @@ def run_postprocess_repair_for_pages(
             tool_calls = msg.get("tool_calls") or []
             if not tool_calls:
                 content_txt = str(msg.get("content") or "")
-                if (
-                    has_concrete_defects
-                    and not any_edit_attempted
-                    and not tool_nudge_sent
-                    and "NO_DEFECTS_VERIFIED" not in content_txt
-                    and (_turn + 1) < max_turns_per_page
-                ):
-                    tool_nudge_sent = True
-                    messages.append({
-                        "role": "assistant",
-                        "content": msg.get("content") if msg.get("content") is not None else "",
-                    })
-                    messages.append({
-                        "role": "user",
-                        "content": (
-                            f"You returned no tool calls even though page {pi} has open flags "
-                            f"({', '.join(item.get('reasons') or [])}). "
-                            "Call the matching tool now (`clean_region`, `preserve_region`, `edit_box`, `edit_text_layout`, or `skip_pages`), "
-                            "or reply `NO_DEFECTS_VERIFIED` only if the comparison image truly has zero defects."
-                        ),
-                    })
-                    continue
-                finished_naturally = True
-                break
+                total_turns += 1
+                if "NO_DEFECTS_VERIFIED" in content_txt or not has_concrete_defects or any_edit_attempted:
+                    finished_naturally = True
+                    break
+                if forced_next or forced_used:
+                    # Forced decision turn produced neither a repair nor a
+                    # clear verdict: record undecided instead of looping.
+                    undecided = True
+                    break
+                forced_used = True
+                forced_next = True
+                messages.append({
+                    "role": "assistant",
+                    "content": msg.get("content") if msg.get("content") is not None else "",
+                })
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        f"Decision required: page {pi} has open flags "
+                        f"({', '.join(item.get('reasons') or [])}) and no repair has been attempted. "
+                        "The comparison image already shows every flagged region with its translation. "
+                        "Call the matching repair tool now (`clean_region`, `preserve_region`, `edit_box`, `edit_text_layout`, or `skip_pages`), "
+                        "or reply `NO_DEFECTS_VERIFIED` only if the comparison truly has zero defects. "
+                        "Inspecting again is not available on this turn."
+                    ),
+                })
+                continue
             assistant_msg: dict[str, Any] = {
                 "role": "assistant",
                 "content": msg.get("content") if msg.get("content") is not None else "",
@@ -1809,6 +2022,10 @@ def run_postprocess_repair_for_pages(
             turn_edited_regions: list[dict[str, int]] = []
             turn_edited_names: list[str] = []
             turn_needs_rerender = False
+            turn_inspect_executed = 0
+            turn_mutating_calls = 0
+            was_forced_turn = forced_next
+            forced_next = False
 
             for tc in tool_calls:
                 fn_name = str((tc.get("function") or {}).get("name") or "")
@@ -1818,6 +2035,33 @@ def run_postprocess_repair_for_pages(
                 except Exception as exc:
                     parsed_args = None
                     result = {"ok": False, "error": "invalid_json_arguments", "message": f"Invalid JSON arguments: {exc}"}
+                if fn_name == "inspect_page_comparison":
+                    page_inspect_calls += 1
+                    if was_forced_turn:
+                        parsed_args = None
+                        result = {
+                            "ok": False,
+                            "error": "inspect_unavailable_decision_turn",
+                            "message": (
+                                "This is a decision turn: inspecting is not available. "
+                                "Call the matching repair tool now, or reply NO_DEFECTS_VERIFIED."
+                            ),
+                        }
+                    elif turn_inspect_executed >= _MAX_INSPECT_CALLS_PER_TURN:
+                        parsed_args = None
+                        result = {
+                            "ok": False,
+                            "error": "inspect_budget_per_turn",
+                            "message": (
+                                f"At most {_MAX_INSPECT_CALLS_PER_TURN} inspect_page_comparison calls per turn. "
+                                "The comparison already returned shows every flagged region with its translation — "
+                                "call the matching repair tool now, or reply NO_DEFECTS_VERIFIED."
+                            ),
+                        }
+                    else:
+                        turn_inspect_executed += 1
+                if fn_name in MUTATING_TOOL_NAMES:
+                    turn_mutating_calls += 1
                 if parsed_args is not None:
                     result = execute_postprocess_tool(
                         chapter_id, fn_name, parsed_args, ai_calls_state=ai_calls_state,
@@ -1835,7 +2079,7 @@ def run_postprocess_repair_for_pages(
                     durl = _file_to_data_url(Path(abs_crop))
                     if durl:
                         pending_labeled_images.append((
-                            f"[inspect_region p{pi} kind={result.get('kind')} crop_box={result.get('crop_box')}]",
+                            f"[inspect_page_comparison p{pi} crop_box={result.get('crop_box')}]",
                             durl,
                         ))
 
@@ -1849,7 +2093,7 @@ def run_postprocess_repair_for_pages(
                     if pi in changed_pages:
                         any_edit_attempted = True
                         pi_skipped_changed = True
-                elif fn_name != "inspect_region" and result.get("ok"):
+                elif fn_name in MUTATING_TOOL_NAMES and result.get("ok"):
                     any_edit_attempted = True
                     if result.get("changed", True):
                         if fn_name in {"clean_region", "preserve_region", "edit_box"}:
@@ -1886,8 +2130,8 @@ def run_postprocess_repair_for_pages(
                 if verify_r is not None:
                     after_crop = execute_postprocess_tool(
                         chapter_id,
-                        "inspect_region",
-                        {"page_index": pi, "region": verify_r, "kind": "compare", "pad": 48},
+                        "inspect_page_comparison",
+                        {"page_index": pi, "region": verify_r, "pad": 32},
                         ai_calls_state=ai_calls_state,
                     )
                     if after_crop.get("ok") and after_crop.get("_crop_abs_path"):
@@ -1912,20 +2156,58 @@ def run_postprocess_repair_for_pages(
                 messages.append({"role": "user", "content": img_parts})
                 _prune_old_verify_images(messages)
 
+            # Turn accounting: mutating turns consume the repair budget;
+            # inspect/unknown-only turns are free but bounded. Exhausting
+            # the free budget on a concrete-defect page forces a decision
+            # turn (inspect tool removed) next.
+            total_turns += 1
+            if turn_mutating_calls > 0:
+                decision_turns += 1
+            else:
+                free_turns += 1
+                if (
+                    has_concrete_defects
+                    and not any_edit_attempted
+                    and free_turns >= DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS
+                    and not forced_used
+                ):
+                    forced_used = True
+                    forced_next = True
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            f"Decision required: page {pi} has open flags "
+                            f"({', '.join(item.get('reasons') or [])}) and the inspect budget is exhausted. "
+                            "Call the matching repair tool now (`clean_region`, `preserve_region`, `edit_box`, `edit_text_layout`, or `skip_pages`), "
+                            "or reply `NO_DEFECTS_VERIFIED` only if the comparison truly has zero defects. "
+                            "Inspecting again is not available on this turn."
+                        ),
+                    })
+                elif was_forced_turn and has_concrete_defects and not any_edit_attempted:
+                    undecided = True
+
             repair_state["active_page"] = {
                 "page_index": pi,
-                "turns_done": _turn + 1,
+                "turns_done": total_turns,
+                "decision_turns_done": decision_turns,
+                "free_turns_done": free_turns,
+                "forced_used": forced_used,
                 "clean_revision": int(cur_after_turn.get("clean_revision") or 0),
                 "any_edit_attempted": any_edit_attempted,
                 "pending_rerender": pending_rerender,
                 "pi_skipped_changed": pi_skipped_changed,
             }
             save_repair_state(chapter_id, repair_state)
+            if undecided:
+                break
 
         stopped_mid_page = stats["stop_reason"] in {"cancelled", "ledger_denied"}
         turn_capped = False
-        if not finished_naturally and not stopped_mid_page:
-            # Record hit turn cap when loop ended due to exhausting max_turns_per_page without natural stop.
+        if undecided and not stopped_mid_page:
+            if (pi + 1) not in stats["undecided_pages"]:
+                stats["undecided_pages"].append(pi + 1)
+        if not finished_naturally and not undecided and not stopped_mid_page:
+            # Budgets exhausted without a natural finish or a verdict.
             turn_capped = True
             if (pi + 1) not in stats["turn_capped_pages"]:
                 stats["turn_capped_pages"].append(pi + 1)
@@ -1973,6 +2255,10 @@ def run_postprocess_repair_for_pages(
             repair_state.setdefault("completed_pages", {})[str(pi)] = {
                 "outcome": outcome,
                 "turn_capped": turn_capped,
+                "undecided": undecided,
+                "inspect_calls": page_inspect_calls,
+                "decision_turns": decision_turns,
+                "free_turns": free_turns,
                 "clean_revision": int(final_page.get("clean_revision") or 0),
                 "clean_changed_pixels": max(0, clean_diff),
                 "render_changed_pixels": max(0, rend_diff),

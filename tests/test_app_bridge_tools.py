@@ -85,7 +85,7 @@ def _make_chapter_fixture(tmp_path: Path, monkeypatch):
     return cid, manifest, raw_dir, proc_dir
 
 
-def test_inspect_region_handles_boolean_rendered_flag_from_output_dir(tmp_path, monkeypatch):
+def test_inspect_page_comparison_handles_boolean_rendered_flag_from_output_dir(tmp_path, monkeypatch):
     cid, manifest, _, _ = _make_chapter_fixture(tmp_path, monkeypatch)
     out_dir = tmp_path / "output"
     (out_dir / cid).mkdir(parents=True)
@@ -94,11 +94,12 @@ def test_inspect_region_handles_boolean_rendered_flag_from_output_dir(tmp_path, 
     manifest["pages"][0]["rendered"] = True  # real manifest stores bool True
     monkeypatch.setattr(ppt, "OUTPUT_DIR", out_dir)
 
-    res = ppt.execute_postprocess_tool(cid, "inspect_region", {
-        "page_index": 0, "region": {"x1": 20, "y1": 30, "x2": 120, "y2": 90}, "kind": "compare", "pad": 10,
+    res = ppt.execute_postprocess_tool(cid, "inspect_page_comparison", {
+        "page_index": 0, "region": {"x1": 20, "y1": 30, "x2": 120, "y2": 90}, "pad": 10,
     })
     assert res["ok"] is True
-    assert res["size"] == [368, 104]
+    # panels upscaled to readable width: 3*420 + 2*4 separators; height 80*420/120 + 24 header
+    assert res["size"] == [1268, 304]
 
 
 def test_app_bridge_registers_all_post_processing_tools():
@@ -129,7 +130,7 @@ def test_app_page_exposes_clean_path_boxes_and_residue(tmp_path, monkeypatch):
     assert len(out["residue_regions"]) == 1
 
 
-def test_inspect_region_supports_obj_id_box_index_and_3panel_compare(tmp_path, monkeypatch):
+def test_inspect_page_comparison_supports_obj_id_and_3panel_compare(tmp_path, monkeypatch):
     cid, _manifest, _, _ = _make_chapter_fixture(tmp_path, monkeypatch)
     out = json.loads(
         app_bridge._crop_inspect(
@@ -138,18 +139,19 @@ def test_inspect_region_supports_obj_id_box_index_and_3panel_compare(tmp_path, m
                 "chapter_id": cid,
                 "page_index": 0,
                 "obj_id": "t0",
-                "kind": "compare",
                 "pad": 10,
             },
         )
     )
     assert out["kind"] == "compare"
     assert out["crop_box"] == [10, 20, 130, 100]
+    assert out["regions"][0]["objects"][0]["translation"] == "Xin chào"
     crop_file = tmp_path / out["crop_path"]
     assert crop_file.is_file()
     im = cv2.imread(str(crop_file))
-    # 3 panels of width 120 + two 4px separators = 368px wide; height 80 + 24px header = 104px
-    assert im.shape[:2] == (104, 368)
+    # panels upscaled to 420px readable width: 3*420 + two 4px separators = 1268px;
+    # height = 80 * (420/120) + 24px header = 304px
+    assert im.shape[:2] == (304, 1268)
 
 
 def test_hybrid_clean_gate_blocks_ai_mode_when_disabled_and_allows_when_enabled(tmp_path, monkeypatch):
@@ -403,8 +405,14 @@ def test_run_postprocess_repair_uses_8k_max_tokens_and_handles_hybrid_fallback(t
     stats = ppt.run_postprocess_repair_for_pages(
         cid, provider, "deepseek/deepseek-v4.1-flash-1017", "k", flagged,
     )
-    assert ppt.DEFAULT_POSTPROCESS_MAX_TURNS == 2
-    assert sent_max_tokens == [8192, 8192]
+    # Decision-turn budget (repair turns); inspect-only turns are free but
+    # bounded separately so looking never eats the repair budget.
+    assert ppt.DEFAULT_POSTPROCESS_MAX_TURNS == 3
+    assert ppt.DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS == 2
+    # 3 model turns: ai-clean (blocked) -> lama-clean -> verify verdict.
+    # The decision budget (3) lets the model see the auto-verification
+    # compare and stop cleanly instead of being turn-capped after turn 2.
+    assert sent_max_tokens == [8192, 8192, 8192]
     assert stats["hybrid_clean_blocked"] == 1
     assert stats["tool_calls"] == 2
     assert stats["tool_breakdown"] == {"clean_region": 2}
@@ -450,9 +458,9 @@ def test_postprocess_noop_detection_unique_crops_and_no_ghost_repairs(tmp_path, 
 
     monkeypatch.setattr(deps, "pipeline", _FakePipeline())
 
-    # 1. Repeated inspect_region crops do not overwrite prior crop file
-    c1 = ppt.execute_postprocess_tool(cid, "inspect_region", {"page_index": 0, "region": {"x1": 20, "y1": 30, "x2": 80, "y2": 80}})
-    c2 = ppt.execute_postprocess_tool(cid, "inspect_region", {"page_index": 0, "region": {"x1": 20, "y1": 30, "x2": 80, "y2": 80}})
+    # 1. Repeated inspect_page_comparison crops do not overwrite prior crop file
+    c1 = ppt.execute_postprocess_tool(cid, "inspect_page_comparison", {"page_index": 0, "region": {"x1": 20, "y1": 30, "x2": 80, "y2": 80}})
+    c2 = ppt.execute_postprocess_tool(cid, "inspect_page_comparison", {"page_index": 0, "region": {"x1": 20, "y1": 30, "x2": 80, "y2": 80}})
     assert c1["crop_path"] != c2["crop_path"]
     assert (tmp_path / c1["crop_path"]).is_file() and (tmp_path / c2["crop_path"]).is_file()
 
@@ -603,7 +611,7 @@ def test_repair_loop_persists_checkpoint_uses_600s_timeout_and_emits_turn_progre
         nonlocal call_count
         timeouts.append(kwargs.get("timeout"))
         call_count += 1
-        # Turn 1 performs inspect_region tool call, then simulate VM interruption before Turn 2!
+        # Turn 1 performs inspect_page_comparison tool call, then simulate VM interruption before Turn 2!
         if call_count == 1:
             cancel_after_one[0] = True
             body = {
@@ -614,11 +622,10 @@ def test_repair_loop_persists_checkpoint_uses_600s_timeout_and_emits_turn_progre
                             "id": "tc1",
                             "type": "function",
                             "function": {
-                                "name": "inspect_region",
+                                "name": "inspect_page_comparison",
                                 "arguments": json.dumps({
                                     "page_index": 0,
                                     "region": {"x1": 20, "y1": 30, "x2": 120, "y2": 90},
-                                    "kind": "compare",
                                 }),
                             },
                         }],
@@ -754,7 +761,7 @@ def test_app_page_then_app_update_text_and_delete_auto_ensure_unmaterialized_obj
 
 def test_postprocess_prune_compacts_bulky_old_tool_json_messages():
     bulky = json.dumps({
-        "ok": True, "tool": "inspect_region", "page_index": 0, "changed": False,
+        "ok": True, "tool": "inspect_page_comparison", "page_index": 0, "changed": False,
         "boxes_brief": [{"id": f"b{i}", "x1": i} for i in range(25)],
     })
     msgs = [{"role": "system", "content": "sys"}, {"role": "user", "content": "u0"}]

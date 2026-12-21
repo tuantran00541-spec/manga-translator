@@ -609,10 +609,9 @@ def _crop_inspect(_session, args: dict) -> str:
         "region": args.get("region"),
         "obj_id": args.get("obj_id"),
         "box_index": args.get("box_index"),
-        "kind": args.get("kind") or "compare",
         "pad": args.get("pad"),
     }
-    return _run_shared_postprocess_tool(args, "inspect_region", mapped)
+    return _run_shared_postprocess_tool(args, "inspect_page_comparison", mapped)
 
 
 def register(reg) -> None:
@@ -793,7 +792,7 @@ def register(reg) -> None:
         (
             {
                 "name": "app_crop_inspect",
-                "description": POSTPROCESS_TOOL_DOCS["inspect_region"] + " Returns crop_path for tools.view_image.",
+                "description": POSTPROCESS_TOOL_DOCS["inspect_page_comparison"] + " Returns crop_path for tools.view_image.",
                 "parameters": {
                     "type": "object", "required": ["chapter_id", "page_index"],
                     "properties": {
@@ -808,7 +807,6 @@ def register(reg) -> None:
                                 "x2": {"type": "integer"}, "y2": {"type": "integer"},
                             },
                         },
-                        "kind": {"type": "string", "enum": ["compare", "original", "clean", "rendered"]},
                         "pad": {"type": "integer"},
                     },
                 },

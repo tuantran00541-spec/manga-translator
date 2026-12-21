@@ -37,7 +37,7 @@ def test_api_proxy_fold_system_plus_tool_cap_never_reinjects_system_role():
 
         tools = [
             {"type": "function", "function": {"name": name, "parameters": {}}}
-            for name in ("read_file", "app_edit_boxes", "app_crop_inspect", "inspect_region", "edit_box", "skip_pages")
+            for name in ("read_file", "app_edit_boxes", "app_crop_inspect", "inspect_page_comparison", "edit_box", "skip_pages")
         ]
         payload = {
             "model": "m1",

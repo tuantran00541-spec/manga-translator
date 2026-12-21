@@ -144,7 +144,7 @@ def test_raw_key_never_stored_in_learned_state():
 
 # --- Step 6: trim never silently drops repair tools --------------------------
 
-REPAIR = ["inspect_region", "clean_region", "preserve_region",
+REPAIR = ["inspect_page_comparison", "clean_region", "preserve_region",
           "edit_box", "edit_text_layout", "skip_pages"]
 
 
@@ -152,7 +152,7 @@ def test_trim_cap2_keeps_inspect_and_edit_box():
     tools = [_tool(name) for name in REPAIR] + [_tool(f"extra_{i}") for i in range(4)]
     trimmed, target = api_proxy.trim_openai_tools(tools, "maximum 2 tools")
     assert target == 2
-    assert _names(trimmed) == ["inspect_region", "edit_box"]
+    assert _names(trimmed) == ["inspect_page_comparison", "edit_box"]
 
 
 def test_trim_dropped_repair_tools_are_reported_to_model():
@@ -164,7 +164,7 @@ def test_trim_dropped_repair_tools_are_reported_to_model():
     }
     updated, _, applied, _ = api_proxy.apply_wrapped_rules(
         payload, api_base="https://gw.example/v1", model="m", api_key="key-a")
-    assert _names(updated["tools"]) == ["inspect_region"]
+    assert _names(updated["tools"]) == ["inspect_page_comparison"]
     system_text = updated["messages"][0]["content"]
     for dropped in ("edit_box", "edit_text_layout", "skip_pages"):
         assert dropped in system_text
