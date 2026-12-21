@@ -128,7 +128,9 @@ def clean_config(config) -> dict:
     if env := _pairs(config.get("env"), "env"):
         out["env"] = env
     if isinstance(config.get("env_allowlist"), list):
-        allowed = [n.strip() for n in config["env_allowlist"] if isinstance(n, str) and _ENV_NAME_RE.fullmatch(n.strip())]
+        # env_allowlist must never re-expose what clean_env strips: secret
+        # names are dropped here and again at spawn time.
+        allowed = [n.strip() for n in config["env_allowlist"] if isinstance(n, str) and _ENV_NAME_RE.fullmatch(n.strip()) and not sandbox.SECRET_NAME.search(n.strip())]
         if allowed:
             out["env_allowlist"] = allowed
     if isinstance(config.get("cwd"), str) and config["cwd"].strip():
@@ -257,6 +259,7 @@ def public(row: dict) -> dict:
     where = config.get("url") if kind == "http" else " ".join([str(config.get("command") or ""), *[str(a) for a in config.get("args") or []]])
     return {"name": row["name"], "scope": row["scope"], "source": row["source"], "type": kind, "target": str(where)[:300],
             "env": hide(config.get("env")), "headers": hide(config.get("headers")), "denied": list((config.get("tools") or {}).get("deny") or []),
+            "env_allowlist": [n for n in (config.get("env_allowlist") or []) if isinstance(n, str)],
             "disabled": bool(config.get("disabled") or config.get("enabled") is False), "editable": row["source"] == "~/.manga-agent/mcp.json"}
 
 
@@ -297,7 +300,7 @@ class _StdioTransport:
             raise MCPError("stdio server has no command")
         env = sandbox.clean_env()
         for name in config.get("env_allowlist") or ():
-            if isinstance(name, str) and _ENV_NAME_RE.fullmatch(name) and name in os.environ:
+            if isinstance(name, str) and _ENV_NAME_RE.fullmatch(name) and name in os.environ and not sandbox.SECRET_NAME.search(name):
                 env[name] = os.environ[name]
         env.update({str(k): str(v) for k, v in (config.get("env") or {}).items()})
         command = shutil.which(command, path=env.get("PATH")) or command
@@ -433,7 +436,13 @@ class _HttpTransport:
                 raise MCPError(f"MCP server at {self.url} redirected too many times (>{_MAX_HTTP_REDIRECTS})")
             next_url = urljoin(url, location)
             self._check_url(next_url, "redirect")
-            if urlsplit(next_url).netloc.lower() != urlsplit(url).netloc.lower():
+            cur_parts = urlsplit(url)
+            next_parts = urlsplit(next_url)
+            cross_origin = (
+                next_parts.netloc.lower() != cur_parts.netloc.lower()
+                or (cur_parts.scheme.lower() == "https" and next_parts.scheme.lower() != "https")
+            )
+            if cross_origin:
                 headers = {k: v for k, v in headers.items() if k.lower() not in _SENSITIVE_REDIRECT_HEADERS}
             url = next_url
         if response.headers.get("Mcp-Session-Id"):

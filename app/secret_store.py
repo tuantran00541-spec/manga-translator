@@ -209,6 +209,11 @@ def _store_source() -> str:
     return "os_secure_storage" if _os_store_works is not False else "local_file"
 
 
+def store_source() -> str:
+    """Where provider keys actually persist: OS keyring or plaintext file fallback."""
+    return _store_source()
+
+
 def _get_api_key(account: str, env_names: tuple[str, ...], provider: str) -> str | None:
     for env_name in env_names:
         env_value = os.getenv(env_name)

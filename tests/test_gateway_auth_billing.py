@@ -249,7 +249,8 @@ def test_top_up_amounts_and_providers_are_checked(world, tmp_path):
     topups = client.get("/v1/billing/topups").json()
     assert [quote["credit"] for quote in topups["topups"]["payos"]] == [20000, 50000, 100000, 200000]
     assert topups["providers"] == {"payos": True, "lemonsqueezy": True} and topups["fee_percent"] == 5
-    bare = TestClient(create_app(Store(tmp_path / "bare.sqlite"), Upstream("http://127.0.0.1:9", "", "m", 0, 0), ADMIN))
+    bare = TestClient(create_app(Store(tmp_path / "bare.sqlite"), Upstream("http://127.0.0.1:9", "", "m", 0, 0), ADMIN,
+                                 mailer=Mailer(api_key="", sender="", dev_mode=True)))
     _, bare_headers = _login(bare)
     assert bare.post("/v1/billing/checkout", json={"provider": "payos", "amount": 50000},
                      headers=bare_headers).status_code == 503

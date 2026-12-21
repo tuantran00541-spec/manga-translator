@@ -78,6 +78,16 @@ class Policy:
     mode: str = "workspace-write"
     network: bool = False
 
+    def network_enforced(self) -> bool:
+        """Whether network=False is actually enforced by the active backend.
+
+        Windows low-integrity and the no-backend fallback cannot block
+        network; callers must surface that instead of promising a block.
+        """
+        if self.network or self.mode == "full-access":
+            return True
+        return backend() not in ("low-integrity", "none")
+
     def describe(self, root: Path) -> str:
         if self.mode == "full-access":
             return "Commands run without a sandbox: full file and network access."

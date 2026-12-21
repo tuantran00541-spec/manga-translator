@@ -238,8 +238,8 @@ def upstream_from_env() -> Upstream:
         base=os.getenv("GATEWAY_UPSTREAM_BASE", "https://api.deepseek.com"),
         api_key=os.getenv("GATEWAY_UPSTREAM_KEY", ""),
         model=os.getenv("GATEWAY_UPSTREAM_MODEL", "deepseek-v4-flash-vision-exp"),
-        input_usd_per_m=float(os.getenv("GATEWAY_PRICE_INPUT_PER_M", "0.28")),
-        output_usd_per_m=float(os.getenv("GATEWAY_PRICE_OUTPUT_PER_M", "0.42")),
+        input_usd_per_m=float(os.getenv("GATEWAY_PRICE_INPUT_PER_M", "0.14")),
+        output_usd_per_m=float(os.getenv("GATEWAY_PRICE_OUTPUT_PER_M", "0.28")),
         reasoning_tokens=max(0, int(os.getenv("GATEWAY_UPSTREAM_REASONING_TOKENS", "0") or 0)),
         reasoning_effort=os.getenv("GATEWAY_UPSTREAM_REASONING_EFFORT", "").strip().lower(),
         cached_usd_per_m=(float(os.environ["GATEWAY_PRICE_CACHED_PER_M"])
@@ -340,7 +340,7 @@ def create_app(store: Store, upstream: Upstream, admin_key: str, *, mailer: Mail
             task.cancel()
 
     app = FastAPI(title="Manga Cloud gateway", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-    mailer = mailer or Mailer(api_key="", sender="", dev_mode=True)
+    mailer = mailer or Mailer(api_key="", sender="", dev_mode=False)
 
     @app.middleware("http")
     async def limit_body(request: Request, call_next):
@@ -348,7 +348,7 @@ def create_app(store: Store, upstream: Upstream, admin_key: str, *, mailer: Mail
             length = int(request.headers.get("content-length") or 0)
         except ValueError:
             return _error(400, "bad_length", "Invalid Content-Length")
-        if length > MAX_BODY_BYTES or (request.method == "POST" and "chunked" in request.headers.get("transfer-encoding", "")):
+        if length > MAX_BODY_BYTES or (request.method == "POST" and "chunked" in request.headers.get("transfer-encoding", "").lower()):
             return _error(413, "too_large", "Request body is too large")
         return await call_next(request)
 

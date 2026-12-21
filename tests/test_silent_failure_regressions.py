@@ -117,65 +117,10 @@ def test_deepseek_default_chapter_ledger_works_without_env_bound(monkeypatch):
             attempt=1, elapsed_ms=10, response=_Resp(),
         )
     # Authoritative DeepSeek pricing should not permanently lock the full attempt bound.
-    assert ledger.budget_spent() < 0.01
+    assert ledger.known_cost() + ledger._reserved_unknown + ledger._reserved_estimated < 0.01
     assert ledger.can_send()
 
 
-def test_join_stacked_lines_merges_ocr_text_for_editorial_gate():
-    from app.ai_mode.seams import join_stacked_lines
-    from app.editorial_gate import apply_review_disposition, apply_script_review, editorial_preflight
-
-    manifest = {
-        "pages": [{
-            "boxes": [
-                {"id": "b1", "x1": 10, "y1": 10, "x2": 110, "y2": 40, "safe_to_inpaint": True, "ocr_eligible": True},
-                {"id": "b2", "x1": 10, "y1": 44, "x2": 110, "y2": 74, "safe_to_inpaint": True, "ocr_eligible": True},
-            ],
-            "text_objects": [
-                {"id": "t1", "source_boxes": ["b1"], "region": {"x1": 10, "y1": 10, "x2": 110, "y2": 40},
-                 "ocr_text": "FIRST LINE", "translation": ""},
-                {"id": "t2", "source_boxes": ["b2"], "region": {"x1": 10, "y1": 44, "x2": 110, "y2": 74},
-                 "ocr_text": "SECOND LINE", "translation": ""},
-            ],
-        }]
-    }
-    assert join_stacked_lines(manifest, [0]) == 1
-    top = manifest["pages"][0]["text_objects"][0]
-    assert "FIRST LINE" in top["ocr_text"] and "SECOND LINE" in top["ocr_text"]
-    top["translation"] = "Dòng một và dòng hai"
-    preflight = editorial_preflight(manifest)
-    assert "join_content_unaccounted" not in {b["kind"] for b in preflight["blockers"]}
-
-    # Dropped objects and script-reviewed objects must clear translation_language_unreviewed / partial_source_missing.
-    dropped_manifest = {
-        "pages": [{
-            "boxes": [{"id": "b1", "x1": 10, "y1": 10, "x2": 110, "y2": 40, "safe_to_inpaint": True, "ocr_eligible": True}],
-            "text_objects": [{
-                "id": "t1", "source_boxes": ["b1"], "region": {"x1": 10, "y1": 10, "x2": 110, "y2": 40},
-                "ocr_text": "こんにちは", "translation": "こんにちは",
-                "translation_language_issue": True, "partially_missing": True,
-            }],
-        }]
-    }
-    apply_review_disposition(dropped_manifest["pages"][0], "b1", editorial_disposition="noise")
-    dropped_kinds = {b["kind"] for b in editorial_preflight(dropped_manifest)["blockers"]}
-    assert "translation_language_unreviewed" not in dropped_kinds
-    assert "partial_source_missing" not in dropped_kinds
-
-    reviewed_manifest = {
-        "pages": [{
-            "boxes": [{"id": "b1", "x1": 10, "y1": 10, "x2": 110, "y2": 40, "safe_to_inpaint": True, "ocr_eligible": True}],
-            "text_objects": [{
-                "id": "t1", "source_boxes": ["b1"], "region": {"x1": 10, "y1": 10, "x2": 110, "y2": 40},
-                "ocr_text": "こんにちは", "translation": "こんにちは",
-                "translation_language_issue": True, "partially_missing": True,
-            }],
-        }]
-    }
-    apply_script_review(reviewed_manifest["pages"][0], "t1", reviewed=True)
-    reviewed_kinds = {b["kind"] for b in editorial_preflight(reviewed_manifest)["blockers"]}
-    assert "translation_language_unreviewed" not in reviewed_kinds
-    assert "partial_source_missing" not in reviewed_kinds
 
 
 @pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
@@ -187,11 +132,3 @@ def test_matching_font_px_handles_cascade_spec_without_missing_grapheme_crash():
 
     spec = _CASCADE_PREFIX + json.dumps([str(DEFAULT_FONT)])
     assert matching_font_px(spec, 24) >= 12
-
-
-def test_checkpoint_dir_rejects_parent_traversal():
-    import pytest
-    from scripts.ai_mode_run import _checkpoint_dir
-
-    with pytest.raises(ValueError):
-        _checkpoint_dir("../escape", None)

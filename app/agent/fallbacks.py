@@ -386,6 +386,11 @@ def cmd_curl(args: list[str]) -> int:
     if parsed.scheme.lower() not in ("http", "https"):
         print(f"curl: unsupported protocol '{parsed.scheme}'", file=sys.stderr)
         return 1
+    try:
+        _validate_public_url(url)
+    except Exception as exc:
+        print(f"curl: blocked by SSRF guard: {exc}", file=sys.stderr)
+        return 1
 
     body = None
     headers = {"User-Agent": opts.user_agent}
@@ -480,12 +485,43 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+_SENSITIVE_REDIRECT_HEADERS = frozenset(
+    {"authorization", "x-goog-api-key", "api-key", "x-api-key", "cookie"}
+)
+
+
+def _validate_public_url(url: str) -> None:
+    """Same SSRF guard as the downloader path (app.security.validate_url)."""
+    from app.security import validate_url
+
+    validate_url(url)
+
+
 class _SafeHttpRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         scheme = urllib.parse.urlparse(newurl).scheme.lower()
         if scheme not in ("http", "https"):
             raise urllib.error.URLError(f"redirect to unsupported protocol '{scheme}'")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        try:
+            _validate_public_url(newurl)
+        except Exception as exc:
+            raise urllib.error.URLError(f"redirect blocked by SSRF guard: {exc}") from exc
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is not None:
+            cur = urllib.parse.urlparse(req.full_url)
+            nxt = urllib.parse.urlparse(newurl)
+            cross_origin = (
+                nxt.netloc.lower() != cur.netloc.lower()
+                or (cur.scheme.lower() == "https" and nxt.scheme.lower() != "https")
+            )
+            if cross_origin:
+                for name in list(new_req.headers):
+                    if name.lower() in _SENSITIVE_REDIRECT_HEADERS:
+                        del new_req.headers[name]
+                for name in list(new_req.unredirected_hdrs):
+                    if name.lower() in _SENSITIVE_REDIRECT_HEADERS:
+                        del new_req.unredirected_hdrs[name]
+        return new_req
 
 
 COMMANDS = {

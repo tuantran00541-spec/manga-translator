@@ -707,25 +707,39 @@ _DATA_URL_RE = re.compile(r"data:image/[a-zA-Z0-9.+-]+;base64,([A-Za-z0-9+/=\s]+
 _HTTP_IMG_URL_RE = re.compile(r"https?://[^\s)\"'<>]+", re.I)
 
 
+def _decode_image_bytes(data: bytes) -> Image.Image:
+    """Decode a provider-returned image under the same byte/pixel caps as uploads."""
+    from app.security import MAX_IMAGE_PIXELS
+
+    if len(data) > 64 * 1024 * 1024:
+        raise ValueError("provider image exceeds 64MB byte cap")
+    img = Image.open(io.BytesIO(data))
+    if img.width * img.height > MAX_IMAGE_PIXELS:
+        raise ValueError(f"provider image {img.width}x{img.height} exceeds pixel cap")
+    return img.convert("RGB")
+
+
 def _decode_base64_image(raw_b64: str) -> Image.Image:
     cleaned = str(raw_b64 or "").strip()
     if "," in cleaned and cleaned.lower().startswith("data:image"):
         cleaned = cleaned.split(",", 1)[1]
-    return Image.open(io.BytesIO(base64.b64decode(cleaned))).convert("RGB")
+    if len(cleaned) > 90 * 1024 * 1024:  # ~64MB decoded
+        raise ValueError("provider base64 image exceeds byte cap")
+    return _decode_image_bytes(base64.b64decode(cleaned))
 
 
 def _fetch_remote_image(img_url: str) -> Image.Image:
     validate_url(img_url)
     r2 = public_request("GET", img_url, timeout=(10, 60), allow_redirects=False)
     r2.raise_for_status()
-    return Image.open(io.BytesIO(r2.content)).convert("RGB")
+    return _decode_image_bytes(r2.content)
 
 
 def _extract_image_from_response(resp: Any, provider_label: str, model: str) -> Image.Image:
     headers = getattr(resp, "headers", None) or {}
     ctype = (headers.get("content-type") or "").lower() if hasattr(headers, "get") else ""
     if ctype.startswith("image/"):
-        return Image.open(io.BytesIO(resp.content)).convert("RGB")
+        return _decode_image_bytes(resp.content)
 
     payload = resp.json()
     if isinstance(payload, dict):

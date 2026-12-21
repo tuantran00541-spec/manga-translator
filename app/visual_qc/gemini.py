@@ -1,28 +1,17 @@
 from __future__ import annotations
 
 import base64
-from pathlib import Path
 
 import cv2
 import numpy as np
 
-from app.security import MAX_IMAGE_PIXELS
 from app.visual_qc.gemini_interactions import DEFAULT_GEMINI_MODEL
 
-__all__ = ["DEFAULT_GEMINI_MODEL", "_encode_for_gemini", "_read_image"]
+__all__ = ["DEFAULT_GEMINI_MODEL", "_encode_for_gemini"]
 
-MAX_QC_SIDE = 2048
+from app.parameters import QC_MAX_SIDE as MAX_QC_SIDE
 
 
-def _read_image(path: Path) -> np.ndarray:
-    data = np.fromfile(str(path), dtype=np.uint8)
-    image = cv2.imdecode(data, cv2.IMREAD_COLOR)
-    if image is None:
-        raise ValueError(f"Could not read image at {path}")
-    h, w = image.shape[:2]
-    if w * h > MAX_IMAGE_PIXELS:
-        raise ValueError(f"Image too large at {path}: {w}x{h}")
-    return image
 
 
 def _encode_for_gemini(image: np.ndarray) -> str:

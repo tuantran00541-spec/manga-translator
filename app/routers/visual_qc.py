@@ -38,6 +38,7 @@ from app.secret_store import (
     set_provider_api_key,
     set_provider_api_keys,
     set_provider_config,
+    store_source,
 )
 from app.security import validate_url
 from app.visual_qc.gemini import DEFAULT_GEMINI_MODEL
@@ -249,7 +250,7 @@ def save_provider_key(provider_id: str, req: VisualQCKeyRequest) -> dict:
     clear_models_cache(normalized)
     result = {
         "configured": True,
-        "source": "os_secure_storage",
+        "source": store_source(),
         "provider": normalized,
         "count": count,
     }
