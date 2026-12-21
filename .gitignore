@@ -61,3 +61,4 @@ deploy/gateway.env
 
 # local render/test outputs
 artifacts/
+models/.ov-cache/

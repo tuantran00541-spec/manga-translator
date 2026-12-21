@@ -91,3 +91,83 @@ def test_session_raises_when_every_candidate_fails(model_paths):
             inpainter.preload()
 
     assert inpainter.session_load_status()["state"] == "failed"
+
+
+class _FailingSession:
+    """Session whose run() dies the way OV EP does on a slash-named graph."""
+
+    def run(self, *_args, **_kwargs):
+        raise RuntimeError("Output names mismatch between OpenVINO and ONNX")
+
+
+class _WorkingSession:
+    def __init__(self):
+        self.calls = 0
+
+    def run(self, *_args, **_kwargs):
+        self.calls += 1
+        return [object()]
+
+
+def test_run_falls_back_to_a_cpu_session_when_the_first_run_fails(model_paths):
+    import numpy as np
+
+    winner, _fallback, _fixed = model_paths
+    inpainter = Inpainter()
+    inpainter._prefer_dynamic = True
+    inpainter.session = _FailingSession()
+    inpainter.lama_model_path = winner
+    inpainter.dynamic_lama = True
+    inpainter.image_input = "image"
+    inpainter.mask_input = "mask"
+    inpainter.output_name = "inpainted"
+    inpainter.lama_contract = None
+
+    working = _WorkingSession()
+    rebuilds = []
+
+    def make_cpu_session(path, **kwargs):
+        rebuilds.append((path, kwargs))
+        return working
+
+    canvas = np.zeros((16, 16, 3), dtype=np.uint8)
+    mask = np.zeros((16, 16), dtype=np.uint8)
+    decoded = np.zeros((16, 16, 3), dtype=np.uint8)
+
+    with patch.object(lama_module, "make_session", side_effect=make_cpu_session), patch.object(
+        lama_module, "decode_lama_output", return_value=decoded
+    ):
+        out = inpainter._run_lama(canvas, mask)
+        # Second run reuses the CPU session; no further rebuild.
+        out2 = inpainter._run_lama(canvas, mask)
+
+    assert out.shape == (16, 16, 3)
+    assert out2.shape == (16, 16, 3)
+    assert working.calls == 2
+    assert len(rebuilds) == 1
+    assert rebuilds[0][0] == winner
+    assert rebuilds[0][1].get("providers_override") == ["CPUExecutionProvider"]
+
+
+def test_run_raises_when_the_cpu_fallback_also_fails(model_paths):
+    import numpy as np
+
+    winner, _fallback, _fixed = model_paths
+    inpainter = Inpainter()
+    inpainter._prefer_dynamic = True
+    inpainter.session = _FailingSession()
+    inpainter.lama_model_path = winner
+    inpainter.dynamic_lama = True
+    inpainter.image_input = "image"
+    inpainter.mask_input = "mask"
+    inpainter.output_name = "inpainted"
+    inpainter.lama_contract = None
+
+    canvas = np.zeros((16, 16, 3), dtype=np.uint8)
+    mask = np.zeros((16, 16), dtype=np.uint8)
+
+    with patch.object(
+        lama_module, "make_session", side_effect=lambda *_a, **_k: _FailingSession()
+    ):
+        with pytest.raises(RuntimeError, match="Output names mismatch"):
+            inpainter._run_lama(canvas, mask)

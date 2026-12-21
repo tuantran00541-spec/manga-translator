@@ -36,7 +36,7 @@ from app.inpaint.smart_fill import (
 from app.detector.mask_builder import build_mask
 from app.logging_config import logger
 from app.model_contracts import decode_lama_output, validate_lama_session
-from app.ort_utils import make_session
+from app.ort_utils import ORT_RUN_FAILURES, make_session
 from app.parameters import (
     DYNAMIC_LAMA_MAX_SINGLE_CROP_DIM,
     DYNAMIC_LAMA_MAX_SINGLE_CROP_PIXELS,
@@ -172,6 +172,9 @@ class Inpainter:
         self._serialize_fixed_inference = not FIXED_LAMA_CONCURRENT_INFERENCE
         self.lama_model_path = _lama_model_candidates(self._prefer_dynamic)[0]
         self._recycle_fixed_session = False
+        # Set when a session run fails (e.g. OV EP rejecting a pre-F1 graph at
+        # run time); from then on sessions are rebuilt on CPU only.
+        self._cpu_session_fallback = False
 
     def _begin_metrics(self, *, boxes: int = 0) -> None:
         self._metrics_local.value = {
@@ -282,6 +285,11 @@ class Inpainter:
                             ),
                             enable_cpu_mem_arena=True if is_dynamic else None,
                             enable_mem_pattern=True if is_dynamic else None,
+                            providers_override=(
+                                ["CPUExecutionProvider"]
+                                if self._cpu_session_fallback
+                                else None
+                            ),
                         )
                         self._configure_loaded_session(
                             session,
@@ -348,7 +356,13 @@ class Inpainter:
         except Exception:
             pass
 
-        session = make_session(self.lama_model_path, serialize_inference=True)
+        session = make_session(
+            self.lama_model_path,
+            serialize_inference=True,
+            providers_override=(
+                ["CPUExecutionProvider"] if self._cpu_session_fallback else None
+            ),
+        )
         self._configure_loaded_session(
             session, self.lama_model_path, expected_dynamic=False
         )
@@ -1791,6 +1805,38 @@ class Inpainter:
         interpolation = cv2.INTER_AREA if scale > 1.0 else cv2.INTER_LANCZOS4
         return cv2.resize(painted_crop, (crop_w, crop_h), interpolation=interpolation)
 
+    def _run_session(self, feed: dict) -> np.ndarray:
+        """Run the LaMa session, rebuilding once on CPU if the run fails.
+
+        Session creation can succeed while the first run() fails (ORT 1.24.1
+        OV-EP constant-output name bug on pre-F1 slash-named graphs). The CPU
+        rebuild keeps clean working on any graph/provider combination; the
+        model and contract are unchanged, so only the session object swaps.
+        """
+        try:
+            return self.session.run([self.output_name], feed)[0]
+        except ORT_RUN_FAILURES:
+            if self._cpu_session_fallback:
+                raise
+            logger.exception(
+                "LaMa session run failed for {}; rebuilding on CPUExecutionProvider",
+                self.lama_model_path,
+            )
+            with self._session_lock:
+                self._cpu_session_fallback = True
+                is_dynamic = bool(self.dynamic_lama)
+                self.session = make_session(
+                    self.lama_model_path,
+                    serialize_inference=(
+                        not is_dynamic and not FIXED_LAMA_CONCURRENT_INFERENCE
+                    ),
+                    enable_cpu_mem_arena=True if is_dynamic else None,
+                    enable_mem_pattern=True if is_dynamic else None,
+                    providers_override=["CPUExecutionProvider"],
+                )
+                self._session_run_count = 0
+            return self.session.run([self.output_name], feed)[0]
+
     def _run_lama(self, canvas: np.ndarray, mask_canvas: np.ndarray) -> np.ndarray:
         self._ensure_session()
         self._metric_add("lama_model_runs")
@@ -1808,7 +1854,7 @@ class Inpainter:
 
         if self.dynamic_lama or not self._serialize_fixed_inference:
             model_started_at = time.perf_counter()
-            output = self.session.run([self.output_name], feed)[0]
+            output = self._run_session(feed)
             self._metric_add(
                 "lama_model_ms",
                 round((time.perf_counter() - model_started_at) * 1000.0),
@@ -1824,7 +1870,7 @@ class Inpainter:
                 )
                 self._recycle_fixed_session_if_needed()
                 model_started_at = time.perf_counter()
-                output = self.session.run([self.output_name], feed)[0]
+                output = self._run_session(feed)
                 measured_model_ms = (
                     time.perf_counter() - model_started_at
                 ) * 1000.0
