@@ -176,6 +176,10 @@ class Inpainter(LamaSessionRecoveryMixin):
         # pre-F1 graph at run time); from then on sessions are rebuilt on
         # CPU only for the rest of the process.
         self._cpu_session_fallback = False
+        # The session object built by the CPU rebuild, so recovery can
+        # tell "the pinned CPU session itself failed" apart from
+        # "pinned, but the live session is not the CPU one".
+        self._cpu_session_obj = None
         # Monotonic deadline of a transient-failure CPU cooldown: sessions
         # rebuild on CPU until it passes, then the preferred provider is
         # retried instead of being lost to a one-off failure (e.g. OOM).

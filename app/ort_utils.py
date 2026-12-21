@@ -10,7 +10,11 @@ import onnxruntime as ort
 
 from app.logging_config import logger
 from app.parameters import ORT_INTER_OP_THREADS
-from app.runtime_responsiveness import detect_hardware_profile, recommended_ort_intra_threads
+from app.runtime_responsiveness import (
+    ORT_THREAD_HEADROOM_ENV,
+    detect_hardware_profile,
+    recommended_ort_intra_threads,
+)
 
 _PROFILE_LOGGED = False
 
@@ -31,13 +35,42 @@ _DIRECTML_DEVICE_ENV = "MANGA_ORT_DIRECTML_DEVICE_ID"
 _ORT_INFERENCE_LOCK = threading.RLock()
 
 try:
-    from onnxruntime.capi.onnxruntime_pybind11_state import Fail as _OrtFail
+    from onnxruntime.capi import onnxruntime_pybind11_state as _ort_state
+
+    _OrtFail = getattr(_ort_state, "Fail", None)
+    # ORT's pybind exceptions (Fail, RuntimeException, EPFail,
+    # InvalidGraph, ...) inherit Exception directly, not RuntimeError,
+    # so the run-failure tuple must gather every exception class the
+    # pybind state module registers or typed EP failures escape the
+    # recovery path entirely.
+    _ORT_EXCEPTION_TYPES = tuple(
+        sorted(
+            {
+                value
+                for value in vars(_ort_state).values()
+                if isinstance(value, type) and issubclass(value, Exception)
+            },
+            key=lambda cls: cls.__name__,
+        )
+    )
+    _ORT_PERMANENT_EXCEPTION_TYPES = tuple(
+        cls
+        for cls in (
+            getattr(_ort_state, "InvalidGraph", None),
+            getattr(_ort_state, "NotImplemented", None),
+        )
+        if isinstance(cls, type)
+    )
 
     # Exceptions a session.run() raises for EP/runtime failures (as opposed
     # to caller bugs like bad feeds or test control-flow exceptions).
-    ORT_RUN_FAILURES: tuple[type[BaseException], ...] = (_OrtFail, RuntimeError)
+    ORT_RUN_FAILURES: tuple[type[BaseException], ...] = (
+        *_ORT_EXCEPTION_TYPES,
+        RuntimeError,
+    )
 except Exception:  # pragma: no cover - ORT layout differs
     _OrtFail = None
+    _ORT_PERMANENT_EXCEPTION_TYPES = ()
     ORT_RUN_FAILURES = (RuntimeError,)
 
 # Message fragments marking a run failure as transient pressure (memory
@@ -58,26 +91,35 @@ _TRANSIENT_RUN_FAILURE_MARKERS = (
 _PERMANENT_RUN_FAILURE_MARKERS = (
     "output names mismatch",
     "output-names mismatch",
+    "invalid graph",
+    "graph rejected",
     "not implemented",
     "unsupported",
+    "failed to compile",
+    "compilation failed",
 )
 
 
 def is_permanent_ort_run_failure(exc: BaseException) -> bool:
     """True when a session.run() failure will recur on this provider.
 
-    Permanent failures (EP/graph rejection) justify pinning the CPU
-    provider for the process. Everything else — allocation pressure and
-    unexplained RuntimeErrors — is transient: the caller rebuilds on CPU
-    for now but retries the preferred provider after a bounded cooldown
-    instead of losing it for the whole session.
+    Permanent failures (EP/graph rejection, proven by a typed
+    InvalidGraph/NotImplemented or a graph/EP marker in the message)
+    justify pinning the CPU provider for the process. Everything else
+    — allocation pressure, unexplained RuntimeErrors, and Fails with
+    no graph/EP marker (device reset, EP hiccup) — is transient: the
+    caller rebuilds on CPU for now but retries the preferred provider
+    after a bounded cooldown instead of losing it for the whole
+    session.
     """
     if isinstance(exc, MemoryError):
         return False
     message = str(exc).lower()
     if any(marker in message for marker in _TRANSIENT_RUN_FAILURE_MARKERS):
         return False
-    if _OrtFail is not None and isinstance(exc, _OrtFail):
+    if _ORT_PERMANENT_EXCEPTION_TYPES and isinstance(
+        exc, _ORT_PERMANENT_EXCEPTION_TYPES
+    ):
         return True
     return any(marker in message for marker in _PERMANENT_RUN_FAILURE_MARKERS)
 
@@ -107,6 +149,25 @@ def _configured_intra_op_threads() -> int:
         value = int(raw)
     except ValueError:
         return _default_intra_op_threads()
+    return max(1, value)
+
+
+def _user_configured_intra_op_threads() -> int | None:
+    """Thread count the user set explicitly, or None.
+
+    Startup headroom (configure_local_cpu_headroom) writes the thread
+    env before any session exists and records its value in
+    ORT_THREAD_HEADROOM_ENV; a env value equal to that marker is a
+    headroom default, not a user choice, and must not override
+    per-model defaults such as LaMa OV's 4 threads.
+    """
+    raw = os.environ.get(_THREAD_ENV, "").strip()
+    if not raw or raw == os.environ.get(ORT_THREAD_HEADROOM_ENV, "").strip():
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
     return max(1, value)
 
 
@@ -158,16 +219,46 @@ def _is_lama_winner_model(model_path) -> bool:
     return "lama-winner" in Path(model_path).name.lower()
 
 
-# Pre-F1 dynamic LaMa graph: its slash-named constants (10k+ '/' tensor
-# names, e.g. 'generator/Constant') trip the ORT 1.24.1 OV-EP
-# output-names mismatch at the first run. It can never run on OpenVINO,
-# so OV selection excludes it outright instead of failing once per
-# process and rebuilding on CPU.
-_OV_INCOMPATIBLE_LAMA_GRAPHS = frozenset({"lama-manga-dynamic.onnx"})
+# Pre-F1 LaMa winner graph (md5 f6066a53..., 206,029,393 bytes): its
+# slash-named constants (10k+ '/' tensor names, e.g.
+# 'generator/Constant') trip the ORT 1.24.1 OV-EP output-names mismatch
+# at the first run. The exclusion follows the graph content, not the
+# filename: the pinned lama-manga-dynamic.onnx fallback (sha256
+# de31ffa5... in scripts/install.py) runs fine on OV, while the bad
+# graph stays excluded whatever it is renamed to.
+_OV_INCOMPATIBLE_LAMA_MD5S = frozenset({"f6066a53e9907c2a4b2284ac71b69cde"})
+
+# Verdicts keyed by (resolved path, mtime_ns, size) so the ~200 MB
+# graph is hashed once per file version, not per session creation.
+_ov_lama_hash_cache: dict[tuple[str, int, int], bool] = {}
 
 
 def _is_ov_incompatible_lama_graph(model_path) -> bool:
-    return Path(model_path).name.lower() in _OV_INCOMPATIBLE_LAMA_GRAPHS
+    if not _is_lama_model(model_path):
+        return False
+    path = Path(model_path)
+    try:
+        stat = path.stat()
+    except OSError:
+        # Unreadable/missing file: cannot be proven bad. Selection
+        # proceeds; the runtime CPU fallback covers a bad graph.
+        return False
+    key = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+    cached = _ov_lama_hash_cache.get(key)
+    if cached is not None:
+        return cached
+    import hashlib
+
+    digest = hashlib.md5(usedforsecurity=False)
+    try:
+        with path.open("rb") as model_file:
+            for chunk in iter(lambda: model_file.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError:
+        return False
+    incompatible = digest.hexdigest() in _OV_INCOMPATIBLE_LAMA_MD5S
+    _ov_lama_hash_cache[key] = incompatible
+    return incompatible
 
 
 _CPUINFO_PATH = Path("/proc/cpuinfo")
@@ -176,13 +267,7 @@ _BF16_SUPPORT_UNSET = object()
 _bf16_support_cache = _BF16_SUPPORT_UNSET
 
 
-def _numpy_bf16_support() -> bool | None:
-    """BF16 verdict from numpy's CPUID feature table, or None if unknown.
-
-    numpy is a hard dependency and its feature table is cross-platform
-    (AVX512BF16 / AMX_BF16 on x86, BF16 on ARM), so it is the primary
-    probe on Windows too, where /proc/cpuinfo does not exist.
-    """
+def _numpy_cpu_features() -> dict | None:
     try:
         from numpy._core._multiarray_umath import __cpu_features__ as features
     except Exception:
@@ -190,12 +275,51 @@ def _numpy_bf16_support() -> bool | None:
             from numpy.core._multiarray_umath import __cpu_features__ as features
         except Exception:
             return None
-    if not isinstance(features, dict) or not features:
+    return features if isinstance(features, dict) and features else None
+
+
+def _numpy_bf16_support() -> bool | None:
+    """BF16 verdict from numpy's CPUID feature table, or None if unknown.
+
+    A present BF16 key (AVX512BF16 / AMX_BF16 on x86, BF16 on ARM) is
+    conclusive either way. A table with no BF16 key at all — numpy
+    builds whose fixed x86 feature list has no BF16 enum — is
+    inconclusive, not incapable: returning False there would pin every
+    such machine to the f32 hint and never reach the cpuinfo/OpenVINO
+    probes below.
+    """
+    features = _numpy_cpu_features()
+    if features is None:
         return None
-    return any(
-        bool(enabled) and str(name).upper().endswith("BF16")
-        for name, enabled in features.items()
-    )
+    bf16_keys = [
+        name for name in features if str(name).upper().endswith("BF16")
+    ]
+    if not bf16_keys:
+        return None
+    return any(bool(features[name]) for name in bf16_keys)
+
+
+def _openvino_bf16_support() -> bool | None:
+    """BF16 verdict from the OpenVINO CPU plugin, or None if unavailable.
+
+    OPTIMIZATION_CAPABILITIES reflects the actual hardware (BF16 only
+    with AVX512-BF16/AMX), which makes this the real CPUID-grade probe
+    on Windows, where /proc/cpuinfo does not exist.
+    """
+    try:
+        import openvino
+
+        capabilities = openvino.Core().get_property(
+            "CPU", "OPTIMIZATION_CAPABILITIES"
+        )
+    except Exception:
+        return None
+    if isinstance(capabilities, str):
+        capabilities = capabilities.replace(",", " ").split()
+    try:
+        return "BF16" in {str(cap).upper() for cap in capabilities}
+    except TypeError:
+        return None
 
 
 def _cpuinfo_bf16_support() -> bool | None:
@@ -215,7 +339,10 @@ def _detect_bf16_support() -> bool | None:
     verdict = _numpy_bf16_support()
     if verdict is not None:
         return verdict
-    return _cpuinfo_bf16_support()
+    verdict = _cpuinfo_bf16_support()
+    if verdict is not None:
+        return verdict
+    return _openvino_bf16_support()
 
 
 def _cpu_supports_bf16() -> bool | None:
@@ -248,12 +375,22 @@ def _directml_selected(model_path) -> bool:
     if _is_ctd_model(model_path):
         return False
     # The LaMa winner graph runs on OpenVINO BF16 (renamed F1 graph, CPU
-    # bit-identical); auto-selection must not let DirectML capture it first.
-    # An explicit MANGA_ORT_PROVIDER=directml request is still honored.
+    # bit-identical); auto-selection must not let DirectML capture it
+    # first — but only when OpenVINO is actually available. On a
+    # DirectML-only wheel (onnxruntime-directml) excluding DML here
+    # would silently drop the winner to CPU. An explicit
+    # MANGA_ORT_PROVIDER=directml request is still honored.
     if _is_lama_winner_model(model_path) and os.environ.get(
         _PROVIDER_ENV, "auto"
     ).strip().lower() not in {"dml", "directml"}:
-        return False
+        try:
+            openvino_available = (
+                "OpenVINOExecutionProvider" in ort.get_available_providers()
+            )
+        except Exception:
+            openvino_available = False
+        if openvino_available:
+            return False
     provider = os.environ.get(_PROVIDER_ENV, "auto").strip().lower()
     if provider in {"cpu", "ort", "onnxruntime", "openvino", "ov"}:
         return False
@@ -282,8 +419,8 @@ def _directml_provider_entry():
 
 
 def _openvino_selected(model_path) -> bool:
-    # The known-old dynamic LaMa graph provably fails on OV (see
-    # _OV_INCOMPATIBLE_LAMA_GRAPHS); CPU is its only working provider, so
+    # The known-bad pre-F1 LaMa graph provably fails on OV (see
+    # _OV_INCOMPATIBLE_LAMA_MD5S); CPU is its only working provider, so
     # no scope — not even "all" — selects OpenVINO for it.
     if _is_ov_incompatible_lama_graph(model_path):
         return False
@@ -478,12 +615,12 @@ def make_session(
 
     if intra_op_threads is not None:
         resolved_intra = int(intra_op_threads)
-    elif use_openvino and _is_lama_model(model_path) and not os.environ.get(
-        _THREAD_ENV, ""
-    ).strip():
+    elif use_openvino and _is_lama_model(model_path):
         # LaMa OV-BF16 measured parity at 2 threads, 1.63x at 4; the CPU
-        # fallback path keeps the hardware-profile default.
-        resolved_intra = 4
+        # fallback path keeps the hardware-profile default. Only a
+        # user-set thread env overrides the 4 — the value startup
+        # headroom wrote into the env does not.
+        resolved_intra = _user_configured_intra_op_threads() or 4
     else:
         resolved_intra = _configured_intra_op_threads()
     opts.intra_op_num_threads = max(1, resolved_intra)

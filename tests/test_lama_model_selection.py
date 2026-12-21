@@ -316,3 +316,89 @@ def test_concurrent_run_failures_rebuild_the_cpu_session_once(model_paths):
     assert len(rebuilds) == 1
     assert inpainter.session is cpu_session
     assert cpu_session.calls == 2
+
+
+def test_failed_cpu_rebuild_does_not_wedge_the_fallback(model_paths):
+    # A permanent run failure whose CPU rebuild throws must not pin the
+    # fallback: the next run retries the rebuild instead of re-raising
+    # the original failure against the wedged session forever.
+    winner, _fallback, _fixed = model_paths
+    inpainter = _ready_inpainter(winner)
+    inpainter.session = _FailingSession()
+
+    cpu_session = _WorkingSession()
+    rebuilds = []
+
+    def flaky_make_session(path, **kwargs):
+        rebuilds.append(path)
+        if len(rebuilds) == 1:
+            raise MemoryError("transient allocation failure during rebuild")
+        return cpu_session
+
+    with patch.object(lama_session_module, "make_session", side_effect=flaky_make_session):
+        with pytest.raises(MemoryError):
+            inpainter._run_session({})
+        assert inpainter._cpu_session_fallback is False
+
+        out = inpainter._run_session({})
+        assert out is not None
+        assert len(rebuilds) == 2
+        assert inpainter.session is cpu_session
+        assert inpainter._cpu_session_fallback is True
+
+        # Pinned, but the live session is no longer the CPU session
+        # (e.g. swapped back): recovery rebuilds instead of wedging.
+        inpainter.session = _FailingSession()
+        out = inpainter._run_session({})
+        assert out is not None
+        assert len(rebuilds) == 3
+        assert inpainter.session is cpu_session
+
+
+def test_typed_ort_exception_triggers_cpu_rebuild(model_paths):
+    # ORT's typed pybind exceptions inherit Exception, not
+    # RuntimeError; they must still enter the recovery path.
+    state = pytest.importorskip("onnxruntime.capi.onnxruntime_pybind11_state")
+    assert not issubclass(state.RuntimeException, RuntimeError)
+
+    winner, _fallback, _fixed = model_paths
+    inpainter = _ready_inpainter(winner)
+
+    class _TypedFailingSession:
+        def run(self, *_args, **_kwargs):
+            raise state.RuntimeException(
+                "Output names mismatch between OpenVINO and ONNX"
+            )
+
+    inpainter.session = _TypedFailingSession()
+    cpu_session = _WorkingSession()
+    with patch.object(
+        lama_session_module, "make_session", side_effect=lambda *_a, **_k: cpu_session
+    ):
+        out = inpainter._run_session({})
+
+    assert out is not None
+    assert inpainter.session is cpu_session
+    assert inpainter._cpu_session_fallback is True
+
+
+def test_unknown_ort_fail_uses_cooldown_instead_of_pinning(model_paths):
+    state = pytest.importorskip("onnxruntime.capi.onnxruntime_pybind11_state")
+    winner, _fallback, _fixed = model_paths
+    inpainter = _ready_inpainter(winner)
+
+    class _DeviceResetSession:
+        def run(self, *_args, **_kwargs):
+            raise state.Fail("device reset")
+
+    inpainter.session = _DeviceResetSession()
+    cpu_session = _WorkingSession()
+    with patch.object(
+        lama_session_module, "make_session", side_effect=lambda *_a, **_k: cpu_session
+    ):
+        out = inpainter._run_session({})
+
+    assert out is not None
+    assert inpainter.session is cpu_session
+    assert inpainter._cpu_session_fallback is False
+    assert inpainter._cpu_fallback_until > 0

@@ -20,6 +20,17 @@ _TRANSIENT_CPU_COOLDOWN_SECONDS = 120.0
 
 
 class LamaSessionRecoveryMixin:
+    def _session_is_cpu(self, session) -> bool:
+        if session is getattr(self, "_cpu_session_obj", None):
+            return True
+        get_providers = getattr(session, "get_providers", None)
+        if callable(get_providers):
+            try:
+                return list(get_providers()) == ["CPUExecutionProvider"]
+            except Exception:
+                return False
+        return False
+
     def _cpu_fallback_active(self) -> bool:
         """True while sessions must rebuild on CPU (pinned or cooling down)."""
         return self._cpu_session_fallback or time.monotonic() < self._cpu_fallback_until
@@ -36,6 +47,7 @@ class LamaSessionRecoveryMixin:
             enable_mem_pattern=True if is_dynamic else None,
             providers_override=["CPUExecutionProvider"],
         )
+        self._cpu_session_obj = self.session
         self._session_run_count = 0
         return self.session
 
@@ -110,24 +122,32 @@ class LamaSessionRecoveryMixin:
                 # current session instead of rebuilding a second time.
                 session = self.session
                 rebuilt_here = False
-            elif self._cpu_session_fallback:
+            elif self._cpu_session_fallback and self._session_is_cpu(
+                failed_session
+            ):
                 # The pinned CPU session itself failed; nothing to fall
-                # back to.
+                # back to. (Pinned but the live session is not the CPU
+                # session: fall through and rebuild again.)
                 raise
             else:
-                if is_permanent_ort_run_failure(exc):
+                permanent = is_permanent_ort_run_failure(exc)
+                logger.exception(
+                    "LaMa session run failed for {}; rebuilding on "
+                    "CPUExecutionProvider",
+                    self.lama_model_path,
+                )
+                # Rebuild first, pin second: if make_session throws,
+                # the pin/cooldown state stays untouched so the next
+                # run retries the rebuild instead of wedging on the
+                # failed session forever.
+                session = self._rebuild_cpu_session_locked()
+                if permanent:
                     self._cpu_session_fallback = True
                     self._cpu_fallback_until = 0.0
                 else:
                     self._cpu_fallback_until = (
                         time.monotonic() + _TRANSIENT_CPU_COOLDOWN_SECONDS
                     )
-                logger.exception(
-                    "LaMa session run failed for {}; rebuilding on "
-                    "CPUExecutionProvider",
-                    self.lama_model_path,
-                )
-                session = self._rebuild_cpu_session_locked()
                 rebuilt_here = True
         if rebuilt_here or depth >= 1:
             return session.run([self.output_name], feed)[0]

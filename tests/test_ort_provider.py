@@ -35,16 +35,57 @@ def test_openvino_scope_production_is_the_default_and_detectors_stays_an_alias(
     assert ort_utils._openvino_selected("models/lama-winner-a125-opset18.onnx")
 
 
-def test_openvino_never_selects_the_known_old_dynamic_lama_graph(monkeypatch):
-    # lama-manga-dynamic.onnx is a pre-F1 graph whose slash-named constants
-    # trip the ORT 1.24.1 OV-EP output-names mismatch on the first run; it
-    # must go straight to CPU instead of failing once per process.
+def test_openvino_never_selects_the_known_old_dynamic_lama_graph(monkeypatch, tmp_path):
+    # The OV exclusion follows the graph content, not the filename: the
+    # pinned lama-manga-dynamic.onnx fallback (sha256 de31ffa5...) runs
+    # fine on OV, while the pre-F1 winner graph (md5 f6066a53...) trips
+    # the ORT 1.24.1 OV-EP output-names mismatch whatever it is named.
+    import hashlib
+
+    bad_content = b"pre-f1 slash-named lama graph"
+    bad_md5 = hashlib.md5(bad_content).hexdigest()
+    monkeypatch.setattr(
+        ort_utils, "_OV_INCOMPATIBLE_LAMA_MD5S", frozenset({bad_md5})
+    )
+    ort_utils._ov_lama_hash_cache.clear()
     monkeypatch.setenv("MANGA_ORT_PROVIDER", "openvino")
+
+    dynamic_named_good = tmp_path / "lama-manga-dynamic.onnx"
+    dynamic_named_good.write_bytes(b"pinned fallback graph, ov-safe")
+    winner_named_bad = tmp_path / "lama-winner-a125-opset18.onnx"
+    winner_named_bad.write_bytes(bad_content)
+
     for scope in ("production", "detectors", "all", "lama"):
         monkeypatch.setenv("MANGA_ORT_OPENVINO_SCOPE", scope)
-        assert not ort_utils._openvino_selected("models/lama-manga-dynamic.onnx")
+        assert ort_utils._openvino_selected(str(dynamic_named_good))
+        assert not ort_utils._openvino_selected(str(winner_named_bad))
     monkeypatch.delenv("MANGA_ORT_OPENVINO_SCOPE", raising=False)
-    assert not ort_utils._openvino_selected("models/lama-manga-dynamic.onnx")
+    assert ort_utils._openvino_selected(str(dynamic_named_good))
+    assert not ort_utils._openvino_selected(str(winner_named_bad))
+
+    # A missing/unreadable file cannot be proven bad; selection proceeds
+    # and the runtime CPU fallback covers a bad graph.
+    assert ort_utils._openvino_selected(str(tmp_path / "lama-manga-dynamic.onnx.missing"))
+
+
+def test_ov_lama_hash_verdict_is_cached_by_path_mtime_and_size(monkeypatch, tmp_path):
+    import hashlib
+
+    bad_content = b"bad graph bytes"
+    monkeypatch.setattr(
+        ort_utils,
+        "_OV_INCOMPATIBLE_LAMA_MD5S",
+        frozenset({hashlib.md5(bad_content).hexdigest()}),
+    )
+    ort_utils._ov_lama_hash_cache.clear()
+    model = tmp_path / "lama-winner-a125-opset18.onnx"
+    model.write_bytes(bad_content)
+    assert ort_utils._is_ov_incompatible_lama_graph(str(model))
+    assert len(ort_utils._ov_lama_hash_cache) == 1
+
+    # Rewriting the file (new size/mtime) invalidates the cached verdict.
+    model.write_bytes(b"good graph bytes, different size")
+    assert not ort_utils._is_ov_incompatible_lama_graph(str(model))
 
 
 def test_lama_openvino_options_use_four_threads_and_a_cache_dir(monkeypatch):
@@ -329,6 +370,210 @@ def test_ort_fail_is_permanent_unless_it_reports_allocation_pressure():
         return
     assert ort_utils.is_permanent_ort_run_failure(graph_fail)
     assert not ort_utils.is_permanent_ort_run_failure(oom_fail)
+
+
+def test_unknown_ort_fail_is_transient_not_permanent():
+    # Only graph/EP rejection markers pin CPU for the process; an
+    # unexplained Fail (device reset, EP hiccup) goes through the
+    # bounded CPU cooldown instead.
+    import pytest
+
+    state = pytest.importorskip("onnxruntime.capi.onnxruntime_pybind11_state")
+    classify = ort_utils.is_permanent_ort_run_failure
+    assert classify(state.Fail("Output names mismatch between OpenVINO and ONNX"))
+    assert classify(state.InvalidGraph("graph has invalid node"))
+    assert classify(state.NotImplemented("kernel not implemented"))
+    assert not classify(state.Fail("device reset"))
+    assert not classify(state.EPFail("device reset"))
+    assert not classify(state.RuntimeException("some unexplained runtime hiccup"))
+
+
+def test_ort_run_failures_cover_the_real_typed_ort_exceptions():
+    import pytest
+
+    state = pytest.importorskip("onnxruntime.capi.onnxruntime_pybind11_state")
+    for name in (
+        "Fail",
+        "RuntimeException",
+        "EPFail",
+        "EngineError",
+        "InvalidGraph",
+        "InvalidArgument",
+        "NotImplemented",
+    ):
+        cls = getattr(state, name)
+        assert cls in ort_utils.ORT_RUN_FAILURES, name
+        # These inherit Exception directly, not RuntimeError: a tuple of
+        # (Fail, RuntimeError) alone never catches them.
+        assert not issubclass(cls, RuntimeError), name
+        try:
+            raise cls("probe")
+        except ort_utils.ORT_RUN_FAILURES:
+            pass
+
+
+def test_lama_winner_keeps_directml_on_a_directml_only_wheel(monkeypatch):
+    # onnxruntime-directml has no OpenVINO EP; excluding DirectML for
+    # the winner there would silently drop it to CPU.
+    monkeypatch.setenv("MANGA_ORT_PROVIDER", "auto")
+    monkeypatch.delenv("MANGA_ORT_DIRECTML_SCOPE", raising=False)
+    monkeypatch.setattr(
+        ort_utils.ort,
+        "get_available_providers",
+        lambda: ["DmlExecutionProvider", "CPUExecutionProvider"],
+    )
+    assert ort_utils._directml_selected("models/lama-winner-a125-opset18.onnx")
+    providers, backend = ort_utils._provider_stack(
+        "models/lama-winner-a125-opset18.onnx"
+    )
+    assert backend == "directml"
+    assert providers == ["DmlExecutionProvider", "CPUExecutionProvider"]
+
+    # With OpenVINO available the winner still routes to OV, not DML.
+    monkeypatch.setattr(
+        ort_utils.ort,
+        "get_available_providers",
+        lambda: [
+            "DmlExecutionProvider",
+            "OpenVINOExecutionProvider",
+            "CPUExecutionProvider",
+        ],
+    )
+    assert not ort_utils._directml_selected("models/lama-winner-a125-opset18.onnx")
+
+
+def _reset_bf16_cache():
+    ort_utils._bf16_support_cache = ort_utils._BF16_SUPPORT_UNSET
+
+
+def test_bf16_real_numpy_table_verdict_matches_the_table():
+    # Uses the real numpy __cpu_features__ table (no patched verdict):
+    # a present-and-enabled BF16 key proves support, a present-but-off
+    # key proves incapability, and a missing key is inconclusive.
+    from numpy._core._multiarray_umath import __cpu_features__ as features
+
+    bf16_keys = [k for k in features if str(k).upper().endswith("BF16")]
+    verdict = ort_utils._numpy_bf16_support()
+    if not bf16_keys:
+        assert verdict is None
+    else:
+        assert verdict is any(bool(features[k]) for k in bf16_keys)
+
+
+def test_bf16_missing_numpy_key_falls_through_to_cpuinfo(monkeypatch, tmp_path):
+    # numpy builds without a BF16 feature key (e.g. 2.3.5 on x86) must
+    # not short-circuit detection to False: /proc/cpuinfo decides.
+    from numpy._core._multiarray_umath import __cpu_features__ as features
+
+    removed = {k: features.pop(k) for k in list(features) if str(k).upper().endswith("BF16")}
+    try:
+        assert ort_utils._numpy_bf16_support() is None
+
+        capable = tmp_path / "cpuinfo_bf16"
+        capable.write_text(
+            "processor\t: 0\nflags\t\t: fpu avx512f avx512_bf16 amx_bf16\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(ort_utils, "_CPUINFO_PATH", capable)
+        monkeypatch.delenv("MANGA_ORT_OPENVINO_PRECISION", raising=False)
+        _reset_bf16_cache()
+        assert ort_utils._detect_bf16_support() is True
+        assert ort_utils._openvino_precision_hint() == "bf16"
+
+        incapable = tmp_path / "cpuinfo_no_bf16"
+        incapable.write_text(
+            "processor\t: 0\nflags\t\t: fpu vme de pse avx avx2 avx512f\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(ort_utils, "_CPUINFO_PATH", incapable)
+        _reset_bf16_cache()
+        assert ort_utils._detect_bf16_support() is False
+        assert ort_utils._openvino_precision_hint() == "f32"
+
+        # The env override still wins over an incapable verdict.
+        monkeypatch.setenv("MANGA_ORT_OPENVINO_PRECISION", "bf16")
+        assert ort_utils._openvino_precision_hint() == "bf16"
+    finally:
+        features.update(removed)
+        _reset_bf16_cache()
+
+
+def test_bf16_real_detection_path_on_this_machine(monkeypatch):
+    # End-to-end on the real CPU: when /proc/cpuinfo advertises
+    # avx512_bf16 the real detection path must yield the bf16 hint.
+    import pytest
+
+    cpuinfo = ort_utils._CPUINFO_PATH
+    if not cpuinfo.exists():
+        pytest.skip("no /proc/cpuinfo on this platform")
+    flags = set()
+    for line in cpuinfo.read_text(encoding="utf-8", errors="ignore").splitlines():
+        key, sep, value = line.partition(":")
+        if sep and key.strip().lower() in {"flags", "features"}:
+            flags = set(value.lower().split())
+            break
+    monkeypatch.delenv("MANGA_ORT_OPENVINO_PRECISION", raising=False)
+    _reset_bf16_cache()
+    try:
+        if flags & {"avx512_bf16", "amx_bf16", "bf16"}:
+            assert ort_utils._cpu_supports_bf16() is True
+            assert ort_utils._openvino_precision_hint() == "bf16"
+        else:
+            assert ort_utils._cpu_supports_bf16() is not True
+    finally:
+        _reset_bf16_cache()
+
+
+def _capture_openvino_make_session(monkeypatch, model_path):
+    captured = {}
+
+    def fake_inference_session(path, sess_options=None, providers=None):
+        captured["opts"] = sess_options
+        captured["providers"] = providers
+        return _CapturedSession(captured)
+
+    monkeypatch.setattr(ort_utils.ort, "InferenceSession", fake_inference_session)
+    monkeypatch.setattr(
+        ort_utils.ort,
+        "get_available_providers",
+        lambda: ["OpenVINOExecutionProvider", "CPUExecutionProvider"],
+    )
+    monkeypatch.setenv("MANGA_ORT_PROVIDER", "auto")
+    monkeypatch.delenv("MANGA_ORT_OPENVINO_THREADS", raising=False)
+    ort_utils.make_session(model_path)
+    return captured
+
+
+def test_lama_ov_session_gets_four_intra_threads_after_headroom_startup(monkeypatch):
+    # Real startup order: configure_local_cpu_headroom runs before any
+    # session exists and writes the thread env; that headroom value
+    # must not override the LaMa OV default of 4 intra threads.
+    from app.runtime_responsiveness import configure_local_cpu_headroom
+
+    monkeypatch.delenv("MANGA_ORT_INTRA_OP_THREADS", raising=False)
+    monkeypatch.delenv("MANGA_ORT_INTRA_OP_THREADS_HEADROOM", raising=False)
+    headroom = configure_local_cpu_headroom(cpu_count=12)
+    assert headroom == 6  # 12 logical CPUs -> 2 workers x 6 threads
+
+    captured = _capture_openvino_make_session(
+        monkeypatch, "models/lama-winner-a125-opset18.onnx"
+    )
+    assert captured["opts"].intra_op_num_threads == 4
+    config = json.loads(captured["providers"][0][1]["load_config"])["CPU"]
+    assert config["INFERENCE_NUM_THREADS"] == "4"
+
+
+def test_lama_ov_session_honors_a_user_set_intra_thread_env(monkeypatch):
+    from app.runtime_responsiveness import configure_local_cpu_headroom
+
+    monkeypatch.setenv("MANGA_ORT_INTRA_OP_THREADS", "7")
+    monkeypatch.delenv("MANGA_ORT_INTRA_OP_THREADS_HEADROOM", raising=False)
+    assert configure_local_cpu_headroom(cpu_count=12) == 7
+
+    captured = _capture_openvino_make_session(
+        monkeypatch, "models/lama-winner-a125-opset18.onnx"
+    )
+    assert captured["opts"].intra_op_num_threads == 7
 
 
 class _CapturedSession:

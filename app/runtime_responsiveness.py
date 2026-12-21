@@ -6,6 +6,10 @@ from pathlib import Path
 from typing import Any
 
 _ORT_THREAD_ENV = "MANGA_ORT_INTRA_OP_THREADS"
+# Records the value configure_local_cpu_headroom itself wrote into
+# _ORT_THREAD_ENV, so consumers can tell a headroom default apart from
+# a value the user set explicitly.
+ORT_THREAD_HEADROOM_ENV = "MANGA_ORT_INTRA_OP_THREADS_HEADROOM"
 _LOW_MEMORY_THRESHOLD_BYTES = 6 * 1024 * 1024 * 1024  # 6 GiB
 _MAX_ORT_INTRA_THREADS = 8
 
@@ -164,7 +168,9 @@ def configure_local_cpu_headroom(cpu_count: int | None = None) -> int:
     profile = detect_hardware_profile(cpu_count)
     recommended = int(profile["ort_intra_op_threads"])
     raw = os.environ.get(_ORT_THREAD_ENV, "").strip()
-    if raw:
+    headroom_written = os.environ.get(ORT_THREAD_HEADROOM_ENV, "").strip()
+    if raw and raw != headroom_written:
+        # A value the user set (not one a previous headroom pass wrote).
         try:
             explicit = int(raw)
         except ValueError:
@@ -173,4 +179,5 @@ def configure_local_cpu_headroom(cpu_count: int | None = None) -> int:
             return explicit
 
     os.environ[_ORT_THREAD_ENV] = str(recommended)
+    os.environ[ORT_THREAD_HEADROOM_ENV] = str(recommended)
     return recommended
