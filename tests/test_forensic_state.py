@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import sys
 import tempfile
 import types
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+
 
 
 def _stub(name: str, **attrs) -> types.ModuleType:
@@ -190,6 +192,24 @@ class _FakeCaller:
 
 def _run(caller, *, model="model-a", checkpoint_state=None, story_notes="",
          items=None, saved=None, cleared=None):
+    # The P2-10 semantic translation cache persists across runs by design;
+    # forensic checkpoint tests exercise checkpoint state only and must
+    # not be seeded by an earlier run's cached translations.
+    prev_cache_env = os.environ.get("MANGA_PERSISTENT_CACHE")
+    os.environ["MANGA_PERSISTENT_CACHE"] = "0"
+    try:
+        return _run_inner(caller, model=model, checkpoint_state=checkpoint_state,
+                          story_notes=story_notes, items=items, saved=saved,
+                          cleared=cleared)
+    finally:
+        if prev_cache_env is None:
+            os.environ.pop("MANGA_PERSISTENT_CACHE", None)
+        else:
+            os.environ["MANGA_PERSISTENT_CACHE"] = prev_cache_env
+
+
+def _run_inner(caller, *, model="model-a", checkpoint_state=None, story_notes="",
+               items=None, saved=None, cleared=None):
     client = wf.WaterfallSessionClient(
         _provider(), model, "key",
         checkpoint_save_cb=(saved.append if saved is not None else None),

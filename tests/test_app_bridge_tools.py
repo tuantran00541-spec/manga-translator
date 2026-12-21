@@ -458,10 +458,12 @@ def test_postprocess_noop_detection_unique_crops_and_no_ghost_repairs(tmp_path, 
 
     monkeypatch.setattr(deps, "pipeline", _FakePipeline())
 
-    # 1. Repeated inspect_page_comparison crops do not overwrite prior crop file
+    # 1. Repeated inspect_page_comparison crops are content-addressed:
+    # identical input returns the identical crop file (stable bytes for
+    # provider-side image caching), and the file exists for both calls.
     c1 = ppt.execute_postprocess_tool(cid, "inspect_page_comparison", {"page_index": 0, "region": {"x1": 20, "y1": 30, "x2": 80, "y2": 80}})
     c2 = ppt.execute_postprocess_tool(cid, "inspect_page_comparison", {"page_index": 0, "region": {"x1": 20, "y1": 30, "x2": 80, "y2": 80}})
-    assert c1["crop_path"] != c2["crop_path"]
+    assert c1["crop_path"] == c2["crop_path"]
     assert (tmp_path / c1["crop_path"]).is_file() and (tmp_path / c2["crop_path"]).is_file()
 
     # 2. All no-op paths report changed=False accurately
