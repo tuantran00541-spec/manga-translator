@@ -70,6 +70,16 @@ def _env_float(name: str, default: float) -> float:
 
 
 BREAKER_THRESHOLD = max(1, _env_int("MANGA_LANE_BREAKER_THRESHOLD", 2))
+
+
+# Failure classes that must fail fast instead of waiting out a cooldown:
+# the lane will not heal by itself (bad key, exhausted quota, wrong model,
+# malformed request, or a probe-confirmed dead endpoint).
+PERMANENT_CLASSES = frozenset({"auth", "quota", "other", "permanent", "unreachable"})
+
+
+def is_permanent_class(kind: str) -> bool:
+    return str(kind or "") in PERMANENT_CLASSES
 BREAKER_OPEN_S = max(1.0, _env_float("MANGA_LANE_BREAKER_OPEN_S", 120.0))
 # Vision-lane read timeout cap (finding F2): a hung vision upstream is the
 # dominant rescue latency.  The cap only bites when the lane can fail over
