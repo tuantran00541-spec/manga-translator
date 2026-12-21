@@ -36,21 +36,75 @@ def _file_stat_token(path_str: str) -> str:
         return f"{p.name}:missing"
 
 
+_APP_ROOT = Path(__file__).resolve().parent.parent
+
+# Every module that can change clean image pixels along the clean path.
+_CLEAN_PIPELINE_SOURCE_FILES = (
+    "app/page_processing.py",
+    "app/parameters.py",
+    "app/knobs.py",
+    "app/config.py",
+    "app/image_io.py",
+    "app/mask_store.py",
+    "app/model_contracts.py",
+    "app/ort_utils.py",
+    "app/region_policy.py",
+    "app/runtime_responsiveness.py",
+    "app/pipelines/__init__.py",
+    "app/pipelines/spec.py",
+    "app/pipelines/manga.py",
+    "app/pipelines/manhwa.py",
+    "app/detector/ctd_mask.py",
+    "app/detector/ctd_native.py",
+    "app/detector/kiuyha_detector.py",
+    "app/detector/boxes.py",
+    "app/detector/bubble_mask.py",
+    "app/detector/ink_mask.py",
+    "app/detector/mask_builder.py",
+    "app/inpaint/lama_inpainter.py",
+    "app/inpaint/lama_session.py",
+    "app/inpaint/api_inpaint.py",
+    "app/inpaint/clustering.py",
+    "app/inpaint/mask_geometry.py",
+    "app/inpaint/panel_fill.py",
+    "app/inpaint/smart_fill.py",
+    "app/inpaint/screentone.py",
+    "app/inpaint/cleanup_verification.py",
+    "app/render/balloon_layout.py",
+    "app/render/composition.py",
+    "app/render/source_size.py",
+    "app/render/text_fitting.py",
+    "app/ocr/reading_order.py",
+    "app/ocr/color_profile.py",
+    "app/ocr/crop_geometry.py",
+    "app/ocr/visual_metadata.py",
+)
+
+
+@lru_cache(maxsize=128)
+def _file_digest_token(path_str: str) -> str:
+    p = Path(path_str)
+    try:
+        digest = hashlib.sha1(p.read_bytes()).hexdigest()
+    except OSError:
+        return f"{p.name}:missing"
+    return f"{p.name}:{digest}"
+
+
 def compute_clean_pipeline_fingerprint(detector, inpainter) -> str:
-    """Stable hash of detector/mask/inpaint model weights & core decode code."""
+    """Hash model weights and all clean-path source files."""
     from app.config import CTD_MODEL, KIUYHA_TEXT_MODEL, MANGA_TEXT_MODEL
-    from app.detector import ctd_mask, kiuyha_detector
+    from app.detector import ctd_mask
 
     parts = [
         _file_stat_token(str(KIUYHA_TEXT_MODEL)),
         _file_stat_token(str(MANGA_TEXT_MODEL)),
         _file_stat_token(str(CTD_MODEL)),
         _file_stat_token(str(getattr(inpainter, "lama_model_path", "") or "")),
-        _file_stat_token(str(Path(ctd_mask.__file__))),
-        _file_stat_token(str(Path(kiuyha_detector.__file__))),
         f"thr={ctd_mask.THRESHOLD}:v6={ctd_mask.V6_CLEAR_CORE_SHARE}",
         f"det={type(detector).__name__}",
     ]
+    parts.extend(_file_digest_token(str(_APP_ROOT / rel)) for rel in _CLEAN_PIPELINE_SOURCE_FILES)
     return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
