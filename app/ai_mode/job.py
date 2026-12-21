@@ -14,6 +14,7 @@ from app.ai_mode.checkpoint import (
     cleanup_chapter_lock_files,
     expire_render_state,
     expire_repair_state,
+    expire_review_state,
     expire_waterfall_state,
     save_job_checkpoint,
 )
@@ -608,6 +609,7 @@ class AIModeJobManager:
                     await asyncio.to_thread(expire_waterfall_state, job.chapter_id)
                 await asyncio.to_thread(expire_repair_state, job.chapter_id)
                 await asyncio.to_thread(expire_render_state, job.chapter_id)
+                await asyncio.to_thread(expire_review_state, job.chapter_id)
         except (AIModeCancelled, asyncio.CancelledError) as exc:
             job.cancel_requested = True
             job.status = "cancelled"

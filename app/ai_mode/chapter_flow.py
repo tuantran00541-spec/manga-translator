@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
 from collections import OrderedDict
 import math
 import re
+import time
 
 
 class _BoundedImageDict(OrderedDict):
@@ -380,6 +383,46 @@ def glossary_names_from_cast(cast_chars, learned_terms=None) -> list[dict[str, s
     return names
 
 
+def _review_page_digest(page: dict) -> str:
+    """Identity of chapter-local review inputs for one page.
+
+    Covers everything _verify_repaint reads: clean/source revisions,
+    stitch core, preserve regions, box geometry/flags, and the
+    original/clean file revisions. Any change busts the checkpoint
+    entry and the page is re-reviewed.
+    """
+    import hashlib
+
+    def _file_rev(value) -> list:
+        try:
+            st = Path(str(value)).stat()
+            return [int(st.st_size), int(st.st_mtime_ns)]
+        except (OSError, TypeError, ValueError):
+            return []
+
+    boxes = []
+    for box in page.get("boxes") or []:
+        if not isinstance(box, dict) or box.get("removed"):
+            continue
+        boxes.append([
+            str(box.get("id") or ""),
+            box.get("x1"), box.get("y1"), box.get("x2"), box.get("y2"),
+            bool(box.get("safe_to_inpaint")),
+            str(box.get("deferred_reason") or ""),
+            bool(box.get("overlap_context_only")),
+        ])
+    payload = json.dumps({
+        "clean_revision": int(page.get("clean_revision") or 0),
+        "source_revision": int(page.get("source_revision") or 0),
+        "stitch_core": page.get("stitch_core"),
+        "preserve_regions": page.get("preserve_regions") or [],
+        "boxes": boxes,
+        "original_rev": _file_rev(page.get("original")),
+        "clean_rev": _file_rev(page.get("clean")),
+    }, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
 class ChapterFlowMixin:
     async def chapter_local_review(self):
         indices = self._active_pages()
@@ -388,20 +431,84 @@ class ChapterFlowMixin:
         self.report["chapter_local_qc_pending"] = []
         manifest = self._manifest()
         pages = manifest.get("pages") or []
+        # Per-page review checkpoint (night dig 2B R1): pages whose
+        # review inputs are unchanged since a recorded outcome skip the
+        # CTD/repaint re-verify on resume. Entries are digest-bound
+        # hints; persistence is batched with rollback on write failure,
+        # mirroring the render checkpoint.
+        from app.ai_mode.checkpoint import load_review_state, save_review_state
+
+        chapter_id = str(self.job.chapter_id or "")
+        review_state = load_review_state(chapter_id) if chapter_id else None
+        review_pages: dict[str, dict] = {}
+        if isinstance(review_state, dict) and isinstance(review_state.get("pages"), dict):
+            review_pages = dict(review_state["pages"])
+        review_dirty: dict[str, dict | None] = {}
+        metrics = {"hits": 0, "misses": 0, "saved": 0}
+        self.report["review_checkpoint"] = metrics
+
+        def _flush_review() -> bool:
+            if not review_dirty or not chapter_id:
+                return True
+            state = {"version": 1, "chapter_id": chapter_id, "pages": review_pages}
+            if save_review_state(chapter_id, state) is None:
+                for key, previous in review_dirty.items():
+                    if previous is None:
+                        review_pages.pop(key, None)
+                    else:
+                        review_pages[key] = previous
+                review_dirty.clear()
+                return False
+            metrics["saved"] += len(review_dirty)
+            review_dirty.clear()
+            return True
+
         for done, index in enumerate(indices, 1):
             self._check_cancel()
             page = pages[index] if 0 <= index < len(pages) else {}
             if page.get("cleanup_verified") is True:
                 self._progress(done, len(indices), "Kiểm tra nền cục bộ")
                 continue
+            digest = _review_page_digest(page)
+            entry = review_pages.get(str(index))
+            if isinstance(entry, dict) and str(entry.get("page_digest") or "") == digest:
+                metrics["hits"] += 1
+                if entry.get("outcome") in ("residue", "error"):
+                    self.report["chapter_local_qc_pending"].append(index + 1)
+                self._progress(done, len(indices), "Kiểm tra nền cục bộ")
+                continue
+            metrics["misses"] += 1
+            outcome = "verified"
             try:
                 boxes = self._in_core(index, self._page_boxes(index, for_repaint=True))
                 if boxes:
                     await self._verify_repaint(index, list(boxes))
+                fresh = self._manifest()
+                fresh_pages = fresh.get("pages") or []
+                fresh_page = fresh_pages[index] if 0 <= index < len(fresh_pages) else {}
+                if fresh_page.get("cleanup_verified") is not True:
+                    outcome = "residue"
+                    self.report["chapter_local_qc_pending"].append(index + 1)
             except (HTTPException, RuntimeError, ValueError, OSError, KeyError) as exc:
+                outcome = "error"
                 append_capped(self.report["qc_errors"], f"Lát {index + 1}: {detail(exc)[:160]}")
                 self.report["chapter_local_qc_pending"].append(index + 1)
+            if chapter_id:
+                key = str(index)
+                if key not in review_dirty:
+                    review_dirty[key] = review_pages.get(key)
+                review_pages[key] = {
+                    "page_digest": digest,
+                    "clean_revision": int(page.get("clean_revision") or 0),
+                    "outcome": outcome,
+                    "completed_at": time.time(),
+                }
+                # Flush per page: the checkpoint exists so a kill
+                # mid-review keeps finished pages (batching would lose
+                # exactly the pages the checkpoint protects).
+                _flush_review()
             self._progress(done, len(indices), "Kiểm tra nền cục bộ")
+        _flush_review()
 
     async def chapter_waterfall_translate(self):
         """Waterfall V2.5 + Hybrid Agent Session (L0->L5) chapter translation."""

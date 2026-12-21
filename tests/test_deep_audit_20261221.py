@@ -387,8 +387,14 @@ def test_repair_selection_advances_past_completed_pages(tmp_path, monkeypatch):
         for obj in page["text_objects"]:
             region = obj["region"]
             rows.append([obj["id"], obj["translation"], obj["vision_kind"],
-                         [region[k] for k in ("x1", "y1", "x2", "y2")], False])
-        payload = _json.dumps({"clean_revision": 1, "objects": rows}, ensure_ascii=False, sort_keys=True)
+                         [region[k] for k in ("x1", "y1", "x2", "y2")], False, ""])
+        payload = _json.dumps({
+            "clean_revision": 1, "objects": rows, "boxes": [],
+            "residue_regions": [], "detection_issues": [],
+            "render_skipped_objects": [], "auto_restore_reviews": [],
+            "preserve_regions": [], "cleanup_verified": None,
+            "original_rev": [], "clean_rev": [],
+        }, ensure_ascii=False, sort_keys=True, default=str)
         return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
     completed = {str(i): {"outcome": "noop", "clean_revision": 1, "page_digest": digest(pages[i])} for i in range(6)}
@@ -456,3 +462,100 @@ def test_art_text_predicate_keeps_sfx_and_rejects_dialogue():
     assert _looks_like_art_text("Chapter 12", "title")
     assert not _looks_like_art_text("ARE YOU READY?", "sfx")
     assert not _looks_like_art_text("We have to leave now", "sfx")
+
+
+def test_review_checkpoint_skips_unchanged_pages_on_resume(tmp_path, monkeypatch):
+    """Night dig 2B R1: chapter-local review records per-page outcomes;
+    a resume re-reviews only pages whose review inputs changed."""
+    import asyncio as _asyncio
+    from types import SimpleNamespace
+
+    import app.ai_mode.checkpoint as ckpt
+    import app.config as config
+    from app.ai_mode.chapter_flow import ChapterFlowMixin
+
+    proc = tmp_path / "processed"
+    cid = "a1b2c3d4"
+    (proc / cid).mkdir(parents=True)
+    monkeypatch.setattr(config, "PROCESSED_DIR", proc)
+
+    def make_page(i, clean_rev=1):
+        return {
+            "clean_revision": clean_rev, "source_revision": 1,
+            "original": str(proc / cid / f"orig_{i}.png"),
+            "clean": str(proc / cid / f"clean_{i}.png"),
+            "boxes": [{"id": f"b{i}", "x1": 0, "y1": 0, "x2": 10, "y2": 10,
+                       "safe_to_inpaint": True}],
+            "text_objects": [],
+        }
+
+    pages = [make_page(i) for i in range(3)]
+    manifest = {"chapter_id": cid, "pages": pages}
+    verified: list[int] = []
+
+    class _Crash(BaseException):
+        pass
+
+    runner = SimpleNamespace(
+        job=SimpleNamespace(chapter_id=cid),
+        report={"qc_errors": []},
+        _active_pages=lambda: [0, 1, 2],
+        _manifest=lambda: manifest,
+        _check_cancel=lambda: None,
+        _progress=lambda *a, **k: None,
+        _in_core=lambda index, boxes: boxes,
+        _page_boxes=lambda index, for_repaint=True: list(pages[index]["boxes"]),
+    )
+
+    async def verify(index, boxes):
+        verified.append(index)
+        if index == 2 and crash[0]:
+            raise _Crash()
+
+    crash = [True]
+    runner._verify_repaint = verify
+    review = ChapterFlowMixin.chapter_local_review.__get__(runner, ChapterFlowMixin)
+
+    try:
+        _asyncio.run(review())
+        raise AssertionError("crash expected")
+    except _Crash:
+        pass
+    assert verified == [0, 1, 2]
+    state = ckpt.load_review_state(cid)
+    assert set(state["pages"]) == {"0", "1"}
+
+    crash[0] = False
+    verified.clear()
+    runner.report = {"qc_errors": []}
+    _asyncio.run(review())
+    assert verified == [2], verified
+    assert runner.report["review_checkpoint"]["hits"] == 2
+
+    # Changed input (box geometry) invalidates only that page.
+    pages[1]["boxes"][0]["x2"] = 99
+    verified.clear()
+    runner.report = {"qc_errors": []}
+    _asyncio.run(review())
+    assert verified == [1], verified
+
+
+def test_review_and_repair_state_corrupt_shape_degrades(tmp_path, monkeypatch):
+    import app.ai_mode.checkpoint as ckpt
+    import app.config as config
+
+    proc = tmp_path / "processed"
+    cid = "a1b2c3d4"
+    (proc / cid).mkdir(parents=True)
+    monkeypatch.setattr(config, "PROCESSED_DIR", proc)
+    (proc / cid / "postprocess_repair_state.json").write_text(
+        '{"version":1,"model":"m","completed_pages":["bad"],"active_page":null}')
+    assert ckpt.load_repair_state(cid) is None
+    (proc / cid / "review_state.json").write_text('{"version":1,"pages":[1,2]}')
+    assert ckpt.load_review_state(cid) is None
+    # clear_job_checkpoint removes repair + review state too (R6).
+    ckpt.save_repair_state(cid, {"version": 1, "model": "m", "completed_pages": {}, "active_page": None})
+    ckpt.save_review_state(cid, {"version": 1, "pages": {}})
+    ckpt.clear_job_checkpoint(cid)
+    assert ckpt.load_repair_state(cid) is None
+    assert ckpt.load_review_state(cid) is None

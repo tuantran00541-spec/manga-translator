@@ -21,6 +21,7 @@ CHECKPOINT_FILENAME = "ai_mode_job.json"
 WATERFALL_STATE_FILENAME = "waterfall_state.json"
 REPAIR_STATE_FILENAME = "postprocess_repair_state.json"
 RENDER_STATE_FILENAME = "render_state.json"
+REVIEW_STATE_FILENAME = "review_state.json"
 RESUMABLE_STATUSES = frozenset({"interrupted", "failed", "cancelled"})
 ACTIVE_STATUSES = frozenset({"pending", "running"})
 
@@ -39,6 +40,10 @@ def repair_state_path(chapter_id: str) -> Path:
 
 def render_state_path(chapter_id: str) -> Path:
     return config.PROCESSED_DIR / chapter_id / RENDER_STATE_FILENAME
+
+
+def review_state_path(chapter_id: str) -> Path:
+    return config.PROCESSED_DIR / chapter_id / REVIEW_STATE_FILENAME
 
 
 def state_fingerprint(payload: Any) -> str:
@@ -160,9 +165,25 @@ def save_repair_state(chapter_id: str, state: dict[str, Any]) -> Path | None:
 def load_repair_state(
     chapter_id: str, *, expected_fingerprint: str | None = None,
 ) -> dict[str, Any] | None:
-    return _load_stage_state(
+    state = _load_stage_state(
         chapter_id, repair_state_path(chapter_id), expected_fingerprint=expected_fingerprint, label="repair"
     )
+    if state is None:
+        return None
+    # Wrong-shape JSON must degrade to fresh state, not crash the render
+    # stage (night dig 2B R5).
+    completed = state.get("completed_pages")
+    active = state.get("active_page")
+    if (completed is not None and not isinstance(completed, dict)) or (
+            active is not None and not isinstance(active, dict)):
+        logger.warning(
+            "Repair state for {} has invalid shape; treating as no checkpoint", chapter_id)
+        return None
+    if isinstance(completed, dict):
+        state["completed_pages"] = {
+            str(k): v for k, v in completed.items() if isinstance(v, dict)
+        }
+    return state
 
 
 def clear_repair_state(chapter_id: str) -> bool:
@@ -193,6 +214,34 @@ def clear_render_state(chapter_id: str) -> bool:
 def expire_render_state(chapter_id: str) -> bool:
     """Drop render checkpoint once the chapter job finishes cleanly."""
     return clear_render_state(chapter_id)
+
+
+def save_review_state(chapter_id: str, state: dict[str, Any]) -> Path | None:
+    return _save_stage_state(chapter_id, review_state_path(str(chapter_id)), state, "review")
+
+
+def load_review_state(chapter_id: str) -> dict[str, Any] | None:
+    state = _load_stage_state(
+        chapter_id, review_state_path(chapter_id), label="review")
+    if state is None:
+        return None
+    pages = state.get("pages")
+    if pages is not None and not isinstance(pages, dict):
+        logger.warning(
+            "Review state for {} has invalid shape; treating as no checkpoint", chapter_id)
+        return None
+    if isinstance(pages, dict):
+        state["pages"] = {str(k): v for k, v in pages.items() if isinstance(v, dict)}
+    return state
+
+
+def clear_review_state(chapter_id: str) -> bool:
+    return _clear_stage_state(review_state_path(chapter_id))
+
+
+def expire_review_state(chapter_id: str) -> bool:
+    """Drop review checkpoint once the chapter job finishes cleanly."""
+    return clear_review_state(chapter_id)
 
 
 def cleanup_chapter_lock_files(chapter_id: str) -> int:
@@ -389,6 +438,8 @@ def load_job_checkpoint(chapter_id: str) -> dict[str, Any] | None:
 def clear_job_checkpoint(chapter_id: str) -> bool:
     cleared = clear_waterfall_state(chapter_id)
     cleared = clear_render_state(chapter_id) or cleared
+    cleared = clear_repair_state(chapter_id) or cleared
+    cleared = clear_review_state(chapter_id) or cleared
     path = checkpoint_path(chapter_id)
     try:
         if path.is_file():

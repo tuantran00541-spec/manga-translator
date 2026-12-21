@@ -991,10 +991,43 @@ def run_postprocess_repair_for_pages(
                 str(obj.get("vision_kind") or obj.get("kind") or ""),
                 [region.get(k) for k in ("x1", "y1", "x2", "y2")],
                 bool(obj.get("removed")),
+                str(obj.get("editorial_disposition") or ""),
             ])
+        boxes = []
+        for box in page.get("boxes") or []:
+            if not isinstance(box, dict):
+                continue
+            boxes.append([
+                str(box.get("id") or ""),
+                box.get("x1"), box.get("y1"), box.get("x2"), box.get("y2"),
+                bool(box.get("safe_to_inpaint")), bool(box.get("removed")),
+            ])
+
+        def _file_rev(value) -> list:
+            try:
+                st = Path(str(value)).stat()
+                return [int(st.st_size), int(st.st_mtime_ns)]
+            except (OSError, TypeError, ValueError):
+                return []
+
+        # Repair decisions read residue/preserve/boxes/flags, not just
+        # object text: the digest must cover every repair input or a
+        # changed page is silently skipped as already repaired (R2).
         payload = json.dumps(
-            {"clean_revision": int(page.get("clean_revision") or 0), "objects": rows},
-            ensure_ascii=False, sort_keys=True,
+            {
+                "clean_revision": int(page.get("clean_revision") or 0),
+                "objects": rows,
+                "boxes": boxes,
+                "residue_regions": page.get("residue_regions") or [],
+                "detection_issues": page.get("detection_issues") or [],
+                "render_skipped_objects": page.get("render_skipped_objects") or [],
+                "auto_restore_reviews": page.get("auto_restore_reviews") or [],
+                "preserve_regions": page.get("preserve_regions") or [],
+                "cleanup_verified": page.get("cleanup_verified"),
+                "original_rev": _file_rev(page.get("original")),
+                "clean_rev": _file_rev(page.get("clean")),
+            },
+            ensure_ascii=False, sort_keys=True, default=str,
         )
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
@@ -1150,11 +1183,13 @@ def run_postprocess_repair_for_pages(
         page_tool_breakdown: dict[str, int] = {}
         page_skipped_updates: list[int] = []
 
+        resumed_repairs: list[str] = []
         active_rec = repair_state.get("active_page")
         if (
             isinstance(active_rec, dict)
             and int(active_rec.get("page_index", -1)) == pi
-            and int(active_rec.get("clean_revision") or 0) <= cur_clean_rev
+            and int(active_rec.get("clean_revision") or 0) == cur_clean_rev
+            and str(active_rec.get("page_digest") or "") == _repair_page_digest(page)
         ):
             # Legacy checkpoints stored only turns_done (total model turns);
             # treat it as decision turns spent — conservative, never grants
@@ -1168,6 +1203,7 @@ def run_postprocess_repair_for_pages(
             any_edit_attempted = bool(active_rec.get("any_edit_attempted"))
             pending_rerender = bool(active_rec.get("pending_rerender"))
             pi_skipped_changed = bool(active_rec.get("pi_skipped_changed"))
+            resumed_repairs = [str(x) for x in (active_rec.get("repairs_landed") or []) if str(x)]
             # Re-derive the forced state: a checkpoint saved after a force
             # was issued (or by a build that never stored forced_next) must
             # resume forced, never silently re-offer free inspect turns.
@@ -1305,7 +1341,7 @@ def run_postprocess_repair_for_pages(
                     "lượt trước đó; chỉ sửa những lỗi vẫn còn trên ảnh compare hiện tại.]"
                 ),
             })
-        repairs_landed: list[str] = []
+        repairs_landed: list[str] = list(resumed_repairs)
         cold_floor = 0
         page_session_id = f"postprocess:p{pi}"
         sticky_route: dict[str, Any] = {
@@ -1314,6 +1350,15 @@ def run_postprocess_repair_for_pages(
             "force_reacquire": False,
             "rotate_key": False,
         }
+
+        def _current_page_for_digest() -> dict:
+            try:
+                pages_now = load_manifest_raw(chapter_id).get("pages") or []
+                if 0 <= pi < len(pages_now) and isinstance(pages_now[pi], dict):
+                    return pages_now[pi]
+            except Exception:
+                pass
+            return page
 
         def _save_active_state(clean_revision: int) -> None:
             repair_state["active_page"] = {
@@ -1325,6 +1370,8 @@ def run_postprocess_repair_for_pages(
                 "forced_next": forced_next,
                 "forced_failures": forced_failures,
                 "clean_revision": int(clean_revision or 0),
+                "page_digest": _repair_page_digest(_current_page_for_digest()),
+                "repairs_landed": list(dict.fromkeys(repairs_landed)),
                 "any_edit_attempted": any_edit_attempted,
                 "pending_rerender": pending_rerender,
                 "pi_skipped_changed": pi_skipped_changed,
