@@ -12,8 +12,14 @@ regex==2026.12.10
 numpy==2.3.5
 opencv-contrib-python==4.10.0.84
 # OpenVINO EP is the validated x86-64 detector runtime; retain standard ORT elsewhere.
+# The onnxruntime-openvino wheel does not bundle the OpenVINO runtime:
+# without the matching `openvino` package the EP shared library fails
+# to load (openvino.dll missing) and ORT silently falls back to CPU,
+# and BF16 capability detection loses its Windows probe. Pin both.
 onnxruntime-openvino==1.24.1; platform_system == "Windows" and platform_machine == "AMD64"
 onnxruntime-openvino==1.24.1; platform_system == "Linux" and platform_machine == "x86_64"
+openvino==2025.4.0; platform_system == "Windows" and platform_machine == "AMD64"
+openvino==2025.4.0; platform_system == "Linux" and platform_machine == "x86_64"
 onnxruntime==1.32.0; platform_system == "Darwin" or (platform_system == "Linux" and platform_machine != "x86_64") or (platform_system == "Windows" and platform_machine != "AMD64")
 paddleocr==3.7.0
 paddlepaddle==3.2.2
