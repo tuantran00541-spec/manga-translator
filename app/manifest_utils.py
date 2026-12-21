@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+import marshal
 import os
 import shutil
 import time
@@ -836,6 +837,98 @@ _MANIFEST_WRITE_RETRIES = 3
 _LAST_WRITTEN_MANIFEST: dict[str, tuple[int, int]] = {}
 _MANIFEST_SPACE_ERRNOS = {28, 122}  # ENOSPC, EDQUOT
 
+# Per-page serialized-fragment cache, keyed by manifest path, then by the
+# page's marshal fingerprint. A fragment is reused only when the page's
+# marshal bytes are identical to the bytes captured when the fragment was
+# produced. Marshal encoding is type- and order-sensitive (1, 1.0 and True
+# encode distinctly; key order is preserved), so identical fingerprints
+# imply identical json.dumps output, while any content change — in-place
+# edits, normalize rewrites, mask externalization, page insert/delete/
+# reorder — changes the fingerprint and forces re-serialization. Stale
+# fragments are therefore impossible by construction: the fingerprint is
+# computed from the exact object being serialized, at serialization time,
+# after normalize_manifest_schema and externalize_page_masks have run.
+# Revision fields cannot serve as fingerprints: audited mutation paths
+# (normalize, residue persists, coverage records, typography priors)
+# mutate pages without bumping any revision.
+_FRAGMENT_CACHE_MAX_CHAPTERS = 4
+_FRAGMENT_CACHE: dict[str, dict[bytes, bytes]] = {}
+
+
+def _page_json_fragment(
+    page: dict,
+    old_cache: dict[bytes, bytes],
+    new_cache: dict[bytes, bytes],
+) -> bytes:
+    try:
+        fingerprint = marshal.dumps(page)
+    except (TypeError, ValueError):
+        fingerprint = None
+    if fingerprint is not None:
+        fragment = old_cache.get(fingerprint)
+        if fragment is not None:
+            new_cache[fingerprint] = fragment
+            return fragment
+    fragment = json.dumps(
+        page, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+    if fingerprint is not None:
+        new_cache[fingerprint] = fragment
+    return fragment
+
+
+def _manifest_json_bytes(
+    manifest: dict, cache_key: str
+) -> tuple[bytes, dict[bytes, bytes]]:
+    """Serialize ``manifest`` byte-identically to compact ``json.dumps``,
+    reusing cached per-page fragments whose fingerprints still match.
+
+    Falls back to a plain full dump for shapes the fragment assembly
+    does not model (non-string top-level keys, non-list ``pages``).
+    """
+    pages = manifest.get("pages")
+    if not isinstance(pages, list) or not all(
+        isinstance(key, str) for key in manifest
+    ):
+        return (
+            json.dumps(
+                manifest, ensure_ascii=False, separators=(",", ":")
+            ).encode("utf-8"),
+            {},
+        )
+    old_cache = _FRAGMENT_CACHE.get(cache_key, {})
+    new_cache: dict[bytes, bytes] = {}
+    fragments = [
+        _page_json_fragment(page, old_cache, new_cache)
+        if isinstance(page, dict)
+        else json.dumps(
+            page, ensure_ascii=False, separators=(",", ":")
+        ).encode("utf-8")
+        for page in pages
+    ]
+    pages_json = b"[" + b",".join(fragments) + b"]"
+    parts = []
+    for key, value in manifest.items():
+        key_json = json.dumps(key, ensure_ascii=False).encode("utf-8")
+        if key == "pages":
+            parts.append(key_json + b":" + pages_json)
+        else:
+            parts.append(
+                key_json
+                + b":"
+                + json.dumps(
+                    value, ensure_ascii=False, separators=(",", ":")
+                ).encode("utf-8")
+            )
+    return b"{" + b",".join(parts) + b"}", new_cache
+
+
+def _store_fragment_cache(cache_key: str, new_cache: dict[bytes, bytes]) -> None:
+    _FRAGMENT_CACHE.pop(cache_key, None)
+    _FRAGMENT_CACHE[cache_key] = new_cache
+    while len(_FRAGMENT_CACHE) > _FRAGMENT_CACHE_MAX_CHAPTERS:
+        _FRAGMENT_CACHE.pop(next(iter(_FRAGMENT_CACHE)))
+
 
 def _translations_checkpoint_payload(manifest: dict) -> dict:
     """Compact translation-only checkpoint: the work that must survive a
@@ -909,21 +1002,19 @@ def _write_manifest_file(
     translations checkpoint before re-raising so translated work is never
     lost with the manifest.
     """
+    # Serialize once, before the retry loop: the manifest object does not
+    # change between attempts, and per-page fragments whose marshal
+    # fingerprints still match are reused instead of re-dumped. Always
+    # compact: indent=2 inflates a chapter manifest ~7x (21.6MB vs 3.2MB
+    # measured) and every reader parses JSON, so whitespace only costs
+    # write/fsync/backup time and disk quota.
+    payload, new_fragment_cache = _manifest_json_bytes(manifest, str(final_path))
     last_error: OSError | None = None
     compact = False
     for attempt in range(_MANIFEST_WRITE_RETRIES + 1):
         try:
-            with tmp_path.open("w", encoding="utf-8") as output:
-                # Always compact: indent=2 inflates a chapter manifest
-                # ~7x (21.6MB vs 3.2MB measured) and every reader parses
-                # JSON, so whitespace only costs write/fsync/backup time
-                # and disk quota. `compact` now only gates the retry path.
-                json.dump(
-                    manifest,
-                    output,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                )
+            with tmp_path.open("wb") as output:
+                output.write(payload)
                 output.flush()
                 os.fsync(output.fileno())
             if final_path.is_file():
@@ -940,6 +1031,7 @@ def _write_manifest_file(
                     # with a valid .bak, which load_manifest_raw recovers.
                     atomic_replace(final_path, backup_path)
             atomic_replace(tmp_path, final_path)
+            _store_fragment_cache(str(final_path), new_fragment_cache)
             try:
                 stat = final_path.stat()
                 _LAST_WRITTEN_MANIFEST[str(final_path)] = (stat.st_mtime_ns, stat.st_size)
