@@ -771,32 +771,17 @@ class AIModeRenderingMixin:
         if not getattr(self, "api_key", None):
             self.report["postprocess_tools"] = _skip_report("missing_api_key")
             return
-        manifest = self._manifest()
-        _translatable = 0
-        _translated = 0
-        for _page in manifest.get("pages") or []:
-            for _o in _page.get("text_objects") or []:
-                if not isinstance(_o, dict) or _o.get("joined_into") or _o.get("overlap_dropped"):
-                    continue
-                if str(_o.get("vision_kind") or "").strip().lower() in {"sfx", "uploader_ad", "title", "skip"}:
-                    continue
-                if str(_o.get("editorial_disposition") or "").strip().lower() in {"duplicate", "non_story", "noise", "preserve"}:
-                    continue
-                if not str(_o.get("translation_input_text") or _o.get("source_read") or _o.get("ocr_text") or "").strip():
-                    continue
-                _translatable += 1
-                if str(_o.get("translation") or "").strip():
-                    _translated += 1
-        if _translatable and _translated < 0.95 * _translatable:
-            pct = round(100.0 * _translated / _translatable, 1)
-            self.report["postprocess_tools"] = _skip_report(
-                f"pass2_incomplete:{_translated}/{_translatable} ({pct}% < 95%)", 0)
-            return
-        if _translatable and _translated < _translatable:
-            _missing_ids: list[str] = []
-            for _pg in (manifest.get("pages") or []):
-                for _o in (_pg.get("text_objects") or []):
-                    if not isinstance(_o, dict) or _o.get("deleted") or _o.get("preserve_original"):
+        # A manifest that disappears between page rendering and the
+        # repair audit (or mid-audit setup) must degrade to the
+        # manifest_missing skip, never crash the render stage.
+        flagged_count = 0
+        try:
+            manifest = self._manifest()
+            _translatable = 0
+            _translated = 0
+            for _page in manifest.get("pages") or []:
+                for _o in _page.get("text_objects") or []:
+                    if not isinstance(_o, dict) or _o.get("joined_into") or _o.get("overlap_dropped"):
                         continue
                     if str(_o.get("vision_kind") or "").strip().lower() in {"sfx", "uploader_ad", "title", "skip"}:
                         continue
@@ -804,40 +789,66 @@ class AIModeRenderingMixin:
                         continue
                     if not str(_o.get("translation_input_text") or _o.get("source_read") or _o.get("ocr_text") or "").strip():
                         continue
-                    if not str(_o.get("translation") or "").strip():
-                        _o["needs_review"] = True
-                        _o.setdefault("review_reason", "missing_translation")
-                        if _o.get("id"):
-                            _missing_ids.append(str(_o["id"]))
-            if _missing_ids:
-                self.report["pass2_missing_translations"] = _missing_ids
-        flagged = _flagged_repair_pages(manifest, include_unflagged=True)
-        if not flagged:
-            self.report["postprocess_tools"] = _skip_report("no_flagged_pages", 0)
-            return
-        ledger = getattr(self.job, "request_ledger", None)
-        enforce_budget = bool(((getattr(ledger, "_limits", None) or {})).get("enforce_budget", True))
-        remaining = self._remaining_budget()
-        if remaining is not None and remaining < 0.005:
-            if enforce_budget:
-                self.report["postprocess_tools"] = _skip_report("budget_exhausted", len(flagged))
+                    _translatable += 1
+                    if str(_o.get("translation") or "").strip():
+                        _translated += 1
+            if _translatable and _translated < 0.95 * _translatable:
+                pct = round(100.0 * _translated / _translatable, 1)
+                self.report["postprocess_tools"] = _skip_report(
+                    f"pass2_incomplete:{_translated}/{_translatable} ({pct}% < 95%)", 0)
                 return
-            self.report["chapter_budget_exceeded"] = True
-        if ledger is not None and not ledger.can_send("recovery"):
-            self.report["postprocess_tools"] = _skip_report("ledger_denied", len(flagged))
-            return
-        def _refresh_render_total() -> None:
-            # Repair restore rounds can change the active page set; the
-            # render stage total must track it on every exit path so
-            # finish_blockers never records against a stale count.
-            render_stage = (self.job.stages or {}).get("render")
-            if isinstance(render_stage, dict):
-                refreshed_total = self._active_page_total()
-                if refreshed_total is not None:
-                    render_stage["total"] = refreshed_total
+            if _translatable and _translated < _translatable:
+                _missing_ids: list[str] = []
+                for _pg in (manifest.get("pages") or []):
+                    for _o in (_pg.get("text_objects") or []):
+                        if not isinstance(_o, dict) or _o.get("deleted") or _o.get("preserve_original"):
+                            continue
+                        if str(_o.get("vision_kind") or "").strip().lower() in {"sfx", "uploader_ad", "title", "skip"}:
+                            continue
+                        if str(_o.get("editorial_disposition") or "").strip().lower() in {"duplicate", "non_story", "noise", "preserve"}:
+                            continue
+                        if not str(_o.get("translation_input_text") or _o.get("source_read") or _o.get("ocr_text") or "").strip():
+                            continue
+                        if not str(_o.get("translation") or "").strip():
+                            _o["needs_review"] = True
+                            _o.setdefault("review_reason", "missing_translation")
+                            if _o.get("id"):
+                                _missing_ids.append(str(_o["id"]))
+                if _missing_ids:
+                    self.report["pass2_missing_translations"] = _missing_ids
+            flagged = _flagged_repair_pages(manifest, include_unflagged=True)
+            flagged_count = len(flagged)
+            if not flagged:
+                self.report["postprocess_tools"] = _skip_report("no_flagged_pages", 0)
+                return
+            ledger = getattr(self.job, "request_ledger", None)
+            enforce_budget = bool(((getattr(ledger, "_limits", None) or {})).get("enforce_budget", True))
+            remaining = self._remaining_budget()
+            if remaining is not None and remaining < 0.005:
+                if enforce_budget:
+                    self.report["postprocess_tools"] = _skip_report("budget_exhausted", len(flagged))
+                    return
+                self.report["chapter_budget_exceeded"] = True
+            if ledger is not None and not ledger.can_send("recovery"):
+                self.report["postprocess_tools"] = _skip_report("ledger_denied", len(flagged))
+                return
+            def _refresh_render_total() -> None:
+                # Repair restore rounds can change the active page set; the
+                # render stage total must track it on every exit path so
+                # finish_blockers never records against a stale count.
+                render_stage = (self.job.stages or {}).get("render")
+                if isinstance(render_stage, dict):
+                    refreshed_total = self._active_page_total()
+                    if refreshed_total is not None:
+                        render_stage["total"] = refreshed_total
 
-        active_total = len(self._active_pages())
-        self._progress(active_total, active_total, f"Rà soát hậu xử lý ({len(flagged)} lát)")
+            active_total = len(self._active_pages())
+            self._progress(active_total, active_total, f"Rà soát hậu xử lý ({len(flagged)} lát)")
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            self.report["postprocess_tools"] = _skip_report("manifest_missing", flagged_count)
+            return
         max_pages = min(6, max(1, len(flagged)))
         try:
             stats = await asyncio.to_thread(

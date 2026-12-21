@@ -92,11 +92,9 @@ def _configured_price_usd(usage: dict, model: str) -> float | None:
     cache_rate = _settled_cost(entry.get("cache_read"))
     cached = 0
     if cache_rate is not None:
-        details = usage.get("prompt_tokens_details") or {}
-        raw_cached = details.get("cached_tokens")
-        if raw_cached is None:
-            raw_cached = usage.get("prompt_cache_hit_tokens")
-        cached = min(prompt, max(0, int(raw_cached or 0)))
+        from app.translation.prompt_cache import extract_usage_cache
+
+        cached = min(prompt, extract_usage_cache(usage)["cached_tokens"])
     return (
         (prompt - cached) * in_rate
         + cached * (cache_rate or 0.0)
