@@ -36,6 +36,8 @@ from app.ai_mode.postprocess_compare import (  # noqa: E402,F401  (re-exported)
     _build_page_comparison,
     _comparison_image_parts,
     _comparison_regions,
+    _decision_required_text,
+    _prune_old_verify_images,
     _file_to_data_url,
     _flagged_repair_pages,
     _load_page_image_safe,
@@ -106,17 +108,6 @@ def _mutating_call_succeeded(fn_name: str, result: dict) -> bool:
         return bool(result.get("changed_pages"))
     return True
 
-
-def _decision_required_text(pi: int, item: dict, detail: str) -> str:
-    return (
-        f"Decision required: page {pi} has open flags "
-        f"({', '.join(item.get('reasons') or [])}) {detail} "
-        "The comparison image shows the flagged regions it covers with their translations; "
-        "any omitted regions are listed in the inspect result (omitted_region_list) and still count as open flags. "
-        "Call the matching repair tool now (`clean_region`, `preserve_region`, `edit_box`, `edit_text_layout`, or `skip_pages`), "
-        "or reply `NO_DEFECTS_VERIFIED` only if the comparison truly has zero defects. "
-        "Inspecting again is not available on this turn."
-    )
 
 
 _STYLE_ALIAS_MAP = {
@@ -1142,45 +1133,6 @@ def execute_postprocess_tool(
 
 
 
-
-def _prune_old_verify_images(messages: list[dict[str, Any]], *, keep_latest: int = _MAX_KEEP_VERIFY_IMAGE_TURNS) -> None:
-    """Keep Turn 1 initial compare image intact and compact older verification images & bulky tool JSONs."""
-    verify_indices = [
-        idx for idx in range(2, len(messages))
-        if messages[idx].get("role") == "user"
-        and isinstance(messages[idx].get("content"), list)
-        and any(isinstance(p, dict) and p.get("type") == "image_url" for p in messages[idx]["content"])
-    ]
-    if len(verify_indices) > keep_latest:
-        for idx in verify_indices[:-keep_latest]:
-            text_labels = [
-                p.get("text", "")
-                for p in messages[idx]["content"]
-                if isinstance(p, dict) and p.get("type") == "text"
-            ]
-            summary = " | ".join(t for t in text_labels if t) or "Ảnh kiểm chứng trước"
-            messages[idx]["content"] = f"[Ảnh kiểm chứng lượt trước đã thu gọn: {summary[:180]}]"
-
-    tool_indices = [idx for idx in range(2, len(messages)) if messages[idx].get("role") == "tool"]
-    keep_tool_tail = max(4, keep_latest * 3)
-    if len(tool_indices) > keep_tool_tail:
-        for idx in tool_indices[:-keep_tool_tail]:
-            raw = str(messages[idx].get("content") or "")
-            if len(raw) <= 220:
-                continue
-            try:
-                parsed = json.loads(raw)
-                if isinstance(parsed, dict):
-                    compact = {
-                        k: parsed[k]
-                        for k in ("ok", "tool", "page_index", "changed", "error", "render_changed_pixels")
-                        if k in parsed
-                    }
-                    messages[idx]["content"] = json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
-                    continue
-            except Exception:
-                pass
-            messages[idx]["content"] = raw[:180] + "...[truncated]"
 
 
 def _post_with_retry(
