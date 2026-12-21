@@ -9,7 +9,9 @@ from app.translation.reader_first import (
     PASS2_CHUNK_SIZE,
     ReaderFirstClient,
     _compose_sheet,
+    _draw_annotated_tile,
     _parse_translations,
+    _sheet_tile_interpolation,
 )
 from app.translation.waterfall_session import WaterfallItem
 
@@ -45,6 +47,32 @@ def test_reader_first_compose_sheet_z_layout_places_page0_top_left() -> None:
     # Page 2 (value 120): bottom-right in RTL grid, bottom-left in Z grid.
     assert rtl_sheet[108, 88, 0] == 120
     assert z_sheet[108, 0, 0] == 120
+
+
+def test_sheet_tile_interpolation_env_switch(monkeypatch: pytest.MonkeyPatch) -> None:
+    import cv2
+
+    monkeypatch.delenv("MANGA_SHEET_RESIZE", raising=False)
+    assert _sheet_tile_interpolation() == cv2.INTER_LINEAR
+    monkeypatch.setenv("MANGA_SHEET_RESIZE", "area")
+    assert _sheet_tile_interpolation() == cv2.INTER_AREA
+    monkeypatch.setenv("MANGA_SHEET_RESIZE", "AREA")
+    assert _sheet_tile_interpolation() == cv2.INTER_AREA
+    monkeypatch.setenv("MANGA_SHEET_RESIZE", "linear")
+    assert _sheet_tile_interpolation() == cv2.INTER_LINEAR
+
+
+def test_sheet_tile_resize_modes_share_dimensions(monkeypatch: pytest.MonkeyPatch) -> None:
+    rng = np.random.default_rng(7)
+    page = rng.integers(0, 256, size=(2000, 1400, 3), dtype=np.uint8)
+    item = WaterfallItem(seq=1, page_index=0, obj_id="p0_b0", region={"x1": 100, "y1": 100, "x2": 400, "y2": 300}, sig="s1", char_budget=30)
+    monkeypatch.setenv("MANGA_SHEET_RESIZE", "area")
+    area_tile = _draw_annotated_tile(page, [item], 1)
+    monkeypatch.setenv("MANGA_SHEET_RESIZE", "linear")
+    linear_tile = _draw_annotated_tile(page, [item], 1)
+    # Same geometry/layout: only resampling differs, annotations identical.
+    assert area_tile.shape == linear_tile.shape
+    assert not np.array_equal(area_tile, linear_tile)
 
 
 def test_reader_first_reading_guidance_matches_layout() -> None:

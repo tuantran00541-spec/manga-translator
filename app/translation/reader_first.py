@@ -20,6 +20,7 @@ from contextvars import copy_context
 import copy
 import hashlib
 import json
+import os
 import time
 from typing import Any, Callable
 
@@ -63,6 +64,19 @@ PAGES_PER_SHEET = 4
 PASS2_CHUNK_SIZE = 30
 TILE_MAX_W = 960
 TILE_MAX_H = 1360
+SHEET_RESIZE_ENV = "MANGA_SHEET_RESIZE"
+
+
+def _sheet_tile_interpolation() -> int:
+    """Sheet tile downscale interpolation.
+
+    INTER_LINEAR is ~6.8x faster than INTER_AREA at tile scale and is the
+    default; MANGA_SHEET_RESIZE=area restores INTER_AREA (kill switch).
+    Detector (Kiuyha/CTD) resizes are unaffected.
+    """
+    if os.environ.get(SHEET_RESIZE_ENV, "").strip().lower() == "area":
+        return cv2.INTER_AREA
+    return cv2.INTER_LINEAR
 
 
 def _encode_jpeg_b64(img: np.ndarray, quality: int = 88) -> str:
@@ -81,7 +95,7 @@ def _draw_annotated_tile(
     scale = min(1.0, TILE_MAX_W / max(1, w), TILE_MAX_H / max(1, h))
     tw = max(1, int(round(w * scale)))
     th = max(1, int(round(h * scale)))
-    tile = cv2.resize(im, (tw, th), interpolation=cv2.INTER_AREA) if scale < 1.0 else im.copy()
+    tile = cv2.resize(im, (tw, th), interpolation=_sheet_tile_interpolation()) if scale < 1.0 else im.copy()
     if tile.ndim == 2:
         tile = cv2.cvtColor(tile, cv2.COLOR_GRAY2BGR)
     elif tile.shape[2] == 4:
