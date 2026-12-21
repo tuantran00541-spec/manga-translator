@@ -845,6 +845,8 @@ def build_mask(
             compact_mask,
             crop_img,
             force_max_dilation=force_max_dilation,
+            allow_escalation=True if force_max_dilation else allow_dilation_escalation,
+            base_kernel_size=base_kernel_size,
         )
         compact_dilated[~compact_safe] = 0
         np.maximum(mask, compact_dilated, out=mask)
