@@ -104,10 +104,24 @@ def is_active_speech_object(obj: dict) -> bool:
 
 
 def preserve_region_speech_conflicts(page: dict, region: dict) -> list[str]:
-    """Ids of active speech objects a candidate preserve region would swallow."""
+    """Ids of active speech objects a candidate preserve region would swallow.
+
+    Objects already recorded as unletterable (render blockers / skipped
+    at render) are exempt: preserving their source pixels is the
+    intended restore outcome for text that cannot be lettered.
+    """
+    if not isinstance(page, dict):
+        return []
+    unletterable = {
+        str(entry.get("object_id"))
+        for entry in page.get("render_blockers") or []
+        if isinstance(entry, dict) and entry.get("object_id")
+    } | {str(oid) for oid in page.get("render_skipped_objects") or []}
     conflicts: list[str] = []
-    for obj in (page.get("text_objects") or []) if isinstance(page, dict) else []:
+    for obj in page.get("text_objects") or []:
         if not isinstance(obj, dict) or not obj.get("id"):
+            continue
+        if str(obj["id"]) in unletterable:
             continue
         if is_active_speech_object(obj) and geometry_in_preserve_regions(
                 {"preserve_regions": [region]}, obj.get("region")):
