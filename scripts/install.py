@@ -37,6 +37,13 @@ CTD_SEG_SHA256 = "8a0820470be7a118713083de61b8ec966c106e7f53024490a01c68d889915e
 HARVEST_RS_URL = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/harvest_rs-0.1.0-cp311-abi3-win_amd64.whl"
 HARVEST_RS_SHA256 = "55409d33ee9aeedcd6d65d869f73c63ef44355ea75dd96e63965344f0113330e"
 HARVEST_RS_FILE = "harvest_rs-0.1.0-cp311-abi3-win_amd64.whl"
+# ctd-rs native CTD/blob/PNG kernels (optional accelerator; app.detector
+# .ctd_native falls back to the exact Python paths when absent). Wheel
+# built + parity-tested on windows-latest (run 50828017234, Shape A e2e
+# gate PASS 50802298684); abi3-py311 covers Python 3.11+.
+CTD_RS_URL = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/ctd_rs-0.1.0-cp311-abi3-win_amd64.whl"
+CTD_RS_SHA256 = "dd9b5190273ec771a0f2b8044d60757ed054918701c51991e75682e79b288e14"
+CTD_RS_FILE = "ctd_rs-0.1.0-cp311-abi3-win_amd64.whl"
 KEEP = frozenset({".venv", "models", "data", "logs", ".cache"})
 MARKER = ".manga-install.json"
 FREE_GB_NEEDED = 5
@@ -260,8 +267,13 @@ def install_packages(python: Path, target: Path, uv: str | None, exact: bool) ->
         print("    Chưa cài được Chromium: vẫn dùng được ảnh/ZIP, chỉ tải chương từ vài trang web là cần nó.")
 
 
-def harvest_rs_wheel_applies(machine: str | None = None) -> bool:
+def rust_wheel_applies(machine: str | None = None) -> bool:
+    """Both native wheels ship as abi3 win_amd64 only."""
     return WINDOWS and (machine or platform.machine()).upper() in {"AMD64", "X86_64"}
+
+
+def harvest_rs_wheel_applies(machine: str | None = None) -> bool:
+    return rust_wheel_applies(machine)
 
 
 def install_harvest_rs(python: Path, target: Path, uv: str | None) -> bool:
@@ -285,6 +297,30 @@ def install_harvest_rs(python: Path, target: Path, uv: str | None) -> bool:
         note(f"không cài được harvest-rs ({exc}); app vẫn chạy bằng đường Python")
         return False
     note("đã cài harvest-rs (tăng tốc render)")
+    return True
+
+
+def install_ctd_rs(python: Path, target: Path, uv: str | None) -> bool:
+    """Install the optional ctd-rs wheel. Never fatal: any failure keeps
+    the Python fallback lane and the install continues."""
+    if not rust_wheel_applies():
+        return False
+    try:
+        wheel = target / ".cache" / CTD_RS_FILE
+        wheel.parent.mkdir(parents=True, exist_ok=True)
+        download(CTD_RS_URL, wheel, CTD_RS_SHA256)
+        if uv:
+            run(uv, "pip", "install", "-q", "--python", python, wheel)
+        else:
+            run(python, "-m", "pip", "install", "-q", wheel)
+        probe = subprocess.run([str(python), "-c", "import ctd_rs"],
+                               capture_output=True)
+        if probe.returncode != 0:
+            raise RuntimeError("ctd_rs import failed after install")
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 - optional accelerator
+        note(f"không cài được ctd-rs ({exc}); app vẫn chạy bằng đường Python")
+        return False
+    note("đã cài ctd-rs (tăng tốc mask)")
     return True
 
 
@@ -459,6 +495,7 @@ def main(argv: list[str] | None = None) -> None:
     steps.next("Cài thư viện (lần đầu mất vài phút, lần cập nhật nhanh hơn nhiều)")
     install_packages(python, target, uv, exact=target != ROOT)
     install_harvest_rs(python, target, uv)
+    install_ctd_rs(python, target, uv)
     if target != ROOT:
         remove_old_caches()
     steps.next("Tải model")

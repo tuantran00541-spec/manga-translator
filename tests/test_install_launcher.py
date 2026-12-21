@@ -529,3 +529,45 @@ def test_install_harvest_rs_skips_non_windows_without_downloading(tmp_path, monk
 
     monkeypatch.setattr(install, "download", boom)
     assert install.install_harvest_rs(Path("python"), tmp_path, None) is False
+
+
+def test_install_ctd_rs_downloads_and_installs_the_pinned_wheel(tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "WINDOWS", True)
+    monkeypatch.setattr(install.platform, "machine", lambda: "AMD64")
+    seen = {}
+
+    def fake_download(url, path, expected, attempts=4):
+        seen["download"] = (url, expected)
+        path.write_bytes(b"wheel")  # like real download(): parent must exist
+
+    def fake_run(*args, cwd=None):
+        seen.setdefault("runs", []).append(args)
+
+    monkeypatch.setattr(install, "download", fake_download)
+    monkeypatch.setattr(install, "run", fake_run)
+    monkeypatch.setattr(install.subprocess, "run",
+                        lambda *a, **k: type("R", (), {"returncode": 0})())
+    assert install.install_ctd_rs(Path("python"), tmp_path, "uv") is True
+    assert seen["download"] == (install.CTD_RS_URL, install.CTD_RS_SHA256)
+    assert any("ctd_rs-0.1.0-cp311-abi3-win_amd64.whl" in " ".join(map(str, r)) for r in seen["runs"])
+
+
+def test_install_ctd_rs_failure_is_never_fatal(tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "WINDOWS", True)
+    monkeypatch.setattr(install.platform, "machine", lambda: "AMD64")
+
+    def boom(*a, **k):
+        raise SystemExit("hash mismatch")
+
+    monkeypatch.setattr(install, "download", boom)
+    assert install.install_ctd_rs(Path("python"), tmp_path, None) is False
+
+
+def test_install_ctd_rs_skips_non_windows_without_downloading(tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "WINDOWS", False)
+
+    def boom(*a, **k):
+        raise AssertionError("must not download")
+
+    monkeypatch.setattr(install, "download", boom)
+    assert install.install_ctd_rs(Path("python"), tmp_path, None) is False
