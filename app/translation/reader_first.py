@@ -53,6 +53,7 @@ from app.translation.waterfall_session import (
     setting_drift_acceptable,
     effective_char_budget,
     is_state_fresh,
+    is_placeholder_translation,
     is_verbatim_non_translatable,
     normalize_speaker_pair,
     page_image_digest,
@@ -169,27 +170,45 @@ def _normalize_kind(raw_kind: Any) -> str:
 
 
 def _parse_translations(res: dict[str, Any]) -> dict[int, str]:
-    raw = res.get("translations")
+    """Parse Pass-2 translations tolerantly (same shapes L4 accepts).
+
+    The shared rulebook names the field `translated_text`, and models
+    also emit `lines`/`items` containers and `#id` keys; dropping those
+    shapes silently turned valid output into empty speeches. Placeholder
+    values are dropped here (the renderer hides them, which would blank
+    an already-cleaned bubble with no blocker).
+    """
+    raw = None
+    for key in ("translations", "lines", "items"):
+        if isinstance(res.get(key), (list, dict)):
+            raw = res[key]
+            break
     out: dict[int, str] = {}
+
+    def _tid(value: Any) -> int | None:
+        try:
+            return int(str(value).strip().lstrip("#"))
+        except (TypeError, ValueError):
+            return None
+
+    def _txt(value: Any) -> str:
+        text = str(value or "").strip()
+        return "" if not text or is_placeholder_translation(text) else text
+
     if isinstance(raw, list):
         for tr in raw:
             if isinstance(tr, dict) and "id" in tr:
-                try:
-                    tid = int(tr["id"])
-                    txt = str(tr.get("text") or tr.get("vi") or tr.get("translation") or "").strip()
-                    if txt:
-                        out[tid] = txt
-                except (TypeError, ValueError):
-                    pass
+                tid = _tid(tr["id"])
+                txt = _txt(tr.get("text") or tr.get("vi") or tr.get("translation")
+                           or tr.get("translated_text") or "")
+                if tid is not None and txt:
+                    out[tid] = txt
     elif isinstance(raw, dict):
         for k, v in raw.items():
-            try:
-                tid = int(k)
-                txt = str(v or "").strip()
-                if txt:
-                    out[tid] = txt
-            except (TypeError, ValueError):
-                pass
+            tid = _tid(k)
+            txt = _txt(v.get("text") or v.get("translated_text") if isinstance(v, dict) else v)
+            if tid is not None and txt:
+                out[tid] = txt
     return out
 
 
@@ -444,8 +463,15 @@ class ReaderFirstClient(WaterfallSessionClient):
             merged: dict[str, Any] = {}
             trans: list[dict[str, Any]] = []
             usages: list[dict[str, Any]] = []
+            failures: list[Exception] = []
             for part in (chunk[:mid], chunk[mid:]):
-                res, part_usages = self._translate_chunk_resilient(part, history=history, **kwargs)
+                try:
+                    res, part_usages = self._translate_chunk_resilient(part, history=history, **kwargs)
+                except Exception as exc:
+                    # Keep the successful half's paid output; the failed
+                    # half's lines stay missing and reach the rescue.
+                    failures.append(exc)
+                    continue
                 if isinstance(res, dict):
                     for k, v in res.items():
                         if k != "translations":
@@ -453,6 +479,8 @@ class ReaderFirstClient(WaterfallSessionClient):
                     if isinstance(res.get("translations"), list):
                         trans.extend(res["translations"])
                 usages.extend(part_usages)
+            if failures and not trans:
+                raise failures[0]
             merged["translations"] = trans
             return merged, usages
 
@@ -525,6 +553,9 @@ class ReaderFirstClient(WaterfallSessionClient):
                 "2. Translate EVERY item in `script` into natural, concise "
                 f"{self.target_lang_name} matching `spk`, `to`, `kind`, and staying <= `max_chars`.\n"
                 "3. Keep `ui`/`system` impersonal (never use first-person 'tôi/mình/ta').\n"
+                "4. The script IDs are already filtered: translate EVERY id given and never "
+                "return an empty value; rulebook blanking rules for credits/SFX/titles must "
+                "not be re-applied here.\n"
                 f"{rulebook}\n"
                 'Return ONLY JSON: {"setting": "...", "characters": {"Name": "note"}, '
                 '"address_matrix": {"A -> B": "self/other"}, "glossary": {"src": "tgt"}, '
@@ -796,6 +827,11 @@ class ReaderFirstClient(WaterfallSessionClient):
             if row is not None:
                 it.raw_text = str(row.get("src") or "").strip()
                 it.kind = _normalize_kind(row.get("kind"))
+                # Punctuation-only reads are dialogue content, never
+                # SFX/skip material (waterfall sanitize_l1_item parity):
+                # without this, "..."/"?" bubbles never reach Pass 2.
+                if it.raw_text and not any(ch.isalnum() for ch in it.raw_text):
+                    it.kind = "speech"
                 it.spk = str(row.get("spk") or "?").strip() or "?"
                 it.to = str(row.get("to") or "?").strip() or "?"
                 it.l1_done = True
@@ -841,7 +877,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         if isinstance(saved_p2, dict):
             for k, v in saved_p2.items():
                 try:
-                    text = str(v).strip()
+                    text = v.strip() if isinstance(v, str) else ""
                     if text:
                         trans_by_id[int(k)] = text
                 except (TypeError, ValueError):
@@ -1098,6 +1134,8 @@ class ReaderFirstClient(WaterfallSessionClient):
                             known_characters=known_characters,
                             known_address=known_address,
                             known_glossary=known_glossary,
+                            genre=genre,
+                            comic_format=comic_format,
                         )
                         pass2_usage_records.extend(rescue_usages)
                         parsed_rescue = _parse_translations(rescue_res)

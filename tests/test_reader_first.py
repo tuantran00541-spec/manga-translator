@@ -536,3 +536,91 @@ def test_reader_first_pass2_rescue_exhaustion_surfaces_error(monkeypatch: pytest
     assert items[1].vi_text == ""
     assert any("untranslated after rescue" in e and "2" in e for e in res.errors), res.errors
     assert res.stage_stats["reader_first"]["pass2_missing_after_rescue"] == 1
+
+
+def test_parse_translations_accepts_rulebook_schema_variants() -> None:
+    assert _parse_translations(
+        {"translations": [{"id": "#2", "translated_text": "Đi thôi."}]}
+    ) == {2: "Đi thôi."}
+    assert _parse_translations(
+        {"lines": [{"id": "3", "text": "Xin chào"}]}
+    ) == {3: "Xin chào"}
+    assert _parse_translations(
+        {"items": [{"id": 4, "vi": "Ừ"}]}
+    ) == {4: "Ừ"}
+    # Placeholders render blank downstream; the parser must drop them so
+    # the line reaches the rescue instead of being stored as translated.
+    assert _parse_translations(
+        {"translations": [{"id": 1, "text": "<translation>"}, {"id": 2, "text": "Chào"}]}
+    ) == {2: "Chào"}
+
+
+def test_reader_first_split_keeps_successful_half(monkeypatch: pytest.MonkeyPatch) -> None:
+    """OutputTruncated split: a successful half's paid output must not be
+    discarded when the other half fails."""
+    from app.translation.waterfall_session import OutputTruncated
+
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    client = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=2)
+    items = [
+        WaterfallItem(seq=1, page_index=0, obj_id="p0_b0", region={"x1": 10, "y1": 10, "x2": 120, "y2": 80}, sig="s1", char_budget=30),
+        WaterfallItem(seq=2, page_index=0, obj_id="p0_b1", region={"x1": 130, "y1": 10, "x2": 220, "y2": 80}, sig="s2", char_budget=30),
+    ]
+    pass2_calls = {"n": 0}
+
+    def fake_call_chat_json(messages, **kwargs):
+        if kwargs.get("stage_tag") == "l1_read":
+            return (
+                {"items": [
+                    {"id": 1, "src": "Hello!", "kind": "speech", "spk": "Fern", "to": "Frieren"},
+                    {"id": 2, "src": "Let's go.", "kind": "speech", "spk": "Frieren", "to": "Fern"},
+                ]},
+                "{}", {"prompt_tokens": 100, "completion_tokens": 50}, 0.001,
+            )
+        pass2_calls["n"] += 1
+        prompt = str(messages)
+        if pass2_calls["n"] == 1:
+            raise OutputTruncated("truncated")
+        if "Hello!" in prompt and "Let's go." not in prompt:
+            return (
+                {"setting": "Quiet forest", "translations": [{"id": 1, "text": "Xin chào!"}]},
+                "{}", {"prompt_tokens": 40, "completion_tokens": 20}, 0.0003,
+            )
+        raise RuntimeError("lane down")
+
+    monkeypatch.setattr(client, "_call_chat_json", fake_call_chat_json)
+    img = np.full((300, 260, 3), 240, dtype=np.uint8)
+    res = client.run_chapter(items, image_loader=lambda _pi: img)
+
+    assert items[0].vi_text == "Xin chào!"
+    assert items[1].vi_text == ""
+    assert any("untranslated after rescue" in e for e in res.errors)
+
+
+def test_reader_first_punctuation_only_read_is_speech(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pass-1 punctuation-only reads enter Pass 2 as speech even when the
+    model labels them sfx (waterfall sanitize_l1_item parity)."""
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    client = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=2)
+    items = [
+        WaterfallItem(seq=1, page_index=0, obj_id="p0_b0", region={"x1": 10, "y1": 10, "x2": 120, "y2": 80}, sig="s1", char_budget=30),
+    ]
+
+    def fake_call_chat_json(messages, **kwargs):
+        if kwargs.get("stage_tag") == "l1_read":
+            return (
+                {"items": [{"id": 1, "src": "...", "kind": "sfx", "spk": "?", "to": "?"}]},
+                "{}", {"prompt_tokens": 50, "completion_tokens": 20}, 0.0005,
+            )
+        return (
+            {"setting": "Quiet forest", "translations": [{"id": 1, "text": "..."}]},
+            "{}", {"prompt_tokens": 40, "completion_tokens": 20}, 0.0003,
+        )
+
+    monkeypatch.setattr(client, "_call_chat_json", fake_call_chat_json)
+    img = np.full((300, 260, 3), 240, dtype=np.uint8)
+    res = client.run_chapter(items, image_loader=lambda _pi: img)
+
+    assert items[0].kind == "speech"
+    assert items[0].vi_text == "..."
+    assert not res.errors

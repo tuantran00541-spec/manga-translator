@@ -810,6 +810,18 @@ class ChapterFlowMixin:
                         art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
                     continue
                 if not it.vi_text:
+                    # Mark the object so I-T3 / editorial / postprocess
+                    # completeness guards can see it: an unmarked empty
+                    # speech renders as a blank bubble and escapes every
+                    # object-level blocker (night dig A #11).
+                    obj["translation_attempted"] = True
+                    obj["needs_review"] = True
+                    obj["review_reason"] = "missing_translation"
+                    obj["vision_kind"] = it.kind
+                    obj["typography_role"] = role
+                    obj["source_read"] = it.raw_text
+                    obj["translation_input_text"] = str(
+                        it.raw_text or obj.get("ocr_text") or "").strip()
                     unchecked_pages.add(pi + 1)
                     continue
                 obj["translation"] = it.vi_text
