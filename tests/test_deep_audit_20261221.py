@@ -705,3 +705,57 @@ def test_shout_bubble_border_protection_and_glyph_coverage():
         assert protected is not None
         assert int(_np.count_nonzero(protected & border)) > 0, (rays, thickness, dark)
         assert int(_np.count_nonzero(protected & glyph)) == 0, (rays, thickness, dark)
+
+
+def test_packed_mask_decode_reads_container_once_per_page(tmp_path, monkeypatch):
+    """A multi-box page must not re-read the whole .masks container
+    for every mask: 12 refs into one container = 1 container read.
+    A rewritten container (same path, new stat) must not serve stale
+    bytes from the cache."""
+    import base64 as _b64
+    from pathlib import Path as _Path
+
+    import cv2 as _cv2
+    import numpy as _np
+
+    import app.config as config
+    import app.mask_store as mask_store
+
+    proc = tmp_path / "processed"
+    cid = "cafe1234"
+    (proc / cid).mkdir(parents=True)
+    monkeypatch.setattr(config, "PROCESSED_DIR", proc)
+    monkeypatch.setattr(mask_store, "PROCESSED_DIR", proc)
+
+    def png_bytes(seed: int) -> bytes:
+        arr = _np.full((12, 9), seed % 256, dtype=_np.uint8)
+        ok, buf = _cv2.imencode(".png", arr)
+        assert ok
+        return buf.tobytes()
+
+    boxes = []
+    for i in range(6):
+        box = {"id": f"box_{i}"}
+        for key in ("mask", "letters_mask"):
+            box[key] = _b64.b64encode(png_bytes(i * 7 + 1)).decode()
+        boxes.append(box)
+    assert mask_store.externalize_page_masks(proc / cid, 0, boxes) == 12
+    container = next((proc / cid / "masks").glob("*.masks"))
+
+    reads = []
+    real_read_bytes = _Path.read_bytes
+
+    def counting_read_bytes(self):
+        if self.suffix == ".masks":
+            reads.append(str(self))
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(_Path, "read_bytes", counting_read_bytes)
+    for box in boxes:
+        for key in ("mask", "letters_mask"):
+            assert mask_store.decode_mask_value(box[key]) is not None
+    assert len(reads) == 1, f"container read {len(reads)}x for 12 masks"
+
+    # Same path, changed content: stat key must miss, never stale.
+    container.write_bytes(b"MGMPK1garbage-longer-than-before")
+    assert mask_store.decode_mask_value(boxes[0]["mask"]) is None

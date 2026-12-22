@@ -5,7 +5,9 @@ import binascii
 import hashlib
 import os
 import re
+import threading
 import uuid
+from collections import OrderedDict
 from pathlib import Path
 
 import cv2
@@ -25,6 +27,47 @@ _SAFE_ID_RE = re.compile(r"[^A-Za-z0-9_.-]+")
 _PACK_MAGIC = b"MGMPK1"
 _PACK_SUFFIX = ".masks"
 _MASK_KEYS = ("mask", "letters_mask")
+
+# Packed-container byte cache: decoding every mask on a page used to
+# read_bytes() the whole container per mask (12 reads for a 6-box
+# page). Containers are immutable digest-named files; the cache key
+# still carries (mtime_ns, size) so a rewritten path never serves
+# stale bytes. Small on purpose: a page working set, not an archive.
+_CONTAINER_CACHE_MAX_ENTRIES = 4
+_CONTAINER_CACHE_MAX_BYTES = 64 * 1024 * 1024
+_container_cache: OrderedDict[tuple[str, int, int], bytes] = OrderedDict()
+_container_cache_bytes = 0
+_container_cache_lock = threading.Lock()
+
+
+def _read_container_bytes(path: Path) -> bytes | None:
+    global _container_cache_bytes
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    with _container_cache_lock:
+        cached = _container_cache.get(key)
+        if cached is not None:
+            _container_cache.move_to_end(key)
+            return cached
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return None
+    if len(raw) <= _CONTAINER_CACHE_MAX_BYTES:
+        with _container_cache_lock:
+            old = _container_cache.pop(key, None)
+            if old is not None:
+                _container_cache_bytes -= len(old)
+            _container_cache[key] = raw
+            _container_cache_bytes += len(raw)
+            while (len(_container_cache) > _CONTAINER_CACHE_MAX_ENTRIES
+                   or _container_cache_bytes > _CONTAINER_CACHE_MAX_BYTES):
+                _evicted_key, evicted = _container_cache.popitem(last=False)
+                _container_cache_bytes -= len(evicted)
+    return raw
 
 
 def _pack_masks(entries: dict[str, bytes]) -> bytes:
@@ -111,13 +154,15 @@ def decode_mask_value(value) -> np.ndarray | None:
         path = _validated_mask_path(packed[0] if packed else value)
         if path is None or not path.is_file() or path.is_symlink():
             return None
-        try:
-            raw = path.read_bytes()
-        except OSError:
-            return None
         if packed is not None:
-            raw = _read_packed_mask(raw, packed[1])
+            container = _read_container_bytes(path)
+            raw = _read_packed_mask(container, packed[1]) if container else None
             if raw is None:
+                return None
+        else:
+            try:
+                raw = path.read_bytes()
+            except OSError:
                 return None
     elif isinstance(value, str):
         try:
@@ -143,12 +188,14 @@ def _mask_raw_bytes(value) -> bytes | None:
         path = _validated_mask_path(packed[0] if packed else value)
         if path is None or not path.is_file() or path.is_symlink():
             return None
-        try:
-            raw = path.read_bytes()
-        except OSError:
-            return None
         if packed is not None:
-            raw = _read_packed_mask(raw, packed[1])
+            container = _read_container_bytes(path)
+            raw = _read_packed_mask(container, packed[1]) if container else None
+        else:
+            try:
+                raw = path.read_bytes()
+            except OSError:
+                return None
         if not raw:
             return None
         arr = np.frombuffer(raw, dtype=np.uint8)
