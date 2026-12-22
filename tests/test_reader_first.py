@@ -451,7 +451,9 @@ def test_reader_first_checkpoint_survives_inferred_setting(monkeypatch: pytest.M
 def test_reader_first_pass1_puts_static_instructions_before_sheet_ids(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pass 1 keeps static instructions in messages[0] (byte-identical) so KV-caches hit."""
     provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
-    client = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=1)
+    client = ReaderFirstClient(
+        provider, "meta/muse-ember", "test-key", target_lang="vi", workers=1, session_mode=False,
+    )
     items = _rf_items(8, per_page=1)  # 2 sheets: seqs 1..4 and 5..8
     img = np.full((120, 120, 3), 240, dtype=np.uint8)
     l1_calls: list[tuple[list[dict], dict]] = []
@@ -523,8 +525,12 @@ def test_reader_first_archived_image_session_reads_3_per_turn_and_translates_in_
     saved_states: list[dict] = []
     client = ReaderFirstClient(
         provider, "meta/muse-ember", "test-key", target_lang="vi", workers=2,
-        session_mode=True, checkpoint_save_cb=lambda s: saved_states.append(dict(s)),
+        checkpoint_save_cb=lambda s: saved_states.append(dict(s)),
     )
+    assert client.session_mode is True
+    monkeypatch.setenv("MANGA_READER_FIRST_SESSION", "0")
+    assert ReaderFirstClient(provider, "meta/muse-ember", "test-key").session_mode is False
+    monkeypatch.delenv("MANGA_READER_FIRST_SESSION", raising=False)
     items = _rf_items(6, per_page=1)  # 6 pages -> 2 turns x 3 images
     items[0].verified_balloon = True
     img = np.full((120, 120, 3), 240, dtype=np.uint8)
@@ -560,6 +566,8 @@ def test_reader_first_archived_image_session_reads_3_per_turn_and_translates_in_
     assert "data:image" not in str(l4_calls[0])
     # Checkpoint persisted archived turns without base64
     assert saved_states and len(saved_states[-1]["pass1_session_turns"]) == 2
+    assert res.stage_stats["reader_first"]["session_mode"] is True
+    assert res.stage_stats["reader_first"]["sheets"] == 2
     assert all(it.vi_text == f"V{it.seq}" for it in res.items)
 
 
@@ -585,7 +593,7 @@ def test_reader_first_webtoon_classifies_genre_before_pass2_chunk1(monkeypatch: 
             )
         if tag == "scan":
             return ({"genre": "murim"}, "{}", {"prompt_tokens": 100}, 0.0)
-        l4_prompts.append(messages[0]["content"])
+        l4_prompts.append(messages[-1]["content"])
         return (
             {
                 "menu": [{"id": "C1", "done": True, "evidence": [1, 2]}, {"id": "MU6", "done": False, "evidence": []}],
@@ -609,7 +617,9 @@ def test_reader_first_pass2_multiturn_prefix_and_overflow_fallback(monkeypatch: 
     from app.translation.token_budget import ContextOverflow
 
     provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
-    client = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=1)
+    client = ReaderFirstClient(
+        provider, "meta/muse-ember", "test-key", target_lang="vi", workers=1, session_mode=False,
+    )
     total = PASS2_CHUNK_SIZE * 2 + 2  # 3 chunks
     items = _rf_items(total, per_page=4)
     img = np.full((120, 120, 3), 240, dtype=np.uint8)

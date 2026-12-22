@@ -261,7 +261,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         self.sheet_layout = "z" if str(sheet_layout or "rtl").strip().lower() == "z" else "rtl"
         if session_mode is None:
             env_flag = os.getenv(SESSION_MODE_ENV, "").strip().lower()
-            self.session_mode = env_flag in {"1", "true", "yes", "on"}
+            self.session_mode = env_flag not in {"0", "false", "no", "off"}
         else:
             self.session_mode = bool(session_mode)
 
@@ -899,6 +899,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             pages_map.setdefault(it.page_index, []).append(it)
         ordered_pages = sorted(pages_map.keys())
         sheet_batches: list[tuple[str, list[WaterfallItem]]] = []
+        session_turn_count = 0
         archived_session_turns: list[dict[str, str]] = []
         if self.session_mode and isinstance(state.get("pass1_session_turns"), list):
             archived_session_turns = [
@@ -914,6 +915,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                     for start in range(0, len(ordered_pages), SESSION_PAGES_PER_TURN)
                 ]
                 total_turns = len(turn_groups)
+                session_turn_count = total_turns
                 self._emit_progress(0, max(1, total_turns + 1), "Reader-First Session Pass 1: đang đọc trang truyện...")
                 sys_session = self._build_pass1_system_prompt(session=True)
                 for t_idx, page_group in enumerate(turn_groups, start=1):
@@ -1440,9 +1442,16 @@ class ReaderFirstClient(WaterfallSessionClient):
         prompt_cache = prompt_cache_report_from_stage_usages(
             {"pass1": pass1_usage_records, "pass2": pass2_usage_records}
         )
+        pass1_batches = session_turn_count if self.session_mode else len(sheet_batches)
         logger.info(
-            "Reader-First finished: items={} translated={}/{} sheets={} wall={}s errors={}",
-            len(items), len(trans_by_id), len(script_lines), len(sheet_batches), wall_s, len(errors),
+            "Reader-First finished: items={} translated={}/{} {}={} wall={}s errors={}",
+            len(items),
+            len(trans_by_id),
+            len(script_lines),
+            "turns" if self.session_mode else "sheets",
+            pass1_batches,
+            wall_s,
+            len(errors),
         )
         self._expire_state_after_success(errors)
         route_provenance: dict[str, dict[str, Any]] = {}
@@ -1469,7 +1478,8 @@ class ReaderFirstClient(WaterfallSessionClient):
             dropped_by_page=dropped_map,
             stage_stats={
                 "reader_first": {
-                    "sheets": len(sheet_batches),
+                    "session_mode": self.session_mode,
+                    "sheets": pass1_batches,
                     "script_lines": len(script_lines),
                     "translated": len(trans_by_id),
                     "wall_s": wall_s,
