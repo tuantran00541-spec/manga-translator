@@ -459,7 +459,10 @@ def test_art_text_predicate_keeps_sfx_and_rejects_dialogue():
     assert _looks_like_art_text("SHAAA", "sfx")
     assert _looks_like_art_text("HUFF HUFF", "sfx")
     assert _looks_like_art_text("BOOM BOOM BOOM", "sfx")
-    assert _looks_like_art_text("Chapter 12", "title")
+    # B3a (night dig 4B): readable titles are not vacuous art; only
+    # glyph/logo evidence auto-preserves.
+    assert not _looks_like_art_text("Chapter 12", "title")
+    assert _looks_like_art_text("魔", "title")
     assert not _looks_like_art_text("ARE YOU READY?", "sfx")
     assert not _looks_like_art_text("We have to leave now", "sfx")
 

@@ -439,3 +439,164 @@ def test_budget_exceeded_warns_without_blocking_when_enforce_budget_false():
 
 
 
+
+
+def test_title_art_predicate_readable_titles_are_not_art():
+    """B3a (night dig 4B): readable chapter titles must not auto-preserve.
+
+    Only glyph/logo evidence (single CJK glyph, no readable tokens)
+    keeps art-preserve; the sfx predicate is unchanged.
+    """
+    from app.ai_mode.chapter_flow import _looks_like_art_text
+
+    # Readable titles: reader-facing content, never vacuous art.
+    assert not _looks_like_art_text("Episode 1", "title")
+    assert not _looks_like_art_text("Chapter 12", "title")
+    assert not _looks_like_art_text("CHEONMA", "title")
+    assert not _looks_like_art_text("RETURN OF THE BLOSSOMING BLADE", "title")
+    assert not _looks_like_art_text("천마", "title")  # CJK word, not a glyph
+    # Glyph/logo evidence keeps preserve.
+    assert _looks_like_art_text("魔", "title")  # single-glyph seal/logo
+    assert _looks_like_art_text("", "title")
+    assert _looks_like_art_text("✧ 4", "title")  # logo garble, no readable tokens
+    # SFX-as-art boundary unchanged.
+    assert _looks_like_art_text("SHAAA", "sfx")
+    assert _looks_like_art_text("HUFF HUFF", "sfx")
+    assert not _looks_like_art_text("We have to leave now", "sfx")
+
+
+def test_readable_title_flagged_glyph_logo_and_sfx_preserved(tmp_path, monkeypatch):
+    """B3a e2e: 'Episode 1' title blocks/flags; glyph + logo titles and
+    non-bubble sfx keep preserve (no sfx regression)."""
+    import asyncio
+    import app.config as cfg
+    from app import manifest_utils as manifests
+    from app.ai_mode.job import AIModeJob, AIModeRunner, AIModeSettings
+    from app.ai_providers import PROVIDERS
+    from app.translation.waterfall_session import WaterfallResult
+
+    raw_dir = tmp_path / "raw" / "b3a00001"
+    proc_dir = tmp_path / "proc" / "b3a00001"
+    raw_dir.mkdir(parents=True)
+    proc_dir.mkdir(parents=True)
+    img_path = raw_dir / "000.png"
+    from PIL import Image
+    Image.new("RGB", (400, 200), "white").save(img_path)
+
+    def _obj(oid, x1, **extra):
+        return {
+            "id": oid,
+            "region": {"x1": x1, "y1": 10, "x2": x1 + 70, "y2": 80},
+            "container": "free",
+            "verified_balloon": False,
+            **extra,
+        }
+
+    manifest = {
+        "chapter_id": "b3a00001",
+        "pages": [{
+            "original": str(img_path),
+            "width": 400,
+            "height": 200,
+            "text_objects": [
+                # Stale auto-preserve from a pre-B3a run must be cleared.
+                _obj("t_readable", 10, editorial_disposition="preserve",
+                     editorial_reviewed=True),
+                _obj("t_glyph", 110),
+                _obj("t_logo", 210),
+                _obj("s_sfx", 310),
+            ],
+        }],
+    }
+    monkeypatch.setattr(cfg, "RAW_DIR", raw_dir.parent)
+    monkeypatch.setattr(cfg, "PROCESSED_DIR", proc_dir.parent)
+    monkeypatch.setattr(manifests, "PROCESSED_DIR", proc_dir.parent)
+    manifests.save_manifest_raw("b3a00001", manifest)
+
+    reads = {
+        "t_readable": ("title", "Episode 1"),
+        "t_glyph": ("title", "魔"),
+        "t_logo": ("title", "✧ 4"),
+        "s_sfx": ("sfx", "WHOA"),
+    }
+
+    class _FakeWF:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def run_chapter(self, items, *_args, **_kwargs):
+            for it in items:
+                it.kind, it.raw_text = reads[it.obj_id]
+                it.l1_done = True
+            return WaterfallResult(
+                setting="modern", director={}, peek_pages=[], items=items,
+                applied_fixes={}, dropped_by_page={},
+            )
+
+    import app.series_memory as sm
+    import app.translation.waterfall_session as wf_mod
+    monkeypatch.setattr(wf_mod, "WaterfallSessionClient", _FakeWF)
+    monkeypatch.setattr(sm, "load", lambda *_a, **_k: {"notes": "", "characters": [], "typography": None})
+    job = AIModeJob(
+        job_id="j_b3a",
+        settings=AIModeSettings(url="https://example.com", provider="openai", model="m"),
+        chapter_id="b3a00001",
+        stage="translate",
+        stages={"translate": {"done": 0, "total": 0, "detail": ""}},
+    )
+    runner = AIModeRunner(job, PROVIDERS["openai"], "k")
+    monkeypatch.setattr(runner, "_ensure_objects", lambda _idx: None)
+    asyncio.run(runner.chapter_waterfall_translate())
+
+    saved = manifests.load_manifest_raw("b3a00001")
+    objs = {o["id"]: o for o in saved["pages"][0]["text_objects"]}
+
+    readable = objs["t_readable"]
+    assert readable.get("needs_review") is True
+    assert readable.get("review_reason") == "title_untranslated"
+    assert readable.get("title_untranslated") is True
+    assert readable.get("editorial_disposition") != "preserve"
+    assert not readable.get("editorial_reviewed")
+    assert readable.get("source_read") == "Episode 1"
+    assert readable.get("vision_kind") == "title"
+
+    for oid in ("t_glyph", "t_logo", "s_sfx"):
+        assert objs[oid].get("editorial_disposition") == "preserve", oid
+        assert objs[oid].get("editorial_reviewed") is True, oid
+        assert not objs[oid].get("title_untranslated"), oid
+
+    blockers = manifests.page_finish_blockers(saved["pages"][0], 0)
+    blocked = {b.get("object_id") for b in blockers
+               if b.get("kind") == "dialogue_missing_translation"}
+    assert blocked == {"t_readable"}
+
+
+def test_i_t3_title_untranslated_marker_blocks_until_dispositioned():
+    """I-T3 sees the B3a marker; a reviewed preserve disposition (human
+    call) or an actual translation clears it."""
+    from app.manifest_utils import page_finish_blockers
+
+    base = {
+        "id": "t1",
+        "vision_kind": "title",
+        "container": "free",
+        "verified_balloon": False,
+        "translation": "",
+        "source_read": "Episode 1",
+        "title_untranslated": True,
+        "needs_review": True,
+    }
+    page = {"text_objects": [dict(base)], "preserve_regions": [], "boxes": []}
+    kinds = [b["kind"] for b in page_finish_blockers(page, 0)]
+    assert "dialogue_missing_translation" in kinds
+
+    human_preserve = dict(base, editorial_disposition="preserve",
+                          editorial_reviewed=True)
+    page = {"text_objects": [human_preserve], "preserve_regions": [], "boxes": []}
+    kinds = [b["kind"] for b in page_finish_blockers(page, 0)]
+    assert "dialogue_missing_translation" not in kinds
+
+    translated = dict(base, translation="Tập 1")
+    page = {"text_objects": [translated], "preserve_regions": [], "boxes": []}
+    kinds = [b["kind"] for b in page_finish_blockers(page, 0)]
+    assert "dialogue_missing_translation" not in kinds

@@ -1399,7 +1399,11 @@ def page_finish_blockers(
         )
         cur_vk = str(obj.get("vision_kind") or "").strip().lower()
         is_dialogue_or_fragment = cur_vk in {"speech", "dialogue", "narration", "system", "ui", "fragment"}
-        if not is_bubble and not is_dialogue_or_fragment:
+        # B3a: a readable chapter title flagged title_untranslated is
+        # I-T3-visible even though it is neither bubble nor dialogue;
+        # a reviewed preserve disposition above remains the human exit.
+        is_title_untranslated = bool(obj.get("title_untranslated"))
+        if not is_bubble and not is_dialogue_or_fragment and not is_title_untranslated:
             continue
         try:
             stroke_cov = float(obj.get("source_stroke_cov") or 0.0)
@@ -1413,13 +1417,18 @@ def page_finish_blockers(
             or stroke_cov > 0.02
             or obj.get("i_t3_skipped_bubble")
             or obj.get("i_t3_skipped_ink")
+            or is_title_untranslated
         )
         if has_source and not str(obj.get("translation") or "").strip():
             blockers.append({
                 "kind": "dialogue_missing_translation",
                 "page_index": int(page_index),
                 "object_id": str(obj.get("id") or ""),
-                "reason": "bubble dialogue has source text/ink but empty translation (I-T3)",
+                "reason": (
+                    "readable chapter title has source text but empty translation (I-T3, B3a)"
+                    if is_title_untranslated
+                    else "bubble dialogue has source text/ink but empty translation (I-T3)"
+                ),
             })
     return blockers
 

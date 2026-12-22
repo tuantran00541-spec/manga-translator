@@ -144,20 +144,29 @@ def _region_overlaps_any(reg: dict, others: list[dict]) -> bool:
 def _looks_like_art_text(text: str, kind: str) -> bool:
     """Strict non-speech evidence for title/sfx auto-preserve.
 
-    Titles are artwork by policy. SFX art is short onomatopoeia: one
-    token, a repeated token (BOOM BOOM), two shouted tokens (HUFF
-    HUFF), or short CJK/kana/hangul lettering. Anything sentence-like
-    is dialogue until reviewed — rotation alone never decides.
+    SFX art is short onomatopoeia: one token, a repeated token (BOOM
+    BOOM), two shouted tokens (HUFF HUFF), or short CJK/kana/hangul
+    lettering. Anything sentence-like is dialogue until reviewed —
+    rotation alone never decides.
+
+    Titles are NOT artwork by default (B3a, night dig 4B): a readable
+    chapter title ("Episode 1", "CHEONMA") is reader-facing content
+    and must flag for review instead of silently preserving in the
+    source language. Only glyph/logo evidence auto-preserves: a
+    single CJK glyph (seal/logo lettering) or a read with no readable
+    word tokens at all (logo garble, digits, symbols).
     """
-    if kind == "title":
-        return True
     cleaned = str(text or "").strip()
     if not cleaned:
         return True
     cjk = sum(1 for ch in cleaned if "\u3040" <= ch <= "\u30ff" or "\u4e00" <= ch <= "\u9fff" or "\uac00" <= ch <= "\ud7a3")
+    tokens = re.findall(r"[A-Za-zÀ-ỹ]+", cleaned)
+    if kind == "title":
+        if any(len(t) >= 2 for t in tokens):
+            return False
+        return cjk <= 1
     if cjk:
         return cjk <= 8
-    tokens = re.findall(r"[A-Za-zÀ-ỹ]+", cleaned)
     if len(tokens) <= 1:
         return True
     lowered = [t.lower() for t in tokens]
@@ -865,6 +874,36 @@ class ChapterFlowMixin:
                         obj.get("verified_balloon")
                         or str(obj.get("container") or "").lower() in ("bubble", "spiky")
                     )
+                    if (
+                        it.kind == "title"
+                        and not is_bubble
+                        and not _looks_like_art_text(it.raw_text, it.kind)
+                    ):
+                        # B3a (night dig 4B): readable chapter title.
+                        # Flag-only — lettering titles via L4 is a user
+                        # policy call (B3b), not done here. Pixels stay
+                        # (preserve region) so the source title remains
+                        # visible, but no preserve disposition/reviewed
+                        # stamp: needs_review + title_untranslated make
+                        # I-T3 block the finish until a human dispositions
+                        # it. Stale auto-preserve from a pre-B3a run is
+                        # cleared so I-T3 cannot skip it.
+                        obj["translation"] = ""
+                        obj["translation_attempted"] = True
+                        obj["needs_review"] = True
+                        obj["review_reason"] = "title_untranslated"
+                        obj["title_untranslated"] = True
+                        obj["vision_kind"] = "title"
+                        obj["typography_role"] = role
+                        obj["source_read"] = it.raw_text
+                        obj["translation_input_text"] = str(
+                            it.raw_text or obj.get("ocr_text") or "").strip()
+                        obj.pop("editorial_disposition", None)
+                        obj.pop("editorial_reviewed", None)
+                        if isinstance(obj.get("region"), dict):
+                            art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
+                        unchecked_pages.add(pi + 1)
+                        continue
                     if not is_bubble and not _looks_like_art_text(it.raw_text, it.kind):
                         # L1 called it sfx/title but the text reads as
                         # dialogue (rotated speech outside a verified
@@ -881,8 +920,10 @@ class ChapterFlowMixin:
                             it.raw_text or obj.get("ocr_text") or "").strip()
                         unchecked_pages.add(pi + 1)
                         continue
-                    # Policy: keep chapter titles and non-bubble SFX as preserved original artwork.
-                    # Never silently preserve a real bubble misclassified by L1 as sfx/title.
+                    # Policy: keep glyph/logo titles and non-bubble SFX as
+                    # preserved original artwork (readable titles took the
+                    # B3a flag arm above). Never silently preserve a real
+                    # bubble misclassified by L1 as sfx/title.
                     obj["translation"] = ""
                     obj["translation_attempted"] = True
                     obj["vision_kind"] = it.kind
@@ -891,6 +932,13 @@ class ChapterFlowMixin:
                         obj["needs_review"] = True
                         obj["i_t3_skipped_bubble"] = True
                     else:
+                        # A title that now reads as glyph/logo art clears
+                        # any stale B3a flag from an earlier run.
+                        if obj.pop("title_untranslated", None) and (
+                            obj.get("review_reason") == "title_untranslated"
+                        ):
+                            obj.pop("review_reason", None)
+                            obj.pop("needs_review", None)
                         obj["editorial_disposition"] = "preserve"
                         obj["editorial_reviewed"] = True
                         clear_resolved_untranslated(obj)
