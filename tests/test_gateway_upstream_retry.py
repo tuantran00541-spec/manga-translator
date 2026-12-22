@@ -124,3 +124,26 @@ def test_only_manga_cloud_requests_name_their_checkpoint():
 
     assert stage_headers(cloud_provider(), "review") == {"X-MT-Stage": "review"}
     assert stage_headers(PROVIDERS["openai"], "review") == {}
+
+
+def test_gateway_default_prices_match_the_documented_deepseek_table(monkeypatch):
+    """Billing defaults are not free literals: they must equal the
+    DeepSeek direct-API rates recorded in app/parameters.py
+    MODEL_PRICE_TABLE (verified 2026-12-21), so a price change has to
+    update the documented source and this pin together."""
+    from app.parameters import MODEL_PRICE_TABLE
+    from gateway.app import upstream_from_env
+
+    for var in ("GATEWAY_PRICE_INPUT_PER_M", "GATEWAY_PRICE_OUTPUT_PER_M",
+                "GATEWAY_PRICE_CACHED_PER_M", "GATEWAY_STAGE_MODELS",
+                "GATEWAY_FALLBACK_MODELS"):
+        monkeypatch.delenv(var, raising=False)
+    upstream = upstream_from_env()
+    documented = MODEL_PRICE_TABLE["deepseek:deepseek"]
+    assert upstream.input_usd_per_m == documented["input"] == 0.14
+    assert upstream.output_usd_per_m == documented["output"] == 0.28
+    # An operator override still wins over the documented default.
+    monkeypatch.setenv("GATEWAY_PRICE_INPUT_PER_M", "0.30")
+    monkeypatch.setenv("GATEWAY_PRICE_OUTPUT_PER_M", "1.20")
+    overridden = upstream_from_env()
+    assert (overridden.input_usd_per_m, overridden.output_usd_per_m) == (0.30, 1.20)

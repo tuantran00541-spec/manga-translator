@@ -238,6 +238,13 @@ def upstream_from_env() -> Upstream:
         base=os.getenv("GATEWAY_UPSTREAM_BASE", "https://api.deepseek.com"),
         api_key=os.getenv("GATEWAY_UPSTREAM_KEY", ""),
         model=os.getenv("GATEWAY_UPSTREAM_MODEL", "deepseek-v4-flash-vision-exp"),
+        # Default prices (USD per 1M tokens): DeepSeek direct-API rates
+        # as recorded in app/parameters.py MODEL_PRICE_TABLE
+        # ("deepseek:deepseek", verified 2026-12-21). They replaced
+        # 0.28/0.42 in 27d3ffd75 without a note; billing defaults must
+        # change only with that table (pinned by
+        # test_gateway_default_prices_match_the_documented_deepseek_table)
+        # or via the GATEWAY_PRICE_* env overrides at deploy time.
         input_usd_per_m=float(os.getenv("GATEWAY_PRICE_INPUT_PER_M", "0.14")),
         output_usd_per_m=float(os.getenv("GATEWAY_PRICE_OUTPUT_PER_M", "0.28")),
         reasoning_tokens=max(0, int(os.getenv("GATEWAY_UPSTREAM_REASONING_TOKENS", "0") or 0)),
