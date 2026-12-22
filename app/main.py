@@ -239,6 +239,13 @@ class LocalHostOnlyMiddleware:
 _STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _EXTENSION_UPLOAD_PATHS = frozenset({"/api/extension/hello", "/api/chapter/upload"})
 _DISALLOWED_SIMPLE_CONTENT_TYPES = frozenset({"text/plain", "application/x-www-form-urlencoded"})
+# Simple (form-forgeable) content types that state-changing endpoints do
+# accept: a cross-site form can send them without a CORS preflight, so the
+# request itself must prove same-origin. Missing content-type counts as
+# simple (a bodyless/no-cors POST carries none). Non-simple types (JSON)
+# already force a preflight cross-origin and stay headerless-friendly for
+# scripts. text/plain + urlencoded above are rejected outright (415).
+_PROOF_REQUIRED_CONTENT_TYPES = frozenset({"multipart/form-data", ""})
 _SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (b"x-content-type-options", b"nosniff"),
     (b"x-frame-options", b"DENY"),
@@ -287,6 +294,20 @@ class CSRFAndSecurityHeadersMiddleware:
             if ctype in _DISALLOWED_SIMPLE_CONTENT_TYPES:
                 await JSONResponse({"detail": "Unsupported Content-Type"}, status_code=415)(scope, receive, send)
                 return
+            # POST only: it is the sole state-changing simple method a
+            # cross-site form/no-cors fetch can send without preflight;
+            # PUT/PATCH/DELETE already force one.
+            if method == "POST" and ctype in _PROOF_REQUIRED_CONTENT_TYPES and not is_ext_origin:
+                # Same-origin proof: Sec-Fetch-Site same-origin/none, or an
+                # Origin that survived the match check above (a mismatched
+                # or malformed Origin already returned 403). Referer alone
+                # is not proof — headerless simple POSTs were the gap.
+                if sec_fetch not in ("same-origin", "none") and not origin:
+                    await JSONResponse(
+                        {"detail": "Same-origin proof required for simple content types"},
+                        status_code=403,
+                    )(scope, receive, send)
+                    return
 
         async def send_with_headers(message):
             if message.get("type") == "http.response.start":

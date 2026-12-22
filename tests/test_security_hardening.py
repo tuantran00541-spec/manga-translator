@@ -121,6 +121,46 @@ def test_csrf_middleware_blocks_cross_origin_and_simple_content_types():
     )
     assert st == 403
 
+    # Simple content types (multipart / missing) are form-forgeable: with no
+    # Origin, Sec-Fetch-Site, or Referer they must not pass (night6 #14 —
+    # previously 200 on both upload endpoints).
+    mp = (b"content-type", b"multipart/form-data; boundary=----x")
+    for path, hdrs in (
+        ("/api/chapter/upload", [(b"host", b"127.0.0.1:8000"), mp]),
+        ("/api/agent/skills/upload", [(b"host", b"127.0.0.1:8000"), mp]),
+        ("/api/ai_mode/start", [(b"host", b"127.0.0.1:8000")]),  # missing content-type
+        # Referer alone is not same-origin proof for a simple type
+        ("/api/chapter/upload", [(b"host", b"127.0.0.1:8000"), mp,
+                                 (b"referer", b"http://127.0.0.1:8000/page")]),
+    ):
+        st, _ = _run_csrf("POST", path, hdrs)
+        assert st == 403, (path, hdrs)
+
+    # Same-origin proof keeps simple types working: matching Origin,
+    # Sec-Fetch-Site same-origin/none, extension-exempt upload path.
+    for hdrs in (
+        [(b"host", b"127.0.0.1:8000"), mp, (b"origin", b"http://127.0.0.1:8000")],
+        [(b"host", b"127.0.0.1:8000"), mp, (b"sec-fetch-site", b"same-origin")],
+        [(b"host", b"127.0.0.1:8000"), mp, (b"sec-fetch-site", b"none")],
+        [(b"host", b"127.0.0.1:8000"), mp,
+         (b"origin", b"chrome-extension://abcdefghijklmnop"), (b"sec-fetch-site", b"cross-site")],
+    ):
+        st, _ = _run_csrf("POST", "/api/chapter/upload", hdrs)
+        assert st == 200, hdrs
+
+    # Non-simple JSON without browser headers is unchanged (scripts/curl).
+    st, _ = _run_csrf(
+        "POST",
+        "/api/ai_mode/start",
+        [(b"host", b"127.0.0.1:8000"), (b"content-type", b"application/json")],
+    )
+    assert st == 200
+
+    # Non-simple methods force a CORS preflight cross-origin, so a headerless
+    # bodyless DELETE stays allowed (only POST is form-forgeable).
+    st, _ = _run_csrf("DELETE", "/api/account", [(b"host", b"127.0.0.1:8000")])
+    assert st == 200
+
 
 def test_f1_rules_block_env_globs_home_secrets_and_git_exec_flags(tmp_path):
     loaded = rules.load(tmp_path, tmp_path / "home")
@@ -223,6 +263,9 @@ def test_f2_editor_and_render_reject_manifest_path_outside_chapter_dirs(tmp_path
         "/api/repaint_mask",
         data={"chapter_id": "abcd1234", "page_index": "0", "mode": "standard"},
         files={"mask": ("m.png", buf.getvalue(), "image/png")},
+        # Origin so the 403 below is the manifest-path check, not the
+        # simple-content-type CSRF proof (night6 #14).
+        headers={"Origin": "http://127.0.0.1:8000"},
     )
     assert res.status_code == 403
 

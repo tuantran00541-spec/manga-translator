@@ -657,7 +657,7 @@ def poll_idle(http, sid, head):
 
 def test_a_session_runs_is_saved_and_resumes_through_the_api(api):
     http, root, agents = api
-    head = {"X-Manga-Agent": "1"}
+    head = {"X-Manga-Agent": "1", "Origin": "http://127.0.0.1"}  # bodyless POSTs prove same-origin (#14)
     created = http.post("/api/agent/sessions", json={"provider": "openai", "model": "m", "workspace": root,
                                                       "sandbox": "read-only"}, headers=head)
     assert created.status_code == 200, created.text
@@ -688,7 +688,9 @@ def test_skills_are_written_uploaded_listed_and_removed_through_the_api(api, hom
     import zipfile
 
     http, root, agents = api
-    head = {"X-Manga-Agent": "1"}
+    # Origin: multipart skill upload is a simple content type and must prove
+    # same-origin (night6 #14); the real UI sends this header.
+    head = {"X-Manga-Agent": "1", "Origin": "http://127.0.0.1"}
     session = http.post("/api/agent/sessions", json={"provider": "openai", "model": "m", "workspace": root}, headers=head).json()
     made = http.post("/api/agent/skills", json={"name": "release-notes", "description": "Write release notes. Use when tagging.",
                                                 "body": "1. Read the log.\n2. Group by area."}, headers=head)
@@ -2917,7 +2919,7 @@ def test_several_mcp_servers_start_side_by_side(ws, home, tmp_path):
 
 def test_users_add_test_switch_and_remove_their_own_mcp_servers_from_the_page(api, home, tmp_path):
     http, root, agents = api
-    head = {"X-Manga-Agent": "1"}
+    head = {"X-Manga-Agent": "1", "Origin": "http://127.0.0.1"}  # bodyless POSTs prove same-origin (#14)
     (tmp_path / "calc.py").write_text(FAKE_SERVER, encoding="utf-8")
     command = f"{sys.executable} {tmp_path / 'calc.py'}"
     added = http.post(f"/api/agent/mcp?workspace={root}", headers=head, json={"name": "calc", "config": {"command": command, "env": {"TOKEN": "s3cret"}}})
@@ -3823,7 +3825,7 @@ def test_the_picked_effort_is_sent_beats_the_profile_and_yields_to_late_request(
 
 def test_the_effort_is_set_through_the_api_and_kept_on_resume(api):
     http, root, agents = api
-    head = {"X-Manga-Agent": "1"}
+    head = {"X-Manga-Agent": "1", "Origin": "http://127.0.0.1"}  # bodyless POSTs prove same-origin (#14)
     created = http.post("/api/agent/sessions", json={"provider": "openai", "model": "m", "workspace": root, "effort": "high"}, headers=head)
     assert created.status_code == 200 and created.json()["effort"] == "high", created.text
     sid = created.json()["id"]

@@ -254,7 +254,7 @@ def test_local_proxy_router_status_and_chat_completions(monkeypatch):
     assert status["stats"]["rescued_calls"] >= 1
     assert any(e["caller"] == "local_proxy" for e in status["events"])
 
-    cleared = http.post("/api/proxy/logs/clear")
+    cleared = http.post("/api/proxy/logs/clear", headers={"Origin": "http://127.0.0.1"})
     assert cleared.status_code == 200 and cleared.json()["cleared"] is True
     assert http.get("/api/proxy/status").json()["stats"]["total_calls"] == 0
 
