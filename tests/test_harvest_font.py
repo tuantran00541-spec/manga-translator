@@ -578,3 +578,102 @@ def test_harvest_glyph_source_mask_none_and_empty():
     assert entry.norm_mask() is entry.norm_mask()
     maskless_entry = hf.BankEntry(glyph=empty, rel_h=0.5, rel_y0=0.0, rel_w=0.5)
     assert maskless_entry.norm_mask() is None
+
+
+# ---------------------------------------------------------------------------
+# Dig-5 bank admission guards (calibrated on WHA stress-4 banks, 11,320
+# glyphs; synthetic BOOM classes from night5 sfx-harvest.md)
+# ---------------------------------------------------------------------------
+
+def _boom_canvas(bg=255):
+    return np.full((180, 520, 3), bg, np.uint8)
+
+
+def _boom_text(img, word, thick, color, spacing=None, font=cv2.FONT_HERSHEY_SIMPLEX):
+    if spacing is None:
+        cv2.putText(img, word, (40, 120), font, 2.2, color, thick, cv2.LINE_AA)
+        return img
+    x = 40
+    for ch in word:
+        cv2.putText(img, ch, (x, 120), font, 2.2, color, thick, cv2.LINE_AA)
+        (tw, _), _ = cv2.getTextSize(ch, font, 2.2, thick)
+        x += tw + spacing
+    return img
+
+
+def _boom_bank(img, **obj_extra):
+    obj = {"source_read": "BOOM", "vision_kind": "speech",
+           "region": {"x1": 10, "y1": 10, "x2": 510, "y2": 170}}
+    obj.update(obj_extra)
+    return hf.build_page_bank(img, [obj])
+
+
+def test_admission_plain_and_glow_white_still_enter_bank():
+    plain = _boom_bank(_boom_text(_boom_canvas(), "BOOM", 6, (0, 0, 0)))
+    assert plain.instance_count() == 4
+    assert sorted(plain.entries) == ["B", "M", "O"]
+    # Entries carry provenance tags for future style coherence work.
+    assert all(e.source_kind == "speech" for v in plain.entries.values() for e in v)
+
+    im = _boom_canvas(bg=0)
+    halo = _boom_text(_boom_canvas(bg=0), "BOOM", 10, (180, 180, 180))
+    halo = cv2.GaussianBlur(halo, (0, 0), 6)
+    im = cv2.add(im, halo)
+    _boom_text(im, "BOOM", 6, (255, 255, 255))
+    glow = _boom_bank(im)
+    assert glow.instance_count() == 4, "healthy glow-white must not be banned"
+
+
+def test_admission_rejects_glow_dark_fragmented_word():
+    im = _boom_canvas(bg=120)
+    halo = _boom_text(_boom_canvas(bg=0), "BOOM", 12, (255, 255, 255))
+    halo = cv2.GaussianBlur(halo, (0, 0), 5)
+    im = cv2.add(im, (halo * 0.5).astype(np.uint8))
+    _boom_text(im, "BOOM", 6, (0, 0, 0))
+    bank = _boom_bank(im)
+    assert bank.instance_count() == 0
+
+
+def test_admission_rejects_connected_forced_split_word():
+    im = _boom_text(_boom_canvas(), "Boom", 5, (0, 0, 0), spacing=-14,
+                    font=cv2.FONT_HERSHEY_SCRIPT_SIMPLEX)
+    bank = _boom_bank(im)
+    assert bank.instance_count() == 0
+
+
+def test_admission_rejects_outlined_on_gray_and_hollow_m():
+    im = _boom_canvas(bg=160)
+    _boom_text(im, "BOOM", 14, (0, 0, 0))
+    _boom_text(im, "BOOM", 6, (255, 255, 255))
+    bank = _boom_bank(im)
+    # B (component dominance) and both O rings (stroke density 3.4-4.7/wh)
+    # are rejected. The gray M (1.73 strokes/wh) overlaps healthy glow-white
+    # O (1.96), so no calibrated threshold separates it without banning
+    # glow; profile stroke_color (test below) is the production catch.
+    assert "B" not in bank.entries and "O" not in bank.entries
+    assert bank.instance_count() <= 1
+
+    im = _boom_canvas()
+    _boom_text(im, "BOOM", 14, (0, 0, 0))
+    _boom_text(im, "BOOM", 5, (255, 255, 255))
+    bank = _boom_bank(im)
+    # Stroke-density guard removes the merged-ring M (176 strokes / 63px);
+    # ring-fragment B/O remain a documented residual without profile data.
+    assert "M" not in bank.entries
+    assert bank.instance_count() < 4
+
+
+def test_admission_rejects_profile_stroke_objects():
+    im = _boom_text(_boom_canvas(), "BOOM", 6, (0, 0, 0))
+    bank = _boom_bank(im, ocr_color_profile={"stroke_color": [0, 0, 0]})
+    assert bank.instance_count() == 0
+
+
+def test_admission_vertical_stack_fails_safe():
+    im = np.full((520, 200, 3), 255, np.uint8)
+    for i, ch in enumerate("BOOM"):
+        cv2.putText(im, ch, (60, 110 + i * 110), cv2.FONT_HERSHEY_SIMPLEX,
+                    2.2, (0, 0, 0), 6, cv2.LINE_AA)
+    obj = {"source_read": "BOOM", "vision_kind": "sfx",
+           "region": {"x1": 10, "y1": 10, "x2": 190, "y2": 510}}
+    assert hf.build_page_bank(im, [obj]).instance_count() == 0

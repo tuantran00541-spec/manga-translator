@@ -181,6 +181,8 @@ class BankEntry:
     rel_h: float   # glyph height / word height
     rel_y0: float  # glyph top / word height
     rel_w: float   # glyph width / word height
+    source_kind: str = ""   # vision_kind of the source object (provenance tag)
+    style_key: str = ""     # profile style evidence at admission ("plain"/"stroke")
     _ink_rel_w: float | None = field(default=None, repr=False)
     _norm_mask: np.ndarray | None = field(default=None, repr=False)
     _self_iou: float | None = field(default=None, repr=False)
@@ -1076,6 +1078,55 @@ def _word_targets(raw_bgr: np.ndarray, box: tuple[int, int, int, int], src_text:
     return [(m, w) for m, w in gc.extract_crawl_words(clean, src_text) if len(w) >= 2]
 
 
+# Bank admission guards (dig-5). Thresholds calibrated 2026-12-22 on the real
+# WHA stress-4 chapter banks (11,320 glyphs admitted under the old rules):
+# combined glyph/word guards reject ~3.5% of that tail. BB raw pages are no
+# longer on the VM, so webtoon calibration is OPEN; constants stay at the
+# extreme tail of the manga distribution. Synthetic BOOM classes: glow-dark
+# word has 16 components for 4 chars and an ink=11 glyph (ink_rel 0.005);
+# connected script is 1 component for 4 chars; outlined merged-ring glyphs
+# reach 176-289 strokes (strokes/word_h 2.8-4.7) vs plain 42-65 (0.8-1.2)
+# and healthy glow-white <=1.96. Forced splits alone are NOT rejected:
+# 40% of WHA bank glyphs come from words with fewer components than chars.
+_ADMIT_INK_REL_MIN = 0.01        # WHA p0.1=0.016; glow fragment 0.005
+_ADMIT_FILL_MIN = 0.10           # WHA p0.1=0.132; glow fragment 0.026
+_ADMIT_DOM_MIN = 0.5             # with >=3 components; WHA tail 1.4%
+_ADMIT_DOM_MIN_COMPS = 3
+_ADMIT_WIDTH_RATIO_MAX = 1.75    # glyph w / (word w / n_chars); WHA p99=1.67
+_ADMIT_STROKES_PER_WH_MAX = 2.0  # WHA p99=1.65, p99.9=2.28; outlined 2.8-4.7
+
+
+def _word_admission_reject(wmask: np.ndarray, n_chars: int) -> str | None:
+    """Word-level provenance: fragmented (glow) or fully connected (script)."""
+    n, _lbl, stats, _ = cv2.connectedComponentsWithStats((wmask > 0).astype(np.uint8), 8)
+    comps = sum(1 for st in stats[1:] if st[cv2.CC_STAT_AREA] >= 3)
+    if comps > 2 * n_chars + 2:
+        return "fragmented_word"
+    if comps == 1 and n_chars >= 3:
+        return "connected_word"
+    return None
+
+
+def _glyph_admission_reject(gm: np.ndarray, hg: HarvestGlyph, wh: int,
+                            word_w: int, n_chars: int) -> str | None:
+    """Glyph-level ink-mass / component / width / stroke-density floors."""
+    ink = int((gm > 0).sum())
+    if ink < _ADMIT_INK_REL_MIN * wh * wh:
+        return "ink_mass"
+    if ink < _ADMIT_FILL_MIN * gm.shape[0] * gm.shape[1]:
+        return "fill_ratio"
+    n, _lbl, stats, _ = cv2.connectedComponentsWithStats((gm > 0).astype(np.uint8), 8)
+    if n - 1 >= _ADMIT_DOM_MIN_COMPS and ink:
+        dom = max(int(st[cv2.CC_STAT_AREA]) for st in stats[1:]) / ink
+        if dom < _ADMIT_DOM_MIN:
+            return "component_dominance"
+    if gm.shape[1] > _ADMIT_WIDTH_RATIO_MAX * (word_w / max(1, n_chars)):
+        return "width_outlier"
+    if len(hg.strokes) > _ADMIT_STROKES_PER_WH_MAX * wh:
+        return "stroke_density"
+    return None
+
+
 def _bank_add_object(bank: GlyphBank, raw_bgr: np.ndarray, obj: dict, *,
                      gray: np.ndarray | None = None) -> tuple[int, int]:
     src = (obj.get("source_read") or obj.get("ocr_text") or "").strip()
@@ -1086,6 +1137,14 @@ def _bank_add_object(bank: GlyphBank, raw_bgr: np.ndarray, obj: dict, *,
         box = (int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"]))
     except (KeyError, TypeError, ValueError):
         return 0, 0
+    # Profile evidence of outlined lettering: the ink mask is a hollow ring,
+    # not a solid body, so its glyphs poison the bank (dig-5). Exposure is
+    # small (census: stroke_color on 1.1% of BB speech objects, 0 WHA bank
+    # glyphs), so the whole object is skipped rather than risk ring glyphs.
+    profile = obj.get("ocr_color_profile") or {}
+    if isinstance(profile, dict) and profile.get("stroke_color"):
+        return 0, 0
+    source_kind = str(obj.get("vision_kind") or obj.get("kind") or "").lower()
     if gray is None:
         gray = cv2.cvtColor(raw_bgr, cv2.COLOR_BGR2GRAY) if raw_bgr.ndim == 3 else raw_bgr
     n_words = n_seg = 0
@@ -1094,6 +1153,8 @@ def _bank_add_object(bank: GlyphBank, raw_bgr: np.ndarray, obj: dict, *,
         if not chars:
             continue
         n_words += 1
+        if _word_admission_reject(wmask, len(chars)) is not None:
+            continue
         glyphs = split_word_chars(wmask, len(chars))
         if not glyphs:
             continue
@@ -1114,7 +1175,10 @@ def _bank_add_object(bank: GlyphBank, raw_bgr: np.ndarray, obj: dict, *,
                 continue
             if hg.h < 8 or hg.w < 3:
                 continue
-            bank.add(ch, BankEntry(glyph=hg, rel_h=rel_h, rel_y0=gy1 / wh, rel_w=rel_w))
+            if _glyph_admission_reject(gm, hg, wh, wmask.shape[1], len(chars)) is not None:
+                continue
+            bank.add(ch, BankEntry(glyph=hg, rel_h=rel_h, rel_y0=gy1 / wh, rel_w=rel_w,
+                                   source_kind=source_kind, style_key="plain"))
     return n_words, n_seg
 
 
