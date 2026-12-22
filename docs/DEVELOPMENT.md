@@ -26,15 +26,16 @@ app/
   downloader/     HTTP (IP-pinned redirects), Playwright, adapters and slicing
   inpaint/        LaMa, flat fill and mask geometry safety
   ocr/            MangaOCR + PP-OCRv6
-  translation/    text and two-image vision translation
-  ai_mode/        A.I checkpoints, chapter queue, glossary and translation polish
-  render/         typography, font catalog and lettering fonts
+  translation/    Reader-First 2-pass session engine, genre menus, caches, lane routing & shared transport base
+  ai_mode/        1-call vision format classifier, checkpoints, chapter queue and postprocess tools
+  render/         Zero-Font procedural typography, layout/placement and font catalog
   visual_qc/      Gemini and DeepSeek image helpers used by A.I mode
-  routers/        FastAPI API surface (15 routers incl. api_proxy, agent, extension)
-  static/         browser workbench (4 CSS + 34 JS incl. i18n switcher & proxy monitor)
+  routers/        FastAPI API surface (12 routers incl. api_proxy, agent, extension)
+  static/         browser workbench (4 CSS + 25 JS incl. i18n switcher & proxy monitor)
   api_proxy.py    API error-rescue proxy and learned auto-wrap rules
   model_contracts.py  ONNX input/output contract validators (LaMa & Kiuyha)
   pipeline*.py    chapter processing and runtime coordination
+rust/             optional native Rust acceleration crates (ctd-rs, harvest-rs)
 extension/        Chrome/Edge unpacked extension for browser-side chapter capture
 gateway/          Manga Cloud: accounts, wallet, metered A.I upstream
 tests/            correctness and release regressions

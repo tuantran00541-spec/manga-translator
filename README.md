@@ -27,9 +27,9 @@ Give it a chapter link, a ZIP/CBZ or a folder of images. It erases the original 
 
 | Clean | Translate | Edit |
 | :--- | :--- | :--- |
-| Erases letters, outlines and glow with sharp **640 px dynamic LaMa**, keeps the art | **A.I mode** runs single or multi-chapter queues with **Contact Sheet 2-stage** + prompt cache & **crash-safe 1-click resume** | Undo/redo, brush, restore, find & replace |
-| Splits connected multi-bubbles (19 shapes) and renders **tilted text along OBB angles** | VI, EN, KO, JA, ZH, ID, ES, PT, FR, DE + multilingual `cast_bible` & **VI/EN UI switcher** | 43 comic fonts, style presets, keyboard proofreading |
-| Small ONNX models: runs on any laptop CPU, auto-accelerates **1.7–3.2× on Windows DirectML GPU/iGPU** | Built-in **API rescue proxy** (`/api/proxy/v1`) & sandboxed **Chaos Agent** | Exports the stitched chapter as a ZIP |
+| Erases letters, outlines and glow with sharp **640 px dynamic LaMa**, keeps the art | **A.I mode** runs single or multi-chapter queues with **Reader-First 2-pass** (archived-image session mode by default), genre menus, 1-call vision `auto` format detection & **crash-safe 1-click resume** | Undo/redo, brush, restore, find & replace |
+| Splits connected multi-bubbles (19 shapes) and renders **tilted text along OBB angles** | VI, EN, KO, JA, ZH, ID, ES, PT, FR, DE + continuous session speaker/address tracking & **VI/EN UI switcher** | **Zero-Font** procedural renderer (0 bundled `.ttf`), style presets, keyboard proofreading |
+| Small ONNX models: runs on any laptop CPU, auto-accelerates on **OpenVINO / DirectML GPU** + optional Rust wheels (`ctd-rs`, `harvest-rs`) | Built-in **API rescue proxy** (`/api/proxy/v1`) & sandboxed **Chaos Agent** | Exports the stitched chapter as a ZIP |
 
 [All features, benchmarks and limitations →](docs/FEATURES.md)
 
@@ -62,7 +62,7 @@ Manual install, Docker, the browser extension and uninstalling: [docs/INSTALL.md
 
 **By hand:** import a chapter, clean it, then fix, OCR, translate and letter it in the editor.
 
-**A.I mode:** paste a chapter or series URL, pick a target language and add an A.I key. It scans, cleans, reviews and translates single chapters or queues via **Contact Sheet 2-stage** (Vision read cache + full-script translation with a multilingual `cast_bible`), persists crash-safe disk checkpoints for 1-click resume across restarts, auto-rescues provider limits via the built-in proxy, and opens the result in the same editor. Keys, proxy and providers: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+**A.I mode:** paste a chapter or series URL, pick a target language and add an A.I key. It auto-classifies `comic_format=auto` (1-call vision probe with heuristic fallback), scans, cleans, reviews and translates single chapters or queues via **Reader-First 2-pass** (archived-image session mode by default: reads 3 annotated pages per turn, archives finished images while keeping the JSON transcript, and translates Pass 2 inside the same conversation with terse genre menus), persists crash-safe disk checkpoints for 1-click resume across restarts, auto-rescues provider limits via the built-in proxy, and opens the result in the same editor. Keys, proxy and providers: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 **UI language & workspace:** switch the entire app UI between **Vietnamese (`VI`)** and **English (`EN`)** from the top bar or Settings, or open **Chaos Agent** inside the app for sandboxed local scripting and workflow automation.
 

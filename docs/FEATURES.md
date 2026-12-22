@@ -42,7 +42,7 @@ Everything on the cleanup path is a small ONNX model that runs on any laptop CPU
 1. **Scan** the raw slices: skip credit and textless slices, keep series logos untouched.
 2. **Clean** the text (Kiuyha + CTD + LaMa, with seam handling across webtoon cuts and shout-bubble leftover ink recovery).
 3. **Review** each raw and clean slice pair: erase missed text, repaint leftovers, restore art erased by mistake.
-4. **Translate** via **Contact Sheet 2-stage** (Stage 1 Image-First Vision read cache with automatic 502 split-retry → Stage 2 full-script translation with a multilingual `cast_bible` and chapter consistency pass), naming each text's role and container so fonts and pronouns stay consistent across the entire chapter.
+4. **Translate** via **Reader-First 2-pass** (sole production engine; archived-image session mode on by default: reads 3 annotated pages per turn sequentially with detector container hints, archives finished images while keeping the JSON transcript, then translates Pass 2 inside the same session using terse genre menus and neutral gender inference for back views/long hair). When `comic_format="auto"`, a 1-call vision probe sheet classifies `manhwa` vs `manga` before slicing/reading.
 
 The selected vision model checks candidate regions before cleaning. Inconclusive regions stay available for review. Optional translation polish uses the selected model for direct providers. Manga Cloud uses its configured text judge when available.
 
@@ -120,7 +120,7 @@ The browser workbench edits translated text, font, size, weight, stroke, backgro
 - **Proofreading panel** (Ctrl+F, Ctrl+H): every source line and translation of the chapter in reading order, editable in place, with find, replace-all and an untranslated-only filter.
 - **Style presets**: save a text object's look as "Dialogue", "Narration" or "SFX", apply it with keys 1-9 or to many checked rows at once. Presets are kept in `data/style_presets.json`.
 
-The renderer bundles **43 comic fonts** across dialogue, emphasis, thought, narration, skill, SFX, horror and romance (plus CJK font fallback for KO/JA/ZH targets). A.I mode letters each text in the font for its role and container (speech, narration, shouts, screens, SFX); every font choice is validated against the installed catalog rather than accepted as a file path. Tilted detections with a valid OBB (`2° < |angle_deg| <= 75°`) render upright into a rotated virtual frame and composite back along the source reading angle. Wrapped lines are balanced so a line never leaves one word alone. See [comic-fonts.md](comic-fonts.md).
+The renderer uses the **Zero-Font procedural typography engine** (`app/render/zero_font.py`, `font_catalog.json` v2 with `"zero_font": true` and 0 bundled `.ttf` files), synthesizing Latin/Vietnamese, Hangul, Cyrillic, Arabic, and CJK glyphs directly from spline strokes and StyleDNA nib rendering while keeping compatibility with legacy/custom font IDs validated against the catalog. A.I mode assigns each text's role and container (speech, narration, shouts, screens, SFX). Tilted detections with a valid OBB (`2° < |angle_deg| <= 75°`) render upright into a rotated virtual frame and composite back along the source reading angle. Wrapped lines are balanced so a line never leaves one word alone. See [comic-fonts.md](comic-fonts.md).
 
 ### AI providers, API Rescue Proxy & Chaos Agent
 
@@ -140,7 +140,7 @@ The supported baseline is CPU execution, tuned automatically via hardware profil
 
 - automatic worker count, intra-op thread count, and memory arena tuning based on host CPU cores and RAM (protecting low-RAM hosts from OOM)
 - **DirectML GPU/iGPU auto-acceleration** on Windows when `onnxruntime-directml` is installed (1.7–3.2× faster across Kiuyha, CTD, and LaMa on NVIDIA, AMD, and Intel Iris Xe/Arc with pixel-identical FP32 output, dynamic-shape safe, and automatic fallback to CPU)
-- OpenVINO support for the text detector when available on x86-64 Windows and Linux
+- OpenVINO support (incl. BF16) for detectors when available on x86-64 Windows and Linux, plus optional native Rust acceleration wheels (`ctd-rs`, `harvest-rs`)
 - decoded-page caching for repeated OCR work
 - bounded downloads with transient retries
 - short manifest lock windows

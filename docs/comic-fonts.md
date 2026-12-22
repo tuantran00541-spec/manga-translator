@@ -1,20 +1,17 @@
-# Comic font library
+# Comic font library (Zero-Font v2)
 
-The native renderer ships a catalog of 43 fonts under `app/static/fonts/`.
-Each family is grouped by intended comic role:
+`app/static/fonts/font_catalog.json` is version 2 with `"zero_font": true` and **0 bundled `.ttf` font files** (`records: []`).
 
-- `dialogue/` — readable speech balloons and Vietnamese-friendly sans faces
-- `emphasis/` — bold impact lettering
-- `thought/` — casual handwritten narration
-- `narration/` — serif caption styles
-- `skill/` — fantasy, sci-fi, and game-like display faces
-- `sfx/` — sound effects and display lettering
-- `horror/` — distressed and horror lettering
-- `romance/` — script and rounded display lettering
+The native renderer synthesizes text directly in pure code via `app/render/zero_font.py` (spline strokes + StyleDNA nib rendering, 0 AI calls):
 
-`font_catalog.json` is the source of truth. Clients should send a stable
-catalog `font_id`, not a filesystem path. Legacy flat font IDs and `default`
-remain supported by the resolver.
+- `zero-font://auto` (default) — automatic style/role synthesis for dialogue, emphasis, narration, thought, and UI
+- `zero-font://sfx` — display/SFX synthesis
+- Supported scripts: Latin / Vietnamese (full diacritic separation), compositional Korean Hangul (24 Jamo → 11,172 syllables), Cyrillic, Arabic (RTL), and CJK (9,761 Hanzi/Kanji/Kana stroke skeletons)
+- Unsupported scripts (e.g. Devanagari) are rejected cleanly by `supports_zero_font_text` so callers fall back safely.
+
+`font_catalog.json` remains the source of truth. Clients should send a stable
+catalog `font_id` (such as `default`, `zero-font.auto`, or `zero-font://auto`),
+not a filesystem path. Opt-in override env: `MANGA_ZERO_FONT_MODE=1`.
 
 ## Selection modes
 
@@ -34,7 +31,4 @@ lettering crop with catalog samples, but it could not work for Chinese,
 Japanese or Korean sources (no bundled font has those glyphs, so every sample
 rendered blank) and misranked Latin samples too, so it was removed.
 
-The API surface is `GET /api/fonts` (grouped catalog metadata).
-
-All bundled families are sourced from Google Fonts and redistributed under
-their SIL Open Font License metadata in `app/static/fonts/licenses/`.
+The API surface is `GET /api/fonts` (catalog metadata).

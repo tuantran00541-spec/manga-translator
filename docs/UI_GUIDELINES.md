@@ -117,7 +117,7 @@ There must be exactly one implementation of page navigation logic. Stage modules
 
 Global configuration lives in the application Settings surface. Provider/API settings use consistent sections instead of provider-specific ad-hoc UI layouts.
 
-Privacy text must clearly state when source/clean images or contact sheets are sent to an external provider.
+Privacy text must clearly state when source/clean images or annotated reading pages are sent to an external provider.
 
 ## Responsive behavior
 

@@ -12,7 +12,7 @@ flowchart TB
 
     subgraph Server["FastAPI (app/main.py)"]
         MW["RequestSizeLimitMiddleware"]
-        RTR["Routers (15)<br/>chapters · automation · translation · ocr · editor<br/>render_commit · render · image · export · visual_qc<br/>ai_mode · account · agent · api_proxy · extension"]
+        RTR["Routers (12)<br/>chapters · ocr · editor · render_commit · image · export<br/>visual_qc · ai_mode · account · agent · api_proxy · extension"]
     end
 
     subgraph Core["Core Business Logic"]
@@ -89,7 +89,7 @@ flowchart TD
     D --> E["main.py: lifespan"]
     E --> F["check_models() → log status"]
     E --> G["mount /static → app/static/"]
-    E --> H["include_router × 15: chapters · automation · translation · ocr · editor · render_commit · render · image · export · visual_qc · ai_mode · account · agent · api_proxy · extension"]
+    E --> H["include_router × 12: chapters · ocr · editor · render_commit · image · export · visual_qc · ai_mode · account · agent · api_proxy · extension"]
     E --> I["attach RequestSizeLimitMiddleware"]
     E --> J["GET /health → {status, models_missing}"]
     E --> K["GET / → app/templates/index.html"]
@@ -287,7 +287,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    A["index.html — loads 4 CSS + 34 JS:<br/>icons · toast · theme · api · ui-shell · upload · preview · brush<br/>review · review-workspace · editor* · ai-mode · agent* · proxy-monitor · i18n · main"] --> B["main.js bootstrap:<br/>bind Load Chapter, initUpload, loadRecentChapters, loadFonts"]
+    A["index.html — loads 4 CSS + 25 JS:<br/>icons · toast · theme · api · ui-shell · upload · preview · review<br/>review-workspace · chapter-ocr · editor* · ai-mode · agent*<br/>proxy-monitor · extension-guide · source-language · i18n · main"] --> B["main.js bootstrap:<br/>bind Load Chapter, initUpload, loadRecentChapters, loadFonts"]
     B --> C["api.js — /api/* client"]
     C --> D["preview.js — renderPreview():<br/>inspect sliced pages, choose pages to process"]
     D --> E["review.js — renderReview():<br/>inspect/adjust boxes + brush/magic wand"]
@@ -313,10 +313,10 @@ flowchart TD
     E --> F["is_processing_state_current: compare snapshot on completion<br/>→ discard stale result if inputs changed"]
 ```
 
-## 13. A.I Mode (Contact Sheet 2-Stage & Checkpoints), API Rescue Proxy, Chaos Agent & i18n
+## 13. A.I Mode (Reader-First 2-Pass & Checkpoints), API Rescue Proxy, Chaos Agent & i18n
 
-- **A.I Mode (`app/ai_mode/*`, `app/routers/ai_mode.py`)**: Supports three execution modes (`contact_sheet`, `chapter`, `legacy`) and sequential multi-chapter queues (`queue.py`, up to 500 chapters, guarded by `_START_LOCK`). The `contact_sheet` pipeline runs in two stages: **Stage 1** packs crops/pages into Contact Sheets (Image-First prefix + prompt cache telemetry + automatic 502 split-retry) to read dialogue and lettering styles into a read cache; **Stage 2** translates the full chapter script with a multilingual `cast_bible` (including KO/JA/ZH targets, registers, and CJK font fallback) plus `_run_chapter_consistency_pass`, followed by `clean_review.py`, `seams.py`, `polish.py`, and `job_rendering.py`. Progress is persisted via **crash-safe disk checkpoints** (`checkpoint.py`) for 1-click resume across restarts.
-- **ONNX Runtime & DirectML (`app/ort_utils.py`, `app/runtime_responsiveness.py`)**: Auto-detects host CPU/RAM to configure worker count, intra-op threads, and memory arena safely; when `onnxruntime-directml` is installed on Windows, automatically activates `DmlExecutionProvider` (`enable_mem_pattern=False` for dynamic shapes + serialized GPU queue) and falls back cleanly to OpenVINO/CPU elsewhere.
+- **A.I Mode (`app/ai_mode/*`, `app/translation/reader_first.py`, `app/routers/ai_mode.py`)**: Runs **Reader-First 2-pass** as the sole production translation engine (legacy `waterfall`, `chapter`, `contact_sheet`, and `legacy` `execution_mode` values are coerced to `reader_first` for backwards-compatible resume/API calls) and supports sequential multi-chapter queues (`queue.py`, up to 500 chapters, guarded by `_START_LOCK`). When `comic_format="auto"`, `app/ai_mode/format_classifier.py` runs a 1-call vision probe sheet (with heuristic fallback) to distinguish `manhwa` vs `manga`. **Pass 1** runs in **archived-image session mode by default** (`MANGA_READER_FIRST_SESSION=0` reverts to stateless parallel 4-page sheets): it sends 3 annotated page JPEGs per turn sequentially with a byte-identical system prefix and detector container hints in the user message, archives finished turn images while keeping the JSON transcript (sliding window capped at `SESSION_MAX_ARCHIVED_TURNS=8`), and persists `pass1_session_turns` in disk checkpoints (`checkpoint.py`). **Pass 2** translates inside the exact same conversation seeded with the archived Pass-1 transcript, applying terse genre menus (`app/translation/genre_menus.py`: universal 3-item menu for manga, pre-classified per-genre menu for webtoons/manhwa) and omitting ingest-only blanking/SFX rules (`include_ingest_rules=False`). `app/translation/waterfall_session.py` remains as the shared base class, types, transport, and checkpoint helper layer inherited by `ReaderFirstClient`.
+- **ONNX Runtime, GPU & Native Wheels (`app/ort_utils.py`, `app/runtime_responsiveness.py`, `rust/`)**: Auto-detects host CPU/RAM to configure worker count, intra-op threads, and memory arena safely; supports `DmlExecutionProvider` (Windows DirectML), OpenVINO (`BF16`/CPU), and optional native Rust acceleration wheels (`ctd-rs`, `harvest-rs`).
 - **API Rescue Proxy (`app/api_proxy.py`, `app/routers/api_proxy.py`, `proxy-monitor.js`)**: Internal AI calls and `/api/proxy/v1/chat/completions` route through `proxy_post()`. Transient failures (413 image compression, tool/image/token limits, unsupported `stream`/optional fields, context overflow, 404/405 alternate chat paths, malformed JSON) are auto-recovered while skipping 429/quota errors cleanly, learning auto-wrap rules per `(api_base, model)` only after a 2xx retry (`MAX_LEARNED_ENTRIES = 256`). Non-local traffic pins the validated public IP via `_PublicOnlyAdapter` against DNS rebinding; explicit targets (`X-Target-Base-URL` / `base_url`) require the caller's own `Authorization: Bearer` token and never read the internal secret store; `/api/proxy/*` enforces same-origin loopback checks and redacts secrets from logs.
 - **Chaos Agent (`app/agent/*`, `app/routers/agent.py`)**: Sandboxed local coding/workflow agent (`read-only`, `workspace-write`, `full-access` via OS or Docker) with atomic session persistence, symlink checks, and per-session resume locks.
 - **UI Localization (`app/static/js/i18n.js`)**: Live `VI` ↔ `EN` switching for all application chrome, Settings, AI Mode, Proxy Monitor, and Chaos UI without altering chapter source or translated bubble text.
@@ -324,4 +324,4 @@ flowchart TD
 ## Notes
 
 - Image storage flow: `data/raw/{id}` (raw + sliced) → `data/processed/{id}` (clean, manifest) → `data/output/{id}` (final rendered pages). All runtime data directories are git-ignored.
-- Automated test suite: **1,672 passing tests** covering detection, inpainting, rendering (including rotated OBB text), 19-shape bubble splitting, AI Mode checkpoints, ORT/DirectML, and security invariants.
+- Automated test suite under `tests/` (173 test modules) covers detection, inpainting, Zero-Font and rotated OBB rendering, 19-shape bubble splitting, Reader-First session/checkpoint invariants, lane routing, prompt caching, ORT/DirectML, and security invariants.
