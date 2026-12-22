@@ -283,7 +283,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 "- In-panel dialogue is never `skip`: `skip` is only for non-story printed matter (credits, ads, watermarks, promo text), never for a character's words inside the story.\n"
                 "- Drawn sound-effect lettering is `sfx` with no `spk`/`to`, whether on the art or inside a bubble/shape, unless clearly a character's vocalized word. Small handwritten asides and whispers that are spoken words are `speech`/`thought`, not `sfx`; attribute whispers like speech, with the whispered-to listener as `to`.\n"
                 "- Read in story order: a reply follows its question, but do not force alternation when speakers overlap, interject, or shout together. Set `spk`/`to` from who addresses whom, not box number alone; in a group, a reply may address someone other than the last speaker. One speech split across two boxes (double-lobe bubble or continued text) has the same `spk` and `to` in both; never turn the second lobe into another speaker's reply.\n"
-                "- Keep one label per character across the whole sheet. Use a character's exact name only when this sheet explicitly reveals it (dialogue, caption, nameplate) and the match to a visible character is unambiguous; then reuse that exact spelling for that character's earlier and later boxes on this sheet. Never invent names, use outside knowledge, or label a character from a mention of someone absent. Until named, use one stable descriptive label (e.g. 'Girl', 'Mage') and never switch.\n"
+                "- Keep one label per character across the whole sheet. Use a character's exact name only when this sheet explicitly reveals it (dialogue, caption, nameplate) and the match to a visible character is unambiguous; then reuse that exact spelling for that character's earlier and later boxes on this sheet. Never invent names, use outside knowledge, or label a character from a mention of someone absent. Until named, use one stable descriptive label (e.g. 'Disciple', 'Mage') and never switch. Never infer gender from long hair, ponytails, topknots, or back views (men commonly wear long hair in murim/cultivation/historical comics); use a gender-neutral label (e.g. 'Long-haired disciple', 'Student') unless clear facial/body cues or text ('he'/'she', 'brother'/'sister', titles) confirm gender.\n"
                 "- Vertical CJK text reads in columns right-to-left, characters top-to-bottom; horizontal English/Latin text reads left-to-right, top-to-bottom. Furigana/ruby is a reading aid, not separate dialogue: transcribe the base text once.\n"
             )
         return (
@@ -291,7 +291,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             "The strip reads left to right in story order; page badges (P<n>) and red box numbers increase in story order.\n"
             "- Within a slice, read panels and bubbles top-to-bottom.\n"
             "- Follow each bubble's tail to the speaker; a reply follows its question, so set `spk`/`to` by who answers whom.\n"
-            "- Keep one label per character: once the story reveals a name, use it in every box; before that use one stable descriptive label and never switch labels for the same person.\n"
+            "- Keep one label per character: once the story reveals a name, use it in every box; before that use one stable descriptive label (e.g. 'Disciple', 'Mage') and never switch labels for the same person. Never assume long hair, ponytails, topknots, or back views mean female (common for male characters in murim/cultivation/historical comics); use a gender-neutral label unless face/build or text ('he'/'she', 'brother'/'sister', titles) confirms gender.\n"
             "- Small handwritten asides that are spoken words are `speech` or `thought`, not `sfx`.\n"
         )
 
@@ -417,7 +417,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         ids = [it.seq for it in missed]
         system_prompt = (
             "Read these missed numbered boxes verbatim.\n"
-            "Use the crop context for attribution: follow the bubble tail, then open mouth/gaze, else nearest head; an off-frame tail or phone/crowd voice is an off-panel speaker, not a visible character. Spoken asides and whispers are speech/thought, not sfx.\n"
+            "Use the crop context for attribution: follow the bubble tail, then open mouth/gaze, else nearest head; an off-frame tail or phone/crowd voice is an off-panel speaker, not a visible character. Spoken asides and whispers are speech/thought, not sfx. Never infer gender from long hair, topknots, or back views; use gender-neutral labels unless face or text confirms gender.\n"
             'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "?", "to": "?"}]}'
         )
         user_text = f"Expected box IDs: {ids}."
@@ -623,7 +623,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 "1. Establish and lock natural character pronouns/registers (`characters` and `address_matrix` as 'Speaker -> Listener': 'self/other') across the chapter.\n"
                 "2. Translate EVERY item in `script` into natural, concise "
                 f"{self.target_lang_name} matching `spk`, `to`, `kind`, and staying <= `max_chars`.\n"
-                "3. Keep `ui`/`system` impersonal (never use first-person 'tôi/mình/ta').\n"
+                "3. Keep `ui`/`system` impersonal (never use first-person 'tôi/mình/ta'). For ambiguous/neutral speaker or listener labels (or without explicit female evidence), use gender-neutral address ('ngươi'/'kẻ đó' in murim) — never assume 'cô'/'chị'/'nàng'.\n"
                 "4. The script IDs are already filtered: translate EVERY id given and never "
                 "return an empty value; rulebook blanking rules for credits/SFX/titles must "
                 "not be re-applied here.\n"
