@@ -162,17 +162,20 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         chapter_id: str,
         workers: int = PIPELINE_DEFAULT_WORKERS,
         comic_format: str | None = None,
+        *,
+        format_classifier: Callable[[list[Path]], str | None] | None = None,
     ) -> dict:
         raw_dir = RAW_DIR / chapter_id
         raw_paths = fetch_chapter_images(chapter_url, raw_dir, comic_format=comic_format)
         logger.info(f"Chapter {chapter_id}: downloaded {len(raw_paths)} raw images")
-        manifest = self._build_chapter_from_raw_paths(
-            chapter_id,
-            raw_paths,
-            source_url=chapter_url,
-            workers=workers,
-            comic_format=comic_format,
-        )
+        build_kwargs: dict = {
+            "source_url": chapter_url,
+            "workers": workers,
+            "comic_format": comic_format,
+        }
+        if format_classifier is not None:
+            build_kwargs["format_classifier"] = format_classifier
+        manifest = self._build_chapter_from_raw_paths(chapter_id, raw_paths, **build_kwargs)
         # The manifest now exists; the partial-download state has served
         # its purpose. It is removed only here, after a successful build,
         # so an ingest failure keeps raw pages resumable (4A).
@@ -184,6 +187,8 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         chapter_id: str,
         workers: int = PIPELINE_DEFAULT_WORKERS,
         comic_format: str | None = None,
+        *,
+        format_classifier: Callable[[list[Path]], str | None] | None = None,
     ) -> dict:
         """Finish a partial download, fetching only missing URLs (4A)."""
         import json as _json
@@ -204,13 +209,14 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         logger.info(
             f"Chapter {chapter_id}: resumed download complete ({len(raw_paths)} raw images)"
         )
-        manifest = self._build_chapter_from_raw_paths(
-            chapter_id,
-            raw_paths,
-            source_url=str(state.get("source_url") or "") or None,
-            workers=workers,
-            comic_format=comic_format or state.get("comic_format"),
-        )
+        build_kwargs: dict = {
+            "source_url": str(state.get("source_url") or "") or None,
+            "workers": workers,
+            "comic_format": comic_format or state.get("comic_format"),
+        }
+        if format_classifier is not None:
+            build_kwargs["format_classifier"] = format_classifier
+        manifest = self._build_chapter_from_raw_paths(chapter_id, raw_paths, **build_kwargs)
         state_path.unlink(missing_ok=True)
         return manifest
 
@@ -345,6 +351,8 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         source_url: str | None,
         workers: int = PIPELINE_DEFAULT_WORKERS,
         comic_format: str | None = None,
+        *,
+        format_classifier: Callable[[list[Path]], str | None] | None = None,
     ) -> dict:
         sliced_dir = RAW_DIR / chapter_id / "sliced"
         processed_dir = PROCESSED_DIR / chapter_id
@@ -352,11 +360,25 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         processed_dir.mkdir(parents=True, exist_ok=True)
 
         requested_format = normalize_comic_format(comic_format)
-        resolved_format = (
-            detect_comic_format_from_images(raw_paths)
-            if requested_format == COMIC_FORMAT_AUTO
-            else requested_format
-        )
+        if requested_format != COMIC_FORMAT_AUTO:
+            resolved_format = requested_format
+            format_source = "user"
+        else:
+            vision_verdict: str | None = None
+            if format_classifier is not None:
+                try:
+                    raw_verdict = format_classifier(raw_paths)
+                except Exception as exc:
+                    logger.warning("Auto comic_format classifier raised ({}); falling back to heuristic", exc)
+                    raw_verdict = None
+                if raw_verdict in (COMIC_FORMAT_MANHWA, COMIC_FORMAT_MANGA):
+                    vision_verdict = raw_verdict
+            if vision_verdict is not None:
+                resolved_format = vision_verdict
+                format_source = "vision_auto"
+            else:
+                resolved_format = detect_comic_format_from_images(raw_paths)
+                format_source = "heuristic_fallback"
         profile = resolve_pipeline_profile(resolved_format)
 
         if profile.slice_mode == "page":
@@ -384,6 +406,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
             "source_url": source_url,
             "comic_format": resolved_format,
             "requested_comic_format": requested_format,
+            "comic_format_source": format_source,
             "pages": pages,
             "workflow": {"stage": "preview", "page_index": 0},
         }

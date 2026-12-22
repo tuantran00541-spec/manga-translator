@@ -39,7 +39,7 @@ MURIM_MENU = """MENU — MURIM (tick each):
 [MU3] ☐ Address by rank: sư phụ/đệ tử, sư huynh/đệ, tiền bối, huynh đài.
 [MU4] ☐ Lock one self/other per spk→to; record matrix; re-scan, zero flips.
 [MU5] ☐ Thought: murim self-word (ta/role).
-[MU6] ☐ One Hán-Việt rendering per term; glossary; sư phụ never thầy.
+[MU6] ☐ One Hán-Việt rendering per term & person name (no Latin/HV mix); glossary; sư phụ never thầy.
 [MU7] ☐ Narration cổ phong; insults murim-style, no modern slang."""
 
 HUNTER_GATE_MENU = """MENU — HUNTER/GATE (tick each):
@@ -100,7 +100,7 @@ GENERIC_WEBTOON_MENU = """MENU — WEBTOON (tick each):
 TICK_SPEC = (
     'TICK: add top-level "menu":[{"id":"C1","done":true,"evidence":[...]}] — one entry per item, '
     "in order. Evidence: address pairs (lock items), scanned/fixed ids (ban items), names checked "
-    "(MG2), smoothed ids (MG3), else applied ids. done=false if unmet. Other JSON fields unchanged."
+    "(name items), smoothed ids (tone/emotion items), else applied ids. done=false if unmet. Other JSON fields unchanged."
 )
 
 GENRE_MENUS = {

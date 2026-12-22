@@ -7,6 +7,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any
 
 from app.ai_mode.chapter_flow import ChapterFlowMixin
@@ -281,8 +282,23 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             if isinstance(page, dict) and not page.get("skipped")
         ]
 
+    def _classify_auto_comic_format(self, raw_paths: list[Path]) -> str | None:
+        from app.ai_mode.format_classifier import classify_comic_format_with_vision
+
+        return classify_comic_format_with_vision(
+            raw_paths,
+            self.provider,
+            self.settings.model,
+            self.api_key,
+        )
+
     async def download(self) -> None:
         comic_format = getattr(self.settings, "comic_format", "manhwa") or "manhwa"
+        format_classifier = (
+            self._classify_auto_comic_format
+            if str(comic_format).strip().lower() == "auto"
+            else None
+        )
         if self.settings.chapter_id:
             self.job.chapter_id = str(self.settings.chapter_id)
             chapter_id = self.job.chapter_id
@@ -296,11 +312,16 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
                 from app.dependencies import get_pipeline
 
                 self._progress(0, 1, "Đang tải tiếp phần ảnh còn thiếu")
+                resume_kwargs: dict[str, Any] = {
+                    "workers": self.settings.workers,
+                    "comic_format": comic_format,
+                }
+                if format_classifier is not None:
+                    resume_kwargs["format_classifier"] = format_classifier
                 manifest = await asyncio.to_thread(
                     get_pipeline().resume_download_chapter,
                     chapter_id,
-                    workers=self.settings.workers,
-                    comic_format=comic_format,
+                    **resume_kwargs,
                 )
                 self._progress(1, 1, f"{len(manifest.get('pages') or [])} lát")
                 return
@@ -312,6 +333,9 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
                 from app.schemas import ChapterRequest
 
                 self._progress(0, 1, "Đang tải ảnh từ nguồn")
+                create_kwargs: dict[str, Any] = {"chapter_id": chapter_id}
+                if format_classifier is not None:
+                    create_kwargs["format_classifier"] = format_classifier
                 manifest = await asyncio.to_thread(
                     create_chapter,
                     ChapterRequest(
@@ -319,7 +343,7 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
                         workers=self.settings.workers,
                         comic_format=comic_format,
                     ),
-                    chapter_id=chapter_id,
+                    **create_kwargs,
                 )
                 self._progress(1, 1, f"{len(manifest.get('pages') or [])} lát")
                 return
@@ -337,6 +361,9 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         self.job.chapter_id = chapter_id
         (PROCESSED_DIR / chapter_id).mkdir(parents=True, exist_ok=True)
         save_job_checkpoint(self.job)
+        create_kwargs: dict[str, Any] = {"chapter_id": chapter_id}
+        if format_classifier is not None:
+            create_kwargs["format_classifier"] = format_classifier
         manifest = await asyncio.to_thread(
             create_chapter,
             ChapterRequest(
@@ -344,7 +371,7 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
                 workers=self.settings.workers,
                 comic_format=comic_format,
             ),
-            chapter_id=chapter_id,
+            **create_kwargs,
         )
         self.job.chapter_id = str(manifest["chapter_id"])
         self._progress(1, 1, f"{len(manifest.get('pages') or [])} lát")

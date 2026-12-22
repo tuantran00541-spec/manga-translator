@@ -56,6 +56,12 @@ def test_murim_menu_keeps_measured_bans():
     for word in ("tớ", "cậu", "bạn", "mình", "tôi"):
         assert word in MURIM_MENU
     assert "sư phụ never thầy" in MURIM_MENU
+    assert "person name" in MURIM_MENU and "Latin/HV" in MURIM_MENU
+
+
+def test_tick_spec_has_no_hardcoded_manga_ids():
+    assert "(MG2)" not in TICK_SPEC
+    assert "(MG3)" not in TICK_SPEC
 
 
 def test_rulebook_replaces_register_with_menu():

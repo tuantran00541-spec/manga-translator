@@ -447,32 +447,85 @@ def test_reader_first_checkpoint_survives_inferred_setting(monkeypatch: pytest.M
 
 
 def test_reader_first_pass1_puts_static_instructions_before_sheet_ids(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pass 1 must keep the static instruction prefix byte-identical across sheets."""
+    """Pass 1 keeps static instructions in messages[0] (byte-identical) so KV-caches hit."""
     provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
     client = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=1)
     items = _rf_items(8, per_page=1)  # 2 sheets: seqs 1..4 and 5..8
     img = np.full((120, 120, 3), 240, dtype=np.uint8)
-    l1_prompts: list[str] = []
+    l1_calls: list[tuple[list[dict], dict]] = []
+    l4_kwargs: list[dict] = []
 
     def capture(messages, **kwargs):
         if kwargs.get("stage_tag") == "l1_read":
-            l1_prompts.append(messages[-1]["content"][0]["text"])
-            idx = len(l1_prompts)
+            l1_calls.append((messages, kwargs))
+            idx = len(l1_calls)
             ids = range(1, 5) if idx == 1 else range(5, 9)
             return (_rf_sheet_rows(ids), "{}", {}, 0.0)
+        l4_kwargs.append(kwargs)
         return ({"translations": [{"id": i, "text": f"V{i}"} for i in range(1, 9)]}, "{}", {}, 0.0)
 
     monkeypatch.setattr(client, "_call_chat_json", capture)
+    monkeypatch.delenv("MANGA_READER_FIRST_REASONING_EFFORT", raising=False)
+    monkeypatch.delenv("MANGA_TRANSLATION_REASONING_EFFORT", raising=False)
     res = client.run_chapter(items, image_loader=lambda _pi: img)
     assert not res.errors
-    assert len(l1_prompts) == 2
-    p0, p1 = l1_prompts
+    assert len(l1_calls) == 2
+    m0, kw0 = l1_calls[0]
+    m1, kw1 = l1_calls[1]
+    assert m0[0]["role"] == "system" and m1[0]["role"] == "system"
+    assert m0[0]["content"] == m1[0]["content"] and len(m0[0]["content"]) > 200
     marker = "Expected box IDs in this sheet:"
-    assert marker in p0 and marker in p1
-    prefix0, suffix0 = p0.split(marker, 1)
-    prefix1, suffix1 = p1.split(marker, 1)
-    assert prefix0 == prefix1 and len(prefix0) > 200
-    assert suffix0 != suffix1
+    u0 = m0[1]["content"][0]["text"]
+    u1 = m1[1]["content"][0]["text"]
+    assert marker in u0 and marker in u1 and u0 != u1
+    # Bounded default reasoning instead of hardcoded unbounded 'high'.
+    assert kw0["reasoning_effort"] == "low" and kw0["reasoning_max_tokens"] is None
+    assert kw1["reasoning_effort"] == "low" and kw0["max_tokens"] == 256000
+    assert l4_kwargs and l4_kwargs[0]["reasoning_effort"] == "low"
+    assert l4_kwargs[0]["reasoning_max_tokens"] is None
+
+    monkeypatch.setenv("MANGA_READER_FIRST_REASONING_EFFORT", "medium")
+    assert client._reasoning_effort_for_stage("l1_read") == "medium"
+
+
+def test_reader_first_webtoon_classifies_genre_before_pass2_chunk1(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Manhwa chapters without preset genre/setting classify genre before Pass-2 chunk 1."""
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    client = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=1)
+    items = _rf_items(2, per_page=1)
+    img = np.full((120, 120, 3), 240, dtype=np.uint8)
+    seen_stages: list[str] = []
+    l4_prompts: list[str] = []
+
+    def capture(messages, **kwargs):
+        tag = kwargs.get("stage_tag")
+        seen_stages.append(str(tag))
+        if tag == "l1_read":
+            return (
+                {"items": [
+                    {"id": 1, "src": "SENIOR BROTHER, THE MOUNT HUA SECT!", "kind": "speech", "spk": "Disciple", "to": "Senior"},
+                    {"id": 2, "src": "JO GEOL AND YUN JONG ARE TRAINING.", "kind": "speech", "spk": "Senior", "to": "Disciple"},
+                ]},
+                "{}", {}, 0.0,
+            )
+        if tag == "scan":
+            return ({"genre": "murim"}, "{}", {"prompt_tokens": 100}, 0.0)
+        l4_prompts.append(messages[0]["content"])
+        return (
+            {
+                "menu": [{"id": "C1", "done": True, "evidence": [1, 2]}, {"id": "MU6", "done": False, "evidence": []}],
+                "translations": [{"id": 1, "text": "Sư huynh, phái Hoa Sơn!"}, {"id": 2, "text": "Triệu Kiệt và Doãn Chung đang luyện."}],
+            },
+            "{}", {}, 0.0,
+        )
+
+    monkeypatch.setattr(client, "_call_chat_json", capture)
+    res = client.run_chapter(items, image_loader=lambda _pi: img, comic_format="manhwa")
+    assert not res.errors
+    assert seen_stages == ["l1_read", "scan", "l4_translate"]
+    assert len(l4_prompts) == 1
+    assert "GENRE MENU (murim)" in l4_prompts[0]
+    assert "GENERIC" not in l4_prompts[0]
 
 
 def test_reader_first_pass2_multiturn_prefix_and_overflow_fallback(monkeypatch: pytest.MonkeyPatch) -> None:

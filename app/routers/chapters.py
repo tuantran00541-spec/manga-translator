@@ -234,7 +234,12 @@ def create_chapter_route(req: ChapterRequest) -> dict:
     return create_chapter(req)
 
 
-def create_chapter(req: ChapterRequest, *, chapter_id: str | None = None) -> dict:
+def create_chapter(
+    req: ChapterRequest,
+    *,
+    chapter_id: str | None = None,
+    format_classifier=None,
+) -> dict:
     # Internal entry point: chapter_id is pre-allocated only by the
     # A.I job (never accepted from HTTP clients) so its checkpoint can
     # persist before the download starts (4A).
@@ -249,12 +254,14 @@ def create_chapter(req: ChapterRequest, *, chapter_id: str | None = None) -> dic
     workers = _clamp_workers(req.workers)
     logger.info(f"Creating chapter {chapter_id} from {req.url} (workers={workers})")
     try:
-        manifest = pipeline.download_chapter(
-            req.url,
-            chapter_id,
-            workers=workers,
-            comic_format=req.comic_format,
-        )
+        kwargs = {
+            "chapter_id": chapter_id,
+            "workers": workers,
+            "comic_format": req.comic_format,
+        }
+        if format_classifier is not None:
+            kwargs["format_classifier"] = format_classifier
+        manifest = pipeline.download_chapter(req.url, **kwargs)
         return urlify_manifest(manifest)
     except ChapterDownloadIncomplete as exc:
         logger.warning(

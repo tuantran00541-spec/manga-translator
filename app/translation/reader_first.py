@@ -29,6 +29,7 @@ import numpy as np
 
 from app.ai_mode.checkpoint import state_fingerprint
 from app.logging_config import logger
+from app.translation.genre_menus import GENRE_DESCRIPTIONS, parse_genre
 from app.translation.lane_routing import TEXT, VISION
 from app.translation.token_budget import ContextOverflow, OutputTruncated
 from app.translation.prompts import NON_STORY_SKIP_TAXONOMY, shared_rulebook
@@ -307,6 +308,17 @@ class ReaderFirstClient(WaterfallSessionClient):
             pass
         super()._save_state(state)
 
+    @staticmethod
+    def _reasoning_effort_for_stage(stage: str) -> str:
+        """Resolve Reader-First reasoning effort without hardcoding unbounded 'high'."""
+        env_rf = os.getenv("MANGA_READER_FIRST_REASONING_EFFORT", "").strip().lower()
+        if env_rf in {"none", "minimal", "low", "medium", "high"}:
+            return env_rf
+        env_global = os.getenv("MANGA_TRANSLATION_REASONING_EFFORT", "").strip().lower()
+        if env_global in {"none", "minimal", "low", "medium", "high"}:
+            return env_global
+        return "low"
+
     def _read_sheet_batch(
         self,
         sheet_b64: str,
@@ -314,7 +326,10 @@ class ReaderFirstClient(WaterfallSessionClient):
     ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any] | None]:
         self._check_cancel()
         ids = [it.seq for it in batch_items]
-        prompt = (
+        # Keep the static instructions in messages[0] (byte-identical across
+        # every sheet in the chapter) so provider KV-caches can hit on the
+        # prefix instead of diverging at index 0 on every call.
+        system_prompt = (
             self._reading_guidance()
             + "Act as a comic reader:\n"
             "- `src`: exact verbatim source text inside the box (merge soft line wraps with spaces; keep real line breaks with \\n only for UI/titles).\n"
@@ -325,22 +340,23 @@ class ReaderFirstClient(WaterfallSessionClient):
             "- `title`: chapter title / subtitle cards (preserve original art, do not translate).\n"
             "- `sfx`: standalone sound effects drawn on art (preserve original art). Spoken cries inside speech/shout bubbles are `speech` or `shout`, NOT `sfx`.\n"
             f"- `skip`: {NON_STORY_SKIP_TAXONOMY}.\n"
-            'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "...", "to": "..."}]}\n'
-            f"Expected box IDs in this sheet: {ids}."
+            'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "...", "to": "..."}]}'
         )
+        user_text = f"Expected box IDs in this sheet: {ids}."
         data, _, usage, _ = self._call_chat_json(
             [
+                {"role": "system", "content": system_prompt},
                 {
                     "role": "user",
                     "content": [
-                        {"type": "text", "text": prompt},
+                        {"type": "text", "text": user_text},
                         {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{sheet_b64}"}},
                     ],
-                }
+                },
             ],
-            reasoning_effort="high",
+            reasoning_effort=self._reasoning_effort_for_stage("l1_read"),
             max_tokens=256000,
-            reasoning_max_tokens=16384,
+            reasoning_max_tokens=None,
             stage_tag="l1_read",
         )
         raw_items = data.get("items") if isinstance(data, dict) else None
@@ -399,25 +415,26 @@ class ReaderFirstClient(WaterfallSessionClient):
             y_off += c.shape[0] + 6
         b64 = _encode_jpeg_b64(strip, quality=90)
         ids = [it.seq for it in missed]
-        prompt = (
+        system_prompt = (
             "Read these missed numbered boxes verbatim.\n"
             "Use the crop context for attribution: follow the bubble tail, then open mouth/gaze, else nearest head; an off-frame tail or phone/crowd voice is an off-panel speaker, not a visible character. Spoken asides and whispers are speech/thought, not sfx.\n"
-            'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "?", "to": "?"}]}\n'
-            f"Expected box IDs: {ids}."
+            'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "?", "to": "?"}]}'
         )
+        user_text = f"Expected box IDs: {ids}."
         data, _, usage, _ = self._call_chat_json(
             [
+                {"role": "system", "content": system_prompt},
                 {
                     "role": "user",
                     "content": [
-                        {"type": "text", "text": prompt},
+                        {"type": "text", "text": user_text},
                         {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
                     ],
-                }
+                },
             ],
-            reasoning_effort="high",
+            reasoning_effort=self._reasoning_effort_for_stage("l1_read"),
             max_tokens=256000,
-            reasoning_max_tokens=16384,
+            reasoning_max_tokens=None,
             stage_tag="l1_read",
         )
         out: dict[int, dict[str, Any]] = {}
@@ -497,6 +514,46 @@ class ReaderFirstClient(WaterfallSessionClient):
                 raise failures[0]
             merged["translations"] = trans
             return merged, usages
+
+    def _classify_webtoon_genre(
+        self,
+        script_lines: list[dict[str, Any]],
+        story_notes: str = "",
+    ) -> tuple[str | None, list[dict[str, Any]]]:
+        """Classify a webtoon's genre once from Pass-1 transcript before Pass-2 chunk 1."""
+        sample = [
+            f"{ln.get('spk') or '?'}: {ln.get('src') or ''}"
+            for ln in script_lines[:40]
+            if str(ln.get("src") or "").strip()
+        ]
+        if not sample and not (story_notes or "").strip():
+            return None, []
+        options = "\n".join(f"- {k}: {v}" for k, v in GENRE_DESCRIPTIONS.items())
+        prompt = (
+            "Classify this webtoon/manhwa chapter into ONE genre key for Vietnamese localization register:\n"
+            f"{options}\n"
+            'Return ONLY JSON: {"genre": "<key>"}\n\n'
+            + (f"story_notes: {story_notes}\n" if (story_notes or "").strip() else "")
+            + "lines:\n"
+            + "\n".join(sample)
+        )
+        try:
+            data, _, usage, _ = self._call_chat_json(
+                [{"role": "user", "content": prompt}],
+                reasoning_effort=self._reasoning_effort_for_stage("scan"),
+                max_tokens=4096,
+                reasoning_max_tokens=None,
+                stage_tag="scan",
+            )
+        except Exception as exc:
+            logger.warning("Reader-First webtoon genre classify failed ({}); using fallback", exc)
+            return None, []
+        raw_genre = data.get("genre") if isinstance(data, dict) else None
+        parsed = parse_genre(raw_genre)
+        if parsed and parsed != "manga":
+            logger.info("Reader-First webtoon genre classified as '{}' (Pass-2 menu)", parsed)
+            return parsed, ([usage] if usage else [])
+        return None, ([usage] if usage else [])
 
     def _translate_script_chunk(
         self,
@@ -583,12 +640,21 @@ class ReaderFirstClient(WaterfallSessionClient):
 
         data, raw_text, usage, _ = self._call_chat_json(
             messages,
-            reasoning_effort="high",
+            reasoning_effort=self._reasoning_effort_for_stage("l4_translate"),
             max_tokens=256000,
-            reasoning_max_tokens=16384,
+            reasoning_max_tokens=None,
             stage_tag="l4_translate",
         )
         out_dict = data if isinstance(data, dict) else {}
+        menu_entries = out_dict.get("menu")
+        if isinstance(menu_entries, list):
+            unmet = [
+                str(e.get("id") or "?")
+                for e in menu_entries
+                if isinstance(e, dict) and e.get("done") is False
+            ]
+            if unmet:
+                logger.warning("Reader-First menu self-check reported done=false: {}", ", ".join(unmet))
         if history is not None:
             assistant_text = str(raw_text or "").strip() or json.dumps(out_dict, ensure_ascii=False)
             history.append({"role": "user", "content": user_prompt})
@@ -958,6 +1024,23 @@ class ReaderFirstClient(WaterfallSessionClient):
             self._save_state(state)
 
         if script_lines:
+            if (
+                str(comic_format or "").strip().lower() == "manhwa"
+                and str(self.target_lang or "").lower() in {"vi", "vie", "vietnamese"}
+                and not parse_genre(genre)
+                and not setting_out
+            ):
+                saved_genre = parse_genre(state.get("pass2_genre")) if keep_pass2_context else None
+                if saved_genre and saved_genre != "manga":
+                    genre = saved_genre
+                else:
+                    classified_genre, g_usages = self._classify_webtoon_genre(script_lines, story_notes)
+                    if g_usages:
+                        pass2_usage_records.extend(g_usages)
+                    if classified_genre:
+                        genre = classified_genre
+                        state["pass2_genre"] = classified_genre
+                        self._save_state(state)
             saved_stable = state.get("pass2_stable_context")
             if keep_pass2_context and isinstance(saved_stable, dict) and saved_stable.get("target_lang"):
                 self._stable_pass2_context = {
