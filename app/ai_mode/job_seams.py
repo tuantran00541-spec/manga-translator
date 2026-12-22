@@ -15,7 +15,7 @@ from app.manifest_utils import (
 
 
 class AIModeSeamsMixin:
-    """Seam mirror synchronization, stacked-line joining, and blank settlement for AIModeRunner."""
+    """Seam mirror synchronization, balloon preparation, and blank settlement for AIModeRunner."""
 
     async def _create_seam_mirrors(self) -> list[tuple[int, str]]:
         from app.ai_mode.seams import create_seam_mirrors
@@ -96,20 +96,20 @@ class AIModeSeamsMixin:
         self.report["seam_copies"] = self.report.get("seam_copies", 0) + len(changed)
         return changed
 
-    def _join_stacked_lines(self, indices: list[int]) -> None:
+    def _prepare_balloons_and_bounds(self, indices: list[int]) -> None:
         from app.ai_mode.seams import set_letter_bounds
         from app.text_objects import ensure_page_text_objects
         from app.translation.helpers import prepare_page_balloons
 
         manifest = self._manifest()
         unprepared = [index for index in indices if "balloons" not in manifest["pages"][index]]
-        joined = sum(prepare_page_balloons(self.job.chapter_id, index) for index in unprepared)
+        merged = sum(prepare_page_balloons(self.job.chapter_id, index) for index in unprepared)
         with _j("get_manifest_lock", get_manifest_lock)(self.job.chapter_id):
             manifest = _j("load_manifest_raw", load_manifest_raw)(self.job.chapter_id)
             for page_index in indices:
                 ensure_page_text_objects(manifest["pages"][page_index])
                 set_letter_bounds(manifest["pages"][page_index])
-            self.report["lines_joined"] = joined
+            self.report["balloon_objects_merged"] = merged
             _j("save_manifest_raw", save_manifest_raw)(self.job.chapter_id, manifest)
 
     def _ensure_objects(self, page_index: int) -> None:

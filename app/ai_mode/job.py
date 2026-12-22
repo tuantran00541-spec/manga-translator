@@ -159,7 +159,7 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             "finish_blockers": [], "finish_blocked": False,
             "i_t2_dropped": 0, "overlaps_dropped": 0, "geometry_fragments_dropped": 0,
             "duplicated_leading_trimmed": 0, "hallucinations_blocked": 0,
-            "intentional_blanks": 0, "blanks_settled": 0, "lines_joined": 0,
+            "intentional_blanks": 0, "blanks_settled": 0, "balloon_objects_merged": 0,
             "seam_copies": 0, "seam_mirrors_created": 0,
             "clean_rescue_ai": 0, "clean_rescue_lama": 0,
             "execution_mode": (

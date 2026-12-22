@@ -974,8 +974,6 @@ def _rect_iou(a, b) -> float:
 STACK_GAP = 0.2
 STACK_TUCK = 0.5
 STACK_OVERLAP = 0.5
-STACK_CENTRE = 0.15
-STACK_LETTER_GAP = 0.75
 
 
 

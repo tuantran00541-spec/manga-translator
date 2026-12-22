@@ -579,7 +579,7 @@ class ChapterFlowMixin:
 
         profile = resolve_pipeline_profile(manifest)
         self._slice_total = len(manifest.get("pages") or [])
-        await asyncio.to_thread(self._join_stacked_lines, indices)
+        await asyncio.to_thread(self._prepare_balloons_and_bounds, indices)
         if profile.use_shared_seam:
             await self._create_seam_mirrors()
 

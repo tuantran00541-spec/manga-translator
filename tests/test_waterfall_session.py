@@ -426,7 +426,7 @@ def test_chapter_waterfall_translate_commits_manifest(monkeypatch, tmp_path):
         def _active_pages(self):
             return [0]
 
-        def _join_stacked_lines(self, _indices):
+        def _prepare_balloons_and_bounds(self, _indices):
             pass
 
         async def _create_seam_mirrors(self):
@@ -1587,7 +1587,7 @@ def test_sfx_kind_assignment_sets_sfx_typography_role(monkeypatch, tmp_path):
         def _active_pages(self):
             return [0]
 
-        def _join_stacked_lines(self, _indices):
+        def _prepare_balloons_and_bounds(self, _indices):
             pass
 
         async def _create_seam_mirrors(self):

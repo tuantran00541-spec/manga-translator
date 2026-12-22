@@ -141,7 +141,7 @@ def check_top_level_python_reachability() -> None:
             continue
         tree = ast.parse(source, filename=str(path))
         # Tokens inside __all__ lists do not count as references: an
-        # exported-but-uncalled name is still dead (join_stacked_lines
+        # exported-but-uncalled name is still dead (one such name
         # passed this gate for weeks on its __all__ entry alone).
         all_tokens: Counter[str] = Counter()
         for node in tree.body:
