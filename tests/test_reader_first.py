@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pytest
 
@@ -511,6 +513,54 @@ def test_reader_first_pass1_includes_detector_hints_in_user_message_only(monkeyp
     user_txt = seen[0][1]["content"][0]["text"]
     assert "Detector container hints:" not in sys_txt
     assert "Detector container hints: 1:spiky, 2:bubble." in user_txt
+
+
+def test_reader_first_archived_image_session_reads_3_per_turn_and_translates_in_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Session mode sends 3 images/turn, archives finished images, and hands context to Pass 2."""
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    saved_states: list[dict] = []
+    client = ReaderFirstClient(
+        provider, "meta/muse-ember", "test-key", target_lang="vi", workers=2,
+        session_mode=True, checkpoint_save_cb=lambda s: saved_states.append(dict(s)),
+    )
+    items = _rf_items(6, per_page=1)  # 6 pages -> 2 turns x 3 images
+    items[0].verified_balloon = True
+    img = np.full((120, 120, 3), 240, dtype=np.uint8)
+    l1_calls: list[list[dict]] = []
+    l4_calls: list[list[dict]] = []
+
+    def capture(messages, **kwargs):
+        tag = kwargs.get("stage_tag")
+        if tag == "l1_read":
+            l1_calls.append(messages)
+            ids = [1, 2, 3] if len(l1_calls) == 1 else [4, 5, 6]
+            payload = _rf_sheet_rows(ids)
+            return (payload, json.dumps(payload), {}, 0.0)
+        l4_calls.append(messages)
+        return ({"translations": [{"id": i, "text": f"V{i}"} for i in range(1, 7)]}, "{}", {}, 0.0)
+
+    monkeypatch.setattr(client, "_call_chat_json", capture)
+    res = client.run_chapter(items, image_loader=lambda _pi: img, comic_format="manga")
+    assert not res.errors
+    assert len(l1_calls) == 2
+    # Turn 1: system + 1 user message containing 1 text part + 3 page images
+    assert len(l1_calls[0]) == 2 and l1_calls[0][0]["role"] == "system"
+    assert sum(1 for p in l1_calls[0][1]["content"] if p.get("type") == "image_url") == 3
+    assert "1:bubble" in l1_calls[0][1]["content"][0]["text"]
+    # Turn 2: Turn 1 images ARCHIVED (text only!), Turn 1 JSON transcript kept, Turn 2 has 3 fresh images
+    assert len(l1_calls[1]) == 4
+    assert isinstance(l1_calls[1][1]["content"], str) and "archived" in l1_calls[1][1]["content"]
+    assert l1_calls[1][2]["role"] == "assistant"
+    assert sum(1 for p in l1_calls[1][3]["content"] if p.get("type") == "image_url") == 3
+    # Pass 2 runs INSIDE the same conversation with BOTH archived reading turns + full rulebook
+    assert len(l4_calls) == 1 and len(l4_calls[0]) == 6
+    assert "<rulebook>" in l4_calls[0][-1]["content"]
+    assert "data:image" not in str(l4_calls[0])
+    # Checkpoint persisted archived turns without base64
+    assert saved_states and len(saved_states[-1]["pass1_session_turns"]) == 2
+    assert all(it.vi_text == f"V{it.seq}" for it in res.items)
 
 
 def test_reader_first_webtoon_classifies_genre_before_pass2_chunk1(monkeypatch: pytest.MonkeyPatch) -> None:

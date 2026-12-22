@@ -63,6 +63,10 @@ from app.translation.waterfall_session import (
 
 PAGES_PER_SHEET = 4
 PASS2_CHUNK_SIZE = 30
+SESSION_PAGES_PER_TURN = 3
+SESSION_PAGE_MAX_W = 850
+SESSION_MAX_ARCHIVED_TURNS = 8
+SESSION_MODE_ENV = "MANGA_READER_FIRST_SESSION"
 TILE_MAX_W = 960
 TILE_MAX_H = 1360
 SHEET_RESIZE_ENV = "MANGA_SHEET_RESIZE"
@@ -242,12 +246,24 @@ def _script_line_hash(line: dict[str, Any]) -> str:
 class ReaderFirstClient(WaterfallSessionClient):
     """Reader-First 2-pass client compatible with `WaterfallSessionClient.run_chapter`."""
 
-    def __init__(self, *args, reading_order: str = "rtl_ttb", sheet_layout: str = "rtl", **kwargs) -> None:
+    def __init__(
+        self,
+        *args,
+        reading_order: str = "rtl_ttb",
+        sheet_layout: str = "rtl",
+        session_mode: bool | None = None,
+        **kwargs,
+    ) -> None:
         super().__init__(*args, **kwargs)
         self.reading_order = str(reading_order or "rtl_ttb").strip().lower()
         # Manga sheet layout: "rtl" = mirrored-Z grid (page 0 top-right);
         # "z" = LTR Z grid (page 0 top-left). Webtoon strips ignore this.
         self.sheet_layout = "z" if str(sheet_layout or "rtl").strip().lower() == "z" else "rtl"
+        if session_mode is None:
+            env_flag = os.getenv(SESSION_MODE_ENV, "").strip().lower()
+            self.session_mode = env_flag in {"1", "true", "yes", "on"}
+        else:
+            self.session_mode = bool(session_mode)
 
     def _reading_guidance(self) -> str:
         """Stable Pass-1 reading-order block (cache-friendly prefix).
@@ -319,18 +335,17 @@ class ReaderFirstClient(WaterfallSessionClient):
             return env_global
         return "low"
 
-    def _read_sheet_batch(
-        self,
-        sheet_b64: str,
-        batch_items: list[WaterfallItem],
-    ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any] | None]:
-        self._check_cancel()
-        ids = [it.seq for it in batch_items]
-        # Keep the static instructions in messages[0] (byte-identical across
-        # every sheet in the chapter) so provider KV-caches can hit on the
-        # prefix instead of diverging at index 0 on every call.
-        system_prompt = (
-            self._reading_guidance()
+    def _build_pass1_system_prompt(self, *, session: bool = False) -> str:
+        session_note = (
+            "You are reading this chapter in one continuous session. Earlier turn images are "
+            "archived after you finish reading them, keeping your JSON transcript in context. "
+            "Reuse ONE stable label per character across ALL turns and reuse exact names once revealed.\n"
+            if session
+            else ""
+        )
+        return (
+            session_note
+            + self._reading_guidance()
             + "Act as a comic reader:\n"
             "- `src`: exact verbatim source text inside the box (merge soft line wraps with spaces; keep real line breaks with \\n only for UI/titles).\n"
             "- `spk`: speaker name or clear label (e.g. 'Narrator', 'System', or character name/role) from the art.\n"
@@ -342,11 +357,9 @@ class ReaderFirstClient(WaterfallSessionClient):
             f"- `skip`: {NON_STORY_SKIP_TAXONOMY}.\n"
             'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "...", "to": "..."}]}'
         )
-        user_text = f"Expected box IDs in this sheet: {ids}."
-        # Provider-agnostic speedup (measured on Frieren ch.2: -56% reasoning
-        # tokens, -36% latency, -39% cost, kind_acc 23->25/26): pass local
-        # detector container facts in the user message so messages[0] stays
-        # byte-identical for KV-cache hits.
+
+    @staticmethod
+    def _detector_hints_suffix(batch_items: list[WaterfallItem]) -> str:
         hint_parts: list[str] = []
         for it in batch_items:
             c = str(getattr(it, "container_hint", "") or "").strip().lower()
@@ -354,8 +367,56 @@ class ReaderFirstClient(WaterfallSessionClient):
                 hint_parts.append(f"{it.seq}:{c}")
             elif getattr(it, "verified_balloon", False):
                 hint_parts.append(f"{it.seq}:bubble")
-        if hint_parts:
-            user_text += f" Detector container hints: {', '.join(hint_parts)}."
+        return f" Detector container hints: {', '.join(hint_parts)}." if hint_parts else ""
+
+    def _read_session_turn(
+        self,
+        page_imgs_b64: list[str],
+        batch_items: list[WaterfallItem],
+        *,
+        turn_idx: int,
+        total_turns: int,
+        session_history: list[dict[str, Any]],
+    ) -> tuple[list[dict[str, Any]], str, str, dict[str, Any], dict[str, Any] | None]:
+        """Read one 3-page batch inside the archived-image reading session."""
+        self._check_cancel()
+        ids = [it.seq for it in batch_items]
+        user_text = (
+            f"Reading turn {turn_idx}/{total_turns}. Expected box IDs: {ids}."
+            + self._detector_hints_suffix(batch_items)
+        )
+        content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
+        for b64 in page_imgs_b64:
+            content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}})
+        messages = [*session_history, {"role": "user", "content": content}]
+        data, raw_text, usage, _ = self._call_chat_json(
+            messages,
+            reasoning_effort=self._reasoning_effort_for_stage("l1_read"),
+            max_tokens=256000,
+            reasoning_max_tokens=None,
+            stage_tag="l1_read",
+        )
+        raw_items = data.get("items") if isinstance(data, dict) else None
+        if not isinstance(raw_items, list):
+            raw_items = []
+        assistant_text = str(raw_text or "").strip() or json.dumps({"items": raw_items}, ensure_ascii=False)
+        return raw_items, user_text, assistant_text, usage, self._last_route_info()
+
+    def _read_sheet_batch(
+        self,
+        sheet_b64: str,
+        batch_items: list[WaterfallItem],
+    ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any] | None]:
+        self._check_cancel()
+        ids = [it.seq for it in batch_items]
+        # Keep the static instructions in messages[0] (byte-identical across
+        # every sheet in the chapter) so provider KV-caches can hit on the
+        # prefix instead of diverging at index 0 on every call.
+        system_prompt = self._build_pass1_system_prompt(session=False)
+        # Provider-agnostic speedup (measured on Frieren ch.2: -44% avg
+        # reasoning tokens, -30% latency, -29% cost): pass local detector
+        # container facts in the user message so messages[0] stays identical.
+        user_text = f"Expected box IDs in this sheet: {ids}." + self._detector_hints_suffix(batch_items)
         data, _, usage, _ = self._call_chat_json(
             [
                 {"role": "system", "content": system_prompt},
@@ -617,7 +678,11 @@ class ReaderFirstClient(WaterfallSessionClient):
             }
             updates_block = {}
 
-        if history:
+        has_prior_translate = bool(history) and any(
+            m.get("role") == "user" and "script =" in str(m.get("content") or "")
+            for m in history
+        )
+        if has_prior_translate:
             # Multi-turn continuation: prior turns already carry instructions,
             # rulebook, stable context, and earlier translated chunks as a
             # byte-identical prefix so provider KV-caches hit on chunk 2+.
@@ -626,7 +691,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 "established setting, characters, address_matrix, and glossary consistent.\n"
                 + f"script = {json.dumps(chunk, ensure_ascii=False)}"
             )
-            messages = [*history, {"role": "user", "content": user_prompt}]
+            messages = [*(history or []), {"role": "user", "content": user_prompt}]
         else:
             rulebook = shared_rulebook(
                 self.target_lang, context_block["setting"] or None,
@@ -649,7 +714,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 + (f"chapter_updates = {json.dumps(updates_block, ensure_ascii=False)}\n" if updates_block else "")
                 + f"script = {json.dumps(chunk, ensure_ascii=False)}"
             )
-            messages = [{"role": "user", "content": user_prompt}]
+            messages = [*(history or []), {"role": "user", "content": user_prompt}]
 
         data, raw_text, usage, _ = self._call_chat_json(
             messages,
@@ -827,73 +892,153 @@ class ReaderFirstClient(WaterfallSessionClient):
                 except (TypeError, ValueError):
                     pass
 
-        # Pass 1: Build 4-page sheets & read in parallel (skipping sheets already in checkpoint)
+        # Pass 1: archived-image session (3 pages/turn, sequential) OR default
+        # parallel 4-page sheets (skipping batches already in checkpoint).
         pages_map: dict[int, list[WaterfallItem]] = {}
         for it in items:
             pages_map.setdefault(it.page_index, []).append(it)
         ordered_pages = sorted(pages_map.keys())
         sheet_batches: list[tuple[str, list[WaterfallItem]]] = []
+        archived_session_turns: list[dict[str, str]] = []
+        if self.session_mode and isinstance(state.get("pass1_session_turns"), list):
+            archived_session_turns = [
+                {"user": str(t["user"]), "assistant": str(t["assistant"])}
+                for t in state["pass1_session_turns"]
+                if isinstance(t, dict) and t.get("user") and t.get("assistant")
+            ]
 
         if not state.get("pass1_done"):
-            self._emit_progress(0, max(1, len(ordered_pages)), "Reader-First Pass 1: đang đọc trang truyện...")
-            rtl = self.reading_order == "rtl_ttb"
-            for start in range(0, len(ordered_pages), PAGES_PER_SHEET):
-                page_group = ordered_pages[start : start + PAGES_PER_SHEET]
-                group_items = [it for pi in page_group for it in pages_map[pi]]
-                if group_items and all(it.seq in pass1_by_seq for it in group_items):
-                    continue
-                tiles: list[np.ndarray] = []
-                batch_items: list[WaterfallItem] = []
-                for pi in page_group:
-                    im = image_loader(pi)
-                    if im is None:
+            if self.session_mode:
+                turn_groups = [
+                    ordered_pages[start : start + SESSION_PAGES_PER_TURN]
+                    for start in range(0, len(ordered_pages), SESSION_PAGES_PER_TURN)
+                ]
+                total_turns = len(turn_groups)
+                self._emit_progress(0, max(1, total_turns + 1), "Reader-First Session Pass 1: đang đọc trang truyện...")
+                sys_session = self._build_pass1_system_prompt(session=True)
+                for t_idx, page_group in enumerate(turn_groups, start=1):
+                    group_items = [it for pi in page_group for it in pages_map[pi]]
+                    if group_items and all(it.seq in pass1_by_seq for it in group_items):
                         continue
-                    p_items = pages_map[pi]
-                    tiles.append(_draw_annotated_tile(im, p_items, pi + 1))
-                    batch_items.extend(p_items)
-                if tiles and batch_items:
-                    sheet_img = _compose_sheet(tiles, rtl=rtl, z_layout=(self.sheet_layout == "z"))
-                    sheet_batches.append((_encode_jpeg_b64(sheet_img, quality=88), batch_items))
-
-            if sheet_batches:
-                max_w = min(3, self.workers, len(sheet_batches))
-                with ThreadPoolExecutor(max_workers=max(1, max_w)) as pool:
-                    futs = {
-                        pool.submit(copy_context().run, self._read_sheet_batch, b64, b_items): idx
-                        for idx, (b64, b_items) in enumerate(sheet_batches)
-                    }
-                    done_sheets = 0
-                    for fut in as_completed(futs):
-                        idx = futs[fut]
-                        done_sheets += 1
-                        try:
-                            rows, usage, route_info = fut.result()
-                            if usage:
-                                pass1_usage_records.append(usage)
-                            for row in rows:
-                                if isinstance(row, dict) and "id" in row:
-                                    try:
-                                        seq = int(row["id"])
-                                        pass1_by_seq[seq] = row
-                                        if route_info:
-                                            pass1_route_by_seq[seq] = route_info
-                                    except (TypeError, ValueError):
-                                        pass
-                        except Exception as exc:
-                            errors.append(f"Reader-First Pass 1 sheet {idx + 1}: {str(exc)[:180]}")
-                        # Persist after every sheet: a server/VM death
-                        # mid-Pass-1 must not lose sheets already read.
-                        state["pass1_done"] = False
-                        state["pass1_by_seq"] = {str(k): v for k, v in pass1_by_seq.items()}
-                        state["pass1_route_by_seq"] = {
-                            str(k): v for k, v in pass1_route_by_seq.items()
-                        }
-                        self._save_state(state)
-                        self._emit_progress(
-                            done_sheets,
-                            len(sheet_batches) + 1,
-                            f"Reader-First Pass 1 · {done_sheets}/{len(sheet_batches)} sheet",
+                    page_imgs_b64: list[str] = []
+                    batch_items: list[WaterfallItem] = []
+                    for pi in page_group:
+                        im = image_loader(pi)
+                        if im is None:
+                            continue
+                        p_items = pages_map[pi]
+                        tile = _draw_annotated_tile(im, p_items, pi + 1)
+                        if tile.shape[1] > SESSION_PAGE_MAX_W:
+                            sc = SESSION_PAGE_MAX_W / float(tile.shape[1])
+                            tile = cv2.resize(
+                                tile,
+                                (SESSION_PAGE_MAX_W, max(1, int(round(tile.shape[0] * sc)))),
+                                interpolation=_sheet_tile_interpolation(),
+                            )
+                        page_imgs_b64.append(_encode_jpeg_b64(tile, quality=75))
+                        batch_items.extend(p_items)
+                    if not (page_imgs_b64 and batch_items):
+                        continue
+                    window = archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]
+                    session_history: list[dict[str, Any]] = [{"role": "system", "content": sys_session}]
+                    for turn_rec in window:
+                        session_history.append({"role": "user", "content": turn_rec["user"]})
+                        session_history.append({"role": "assistant", "content": turn_rec["assistant"]})
+                    try:
+                        rows, u_txt, a_txt, usage, route_info = self._read_session_turn(
+                            page_imgs_b64,
+                            batch_items,
+                            turn_idx=t_idx,
+                            total_turns=total_turns,
+                            session_history=session_history,
                         )
+                        if usage:
+                            pass1_usage_records.append(usage)
+                        for row in rows:
+                            if isinstance(row, dict) and "id" in row:
+                                try:
+                                    seq = int(row["id"])
+                                    pass1_by_seq[seq] = row
+                                    if route_info:
+                                        pass1_route_by_seq[seq] = route_info
+                                except (TypeError, ValueError):
+                                    pass
+                        archived_session_turns.append({
+                            "user": f"{u_txt} [{len(page_imgs_b64)} pages read and archived]",
+                            "assistant": a_txt,
+                        })
+                    except Exception as exc:
+                        errors.append(f"Reader-First Session Pass 1 turn {t_idx}: {str(exc)[:180]}")
+                    state["pass1_done"] = False
+                    state["pass1_by_seq"] = {str(k): v for k, v in pass1_by_seq.items()}
+                    state["pass1_route_by_seq"] = {str(k): v for k, v in pass1_route_by_seq.items()}
+                    state["pass1_session_turns"] = list(archived_session_turns)
+                    self._save_state(state)
+                    self._emit_progress(
+                        t_idx,
+                        total_turns + 1,
+                        f"Reader-First Session · {t_idx}/{total_turns} lượt",
+                    )
+            else:
+                self._emit_progress(0, max(1, len(ordered_pages)), "Reader-First Pass 1: đang đọc trang truyện...")
+                rtl = self.reading_order == "rtl_ttb"
+                for start in range(0, len(ordered_pages), PAGES_PER_SHEET):
+                    page_group = ordered_pages[start : start + PAGES_PER_SHEET]
+                    group_items = [it for pi in page_group for it in pages_map[pi]]
+                    if group_items and all(it.seq in pass1_by_seq for it in group_items):
+                        continue
+                    tiles: list[np.ndarray] = []
+                    batch_items: list[WaterfallItem] = []
+                    for pi in page_group:
+                        im = image_loader(pi)
+                        if im is None:
+                            continue
+                        p_items = pages_map[pi]
+                        tiles.append(_draw_annotated_tile(im, p_items, pi + 1))
+                        batch_items.extend(p_items)
+                    if tiles and batch_items:
+                        sheet_img = _compose_sheet(tiles, rtl=rtl, z_layout=(self.sheet_layout == "z"))
+                        sheet_batches.append((_encode_jpeg_b64(sheet_img, quality=88), batch_items))
+
+                if sheet_batches:
+                    max_w = min(3, self.workers, len(sheet_batches))
+                    with ThreadPoolExecutor(max_workers=max(1, max_w)) as pool:
+                        futs = {
+                            pool.submit(copy_context().run, self._read_sheet_batch, b64, b_items): idx
+                            for idx, (b64, b_items) in enumerate(sheet_batches)
+                        }
+                        done_sheets = 0
+                        for fut in as_completed(futs):
+                            idx = futs[fut]
+                            done_sheets += 1
+                            try:
+                                rows, usage, route_info = fut.result()
+                                if usage:
+                                    pass1_usage_records.append(usage)
+                                for row in rows:
+                                    if isinstance(row, dict) and "id" in row:
+                                        try:
+                                            seq = int(row["id"])
+                                            pass1_by_seq[seq] = row
+                                            if route_info:
+                                                pass1_route_by_seq[seq] = route_info
+                                        except (TypeError, ValueError):
+                                            pass
+                            except Exception as exc:
+                                errors.append(f"Reader-First Pass 1 sheet {idx + 1}: {str(exc)[:180]}")
+                            # Persist after every sheet: a server/VM death
+                            # mid-Pass-1 must not lose sheets already read.
+                            state["pass1_done"] = False
+                            state["pass1_by_seq"] = {str(k): v for k, v in pass1_by_seq.items()}
+                            state["pass1_route_by_seq"] = {
+                                str(k): v for k, v in pass1_route_by_seq.items()
+                            }
+                            self._save_state(state)
+                            self._emit_progress(
+                                done_sheets,
+                                len(sheet_batches) + 1,
+                                f"Reader-First Pass 1 · {done_sheets}/{len(sheet_batches)} sheet",
+                            )
 
             # Bounded rescue for any missed box IDs (only if no sheet-level transport error)
             missed = [
@@ -1153,6 +1298,13 @@ class ReaderFirstClient(WaterfallSessionClient):
                 f"Reader-First Pass 2: đang dịch {len(script_lines)} câu...",
             )
             pass2_history: list[dict[str, Any]] = []
+            if self.session_mode and archived_session_turns:
+                # Seed Pass 2 with the archived Pass-1 reading transcript so
+                # translation happens inside the exact same chapter session.
+                pass2_history.append({"role": "system", "content": self._build_pass1_system_prompt(session=True)})
+                for turn_rec in archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]:
+                    pass2_history.append({"role": "user", "content": turn_rec["user"]})
+                    pass2_history.append({"role": "assistant", "content": turn_rec["assistant"]})
             for start in range(0, len(script_lines), PASS2_CHUNK_SIZE):
                 range_lines = script_lines[start : start + PASS2_CHUNK_SIZE]
                 chunk = [line for line in range_lines if line["id"] not in trans_by_id]
