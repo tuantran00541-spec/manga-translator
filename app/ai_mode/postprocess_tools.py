@@ -87,6 +87,15 @@ _MAX_FORCED_DECISION_RETRIES = 1
 # live in postprocess_compare with the comparison builder.
 _MAX_KEEP_VERIFY_IMAGE_TURNS = 2
 _MAX_INSPECT_CALLS_PER_TURN = 2
+# Night6 #8: the turn budget counts turns, not looks — 2 free turns x 2
+# calls + the uncounted Turn-1 composite = 5 looks before a forced
+# decision, and mixed inspect+repair turns never drew on the free budget
+# at all (census 2026-12-21: visual_audit-only pages 3.67 looks/page vs
+# 2.33 concrete). Non-concrete (visual_audit-only) pages cap EXECUTED
+# model inspects per page at this many; reaching it forces a decision
+# turn next. Concrete-defect pages keep the turn budget unchanged. The
+# Turn-1 composite is not a model inspect and does not count.
+_MAX_EXECUTED_INSPECT_CALLS_NONCONCRETE_PAGE = 2
 # Serialized-message ceiling before rebuilding a fresh session (cold start).
 _POSTPROCESS_CONTEXT_CHAR_BUDGET = 1_200_000
 
@@ -1184,6 +1193,8 @@ def run_postprocess_repair_for_pages(
         page_skipped_updates: list[int] = []
 
         resumed_repairs: list[str] = []
+        has_concrete_defects = any(r != "visual_audit" for r in (item.get("reasons") or []))
+        executed_inspect_calls = 0
         active_rec = repair_state.get("active_page")
         if (
             isinstance(active_rec, dict)
@@ -1203,6 +1214,9 @@ def run_postprocess_repair_for_pages(
             decision_turns = min(max_turns_per_page, max(0, int(
                 active_rec.get("decision_turns_done", active_rec.get("turns_done") or 0))))
             free_turns = max(0, int(active_rec.get("free_turns_done") or 0))
+            # Legacy records predate the executed-inspect count: 0, but the
+            # free-turn re-derivation below still forces spent budgets.
+            executed_inspect_calls = max(0, int(active_rec.get("executed_inspect_calls") or 0))
             forced_used = bool(active_rec.get("forced_used"))
             forced_next = bool(active_rec.get("forced_next"))
             forced_failures = max(0, int(active_rec.get("forced_failures") or 0))
@@ -1216,6 +1230,10 @@ def run_postprocess_repair_for_pages(
             if not forced_next and decision_turns < max_turns_per_page and (
                 (forced_used and not any_edit_attempted)
                 or free_turns >= DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS
+                or (
+                    not has_concrete_defects
+                    and executed_inspect_calls >= _MAX_EXECUTED_INSPECT_CALLS_NONCONCRETE_PAGE
+                )
             ):
                 forced_next = True
             if forced_next:
@@ -1328,7 +1346,6 @@ def run_postprocess_repair_for_pages(
         ]
         finished_naturally = False
         undecided = False
-        has_concrete_defects = any(r != "visual_audit" for r in (item.get("reasons") or []))
         # Repair-or-clear state machine: see the turn-accounting
         # contract at the top of this module.
         page_inspect_calls = 0
@@ -1372,6 +1389,7 @@ def run_postprocess_repair_for_pages(
                 "turns_done": total_turns,
                 "decision_turns_done": decision_turns,
                 "free_turns_done": free_turns,
+                "executed_inspect_calls": executed_inspect_calls,
                 "forced_used": forced_used,
                 "forced_next": forced_next,
                 "forced_failures": forced_failures,
@@ -1658,6 +1676,20 @@ def run_postprocess_repair_for_pages(
                                 "Call the matching repair tool now, or reply NO_DEFECTS_VERIFIED."
                             ),
                         }
+                    elif (
+                        not has_concrete_defects
+                        and executed_inspect_calls >= _MAX_EXECUTED_INSPECT_CALLS_NONCONCRETE_PAGE
+                    ):
+                        parsed_args = None
+                        result = {
+                            "ok": False,
+                            "error": "inspect_budget_page",
+                            "message": (
+                                f"This visual-audit page already used its "
+                                f"{_MAX_EXECUTED_INSPECT_CALLS_NONCONCRETE_PAGE} inspect looks. "
+                                "Call the matching repair tool now, or reply NO_DEFECTS_VERIFIED."
+                            ),
+                        }
                     elif turn_inspect_executed >= _MAX_INSPECT_CALLS_PER_TURN:
                         parsed_args = None
                         result = {
@@ -1672,6 +1704,7 @@ def run_postprocess_repair_for_pages(
                         }
                     else:
                         turn_inspect_executed += 1
+                        executed_inspect_calls += 1
                 if parsed_args is not None:
                     result = execute_postprocess_tool(
                         chapter_id, fn_name, parsed_args, ai_calls_state=ai_calls_state,
@@ -1781,11 +1814,15 @@ def run_postprocess_repair_for_pages(
             # turn with no landed repair is re-forced once, then the
             # page ends undecided.
             total_turns += 1
+            inspect_cap_reached = (
+                not has_concrete_defects
+                and executed_inspect_calls >= _MAX_EXECUTED_INSPECT_CALLS_NONCONCRETE_PAGE
+            )
             if turn_decision_calls > 0:
                 decision_turns += 1
                 forced_failures = 0
                 if (
-                    free_turns >= DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS
+                    (free_turns >= DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS or inspect_cap_reached)
                     and decision_turns < max_turns_per_page
                 ):
                     forced_used = True
@@ -1813,7 +1850,7 @@ def run_postprocess_repair_for_pages(
                         })
                     else:
                         undecided = True
-                elif free_turns >= DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS:
+                elif free_turns >= DEFAULT_POSTPROCESS_MAX_INSPECT_TURNS or inspect_cap_reached:
                     if decision_turns < max_turns_per_page:
                         forced_used = True
                         forced_next = True

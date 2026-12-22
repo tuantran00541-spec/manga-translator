@@ -298,6 +298,91 @@ def test_inspect_cap_absolute_visual_audit_page(tmp_path, monkeypatch):
     assert stats["undecided_pages"] == [1]
 
 
+def test_visual_audit_page_executed_inspect_cap_forces_decision(tmp_path, monkeypatch):
+    # Night6 #8: budget counted turns, not looks — 2 free turns x 2 calls +
+    # uncounted composite = 5 looks on visual_audit-only pages (census 3.67
+    # looks/page vs 2.33 concrete). Cap executed model inspects at 2/page;
+    # reaching it forces a decision turn next.
+    saved: list = []
+    script = [
+        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison", cid="a"),
+                                       _tool_call("inspect_page_comparison", cid="b")]},
+        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison", cid="c")]},
+        {"content": "NO_DEFECTS_VERIFIED", "tool_calls": []},
+    ]
+    stats, executed, _seen = _run_loop(
+        tmp_path, monkeypatch, script, residue=False, saved_states=saved)
+    # initial composite + exactly 2 executed model inspects; turn-2 inspect
+    # was rejected on the forced decision turn, not executed
+    assert executed.count("inspect_page_comparison") == 3
+    assert stats["undecided_pages"] == []
+    assert stats["turn_capped_pages"] == []
+    # executed count persisted in the repair-state active record
+    counts = [s["active_page"]["executed_inspect_calls"] for s in saved
+              if isinstance(s.get("active_page"), dict)]
+    assert counts and max(counts) == 2
+
+
+def test_concrete_page_inspect_looks_unchanged_by_cap(tmp_path, monkeypatch):
+    # Concrete-defect pages keep the turn budget: 2 inspects in turn 1 plus
+    # another in turn 2 all execute before the repair.
+    script = [
+        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison", cid="a"),
+                                       _tool_call("inspect_page_comparison", cid="b")]},
+        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison", cid="c")]},
+        {"content": "", "tool_calls": [_tool_call("clean_region", {"page_index": 0, "mode": "lama"})]},
+        {"content": "done", "tool_calls": []},
+    ]
+    stats, executed, _seen = _run_loop(tmp_path, monkeypatch, script, residue=True)
+    # initial + 3 model inspects + verify crop after repair
+    assert executed.count("inspect_page_comparison") == 5
+    assert executed.count("clean_region") == 1
+    assert stats["undecided_pages"] == []
+
+
+def test_visual_audit_mixed_turn_inspects_count_toward_cap(tmp_path, monkeypatch):
+    # Inspect+repair mixed turns consumed decision budget, not free budget,
+    # so looks accumulated unbounded; they count toward the executed cap.
+    script = [
+        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison", cid="a"),
+                                       _tool_call("inspect_page_comparison", cid="b"),
+                                       _tool_call("clean_region", {"page_index": 0, "mode": "lama"}, cid="c")]},
+        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison", cid="d")]},
+        {"content": "done", "tool_calls": []},
+    ]
+    stats, executed, _seen = _run_loop(tmp_path, monkeypatch, script, residue=False)
+    # initial + 2 model inspects + verify crop; turn-2 inspect rejected
+    assert executed.count("inspect_page_comparison") == 4
+    assert executed.count("clean_region") == 1
+    assert stats["undecided_pages"] == []
+
+
+def test_resume_preserves_executed_inspect_count(tmp_path, monkeypatch):
+    # A checkpoint at the cap resumes forced even with free turns unspent:
+    # resume must not re-offer looks the page already spent.
+    seed = {
+        "version": 1, "model": "test-model", "completed_pages": {},
+        "active_page": {
+            "page_index": 0, "clean_revision": 0, "turns_done": 1,
+            "decision_turns_done": 0, "free_turns_done": 1,
+            "executed_inspect_calls": 2,
+            "forced_used": False, "forced_next": False,
+            "any_edit_attempted": False,
+            "pending_rerender": False, "pi_skipped_changed": False,
+        },
+    }
+    script = [
+        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison")]},
+        {"content": "NO_DEFECTS_VERIFIED", "tool_calls": []},
+    ]
+    stats, executed, _seen = _run_loop(
+        tmp_path, monkeypatch, script, residue=False, seed_repair_state=seed)
+    # only the initial composite executed; resumed turn was forced
+    assert executed.count("inspect_page_comparison") == 1
+    assert stats["undecided_pages"] == []
+    assert stats["turn_capped_pages"] == []
+
+
 def test_resume_restores_forced_decision(tmp_path, monkeypatch):
     # P2-8: checkpoint with free budget spent + forced_used must resume forced.
     seed = {
