@@ -488,6 +488,31 @@ def test_reader_first_pass1_puts_static_instructions_before_sheet_ids(monkeypatc
     assert client._reasoning_effort_for_stage("l1_read") == "medium"
 
 
+def test_reader_first_pass1_includes_detector_hints_in_user_message_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Detector container hints go into user_text so messages[0] stays cache-identical."""
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    client = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=1)
+    items = _rf_items(2, per_page=1)
+    items[0].container_hint = "spiky"
+    items[1].verified_balloon = True
+    img = np.full((120, 120, 3), 240, dtype=np.uint8)
+    seen: list[list[dict]] = []
+
+    def capture(messages, **kwargs):
+        if kwargs.get("stage_tag") == "l1_read":
+            seen.append(messages)
+            return (_rf_sheet_rows([1, 2]), "{}", {}, 0.0)
+        return ({"translations": [{"id": 1, "text": "V1"}, {"id": 2, "text": "V2"}]}, "{}", {}, 0.0)
+
+    monkeypatch.setattr(client, "_call_chat_json", capture)
+    res = client.run_chapter(items, image_loader=lambda _pi: img)
+    assert not res.errors and len(seen) == 1
+    sys_txt = seen[0][0]["content"]
+    user_txt = seen[0][1]["content"][0]["text"]
+    assert "Detector container hints:" not in sys_txt
+    assert "Detector container hints: 1:spiky, 2:bubble." in user_txt
+
+
 def test_reader_first_webtoon_classifies_genre_before_pass2_chunk1(monkeypatch: pytest.MonkeyPatch) -> None:
     """Manhwa chapters without preset genre/setting classify genre before Pass-2 chunk 1."""
     provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")

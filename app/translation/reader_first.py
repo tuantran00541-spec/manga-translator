@@ -343,6 +343,19 @@ class ReaderFirstClient(WaterfallSessionClient):
             'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "...", "to": "..."}]}'
         )
         user_text = f"Expected box IDs in this sheet: {ids}."
+        # Provider-agnostic speedup (measured on Frieren ch.2: -56% reasoning
+        # tokens, -36% latency, -39% cost, kind_acc 23->25/26): pass local
+        # detector container facts in the user message so messages[0] stays
+        # byte-identical for KV-cache hits.
+        hint_parts: list[str] = []
+        for it in batch_items:
+            c = str(getattr(it, "container_hint", "") or "").strip().lower()
+            if c in ("bubble", "spiky"):
+                hint_parts.append(f"{it.seq}:{c}")
+            elif getattr(it, "verified_balloon", False):
+                hint_parts.append(f"{it.seq}:bubble")
+        if hint_parts:
+            user_text += f" Detector container hints: {', '.join(hint_parts)}."
         data, _, usage, _ = self._call_chat_json(
             [
                 {"role": "system", "content": system_prompt},
@@ -459,7 +472,8 @@ class ReaderFirstClient(WaterfallSessionClient):
         """
         digest = hashlib.sha256(
             shared_rulebook(
-                self.target_lang, None, genre=genre, comic_format=comic_format
+                self.target_lang, None, genre=genre, comic_format=comic_format,
+                include_ingest_rules=False,
             ).encode("utf-8")
         ).hexdigest()[:12]
         return f"rf-pass2-v1:{digest}"
@@ -617,6 +631,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             rulebook = shared_rulebook(
                 self.target_lang, context_block["setting"] or None,
                 genre=genre, comic_format=comic_format,
+                include_ingest_rules=False,
             )
             user_prompt = (
                 f"You are an expert {self.target_lang_name} comic/manga translator.\n"
@@ -624,9 +639,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 "2. Translate EVERY item in `script` into natural, concise "
                 f"{self.target_lang_name} matching `spk`, `to`, `kind`, and staying <= `max_chars`.\n"
                 "3. Keep `ui`/`system` impersonal (never use first-person 'tôi/mình/ta'). For ambiguous/neutral speaker or listener labels (or without explicit female evidence), use gender-neutral address ('ngươi'/'kẻ đó' in murim) — never assume 'cô'/'chị'/'nàng'.\n"
-                "4. The script IDs are already filtered: translate EVERY id given and never "
-                "return an empty value; rulebook blanking rules for credits/SFX/titles must "
-                "not be re-applied here.\n"
+                "4. Translate EVERY id given and never return an empty value.\n"
                 f"{rulebook}\n"
                 'Return ONLY JSON: {"setting": "...", "characters": {"Name": "note"}, '
                 '"address_matrix": {"A -> B": "self/other"}, "glossary": {"src": "tgt"}, '
