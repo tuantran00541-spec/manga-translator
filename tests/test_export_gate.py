@@ -124,3 +124,83 @@ def test_export_auto_rerenders_stale_signature_pages(tmp_path, monkeypatch):
     assert rerender_calls == [0]
     with zipfile.ZipFile(archive_path) as zf:
         assert zf.namelist() == ["page_001.png"]
+
+
+def _fake_archive_env(tmp_path, monkeypatch, image_size):
+    """One rendered slice of image_size, manifest/snapshot faked at the seams."""
+    import contextlib
+    from PIL import Image
+
+    cid = "exp_dig5_1"
+    proc = tmp_path / "processed" / cid
+    out = tmp_path / "output"
+    proc.mkdir(parents=True)
+    out.mkdir(parents=True)
+    page_p = proc / "rendered_0.png"
+    Image.new("RGB", image_size, "white").save(page_p)
+    item = {"path": page_p, "source_page": 0, "slice_index": 0, "page_index": 0,
+            "core_range": None, "source_core_range": None, "source_height": None}
+    monkeypatch.setattr(export_router, "OUTPUT_DIR", out)
+    monkeypatch.setattr(export_router, "_refresh_stale_export_renders", lambda _c: None)
+    monkeypatch.setattr(export_router, "_snapshot_export_inputs", lambda _c, _f=False: [dict(item)])
+    monkeypatch.setattr(export_router, "_export_snapshot_is_current", lambda _c, _s: True)
+    monkeypatch.setattr(export_router, "_editorial_gate_or_409", lambda *a, **k: {})
+    monkeypatch.setattr(export_router, "get_manifest_lock", lambda _c: contextlib.nullcontext())
+    monkeypatch.setattr(export_router, "load_manifest_raw", lambda _c: {"pages": [{}]})
+    return cid
+
+
+def test_default_archive_splits_a_strip_over_60000_and_keeps_short_names(tmp_path, monkeypatch):
+    import io
+    import zipfile
+    from PIL import Image
+
+    cid = _fake_archive_env(tmp_path, monkeypatch, (100, 62000))
+    archive_path = export_router.write_chapter_archive(cid)
+    with zipfile.ZipFile(archive_path) as zf:
+        assert zf.namelist() == ["page_001.png", "page_002.png"]
+        heights = [Image.open(io.BytesIO(zf.read(n))).height for n in zf.namelist()]
+    assert sum(heights) == 62000 and all(h <= 60000 for h in heights)
+
+
+def test_default_archive_short_page_keeps_single_page_name(tmp_path, monkeypatch):
+    import zipfile
+
+    cid = _fake_archive_env(tmp_path, monkeypatch, (100, 4000))
+    archive_path = export_router.write_chapter_archive(cid)
+    with zipfile.ZipFile(archive_path) as zf:
+        assert zf.namelist() == ["page_001.png"]
+
+
+def test_partition_stitch_items_respects_pixel_budget():
+    items = [
+        {"page_index": i, "core_range": (0, 25000), "width": 4000} for i in range(3)
+    ]
+    # 4000x25000 = 100M px per slice: one slice per chunk under a 100M budget.
+    chunks = export_router._partition_stitch_items(items, max_height=60000, max_pixels=100_000_000)
+    assert [[c["page_index"] for c in chunk] for chunk in chunks] == [[0], [1], [2]]
+    narrow = [dict(item, width=1000) for item in items]
+    chunks = export_router._partition_stitch_items(narrow, max_height=60000, max_pixels=100_000_000)
+    assert [[c["page_index"] for c in chunk] for chunk in chunks] == [[0, 1], [2]]
+
+
+def test_finish_page_width_overflow_surfaces_as_409_not_500(tmp_path, monkeypatch):
+    from app.export_pages import ExportOptions
+
+    cid = _fake_archive_env(tmp_path, monkeypatch, (66000, 10))
+    with pytest.raises(HTTPException) as blocked:
+        export_router.write_chapter_archive(cid, options=ExportOptions.parse("jpg"))
+    assert blocked.value.status_code == 409
+    assert "66000" in str(blocked.value.detail) and "jpg" in str(blocked.value.detail)
+
+
+def test_finish_page_pixel_reject_surfaces_as_413(tmp_path, monkeypatch):
+    import app.export_pages as export_pages
+    from app.export_pages import ExportOptions
+
+    monkeypatch.setattr(export_pages, "MAX_IMAGE_PIXELS", 1_000_000)
+    cid = _fake_archive_env(tmp_path, monkeypatch, (100, 5000))
+    with pytest.raises(HTTPException) as blocked:
+        export_router.write_chapter_archive(cid, options=ExportOptions.parse("png", 90, 640))
+    assert blocked.value.status_code == 413
+    assert "pixel" in str(blocked.value.detail)

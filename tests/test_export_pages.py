@@ -48,3 +48,51 @@ def test_jpg_strip_height_caps_at_60000_pixels_and_splits_tall_strips():
     assert len(files) == 2
     assert sum(heights) == 62000
     assert all(h <= 60000 for h in heights)
+
+
+def test_png_strip_height_caps_at_60000_and_splits_tall_strips():
+    from app.export_pages import _format_height_limit
+
+    assert _format_height_limit(ExportOptions.parse("png")) == 60000
+    # An explicit smaller split still wins over the cap.
+    assert _format_height_limit(ExportOptions.parse("png", 90, 0, 30000)) == 30000
+    files = finish_page(Image.new("RGB", (100, 62000), "white"), ExportOptions.parse("png"))
+    heights = [Image.open(io.BytesIO(d)).height for d in files]
+    assert len(files) == 2 and sum(heights) == 62000 and all(h <= 60000 for h in heights)
+    assert len(finish_page(Image.new("RGB", (100, 60000), "white"), ExportOptions.parse("png"))) == 1
+
+
+def test_output_pieces_respect_pixel_budget(monkeypatch):
+    import app.export_pages as export_pages
+
+    monkeypatch.setattr(export_pages, "MAX_IMAGE_PIXELS", 1_000_000)
+    files = finish_page(Image.new("RGB", (100, 20000), "white"), ExportOptions.parse("png"))
+    sizes = [Image.open(io.BytesIO(d)).size for d in files]
+    assert sum(h for _, h in sizes) == 20000
+    assert all(w * h <= 1_000_000 for w, h in sizes)
+
+
+def test_upscale_beyond_pixel_budget_is_rejected_before_resize(monkeypatch):
+    import app.export_pages as export_pages
+
+    monkeypatch.setattr(export_pages, "MAX_IMAGE_PIXELS", 1_000_000)
+    # 100x5000 -> width 640 projects 640x32000 = 20.48M px > 1M budget.
+    with pytest.raises(ValueError, match="pixel"):
+        finish_page(Image.new("RGB", (100, 5000), "white"), ExportOptions.parse("png", 90, 640))
+    # Upscale inside the budget still works: 100x500 -> 320x1600 = 512k px.
+    files = finish_page(Image.new("RGB", (100, 500), "white"), ExportOptions.parse("png", 90, 320))
+    assert Image.open(io.BytesIO(files[0])).size == (320, 1600)
+    # Downscale still over budget splits instead of rejecting: 400x20000 -> 320x16000.
+    files = finish_page(Image.new("RGB", (400, 20000), "white"), ExportOptions.parse("png", 90, 320))
+    sizes = [Image.open(io.BytesIO(d)).size for d in files]
+    assert sum(h for _, h in sizes) == 16000
+    assert all(w * h <= 1_000_000 for w, h in sizes)
+
+
+def test_width_overflow_is_a_value_error_and_png_wide_succeeds():
+    with pytest.raises(ValueError, match="66000.*JPEG"):
+        finish_page(Image.new("RGB", (66000, 10), "white"), ExportOptions.parse("jpg"))
+    with pytest.raises(ValueError, match="17000.*WEBP"):
+        finish_page(Image.new("RGB", (17000, 10), "white"), ExportOptions.parse("webp"))
+    files = finish_page(Image.new("RGB", (66000, 10), "white"), ExportOptions.parse("png"))
+    assert len(files) == 1 and Image.open(io.BytesIO(files[0])).size == (66000, 10)

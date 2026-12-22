@@ -17,6 +17,13 @@ SPLIT_SEARCH_SHARE = 0.25
 WEBP_MAX_DIM = 16000
 JPEG_MAX_DIM = 65500
 EXPORT_MAX_STRIP_HEIGHT = 60000
+# Mirrors app.security.MAX_IMAGE_PIXELS: outputs above it are rejected on
+# re-import, so every exported piece stays within this pixel budget.
+MAX_IMAGE_PIXELS = 100_000_000
+
+
+class ExportTooLargeError(ValueError):
+    """Projected output exceeds the pixel budget (HTTP 413 at the route)."""
 
 
 def _parse_int_option(value: object, *, default: int, name: str) -> int:
@@ -135,12 +142,16 @@ def _prepare_rgb_image(image: Image.Image) -> tuple[Image.Image, bool]:
     return image.convert("RGB"), True
 
 
-def _format_height_limit(options: ExportOptions) -> int:
+def _format_height_limit(options: ExportOptions, width: int = 0) -> int:
     if options.fmt == "webp":
-        return min(options.split or WEBP_MAX_DIM, WEBP_MAX_DIM)
-    if options.fmt == "jpg":
-        return min(options.split or EXPORT_MAX_STRIP_HEIGHT, EXPORT_MAX_STRIP_HEIGHT)
-    return options.split
+        limit = min(options.split or WEBP_MAX_DIM, WEBP_MAX_DIM)
+    else:  # png and jpg share the strip cap; an explicit split still wins
+        limit = min(options.split or EXPORT_MAX_STRIP_HEIGHT, EXPORT_MAX_STRIP_HEIGHT)
+    if width > 0:
+        # Pixel budget: a wide strip must cut shorter so each piece stays
+        # within MAX_IMAGE_PIXELS (e.g. 4000 wide -> 25000 tall at 100M).
+        limit = min(limit, max(1, MAX_IMAGE_PIXELS // width))
+    return limit
 
 
 def finish_page(image: Image.Image, options: ExportOptions) -> list[bytes]:
@@ -151,6 +162,14 @@ def finish_page(image: Image.Image, options: ExportOptions) -> list[bytes]:
     try:
         if options.width and working.width != options.width:
             new_height = max(1, round(working.height * options.width / working.width))
+            if options.width > working.width and options.width * new_height > MAX_IMAGE_PIXELS:
+                # Reject before allocating: upscaling past the pixel budget
+                # would produce a file the app itself refuses to re-import.
+                raise ExportTooLargeError(
+                    f"Upscaling {working.width}x{working.height} to width {options.width} "
+                    f"projects {options.width * new_height} pixels, over the "
+                    f"{MAX_IMAGE_PIXELS} pixel budget; export at native width instead"
+                )
             resized = working.resize((options.width, new_height), Image.LANCZOS)
             if owns_working:
                 working.close()
@@ -161,8 +180,12 @@ def finish_page(image: Image.Image, options: ExportOptions) -> list[bytes]:
         if options.fmt == "jpg" and working.width > JPEG_MAX_DIM:
             raise ValueError(f"Image width {working.width} exceeds JPEG limit ({JPEG_MAX_DIM})")
 
-        limit = _format_height_limit(options)
-        if limit and working.height > limit:
+        if working.width > MAX_IMAGE_PIXELS:
+            raise ExportTooLargeError(
+                f"Image width {working.width} alone exceeds the {MAX_IMAGE_PIXELS} pixel budget"
+            )
+        limit = _format_height_limit(options, working.width)
+        if working.height > limit:
             array = np.asarray(working)
             try:
                 bounds = [0, *split_rows(array, limit), working.height]

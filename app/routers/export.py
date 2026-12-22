@@ -11,7 +11,14 @@ from PIL import Image
 
 from app.config import OUTPUT_DIR, PROCESSED_DIR
 from app.editorial_gate import editorial_preflight
-from app.export_pages import EXPORT_MAX_STRIP_HEIGHT, FORMATS, ExportOptions, finish_page
+from app.export_pages import (
+    EXPORT_MAX_STRIP_HEIGHT,
+    FORMATS,
+    MAX_IMAGE_PIXELS,
+    ExportOptions,
+    ExportTooLargeError,
+    finish_page,
+)
 from app.logging_config import logger
 from app.manifest_utils import atomic_replace, get_manifest_lock, load_manifest_raw, save_manifest_raw, urlify_manifest
 from app.routers.image import _current_rendered_path, _fallback_page_path
@@ -654,25 +661,50 @@ def _item_export_height(item: dict) -> int:
         return 1
 
 
+def _item_export_width(item: dict) -> int:
+    try:
+        width = int(item.get("width") or 0)
+        if width > 0:
+            return width
+    except (TypeError, ValueError):
+        pass
+    try:
+        with Image.open(item["path"]) as im:
+            return max(0, int(im.width))
+    except (KeyError, OSError):
+        return 0
+
+
 def _partition_stitch_items(
     items: list[dict],
     max_height: int = EXPORT_MAX_STRIP_HEIGHT,
+    max_pixels: int = MAX_IMAGE_PIXELS,
 ) -> list[list[dict]]:
-    """Split contiguous stitch slices into <= max_height chunks (B7)."""
+    """Split contiguous stitch slices into chunks within height/pixel budgets.
+
+    A single slice over budget stays its own chunk; finish_page cuts it.
+    Unknown width (0) disables the pixel check for that chunk.
+    """
     if len(items) <= 1 or max_height <= 0:
         return [items] if items else []
     chunks: list[list[dict]] = []
     cur: list[dict] = []
     cur_h = 0
+    cur_w = 0
     for item in items:
         h = _item_export_height(item)
-        if cur and cur_h + h > max_height:
+        w = _item_export_width(item)
+        new_h = cur_h + h
+        new_w = max(cur_w, w)
+        if cur and (new_h > max_height or (max_pixels > 0 and new_w * new_h > max_pixels)):
             chunks.append(cur)
             cur = [item]
             cur_h = h
+            cur_w = w
         else:
             cur.append(item)
-            cur_h += h
+            cur_h = new_h
+            cur_w = new_w
     if cur:
         chunks.append(cur)
     return chunks
@@ -764,12 +796,43 @@ def write_chapter_archive(chapter_id: str, force: bool = False, options: ExportO
                                 409,
                                 f"Source page {source_page + 1} could not be stitched: {exc}",
                             ) from exc
-                        if options.default:
+                        try:
+                            with Image.open(page_tmp) as stitched:
+                                stitched_w, stitched_h = stitched.size
+                                # Default fast-path only while the stitched strip
+                                # is inside the height/pixel caps; taller strips
+                                # go through finish_page and split (dig-5 P0).
+                                if (
+                                    options.default
+                                    and stitched_h <= EXPORT_MAX_STRIP_HEIGHT
+                                    and stitched_w * stitched_h <= MAX_IMAGE_PIXELS
+                                ):
+                                    files = None
+                                else:
+                                    files = finish_page(stitched, options)
+                        except ExportTooLargeError as exc:
+                            raise HTTPException(
+                                413,
+                                f"Source page {source_page + 1} ({options.fmt}) is too large to export: {exc}",
+                            ) from exc
+                        except Image.DecompressionBombError as exc:
+                            raise HTTPException(
+                                413,
+                                f"Source page {source_page + 1} ({options.fmt}) exceeds the pixel budget: {exc}",
+                            ) from exc
+                        except ValueError as exc:
+                            raise HTTPException(
+                                409,
+                                f"Source page {source_page + 1} could not be exported as {options.fmt}: {exc}",
+                            ) from exc
+                        if files is None:
                             png_index += 1
                             archive.write(page_tmp, arcname=f"page_{png_index:03d}.png")
+                        elif options.default:
+                            for data in files:
+                                png_index += 1
+                                archive.writestr(f"page_{png_index:03d}.png", data)
                         else:
-                            with Image.open(page_tmp) as stitched:
-                                files = finish_page(stitched, options)
                             for data in files:
                                 written += 1
                                 archive.writestr(f"{options.prefix}{written:03d}.{FORMATS[options.fmt][1]}", data)
