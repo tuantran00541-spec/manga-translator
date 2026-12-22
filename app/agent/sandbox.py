@@ -73,6 +73,10 @@ def workspace_secrets(root: Path) -> list[str]:
     return sorted({os.path.realpath(p) for p in hits if os.path.isfile(p)})
 
 
+class NetworkNotEnforcedError(PermissionError):
+    """Refusal when network=False cannot be enforced by the active backend."""
+
+
 @dataclass(frozen=True)
 class Policy:
     mode: str = "workspace-write"
@@ -93,6 +97,13 @@ class Policy:
             return "Commands run without a sandbox: full file and network access."
         kind = backend()
         if kind == "none":
+            if not self.network:
+                return (
+                    "Commands are refused: network=False cannot be enforced because no sandbox backend is available on this "
+                    "machine. This machine is UNSANDBOXED with the full privileges of this user: no file confinement, no network "
+                    "block, and no credential-folder protection; enable network for the session or configure the Docker "
+                    "sandbox engine to run commands."
+                )
             return (
                 "Commands run UNSANDBOXED with the full privileges of this user: no sandbox backend is available "
                 "on this machine, so there is no file confinement, no network block, and no credential-folder "
@@ -109,6 +120,12 @@ class Policy:
             where = f"only inside {root} and a private temp folder"
             if self.mode == "read-only":
                 where += " (read-only is not enforced inside a workspace an earlier session opened for writing; do not write there)"
+            if not self.network:
+                return (
+                    f"Commands are refused: network=False cannot be enforced because the low-integrity backend cannot block "
+                    f"network; commands would write {where}, but can still read files. Enable network for the session or "
+                    "configure the Docker sandbox engine to run commands."
+                )
             return f"Commands run at low integrity: they can write {where}, but can still read files and use the network."
         where = "nowhere except a private temp folder" if self.mode == "read-only" else f"only inside {root} and the temp folder"
         return f"Commands run in a sandbox: they can read everything except credential folders, write {where}; network {net}."
@@ -252,7 +269,14 @@ def _docker_mount_args(src: str, dst: str, *, readonly: bool = False) -> list[st
 
 def wrap(command: str, policy: Policy, root: Path, scratch: str) -> tuple[list[str] | str, bool]:
     kind = backend()
-    if policy.mode == "full-access" or kind == "none":
+    if policy.mode == "full-access":
+        return ([BASH, "-c", command], False) if BASH else (command, True)
+    if kind in ("none", "low-integrity") and not policy.network:
+        raise NetworkNotEnforcedError(
+            f"Refusing to run with network=False: the sandbox backend {kind!r} cannot block network. "
+            "Enable network for the session, or configure the Docker sandbox engine."
+        )
+    if kind == "none":
         return ([BASH, "-c", command], False) if BASH else (command, True)
     if kind == "unavailable":
         raise RuntimeError("Docker sandbox is configured but unavailable")

@@ -55,8 +55,8 @@ def test_the_engine_endpoint_saves_the_choice(home, monkeypatch):
     assert client.post("/api/agent/sandbox/engine", json={"engine": "vm"}).status_code == 400
 
 
-def _run(command: str, root: Path, mode: str = "workspace-write", timeout: int = 60):
-    return sandbox.run(command, sandbox.Policy(mode, False), root, timeout)
+def _run(command: str, root: Path, mode: str = "workspace-write", timeout: int = 60, network: bool = True):
+    return sandbox.run(command, sandbox.Policy(mode, network), root, timeout)
 
 
 def _windows_desktop_name() -> str:
@@ -110,6 +110,28 @@ def test_windows_read_only_commands_read_but_cannot_write_a_fresh_workspace_or_o
     assert code != 0 and not (outside / "x.txt").exists(), out
 
 
+@pytest.mark.parametrize("kind", ["none", "low-integrity"])
+def test_network_false_refuses_on_backends_that_cannot_block_network(tmp_path, monkeypatch, kind):
+    monkeypatch.setattr(sandbox, "backend", lambda: kind)
+    policy = sandbox.Policy("workspace-write", False)
+    assert policy.network_enforced() is False
+    with pytest.raises(sandbox.NetworkNotEnforcedError, match="cannot block network"):
+        sandbox.run("echo hi", policy, tmp_path, 10)
+    with pytest.raises(sandbox.NetworkNotEnforcedError, match="cannot block network"):
+        sandbox.Job("echo hi", policy, tmp_path)
+
+
+@pytest.mark.skipif(not WINDOWS, reason="the low-integrity sandbox is Windows only")
+def test_windows_network_false_refuses_when_the_backend_cannot_block_network(tmp_path, home):
+    root = tmp_path / "ws"
+    root.mkdir()
+    with pytest.raises(sandbox.NetworkNotEnforcedError) as exc:
+        _run("echo hello", root, network=False)
+    message = str(exc.value)
+    assert "network=False" in message and "low-integrity" in message and "cannot block network" in message
+    assert "Enable network" in message and "Docker" in message
+
+
 @pytest.mark.skipif(not WINDOWS, reason="the low-integrity sandbox is Windows only")
 def test_windows_exit_codes_pass_through_and_a_timeout_kills_the_whole_command(tmp_path, home):
     root = tmp_path / "ws"
@@ -137,7 +159,7 @@ def test_docker_commands_see_only_the_workspace_and_no_network(tmp_path, home, m
     assert code == 0 and "hello" in out and "/workspace" in out and (root / "out.txt").read_text().strip() == "made", out
     code, out = _run(f"ls {home}", root)
     assert code != 0, out
-    code, out = _run("python -c \"import socket; socket.create_connection(('1.1.1.1', 53), 3)\"", root)
+    code, out = _run("python -c \"import socket; socket.create_connection(('1.1.1.1', 53), 3)\"", root, network=False)
     assert code != 0, out
     code, out = _run("echo x > nope.txt", root, mode="read-only")
     assert code != 0 and not (root / "nope.txt").exists(), out
@@ -155,7 +177,7 @@ def _created_tool_session(tmp_path, home):
     root.mkdir()
     (home / ".manga-agent").mkdir(exist_ok=True)
     (home / ".manga-agent" / "profile.json").write_text('{"tools": "create"}')
-    session = AgentSessionManager(None, home=home).create(PROVIDERS["openai"], "k", "m", Workspace(root, sandbox.Policy("workspace-write", False)), "bypass",
+    session = AgentSessionManager(None, home=home).create(PROVIDERS["openai"], "k", "m", Workspace(root, sandbox.Policy("workspace-write", True)), "bypass",
                                                           complete=lambda *a, **k: {"text": "x", "calls": [], "usage": {}})
     session._new_request("go")
     session._create({"name": "put", "parameters": {"type": "object", "properties": {"text": {"type": "string"}}},

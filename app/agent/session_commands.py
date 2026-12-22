@@ -858,7 +858,13 @@ class AgentCommandsMixin:
         for row in rows:
             if not context.hook_matches(row["matcher"], call["name"]):
                 continue
-            code, err = sandbox.run(row["command"], policy, self.workspace.root, HOOK_TIMEOUT, json.dumps(payload), split=True)
+            try:
+                code, err = sandbox.run(row["command"], policy, self.workspace.root, HOOK_TIMEOUT, json.dumps(payload), split=True)
+            except sandbox.NetworkNotEnforcedError as exc:
+                if event == "PreToolUse":
+                    return False, f"Blocked: hook ({row['command']}) cannot run: {exc}"
+                notes.append(f"[hook {row['command']} cannot run] {exc}"[:2000])
+                continue
             if code == 2 and event == "PreToolUse":
                 return False, f"Blocked by a hook ({row['command']}): {err.strip()}"
             if code != 0 or err.strip():
