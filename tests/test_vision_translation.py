@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from app.render.font_guide import font_for
-from app.translation.context import MAX_CHARACTERS, RECENT_LINES, ChapterMemory, system_prompt
+from app.translation.context import MAX_CHARACTERS, ChapterMemory, system_prompt
 from app.translation.vision import (
     _filter_foreign_lines,
     _hangul_misread,
@@ -22,14 +22,13 @@ from app.visual_qc.gemini import encode_image_strips
 
 def test_chapter_memory_is_bounded_and_ignores_malformed_entries():
     memory = ChapterMemory("x" * 5000)
-    memory.update(1, {"characters": [{"name": f"N{i}", "note": "n"} for i in range(MAX_CHARACTERS + 10)] + ["bad", {"note": "no name"}],
-                      "address": [{"from": "A", "to": ""}, "bad", {"from": "A", "to": "B", "self": "tôi"}]},
-                  {f"t{i}": "line " + "y" * 500 for i in range(RECENT_LINES + 5)}, [f"t{i}" for i in range(RECENT_LINES + 5)])
+    memory.seed_characters([{"name": f"N{i}", "note": "n"} for i in range(MAX_CHARACTERS + 10)]
+                           + ["bad", {"note": "no name"}])
+    memory.seed_address([{"from": "A", "to": ""}, "bad", {"from": "A", "to": "B", "self": "tôi"}])
     sheet = memory.snapshot()
     assert len(sheet["story_notes"]) == 1500
     assert len(sheet["characters"]) == MAX_CHARACTERS
     assert sheet["address"] == [{"from": "A", "to": "B", "self": "tôi"}]
-    assert len(sheet["recent_lines"]) == RECENT_LINES and len(sheet["recent_lines"][0]["text"]) == 160
 
 
 def test_repeated_lines_collapse_to_one_and_differing_lines_stand():
@@ -107,14 +106,6 @@ def test_filter_foreign_lines_strips_mixed_english_and_cjk_while_keeping_vietnam
     assert _filter_foreign_lines("Chào bạn\n发现自己", "Hello") == "Chào bạn"
     assert _filter_foreign_lines("Chạy ngay đi!\nÁÁÁÁÁ!", "Run!") == "Chạy ngay đi!\nÁÁÁÁÁ!"
     assert _filter_foreign_lines("Chuyện gì vậy?\nFFR", "푸르륵") == "Chuyện gì vậy?"
-
-
-def test_recent_lines_keep_the_source_so_a_sentence_can_run_into_the_next_slice():
-    memory = ChapterMemory("")
-    memory.update(3, {"translations": [{"id": "a", "source": "THEY CONQUERED THE WORLD IN THE"}], "speakers": {"a": "narration"}},
-                  {"a": "Họ chinh phục thế giới"}, ["a"])
-    assert memory.snapshot()["recent_lines"] == [
-        {"slice": 3, "speaker": "narration", "source": "THEY CONQUERED THE WORLD IN THE", "text": "Họ chinh phục thế giới"}]
 
 
 @pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")

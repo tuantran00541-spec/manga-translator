@@ -184,7 +184,6 @@ def check_top_level_python_reachability() -> None:
                         # - Workspace._tool_*: dispatched via getattr(self, "_tool_" + name)
                         # - _NoCookiePolicy.return_ok/set_ok: http.cookiejar.CookiePolicy interface
                         # - ZeroFontFace.getname/get_variation_*: PIL FreeTypeFont interface emulation
-                        # - ChapterMemory.snapshot_for: per-slice snapshot feature, wiring OPEN
                         if (
                             mname.startswith("_tool_")
                             or node.name == "Context"  # plugin-facing API surface
@@ -194,7 +193,6 @@ def check_top_level_python_reachability() -> None:
                                 ("ZeroFontFace", "getname"),
                                 ("ZeroFontFace", "get_variation_axes"),
                                 ("ZeroFontFace", "get_variation_names"),
-                                ("ChapterMemory", "snapshot_for"),
                                 ("AgentLoopMixin", "set_deadline"),  # public harness API
                             }
                         ):

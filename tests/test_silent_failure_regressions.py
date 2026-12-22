@@ -59,14 +59,6 @@ def test_overlap_gate_requires_text_and_geometry_not_just_geometry():
         {"pages": [{"text_objects": [dropped, unrelated]}]})["blockers"]}
 
 
-def test_chapter_memory_orders_by_slice_not_completion():
-    from app.translation.context import ChapterMemory
-    memory = ChapterMemory()
-    memory.update(4, {}, {"a": "Later"}, ["a"])
-    memory.update(1, {}, {"b": "Earlier"}, ["b"])
-    assert [line["slice"] for line in memory.snapshot()["recent_lines"]] == [1, 4]
-
-
 @pytest.mark.skip(reason="Legacy TTF font catalog/metric removed in 20c5456 (Zero-Font default)")
 def test_replacing_font_at_same_path_invalidates_loaded_font(tmp_path):
     import shutil

@@ -48,7 +48,7 @@ def test_a_finished_chapter_with_editorial_blockers_does_not_teach_the_series(mo
     runner = AIModeRunner(job, PROVIDERS["openai"], "key")
     runner._series = series_memory.load(key)
     runner._memory = ChapterMemory("", {})
-    runner._memory.update(1, {"characters": [{"name": "Terna", "note": "goddess"}]}, {}, [])
+    runner._memory.seed_characters({"Terna": "goddess"})
     runner.report["glossary"] = {"terms": [{"source": "Avatar", "target": "Hóa Thân"}]}
     monkeypatch.setattr("app.routers.export._preflight_copy", lambda manifest, **_: {"blocker_count": 2, "blockers": []})
     monkeypatch.setattr(ai_job, "load_manifest_raw", lambda chapter_id: {})
@@ -90,8 +90,8 @@ def test_a_finished_chapter_teaches_the_series_and_the_next_chapter_starts_from_
     runner = AIModeRunner(job, PROVIDERS["openai"], "key")
     runner._series = series_memory.load(key)
     runner._memory = ChapterMemory("", {})
-    runner._memory.update(1, {"characters": [{"name": "Terna", "note": "goddess"}],
-                              "address": [{"from": "Terna", "to": "Raon", "self": "ta", "other": "ngươi"}]}, {}, [])
+    runner._memory.seed_characters({"Terna": "goddess"})
+    runner._memory.seed_address({"Terna->Raon": "ta/ngươi"})
     runner.report["glossary"] = {"terms": [{"source": "Avatar", "target": "Hóa Thân"}]}
     monkeypatch.setattr("app.routers.export._preflight_copy", lambda manifest, **_: {"blocker_count": 0, "blockers": []})
     monkeypatch.setattr(ai_job, "load_manifest_raw", lambda chapter_id: {})
@@ -114,7 +114,7 @@ def test_finish_keeps_an_editor_save_made_while_the_job_ran(monkeypatch):
     runner = AIModeRunner(job, PROVIDERS["openai"], "key")
     runner._series = series_memory.load(key)
     runner._memory = ChapterMemory("", {})
-    runner._memory.update(1, {"characters": [{"name": "Terna", "note": "goddess"}]}, {}, [])
+    runner._memory.seed_characters({"Terna": "goddess"})
     runner.report["glossary"] = {"terms": [{"source": "Avatar", "target": "Hóa Thân"}]}
     current = series_memory.load(key)
     current["names"].append({"source": "Editor", "target": "Biên Tập"})

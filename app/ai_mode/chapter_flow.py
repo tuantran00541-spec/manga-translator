@@ -533,7 +533,6 @@ class ChapterFlowMixin:
         from app.text_objects import clear_resolved_untranslated, ensure_page_text_objects
         from app.translation.context import ChapterMemory
         from app.translation.prompts import parse_setting
-        from app.translation.retrieval import protected_glossary_sources
         from app.translation.waterfall_session import (
             KIND_TO_TYPOGRAPHY_ROLE,
             L1_GRID_BATCH_SIZE,
@@ -562,7 +561,6 @@ class ChapterFlowMixin:
         self._memory = ChapterMemory(
             self.settings.story_notes or series["notes"],
             series_memory.settled_glossary(series, {}),
-            protected_sources=protected_glossary_sources({}, series.get("manual_keys")),
         )
         self._memory.seed_characters(series["characters"])
 
