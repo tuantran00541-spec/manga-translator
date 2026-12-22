@@ -33,6 +33,15 @@ _META_SUFFIX = ".json"
 # two-file entries (payload .bin + meta .json sidecar) remain readable
 # and migrate on rewrite.
 _ENTRY_MAGIC = b"MGCA1"
+# Access journal: last_access touches append one "key timestamp" line
+# here instead of rewriting the whole single-file entry (header +
+# payload) on flush -- a 500KB compare entry cost a 512KB rewrite per
+# touch, ~2561x the old ~200-byte sidecar. Index load replays the
+# journal over the entries' stored last_access; a torn tail line from
+# a crash mid-append is ignored. The journal compacts (atomic rewrite
+# from the in-memory index) once it outgrows the live entry count.
+_JOURNAL_NAME = "access.journal"
+_JOURNAL_COMPACT_MIN_LINES = 1024
 
 
 def canonical_json(obj: Any) -> str:
@@ -79,7 +88,8 @@ class ContentAddressedStore:
         # loaded lazily once from disk. Eviction and cap accounting run
         # from the index; the directory is scanned only at load, never
         # per put. last_access updates on get() touch the index only;
-        # dirty metas flush in batches on put/evict.
+        # dirty touches flush in batches on put/evict by appending to
+        # the access journal, never by rewriting entry payloads.
         self._index: dict[str, list] | None = None
         self._dirty_meta: set[str] = set()
 
@@ -185,27 +195,83 @@ class ContentAddressedStore:
                     float(meta.get("created_at") or 0),
                 ]
         self._index = index
+        lines = self._replay_journal_locked(index)
+        if lines > max(_JOURNAL_COMPACT_MIN_LINES, 2 * len(index)):
+            self._compact_journal_locked()
         return index
 
+    def _journal_path(self) -> Path:
+        return self.root / _JOURNAL_NAME
+
+    def _replay_journal_locked(self, index: dict[str, list]) -> int:
+        """Apply journaled last_access touches over stored metas.
+
+        Returns the journal line count (for compaction). Malformed or
+        torn lines are skipped; keys no longer in the index (evicted,
+        expired, dropped) are ignored.
+        """
+        try:
+            raw = self._journal_path().read_bytes()
+        except OSError:
+            return 0
+        lines = 0
+        for line in raw.splitlines():
+            lines += 1
+            parts = line.split()
+            if len(parts) != 2:
+                continue
+            try:
+                key = parts[0].decode("ascii")
+                touched = float(parts[1])
+            except (UnicodeDecodeError, ValueError):
+                continue
+            entry = index.get(key)
+            if entry is not None and touched > entry[1]:
+                entry[1] = touched
+        return lines
+
+    def _compact_journal_locked(self) -> None:
+        """Atomically rewrite the journal from the in-memory index."""
+        if self._index is None:
+            return
+        body = "".join(
+            f"{key} {entry[1]:.6f}\n"
+            for key, entry in sorted(self._index.items())
+        ).encode("ascii")
+        try:
+            self._atomic_write(self._journal_path(), body)
+        except OSError:
+            pass
+
     def _flush_dirty_meta_locked(self) -> None:
+        """Persist dirty last_access touches as journal appends.
+
+        One append write for the whole batch (never a per-entry
+        payload rewrite); a crash can tear at most the tail line,
+        which replay ignores. Oversized journals compact in place.
+        """
         if not self._dirty_meta or self._index is None:
             return
+        lines = []
         for key in list(self._dirty_meta):
             entry = self._index.get(key)
-            if entry is None:
-                continue
-            current = self._read_entry(key)
-            if current is None:
-                continue
-            meta, payload = current
-            meta["last_access"] = entry[1]
-            payload_path, meta_path = self._paths(key)
-            try:
-                self._atomic_write(payload_path, self._encode_entry(meta, payload))
-                meta_path.unlink(missing_ok=True)
-            except OSError:
-                pass
+            if entry is not None:
+                lines.append(f"{key} {entry[1]:.6f}\n")
         self._dirty_meta.clear()
+        if not lines:
+            return
+        journal = self._journal_path()
+        try:
+            journal.parent.mkdir(parents=True, exist_ok=True)
+            with open(journal, "a", encoding="ascii") as fh:
+                fh.write("".join(lines))
+                fh.flush()
+                os.fsync(fh.fileno())
+            if journal.stat().st_size > max(
+                    256 * 1024, 160 * max(1, len(self._index))):
+                self._compact_journal_locked()
+        except OSError:
+            pass
 
     # -- public API ----------------------------------------------------
 
@@ -234,7 +300,7 @@ class ContentAddressedStore:
             logger.warning("persistent cache: corrupt entry {} dropped", key[:12])
             self._drop(key)
             return None
-        # LRU touch is in-memory only; the sidecar flushes in batches.
+        # LRU touch is in-memory only; touches journal in batches.
         entry = index.get(key)
         if entry is not None:
             entry[1] = now

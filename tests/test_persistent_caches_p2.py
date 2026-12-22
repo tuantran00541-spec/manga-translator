@@ -434,3 +434,62 @@ def test_readerfirst_context_or_model_change_misses_cache(monkeypatch):
     monkeypatch.setattr(c3, "_call_chat_json", _rf_fake(calls3))
     c3.run_chapter(items, image_loader=lambda _pi: img)
     assert calls3.count("l4_translate") == 1, "model change must miss the semantic cache"
+
+
+# ------------------------------------------------------- access journal
+# Touching last_access must not rewrite the whole single-file entry
+# (header + payload): a 500KB compare entry cost a 512KB rewrite per
+# touch flush, 2561x the old ~200-byte sidecar. Touches append to an
+# access journal instead; index load replays it.
+
+
+def test_touch_flush_appends_journal_without_rewriting_payload(tmp_path):
+    from app.persistent_cache import ContentAddressedStore
+
+    store = ContentAddressedStore(tmp_path / "s", max_bytes=10_000_000, ttl_s=3600)
+    payload = b"x" * 200_000
+    store.put("a" * 64, payload)
+    entry_path = tmp_path / "s" / "aa" / ("a" * 64 + ".bin")
+    before = entry_path.read_bytes()
+    before_mtime = entry_path.stat().st_mtime_ns
+    assert store.get("a" * 64) == payload  # touch
+    store.put("b" * 64, b"y")  # put flushes dirty touches
+    assert entry_path.read_bytes() == before, "touch flush rewrote the entry"
+    assert entry_path.stat().st_mtime_ns == before_mtime
+    journal = tmp_path / "s" / "access.journal"
+    assert journal.is_file() and ("a" * 64) in journal.read_text()
+    assert journal.stat().st_size < 1000, "journal line must stay tiny vs payload"
+
+
+def test_journal_replay_restores_lru_order_across_restart(tmp_path):
+    from app.persistent_cache import ContentAddressedStore
+
+    store = ContentAddressedStore(tmp_path / "s", max_bytes=250, ttl_s=3600)
+    store.put("a" * 64, b"x" * 100)
+    store.put("b" * 64, b"y" * 100)
+    assert store.get("a" * 64) is not None  # a touched after b
+    store.put("c" * 64, b"z" * 10)  # flush journal; 210 <= 250, no evict
+    # Fresh instance = process restart: LRU order must come from journal.
+    reopened = ContentAddressedStore(tmp_path / "s", max_bytes=250, ttl_s=3600)
+    reopened.put("d" * 64, b"w" * 100)  # 310 > 250 -> evict LRU (b)
+    assert reopened.get("b" * 64) is None
+    assert reopened.get("a" * 64) is not None
+    assert reopened.get("d" * 64) is not None
+
+
+def test_journal_torn_tail_is_ignored_on_replay(tmp_path):
+    from app.persistent_cache import ContentAddressedStore
+
+    store = ContentAddressedStore(tmp_path / "s", max_bytes=250, ttl_s=3600)
+    store.put("a" * 64, b"x" * 100)
+    store.put("b" * 64, b"y" * 100)
+    assert store.get("a" * 64) is not None
+    store.put("c" * 64, b"z" * 10)
+    journal = tmp_path / "s" / "access.journal"
+    # Crash mid-append: partial line, no newline, garbage fields.
+    with open(journal, "ab") as fh:
+        fh.write(b"deadbeef not-a-float\npartial-key-without")
+    reopened = ContentAddressedStore(tmp_path / "s", max_bytes=250, ttl_s=3600)
+    reopened.put("d" * 64, b"w" * 100)  # evicts b if replay kept a's touch
+    assert reopened.get("b" * 64) is None
+    assert reopened.get("a" * 64) is not None
