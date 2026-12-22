@@ -606,31 +606,31 @@ def _mark_strokes(
                    "acute", "double_acute", "grave", "hook", "tilde"):
             yb = top_ink - clear - r_mark
             if m == "circ":
-                strokes = [[(0.28, yb), (0.50, yb - 0.16), (0.72, yb)]]
+                strokes = [[(0.28, yb), (0.50, yb - 0.13), (0.72, yb)]]
             elif m == "breve":
-                strokes = [[(0.28, yb - 0.14), (0.39, yb), (0.61, yb), (0.72, yb - 0.14)]]
+                strokes = [[(0.28, yb - 0.11), (0.39, yb), (0.61, yb), (0.72, yb - 0.11)]]
             elif m == "caron":
-                strokes = [[(0.28, yb - 0.16), (0.50, yb), (0.72, yb - 0.16)]]
+                strokes = [[(0.28, yb - 0.13), (0.50, yb), (0.72, yb - 0.13)]]
             elif m == "ring":
-                strokes = [[(0.50, yb - 0.17), (0.64, yb - 0.09), (0.50, yb),
-                            (0.36, yb - 0.09), (0.50, yb - 0.17)]]
+                strokes = [[(0.50, yb - 0.14), (0.63, yb - 0.07), (0.50, yb),
+                            (0.37, yb - 0.07), (0.50, yb - 0.14)]]
             elif m == "macron":
                 strokes = [[(0.24, yb), (0.76, yb)]]
             elif m == "umlaut":
-                strokes = [[(0.34, yb - 0.05), (0.34, yb)], [(0.66, yb - 0.05), (0.66, yb)]]
+                strokes = [[(0.34, yb - 0.04), (0.34, yb)], [(0.66, yb - 0.04), (0.66, yb)]]
             elif m == "acute":
-                strokes = [[(tx - 0.09, yb), (tx + 0.13, yb - 0.18)]]
+                strokes = [[(tx - 0.09, yb), (tx + 0.13, yb - 0.15)]]
             elif m == "double_acute":
-                strokes = [[(tx - 0.14, yb), (tx + 0.02, yb - 0.18)],
-                           [(tx + 0.04, yb), (tx + 0.20, yb - 0.18)]]
+                strokes = [[(tx - 0.14, yb), (tx + 0.02, yb - 0.15)],
+                           [(tx + 0.04, yb), (tx + 0.20, yb - 0.15)]]
             elif m == "grave":
-                strokes = [[(tx - 0.13, yb - 0.18), (tx + 0.09, yb)]]
+                strokes = [[(tx - 0.13, yb - 0.15), (tx + 0.09, yb)]]
             elif m == "hook":
-                strokes = [[(tx - 0.08, yb - 0.17), (tx + 0.05, yb - 0.23),
-                            (tx + 0.10, yb - 0.12), (tx, yb - 0.06), (tx, yb)]]
+                strokes = [[(tx - 0.08, yb - 0.15), (tx + 0.05, yb - 0.20),
+                            (tx + 0.10, yb - 0.10), (tx, yb - 0.05), (tx, yb)]]
             else:  # tilde
-                strokes = [[(tx - 0.15, yb - 0.01), (tx - 0.04, yb - 0.10),
-                            (tx + 0.06, yb), (tx + 0.17, yb - 0.09)]]
+                strokes = [[(tx - 0.15, yb - 0.01), (tx - 0.04, yb - 0.09),
+                            (tx + 0.06, yb), (tx + 0.17, yb - 0.08)]]
             for pts in strokes:
                 out.append((False, pts))
                 top_ink = min(top_ink, min(p[1] for p in pts) - r_mark)
@@ -1014,7 +1014,8 @@ def _mark_geometry(
     base_rad = _stroke_radius(cap_h, dna, min_rad=min_rad)
     r_base = max(1.0, base_rad * ss) / ss / cap_h
     r_mark = max(1.0, base_rad * ss * 0.76) / ss / cap_h
-    clear = max(3.0, 0.56 * base_rad) / cap_h
+    ramp = min(1.0, max(0.0, (cap_h - 7.2) / 1.8))
+    clear = max(2.9 * ramp, 0.56 * base_rad * ramp) / cap_h
     return round(r_base, 4), round(r_mark, 4), round(clear, 4)
 
 
@@ -1260,7 +1261,7 @@ def _rasterize_line_mask(text: str, cap_h: float, dna: dict[str, Any]) -> tuple[
     lw = sum(advs) + sp * max(0, len(vis_ln) - 1) if is_rtl_line else _line_units(vis_ln) * aspect * cap_h
     pad_x = max(6, int(math.ceil(abs(slant) * cap_h + cap_h * 0.25)))
     r_b, r_m, clr = _mark_geometry(cap_h, dna, ss=2, min_rad=0.85)
-    pad_top = max(6, int(math.ceil(cap_h * (r_b + 2 * clr + 3 * r_m + 0.42))))
+    pad_top = max(6, int(math.ceil(cap_h * (r_b + 2 * clr + 3 * r_m + 0.36))))
     pad_bot = max(6, int(math.ceil(cap_h * (1.28 + r_b + clr + 2 * r_m + 0.05))))
     w_px = max(8, int(math.ceil(lw)) + 2 * pad_x)
     h_px = max(8, int(math.ceil(cap_h)) + pad_top + pad_bot)
