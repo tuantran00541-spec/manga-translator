@@ -928,6 +928,9 @@ class ChapterFlowMixin:
                     obj["translation_attempted"] = True
                     obj["vision_kind"] = it.kind
                     obj["typography_role"] = role
+                    obj["source_read"] = it.raw_text
+                    obj["translation_input_text"] = str(
+                        it.raw_text or obj.get("ocr_text") or "").strip()
                     if is_bubble:
                         obj["needs_review"] = True
                         obj["i_t3_skipped_bubble"] = True

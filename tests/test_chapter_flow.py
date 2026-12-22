@@ -571,6 +571,94 @@ def test_readable_title_flagged_glyph_logo_and_sfx_preserved(tmp_path, monkeypat
     assert blocked == {"t_readable"}
 
 
+def test_title_sfx_branch_records_l1_source_read(tmp_path, monkeypatch):
+    """B1 (night dig 4B): title/sfx arms must keep the L1 read evidence."""
+    import asyncio
+    import app.config as cfg
+    from app import manifest_utils as manifests
+    from app.ai_mode.job import AIModeJob, AIModeRunner, AIModeSettings
+    from app.ai_providers import PROVIDERS
+    from app.translation.waterfall_session import WaterfallResult
+
+    raw_dir = tmp_path / "raw" / "b1000001"
+    proc_dir = tmp_path / "proc" / "b1000001"
+    raw_dir.mkdir(parents=True)
+    proc_dir.mkdir(parents=True)
+    img_path = raw_dir / "000.png"
+    from PIL import Image
+    Image.new("RGB", (400, 200), "white").save(img_path)
+
+    def _obj(oid, x1, **extra):
+        return {
+            "id": oid,
+            "region": {"x1": x1, "y1": 10, "x2": x1 + 70, "y2": 80},
+            "container": "free",
+            "verified_balloon": False,
+            **extra,
+        }
+
+    manifest = {
+        "chapter_id": "b1000001",
+        "pages": [{
+            "original": str(img_path),
+            "width": 400,
+            "height": 200,
+            "text_objects": [
+                _obj("t_glyph", 10),
+                _obj("t_logo", 110),
+                _obj("b_sfx", 210, container="bubble", verified_balloon=True),
+            ],
+        }],
+    }
+    monkeypatch.setattr(cfg, "RAW_DIR", raw_dir.parent)
+    monkeypatch.setattr(cfg, "PROCESSED_DIR", proc_dir.parent)
+    monkeypatch.setattr(manifests, "PROCESSED_DIR", proc_dir.parent)
+    manifests.save_manifest_raw("b1000001", manifest)
+
+    reads = {
+        "t_glyph": ("title", "魔"),
+        "t_logo": ("title", "✧ 4"),
+        "b_sfx": ("sfx", "SPLASH"),
+    }
+
+    class _FakeWF:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def run_chapter(self, items, *_args, **_kwargs):
+            for it in items:
+                it.kind, it.raw_text = reads[it.obj_id]
+                it.l1_done = True
+            return WaterfallResult(
+                setting="modern", director={}, peek_pages=[], items=items,
+                applied_fixes={}, dropped_by_page={},
+            )
+
+    import app.series_memory as sm
+    import app.translation.waterfall_session as wf_mod
+    monkeypatch.setattr(wf_mod, "WaterfallSessionClient", _FakeWF)
+    monkeypatch.setattr(sm, "load", lambda *_a, **_k: {"notes": "", "characters": [], "typography": None})
+    job = AIModeJob(
+        job_id="j_b1",
+        settings=AIModeSettings(url="https://example.com", provider="openai", model="m"),
+        chapter_id="b1000001",
+        stage="translate",
+        stages={"translate": {"done": 0, "total": 0, "detail": ""}},
+    )
+    runner = AIModeRunner(job, PROVIDERS["openai"], "k")
+    monkeypatch.setattr(runner, "_ensure_objects", lambda _idx: None)
+    asyncio.run(runner.chapter_waterfall_translate())
+
+    saved = manifests.load_manifest_raw("b1000001")
+    objs = {o["id"]: o for o in saved["pages"][0]["text_objects"]}
+    assert objs["t_glyph"].get("source_read") == "魔"
+    assert objs["t_glyph"].get("translation_input_text") == "魔"
+    assert objs["t_logo"].get("source_read") == "✧ 4"
+    assert objs["t_logo"].get("translation_input_text") == "✧ 4"
+    assert objs["b_sfx"].get("source_read") == "SPLASH"
+    assert objs["b_sfx"].get("translation_input_text") == "SPLASH"
+
+
 def test_i_t3_title_untranslated_marker_blocks_until_dispositioned():
     """I-T3 sees the B3a marker; a reviewed preserve disposition (human
     call) or an actual translation clears it."""
