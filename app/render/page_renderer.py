@@ -836,6 +836,9 @@ def render_text_objects(
                 painted_stats = None
                 best = None
                 verdict: dict = {"id": oid}
+                auto_contrast_scope = user_color_auto and not (
+                    container in ("bubble", "spiky") or verified_balloon)
+                low_contrast_painted = False
                 if render_text != translation.strip():
                     verdict["reflowed" if container in ("bubble", "spiky") else "joined_free"] = True
                 for item in _rank_renders(rendered):
@@ -844,11 +847,15 @@ def render_text_objects(
                     if box is None or item_stats.get("visible_glyph") is False:
                         verdict.update(guard="no_visible_ink", review=True)
                         continue
+                    item_low_contrast = False
                     if container in ("bubble", "spiky") or verified_balloon:
                         median_contrast = _median_render_contrast(render_base, candidate, mask, box)
                         if median_contrast is not None and median_contrast < 45.0:
                             verdict.update(guard="low_render_contrast", review=True)
                             continue
+                    elif auto_contrast_scope:
+                        median_contrast = _median_render_contrast(render_base, candidate, mask, box)
+                        item_low_contrast = median_contrast is not None and median_contrast < 45.0
                     if style.get("safe_surface") is not None and style.get("anchor_center") is None:
                         surface_frame, surface_mask = style["safe_surface"]
                         ax, ay, bx, by = surface_frame
@@ -904,6 +911,12 @@ def render_text_objects(
                         else:
                             collision = max(collision, overlap)
                     if collision == 0:
+                        if auto_contrast_scope:
+                            if guard == "recomposed":
+                                median_contrast = _median_render_contrast(render_base, candidate, mask, box)
+                                low_contrast_painted = median_contrast is not None and median_contrast < 45.0
+                            else:
+                                low_contrast_painted = item_low_contrast
                         _paste_ink(image, candidate, mask, box)
                         if box is not None:
                             placed_boxes.append(box)
@@ -945,6 +958,9 @@ def render_text_objects(
                             if b_outline is None or _ink_inside_placement(
                                 smask, sbox_ink, cand_frame or (0, 0, img_w, img_h), b_outline
                             ):
+                                if auto_contrast_scope:
+                                    median_contrast = _median_render_contrast(image, scandidate, smask, sbox_ink)
+                                    low_contrast_painted = median_contrast is not None and median_contrast < 45.0
                                 image.paste(scandidate)
                                 placed_boxes.append(sbox_ink)
                                 placed_mask |= smask
@@ -997,6 +1013,9 @@ def render_text_objects(
                                             break
                         if stacked is not None:
                             scandidate, smask, sbox_ink, sstats = stacked
+                            if auto_contrast_scope:
+                                median_contrast = _median_render_contrast(image, scandidate, smask, sbox_ink)
+                                low_contrast_painted = median_contrast is not None and median_contrast < 45.0
                             image.paste(scandidate)
                             placed_boxes.append(sbox_ink)
                             placed_mask |= smask
@@ -1028,6 +1047,9 @@ def render_text_objects(
                     item_stats = item[3] if len(item) > 3 and isinstance(item[3], dict) else {}
                     if box is not None and item_stats.get("visible_glyph") is not False:
                         actual_collision = int((mask & placed_mask).sum())
+                        if auto_contrast_scope:
+                            median_contrast = _median_render_contrast(render_base, candidate, mask, box)
+                            low_contrast_painted = median_contrast is not None and median_contrast < 45.0
                         _paste_ink(image, candidate, mask, box)
                         placed_boxes.append(box)
                         placed_mask |= mask
@@ -1060,6 +1082,8 @@ def render_text_objects(
                             verdict["page_overflow"] = True
                     if verdict.get("mask_overflow"):
                         verdict["review"] = True
+                    if low_contrast_painted:
+                        verdict.update(guard="low_render_contrast", review=True)
                 if stale_outline:
                     verdict["stale_outline"] = True
                 if oid in chambers:

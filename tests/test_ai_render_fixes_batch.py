@@ -582,3 +582,97 @@ def test_vertical_narrow_manga_box_and_overset_floor_never_leave_invisible_blank
     assert tight_ink > 20
     assert rendered_cnt >= 2
 
+
+def _render_free_text_on_dark(obj_id: str, profile: dict | None = None,
+                              style: dict | None = None):
+    base = Image.new("RGB", (260, 180), (43, 42, 41))
+    obj = {
+        "id": obj_id,
+        "translation": "Ghi chú trên nền tối",
+        "container": None,
+        "region": {"x1": 60, "y1": 50, "x2": 220, "y2": 120},
+        "style": {"font": FONT, **(style or {})},
+        "auto_generated": True,
+        "auto_geometry": {"x1": 60, "y1": 50, "x2": 220, "y2": 120},
+    }
+    if profile is not None:
+        obj["ocr_color_profile"] = profile
+    out = base.copy()
+    verdicts: list[dict] = []
+    req = RenderRequest(
+        chapter_id="c_contrast",
+        page_index=0,
+        translations={obj_id: obj["translation"]},
+    )
+    render_text_objects(out, req, [obj], *({} for _ in range(10)), verdicts=verdicts)
+    return base, out, verdicts
+
+
+def _changed_pixel_contrast(base: Image.Image, out: Image.Image,
+                            region: tuple[int, int, int, int]):
+    x1, y1, x2, y2 = region
+    b = np.asarray(base)[y1:y2, x1:x2].astype(np.int16)
+    o = np.asarray(out)[y1:y2, x1:x2].astype(np.int16)
+    changed = np.any(b != o, axis=2)
+    ink_px = int(changed.sum())
+    if ink_px == 0:
+        return ink_px, 0.0, None
+    contrast = float(np.median(np.abs(o - b).max(axis=2)[changed]))
+    median_rgb = tuple(int(v) for v in np.median(o[changed], axis=0))
+    return ink_px, contrast, median_rgb
+
+
+def test_free_text_saved_raw_palette_low_contrast_still_paints_and_flags_blocker():
+    # Mirrors BB2 p64: narration/thought with container=None, auto style, saved
+    # raw #000000 profile over near-black flat art.
+    raw_profile = {"fill": "#000000", "source": "raw", "sample_version": 1}
+    base, out, verdicts = _render_free_text_on_dark("narr_dark", raw_profile)
+    ink_px, contrast, median_rgb = _changed_pixel_contrast(base, out, (60, 50, 220, 120))
+    assert ink_px > 0, "fixture must paint ink"
+    assert contrast < 45.0, f"fixture must stay below guard: {contrast} rgb={median_rgb}"
+    assert median_rgb is not None and max(median_rgb) < 20
+    verdict = verdicts[0]
+    print(f"low-contrast free text: ink_px={ink_px} contrast={contrast:.1f} "
+          f"median_rgb={median_rgb} guard={verdict.get('guard')} "
+          f"review={verdict.get('review')}")
+    assert verdict["guard"] == "low_render_contrast"
+    assert verdict["review"] is True
+
+
+def test_free_text_auto_high_contrast_and_manual_low_contrast_are_not_flagged():
+    white_profile = {"fill": "#ffffff", "source": "raw", "sample_version": 1}
+    base, out, verdicts = _render_free_text_on_dark("narr_light", white_profile)
+    ink_px, contrast, _ = _changed_pixel_contrast(base, out, (60, 50, 220, 120))
+    assert ink_px > 0 and contrast >= 45.0
+    assert verdicts[0]["guard"] == "clear"
+    assert not verdicts[0].get("review")
+
+    base, out, verdicts = _render_free_text_on_dark(
+        "narr_manual", None, {"color": "#202020", "strokeWidth": 0})
+    ink_px, contrast, _ = _changed_pixel_contrast(base, out, (60, 50, 220, 120))
+    assert ink_px > 0 and contrast < 45.0
+    assert verdicts[0]["guard"] == "clear"
+    assert not verdicts[0].get("review")
+
+
+def test_bubble_low_contrast_is_rejected_without_painting():
+    base = Image.new("RGB", (260, 180), (43, 42, 41))
+    mask = _mask_from_widths([140] * 30, (40, 40, 200, 120), kind="bubble")
+    obj = {
+        "id": "bubble_dark",
+        "translation": "Thoại tối",
+        "container": "bubble",
+        "bubble_mask": mask,
+        "region": {"x1": 40, "y1": 40, "x2": 200, "y2": 120},
+        "style": {"font": FONT},
+        "ocr_color_profile": {"fill": "#000000", "source": "raw", "sample_version": 1},
+    }
+    out = base.copy()
+    verdicts: list[dict] = []
+    req = RenderRequest(chapter_id="c_bubble", page_index=0,
+                        translations={"bubble_dark": obj["translation"]})
+    render_text_objects(out, req, [obj], *({} for _ in range(10)), verdicts=verdicts)
+    assert verdicts[0]["guard"] == "low_render_contrast"
+    assert verdicts[0]["review"] is True
+    assert np.array_equal(np.asarray(out), np.asarray(base))
+
