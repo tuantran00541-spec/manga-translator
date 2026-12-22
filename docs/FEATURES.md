@@ -75,7 +75,7 @@ Across five chapters of five series, A.I mode cost about **$0.07** of model call
 
 ### Detection
 
-The Kiuyha ONNX text detector (`models/kiuyha-tuned-nextleg.onnx` by default; `kiuyha-tuned-dm5s2.onnx` and `kiuyha-tuned-new5.onnx` selectable via `MANGA_KIUYHA_MODEL` and validated against the `[1, 3, 1280, 1280]` → `[1, 5, anchors]` contract) finds the text blocks of a slice. Each block gets an erase mask:
+The Kiuyha ONNX text detector (`models/kiuyha-tuned-nextleg.onnx` by default; `kiuyha-tuned-new5.onnx` selectable via `MANGA_KIUYHA_MODEL` and validated against the `[1, 3, 1280, 1280]` → `[1, 5, anchors]` contract) finds the text blocks of a slice. Each block gets an erase mask:
 
 - letters read by the mask head of comic-text-detector (`models/ctd_seg.onnx`), with adaptive scale gating, `INTER_CUBIC` upscaling, `BORDER_REPLICATE` padding, and coarse-probability preservation for faded SFX strokes
 - proactive recall probes for hard regions: dark-background inversion, UI braille canvas and opponent-color masking for white text on cyan/hologram cards, and ±45°/90° rotated-letter masks

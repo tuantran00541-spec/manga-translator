@@ -79,7 +79,7 @@ Place these files in `models/`:
 | File | Purpose |
 | --- | --- |
 | `kiuyha-tuned-nextleg.onnx` | Default text detector: Kiuyha/Manga-Bubble-YOLO boxes (in the repository) |
-| `kiuyha-tuned-dm5s2.onnx`, `kiuyha-tuned-new5.onnx` | Alternate Kiuyha text detectors (in the repository; select with `MANGA_KIUYHA_MODEL`) |
+| `kiuyha-tuned-new5.onnx` | Auxiliary/alternate Kiuyha text detector (in the repository; select with `MANGA_KIUYHA_MODEL`) |
 | `ctd_seg.onnx` | Letter masks: comic-text-detector, exported fast and mask-only |
 | `lama-winner-a125-opset18.onnx` | Preferred inpainting backend (winner step4500, opset18) |
 | `lama-manga-dynamic.onnx` | Previous dynamic model, fallback/rollback |
