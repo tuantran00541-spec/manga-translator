@@ -868,7 +868,13 @@ class ReaderFirstClient(WaterfallSessionClient):
 
         script_lines: list[dict[str, Any]] = []
         for it in items:
-            if it.kind in ("title", "sfx", "skip") or not it.raw_text:
+            # B2 (night dig 4B): bubble sfx join Pass 2 like speech
+            # (waterfall L4 parity); titles/art sfx stay preserved.
+            _bubble_sfx = it.kind == "sfx" and (
+                getattr(it, "verified_balloon", False)
+                or getattr(it, "container_hint", "") in ("bubble", "spiky")
+            )
+            if (it.kind in ("title", "sfx", "skip") and not _bubble_sfx) or not it.raw_text:
                 continue
             if is_verbatim_non_translatable(it.raw_text):
                 it.vi_text = it.raw_text

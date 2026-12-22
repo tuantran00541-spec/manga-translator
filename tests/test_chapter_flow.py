@@ -688,3 +688,107 @@ def test_i_t3_title_untranslated_marker_blocks_until_dispositioned():
     page = {"text_objects": [translated], "preserve_regions": [], "boxes": []}
     kinds = [b["kind"] for b in page_finish_blockers(page, 0)]
     assert "dialogue_missing_translation" not in kinds
+
+
+def test_bubble_sfx_with_translation_is_lettered_not_blocked(tmp_path, monkeypatch):
+    """B2 (night dig 4B): bubble sfx that L4 translated must be written.
+
+    Before B2 the title/sfx branch blanked every bubble sfx even when a
+    translation existed, leaving 11 permanent dialogue_missing_translation
+    blockers with no automated exit. A bubble sfx L4 left blank keeps the
+    missing_translation flag (blocker retained, no silent loss); non-bubble
+    sfx keep verbatim art preservation.
+    """
+    import asyncio
+    import app.config as cfg
+    from app import manifest_utils as manifests
+    from app.ai_mode.job import AIModeJob, AIModeRunner, AIModeSettings
+    from app.ai_providers import PROVIDERS
+    from app.translation.waterfall_session import WaterfallResult
+
+    raw_dir = tmp_path / "raw" / "b2000001"
+    proc_dir = tmp_path / "proc" / "b2000001"
+    raw_dir.mkdir(parents=True)
+    proc_dir.mkdir(parents=True)
+    img_path = raw_dir / "000.png"
+    from PIL import Image
+    Image.new("RGB", (400, 200), "white").save(img_path)
+
+    def _obj(oid, x1, **extra):
+        return {
+            "id": oid,
+            "region": {"x1": x1, "y1": 10, "x2": x1 + 70, "y2": 80},
+            "container": "free",
+            "verified_balloon": False,
+            "source_cap_px": 16,
+            **extra,
+        }
+
+    manifest = {
+        "chapter_id": "b2000001",
+        "pages": [{
+            "original": str(img_path),
+            "width": 400,
+            "height": 200,
+            "text_objects": [
+                _obj("b_done", 10, container="bubble", verified_balloon=True),
+                _obj("b_blank", 110, container="bubble", verified_balloon=True),
+                _obj("s_art", 210),
+            ],
+        }],
+    }
+    monkeypatch.setattr(cfg, "RAW_DIR", raw_dir.parent)
+    monkeypatch.setattr(cfg, "PROCESSED_DIR", proc_dir.parent)
+    monkeypatch.setattr(manifests, "PROCESSED_DIR", proc_dir.parent)
+    manifests.save_manifest_raw("b2000001", manifest)
+
+    reads = {
+        "b_done": ("sfx", "SPLASH", "ÀO"),
+        "b_blank": ("sfx", "FIDGET", ""),
+        "s_art": ("sfx", "BOOM", ""),
+    }
+
+    class _FakeWF:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def run_chapter(self, items, *_args, **_kwargs):
+            for it in items:
+                it.kind, it.raw_text, it.vi_text = reads[it.obj_id]
+                it.l1_done = True
+            return WaterfallResult(
+                setting="modern", director={}, peek_pages=[], items=items,
+                applied_fixes={}, dropped_by_page={},
+            )
+
+    import app.series_memory as sm
+    import app.translation.waterfall_session as wf_mod
+    monkeypatch.setattr(wf_mod, "WaterfallSessionClient", _FakeWF)
+    monkeypatch.setattr(sm, "load", lambda *_a, **_k: {"notes": "", "characters": [], "typography": None})
+    job = AIModeJob(
+        job_id="j_b2",
+        settings=AIModeSettings(url="https://example.com", provider="openai", model="m"),
+        chapter_id="b2000001",
+        stage="translate",
+        stages={"translate": {"done": 0, "total": 0, "detail": ""}},
+    )
+    runner = AIModeRunner(job, PROVIDERS["openai"], "k")
+    monkeypatch.setattr(runner, "_ensure_objects", lambda _idx: None)
+    asyncio.run(runner.chapter_waterfall_translate())
+
+    saved = manifests.load_manifest_raw("b2000001")
+    objs = {o["id"]: o for o in saved["pages"][0]["text_objects"]}
+    # Translated bubble sfx: written, no skip flag, no finish blocker.
+    assert objs["b_done"].get("translation") == "ÀO"
+    assert not objs["b_done"].get("i_t3_skipped_bubble")
+    assert objs["b_done"].get("source_read") == "SPLASH"
+    # Blank bubble sfx: flagged, blocker retained.
+    assert objs["b_blank"].get("translation") in ("", None)
+    assert objs["b_blank"].get("needs_review") is True
+    # Non-bubble sfx: art preservation untouched.
+    assert objs["s_art"].get("editorial_disposition") == "preserve"
+    blockers = manifests.page_finish_blockers(saved["pages"][0], 0)
+    blocked_ids = {b.get("object_id") for b in blockers
+                   if b.get("kind") == "dialogue_missing_translation"}
+    assert "b_done" not in blocked_ids
+    assert "b_blank" in blocked_ids

@@ -2479,7 +2479,13 @@ class WaterfallSessionClient:
         l4_targets: list[WaterfallItem] = []
         verbatim_ids: set[str] = set()
         for it in l1_kept:
-            if it.kind in ("title", "sfx"):
+            # B2 (night dig 4B): bubble sfx are lettered dialogue in a
+            # verified balloon — they join L4 like speech. Only titles and
+            # non-bubble (drawn art) sfx stay verbatim-preserved.
+            _bubble_sfx = it.kind == "sfx" and (
+                it.verified_balloon or it.container_hint in ("bubble", "spiky")
+            )
+            if it.kind in ("title", "sfx") and not _bubble_sfx:
                 # Policy: preserve original artwork for chapter titles & SFX (never translate/erase).
                 verbatim_ids.add(it.obj_id)
                 continue

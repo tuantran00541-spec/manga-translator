@@ -869,7 +869,18 @@ class ChapterFlowMixin:
                 hall_reason = _hallucination_or_watermark_reason(
                     self.job.chapter_id, pi, obj, page, it.raw_text, it.vi_text, raw_cache_wf,
                 )
-                if it.kind in ("title", "sfx") and not hall_reason:
+                _bubble_evidence = bool(
+                    obj.get("verified_balloon")
+                    or str(obj.get("container") or "").lower() in ("bubble", "spiky")
+                )
+                # B2 (night dig 4B): a bubble sfx L4 actually translated is
+                # lettered dialogue, not preserved art — fall through to the
+                # normal translation write below. Blank bubble sfx keep the
+                # flag/blocker path inside the branch.
+                _translated_bubble_sfx = (
+                    it.kind == "sfx" and _bubble_evidence and bool(it.vi_text)
+                )
+                if it.kind in ("title", "sfx") and not hall_reason and not _translated_bubble_sfx:
                     is_bubble = bool(
                         obj.get("verified_balloon")
                         or str(obj.get("container") or "").lower() in ("bubble", "spiky")
