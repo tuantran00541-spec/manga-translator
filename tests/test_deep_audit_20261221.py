@@ -762,3 +762,40 @@ def test_packed_mask_decode_reads_container_once_per_page(tmp_path, monkeypatch)
     # Same path, changed content: stat key must miss, never stale.
     container.write_bytes(b"MGMPK1garbage-longer-than-before")
     assert mask_store.decode_mask_value(boxes[0]["mask"]) is None
+
+
+def test_preserve_guard_sees_bubble_sfx():
+    """B4 (night dig 4B): bubble sfx is active content, not preserved art.
+
+    Stress-4: postprocess preserve_region(add) swallowed 6/11 bubble sfx
+    because is_active_speech_object only saw dialogue kinds/translations.
+    Bubble evidence (verified balloon / bubble container) with no preserve
+    disposition must conflict; drawn non-bubble sfx stays preservable.
+    """
+    from app.region_policy import (
+        is_active_speech_object,
+        preserve_region_speech_conflicts,
+    )
+    from app.manifest_utils import page_finish_blockers
+
+    region = {"x1": 0, "y1": 0, "x2": 100, "y2": 100}
+    bubble_sfx = {
+        "id": "bs1", "region": {"x1": 10, "y1": 10, "x2": 90, "y2": 60},
+        "vision_kind": "sfx", "translation": "",
+        "container": "bubble", "verified_balloon": True,
+        "editorial_disposition": "untranslated",
+        "i_t3_skipped_bubble": True, "source_cap_px": 36,
+    }
+    art_sfx = {
+        "id": "as1", "region": {"x1": 10, "y1": 10, "x2": 90, "y2": 60},
+        "vision_kind": "sfx", "translation": "",
+        "container": "free", "verified_balloon": False,
+        "editorial_disposition": "preserve",
+    }
+    assert is_active_speech_object(bubble_sfx)
+    assert not is_active_speech_object(art_sfx)
+    page = {"preserve_regions": [region], "text_objects": [bubble_sfx, art_sfx]}
+    assert preserve_region_speech_conflicts(page, region) == ["bs1"]
+    kinds = {(b["kind"], b.get("object_id")) for b in page_finish_blockers(page, 0)}
+    assert ("preserve_conflict", "bs1") in kinds
+    assert ("preserve_conflict", "as1") not in kinds

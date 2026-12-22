@@ -724,7 +724,13 @@ def editorial_preflight(
 
         checked_objects: set[str] = set()
         for obj in objects:
-            if obj.get("source_missing") or text_object_in_preserve_region(page, obj):
+            # B4 (night dig 4B): preserve geometry resolves art, never
+            # story-like bubble content — a swallowed bubble sfx keeps
+            # its untranslated_object blocker.
+            if obj.get("source_missing") or (
+                text_object_in_preserve_region(page, obj)
+                and not _object_is_story_like(obj, candidate_ids)
+            ):
                 continue
             if obj.get("joined_into"):
                 # The target existing proves nothing about the joined content:

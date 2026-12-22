@@ -478,3 +478,25 @@ def test_cleaned_non_story_typed_box_with_empty_ocr_and_translation_blocks_expor
         verified_balloon=False,
     )
     assert "story_object_missing_ocr" not in _kinds(editorial_preflight(_manifest(cleaned_box, [sfx_blank])))
+
+
+def test_bubble_sfx_inside_preserve_region_still_blocks_editorial():
+    """B4 (night dig 4B): preserve geometry must not blind the editorial
+    gate to a bubble sfx — 6/11 stress-4 bubble sfx lost their
+    untranslated_object blocker this way."""
+    box = _root_box(safe_to_inpaint=True, needs_review=False, deferred_reason=None)
+    bubble_sfx = _object(
+        vision_kind="sfx",
+        container="bubble",
+        verified_balloon=True,
+        ocr_text="",
+        source_read="SPLASH",
+        translation="",
+        editorial_disposition="untranslated",
+        i_t3_skipped_bubble=True,
+    )
+    manifest = _manifest(box, [bubble_sfx])
+    manifest["pages"][0]["preserve_regions"] = [
+        {"x1": 0, "y1": 4100, "x2": 900, "y2": 4540}
+    ]
+    assert "untranslated_object" in _kinds(editorial_preflight(manifest))

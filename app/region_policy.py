@@ -92,13 +92,20 @@ def is_active_speech_object(obj: dict) -> bool:
     Preserve regions exist for non-speech artwork (titles, drawn SFX).
     An object with dialogue evidence — a dialogue vision kind or a
     non-empty translation — and no preserve disposition of its own is
-    active speech: preserve geometry must never suppress it.
+    active speech: preserve geometry must never suppress it. Bubble
+    evidence (verified balloon / bubble container) counts too (B4,
+    night dig 4B): an sfx word lettered inside a balloon is dialogue
+    content, and postprocess preserve regions swallowed 6/11 stress-4
+    bubble sfx because this guard could not see them.
     """
     if not isinstance(obj, dict):
         return False
     if str(obj.get("editorial_disposition") or "").strip().lower() == "preserve":
         return False
     if str(obj.get("translation") or "").strip():
+        return True
+    if obj.get("verified_balloon") or str(
+            obj.get("container") or "").strip().lower() in ("bubble", "spiky"):
         return True
     return str(obj.get("vision_kind") or "").strip().lower() in DIALOGUE_VISION_KINDS
 
