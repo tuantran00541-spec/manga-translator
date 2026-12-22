@@ -563,15 +563,29 @@ def supports_zero_font_text(text: str) -> bool:
     return has_drawable
 
 
-def _mark_strokes(base: str, is_lower: bool, marks: list[str]) -> list[tuple[bool, list[tuple[float, float]]]]:
+_DEFAULT_MARK_GEOM = (0.065, 0.060, 0.060)
+
+
+def _mark_strokes(
+    base: str,
+    is_lower: bool,
+    marks: list[str],
+    *,
+    r_base: float = _DEFAULT_MARK_GEOM[0],
+    r_mark: float = _DEFAULT_MARK_GEOM[1],
+    clear: float = _DEFAULT_MARK_GEOM[2],
+) -> list[tuple[bool, list[tuple[float, float]]]]:
     out: list[tuple[bool, list[tuple[float, float]]]] = []
     has_top = any(m in ("circ", "breve", "caron", "ring", "macron") for m in marks)
     base_top = 0.34 if is_lower else 0.00
-    ty = (base_top - 0.44) if has_top else (base_top - 0.28)
+    top_ink = base_top - r_base
     tx = 0.66 if has_top else 0.52
     for m in marks:
         if m == "bar":
-            out.append((False, [(0.56, 0.18), (1.00, 0.18)] if is_lower else [(0.00, 0.50), (0.46, 0.50)]))
+            if is_lower:
+                out.append((False, [(0.56, 0.50), (1.00, 0.50)]))
+            else:
+                out.append((False, [(0.00, 0.50), (0.46, 0.50)]))
         elif m == "horn":
             if is_lower:
                 out.append((True, [(0.82, 0.42), (0.98, 0.32), (1.02, 0.48)]))
@@ -579,43 +593,53 @@ def _mark_strokes(base: str, is_lower: bool, marks: list[str]) -> list[tuple[boo
                 out.append((True, [(0.82, 0.14), (0.98, 0.04), (1.02, 0.22)]))
             else:
                 out.append((True, [(0.84, 0.10), (1.02, 0.02), (1.02, 0.22)]))
-        elif m == "circ":
-            out.append((False, [(0.28, base_top - 0.18), (0.50, base_top - 0.34), (0.72, base_top - 0.18)]))
-        elif m == "caron":
-            out.append((False, [(0.28, base_top - 0.34), (0.50, base_top - 0.18), (0.72, base_top - 0.34)]))
-        elif m == "ring":
-            out.append((True, [(0.50, base_top - 0.34), (0.64, base_top - 0.26), (0.50, base_top - 0.17), (0.36, base_top - 0.26), (0.50, base_top - 0.34)]))
-        elif m == "macron":
-            out.append((False, [(0.24, base_top - 0.24), (0.76, base_top - 0.24)]))
-        elif m == "breve":
-            out.append((True, [(0.28, base_top - 0.32), (0.39, base_top - 0.18), (0.61, base_top - 0.18), (0.72, base_top - 0.32)]))
-        elif m == "acute":
-            out.append((False, [(tx - 0.09, ty + 0.08), (tx + 0.13, ty - 0.10)]))
-        elif m == "double_acute":
-            out.append((False, [(tx - 0.14, ty + 0.08), (tx + 0.02, ty - 0.10)]))
-            out.append((False, [(tx + 0.04, ty + 0.08), (tx + 0.20, ty - 0.10)]))
-        elif m == "grave":
-            out.append((False, [(tx - 0.13, ty - 0.10), (tx + 0.09, ty + 0.08)]))
-        elif m == "hook":
-            out.append((True, [(tx - 0.08, ty - 0.08), (tx + 0.05, ty - 0.14), (tx + 0.10, ty - 0.03), (tx, ty + 0.03), (tx, ty + 0.09)]))
-        elif m == "tilde":
-            out.append((True, [(tx - 0.15, ty + 0.04), (tx - 0.04, ty - 0.05), (tx + 0.06, ty + 0.05), (tx + 0.17, ty - 0.04)]))
         elif m == "dot":
-            if is_lower and base == "y":
-                out.append((False, [(0.76, 1.32), (0.76, 1.37)]))
-            else:
-                out.append((False, [(0.50, 1.22), (0.50, 1.27)]))
-        elif m == "umlaut":
-            out.append((False, [(0.34, base_top - 0.24), (0.34, base_top - 0.19)]))
-            out.append((False, [(0.66, base_top - 0.24), (0.66, base_top - 0.19)]))
+            base_bottom = 1.28 if (is_lower and base == "y") else 1.00
+            yb = base_bottom + r_base + clear + r_mark
+            dx = 0.76 if (is_lower and base == "y") else 0.50
+            out.append((False, [(dx, yb), (dx, yb + 0.05)]))
         elif m == "cedilla":
             out.append((True, [(0.52, 1.02), (0.56, 1.14), (0.42, 1.20)]))
         elif m == "ogonek":
             out.append((True, [(0.66, 0.98), (0.74, 1.12), (0.58, 1.20)]))
+        elif m in ("circ", "breve", "caron", "ring", "macron", "umlaut",
+                   "acute", "double_acute", "grave", "hook", "tilde"):
+            yb = top_ink - clear - r_mark
+            if m == "circ":
+                strokes = [[(0.28, yb), (0.50, yb - 0.16), (0.72, yb)]]
+            elif m == "breve":
+                strokes = [[(0.28, yb - 0.14), (0.39, yb), (0.61, yb), (0.72, yb - 0.14)]]
+            elif m == "caron":
+                strokes = [[(0.28, yb - 0.16), (0.50, yb), (0.72, yb - 0.16)]]
+            elif m == "ring":
+                strokes = [[(0.50, yb - 0.17), (0.64, yb - 0.09), (0.50, yb),
+                            (0.36, yb - 0.09), (0.50, yb - 0.17)]]
+            elif m == "macron":
+                strokes = [[(0.24, yb), (0.76, yb)]]
+            elif m == "umlaut":
+                strokes = [[(0.34, yb - 0.05), (0.34, yb)], [(0.66, yb - 0.05), (0.66, yb)]]
+            elif m == "acute":
+                strokes = [[(tx - 0.09, yb), (tx + 0.13, yb - 0.18)]]
+            elif m == "double_acute":
+                strokes = [[(tx - 0.14, yb), (tx + 0.02, yb - 0.18)],
+                           [(tx + 0.04, yb), (tx + 0.20, yb - 0.18)]]
+            elif m == "grave":
+                strokes = [[(tx - 0.13, yb - 0.18), (tx + 0.09, yb)]]
+            elif m == "hook":
+                strokes = [[(tx - 0.08, yb - 0.17), (tx + 0.05, yb - 0.23),
+                            (tx + 0.10, yb - 0.12), (tx, yb - 0.06), (tx, yb)]]
+            else:  # tilde
+                strokes = [[(tx - 0.15, yb - 0.01), (tx - 0.04, yb - 0.10),
+                            (tx + 0.06, yb), (tx + 0.17, yb - 0.09)]]
+            for pts in strokes:
+                out.append((False, pts))
+                top_ink = min(top_ink, min(p[1] for p in pts) - r_mark)
     return out
 
 
-def get_glyph_strokes(ch: str) -> tuple[list[tuple[bool, list[tuple[float, float]]]], list[tuple[bool, list[tuple[float, float]]]], float]:
+def get_glyph_strokes(
+    ch: str, *, mark_geom: tuple[float, float, float] | None = None
+) -> tuple[list[tuple[bool, list[tuple[float, float]]]], list[tuple[bool, list[tuple[float, float]]]], float]:
     if ch == " ":
         return [], [], 0.48
     code = ord(ch)
@@ -647,9 +671,11 @@ def get_glyph_strokes(ch: str) -> tuple[list[tuple[bool, list[tuple[float, float
         bs = list(LOWER_STROKES[base])
         if base == "i" and any(m in ("acute", "grave", "hook", "tilde") for m in marks):
             bs = bs[:1]
-        return bs, _mark_strokes(base, True, marks), LOWER_WIDTH.get(base, 0.84)
+        geom = mark_geom or _DEFAULT_MARK_GEOM
+        return bs, _mark_strokes(base, True, marks, r_base=geom[0], r_mark=geom[1], clear=geom[2]), LOWER_WIDTH.get(base, 0.84)
     u = base.upper()
-    return list(UPPER_STROKES.get(u, [])), _mark_strokes(u, False, marks), UPPER_WIDTH.get(u, 1.0)
+    geom = mark_geom or _DEFAULT_MARK_GEOM
+    return list(UPPER_STROKES.get(u, [])), _mark_strokes(u, False, marks, r_base=geom[0], r_mark=geom[1], clear=geom[2]), UPPER_WIDTH.get(u, 1.0)
 
 
 def _catmull_rom(pts: list[tuple[float, float]], samples_per_seg: int = 8) -> np.ndarray:
@@ -981,6 +1007,17 @@ def _stroke_radius(cap_h: float, dna: dict[str, Any], *, min_rad: float = 0.85) 
     return max(min_rad, cap_h * float(dna.get("thickness", 0.068)) * 0.86)
 
 
+def _mark_geometry(
+    cap_h: float, dna: dict[str, Any], *, ss: int = 2, min_rad: float = 0.85
+) -> tuple[float, float, float]:
+    """Normalized base/mark stroke radii and ink gap for mark placement."""
+    base_rad = _stroke_radius(cap_h, dna, min_rad=min_rad)
+    r_base = max(1.0, base_rad * ss) / ss / cap_h
+    r_mark = max(1.0, base_rad * ss * 0.76) / ss / cap_h
+    clear = max(3.0, 0.56 * base_rad) / cap_h
+    return round(r_base, 4), round(r_mark, 4), round(clear, 4)
+
+
 
 
 def _rasterize_styled_line_into(
@@ -1009,7 +1046,8 @@ def _rasterize_styled_line_into(
     need_morph = (superellipse > 0.02) or (abs(x_height - 0.66) > 0.01)
 
     is_rtl_line = any(_is_arabic_char(c) for c in vis_ln)
-    cached_chars = [_cached_glyph_splines(c) for c in vis_ln]
+    mark_geom = _mark_geometry(cap_h, dna, ss=ss, min_rad=min_rad)
+    cached_chars = [_cached_glyph_splines(c, mark_geom) for c in vis_ln]
     advs = [cc[0] * aspect * cap_h for cc in cached_chars]
     sp = (0.04 if is_rtl_line else 0.16) * aspect * cap_h
     base_rad = _stroke_radius(cap_h, dna, min_rad=min_rad)
@@ -1187,12 +1225,13 @@ def _wrap_text(text: str, max_units: float) -> list[str]:
 @lru_cache(maxsize=4096)
 def _cached_glyph_splines(
     ch: str,
+    mark_geom: tuple[float, float, float] | None = None,
 ) -> tuple[float, bool, bool, bool, float, float, tuple[tuple[bool, bool, np.ndarray], ...]]:
     """Precompute and cache Catmull-Rom / resampled stroke arrays and vertical bounds per char."""
     base_ch, is_lo, _ = decompose_vi_char(ch)
     is_cjk_ch = _is_cjk_char(ch)
     is_hangul = 0xAC00 <= ord(ch) <= 0xD7A3
-    bs, ms, adv_u = get_glyph_strokes(ch)
+    bs, ms, adv_u = get_glyph_strokes(ch, mark_geom=mark_geom)
     strokes: list[tuple[bool, bool, np.ndarray]] = []
     y_min, y_max = 1.0, 0.0
     for is_mark, s_list in ((False, bs), (True, ms)):
@@ -1220,8 +1259,9 @@ def _rasterize_line_mask(text: str, cap_h: float, dna: dict[str, Any]) -> tuple[
     sp = (0.04 if is_rtl_line else 0.16) * aspect * cap_h
     lw = sum(advs) + sp * max(0, len(vis_ln) - 1) if is_rtl_line else _line_units(vis_ln) * aspect * cap_h
     pad_x = max(6, int(math.ceil(abs(slant) * cap_h + cap_h * 0.25)))
-    pad_top = max(6, int(math.ceil(cap_h * 0.56)))
-    pad_bot = max(6, int(math.ceil(cap_h * 0.45)))
+    r_b, r_m, clr = _mark_geometry(cap_h, dna, ss=2, min_rad=0.85)
+    pad_top = max(6, int(math.ceil(cap_h * (r_b + 2 * clr + 3 * r_m + 0.42))))
+    pad_bot = max(6, int(math.ceil(cap_h * (1.28 + r_b + clr + 2 * r_m + 0.05))))
     w_px = max(8, int(math.ceil(lw)) + 2 * pad_x)
     h_px = max(8, int(math.ceil(cap_h)) + pad_top + pad_bot)
 
@@ -1380,6 +1420,7 @@ class ZeroFontFace(ImageFont.FreeTypeFont):
             dx, dy = self._anchor_offset(anchor, float(w_est))
             return (dx, dy, w_est + dx, dy)
         rad = _stroke_radius(self._cap_h, self._dna, min_rad=0.85)
+        mark_geom = _mark_geometry(self._cap_h, self._dna, ss=2)
         slant_pad = abs(float(self._dna.get("slant", 0.0))) * self._cap_h * 0.5
         w_est = max(self.getlength(ln) for ln in lines)
         x0 = -int(math.ceil(rad + slant_pad + sw))
@@ -1387,7 +1428,7 @@ class ZeroFontFace(ImageFont.FreeTypeFont):
         y_min_n, y_max_n = 1.0, 0.0
         for ch in s:
             if ch not in (" ", "\n", "\r"):
-                _, _, _, _, cmin, cmax, _ = _cached_glyph_splines(ch)
+                _, _, _, _, cmin, cmax, _ = _cached_glyph_splines(ch, mark_geom)
                 if cmin < y_min_n:
                     y_min_n = cmin
                 if cmax > y_max_n:

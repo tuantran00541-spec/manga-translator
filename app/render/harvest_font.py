@@ -49,6 +49,9 @@ HARVEST_ENV = "MANGA_HARVEST_FONT"
 RADIUS_SHRINK = 0.65
 RADIUS_MIN = 0.6
 ALPHA_FLOOR = 50
+_HEAD_RATIO = 1.05
+_FOOT_RATIO = 0.70
+_MARK_GAP = 2.5
 WINNER_MARGIN = 0.02
 COVERAGE_MIN = 0.90
 FIDELITY_KINDS = {"sfx", "shout", "title"}
@@ -1488,8 +1491,8 @@ def _char_alpha(bank: GlyphBank, ch: str, cap_h: float, *,
     """
     from app.render.zero_font import decompose_vi_char
 
-    HEAD = int(round(cap_h * 0.80))
-    FOOT = int(round(cap_h * 0.45))
+    HEAD = int(round(cap_h * _HEAD_RATIO))
+    FOOT = int(round(cap_h * _FOOT_RATIO))
     H = HEAD + int(round(cap_h)) + FOOT
     if is_punct_char(ch):
         return None, float(cap_h * 0.5), 0
@@ -1519,26 +1522,36 @@ def _char_alpha(bank: GlyphBank, ch: str, cap_h: float, *,
     ws = np.concatenate([s.widths for s in entry.glyph.strokes])
     wmed = float(np.median(ws)) * (cap_h * entry.rel_h / max(1, entry.glyph.h))
     wmed = float(np.clip(wmed, cap_h * 0.07, cap_h * 0.30))
-    gap = max(1.5, 0.35 * wmed)
+    base_w = max(2.0 * RADIUS_MIN, wmed - 2.0 * RADIUS_SHRINK)
+    clear = max(_MARK_GAP, 0.28 * base_w)
+
+    def _ink_width(rel: float) -> float:
+        return max(1.0, rel * base_w)
+
     shapes = [m for m in marks if m in _SHAPE_MARKS]
     tones = [m for m in marks if m in _TONE_MARKS]
-    y_cursor = y1 - gap
-    if "circ" in shapes or "breve" in shapes:
+    top_ink = float(y1)
+    vertical_shape = any(m in ("circ", "breve") for m in shapes)
+    if vertical_shape:
+        shape_w = _ink_width(0.92)
         stacked = len(tones) > 0
         mh = cap * (0.20 if stacked else 0.26)
         mw = bw * (0.58 if stacked else 0.66)
-        yb, yt = y_cursor, y_cursor - mh
+        yb = top_ink - clear - shape_w / 2.0
+        yt = yb - mh
         if "circ" in shapes:
             pts = [(cx - mw / 2, yb), (cx, yt), (cx + mw / 2, yb)]
         else:
             pts = [(cx - mw / 2, yt), (cx - mw * 0.18, yb), (cx + mw * 0.18, yb), (cx + mw / 2, yt)]
-        full = np.maximum(full, _stroke_alpha([(pts, wmed * 0.92)], H, full.shape[1]))
-        y_cursor = yt - gap
+        full = np.maximum(full, _stroke_alpha([(pts, shape_w)], H, full.shape[1]))
+        top_ink = yt - shape_w / 2.0
     for tm in tones:
-        stacked = len(shapes) > 0
+        stacked = vertical_shape
+        tone_w = _ink_width(0.80 if stacked else 0.92)
         mh = cap * (0.19 if stacked else 0.24)
         mw = bw * (0.50 if stacked else 0.56)
-        yb, yt = y_cursor, y_cursor - mh
+        yb = top_ink - clear - tone_w / 2.0
+        yt = yb - mh
         if tm == "acute":
             pts = [(cx - mw * 0.30, yb), (cx + mw * 0.28, yt)]
         elif tm == "grave":
@@ -1549,22 +1562,30 @@ def _char_alpha(bank: GlyphBank, ch: str, cap_h: float, *,
         else:  # default hook accent
             pts = [(cx - mw * 0.16, yt + mh * 0.20), (cx + mw * 0.14, yt),
                    (cx + mw * 0.20, yt + mh * 0.45), (cx - mw * 0.04, yb)]
-        full = np.maximum(full, _stroke_alpha([(pts, wmed * (0.80 if stacked else 0.92))], H, full.shape[1]))
-        y_cursor = yt - gap
+        full = np.maximum(full, _stroke_alpha([(pts, tone_w)], H, full.shape[1]))
+        top_ink = yt - tone_w / 2.0
     if "horn" in shapes:
+        horn_w = _ink_width(0.90)
         y0 = y1 + cap * 0.16
-        pts = [(x2 - wmed * 0.25, y0 + cap * 0.10),
+        pts = [(x2 - max(base_w * 0.25, 1.0), y0 + cap * 0.10),
                (x2 + bw * 0.16, y0 - cap * 0.10),
                (x2 + bw * 0.24, y0 + cap * 0.16)]
-        full = np.maximum(full, _stroke_alpha([(pts, wmed * 0.9)], H, full.shape[1]))
+        full = np.maximum(full, _stroke_alpha([(pts, horn_w)], H, full.shape[1]))
     if "bar" in marks:
+        bar_w = _ink_width(0.95)
         yb = y1 + cap * 0.50
-        pts = [(x1 - bw * 0.06, yb), (x1 + bw * 0.62, yb)]
-        full = np.maximum(full, _stroke_alpha([(pts, wmed)], H, full.shape[1]))
+        if base == "d":
+            pts = [(x1 + bw * 0.18, yb), (x2 + bw * 0.02, yb)]
+        else:
+            pts = [(x1 - bw * 0.06, yb), (x1 + bw * 0.62, yb)]
+        full = np.maximum(full, _stroke_alpha([(pts, bar_w)], H, full.shape[1]))
     if "dot" in marks:
-        r = max(1.2, 0.55 * wmed)
-        cy = y2 + gap + r
-        full = np.maximum(full, _stroke_alpha([([(cx, cy - r * 0.4), (cx, cy + r * 0.4)], r * 2)], H, full.shape[1]))
+        dot_w = _ink_width(0.92)
+        dot_r = dot_w / 2.0
+        seg = max(0.1, dot_r * 0.12)
+        cy = y2 + clear + dot_r + seg
+        pts = [(cx, cy - seg), (cx, cy + seg)]
+        full = np.maximum(full, _stroke_alpha([(pts, dot_w)], H, full.shape[1]))
     return full, adv, pad
 
 
@@ -1621,8 +1642,8 @@ def _line_alpha(bank: GlyphBank, text: str, cap_h: float, *, fidelity: bool,
     chars fall back to the parametric face glyph when a fallback face is supplied.
     """
     text = _effective_text(bank, text)
-    HEAD = int(round(cap_h * 0.80))
-    FOOT = int(round(cap_h * 0.45))
+    HEAD = int(round(cap_h * _HEAD_RATIO))
+    FOOT = int(round(cap_h * _FOOT_RATIO))
     H = HEAD + int(round(cap_h)) + FOOT
     sp = 0.16 * 0.66 * cap_h
     margin = int(round(cap_h * 0.5)) + 2
@@ -1826,7 +1847,7 @@ def _make_harvest_face_class():
                 return super()._render_cached(s, int(stroke_width or 0))
             x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
             tight = np.ascontiguousarray(alpha[y0:y1, x0:x1])
-            head = int(round(self._cap_h * 0.80))
+            head = int(round(self._cap_h * _HEAD_RATIO))
             cap_top = int(round(self.size * _CAP_TOP_RATIO))
             bbox = (x0 - margin, y0 + (cap_top - head), x1 - margin, y1 + (cap_top - head))
             return tight, bbox
