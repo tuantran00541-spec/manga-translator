@@ -571,3 +571,34 @@ def test_install_ctd_rs_skips_non_windows_without_downloading(tmp_path, monkeypa
 
     monkeypatch.setattr(install, "download", boom)
     assert install.install_ctd_rs(Path("python"), tmp_path, None) is False
+
+
+def test_both_rust_wheel_installers_delegate_to_one_optional_wheel_helper(tmp_path, monkeypatch):
+    """install_harvest_rs / install_ctd_rs are one shared optional-wheel
+    flow; each wrapper must resolve its own pinned file/url/sha/module
+    and keep the never-fatal, skip-off-Windows behaviour."""
+    monkeypatch.setattr(install, "WINDOWS", True)
+    monkeypatch.setattr(install.platform, "machine", lambda: "AMD64")
+    calls = []
+
+    def fake_helper(python, target, uv, *, file, url, sha256, module, label, ok_note):
+        calls.append(dict(file=file, url=url, sha256=sha256, module=module,
+                          label=label, ok_note=ok_note))
+        return True
+
+    monkeypatch.setattr(install, "_install_optional_wheel", fake_helper)
+    assert install.install_harvest_rs(Path("python"), tmp_path, "uv") is True
+    assert install.install_ctd_rs(Path("python"), tmp_path, None) is True
+    assert calls[0]["file"] == install.HARVEST_RS_FILE
+    assert calls[0]["url"] == install.HARVEST_RS_URL
+    assert calls[0]["sha256"] == install.HARVEST_RS_SHA256
+    assert calls[0]["module"] == "harvest_rs"
+    assert calls[1]["file"] == install.CTD_RS_FILE
+    assert calls[1]["url"] == install.CTD_RS_URL
+    assert calls[1]["sha256"] == install.CTD_RS_SHA256
+    assert calls[1]["module"] == "ctd_rs"
+    # Off Windows x64 neither wrapper reaches the helper at all.
+    monkeypatch.setattr(install, "WINDOWS", False)
+    assert install.install_harvest_rs(Path("python"), tmp_path, None) is False
+    assert install.install_ctd_rs(Path("python"), tmp_path, None) is False
+    assert len(calls) == 2

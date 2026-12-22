@@ -281,52 +281,48 @@ def harvest_rs_wheel_applies(machine: str | None = None) -> bool:
     return rust_wheel_applies(machine)
 
 
-def install_harvest_rs(python: Path, target: Path, uv: str | None) -> bool:
-    """Install the optional harvest-rs wheel. Never fatal: any failure keeps
-    the Python fallback lane and the install continues."""
-    if not harvest_rs_wheel_applies():
-        return False
+def _install_optional_wheel(python: Path, target: Path, uv: str | None, *,
+                            file: str, url: str, sha256: str, module: str,
+                            label: str, ok_note: str) -> bool:
+    """Install one optional sha256-pinned wheel. Never fatal: any
+    failure keeps the Python fallback lane and the install continues."""
     try:
-        wheel = target / ".cache" / HARVEST_RS_FILE
+        wheel = target / ".cache" / file
         wheel.parent.mkdir(parents=True, exist_ok=True)
-        download(HARVEST_RS_URL, wheel, HARVEST_RS_SHA256)
+        download(url, wheel, sha256)
         if uv:
             run(uv, "pip", "install", "-q", "--python", python, wheel)
         else:
             run(python, "-m", "pip", "install", "-q", wheel)
-        probe = subprocess.run([str(python), "-c", "import harvest_rs"],
+        probe = subprocess.run([str(python), "-c", f"import {module}"],
                                capture_output=True)
         if probe.returncode != 0:
-            raise RuntimeError("harvest_rs import failed after install")
+            raise RuntimeError(f"{module} import failed after install")
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - optional accelerator
-        note(f"không cài được harvest-rs ({exc}); app vẫn chạy bằng đường Python")
+        note(f"không cài được {label} ({exc}); app vẫn chạy bằng đường Python")
         return False
-    note("đã cài harvest-rs (tăng tốc render)")
+    note(ok_note)
     return True
+
+
+def install_harvest_rs(python: Path, target: Path, uv: str | None) -> bool:
+    """Install the optional harvest-rs wheel (see _install_optional_wheel)."""
+    if not harvest_rs_wheel_applies():
+        return False
+    return _install_optional_wheel(
+        python, target, uv, file=HARVEST_RS_FILE, url=HARVEST_RS_URL,
+        sha256=HARVEST_RS_SHA256, module="harvest_rs", label="harvest-rs",
+        ok_note="đã cài harvest-rs (tăng tốc render)")
 
 
 def install_ctd_rs(python: Path, target: Path, uv: str | None) -> bool:
-    """Install the optional ctd-rs wheel. Never fatal: any failure keeps
-    the Python fallback lane and the install continues."""
+    """Install the optional ctd-rs wheel (see _install_optional_wheel)."""
     if not rust_wheel_applies():
         return False
-    try:
-        wheel = target / ".cache" / CTD_RS_FILE
-        wheel.parent.mkdir(parents=True, exist_ok=True)
-        download(CTD_RS_URL, wheel, CTD_RS_SHA256)
-        if uv:
-            run(uv, "pip", "install", "-q", "--python", python, wheel)
-        else:
-            run(python, "-m", "pip", "install", "-q", wheel)
-        probe = subprocess.run([str(python), "-c", "import ctd_rs"],
-                               capture_output=True)
-        if probe.returncode != 0:
-            raise RuntimeError("ctd_rs import failed after install")
-    except (Exception, SystemExit) as exc:  # noqa: BLE001 - optional accelerator
-        note(f"không cài được ctd-rs ({exc}); app vẫn chạy bằng đường Python")
-        return False
-    note("đã cài ctd-rs (tăng tốc mask)")
-    return True
+    return _install_optional_wheel(
+        python, target, uv, file=CTD_RS_FILE, url=CTD_RS_URL,
+        sha256=CTD_RS_SHA256, module="ctd_rs", label="ctd-rs",
+        ok_note="đã cài ctd-rs (tăng tốc mask)")
 
 
 def remove_old_caches() -> None:
