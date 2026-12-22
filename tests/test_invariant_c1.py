@@ -187,3 +187,37 @@ def test_ic1_clean_bright_bubble_on_dark_background_produces_no_false_residual()
 
     # Cleaned white interior must produce ZERO Pass 2 residual boxes!
     assert residual_gated_reclean_boxes(raw, clean, [cand], [target]) == []
+
+
+def test_fingerprint_tokens_track_same_path_content_change_without_cache_clear(tmp_path, monkeypatch):
+    """Digest/stat tokens must key on (path, mtime_ns, size), not path
+    alone: editing a covered source (or swapping a model file) at the
+    same path in a long-lived process must change the fingerprint
+    without anyone remembering to cache_clear()."""
+    import os
+
+    from app import page_processing as pp
+
+    class DummyDet:
+        pass
+
+    class DummyInp:
+        lama_model_path = ""
+
+    source = tmp_path / "covered.py"
+    source.write_text("VALUE = 1\n", encoding="utf-8")
+    monkeypatch.setattr(pp, "_CLEAN_PIPELINE_SOURCE_FILES", (str(source),))
+    first = pp.compute_clean_pipeline_fingerprint(DummyDet(), DummyInp())
+    assert pp.compute_clean_pipeline_fingerprint(DummyDet(), DummyInp()) == first
+
+    # Same size, different content, newer mtime: no cache_clear anywhere.
+    source.write_text("VALUE = 2\n", encoding="utf-8")
+    st = source.stat()
+    os.utime(source, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+    assert pp.compute_clean_pipeline_fingerprint(DummyDet(), DummyInp()) != first
+
+    model = tmp_path / "model.onnx"
+    model.write_bytes(b"weights-v1")
+    token_v1 = pp._file_stat_token(str(model))
+    model.write_bytes(b"weights-v2-longer")
+    assert pp._file_stat_token(str(model)) != token_v1

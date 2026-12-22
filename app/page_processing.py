@@ -26,8 +26,10 @@ from app.parameters import (
 )
 
 
-@lru_cache(maxsize=8)
 def _file_stat_token(path_str: str) -> str:
+    # Not cached: the token IS the stat, so a path-keyed cache would
+    # freeze it at first sight and a swapped model file at the same
+    # path would keep the old fingerprint in a long-lived process.
     p = Path(path_str)
     try:
         st = p.stat()
@@ -82,13 +84,24 @@ _CLEAN_PIPELINE_SOURCE_FILES = (
 
 
 @lru_cache(maxsize=128)
-def _file_digest_token(path_str: str) -> str:
+def _file_digest_token(path_str: str, mtime_ns: int, size: int) -> str:
+    # Keyed by (path, mtime_ns, size), never path alone: an edited
+    # source at the same path must produce a new digest without a
+    # manual cache_clear() in a long-lived process.
     p = Path(path_str)
     try:
         digest = hashlib.sha1(p.read_bytes()).hexdigest()
     except OSError:
         return f"{p.name}:missing"
     return f"{p.name}:{digest}"
+
+
+def _source_digest_token(path: Path) -> str:
+    try:
+        st = path.stat()
+    except OSError:
+        return f"{path.name}:missing"
+    return _file_digest_token(str(path), st.st_mtime_ns, st.st_size)
 
 
 def compute_clean_pipeline_fingerprint(detector, inpainter) -> str:
@@ -104,7 +117,7 @@ def compute_clean_pipeline_fingerprint(detector, inpainter) -> str:
         f"thr={ctd_mask.THRESHOLD}:v6={ctd_mask.V6_CLEAR_CORE_SHARE}",
         f"det={type(detector).__name__}",
     ]
-    parts.extend(_file_digest_token(str(_APP_ROOT / rel)) for rel in _CLEAN_PIPELINE_SOURCE_FILES)
+    parts.extend(_source_digest_token(_APP_ROOT / rel) for rel in _CLEAN_PIPELINE_SOURCE_FILES)
     return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
