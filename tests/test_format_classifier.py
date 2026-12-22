@@ -66,48 +66,79 @@ def test_classify_openai_sends_minimal_reasoning_for_deepseek_and_cap_for_muse(t
     )
     captured: list[dict] = []
 
-    def fake_post(url, headers=None, json=None, timeout=None):
-        captured.append({"url": url, "headers": headers, "json": json})
-        return SimpleNamespace(
-            status_code=200,
-            json=lambda: {"choices": [{"message": {"content": '{"format": "manhwa", "reason": "seam"}'}}]},
+    def fake_proxy_post(**kwargs):
+        captured.append(kwargs)
+        return (
+            SimpleNamespace(
+                status_code=200,
+                headers={},
+                text="",
+                json=lambda: {"choices": [{"message": {"content": '{"format": "manhwa", "reason": "seam"}'}}]},
+                close=lambda: None,
+            ),
+            kwargs.get("payload"),
+            {},
         )
 
-    with patch("app.ai_mode.format_classifier.requests.post", side_effect=fake_post):
+    with patch("app.ai_mode.format_classifier.api_proxy.proxy_post", side_effect=fake_proxy_post):
         v1 = classify_comic_format_with_vision(paths, provider, "meta/muse-ember", "k-test")
         v2 = classify_comic_format_with_vision(paths, provider, "deepseek-v4.1-flash-free", "k-test")
 
     assert v1 == "manhwa"
     assert v2 == "manhwa"
     assert captured[0]["url"] == "https://api.minirouter.sh/v1/chat/completions"
-    assert captured[0]["json"].get("reasoning") == {"max_tokens": 128}
-    assert "reasoning_effort" not in captured[0]["json"]
-    assert captured[1]["json"].get("reasoning_effort") == "minimal"
+    assert captured[0]["payload"].get("reasoning") == {"max_tokens": 128}
+    assert "reasoning_effort" not in captured[0]["payload"]
+    assert captured[1]["payload"].get("reasoning_effort") == "minimal"
 
 
 def test_classify_gemini_protocol(tmp_path: Path):
     paths = _make_images(tmp_path, 4)
     provider = PROVIDERS["gemini"]
+    captured: dict = {}
 
-    def fake_post(url, headers=None, json=None, timeout=None):
-        assert ":generateContent" in url
-        assert headers and headers.get("x-goog-api-key") == "k-gem"
-        assert "Authorization" not in headers
-        return SimpleNamespace(
-            status_code=200,
-            json=lambda: {"candidates": [{"content": {"parts": [{"text": '{"format":"manga"}'}]}}]},
+    def fake_proxy_post(**kwargs):
+        captured.update(kwargs)
+        return (
+            SimpleNamespace(
+                status_code=200,
+                headers={},
+                text="",
+                json=lambda: {
+                    "steps": [
+                        {
+                            "type": "model_output",
+                            "content": [{"type": "text", "text": '{"format":"manga"}'}],
+                        }
+                    ]
+                },
+                close=lambda: None,
+            ),
+            kwargs.get("payload"),
+            {},
         )
 
-    with patch("app.ai_mode.format_classifier.requests.post", side_effect=fake_post):
+    with patch("app.ai_mode.format_classifier.api_proxy.proxy_post", side_effect=fake_proxy_post):
         assert classify_comic_format_with_vision(paths, provider, "gemini-2.5-flash", "k-gem") == "manga"
+    assert captured["url"] == "https://generativelanguage.googleapis.com/v1beta/interactions"
+    assert captured["is_gemini"] is True
+    assert captured["headers"].get("x-goog-api-key") == "k-gem"
+    assert captured["headers"].get("Api-Revision") == "2026-05-20"
+    assert "Authorization" not in captured["headers"]
+    assert captured["payload"]["model"] == "gemini-2.5-flash"
+    assert captured["payload"]["store"] is False
 
 
 def test_classify_returns_none_on_http_error(tmp_path: Path):
     paths = _make_images(tmp_path, 3)
     provider = PROVIDERS["openai"]
     with patch(
-        "app.ai_mode.format_classifier.requests.post",
-        return_value=SimpleNamespace(status_code=503, json=lambda: {}),
+        "app.ai_mode.format_classifier.api_proxy.proxy_post",
+        return_value=(
+            SimpleNamespace(status_code=503, headers={}, text="", json=lambda: {}, close=lambda: None),
+            {},
+            {},
+        ),
     ):
         assert classify_comic_format_with_vision(paths, provider, "gpt-4o-mini", "k") is None
 

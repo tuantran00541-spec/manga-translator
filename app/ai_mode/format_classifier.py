@@ -8,12 +8,16 @@ import time
 from pathlib import Path
 from typing import Any
 
-import requests
 from loguru import logger
 from PIL import Image, ImageDraw
 
+from app import api_proxy
 from app.ai_providers import AIProvider, auth_headers, reasoning_payload_fields
 from app.pipelines.spec import COMIC_FORMAT_MANGA, COMIC_FORMAT_MANHWA
+from app.visual_qc.gemini_interactions import (
+    GEMINI_INTERACTIONS_URL,
+    extract_output_text as gemini_output_text,
+)
 
 _PROBE_COL_WIDTH = 420
 _PROBE_TILE_MAX_H = 620
@@ -165,6 +169,10 @@ def parse_format_verdict(text: str | None) -> str | None:
 
 def _extract_response_text(provider: AIProvider, data: dict[str, Any]) -> str:
     if provider.protocol == "gemini":
+        try:
+            return gemini_output_text(data)
+        except (TypeError, KeyError, ValueError):
+            pass
         for cand in data.get("candidates") or []:
             parts = ((cand.get("content") or {}).get("parts") or []) if isinstance(cand, dict) else []
             chunks = [str(p.get("text") or "") for p in parts if isinstance(p, dict) and p.get("text")]
@@ -193,22 +201,26 @@ def _build_request(
     b64_jpeg: str,
 ) -> tuple[str | None, dict[str, str], dict[str, Any]]:
     if provider.protocol == "gemini":
-        headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
-        base = str(provider.api_base or "").rstrip("/")
-        url = f"{base}/models/{model}:generateContent" if base else None
-        payload: dict[str, Any] = {
-            "contents": [
-                {
-                    "role": "user",
-                    "parts": [
-                        {"text": _CLASSIFY_PROMPT},
-                        {"inline_data": {"mime_type": "image/jpeg", "data": b64_jpeg}},
-                    ],
-                }
-            ],
-            "generationConfig": {"temperature": 0, "maxOutputTokens": 4096},
+        headers = {
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+            "Api-Revision": "2026-05-20",
         }
-        return url, headers, payload
+        thinking_level = "minimal" if str(model or "").lower().startswith("gemma-") else "low"
+        payload: dict[str, Any] = {
+            "model": model,
+            "store": False,
+            "input": [
+                {"type": "text", "text": _CLASSIFY_PROMPT},
+                {"type": "image", "data": b64_jpeg, "mime_type": "image/jpeg"},
+            ],
+            "response_format": {"type": "text", "mime_type": "application/json"},
+            "generation_config": {
+                "thinking_level": thinking_level,
+                "max_output_tokens": 4096,
+            },
+        }
+        return GEMINI_INTERACTIONS_URL, headers, payload
 
     headers = {"Content-Type": "application/json", **auth_headers(provider, api_key)}
     url = provider.chat_url
@@ -253,22 +265,40 @@ def classify_comic_format_with_vision(
         return None
 
     t0 = time.monotonic()
+    resp = None
     try:
-        resp = requests.post(url, headers=headers, json=payload, timeout=timeout_s)
-        if resp.status_code != 200:
+        resp, _, _ = api_proxy.proxy_post(
+            url=url,
+            headers=headers,
+            payload=payload,
+            provider=provider,
+            api_key=api_key,
+            caller="ai_mode:setting",
+            timeout=(min(10.0, float(timeout_s)), float(timeout_s)),
+            stream=False,
+            is_gemini=provider.protocol == "gemini",
+            raise_on_image_split=False,
+            allow_image_strip=False,
+            allow_local=provider.builtin,
+        )
+        status = int(getattr(resp, "status_code", 0) or 0)
+        if not api_proxy.is_success_response(resp):
             logger.warning(
                 "Auto comic_format vision classify HTTP {} (model={}); falling back to heuristic",
-                resp.status_code,
+                status,
                 model,
             )
             return None
         data = resp.json()
-    except (requests.RequestException, ValueError) as exc:
+    except Exception as exc:
         logger.warning(
             "Auto comic_format vision classify failed ({}); falling back to heuristic",
             exc,
         )
         return None
+    finally:
+        if resp is not None and hasattr(resp, "close"):
+            resp.close()
 
     text = _extract_response_text(provider, data if isinstance(data, dict) else {})
     verdict = parse_format_verdict(text)

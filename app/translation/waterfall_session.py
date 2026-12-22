@@ -372,6 +372,9 @@ def compute_waterfall_fingerprint(
     image_digests: dict[str, str] | None = None,
     genre: str | None = None,
     comic_format: str | None = None,
+    extra_prompts: list[str] | None = None,
+    session_mode: Any = None,
+    rulebook_include_ingest_rules: bool = True,
 ) -> str:
     """Hash everything that must invalidate a waterfall checkpoint.
 
@@ -380,13 +383,17 @@ def compute_waterfall_fingerprint(
     target language. Changing any of them expires prior stage state
     instead of replaying results produced under the old inputs.
     """
-    return state_fingerprint({
+    payload: dict[str, Any] = {
         "checkpoint_version": WATERFALL_CHECKPOINT_VERSION,
         "prompt_version": WATERFALL_PROMPT_VERSION,
         "prompts": state_fingerprint([
             L1_SYSTEM_PROMPT, L2_SYSTEM_PROMPT, L2_T1_TAIL, L3_T1_TAIL,
             L4_OUTPUT_FORMAT, L4_RESCUE_FORMAT,
-            prompts.shared_rulebook(target_lang, existing_setting, genre=genre, comic_format=comic_format),
+            prompts.shared_rulebook(
+                target_lang, existing_setting, genre=genre, comic_format=comic_format,
+                include_ingest_rules=rulebook_include_ingest_rules,
+            ),
+            *(extra_prompts or []),
         ]),
         "genre": str(genre or ""),
         "comic_format": str(comic_format or ""),
@@ -404,7 +411,12 @@ def compute_waterfall_fingerprint(
             for it in items
         ],
         "image_digests": image_digests or {},
-    })
+    }
+    if session_mode is not None:
+        payload["session_mode"] = bool(session_mode)
+    if not rulebook_include_ingest_rules:
+        payload["rulebook_include_ingest_rules"] = False
+    return state_fingerprint(payload)
 
 
 def compute_content_fingerprint(
@@ -416,6 +428,11 @@ def compute_content_fingerprint(
     story_notes: str = "",
     provider_base: str = "",
     image_digests: dict[str, str] | None = None,
+    genre: str | None = None,
+    comic_format: str | None = None,
+    extra_prompts: list[str] | None = None,
+    session_mode: Any = None,
+    rulebook_include_ingest_rules: bool = True,
 ) -> str:
     """Fingerprint of checkpoint inputs that must never drift on resume.
 
@@ -439,6 +456,11 @@ def compute_content_fingerprint(
         series_glossary=None,
         provider_base=provider_base,
         image_digests=image_digests,
+        genre=genre,
+        comic_format=comic_format,
+        extra_prompts=extra_prompts,
+        session_mode=session_mode,
+        rulebook_include_ingest_rules=rulebook_include_ingest_rules,
     )
 
 
@@ -448,6 +470,11 @@ def compute_base_content_fingerprint(
     target_lang: str,
     story_notes: str = "",
     image_digests: dict[str, str] | None = None,
+    genre: str | None = None,
+    comic_format: str | None = None,
+    extra_prompts: list[str] | None = None,
+    session_mode: Any = None,
+    rulebook_include_ingest_rules: bool = True,
 ) -> str:
     """Route-less content fingerprint: what must match for any cache replay.
 
@@ -464,6 +491,11 @@ def compute_base_content_fingerprint(
         story_notes=story_notes,
         provider_base="",
         image_digests=image_digests,
+        genre=genre,
+        comic_format=comic_format,
+        extra_prompts=extra_prompts,
+        session_mode=session_mode,
+        rulebook_include_ingest_rules=rulebook_include_ingest_rules,
     )
 
 
@@ -474,6 +506,11 @@ def route_content_fingerprint(
     target_lang: str,
     story_notes: str = "",
     image_digests: dict[str, str] | None = None,
+    genre: str | None = None,
+    comic_format: str | None = None,
+    extra_prompts: list[str] | None = None,
+    session_mode: Any = None,
+    rulebook_include_ingest_rules: bool = True,
 ) -> str:
     """Content fingerprint bound to one lane route (per-pass cache validity)."""
     return compute_content_fingerprint(
@@ -484,6 +521,11 @@ def route_content_fingerprint(
         story_notes=story_notes,
         provider_base=route.provider_base,
         image_digests=image_digests,
+        genre=genre,
+        comic_format=comic_format,
+        extra_prompts=extra_prompts,
+        session_mode=session_mode,
+        rulebook_include_ingest_rules=rulebook_include_ingest_rules,
     )
 
 
@@ -1466,6 +1508,11 @@ class WaterfallSessionClient:
                 self.lane_router.record_success(lease)
                 self._route_local.lease = lease
                 raise
+            except api_proxy.ImageLimitExceeded:
+                # Caller-side image split request; not a lane failure.
+                self.lane_router.record_success(lease)
+                self._route_local.lease = lease
+                raise
             except LaneCircuitOpen:
                 # Same transient-only wait as the acquire path above; the
                 # re-acquire does not consume a physical attempt.  Permanent
@@ -1563,11 +1610,14 @@ class WaterfallSessionClient:
                     payload["reasoning_effort"] = "none"
 
         sent_none_effort = payload.get("reasoning_effort") == "none"
-        has_images = any(
-            isinstance(m.get("content"), list)
-            and any(isinstance(p, dict) and p.get("type") == "image_url" for p in m["content"])
+        image_count = sum(
+            1
             for m in messages
+            if isinstance(m.get("content"), list)
+            for p in m["content"]
+            if isinstance(p, dict) and p.get("type") == "image_url"
         )
+        has_images = image_count > 0
         timeout_read = min(int(TRANSLATION_READ_TIMEOUT_SECONDS), int(read_timeout_s))
         response = None
         try:
@@ -1586,7 +1636,7 @@ class WaterfallSessionClient:
                     timeout=(TRANSLATION_CONNECT_TIMEOUT_SECONDS, timeout_read),
                     stream=False,
                     is_gemini=False,
-                    raise_on_image_split=False,
+                    raise_on_image_split=image_count > 1,
                     allow_image_strip=not has_images,
                     allow_local=provider.builtin,
                     # A capped vision call must surface its timeout to the
@@ -1652,6 +1702,7 @@ class WaterfallSessionClient:
         """Flatten multi-turn messages cleanly for Gemini Interactions API."""
         model = route.model if route is not None else self.model
         inputs: list[dict[str, Any]] = []
+        image_count = 0
         for msg in messages:
             role = str(msg.get("role") or "user").upper()
             content = msg.get("content")
@@ -1668,6 +1719,7 @@ class WaterfallSessionClient:
                         url_str = str((part.get("image_url") or {}).get("url") or "")
                         if ";base64," in url_str:
                             b64_data = url_str.split(";base64,", 1)[1]
+                            image_count += 1
                             inputs.append({"type": "image", "data": b64_data, "mime_type": "image/jpeg"})
         payload = {
             "model": model,
@@ -1689,7 +1741,7 @@ class WaterfallSessionClient:
                 timeout=(TRANSLATION_CONNECT_TIMEOUT_SECONDS, timeout_read),
                 stream=False,
                 is_gemini=True,
-                raise_on_image_split=False,
+                raise_on_image_split=image_count > 1,
                 allow_image_strip=False,
                 allow_local=True,
                 transient_retries=0 if vision_capped else None,

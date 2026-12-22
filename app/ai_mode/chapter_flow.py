@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from collections import OrderedDict
 import math
+import os
 import re
 import time
 
@@ -542,7 +543,13 @@ class ChapterFlowMixin:
         from app.text_objects import clear_resolved_untranslated, ensure_page_text_objects
         from app.translation.context import ChapterMemory
         from app.translation.prompts import parse_setting
-        from app.translation.reader_first import PASS2_CHUNK_SIZE, SESSION_PAGES_PER_TURN, ReaderFirstClient
+        from app.translation.reader_first import (
+            PAGES_PER_SHEET,
+            PASS2_CHUNK_SIZE,
+            SESSION_MODE_ENV,
+            SESSION_PAGES_PER_TURN,
+            ReaderFirstClient,
+        )
         from app.translation.waterfall_session import (
             KIND_TO_TYPOGRAPHY_ROLE,
             dedup_chapter_items,
@@ -627,7 +634,10 @@ class ChapterFlowMixin:
                 save_manifest_raw(self.job.chapter_id, latest)
 
         ledger = self.job.request_ledger
-        est_pass1 = max(1, math.ceil(len(indices) / SESSION_PAGES_PER_TURN))
+        env_session = os.getenv(SESSION_MODE_ENV, "").strip().lower()
+        session_mode = env_session not in {"0", "false", "no", "off"}
+        pages_per_turn = SESSION_PAGES_PER_TURN if session_mode else PAGES_PER_SHEET
+        est_pass1 = max(1, math.ceil(len(indices) / pages_per_turn))
         est_pass2 = max(1, math.ceil(len(items) / PASS2_CHUNK_SIZE))
         planned_calls = est_pass1 + est_pass2 + 10
         if ledger._limits is None:

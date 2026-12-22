@@ -287,7 +287,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    A["index.html — loads 4 CSS + 25 JS:<br/>icons · toast · theme · api · ui-shell · upload · preview · review<br/>review-workspace · chapter-ocr · editor* · ai-mode · agent*<br/>proxy-monitor · extension-guide · source-language · i18n · main"] --> B["main.js bootstrap:<br/>bind Load Chapter, initUpload, loadRecentChapters, loadFonts"]
+    A["index.html — loads 4 CSS + 26 JS:<br/>icons · toast · theme · api · ui-shell · upload · preview · review<br/>review-workspace · review-stitch/index · chapter-ocr · editor* · ai-mode · agent*<br/>proxy-monitor · extension-guide · source-language · i18n · main"] --> B["main.js bootstrap:<br/>bind Load Chapter, initUpload, loadRecentChapters, loadFonts"]
     B --> C["api.js — /api/* client"]
     C --> D["preview.js — renderPreview():<br/>inspect sliced pages, choose pages to process"]
     D --> E["review.js — renderReview():<br/>inspect/adjust boxes + brush/magic wand"]

@@ -1,15 +1,17 @@
 """Reader-First 2-pass chapter translation engine.
 
-Pass 1 (Visual Reader Sheets):
-  - Packs 4 annotated pages per sheet (2x2 RTL grid for manga, 1x4 strip for webtoon)
-    with red numbered `[#seq]` boxes.
-  - Reads exact source text, speaker (`spk`), listener (`to`), and `kind`
-    (`speech | thought | shout | narration | ui | title | sfx | skip`) in parallel.
+Pass 1 (Visual Reading):
+  - Session mode (default): sends up to 3 annotated page images per turn in
+    reading order and keeps the JSON transcript across turns.
+  - Stateless mode (MANGA_READER_FIRST_SESSION=0): packs 4 annotated pages
+    per sheet (2x2 grid for manga, 1x4 strip for webtoon).
+  - Red numbered `[#seq]` boxes mark text; the model reads `src`, `spk`, `to`,
+    and `kind` (`speech | thought | shout | narration | ui | title | sfx | skip`).
   - Runs 1 bounded crop-sheet rescue for any missed `[#seq]` IDs.
 
 Pass 2 (Chapter-Level Translation):
-  - Sends the entire chapter script (chunked at 85 items for long webtoons) in 1+ text
-    calls with full character/xưng hô context and `char_budget` constraints.
+  - Sends the chapter script in chunks of 30 items with character/xưng hô
+    context and `char_budget` constraints.
   - Returns the standard `WaterfallResult` contract consumed by `chapter_flow.py`.
 """
 from __future__ import annotations
@@ -28,11 +30,12 @@ import cv2
 import numpy as np
 
 from app.ai_mode.checkpoint import state_fingerprint
+from app.api_proxy import ImageLimitExceeded
 from app.logging_config import logger
 from app.translation.genre_menus import GENRE_DESCRIPTIONS, parse_genre
 from app.translation.lane_routing import TEXT, VISION
 from app.translation.token_budget import ContextOverflow, OutputTruncated
-from app.translation.prompts import NON_STORY_SKIP_TAXONOMY, shared_rulebook
+from app.translation.prompts import NON_STORY_SKIP_TAXONOMY, UNTRUSTED_DATA_RULE, shared_rulebook
 from app.translation.prompt_cache import (
     extract_cache_counts,
     prompt_cache_report_from_stage_usages,
@@ -264,8 +267,9 @@ class ReaderFirstClient(WaterfallSessionClient):
             self.session_mode = env_flag not in {"0", "false", "no", "off"}
         else:
             self.session_mode = bool(session_mode)
+        self._session_image_cap: int | None = None
 
-    def _reading_guidance(self) -> str:
+    def _reading_guidance(self, *, session: bool = False) -> str:
         """Stable Pass-1 reading-order block (cache-friendly prefix).
 
         Wording reviewed by DS1214 (2026-12-20): APPROVE-WITH-EDITS; the
@@ -274,7 +278,15 @@ class ReaderFirstClient(WaterfallSessionClient):
         sheet-LTR/page-RTL separation line for the Z layout).
         """
         if self.reading_order == "rtl_ttb":
-            if self.sheet_layout == "z":
+            if session:
+                sheet_line = (
+                    f"This message holds up to {SESSION_PAGES_PER_TURN} separate manga page images "
+                    "in reading order: the first image is the earliest page, then the next, then the last.\n"
+                    "IMPORTANT: each image is one complete page; read them in the order attached. "
+                    "Inside each page, panels and bubbles remain right-to-left Japanese manga order; "
+                    "never read panels or bubbles left-to-right.\n"
+                )
+            elif self.sheet_layout == "z":
                 sheet_line = (
                     "This sheet holds 4 manga pages in LTR Z order: top-left page first, "
                     "then top-right, then bottom-left, then bottom-right.\n"
@@ -301,6 +313,17 @@ class ReaderFirstClient(WaterfallSessionClient):
                 "- Read in story order: a reply follows its question, but do not force alternation when speakers overlap, interject, or shout together. Set `spk`/`to` from who addresses whom, not box number alone; in a group, a reply may address someone other than the last speaker. One speech split across two boxes (double-lobe bubble or continued text) has the same `spk` and `to` in both; never turn the second lobe into another speaker's reply.\n"
                 "- Keep one label per character across the whole sheet. Use a character's exact name only when this sheet explicitly reveals it (dialogue, caption, nameplate) and the match to a visible character is unambiguous; then reuse that exact spelling for that character's earlier and later boxes on this sheet. Never invent names, use outside knowledge, or label a character from a mention of someone absent. Until named, use one stable descriptive label (e.g. 'Disciple', 'Mage') and never switch. Never infer gender from long hair, ponytails, topknots, or back views (men commonly wear long hair in murim/cultivation/historical comics); use a gender-neutral label (e.g. 'Long-haired disciple', 'Student') unless clear facial/body cues or text ('he'/'she', 'brother'/'sister', titles) confirm gender.\n"
                 "- Vertical CJK text reads in columns right-to-left, characters top-to-bottom; horizontal English/Latin text reads left-to-right, top-to-bottom. Furigana/ruby is a reading aid, not separate dialogue: transcribe the base text once.\n"
+            )
+        if session:
+            return (
+                "Read every red numbered box in story order. "
+                f"This message holds up to {SESSION_PAGES_PER_TURN} separate webtoon slice images "
+                "in reading order: the first image is earliest, then the next, then the last.\n"
+                "Page badges (P<n>) and red box numbers increase in story order.\n"
+                "- Within a slice, read panels and bubbles top-to-bottom.\n"
+                "- Follow each bubble's tail to the speaker; a reply follows its question, so set `spk`/`to` by who answers whom.\n"
+                "- Keep one label per character: once the story reveals a name, use it in every box; before that use one stable descriptive label (e.g. 'Disciple', 'Mage') and never switch labels for the same person. Never assume long hair, ponytails, topknots, or back views mean female (common for male characters in murim/cultivation/historical comics); use a gender-neutral label unless face/build or text ('he'/'she', 'brother'/'sister', titles) confirms gender.\n"
+                "- Small handwritten asides that are spoken words are `speech` or `thought`, not `sfx`.\n"
             )
         return (
             "Read every red numbered box in top-to-bottom / left-to-right webtoon order. "
@@ -345,7 +368,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         )
         return (
             session_note
-            + self._reading_guidance()
+            + self._reading_guidance(session=session)
             + "Act as a comic reader:\n"
             "- `src`: exact verbatim source text inside the box (merge soft line wraps with spaces; keep real line breaks with \\n only for UI/titles).\n"
             "- `spk`: speaker name or clear label (e.g. 'Narrator', 'System', or character name/role) from the art.\n"
@@ -356,6 +379,37 @@ class ReaderFirstClient(WaterfallSessionClient):
             "- `sfx`: standalone sound effects drawn on art (preserve original art). Spoken cries inside speech/shout bubbles are `speech` or `shout`, NOT `sfx`.\n"
             f"- `skip`: {NON_STORY_SKIP_TAXONOMY}.\n"
             'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "...", "to": "..."}]}'
+        )
+
+    def _build_pass2_system_prompt(self, *, session: bool = False) -> str:
+        note = (
+            " Earlier turns are your archived source-reading transcript for this chapter; "
+            "use them as reference only."
+            if session
+            else ""
+        )
+        return (
+            f"You are an expert {self.target_lang_name} comic/manga translator. "
+            "Follow the JSON output schema in the user message exactly." + note
+        )
+
+    def _pass2_prompt_skeleton(self) -> str:
+        return (
+            f"You are an expert {self.target_lang_name} comic/manga translator.\n"
+            "1. Establish and lock natural character pronouns/registers (`characters` and `address_matrix` as 'Speaker -> Listener': 'self/other') across the chapter.\n"
+            "2. Translate EVERY item in `script` into natural, concise "
+            f"{self.target_lang_name} matching `spk`, `to`, `kind`, and staying <= `max_chars`.\n"
+            "3. Keep `ui`/`system` impersonal (never use first-person 'tôi/mình/ta'). For ambiguous/neutral speaker or listener labels (or without explicit female evidence), use gender-neutral address ('ngươi'/'kẻ đó' in murim) — never assume 'cô'/'chị'/'nàng'.\n"
+            "4. Translate EVERY id given and never return an empty value.\n"
+        )
+
+    @staticmethod
+    def _pass2_output_schema() -> str:
+        return (
+            'Return ONLY JSON: {"setting": "...", "characters": {"Name": "note"}, '
+            '"address_matrix": {"A -> B": "self/other"}, "glossary": {"src": "tgt"}, '
+            '"menu": [{"id": "C1", "done": true, "evidence": []}], '
+            '"translations": [{"id": 1, "text": "..."}]}\n\n'
         )
 
     @staticmethod
@@ -369,38 +423,109 @@ class ReaderFirstClient(WaterfallSessionClient):
                 hint_parts.append(f"{it.seq}:bubble")
         return f" Detector container hints: {', '.join(hint_parts)}." if hint_parts else ""
 
+    @staticmethod
+    def _merge_usages(usages: list[dict[str, Any]]) -> dict[str, Any]:
+        merged: dict[str, Any] = {}
+
+        def _add(target: dict[str, Any], src: dict[str, Any]) -> None:
+            for key, value in src.items():
+                if isinstance(value, bool):
+                    target[key] = value
+                elif isinstance(value, (int, float)):
+                    target[key] = target.get(key, 0) + value
+                elif isinstance(value, dict):
+                    sub = target.get(key)
+                    if not isinstance(sub, dict):
+                        sub = {}
+                        target[key] = sub
+                    _add(sub, value)
+                elif key not in target:
+                    target[key] = value
+
+        for usage in usages:
+            if isinstance(usage, dict):
+                _add(merged, usage)
+        return merged
+
     def _read_session_turn(
         self,
-        page_imgs_b64: list[str],
-        batch_items: list[WaterfallItem],
+        page_units: list[tuple[str, list[WaterfallItem]]],
         *,
         turn_idx: int,
         total_turns: int,
         session_history: list[dict[str, Any]],
     ) -> tuple[list[dict[str, Any]], str, str, dict[str, Any], dict[str, Any] | None]:
-        """Read one 3-page batch inside the archived-image reading session."""
+        """Read one 3-page batch, splitting the turn when the provider caps images."""
         self._check_cancel()
-        ids = [it.seq for it in batch_items]
-        user_text = (
+
+        def _call_units(
+            units: list[tuple[str, list[WaterfallItem]]],
+            history: list[dict[str, Any]],
+        ) -> tuple[list[dict[str, Any]], str, str, dict[str, Any], dict[str, Any] | None]:
+            batch_items = [it for _b64, items_ in units for it in items_]
+            ids = [it.seq for it in batch_items]
+            user_text = (
+                f"Reading turn {turn_idx}/{total_turns}. Expected box IDs: {ids}."
+                + self._detector_hints_suffix(batch_items)
+            )
+            content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
+            for b64, _items in units:
+                content.append({
+                    "type": "image_url",
+                    "image_url": {"url": f"data:image/jpeg;base64,{b64}"},
+                })
+            messages = [*history, {"role": "user", "content": content}]
+            data, raw_text, usage, _ = self._call_chat_json(
+                messages,
+                reasoning_effort=self._reasoning_effort_for_stage("l1_read"),
+                max_tokens=256000,
+                reasoning_max_tokens=None,
+                stage_tag="l1_read",
+            )
+            raw_items = data.get("items") if isinstance(data, dict) else None
+            if not isinstance(raw_items, list):
+                raw_items = []
+            assistant_text = str(raw_text or "").strip() or json.dumps({"items": raw_items}, ensure_ascii=False)
+            return raw_items, user_text, assistant_text, usage, self._last_route_info()
+
+        known_cap = getattr(self, "_session_image_cap", None)
+        cap: int | None = None
+        if isinstance(known_cap, int) and 1 <= known_cap < len(page_units):
+            cap = known_cap
+        else:
+            try:
+                return _call_units(page_units, session_history)
+            except ImageLimitExceeded as exc:
+                if len(page_units) <= 1:
+                    raise
+                cap = int(exc.limit) if isinstance(exc.limit, int) and exc.limit >= 1 else max(1, len(page_units) // 2)
+                if cap >= len(page_units):
+                    raise
+                self._session_image_cap = cap
+        # Provider image cap below the page count: read each sub-batch in
+        # the same turn and merge it into one transcript entry.
+        all_rows: list[dict[str, Any]] = []
+        usages: list[dict[str, Any]] = []
+        local_history = list(session_history)
+        last_route: dict[str, Any] | None = None
+        for start in range(0, len(page_units), cap):
+            chunk_units = page_units[start : start + cap]
+            rows, u_txt, a_txt, usage, route_info = _call_units(chunk_units, local_history)
+            all_rows.extend(rows)
+            if usage:
+                usages.append(usage)
+            if route_info:
+                last_route = route_info
+            local_history.append({"role": "user", "content": u_txt})
+            local_history.append({"role": "assistant", "content": a_txt})
+        all_items = [it for _b64, items_ in page_units for it in items_]
+        ids = [it.seq for it in all_items]
+        full_user_text = (
             f"Reading turn {turn_idx}/{total_turns}. Expected box IDs: {ids}."
-            + self._detector_hints_suffix(batch_items)
+            + self._detector_hints_suffix(all_items)
         )
-        content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
-        for b64 in page_imgs_b64:
-            content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}})
-        messages = [*session_history, {"role": "user", "content": content}]
-        data, raw_text, usage, _ = self._call_chat_json(
-            messages,
-            reasoning_effort=self._reasoning_effort_for_stage("l1_read"),
-            max_tokens=256000,
-            reasoning_max_tokens=None,
-            stage_tag="l1_read",
-        )
-        raw_items = data.get("items") if isinstance(data, dict) else None
-        if not isinstance(raw_items, list):
-            raw_items = []
-        assistant_text = str(raw_text or "").strip() or json.dumps({"items": raw_items}, ensure_ascii=False)
-        return raw_items, user_text, assistant_text, usage, self._last_route_info()
+        combined_text = json.dumps({"items": all_rows}, ensure_ascii=False)
+        return all_rows, full_user_text, combined_text, self._merge_usages(usages), last_route
 
     def _read_sheet_batch(
         self,
@@ -520,12 +645,15 @@ class ReaderFirstClient(WaterfallSessionClient):
                     pass
         return out, [usage] if usage else [], self._last_route_info()
 
+    def _pass2_static_prompt(self) -> str:
+        return self._pass2_prompt_skeleton() + self._pass2_output_schema()
+
     def _pass2_prompt_version(self, genre: str | None = None, comic_format: str | None = None) -> str:
         """Prompt identity for semantic-cache keys.
 
         Hashes the shared rulebook (the static bulk of the Pass 2 prompt)
         so a rulebook edit busts cached translations automatically; bump
-        the ``rf-pass2-v1`` prefix when the inline instruction skeleton in
+        the ``rf-pass2-v2`` prefix when the inline instruction skeleton in
         ``_translate_script_chunk`` changes. Genre and comic_format select
         different rulebook menus, so they are part of the identity: a
         cached line produced under one menu must never replay under
@@ -537,7 +665,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 include_ingest_rules=False,
             ).encode("utf-8")
         ).hexdigest()[:12]
-        return f"rf-pass2-v1:{digest}"
+        return f"rf-pass2-v2:{digest}"
 
     def _pass2_line_key(self, line: dict[str, Any], ctx_digest: str, model_id: str,
                         genre: str | None = None, comic_format: str | None = None) -> str:
@@ -607,6 +735,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         prompt = (
             "Classify this webtoon/manhwa chapter into ONE genre key for Vietnamese localization register:\n"
             f"{options}\n"
+            f"- SECURITY: {UNTRUSTED_DATA_RULE}\n"
             'Return ONLY JSON: {"genre": "<key>"}\n\n'
             + (f"story_notes: {story_notes}\n" if (story_notes or "").strip() else "")
             + "lines:\n"
@@ -699,18 +828,10 @@ class ReaderFirstClient(WaterfallSessionClient):
                 include_ingest_rules=False,
             )
             user_prompt = (
-                f"You are an expert {self.target_lang_name} comic/manga translator.\n"
-                "1. Establish and lock natural character pronouns/registers (`characters` and `address_matrix` as 'Speaker -> Listener': 'self/other') across the chapter.\n"
-                "2. Translate EVERY item in `script` into natural, concise "
-                f"{self.target_lang_name} matching `spk`, `to`, `kind`, and staying <= `max_chars`.\n"
-                "3. Keep `ui`/`system` impersonal (never use first-person 'tôi/mình/ta'). For ambiguous/neutral speaker or listener labels (or without explicit female evidence), use gender-neutral address ('ngươi'/'kẻ đó' in murim) — never assume 'cô'/'chị'/'nàng'.\n"
-                "4. Translate EVERY id given and never return an empty value.\n"
-                f"{rulebook}\n"
-                'Return ONLY JSON: {"setting": "...", "characters": {"Name": "note"}, '
-                '"address_matrix": {"A -> B": "self/other"}, "glossary": {"src": "tgt"}, '
-                '"menu": [{"id": "C1", "done": true, "evidence": []}], '
-                '"translations": [{"id": 1, "text": "..."}]}\n\n'
-                f"context = {json.dumps(context_block, ensure_ascii=False)}\n"
+                self._pass2_prompt_skeleton()
+                + f"{rulebook}\n"
+                + self._pass2_output_schema()
+                + f"context = {json.dumps(context_block, ensure_ascii=False)}\n"
                 + (f"chapter_updates = {json.dumps(updates_block, ensure_ascii=False)}\n" if updates_block else "")
                 + f"script = {json.dumps(chunk, ensure_ascii=False)}"
             )
@@ -779,6 +900,23 @@ class ReaderFirstClient(WaterfallSessionClient):
                 image_digests[str(page_index)] = page_image_digest(image_loader(page_index))
             except Exception:
                 image_digests[str(page_index)] = "load-error"
+        rf_pass1_prompts = [
+            self._reading_guidance(session=False),
+            self._reading_guidance(session=True),
+            self._build_pass1_system_prompt(session=False),
+            self._build_pass1_system_prompt(session=True),
+        ]
+        rf_pass2_prompts = [
+            self._pass2_static_prompt(),
+            self._pass2_prompt_version(genre, comic_format),
+            self._build_pass2_system_prompt(session=True),
+        ]
+        fp_common = {
+            "genre": genre,
+            "comic_format": comic_format,
+            "session_mode": self.session_mode,
+            "rulebook_include_ingest_rules": False,
+        }
         fp = compute_waterfall_fingerprint(
             items=items,
             provider_id=vision_route.provider_id,
@@ -790,8 +928,8 @@ class ReaderFirstClient(WaterfallSessionClient):
             series_glossary=series_glossary,
             provider_base=vision_route.provider_base,
             image_digests=image_digests,
-            genre=genre,
-            comic_format=comic_format,
+            extra_prompts=rf_pass1_prompts + rf_pass2_prompts,
+            **fp_common,
         )
         # Per-pass fingerprints: Pass 1 cache validity follows the vision
         # lane, Pass 2 follows the text lane, and the route-less base
@@ -801,15 +939,18 @@ class ReaderFirstClient(WaterfallSessionClient):
         pass1_fp = route_content_fingerprint(
             items=items, route=vision_route, target_lang=self.target_lang,
             story_notes=story_notes, image_digests=image_digests,
+            extra_prompts=rf_pass1_prompts, **fp_common,
         )
         pass2_fp = route_content_fingerprint(
             items=items, route=text_route, target_lang=self.target_lang,
             story_notes=story_notes, image_digests=image_digests,
+            extra_prompts=rf_pass2_prompts, **fp_common,
         )
         content_fp = pass1_fp
         base_fp = compute_base_content_fingerprint(
             items=items, target_lang=self.target_lang, story_notes=story_notes,
             image_digests=image_digests,
+            extra_prompts=rf_pass1_prompts + rf_pass2_prompts, **fp_common,
         )
         legacy_content_fp = (
             str(checkpoint_state.get("content_fingerprint") or "")
@@ -863,6 +1004,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             state["pass1_by_seq"] = {}
             state["pass1_done"] = False
             state["pass1_route_by_seq"] = {}
+            state["pass1_session_turns"] = []
         state["fingerprint"] = fp
         state["content_fingerprint"] = content_fp
         state["base_content_fingerprint"] = base_fp
@@ -900,13 +1042,19 @@ class ReaderFirstClient(WaterfallSessionClient):
         ordered_pages = sorted(pages_map.keys())
         sheet_batches: list[tuple[str, list[WaterfallItem]]] = []
         session_turn_count = 0
-        archived_session_turns: list[dict[str, str]] = []
+        archived_session_turns: list[dict[str, Any]] = []
         if self.session_mode and isinstance(state.get("pass1_session_turns"), list):
-            archived_session_turns = [
-                {"user": str(t["user"]), "assistant": str(t["assistant"])}
-                for t in state["pass1_session_turns"]
-                if isinstance(t, dict) and t.get("user") and t.get("assistant")
-            ]
+            for t in state["pass1_session_turns"]:
+                if not isinstance(t, dict) or not t.get("user") or not t.get("assistant"):
+                    continue
+                rec: dict[str, Any] = {
+                    "user": str(t["user"]),
+                    "assistant": str(t["assistant"]),
+                }
+                if isinstance(t.get("turn"), int):
+                    rec["turn"] = int(t["turn"])
+                archived_session_turns.append(rec)
+            archived_session_turns = archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]
 
         if not state.get("pass1_done"):
             if self.session_mode:
@@ -922,8 +1070,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                     group_items = [it for pi in page_group for it in pages_map[pi]]
                     if group_items and all(it.seq in pass1_by_seq for it in group_items):
                         continue
-                    page_imgs_b64: list[str] = []
-                    batch_items: list[WaterfallItem] = []
+                    page_units: list[tuple[str, list[WaterfallItem]]] = []
                     for pi in page_group:
                         im = image_loader(pi)
                         if im is None:
@@ -937,10 +1084,15 @@ class ReaderFirstClient(WaterfallSessionClient):
                                 (SESSION_PAGE_MAX_W, max(1, int(round(tile.shape[0] * sc)))),
                                 interpolation=_sheet_tile_interpolation(),
                             )
-                        page_imgs_b64.append(_encode_jpeg_b64(tile, quality=75))
-                        batch_items.extend(p_items)
-                    if not (page_imgs_b64 and batch_items):
+                        page_units.append((_encode_jpeg_b64(tile, quality=75), p_items))
+                    if not page_units:
                         continue
+                    # Partial-turn resume: drop any stale transcript for a turn about to be re-read.
+                    archived_session_turns = [
+                        rec for rec in archived_session_turns
+                        if rec.get("turn") != t_idx
+                        and not str(rec.get("user") or "").startswith(f"Reading turn {t_idx}/")
+                    ]
                     window = archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]
                     session_history: list[dict[str, Any]] = [{"role": "system", "content": sys_session}]
                     for turn_rec in window:
@@ -948,8 +1100,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                         session_history.append({"role": "assistant", "content": turn_rec["assistant"]})
                     try:
                         rows, u_txt, a_txt, usage, route_info = self._read_session_turn(
-                            page_imgs_b64,
-                            batch_items,
+                            page_units,
                             turn_idx=t_idx,
                             total_turns=total_turns,
                             session_history=session_history,
@@ -966,15 +1117,16 @@ class ReaderFirstClient(WaterfallSessionClient):
                                 except (TypeError, ValueError):
                                     pass
                         archived_session_turns.append({
-                            "user": f"{u_txt} [{len(page_imgs_b64)} pages read and archived]",
+                            "user": f"{u_txt} [{len(page_units)} pages read and archived]",
                             "assistant": a_txt,
+                            "turn": t_idx,
                         })
                     except Exception as exc:
                         errors.append(f"Reader-First Session Pass 1 turn {t_idx}: {str(exc)[:180]}")
                     state["pass1_done"] = False
                     state["pass1_by_seq"] = {str(k): v for k, v in pass1_by_seq.items()}
                     state["pass1_route_by_seq"] = {str(k): v for k, v in pass1_route_by_seq.items()}
-                    state["pass1_session_turns"] = list(archived_session_turns)
+                    state["pass1_session_turns"] = archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]
                     self._save_state(state)
                     self._emit_progress(
                         t_idx,
@@ -1188,12 +1340,11 @@ class ReaderFirstClient(WaterfallSessionClient):
                 str(comic_format or "").strip().lower() == "manhwa"
                 and str(self.target_lang or "").lower() in {"vi", "vie", "vietnamese"}
                 and not parse_genre(genre)
-                and not setting_out
             ):
                 saved_genre = parse_genre(state.get("pass2_genre")) if keep_pass2_context else None
                 if saved_genre and saved_genre != "manga":
                     genre = saved_genre
-                else:
+                elif not setting_out:
                     classified_genre, g_usages = self._classify_webtoon_genre(script_lines, story_notes)
                     if g_usages:
                         pass2_usage_records.extend(g_usages)
@@ -1294,16 +1445,24 @@ class ReaderFirstClient(WaterfallSessionClient):
                 except Exception:
                     pass
 
-            self._emit_progress(
-                max(1, len(sheet_batches)),
-                max(2, len(sheet_batches) + 1),
-                f"Reader-First Pass 2: đang dịch {len(script_lines)} câu...",
-            )
+            pass2_chunk_count = max(1, (len(script_lines) + PASS2_CHUNK_SIZE - 1) // PASS2_CHUNK_SIZE)
+            if self.session_mode:
+                self._emit_progress(
+                    0,
+                    pass2_chunk_count + 1,
+                    f"Reader-First Pass 2: đang dịch {len(script_lines)} câu...",
+                )
+            else:
+                self._emit_progress(
+                    max(1, len(sheet_batches)),
+                    max(2, len(sheet_batches) + 1),
+                    f"Reader-First Pass 2: đang dịch {len(script_lines)} câu...",
+                )
             pass2_history: list[dict[str, Any]] = []
             if self.session_mode and archived_session_turns:
                 # Seed Pass 2 with the archived Pass-1 reading transcript so
                 # translation happens inside the exact same chapter session.
-                pass2_history.append({"role": "system", "content": self._build_pass1_system_prompt(session=True)})
+                pass2_history.append({"role": "system", "content": self._build_pass2_system_prompt(session=True)})
                 for turn_rec in archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]:
                     pass2_history.append({"role": "user", "content": turn_rec["user"]})
                     pass2_history.append({"role": "assistant", "content": turn_rec["assistant"]})
