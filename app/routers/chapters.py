@@ -283,6 +283,23 @@ def create_chapter(req: ChapterRequest, *, chapter_id: str | None = None) -> dic
         raise HTTPException(500, "Download chapter failed") from exc
 
 
+@router.post("/chapter/{chapter_id}/resume-download")
+def resume_chapter_download(chapter_id: str) -> dict:
+    """Finish a partial chapter download, fetching only missing pages (4A)."""
+    validate_chapter_id(chapter_id)
+    if not (RAW_DIR / chapter_id / "download_state.json").is_file():
+        raise HTTPException(404, "Không có phần tải dở nào cho chương này.")
+    try:
+        manifest = pipeline.resume_download_chapter(chapter_id)
+    except ChapterDownloadIncomplete as exc:
+        raise HTTPException(
+            502,
+            f"Tải chương chưa hoàn tất (chương {chapter_id}): "
+            f"{len(exc.failures)} ảnh lỗi — thử tiếp tục lại để tải phần còn thiếu.",
+        ) from exc
+    return urlify_manifest(manifest)
+
+
 @router.post("/chapter/upload")
 async def create_chapter_from_upload(
     files: list[UploadFile] = File(...),
@@ -380,6 +397,8 @@ def get_chapter_processing_job(chapter_id: str) -> dict:
         "total": 0,
         "completed": 0,
         "remaining": 0,
+        "done_indices": [],
+        "failed_indices": [],
         "current_batch": [],
         "errors": [],
     }
@@ -413,6 +432,13 @@ def process_pages(req: ProcessPagesRequest) -> dict:
         raise HTTPException(
             409,
             "This chapter is already being processed. Wait for the active batch to finish.",
+        ) from exc
+    except OSError as exc:
+        logger.opt(exception=True).error(
+            "Chapter {} processing lock failed: {}", req.chapter_id, exc
+        )
+        raise HTTPException(
+            503, "Không tạo được khóa xử lý (đĩa có thể đã đầy). Hãy dọn dữ liệu rồi thử lại."
         ) from exc
     logger.info(
         f"Chapter {req.chapter_id}: processing pages {page_indices} (workers={workers})"

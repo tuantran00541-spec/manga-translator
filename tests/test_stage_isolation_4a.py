@@ -189,6 +189,7 @@ def test_processing_job_partial_outcome_is_distinct(tmp_path, monkeypatch):
             progress_callback(idx)
         return {"last_processing_run": {
             "outcome": "partial_failed",
+            "requested_page_indices": [0, 1, 2],
             "committed_page_indices": [0, 2],
             "failed_page_indices": [1],
             "failed_pages": [{"page_index": 1, "error_type": "OSError", "message": "quota"}],
@@ -284,7 +285,10 @@ def _make_runner(monkeypatch, snapshot: dict):
     runner = AIModeRunner(job, PROVIDERS["openai"], "key")
     monkeypatch.setattr(
         "app.dependencies.get_pipeline",
-        lambda: SimpleNamespace(detector=SimpleNamespace(), inpainter=SimpleNamespace()),
+        lambda: SimpleNamespace(
+            detector=SimpleNamespace(), inpainter=SimpleNamespace(),
+            detector_for_profile=lambda profile=None: SimpleNamespace(),
+        ),
     )
     monkeypatch.setattr(
         "app.page_processing.compute_clean_pipeline_fingerprint", lambda d, i: "fp"
@@ -746,3 +750,251 @@ def test_auto_resume_second_crash_stops_at_cap_but_manual_works(tmp_path, monkey
     # Manual resume is never blocked by the auto-resume cap.
     asyncio.run(ai_router._resume_chapter_job(CID))
     assert len(starts) == 2
+
+
+# ------------------------------------------- DS1214 review regressions ----
+
+def test_runner_clean_manga_fingerprint_uses_profile_detector(tmp_path, monkeypatch):
+    """Committed manga pages must not look stale on resume (review major 1)."""
+    roots = _patch_dirs(monkeypatch, tmp_path)
+    monkeypatch.setattr("app.ai_mode.job.PROCESSED_DIR", roots["PROCESSED_DIR"])
+    monkeypatch.setattr("app.ai_mode.job.RAW_DIR", roots["RAW_DIR"])
+    monkeypatch.setattr("app.ai_mode.job.OUTPUT_DIR", roots["OUTPUT_DIR"])
+    (roots["PROCESSED_DIR"] / CID).mkdir(parents=True, exist_ok=True)
+    (roots["RAW_DIR"] / CID).mkdir(parents=True, exist_ok=True)
+    original = _write_png(roots["RAW_DIR"] / CID / "p0.png", size=(120, 160))
+    clean = _write_png(roots["PROCESSED_DIR"] / CID / "clean_p0.png", size=(120, 160))
+
+    class MangaTextDetector:
+        pass
+
+    class KiuyhaTextDetector:
+        pass
+
+    inpainter = SimpleNamespace(lama_model_path="")
+    from app.page_processing import compute_clean_pipeline_fingerprint
+
+    recorded_fp = compute_clean_pipeline_fingerprint(MangaTextDetector(), inpainter)
+    manifests.save_manifest_raw(CID, {
+        "chapter_id": CID, "comic_format": "manga",
+        "pages": [{
+            "original": original.as_posix(), "clean": clean.name, "boxes": [],
+            "skipped": False, "process_required": False,
+            "clean_pipeline_fingerprint": recorded_fp,
+        }],
+        "workflow": {"stage": "review", "page_index": 0},
+    })
+
+    import app.ai_mode.job as ai_job
+    from app.ai_mode.job import AIModeRunner, AIModeSettings
+    from app.ai_providers import PROVIDERS
+
+    job = ai_job.AIModeJob(
+        job_id="j",
+        settings=AIModeSettings(
+            url="https://example.com/c/1", provider="openai", model="vision-test",
+            chapter_id=CID, comic_format="manga",
+        ),
+        chapter_id=CID, stage="clean",
+        stages={"clean": {"done": 0, "total": 0, "detail": ""}},
+    )
+    runner = AIModeRunner(job, PROVIDERS["openai"], "key")
+    fake_pipeline = SimpleNamespace(
+        detector=KiuyhaTextDetector(),
+        inpainter=inpainter,
+        detector_for_profile=lambda profile=None: MangaTextDetector(),
+    )
+    monkeypatch.setattr("app.dependencies.get_pipeline", lambda: fake_pipeline)
+    started = []
+    fake_manager = SimpleNamespace(
+        start=lambda *a, **k: started.append((a, k)) or {"job_id": "x", "status": "running", "completed": 0},
+        snapshot=lambda job_id: {"job_id": job_id, "status": "completed", "completed": 1, "errors": []},
+    )
+    monkeypatch.setattr("app.routers.chapters.chapter_processing_jobs", fake_manager)
+
+    asyncio.run(asyncio.wait_for(runner.clean(), timeout=15))
+
+    assert started == [], "committed manga page must not be re-cleaned on resume"
+
+
+def test_crash_before_download_state_is_resumable(tmp_path, monkeypatch):
+    """Kill during URL extraction leaves a resumable job (review major 2)."""
+    roots = _patch_dirs(monkeypatch, tmp_path)
+    monkeypatch.setattr("app.ai_mode.job.PROCESSED_DIR", roots["PROCESSED_DIR"])
+    monkeypatch.setattr("app.ai_mode.job.RAW_DIR", roots["RAW_DIR"])
+    monkeypatch.setattr("app.ai_mode.job.OUTPUT_DIR", roots["OUTPUT_DIR"])
+    (roots["PROCESSED_DIR"] / CID).mkdir(parents=True, exist_ok=True)
+    (roots["RAW_DIR"] / CID).mkdir(parents=True, exist_ok=True)
+    from app.ai_mode.checkpoint import (
+        _atomic_write_json, checkpoint_path, list_resumable_jobs,
+    )
+
+    _atomic_write_json(checkpoint_path(CID), {
+        "version": 1, "job_id": "old", "chapter_id": CID, "status": "interrupted",
+        "stage": "download", "stages": {}, "error": None, "cost_usd": None,
+        "created_at": time.time(), "updated_at": time.time(),
+        "settings": {
+            "url": "https://example.test/c", "provider": "openai", "model": "m",
+            "target_lang": "vi", "budget_usd": 0.3, "workers": 2, "story_notes": "",
+            "polish": False, "images_per_request": 2, "execution_mode": "waterfall",
+            "comic_format": "manga", "chapter_id": CID,
+            "translate_provider": None, "translate_model": None,
+        },
+        "request_ledger": None, "routes": None, "report_errors": {},
+        "auto_resume_attempts": 0, "auto_resume_blocked": None,
+    })
+
+    items = list_resumable_jobs()
+    assert [item["chapter_id"] for item in items] == [CID]
+
+    # Runner download restarts the fetch into the same chapter id.
+    import app.ai_mode.job as ai_job
+    from app.ai_mode.job import AIModeRunner, AIModeSettings
+    from app.ai_providers import PROVIDERS
+
+    job = ai_job.AIModeJob(
+        job_id="j",
+        settings=AIModeSettings(
+            url="https://example.test/c", provider="openai", model="m",
+            chapter_id=CID, comic_format="manga",
+        ),
+        chapter_id=CID, stage="download",
+        stages={"download": {"done": 0, "total": 0, "detail": ""}},
+    )
+    runner = AIModeRunner(job, PROVIDERS["openai"], "key")
+    calls = []
+
+    def fake_create_chapter(req, *, chapter_id=None):
+        calls.append((req.url, chapter_id))
+        return {"chapter_id": chapter_id, "pages": [{}, {}]}
+
+    monkeypatch.setattr("app.routers.chapters.create_chapter", fake_create_chapter)
+    asyncio.run(asyncio.wait_for(runner.download(), timeout=15))
+    assert calls == [("https://example.test/c", CID)]
+
+
+def test_manual_partial_download_has_resume_endpoint(tmp_path, monkeypatch):
+    """Non-AI partial downloads are resumable, not orphaned (review major 3)."""
+    roots = _patch_dirs(monkeypatch, tmp_path)
+    import app.routers.chapters as chapters_router
+    from fastapi import HTTPException
+
+    for name, root in roots.items():
+        monkeypatch.setattr(chapters_router, name, root)
+    raw_dir = roots["RAW_DIR"] / CID
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    (raw_dir / "download_state.json").write_text(
+        json.dumps({"source_url": "https://example.test/c", "image_urls": URLS}),
+        encoding="utf-8",
+    )
+    manifest = {"chapter_id": CID, "pages": [{"original": "000.png", "boxes": []}]}
+    monkeypatch.setattr(
+        chapters_router, "pipeline",
+        SimpleNamespace(resume_download_chapter=lambda cid, **k: manifest),
+    )
+
+    result = chapters_router.resume_chapter_download(CID)
+    assert result["chapter_id"] == CID
+
+    with pytest.raises(HTTPException) as excinfo:
+        chapters_router.resume_chapter_download("deadbeef")
+    assert excinfo.value.status_code == 404
+
+
+def test_auto_resume_409_refunds_attempt(tmp_path, monkeypatch):
+    _seed_checkpoint(tmp_path, monkeypatch)
+    from fastapi import HTTPException
+
+    ai_router, starts = _auto_resume_env(
+        monkeypatch, start_error=HTTPException(409, "busy")
+    )
+    from app.ai_mode.checkpoint import load_job_checkpoint
+
+    asyncio.run(ai_router._auto_resume_interrupted())
+
+    assert len(starts) == 1
+    loaded = load_job_checkpoint(CID)
+    assert loaded["auto_resume_attempts"] == 0, "a lost start race must not burn the cap"
+    assert not loaded.get("auto_resume_blocked")
+
+
+def test_auto_resume_preflight_http_error_blocks(tmp_path, monkeypatch):
+    _seed_checkpoint(tmp_path, monkeypatch)
+    ai_router, starts = _auto_resume_env(monkeypatch)
+    from fastapi import HTTPException
+
+    def bad_provider(provider_id):
+        raise HTTPException(400, "invalid chat_url")
+
+    monkeypatch.setattr(ai_router, "resolve_vision_provider", bad_provider)
+    from app.ai_mode.checkpoint import load_job_checkpoint
+
+    asyncio.run(ai_router._auto_resume_interrupted())
+
+    assert starts == []
+    assert load_job_checkpoint(CID)["auto_resume_blocked"] == "validation"
+
+
+def test_processing_job_ignores_stale_last_processing_run(tmp_path, monkeypatch):
+    import app.page_processing_jobs as jobs_module
+    from app.page_processing_jobs import ChapterProcessingJobManager
+
+    monkeypatch.setattr(jobs_module, "PROCESSED_DIR", tmp_path)
+    (tmp_path / CID).mkdir()
+
+    def process_plan(chapter, pages, workers, progress_callback):
+        for idx in pages:
+            progress_callback(idx)
+        # Early-returned manifest carrying a PRIOR run's failures.
+        return {"last_processing_run": {
+            "outcome": "partial_failed",
+            "requested_page_indices": [5, 6],
+            "committed_page_indices": [6],
+            "failed_page_indices": [5],
+            "failed_pages": [{"page_index": 5, "error_type": "OSError", "message": "old"}],
+        }}
+
+    async def scenario():
+        manager = ChapterProcessingJobManager(process_plan)
+        started = manager.start(CID, page_indices=[0, 1], workers=1)
+        return await asyncio.to_thread(
+            _wait_snapshot, manager, started["job_id"],
+            {"completed", "completed_with_errors", "failed"},
+        )
+
+    snapshot = asyncio.run(scenario())
+    assert snapshot["status"] == "completed"
+    assert snapshot["failed_indices"] == []
+    assert snapshot["errors"] == []
+
+
+def test_registry_records_comic_format_in_state(tmp_path, monkeypatch):
+    import app.downloader.base as base_module
+    import app.downloader.registry as registry
+
+    monkeypatch.setattr("app.security.validate_url", lambda url: url)
+    monkeypatch.setattr(registry, "is_asura_chapter_page", lambda url: False)
+    monkeypatch.setattr(
+        base_module, "safe_download_file",
+        lambda url, out_path, *, headers=None: _write_png(Path(out_path)),
+    )
+
+    class StaticAdapter(registry.GenericStaticAdapter):
+        def extract_image_urls(self, chapter_url):
+            return list(URLS)
+
+    class JsAdapter(registry.GenericStaticAdapter):
+        def extract_image_urls(self, chapter_url):
+            return []
+
+    monkeypatch.setattr(registry, "STATIC_ADAPTER", StaticAdapter())
+    monkeypatch.setattr(registry, "JS_ADAPTER", JsAdapter())
+
+    out = tmp_path / "raw" / CID
+    registry.download_chapter("https://example.test/c", out, comic_format="manga")
+    state = json.loads((out / "download_state.json").read_text(encoding="utf-8"))
+    assert state["comic_format"] == "manga"
+
+    registry.resume_download_chapter(out)
+    state = json.loads((out / "download_state.json").read_text(encoding="utf-8"))
+    assert state["comic_format"] == "manga", "resume must preserve the recorded format"

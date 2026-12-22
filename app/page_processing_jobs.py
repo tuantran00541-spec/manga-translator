@@ -179,7 +179,13 @@ class ChapterProcessingJobManager:
             partial_errors: list[dict] = []
             if isinstance(result, dict):
                 run = result.get("last_processing_run") or {}
-                if isinstance(run, dict):
+                # Early returns (no work items, cancel) hand back a
+                # manifest carrying a prior run's record; only trust it
+                # when it describes this job's page set (4A review).
+                requested = run.get("requested_page_indices") if isinstance(run, dict) else None
+                if isinstance(run, dict) and isinstance(requested, list) and set(
+                    int(idx) for idx in requested if isinstance(idx, int)
+                ) == set(job.page_indices):
                     failed = [
                         int(idx) for idx in (run.get("failed_page_indices") or [])
                         if isinstance(idx, int) or str(idx).isdigit()

@@ -200,6 +200,20 @@ def _download_resumable(chapter_id: str) -> bool:
     )
 
 
+def _download_state_comic_format(chapter_id: str) -> str:
+    import json as _json
+
+    from app.config import RAW_DIR
+
+    try:
+        state = _json.loads(
+            (RAW_DIR / chapter_id / "download_state.json").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return ""
+    return str(state.get("comic_format") or "") if isinstance(state, dict) else ""
+
+
 def _validate_cloud_translate(req: _AIModeBaseRequest) -> tuple[str | None, str | None]:
     if not (req.translate_provider and req.translate_model):
         return (None, None)
@@ -320,7 +334,13 @@ async def _start_ai_mode(
     if req.chapter_id:
         await run_in_threadpool(validate_chapter_id, req.chapter_id)
         if not await run_in_threadpool(_download_resumable, req.chapter_id):
-            await run_in_threadpool(load_manifest_raw, req.chapter_id)
+            try:
+                await run_in_threadpool(load_manifest_raw, req.chapter_id)
+            except HTTPException:
+                # Resume of a job killed before download state existed:
+                # the saved source URL restarts the download (4A review).
+                if not resume_source_url:
+                    raise
     else:
         await run_in_threadpool(validate_url, req.url)
     # Model preflight (local execution only; cloud runs models
@@ -480,21 +500,31 @@ async def resume_ai_mode_job(chapter_id: str) -> dict:
 async def _resume_chapter_job(
     chapter_id: str, *, auto_resume_attempts: int | None = None
 ) -> dict:
-    """Resume a checkpointed job without HTTP (4A: shared by the manual
-    endpoint and bounded auto-resume). Manual resume is never blocked
-    by the auto-resume cap or block flag."""
+    """Resume a checkpointed job without HTTP, shared by manual and auto resume (4A)."""
     from app.ai_mode.checkpoint import load_job_checkpoint
 
     await run_in_threadpool(validate_chapter_id, chapter_id)
-    manifest: dict = {}
-    if not await run_in_threadpool(_download_resumable, chapter_id):
-        manifest = await run_in_threadpool(load_manifest_raw, chapter_id)
     checkpoint = await run_in_threadpool(load_job_checkpoint, chapter_id)
     if not checkpoint or not isinstance(checkpoint.get("settings"), dict):
         raise HTTPException(404, "Không tìm thấy điểm lưu Chế độ AI cho chương này.")
     if str(checkpoint.get("status") or "").lower() == "completed":
         raise HTTPException(409, "Chương này đã hoàn tất, không thể tiếp tục từ điểm lưu cũ.")
     saved = checkpoint["settings"]
+    manifest: dict = {}
+    state_comic_format = ""
+    if await run_in_threadpool(_download_resumable, chapter_id):
+        state_comic_format = await run_in_threadpool(
+            _download_state_comic_format, chapter_id
+        )
+    elif not str(saved.get("url") or ""):
+        manifest = await run_in_threadpool(load_manifest_raw, chapter_id)
+    else:
+        # Killed before download state existed: the saved URL restarts
+        # the download into the same chapter id (4A review).
+        try:
+            manifest = await run_in_threadpool(load_manifest_raw, chapter_id)
+        except HTTPException:
+            manifest = {}
     try:
         budget_usd = float(saved.get("budget_usd") if saved.get("budget_usd") is not None else 0.30)
         workers = int(saved.get("workers") if saved.get("workers") is not None else 2)
@@ -513,7 +543,10 @@ async def _resume_chapter_job(
         polish=bool(saved.get("polish") or False),
         images_per_request=images_per_request,
         execution_mode=str(saved.get("execution_mode") or "waterfall"),
-        comic_format=str(saved.get("comic_format") or manifest.get("comic_format") or "manhwa"),
+        comic_format=str(
+            saved.get("comic_format") or state_comic_format
+            or manifest.get("comic_format") or "manhwa"
+        ),
         translate_provider=saved.get("translate_provider") or None,
         translate_model=saved.get("translate_model") or None,
     )
@@ -563,13 +596,7 @@ async def _resume_chapter_job(
 
 
 def _auto_resume_preflight(saved: dict) -> str | None:
-    """Gate an automatic resume before it consumes an attempt (4A).
-
-    Returns None when the resume may proceed, "transient" when a
-    condition that can clear by itself blocks it (missing models,
-    inode quota, secret store down, no API key yet), and "validation"
-    when the saved settings can never start (unknown provider/model).
-    """
+    """Return None, "transient", or "validation" before consuming an attempt (4A)."""
     from app.config import check_models
 
     if check_models(str(saved.get("comic_format") or "manhwa")):
@@ -585,24 +612,24 @@ def _auto_resume_preflight(saved: dict) -> str | None:
         return "validation"
     except SecretStoreUnavailable:
         return "transient"
+    except HTTPException as exc:
+        # e.g. a custom provider whose saved chat_url no longer validates.
+        return "validation" if exc.status_code in (400, 404) else "transient"
     if not api_key:
         return "transient"
     return None
 
 
 async def _auto_resume_interrupted() -> None:
-    """Restart interrupted jobs once at startup, bounded (4A).
+    """Restart interrupted jobs once at startup, attempt-capped (4A)."""
+    from pydantic import ValidationError
 
-    Only status=="interrupted" checkpoints qualify — never failed,
-    cancelled, completed_with_blockers, or cloud jobs. Attempts are
-    persisted and capped; validation failures are marked blocked so
-    no future boot retries them. Manual resume stays available.
-    """
     from app.ai_mode.checkpoint import (
         MAX_AUTO_RESUME_ATTEMPTS,
         bump_auto_resume_attempts,
         list_resumable_jobs,
         mark_auto_resume_blocked,
+        refund_auto_resume_attempt,
     )
     from app.logging_config import logger
 
@@ -647,10 +674,18 @@ async def _auto_resume_interrupted() -> None:
                         mark_auto_resume_blocked, chapter_id, "validation"
                     )
                     continue
+                # Lost the start race (409) or a transient gate (503):
+                # the job never ran, so the attempt must not burn the cap.
+                await run_in_threadpool(refund_auto_resume_attempt, chapter_id)
                 logger.warning(
                     "Auto-resume for chapter {} stopped: HTTP {}", chapter_id, exc.status_code
                 )
                 return
+            except ValidationError:
+                await run_in_threadpool(
+                    mark_auto_resume_blocked, chapter_id, "validation"
+                )
+                continue
             except Exception:
                 logger.opt(exception=True).warning(
                     "Auto-resume for chapter {} failed unexpectedly", chapter_id

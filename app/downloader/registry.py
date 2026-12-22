@@ -85,11 +85,7 @@ DOWNLOAD_STATE_FILENAME = "download_state.json"
 
 
 class ChapterDownloadIncomplete(Exception):
-    """Some chapter images failed to download; partial state is on disk.
-
-    Carries the per-page failures so callers can surface a resumable
-    chapter instead of discarding the pages that did download (4A).
-    """
+    """Some chapter images failed; partial state stays on disk for resume (4A)."""
 
     def __init__(
         self,
@@ -133,6 +129,7 @@ def _record_download_outcome(
     image_urls: list[str],
     paths: list[Path],
     failures: list[dict],
+    comic_format: str | None = None,
 ) -> Path:
     failed_indices = {int(item.get("index", -1)) for item in failures}
     completed = []
@@ -144,7 +141,7 @@ def _record_download_outcome(
             completed.append({"index": index, "file": match.name})
     return _write_download_state(output_dir, {
         "source_url": source_url,
-        "comic_format": None,
+        "comic_format": comic_format,
         "image_urls": image_urls,
         "completed": completed,
         "failed": failures,
@@ -183,6 +180,7 @@ def resume_download_chapter(output_dir: Path) -> list[Path]:
         image_urls=image_urls,
         paths=paths,
         failures=failures,
+        comic_format=state.get("comic_format"),
     )
     if failures:
         raise ChapterDownloadIncomplete(
@@ -191,7 +189,9 @@ def resume_download_chapter(output_dir: Path) -> list[Path]:
     return _filter_usable_pages(paths)
 
 
-def download_chapter(chapter_url: str, output_dir: Path) -> list[Path]:
+def download_chapter(
+    chapter_url: str, output_dir: Path, comic_format: str | None = None
+) -> list[Path]:
     from app.security import validate_url
 
     validate_url(chapter_url)
@@ -227,7 +227,7 @@ def download_chapter(chapter_url: str, output_dir: Path) -> list[Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
     _write_download_state(output_dir, {
         "source_url": chapter_url,
-        "comic_format": None,
+        "comic_format": comic_format,
         "image_urls": selected,
         "completed": [],
         "failed": [],
@@ -239,6 +239,7 @@ def download_chapter(chapter_url: str, output_dir: Path) -> list[Path]:
         image_urls=selected,
         paths=paths,
         failures=failures,
+        comic_format=comic_format,
     )
     if failures:
         raise ChapterDownloadIncomplete(

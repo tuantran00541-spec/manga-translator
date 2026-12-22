@@ -45,15 +45,7 @@ class BaseAdapter(ABC):
         *,
         referer: str,
     ) -> tuple[list[Path], list[dict]]:
-        """Download every URL with per-URL fault isolation (4A).
-
-        Returns (successful paths in URL-index order, failures). One
-        failed URL never aborts the batch: remaining pages still
-        download, and the caller persists the failure list so a resume
-        fetches only the missing pages. A valid image already on disk
-        at the deterministic target path is skipped (resume), a corrupt
-        one is replaced.
-        """
+        """Download every URL with per-URL isolation, returning (paths, failures) (4A)."""
         output_dir.mkdir(parents=True, exist_ok=True)
         urls = self._dedupe(image_urls)
         if not urls:

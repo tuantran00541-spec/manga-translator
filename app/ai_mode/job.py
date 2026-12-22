@@ -304,6 +304,25 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
                 )
                 self._progress(1, 1, f"{len(manifest.get('pages') or [])} lát")
                 return
+            if self.settings.url:
+                # Killed before download_state.json existed (e.g. during
+                # URL extraction): restart the fetch into the same
+                # chapter id so the checkpoint stays resumable (4A review).
+                from app.routers.chapters import create_chapter
+                from app.schemas import ChapterRequest
+
+                self._progress(0, 1, "Đang tải ảnh từ nguồn")
+                manifest = await asyncio.to_thread(
+                    create_chapter,
+                    ChapterRequest(
+                        url=self.settings.url,
+                        workers=self.settings.workers,
+                        comic_format=comic_format,
+                    ),
+                    chapter_id=chapter_id,
+                )
+                self._progress(1, 1, f"{len(manifest.get('pages') or [])} lát")
+                return
             manifest = await asyncio.to_thread(self._manifest)
             self._progress(1, 1, f"{len(manifest.get('pages') or [])} lát")
             return
@@ -345,7 +364,15 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         from app.page_processing import compute_clean_pipeline_fingerprint
 
         pipeline = get_pipeline()
-        current_fp = compute_clean_pipeline_fingerprint(pipeline.detector, pipeline.inpainter)
+        # The recorded fingerprint uses the per-profile detector
+        # (_process_page), so the comparison must use the same one or
+        # every committed manga page looks stale on resume (4A review).
+        from app.pipelines import resolve_pipeline_profile
+
+        profile = resolve_pipeline_profile(manifest)
+        current_fp = compute_clean_pipeline_fingerprint(
+            pipeline.detector_for_profile(profile.detector), pipeline.inpainter
+        )
         stale_fp = set(stale_clean_by_fingerprint(manifest, current_fp))
         pending_indices = [
             idx for idx in indices

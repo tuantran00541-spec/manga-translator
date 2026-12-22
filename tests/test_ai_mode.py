@@ -507,7 +507,9 @@ def test_clean_smoke_runs_fingerprint_check_without_nameerror(monkeypatch, tmp_p
     assert cv2.imwrite(str(clean_p), np.full((60, 60, 3), 255, dtype=np.uint8))
 
     monkeypatch.setattr(ai_job, "PROCESSED_DIR", proc_dir)
-    monkeypatch.setattr(deps, "get_pipeline", lambda: SimpleNamespace(detector="det", inpainter="inp"))
+    monkeypatch.setattr(deps, "get_pipeline", lambda: SimpleNamespace(
+        detector="det", inpainter="inp", detector_for_profile=lambda profile=None: "det",
+    ))
     monkeypatch.setattr(pp, "compute_clean_pipeline_fingerprint", lambda d, i: "fp-v1")
 
     manifest = {

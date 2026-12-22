@@ -490,13 +490,9 @@ def mark_interrupted_jobs() -> int:
 
 
 def bump_auto_resume_attempts(chapter_id: str) -> int | None:
-    """Atomically consume one auto-resume attempt; return the new count.
-
-    Incremented BEFORE the resumed job starts, so a crash during the
-    auto-resumed run still counts against the cap on the next boot (4A).
-    """
+    """Consume one auto-resume attempt before starting, returning the new count."""
     data = load_job_checkpoint(chapter_id)
-    if data is None:
+    if data is None or data.get("status") != "interrupted":
         return None
     attempts = int(data.get("auto_resume_attempts") or 0) + 1
     data["auto_resume_attempts"] = attempts
@@ -509,10 +505,25 @@ def bump_auto_resume_attempts(chapter_id: str) -> int | None:
     return attempts
 
 
+def refund_auto_resume_attempt(chapter_id: str) -> bool:
+    """Give back an attempt consumed by a start that never ran (409/503 race)."""
+    data = load_job_checkpoint(chapter_id)
+    if data is None or data.get("status") != "interrupted":
+        return False
+    data["auto_resume_attempts"] = max(0, int(data.get("auto_resume_attempts") or 0) - 1)
+    data["updated_at"] = time.time()
+    try:
+        _atomic_write_json(checkpoint_path(chapter_id), data)
+        return True
+    except OSError as exc:
+        logger.warning("Failed to refund auto-resume attempt for {}: {}", chapter_id, exc)
+        return False
+
+
 def mark_auto_resume_blocked(chapter_id: str, reason: str) -> bool:
     """Persist that auto-resume must never retry this checkpoint (4A)."""
     data = load_job_checkpoint(chapter_id)
-    if data is None:
+    if data is None or data.get("status") != "interrupted":
         return False
     data["auto_resume_blocked"] = str(reason)
     data["updated_at"] = time.time()
@@ -524,26 +535,40 @@ def mark_auto_resume_blocked(chapter_id: str, reason: str) -> bool:
         return False
 
 
-def _download_state_progress(chapter_id: str) -> dict[str, Any] | None:
-    """Progress summary for a chapter whose download never finished (4A)."""
+def _partial_download_progress(
+    chapter_id: str, checkpoint: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Progress for a chapter whose download never produced a manifest (4A)."""
     state_path = config.RAW_DIR / chapter_id / "download_state.json"
-    if not state_path.is_file():
-        return None
-    try:
-        state = json.loads(state_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(state, dict):
-        return None
-    urls = state.get("image_urls") or []
-    return {
-        "title": str(state.get("source_url") or chapter_id),
-        "total_slices": len(urls) if isinstance(urls, list) else 0,
-        "cleaned_slices": 0,
-        "translated_slices": 0,
-        "rendered_slices": 0,
-        "download_incomplete": True,
-    }
+    if state_path.is_file():
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state = None
+        if isinstance(state, dict):
+            urls = state.get("image_urls") or []
+            return {
+                "title": str(state.get("source_url") or chapter_id),
+                "total_slices": len(urls) if isinstance(urls, list) else 0,
+                "cleaned_slices": 0,
+                "translated_slices": 0,
+                "rendered_slices": 0,
+                "download_incomplete": True,
+            }
+    # Killed before download_state.json existed: the saved source URL
+    # still makes the job resumable from scratch (4A review).
+    settings = checkpoint.get("settings") or {}
+    source_url = str(settings.get("url") or "") if isinstance(settings, dict) else ""
+    if source_url:
+        return {
+            "title": source_url,
+            "total_slices": 0,
+            "cleaned_slices": 0,
+            "translated_slices": 0,
+            "rendered_slices": 0,
+            "download_incomplete": True,
+        }
+    return None
 
 
 def list_resumable_jobs(*, active_chapter_ids: set[str] | None = None) -> list[dict[str, Any]]:
@@ -567,8 +592,8 @@ def list_resumable_jobs(*, active_chapter_ids: set[str] | None = None) -> list[d
                 continue
         else:
             # No manifest yet: resumable only when a partial download
-            # left state behind (4A); anything else is not a chapter.
-            progress = _download_state_progress(chapter_id)
+            # left state (or a saved source URL) behind (4A).
+            progress = _partial_download_progress(chapter_id, data)
             if not progress:
                 continue
         items.append({**data, "progress": progress})

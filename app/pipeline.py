@@ -164,7 +164,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         comic_format: str | None = None,
     ) -> dict:
         raw_dir = RAW_DIR / chapter_id
-        raw_paths = fetch_chapter_images(chapter_url, raw_dir)
+        raw_paths = fetch_chapter_images(chapter_url, raw_dir, comic_format=comic_format)
         logger.info(f"Chapter {chapter_id}: downloaded {len(raw_paths)} raw images")
         manifest = self._build_chapter_from_raw_paths(
             chapter_id,
@@ -185,12 +185,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         workers: int = PIPELINE_DEFAULT_WORKERS,
         comic_format: str | None = None,
     ) -> dict:
-        """Finish a partial download from its persisted download_state.json.
-
-        Only missing/failed URLs are fetched (valid files on disk are
-        skipped by the adapter); the chapter manifest is then built from
-        the complete raw page set (4A).
-        """
+        """Finish a partial download, fetching only missing URLs (4A)."""
         import json as _json
 
         from app.downloader.registry import resume_download_chapter as resume_fetch
@@ -808,6 +803,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                     **inpaint_totals,
                 },
             }
+            final_save_exc: Exception | None = None
             try:
                 save_manifest_raw(chapter_id, manifest)
             except Exception as exc:
@@ -815,6 +811,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 # save (e.g. Errno 122 on the manifest temp file) must not
                 # discard them. Record it as a stage-level partial error
                 # on the returned manifest instead (4A).
+                final_save_exc = exc
                 logger.opt(exception=True).error(
                     "Chapter {} final manifest save after processing failed: {}",
                     chapter_id,
@@ -824,8 +821,9 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                     "error_type": type(exc).__name__,
                     "message": str(exc)[:200],
                 }
-                if not committed_indices:
-                    raise
+
+        if final_save_exc is not None and not committed_indices and not errors:
+            raise final_save_exc
 
         if errors:
             first_exc = errors[0][1]
