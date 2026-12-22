@@ -75,7 +75,7 @@ def test_manager_runs_every_stage_in_order():
     snapshot = _run_manager()
     assert RecordingRunner.calls == ["download", "clean", "review", "translate", "render", "finish"]
     assert snapshot["status"] == "completed"
-    assert snapshot["execution_mode"] == "waterfall"
+    assert snapshot["execution_mode"] == "reader_first"
     assert all(stage["status"] == "done" for stage in snapshot["stages"])
     assert snapshot["chapter_id"] == CHAPTER
     assert snapshot["cost_usd"] is None, "OpenAI cost is unknown, not zero"

@@ -542,27 +542,18 @@ class ChapterFlowMixin:
         from app.text_objects import clear_resolved_untranslated, ensure_page_text_objects
         from app.translation.context import ChapterMemory
         from app.translation.prompts import parse_setting
+        from app.translation.reader_first import PASS2_CHUNK_SIZE, SESSION_PAGES_PER_TURN, ReaderFirstClient
         from app.translation.waterfall_session import (
             KIND_TO_TYPOGRAPHY_ROLE,
-            L1_GRID_BATCH_SIZE,
-            L2_MAX_PAGES_PER_CALL,
-            L4_TURN_SIZE,
-            L5_CHUNK_SIZE,
-            WaterfallSessionClient,
             dedup_chapter_items,
         )
 
         manifest = self._manifest()
         source = manifest.get("source_lang") or site_language_hint(manifest.get("source_url")) or "auto"
-        use_reader_first = str(getattr(self.settings, "execution_mode", "waterfall") or "").strip().lower() == "reader_first"
         self.report["source_lang"] = source
-        self.report["execution_mode"] = "reader_first" if use_reader_first else "waterfall"
-        self.report["secondary_translation_policy"] = (
-            "reader_first_2pass" if use_reader_first else "waterfall_v2_5_hybrid_agent"
-        )
-        self.report["polish_policy"] = (
-            "reader_first_chapter_context" if use_reader_first else "l5_fewshot_qa_fork"
-        )
+        self.report["execution_mode"] = "reader_first"
+        self.report["secondary_translation_policy"] = "reader_first_2pass"
+        self.report["polish_policy"] = "reader_first_chapter_context"
         indices = self._active_pages()
 
         key = series_memory.series_key(self.settings.url)
@@ -636,11 +627,9 @@ class ChapterFlowMixin:
                 save_manifest_raw(self.job.chapter_id, latest)
 
         ledger = self.job.request_ledger
-        est_l1 = max(1, math.ceil(len(items) / L1_GRID_BATCH_SIZE))
-        est_l2 = max(1, math.ceil(len(indices) / L2_MAX_PAGES_PER_CALL))
-        est_l4 = max(1, math.ceil(len(items) / L4_TURN_SIZE))
-        est_l5 = max(1, math.ceil(len(items) / L5_CHUNK_SIZE))
-        planned_calls = est_l1 + est_l2 + est_l4 + est_l5 + 10
+        est_pass1 = max(1, math.ceil(len(indices) / SESSION_PAGES_PER_TURN))
+        est_pass2 = max(1, math.ceil(len(items) / PASS2_CHUNK_SIZE))
+        planned_calls = est_pass1 + est_pass2 + 10
         if ledger._limits is None:
             ledger.configure_chapter(
                 budget_usd=self.settings.budget_usd,
@@ -718,38 +707,21 @@ class ChapterFlowMixin:
             except Exception:
                 pass
 
-        if use_reader_first:
-            from app.translation.reader_first import ReaderFirstClient
-
-            client = ReaderFirstClient(
-                self.provider,
-                self.settings.model,
-                self.api_key,
-                target_lang=self.settings.target_lang,
-                workers=max(1, min(6, int(self.settings.workers or 4))),
-                cancel_check=lambda: self.job.cancel_requested,
-                progress_cb=lambda done, total, detail: self._progress(done, total, detail),
-                checkpoint_save_cb=_save_translate_checkpoint,
-                checkpoint_clear_cb=None,
-                mask_l1_siblings=profile.mask_l1_sibling_regions,
-                reading_order=profile.reading_order,
-                sheet_layout="z" if profile.reading_order == "rtl_ttb" else "rtl",
-                lane_router=getattr(self, "lane_router", None),
-            )
-        else:
-            client = WaterfallSessionClient(
-                self.provider,
-                self.settings.model,
-                self.api_key,
-                target_lang=self.settings.target_lang,
-                workers=max(1, min(6, int(self.settings.workers or 4))),
-                cancel_check=lambda: self.job.cancel_requested,
-                progress_cb=lambda done, total, detail: self._progress(done, total, detail),
-                checkpoint_save_cb=_save_translate_checkpoint,
-                checkpoint_clear_cb=None,
-                mask_l1_siblings=profile.mask_l1_sibling_regions,
-                lane_router=getattr(self, "lane_router", None),
-            )
+        client = ReaderFirstClient(
+            self.provider,
+            self.settings.model,
+            self.api_key,
+            target_lang=self.settings.target_lang,
+            workers=max(1, min(6, int(self.settings.workers or 4))),
+            cancel_check=lambda: self.job.cancel_requested,
+            progress_cb=lambda done, total, detail: self._progress(done, total, detail),
+            checkpoint_save_cb=_save_translate_checkpoint,
+            checkpoint_clear_cb=None,
+            mask_l1_siblings=profile.mask_l1_sibling_regions,
+            reading_order=profile.reading_order,
+            sheet_layout="z" if profile.reading_order == "rtl_ttb" else "rtl",
+            lane_router=getattr(self, "lane_router", None),
+        )
 
         with request_lane("primary"):
             ctx = copy_context()
@@ -1187,9 +1159,5 @@ class ChapterFlowMixin:
         self.job.cost_usd = summary["total_cost_usd"] if summary["requests"] else 0.0
         if self.provider.tracks_cost or getattr(self.translate_provider, "tracks_cost", False):
             self.report["chapter_budget_exceeded"] = ledger.known_cost() > self.settings.budget_usd + 1e-12
-        done_msg = (
-            f"Hoàn tất Reader-First · {translated_count} vùng đã dịch"
-            if use_reader_first
-            else f"Hoàn tất Thác nước V2.5 · {translated_count} vùng đã dịch · {len(wf_res.applied_fixes)} sửa lỗi L5"
-        )
+        done_msg = f"Hoàn tất Reader-First · {translated_count} vùng đã dịch"
         self._progress(len(indices), max(1, len(indices)), done_msg)

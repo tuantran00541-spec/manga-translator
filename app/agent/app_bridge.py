@@ -503,7 +503,7 @@ def _ai_mode_start(_session, args: dict) -> str:
         budget_usd=max(0.05, min(20.0, float(args.get("budget_usd") or 2.0))),
         workers=max(1, min(8, int(args.get("workers") or 2))),
         story_notes=story_notes,
-        execution_mode="waterfall",
+        execution_mode="reader_first",
         comic_format=comic_format,
     )
     snap = ai_mode_jobs.start(settings, provider=provider, api_key=api_key)

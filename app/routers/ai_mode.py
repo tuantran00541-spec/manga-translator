@@ -34,7 +34,7 @@ class _AIModeBaseRequest(BaseModel):
     workers: int = Field(default=PIPELINE_DEFAULT_WORKERS, ge=1, le=8)
     story_notes: str = Field(default="", max_length=1500)
     polish: bool = False
-    execution_mode: str = Field(default="waterfall")
+    execution_mode: str = Field(default="reader_first")
     images_per_request: int = Field(default=2, ge=1, le=8)
     translate_provider: str | None = None
     translate_model: str | None = None
@@ -43,11 +43,9 @@ class _AIModeBaseRequest(BaseModel):
     @field_validator("execution_mode")
     @classmethod
     def _execution_mode(cls, value: str | None) -> str:
-        raw = str(value or "waterfall").strip().lower()
-        if raw in ("reader_first", "reader-first", "reader"):
+        raw = str(value or "reader_first").strip().lower()
+        if raw in ("reader_first", "reader-first", "reader", "waterfall", "chapter", "contact_sheet", "legacy", ""):
             return "reader_first"
-        if raw in ("waterfall", "chapter", "contact_sheet", "legacy", ""):
-            return "waterfall"
         raise ValueError(f"Unsupported execution_mode: {value}")
 
     @field_validator("translate_provider")
@@ -542,7 +540,7 @@ async def _resume_chapter_job(
         story_notes=str(saved.get("story_notes") or ""),
         polish=bool(saved.get("polish") or False),
         images_per_request=images_per_request,
-        execution_mode=str(saved.get("execution_mode") or "waterfall"),
+        execution_mode="reader_first",
         comic_format=str(
             saved.get("comic_format") or state_comic_format
             or manifest.get("comic_format") or "manhwa"

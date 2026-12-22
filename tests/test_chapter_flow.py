@@ -360,8 +360,8 @@ def test_bubble_misclassified_as_sfx_is_not_silently_preserved(tmp_path, monkeyp
             )
 
     import app.series_memory as sm
-    import app.translation.waterfall_session as wf_mod
-    monkeypatch.setattr(wf_mod, "WaterfallSessionClient", _FakeWF)
+    import app.translation.reader_first as rf_mod
+    monkeypatch.setattr(rf_mod, "ReaderFirstClient", _FakeWF)
     monkeypatch.setattr(sm, "load", lambda *_a, **_k: {"notes": "", "characters": [], "typography": None})
     job = AIModeJob(
         job_id="j_sfx",
@@ -534,8 +534,8 @@ def test_readable_title_flagged_glyph_logo_and_sfx_preserved(tmp_path, monkeypat
             )
 
     import app.series_memory as sm
-    import app.translation.waterfall_session as wf_mod
-    monkeypatch.setattr(wf_mod, "WaterfallSessionClient", _FakeWF)
+    import app.translation.reader_first as rf_mod
+    monkeypatch.setattr(rf_mod, "ReaderFirstClient", _FakeWF)
     monkeypatch.setattr(sm, "load", lambda *_a, **_k: {"notes": "", "characters": [], "typography": None})
     job = AIModeJob(
         job_id="j_b3a",
@@ -635,8 +635,8 @@ def test_title_sfx_branch_records_l1_source_read(tmp_path, monkeypatch):
             )
 
     import app.series_memory as sm
-    import app.translation.waterfall_session as wf_mod
-    monkeypatch.setattr(wf_mod, "WaterfallSessionClient", _FakeWF)
+    import app.translation.reader_first as rf_mod
+    monkeypatch.setattr(rf_mod, "ReaderFirstClient", _FakeWF)
     monkeypatch.setattr(sm, "load", lambda *_a, **_k: {"notes": "", "characters": [], "typography": None})
     job = AIModeJob(
         job_id="j_b1",
@@ -762,8 +762,8 @@ def test_bubble_sfx_with_translation_is_lettered_not_blocked(tmp_path, monkeypat
             )
 
     import app.series_memory as sm
-    import app.translation.waterfall_session as wf_mod
-    monkeypatch.setattr(wf_mod, "WaterfallSessionClient", _FakeWF)
+    import app.translation.reader_first as rf_mod
+    monkeypatch.setattr(rf_mod, "ReaderFirstClient", _FakeWF)
     monkeypatch.setattr(sm, "load", lambda *_a, **_k: {"notes": "", "characters": [], "typography": None})
     job = AIModeJob(
         job_id="j_b2",

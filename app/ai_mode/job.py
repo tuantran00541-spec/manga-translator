@@ -70,7 +70,7 @@ class AIModeSettings:
     translate_provider: str | None = None
     translate_model: str | None = None
     chapter_id: str | None = None
-    execution_mode: str = "waterfall"
+    execution_mode: str = "reader_first"
     comic_format: str = "manhwa"
 
 
@@ -163,11 +163,7 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             "intentional_blanks": 0, "blanks_settled": 0, "balloon_objects_merged": 0,
             "seam_copies": 0, "seam_mirrors_created": 0,
             "clean_rescue_ai": 0, "clean_rescue_lama": 0,
-            "execution_mode": (
-                "reader_first"
-                if str(job.settings.execution_mode or "").strip().lower() == "reader_first"
-                else "waterfall"
-            ),
+            "execution_mode": "reader_first",
             "routes": self.lane_router.snapshot(),
             "secondary_translation_policy": "", "polish_policy": "",
             "setting": "", "characters": [], "address": [], "glossary": {},
@@ -834,11 +830,7 @@ class AIModeJobManager:
             "cost_usd": None if cost is None else round(cost, 6),
             "budget_usd": job.settings.budget_usd,
             "request_ledger": ledger,
-            "execution_mode": (
-                "reader_first"
-                if str(job.settings.execution_mode or "").strip().lower() == "reader_first"
-                else "waterfall"
-            ),
+            "execution_mode": "reader_first",
             "cancel_requested": job.cancel_requested,
             "error": job.error,
             "report": report,

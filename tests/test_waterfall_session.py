@@ -300,12 +300,12 @@ def test_waterfall_client_e2e_peek_compaction_guardrails_and_checkpoint_resume(m
     assert {it.obj_id: it.vi_text for it in res2.items}["a"] == "Ngài không biết sao?!"
 
 
-def test_router_defaults_to_waterfall_and_coerces_legacy_modes():
+def test_router_defaults_to_reader_first_and_coerces_legacy_modes():
     req_default = AIModeStartRequest(url="https://example.com/ch1")
-    assert req_default.execution_mode == "waterfall"
-    for mode in ("waterfall", "chapter", "contact_sheet", "legacy"):
+    assert req_default.execution_mode == "reader_first"
+    for mode in ("waterfall", "chapter", "contact_sheet", "legacy", "reader_first", "reader-first"):
         req = AIModeStartRequest(url="https://example.com/ch1", execution_mode=mode)
-        assert req.execution_mode == "waterfall"
+        assert req.execution_mode == "reader_first"
 
 
 def test_waterfall_checkpoint_helpers(monkeypatch, tmp_path):
@@ -395,7 +395,9 @@ def test_chapter_waterfall_translate_commits_manifest(monkeypatch, tmp_path):
             errors=[],
         )
 
-    monkeypatch.setattr(WaterfallSessionClient, "run_chapter", fake_run_chapter)
+    from app.translation.reader_first import ReaderFirstClient
+
+    monkeypatch.setattr(ReaderFirstClient, "run_chapter", fake_run_chapter)
 
     class _DummyRunner(ChapterFlowMixin):
         def __init__(self):
@@ -447,7 +449,7 @@ def test_chapter_waterfall_translate_commits_manifest(monkeypatch, tmp_path):
     assert committed["typography_role"] == "dialogue"
     assert committed["speaker"] == "Hero -> Friend"
     assert state_box["manifest"]["setting"] == "modern"
-    assert runner.report["execution_mode"] == "waterfall"
+    assert runner.report["execution_mode"] == "reader_first"
     assert runner.report["translated"] == 1
 
 
@@ -1556,7 +1558,9 @@ def test_sfx_kind_assignment_sets_sfx_typography_role(monkeypatch, tmp_path):
             errors=[],
         )
 
-    monkeypatch.setattr(WaterfallSessionClient, "run_chapter", fake_run_chapter)
+    from app.translation.reader_first import ReaderFirstClient
+
+    monkeypatch.setattr(ReaderFirstClient, "run_chapter", fake_run_chapter)
 
     class _DummyRunner(ChapterFlowMixin):
         def __init__(self):
