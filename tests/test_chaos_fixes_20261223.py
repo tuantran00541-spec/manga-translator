@@ -392,13 +392,13 @@ def test_created_tool_can_call_workspace_search_with_pattern(tmp_path):
     assert "Found" not in out, "tools.search must run the workspace search tool, not tool discovery"
 
 
-def test_system_prompt_keeps_workflow_without_identity_intro():
+def test_system_prompt_keeps_identity_intro_and_workflow():
     import re
     from app.agent.session_config import LEAN_PROMPT, READ_ONLY_SYSTEM_PROMPT, SYSTEM_PROMPT
     for prompt in (SYSTEM_PROMPT, READ_ONLY_SYSTEM_PROMPT, LEAN_PROMPT):
         assert prompt.strip()
-        assert "You are Chaos" not in prompt
-        assert "coding agent of the Manga Translator app" not in prompt
+        assert "You are Chaos" in prompt
+        assert "coding agent of the Manga Translator app" in prompt
         assert re.search(r"(?m)^1\. ", prompt), "workflow step markers missing"
         assert re.search(r"(?m)^[2-5]\. ", prompt), "workflow step markers missing"
         assert "SECURITY:" in prompt

@@ -113,15 +113,12 @@ def test_event_args_redacts_secret_values():
     assert "[REDACTED:secret]" in text
 
 
-def test_prompt_contradictions_resolved_without_literal_prompt_asserts():
+def test_prompts_nonempty_without_literal_prompt_asserts():
     from app.agent import session_config as cfg
 
-    assert "structured report" not in cfg.READ_ONLY_SYSTEM_PROMPT
-    assert "full plan" not in cfg.PREWALK_PLAN
-    assert "concrete plan" in cfg.PREWALK_PLAN and "concrete steps" in cfg.PREWALK_PLAN
-    assert "plain text" in cfg.RHYTHM and "plain text" in cfg.READ_ONLY_RHYTHM
     for prompt in (cfg.SYSTEM_PROMPT, cfg.READ_ONLY_SYSTEM_PROMPT, cfg.LEAN_PROMPT):
         assert prompt.strip()
+        assert "SECURITY:" in prompt
 
 
 def test_docs_and_ui_no_longer_advertise_sandbox():

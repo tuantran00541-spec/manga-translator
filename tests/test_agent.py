@@ -326,7 +326,7 @@ def test_autonomous_work_that_ends_without_a_passing_check_is_asked_once_to_run_
     fake = scripted(turn(calls=[call("run_command", command=check)]), turn(calls=[call("run_command", command=read_cmd)]), turn("Done."), turn("Ok."))
     session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=fake)
     run_to_idle(session)
-    assert len(fake.seen) == 4 and "This command failed" in fake.seen[3][0][-1]["content"], "a failed check is not hidden by a later passing cat"
+    assert len(fake.seen) == 4 and "this command failed" in fake.seen[3][0][-1]["content"], "a failed check is not hidden by a later passing cat"
     has_done = f'{py} -c "import os, sys; sys.exit(0 if os.path.isfile(\'done.txt\') else 1)"'
     make_done = f'{py} -c "open(\'done.txt\', \'w\').close()"'
     fake = scripted(turn(calls=[call("run_command", command=has_done)]), turn(calls=[call("run_command", command=make_done)]),
@@ -1902,7 +1902,7 @@ def test_a_stream_rule_stops_a_reply_midway_reminds_the_model_and_asks_again(ws,
     streaming.streams = True
     session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=streaming)
     run_to_idle(session, "tidy the db")
-    reminders = [m["content"] for m in session.history if m["role"] == "user" and m["content"].startswith(("[Reminder]", "[Dropped."))]
+    reminders = [m["content"] for m in session.history if m["role"] == "user" and m["content"].startswith("[Reminder]")]
     assert len(reminders) == 2 and "destructive SQL" in reminders[0] and "too long for one reply" in reminders[1]
     assert [e["text"] for e in session.events if e["type"] == "assistant"] == ["Done safely."], "the interrupted replies were dropped"
 
@@ -3153,7 +3153,7 @@ def test_the_first_chain_of_a_request_writes_how_the_model_pictures_it(ws, home)
     chain = "def look():\n    return tools.intent()\n"
     out = session._session_tool({"id": "c", "name": "create", "args": {"name": "look", "code": chain, "args": {}, "keep": False}})
     assert "fix dates v1" in out and "```" not in out, out
-    assert out.rstrip().endswith("Do not declare victory early.]"), "each chain ends with the check against the picture"
+    assert out.rstrip().endswith("if it fits but is not done, go on.]"), "each chain ends with the check against the picture"
     session._session_tool({"id": "d", "name": "create", "args": {"name": "look2", "code": chain.replace("look", "look2"), "args": {}, "keep": False}})
     assert len(asked) == 1, "one picture per request"
     session.history.append({"role": "user", "content": "also keep the API", "from_user": True})
