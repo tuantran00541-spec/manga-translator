@@ -545,6 +545,164 @@ class MangaTextDetector:
                     boxes.append((x0 + bx1, by1, x0 + bx2, by2, score))
         return _dedupe_manga_raw_boxes(boxes)
 
+    def _segment_single_core(
+        self,
+        image: np.ndarray,
+        core: tuple[int, int, int, int],
+        score: float,
+        sibling_cores: list[tuple[int, int, int, int]],
+        *,
+        apply_anti_junk: bool = True,
+    ) -> BubbleBox | None:
+        """Shared per-box Manga segmentation (flat-island -> CTD -> enhanced -> local ink)."""
+        from app.inpaint.smart_fill import closed_flat_island_fill
+
+        x1, y1, x2, y2 = core
+        bw, bh = x2 - x1, y2 - y1
+        if bw <= 0 or bh <= 0:
+            return None
+
+        source = "text_segmenter"
+        flat_hit = closed_flat_island_fill(image, core)
+        if flat_hit is not None:
+            _fill_bgr, mask, letters = flat_hit
+            (mx1, my1, mx2, my2) = core
+            source = CLOSED_FLAT_MASK
+        else:
+            (mx1, my1, mx2, my2), mask, letters = letter_mask(image, core, with_letters=True)
+
+        # Recover clipped top/bottom headline rows on large display titles (e.g. cover titles)
+        # when segmented ink runs straight into the top/bottom edge of the YOLO box.
+        if (
+            source != CLOSED_FLAT_MASK
+            and bw >= 260
+            and bh >= 120
+            and mask.size
+            and letters is not None
+            and np.any(letters)
+            and (np.any(letters[:6, :]) or np.any(letters[-6:, :]))
+            and not _has_flat_white_bg(image, (mx1, my1, mx2, my2), np.asarray(letters, dtype=bool))
+        ):
+            pad_y = max(72, int(round(bh * 0.32)))
+            ex1 = max(0, x1 - 16)
+            ey1 = max(0, y1 - (pad_y if np.any(letters[:6, :]) else 16))
+            ex2 = min(image.shape[1], x2 + 16)
+            ey2 = min(image.shape[0], y2 + (pad_y if np.any(letters[-6:, :]) else 16))
+            if (ex1, ey1, ex2, ey2) != core:
+                exp_rect, exp_mask, exp_letters = letter_mask(image, (ex1, ey1, ex2, ey2), with_letters=True)
+                if (
+                    exp_mask.size
+                    and exp_letters is not None
+                    and int(np.count_nonzero(exp_letters)) > int(np.count_nonzero(letters))
+                    and not fills_rectangle(exp_mask)
+                ):
+                    (mx1, my1, mx2, my2), mask, letters = exp_rect, exp_mask, exp_letters
+                    core = (ex1, ey1, ex2, ey2)
+
+        # Fallback for white-on-dark, low-contrast, or screentone-embedded text.
+        cov = (np.count_nonzero(mask) / float(mask.size)) if mask.size else 0.0
+        if source != CLOSED_FLAT_MASK and (not mask.size or cov < 0.015 or fills_rectangle(mask)) and score >= 0.30:
+            enhanced = _enhanced_letter_mask(image, core)
+            if enhanced is not None:
+                erect, emask, eletters = enhanced
+                if emask.size and not fills_rectangle(emask) and np.any(eletters):
+                    (mx1, my1, mx2, my2), mask, letters = erect, emask, eletters
+                    cov = np.count_nonzero(mask) / float(mask.size)
+
+        if source != CLOSED_FLAT_MASK and (not mask.size or cov < 0.012 or fills_rectangle(mask) or letters is None or not np.any(letters)):
+            crop = image[y1:y2, x1:x2]
+            local_letters = flat_background_ink(crop)
+            local_mask = expand_local_ink(local_letters) if local_letters is not None else None
+            if local_mask is not None and not fills_rectangle(local_mask) and np.any(local_letters):
+                mx1, my1, mx2, my2 = core
+                mask = local_mask
+                letters = local_letters
+                source = LOCAL_INK_MASK
+            else:
+                return None
+
+        mask_u8 = (mask > 0).astype(np.uint8) * 255
+        letters_bool = np.asarray(letters, dtype=bool)
+        box = _text_box(
+            mx1,
+            my1,
+            mx2,
+            my2,
+            score,
+            mask_u8,
+            self.source_model,
+            letters_bool,
+            core=core,
+            mask_source=source,
+        )
+        # Keep CTD growth anchored to the YOLO bubble except when recovering clipped display headlines.
+        is_large_display = bw >= 220 and bh >= 100 and not _has_flat_white_bg(image, (mx1, my1, mx2, my2), letters_bool)
+        if source == "text_segmenter" and not is_large_display:
+            box = _clamp_to_core(box, core)
+        box = _clip_sibling_bleed(box, core, sibling_cores)
+        box = _tighten_manga_box(box)
+        if apply_anti_junk and not _passes_manga_anti_junk(box, image=image):
+            return None
+        return box
+
+    def detect_fast_boxes(self, image: np.ndarray) -> list[BubbleBox]:
+        """Fast Manga YOLO26s-only detection with 0 CTD calls (prior to Reader-First Pass 1)."""
+        started = time.perf_counter()
+        raw = self.raw_boxes(image)
+        boxes = [
+            BubbleBox(
+                int(x1), int(y1), int(x2), int(y2), float(score), None,
+                source_model=self.source_model,
+                class_name="text",
+                semantic_type="free_text",
+                mask_source="kiuyha_fast",
+                safe_to_inpaint=False,
+                ocr_eligible=True,
+                source_role="text_proposal",
+                core=(int(x1), int(y1), int(x2), int(y2)),
+            )
+            for x1, y1, x2, y2, score in raw
+            if x2 > x1 and y2 > y1
+        ]
+        if boxes:
+            _attach_bubble_masks(image, boxes)
+            _trim_compact_bubble_masks(boxes)
+        self._metrics.value = {
+            "text_model_ms": (time.perf_counter() - started) * 1000.0,
+            "result_boxes": len(boxes),
+            "pipeline_profile": COMIC_FORMAT_MANGA,
+            "model": self.source_model,
+        }
+        return boxes
+
+    def segment_boxes(self, image: np.ndarray, boxes: list[BubbleBox]) -> list[BubbleBox | None]:
+        """Run flat-island or CTD segmentation ONLY on Manga boxes kept after Pass 1."""
+        started = time.perf_counter()
+        all_cores = [(int(b.x1), int(b.y1), int(b.x2), int(b.y2)) for b in boxes]
+        results: list[BubbleBox | None] = []
+        valid_out: list[BubbleBox] = []
+        for idx, src in enumerate(boxes):
+            core = all_cores[idx]
+            score = float(getattr(src, "confidence", 1.0) or 1.0)
+            sibling_cores = [c for j, c in enumerate(all_cores) if j != idx]
+            seg = self._segment_single_core(image, core, score, sibling_cores, apply_anti_junk=False)
+            results.append(seg)
+            if seg is not None:
+                valid_out.append(seg)
+        if valid_out:
+            _attach_bubble_masks(image, valid_out)
+            _trim_compact_bubble_masks(valid_out)
+            for i, seg in enumerate(results):
+                if seg is not None:
+                    results[i] = _cap_mask_ratio(seg)
+        self._metrics.value = {
+            "text_model_ms": (time.perf_counter() - started) * 1000.0,
+            "result_boxes": len(valid_out),
+            "pipeline_profile": COMIC_FORMAT_MANGA,
+            "model": self.source_model,
+        }
+        return results
+
     def text_boxes(self, image: np.ndarray) -> list[BubbleBox]:
         raw = self.raw_boxes(image)
         all_cores = [(b[0], b[1], b[2], b[3]) for b in raw]
@@ -554,103 +712,22 @@ class MangaTextDetector:
         for raw_idx, (x1, y1, x2, y2, score) in enumerate(raw):
             core = (x1, y1, x2, y2)
             sibling_cores = [c for j, c in enumerate(all_cores) if j != raw_idx]
-            bw, bh = x2 - x1, y2 - y1
-            from app.inpaint.smart_fill import closed_flat_island_fill
-
-            source = "text_segmenter"
-            flat_hit = closed_flat_island_fill(image, core)
-            if flat_hit is not None:
-                _fill_bgr, mask, letters = flat_hit
-                (mx1, my1, mx2, my2) = core
-                source = CLOSED_FLAT_MASK
-            else:
-                (mx1, my1, mx2, my2), mask, letters = letter_mask(image, core, with_letters=True)
-
-            # Recover clipped top/bottom headline rows on large display titles (e.g. cover titles)
-            # when segmented ink runs straight into the top/bottom edge of the YOLO box.
-            if (
-                source != CLOSED_FLAT_MASK
-                and bw >= 260
-                and bh >= 120
-                and mask.size
-                and letters is not None
-                and np.any(letters)
-                and (np.any(letters[:6, :]) or np.any(letters[-6:, :]))
-                and not _has_flat_white_bg(image, (mx1, my1, mx2, my2), np.asarray(letters, dtype=bool))
-            ):
-                pad_y = max(72, int(round(bh * 0.32)))
-                ex1 = max(0, x1 - 16)
-                ey1 = max(0, y1 - (pad_y if np.any(letters[:6, :]) else 16))
-                ex2 = min(image.shape[1], x2 + 16)
-                ey2 = min(image.shape[0], y2 + (pad_y if np.any(letters[-6:, :]) else 16))
-                if (ex1, ey1, ex2, ey2) != core:
-                    exp_rect, exp_mask, exp_letters = letter_mask(image, (ex1, ey1, ex2, ey2), with_letters=True)
-                    if (
-                        exp_mask.size
-                        and exp_letters is not None
-                        and int(np.count_nonzero(exp_letters)) > int(np.count_nonzero(letters))
-                        and not fills_rectangle(exp_mask)
-                    ):
-                        (mx1, my1, mx2, my2), mask, letters = exp_rect, exp_mask, exp_letters
-                        core = (ex1, ey1, ex2, ey2)
-
-            # Fallback for white-on-dark, low-contrast, or screentone-embedded text.
-            cov = (np.count_nonzero(mask) / float(mask.size)) if mask.size else 0.0
-            if source != CLOSED_FLAT_MASK and (not mask.size or cov < 0.015 or fills_rectangle(mask)) and score >= 0.30:
-                enhanced = _enhanced_letter_mask(image, core)
-                if enhanced is not None:
-                    erect, emask, eletters = enhanced
-                    if emask.size and not fills_rectangle(emask) and np.any(eletters):
-                        (mx1, my1, mx2, my2), mask, letters = erect, emask, eletters
-                        cov = np.count_nonzero(mask) / float(mask.size)
-
-            if source != CLOSED_FLAT_MASK and (not mask.size or cov < 0.012 or fills_rectangle(mask) or letters is None or not np.any(letters)):
-                crop = image[y1:y2, x1:x2]
-                local_letters = flat_background_ink(crop)
-                local_mask = expand_local_ink(local_letters) if local_letters is not None else None
-                if local_mask is not None and not fills_rectangle(local_mask) and np.any(local_letters):
-                    mx1, my1, mx2, my2 = core
-                    mask = local_mask
-                    letters = local_letters
-                    source = LOCAL_INK_MASK
-                else:
-                    if score >= 0.40:
-                        proposals.append(
-                            BubbleBox(
-                                *core,
-                                score,
-                                source_model=self.source_model,
-                                class_name="text",
-                                source_role="text_proposal",
-                                semantic_type="text",
-                                ocr_eligible=True,
-                                needs_review=True,
-                                deferred_reason="missing_glyph_mask",
-                            )
+            box = self._segment_single_core(image, core, score, sibling_cores, apply_anti_junk=True)
+            if box is None:
+                if score >= 0.40:
+                    proposals.append(
+                        BubbleBox(
+                            *core,
+                            score,
+                            source_model=self.source_model,
+                            class_name="text",
+                            source_role="text_proposal",
+                            semantic_type="text",
+                            ocr_eligible=True,
+                            needs_review=True,
+                            deferred_reason="missing_glyph_mask",
                         )
-                    continue
-
-            mask_u8 = (mask > 0).astype(np.uint8) * 255
-            letters_bool = np.asarray(letters, dtype=bool)
-            box = _text_box(
-                mx1,
-                my1,
-                mx2,
-                my2,
-                score,
-                mask_u8,
-                self.source_model,
-                letters_bool,
-                core=core,
-                mask_source=source,
-            )
-            # Keep CTD growth anchored to the YOLO bubble except when recovering clipped display headlines.
-            is_large_display = bw >= 220 and bh >= 100 and not _has_flat_white_bg(image, (mx1, my1, mx2, my2), letters_bool)
-            if source == "text_segmenter" and not is_large_display:
-                box = _clamp_to_core(box, core)
-            box = _clip_sibling_bleed(box, core, sibling_cores)
-            box = _tighten_manga_box(box)
-            if not _passes_manga_anti_junk(box, image=image):
+                    )
                 continue
             accepted.append(box)
 

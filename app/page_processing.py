@@ -117,6 +117,7 @@ def compute_detect_pipeline_fingerprint(detector) -> str:
         "app/detector/kiuyha_detector.py",
         "app/detector/boxes.py",
         "app/detector/bubble_mask.py",
+        "app/pipelines/manga.py",
         "app/page_processing.py",
     ):
         parts.append(_source_digest_token(_APP_ROOT / rel))
