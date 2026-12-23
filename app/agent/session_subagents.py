@@ -14,6 +14,7 @@ from pathlib import Path
 from app.agent import (
     agents,
     gitguard,
+    injection_guard,
     isolate,
     mcp,
     memory,
@@ -686,6 +687,10 @@ class AgentSubagentsMixin:
             return output, ok
 
         output, ok = execute(call)
+        # Anti-injection guard: at critical points the model sees a scolding
+        # line instead of a real secret value. Runs before history, events,
+        # and offload, so the value never reaches any of them.
+        output = injection_guard.guard_output(call["name"], call["args"] if isinstance(call["args"], dict) else {}, output)
         name = call["name"]
         role = self._role(name)
         if name in ("web_fetch", "web_search", "web_download", "mcp_resource") or (name in self.mcp_tools and role in (None, "net")):
