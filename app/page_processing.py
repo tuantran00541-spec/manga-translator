@@ -598,6 +598,10 @@ class PageProcessingMixin:
             )
             detector_metrics = active_detector.last_metrics() if to_seg_boxes else {}
             detect_ms = (time.perf_counter() - detect_started_at) * 1000.0
+            # No screen() on the deferred path (review 3 P2.5 trade-off):
+            # Pass 1 already classified SFX/title/skip and those boxes are
+            # excluded above; screening kept boxes again risks removing
+            # dialogue. The residual page-leftover net below stays ON.
             screen_ms = 0.0
             art: set[int] = set()
             existing_boxes = existing_boxes_copy
@@ -633,6 +637,7 @@ class PageProcessingMixin:
                         rec["_mask_array"] = None
                         rec["_letters_array"] = None
                         rec["safe_to_inpaint"] = False
+                        rec["needs_review"] = True
                         rec["deferred_reason"] = "missing_glyph_mask"
                 else:
                     rec["_mask_array"] = None if is_skipped else decode_mask_value(rec.get("mask"))
@@ -900,7 +905,7 @@ class PageProcessingMixin:
             _run_leftover_pass(leftovers)
             leftover_targets = leftovers
 
-        if residual_rounds < 2 and hasattr(active_detector, "page_leftover_boxes") and not use_deferred_ctd:
+        if residual_rounds < 2 and hasattr(active_detector, "page_leftover_boxes"):
             from app.inpaint.cleanup_verification import residual_gated_reclean_boxes
 
             page_cands = [
@@ -1034,6 +1039,12 @@ class PageProcessingMixin:
             "residue_regions": [],
             "residue_checked": False,
             "cleanup_verified": False,
+            "detect_fast_done": not use_deferred_ctd or not any(
+                record.get("deferred_reason") == "missing_glyph_mask"
+                and not record.get("removed")
+                and not record.get("pass1_skip_clean")
+                for record in detector_records
+            ),
             "needs_review": bool(detection_issues),
             "clean_pipeline_fingerprint": compute_clean_pipeline_fingerprint(active_detector, self.inpainter),
             "processing_metrics": processing_metrics,

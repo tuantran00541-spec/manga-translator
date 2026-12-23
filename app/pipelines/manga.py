@@ -685,6 +685,9 @@ class MangaTextDetector:
             core = all_cores[idx]
             score = float(getattr(src, "confidence", 1.0) or 1.0)
             sibling_cores = [c for j, c in enumerate(all_cores) if j != idx]
+            # apply_anti_junk=False (review 3 P2.5 trade-off): these cores
+            # already survived Pass 1 classification; anti-junk here could
+            # drop kept dialogue. Residual reclean is the safety net.
             seg = self._segment_single_core(image, core, score, sibling_cores, apply_anti_junk=False)
             results.append(seg)
             if seg is not None:

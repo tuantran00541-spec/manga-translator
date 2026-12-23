@@ -454,6 +454,53 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         except ChapterProcessingBusy:
             return None
 
+
+    async def _await_clean_job(
+        self, job_id, indices, pending_indices, *, already_clean, idle_detail=None
+    ) -> None:
+        """Poll a chapter-processing clean job to completion (shared by the
+        prestarted parallel-clean branch and the normal clean branch)."""
+        from app.routers.chapters import chapter_processing_jobs
+
+        while True:
+            snapshot = chapter_processing_jobs.snapshot(job_id)
+            staged = int(snapshot.get("staged") or 0)
+            detail = (
+                f"Đã xử lý cục bộ {staged} lát · đang chờ AI tẩy nền"
+                if staged > 0
+                else idle_detail
+            )
+            self._progress(already_clean + snapshot["completed"], len(indices), detail)
+            if snapshot["status"] in {"completed", "completed_with_errors", "failed", "cancelled"}:
+                break
+            await asyncio.sleep(POLL_SECONDS)
+        self._check_cancel()
+        if snapshot["status"] == "failed":
+            errors = "; ".join(str(item.get("message")) for item in snapshot.get("errors") or [])
+            raise AIModeFailed(f"Tẩy nền thất bại: {errors or 'lỗi không xác định'}")
+        if snapshot["status"] == "completed_with_errors":
+            # Mirror render's isolation (4A): committed pages proceed,
+            # failed pages stay process_required and surface as
+            # clean_errors blockers; a resume re-cleans only them.
+            clean_errors = self.report.setdefault("clean_errors", [])
+            for item in snapshot.get("errors") or []:
+                if len(clean_errors) >= MAX_REPORT_ITEMS:
+                    break
+                page_index = item.get("page_index")
+                label = f"Lát {int(page_index) + 1}" if isinstance(page_index, int) else "Tẩy nền"
+                clean_errors.append(
+                    f"{label}: {item.get('error_type') or 'Error'}: {item.get('message') or ''}"[:220]
+                )
+            logger.warning(
+                "Chapter {} clean finished with {} page error(s) (isolated): {}",
+                self.job.chapter_id,
+                len(snapshot.get("failed_indices") or []),
+                snapshot.get("failed_indices"),
+            )
+        if pending_indices:
+            await asyncio.to_thread(self._prepare_balloons_and_bounds, pending_indices)
+        self._check_cancel()
+
     async def clean(self) -> None:
         from app.page_processing_jobs import ChapterProcessingBusy, ChapterProcessingJobManager
         from app.routers.chapters import chapter_processing_jobs
@@ -472,42 +519,13 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         if prestarted_job_id:
             pending_indices = prestarted_pending or indices
             already_clean = max(0, len(indices) - len(pending_indices))
-            job_id = prestarted_job_id
-            while True:
-                snapshot = chapter_processing_jobs.snapshot(job_id)
-                staged = int(snapshot.get("staged") or 0)
-                detail = (
-                    f"Đã xử lý cục bộ {staged} lát · đang chờ AI tẩy nền"
-                    if staged > 0
-                    else "Đang hoàn tất tẩy nền song song"
-                )
-                self._progress(already_clean + snapshot["completed"], len(indices), detail)
-                if snapshot["status"] in {"completed", "completed_with_errors", "failed", "cancelled"}:
-                    break
-                await asyncio.sleep(POLL_SECONDS)
-            self._check_cancel()
-            if snapshot["status"] == "failed":
-                errors = "; ".join(str(item.get("message")) for item in snapshot.get("errors") or [])
-                raise AIModeFailed(f"Tẩy nền thất bại: {errors or 'lỗi không xác định'}")
-            if snapshot["status"] == "completed_with_errors":
-                clean_errors = self.report.setdefault("clean_errors", [])
-                for item in snapshot.get("errors") or []:
-                    if len(clean_errors) >= MAX_REPORT_ITEMS:
-                        break
-                    page_index = item.get("page_index")
-                    label = f"Lát {int(page_index) + 1}" if isinstance(page_index, int) else "Tẩy nền"
-                    clean_errors.append(
-                        f"{label}: {item.get('error_type') or 'Error'}: {item.get('message') or ''}"[:220]
-                    )
-                logger.warning(
-                    "Chapter {} parallel clean finished with {} page error(s) (isolated): {}",
-                    self.job.chapter_id,
-                    len(snapshot.get("failed_indices") or []),
-                    snapshot.get("failed_indices"),
-                )
-            if pending_indices:
-                await asyncio.to_thread(self._prepare_balloons_and_bounds, pending_indices)
-            self._check_cancel()
+            await self._await_clean_job(
+                prestarted_job_id,
+                indices,
+                pending_indices,
+                already_clean=already_clean,
+                idle_detail="Đang hoàn tất tẩy nền song song",
+            )
             return
         manifest = self._manifest()
         pages = manifest.get("pages") or []
@@ -585,47 +603,12 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
                 already_clean = len(indices) - len(pending_indices)
         if snapshot is None:
             raise AIModeFailed("Tẩy nền thất bại: chương đang bận xử lý tập trang khác")
-        job_id = snapshot["job_id"]
-        while True:
-            snapshot = chapter_processing_jobs.snapshot(job_id)
-            staged = int(snapshot.get("staged") or 0)
-            detail = (
-                f"Đã xử lý cục bộ {staged} lát · đang chờ AI tẩy nền"
-                if staged > 0
-                else None
-            )
-            self._progress(already_clean + snapshot["completed"], len(indices), detail)
-            if snapshot["status"] in {"completed", "completed_with_errors", "failed", "cancelled"}:
-                break
-            await asyncio.sleep(POLL_SECONDS)
-        self._check_cancel()
-        if snapshot["status"] == "failed":
-            errors = "; ".join(str(item.get("message")) for item in snapshot.get("errors") or [])
-            raise AIModeFailed(f"Tẩy nền thất bại: {errors or 'lỗi không xác định'}")
-        if snapshot["status"] == "completed_with_errors":
-            # Mirror render's isolation (4A): committed pages proceed,
-            # failed pages stay process_required and surface as
-            # clean_errors blockers; a resume re-cleans only them.
-            clean_errors = self.report.setdefault("clean_errors", [])
-            for item in snapshot.get("errors") or []:
-                if len(clean_errors) >= MAX_REPORT_ITEMS:
-                    break
-                page_index = item.get("page_index")
-                label = f"Lát {int(page_index) + 1}" if isinstance(page_index, int) else "Tẩy nền"
-                clean_errors.append(
-                    f"{label}: {item.get('error_type') or 'Error'}: {item.get('message') or ''}"[:220]
-                )
-            logger.warning(
-                "Chapter {} clean finished with {} page error(s) (isolated): {}",
-                self.job.chapter_id,
-                len(snapshot.get("failed_indices") or []),
-                snapshot.get("failed_indices"),
-            )
-        # Refresh letter bounds & bubble masks from newly segmented CTD/flat masks
-        # so render gets accurate source_letter_box / bubble_mask anchors.
-        if pending_indices:
-            await asyncio.to_thread(self._prepare_balloons_and_bounds, pending_indices)
-        self._check_cancel()
+        await self._await_clean_job(
+            snapshot["job_id"],
+            indices,
+            pending_indices,
+            already_clean=already_clean,
+        )
 
     def _images(self, page_index: int, second_key: str, second_root) -> tuple:
         page = self._manifest()["pages"][page_index]

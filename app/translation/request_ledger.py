@@ -43,6 +43,18 @@ def route_context(role: str, generation: int = 0):
 # One waterfall budget for all physical sends in a Chapter-first job.
 CHAPTER_REQUEST_LIMIT = 90
 
+# Stages allowed to send before configure_chapter() freezes the plan
+# (review 3 P2.4): one named set instead of a magic string repeated in
+# _denial()/configure_chapter(), with a hard per-chapter cap so a
+# retry loop before the plan exists cannot send unbounded requests.
+PREPLAN_STAGES = frozenset({"format_classifier"})
+PREPLAN_REQUEST_LIMIT = 3
+
+
+def _caller_stage(caller) -> str:
+    caller = str(caller or "")
+    return caller.split(":", 1)[-1] if caller.startswith("ai_mode:") else ""
+
 
 class RequestLimitReached(RuntimeError):
     """No HTTP request was made: chapter execution policy denied admission."""
@@ -115,6 +127,7 @@ class RequestLedger:
         self._in_flight_reserved = 0.0
         self._attempt_bound_exceeded = False
         self._seeded_carry = False
+        self._preplan_requests = 0
         try:
             table = json.loads(os.getenv("MANGA_UNCERTAIN_ATTEMPT_MAX_USD_JSON", "{}"))
         except (ValueError, OverflowError):
@@ -234,7 +247,7 @@ class RequestLedger:
         enforce_budget: bool = True,
     ):
         with self._lock:
-            has_non_preplan_records = any(r.get("stage") != "format_classifier" for r in self._records)
+            has_non_preplan_records = any(r.get("stage") not in PREPLAN_STAGES for r in self._records)
             if self._closed or self._limits is not None or (has_non_preplan_records and not self._seeded_carry):
                 raise RuntimeError("Chapter request plan must be configured before sending")
             total = CHAPTER_REQUEST_LIMIT if total_requests is None else max(1, int(total_requests))
@@ -328,7 +341,9 @@ class RequestLedger:
     def _denial(self, caller, lane, target=None):
         if self._closed:
             return "chapter_closed"
-        if caller == "ai_mode:format_classifier":
+        if _caller_stage(caller) in PREPLAN_STAGES:
+            if self._preplan_requests >= PREPLAN_REQUEST_LIMIT:
+                return "preplan_request_limit"
             cancel_fn = getattr(self, "_cancel_check", None)
             return "cancelled" if callable(cancel_fn) and cancel_fn() else None
         if self._sealed:
@@ -386,7 +401,12 @@ class RequestLedger:
 
     @contextmanager
     def admission(self, caller, *, provider_id=None, model=None):
-        if self._limits is None and not self._sealed and not self._closed:
+        if (
+            self._limits is None
+            and not self._sealed
+            and not self._closed
+            and _caller_stage(caller) not in PREPLAN_STAGES
+        ):
             yield
             return
         # Atomically check limits and reserve an in-flight bound under _lock,
@@ -412,6 +432,8 @@ class RequestLedger:
             if denied:
                 self._denials[denied] = self._denials.get(denied, 0) + 1
                 raise RequestLimitReached("Chapter request stopped: " + denied)
+            if _caller_stage(caller) in PREPLAN_STAGES:
+                self._preplan_requests += 1
             self._lanes[lane] += 1
             if self._limits and self._limits.get("tracks_cost"):
                 in_flight_bound = self._attempt_bound(*(target or self._planned_target))

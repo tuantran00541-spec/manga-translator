@@ -178,6 +178,68 @@ def _looks_like_art_text(text: str, kind: str) -> bool:
     return False
 
 
+def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
+    """Single source of truth for Pass-1 skip-clean boxes + preserve regions.
+
+    Used by the parallel-clean callback after Pass 1 AND precomputed for
+    the post-Pass-2 branch, so both paths apply identical conditions
+    (review 3 P1.1): watermark reads, items L1 never read, i_t3
+    skipped-ink objects, bubbles, readable SFX-as-speech, and skip
+    verdicts on real ink never get pass1_skip_clean / preserve_regions —
+    LaMa must still erase those pixels. Readable titles keep pixels
+    (preserve only, B3a) without a skip flag.
+    """
+    skip_ids_by_page: dict[int, set[str]] = {}
+    preserve_by_page: dict[int, list[dict]] = {}
+    for it in items:
+        if it.page_index not in pending_set:
+            continue
+        obj = objs_by_page.get(it.page_index, {}).get(str(it.obj_id))
+        if obj is None or not it.l1_done:
+            continue
+        if _is_scanlator_watermark(it.raw_text):
+            continue
+        if obj.get("i_t3_skipped_ink"):
+            continue
+        is_bubble = bool(
+            obj.get("verified_balloon")
+            or str(obj.get("container") or "").lower() in ("bubble", "spiky")
+        )
+        if is_bubble:
+            continue
+        kind = it.kind
+        if kind == "title":
+            preserve = True
+            skip = _looks_like_art_text(it.raw_text, kind)
+        elif kind == "sfx":
+            if not _looks_like_art_text(it.raw_text, kind):
+                continue
+            preserve = skip = True
+        elif kind == "skip":
+            cur_vk = str(obj.get("vision_kind") or "").strip().lower()
+            is_dialogue_kind = cur_vk in ("speech", "dialogue", "narration", "system", "ui")
+            try:
+                stroke_cov = float(obj.get("source_stroke_cov") or 0.0)
+            except (TypeError, ValueError):
+                stroke_cov = 0.0
+            has_ink = bool(
+                stroke_cov > 0.02
+                or obj.get("source_cap_px") is not None
+                or str(obj.get("source_read") or "").strip()
+            )
+            if has_ink and not is_dialogue_kind:
+                continue
+            preserve = skip = True
+        else:
+            continue
+        if skip:
+            for ref in (obj.get("source_boxes") or []):
+                skip_ids_by_page.setdefault(it.page_index, set()).add(str(ref))
+        if preserve and isinstance(obj.get("region"), dict):
+            preserve_by_page.setdefault(it.page_index, []).append(dict(obj["region"]))
+    return skip_ids_by_page, preserve_by_page
+
+
 def _fast_paste_preserve_page(chapter_id: str, pi: int, regions: list[dict]) -> None:
     from app.config import PROCESSED_DIR, RAW_DIR
     from app.image_io import read_image, write_image
@@ -767,23 +829,9 @@ class ChapterFlowMixin:
                     }
                     for pi in pending_clean
                 }
-                skip_ids_by_page: dict[int, set[str]] = {}
-                preserve_by_page: dict[int, list[dict]] = {}
-                for it in p1_items:
-                    if it.page_index not in pending_set:
-                        continue
-                    obj = objs_by_page.get(it.page_index, {}).get(str(it.obj_id))
-                    if obj is None:
-                        continue
-                    is_bubble = bool(
-                        obj.get("verified_balloon")
-                        or str(obj.get("container") or "").lower() in ("bubble", "spiky")
-                    )
-                    if (it.kind in ("sfx", "skip", "title") and not is_bubble) or not it.raw_text:
-                        for ref in (obj.get("source_boxes") or []):
-                            skip_ids_by_page.setdefault(it.page_index, set()).add(str(ref))
-                        if isinstance(obj.get("region"), dict):
-                            preserve_by_page.setdefault(it.page_index, []).append(dict(obj["region"]))
+                skip_ids_by_page, preserve_by_page = _collect_pass1_skip_and_preserve(
+                    p1_items, objs_by_page, pending_set
+                )
                 for pi_k, sids in skip_ids_by_page.items():
                     for b in pages_now[pi_k].get("boxes") or []:
                         if isinstance(b, dict) and str(b.get("id")) in sids:
@@ -800,10 +848,23 @@ class ChapterFlowMixin:
                         if key_r not in existing_keys:
                             existing_pr.append(dict(r))
                             existing_keys.add(key_r)
-                save_manifest_raw(self.job.chapter_id, latest)
+                save_manifest_raw(
+                    self.job.chapter_id,
+                    latest,
+                    dirty_page_indices=set(skip_ids_by_page) | set(preserve_by_page),
+                )
 
+            if self.job.cancel_requested:
+                return
             fut = asyncio.run_coroutine_threadsafe(self._start_parallel_clean(pending_clean), loop)
-            if fut.result(timeout=15.0):
+            try:
+                if fut.result(timeout=15.0):
+                    parallel_clean_started = True
+            except TimeoutError:
+                # The coroutine may still start clean after we give up
+                # waiting; assume it did so the post-Pass-2 branch never
+                # mutates boxes/preserve_regions mid-clean (review 3 P1.2).
+                # Pass-1 flags are already persisted above either way.
                 parallel_clean_started = True
 
         with request_lane("primary"):
@@ -909,6 +970,21 @@ class ChapterFlowMixin:
                 }
             latest["translation_target_lang"] = self.settings.target_lang
 
+            # Same helper as the parallel-clean callback: identical
+            # skip/preserve conditions on both paths (review 3 P1.1).
+            _objs_by_page = {
+                pi: {
+                    str(o.get("id")): o
+                    for o in (latest["pages"][pi].get("text_objects") or [])
+                    if isinstance(o, dict) and o.get("id")
+                }
+                for pi in indices
+                if 0 <= pi < len(latest["pages"])
+            }
+            pass1_skip_box_ids_by_page, art_preserve_by_page = (
+                _collect_pass1_skip_and_preserve(wf_res.items, _objs_by_page, set(indices))
+            )
+
             raw_cache_wf: _BoundedImageDict = _BoundedImageDict(max_items=4)
             for it in wf_res.items:
                 pi = it.page_index
@@ -968,8 +1044,6 @@ class ChapterFlowMixin:
                             it.raw_text or obj.get("ocr_text") or "").strip()
                         obj.pop("editorial_disposition", None)
                         obj.pop("editorial_reviewed", None)
-                        if isinstance(obj.get("region"), dict):
-                            art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
                         unchecked_pages.add(pi + 1)
                         continue
                     if not is_bubble and not _looks_like_art_text(it.raw_text, it.kind):
@@ -1014,10 +1088,6 @@ class ChapterFlowMixin:
                         obj["editorial_reviewed"] = True
                         clear_resolved_untranslated(obj)
                         blank_count += 1
-                        if isinstance(obj.get("region"), dict):
-                            art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
-                        for ref in (obj.get("source_boxes") or []):
-                            pass1_skip_box_ids_by_page.setdefault(pi, set()).add(str(ref))
                     continue
                 if it.kind == "skip" or not it.raw_text or hall_reason:
                     if not it.l1_done and not hall_reason:
@@ -1075,17 +1145,6 @@ class ChapterFlowMixin:
                         obj["hallucination_blocked"] = hall_reason
                         self.report["hallucinations_blocked"] = int(self.report.get("hallucinations_blocked") or 0) + 1
                     blank_count += 1
-                    # Preserve regions are for non-speech art only: a
-                    # skipped-ink dialogue/fragment object keeps its
-                    # review flag and blocker, never a preserve region
-                    # (night dig 2A P2).
-                    if (isinstance(obj.get("region"), dict) and not is_bubble
-                            and hall_reason != "watermark"
-                            and it.kind in ("title", "sfx", "skip")
-                            and not obj.get("i_t3_skipped_ink")):
-                        art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
-                        for ref in (obj.get("source_boxes") or []):
-                            pass1_skip_box_ids_by_page.setdefault(pi, set()).add(str(ref))
                     continue
                 if not it.vi_text:
                     # Mark the object so I-T3 / editorial / postprocess
@@ -1173,7 +1232,7 @@ class ChapterFlowMixin:
             # preserve_regions were already written before clean's snapshot —
             # do not mutate them mid-flight (keeps is_processing_state_current).
             pages_already_clean: set[int] = set()
-            if not parallel_clean_started:
+            if not parallel_clean_started and not getattr(self, "_parallel_clean_job_id", None):
                 for pi_k, skip_ids in pass1_skip_box_ids_by_page.items():
                     if 0 <= pi_k < len(latest["pages"]):
                         pg_k = latest["pages"][pi_k]

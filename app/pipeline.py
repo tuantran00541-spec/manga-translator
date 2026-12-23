@@ -535,6 +535,13 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                         page_data.get("processing_metrics") or {}
                     )
                     target_page["process_required"] = False
+                    if page_data.get("detect_fast_done") is False:
+                        # A kept box got no glyph mask (seg is None): clear
+                        # fast-detect and require reprocess so resume
+                        # re-detects/re-segments instead of skipping the
+                        # uncleaned box forever (review 3 P2.6).
+                        target_page["detect_fast_done"] = False
+                        target_page["process_required"] = True
                     # Persist the clean fingerprint so stale-clean detection
                     # (stale_clean_by_fingerprint) can see what produced this
                     # page; it was computed but dropped on commit (4A).
