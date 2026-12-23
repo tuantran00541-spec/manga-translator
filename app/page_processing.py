@@ -355,6 +355,80 @@ class PageProcessingMixin:
         timings["manual_inpaint"] = round(manual_ms, 3)
         timings["total"] += round((time.perf_counter() - started) * 1000.0, 3)
 
+    def _detect_page_fast(
+        self,
+        img_path: Path,
+        *,
+        existing_boxes: list[dict] | None = None,
+        stitch_core: dict | None = None,
+        detector=None,
+    ) -> dict:
+        """Fast Kiuyha-only detection (0 CTD calls, 0 inpaint) before Pass 1."""
+        from app.ocr.visual_metadata import sample_source_text_color_profile, set_source_color
+
+        active_detector = detector if detector is not None else self.detector
+        image = read_image(img_path)
+
+        core_bounds: tuple[int, int] | None = None
+        if isinstance(stitch_core, dict):
+            try:
+                core_y1 = max(0, min(int(stitch_core.get("core_y1", 0)), image.shape[0]))
+                core_y2 = max(core_y1, min(int(stitch_core.get("core_y2", image.shape[0])), image.shape[0]))
+            except (TypeError, ValueError):
+                core_y1, core_y2 = 0, image.shape[0]
+            if core_y2 > core_y1:
+                core_bounds = (core_y1, core_y2)
+
+        detect_fn = getattr(active_detector, "detect_fast_boxes", None)
+        if not callable(detect_fn):
+            detect_fn = active_detector.detect
+
+        use_core_detector = core_bounds is not None and core_bounds != (0, image.shape[0])
+        if use_core_detector:
+            core_y1, core_y2 = core_bounds
+            core_image = image[core_y1:core_y2, :]
+            detected = [self._shift_detection_y(box, core_y1) for box in detect_fn(core_image)]
+        else:
+            detected = detect_fn(image)
+
+        existing_boxes = copy.deepcopy(existing_boxes or [])
+        detector_records: list[dict] = []
+        for b in detected:
+            rec = {
+                "x1": int(b.x1), "y1": int(b.y1), "x2": int(b.x2), "y2": int(b.y2),
+                "confidence": float(b.confidence),
+                "mask": encode_mask(b.mask) if b.mask is not None else None,
+                "letters_mask": encode_mask(_letters_u8(getattr(b, "letters", None))),
+                "bubble_mask": copy.deepcopy(getattr(b, "bubble_mask", None)),
+                "source_model": b.source_model,
+                "class_id": int(b.class_id),
+                "class_name": b.class_name,
+                "semantic_type": b.semantic_type,
+                "mask_source": b.mask_source,
+                "safe_to_inpaint": bool(b.safe_to_inpaint),
+                "ocr_eligible": bool(b.ocr_eligible),
+                "needs_review": bool(b.needs_review),
+                "source_role": b.source_role,
+                "deferred_reason": b.deferred_reason,
+            }
+            if core_bounds is not None:
+                cy1, cy2 = core_bounds
+                if rec["y2"] <= cy1 or rec["y1"] >= cy2:
+                    rec["overlap_context_only"] = True
+                    rec["ocr_eligible"] = False
+            if rec.get("ocr_eligible"):
+                profile = sample_source_text_color_profile(image, rec, None)
+                if profile:
+                    set_source_color(rec, profile)
+            detector_records.append(rec)
+
+        assign_stable_detector_box_ids(detector_records, existing_boxes)
+        manual_boxes = [b for b in existing_boxes if isinstance(b, dict) and b.get("manual")]
+        return {
+            "boxes": detector_records + manual_boxes,
+            "detect_fast_done": True,
+        }
+
     def _process_page(
         self,
         img_path: Path,
@@ -368,6 +442,7 @@ class PageProcessingMixin:
         defer_chapter_ai: bool = False,
         detector=None,
         pipeline_profile=None,
+        pre_detected: bool = False,
     ) -> dict:
         started_at = time.perf_counter()
         if pipeline_profile is None:
@@ -397,80 +472,167 @@ class PageProcessingMixin:
             and not seam_context_unavailable
         )
         detect_started_at = time.perf_counter()
-        if use_core_detector:
-            core_y1, core_y2 = core_bounds
-            core_image = image[core_y1:core_y2, :]
-            detected = [
-                self._shift_detection_y(box, core_y1)
-                for box in active_detector.detect(core_image)
+        use_deferred_ctd = bool(pre_detected and hasattr(active_detector, "segment_boxes"))
+        if use_deferred_ctd:
+            # Fast Kiuyha boxes already exist from the detect stage and Pass 1
+            # has populated preserve_regions / pass1_skip_clean. Run CTD ONLY
+            # on the surviving non-preserved boxes.
+            existing_boxes_copy = copy.deepcopy(existing_boxes or [])
+            preserve_holder = {"preserve_regions": preserve_regions or []}
+            non_manual = [
+                b for b in existing_boxes_copy
+                if isinstance(b, dict) and not b.get("manual")
             ]
+            to_seg_indices: list[int] = []
+            to_seg_boxes: list[BubbleBox] = []
+            for idx_b, rec in enumerate(non_manual):
+                if (
+                    rec.get("removed")
+                    or rec.get("overlap_context_only")
+                    or rec.get("pass1_skip_clean")
+                    or geometry_in_preserve_regions(preserve_holder, rec)
+                ):
+                    continue
+                if rec.get("mask_source") != "kiuyha_fast" and rec.get("safe_to_inpaint") and rec.get("mask"):
+                    continue
+                to_seg_indices.append(idx_b)
+                to_seg_boxes.append(
+                    BubbleBox(
+                        int(rec["x1"]), int(rec["y1"]), int(rec["x2"]), int(rec["y2"]),
+                        float(rec.get("confidence", 1.0)),
+                        None,
+                        source_model=str(rec.get("source_model") or "kiuyha"),
+                        class_id=int(rec.get("class_id") or 0),
+                        class_name=str(rec.get("class_name") or "text"),
+                        semantic_type=str(rec.get("semantic_type") or "free_text"),
+                        mask_source=str(rec.get("mask_source") or "kiuyha_fast"),
+                        safe_to_inpaint=False,
+                        ocr_eligible=bool(rec.get("ocr_eligible", True)),
+                        source_role=str(rec.get("source_role") or "text_proposal"),
+                        bubble_mask=rec.get("bubble_mask"),
+                    )
+                )
+            segmented = active_detector.segment_boxes(image, to_seg_boxes) if to_seg_boxes else []
+            detector_metrics = active_detector.last_metrics()
+            detect_ms = (time.perf_counter() - detect_started_at) * 1000.0
+            screen_ms = 0.0
+            art: set[int] = set()
+            existing_boxes = existing_boxes_copy
+            detector_records = []
+            seg_by_idx = dict(zip(to_seg_indices, segmented))
+            for idx_b, rec in enumerate(non_manual):
+                is_skipped = bool(
+                    rec.get("removed")
+                    or rec.get("overlap_context_only")
+                    or rec.get("pass1_skip_clean")
+                    or geometry_in_preserve_regions(preserve_holder, rec)
+                )
+                if idx_b in seg_by_idx:
+                    seg = seg_by_idx[idx_b]
+                    if seg is not None:
+                        rec.update({
+                            "x1": int(seg.x1), "y1": int(seg.y1), "x2": int(seg.x2), "y2": int(seg.y2),
+                            "_mask_array": seg.mask,
+                            "_letters_array": _letters_u8(getattr(seg, "letters", None)),
+                            "bubble_mask": copy.deepcopy(getattr(seg, "bubble_mask", None)),
+                            "_core": seg.core,
+                            "mask_source": seg.mask_source,
+                            "safe_to_inpaint": bool(seg.safe_to_inpaint),
+                            "source_role": seg.source_role,
+                            "deferred_reason": seg.deferred_reason,
+                            "needs_review": bool(seg.needs_review),
+                        })
+                        if abs(float(getattr(seg, "angle_deg", 0.0) or 0.0)) > 1.0:
+                            rec["angle_deg"] = round(float(seg.angle_deg), 2)
+                            if getattr(seg, "obb", None) and len(seg.obb) == 4:
+                                rec["obb"] = [[int(p[0]), int(p[1])] for p in seg.obb]
+                    else:
+                        rec["_mask_array"] = None
+                        rec["_letters_array"] = None
+                        rec["safe_to_inpaint"] = False
+                        rec["deferred_reason"] = "missing_glyph_mask"
+                else:
+                    rec["_mask_array"] = None if is_skipped else decode_mask_value(rec.get("mask"))
+                    rec["_letters_array"] = None if is_skipped else decode_mask_value(rec.get("letters_mask"))
+                    if is_skipped:
+                        rec["safe_to_inpaint"] = False
+                detector_records.append(rec)
+            detected = []
         else:
-            detected = active_detector.detect(image)
-        detector_metrics = active_detector.last_metrics()
-
-        if supplemental_detections:
-            supp_list = list(supplemental_detections)
-            if use_core_detector and core_bounds is not None:
-                cy1, cy2 = core_bounds
-                seam_boxes = [
-                    sb for sb in supp_list
-                    if (sb.y1 < cy1 < sb.y2) or (sb.y1 < cy2 < sb.y2)
+            if use_core_detector:
+                core_y1, core_y2 = core_bounds
+                core_image = image[core_y1:core_y2, :]
+                detected = [
+                    self._shift_detection_y(box, core_y1)
+                    for box in active_detector.detect(core_image)
                 ]
-                if seam_boxes:
-                    def _truncated_by_seam(b) -> bool:
-                        touches_cut = (b.y1 <= cy1 + 16 and cy1 > 0) or (b.y2 >= cy2 - 16 and cy2 < image.shape[0])
-                        if not touches_cut:
+            else:
+                detected = active_detector.detect(image)
+            detector_metrics = active_detector.last_metrics()
+
+            if supplemental_detections:
+                supp_list = list(supplemental_detections)
+                if use_core_detector and core_bounds is not None:
+                    cy1, cy2 = core_bounds
+                    seam_boxes = [
+                        sb for sb in supp_list
+                        if (sb.y1 < cy1 < sb.y2) or (sb.y1 < cy2 < sb.y2)
+                    ]
+                    if seam_boxes:
+                        def _truncated_by_seam(b) -> bool:
+                            touches_cut = (b.y1 <= cy1 + 16 and cy1 > 0) or (b.y2 >= cy2 - 16 and cy2 < image.shape[0])
+                            if not touches_cut:
+                                return False
+                            for sb in seam_boxes:
+                                ix = min(b.x2, sb.x2) - max(b.x1, sb.x1)
+                                iy = min(b.y2, sb.y2) - max(b.y1, sb.y1)
+                                if ix > 0 and iy > 0:
+                                    b_area = max(1, (b.x2 - b.x1) * (b.y2 - b.y1))
+                                    if (ix * iy) / float(b_area) >= 0.35:
+                                        return True
                             return False
-                        for sb in seam_boxes:
-                            ix = min(b.x2, sb.x2) - max(b.x1, sb.x1)
-                            iy = min(b.y2, sb.y2) - max(b.y1, sb.y1)
-                            if ix > 0 and iy > 0:
-                                b_area = max(1, (b.x2 - b.x1) * (b.y2 - b.y1))
-                                if (ix * iy) / float(b_area) >= 0.35:
-                                    return True
-                        return False
 
-                    detected = [b for b in detected if not _truncated_by_seam(b)]
-            detected = _fold_nested(apply_final_nms(
-                detected + supp_list,
-                iou_threshold=DETECTOR_FINAL_NMS_IOU,
-            ))
-        detect_ms = (time.perf_counter() - detect_started_at) * 1000.0
-        screen_started_at = time.perf_counter()
-        art = screen(image, detected) if screen is not None and detected else set()
-        screen_ms = (time.perf_counter() - screen_started_at) * 1000.0
+                        detected = [b for b in detected if not _truncated_by_seam(b)]
+                detected = _fold_nested(apply_final_nms(
+                    detected + supp_list,
+                    iou_threshold=DETECTOR_FINAL_NMS_IOU,
+                ))
+            detect_ms = (time.perf_counter() - detect_started_at) * 1000.0
+            screen_started_at = time.perf_counter()
+            art = screen(image, detected) if screen is not None and detected else set()
+            screen_ms = (time.perf_counter() - screen_started_at) * 1000.0
 
-        existing_boxes = copy.deepcopy(existing_boxes or [])
-        detector_records = [
-            {
-                "x1": b.x1, "y1": b.y1, "x2": b.x2, "y2": b.y2,
-                "confidence": b.confidence, "_mask_array": b.mask,
-                "_letters_array": _letters_u8(getattr(b, "letters", None)),
-                "bubble_mask": copy.deepcopy(getattr(b, "bubble_mask", None)),
-                "_core": b.core,
-                "source_model": b.source_model, "class_id": b.class_id,
-                "class_name": b.class_name, "semantic_type": b.semantic_type,
-                "mask_source": b.mask_source, "safe_to_inpaint": bool(b.safe_to_inpaint),
-                "ocr_eligible": bool(b.ocr_eligible), "needs_review": bool(b.needs_review),
-                "source_role": b.source_role, "deferred_reason": b.deferred_reason,
-                **(
-                    {
-                        "angle_deg": round(float(b.angle_deg), 2),
-                        **(
-                            {"obb": [[int(p[0]), int(p[1])] for p in b.obb]}
-                            if getattr(b, "obb", None) and len(b.obb) == 4
-                            else {}
-                        ),
-                    }
-                    if abs(float(getattr(b, "angle_deg", 0.0) or 0.0)) > 1.0
-                    else {}
-                ),
-            }
-            for b in detected
-        ]
-        for index in art:
-            detector_records[index]["removed"] = True
-            detector_records[index]["screened_art"] = True
+            existing_boxes = copy.deepcopy(existing_boxes or [])
+            detector_records = [
+                {
+                    "x1": b.x1, "y1": b.y1, "x2": b.x2, "y2": b.y2,
+                    "confidence": b.confidence, "_mask_array": b.mask,
+                    "_letters_array": _letters_u8(getattr(b, "letters", None)),
+                    "bubble_mask": copy.deepcopy(getattr(b, "bubble_mask", None)),
+                    "_core": b.core,
+                    "source_model": b.source_model, "class_id": b.class_id,
+                    "class_name": b.class_name, "semantic_type": b.semantic_type,
+                    "mask_source": b.mask_source, "safe_to_inpaint": bool(b.safe_to_inpaint),
+                    "ocr_eligible": bool(b.ocr_eligible), "needs_review": bool(b.needs_review),
+                    "source_role": b.source_role, "deferred_reason": b.deferred_reason,
+                    **(
+                        {
+                            "angle_deg": round(float(b.angle_deg), 2),
+                            **(
+                                {"obb": [[int(p[0]), int(p[1])] for p in b.obb]}
+                                if getattr(b, "obb", None) and len(b.obb) == 4
+                                else {}
+                            ),
+                        }
+                        if abs(float(getattr(b, "angle_deg", 0.0) or 0.0)) > 1.0
+                        else {}
+                    ),
+                }
+                for b in detected
+            ]
+            for index in art:
+                detector_records[index]["removed"] = True
+                detector_records[index]["screened_art"] = True
 
         from app.ocr.visual_metadata import sample_source_text_color_profile, set_source_color
 
@@ -590,7 +752,11 @@ class PageProcessingMixin:
         inpaint_opts = (
             pipeline_profile.inpaint_kwargs() if pipeline_profile is not None else {}
         )
-        if deferred_ai_items is not None:
+        if not effective_boxes and use_deferred_ctd:
+            # 0 kept boxes after Pass 1 (empty slice or pure SFX/skip): copy original in ~2ms!
+            clean_image = image.copy()
+            auto_inpaint_metrics = {}
+        elif deferred_ai_items is not None:
             clean_image = self.inpainter.inpaint(
                 image,
                 effective_boxes,
@@ -598,6 +764,7 @@ class PageProcessingMixin:
                 deferred_ai_items=deferred_ai_items,
                 **inpaint_opts,
             )
+            auto_inpaint_metrics = self.inpainter.last_metrics()
         else:
             clean_image = self.inpainter.inpaint(
                 image,
@@ -605,7 +772,7 @@ class PageProcessingMixin:
                 protected_regions=preserve_regions,
                 **inpaint_opts,
             )
-        auto_inpaint_metrics = self.inpainter.last_metrics()
+            auto_inpaint_metrics = self.inpainter.last_metrics()
         deferred_regions_for_skip = [
             {"x1": c[0], "y1": c[1], "x2": c[2], "y2": c[3]}
             for item in (deferred_ai_items or [])
@@ -670,7 +837,7 @@ class PageProcessingMixin:
             _run_leftover_pass(leftovers)
             leftover_targets = leftovers
 
-        if residual_rounds < 2 and hasattr(active_detector, "page_leftover_boxes"):
+        if residual_rounds < 2 and hasattr(active_detector, "page_leftover_boxes") and not use_deferred_ctd:
             from app.inpaint.cleanup_verification import residual_gated_reclean_boxes
 
             page_cands = [

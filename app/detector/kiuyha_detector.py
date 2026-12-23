@@ -2818,6 +2818,196 @@ class KiuyhaTextDetector:
             ))
         return boxes
 
+    def detect_fast_boxes(self, image: np.ndarray) -> list[BubbleBox]:
+        """Fast Kiuyha-only detection with geometric NMS and 0 CTD calls.
+
+        Used before Reader-First Pass 1 so Pass 1 can discard SFX/skip/title
+        boxes before CTD segmentation and LaMa/Hybrid AI inpainting ever run.
+        """
+        started = time.perf_counter()
+        raw = self._raw_slice_boxes(image)
+        if not raw:
+            self._metrics.value = {
+                "text_model_ms": (time.perf_counter() - started) * 1000.0,
+                "result_boxes": 0,
+            }
+            return []
+        groups = [
+            [int(b[0]), int(b[1]), int(b[2]), int(b[3]), float(b[4])]
+            for b in raw
+            if float(b[4]) >= 0.30
+        ]
+
+        def _min_area_overlap(a: list, b: list) -> float:
+            ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+            iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+            inter = ix * iy
+            if inter <= 0:
+                return 0.0
+            aa = max(1, (a[2] - a[0]) * (a[3] - a[1]))
+            ba = max(1, (b[2] - b[0]) * (b[3] - b[1]))
+            return inter / float(min(aa, ba))
+
+        changed = True
+        while changed:
+            changed = False
+            for i in range(len(groups)):
+                for j in range(i + 1, len(groups)):
+                    a, b = groups[i], groups[j]
+                    if _overlaps(a, b) and (
+                        _same_detection(a, b) or _min_area_overlap(a, b) >= 0.55
+                    ):
+                        groups[i] = [
+                            min(a[0], b[0]),
+                            min(a[1], b[1]),
+                            max(a[2], b[2]),
+                            max(a[3], b[3]),
+                            max(a[4], b[4]),
+                        ]
+                        del groups[j]
+                        changed = True
+                        break
+                if changed:
+                    break
+
+        boxes = [
+            BubbleBox(
+                x1, y1, x2, y2, score, None,
+                source_model=self.source_model,
+                class_name="text",
+                semantic_type="free_text",
+                mask_source="kiuyha_fast",
+                safe_to_inpaint=False,
+                ocr_eligible=True,
+                source_role="text_proposal",
+                core=(x1, y1, x2, y2),
+            )
+            for x1, y1, x2, y2, score in groups
+            if x2 > x1 and y2 > y1
+        ]
+        if boxes:
+            _attach_bubble_masks(image, boxes)
+        self._metrics.value = {
+            "text_model_ms": (time.perf_counter() - started) * 1000.0,
+            "result_boxes": len(boxes),
+        }
+        return boxes
+
+    def segment_boxes(self, image: np.ndarray, boxes: list[BubbleBox]) -> list[BubbleBox | None]:
+        """Run flat-island fast-path or CTD segmentation ONLY on boxes kept after Pass 1.
+
+        Returns a list aligned 1-to-1 with `boxes` (None where segmentation found no mask).
+        """
+        from app.inpaint.smart_fill import closed_flat_island_fill
+
+        started = time.perf_counter()
+        results: list[BubbleBox | None] = []
+        valid_out: list[BubbleBox] = []
+        for src in boxes:
+            core = (int(src.x1), int(src.y1), int(src.x2), int(src.y2))
+            score = float(getattr(src, "confidence", 1.0) or 1.0)
+            bw, bh = core[2] - core[0], core[3] - core[1]
+            if bw <= 0 or bh <= 0:
+                results.append(None)
+                continue
+
+            if (
+                max(bw, bh) >= OVERVIEW_MIN_LONG
+                and min(bw, bh) >= OVERVIEW_MIN_SHORT
+                and _is_white_bubble_display(image, core)
+            ):
+                protected = _white_bubble_display_mask(image, core)
+                if protected is not None:
+                    (px1, py1, px2, py2), pmask, pletters = protected
+                    seg = _text_box(
+                        px1, py1, px2, py2, score, pmask, self.source_model, pletters,
+                        core=core, mask_source="border_protected_display",
+                    )
+                    results.append(seg)
+                    valid_out.append(seg)
+                    continue
+
+            flat_hit = closed_flat_island_fill(image, core)
+            if flat_hit is not None:
+                _fill_bgr, flat_mask, flat_letters = flat_hit
+                if (
+                    flat_letters.size > 0
+                    and np.count_nonzero(flat_letters) <= MASKLESS_MAX_LETTER_FILL * flat_letters.size
+                ):
+                    seg = _text_box(
+                        core[0], core[1], core[2], core[3], score, flat_mask,
+                        self.source_model, flat_letters,
+                        core=core, mask_source=CLOSED_FLAT_MASK,
+                    )
+                    results.append(seg)
+                    valid_out.append(seg)
+                    continue
+
+            (x1, y1, x2, y2), mask, letters = letter_mask(image, core, with_letters=True)
+            normal_lpx = int(np.count_nonzero(letters)) if letters is not None and letters.size else 0
+            sparse_ctd = not mask.size or normal_lpx < int(0.16 * bw * bh)
+            blind_diagonal = (
+                (not mask.size or normal_lpx < 40)
+                and min(bw, bh) >= 36
+                and 0.55 <= bh / max(1.0, float(bw)) <= 1.85
+            )
+            if (bh > bw * 1.15 and sparse_ctd) or blind_diagonal:
+                rotated = _rotated_letter_mask(image, core)
+                if rotated is not None:
+                    rrect, rmask, rletters = rotated
+                    rot_lpx = int(np.count_nonzero(rletters))
+                    if rot_lpx >= max(120, int(normal_lpx * 1.5)):
+                        if mask.size and rrect == (x1, y1, x2, y2):
+                            mask = np.where((mask > 0) | (rmask > 0), np.uint8(255), np.uint8(0))
+                            letters = np.where(
+                                ((letters > 0) if letters is not None else False) | (rletters > 0),
+                                np.uint8(255), np.uint8(0),
+                            )
+                        else:
+                            (x1, y1, x2, y2), mask, letters = rrect, rmask, rletters
+                        normal_lpx = int(np.count_nonzero(letters))
+            if not mask.size or normal_lpx < int(0.16 * bw * bh):
+                opp = _opponent_letter_mask(image, core, try_rotated=(bh > bw * 1.05))
+                if opp is not None:
+                    orect, omask, oletters = opp
+                    if int(np.count_nonzero(oletters)) >= max(100, int(normal_lpx * 1.35)):
+                        (x1, y1, x2, y2), mask, letters = orect, omask, oletters
+            if mask.size:
+                coverage = np.count_nonzero(mask) / mask.size
+                if MASKLESS_MIN_COVERAGE <= coverage < 0.06 and not fills_rectangle(mask):
+                    core_crop = image[core[1]:core[3], core[0]:core[2]]
+                    if core_crop.size and float(np.median(cv2.cvtColor(core_crop, cv2.COLOR_BGR2GRAY))) < 105.0:
+                        enhanced = _enhanced_letter_mask(image, core)
+                        if enhanced is not None:
+                            erect, emask, eletters = enhanced
+                            base_lpx = int(np.count_nonzero(letters)) if letters is not None else 0
+                            if int(np.count_nonzero(eletters)) >= max(80, int(base_lpx * 1.4)):
+                                (x1, y1, x2, y2), mask, letters = erect, emask, eletters
+
+            if mask is not None and mask.size and letters is not None and letters.any():
+                seg = _text_box(
+                    x1, y1, x2, y2, score,
+                    (mask > 0).astype(np.uint8) * 255,
+                    self.source_model,
+                    (letters > 0),
+                    core=core,
+                    mask_source="text_segmenter",
+                )
+                seg = _clamp_to_core(seg, core)
+                results.append(seg)
+                valid_out.append(seg)
+            else:
+                results.append(None)
+
+        if valid_out:
+            _attach_bubble_masks(image, valid_out)
+            _attach_solo_obbs(valid_out)
+        self._metrics.value = {
+            "text_model_ms": (time.perf_counter() - started) * 1000.0,
+            "result_boxes": len(valid_out),
+        }
+        return results
+
     def detect(self, image: np.ndarray) -> list[BubbleBox]:
         started = time.perf_counter()
         boxes = self.text_boxes(image)

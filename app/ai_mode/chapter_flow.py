@@ -809,6 +809,7 @@ class ChapterFlowMixin:
 
         spk_map = (wf_res.director.get("speaker_map") or {}) if isinstance(wf_res.director, dict) else {}
         art_preserve_by_page: dict[int, list[dict]] = {}
+        pass1_skip_box_ids_by_page: dict[int, set[str]] = {}
         translated_regions_by_page: dict[int, list[dict]] = {}
         uncleaned_proposals_by_page: dict[int, list[dict]] = {}
         translated_count = 0
@@ -941,6 +942,8 @@ class ChapterFlowMixin:
                         blank_count += 1
                         if isinstance(obj.get("region"), dict):
                             art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
+                        for ref in (obj.get("source_boxes") or []):
+                            pass1_skip_box_ids_by_page.setdefault(pi, set()).add(str(ref))
                     continue
                 if it.kind == "skip" or not it.raw_text or hall_reason:
                     if not it.l1_done and not hall_reason:
@@ -1004,9 +1007,11 @@ class ChapterFlowMixin:
                     # (night dig 2A P2).
                     if (isinstance(obj.get("region"), dict) and not is_bubble
                             and hall_reason != "watermark"
-                            and it.kind in ("title", "sfx")
+                            and it.kind in ("title", "sfx", "skip")
                             and not obj.get("i_t3_skipped_ink")):
                         art_preserve_by_page.setdefault(pi, []).append(dict(obj["region"]))
+                        for ref in (obj.get("source_boxes") or []):
+                            pass1_skip_box_ids_by_page.setdefault(pi, set()).add(str(ref))
                     continue
                 if not it.vi_text:
                     # Mark the object so I-T3 / editorial / postprocess
@@ -1088,6 +1093,38 @@ class ChapterFlowMixin:
                             "x1": sb["x1"], "y1": sb["y1"], "x2": sb["x2"], "y2": sb["y2"],
                         })
 
+            # Persist Pass-1 skip flags and pre-clean preserve_regions so the
+            # subsequent clean stage skips CTD + LaMa on all SFX/skip/title boxes.
+            pages_already_clean: set[int] = set()
+            for pi_k, skip_ids in pass1_skip_box_ids_by_page.items():
+                if 0 <= pi_k < len(latest["pages"]):
+                    pg_k = latest["pages"][pi_k]
+                    for b in pg_k.get("boxes") or []:
+                        if isinstance(b, dict) and str(b.get("id")) in skip_ids:
+                            b["pass1_skip_clean"] = True
+            for pi_k, regs_k in art_preserve_by_page.items():
+                if 0 <= pi_k < len(latest["pages"]):
+                    pg_k = latest["pages"][pi_k]
+                    if pg_k.get("clean") and not pg_k.get("process_required"):
+                        pages_already_clean.add(pi_k)
+                    else:
+                        existing_pr = pg_k.setdefault("preserve_regions", [])
+                        existing_keys = {
+                            (int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"]))
+                            for r in existing_pr
+                            if isinstance(r, dict) and all(k in r for k in ("x1", "y1", "x2", "y2"))
+                        }
+                        for r in regs_k:
+                            key_r = (int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"]))
+                            if key_r not in existing_keys:
+                                existing_pr.append(dict(r))
+                                existing_keys.add(key_r)
+            for pi_k in uncleaned_proposals_by_page:
+                if 0 <= pi_k < len(latest["pages"]):
+                    pg_k = latest["pages"][pi_k]
+                    if pg_k.get("clean") and not pg_k.get("process_required"):
+                        pages_already_clean.add(pi_k)
+
             for pi in touched_pages:
                 invalidate_page_render(latest, pi)
             self.report["setting"] = wf_res.setting
@@ -1098,18 +1135,20 @@ class ChapterFlowMixin:
             record_chapter_coverage(latest, self.report)
             save_manifest_raw(self.job.chapter_id, latest)
 
-        # Checkpoints expire only on clean completion in
-        # AIModeJobManager._run (HF #5); completed_with_blockers keeps
-        # them so the user can resume without re-translating, and the
-        # repair-state page digest guards against stale skips.
-
+        # Only patch existing clean images (re-translate flow). On fresh runs
+        # (detect -> translate -> clean), clean runs next and already skips
+        # preserve_regions / pass1_skip_clean boxes before CTD and LaMa.
         for pi, proposal_rects in uncleaned_proposals_by_page.items():
+            if pi not in pages_already_clean:
+                continue
             try:
                 await asyncio.to_thread(_inpaint_proposal_regions, self.job.chapter_id, pi, proposal_rects, pipeline)
             except (ValueError, RuntimeError, OSError):
                 pass
 
         for pi, regions in art_preserve_by_page.items():
+            if pi not in pages_already_clean:
+                continue
             active_regs = translated_regions_by_page.get(pi) or []
             overlapping = [r for r in regions if _region_overlaps_any(r, active_regs)]
             isolated = [r for r in regions if not _region_overlaps_any(r, active_regs)]

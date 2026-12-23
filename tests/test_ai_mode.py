@@ -66,7 +66,7 @@ def _run_manager(fail_at=None, cancel=False):
 
 def test_manager_runs_every_stage_in_order():
     snapshot = _run_manager()
-    assert RecordingRunner.calls == ["download", "clean", "review", "translate", "render", "finish"]
+    assert RecordingRunner.calls == ["download", "detect", "translate", "clean", "review", "render", "finish"]
     assert snapshot["status"] == "completed"
     assert snapshot["execution_mode"] == "reader_first"
     assert all(stage["status"] == "done" for stage in snapshot["stages"])
@@ -76,10 +76,10 @@ def test_manager_runs_every_stage_in_order():
 
 def test_manager_stops_at_the_failing_stage():
     snapshot = _run_manager(fail_at="review")
-    assert RecordingRunner.calls == ["download", "clean", "review"]
+    assert RecordingRunner.calls == ["download", "detect", "translate", "clean", "review"]
     assert snapshot["status"] == "failed" and snapshot["error"] == "boom"
     states = {stage["key"]: stage["status"] for stage in snapshot["stages"]}
-    assert states["review"] == "failed" and states["translate"] == "pending"
+    assert states["review"] == "failed" and states["render"] == "pending"
 
 
 def test_manager_cancel_before_first_stage():

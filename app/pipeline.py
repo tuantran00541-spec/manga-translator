@@ -507,7 +507,8 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                     manual_boxes = [b for b in existing_boxes if b.get("manual")]
                     committed_boxes = detected_boxes + manual_boxes
                     target_page["boxes"] = committed_boxes
-                    target_page["balloons"] = page_data.get("balloons", [])
+                    if page_data.get("balloons") or not target_page.get("balloons"):
+                        target_page["balloons"] = page_data.get("balloons", [])
                     target_page["detection_state"] = page_data.get(
                         "detection_state", "verified"
                     )
@@ -562,6 +563,82 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         finally:
             self._discard_page_temporaries(page_data)
 
+    def detect_pages(
+        self,
+        chapter_id: str,
+        page_indices: list[int],
+        workers: int = PIPELINE_DEFAULT_WORKERS,
+        progress_callback: Callable[[int], None] | None = None,
+        cancel_check=None,
+    ) -> dict:
+        """Fast Kiuyha-only detection pass (0 CTD, 0 LaMa) prior to Reader-First Pass 1."""
+        unique_indices = list(dict.fromkeys(page_indices))
+        with get_manifest_lock(chapter_id):
+            manifest = load_manifest_raw(chapter_id)
+            manifest_pages = manifest.get("pages", [])
+            work_items = []
+            for idx in unique_indices:
+                if 0 <= idx < len(manifest_pages):
+                    page = manifest_pages[idx]
+                    if page.get("skipped", False):
+                        continue
+                    stitch_core = copy.deepcopy(page.get("stitch_core"))
+                    if isinstance(stitch_core, dict):
+                        stitch_core["_source_page"] = int(page.get("source_page", -1))
+                    work_items.append(
+                        (
+                            idx,
+                            validate_managed_path(page["original"], RAW_DIR / chapter_id),
+                            copy.deepcopy(page.get("boxes", [])),
+                            stitch_core,
+                        )
+                    )
+
+        if not work_items:
+            return manifest
+
+        profile = resolve_pipeline_profile(manifest)
+        active_detector = self.detector_for_profile(profile.detector)
+        max_workers = max(1, min(int(workers or PIPELINE_DEFAULT_WORKERS), 8, len(work_items)))
+
+        def _detect_one(item) -> tuple[int, dict]:
+            if cancel_check is not None and cancel_check():
+                return item[0], {}
+            idx, img_path, existing_boxes, stitch_core = item
+            return (
+                idx,
+                self._detect_page_fast(
+                    img_path,
+                    existing_boxes=existing_boxes,
+                    stitch_core=stitch_core,
+                    detector=active_detector if active_detector is not self.detector else None,
+                ),
+            )
+
+        with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="page-detect") as pool:
+            futures = {pool.submit(_detect_one, item): item[0] for item in work_items}
+            for future in as_completed(futures):
+                idx = futures[future]
+                page_idx, data = future.result()
+                if cancel_check is not None and cancel_check():
+                    continue
+                if not data:
+                    continue
+                with get_page_lock(chapter_id, page_idx), get_manifest_lock(chapter_id):
+                    latest = load_manifest_raw(chapter_id)
+                    pages = latest.get("pages", [])
+                    if 0 <= page_idx < len(pages):
+                        target_page = pages[page_idx]
+                        target_page["boxes"] = data["boxes"]
+                        target_page["detect_fast_done"] = True
+                        target_page["process_required"] = True
+                        save_manifest_raw(chapter_id, latest, dirty_page_indices={page_idx})
+                if progress_callback is not None:
+                    progress_callback(idx)
+
+        with get_manifest_lock(chapter_id):
+            return load_manifest_raw(chapter_id)
+
     def process_pages(
         self,
         chapter_id: str,
@@ -579,6 +656,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
             manifest = load_manifest_raw(chapter_id)
             manifest_pages = manifest.get("pages", [])
             work_items = []
+            pre_detected_indices: set[int] = set()
             for idx in unique_indices:
                 if 0 <= idx < len(manifest_pages):
                     page = manifest_pages[idx]
@@ -592,6 +670,8 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                         stitch_core["_source_page"] = int(
                             page.get("source_page", -1)
                         )
+                    if page.get("detect_fast_done"):
+                        pre_detected_indices.add(idx)
                     work_items.append(
                         (
                             idx,
@@ -619,7 +699,8 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 len(work_items),
             ),
         )
-        if profile.use_shared_seam:
+        all_pre_detected = bool(work_items) and all(item[0] in pre_detected_indices for item in work_items)
+        if profile.use_shared_seam and not all_pre_detected:
             shared_seam_detections, seam_context_unavailable, shared_seam_metrics = (
                 self._shared_seam_detections(
                     chapter_id,
@@ -649,7 +730,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
 
         def _process_one(item) -> tuple[int, dict, dict | None]:
             if cancel_check is not None and cancel_check():
-                return item[0], {}, item[-1]
+                return item[0], {}, item[5]
             (
                 idx,
                 img_path,
@@ -665,6 +746,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                 "supplemental_detections": shared_seam_detections.get(idx),
                 "seam_context_unavailable": idx in seam_context_unavailable,
                 "screen": screen,
+                "pre_detected": idx in pre_detected_indices,
             }
             if active_detector is not self.detector:
                 kwargs["detector"] = active_detector

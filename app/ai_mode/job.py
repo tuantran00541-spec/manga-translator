@@ -38,9 +38,10 @@ __all__ = ["OUTPUT_DIR"]
 
 STAGES: tuple[tuple[str, str], ...] = (
     ("download", "Tải chương"),
-    ("clean", "Detector và tẩy nền"),
+    ("detect", "Dò khung chữ (Kiuyha)"),
+    ("translate", "Đọc & dịch chương (Reader-First)"),
+    ("clean", "Tách chữ & tẩy nền (CTD + LaMa)"),
     ("review", "QC nền cục bộ"),
-    ("translate", "Thác nước V2.5 · Hybrid Agent Session (L0→L5)"),
     ("render", "Kết xuất ảnh"),
     ("finish", "Hoàn tất"),
 )
@@ -358,6 +359,64 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         self.job.chapter_id = str(manifest["chapter_id"])
         self._progress(1, 1, f"{len(manifest.get('pages') or [])} lát")
 
+    async def detect(self) -> None:
+        """Fast Kiuyha-only detection pass (0 CTD, 0 LaMa) before Reader-First."""
+        indices = self._active_pages()
+        if not indices:
+            self._progress(0, 0, "Không có lát nào cần dò khung")
+            return
+        manifest = self._manifest()
+        pages = manifest.get("pages") or []
+        from app.dependencies import get_pipeline
+        from app.manifest_utils import stale_clean_by_fingerprint
+        from app.page_processing import compute_clean_pipeline_fingerprint
+        from app.pipelines import resolve_pipeline_profile
+
+        pipeline = get_pipeline()
+        profile = resolve_pipeline_profile(manifest)
+        current_fp = compute_clean_pipeline_fingerprint(
+            pipeline.detector_for_profile(profile.detector), pipeline.inpainter
+        )
+        stale_fp = set(stale_clean_by_fingerprint(manifest, current_fp))
+        pending_indices = [
+            idx for idx in indices
+            if not (
+                0 <= idx < len(pages)
+                and (
+                    pages[idx].get("detect_fast_done")
+                    or (
+                        pages[idx].get("clean")
+                        and not pages[idx].get("process_required")
+                        and idx not in stale_fp
+                        and (PROCESSED_DIR / self.job.chapter_id / str(pages[idx]["clean"])).is_file()
+                    )
+                )
+            )
+        ]
+        if not pending_indices:
+            self._progress(len(indices), len(indices), f"Đã giữ lại khung của {len(indices)} lát")
+            return
+        already_done = len(indices) - len(pending_indices)
+        completed_count = 0
+        progress_lock = threading.Lock()
+
+        def _on_detected(_page_idx: int) -> None:
+            nonlocal completed_count
+            with progress_lock:
+                completed_count += 1
+                self._progress(already_done + completed_count, len(indices), "Dò khung chữ (Kiuyha)")
+
+        self._progress(already_done, len(indices), "Dò khung chữ (Kiuyha)")
+        await asyncio.to_thread(
+            pipeline.detect_pages,
+            self.job.chapter_id,
+            pending_indices,
+            workers=self.settings.workers,
+            progress_callback=_on_detected,
+            cancel_check=lambda: self.job.cancel_requested,
+        )
+        self._check_cancel()
+
     async def clean(self) -> None:
         from app.page_processing_jobs import ChapterProcessingBusy, ChapterProcessingJobManager
         from app.routers.chapters import chapter_processing_jobs
@@ -472,6 +531,10 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
                 len(snapshot.get("failed_indices") or []),
                 snapshot.get("failed_indices"),
             )
+        # Refresh letter bounds & bubble masks from newly segmented CTD/flat masks
+        # so render gets accurate source_letter_box / bubble_mask anchors.
+        if pending_indices:
+            await asyncio.to_thread(self._prepare_balloons_and_bounds, pending_indices)
         self._check_cancel()
 
     def _images(self, page_index: int, second_key: str, second_root) -> tuple:
