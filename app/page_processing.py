@@ -104,6 +104,25 @@ def _source_digest_token(path: Path) -> str:
     return _file_digest_token(str(path), st.st_mtime_ns, st.st_size)
 
 
+def compute_detect_pipeline_fingerprint(detector) -> str:
+    """Hash detector weights and fast-detect source files for detect_fast_done freshness."""
+    from app.config import KIUYHA_TEXT_MODEL, MANGA_TEXT_MODEL
+
+    parts = [
+        _file_stat_token(str(KIUYHA_TEXT_MODEL)),
+        _file_stat_token(str(MANGA_TEXT_MODEL)),
+        f"det={type(detector).__name__}",
+    ]
+    for rel in (
+        "app/detector/kiuyha_detector.py",
+        "app/detector/boxes.py",
+        "app/detector/bubble_mask.py",
+        "app/page_processing.py",
+    ):
+        parts.append(_source_digest_token(_APP_ROOT / rel))
+    return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:16]
+
+
 def compute_clean_pipeline_fingerprint(detector, inpainter) -> str:
     """Hash model weights and all clean-path source files."""
     from app.config import CTD_MODEL, KIUYHA_TEXT_MODEL, MANGA_TEXT_MODEL
@@ -197,6 +216,44 @@ def _contained(box: BubbleBox, seam: BubbleBox) -> bool:
     ix = max(0, min(box.x2, seam.x2) - max(box.x1, seam.x1))
     iy = max(0, min(box.y2, seam.y2) - max(box.y1, seam.y1))
     return ix * iy >= SEAM_CONTAINED * max(1, (box.x2 - box.x1) * (box.y2 - box.y1))
+
+
+def _merge_supplemental_seam_detections(
+    detected: list[BubbleBox],
+    supplemental_detections: list[BubbleBox] | None,
+    *,
+    use_core_detector: bool,
+    core_bounds: tuple[int, int] | None,
+    image_height: int,
+) -> list[BubbleBox]:
+    if not supplemental_detections:
+        return detected
+    supp_list = list(supplemental_detections)
+    if use_core_detector and core_bounds is not None:
+        cy1, cy2 = core_bounds
+        seam_boxes = [
+            sb for sb in supp_list
+            if (sb.y1 < cy1 < sb.y2) or (sb.y1 < cy2 < sb.y2)
+        ]
+        if seam_boxes:
+            def _truncated_by_seam(b) -> bool:
+                touches_cut = (b.y1 <= cy1 + 16 and cy1 > 0) or (b.y2 >= cy2 - 16 and cy2 < image_height)
+                if not touches_cut:
+                    return False
+                for sb in seam_boxes:
+                    ix = min(b.x2, sb.x2) - max(b.x1, sb.x1)
+                    iy = min(b.y2, sb.y2) - max(b.y1, sb.y1)
+                    if ix > 0 and iy > 0:
+                        b_area = max(1, (b.x2 - b.x1) * (b.y2 - b.y1))
+                        if (ix * iy) / float(b_area) >= 0.35:
+                            return True
+                return False
+
+            detected = [b for b in detected if not _truncated_by_seam(b)]
+    return _fold_nested(apply_final_nms(
+        detected + supp_list,
+        iou_threshold=DETECTOR_FINAL_NMS_IOU,
+    ))
 
 
 def _fold_nested(boxes: list[BubbleBox]) -> list[BubbleBox]:
@@ -361,6 +418,8 @@ class PageProcessingMixin:
         *,
         existing_boxes: list[dict] | None = None,
         stitch_core: dict | None = None,
+        supplemental_detections: list[BubbleBox] | None = None,
+        seam_context_unavailable: bool = False,
         detector=None,
     ) -> dict:
         """Fast Kiuyha-only detection (0 CTD calls, 0 inpaint) before Pass 1."""
@@ -383,13 +442,25 @@ class PageProcessingMixin:
         if not callable(detect_fn):
             detect_fn = active_detector.detect
 
-        use_core_detector = core_bounds is not None and core_bounds != (0, image.shape[0])
+        use_core_detector = (
+            core_bounds is not None
+            and core_bounds != (0, image.shape[0])
+            and not seam_context_unavailable
+        )
         if use_core_detector:
             core_y1, core_y2 = core_bounds
             core_image = image[core_y1:core_y2, :]
             detected = [self._shift_detection_y(box, core_y1) for box in detect_fn(core_image)]
         else:
             detected = detect_fn(image)
+
+        detected = _merge_supplemental_seam_detections(
+            detected,
+            supplemental_detections,
+            use_core_detector=use_core_detector,
+            core_bounds=core_bounds,
+            image_height=image.shape[0],
+        )
 
         existing_boxes = copy.deepcopy(existing_boxes or [])
         detector_records: list[dict] = []
@@ -427,6 +498,7 @@ class PageProcessingMixin:
         return {
             "boxes": detector_records + manual_boxes,
             "detect_fast_done": True,
+            "detect_pipeline_fingerprint": compute_detect_pipeline_fingerprint(active_detector),
         }
 
     def _process_page(
@@ -472,11 +544,12 @@ class PageProcessingMixin:
             and not seam_context_unavailable
         )
         detect_started_at = time.perf_counter()
-        use_deferred_ctd = bool(pre_detected and hasattr(active_detector, "segment_boxes"))
+        use_deferred_ctd = bool(pre_detected)
         if use_deferred_ctd:
-            # Fast Kiuyha boxes already exist from the detect stage and Pass 1
-            # has populated preserve_regions / pass1_skip_clean. Run CTD ONLY
-            # on the surviving non-preserved boxes.
+            # Boxes already exist from the detect stage (Kiuyha-fast or Manga
+            # pre-detect) and Pass 1 has populated preserve_regions /
+            # pass1_skip_clean. Run deferred CTD ONLY on surviving kiuyha_fast
+            # boxes, and skip all preserved/skipped boxes before inpainting.
             existing_boxes_copy = copy.deepcopy(existing_boxes or [])
             preserve_holder = {"preserve_regions": preserve_regions or []}
             non_manual = [
@@ -485,6 +558,7 @@ class PageProcessingMixin:
             ]
             to_seg_indices: list[int] = []
             to_seg_boxes: list[BubbleBox] = []
+            can_segment = hasattr(active_detector, "segment_boxes")
             for idx_b, rec in enumerate(non_manual):
                 if (
                     rec.get("removed")
@@ -493,7 +567,11 @@ class PageProcessingMixin:
                     or geometry_in_preserve_regions(preserve_holder, rec)
                 ):
                     continue
-                if rec.get("mask_source") != "kiuyha_fast" and rec.get("safe_to_inpaint") and rec.get("mask"):
+                if not can_segment or (
+                    rec.get("mask_source") != "kiuyha_fast"
+                    and rec.get("safe_to_inpaint")
+                    and rec.get("mask")
+                ):
                     continue
                 to_seg_indices.append(idx_b)
                 to_seg_boxes.append(
@@ -512,8 +590,12 @@ class PageProcessingMixin:
                         bubble_mask=rec.get("bubble_mask"),
                     )
                 )
-            segmented = active_detector.segment_boxes(image, to_seg_boxes) if to_seg_boxes else []
-            detector_metrics = active_detector.last_metrics()
+            segmented = (
+                active_detector.segment_boxes(image, to_seg_boxes)
+                if (to_seg_boxes and can_segment)
+                else []
+            )
+            detector_metrics = active_detector.last_metrics() if to_seg_boxes else {}
             detect_ms = (time.perf_counter() - detect_started_at) * 1000.0
             screen_ms = 0.0
             art: set[int] = set()
@@ -570,33 +652,13 @@ class PageProcessingMixin:
                 detected = active_detector.detect(image)
             detector_metrics = active_detector.last_metrics()
 
-            if supplemental_detections:
-                supp_list = list(supplemental_detections)
-                if use_core_detector and core_bounds is not None:
-                    cy1, cy2 = core_bounds
-                    seam_boxes = [
-                        sb for sb in supp_list
-                        if (sb.y1 < cy1 < sb.y2) or (sb.y1 < cy2 < sb.y2)
-                    ]
-                    if seam_boxes:
-                        def _truncated_by_seam(b) -> bool:
-                            touches_cut = (b.y1 <= cy1 + 16 and cy1 > 0) or (b.y2 >= cy2 - 16 and cy2 < image.shape[0])
-                            if not touches_cut:
-                                return False
-                            for sb in seam_boxes:
-                                ix = min(b.x2, sb.x2) - max(b.x1, sb.x1)
-                                iy = min(b.y2, sb.y2) - max(b.y1, sb.y1)
-                                if ix > 0 and iy > 0:
-                                    b_area = max(1, (b.x2 - b.x1) * (b.y2 - b.y1))
-                                    if (ix * iy) / float(b_area) >= 0.35:
-                                        return True
-                            return False
-
-                        detected = [b for b in detected if not _truncated_by_seam(b)]
-                detected = _fold_nested(apply_final_nms(
-                    detected + supp_list,
-                    iou_threshold=DETECTOR_FINAL_NMS_IOU,
-                ))
+            detected = _merge_supplemental_seam_detections(
+                detected,
+                supplemental_detections,
+                use_core_detector=use_core_detector,
+                core_bounds=core_bounds,
+                image_height=image.shape[0],
+            )
             detect_ms = (time.perf_counter() - detect_started_at) * 1000.0
             screen_started_at = time.perf_counter()
             art = screen(image, detected) if screen is not None and detected else set()

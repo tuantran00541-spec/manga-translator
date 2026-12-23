@@ -34,6 +34,7 @@ class ChapterProcessingJob:
     workers: int
     status: str = "pending"
     completed: int = 0
+    staged: int = 0
     done_indices: list[int] = field(default_factory=list)
     failed_indices: list[int] = field(default_factory=list)
     current_batch: list[int] = field(default_factory=list)
@@ -153,16 +154,31 @@ class ChapterProcessingJobManager:
                 job.updated_at = time.time()
 
             completed_indices: set[int] = set()
+            staged_indices: set[int] = set()
 
             def on_page_done(page_index: int) -> None:
                 with self._lock:
                     index = int(page_index)
+                    staged_indices.discard(index)
+                    job.staged = len(staged_indices)
                     if index in completed_indices:
+                        job.updated_at = time.time()
                         return
                     completed_indices.add(index)
                     job.done_indices.append(index)
                     job.completed = min(len(completed_indices), total)
                     job.updated_at = time.time()
+
+            def on_page_staged(page_index: int) -> None:
+                with self._lock:
+                    index = int(page_index)
+                    if index in completed_indices or index in staged_indices:
+                        return
+                    staged_indices.add(index)
+                    job.staged = len(staged_indices)
+                    job.updated_at = time.time()
+
+            on_page_done.on_staged = on_page_staged
 
             result = self._process_plan(
                 job.chapter_id,
@@ -217,6 +233,7 @@ class ChapterProcessingJobManager:
                                     job.errors.append(entry)
             with self._lock:
                 job.completed = min(len(completed_indices), total)
+                job.staged = 0
                 job.current_batch = []
                 job.updated_at = time.time()
 
@@ -287,6 +304,7 @@ class ChapterProcessingJobManager:
             "workers": job.workers,
             "total": total,
             "completed": min(job.completed, total),
+            "staged": max(0, int(job.staged)),
             "remaining": max(0, total - job.completed),
             "done_indices": list(job.done_indices),
             "failed_indices": list(job.failed_indices),

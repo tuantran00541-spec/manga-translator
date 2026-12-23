@@ -601,6 +601,31 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
         active_detector = self.detector_for_profile(profile.detector)
         max_workers = max(1, min(int(workers or PIPELINE_DEFAULT_WORKERS), 8, len(work_items)))
 
+        if profile.use_shared_seam:
+            class _FastSeamDetectorProxy:
+                def __init__(self, inner):
+                    self._inner = inner
+
+                def detect(self, image):
+                    fast = getattr(self._inner, "detect_fast_boxes", None)
+                    return fast(image) if callable(fast) else self._inner.detect(image)
+
+                def last_metrics(self):
+                    return self._inner.last_metrics()
+
+            seam_work_items = [
+                (idx, img_path, [], existing_boxes, stitch_core, None)
+                for idx, img_path, existing_boxes, stitch_core in work_items
+            ]
+            shared_seam_detections, seam_context_unavailable, _ = self._shared_seam_detections(
+                chapter_id,
+                seam_work_items,
+                max_workers=max_workers,
+                detector=_FastSeamDetectorProxy(active_detector),
+            )
+        else:
+            shared_seam_detections, seam_context_unavailable = {}, set()
+
         def _detect_one(item) -> tuple[int, dict]:
             if cancel_check is not None and cancel_check():
                 return item[0], {}
@@ -611,6 +636,8 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                     img_path,
                     existing_boxes=existing_boxes,
                     stitch_core=stitch_core,
+                    supplemental_detections=shared_seam_detections.get(idx),
+                    seam_context_unavailable=idx in seam_context_unavailable,
                     detector=active_detector if active_detector is not self.detector else None,
                 ),
             )
@@ -631,6 +658,7 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                         target_page = pages[page_idx]
                         target_page["boxes"] = data["boxes"]
                         target_page["detect_fast_done"] = True
+                        target_page["detect_pipeline_fingerprint"] = data.get("detect_pipeline_fingerprint")
                         target_page["process_required"] = True
                         save_manifest_raw(chapter_id, latest, dirty_page_indices={page_idx})
                 if progress_callback is not None:
@@ -781,6 +809,9 @@ class ChapterPipeline(PageProcessingMixin, PipelineEditingMixin):
                         continue
                     if chapter_hybrid_batch and page_data.get("_deferred_ai"):
                         pending_ai_pages.append((page_idx, page_data, snapshot))
+                        on_staged = getattr(progress_callback, "on_staged", None)
+                        if callable(on_staged):
+                            on_staged(idx)
                     elif self._commit_processed_page(
                         chapter_id,
                         processed_dir,

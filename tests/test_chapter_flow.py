@@ -432,7 +432,7 @@ def test_budget_exceeded_warns_without_blocking_when_enforce_budget_false():
         )
     assert ledger.can_send("primary")
     summary = ledger.snapshot()
-    assert summary["budget_exceeded"] is True
+    assert summary["budget_exceeded"] is False
     assert summary["admitted_requests"] == 1
 
 

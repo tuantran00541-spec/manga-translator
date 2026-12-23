@@ -183,6 +183,8 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         self._memory = None
         self._series: dict | None = None
         self._slice_total: int | None = None
+        self._parallel_clean_job_id: str | None = None
+        self._parallel_clean_pending: list[int] = []
 
     def apply_route(
         self,
@@ -369,21 +371,27 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         pages = manifest.get("pages") or []
         from app.dependencies import get_pipeline
         from app.manifest_utils import stale_clean_by_fingerprint
-        from app.page_processing import compute_clean_pipeline_fingerprint
+        from app.page_processing import (
+            compute_clean_pipeline_fingerprint,
+            compute_detect_pipeline_fingerprint,
+        )
         from app.pipelines import resolve_pipeline_profile
 
         pipeline = get_pipeline()
         profile = resolve_pipeline_profile(manifest)
-        current_fp = compute_clean_pipeline_fingerprint(
-            pipeline.detector_for_profile(profile.detector), pipeline.inpainter
-        )
+        active_detector = pipeline.detector_for_profile(profile.detector)
+        current_fp = compute_clean_pipeline_fingerprint(active_detector, pipeline.inpainter)
+        detect_fp = compute_detect_pipeline_fingerprint(active_detector)
         stale_fp = set(stale_clean_by_fingerprint(manifest, current_fp))
         pending_indices = [
             idx for idx in indices
             if not (
                 0 <= idx < len(pages)
                 and (
-                    pages[idx].get("detect_fast_done")
+                    (
+                        pages[idx].get("detect_fast_done")
+                        and pages[idx].get("detect_pipeline_fingerprint") == detect_fp
+                    )
                     or (
                         pages[idx].get("clean")
                         and not pages[idx].get("process_required")
@@ -417,6 +425,35 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         )
         self._check_cancel()
 
+    async def _start_parallel_clean(self, pending_indices: list[int]) -> str | None:
+        """Start background clean immediately after Pass 1 so it overlaps Pass 2."""
+        if not pending_indices or self.job.cancel_requested:
+            return None
+        from app.page_processing_jobs import ChapterProcessingBusy, ChapterProcessingJobManager
+        from app.routers.chapters import chapter_processing_jobs
+
+        try:
+            snapshot = chapter_processing_jobs.start(
+                self.job.chapter_id,
+                page_indices=pending_indices,
+                workers=self.settings.workers,
+                **(
+                    {"cancel_check": lambda: self.job.cancel_requested}
+                    if isinstance(chapter_processing_jobs, ChapterProcessingJobManager)
+                    else {}
+                ),
+            )
+            self._parallel_clean_job_id = snapshot["job_id"]
+            self._parallel_clean_pending = list(pending_indices)
+            logger.info(
+                "Chapter {} started parallel clean ({} pages) overlapping Pass 2",
+                self.job.chapter_id,
+                len(pending_indices),
+            )
+            return self._parallel_clean_job_id
+        except ChapterProcessingBusy:
+            return None
+
     async def clean(self) -> None:
         from app.page_processing_jobs import ChapterProcessingBusy, ChapterProcessingJobManager
         from app.routers.chapters import chapter_processing_jobs
@@ -424,6 +461,53 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         indices = self._active_pages()
         if not indices:
             self._progress(0, 0, "Không có lát nào cần tẩy nền")
+            return
+
+        # If Pass 1 already launched clean in parallel with Pass 2, attach to
+        # that running/finished background job instead of starting a new one.
+        prestarted_job_id = self._parallel_clean_job_id
+        prestarted_pending = list(self._parallel_clean_pending)
+        self._parallel_clean_job_id = None
+        self._parallel_clean_pending = []
+        if prestarted_job_id:
+            pending_indices = prestarted_pending or indices
+            already_clean = max(0, len(indices) - len(pending_indices))
+            job_id = prestarted_job_id
+            while True:
+                snapshot = chapter_processing_jobs.snapshot(job_id)
+                staged = int(snapshot.get("staged") or 0)
+                detail = (
+                    f"Đã xử lý cục bộ {staged} lát · đang chờ AI tẩy nền"
+                    if staged > 0
+                    else "Đang hoàn tất tẩy nền song song"
+                )
+                self._progress(already_clean + snapshot["completed"], len(indices), detail)
+                if snapshot["status"] in {"completed", "completed_with_errors", "failed", "cancelled"}:
+                    break
+                await asyncio.sleep(POLL_SECONDS)
+            self._check_cancel()
+            if snapshot["status"] == "failed":
+                errors = "; ".join(str(item.get("message")) for item in snapshot.get("errors") or [])
+                raise AIModeFailed(f"Tẩy nền thất bại: {errors or 'lỗi không xác định'}")
+            if snapshot["status"] == "completed_with_errors":
+                clean_errors = self.report.setdefault("clean_errors", [])
+                for item in snapshot.get("errors") or []:
+                    if len(clean_errors) >= MAX_REPORT_ITEMS:
+                        break
+                    page_index = item.get("page_index")
+                    label = f"Lát {int(page_index) + 1}" if isinstance(page_index, int) else "Tẩy nền"
+                    clean_errors.append(
+                        f"{label}: {item.get('error_type') or 'Error'}: {item.get('message') or ''}"[:220]
+                    )
+                logger.warning(
+                    "Chapter {} parallel clean finished with {} page error(s) (isolated): {}",
+                    self.job.chapter_id,
+                    len(snapshot.get("failed_indices") or []),
+                    snapshot.get("failed_indices"),
+                )
+            if pending_indices:
+                await asyncio.to_thread(self._prepare_balloons_and_bounds, pending_indices)
+            self._check_cancel()
             return
         manifest = self._manifest()
         pages = manifest.get("pages") or []
@@ -504,7 +588,13 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         job_id = snapshot["job_id"]
         while True:
             snapshot = chapter_processing_jobs.snapshot(job_id)
-            self._progress(already_clean + snapshot["completed"], len(indices))
+            staged = int(snapshot.get("staged") or 0)
+            detail = (
+                f"Đã xử lý cục bộ {staged} lát · đang chờ AI tẩy nền"
+                if staged > 0
+                else None
+            )
+            self._progress(already_clean + snapshot["completed"], len(indices), detail)
             if snapshot["status"] in {"completed", "completed_with_errors", "failed", "cancelled"}:
                 break
             await asyncio.sleep(POLL_SECONDS)
@@ -753,7 +843,6 @@ class AIModeJobManager:
                 or waterfall_report.get("blockers")
                 or report.get("translate_out_of_budget")
                 or report.get("chapter_billing_blocker")
-                or report.get("chapter_budget_exceeded")
                 or report.get("chapter_unchecked_slices")
                 or report.get("chapter_recovery_pending")
                 or report.get("chapter_local_qc_pending")

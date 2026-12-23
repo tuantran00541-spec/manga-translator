@@ -273,7 +273,7 @@ def classify_comic_format_with_vision(
             payload=payload,
             provider=provider,
             api_key=api_key,
-            caller="ai_mode:setting",
+            caller="ai_mode:format_classifier",
             timeout=(min(10.0, float(timeout_s)), float(timeout_s)),
             stream=False,
             is_gemini=provider.protocol == "gemini",

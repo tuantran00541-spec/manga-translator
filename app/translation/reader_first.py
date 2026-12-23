@@ -68,6 +68,9 @@ PAGES_PER_SHEET = 4
 PASS2_CHUNK_SIZE = 30
 SESSION_PAGES_PER_TURN = 3
 SESSION_PAGE_MAX_W = 850
+# Generous cap: covers 120-slice chapters without sliding-window prefix churn,
+# while bounding context length on 200+ slice mega-chapters.
+SESSION_MAX_ARCHIVED_TURNS = 40
 SESSION_MODE_ENV = "MANGA_READER_FIRST_SESSION"
 TILE_MAX_W = 960
 TILE_MAX_H = 1360
@@ -378,6 +381,18 @@ class ReaderFirstClient(WaterfallSessionClient):
             "- `sfx`: standalone sound effects drawn on art (preserve original art). Spoken cries inside speech/shout bubbles are `speech` or `shout`, NOT `sfx`.\n"
             f"- `skip`: {NON_STORY_SKIP_TAXONOMY}.\n"
             'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "...", "to": "..."}]}'
+        )
+
+    def _build_pass2_system_prompt(self, *, session: bool = False) -> str:
+        note = (
+            " Earlier turns are your archived source-reading transcript for this chapter; "
+            "use them as reference only."
+            if session
+            else ""
+        )
+        return (
+            f"You are an expert {self.target_lang_name} comic/manga translator. "
+            "Follow the JSON output schema in the user message exactly." + note
         )
 
     def _pass2_prompt_skeleton(self) -> str:
@@ -861,6 +876,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         checkpoint_state: dict[str, Any] | None = None,
         genre: str | None = None,
         comic_format: str | None = None,
+        on_pass1_complete: Callable[[list[WaterfallItem]], None] | None = None,
     ) -> WaterfallResult:
         t_start = time.time()
         dropped_map = dict(dropped_by_page or {})
@@ -896,7 +912,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         rf_pass2_prompts = [
             self._pass2_static_prompt(),
             self._pass2_prompt_version(genre, comic_format),
-            self._build_pass1_system_prompt(session=True),
+            self._build_pass2_system_prompt(session=True),
         ]
         fp_common = {
             "genre": genre,
@@ -1041,6 +1057,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 if isinstance(t.get("turn"), int):
                     rec["turn"] = int(t["turn"])
                 archived_session_turns.append(rec)
+            archived_session_turns = archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]
 
         if not state.get("pass1_done"):
             if self.session_mode:
@@ -1079,10 +1096,9 @@ class ReaderFirstClient(WaterfallSessionClient):
                         if rec.get("turn") != t_idx
                         and not str(rec.get("user") or "").startswith(f"Reading turn {t_idx}/")
                     ]
-                    # Append-only session history preserves the KV-cache prefix
-                    # across all Pass-1 turns (never slice from the front).
+                    window = archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]
                     session_history: list[dict[str, Any]] = [{"role": "system", "content": sys_session}]
-                    for turn_rec in archived_session_turns:
+                    for turn_rec in window:
                         session_history.append({"role": "user", "content": turn_rec["user"]})
                         session_history.append({"role": "assistant", "content": turn_rec["assistant"]})
                     try:
@@ -1113,7 +1129,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                     state["pass1_done"] = False
                     state["pass1_by_seq"] = {str(k): v for k, v in pass1_by_seq.items()}
                     state["pass1_route_by_seq"] = {str(k): v for k, v in pass1_route_by_seq.items()}
-                    state["pass1_session_turns"] = list(archived_session_turns)
+                    state["pass1_session_turns"] = archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]
                     self._save_state(state)
                     self._emit_progress(
                         t_idx,
@@ -1218,6 +1234,12 @@ class ReaderFirstClient(WaterfallSessionClient):
                 it.raw_text = str(it.ocr_text).strip()
                 it.kind = "speech"
                 it.l1_done = True
+
+        if on_pass1_complete is not None:
+            try:
+                on_pass1_complete(items)
+            except Exception as exc:
+                logger.warning("Reader-First on_pass1_complete callback failed: {}", exc)
 
         # Pass 2: Full-chapter translation in 1+ text calls
         known_characters: dict[str, str] = dict(series_characters or {})
@@ -1447,10 +1469,10 @@ class ReaderFirstClient(WaterfallSessionClient):
                 )
             pass2_history: list[dict[str, Any]] = []
             if self.session_mode and archived_session_turns:
-                # Reuse the EXACT same system prompt + append-only Pass-1
-                # transcript so Pass 2 hits the KV-cache built during Pass 1.
-                pass2_history.append({"role": "system", "content": self._build_pass1_system_prompt(session=True)})
-                for turn_rec in archived_session_turns:
+                # Seed Pass 2 with a translation-specific system prompt (F1)
+                # followed by the archived Pass-1 reading transcript.
+                pass2_history.append({"role": "system", "content": self._build_pass2_system_prompt(session=True)})
+                for turn_rec in archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]:
                     pass2_history.append({"role": "user", "content": turn_rec["user"]})
                     pass2_history.append({"role": "assistant", "content": turn_rec["assistant"]})
             for start in range(0, len(script_lines), PASS2_CHUNK_SIZE):

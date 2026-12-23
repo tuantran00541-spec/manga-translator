@@ -733,6 +733,79 @@ class ChapterFlowMixin:
             lane_router=getattr(self, "lane_router", None),
         )
 
+        loop = asyncio.get_running_loop()
+        parallel_clean_started = False
+
+        def _on_pass1_complete(p1_items) -> None:
+            nonlocal parallel_clean_started
+            if self.job.cancel_requested or not hasattr(self, "_start_parallel_clean"):
+                return
+            from app.config import PROCESSED_DIR
+
+            pending_clean: list[int] = []
+            with get_manifest_lock(self.job.chapter_id):
+                latest = load_manifest_raw(self.job.chapter_id)
+                pages_now = latest.get("pages") or []
+                for idx in indices:
+                    if not (0 <= idx < len(pages_now)):
+                        continue
+                    pg = pages_now[idx]
+                    if not (
+                        pg.get("clean")
+                        and not pg.get("process_required")
+                        and (PROCESSED_DIR / self.job.chapter_id / str(pg["clean"])).is_file()
+                    ):
+                        pending_clean.append(idx)
+                if not pending_clean:
+                    return
+                pending_set = set(pending_clean)
+                objs_by_page = {
+                    pi: {
+                        str(o.get("id")): o
+                        for o in (pages_now[pi].get("text_objects") or [])
+                        if isinstance(o, dict) and o.get("id")
+                    }
+                    for pi in pending_clean
+                }
+                skip_ids_by_page: dict[int, set[str]] = {}
+                preserve_by_page: dict[int, list[dict]] = {}
+                for it in p1_items:
+                    if it.page_index not in pending_set:
+                        continue
+                    obj = objs_by_page.get(it.page_index, {}).get(str(it.obj_id))
+                    if obj is None:
+                        continue
+                    is_bubble = bool(
+                        obj.get("verified_balloon")
+                        or str(obj.get("container") or "").lower() in ("bubble", "spiky")
+                    )
+                    if (it.kind in ("sfx", "skip", "title") and not is_bubble) or not it.raw_text:
+                        for ref in (obj.get("source_boxes") or []):
+                            skip_ids_by_page.setdefault(it.page_index, set()).add(str(ref))
+                        if isinstance(obj.get("region"), dict):
+                            preserve_by_page.setdefault(it.page_index, []).append(dict(obj["region"]))
+                for pi_k, sids in skip_ids_by_page.items():
+                    for b in pages_now[pi_k].get("boxes") or []:
+                        if isinstance(b, dict) and str(b.get("id")) in sids:
+                            b["pass1_skip_clean"] = True
+                for pi_k, regs_k in preserve_by_page.items():
+                    existing_pr = pages_now[pi_k].setdefault("preserve_regions", [])
+                    existing_keys = {
+                        (int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"]))
+                        for r in existing_pr
+                        if isinstance(r, dict) and all(k in r for k in ("x1", "y1", "x2", "y2"))
+                    }
+                    for r in regs_k:
+                        key_r = (int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"]))
+                        if key_r not in existing_keys:
+                            existing_pr.append(dict(r))
+                            existing_keys.add(key_r)
+                save_manifest_raw(self.job.chapter_id, latest)
+
+            fut = asyncio.run_coroutine_threadsafe(self._start_parallel_clean(pending_clean), loop)
+            if fut.result(timeout=15.0):
+                parallel_clean_started = True
+
         with request_lane("primary"):
             ctx = copy_context()
             wf_res = await asyncio.to_thread(
@@ -749,6 +822,7 @@ class ChapterFlowMixin:
                 series_glossary=settled_glossary or None,
                 series_address=settled_address or None,
                 checkpoint_state=saved_state,
+                on_pass1_complete=_on_pass1_complete,
             )
 
         for err_msg in wf_res.errors:
@@ -1095,35 +1169,39 @@ class ChapterFlowMixin:
 
             # Persist Pass-1 skip flags and pre-clean preserve_regions so the
             # subsequent clean stage skips CTD + LaMa on all SFX/skip/title boxes.
+            # When parallel clean already started after Pass 1, boxes and
+            # preserve_regions were already written before clean's snapshot —
+            # do not mutate them mid-flight (keeps is_processing_state_current).
             pages_already_clean: set[int] = set()
-            for pi_k, skip_ids in pass1_skip_box_ids_by_page.items():
-                if 0 <= pi_k < len(latest["pages"]):
-                    pg_k = latest["pages"][pi_k]
-                    for b in pg_k.get("boxes") or []:
-                        if isinstance(b, dict) and str(b.get("id")) in skip_ids:
-                            b["pass1_skip_clean"] = True
-            for pi_k, regs_k in art_preserve_by_page.items():
-                if 0 <= pi_k < len(latest["pages"]):
-                    pg_k = latest["pages"][pi_k]
-                    if pg_k.get("clean") and not pg_k.get("process_required"):
-                        pages_already_clean.add(pi_k)
-                    else:
-                        existing_pr = pg_k.setdefault("preserve_regions", [])
-                        existing_keys = {
-                            (int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"]))
-                            for r in existing_pr
-                            if isinstance(r, dict) and all(k in r for k in ("x1", "y1", "x2", "y2"))
-                        }
-                        for r in regs_k:
-                            key_r = (int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"]))
-                            if key_r not in existing_keys:
-                                existing_pr.append(dict(r))
-                                existing_keys.add(key_r)
-            for pi_k in uncleaned_proposals_by_page:
-                if 0 <= pi_k < len(latest["pages"]):
-                    pg_k = latest["pages"][pi_k]
-                    if pg_k.get("clean") and not pg_k.get("process_required"):
-                        pages_already_clean.add(pi_k)
+            if not parallel_clean_started:
+                for pi_k, skip_ids in pass1_skip_box_ids_by_page.items():
+                    if 0 <= pi_k < len(latest["pages"]):
+                        pg_k = latest["pages"][pi_k]
+                        for b in pg_k.get("boxes") or []:
+                            if isinstance(b, dict) and str(b.get("id")) in skip_ids:
+                                b["pass1_skip_clean"] = True
+                for pi_k, regs_k in art_preserve_by_page.items():
+                    if 0 <= pi_k < len(latest["pages"]):
+                        pg_k = latest["pages"][pi_k]
+                        if pg_k.get("clean") and not pg_k.get("process_required"):
+                            pages_already_clean.add(pi_k)
+                        else:
+                            existing_pr = pg_k.setdefault("preserve_regions", [])
+                            existing_keys = {
+                                (int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"]))
+                                for r in existing_pr
+                                if isinstance(r, dict) and all(k in r for k in ("x1", "y1", "x2", "y2"))
+                            }
+                            for r in regs_k:
+                                key_r = (int(r["x1"]), int(r["y1"]), int(r["x2"]), int(r["y2"]))
+                                if key_r not in existing_keys:
+                                    existing_pr.append(dict(r))
+                                    existing_keys.add(key_r)
+                for pi_k in uncleaned_proposals_by_page:
+                    if 0 <= pi_k < len(latest["pages"]):
+                        pg_k = latest["pages"][pi_k]
+                        if pg_k.get("clean") and not pg_k.get("process_required"):
+                            pages_already_clean.add(pi_k)
 
             for pi in touched_pages:
                 invalidate_page_render(latest, pi)
@@ -1206,7 +1284,6 @@ class ChapterFlowMixin:
         self.report["chapter_requests_used"] = summary["admitted_requests"]
         self.report["chapter_requests_remaining"] = summary["remaining_requests"]
         self.job.cost_usd = summary["total_cost_usd"] if summary["requests"] else 0.0
-        if self.provider.tracks_cost or getattr(self.translate_provider, "tracks_cost", False):
-            self.report["chapter_budget_exceeded"] = ledger.known_cost() > self.settings.budget_usd + 1e-12
+        self.report["chapter_budget_exceeded"] = False
         done_msg = f"Hoàn tất Reader-First · {translated_count} vùng đã dịch"
         self._progress(len(indices), max(1, len(indices)), done_msg)

@@ -2574,78 +2574,20 @@ class KiuyhaTextDetector:
                         core=core, mask_source=CLOSED_FLAT_MASK,
                     ))
                     continue
-            (x1, y1, x2, y2), mask, letters = letter_mask(image, core, with_letters=True)
-            # Kiuyha YOLO detects +/-90-deg and diagonal rotated text, where upright CTD
-            # letter_mask misses or chops steeply tilted glyphs.
-            normal_lpx = int(np.count_nonzero(letters)) if letters is not None and letters.size else 0
-            is_braille_core = core in braille_cores
-            sparse_ctd = not mask.size or normal_lpx < int(0.16 * bw * bh)
-            blind_diagonal = (
-                (not mask.size or normal_lpx < 40)
-                and min(bw, bh) >= 36
-                and 0.55 <= bh / max(1.0, float(bw)) <= 1.85
+            (x1, y1, x2, y2), mask, letters = self._ctd_segment_core(
+                image,
+                core,
+                score,
+                is_medium_aux=is_medium_aux,
+                is_braille_core=(core in braille_cores),
+                gate_confidence=True,
             )
-            if (
-                ((not is_medium_aux and score >= self.conf_threshold)
-                 or (is_medium_aux and score >= 0.50)
-                 or is_braille_core)
-                and (
-                    (bh > bw * 1.15 and sparse_ctd)
-                    or blind_diagonal
-                )
-            ):
-                rotated = _rotated_letter_mask(image, core)
-                if rotated is not None:
-                    rrect, rmask, rletters = rotated
-                    rot_lpx = int(np.count_nonzero(rletters))
-                    if rot_lpx >= max(120, int(normal_lpx * 1.5)):
-                        if mask.size and rrect == (x1, y1, x2, y2):
-                            mask = np.where((mask > 0) | (rmask > 0), np.uint8(255), np.uint8(0))
-                            letters = np.where(
-                                ((letters > 0) if letters is not None else False) | (rletters > 0),
-                                np.uint8(255), np.uint8(0),
-                            )
-                        else:
-                            (x1, y1, x2, y2), mask, letters = rrect, rmask, rletters
-                        normal_lpx = int(np.count_nonzero(letters))
-            # Opponent-Channel Braille fallback for CTD on saturated colored UI / hologram cards
-            # (zero risk of spawning new false-positive boxes; only sharpens masks on colored panels).
-            if (
-                (is_braille_core or score >= self.conf_threshold)
-                and (not mask.size or normal_lpx < int(0.16 * bw * bh))
-            ):
-                opp = _opponent_letter_mask(image, core, try_rotated=is_braille_core or (bh > bw * 1.05))
-                if opp is not None:
-                    orect, omask, oletters = opp
-                    opp_lpx = int(np.count_nonzero(oletters))
-                    if opp_lpx >= max(100, int(normal_lpx * 1.35)):
-                        (x1, y1, x2, y2), mask, letters = orect, omask, oletters
             if not mask.size:
                 if not is_medium_aux and score >= MASKLESS_MIN_SCORE:
                     defer_box(core, score, "empty_segmentation")
                 continue
             coverage = np.count_nonzero(mask) / mask.size
             dense = fills_rectangle(mask)
-            # Proactive dark-background probe: if raw CTD barely caught 2-6% on dark art,
-            # try inverted/CLAHE enhancement and keep whichever recovers substantially more letters.
-            if (
-                MASKLESS_MIN_COVERAGE <= coverage < 0.06
-                and not dense
-                and (
-                    (not is_medium_aux and score >= ENHANCED_CTD_MIN_SCORE)
-                    or (is_medium_aux and score >= ENHANCED_CTD_AUX_MIN_SCORE)
-                )
-            ):
-                core_crop = image[core[1]:core[3], core[0]:core[2]]
-                if core_crop.size and float(np.median(cv2.cvtColor(core_crop, cv2.COLOR_BGR2GRAY))) < 105.0:
-                    enhanced = _enhanced_letter_mask(image, core)
-                    if enhanced is not None:
-                        erect, emask, eletters = enhanced
-                        base_lpx = int(np.count_nonzero(letters)) if letters is not None else 0
-                        if int(np.count_nonzero(eletters)) >= max(80, int(base_lpx * 1.4)):
-                            (x1, y1, x2, y2), mask, letters = erect, emask, eletters
-                            coverage = np.count_nonzero(mask) / max(1, mask.size)
-                            dense = fills_rectangle(mask)
             if coverage >= MASKLESS_MIN_COVERAGE and not dense:
                 if is_medium_aux and score < NATIVE_AUX_STRICT_CONF and not _has_strong_aux_letter_evidence(letters, mask.size):
                     continue
@@ -2893,6 +2835,73 @@ class KiuyhaTextDetector:
         }
         return boxes
 
+    def _ctd_segment_core(
+        self,
+        image: np.ndarray,
+        core: tuple[int, int, int, int],
+        score: float,
+        *,
+        is_medium_aux: bool = False,
+        is_braille_core: bool = False,
+        gate_confidence: bool = True,
+    ) -> tuple[tuple[int, int, int, int], np.ndarray, np.ndarray | None]:
+        """Shared CTD segmentation chain (upright -> rotated -> opponent -> dark-enhanced)."""
+        bw, bh = core[2] - core[0], core[3] - core[1]
+        (x1, y1, x2, y2), mask, letters = letter_mask(image, core, with_letters=True)
+        normal_lpx = int(np.count_nonzero(letters)) if letters is not None and letters.size else 0
+        sparse_ctd = not mask.size or normal_lpx < int(0.16 * bw * bh)
+        blind_diagonal = (
+            (not mask.size or normal_lpx < 40)
+            and min(bw, bh) >= 36
+            and 0.55 <= bh / max(1.0, float(bw)) <= 1.85
+        )
+        rot_allowed = (
+            not gate_confidence
+            or (not is_medium_aux and score >= self.conf_threshold)
+            or (is_medium_aux and score >= 0.50)
+            or is_braille_core
+        )
+        if rot_allowed and ((bh > bw * 1.15 and sparse_ctd) or blind_diagonal):
+            rotated = _rotated_letter_mask(image, core)
+            if rotated is not None:
+                rrect, rmask, rletters = rotated
+                rot_lpx = int(np.count_nonzero(rletters))
+                if rot_lpx >= max(120, int(normal_lpx * 1.5)):
+                    if mask.size and rrect == (x1, y1, x2, y2):
+                        mask = np.where((mask > 0) | (rmask > 0), np.uint8(255), np.uint8(0))
+                        letters = np.where(
+                            ((letters > 0) if letters is not None else False) | (rletters > 0),
+                            np.uint8(255), np.uint8(0),
+                        )
+                    else:
+                        (x1, y1, x2, y2), mask, letters = rrect, rmask, rletters
+                    normal_lpx = int(np.count_nonzero(letters))
+        opp_allowed = not gate_confidence or is_braille_core or score >= self.conf_threshold
+        if opp_allowed and (not mask.size or normal_lpx < int(0.16 * bw * bh)):
+            opp = _opponent_letter_mask(image, core, try_rotated=is_braille_core or (bh > bw * 1.05))
+            if opp is not None:
+                orect, omask, oletters = opp
+                if int(np.count_nonzero(oletters)) >= max(100, int(normal_lpx * 1.35)):
+                    (x1, y1, x2, y2), mask, letters = orect, omask, oletters
+        if mask.size:
+            coverage = np.count_nonzero(mask) / mask.size
+            dense = fills_rectangle(mask)
+            enh_allowed = (
+                not gate_confidence
+                or (not is_medium_aux and score >= ENHANCED_CTD_MIN_SCORE)
+                or (is_medium_aux and score >= ENHANCED_CTD_AUX_MIN_SCORE)
+            )
+            if MASKLESS_MIN_COVERAGE <= coverage < 0.06 and not dense and enh_allowed:
+                core_crop = image[core[1]:core[3], core[0]:core[2]]
+                if core_crop.size and float(np.median(cv2.cvtColor(core_crop, cv2.COLOR_BGR2GRAY))) < 105.0:
+                    enhanced = _enhanced_letter_mask(image, core)
+                    if enhanced is not None:
+                        erect, emask, eletters = enhanced
+                        base_lpx = int(np.count_nonzero(letters)) if letters is not None else 0
+                        if int(np.count_nonzero(eletters)) >= max(80, int(base_lpx * 1.4)):
+                            (x1, y1, x2, y2), mask, letters = erect, emask, eletters
+        return (x1, y1, x2, y2), mask, letters
+
     def segment_boxes(self, image: np.ndarray, boxes: list[BubbleBox]) -> list[BubbleBox | None]:
         """Run flat-island fast-path or CTD segmentation ONLY on boxes kept after Pass 1.
 
@@ -2943,47 +2952,9 @@ class KiuyhaTextDetector:
                     valid_out.append(seg)
                     continue
 
-            (x1, y1, x2, y2), mask, letters = letter_mask(image, core, with_letters=True)
-            normal_lpx = int(np.count_nonzero(letters)) if letters is not None and letters.size else 0
-            sparse_ctd = not mask.size or normal_lpx < int(0.16 * bw * bh)
-            blind_diagonal = (
-                (not mask.size or normal_lpx < 40)
-                and min(bw, bh) >= 36
-                and 0.55 <= bh / max(1.0, float(bw)) <= 1.85
+            (x1, y1, x2, y2), mask, letters = self._ctd_segment_core(
+                image, core, score, gate_confidence=False,
             )
-            if (bh > bw * 1.15 and sparse_ctd) or blind_diagonal:
-                rotated = _rotated_letter_mask(image, core)
-                if rotated is not None:
-                    rrect, rmask, rletters = rotated
-                    rot_lpx = int(np.count_nonzero(rletters))
-                    if rot_lpx >= max(120, int(normal_lpx * 1.5)):
-                        if mask.size and rrect == (x1, y1, x2, y2):
-                            mask = np.where((mask > 0) | (rmask > 0), np.uint8(255), np.uint8(0))
-                            letters = np.where(
-                                ((letters > 0) if letters is not None else False) | (rletters > 0),
-                                np.uint8(255), np.uint8(0),
-                            )
-                        else:
-                            (x1, y1, x2, y2), mask, letters = rrect, rmask, rletters
-                        normal_lpx = int(np.count_nonzero(letters))
-            if not mask.size or normal_lpx < int(0.16 * bw * bh):
-                opp = _opponent_letter_mask(image, core, try_rotated=(bh > bw * 1.05))
-                if opp is not None:
-                    orect, omask, oletters = opp
-                    if int(np.count_nonzero(oletters)) >= max(100, int(normal_lpx * 1.35)):
-                        (x1, y1, x2, y2), mask, letters = orect, omask, oletters
-            if mask.size:
-                coverage = np.count_nonzero(mask) / mask.size
-                if MASKLESS_MIN_COVERAGE <= coverage < 0.06 and not fills_rectangle(mask):
-                    core_crop = image[core[1]:core[3], core[0]:core[2]]
-                    if core_crop.size and float(np.median(cv2.cvtColor(core_crop, cv2.COLOR_BGR2GRAY))) < 105.0:
-                        enhanced = _enhanced_letter_mask(image, core)
-                        if enhanced is not None:
-                            erect, emask, eletters = enhanced
-                            base_lpx = int(np.count_nonzero(letters)) if letters is not None else 0
-                            if int(np.count_nonzero(eletters)) >= max(80, int(base_lpx * 1.4)):
-                                (x1, y1, x2, y2), mask, letters = erect, emask, eletters
-
             if mask is not None and mask.size and letters is not None and letters.any():
                 seg = _text_box(
                     x1, y1, x2, y2, score,

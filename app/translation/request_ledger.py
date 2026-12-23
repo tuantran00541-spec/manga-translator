@@ -14,7 +14,6 @@ import json
 import os
 import re
 
-from app.logging_config import logger
 from app.translation.provider_faults import fault_metadata, retry_after_seconds
 
 from app.translation.cost import (
@@ -328,6 +327,9 @@ class RequestLedger:
     def _denial(self, caller, lane, target=None):
         if self._closed:
             return "chapter_closed"
+        if caller == "ai_mode:format_classifier":
+            cancel_fn = getattr(self, "_cancel_check", None)
+            return "cancelled" if callable(cancel_fn) and cancel_fn() else None
         if self._sealed:
             return "chapter_plan_not_ready"
         if self._limits is None:
@@ -364,20 +366,13 @@ class RequestLedger:
             bound = self._attempt_bound(*(target or self._planned_target))
             if not bound:
                 return "missing_attempt_cost_bound"
-            committed = self._known_cost + self._reserved_unknown + self._reserved_estimated + self._in_flight_reserved
-            effective_budget = self._limits["budget_usd"]
-            if lane == "primary" and caller == "ai_mode:translate" and effective_budget >= 0.20:
-                effective_budget = effective_budget * 0.85
-            if committed + bound > effective_budget + 1e-12:
-                if self._limits.get("enforce_budget", True):
+            if self._limits.get("enforce_budget", True):
+                committed = self._known_cost + self._reserved_unknown + self._reserved_estimated + self._in_flight_reserved
+                effective_budget = self._limits["budget_usd"]
+                if lane == "primary" and caller == "ai_mode:translate" and effective_budget >= 0.20:
+                    effective_budget = effective_budget * 0.85
+                if committed + bound > effective_budget + 1e-12:
                     return "budget_exhausted"
-                if not self._budget_warned:
-                    self._budget_warned = True
-                    logger.warning(
-                        "Chapter budget_usd exceeded (committed=${:.4f}, budget=${:.4f}); continuing with warning only",
-                        committed,
-                        effective_budget,
-                    )
         return None
 
     def can_send(self, lane="primary"):
@@ -582,6 +577,7 @@ class RequestLedger:
                 "budget_committed_usd": round(known + reserved + estimated_reserve, 6),
                 "budget_exceeded": bool(
                     limits and limits.get("tracks_cost")
+                    and limits.get("enforce_budget", True)
                     and (known + reserved + estimated_reserve) > float(limits.get("budget_usd") or 0.0) + 1e-12
                 ),
                 "total_cost_usd": round(known, 6) if rows and not unknown else None,
