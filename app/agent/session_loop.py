@@ -18,6 +18,7 @@ from app.agent import (
     agents,
     client,
     context,
+    injection_guard,
     roles,
     skills,
 )
@@ -657,12 +658,17 @@ class AgentLoopMixin:
         for key, value in list(args.items())[:20]:
             name = str(key)[:60]
             if isinstance(value, str):
-                out[name] = value if len(value) <= limit else value[:limit] + f"… [{len(value)} chars]"
+                redacted = injection_guard.redact_argument(name, value)
+                out[name] = redacted if len(redacted) <= limit else redacted[:limit] + f"… [{len(value)} chars]"
             elif value is None or isinstance(value, (bool, int, float)):
                 out[name] = value
             else:
                 text = json.dumps(value, ensure_ascii=False, default=str)
-                out[name] = value if len(text) <= limit else text[:limit] + "…"
+                redacted = injection_guard.redact_text(text)
+                if redacted != text:
+                    out[name] = redacted if len(redacted) <= limit else redacted[:limit] + "…"
+                else:
+                    out[name] = value if len(text) <= limit else text[:limit] + "…"
         return out
 
     def _run_calls(self, calls: list[dict]) -> None:

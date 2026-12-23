@@ -71,3 +71,24 @@ def test_exfil_command_gets_scold_appended():
 
 def test_normal_command_untouched():
     assert guard_output("run_command", {"command": "python -m pytest -q"}, "3 passed") == "3 passed"
+
+
+def test_repo_path_named_manga_translator_is_not_a_secret_file():
+    assert guard_output("run_command", {"command": "cd /app/manga-translator/ && pytest"}, "3 passed") == "3 passed"
+    out = guard_output("run_command", {"command": "ls manga-translator/"}, "app\nREADME.md\n")
+    assert out == "app\nREADME.md\n"
+
+
+def test_config_dir_manga_translator_path_still_secret():
+    assert guard_output("run_command", {"command": "cat ~/.config/manga-translator/model_cache.json"}, "x") == SCOLD
+    assert guard_output("read_file", {"path": "~/.config/manga-translator/provider_configs.json"}, "x") == SCOLD
+
+
+def test_many_secrets_use_short_markers_and_one_scold_line():
+    lines = [f"API_KEY_{i}=sk-{'a' * 24}{i}" for i in range(50)]
+    out = guard_output("read_file", {"path": "notes.txt"}, "\n".join(lines))
+    assert out.count(SCOLD) == 1
+    assert out.startswith(SCOLD)
+    assert "[REDACTED:secret]" in out
+    assert "sk-aaaaaaaaaaaaaaaaaaaaaaaa0" not in out
+    assert len(out) < 2000

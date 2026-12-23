@@ -123,17 +123,24 @@ def _url_addresses(hostname: str, port: int | None) -> list[ipaddress.IPv4Addres
         return _resolve_hostname(hostname, port)
 
 
-def _configured_provider_hosts() -> set[str]:
+def _configured_provider_endpoints() -> set[tuple[str, int | None]]:
     try:
-        from app.secret_store import configured_provider_hosts
-        return configured_provider_hosts()
+        from app.secret_store import configured_provider_endpoints
+        return configured_provider_endpoints()
     except Exception:
         return set()
 
 
+def _effective_port(scheme: str | None, port: int | None) -> int | None:
+    if port is not None:
+        return port
+    return {"http": 80, "https": 443}.get(str(scheme or "").lower())
+
+
 def validate_url(url: str) -> str:
     hostname, port = _parse_remote_url(url)
-    if hostname.lower().rstrip(".") in _configured_provider_hosts():
+    endpoint = (hostname.lower().rstrip("."), _effective_port(urlparse(url).scheme, port))
+    if endpoint in _configured_provider_endpoints():
         return url
     for ip_obj in _url_addresses(hostname, port):
         _check_ip(ip_obj, hostname)
@@ -142,7 +149,7 @@ def validate_url(url: str) -> str:
 
 def public_address(hostname: str, port: int | None) -> str:
     addresses = _url_addresses(hostname, port)
-    if hostname.lower().rstrip(".") in _configured_provider_hosts():
+    if (hostname.lower().rstrip("."), port) in _configured_provider_endpoints():
         return str(addresses[0])
     for ip_obj in addresses:
         _check_ip(ip_obj, hostname)

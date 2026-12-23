@@ -21,7 +21,7 @@ The repository ships the Kiuyha ONNX detectors under `models/`; LaMa and `ctd_se
 
 ~~~text
 app/
-  agent/          Chaos local coding agent (sessions, sandbox, MCP, skills)
+  agent/          Chaos local coding agent (sessions, MCP, skills)
   detector/       text detection (Kiuyha) and letter masks
   downloader/     HTTP (IP-pinned redirects), Playwright, adapters and slicing
   inpaint/        LaMa, flat fill and mask geometry safety
@@ -59,7 +59,7 @@ scripts/          release, browser and benchmark tooling
     Pipeline            State          Providers
         │                 │                 │
  Detect · OCR ·      Text · Geometry   Translate · Rescue Proxy
- Inpaint · Render    · Typography      · Queue · Chaos Sandbox
+ Inpaint · Render    · Typography      · Queue · Chaos Agent
         └─────────────────┼─────────────────┘
                           ▼
                   Revision-safe artifacts

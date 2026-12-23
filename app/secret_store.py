@@ -714,29 +714,40 @@ def list_provider_configs() -> list[dict]:
     return result
 
 
-def configured_provider_hosts() -> set[str]:
+def _provider_endpoint(base) -> tuple[str, int | None] | None:
     from urllib.parse import urlparse
-    hosts: set[str] = set()
+    try:
+        parsed = urlparse(str(base or ""))
+        host = (parsed.hostname or "").lower().rstrip(".")
+        port = parsed.port
+    except ValueError:
+        return None
+    if not host:
+        return None
+    if port is None:
+        port = {"http": 80, "https": 443}.get((parsed.scheme or "").lower())
+    return host, port
+
+
+def configured_provider_endpoints() -> set[tuple[str, int | None]]:
+    endpoints: set[tuple[str, int | None]] = set()
     for provider in PROVIDERS.values():
-        for base in (provider.api_base,):
-            try:
-                host = (urlparse(str(base or "")).hostname or "").lower().rstrip(".")
-            except ValueError:
-                continue
-            if host:
-                hosts.add(host)
+        endpoint = _provider_endpoint(provider.api_base)
+        if endpoint:
+            endpoints.add(endpoint)
     try:
         configs = list_provider_configs()
     except SecretStoreUnavailable:
         configs = list(_read_provider_configs_file().values())
     for config in configs:
-        try:
-            host = (urlparse(str(config.get("api_base") or "")).hostname or "").lower().rstrip(".")
-        except ValueError:
-            continue
-        if host:
-            hosts.add(host)
-    return hosts
+        endpoint = _provider_endpoint(config.get("api_base"))
+        if endpoint:
+            endpoints.add(endpoint)
+    return endpoints
+
+
+def configured_provider_hosts() -> set[str]:
+    return {host for host, _ in configured_provider_endpoints()}
 
 
 def delete_provider_config(provider_id: str) -> None:

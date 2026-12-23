@@ -29,7 +29,8 @@ def _target(command: str) -> tuple[list[str] | str, bool]:
 
 
 def _env(env: dict | None) -> dict:
-    base = {**os.environ, "DEBIAN_FRONTEND": os.environ.get("DEBIAN_FRONTEND", "noninteractive")}
+    base = clean_env()
+    base.setdefault("DEBIAN_FRONTEND", "noninteractive")
     return {
         **base,
         **{

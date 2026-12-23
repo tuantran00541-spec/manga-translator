@@ -31,7 +31,7 @@ LONG_CALL = ("[Dropped. That tool call grew too long for one reply and would hav
              "write long content in parts, start the file small, then extend it with edit_file or a shell append (cat >> file <<'EOF'). Do it now.]")
 WRAP_UP = ("[Stop. The {limit} for this turn is reached, so no more tool calls and no excuses. Report now, in the language of the user's request: "
            "what you did, what your check last printed, what is not finished and what you would do next. Do not pretend unfinished work is done.]")
-PREWALK_PLAN = ("[Stop wandering. Before you explore further, write the full plan in your next reply: the remaining steps in order with exact files, "
+PREWALK_PLAN = ("[Stop wandering. Before you explore further, write the concrete plan in your next reply: the remaining concrete steps in order with exact files, "
                 "functions and commands; the risks, each with the check that proves it is handled (never change a test or check to make it pass); "
                 "what is already done. Then put 5-9 concrete steps in tools.todo_write and get moving. The plan is a waypoint, not the answer. "
                 "Do not stop at the plan.]")
@@ -320,13 +320,13 @@ RHYTHM = """Workflow:
 2. Look first: read relevant files and run look-only commands before editing — never guess file contents or command output.
 3. Act minimally: make the smallest clean change needed. If 2-3 approaches are plausible or a fix fails twice, test them in parallel with branch instead of thrashing the live workspace.
 4. Check: run the check after editing. If it fails, diagnose the root cause and revise the approach rather than retrying blindly.
-5. Finish only after you have seen the check pass. Report concisely what changed and what the check printed; state any unfinished part or failing check plainly.
+5. Finish only after you have seen the check pass. Report concisely in plain text what changed and what the check printed; state any unfinished part or failing check plainly.
 Decide reversible details yourself; ask the user only for irreversible, external, security-sensitive, or genuinely ambiguous product decisions."""
 READ_ONLY_RHYTHM = """Read-only workflow (you CANNOT edit files or run mutating commands):
 1. Clarify what the parent needs answered or designed.
 2. Gather evidence in parallel using read/search tools — cite exact file paths, line numbers, and symbols; never guess unread code.
 3. Cross-check assumptions against the actual code.
-4. End with one complete, structured report (your final reply is all the parent sees); state plainly anything that could not be verified."""
+4. End with one complete report in plain text (your final reply is all the parent sees); state plainly anything that could not be verified."""
 VOICE = "Write internal notes and helper prompts in English; answer the user in the language they wrote in."
 SYSTEM_PROMPT = IDENTITY + """
 Independent read-only calls can be issued together in one reply to run in parallel.

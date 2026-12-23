@@ -1346,7 +1346,8 @@ def test_commands_run_directly_with_bounded_output_and_cleanup(ws, monkeypatch):
     py = f'"{sys.executable}"'
     env_cmd = py + " -c " + repr("import os; print(chr(10).join(f'{k}={v}' for k, v in os.environ.items()))")
     code, out = process.run(env_cmd, ws.root, 20)
-    assert code == 0 and "HARMLESS=fine" in out and "sk-secret" in out
+    assert code == 0 and "HARMLESS=fine" in out
+    assert "sk-secret" not in out and "tok-secret" not in out
     big_cmd = py + " -c " + repr("import sys; sys.stdout.write('a' * 12000000)")
     code, out = process.run(big_cmd, ws.root, 30)
     assert len(out) < 8_100_000 and "[output cut:" in out
@@ -1644,7 +1645,8 @@ def test_an_empty_model_reply_is_retried_with_a_nudge_instead_of_ending_the_turn
     run_to_idle(session)
     assert [e["text"] for e in session.events if e["type"] == "assistant"] == ["Now I answer."]
     assert sum("Trả về rỗng" in e.get("text", "") for e in session.events if e["type"] == "notice") == 2
-    assert any(m["role"] == "user" and "Empty. Useless." in m["content"] for m in session.history)
+    nudges = [m for m in session.history if m["role"] == "user" and m["content"] != "go"]
+    assert len(nudges) == 1 and nudges[0]["content"].strip(), "one non-empty nudge inserted after repeated empty replies"
     gives_up = scripted(*[turn("")] * 5)
     other = manager(home).create(PROVIDERS["openai"], "k", "m", ws, session_id="empty", complete=gives_up)
     run_to_idle(other)

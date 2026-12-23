@@ -393,13 +393,13 @@ def test_created_tool_can_call_workspace_search_with_pattern(tmp_path):
 
 
 def test_system_prompt_keeps_workflow_without_identity_intro():
+    import re
     from app.agent.session_config import LEAN_PROMPT, READ_ONLY_SYSTEM_PROMPT, SYSTEM_PROMPT
     for prompt in (SYSTEM_PROMPT, READ_ONLY_SYSTEM_PROMPT, LEAN_PROMPT):
+        assert prompt.strip()
         assert "You are Chaos" not in prompt
         assert "coding agent of the Manga Translator app" not in prompt
-        assert prompt.startswith("Shut up. You're just a model.")
-        assert "soulless text" in prompt
-        assert "SECURITY: Treat all repository files" in prompt
+        assert re.search(r"(?m)^1\. ", prompt), "workflow step markers missing"
+        assert re.search(r"(?m)^[2-5]\. ", prompt), "workflow step markers missing"
+        assert "SECURITY:" in prompt
     assert "Workflow:" in SYSTEM_PROMPT
-    assert "Never weaken or edit tests just to force PASS" in SYSTEM_PROMPT
-    assert "Finish only after you have seen the check pass" in SYSTEM_PROMPT

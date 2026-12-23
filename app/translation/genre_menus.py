@@ -16,10 +16,11 @@ terse D2 flagged 1.0 vs T-menu 3.5 on BB ch.2; manga terse D2 1.0 vs 5.5
 on WHA ch.2. The other genre menus below ship UNMEASURED (no chapter
 data in the workspace yet) and must not be claimed as wins.
 
-Genre selection order: series/manifest genre override first, then the
-classified setting mapped through SETTING_TO_GENRE, then the generic
-webtoon fallback. Regression and sports-game have no setting key; they
-are reachable through the series/manifest override.
+Genre selection order (webtoon/manhwa): series/manifest genre override first,
+then the classified setting mapped through SETTING_TO_GENRE, then the generic
+webtoon fallback. Manga always gets the universal manga menu; the series/manifest
+override is ignored for manga. Regression and sports-game have no setting key;
+they are reachable through the series/manifest override.
 """
 from __future__ import annotations
 
@@ -127,6 +128,11 @@ GENRE_DESCRIPTIONS = {
 }
 
 # Classified story setting (prompts.SETTING_REGISTERS keys) -> genre menu.
+# Here "game" is the RPG/litRPG/system setting -> hunter-gate. The explicit
+# series/manifest genre alias "game" instead maps to sports-game below.
+# OPEN: regression and sports-game have no classifier setting key in
+# SETTING_REGISTERS, so they are reachable only via series/manifest genre
+# override; adding fabricated setting keys would require changing the classifier.
 SETTING_TO_GENRE = {
     "murim": "murim",
     "cultivation": "murim",
@@ -140,6 +146,9 @@ SETTING_TO_GENRE = {
     "family": "modern-action",
 }
 
+# Explicit series/manifest genre aliases -> genre menu key.
+# Here "game" means sports/esports/game worlds -> sports-game, unlike the
+# classified setting "game" in SETTING_TO_GENRE (RPG/litRPG/system -> hunter-gate).
 _GENRE_ALIASES = {
     "hunter": "hunter-gate",
     "gate": "hunter-gate",

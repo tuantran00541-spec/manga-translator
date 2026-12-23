@@ -127,7 +127,7 @@ The renderer uses the **Zero-Font procedural typography engine** (`app/render/ze
 Built in: Google Gemini, DeepSeek, OpenAI and OpenRouter. The settings layer also registers custom **OpenAI-compatible** providers on validated HTTPS API bases. Each provider advertises its capabilities separately, so one registry serves model discovery, A.I mode and Chaos Agent.
 
 - **Built-in API Rescue Proxy (`/api/proxy/v1`)**: inspects HTTP failures from upstream models and automatically recovers from oversized images/413s, tool/image/token limits, context overflows, unsupported optional parameters or endpoints, and malformed JSON while skipping 429/quota limits. Successful recoveries are auto-wrapped per `(api_base, model)` and visible in **Settings → Proxy API**.
-- **Chaos Agent**: an integrated sandboxed assistant (`read-only`, `workspace-write`, `full-access` via OS or Docker) with saved/resumable sessions, approval cards, MCP servers and workspace skills.
+- **Chaos Agent**: a full-access local assistant that runs with your user permissions, with saved/resumable sessions, user question cards, MCP servers and workspace skills. It has no isolation layer, permission modes, or approval gate: the anti-injection guard is a reminder and secret redactor, not a security boundary, and destructive/exfiltration-shaped commands get a warning appended rather than being blocked. Review plugins, skills and MCP servers as you would any local tool before enabling them.
 - **Full-app UI language switch (`VI` / `EN`)**: toggle the entire workbench interface cleanly between Vietnamese and English from the header button or Settings → General without altering chapter source or translated bubble text.
 
 ### Revision-safe render and export

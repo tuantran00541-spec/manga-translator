@@ -118,9 +118,10 @@ def shared_rulebook(target_lang: str = "vi", setting: str | None = None, *,
     targets only.
 
     Vietnamese chapters carry a terse genre menu (app.translation.genre_menus)
-    INSTEAD of the prose REGISTER line: manga gets the universal 3-item menu,
-    webtoon its genre menu (series/manifest ``genre`` override first, then
-    the classified ``setting`` mapping, then the generic webtoon fallback).
+    INSTEAD of the prose REGISTER line: manga always gets the universal 3-item
+    menu (ignoring series/setting), webtoon its genre menu (series/manifest
+    ``genre`` override first, then the classified ``setting`` mapping, then
+    the generic webtoon fallback).
     ``tick=False`` omits the menu-tick output spec for layers whose output
     schema cannot carry it (QA fixes). ``include_ingest_rules=False`` drops
     BLANKING/CREDITS and SFX for pre-filtered text-only translation passes
