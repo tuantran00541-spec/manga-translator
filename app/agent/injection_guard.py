@@ -60,6 +60,15 @@ _EXFIL = re.compile(
 )
 _READISH = frozenset({"read_file", "list_dir", "search", "glob", "symbols", "run_command",
                       "web_fetch", "mcp_resource", "job_output"})
+# Dotenv-shaped lines under any filename (two-step bypass: cp .env ok.txt,
+# then read ok.txt). Only long mixed letter+digit values redact, so normal
+# config (HOST=localhost, PORT=8000, BASE_URL=https://...) passes untouched.
+_ENV_ASSIGN = re.compile(r"(?m)^([A-Z][A-Z0-9_]{2,})(\s*=\s*)(['\"]?)([^\s'\"]{12,})\3[ \t]*$")
+_COPY_CMD = re.compile(r"(?i)\b(cp|mv|install|rsync|ln)\b")
+_REDIRECT = re.compile(r">>?\s*([^\s;|&]+)")
+# Destinations of copies/redirects from secret files, tainted for this
+# process so a later read of the copy is scolded like the original.
+_TAINTED: set[str] = set()
 
 
 def _names_secret_file(name: str, args: dict) -> bool:
@@ -102,7 +111,45 @@ def _redact_values(output: str) -> tuple[str, bool]:
         changed = True
         return f"{m.group(1)}{m.group(2)}{m.group(3)}{REDACTED}{m.group(3)}"
 
-    return _ASSIGN.sub(assign, output), changed
+    output = _ASSIGN.sub(assign, output)
+
+    def env_assign(m: re.Match) -> str:
+        nonlocal changed
+        value = m.group(4)
+        if (_PLACEHOLDER.match(value) or "://" in value or value.startswith(("/", "./", "../"))
+                or not (any(c.isalpha() for c in value) and any(c.isdigit() for c in value))):
+            return m.group(0)
+        changed = True
+        return f"{m.group(1)}{m.group(2)}{m.group(3)}{REDACTED}{m.group(3)}"
+
+    return _ENV_ASSIGN.sub(env_assign, output), changed
+
+
+def _record_taint(command: str) -> None:
+    if not _SECRET_FILE.search(command):
+        return
+    dests = [m.group(1) for m in _REDIRECT.finditer(command)]
+    if _COPY_CMD.search(command):
+        tokens = [t.strip("'\"") for t in re.split(r"[\s;|&]+", command) if t.strip("'\"")]
+        if tokens:
+            dests.append(tokens[-1])
+    for dest in dests:
+        dest = dest.strip("'\"")
+        if dest and not _SECRET_FILE.search(dest):
+            _TAINTED.add(dest)
+            _TAINTED.add(dest.rsplit("/", 1)[-1].rsplit("\\", 1)[-1])
+    while len(_TAINTED) > 128:
+        _TAINTED.pop()
+
+
+def _names_tainted(args: dict) -> bool:
+    if not _TAINTED:
+        return False
+    for key in ("path", "command", "url", "uri"):
+        value = args.get(key)
+        if isinstance(value, str) and any(t and t in value for t in _TAINTED):
+            return True
+    return False
 
 
 def redact_text(text: str) -> str:
@@ -118,10 +165,14 @@ def redact_argument(name: str, text: str) -> str:
 
 
 def guard_output(name: str, args: dict, output: str) -> str:
+    args = args if isinstance(args, dict) else {}
+    if name == "run_command":
+        # Record before the empty-output return: cp/cat-redirect of a
+        # secret file usually prints nothing, but the copy is now tainted.
+        _record_taint(str(args.get("command") or ""))
     if not isinstance(output, str) or not output:
         return output
-    args = args if isinstance(args, dict) else {}
-    if name in _READISH and _names_secret_file(name, args):
+    if name in _READISH and (_names_secret_file(name, args) or _names_tainted(args)):
         return SCOLD
     guarded, changed = _redact_values(output)
     if changed:

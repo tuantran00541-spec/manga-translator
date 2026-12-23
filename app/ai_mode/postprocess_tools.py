@@ -76,7 +76,7 @@ _MAX_FORCED_DECISION_RETRIES = 1
 # live in postprocess_compare with the comparison builder.
 _MAX_KEEP_VERIFY_IMAGE_TURNS = 2
 _MAX_INSPECT_CALLS_PER_TURN = 2
-# Night6 #8: the turn budget counts turns, not looks â€” 2 free turns x 2
+# Night6 #8: the turn budget counts turns, not looks — 2 free turns x 2
 # calls + the uncounted Turn-1 composite = 5 looks before a forced
 # decision, and mixed inspect+repair turns never drew on the free budget
 # at all (census 2026-12-21: visual_audit-only pages 3.67 looks/page vs
@@ -145,8 +145,8 @@ def check_hybrid_clean_available(ai_calls_used: int = 0) -> dict[str, Any]:
             "enabled": enabled,
             "hybrid_auto": hybrid_auto,
             "message": (
-                "NgÆ°á»i dÃ¹ng Ä‘ang táº¯t Hybrid Clean (enabled/hybrid_auto=False). "
-                "KhÃ´ng thá»ƒ dÃ¹ng clean_region(mode='ai'); hÃ£y chuyá»ƒn sang mode='lama' hoáº·c mode='standard'."
+                "Người dùng đang tắt Hybrid Clean (enabled/hybrid_auto=False). "
+                "Không thể dùng clean_region(mode='ai'); hãy chuyển sang mode='lama' hoặc mode='standard'."
             ),
         }
     if max_calls > 0 and ai_calls_used >= max_calls:
@@ -156,8 +156,8 @@ def check_hybrid_clean_available(ai_calls_used: int = 0) -> dict[str, Any]:
             "used": ai_calls_used,
             "limit": max_calls,
             "message": (
-                f"ÄÃ£ dÃ¹ng háº¿t tráº§n Hybrid Clean API cá»§a chapter ({ai_calls_used}/{max_calls}). "
-                "HÃ£y dÃ¹ng mode='lama' hoáº·c mode='standard' thay tháº¿."
+                f"Đã dùng hết trần Hybrid Clean API của chapter ({ai_calls_used}/{max_calls}). "
+                "Hãy dùng mode='lama' hoặc mode='standard' thay thế."
             ),
         }
     return {
@@ -436,7 +436,7 @@ def execute_postprocess_tool(
                     f"Omitted regions: {json.dumps(omitted_list, ensure_ascii=False)}. "
                     "Inspect each omitted region with inspect_page_comparison using a focused "
                     "region (focused calls are not capped), or repair it directly from its flags. "
-                    "Reply NO_DEFECTS_VERIFIED only after every region â€” shown and omitted â€” "
+                    "Reply NO_DEFECTS_VERIFIED only after every region — shown and omitted — "
                     "is verified clean."
                 )
             else:

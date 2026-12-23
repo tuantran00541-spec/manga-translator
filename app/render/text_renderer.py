@@ -1544,12 +1544,17 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                     lx1, ly1, lx2, ly2 = (int(v) for v in source_letter_box)
                     lw = min(bw, max(24, lx2 - lx1))
                     lh = min(bh, max(24, ly2 - ly1))
-                    # Keep the text box centered on (ax_c, ay_c) and inside (kx1..kx2, ky1..ky2).
-                    half_w = min(lw / 2.0, ax_c - kx1, kx2 - ax_c)
-                    half_h = min(lh / 2.0, ay_c - ky1, ky2 - ay_c)
-                    if half_w >= 12 and half_h >= 12:
-                        kx1, kx2 = int(round(ax_c - half_w)), int(round(ax_c + half_w))
-                        ky1, ky2 = int(round(ay_c - half_h)), int(round(ay_c + half_h))
+                    # Letter-sized box centered on (ax_c, ay_c), shifted to stay
+                    # inside (kx1..kx2, ky1..ky2). The old half>=12 guard fell
+                    # back to the whole frame when the centroid sat near an
+                    # edge: oversized text centered off-frame.
+                    half_w = min(bw / 2.0, max(12.0, min(lw / 2.0, bw / 2.0)))
+                    half_h = min(bh / 2.0, max(12.0, min(lh / 2.0, bh / 2.0)))
+                    kx1 = int(round(min(max(ax_c - half_w, kx1), kx2 - 2 * half_w)))
+                    kx2 = kx1 + int(round(2 * half_w))
+                    ky1 = int(round(min(max(ay_c - half_h, ky1), ky2 - 2 * half_h)))
+                    ky2 = ky1 + int(round(2 * half_h))
+                    ax_c, ay_c = (kx1 + kx2) / 2.0, (ky1 + ky2) / 2.0
                 kw, kh = max(1, kx2 - kx1), max(1, ky2 - ky1)
                 ix = min(10, max(0, (kw - 8) // 2))
                 iy = min(10, max(0, (kh - 8) // 2))

@@ -92,3 +92,26 @@ def test_many_secrets_use_short_markers_and_one_scold_line():
     assert "[REDACTED:secret]" in out
     assert "sk-aaaaaaaaaaaaaaaaaaaaaaaa0" not in out
     assert len(out) < 2000
+
+
+def test_two_step_copy_then_read_env_content_redacted():
+    # cp .env ok.txt, then read ok.txt: dotenv-shaped lines must not leak
+    # even though the filename no longer names a secret file.
+    out = guard_output(
+        "read_file", {"path": "ok.txt"},
+        "MY_CUSTOM_CREDENTIAL=zxqw1234asdf5678\nPLAIN_SETTING=visiblevalue\n",
+    )
+    assert "zxqw1234asdf5678" not in out
+    assert SCOLD in out
+
+
+def test_copy_of_secret_file_taints_destination():
+    guard_output("run_command", {"command": "cp .env ok2.txt"}, "")
+    out = guard_output("read_file", {"path": "ok2.txt"}, "barevalue1234567890\n")
+    assert "barevalue1234567890" not in out
+    assert SCOLD in out
+
+
+def test_normal_env_style_config_untouched():
+    text = "DEBUG=true\nPORT=8000\nHOST=localhost\n"
+    assert guard_output("read_file", {"path": "settings.txt"}, text) == text

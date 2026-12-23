@@ -166,3 +166,31 @@ def test_anchor_shift_is_capped_at_anchor_shift_cap():
     assert abs(shift_x) <= ANCHOR_SHIFT_CAP
     assert abs(shift_y) <= ANCHOR_SHIFT_CAP
     assert stats.get("anchor_shift_capped") is True
+
+
+def _centroid_render(cx, cy):
+    base = Image.new("RGB", (600, 500), "white")
+    mask = {"kind": "bubble", "bbox": (100, 100, 400, 300), "cx": cx, "cy": cy, "rows": []}
+    stats: dict = {}
+    out = render_text_in_box(
+        base.copy(), "Xin chào bạn", (100, 100, 400, 300),
+        fill="#000000", font_name="default", source_cap_px=30,
+        container="bubble", compose_layout=True, anchor_center=(250, 200),
+        source_letter_box=(300, 150, 390, 250), bubble_mask=mask,
+        verified_balloon=True, stats=stats,
+    )
+    return _ink_bbox(out, base), stats
+
+
+def test_verified_bubble_anchors_to_mask_centroid_not_letter_box():
+    ink, _stats = _centroid_render(180, 200)
+    assert abs((ink[0] + ink[2]) / 2.0 - 180) <= 4.0
+    assert abs((ink[1] + ink[3]) / 2.0 - 200) <= 4.0
+
+
+def test_centroid_at_frame_edge_stays_inside_frame_and_letter_sized():
+    # half_w < 12 fallback used to keep the whole frame as the text box:
+    # ink escaped the frame at 4x the letter-matched size.
+    ink, stats = _centroid_render(108, 108)
+    assert ink[0] >= 100 and ink[1] >= 100 and ink[2] <= 400 and ink[3] <= 300
+    assert stats["size"] <= 40
