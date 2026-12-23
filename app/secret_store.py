@@ -746,10 +746,6 @@ def configured_provider_endpoints() -> set[tuple[str, int | None]]:
     return endpoints
 
 
-def configured_provider_hosts() -> set[str]:
-    return {host for host, _ in configured_provider_endpoints()}
-
-
 def delete_provider_config(provider_id: str) -> None:
     normalized = normalize_provider_id(provider_id)
     if normalized in PROVIDERS:
