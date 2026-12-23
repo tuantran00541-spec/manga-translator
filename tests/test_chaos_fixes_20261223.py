@@ -377,3 +377,17 @@ def test_provider_config_persists_in_a_discoverable_file(tmp_path, monkeypatch):
     storage.clear()
     assert secret_store.get_provider_config("custom-persist")["api_base"] == "https://ai.example.com/v1"
     assert any(c["id"] == "custom-persist" for c in secret_store.list_provider_configs())
+
+
+def test_created_tool_can_call_workspace_search_with_pattern(tmp_path):
+    session, root = _session(tmp_path)
+    (root / "pkg").mkdir()
+    (root / "pkg" / "a.py").write_text("needle = 1\n", encoding="utf-8")
+    session._new_request("go")
+    code = "def finder():\n    return tools.search(pattern=\"needle\", path=\".\")\n"
+    out = session._session_tool(
+        {"id": "c", "name": "create", "args": {"name": "finder", "code": code, "args": {}, "keep": False}}
+    )
+    assert "pkg/a.py" in out and "needle = 1" in out, out
+    assert "Found" not in out, "tools.search must run the workspace search tool, not tool discovery"
+

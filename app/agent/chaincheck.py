@@ -3,7 +3,7 @@ from __future__ import annotations
 import ast
 import difflib
 
-LIBRARY = frozenset({"search", "describe", "intent", "branch", "adopt"})
+LIBRARY = frozenset({"find_tools", "describe", "intent", "branch", "adopt"})
 _TRY_NODES = tuple(t for t in (ast.Try, getattr(ast, "TryStar", None)) if t is not None)
 _SCOPE_BOUNDARIES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 

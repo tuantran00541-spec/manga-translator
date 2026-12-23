@@ -3028,8 +3028,8 @@ def test_chains_search_and_describe_the_tools_they_can_reach(ws, home):
     session._new_request("go")
     session._create({"name": "grep_code", "description": "Search the code for a pattern.", "code": "def grep_code(pattern):\n    return pattern\n"})
     session.mcp_tools["mcp__db__query"] = ("db", {"name": "query", "description": "Run a SQL query on the database.", "inputSchema": {"type": "object", "properties": {"sql": {"type": "string"}}}})
-    chain = ("def look():\n    found = tools.search('sql database query')\n    return {'first': found[0]['name'], 'schema': tools.describe(found[0]['name'])['parameters'],"
-             " 'code': [r['name'] for r in tools.search('search code')][:1]}\n")
+    chain = ("def look():\n    found = tools.find_tools('sql database query')\n    return {'first': found[0]['name'], 'schema': tools.describe(found[0]['name'])['parameters'],"
+             " 'code': [r['name'] for r in tools.find_tools('search code')][:1]}\n")
     out = session._session_tool({"id": "c", "name": "create", "args": {"name": "look1", "code": chain.replace("look", "look1"), "args": {}, "keep": False}})
     assert '"first": "mcp__db__query"' in out and '"sql"' in out and '"code": ["grep_code"]' in out, out
     for n in range(20):
@@ -3169,7 +3169,7 @@ def test_the_first_chain_of_a_request_writes_how_the_model_pictures_it(ws, home)
 
 def test_a_chain_that_calls_tools_wrongly_is_stopped_before_it_runs(ws, home):
     from app.agent import chaincheck
-    known = {"read": {"path", "offset"}, "think": None, "create": None}
+    known = {"read": {"path", "offset"}, "think": None, "create": None, "search": {"pattern", "path"}}
     code = ("def go():\n    tools.reed(path='a')\n    tools.read(pth='a')\n    tools.read(path='a', offset=1)\n"
             "    tools.create(name='made', code='def made():\\n    return 1\\n')\n    tools.made()\n"
             "    try:\n        tools.maybe()\n    except AttributeError:\n        pass\n    tools.think('q', model='x')\n    tools.search('read')\n")

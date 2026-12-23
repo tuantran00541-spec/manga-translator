@@ -202,7 +202,7 @@ class _Tools:
         elif self._steps == 11:
             _call("_long", {{}})
 
-    def search(self, query="", limit=15):
+    def find_tools(self, query="", limit=15):
         \"\"\"Tools this code can reach whose name or description matches the words of query, best first, as name and one-line description.\"\"\"
         return _call("_search", {{"query": query, "limit": limit}})
 
@@ -271,7 +271,7 @@ if __name__ == "__main__":
         # The tool list itself, so a model that asks for help learns what it can call.
         print("usage: agent-tool <name> [key=value ... | JSON object]; skill, agent, think and created tools also take bare values in order; "
               "agent-tool describe <name> shows a tool's parameters\\ntools:")
-        for _row in tools.search("", 200):
+        for _row in tools.find_tools("", 200):
             print(f"  {{_row['name']}}: {{_row['description']}}")
         _sys.exit(0)
     _rest = _sys.argv[2:]
@@ -393,7 +393,7 @@ LEAN_CREATE = (
     "Code-mode workflow (prefer `create`, `branch`, and `adopt`):\n"
     "- Compose multi-step work in Python via `create` instead of 1-step loops. Core library under `tools.<name>(...)`: "
     "read_file, edit_file, write_file, search, glob, list_dir, symbols, run_command, web_search, web_fetch, skill, agent, fan_out, checkpoint, memory, todo_write, ask_user, plugins, MCP. "
-    "Discover tools via `tools.search(words)` and inspect params via `tools.describe(name)`{script}.\n"
+    "Discover tools via `tools.find_tools(words)` and inspect params via `tools.describe(name)`{script}.\n"
     "- Manga Translator app tools (via `tools.*`): app_chapters, app_page, app_preflight, app_ensure_text_objects, app_crop_inspect, app_update_text, app_edit_text_object, app_edit_boxes, app_repaint_region, app_restore_region, app_reset_manual_clean, app_render_page, app_skip_pages, app_series, app_series_save, app_providers, app_ai_mode_status, app_ai_mode_start, app_ai_mode_cancel (pair app_crop_inspect + view_image for crisp visual QA & post-processing).\n"
     "- Session state: `builtins.memo` (dict) persists across `create` calls — cache parsed files/lists there.\n"
     "- Reusable checks: save verification helpers (`create name='check', args={{}}`) without `keep=false`; use `keep=false` for one-off exploration or batch edits.\n"

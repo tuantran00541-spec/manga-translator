@@ -198,7 +198,7 @@ class AgentChainsMixin:
         if kind == "_describe":
             name = str(args.get("name") or "")
             spec = self._target_spec(name) if name in names else None
-            return (json.dumps(spec, ensure_ascii=False), True) if spec else (f"no reachable tool {name!r}; use tools.search(query)", False)
+            return (json.dumps(spec, ensure_ascii=False), True) if spec else (f"no reachable tool {name!r}; use tools.find_tools(query)", False)
         words = {w.lower() for w in re.findall(r"[A-Za-z0-9]{3,}", str(args.get("query") or ""))}
         rows = []
         for name in names:
