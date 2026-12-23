@@ -1533,18 +1533,42 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                 cx2, cy2 = min(kx2, int(x2)), min(ky2, int(y2))
                 if cx2 - cx1 >= 24 and cy2 - cy1 >= 24:
                     kx1, ky1, kx2, ky2 = cx1, cy1, cx2, cy2
-            if source_letter_box is not None:
-                lx1, ly1, lx2, ly2 = (int(v) for v in source_letter_box)
-                lx1, ly1 = max(kx1, lx1), max(ky1, ly1)
-                lx2, ly2 = min(kx2, lx2), min(ky2, ly2)
-                if lx2 - lx1 >= 24 and ly2 - ly1 >= 24:
-                    kx1, ky1, kx2, ky2 = lx1, ly1, lx2, ly2
-            kw, kh = kx2 - kx1, ky2 - ky1
-            ix = min(10, max(0, (kw - 8) // 2))
-            iy = min(10, max(0, (kh - 8) // 2))
-            inner_frame = (kx1 + ix, ky1 + iy, kx2 - ix, ky2 - iy)
-            anchored_wrap = max(1, inner_frame[2] - inner_frame[0])
-            anchored_center = ((inner_frame[0] + inner_frame[2]) / 2.0, (inner_frame[1] + inner_frame[3]) / 2.0)
+                # Verified bubbles anchor to the bubble's own center, never dragged
+                # off-center by asymmetric source_letter_box ink or raw Kiuyha margins.
+                if isinstance(mask, dict) and mask.get("cx") is not None and mask.get("cy") is not None:
+                    ax_c, ay_c = float(mask["cx"]), float(mask["cy"])
+                else:
+                    ax_c, ay_c = (kx1 + kx2) / 2.0, (ky1 + ky2) / 2.0
+                bw, bh = kx2 - kx1, ky2 - ky1
+                if source_letter_box is not None:
+                    lx1, ly1, lx2, ly2 = (int(v) for v in source_letter_box)
+                    lw = min(bw, max(24, lx2 - lx1))
+                    lh = min(bh, max(24, ly2 - ly1))
+                    # Keep the text box centered on (ax_c, ay_c) and inside (kx1..kx2, ky1..ky2).
+                    half_w = min(lw / 2.0, ax_c - kx1, kx2 - ax_c)
+                    half_h = min(lh / 2.0, ay_c - ky1, ky2 - ay_c)
+                    if half_w >= 12 and half_h >= 12:
+                        kx1, kx2 = int(round(ax_c - half_w)), int(round(ax_c + half_w))
+                        ky1, ky2 = int(round(ay_c - half_h)), int(round(ay_c + half_h))
+                kw, kh = max(1, kx2 - kx1), max(1, ky2 - ky1)
+                ix = min(10, max(0, (kw - 8) // 2))
+                iy = min(10, max(0, (kh - 8) // 2))
+                inner_frame = (kx1 + ix, ky1 + iy, kx2 - ix, ky2 - iy)
+                anchored_wrap = max(1, inner_frame[2] - inner_frame[0])
+                anchored_center = (ax_c, ay_c)
+            else:
+                if source_letter_box is not None:
+                    lx1, ly1, lx2, ly2 = (int(v) for v in source_letter_box)
+                    lx1, ly1 = max(kx1, lx1), max(ky1, ly1)
+                    lx2, ly2 = min(kx2, lx2), min(ky2, ly2)
+                    if lx2 - lx1 >= 24 and ly2 - ly1 >= 24:
+                        kx1, ky1, kx2, ky2 = lx1, ly1, lx2, ly2
+                kw, kh = max(1, kx2 - kx1), max(1, ky2 - ky1)
+                ix = min(10, max(0, (kw - 8) // 2))
+                iy = min(10, max(0, (kh - 8) // 2))
+                inner_frame = (kx1 + ix, ky1 + iy, kx2 - ix, ky2 - iy)
+                anchored_wrap = max(1, inner_frame[2] - inner_frame[0])
+                anchored_center = ((inner_frame[0] + inner_frame[2]) / 2.0, (inner_frame[1] + inner_frame[3]) / 2.0)
             preferred = min(
                 SOURCE_MATCH_MAX_FONT_SIZE,
                 MAX_RASTER_FONT_PX,
