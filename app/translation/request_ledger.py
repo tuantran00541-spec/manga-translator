@@ -412,7 +412,7 @@ class RequestLedger:
                 self._denials[denied] = self._denials.get(denied, 0) + 1
                 raise RequestLimitReached("Chapter request stopped: " + denied)
             self._lanes[lane] += 1
-            if self._limits["tracks_cost"]:
+            if self._limits and self._limits.get("tracks_cost"):
                 in_flight_bound = self._attempt_bound(*(target or self._planned_target))
                 self._in_flight_reserved += in_flight_bound
         try:
