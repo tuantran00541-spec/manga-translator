@@ -1519,43 +1519,78 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
     if compose_layout and centered and image is not None:
         size_hint = optical_size_hint if isinstance(optical_size_hint, (int, float)) and math.isfinite(optical_size_hint) else None
         frame_anchored = anchor_center is not None
-        preferred = int(source_match or size_hint or (DEFAULT_BODY_FONT_SIZE * scale))
-        container_key = str(container or "").lower()
-        role_key = str(typography_role or "").lower()
-        if container_key == "box" and role_key == "title" and frame_source in ("mask", "box_rules"):
-            preferred = max(preferred, min(round(32 * scale), round(0.12 * min(raw_w, raw_h))))
-        elif (
-            container_key in ("bubble", "spiky", "box", "screen")
-            and role_key != "whisper"
-            and len(text.strip()) >= 2
-            and (
-                (raw_w >= round(120 * scale) and raw_h >= round(75 * scale))
-                or (is_punct_only and raw_w >= round(48 * scale) and raw_h >= round(36 * scale))
-            )
-        ):
-            # Guard against noisy/tiny source_cap_px (e.g. scanline-textured alert boxes
-            # or low-contrast dot-only bubbles) shrinking text to unreadable ant-size inside frames.
-            ratio_cap = 0.24 if is_punct_only else 0.15
-            min_box_preferred = min(
-                round(DEFAULT_BODY_FONT_SIZE * 0.78 * scale),
-                round(ratio_cap * min(raw_w, raw_h)),
-            )
-            # A frame-derived size is the ceiling for the box floor; never inflate past it.
-            if source_match is None and preferred < min_box_preferred:
-                preferred = max(preferred, min_box_preferred)
-        if enlarge:
-            preferred = round(preferred * 1.25)
         image_w, image_h = image_size
-        inner_frame = (max(0, x1), max(0, y1), min(image_w, x2), min(image_h, y2))
-        anchored_wrap = wrap_width if wrap_width else source_frame[2] - source_frame[0]
-        options = dict(preferred=min(preferred, SOURCE_MATCH_MAX_FONT_SIZE, MAX_RASTER_FONT_PX), floor=floor, stroke=stroke_w,
-                       bold=bold, mask=mask if use_mask else None, ellipse=curved and not use_mask,
-                       anchor=source_letter_box, reserved_boxes=reserved_boxes,
-                       preserve_paragraph_shape=verified_balloon and container == "box" and typography_role == "title",
-                       verified_balloon=verified_balloon and use_mask, safe_surface=safe_surface,
-                       exclude_box_art=(container_key == "box" and not use_mask),
-                       frame_anchored=frame_anchored, anchor_center=anchor_center,
-                       wrap_width=anchored_wrap if frame_anchored else None)
+        if frame_anchored:
+            # Use the detected text box (exact source_letter_box when coherent
+            # with the Kiuyha box, else the Kiuyha box clamped to any measured
+            # bubble frame) as both anchor and target size, inset by ~10px total.
+            kx1 = max(0, min(image_w, int(source_frame[0])))
+            ky1 = max(0, min(image_h, int(source_frame[1])))
+            kx2 = max(kx1 + 1, min(image_w, int(source_frame[2])))
+            ky2 = max(ky1 + 1, min(image_h, int(source_frame[3])))
+            if use_mask:
+                cx1, cy1 = max(kx1, int(x1)), max(ky1, int(y1))
+                cx2, cy2 = min(kx2, int(x2)), min(ky2, int(y2))
+                if cx2 - cx1 >= 24 and cy2 - cy1 >= 24:
+                    kx1, ky1, kx2, ky2 = cx1, cy1, cx2, cy2
+            if source_letter_box is not None:
+                lx1, ly1, lx2, ly2 = (int(v) for v in source_letter_box)
+                lx1, ly1 = max(kx1, lx1), max(ky1, ly1)
+                lx2, ly2 = min(kx2, lx2), min(ky2, ly2)
+                if lx2 - lx1 >= 24 and ly2 - ly1 >= 24:
+                    kx1, ky1, kx2, ky2 = lx1, ly1, lx2, ly2
+            kw, kh = kx2 - kx1, ky2 - ky1
+            ix = min(10, max(0, (kw - 8) // 2))
+            iy = min(10, max(0, (kh - 8) // 2))
+            inner_frame = (kx1 + ix, ky1 + iy, kx2 - ix, ky2 - iy)
+            anchored_wrap = max(1, inner_frame[2] - inner_frame[0])
+            anchored_center = ((inner_frame[0] + inner_frame[2]) / 2.0, (inner_frame[1] + inner_frame[3]) / 2.0)
+            preferred = min(
+                SOURCE_MATCH_MAX_FONT_SIZE,
+                MAX_RASTER_FONT_PX,
+                max(floor, inner_frame[3] - inner_frame[1]),
+            )
+            options = dict(preferred=preferred, floor=floor, stroke=stroke_w,
+                           bold=bold, mask=None, ellipse=False,
+                           anchor=source_letter_box, reserved_boxes=reserved_boxes,
+                           preserve_paragraph_shape=False,
+                           verified_balloon=verified_balloon and use_mask, safe_surface=safe_surface,
+                           exclude_box_art=False,
+                           frame_anchored=True, anchor_center=anchored_center,
+                           wrap_width=anchored_wrap)
+        else:
+            preferred = int(source_match or size_hint or (DEFAULT_BODY_FONT_SIZE * scale))
+            container_key = str(container or "").lower()
+            role_key = str(typography_role or "").lower()
+            if container_key == "box" and role_key == "title" and frame_source in ("mask", "box_rules"):
+                preferred = max(preferred, min(round(32 * scale), round(0.12 * min(raw_w, raw_h))))
+            elif (
+                container_key in ("bubble", "spiky", "box", "screen")
+                and role_key != "whisper"
+                and len(text.strip()) >= 2
+                and (
+                    (raw_w >= round(120 * scale) and raw_h >= round(75 * scale))
+                    or (is_punct_only and raw_w >= round(48 * scale) and raw_h >= round(36 * scale))
+                )
+            ):
+                ratio_cap = 0.24 if is_punct_only else 0.15
+                min_box_preferred = min(
+                    round(DEFAULT_BODY_FONT_SIZE * 0.78 * scale),
+                    round(ratio_cap * min(raw_w, raw_h)),
+                )
+                if preferred < min_box_preferred:
+                    preferred = max(preferred, min_box_preferred)
+            if enlarge:
+                preferred = round(preferred * 1.25)
+            inner_frame = (max(0, x1), max(0, y1), min(image_w, x2), min(image_h, y2))
+            options = dict(preferred=min(preferred, SOURCE_MATCH_MAX_FONT_SIZE, MAX_RASTER_FONT_PX), floor=floor, stroke=stroke_w,
+                           bold=bold, mask=mask if use_mask else None, ellipse=curved and not use_mask,
+                           anchor=source_letter_box, reserved_boxes=reserved_boxes,
+                           preserve_paragraph_shape=verified_balloon and container == "box" and typography_role == "title",
+                           verified_balloon=verified_balloon and use_mask, safe_surface=safe_surface,
+                           exclude_box_art=(container_key == "box" and not use_mask),
+                           frame_anchored=False, anchor_center=None,
+                           wrap_width=None)
         plan = compose_text(image, text, inner_frame, font_path_str, glow=glow, **options)
         omit_glow = plan is None and glow > 0
         if omit_glow:

@@ -290,46 +290,5 @@ def _pp_run(base, monkeypatch, script, *, router=None, fail_429=False):
     return stats, calls
 
 
-def test_postprocess_sticky_lease_reused_and_epoch_stats(monkeypatch, tmp_path):
-    from app.translation.lane_routing import LaneRouter
-
-    router = LaneRouter(_route("vision-model", "k1"))
-    acquires = {"n": 0}
-    real = router.acquire
-
-    def counting(role):
-        acquires["n"] += 1
-        return real(role)
-
-    router.acquire = counting
-    script = [
-        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison")]},
-        {"content": "NO_DEFECTS_VERIFIED", "tool_calls": []},
-    ]
-    stats, calls = _pp_run(tmp_path, monkeypatch, script, router=router)
-    assert acquires["n"] == 1
-    assert stats["cache_epochs"] == len(calls) == 2
-    assert isinstance(stats.get("cache_epoch_divergences"), list)
 
 
-def test_postprocess_reacquires_and_rotates_key_only_on_429(monkeypatch, tmp_path):
-    from app.translation.lane_routing import LaneRouter
-
-    _patch_pool(monkeypatch, ["k1", "k2"])
-    router = LaneRouter(_route("vision-model", "k1"))
-    acquires = {"n": 0}
-    real = router.acquire
-
-    def counting(role):
-        acquires["n"] += 1
-        return real(role)
-
-    router.acquire = counting
-    script = [
-        {"content": "", "tool_calls": [_tool_call("inspect_page_comparison")]},
-        {"content": "NO_DEFECTS_VERIFIED", "tool_calls": []},
-    ]
-    stats, calls = _pp_run(tmp_path, monkeypatch, script, router=router, fail_429=True)
-    assert [c["api_key"] for c in calls] == ["k1", "k2", "k2"]
-    assert acquires["n"] == 2
-    assert stats["cache_epochs"] == 2

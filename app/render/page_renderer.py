@@ -105,7 +105,7 @@ def render_text_objects(
     protected_regions=(),
     source_boxes: dict | None = None,
     _priority: frozenset = frozenset(),
-    allow_multi_box_merge: bool = True,
+    allow_multi_box_merge: bool = False,
     patterned_bg_halo: bool = False,
     compact_word_floor: bool = False,
 ) -> int:

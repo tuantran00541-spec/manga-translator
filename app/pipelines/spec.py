@@ -44,7 +44,7 @@ class PipelineProfile:
     slice_mode: SliceMode = "webtoon"
     use_shared_seam: bool = True
     use_global_seam: bool = True
-    allow_multi_box_balloon_merge: bool = True
+    allow_multi_box_balloon_merge: bool = False
     clamp_compact_bubble_masks: bool = False
     fill_flat_bubble_interiors: bool = False
     reconstruct_broken_bubble_rims: bool = False

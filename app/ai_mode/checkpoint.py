@@ -161,34 +161,6 @@ def expire_waterfall_state(chapter_id: str) -> bool:
     return clear_waterfall_state(chapter_id)
 
 
-def save_repair_state(chapter_id: str, state: dict[str, Any]) -> Path | None:
-    return _save_stage_state(chapter_id, repair_state_path(str(chapter_id)), state, "repair")
-
-
-def load_repair_state(
-    chapter_id: str, *, expected_fingerprint: str | None = None,
-) -> dict[str, Any] | None:
-    state = _load_stage_state(
-        chapter_id, repair_state_path(chapter_id), expected_fingerprint=expected_fingerprint, label="repair"
-    )
-    if state is None:
-        return None
-    # Wrong-shape JSON must degrade to fresh state, not crash the render
-    # stage (night dig 2B R5).
-    completed = state.get("completed_pages")
-    active = state.get("active_page")
-    if (completed is not None and not isinstance(completed, dict)) or (
-            active is not None and not isinstance(active, dict)):
-        logger.warning(
-            "Repair state for {} has invalid shape; treating as no checkpoint", chapter_id)
-        return None
-    if isinstance(completed, dict):
-        state["completed_pages"] = {
-            str(k): v for k, v in completed.items() if isinstance(v, dict)
-        }
-    return state
-
-
 def clear_repair_state(chapter_id: str) -> bool:
     return _clear_stage_state(repair_state_path(chapter_id))
 

@@ -354,30 +354,6 @@ def test_audit_route_permanent_circuit_fails_fast() -> None:
         )
 
 
-def test_render_repair_passes_lane_router(monkeypatch) -> None:
-    from app.ai_mode import postprocess_tools
-    from app.ai_mode.job import AIModeJob, AIModeRunner, AIModeSettings
-
-    settings = AIModeSettings(url="https://example.com/c/1", provider="openai", model="vision-a")
-    manifest = {"pages": [{"text_objects": [
-        {"id": "t1", "translation_input_text": "hello", "translation": "xin chào"},
-    ]}]}
-    job = AIModeJob(job_id="j", settings=settings, chapter_id="ch-d1", stage="render",
-                    stages={"render": {"done": 0, "total": 0, "detail": ""}})
-    runner = AIModeRunner(job, PROVIDERS["openai"], "key")
-    monkeypatch.setattr(runner, "_manifest", lambda: manifest)
-    monkeypatch.setattr(runner, "_active_pages", lambda: [0])
-    monkeypatch.setattr(postprocess_tools, "_flagged_repair_pages",
-                        lambda m, include_unflagged=False: [{"page_index": 0}])
-    captured: dict = {}
-
-    def _repair(*_args, **kwargs):
-        captured.update(kwargs)
-        return {"status": "completed"}
-
-    monkeypatch.setattr(postprocess_tools, "run_postprocess_repair_for_pages", _repair)
-    asyncio.run(runner._run_postprocess_repair())
-    assert captured.get("lane_router") is runner.lane_router
 
 
 def test_vision_json_routes_through_lane_router(monkeypatch) -> None:

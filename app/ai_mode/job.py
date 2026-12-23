@@ -254,20 +254,6 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             state["detail"] = detail
         self.job.updated_at = time.time()
 
-    def _remaining_budget(self) -> float | None:
-        if not self.provider.tracks_cost:
-            return None
-        with self._cost_lock:
-            if self.job.cost_usd is None:
-                return 0.0
-            ledger = getattr(self.job, "request_ledger", None)
-            return max(
-                0.0,
-                self.settings.budget_usd
-                - max(self.job.cost_usd, ledger.known_cost() if ledger else 0.0)
-                - self._reserved_usd,
-            )
-
     def _manifest(self) -> dict:
         with get_manifest_lock(self.job.chapter_id):
             return load_manifest_raw(self.job.chapter_id)

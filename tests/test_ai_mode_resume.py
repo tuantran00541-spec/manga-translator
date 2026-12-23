@@ -185,7 +185,6 @@ def test_waterfall_checkpoint_expires_only_on_terminal_job_completion(monkeypatc
 
     def _seed_states():
         ckpt.save_waterfall_state(cid, {"version": 2, "fingerprint": "fp", "l4": {"o1": "Xong"}})
-        ckpt.save_repair_state(cid, {"version": 1, "model": "m", "completed_pages": {}, "active_page": {"page_index": 0, "turns_done": 2}})
 
     mgr = ai_job.AIModeJobManager()
     provider = SimpleNamespace(tracks_cost=False)
@@ -214,7 +213,6 @@ def test_waterfall_checkpoint_expires_only_on_terminal_job_completion(monkeypatc
     asyncio.run(mgr._run(failing_job, _FailRunner()))
     assert failing_job.status == "failed"
     assert ckpt.load_waterfall_state(cid) is not None
-    assert ckpt.load_repair_state(cid) is not None
 
     # 2. Job completes cleanly -> BOTH waterfall & repair checkpoints expire
     ok_job = ai_job.AIModeJob(
@@ -238,7 +236,6 @@ def test_waterfall_checkpoint_expires_only_on_terminal_job_completion(monkeypatc
     asyncio.run(mgr._run(ok_job, _OkRunner()))
     assert ok_job.status == "completed"
     assert ckpt.load_waterfall_state(cid) is None
-    assert ckpt.load_repair_state(cid) is None
 
     # 3. completed_with_blockers preserves checkpoints so user can resume without re-translating (REPORT 6 #4)
     _seed_states()
@@ -256,5 +253,4 @@ def test_waterfall_checkpoint_expires_only_on_terminal_job_completion(monkeypatc
     asyncio.run(mgr._run(blocked_job, _BlockedRunner()))
     assert blocked_job.status == "completed_with_blockers"
     assert ckpt.load_waterfall_state(cid) is not None
-    assert ckpt.load_repair_state(cid) is not None
 

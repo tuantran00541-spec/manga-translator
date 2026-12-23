@@ -458,7 +458,7 @@ def plan_balloon_regions(
     *,
     core=None,
     preserve_regions=(),
-    allow_multi_box_merge: bool = True,
+    allow_multi_box_merge: bool = False,
 ):
     """Assign detector evidence to verified balloon interiors before translation."""
     height, width = original.shape[:2]
@@ -502,33 +502,31 @@ def plan_balloon_regions(
             if chamber is not None:
                 chamber_groups.setdefault(chamber, []).append(i)
         area = (frame[2] - frame[0]) * (frame[3] - frame[1])
-        if not allow_multi_box_merge:
-            # Also catch neighboring boxes partially overlapped by a connected
-            # figure-8 / wide-neck white interior so one lobe can never claim a
-            # mask that spills over its sibling's text region.
-            intruders = [
-                i for i, item in enumerate(items)
-                if i not in contained and anchor_coverage(mask, item[2]) >= 0.15
-            ]
-            occupants = contained + intruders
-            if len(occupants) > 1:
-                clean_disjoint = (
-                    not intruders
-                    and bool(chambers)
-                    and sum(len(v) for v in chamber_groups.values()) == len(contained)
-                    and all(len(v) == 1 for v in chamber_groups.values())
-                )
-                if not clean_disjoint:
-                    split_masks = _partition_mask_by_anchors(mask, [items[k][2] for k in occupants])
-                    for k, sub_mask in zip(occupants, split_masks):
-                        if sub_mask is not None and anchor_coverage(sub_mask, items[k][2]) >= 0.65:
-                            sub_frame = sub_mask["bbox"]
-                            sub_area = (sub_frame[2] - sub_frame[0]) * (sub_frame[3] - sub_frame[1])
-                            proposals.append((len(occupants), sub_area, sub_mask, [k]))
-                    continue
+        # Never merge multiple Kiuyha boxes into one balloon: split connected
+        # figure-8 / double-bubble interiors per anchor so each box stays intact.
+        intruders = [
+            i for i, item in enumerate(items)
+            if i not in contained and anchor_coverage(mask, item[2]) >= 0.15
+        ]
+        occupants = contained + intruders
+        if len(occupants) > 1:
+            clean_disjoint = (
+                not intruders
+                and bool(chambers)
+                and sum(len(v) for v in chamber_groups.values()) == len(contained)
+                and all(len(v) == 1 for v in chamber_groups.values())
+            )
+            if not clean_disjoint:
+                split_masks = _partition_mask_by_anchors(mask, [items[k][2] for k in occupants])
+                for k, sub_mask in zip(occupants, split_masks):
+                    if sub_mask is not None and anchor_coverage(sub_mask, items[k][2]) >= 0.65:
+                        sub_frame = sub_mask["bbox"]
+                        sub_area = (sub_frame[2] - sub_frame[0]) * (sub_frame[3] - sub_frame[1])
+                        proposals.append((len(occupants), sub_area, sub_mask, [k]))
+                continue
         for chamber, indices in chamber_groups.items():
             outline = chambers[chamber] if chambers else mask
-            if not allow_multi_box_merge and len(indices) > 1:
+            if len(indices) > 1:
                 continue
             proposals.append((len(contained), area, outline, indices))
 

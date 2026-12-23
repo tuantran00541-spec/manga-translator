@@ -540,7 +540,7 @@ def test_manga_and_manhwa_profiles_are_strictly_encapsulated():
         "dm10g_dilation": False,
     }
     assert MANHWA_PROFILE.render_kwargs() == {
-        "allow_multi_box_merge": True,
+        "allow_multi_box_merge": False,
         "patterned_bg_halo": False,
         "compact_word_floor": False,
     }

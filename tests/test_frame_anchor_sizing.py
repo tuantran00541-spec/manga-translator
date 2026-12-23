@@ -36,9 +36,8 @@ def test_frame_derived_size_is_a_ceiling_and_shrinks_for_overflow():
         anchor_center=(280, 190),
         stats=stats,
     )
-    expected = _matched(60)
-    assert stats["preferred_size"] == expected
-    assert stats["size"] < expected
+    assert stats["preferred_size"] == (box[3] - box[1]) - 20
+    assert stats["size"] <= stats["preferred_size"]
     ink = _ink_bbox(out, base)
     assert ink[3] - ink[1] <= box[3] - box[1], "glyph block should shrink to stay inside the frame"
     assert ink[2] - ink[0] <= box[2] - box[0], "glyph block should shrink to stay inside the frame"
@@ -83,11 +82,10 @@ def test_short_exclamation_is_not_inflated_by_the_box_floor():
         anchor_center=(300, 210),
         stats=stats,
     )
-    expected = _matched(12)
-    floor = min(round(34 * 0.78), round(0.15 * min(box[2] - box[0], box[3] - box[1])))
-    assert stats["size"] == expected
-    assert stats["size"] < floor
-    assert _ink(out, base).any()
+    ink = _ink_bbox(out, base)
+    assert stats["size"] > 40, "noisy tiny source_cap_px must not shrink Kiuyha-anchored text to ant-size"
+    assert box[0] <= ink[0] and ink[2] <= box[2]
+    assert box[1] <= ink[1] and ink[3] <= box[3]
 
 
 def test_zero_font_notes_punctuation_never_drops_lettering():

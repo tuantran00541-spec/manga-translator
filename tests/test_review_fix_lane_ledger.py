@@ -134,25 +134,3 @@ def _postprocess_fixture(tmp_path, monkeypatch):
     return fixture(tmp_path, monkeypatch)
 
 
-def test_postprocess_audit_records_route_role_and_generation(tmp_path, monkeypatch) -> None:
-    from app.ai_mode import postprocess_tools as ppt
-
-    ppt_mod, cid, manifest = _postprocess_fixture(tmp_path, monkeypatch)
-    router = LaneRouter(_route("vision-a"))
-    router.set_route(VISION, _route("vision-b"))  # generation 1
-    seen: list[tuple[str, int]] = []
-
-    def fake_proxy_post(**kwargs):
-        seen.append((active_route_role.get(), active_route_generation.get()))
-        return _OkResp({"content": "NO_DEFECTS_VERIFIED"}), kwargs.get("payload"), {}
-
-    monkeypatch.setattr(api_proxy, "proxy_post", fake_proxy_post)
-    flagged = ppt._flagged_repair_pages(manifest, include_unflagged=True)
-    assert flagged
-    ppt.run_postprocess_repair_for_pages(
-        cid, SimpleNamespace(api_base="https://example.invalid/v1"), "vision-a", "key",
-        flagged, max_pages=1, max_turns_per_page=1,
-        lane_router=router,
-    )
-    assert seen, "no audit request was sent"
-    assert seen[0] == ("vision", 1)

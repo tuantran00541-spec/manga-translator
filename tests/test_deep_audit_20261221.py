@@ -356,62 +356,6 @@ def test_persistent_cache_entry_cap_and_orphan_sweep(tmp_path):
     assert not orphan.exists()
 
 
-def test_repair_selection_advances_past_completed_pages(tmp_path, monkeypatch):
-    import app.ai_mode.checkpoint as ckpt
-    import app.config as config
-    import app.manifest_utils as manifest_utils
-    from app.ai_mode.postprocess_tools import run_postprocess_repair_for_pages
-
-    cid = "a1b2c3d4"
-    proc = tmp_path / "processed"
-    (proc / cid).mkdir(parents=True)
-    monkeypatch.setattr(config, "PROCESSED_DIR", proc)
-    monkeypatch.setattr(manifest_utils, "PROCESSED_DIR", proc)
-    pages = []
-    for i in range(10):
-        pages.append({
-            "clean_revision": 1,
-            "text_objects": [{"id": f"o{i}", "translation": f"T{i}", "vision_kind": "speech",
-                              "region": {"x1": 0, "y1": 0, "x2": 10, "y2": 10}}],
-        })
-    import json as _json
-
-    (proc / cid / "manifest.json").write_text(_json.dumps({"chapter_id": cid, "pages": pages}))
-
-    # Pre-complete pages 0-5 with matching digests via a first run's
-    # state shape: compute digests the same way the loop does.
-    import hashlib
-
-    def digest(page):
-        rows = []
-        for obj in page["text_objects"]:
-            region = obj["region"]
-            rows.append([obj["id"], obj["translation"], obj["vision_kind"],
-                         [region[k] for k in ("x1", "y1", "x2", "y2")], False, ""])
-        payload = _json.dumps({
-            "clean_revision": 1, "objects": rows, "boxes": [],
-            "residue_regions": [], "detection_issues": [],
-            "render_skipped_objects": [], "auto_restore_reviews": [],
-            "preserve_regions": [], "cleanup_verified": None,
-            "original_rev": [], "clean_rev": [],
-        }, ensure_ascii=False, sort_keys=True, default=str)
-        return hashlib.sha256(payload.encode()).hexdigest()[:16]
-
-    completed = {str(i): {"outcome": "noop", "clean_revision": 1, "page_digest": digest(pages[i])} for i in range(6)}
-    ckpt.save_repair_state(cid, {"version": 1, "model": "m", "completed_pages": completed, "active_page": None})
-
-    flagged = [{"page_index": i} for i in range(10)]
-    from types import SimpleNamespace
-
-    provider = SimpleNamespace(id="openai", api_base="https://api.openai.com/v1")
-    stats = run_postprocess_repair_for_pages(
-        cid, provider, "m", "key", flagged, max_pages=6,
-        cancel_check=lambda: True,
-    )
-    # Selection advanced past the 6 completed pages: only 4 pending
-    # pages remain, so the per-run cap no longer binds.
-    assert stats.get("repair_restored_pages") == 6
-    assert stats.get("stop_reason") == "cancelled"
 
 
 def test_preserve_region_never_swallows_active_speech():
@@ -543,25 +487,6 @@ def test_review_checkpoint_skips_unchanged_pages_on_resume(tmp_path, monkeypatch
     assert verified == [1], verified
 
 
-def test_review_and_repair_state_corrupt_shape_degrades(tmp_path, monkeypatch):
-    import app.ai_mode.checkpoint as ckpt
-    import app.config as config
-
-    proc = tmp_path / "processed"
-    cid = "a1b2c3d4"
-    (proc / cid).mkdir(parents=True)
-    monkeypatch.setattr(config, "PROCESSED_DIR", proc)
-    (proc / cid / "postprocess_repair_state.json").write_text(
-        '{"version":1,"model":"m","completed_pages":["bad"],"active_page":null}')
-    assert ckpt.load_repair_state(cid) is None
-    (proc / cid / "review_state.json").write_text('{"version":1,"pages":[1,2]}')
-    assert ckpt.load_review_state(cid) is None
-    # clear_job_checkpoint removes repair + review state too (R6).
-    ckpt.save_repair_state(cid, {"version": 1, "model": "m", "completed_pages": {}, "active_page": None})
-    ckpt.save_review_state(cid, {"version": 1, "pages": {}})
-    ckpt.clear_job_checkpoint(cid)
-    assert ckpt.load_repair_state(cid) is None
-    assert ckpt.load_review_state(cid) is None
 
 
 def test_packed_mask_store_round_trip_and_file_count(tmp_path, monkeypatch):

@@ -11,7 +11,7 @@ from fastapi import HTTPException
 
 from app.logging_config import logger
 from app.detector.bubble_mask import clip_bubble_mask, shift_bubble_mask
-from app.render.balloon_layout import _edge_distances, anchor_coverage, balloon_chambers, owning_chamber, verified_outline
+from app.render.balloon_layout import anchor_coverage, balloon_chambers, owning_chamber, verified_outline
 from app.render.composition import _interior
 from app.render.display_lettering import render_source_sfx
 from app.render.font_metrics import MinimumReadableLayoutError, parse_color
@@ -480,23 +480,6 @@ def _same_lettering_style(obj, other, style_maps):
     return all(max(c) - min(c) <= 12 and max(c) <= 140 for c in (ac, bc))
 
 
-def _fragment_direction(a, b, text, other_text, frame):
-    min_w = min(a[2] - a[0], b[2] - b[0])
-    min_h = min(a[3] - a[1], b[3] - b[1])
-    left, right = sorted((a, b))
-    y_overlap = min(a[3], b[3]) - max(a[1], b[1])
-    if (y_overlap >= 0.62 * min_h and -0.18 * min_w <= right[0] - left[2] <= min_h
-            and max(len(text.split()), len(other_text.split())) <= 5):
-        return "row"
-    top, bottom = sorted((a, b), key=lambda box: box[1])
-    overlap_x = min(a[2], b[2]) - max(a[0], b[0])
-    if overlap_x < 0.55 * min_w or bottom[1] - top[3] < -0.22 * min_h:
-        return None
-    upper = text if top == a else other_text
-    limit = (0.22 if upper.endswith((".", "!", "?", "…")) else 0.35) * (frame[3] - frame[1])
-    return "stack" if bottom[1] - top[3] <= max(0.5 * min_h, limit) else None
-
-
 def _nearby_balloon_anchors(a, b, am, bm):
     if am is not None and (_boxes_overlap(am["bbox"], b) or
                            (bm is not None and _boxes_overlap(am["bbox"], bm["bbox"]))):
@@ -509,31 +492,6 @@ def _nearby_balloon_anchors(a, b, am, bm):
             and max(a[1], b[1]) - min(a[3], b[3]) <= max_h)
 
 
-def _has_neck_between_anchors(mask: dict, a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> bool:
-    """Return True when the outline pinches between two anchors (double-bubble neck)."""
-    frame = mask.get("bbox")
-    if not frame or len(frame) != 4:
-        return False
-    fx1, fy1, fx2, fy2 = (int(v) for v in frame)
-    interior = _interior((fx1, fy1, fx2, fy2), mask, False)
-    if interior is None or interior.size == 0:
-        return False
-    dist = _edge_distances(interior)
-    h, w = dist.shape[:2]
-    ax = int(np.clip(((a[0] + a[2]) // 2) - fx1, 0, w - 1))
-    ay = int(np.clip(((a[1] + a[3]) // 2) - fy1, 0, h - 1))
-    bx = int(np.clip(((b[0] + b[2]) // 2) - fx1, 0, w - 1))
-    by = int(np.clip(((b[1] + b[3]) // 2) - fy1, 0, h - 1))
-    end_min = min(float(dist[ay, ax]), float(dist[by, bx]))
-    if end_min < 8.0:
-        return False
-    steps = max(8, int(max(abs(bx - ax), abs(by - ay))))
-    xs = np.rint(np.linspace(ax, bx, steps)).astype(int)
-    ys = np.rint(np.linspace(ay, by, steps)).astype(int)
-    line_min = float(np.min(dist[ys, xs]))
-    return line_min < 0.55 * end_min
-
-
 def _plan_balloon_lettering(
     image,
     req,
@@ -543,7 +501,7 @@ def _plan_balloon_lettering(
     core,
     source_anchors=None,
     *,
-    allow_multi_box_merge: bool = True,
+    allow_multi_box_merge: bool = False,
 ):
     candidates = []
     for obj in objects:
@@ -595,20 +553,13 @@ def _plan_balloon_lettering(
                     outlines[obj["id"]] = pieces[first]
                     outlines[other["id"]] = pieces[second]
                 continue
-            if not allow_multi_box_merge or _has_neck_between_anchors(common, a, b):
-                from app.render.balloon_layout import _partition_mask_by_anchors
+            from app.render.balloon_layout import _partition_mask_by_anchors
 
-                split = _partition_mask_by_anchors(common, [a, b])
-                if len(split) == 2 and split[0] is not None and split[1] is not None:
-                    outlines[obj["id"]] = split[0]
-                    outlines[other["id"]] = split[1]
-                continue
-            direction = _fragment_direction(a, b, text, other_text, key)
-            if (not direction or not (can_join and other_can_join) or text == other_text
-                    or not _same_lettering_style(obj, other, style_maps)):
-                continue
-            adjacent.setdefault(i, []).append((j, common, direction))
-            adjacent.setdefault(j, []).append((i, common, direction))
+            split = _partition_mask_by_anchors(common, [a, b])
+            if len(split) == 2 and split[0] is not None and split[1] is not None:
+                outlines[obj["id"]] = split[0]
+                outlines[other["id"]] = split[1]
+            continue
 
     groups = {}
     joined = set()

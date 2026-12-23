@@ -447,29 +447,3 @@ def _postprocess_fixture(tmp_path: Path, monkeypatch):
     return ppt, cid, manifest
 
 
-def test_postprocess_lease_backoff_is_cancel_aware(tmp_path, monkeypatch) -> None:
-    ppt, cid, manifest = _postprocess_fixture(tmp_path, monkeypatch)
-    router = LaneRouter(_route("vision-a"))
-    state = {"cancelled": False, "calls": 0}
-
-    def fake_proxy_post(**kwargs):
-        state["calls"] += 1
-        state["cancelled"] = True  # cancelled while the lease attempt was in flight
-        raise requests.Timeout("read timed out")
-
-    monkeypatch.setattr(api_proxy, "proxy_post", fake_proxy_post)
-    flagged = ppt._flagged_repair_pages(manifest, include_unflagged=True)
-    started = time.monotonic()
-    stats = ppt.run_postprocess_repair_for_pages(
-        cid, SimpleNamespace(api_base="https://example.invalid/v1"), "vision-a", "key",
-        flagged, max_pages=6,
-        cancel_check=lambda: state["cancelled"],
-        lane_router=router,
-        lane_probe_fn=lambda route: "transient",
-    )
-    elapsed = time.monotonic() - started
-    assert state["calls"] == 1  # no second lease attempt after cancel
-    assert stats["stop_reason"] == "cancelled"
-    assert elapsed < 0.7  # backoff aborted promptly, not a flat 0.8s sleep (pre-fix: ~1.24s)
-    snap = router.snapshot()["roles"][VISION]
-    assert snap["consecutive_transient_failures"] == 1  # failure still accounted
