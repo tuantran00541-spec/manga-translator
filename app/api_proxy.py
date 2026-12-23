@@ -172,6 +172,84 @@ def _public_post(url: str, **kwargs) -> requests.Response:
     return public_request("POST", url, **kwargs)
 
 
+def _cancel_requested(cancel_check: Callable[[], bool] | None) -> bool:
+    if cancel_check is None:
+        return False
+    try:
+        return bool(cancel_check())
+    except Exception:
+        return False
+
+
+def _sleep_with_cancel(delay: float, cancel_check: Callable[[], bool] | None) -> bool:
+    wait = max(0.0, float(delay))
+    if _cancel_requested(cancel_check):
+        return True
+    if cancel_check is None:
+        time.sleep(wait)
+        return False
+    done = threading.Event()
+
+    def sleeper() -> None:
+        try:
+            time.sleep(wait)
+        finally:
+            done.set()
+
+    threading.Thread(target=sleeper, daemon=True, name="api-proxy-sleep").start()
+    while not done.wait(0.05):
+        if _cancel_requested(cancel_check):
+            return True
+    return _cancel_requested(cancel_check)
+
+
+def _safe_close_response(response: Any) -> None:
+    if response is not None and hasattr(response, "close"):
+        try:
+            response.close()
+        except Exception:
+            pass
+
+
+def _call_with_cancel(sender: Callable, url: str, cancel_check: Callable[[], bool] | None, **kwargs) -> Any:
+    if cancel_check is None:
+        return sender(url, **kwargs)
+    if _cancel_requested(cancel_check):
+        raise RuntimeError("cancelled")
+    outcome: dict[str, Any] = {}
+    done = threading.Event()
+    abandoned = threading.Event()
+
+    def run() -> None:
+        try:
+            response = sender(url, **kwargs)
+        except BaseException as exc:
+            outcome["error"] = exc
+        else:
+            if abandoned.is_set():
+                _safe_close_response(response)
+            else:
+                outcome["response"] = response
+        finally:
+            done.set()
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    while not done.wait(0.05):
+        if _cancel_requested(cancel_check):
+            abandoned.set()
+            _safe_close_response(outcome.get("response"))
+            raise RuntimeError("cancelled")
+    if "error" in outcome:
+        raise outcome["error"]
+    response = outcome.get("response")
+    if _cancel_requested(cancel_check):
+        abandoned.set()
+        _safe_close_response(response)
+        raise RuntimeError("cancelled")
+    return response
+
+
 def _mask_secret(api_key: str) -> str:
     cleaned = str(api_key or "").strip()
     if not cleaned:
@@ -1206,11 +1284,14 @@ def proxy_post(
     post_fn: Callable | None = None,
     allow_local: bool = False,
     transient_retries: int | None = None,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> tuple[requests.Response, dict, dict]:
     """Send a model API request with full error listening, 429/quota skipping, and auto-rescue.
 
     Returns ``(response, final_payload, meta)`` where ``meta`` holds latency, errors seen, and rescues.
     """
+    if _cancel_requested(cancel_check):
+        raise RuntimeError("cancelled")
     if not allow_local:
         validate_url(url)
     sender = post_fn or (
@@ -1265,7 +1346,14 @@ def proxy_post(
     from app.translation.request_ledger import observe_attempt, request_admission, active_ledger, RequestLimitReached
     from app.translation.provider_faults import trusted_gateway, fault_metadata, retry_after_seconds
 
+    if cancel_check is None:
+        active = active_ledger.get()
+        if active is not None:
+            cancel_check = getattr(active, "_cancel_check", None)
+
     for attempt in range(1, MAX_RESCUES_PER_CALL + 2):
+        if _cancel_requested(cancel_check):
+            raise RuntimeError("cancelled")
         response = None
         attempt_started = time.monotonic()
         try:
@@ -1281,7 +1369,7 @@ def proxy_post(
             with request_admission(caller, provider_id=provider_id, model=attempt_model):
                 attempt_started = time.monotonic()
                 try:
-                    response = sender(current_url, **post_kwargs)
+                    response = _call_with_cancel(sender, current_url, cancel_check, **post_kwargs)
                 except BaseException as error:
                     observe_attempt(caller=caller, provider_id=provider_id, model=attempt_model,
                                     attempt=attempt, elapsed_ms=round((time.monotonic() - attempt_started) * 1000),
@@ -1310,7 +1398,8 @@ def proxy_post(
                 else:
                     rescues_applied.append(f"Thử lại lần {transient_attempts} sau {type(exc).__name__}")
                 rescue_types.append("transient_network")
-                time.sleep(min(2.0, 0.6 * transient_attempts))
+                if _sleep_with_cancel(min(2.0, 0.6 * transient_attempts), cancel_check):
+                    raise RuntimeError("cancelled")
                 continue
             record_event(
                 caller=caller, provider=provider_label, model=model_name,
@@ -1361,6 +1450,9 @@ def proxy_post(
                     with _LOCK:
                         _bound_dict(_FOUND_CHAT_URLS, api_base)
                         _FOUND_CHAT_URLS[api_base] = (pending_found_url, time.time() + LEARNED_TTL_SECONDS)
+            if _cancel_requested(cancel_check):
+                _safe_close_response(response)
+                raise RuntimeError("cancelled")
             final_status = "rescued" if (rescues_applied and len(errors_seen) > 0) or pre_applied else "ok"
             meta = {"errors_seen": errors_seen, "rescues_applied": rescues_applied, "attempts": attempt}
             record_event(
@@ -1554,7 +1646,8 @@ def proxy_post(
                 if ledger is not None and not ledger.can_send():
                     raise RequestLimitReached("Chapter request stopped: " + str(ledger.stop_reason()))
                 # Check admission again at the actual send boundary.
-                time.sleep(delay)
+                if _sleep_with_cancel(delay, cancel_check):
+                    raise RuntimeError("cancelled")
                 rescued_desc = f"Thử lại lỗi HTTP {status_code} (lần {transient_attempts})"
                 rescue_types.append("transient_5xx")
         if rescued_desc:

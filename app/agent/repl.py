@@ -11,7 +11,7 @@ import threading
 import time
 from pathlib import Path
 
-from app.agent import sandbox
+from app.agent import process
 
 _RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -116,12 +116,12 @@ class _Out:
     def data(self) -> bytes:
         try:
             with open(self.path, "rb") as f:
-                return f.read(sandbox.MAX_OUTPUT_BYTES)
+                return f.read(process.MAX_OUTPUT_BYTES)
         except OSError:
             return b""
 
     def read_from(self, offset: int) -> bytes:
-        remaining = sandbox.MAX_OUTPUT_BYTES - offset
+        remaining = process.MAX_OUTPUT_BYTES - offset
         if remaining <= 0:
             return b""
         try:
@@ -137,7 +137,7 @@ class _Out:
     def text(self) -> str:
         data, total = self.data, self.total
         cut = f"\n[output cut: {total - len(data)} bytes more]" if total > len(data) else ""
-        return sandbox.decode_output(data) + cut
+        return process.decode_output(data) + cut
 
 
 class Run:
@@ -173,7 +173,7 @@ class Run:
             else:
                 self.final = worker.code if worker is not None and worker.code else -9
             return self.final
-        if self._out.total > sandbox.RUNAWAY_BYTES:
+        if self._out.total > process.RUNAWAY_BYTES:
             self.kernel.close()
             self.final = -9
             return self.final
@@ -182,7 +182,7 @@ class Run:
     def read(self) -> str:
         chunk = self._out.read_from(self.cursor)
         self.cursor += len(chunk)
-        return sandbox.decode_output(chunk)
+        return process.decode_output(chunk)
 
     def output_text(self) -> str:
         return self._out.text()
@@ -212,7 +212,7 @@ class Run:
 class Kernel:
     def __init__(self, state: Path):
         self.state, self.folder = state, state / "kernel"
-        self.job: sandbox.Job | None = None
+        self.job: process.Job | None = None
         self.key: tuple | None = None
         self.current: Run | None = None
         self.lock = threading.RLock()
@@ -221,25 +221,23 @@ class Kernel:
         self,
         run_id: str,
         script: str,
-        policy: sandbox.Policy,
         root: Path,
         where: str,
-        docker: bool,
     ) -> Run | None:
         if not isinstance(run_id, str) or not _RUN_ID_RE.fullmatch(run_id):
             raise ValueError(f"invalid run_id: {run_id!r}")
         with self.lock:
             if self.current is not None and self.current.code is None:
                 return None
-            key = (policy.mode, policy.network, docker, str(root), where)
+            key = (str(root), where)
             note = ""
             if self.job is not None and (self.job.code is not None or self.key != key):
                 note = "[the tool process restarted, so memo was cleared]\n"
                 self._stop()
             if self.job is None:
-                self._spawn(policy, root, where, docker)
+                self._spawn(root, where)
                 self.key = key
-            inside = (lambda *p: "/".join((where, *p))) if docker else (lambda *p: os.path.join(where, *p))
+            inside = lambda *p: os.path.join(where, *p)
             runs = self.folder / "runs"
             ticket = {
                 "script": script,
@@ -252,24 +250,19 @@ class Kernel:
             self.current = Run(self, runs, run_id, note)
             return self.current
 
-    def _spawn(self, policy: sandbox.Policy, root: Path, where: str, docker: bool) -> None:
+    def _spawn(self, root: Path, where: str) -> None:
         for sub in ("inbox", "runs"):
             (self.folder / sub).mkdir(parents=True, exist_ok=True)
         worker_path = self.folder / "worker.py"
         worker_path.write_text(WORKER, encoding="utf-8")
-        if docker:
-            command = (
-                f"python3 {shlex.quote(f'{where}/kernel/worker.py')} "
-                f"{shlex.quote(f'{where}/kernel')}"
-            )
-        elif os.name == "nt":
+        if os.name == "nt":
             command = subprocess.list2cmdline([sys.executable, str(worker_path), str(self.folder)])
         else:
             command = (
                 f"{shlex.quote(sys.executable)} {shlex.quote(str(worker_path))} "
                 f"{shlex.quote(str(self.folder))}"
             )
-        self.job = sandbox.Job(command, policy, root, scratch=str(self.state))
+        self.job = process.Job(command, root)
         self.job.close_input()
 
     def _stop(self) -> None:

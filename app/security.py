@@ -123,8 +123,18 @@ def _url_addresses(hostname: str, port: int | None) -> list[ipaddress.IPv4Addres
         return _resolve_hostname(hostname, port)
 
 
+def _configured_provider_hosts() -> set[str]:
+    try:
+        from app.secret_store import configured_provider_hosts
+        return configured_provider_hosts()
+    except Exception:
+        return set()
+
+
 def validate_url(url: str) -> str:
     hostname, port = _parse_remote_url(url)
+    if hostname.lower().rstrip(".") in _configured_provider_hosts():
+        return url
     for ip_obj in _url_addresses(hostname, port):
         _check_ip(ip_obj, hostname)
     return url
@@ -132,6 +142,8 @@ def validate_url(url: str) -> str:
 
 def public_address(hostname: str, port: int | None) -> str:
     addresses = _url_addresses(hostname, port)
+    if hostname.lower().rstrip(".") in _configured_provider_hosts():
+        return str(addresses[0])
     for ip_obj in addresses:
         _check_ip(ip_obj, hostname)
     return str(addresses[0])

@@ -639,6 +639,7 @@ async def _auto_resume_interrupted() -> None:
             candidates = [
                 item for item in items
                 if item.get("status") == "interrupted"
+                and not item.get("cancel_requested")
                 and not item.get("auto_resume_blocked")
                 and int(item.get("auto_resume_attempts") or 0) < MAX_AUTO_RESUME_ATTEMPTS
                 and isinstance(item.get("settings"), dict)

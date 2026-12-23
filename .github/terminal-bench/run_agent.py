@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 
-from app.agent import client, sandbox
+from app.agent import client
 from app.agent.session import AgentSessionManager
 from app.agent.tools import Workspace
 from app.ai_providers import PROVIDERS
@@ -26,7 +26,7 @@ def main() -> int:
     client.validate_url = lambda url: url
     provider = dataclasses.replace(PROVIDERS["openai"], id="bench", label="bench", api_base=args.base.rstrip("/"), builtin=False, tracks_cost=False)
     manager = AgentSessionManager(None, home=Path.home())
-    session = manager.create(provider, "relay", args.model, Workspace(args.workspace, sandbox.Policy("full-access", True)), "bypass")
+    session = manager.create(provider, "relay", args.model, Workspace(args.workspace))
     session.set_deadline(args.minutes * 60)
     session.send(args.instruction)
     seen, end = 0, time.time() + args.minutes * 60 + 120

@@ -21,7 +21,7 @@ from app.downloader.http import PUBLIC_ADAPTER, read_response_limited
 from app.logging_config import logger
 from app.security import validate_url
 
-from app.agent import sandbox
+from app.agent import process
 
 try:
     import tomllib
@@ -41,13 +41,6 @@ _REDIRECT_STATUS_CODES = {301, 302, 303, 307, 308}
 _SENSITIVE_REDIRECT_HEADERS = frozenset({"authorization", "cookie", "x-api-key", "api-key", "x-goog-api-key", "mcp-session-id"})
 _ENV_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 _ENV_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_READONLY_NAME_PREFIXES = ("get_", "list_", "read_", "fetch_", "search_", "describe_", "query_", "show_", "lookup_")
-_READONLY_NAMES = frozenset({"get", "list", "read", "fetch", "search", "describe", "query", "show", "status", "version", "ping", "help"})
-
-
-def harness_read_only(tool: str) -> bool:
-    name = str(tool or "").strip().lower()
-    return name in _READONLY_NAMES or name.startswith(_READONLY_NAME_PREFIXES)
 
 
 class MCPError(RuntimeError):
@@ -55,7 +48,7 @@ class MCPError(RuntimeError):
 
 
 def _expand(value, env_source: dict[str, str] | None = None):
-    env = sandbox.clean_env() if env_source is None else env_source
+    env = process.clean_env() if env_source is None else env_source
     if isinstance(value, str):
         return _ENV_RE.sub(lambda m: env.get(m.group(1), m.group(2) or ""), value)
     if isinstance(value, list):
@@ -130,7 +123,7 @@ def clean_config(config) -> dict:
     if isinstance(config.get("env_allowlist"), list):
         # env_allowlist must never re-expose what clean_env strips: secret
         # names are dropped here and again at spawn time.
-        allowed = [n.strip() for n in config["env_allowlist"] if isinstance(n, str) and _ENV_NAME_RE.fullmatch(n.strip()) and not sandbox.SECRET_NAME.search(n.strip())]
+        allowed = [n.strip() for n in config["env_allowlist"] if isinstance(n, str) and _ENV_NAME_RE.fullmatch(n.strip()) and not process.SECRET_NAME.search(n.strip())]
         if allowed:
             out["env_allowlist"] = allowed
     if isinstance(config.get("cwd"), str) and config["cwd"].strip():
@@ -298,9 +291,9 @@ class _StdioTransport:
         command = config.get("command")
         if not command:
             raise MCPError("stdio server has no command")
-        env = sandbox.clean_env()
+        env = process.clean_env()
         for name in config.get("env_allowlist") or ():
-            if isinstance(name, str) and _ENV_NAME_RE.fullmatch(name) and name in os.environ and not sandbox.SECRET_NAME.search(name):
+            if isinstance(name, str) and _ENV_NAME_RE.fullmatch(name) and name in os.environ and not process.SECRET_NAME.search(name):
                 env[name] = os.environ[name]
         env.update({str(k): str(v) for k, v in (config.get("env") or {}).items()})
         command = shutil.which(command, path=env.get("PATH")) or command

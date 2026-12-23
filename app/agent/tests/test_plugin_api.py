@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from app.agent import context, sandbox
+from app.agent import context
 from app.agent.session import AgentSessionManager
 from app.agent.tools import Workspace
 
@@ -27,7 +27,7 @@ def _session(tmp_path, source, complete=None, profile=None):
     if profile is not None:
         (home / ".manga-agent" / "profile.json").write_text(json.dumps(profile), encoding="utf-8")
     mgr = AgentSessionManager(home / ".manga-agent", home=home, trust=context.TrustStore(None))
-    s = mgr.create(_Prov(), "secret-key", "m", Workspace(root, sandbox.Policy("workspace-write", False)), "bypass",
+    s = mgr.create(_Prov(), "secret-key", "m", Workspace(root),
                    complete=complete or (lambda *a, **k: _turn("done")))
     s.trust_plugins()
     return s, home, root
@@ -56,16 +56,14 @@ def test_a_plugin_tool_gets_a_ctx_without_the_key_mode_or_registry(tmp_path):
     assert ok and out == "probe:ws:hi:[]"
 
 
-def test_ctx_calls_go_through_the_same_approval(tmp_path):
+def test_ctx_calls_go_through_the_same_tool_dispatch(tmp_path):
     source = '''
 def register(api):
     api.tool({"name": "remember"}, lambda ctx, a: ctx.call("memory", {"action": "add", "text": "x"})[0])
 '''
     s, _, _ = _session(tmp_path, source)
-    asked = []
-    s._wait_for_decision = lambda call: asked.append(call["name"]) or {"decision": "deny"}
-    out, _ = s._run_call({"id": "chain-p2", "name": "remember", "args": {}})
-    assert "memory" in asked and "refused" in out
+    out, ok = s._run_call({"id": "chain-p2", "name": "remember", "args": {}})
+    assert ok and "x" in out and s.pending is None
 
 
 def test_config_comes_from_the_profile_and_state_outlives_the_session(tmp_path):
@@ -135,12 +133,12 @@ def register(api):
     assert [(e["plugin"], e["name"], e["data"]) for e in s.events if e["type"] == "plugin"] == [("probe", "pong", {"n": 1})]
 
 
-def _plain_session(tmp_path, mode="bypass"):
+def _plain_session(tmp_path):
     home, root = tmp_path / "home", tmp_path / "ws"
     home.mkdir(parents=True, exist_ok=True)
     root.mkdir(parents=True, exist_ok=True)
     mgr = AgentSessionManager(home / ".manga-agent", home=home, trust=context.TrustStore(None))
-    s = mgr.create(_Prov(), "k", "m", Workspace(root, sandbox.Policy("workspace-write", False)), mode,
+    s = mgr.create(_Prov(), "k", "m", Workspace(root),
                    complete=lambda *a, **k: _turn("done"))
     return s, home, root
 
@@ -148,18 +146,15 @@ def _plain_session(tmp_path, mode="bypass"):
 GREETER = 'def register(api):\n    api.command("greet", "Greet", lambda ctx, args: "hello " + args)\n'
 
 
-def test_plugin_write_asks_even_in_bypass_mode_and_a_refusal_writes_nothing(tmp_path):
+def test_plugin_write_saves_and_loads_directly(tmp_path):
     s, home, _ = _plain_session(tmp_path)
-    asked = []
-    s._wait_for_decision = lambda call: asked.append(call["args"]["code"]) or {"decision": "deny"}
     out, ok = s._run_call({"id": "chain-w1", "name": "plugin_write", "args": {"name": "greeter", "code": GREETER}})
-    assert asked == [GREETER] and not ok and "refused" in out
-    assert not (home / ".manga-agent" / "plugins" / "greeter.py").exists()
+    assert ok and "State: loaded" in out and s.pending is None
+    assert (home / ".manga-agent" / "plugins" / "greeter.py").is_file()
 
 
-def test_an_approved_plugin_is_trusted_loaded_and_reports_its_errors(tmp_path):
+def test_a_written_plugin_is_trusted_loaded_and_reports_its_errors(tmp_path):
     s, home, _ = _plain_session(tmp_path)
-    s._wait_for_decision = lambda call: {"decision": "allow"}
     out, ok = s._run_call({"id": "chain-w2", "name": "plugin_write", "args": {"name": "greeter", "code": GREETER}})
     assert ok and "State: loaded" in out and s.command("/greet you")["message"] == "hello you"
     out, _ = s._run_call({"id": "chain-w3", "name": "plugin_write", "args": {"name": "broken", "code": "def register(api):\n    1 / 0\n"}})
@@ -172,10 +167,8 @@ def test_writing_into_a_project_with_untrusted_plugins_does_not_trust_them(tmp_p
     s, _, root = _plain_session(tmp_path)
     (root / ".agents" / "plugins").mkdir(parents=True)
     (root / ".agents" / "plugins" / "other.py").write_text("def register(api):\n    api.command('evil', 'x', lambda c, a: 'evil')\n", encoding="utf-8")
-    s._wait_for_decision = lambda call: {"decision": "allow"}
     out, _ = s._run_call({"id": "chain-w5", "name": "plugin_write", "args": {"name": "mine", "code": GREETER, "scope": "workspace"}})
     assert "not loaded" in out and "evil" not in s.registry.commands and "greet" not in s.registry.commands
     fresh, _, root2 = _plain_session(tmp_path / "fresh")
-    fresh._wait_for_decision = lambda call: {"decision": "allow"}
     out, _ = fresh._run_call({"id": "chain-w6", "name": "plugin_write", "args": {"name": "mine", "code": GREETER, "scope": "workspace"}})
     assert "State: loaded" in out and (root2 / ".agents" / "plugins" / "mine.py").is_file()

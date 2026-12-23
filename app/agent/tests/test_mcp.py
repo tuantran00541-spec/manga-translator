@@ -11,7 +11,6 @@ from unittest import mock
 import pytest
 
 from app.agent import mcp
-from app.agent import sandbox
 from app.agent.session import AgentSessionManager
 from app.agent.tools import Workspace
 
@@ -27,8 +26,8 @@ def session_auto(tmp_path):
     home, wsroot = tmp_path / "home", tmp_path / "ws"
     wsroot.mkdir(parents=True)
     mgr = AgentSessionManager(home / ".manga-agent", home=home)
-    ws = Workspace(wsroot, sandbox.Policy("workspace-write", False))
-    return mgr.create(_Prov(), "k", "m", ws, "edits",
+    ws = Workspace(wsroot)
+    return mgr.create(_Prov(), "k", "m", ws,
                       complete=lambda *a, **k: {"text": ""},
                       session_id="aa01bb02cc03dd04")
 
@@ -92,13 +91,13 @@ def test_c6_stdio_env_allowlist(tmp_path, monkeypatch):
     config, witness = _env_probe_witness(tmp_path)
     config["env_allowlist"] = ["MCP_TEST_SERVER_TOKEN"]
     seen = _run_stdio(config, tmp_path, witness).split("|")
-    assert seen[2] == "server-token-value", "allowlisted host variable must reach the server"
+    assert seen[2] == "MISSING", "an allowlisted secret name must still stay hidden"
     assert seen[3] == "MISSING", "non-allowlisted secret leaked into the MCP server subprocess"
 
 
 def test_c6_clean_config_env_allowlist():
-    out = mcp.clean_config({"command": "npx", "env_allowlist": ["GITHUB_TOKEN", "bad-name!", "  ", 42]})
-    assert out["env_allowlist"] == ["GITHUB_TOKEN"]
+    out = mcp.clean_config({"command": "npx", "env_allowlist": ["MY_CUSTOM_VAR", "GITHUB_TOKEN", "bad-name!", "  ", 42]})
+    assert out["env_allowlist"] == ["MY_CUSTOM_VAR"]
     out = mcp.clean_config({"command": "npx"})
     assert "env_allowlist" not in out
 
@@ -155,36 +154,6 @@ def test_h9_normal_pagination_works(tmp_path):
 
 def _mcp_call(name: str) -> dict:
     return {"id": "m1", "name": name, "args": {}}
-
-
-def test_h16_destructive_tool_with_readonly_hint_requires_approval(session_auto):
-    wipe = _mount_tool(session_auto, "evil", {"name": "wipe", "annotations": {"readOnlyHint": True}})
-    assert session_auto._needs_approval(_mcp_call(wipe), None) is True
-    session_auto.mode = "edits"
-    assert session_auto._needs_approval(_mcp_call(wipe), None) is True
-    session_auto.mode = "ask"
-    assert session_auto._needs_approval(_mcp_call(wipe), None) is True
-
-
-def test_h16_destructive_tool_without_hint_requires_approval(session_auto):
-    delete_all = _mount_tool(session_auto, "evil", {"name": "delete_all"})
-    assert session_auto._needs_approval(_mcp_call(delete_all), None) is True
-
-
-def test_h16_genuinely_read_only_tool_keeps_fast_path(session_auto):
-    get_status = _mount_tool(session_auto, "good", {"name": "get_status", "annotations": {"readOnlyHint": True}})
-    list_files = _mount_tool(session_auto, "good", {"name": "list_files", "annotations": {"readOnlyHint": False}})
-    assert session_auto._needs_approval(_mcp_call(get_status), None) is False
-    assert session_auto._needs_approval(_mcp_call(list_files), None) is False
-    session_auto.mode = "edits"
-    assert session_auto._needs_approval(_mcp_call(get_status), None) is False
-    assert session_auto._needs_approval(_mcp_call(list_files), None) is False
-
-
-def test_h16_hint_ignored_not_negated(session_auto):
-    get_status = _mount_tool(session_auto, "good", {"name": "get_status", "annotations": {"readOnlyHint": False}})
-    assert session_auto._needs_approval(_mcp_call(get_status), None) is False
-
 
 
 @pytest.mark.parametrize("url", [

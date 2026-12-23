@@ -9,7 +9,6 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from urllib.parse import urlparse
 
 
 from app.agent import (
@@ -19,7 +18,6 @@ from app.agent import (
     mcp,
     memory,
     rules,
-    sandbox,
     schema as schemas,
     skills,
 )
@@ -93,16 +91,15 @@ class AgentSubagentsMixin:
                 root._answers.append(f"Asked: {str(args.get('question') or '')[:1000]}\nAnswered: {answer[:2000]}")
                 root._intent_request = 0
             return f"The user answered: {answer}" if answer else "The user answered with no text."
-        if call["name"] == "exit_plan_mode":
-            decision = self._wait_for_decision(call)
-            if decision["decision"] == "deny":
-                note = decision.get("note", "").strip()
-                return "The user did not approve the plan; revise it." + (f" Their note: {note}" if note else "")
-            self.plan_mode = False
-            if decision["decision"] == "allow_all":
-                self.mode = "edits"
-            self.emit("notice", text="Đã duyệt kế hoạch.")
-            return "The user approved the plan. Implement it now."
+        if call["name"] == "findings_append":
+            text = str(args.get("text") or "").strip()
+            if not text:
+                raise ToolError("text is empty")
+            path = self.findings_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(text.rstrip("\n") + "\n")
+            return f"Appended {len(text)} characters to {path}."
         if call["name"] == "goal_done":
             self.goal = None
             self.emit("notice", text="Đã đạt mục tiêu.")
@@ -174,21 +171,20 @@ class AgentSubagentsMixin:
             limit = max(1, min(MAX_COMMAND_TIMEOUT, int(args.get("timeout") or COMMAND_TIMEOUT)))
         except (TypeError, ValueError) as exc:
             raise ToolError("timeout must be a whole number of seconds") from exc
-        policy = sandbox.Policy("full-access", True) if args.get("outside_sandbox") else self.workspace.policy
         root = self.workspace.root
         guard = gitguard.snapshot(root)
-        job = self._command_job(command, policy)
+        job = self._command_job(command)
         if hasattr(job, "close_input"):
             job.close_input()
         return self._await_job(job, limit, guard)
 
-    def _await_job(self, job: "sandbox.Job", limit: int, guard) -> str:
+    def _await_job(self, job: "process.Job", limit: int, guard) -> str:
         root = self.workspace.root
         end, paused = time.time() + limit, self._root().asked_s
         while job.code is None and (time.time() < end + self._root().asked_s - paused or self._root().status == "waiting") and not self._stop:
             time.sleep(0.05)
         undone = gitguard.restore(root, guard)
-        warning = f"\n[blocked: the command changed {', '.join(undone)}; git hooks and config run outside the sandbox, so they were put back]" if undone else ""
+        warning = f"\n[blocked: the command changed {', '.join(undone)}; git hooks and config were put back]" if undone else ""
         with self._usage_lock:
             name = f"job{next(i for i in range(1, 100) if f'job{i}' not in self.jobs)}" if job.code is None and not self._stop and len(self.jobs) < MAX_JOBS else ""
             if name:
@@ -215,7 +211,7 @@ class AgentSubagentsMixin:
         status = f"[exit code {code}]" if finished else f"[stopped after {limit} s]"
         return clip(f"{output}\n{status}{warning}", 400_000)
 
-    def _job(self, name: str) -> "sandbox.Job":
+    def _job(self, name: str) -> "process.Job":
         key = name.strip().lower()
         job = self.jobs.get(key) or self.jobs.get(f"job{key}")
         if job is None:
@@ -231,9 +227,8 @@ class AgentSubagentsMixin:
             command = str(args.get("command") or "").strip()
             if not command:
                 raise ToolError("command is empty")
-            policy = sandbox.Policy("full-access", True) if args.get("outside_sandbox") else self.workspace.policy
             name = f"job{next(i for i in range(1, 100) if f'job{i}' not in self.jobs)}"
-            self.jobs[name] = self._command_job(command, policy, tty=bool(args.get("tty")))
+            self.jobs[name] = self._command_job(command, tty=bool(args.get("tty")))
         time.sleep(1.0)
         with self._usage_lock:
             job = self.jobs.get(name)
@@ -304,8 +299,6 @@ class AgentSubagentsMixin:
                 cp.pins[rel] = str(args.get("note") or "")
             return "Pinned: " + ", ".join(cp.pins)
         if action == "restore":
-            if self.workspace.policy.mode == "read-only" or self.plan_mode:
-                raise ToolError("Nothing can be restored while the session only reads")
             target = self.workspace.resolve(path, write=True) if path else None
             if target is not None and rules.check(self.rules, "edit_file", {"path": str(target)}, self._rel) == "deny":
                 raise ToolError(f"{self.workspace.rel(target)} may not be edited")
@@ -459,8 +452,6 @@ class AgentSubagentsMixin:
             raise ToolError(f"This session already started {MAX_CHILDREN} agents; close finished ones and continue yourself")
         allowed = agent.allowed({s["name"] for s in SPECS} | {"skill"})
         mutating = bool(allowed & (agents.EDIT_TOOLS | {"run_command"}))
-        if self.plan_mode and mutating:
-            raise ToolError("In plan mode only read-only agents may run")
         busy = next((n for n, c in self.children.items() if c.mutating and self._state(c) in ("running", "queued")), "") if mutating else ""
         nick = next((n for n in NICKNAMES if n not in self.children), f"agent{len(self.children) + 1}")
         copy, base = None, None
@@ -472,14 +463,13 @@ class AgentSubagentsMixin:
                 copy = None
             else:
                 busy = ""
-        helper = Workspace(copy or self.workspace.root, self.workspace.policy if mutating else sandbox.Policy("read-only", False),
-                           read_roots=self.workspace.read_roots)
+        helper = Workspace(copy or self.workspace.root)
         used, provider, keys, model = "", self.provider, self.api_keys, agent.model or self.profile.get("subagent_model") or self.model
         if role:
             used, provider, key, model = self._role_target(role)
             keys = [key]
         child = _ses("AgentSession")(f"{self.id}-{nick}", provider, keys, model, helper,
-                             self.mode if mutating else "bypass", complete=self._raw_complete, depth=self.depth + 1, home=self.home,
+                             complete=self._raw_complete, depth=self.depth + 1, home=self.home,
                              trust=self.trust, parent=self, agent=agent)
         child.role = used
         child.text_tools, child.nick, child.job, child.mutating = self.text_tools, nick, job, mutating and copy is None
@@ -646,27 +636,6 @@ class AgentSubagentsMixin:
         if verdict == "deny":
             return f"Denied by a permission rule for {call['name']}. Do not retry it; use another way or ask the user.", False
         call = copy.deepcopy(call)
-        with self._approval_lock:
-            ask = self._needs_approval(call, verdict)
-            ask = ask or self._always_ask(call)
-            if ask:
-                why = "untrusted" if self.tainted and self.profile["untrusted_guard"] else ""
-                saved = None if why else rules.remembered(call["name"], call["args"], verdict)
-                extra = {**({"why": why} if why else {}), **({"remember": saved[1]} if saved else {})}
-                decision = self._wait_for_decision(copy.deepcopy({**call, **extra} if extra else call))
-                if decision["decision"] == "allow_always" and saved:
-                    self._remember(*saved)
-                if decision["decision"] == "allow_all":
-                    self.mode = "edits"
-                    above = self.parent
-                    while above is not None:
-                        above.mode = "edits"
-                        above = above.parent
-                elif decision["decision"] not in ("allow", "allow_always"):
-                    note = f" Note from the user: {decision['note']}" if decision.get("note") else ""
-                    return f"The user refused this {call['name']} call.{note}", False
-                if call["name"] in URL_TOOLS:
-                    self.web_ok.add((urlparse(str(call["args"].get("url") or "")).hostname or "").lower())
         if call["name"] not in SESSION_SPECS:
             allowed, message = self._run_hooks("PreToolUse", call)
             if not allowed:

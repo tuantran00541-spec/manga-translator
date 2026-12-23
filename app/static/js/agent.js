@@ -2,7 +2,7 @@
   const POLL_MS = 700;
   const UI = window._AgentUI;
   const {
-    VERBS, TALLY, SANDBOX_TEXT, $, store, call, post, showEngine, el, button,
+    VERBS, TALLY, $, store, call, post, el, button,
     nearBottom, follow, prose, isMcp, target, rowTarget, toolBadge, editPairs, diffStats, stats, formatTokens,
     SKILL_TEMPLATE, showMcpKind, saveMcp, installSkills, uploadSkills,
     saveSkill, draftSkill, selectHubTab, showHub,
@@ -124,7 +124,7 @@
   }
 
   function addRow(c, targetLog) {
-    if (c.name === "ask_user" || c.name === "exit_plan_mode") return;
+    if (c.name === "ask_user") return;
     const { row, diff } = buildRow(c);
     pushStep(row, { kind: "tool", call: c, diff }, targetLog);
   }
@@ -175,7 +175,8 @@
         const parentGroup = row.closest(".agent-group");
         if (parentGroup) parentGroup.open = true;
       }
-      log.append(approvalCard(event.call));
+      const card = approvalCard(event.call);
+      if (card) log.append(card);
     } else if (event.type === "subagent" && event.state === "done") {
       const note = el("p", "agent-note", `Tác vụ con ${event.agent || ""} hoàn tất: ${event.description} · ${event.tools} lệnh gọi`);
       if (group || soloStep) pushStep(note, { kind: "note" }, targetLog);
@@ -200,10 +201,6 @@
       if (epoch !== sessionEpoch || !session || session.id !== sid) return;
       if (doneText) card.replaceWith(el("p", "agent-note", doneText));
       else card.remove();
-      if (decision === "allow_all") {
-        $("agent-mode").value = "edits";
-        showPicks();
-      }
       poll();
     }).catch((error) => {
       if (epoch !== sessionEpoch || !session || session.id !== sid) return;
@@ -229,46 +226,9 @@
     return card;
   }
 
-  function planCard(c) {
-    const card = el("div", "agent-approval");
-    const note = el("input", "agent-approval-note");
-    note.placeholder = "Cần sửa gì?";
-    const actions = el("div", "agent-approval-actions");
-    actions.append(button("Duyệt", "agent-btn agent-btn-primary", () => decide(card, "allow", "", "")),
-      button("Duyệt, tự động", "agent-btn", () => decide(card, "allow_all", "", "")),
-      button("Sửa lại", "agent-btn", () => decide(card, "deny", note.value, "Đã yêu cầu sửa.")), note);
-    card.append(el("p", "agent-approval-title", "Kế hoạch chờ duyệt"), prose(c.args.plan), actions);
-    return card;
-  }
-
   function approvalCard(c) {
     if (c.name === "ask_user") return questionCard(c);
-    if (c.name === "exit_plan_mode") return planCard(c);
-    const card = el("div", "agent-approval");
-    const title = el("p", "agent-approval-title");
-    title.append(document.createTextNode(c.agent ? `Tác vụ con ${c.agent} yêu cầu ` : "Cho phép "), el("strong", "", (isMcp(c.name) ? "gọi MCP" : VERBS[c.name] || c.name).toLowerCase()),
-      document.createTextNode(" "), el("code", "", target(c)), document.createTextNode("?"));
-    const note = el("input", "agent-approval-note");
-    note.placeholder = "Lý do từ chối (tùy chọn)";
-    const actions = el("div", "agent-approval-actions");
-    const choices = [["allow", "Cho phép", "agent-btn agent-btn-primary", "Đã cho phép."]];
-    if (c.remember) choices.push(["allow_always", `Luôn cho phép ${c.remember}`, "agent-btn", `Đã lưu luật: ${c.remember}`]);
-    // A plugin asks every time, so "do it all" would promise something it cannot keep.
-    if (c.name !== "plugin_write") choices.push(["allow_all", "Tự động", "agent-btn", "Đã chuyển sang tự sửa và chạy."]);
-    choices.push(["deny", "Từ chối", "agent-btn", "Đã từ chối."]);
-    choices.forEach(([decision, label, cls, done]) => {
-      actions.append(button(label, cls, () => decide(card, decision, note.value, done)));
-    });
-    actions.append(note);
-    if (c.why === "untrusted") card.append(el("p", "agent-muted", "Vừa đọc nội dung từ web hoặc MCP, có thể chứa lệnh giả."));
-    card.append(title);
-    if (c.name === "plugin_write" && !c.args?.remove) {
-      // A plugin runs inside the harness with its full rights, so its whole code is shown before it is allowed.
-      card.append(el("p", "agent-muted", "Phần mở rộng chạy với toàn quyền, không qua cơ chế cô lập. Vui lòng kiểm tra kỹ mã nguồn trước khi cho phép."),
-        el("pre", "agent-pre agent-plugin-code", String(c.args?.code || "")));
-    }
-    card.append(actions);
-    return card;
+    return null;
   }
 
   function showTodos(items) {
@@ -304,12 +264,8 @@
     if (!("skills" in snap)) return;
     infoRev = snap.info_rev || "";
     const box = el("div", "agent-info");
-    const sb = snap.sandbox || {};
-    $("agent-sandbox-info").textContent = sb.mode === "full-access"
-      ? "Đã tắt cơ chế cô lập: lệnh có toàn quyền thực thi."
-      : `${SANDBOX_TEXT[sb.backend] || ""} Mạng ${sb.network ? "bật" : "tắt"}.`;
     const named = snap.agents || [];
-    if (named.length) box.append(el("p", "agent-muted", `Tác vụ con: ${named.map((a) => a.name).join(", ")}. Lệnh: /rules, /memory, /undo, /plan, /goal.`));
+    if (named.length) box.append(el("p", "agent-muted", `Tác vụ con: ${named.map((a) => a.name).join(", ")}. Lệnh: /rules, /memory, /undo, /goal.`));
     const skills = snap.skills || [];
     box.append(el("p", "agent-muted", skills.length ? `Kỹ năng: ${skills.map((s) => s.name).join(", ")}` : "Chưa có kỹ năng nào."));
     (snap.mcp || []).forEach((server) => {
@@ -377,7 +333,6 @@
         bar.append(el("span", "agent-badge agent-badge-mono", `Mô hình ${statsData.model_seconds || 0}s · Công cụ ${statsData.tool_seconds || 0}s`));
       }
     }
-    if (snap.plan_mode) bar.append(el("span", "agent-badge agent-badge-mode", "Chế độ lập kế hoạch (/plan)"));
     if (snap.goal) bar.append(el("span", "agent-badge agent-badge-mode", `Mục tiêu: ${snap.goal}`));
     if (snap.text_tools) bar.append(el("span", "agent-badge", "Công cụ văn bản"));
 
@@ -406,9 +361,7 @@
     showPicks();
   }
 
-  // The composer's two menus name what is picked inside them.
-  const MODE_SHORT = { ask: "Hỏi trước", edits: "Tự sửa", bypass: "Tự động" };
-  const SANDBOX_SHORT = { "read-only": "chỉ đọc", "workspace-write": "ghi thư mục", "full-access": "không cô lập" };
+  // The composer's menu names what is picked inside it.
   const EFFORT_PILL = { low: "Thấp", medium: "Vừa", high: "Cao", xhigh: "Tối đa" };
   const EFFORT_CHOICES = [
     { value: "", label: "Mặc định", sub: "Theo thiết lập gốc của mô hình" },
@@ -607,8 +560,6 @@
   }
 
   function showPicks() {
-    const network = $("agent-network").checked ? " · mạng" : "";
-    $("agent-perm-label").textContent = `${MODE_SHORT[$("agent-mode").value] || ""} · ${SANDBOX_SHORT[$("agent-sandbox").value] || ""}${network}`;
     const provider = $("agent-provider").selectedOptions[0]?.textContent || "";
     const model = $("agent-model").value.trim();
     const effortText = EFFORT_PILL[$("agent-effort").value] || "";
@@ -839,13 +790,6 @@
     } catch (_) {}
   }
 
-  function showSandboxLine(sb) {
-    if (!sb) return;
-    $("agent-sandbox-info").textContent = sb.mode === "full-access"
-      ? "Đã tắt cơ chế cô lập: lệnh có toàn quyền thực thi."
-      : `${SANDBOX_TEXT[sb.backend] || ""} Mạng ${sb.network ? "bật" : "tắt"}.`;
-  }
-
   async function resume(id) {
     const reqEpoch = ++sessionEpoch;
     try {
@@ -854,12 +798,8 @@
       resetLog();
       const activeEpoch = sessionEpoch;
       session = snap;
-      $("agent-mode").value = snap.mode;
-      $("agent-sandbox").value = snap.sandbox.mode;
-      $("agent-network").checked = Boolean(snap.sandbox.network);
       $("agent-workspace").value = snap.workspace;
       showFolder();
-      showSandboxLine(snap.sandbox);
       if (snap.provider && [...$("agent-provider").options].some((o) => o.value === snap.provider)) {
         const providerChanged = $("agent-provider").value !== snap.provider;
         $("agent-provider").value = snap.provider;
@@ -877,7 +817,8 @@
       const frag = document.createDocumentFragment();
       snap.events.forEach((event) => { if (event.type !== "approval") render(event, frag); lastSeq = Math.max(lastSeq, event.seq); });
       if (!snap.saved_only && snap.status === "waiting" && snap.pending) {
-        frag.append(approvalCard(snap.pending));
+        const card = approvalCard(snap.pending);
+        if (card) frag.append(card);
       }
       $("agent-log").replaceChildren(frag);
       showStatus(snap);
@@ -957,10 +898,10 @@
     const box = el("div", "agent-empty");
     const startersData = [
       {
-        title: "Khảo sát & Lập kế hoạch",
-        tag: "/plan",
+        title: "Khảo sát dự án",
+        tag: "",
         desc: "Đọc kiến trúc & đề xuất từng bước",
-        prompt: "/plan Khảo sát cấu trúc dự án và lập kế hoạch thực hiện: ",
+        prompt: "Khảo sát cấu trúc dự án và đề xuất kế hoạch thực hiện: ",
         icon: ["M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3V6z", "M9 3v15", "M15 6v15"],
       },
       {
@@ -1045,8 +986,8 @@
     if (session) return hydrateSession();
     const epoch = sessionEpoch;
     const body = {
-      provider: $("agent-provider").value, model: $("agent-model").value.trim(), mode: $("agent-mode").value, effort: $("agent-effort").value,
-      workspace: $("agent-workspace").value.trim(), sandbox: $("agent-sandbox").value, network: $("agent-network").checked,
+      provider: $("agent-provider").value, model: $("agent-model").value.trim(), effort: $("agent-effort").value,
+      workspace: $("agent-workspace").value.trim(),
     };
     const created = await post("/api/agent/sessions", body);
     if (epoch !== sessionEpoch || session) return session || null;
@@ -1169,8 +1110,6 @@
         $("agent-workspace").value = launchFolder || store("get", "manga_agent_workspace") || config.workspace;
         if (launchFolder) store("set", "manga_agent_workspace", launchFolder);
         showFolder();
-        $("agent-sandbox-info").textContent = SANDBOX_TEXT[config.sandbox_backend] || "";
-        showEngine(config.engine || {});
         await loadProviders(settingsData);
       }
     } catch (error) {
@@ -1181,14 +1120,6 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     if (!$("agent-view")) return;
-    const savedDefaultMode = store("get", "manga_agent_default_mode");
-    if (savedDefaultMode && [...$("agent-mode").options].some((o) => o.value === savedDefaultMode)) {
-      $("agent-mode").value = savedDefaultMode;
-    }
-    const savedDefaultSandbox = store("get", "manga_agent_default_sandbox");
-    if (savedDefaultSandbox && [...$("agent-sandbox").options].some((o) => o.value === savedDefaultSandbox)) {
-      $("agent-sandbox").value = savedDefaultSandbox;
-    }
     const brand = $("agent-header-brand");
     if (brand && !brand.firstChild) brand.replaceChildren(chaosMark());
     showPicks();
@@ -1279,34 +1210,6 @@
       syncSession({ effort: $("agent-effort").value });
     });
     $("agent-model").addEventListener("input", showPicks);
-    $("agent-mode").addEventListener("change", () => syncSession({ mode: $("agent-mode").value }));
-    const saveEngine = async () => {
-      try {
-        const engine = await post("/api/agent/sandbox/engine", { engine: $("agent-engine").value, image: $("agent-engine-image").value.trim() });
-        if (engine.engine === "docker" && !engine.docker) window.showToast?.("Không tìm thấy Docker, chuyển sang cơ chế cô lập của hệ điều hành.", "error");
-        showEngine(engine);
-        $("agent-sandbox-info").textContent = SANDBOX_TEXT[engine.backend] || "";
-      } catch (error) {
-        window.showToast?.(error.message, "error");
-      }
-    };
-    $("agent-engine").addEventListener("change", saveEngine);
-    $("agent-engine-image").addEventListener("change", saveEngine);
-    $("agent-sandbox").addEventListener("change", () => syncSession({ sandbox: $("agent-sandbox").value }));
-    $("agent-network").addEventListener("change", () => syncSession({ network: $("agent-network").checked }));
-    ["agent-mode", "agent-sandbox", "agent-network"].forEach((id) => $(id).addEventListener("change", showPicks));
-    document.addEventListener("agent-defaults-updated", () => {
-      if (session) return;
-      const modeVal = store("get", "manga_agent_default_mode");
-      if (modeVal && [...$("agent-mode").options].some((o) => o.value === modeVal)) {
-        $("agent-mode").value = modeVal;
-      }
-      const sandboxVal = store("get", "manga_agent_default_sandbox");
-      if (sandboxVal && [...$("agent-sandbox").options].some((o) => o.value === sandboxVal)) {
-        $("agent-sandbox").value = sandboxVal;
-      }
-      showPicks();
-    });
     document.querySelectorAll(".agent-menu").forEach((menu) => menu.addEventListener("toggle", () => {
       if (menu.open) {
         document.querySelectorAll(".agent-menu[open]").forEach((other) => { if (other !== menu) other.open = false; });

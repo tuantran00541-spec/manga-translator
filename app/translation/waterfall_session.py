@@ -1531,6 +1531,8 @@ class WaterfallSessionClient:
                 continue
             except (RuntimeError, ValueError, OSError, HTTPException, requests.RequestException) as exc:
                 last_exc = exc
+                if self.cancel_check():
+                    self._check_cancel()
                 if isinstance(exc, BillableResponseError):
                     self.lane_router.record_success(lease)
                     kind = "transient"
@@ -1643,6 +1645,7 @@ class WaterfallSessionClient:
                     # lane breaker at once; proxy-level network retries
                     # would multiply the cap (300s x 3) before failover.
                     transient_retries=0 if vision_capped else None,
+                    cancel_check=self.cancel_check,
                 )
                 if (
                     sent_none_effort
@@ -1745,6 +1748,7 @@ class WaterfallSessionClient:
                 allow_image_strip=False,
                 allow_local=True,
                 transient_retries=0 if vision_capped else None,
+                cancel_check=self.cancel_check,
             )
             status = int(getattr(response, "status_code", 0) or 0)
             if not api_proxy.is_success_response(response):

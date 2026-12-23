@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 
-from app.agent import agents, client, context, mcp, models, registry, repl, rules, sandbox, skills, watch
+from app.agent import agents, client, context, mcp, models, process, registry, repl, rules, skills, watch
 from app.agent.checkpoint import Checkpoints
 from app.agent.tools import Workspace
 from app.agent.session_config import *  # noqa: F401, F403
@@ -56,7 +56,7 @@ class AgentSession(
     AgentLoopMixin,
 ):
 
-    def __init__(self, session_id: str, provider, api_key: str, model: str, workspace: Workspace, mode: str, *,
+    def __init__(self, session_id: str, provider, api_key: str, model: str, workspace: Workspace, *,
                  complete=client.complete, store: Path | None = None, trust: context.TrustStore | None = None,
                  depth: int = 0, home: Path | None = None, parent: "AgentSession | None" = None,
                  agent: agents.Agent | None = None, find_provider=None, list_providers=None):
@@ -68,7 +68,7 @@ class AgentSession(
         self._key_lock = threading.Lock()
         self._workspace_local = threading.local()
         self._workspace = workspace
-        self.mode, self.store, self.depth = mode, store, depth
+        self.store, self.depth = store, depth
         self._raw_complete = complete
         self.complete = _Keyed(self, complete)
         self.trust = trust or context.TrustStore(None)
@@ -141,7 +141,6 @@ class AgentSession(
         self._last_header: tuple | None = None
         self.cache_log: collections.Counter = collections.Counter()
         self._fired: dict[str, int] = {}
-        self.plan_mode = False
         self.effort = ""
         self.goal: dict | None = None
         self.active_skills: list[str] = []
@@ -155,7 +154,7 @@ class AgentSession(
         self.merge_note = ""
         self.held: str | None = None
         self.counted = {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0}
-        self.jobs: dict[str, sandbox.Job] = {}
+        self.jobs: dict[str, process.Job] = {}
         self._usage_lock = threading.Lock()
         self._save_lock = threading.Lock()
         self._sched_lock = threading.Lock()
@@ -178,7 +177,6 @@ class AgentSession(
         self.checkpoints = parent.checkpoints if depth else Checkpoints()
         self.skills = skills.discover(workspace.root, home)
         self.active_skills = [n for n in self.profile["skills_on"] if n in self.skills] if not depth else []
-        self._set_read_roots()
         self.commands = context.commands(workspace.root, home) if not depth else {}
         self.hooks = context.hooks(workspace.root, home) if not depth else parent.hooks
         self.mcp_servers: dict[str, mcp.Server] = {}
@@ -204,8 +202,9 @@ class AgentSession(
     def _outputs_dir(self) -> Path:
         return (self.home if self.home is not None else Path.home()) / ".manga-agent" / "outputs" / self.id.split("-")[0]
 
-    def _set_read_roots(self) -> None:
-        self.workspace.read_roots = [s.folder for s in self.skills.values()] + [self._outputs_dir()]
+    @property
+    def findings_path(self) -> Path:
+        return self._outputs_dir() / "findings.md"
 
     @staticmethod
     def _footprint(call: dict) -> tuple[frozenset, frozenset] | None:
@@ -215,7 +214,7 @@ class AgentSession(
             return (frozenset({path}) if name in ("list_dir", "read_file", "search", "glob", "symbols") else frozenset()), frozenset()
         if name in ("write_file", "edit_file") and args.get("path"):
             return frozenset(), frozenset({path})
-        if name == "run_command" and not args.get("background") and not args.get("outside_sandbox") and rules.safe_readonly(str(args.get("command") or "")):
+        if name == "run_command" and not args.get("background") and rules.safe_readonly(str(args.get("command") or "")):
             return frozenset({"."}), frozenset()
         return None
 
@@ -240,20 +239,16 @@ class AgentSessionManager:
         self._listing_lock = threading.Lock()
         self._meta_cache: dict[str, tuple[str, int, int, dict]] = {}
         _harden_process()
-        if store_dir is not None:
-            sandbox.EXTRA_DENY.append(str(store_dir))
         atexit.register(self.close_all)
 
     def _path(self, session_id: str) -> Path | None:
         return self.store_dir / "sessions" / f"{session_id}.json" if self.store_dir else None
 
-    def create(self, provider, api_key: str | list[str], model: str, workspace: Workspace, mode: str, complete=client.complete,
+    def create(self, provider, api_key: str | list[str], model: str, workspace: Workspace, complete=client.complete,
                session_id: str | None = None, restore_data: dict | None = None) -> AgentSession:
-        if mode not in MODES:
-            raise ValueError(f"mode must be one of {', '.join(MODES)}")
         session_id = session_id or uuid.uuid4().hex[:16]
         session = AgentSession(
-            session_id, provider, api_key, model, workspace, mode, complete=complete,
+            session_id, provider, api_key, model, workspace, complete=complete,
             store=self._path(session_id), trust=self.trust, home=self.home,
             find_provider=self.find_provider, list_providers=self.list_providers,
         )
@@ -293,12 +288,6 @@ class AgentSessionManager:
 
     def saved_snapshot(self, session_id: str, provider_label: str = "") -> dict:
         data = self.saved(session_id)
-        raw_sandbox = data.get("sandbox")
-        if raw_sandbox is None:
-            raw_sandbox = ["workspace-write", False]
-        if not isinstance(raw_sandbox, (list, tuple)) or len(raw_sandbox) < 2:
-            raise ValueError("Invalid saved sandbox state")
-        mode, network = raw_sandbox[:2]
         usage = data.get("usage")
         if usage is None:
             usage = {}
@@ -322,10 +311,8 @@ class AgentSessionManager:
             "provider": provider_id,
             "provider_label": provider_label or provider_id,
             "model": model,
-            "mode": data.get("mode") if data.get("mode") in MODES else "edits",
             "workspace": str(data.get("workspace") or ""),
             "title": str(data.get("title") or ""),
-            "sandbox": {"mode": mode, "network": bool(network), "backend": sandbox.backend()},
             "text_tools": bool(data.get("text_tools")),
             "usage": dict(usage),
             "stats": {
@@ -339,7 +326,6 @@ class AgentSessionManager:
             "todos": list(todos or []),
             "key_prompt": None,
             "keys": 1,
-            "plan_mode": bool(data.get("plan_mode")),
             "effort": str(data.get("effort") or ""),
             "goal": str(goal.get("text", "")) if isinstance(goal, dict) else None,
             "queued": 0,

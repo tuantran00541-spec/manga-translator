@@ -10,8 +10,8 @@ from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, Up
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from app.agent import mcp, sandbox, skill_install, skills
-from app.agent.session import MODES, AgentSessionManager
+from app.agent import mcp, skill_install, skills
+from app.agent.session import AgentSessionManager
 from app.agent.tools import Workspace
 from app.ai_providers import CLOUD_PROVIDER_ID, PROVIDERS, normalize_provider_id, validate_model_name
 from app.config import BASE_DIR
@@ -66,11 +66,8 @@ agent_sessions.list_providers = _list_providers
 class SessionRequest(BaseModel):
     provider: str
     model: str
-    mode: str = "edits"
     effort: str = ""
     workspace: str = ""
-    sandbox: str = "workspace-write"
-    network: bool = False
 
 
 class McpServer(BaseModel):
@@ -81,11 +78,6 @@ class McpServer(BaseModel):
 
 class McpSwitch(BaseModel):
     enabled: bool
-
-
-class EngineChoice(BaseModel):
-    engine: str
-    image: str = Field(default="", max_length=200)
 
 
 class SkillSource(BaseModel):
@@ -113,11 +105,8 @@ class KeyChoice(BaseModel):
 
 
 class SessionUpdate(BaseModel):
-    mode: str | None = None
     effort: str | None = None
     model: str | None = None
-    sandbox: str | None = None
-    network: bool | None = None
 
 
 def _session(session_id: str):
@@ -142,25 +131,9 @@ async def _provider_and_key(provider_id: str):
     return provider, api_keys
 
 
-def _engine() -> dict:
-    return {**sandbox.settings(), "backend": sandbox.backend(), "docker": sandbox.docker_ready()}
-
-
 @router.get("/config")
 def agent_config() -> dict:
-    return {"workspace": str(BASE_DIR), "modes": list(MODES), "sandboxes": list(sandbox.MODES), "sandbox_backend": sandbox.backend(),
-            "engine": _engine()}
-
-
-@router.post("/sandbox/engine")
-def set_engine(req: EngineChoice) -> dict:
-    try:
-        sandbox.save_settings(req.engine, req.image.strip())
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    except OSError as exc:
-        raise HTTPException(500, f"cannot save the sandbox settings: {exc}") from exc
-    return _engine()
+    return {"workspace": str(BASE_DIR)}
 
 
 def _skill_home() -> Path:
@@ -236,10 +209,8 @@ async def create_session(req: SessionRequest) -> dict:
     provider, api_key = await _provider_and_key(req.provider)
     try:
         model = validate_model_name(req.model, default="")
-        if req.sandbox not in sandbox.MODES:
-            raise ValueError(f"sandbox must be one of {', '.join(sandbox.MODES)}")
-        workspace = Workspace(req.workspace.strip() or BASE_DIR, sandbox.Policy(req.sandbox, req.network))
-        session = await run_in_threadpool(agent_sessions.create, provider, api_key, model, workspace, req.mode)
+        workspace = Workspace(req.workspace.strip() or BASE_DIR)
+        session = await run_in_threadpool(agent_sessions.create, provider, api_key, model, workspace)
         session.set_effort(req.effort)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -302,18 +273,13 @@ async def resume_session(session_id: str) -> dict:
             raise HTTPException(404, "Không tìm thấy phiên đã lưu.") from exc
         provider, api_key = await _provider_and_key(str(data.get("provider") or ""))
         try:
-            raw_sandbox = data.get("sandbox") or ["workspace-write", False]
-            if not isinstance(raw_sandbox, (list, tuple)) or len(raw_sandbox) < 2:
-                raise ValueError("Invalid saved sandbox state")
-            mode, network = raw_sandbox[:2]
-            workspace = Workspace(data["workspace"], sandbox.Policy(mode, bool(network)))
+            workspace = Workspace(data["workspace"])
             session = await run_in_threadpool(
                 agent_sessions.create,
                 provider,
                 api_key,
                 str(data.get("model") or ""),
                 workspace,
-                data.get("mode") if data.get("mode") in MODES else "edits",
                 session_id=session_id,
                 restore_data=data,
             )
@@ -506,17 +472,10 @@ def stop(session_id: str) -> dict:
 def update_session(session_id: str, req: SessionUpdate) -> dict:
     session = _session(session_id)
     try:
-        if req.mode is not None:
-            if req.mode not in MODES:
-                raise ValueError(f"mode must be one of {', '.join(MODES)}")
-            session.mode = req.mode
         if req.effort is not None:
             session.set_effort(req.effort)
         if req.model is not None:
             session.set_model(validate_model_name(req.model, default=""))
-        if req.sandbox is not None or req.network is not None:
-            policy = session.workspace.policy
-            session.set_policy(req.sandbox or policy.mode, policy.network if req.network is None else req.network)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return session.snapshot(len(session.events))

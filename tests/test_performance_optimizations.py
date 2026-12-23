@@ -152,7 +152,7 @@ def test_view_session_reads_saved_snapshot_without_instantiating_session(monkeyp
     assert snap["id"] == sid
     assert snap["saved_only"] is True
     assert snap["provider_label"] == "OpenAI"
-    assert snap["sandbox"]["mode"] == "read-only"
+    assert "sandbox" not in snap and "mode" not in snap
     assert snap["stats"]["cache_pct"] == 50
     assert snap["events"] == [{"seq": 1, "type": "user", "text": "hello"}]
     assert create_calls == []

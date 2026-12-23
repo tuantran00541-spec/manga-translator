@@ -12,7 +12,7 @@ from unittest import mock
 
 import pytest
 
-from app.agent import gitguard, mcp, sandbox
+from app.agent import gitguard, mcp
 from app.agent.session import AgentSession, AgentSessionManager, TOOLS_LIBRARY
 from app.agent.tools import Workspace
 
@@ -33,11 +33,11 @@ def mgr(tmp_path):
 def ws(tmp_path):
     wsroot = tmp_path / "ws"
     wsroot.mkdir(parents=True, exist_ok=True)
-    return Workspace(wsroot, sandbox.Policy("workspace-write", False))
+    return Workspace(wsroot)
 
 
 def _make_session(mgr, ws, session_id, complete=None):
-    return mgr.create(_Prov(), "k", "m", ws, "ask",
+    return mgr.create(_Prov(), "k", "m", ws,
                       complete=complete or (lambda *a, **k: {"text": ""}),
                       session_id=session_id)
 
@@ -454,7 +454,7 @@ def test_m10_ensure_mcp_no_duplicate_start(mgr, ws, tmp_path):
     _prep_mcp_session(s)
     constructions, clock = [], threading.Lock()
 
-    def fake_server(name, config, cwd):
+    def fake_server(name, config, cwd, **kwargs):
         return _FakeServer(name, config, cwd, constructions, clock)
 
     src, start = inspect.getsourcelines(AgentSession._ensure_mcp)
@@ -503,7 +503,7 @@ def test_m10_ensure_mcp_idempotent(mgr, ws, tmp_path):
     _prep_mcp_session(s)
     constructions, clock = [], threading.Lock()
 
-    def fake_server(name, config, cwd):
+    def fake_server(name, config, cwd, **kwargs):
         return _FakeServer(name, config, cwd, constructions, clock)
 
     with mock.patch.object(mcp, "Server", fake_server):

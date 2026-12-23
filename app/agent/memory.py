@@ -5,7 +5,7 @@ import os
 import re
 from pathlib import Path
 
-from app.agent import sandbox
+from app.agent import process
 from app.security import contains_secret_token
 
 MAX_ENTRY = 400
@@ -16,7 +16,7 @@ SECRET_LIKE = re.compile(r"\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|x
 
 
 def has_secret(text: str) -> bool:
-    values = [v for k, v in os.environ.items() if v and len(v) >= 8 and sandbox.SECRET_NAME.search(k)]
+    values = [v for k, v in os.environ.items() if v and len(v) >= 8 and process.SECRET_NAME.search(k)]
     return bool(SECRET_LIKE.search(text)) or contains_secret_token(text) or any(v in text for v in values)
 
 

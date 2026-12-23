@@ -10,7 +10,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from app.agent import context, registry, skill_install
 from app.agent.session import AgentSessionManager
 from app.agent.tools import Workspace
-from app.agent import sandbox
 
 
 class _Prov:
@@ -21,8 +20,8 @@ class _Prov:
 def _make_session(home: Path, wsroot: Path, trust=None, session_id="aa01bb02cc03dd04"):
     mgr = AgentSessionManager(home / ".manga-agent", home=home,
                               trust=trust if trust is not None else context.TrustStore(None))
-    ws = Workspace(wsroot, sandbox.Policy("workspace-write", False))
-    return mgr.create(_Prov(), "k", "m", ws, "ask",
+    ws = Workspace(wsroot)
+    return mgr.create(_Prov(), "k", "m", ws,
                       complete=lambda *a, **k: {"text": ""}, session_id=session_id)
 
 

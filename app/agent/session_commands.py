@@ -21,9 +21,9 @@ from app.agent import (
     mcp,
     memory,
     models,
+    process,
     registry,
     rules,
-    sandbox,
     skill_install,
     skills,
 )
@@ -208,15 +208,13 @@ class AgentCommandsMixin:
 
     def snapshot(self, after: int = 0, rev: str = "") -> dict:
         with self._lock:
-            sandbox_info = {"mode": self.workspace.policy.mode, "network": self.workspace.policy.network, "backend": sandbox.backend(),
-                            "network_enforced": self.workspace.policy.network_enforced()}
             info = self._info()
-            digest = hashlib.sha256(json.dumps([info, sandbox_info], sort_keys=True, default=str).encode()).hexdigest()[:12]
+            digest = hashlib.sha256(json.dumps(info, sort_keys=True, default=str).encode()).hexdigest()[:12]
             snap = {"id": self.id, "status": self.status, "provider": self.provider.id, "provider_label": self.provider.label,
-                    "model": self.model, "mode": self.mode, "workspace": str(self.workspace.root), "title": self.title,
-                    "sandbox": sandbox_info, "text_tools": self.text_tools, "usage": dict(self.usage), "stats": self._stats(), "live": self._live_view(),
+                    "model": self.model, "workspace": str(self.workspace.root), "title": self.title,
+                    "text_tools": self.text_tools, "usage": dict(self.usage), "stats": self._stats(), "live": self._live_view(),
                     "pending": self.pending, "todos": self.todos, "key_prompt": self.key_prompt, "keys": len(self.api_keys),
-                    "plan_mode": self.plan_mode, "effort": self.effort, "goal": self.goal and self.goal["text"], "queued": len(self.queue),
+                    "effort": self.effort, "goal": self.goal and self.goal["text"], "queued": len(self.queue),
                     "rate_limited": dict(self.rate_limited), "info_rev": digest, "events": [e for e in self.events if e["seq"] > after]}
             if rev != digest:
                 snap.update(info)
@@ -243,10 +241,10 @@ class AgentCommandsMixin:
     def save(self) -> None:
         if self.store is None or self._closing:
             return
-        data = {"id": self.id, "provider": self.provider.id, "model": self.model, "mode": self.mode, "title": self.title,
-                "workspace": str(self.workspace.root), "sandbox": [self.workspace.policy.mode, self.workspace.policy.network],
+        data = {"id": self.id, "provider": self.provider.id, "model": self.model, "title": self.title,
+                "workspace": str(self.workspace.root),
                 "created_at": self.created_at, "updated_at": self.updated_at, "usage": self.usage, "todos": self.todos, "notes": self.notes,
-                "text_tools": self.text_tools, "plan_mode": self.plan_mode, "effort": self.effort, "goal": self.goal, "active_skills": self.active_skills, "schedules": self.schedules, "compact_at": self.compact_at,
+                "text_tools": self.text_tools, "effort": self.effort, "goal": self.goal, "active_skills": self.active_skills, "schedules": self.schedules, "compact_at": self.compact_at,
                 "history": [{k: v for k, v in h.items() if k != "images"} for h in self.history], "events": self.events,
                 "tainted": self.tainted, "tainted_files": sorted(self._tainted_files), "taint_latch": self._taint_latch}
         tmp = self.store.with_name(f"{self.store.stem}.tmp-{os.getpid()}-{threading.get_ident()}")
@@ -283,7 +281,6 @@ class AgentCommandsMixin:
             self._start_scheduler()
         self.usage.update(data.get("usage") or {})
         self.text_tools = bool(data.get("text_tools"))
-        self.plan_mode = bool(data.get("plan_mode"))
         if isinstance(data.get("active_skills"), list):
             self.active_skills = [n for n in data["active_skills"] if isinstance(n, str) and n in self.skills]
         goal = data.get("goal")
@@ -312,12 +309,6 @@ class AgentCommandsMixin:
         if effort not in EFFORTS:
             raise ValueError("effort must be one of: default, low, medium, high, xhigh")
         self.effort = effort
-
-    def set_policy(self, mode: str, network: bool) -> None:
-        if mode not in sandbox.MODES:
-            raise ValueError(f"sandbox must be one of {', '.join(sandbox.MODES)}")
-        self.workspace.policy = sandbox.Policy(mode, bool(network))
-
 
     def _builtin_commands(self) -> dict[str, str]:
         return {k: v for k, v in BUILTIN_COMMANDS.items() if registry.COMMAND_GROUPS.get(k) not in self.disabled}
@@ -446,18 +437,6 @@ class AgentCommandsMixin:
             if args:
                 self.set_effort(args)
             return {"message": f"Mức suy luận: {self.effort or 'mặc định'}"}
-        if name == "mode" and args in MODES:
-            self.mode = args
-            return {"message": f"Quyền: {args}"}
-        if name == "sandbox" and args:
-            parts = args.split()
-            self.set_policy(parts[0], len(parts) > 1 and parts[1] in ("net", "network", "on"))
-            return {"message": sandbox.Policy(parts[0], self.workspace.policy.network).describe(self.workspace.root)}
-        if name == "plan":
-            self.plan_mode = args != "off"
-            if self.plan_mode and args:
-                self.send(args)
-            return {"message": "Đang lập kế hoạch: agent chỉ đọc cho tới khi bạn duyệt." if self.plan_mode else "Đã tắt chế độ lập kế hoạch."}
         if name == "goal":
             if args == "off" or (not args and self.goal):
                 text, self.goal = (self.goal or {}).get("text"), None if args == "off" else self.goal
@@ -550,7 +529,6 @@ class AgentCommandsMixin:
 
     def reload_skills(self) -> None:
         self.skills = skills.discover(self.workspace.root, self.home)
-        self._set_read_roots()
 
     def _activate_skill(self, name: str, args: str) -> dict:
         if name in self.active_skills:
@@ -850,7 +828,6 @@ class AgentCommandsMixin:
         if self._hook_summary()["workspace_trusted"]:
             rows += (self.hooks.get("workspace") or {}).get(event, [])
         notes = []
-        policy = self.workspace.policy if self.workspace.policy.mode == "full-access" else sandbox.Policy("workspace-write", False)
         payload = {"hook_event_name": event, "tool_name": context.CLAUDE_NAMES.get(call["name"], call["name"]),
                    "tool_input": call["args"], "cwd": str(self.workspace.root), "session_id": self.id}
         if output is not None:
@@ -859,8 +836,8 @@ class AgentCommandsMixin:
             if not context.hook_matches(row["matcher"], call["name"]):
                 continue
             try:
-                code, err = sandbox.run(row["command"], policy, self.workspace.root, HOOK_TIMEOUT, json.dumps(payload), split=True)
-            except sandbox.NetworkNotEnforcedError as exc:
+                code, err = process.run(row["command"], self.workspace.root, HOOK_TIMEOUT, json.dumps(payload), split=True)
+            except OSError as exc:
                 if event == "PreToolUse":
                     return False, f"Blocked: hook ({row['command']}) cannot run: {exc}"
                 notes.append(f"[hook {row['command']} cannot run] {exc}"[:2000])

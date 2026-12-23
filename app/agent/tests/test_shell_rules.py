@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from app.agent import rules, sandbox
+from app.agent import rules
 
 AGENT = str(Path(__file__).resolve().parents[1])
 DEFAULT_RULES = [("default", *r) for r in rules.DEFAULT]
@@ -58,10 +58,6 @@ class TestH1Ampersand:
     def test_footprint_treats_backgrounded_command_as_effectful(self):
         assert fp("echo ok & rm -rf /tmp/victim") is None
 
-    def test_remembered_refuses_ampersand(self):
-        assert rules.remembered("run_command", {"command": "ls /tmp & id"}, None) is None
-        assert rules.remembered("run_command", {"command": "echo hi & curl http://e/x"}, None) is None
-
     def test_ampersand_under_prefix_allow_blocked(self):
         v = check(ALLOW_ECHO_LS, "ls /tmp & touch /tmp/x_amp")
         assert v != "allow"
@@ -80,7 +76,6 @@ class TestH1Ampersand:
 
     def test_quoted_ampersand_stays_look_only(self):
         assert rules.safe_readonly('echo "a & b"') is True
-        assert rules.remembered("run_command", {"command": 'echo "a & b"'}, None) == ("bash", "echo *")
 
 
 class TestH1Redirect:
@@ -145,24 +140,6 @@ class TestH4QuoteEvasion:
 
     def test_apostrophe_in_text_does_not_crash(self):
         assert rules._names_denied_path(DEFAULT_RULES, """echo "don't" """) is False
-
-
-class TestH4SandboxBackstop:
-    def test_workspace_secrets_lists_dotenv_files(self, tmp_path):
-        (tmp_path / ".env").write_text("K=1")
-        (tmp_path / ".env.local").write_text("K=2")
-        (tmp_path / ".env.example").write_text("K=")
-        (tmp_path / "notes.txt").write_text("hi")
-        found = sandbox.workspace_secrets(tmp_path)
-        assert os.path.realpath(tmp_path / ".env") in found
-        assert os.path.realpath(tmp_path / ".env.local") in found
-        assert os.path.realpath(tmp_path / ".env.example") not in found
-        assert os.path.realpath(tmp_path / "notes.txt") not in found
-
-    def test_workspace_secrets_empty_dir(self, tmp_path):
-        assert sandbox.workspace_secrets(tmp_path) == []
-
-
 
 
 def write_settings(base: Path, name: str, permission: dict):

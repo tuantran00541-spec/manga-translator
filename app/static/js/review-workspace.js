@@ -111,7 +111,7 @@
     const tabAgentBtn = makeNavItem(
       ["M4 6h16v12H4V6Z", "M8 10l3 2-3 2", "M13 14h3"],
       "Chaos Agent",
-      "Quyền hạn & Sandbox",
+      "Chaos",
     );
     nav.append(tabGeneralBtn, tabPipelineBtn, tabModelsBtn, tabProxyBtn, tabAgentBtn);
 
@@ -155,22 +155,6 @@
     tabAgentBtn.addEventListener("click", () => switchSettingsTab("agent"));
     document.addEventListener("settings-opened", (e) => {
       if (e.detail?.tab) switchSettingsTab(e.detail.tab);
-    });
-
-    const permSelect = el("select", "ui-select settings-row-select");
-    [["ask", "Hỏi trước"], ["edits", "Tự sửa và chạy"], ["bypass", "Tự động"]].forEach(([v, l]) => permSelect.add(new Option(l, v)));
-    permSelect.value = localStorage.getItem("manga_agent_default_mode") || document.getElementById("agent-mode")?.value || "edits";
-    permSelect.addEventListener("change", () => {
-      localStorage.setItem("manga_agent_default_mode", permSelect.value);
-      document.dispatchEvent(new Event("agent-defaults-updated"));
-    });
-
-    const sandboxSelect = el("select", "ui-select settings-row-select");
-    [["read-only", "Chỉ đọc"], ["workspace-write", "Ghi trong thư mục"], ["full-access", "Không giới hạn cô lập"]].forEach(([v, l]) => sandboxSelect.add(new Option(l, v)));
-    sandboxSelect.value = localStorage.getItem("manga_agent_default_sandbox") || document.getElementById("agent-sandbox")?.value || "workspace-write";
-    sandboxSelect.addEventListener("change", () => {
-      localStorage.setItem("manga_agent_default_sandbox", sandboxSelect.value);
-      document.dispatchEvent(new Event("agent-defaults-updated"));
     });
 
     const themeSection = el("div", "settings-block");
@@ -535,8 +519,6 @@
       inpaintSection,
     );
     agentPanel.append(
-      settingRow("Quyền hạn thực thi", "Chọn chế độ phê duyệt mặc định cho phiên làm việc mới", permSelect),
-      settingRow("Phạm vi truy cập tệp (Sandbox)", "Giới hạn thư mục mà các lệnh được phép ghi", sandboxSelect),
       settingRow("Tự động thu gọn bước chạy", "Chọn thời điểm tự đóng chi tiết công cụ trong Chaos", collapseSelect),
       settingRow("Hiệu năng và mức sử dụng", "Mức độ hiển thị thông tin token, bộ nhớ đệm và thời gian thực thi", perfSelect),
     );

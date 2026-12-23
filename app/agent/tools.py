@@ -15,7 +15,7 @@ import unicodedata
 
 import requests
 
-from app.agent import gitguard, sandbox, webread, websearch
+from app.agent import gitguard, process, webread, websearch
 from app.downloader.http import read_response_limited, safe_get
 
 BROAD_FOLDERS = {"/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/var", "/boot", "/dev", "/proc", "/sys", "/opt", "/root", "/home", "/Users",
@@ -70,14 +70,13 @@ SPECS = [
          "replace_all": {"type": "boolean"},
          "edits": {"type": "array", "items": {"type": "object", "required": ["old_text", "new_text"], "properties": {
              "old_text": {"type": "string"}, "new_text": {"type": "string"}}}}}}},
-    {"name": "run_command", "description": "Run a shell command in the workspace sandbox and return its output and exit code. Every other harness tool "
+    {"name": "run_command", "description": "Run a shell command and return its output and exit code. Every other harness tool "
                                             "(skills, helper agents, web, MCP, created tools, branch, adopt) is also a shell command, "
                                             "`<name> key=value ...`, that prints its result; `agent-tool --help` lists them.",
      "parameters": {"type": "object", "required": ["command"], "properties": {
          "command": {"type": "string"}, "timeout": {"type": "integer", "description": "Seconds, at most 1800."},
          "background": {"type": "boolean", "description": "Start it and return a job id at once; read it with job_output, stop it with job_stop."},
-         "tty": {"type": "boolean", "description": "With background: run it on a terminal so job_input can type into it."},
-         "outside_sandbox": {"type": "boolean", "description": "Only when the sandbox stops what the task needs; say why."}}}},
+         "tty": {"type": "boolean", "description": "With background: run it on a terminal so job_input can type into it."}}}},
     {"name": "web_fetch", "description": "Fetch a web page as Markdown; offset reads further, find returns the matching lines.",
      "parameters": {"type": "object", "required": ["url"], "properties": {
          "url": {"type": "string"}, "max_chars": {"type": "integer"}, "offset": {"type": "integer"}, "find": {"type": "string"}}}},
@@ -208,7 +207,7 @@ def _is_link_or_junction(path: Path) -> bool:
 
 class Workspace:
 
-    def __init__(self, root: str | Path, policy: sandbox.Policy | None = None, read_roots: list[Path] | None = None):
+    def __init__(self, root: str | Path):
         root = Path(root).expanduser().resolve()
         if not root.is_dir():
             raise ValueError(f"Workspace folder does not exist: {root}")
@@ -220,8 +219,6 @@ class Workspace:
         ):
             raise ValueError(f"Pick a project folder, not {root}: the agent could read and change everything in it")
         self.root = root
-        self.policy = policy or sandbox.Policy()
-        self.read_roots = [Path(p).resolve() for p in read_roots or []]
         self.seen: dict[Path, int] = {}
         self.hints = 0
         self.searches_in_row = 0
@@ -235,9 +232,6 @@ class Workspace:
             raise ToolError(f"path holds a line break, so the other arguments ended up inside it: {path.splitlines()[0]!r} … "
                             "Pass each argument (path, old_text, new_text, content) as its own field.")
         target = (self.root / (path or ".")).resolve()
-        roots = [self.root] + ([] if write else self.read_roots)
-        if self.policy.mode != "full-access" and not any(target == r or r in target.parents for r in roots):
-            raise ToolError(f"{path!r} is outside the workspace")
         return target
 
     def missing(self, path: str, what: str = "file") -> ToolError:
@@ -274,8 +268,6 @@ class Workspace:
         if not isinstance(args, dict):
             raise ToolError("Tool arguments must be a JSON object")
         args = self._coerce(name, args)
-        if KIND.get(name) == "edit" and self.policy.mode == "read-only":
-            raise ToolError("The session is read-only; ask the user to allow edits")
         try:
             output = handler(**args)
         except TypeError as exc:
@@ -349,8 +341,6 @@ class Workspace:
             yield top
             return
         by_path = bool(name_glob) and "/" in name_glob
-        restrict = self.policy.mode != "full-access"
-        roots = [self.root] + self.read_roots
         for folder, dirs, names in os.walk(top):
             kept_dirs = []
             for d in sorted(dirs):
@@ -363,13 +353,6 @@ class Workspace:
             dirs[:] = kept_dirs
             for n in sorted(names):
                 path = Path(folder) / n
-                if restrict and _is_link_or_junction(path):
-                    try:
-                        resolved = path.resolve()
-                    except OSError:
-                        continue
-                    if not any(resolved == r or r in resolved.parents for r in roots):
-                        continue
                 if not name_glob or (_path_glob(path.relative_to(top).as_posix(), name_glob) if by_path else fnmatch.fnmatch(n, name_glob)):
                     yield path
 
@@ -558,16 +541,15 @@ class Workspace:
         _atomic_write_text(target, text)
         return f"Edited {self.rel(target)} ({changes} change{'s' if changes != 1 else ''})"
 
-    def _tool_run_command(self, command: str, timeout: int = COMMAND_TIMEOUT, outside_sandbox: bool = False, background: bool = False, tty: bool = False) -> str:
+    def _tool_run_command(self, command: str, timeout: int = COMMAND_TIMEOUT, background: bool = False, tty: bool = False) -> str:
         if not str(command).strip():
             raise ToolError("command is empty")
         limit = max(1, min(MAX_COMMAND_TIMEOUT, int(timeout)))
-        policy = sandbox.Policy("full-access", True) if outside_sandbox else self.policy
         guard = gitguard.snapshot(self.root)
-        code, output = sandbox.run(str(command), policy, self.root, limit)
+        code, output = process.run(str(command), self.root, limit)
         status = f"[stopped after {limit} s]" if code is None else f"[exit code {code}]"
         undone = gitguard.restore(self.root, guard)
-        warning = f"\n[blocked: the command changed {', '.join(undone)}; git hooks and config run outside the sandbox, so they were put back]" if undone else ""
+        warning = f"\n[blocked: the command changed {', '.join(undone)}; git hooks and config were put back]" if undone else ""
         return clip(f"{output.strip()}\n{status}{warning}{self._shell_hint(str(command))}", 400_000)
 
     def _shell_hint(self, command: str) -> str:

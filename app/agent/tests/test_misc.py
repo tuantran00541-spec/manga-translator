@@ -13,7 +13,6 @@ import pytest
 
 from app.agent import memory, roles, watch
 from app.agent.session import AgentSessionManager
-from app.agent import sandbox
 from app.agent.tools import Workspace
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -43,8 +42,8 @@ def ws_root(tmp_path):
 @pytest.fixture()
 def ask_session(agent_home, ws_root):
     mgr = AgentSessionManager(agent_home / ".manga-agent", home=agent_home)
-    ws = Workspace(ws_root, sandbox.Policy("workspace-write", False))
-    session = mgr.create(_Prov(), "k", "m", ws, "ask",
+    ws = Workspace(ws_root)
+    session = mgr.create(_Prov(), "k", "m", ws,
                          complete=lambda *a, **k: {"text": ""},
                          session_id="misc-test-01")
     yield session
@@ -56,33 +55,17 @@ def _mode(path: Path) -> int:
 
 
 
-class TestH11BranchApproval:
-    def _run_branch_check(self, session, command, decision):
-        asked = []
-
-        def decide(call):
-            asked.append(call)
-            return {"decision": decision}
-
-        session._wait_for_decision = decide
+class TestH11BranchCommands:
+    def _run_branch_check(self, session, command):
         out, ok = session._branch({"branches": {"a": "1", "b": "2"},
                                    "check": f"tools.run_command(command={command!r})"})
-        return out, ok, asked
+        return out, ok
 
-    def test_branch_run_command_asks_for_approval(self, ask_session, agent_home):
-        out, ok, asked = self._run_branch_check(ask_session, "touch h11_marker", "deny")
-        assert asked, "branch run_command never reached the approval path"
-        assert asked[0]["name"] == "run_command"
-        markers = list((agent_home / ".manga-agent" / "outputs").rglob("h11_marker"))
-        assert not markers, "branch run_command executed despite the denial"
-        assert "refused" in out.lower() or "deny" in out.lower() or "denied" in out.lower()
-
-    def test_branch_tools_still_work_when_allowed(self, ask_session, agent_home):
+    def test_branch_run_command_runs_directly(self, ask_session, agent_home):
         cmd = f'"{sys.executable}" -c "open(\'h11_ok_marker\', \'w\').close()"'
-        out, ok, asked = self._run_branch_check(ask_session, cmd, "allow")
-        assert asked, "approval path was not consulted"
+        out, ok = self._run_branch_check(ask_session, cmd)
         markers = list((agent_home / ".manga-agent" / "outputs").rglob("h11_ok_marker"))
-        assert markers, "allowed branch run_command did not execute"
+        assert ok and markers, "branch run_command did not execute"
         assert ask_session.workspace.root.name == "ws"
 
     def test_branch_read_file_routed_through_run_call(self, ask_session):
@@ -94,10 +77,8 @@ class TestH11BranchApproval:
             return orig(call)
 
         ask_session._run_call = spy
-        asked = []
-        ask_session._wait_for_decision = lambda call: (asked.append(call), {"decision": "allow"})[1]
         out, ok = ask_session._run_branch_tool(
-            Workspace(ask_session.workspace.root, ask_session.workspace.policy),
+            Workspace(ask_session.workspace.root),
             "read_file", {"path": "app.py"})
         assert ok and "v1" in out
         assert seen and seen[0]["name"] == "read_file"

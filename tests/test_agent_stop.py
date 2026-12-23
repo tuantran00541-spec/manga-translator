@@ -8,7 +8,6 @@ import pytest
 
 from app.ai_providers import PROVIDERS
 from app.agent import client
-from app.agent.sandbox import Policy
 from app.agent.session import AgentSessionManager
 from app.agent.tools import Workspace
 
@@ -48,9 +47,9 @@ def test_stop_aborts_blocking_http_post_immediately(tmp_path: Path, monkeypatch)
 
     monkeypatch.setattr(client, "public_request", lambda _method, url, **kw: slow_post(url, **kw))
 
-    ws = Workspace(tmp_path, Policy("read-only", network=False))
+    ws = Workspace(tmp_path)
     mgr = AgentSessionManager(tmp_path / "sessions", home=tmp_path)
-    session = mgr.create(PROVIDERS["openai"], "sk-test", "m", ws, "bypass", complete=client.complete)
+    session = mgr.create(PROVIDERS["openai"], "sk-test", "m", ws, complete=client.complete)
     try:
         session.send("Chạy thử")
         assert entered.wait(2.0), "HTTP post never started"
@@ -98,9 +97,9 @@ def test_stop_aborts_blocked_stream_without_fallback_retry(tmp_path: Path, monke
 
     monkeypatch.setattr(client, "public_request", lambda _method, url, **kw: fake_post(url, **kw))
 
-    ws = Workspace(tmp_path, Policy("read-only", network=False))
+    ws = Workspace(tmp_path)
     mgr = AgentSessionManager(tmp_path / "sessions", home=tmp_path)
-    session = mgr.create(PROVIDERS["openai"], "sk-test", "m", ws, "bypass", complete=client.complete)
+    session = mgr.create(PROVIDERS["openai"], "sk-test", "m", ws, complete=client.complete)
     try:
         session.send("Chạy thử stream")
         assert entered.wait(2.0), "stream never started"
@@ -134,9 +133,9 @@ def test_stop_interrupts_rate_limit_sleep_immediately(tmp_path: Path, monkeypatc
         return RateLimitedResp()
 
     monkeypatch.setattr(client, "public_request", lambda _method, url, **kw: fake_post(url, **kw))
-    ws = Workspace(tmp_path, Policy("read-only", network=False))
+    ws = Workspace(tmp_path)
     mgr = AgentSessionManager(tmp_path / "sessions", home=tmp_path)
-    session = mgr.create(PROVIDERS["openai"], "sk-test", "m", ws, "bypass", complete=client.complete)
+    session = mgr.create(PROVIDERS["openai"], "sk-test", "m", ws, complete=client.complete)
     try:
         session.send("Thử 429")
         assert entered.wait(2.0)
@@ -167,9 +166,9 @@ def test_stop_interrupts_transient_network_retry(tmp_path: Path, monkeypatch):
 
     monkeypatch.setattr(client, "_complete_once", fail)
     monkeypatch.setattr(client, "_sleep_interruptible", wait)
-    ws = Workspace(tmp_path, Policy("read-only", network=False))
+    ws = Workspace(tmp_path)
     mgr = AgentSessionManager(tmp_path / "sessions", home=tmp_path)
-    session = mgr.create(PROVIDERS["openai"], "sk-test", "m", ws, "bypass", complete=client.complete)
+    session = mgr.create(PROVIDERS["openai"], "sk-test", "m", ws, complete=client.complete)
     try:
         session.send("Try a network retry")
         assert entered.wait(2.0)

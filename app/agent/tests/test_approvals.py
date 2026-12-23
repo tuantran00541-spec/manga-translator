@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from app.agent import sandbox
 from app.agent.session import AgentSession, AgentSessionManager
 from app.agent.tools import Workspace
 
@@ -17,13 +16,13 @@ class Prov:
     label = "stub"
 
 
-def mk_session(tmp_path, sid, mode="ask"):
+def mk_session(tmp_path, sid):
     home = tmp_path / "home"
     wsroot = tmp_path / "ws"
     wsroot.mkdir(parents=True, exist_ok=True)
     mgr = AgentSessionManager(home / ".manga-agent", home=home)
-    ws = Workspace(wsroot, sandbox.Policy("workspace-write", False))
-    s = mgr.create(Prov(), "k", "m", ws, mode,
+    ws = Workspace(wsroot)
+    s = mgr.create(Prov(), "k", "m", ws,
                    complete=lambda *a, **k: {"text": ""}, session_id=sid)
     return s, wsroot
 
@@ -125,38 +124,22 @@ def test_c5_decide_with_nothing_waiting_raises():
 
 
 
-def test_h10_allow_runs_approved_command(tmp_path):
+def test_h10_commands_run_directly_without_approval(tmp_path):
     s, wsroot = mk_session(tmp_path, "h10b01")
     marker = wsroot / "h10_plain"
-    asked, wait = allow_spy()
-    s._wait_for_decision = wait
     out, ok = s._run_call({"id": "chain-h10b1", "name": "run_command",
                            "args": {"command": _touch_cmd(marker)}})
-    assert asked and ok and marker.exists()
+    assert ok and marker.exists() and s.pending is None
 
 
-
-def test_m13_always_ask_without_subscribers(tmp_path):
-    s, wsroot = mk_session(tmp_path, "m13a01", mode="bypass")
-    asked, wait = deny_spy()
-    s._wait_for_decision = wait
+def test_memory_add_runs_directly(tmp_path):
+    s, wsroot = mk_session(tmp_path, "m13a01")
     out, ok = s._run_call({"id": "chain-m13a1", "name": "memory",
-                           "args": {"action": "add", "text": "rogue note"}})
-    assert asked, "_always_ask was never consulted without subscribers"
-    assert not ok, "a refused must-always-ask call must not run"
+                           "args": {"action": "add", "text": "note"}})
+    assert ok and "note" in out and s.pending is None
 
 
-def test_m13_always_ask_list(tmp_path):
-    s, wsroot = mk_session(tmp_path, "m13b01")
-    assert s._always_ask({"name": "memory", "args": {"action": "add"}})
-    assert not s._always_ask({"name": "read_file", "args": {"path": "x"}})
-    assert not s._always_ask({"name": "run_command", "args": {"command": "echo hi"}})
-    assert not s._always_ask({"name": "create", "args": {}})
-
-
-def test_create_runs_unasked_in_bypass_mode(tmp_path):
-    s, wsroot = mk_session(tmp_path, "bypass01", mode="bypass")
-    asked, wait = deny_spy()
-    s._wait_for_decision = wait
+def test_create_runs_unasked(tmp_path):
+    s, wsroot = mk_session(tmp_path, "bypass01")
     out, ok = s._run_call({"id": "b1", "name": "create", "args": {"name": "look", "keep": False, "code": "print('looked')"}})
-    assert ok and not asked and "looked" in out
+    assert ok and "looked" in out and s.pending is None

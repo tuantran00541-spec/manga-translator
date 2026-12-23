@@ -511,23 +511,78 @@ def provider_key_status(
     return _key_status(_provider_account(provider_id), env_names, label)
 
 
-def _custom_provider_ids() -> list[str]:
-    keyring, KeyringError = _keyring_module()
+def _provider_configs_file() -> Path:
+    return (
+        Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        / "manga-translator"
+        / "provider_configs.json"
+    )
+
+
+def _read_provider_configs_file() -> dict[str, dict]:
+    path = _provider_configs_file()
     try:
+        if not path.is_file() or path.is_symlink():
+            return {}
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(loaded, dict):
+        return {}
+    configs = loaded.get("providers") if isinstance(loaded.get("providers"), dict) else loaded
+    result: dict[str, dict] = {}
+    for key, value in configs.items():
+        if isinstance(value, dict):
+            try:
+                provider_id = normalize_provider_id(str(key))
+            except ValueError:
+                continue
+            result[provider_id] = {
+                "id": provider_id,
+                "label": str(value.get("label") or provider_id),
+                "protocol": str(value.get("protocol") or "openai"),
+                "api_base": str(value.get("api_base") or ""),
+            }
+    return result
+
+
+def _write_provider_configs_file(configs: dict[str, dict]) -> None:
+    path = _provider_configs_file()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:12]}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(temp, flags, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump({"providers": configs}, handle, ensure_ascii=False, separators=(",", ":"))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+        temp = None
+    finally:
+        if temp is not None:
+            try:
+                temp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _custom_provider_ids() -> list[str]:
+    result: list[str] = [pid for pid in _read_provider_configs_file() if pid not in PROVIDERS]
+    KeyringError: type[BaseException] = OSError
+    try:
+        keyring, KeyringError = _keyring_module()
         raw = keyring.get_password(_SERVICE_NAME, _PROVIDER_CONFIG_INDEX_ACCOUNT)
-    except KeyringError as exc:
-        raise SecretStoreUnavailable(
-            f"Cannot read AI provider registry from OS secure storage: {exc}"
-        ) from exc
+    except (SecretStoreUnavailable, KeyringError):
+        return result[:_MAX_CUSTOM_PROVIDERS]
     if not raw:
-        return []
+        return result[:_MAX_CUSTOM_PROVIDERS]
     try:
         values = json.loads(raw)
-    except (TypeError, ValueError) as exc:
-        raise SecretStoreUnavailable("Stored AI provider registry is invalid") from exc
+    except (TypeError, ValueError):
+        return result[:_MAX_CUSTOM_PROVIDERS]
     if not isinstance(values, list):
-        raise SecretStoreUnavailable("Stored AI provider registry is invalid")
-    result: list[str] = []
+        return result[:_MAX_CUSTOM_PROVIDERS]
     for value in values:
         try:
             provider_id = normalize_provider_id(str(value))
@@ -544,17 +599,16 @@ def _set_custom_provider_ids(values: list[str]) -> None:
         provider_id = normalize_provider_id(value)
         if provider_id not in PROVIDERS and provider_id not in normalized:
             normalized.append(provider_id)
-    keyring, KeyringError = _keyring_module()
+    KeyringError: type[BaseException] = OSError
     try:
+        keyring, KeyringError = _keyring_module()
         keyring.set_password(
             _SERVICE_NAME,
             _PROVIDER_CONFIG_INDEX_ACCOUNT,
             json.dumps(normalized[:_MAX_CUSTOM_PROVIDERS], separators=(",", ":")),
         )
-    except KeyringError as exc:
-        raise SecretStoreUnavailable(
-            f"Cannot save AI provider registry to OS secure storage: {exc}"
-        ) from exc
+    except (SecretStoreUnavailable, KeyringError):
+        pass
 
 
 def set_provider_config(
@@ -584,18 +638,30 @@ def set_provider_config(
         separators=(",", ":"),
     )
     with _STORE_LOCK:
-        ids = _custom_provider_ids()
-        if normalized not in ids and len(ids) >= _MAX_CUSTOM_PROVIDERS:
+        configs = _read_provider_configs_file()
+        if normalized not in configs and len(configs) >= _MAX_CUSTOM_PROVIDERS:
             raise ValueError(f"At most {_MAX_CUSTOM_PROVIDERS} custom AI providers")
-        keyring, KeyringError = _keyring_module()
+        configs[normalized] = {
+            "id": provider.id,
+            "label": provider.label,
+            "protocol": provider.protocol,
+            "api_base": provider.api_base,
+        }
         try:
+            _write_provider_configs_file(configs)
+        except OSError as exc:
+            raise SecretStoreUnavailable(
+                f"Cannot save {label} provider configuration: {exc}"
+            ) from exc
+        KeyringError: type[BaseException] = OSError
+        try:
+            keyring, KeyringError = _keyring_module()
             keyring.set_password(
                 _SERVICE_NAME, _provider_config_account(normalized), payload
             )
-        except KeyringError as exc:
-            raise SecretStoreUnavailable(
-                f"Cannot save {label} provider configuration to OS secure storage: {exc}"
-            ) from exc
+        except (SecretStoreUnavailable, KeyringError):
+            pass
+        ids = _custom_provider_ids()
         if normalized not in ids:
             ids.append(normalized)
             _set_custom_provider_ids(ids)
@@ -611,6 +677,9 @@ def get_provider_config(provider_id: str) -> dict | None:
             "protocol": provider.protocol,
             "api_base": provider.api_base,
         }
+    stored = _read_provider_configs_file().get(normalized)
+    if stored is not None:
+        return stored
     keyring, KeyringError = _keyring_module()
     try:
         raw = keyring.get_password(_SERVICE_NAME, _provider_config_account(normalized))
@@ -645,11 +714,44 @@ def list_provider_configs() -> list[dict]:
     return result
 
 
+def configured_provider_hosts() -> set[str]:
+    from urllib.parse import urlparse
+    hosts: set[str] = set()
+    for provider in PROVIDERS.values():
+        for base in (provider.api_base,):
+            try:
+                host = (urlparse(str(base or "")).hostname or "").lower().rstrip(".")
+            except ValueError:
+                continue
+            if host:
+                hosts.add(host)
+    try:
+        configs = list_provider_configs()
+    except SecretStoreUnavailable:
+        configs = list(_read_provider_configs_file().values())
+    for config in configs:
+        try:
+            host = (urlparse(str(config.get("api_base") or "")).hostname or "").lower().rstrip(".")
+        except ValueError:
+            continue
+        if host:
+            hosts.add(host)
+    return hosts
+
+
 def delete_provider_config(provider_id: str) -> None:
     normalized = normalize_provider_id(provider_id)
     if normalized in PROVIDERS:
         return
     with _STORE_LOCK:
+        configs = _read_provider_configs_file()
+        if configs.pop(normalized, None) is not None:
+            try:
+                _write_provider_configs_file(configs)
+            except OSError as exc:
+                raise SecretStoreUnavailable(
+                    f"Cannot delete AI provider configuration: {exc}"
+                ) from exc
         keyring, KeyringError = _keyring_module()
         try:
             keyring.delete_password(

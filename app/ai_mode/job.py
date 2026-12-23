@@ -686,6 +686,8 @@ class AIModeJobManager:
                     await getattr(runner, key)()
                 finally:
                     job.stages[key]["elapsed_s"] = round(time.time() - started, 1)
+                if job.cancel_requested:
+                    raise AIModeCancelled()
                 job.stages[key]["status"] = "done"
                 job.updated_at = time.time()
                 save_job_checkpoint(job)
@@ -722,13 +724,18 @@ class AIModeJobManager:
             if isinstance(exc, asyncio.CancelledError):
                 raise
         except Exception as exc:
-            logger.opt(exception=True).error(
-                "A.I mode job {} failed at {}: {}", job.job_id, job.stage, type(exc).__name__
-            )
-            job.status = "failed"
-            job.error = _detail(exc)[:500]
-            if job.stage:
-                job.stages[job.stage]["status"] = "failed"
+            if job.cancel_requested:
+                job.status = "cancelled"
+                if job.stage:
+                    job.stages[job.stage]["status"] = "cancelled"
+            else:
+                logger.opt(exception=True).error(
+                    "A.I mode job {} failed at {}: {}", job.job_id, job.stage, type(exc).__name__
+                )
+                job.status = "failed"
+                job.error = _detail(exc)[:500]
+                if job.stage:
+                    job.stages[job.stage]["status"] = "failed"
         finally:
             job.request_ledger.close_chapter()
             active_ledger.reset(ledger_token)
@@ -765,6 +772,13 @@ class AIModeJobManager:
         job = self._get(job_id)
         if job.status in {"pending", "running"}:
             job.cancel_requested = True
+            job.status = "cancelled"
+            if job.stage:
+                state = job.stages.get(job.stage)
+                if isinstance(state, dict) and state.get("status") == "running":
+                    state["status"] = "cancelled"
+            job.updated_at = time.time()
+            save_job_checkpoint(job)
         return self.snapshot(job_id)
 
     def route(self, job_id: str, updates: dict) -> dict:
@@ -818,7 +832,7 @@ class AIModeJobManager:
             "job_id": job.job_id,
             "status": job.status,
             "stage": job.stage,
-            "stages": [{"key": key, **copy.deepcopy(job.stages[key])} for key, _ in STAGES],
+            "stages": [{"key": key, **copy.deepcopy(job.stages.get(key) or {})} for key, _ in STAGES],
             "chapter_id": job.chapter_id,
             "url": job.settings.url,
             "provider": job.settings.provider,

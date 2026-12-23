@@ -419,6 +419,7 @@ def save_job_checkpoint(job: Any) -> Path | None:
         },
         "auto_resume_attempts": int(getattr(job, "auto_resume_attempts", 0) or 0),
         "auto_resume_blocked": getattr(job, "auto_resume_blocked", None),
+        "cancel_requested": bool(getattr(job, "cancel_requested", False)),
     }
     path = checkpoint_path(str(chapter_id))
     try:
@@ -474,16 +475,18 @@ def mark_interrupted_jobs() -> int:
         if not isinstance(data, dict):
             continue
         if data.get("status") in ACTIVE_STATUSES:
-            data["status"] = "interrupted"
+            cancelled = bool(data.get("cancel_requested")) or data.get("status") == "cancelled"
+            data["status"] = "cancelled" if cancelled else "interrupted"
             data["updated_at"] = now
             stage = data.get("stage")
             stages = data.get("stages")
             if isinstance(stages, dict) and stage in stages and isinstance(stages[stage], dict):
                 if stages[stage].get("status") == "running":
-                    stages[stage]["status"] = "interrupted"
+                    stages[stage]["status"] = "cancelled" if cancelled else "interrupted"
             try:
                 _atomic_write_json(path, data)
-                marked += 1
+                if not cancelled:
+                    marked += 1
             except OSError:
                 pass
     return marked

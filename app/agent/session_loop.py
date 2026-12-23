@@ -41,22 +41,19 @@ class AgentLoopMixin:
             base = READ_ONLY_SYSTEM_PROMPT if is_ro else SYSTEM_PROMPT
         else:
             base = LEAN_PROMPT
-        parts = [base.format(root=self.workspace.root, system=platform.system(),
-                                      sandbox=self.workspace.policy.describe(self.workspace.root))]
+        parts = [base.format(root=self.workspace.root, system=platform.system())]
         if self._pinned is None:
             self._pinned = self._volatile()
         if not self.depth:
             parts.append(self._pinned.get("Project instructions", ""))
             parts += [self._hook_call(fn) for fn in self.registry.prompts]
-            if self.plan_mode:
-                parts.append(PLAN_PROMPT)
-            elif self.mode == "bypass":
-                parts.append(_ses("RULINGS"))
+            parts.append(_ses("RULINGS"))
+            parts.append(self._findings_prompt())
         else:
             parts.append(self.agent.prompt if self.agent else agents.BUILTIN["explore"].prompt)
             parts.append("Keep working until the job is done, then end with one complete report: your final reply is all the parent sees.")
-        if not self.depth and self.workspace.policy.mode != "read-only":
-            parts.append(LEAN_CREATE.format(script="" if self._bridged(self.workspace.policy) else " (only through create in this Docker sandbox)"))
+        if not self.depth:
+            parts.append(LEAN_CREATE.format(script=""))
         if not self.depth and (self.profile["model_roles"] or self._sources()):
             table = self.profile["model_roles"]
             rows = "; ".join(f"{n} ({c['model']}{': ' + c['note'] if c['note'] else ''})" for n, c in table.items())
@@ -66,6 +63,12 @@ class AgentLoopMixin:
         parts.append(self._pinned.get("Skills", ""))
         parts.append(self._pinned.get(ACTIVE_SKILLS, ""))
         return "\n\n".join(p for p in parts if p)
+
+    def _findings_prompt(self) -> str:
+        path = self.findings_path
+        return (f"Incremental findings: append durable findings as you go to {path} with findings_append (what was found, "
+                "exact file paths, open questions). Write early and often so nothing is lost if the session dies; "
+                "you may also read the file back later.")
 
     def _volatile(self) -> dict[str, str]:
         rows = {"Skills": skills.catalog(self.skills, paths=not self.depth)}
@@ -319,6 +322,10 @@ class AgentLoopMixin:
 
     def compact(self, focus: str = "", keep: int | None = None) -> bool:
         cut = self._cut_point(keep)
+        if keep is None and cut <= 0 and len(self.history) > 1:
+            # One long request has only the opening user message: summarize
+            # the whole run instead of reporting there is nothing to compact.
+            cut = len(self.history)
         head, tail = self.history[:cut], self.history[cut:]
         if not head:
             return False
@@ -374,6 +381,37 @@ class AgentLoopMixin:
                 self.status = "idle"
             self.emit("done")
             self.save()
+
+    def _shrink_context(self, level: int = 1) -> bool:
+        """Deterministically prune history after an empty model reply."""
+        changed = False
+        keep_tools = max(2, MASK_KEEP // max(1, level))
+        tool_indices = [i for i, item in enumerate(self.history) if item.get("role") == "tool"]
+        for i in tool_indices[:-keep_tools] if len(tool_indices) > keep_tools else []:
+            item = self.history[i]
+            content = str(item.get("content") or "")
+            if item.get("masked") and len(content) < 200:
+                continue
+            name = item.get("name") or "tool"
+            item["content"] = f"[older {name} output removed to shrink context after empty replies; run it again if needed]"
+            item["masked"] = True
+            changed = True
+        with_images = [i for i, item in enumerate(self.history) if item.get("images")]
+        for i in with_images[:-1]:
+            self.history[i]["images"] = []
+            changed = True
+        if level >= 2 and len(self.history) > 10:
+            head = self.history[:1] if self.history[0].get("role") == "user" else []
+            start = len(self.history) - 8
+            while start > len(head) and self.history[start].get("role") == "tool":
+                start -= 1
+            if start > len(head) and self.history[start - 1].get("role") == "assistant":
+                start -= 1
+            tail = self.history[start:]
+            if len(head) + len(tail) < len(self.history):
+                self.history = head + tail
+                changed = True
+        return changed
 
     def _mask_old(self) -> None:
         big = [i for i, item in enumerate(self.history) if item["role"] == "tool" and not item.get("masked") and len(item["content"]) > 300]
@@ -540,7 +578,7 @@ class AgentLoopMixin:
                          + (f" · {r['context']:,} ctx" if isinstance(r["context"], int) else "") + (" · ảnh" if r["vision"] else "") for r in found) or "Không có model nào khớp."
 
     def _unchecked(self) -> str:
-        if self.depth or self.mode != "bypass" or self._check_nudged or (self._deadline and not self._notice_at) or not (self._edited or self._last_command is not None):
+        if self.depth or self._check_nudged or (self._deadline and not self._notice_at) or not (self._edited or self._last_command is not None):
             return ""
         recent = [command for command, at in self._failing.items() if at > self._commands - RECENT_COMMANDS]
         if recent:
@@ -552,7 +590,7 @@ class AgentLoopMixin:
         return min(_ses("MAX_OUT_CEILING"), client.output_cap(self.provider, self.model) or _ses("MAX_OUT_CEILING"))
 
     def _handed_off(self, text: str) -> bool:
-        if self.depth or self.mode != "bypass" or self._handoff_nudged or (self._deadline and not self._notice_at):
+        if self.depth or self._handoff_nudged or (self._deadline and not self._notice_at):
             return False
         return bool(HANDOFF.search(text.strip()[-300:]))
 
@@ -596,7 +634,7 @@ class AgentLoopMixin:
             return False
 
     def _runtime_nudge(self, *, finishing: bool = False) -> str:
-        if self.depth or self.plan_mode or self.workspace.policy.mode == "read-only":
+        if self.depth:
             return ""
         if finishing:
             if self._branches and "adopt_branch" not in self._nudged:
@@ -610,6 +648,22 @@ class AgentLoopMixin:
             self._nudged.add("save_check")
             return NUDGE_SAVE_CHECK
         return ""
+
+    @staticmethod
+    def _event_args(args, limit: int = 240) -> dict:
+        if not isinstance(args, dict):
+            return {}
+        out = {}
+        for key, value in list(args.items())[:20]:
+            name = str(key)[:60]
+            if isinstance(value, str):
+                out[name] = value if len(value) <= limit else value[:limit] + f"… [{len(value)} chars]"
+            elif value is None or isinstance(value, (bool, int, float)):
+                out[name] = value
+            else:
+                text = json.dumps(value, ensure_ascii=False, default=str)
+                out[name] = value if len(text) <= limit else text[:limit] + "…"
+        return out
 
     def _run_calls(self, calls: list[dict]) -> None:
         def one(call: dict) -> tuple[str, bool]:
@@ -653,7 +707,8 @@ class AgentLoopMixin:
             self.history.append({"role": "tool", "id": call["id"], "name": call["name"], "content": output,
                                  **({} if ok else {"failed": True}),
                                  **({"tainted": True} if self.tainted else {})})
-            self.emit("tool", id=call["id"], name=call["name"], ok=ok, output=clip(output, EVENT_OUTPUT))
+            self.emit("tool", id=call["id"], name=call["name"], ok=ok, output=clip(output, EVENT_OUTPUT),
+                      args=self._event_args(call.get("args")))
 
         index = 0
         while index < len(calls):
@@ -767,12 +822,14 @@ class AgentLoopMixin:
                 if empties > EMPTY_RETRIES:
                     self.emit("error", text=f"Đã dừng: model trả về rỗng {empties} lần ({debug}).")
                     break
+                shrunk = self._shrink_context(level=empties)
                 if debug.get("finish") == "tool_calls" and not self._plain and self._base_complete is client.complete:
                     self._plain = True
                     self.emit("notice", text=f"Mất lệnh gọi công cụ khi stream ({used} token), tắt stream.")
                 else:
-                    self.emit("notice", text=f"Trả về rỗng ({used} token, {debug}), thử lại {empties}/{EMPTY_RETRIES}.")
-                    if empties == 2:
+                    prune_note = ", đã cắt gọn ngữ cảnh" if shrunk else ""
+                    self.emit("notice", text=f"Trả về rỗng ({used} token, {debug}){prune_note}, thử lại {empties}/{EMPTY_RETRIES}.")
+                    if shrunk or empties == 2:
                         self.history.append({"role": "user", "content": EMPTY_NUDGE})
                 continue
             empties = 0

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.agent import mcp, sandbox
+from app.agent import mcp
 from app.agent.session import AgentSession, AgentSessionManager
 from app.agent.tools import Workspace
 
@@ -24,14 +24,14 @@ def test_agent_session_manager_create_propagates_provider_callbacks(tmp_path):
     home.mkdir()
     root = tmp_path / "ws"
     root.mkdir()
-    workspace = Workspace(root, sandbox.Policy("workspace-write", False))
+    workspace = Workspace(root)
     manager = AgentSessionManager(home=home)
     finder = lambda pid: (_Prov, ["k"])
     lister = lambda: [("stub", "Stub")]
     manager.find_provider = finder
     manager.list_providers = lister
     session = manager.create(
-        _Prov(), "k", "m", workspace, "edits",
+        _Prov(), "k", "m", workspace,
         complete=lambda *a, **k: {"text": ""},
         session_id="sess0001",
     )
@@ -47,11 +47,11 @@ def test_agent_session_manager_create_propagates_provider_callbacks(tmp_path):
 def test_agent_session_accepts_provider_callbacks_in_constructor(tmp_path):
     root = tmp_path / "ws"
     root.mkdir()
-    workspace = Workspace(root, sandbox.Policy("workspace-write", False))
+    workspace = Workspace(root)
     finder = lambda pid: (_Prov, ["k"])
     lister = lambda: [("stub", "Stub")]
     session = AgentSession(
-        "sess0002", _Prov(), "k", "m", workspace, "edits",
+        "sess0002", _Prov(), "k", "m", workspace,
         complete=lambda *a, **k: {"text": ""},
         find_provider=finder, list_providers=lister,
     )

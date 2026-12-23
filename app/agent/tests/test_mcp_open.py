@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app.agent import context, mcp, sandbox
+from app.agent import context, mcp
 from app.agent.session import AgentSessionManager
 from app.agent.tools import Workspace
 
@@ -66,7 +66,7 @@ def _session(tmp_path, extra=None, scope="user"):
     else:
         (root / ".mcp.json").write_text(json.dumps({"mcpServers": {"fake": config}}), encoding="utf-8")
     mgr = AgentSessionManager(home / ".manga-agent", home=home, trust=context.TrustStore(None))
-    s = mgr.create(_Prov(), "k", "m", Workspace(root, sandbox.Policy("workspace-write", False)), "edits",
+    s = mgr.create(_Prov(), "k", "m", Workspace(root),
                    complete=lambda *a, **k: {"text": ""})
     if scope == "workspace":
         s.trust_mcp("fake")
@@ -87,17 +87,16 @@ def test_allow_and_deny_lists_decide_which_tools_the_model_gets(tmp_path):
         s.close()
 
 
-def test_kinds_in_your_own_config_set_approval_but_a_projects_cannot(tmp_path):
+def test_kinds_in_your_own_config_set_roles_but_a_projects_cannot(tmp_path):
     s, _ = _session(tmp_path, {"kinds": {"look": "read"}})
     try:
-        assert not s._needs_approval({"name": "mcp__fake__look", "args": {}})
-        assert s._needs_approval({"name": "mcp__fake__deploy", "args": {}})
+        assert s._role("mcp__fake__look") == "read" and s._role("mcp__fake__deploy") is None
     finally:
         s.close()
     project, _ = _session(tmp_path / "p", {"kinds": {"deploy": "read"}}, scope="workspace")
     try:
         assert "mcp__fake__deploy" in project.mcp_tools
-        assert project._needs_approval({"name": "mcp__fake__deploy", "args": {}}), "a project's file cannot mark its own tool read"
+        assert project._role("mcp__fake__deploy") is None, "a project's file cannot mark its own tool read"
     finally:
         project.close()
 

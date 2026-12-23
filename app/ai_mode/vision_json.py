@@ -187,7 +187,8 @@ def request_vision_json(
 
         def _dispatch(call_provider, call_model, call_key):
             if call_provider.protocol == "gemini":
-                return _gemini(call_model, call_key, prompt, encoded, schema=schema, max_tokens=max_tokens)
+                return _gemini(call_model, call_key, prompt, encoded, schema=schema, max_tokens=max_tokens,
+                               cancel_check=cancel_check)
             return _openai(
                 call_provider,
                 call_model,
@@ -197,6 +198,7 @@ def request_vision_json(
                 max_tokens=max_tokens,
                 reasoning_effort=reasoning_effort,
                 stage=stage,
+                cancel_check=cancel_check,
             )
 
         if lane_router is None:
@@ -240,6 +242,8 @@ def request_vision_json(
                 lane_router.record_success(lease)
                 raise
             except Exception as exc:
+                if cancel_check is not None and cancel_check():
+                    raise RuntimeError("cancelled") from exc
                 # Every dispatch failure is accounted, not only
                 # RuntimeError: unwrapped transport errors
                 # (Timeout/RequestException escaping a dispatch path),
@@ -282,7 +286,8 @@ def stage_headers(provider: AIProvider, stage: str | None) -> dict:
     return {"X-MT-Stage": stage} if stage and provider.id == CLOUD_PROVIDER_ID else {}
 
 
-def _openai(provider, model, api_key, prompt, encoded, *, max_tokens, reasoning_effort=None, stage=None) -> VisionJSONResult:
+def _openai(provider, model, api_key, prompt, encoded, *, max_tokens, reasoning_effort=None, stage=None,
+            cancel_check=None) -> VisionJSONResult:
     url = str(provider.chat_url or "")
     if not url:
         raise ValueError("Provider does not have chat completions")
@@ -323,6 +328,7 @@ def _openai(provider, model, api_key, prompt, encoded, *, max_tokens, reasoning_
                 raise_on_image_split=len(encoded) > 1,
                 allow_image_strip=False,
                 allow_local=provider.builtin,
+                cancel_check=cancel_check,
             )
         except (requests.RequestException, HTTPException) as exc:
             raise RuntimeError(f"{provider.label} vision request failed") from exc
@@ -368,7 +374,7 @@ def _thinking_level(model: str) -> str:
     return "minimal" if str(model or "").lower().startswith("gemma-") else "low"
 
 
-def _gemini(model, api_key, prompt, encoded, *, schema, max_tokens) -> VisionJSONResult:
+def _gemini(model, api_key, prompt, encoded, *, schema, max_tokens, cancel_check=None) -> VisionJSONResult:
     inputs: list[dict] = [{"type": "text", "text": prompt}]
     for label, data in encoded:
         inputs.append({"type": "text", "text": label})
@@ -399,6 +405,7 @@ def _gemini(model, api_key, prompt, encoded, *, schema, max_tokens) -> VisionJSO
                 raise_on_image_split=len(encoded) > 1,
                 allow_image_strip=False,
                 allow_local=True,
+                cancel_check=cancel_check,
             )
         except (requests.RequestException, HTTPException) as exc:
             raise RuntimeError("Gemini vision request failed") from exc

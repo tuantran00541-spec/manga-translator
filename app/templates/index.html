@@ -232,11 +232,8 @@
             </div>
             <div id="agent-settings-menu" class="agent-hub-panel" role="tabpanel" aria-labelledby="agent-tab-settings" hidden>
               <div class="agent-hub-card">
-                <p class="agent-skill-head">Môi trường &amp; Cơ chế cô lập (Sandbox)</p>
+                <p class="agent-skill-head">Môi trường làm việc</p>
                 <label class="agent-field" for="agent-workspace"><span>Thư mục làm việc</span><input id="agent-workspace" autocomplete="off" spellcheck="false"></label>
-                <label class="agent-field" for="agent-engine"><span>Môi trường thực thi lệnh</span><select id="agent-engine"><option value="auto">Cô lập ở cấp hệ điều hành</option><option value="docker">Container Docker</option></select></label>
-                <label class="agent-field" for="agent-engine-image"><span>Ảnh Docker (Image)</span><input id="agent-engine-image" autocomplete="off" spellcheck="false" placeholder="python:3.12-slim"></label>
-                <p id="agent-sandbox-info" class="agent-muted"></p>
               </div>
               <div class="agent-hub-card">
                 <p class="agent-skill-head">Dữ liệu &amp; Công cụ phiên hiện tại</p>
@@ -252,11 +249,6 @@
               <label class="sr-only" for="agent-input">Tin nhắn</label>
               <textarea id="agent-input" rows="1" placeholder="Việc cần làm… (/ xem lệnh)" required></textarea>
               <div class="agent-bar">
-                <details id="agent-perm-menu" class="agent-menu"><summary class="agent-pick" title="Quyền hạn thực thi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 9.5 4-1.2 7-5.1 7-9.5V6z"/></svg><span id="agent-perm-label">Quyền</span></summary><div class="agent-pop agent-pop-up">
-                  <label class="agent-field" for="agent-mode"><span>Phê duyệt</span><select id="agent-mode"><option value="ask">Hỏi trước</option><option value="edits" selected>Tự sửa và chạy</option><option value="bypass">Tự động (rủi ro)</option></select></label>
-                  <label class="agent-field" for="agent-sandbox"><span>Cô lập (Sandbox)</span><select id="agent-sandbox"><option value="read-only">Chỉ đọc</option><option value="workspace-write" selected>Ghi trong thư mục</option><option value="full-access">Không giới hạn cô lập</option></select></label>
-                  <label class="agent-check"><input type="checkbox" id="agent-network"><span>Cho phép lệnh truy cập mạng</span></label>
-                </div></details>
                 <span class="agent-bar-gap"></span>
                 <details id="agent-model-menu" class="agent-menu"><summary class="agent-pick" title="Nhà cung cấp và mô hình"><span id="agent-model-label" class="agent-model-label"><span class="agent-model-name">Chọn mô hình</span></span><svg class="agent-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary><div id="agent-model-pop" class="agent-pop agent-pop-up agent-pop-right agent-model-pop">
                   <div class="agent-native-selects" hidden>

@@ -13,25 +13,21 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.parse import urlparse
 
 
 from app.agent import (
     agents,
     chaincheck,
     gitguard,
-    mcp,
     models,
+    process,
     registry,
     repl,
-    rules,
-    sandbox,
     skills,
 )
 from app.agent.session_config import *  # noqa: F401, F403
 from app.agent.session_config import _as_function, _signature
 from app.agent.tools import KIND, SPECS, ToolError, Workspace
-from app.logging_config import logger
 
 
 def _ses(name: str):
@@ -66,30 +62,15 @@ class AgentToolsMixin:
         return self._lean_specs()
 
     def _lean_specs(self) -> list[dict]:
-        rows: list[dict] = []
-        if self.plan_mode:
-            rows = [s for s in SPECS if s["name"] == "read_file"]
-            if self.workspace.policy.mode != "read-only":
-                rows.append(SESSION_SPECS["create"])
-                rows += [{k: tool[k] for k in ("name", "description", "parameters")} for tool in self.created.values()]
-            if self.skills:
-                rows.append(SESSION_SPECS["skill"])
-            rows.append(SESSION_SPECS["exit_plan_mode"])
-        elif self.workspace.policy.mode == "read-only":
-            rows = [s for s in SPECS if s["name"] == "read_file"]
-            if self.skills:
-                rows.append(SESSION_SPECS["skill"])
-        else:
-            rows = [SESSION_SPECS["create"], SESSION_SPECS["branch"], SESSION_SPECS["adopt"]]
-            rows += [{k: tool[k] for k in ("name", "description", "parameters")} for tool in self.created.values()]
+        rows = [SESSION_SPECS["create"], SESSION_SPECS["branch"], SESSION_SPECS["adopt"], SESSION_SPECS["findings_append"]]
+        rows += [{k: tool[k] for k in ("name", "description", "parameters")} for tool in self.created.values()]
         if self.quirks.get("direct_tools"):
-            rows += [t.spec for t in self.registry.tools.values() if not self.plan_mode or t.kind == "read"]
+            rows += [t.spec for t in self.registry.tools.values()]
             rows += [{"name": name, "description": f"[MCP {server}] {tool.get('description') or tool['name']}"[:1024],
-                      "parameters": tool.get("inputSchema") or OBJ} for name, (server, tool) in self._root().mcp_tools.items()
-                     if not self.plan_mode or self._role(name) == "read"]
+                      "parameters": tool.get("inputSchema") or OBJ} for name, (server, tool) in self._root().mcp_tools.items()]
         if self.jobs:
             rows += [SESSION_SPECS["job_output"], SESSION_SPECS["job_input"], SESSION_SPECS["job_stop"]]
-        if not self.plan_mode and self.goal:
+        if self.goal:
             rows.append(SESSION_SPECS["goal_done"])
         return rows
 
@@ -102,7 +83,7 @@ class AgentToolsMixin:
             rows.append(SESSION_SPECS["skill"])
         rows += [SESSION_SPECS["job_output"], SESSION_SPECS["job_input"], SESSION_SPECS["job_stop"], SESSION_SPECS["checkpoint"]]
         rows += [SESSION_SPECS["schedule_create"], SESSION_SPECS["schedule_list"], SESSION_SPECS["schedule_delete"],
-                 SESSION_SPECS["todo_write"], SESSION_SPECS["ask_user"],
+                 SESSION_SPECS["todo_write"], SESSION_SPECS["ask_user"], SESSION_SPECS["findings_append"],
                  SESSION_SPECS["memory"], SESSION_SPECS["plugin_write"], task, spawn, fan, SESSION_SPECS["wait_agent"], SESSION_SPECS["send_input"], SESSION_SPECS["close_agent"]]
         rows += [t.spec for t in self.registry.tools.values()]
         if self.goal or self.profile["notes_context"]:
@@ -111,110 +92,7 @@ class AgentToolsMixin:
                   "parameters": tool.get("inputSchema") or OBJ} for name, (server, tool) in self.mcp_tools.items()]
         if any("resources" in getattr(s, "capabilities", {}) for s in self._root().mcp_servers.values()):
             rows.append(SESSION_SPECS["mcp_resource"])
-        if self.plan_mode:
-            reads = agents.READ_TOOLS | {"checkpoint", "todo_write", "task", "fan_out", "ask_user", "memory", "spawn_agent", "wait_agent", "send_input", "close_agent"}
-            reads |= {n for n, t in self.registry.tools.items() if t.kind == "read"}
-            reads |= {n for n, (_, tool) in self.mcp_tools.items()
-                      if self._role(n) == "read" or (not self._role(n) and (tool.get("annotations") or {}).get("readOnlyHint"))}
-            rows = [r for r in rows if r["name"] in reads]
         return rows
-
-    def _needs_approval(self, call: dict, verdict: str | None = None) -> bool:
-        name = call["name"]
-        plugin = self.registry.tools.get(name)
-        if plugin and plugin.always_ask:
-            return True
-        if name == "run_command" and call["args"].get("outside_sandbox") and self.workspace.policy.mode != "full-access":
-            return True
-        if name == "job_input" and self._typing_outside(call):
-            return True
-        if name == "schedule_create":
-            return self.tainted or self.mode not in HANDS_OFF
-        if name == "memory":
-            return self.mode not in HANDS_OFF and call["args"].get("action") not in ("list", "search")
-        if name == "mcp_resource":
-            return self.mode != "bypass" and (self.mode == "ask" or (self.tainted and self.profile["untrusted_guard"]))
-        if name == "branch":
-            return self.mode != "bypass" and (self.tainted or self.mode == "ask" or not self._confined())
-        if name == "adopt":
-            return self.mode != "bypass" and (self.tainted or self.mode == "ask")
-        if name == "create":
-            if self.mode == "bypass":
-                return False
-            if self.tainted or self.mode == "ask":
-                return True
-            scope = str(call["args"].get("scope") or "user")
-            if scope == "user" and str(call["args"].get("code") or "").strip() and call["args"].get("keep") is not False:
-                return True
-            if call["args"].get("args") is not None and not self._confined():
-                return True
-            return False
-        created = self._root().created.get(name)
-        if created is not None and created.get("kind") == "read" and self._confined() and verdict != "ask":
-            return False
-        if name == "checkpoint":
-            return call["args"].get("action") == "restore" and self.mode == "ask" and verdict != "allow"
-        if self.mode == "bypass" or name in SESSION_SPECS or verdict == "allow":
-            return False
-        if verdict == "ask":
-            return True
-        if name in URL_TOOLS and self.mode == "edits" and (urlparse(str(call["args"].get("url") or "")).hostname or "") not in self.web_ok:
-            return True
-        if name in self.mcp_tools and self._role(name) != "read" and self.tainted and self.profile["untrusted_guard"]:
-            return True
-        if name in self.mcp_tools and not self._role(name):
-            tool = self.mcp_tools[name][1] or {}
-            return not (self.mode == "edits" and mcp.harness_read_only(tool.get("name")))
-        kind = plugin.kind if plugin else self._role(name) or KIND.get(name, "exec")
-        if self.tainted and self.profile["untrusted_guard"]:
-            if kind == "read":
-                return self._read_escapes_workspace(call)
-            if name == "web_search":
-                return True
-            if not (name in URL_TOOLS and (urlparse(str(call["args"].get("url") or "")).hostname or "") in self.web_ok):
-                return True
-        if kind == "read":
-            return False
-        via_mcp = name in self.replaced or name in self.mcp_tools
-        if self.mode == "ask":
-            return via_mcp or not (
-                name == "run_command"
-                and not call["args"].get("outside_sandbox")
-                and sandbox.full()
-                and rules.safe_readonly(str(call["args"].get("command") or ""))
-            )
-        if kind == "exec":
-            confined = (sandbox.full() and self.workspace.policy.mode != "full-access" and not via_mcp
-)
-            return bool(call["args"].get("outside_sandbox")) or not confined
-        if kind == "edit" and via_mcp:
-            try:
-                self.workspace.resolve(str(call["args"]["path"]), write=True)
-            except (KeyError, ToolError):
-                return True
-        return False
-
-    def _read_escapes_workspace(self, call: dict) -> bool:
-        args = call.get("args") if isinstance(call.get("args"), dict) else {}
-        raw_path = args.get("path")
-        if not raw_path:
-            return False
-        try:
-            target = (self.workspace.root / str(raw_path)).resolve()
-        except (OSError, RuntimeError, ValueError):
-            return True
-        root = self.workspace.root
-        return target != root and root not in target.parents
-
-    def _typing_outside(self, call: dict) -> bool:
-        job = self.jobs.get(str(call["args"].get("id") or "").strip().lower()) if call["name"] == "job_input" else None
-        return bool(job and job.outside and self.workspace.policy.mode != "full-access")
-
-    def _always_ask(self, call: dict) -> bool:
-        plugin = self.registry.tools.get(call["name"])
-        mem_mutating = call["name"] == "memory" and (call.get("args") or {}).get("action") not in ("list", "search")
-        return bool(plugin and plugin.always_ask) or mem_mutating or call["name"] == "plugin_write" or self._typing_outside(call) or bool(
-            call["name"] == "run_command" and call["args"].get("outside_sandbox") and self.workspace.policy.mode != "full-access")
 
     def _user_messages(self) -> list[str]:
         root = self._root()
@@ -239,16 +117,6 @@ class AgentToolsMixin:
             elif e["type"] == "approval":
                 rows.append(f"{stamp} duyệt  {e['call']['name']}")
         return "\n".join(rows[-200:]) or "Chưa có file nào được sửa, lệnh nào được chạy."
-
-    def _remember(self, category: str, pattern: str) -> None:
-        home_path = self.home if self.home is not None else Path.home()
-        try:
-            rules.save_allow(home_path, category, pattern)
-        except OSError as exc:
-            logger.warning("Agent session {} could not save a rule: {}", self.id, exc)
-            return
-        self.rules = rules.load(self.workspace.root, home_path)
-        self.emit("notice", text=f"Đã lưu luật: luôn cho phép {category} {pattern}")
 
     def _wait_for_decision(self, call: dict) -> dict:
         if self.parent is not None:
@@ -355,12 +223,8 @@ class AgentToolsMixin:
         takes = ", ".join(params["properties"]) or "no arguments"
         loose = "" if "def " in code else " It has no function, so it reads its arguments from the dict args."
         where = "with this project" if scope == "workspace" else "for later sessions"
-        how = "read-only and offline, without asking" if kind == "read" and self._confined() else "in the sandbox"
         return (f"{'Updated' if old else 'Created'} tool {tool['description'].rstrip('.')}. Call {name} directly as a tool ({takes}); "
-                f"it runs {how} and is kept {where}.{loose}" + (f" The name {asked!r} was not valid, so it is {name}." if asked != name else ""))
-
-    def _confined(self) -> bool:
-        return sandbox.full() and self.workspace.policy.mode != "full-access"
+                f"it runs directly and is kept {where}.{loose}" + (f" The name {asked!r} was not valid, so it is {name}." if asked != name else ""))
 
     def _looks_only(self, name: str) -> bool:
         plugin = self.registry.tools.get(name)
@@ -377,29 +241,26 @@ class AgentToolsMixin:
         if problems:
             raise ToolError("The chain was not run, because its code calls tools that cannot work:\n" + "\n".join(problems[:10]))
         looks = tool.get("kind") == "read"
-        policy = sandbox.Policy("read-only", False) if looks else sandbox.Policy("read-only", self.workspace.policy.network) if self.plan_mode else self.workspace.policy
-        state = self._outputs_dir() / "state" / f"{policy.mode}-{'net' if policy.network else 'offline'}"
+        state = self._outputs_dir() / "state"
         state.mkdir(parents=True, exist_ok=True)
-        docker = sandbox.backend() == "docker" and policy.mode != "full-access"
         self._write_library(state)
         run_id = uuid.uuid4().hex[:12]
         rpc = state / "rpc" / run_id
         rpc.mkdir(parents=True)
-        where = "/tmp" if docker else str(state)
+        where = str(state)
         prelude = (f"import builtins as _b, os as _os, sys as _sys\n_os.environ['AGENT_STATE'] = {where!r}\n_sys.path.insert(0, _os.path.join({where!r}, 'lib'))\n"
                    f"_os.environ['AGENT_RPC'] = _os.path.join({where!r}, 'rpc', {run_id!r})\nfrom agent_tools import tools\n"
                    "memo = _b.memo = getattr(_b, 'memo', {})\n")
         script = prelude + f"args = __import__('json').loads({json.dumps(json.dumps(args, ensure_ascii=False, default=str))})\n" + tool["code"] + CREATED_CALL.format(args=json.dumps(args, ensure_ascii=False, default=str), name=tool["name"])
         self._write_private(rpc / "main.py", script)
-        target = f"/tmp/rpc/{run_id}/main.py" if docker else str(rpc / "main.py")
-        command = (f"python3 {target}" if docker else
-                   subprocess.list2cmdline([sys.executable, target]) if os.name == "nt" else f"{shlex.quote(sys.executable)} {shlex.quote(target)}")
+        target = str(rpc / "main.py")
+        command = (subprocess.list2cmdline([sys.executable, target]) if os.name == "nt" else f"{shlex.quote(sys.executable)} {shlex.quote(target)}")
         self._intent()
         if not self._watch.ready or self._watch_request != self._request_no:
             self._watch.refresh()
             self._watch_request = self._request_no
         guard = gitguard.snapshot(self.workspace.root)
-        top = not self.plan_mode and not str(call.get("id", "")).startswith(("chain-", "script-", "mcp-", "plugin-"))
+        top = not str(call.get("id", "")).startswith(("chain-", "script-", "mcp-", "plugin-"))
         if top:
             self._auto_mark(f"before-{tool['name']}")
         if "_kernel_lock" not in self.__dict__:
@@ -414,13 +275,13 @@ class AgentToolsMixin:
             if self._repl is None:
                 self._repl = repl.Kernel(state)
             job = None if self._repl.state != state else self._repl.start(
-                run_id, target, policy, self.workspace.root, where, docker
+                run_id, target, self.workspace.root, where
             )
             note = job.note if job is not None else "[ran in a fresh process because another tool call was still running, so memo started empty]\n"
             if restarted:
                 note = "[the tool process restarted, so memo was cleared]\n" + note
             if job is None:
-                job = sandbox.Job(command, policy, self.workspace.root, scratch=str(state))
+                job = process.Job(command, self.workspace.root)
                 job.close_input()
         server = threading.Thread(target=self._serve_chain, args=(rpc, job, None, looks), name=f"agent-chain-{self.id}", daemon=True)
         server.start()
@@ -491,20 +352,15 @@ class AgentToolsMixin:
                 shim.chmod(0o755)
         self._shims = (bin_dir, names)
 
-    def _command_job(self, command: str, policy: "sandbox.Policy", tty: bool = False) -> "sandbox.Job":
-        if not self._bridged(policy):
-            return sandbox.Job(command, policy, self.workspace.root, tty=tty)
-        state = self._outputs_dir() / "state" / f"{policy.mode}-{'net' if policy.network else 'offline'}"
+    def _command_job(self, command: str, tty: bool = False) -> "process.Job":
+        state = self._outputs_dir() / "state"
         self._write_library(state)
         rpc = state / "rpc" / uuid.uuid4().hex[:12]
         rpc.mkdir(parents=True)
-        job = sandbox.Job(command, policy, self.workspace.root, tty=tty, scratch=str(state),
+        job = process.Job(command, self.workspace.root, tty=tty,
                           env={"PYTHONPATH": str(state / "lib"), "PATH": str(state / "bin"), "AGENT_RPC": str(rpc), "AGENT_STATE": str(state)})
-        threading.Thread(target=self._serve_chain, args=(rpc, job, None, self.plan_mode, "chain-shell-"), name=f"agent-bridge-{self.id}", daemon=True).start()
+        threading.Thread(target=self._serve_chain, args=(rpc, job, None, False, "chain-shell-"), name=f"agent-bridge-{self.id}", daemon=True).start()
         return job
-
-    def _bridged(self, policy: "sandbox.Policy") -> bool:
-        return sandbox.backend() != "docker" or policy.mode == "full-access"
 
     def _chain_arguments(self) -> dict[str, set[str] | None]:
         known: dict[str, set[str] | None] = {}
@@ -546,11 +402,11 @@ class AgentToolsMixin:
 
     def _chain_targets(self) -> set[str]:
         names = {n for n in self.registry.tools if n not in registry.GROUPS} | set(self._root().mcp_tools) | {"agent", "create", "think"}
-        names |= {s["name"] for s in self.specs() + self.specs(self.library_specs())} - {"exit_plan_mode", "goal_done"} - set(self._root().created)
+        names |= {s["name"] for s in self.specs() + self.specs(self.library_specs())} - {"goal_done"} - set(self._root().created)
         names |= {"vote", "models"} if self.profile["model_roles"] or self._sources() else set()
         return names | ({"skill"} if self.skills else set())
 
-    def _serve_chain(self, folder: Path, job: "sandbox.Job", ws: Workspace | None = None, looks: bool = False, origin: str = "chain-") -> None:
+    def _serve_chain(self, folder: Path, job: "process.Job", ws: Workspace | None = None, looks: bool = False, origin: str = "chain-") -> None:
         targets = self._chain_targets()
 
         def answer(request: Path, data: dict) -> None:

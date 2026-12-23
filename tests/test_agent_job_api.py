@@ -4,7 +4,7 @@ import shlex
 import sys
 import time
 
-from app.agent import repl, sandbox
+from app.agent import process, repl
 
 
 def _command(script: str) -> str:
@@ -18,11 +18,7 @@ def test_job_public_output_api_exposes_captured_output(tmp_path):
         "time.sleep(0.4); "
         "print('second-line', flush=True)"
     )
-    job = sandbox.Job(
-        _command(script),
-        sandbox.Policy("full-access", True),
-        tmp_path,
-    )
+    job = process.Job(_command(script), tmp_path)
     try:
         deadline = time.time() + 5
         while job.output_size() == 0 and time.time() < deadline:

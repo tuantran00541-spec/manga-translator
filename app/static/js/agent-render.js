@@ -6,7 +6,7 @@
     run_command: "Chạy", web_fetch: "Tải trang", skill: "Kỹ năng", todo_write: "Kế hoạch",
     plugin_write: "Ghi phần mở rộng", task: "Tác vụ con", spawn_agent: "Tạo tác vụ con", wait_agent: "Chờ tác vụ con",
     send_input: "Nhắn tác vụ con", close_agent: "Đóng tác vụ con", memory: "Ghi nhớ", ask_user: "Hỏi người dùng",
-    exit_plan_mode: "Kế hoạch", goal_done: "Hoàn tất mục tiêu",
+    goal_done: "Hoàn tất mục tiêu", findings_append: "Ghi phát hiện",
     symbols: "Tìm ký hiệu", web_search: "Tìm kiếm web", web_download: "Tải về", view_image: "Xem ảnh",
     tool_search: "Tìm công cụ", create: "Tạo công cụ", run_script: "Chạy tập lệnh", fan_out: "Chạy song song",
     job_output: "Đọc tác vụ", job_input: "Nhập vào tác vụ", job_stop: "Dừng tác vụ",
@@ -25,13 +25,6 @@
     run_script: ["chạy", "tập lệnh"], fan_out: ["chạy", "lô song song"], job_input: ["nhập vào", "tác vụ"],
     job_output: ["đọc", "tác vụ"], job_stop: ["dừng", "tác vụ"],
     schedule_create: ["hẹn", "lượt"], web_search: ["tìm web", "lần"],
-  };
-
-  const SANDBOX_TEXT = {
-    landlock: "Cơ chế cô lập Landlock (Linux).", seatbelt: "Cơ chế cô lập Seatbelt (macOS).",
-    docker: "Container Docker, chỉ truy cập được /workspace.",
-    "low-integrity": "Windows mức toàn vẹn thấp: chỉ được ghi trong thư mục làm việc; thao tác đọc tệp và truy cập mạng vẫn cần phê duyệt.",
-    none: "Không bật cơ chế cô lập: mọi lệnh đều cần phê duyệt, trừ khi bật chế độ Tự động.",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -54,12 +47,6 @@
   const post = (url, body, method = "POST") => call(url, {
     method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}),
   });
-
-  function showEngine(engine) {
-    $("agent-engine").value = engine.engine || "auto";
-    $("agent-engine-image").value = engine.image || "";
-    $("agent-engine-image").closest("label").hidden = $("agent-engine").value !== "docker";
-  }
 
   function el(tag, cls, text) {
     const node = document.createElement(tag);
@@ -157,7 +144,7 @@
 
   function target(c) {
     const a = c.args || {};
-    if (c.name === "run_command") return `${a.command || ""}${a.outside_sandbox ? "  (ngoài sandbox)" : ""}`;
+    if (c.name === "run_command") return `${a.command || ""}`;
     if (c.name === "search" || c.name === "glob") return `${a.pattern || ""}${a.path && a.path !== "." ? `  (${a.path})` : ""}`;
     if (c.name === "use_model") return `${a.model || ""}  ($${a.per_million_in ?? "?"} vào / $${a.per_million_out ?? "?"} ra mỗi 1M token)`;
     if (c.name === "web_fetch") return a.url || "";
@@ -247,7 +234,7 @@
         .replace(/^(?:cd(?:\s+\/d)?\s+(?:"[^"]+"|[^\s&]+)\s*&&\s*)+/i, "")
         .replace(/\s+/g, " ")
         .trim();
-      return `${clean || String(a.command || "").trim()}${a.outside_sandbox ? " (ngoài sandbox)" : ""}`;
+      return `${clean || String(a.command || "").trim()}`;
     }
     return String(target(c)).replace(/\s+/g, " ").trim();
   }
@@ -278,12 +265,10 @@
   window._AgentUI = {
     VERBS,
     TALLY,
-    SANDBOX_TEXT,
     $,
     store,
     call,
     post,
-    showEngine,
     el,
     button,
     nearBottom,
