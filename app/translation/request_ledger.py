@@ -234,7 +234,8 @@ class RequestLedger:
         enforce_budget: bool = True,
     ):
         with self._lock:
-            if self._closed or self._limits is not None or (self._records and not self._seeded_carry):
+            has_non_preplan_records = any(r.get("stage") != "format_classifier" for r in self._records)
+            if self._closed or self._limits is not None or (has_non_preplan_records and not self._seeded_carry):
                 raise RuntimeError("Chapter request plan must be configured before sending")
             total = CHAPTER_REQUEST_LIMIT if total_requests is None else max(1, int(total_requests))
             self._limits = {"budget_usd": float(budget_usd), "total": total,
