@@ -113,6 +113,40 @@ def test_lama_openvino_options_use_four_threads_and_a_cache_dir(monkeypatch):
     assert lama_env["CACHE_DIR"] == "/tmp/custom-ov-cache"
 
 
+def test_openvino_cache_dir_covers_ctd_kiuyha_and_lama(monkeypatch, tmp_path):
+    monkeypatch.delenv("MANGA_ORT_OPENVINO_THREADS", raising=False)
+    monkeypatch.delenv("MANGA_ORT_OPENVINO_CACHE_DIR", raising=False)
+    monkeypatch.delenv("MANGA_ORT_OPENVINO_PRECISION", raising=False)
+    monkeypatch.setattr(ort_utils, "_cpu_supports_bf16", lambda: True)
+
+    for name in (
+        "ctd_seg.onnx",
+        "kiuyha-tuned-nextleg.onnx",
+        "kiuyha-tuned-new5.onnx",
+        "lama-winner-a125-opset18.onnx",
+    ):
+        model = tmp_path / name
+        config = json.loads(
+            ort_utils._openvino_provider_options(str(model))["load_config"]
+        )["CPU"]
+        assert config["CACHE_DIR"] == str((tmp_path / ".ov-cache").resolve())
+        assert config["CACHE_MODE"] == "OPTIMIZE_SPEED"
+
+    other = json.loads(
+        ort_utils._openvino_provider_options(str(tmp_path / "other.onnx"))[
+            "load_config"
+        ]
+    )["CPU"]
+    assert "CACHE_DIR" not in other
+
+    monkeypatch.setenv("MANGA_ORT_OPENVINO_CACHE_DIR", str(tmp_path / "custom"))
+    for name in ("ctd_seg.onnx", "kiuyha-tuned-nextleg.onnx"):
+        config = json.loads(
+            ort_utils._openvino_provider_options(str(tmp_path / name))["load_config"]
+        )["CPU"]
+        assert config["CACHE_DIR"] == str(tmp_path / "custom")
+
+
 def test_lama_winner_provider_stack_prefers_openvino_over_directml(monkeypatch):
     monkeypatch.setenv("MANGA_ORT_PROVIDER", "auto")
     monkeypatch.delenv("MANGA_ORT_OPENVINO_SCOPE", raising=False)

@@ -295,3 +295,47 @@ def test_preload_skips_warmup_on_low_memory_profile(monkeypatch):
         inpainter.begin_preload()
         inpainter.preload()
     assert session.run_calls == []
+
+
+def test_warm_shape_count_scales_with_ram_tiers():
+    from app.parameters import (
+        INPAINT_PRELOAD_WARM_SHAPES,
+        preload_warm_shape_count,
+    )
+
+    total = len(INPAINT_PRELOAD_WARM_SHAPES)
+    assert preload_warm_shape_count(4.0) == 2
+    assert preload_warm_shape_count(7.8) == 2
+    assert preload_warm_shape_count(8.0) == 2
+    assert preload_warm_shape_count(12.0) == 3
+    assert preload_warm_shape_count(16.0) == total
+    assert preload_warm_shape_count(32.0) == total
+    assert preload_warm_shape_count(None) == total
+
+
+def test_preload_warmup_caps_shapes_on_8gb_and_keeps_all_on_16gb(monkeypatch):
+    shapes = ((160, 192), (192, 192), (224, 288), (224, 224), (288, 288))
+    monkeypatch.setattr(lama_module, "INPAINT_PRELOAD_WARM_SHAPES", shapes)
+
+    def run_for(memory_gb):
+        inpainter = Inpainter()
+        inpainter._prefer_dynamic = False
+        session = _WarmSession()
+        monkeypatch.setattr(
+            lama_module,
+            "detect_hardware_profile",
+            lambda: {"low_memory": False, "memory_gb": memory_gb},
+        )
+        with patch.object(
+            lama_module, "make_session", return_value=session
+        ), patch.object(
+            inpainter,
+            "_configure_loaded_session",
+            side_effect=_configure_warm_session(inpainter, session),
+        ):
+            inpainter.begin_preload()
+            inpainter.preload()
+        return len(session.run_calls)
+
+    assert run_for(7.8) == 2
+    assert run_for(16.0) == 5

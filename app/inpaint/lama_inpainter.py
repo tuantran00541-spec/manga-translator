@@ -58,6 +58,7 @@ from app.parameters import (
     MANUAL_MAX_DILATION,
     MANUAL_MIN_DILATION,
     MANUAL_TILE_OVERLAP,
+    preload_warm_shape_count,
     SMART_FILL_CANNY_HIGH,
     SMART_FILL_CANNY_LOW,
     USE_DYNAMIC_LAMA,
@@ -285,11 +286,13 @@ class Inpainter(LamaSessionRecoveryMixin):
         if providers == ["CPUExecutionProvider"]:
             return
         try:
-            if detect_hardware_profile().get("low_memory"):
+            profile = detect_hardware_profile()
+            if profile.get("low_memory"):
                 return
+            warm_count = preload_warm_shape_count(profile.get("memory_gb"))
         except Exception:
-            pass
-        for height, width in INPAINT_PRELOAD_WARM_SHAPES:
+            warm_count = len(INPAINT_PRELOAD_WARM_SHAPES)
+        for height, width in INPAINT_PRELOAD_WARM_SHAPES[:warm_count]:
             feed = {
                 self.image_input: np.full(
                     (1, 3, height, width), 0.5, dtype=np.float32

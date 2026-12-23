@@ -30,6 +30,8 @@ _OPENVINO_THREADS_ENV = "MANGA_ORT_OPENVINO_THREADS"
 _OPENVINO_STREAMS_ENV = "MANGA_ORT_OPENVINO_STREAMS"
 _OPENVINO_CACHE_ENV = "MANGA_ORT_OPENVINO_CACHE_DIR"
 _OPENVINO_PRECISION_ENV = "MANGA_ORT_OPENVINO_PRECISION"
+_CPU_FALLBACK_ENV = "MANGA_ORT_DETECTOR_CPU_FALLBACK"
+_TRANSIENT_CPU_COOLDOWN_SECONDS = 120.0
 _DIRECTML_SCOPE_ENV = "MANGA_ORT_DIRECTML_SCOPE"
 _DIRECTML_DEVICE_ENV = "MANGA_ORT_DIRECTML_DEVICE_ID"
 _ORT_INFERENCE_LOCK = threading.RLock()
@@ -464,7 +466,9 @@ def _openvino_provider_options(model_path=None) -> dict[str, str]:
     }
 
     cache_dir = os.environ.get(_OPENVINO_CACHE_ENV, "").strip()
-    if not cache_dir and model_path is not None and _is_lama_model(model_path):
+    if not cache_dir and model_path is not None and (
+        _is_lama_model(model_path) or _is_detector_model(model_path)
+    ):
         # Per-shape OV compile costs 13-50s; persist blobs beside the model
         # so repeat canvas shapes skip recompilation across sessions.
         cache_path = Path(model_path).resolve().parent / ".ov-cache"
@@ -521,6 +525,131 @@ def _provider_stack(model_path):
         ("OpenVINOExecutionProvider", _openvino_provider_options(model_path)),
         "CPUExecutionProvider",
     ], "openvino"
+
+
+class SessionCpuFallback:
+    """Recover session.run() failures via a CPU session with permanent/transient policy."""
+
+    def __init__(
+        self,
+        model_path,
+        label: str,
+        *,
+        rebuild_cpu,
+        rebuild_preferred,
+        set_session,
+    ):
+        self.model_path = model_path
+        self.label = label
+        self._rebuild_cpu = rebuild_cpu
+        self._rebuild_preferred = rebuild_preferred
+        self._set_session = set_session
+        self._lock = threading.RLock()
+        self._active_session = None
+        self._cpu_session = None
+        self._pinned = False
+        self._cooldown_until = 0.0
+
+    def reset(self) -> None:
+        with self._lock:
+            self._active_session = None
+            self._cpu_session = None
+            self._pinned = False
+            self._cooldown_until = 0.0
+
+    def _using_cpu(self) -> bool:
+        return self._pinned or time.monotonic() < self._cooldown_until
+
+    def _replace_session(self, session) -> None:
+        self._active_session = session
+        self._set_session(session)
+
+    def _maybe_restore_preferred(self) -> None:
+        if self._pinned or not self._cooldown_until:
+            return
+        if time.monotonic() < self._cooldown_until:
+            return
+        with self._lock:
+            if self._pinned or not self._cooldown_until:
+                return
+            if time.monotonic() < self._cooldown_until:
+                return
+            try:
+                session = self._rebuild_preferred()
+            except Exception:
+                logger.exception(
+                    "{} preferred-provider restore failed for {}; "
+                    "staying on CPU for another cooldown",
+                    self.label,
+                    self.model_path,
+                )
+                self._cooldown_until = (
+                    time.monotonic() + _TRANSIENT_CPU_COOLDOWN_SECONDS
+                )
+                return
+            # Keep _cpu_session identity so a caller still holding the CPU
+            # session is recognized instead of adopted as a new session.
+            self._cooldown_until = 0.0
+            self._replace_session(session)
+            logger.info(
+                "{} transient CPU cooldown expired; preferred provider "
+                "restored for {}",
+                self.label,
+                self.model_path,
+            )
+
+    def run(self, session, invoke):
+        if not _env_flag(_CPU_FALLBACK_ENV, True):
+            return invoke(session)
+        self._maybe_restore_preferred()
+        with self._lock:
+            if (
+                self._active_session is None
+                or (
+                    session is not self._active_session
+                    and session is not self._cpu_session
+                )
+            ):
+                # Caller swapped in a different session (new detector
+                # instance, test injection): adopt it and drop stale
+                # pin/cooldown state tied to the previous session.
+                self._active_session = session
+                self._cpu_session = None
+                self._pinned = False
+                self._cooldown_until = 0.0
+            active = self._active_session
+            if self._using_cpu() and self._cpu_session is not None:
+                active = self._cpu_session
+        try:
+            return invoke(active)
+        except ORT_RUN_FAILURES as exc:
+            return self._recover(active, exc, invoke)
+
+    def _recover(self, failed_session, exc: BaseException, invoke):
+        with self._lock:
+            if self._active_session is not failed_session:
+                cpu_session = self._active_session
+            elif self._using_cpu() and self._cpu_session is not None:
+                raise exc
+            else:
+                permanent = is_permanent_ort_run_failure(exc)
+                logger.exception(
+                    "{} session run failed for {}; rebuilding on "
+                    "CPUExecutionProvider",
+                    self.label,
+                    self.model_path,
+                )
+                cpu_session = self._rebuild_cpu()
+                self._cpu_session = cpu_session
+                if permanent:
+                    self._pinned = True
+                    self._cooldown_until = 0.0
+                else:
+                    self._cooldown_until = (
+                        time.monotonic() + _TRANSIENT_CPU_COOLDOWN_SECONDS
+                    )
+                self._replace_session(cpu_session)
+        return invoke(cpu_session)
 
 
 class _SerializedSession:

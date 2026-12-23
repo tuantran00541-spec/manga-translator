@@ -104,6 +104,18 @@ class _Response:
         return False
 
 
+def test_the_ctd_model_pin_matches_the_committed_v2_model():
+    import hashlib
+    model = install.ROOT / "models" / "ctd_seg.onnx"
+    if not model.is_file():
+        pytest.skip("committed CTD model absent")
+    digest = hashlib.sha256()
+    with model.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    assert install.CTD_SEG_SHA256 == digest.hexdigest()
+
+
 def test_the_prebuilt_ctd_model_is_used_and_a_failed_download_builds_it(tmp_path, monkeypatch):
     fetched, ran = [], []
 

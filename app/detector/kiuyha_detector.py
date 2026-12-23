@@ -31,7 +31,7 @@ from app.detector.ink_mask import (
 )
 from app.knobs import knob
 from app.model_contracts import validate_kiuyha_session
-from app.ort_utils import make_session
+from app.ort_utils import SessionCpuFallback, make_session
 from app.parameters import (
     DETECTOR_MAX_BOX_AREA_RATIO,
     KIUYHA_F2_ALLNMS_IOU,
@@ -1643,6 +1643,34 @@ class KiuyhaTextDetector:
             self._aux_path = _resolve_aux_model_path(model_path)
         else:
             self._aux_session_loaded = True
+        aux_fallback_path = (
+            self._aux_path if self._aux_path is not None else model_path
+        )
+        self._primary_fallback = SessionCpuFallback(
+            model_path,
+            "Kiuyha",
+            rebuild_cpu=lambda: make_session(
+                model_path, providers_override=["CPUExecutionProvider"]
+            ),
+            rebuild_preferred=lambda: make_session(model_path),
+            set_session=self._set_primary_session,
+        )
+        self._aux_fallback = SessionCpuFallback(
+            aux_fallback_path,
+            "Kiuyha aux",
+            rebuild_cpu=lambda: make_session(
+                aux_fallback_path, providers_override=["CPUExecutionProvider"]
+            ),
+            rebuild_preferred=lambda: make_session(aux_fallback_path),
+            set_session=self._set_aux_session,
+        )
+
+    def _set_primary_session(self, session) -> None:
+        self.session = session
+
+    def _set_aux_session(self, session) -> None:
+        self._aux_session_obj = session
+        self._aux_session_loaded = True
 
     @property
     def _aux_session(self):
@@ -1679,6 +1707,8 @@ class KiuyhaTextDetector:
         fixed: tuple[int, int] | None,
         image: np.ndarray,
         conf_threshold: float,
+        *,
+        fallback: SessionCpuFallback | None = None,
     ) -> list[tuple[int, int, int, int, float]]:
         h, w = image.shape[:2]
         in_h, in_w = fixed if fixed is not None else (
@@ -1698,7 +1728,13 @@ class KiuyhaTextDetector:
         blob = _cn.blob_pack(canvas)
         if blob is None:
             blob = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB).astype(np.float32).transpose(2, 0, 1)[None] / 255.0
-        rows = _rows(session.run(None, {input_name: blob})[0], conf_threshold)
+        if fallback is None:
+            output = session.run(None, {input_name: blob})[0]
+        else:
+            output = fallback.run(
+                session, lambda active: active.run(None, {input_name: blob})[0]
+            )
+        rows = _rows(output, conf_threshold)
         boxes = []
         for x1, y1, x2, y2, score in rows:
             bx1 = int(max(0.0, (x1 - pad_x) / scale))
@@ -1716,6 +1752,7 @@ class KiuyhaTextDetector:
             self.fixed,
             image,
             self.conf_threshold if conf_threshold is None else conf_threshold,
+            fallback=self._primary_fallback,
         )
 
     def _call_raw_boxes(
@@ -1779,6 +1816,7 @@ class KiuyhaTextDetector:
             self._aux_fixed,
             canvas,
             OVERVIEW_WHITE_BUBBLE_CONFIDENCE,
+            fallback=self._aux_fallback,
         )
         candidates: list[tuple[int, int, int, int, float, bool]] = []
         for cx1, cy1, cx2, cy2, score in raw:
@@ -1906,7 +1944,12 @@ class KiuyhaTextDetector:
                 x0, y0, tw, th = batch[0]
                 crop = image[y0:y0 + th, x0:x0 + tw]
                 for bx1, by1, bx2, by2, score in self._run_raw_boxes(
-                    self._aux_session, self._aux_input_name, self._aux_fixed, crop, NATIVE_AUX_CONFIDENCE
+                    self._aux_session,
+                    self._aux_input_name,
+                    self._aux_fixed,
+                    crop,
+                    NATIVE_AUX_CONFIDENCE,
+                    fallback=self._aux_fallback,
                 ):
                     if bx2 - bx1 > 4 and by2 - by1 > 4:
                         raw_found.append((x0 + bx1, y0 + by1, x0 + bx2, y0 + by2, score))
@@ -1919,7 +1962,12 @@ class KiuyhaTextDetector:
                     slots.append((cx, x0, y0, tw, th))
                     cx += tw + COLUMN_GAP
                 for rx1, ry1, rx2, ry2, score in self._run_raw_boxes(
-                    self._aux_session, self._aux_input_name, self._aux_fixed, canvas, NATIVE_AUX_CONFIDENCE
+                    self._aux_session,
+                    self._aux_input_name,
+                    self._aux_fixed,
+                    canvas,
+                    NATIVE_AUX_CONFIDENCE,
+                    fallback=self._aux_fallback,
                 ):
                     mid_x = (rx1 + rx2) / 2.0
                     slot = next((s for s in slots if s[0] <= mid_x < s[0] + s[3]), None)
@@ -1978,7 +2026,12 @@ class KiuyhaTextDetector:
             slots.append((ox, oy, rw, rh, scale, clockwise))
 
         raw = self._run_raw_boxes(
-            self._aux_session, self._aux_input_name, self._aux_fixed, canvas, ROTATED_AUX_MIN_SCORE
+            self._aux_session,
+            self._aux_input_name,
+            self._aux_fixed,
+            canvas,
+            ROTATED_AUX_MIN_SCORE,
+            fallback=self._aux_fallback,
         )
         kept: list[tuple[int, int, int, int, float]] = []
         for cx1, cy1, cx2, cy2, score in raw:

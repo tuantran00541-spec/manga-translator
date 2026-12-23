@@ -8,7 +8,7 @@ import numpy as np
 from app.config import CTD_MODEL
 from app.detector import ctd_native as _cn
 from app.knobs import knob
-from app.ort_utils import make_session
+from app.ort_utils import SessionCpuFallback, make_session
 
 THRESHOLD = knob("mask.ink_threshold")
 EDGE_FRAGMENT = 40.0
@@ -34,6 +34,23 @@ FRINGE_INK_SHARE = knob("mask.fringe_ink_share")
 
 _session = None
 _lock = threading.Lock()
+
+
+def _set_session(session) -> None:
+    global _session
+    with _lock:
+        _session = session
+
+
+_run_fallback = SessionCpuFallback(
+    CTD_MODEL,
+    "CTD",
+    rebuild_cpu=lambda: make_session(
+        CTD_MODEL, providers_override=["CPUExecutionProvider"]
+    ),
+    rebuild_preferred=lambda: make_session(CTD_MODEL),
+    set_session=_set_session,
+)
 
 
 def _get_session():
@@ -66,7 +83,9 @@ def _prob(img: np.ndarray, scale: float) -> np.ndarray:
     x = _cn.blob_pack(im)
     if x is None:
         x = (cv2.cvtColor(im, cv2.COLOR_BGR2RGB).transpose(2, 0, 1)[None] / 255).astype(np.float32)
-    p = _get_session().run(None, {"images": x})[0][0, 0][:ih, :iw]
+    p = _run_fallback.run(
+        _get_session(), lambda session: session.run(None, {"images": x})[0]
+    )[0, 0][:ih, :iw]
     return cv2.resize(p, (w, h), interpolation=cv2.INTER_LINEAR) if scale != 1 else p
 
 

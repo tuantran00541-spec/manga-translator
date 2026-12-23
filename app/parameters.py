@@ -91,6 +91,20 @@ INPAINT_PRELOAD_WARM_SHAPES = (
     (224, 224),
     (288, 288),
 )
+# Each warmed OV shape stays resident (~0.2 GB); cap warm shapes by RAM tier.
+INPAINT_PRELOAD_WARM_SHAPES_8GB = 2
+INPAINT_PRELOAD_WARM_SHAPES_16GB = 3
+
+
+def preload_warm_shape_count(memory_gb: float | None) -> int:
+    total = len(INPAINT_PRELOAD_WARM_SHAPES)
+    if memory_gb is None:
+        return total
+    if memory_gb <= 8:
+        return min(total, INPAINT_PRELOAD_WARM_SHAPES_8GB)
+    if memory_gb < 16:
+        return min(total, INPAINT_PRELOAD_WARM_SHAPES_16GB)
+    return total
 FIXED_LAMA_CONCURRENT_INFERENCE = _env_bool(
     "MANGA_FIXED_LAMA_CONCURRENT_INFERENCE", False
 )
