@@ -214,14 +214,8 @@ def _track_tops(reference, minimum, maximum, height, step, lines, window_widths,
 
 def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke, bold,
                       glow, anchor_center, wrap_width, verified_balloon):
-    """Place the frame-derived size centred on the Kiuyha frame, allowing overflow.
+    """Shrink the frame-derived size to fit the Kiuyha frame, returning None when unletterable."""
 
-    Overflow past the frame (and modestly past the page edge) is allowed
-    at the preferred size; the composition fails (None) only when the
-    text is unletterable -- its block overflows the page even at the
-    readable floor -- so the caller records a fit blocker instead of
-    clip-painting mostly-lost text (I-R3).
-    """
     x1, y1, x2, y2 = frame
     floor_size = max(int(floor), 1)
     top_size = max(floor_size, int(preferred), 1)
@@ -316,26 +310,48 @@ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke
         return (min(row[3] for row in rows), max(row[5] for row in rows),
                 min(row[4] for row in rows), max(row[6] for row in rows))
 
+    ax_lim, ay_lim = ((float(anchor_center[0]), float(anchor_center[1]))
+                      if anchor_center is not None else ((x1 + x2) / 2.0, (y1 + y2) / 2.0))
+    fit_w = 2.0 * min(ax_lim - x1, x2 - ax_lim)
+    fit_h = 2.0 * min(ay_lim - y1, y2 - ay_lim)
+    fit_w = fit_w if fit_w > 0 else max(1, x2 - x1)
+    fit_h = fit_h if fit_h > 0 else max(1, y2 - y1)
+
+    def fits(rows):
+        fx1, fx2, fy1, fy2 = block(rows)
+        return (fx2 - fx1 <= fit_w and fy2 - fy1 <= fit_h
+                and fx2 - fx1 <= page_w and fy2 - fy1 <= page_h)
+
     rows = layout(top_size)
     if rows is None:
         return None
-    min_x, max_x, min_y, max_y = block(rows)
-    if max_x - min_x > page_w or max_y - min_y > page_h:
-        # Preferred size overflows the page: acceptable only when the text
-        # is letterable at the readable floor (block fits the page there).
-        # Otherwise it is a fit failure -> None so I-R3 records a blocker
-        # instead of clip-painting mostly-lost text.
+    if not fits(rows):
+        # Shrink before spilling past the frame or cutting at the page edge.
         floor_rows = layout(floor_size) if floor_size != top_size else rows
         if floor_rows is None:
             return None
         f_min_x, f_max_x, f_min_y, f_max_y = block(floor_rows)
-        # Height is the letterability test: a block taller than the page
-        # at the floor loses most lines to clipping. Width overflow from
-        # one unbreakable word stays paintable and is flagged overset by
-        # the caller instead.
+        # Height is the letterability test: a block taller than the page at
+        # the floor loses most lines to clipping (I-R3).
         if f_max_y - f_min_y > page_h:
             return None
-    size = top_size
+        if fits(floor_rows):
+            lo, hi = floor_size, top_size - 1
+            best_size, best_rows = floor_size, floor_rows
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                mid_rows = layout(mid)
+                if mid_rows is not None and fits(mid_rows):
+                    best_size, best_rows = mid, mid_rows
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+            size, rows = best_size, best_rows
+        else:
+            size, rows = floor_size, floor_rows
+    else:
+        size = top_size
+    min_x, max_x, min_y, max_y = block(rows)
     if anchor_center is not None:
         ax, ay = float(anchor_center[0]), float(anchor_center[1])
     else:

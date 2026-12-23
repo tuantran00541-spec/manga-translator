@@ -410,7 +410,7 @@ def test_auto_ink_is_darkened_over_local_white_and_manual_colour_is_respected():
     assert tuple(np.asarray(manual)[_ink_mask(base, manual)].min(axis=0)) == (160, 160, 160)
 
 
-def test_auto_composition_overflows_but_keeps_the_kiuyha_frame_anchor():
+def test_auto_composition_shrinks_to_keep_the_kiuyha_frame_anchor():
     base = _oval()
     region = (62, 68, 375, 245)
     mask = _contour(base, region)
@@ -423,9 +423,13 @@ def test_auto_composition_overflows_but_keeps_the_kiuyha_frame_anchor():
     placement = verdicts["one"]
     x1, y1, x2, y2 = _mask_bbox(ink)
     assert count == 1 and placement["layout_score"] is not None
-    assert placement["lines"] >= 6
+    assert placement["lines"] >= 3
+    assert placement["size"] < placement["preferred_size"]
     assert abs((x1 + x2) / 2 - (region[0] + region[2]) / 2) <= 3
     assert abs((y1 + y2) / 2 - (region[1] + region[3]) / 2) <= 8
+    fx1, fy1, fx2, fy2 = placement["frame"]
+    assert fx1 <= x1 and x2 <= fx2
+    assert fy1 <= y1 and y2 <= fy2
 
 
 def test_verified_balloon_uses_clearance_for_each_row_of_accented_ink():

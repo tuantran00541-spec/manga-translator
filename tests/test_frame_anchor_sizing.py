@@ -20,7 +20,7 @@ def _ink_bbox(image, base):
     return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
 
 
-def test_frame_derived_size_is_not_shrunk_to_fit_the_box():
+def test_frame_derived_size_is_a_ceiling_and_shrinks_for_overflow():
     base = Image.new("RGB", (600, 400), "white")
     box = (220, 160, 340, 220)
     stats: dict = {}
@@ -37,13 +37,14 @@ def test_frame_derived_size_is_not_shrunk_to_fit_the_box():
         stats=stats,
     )
     expected = _matched(60)
-    assert stats["size"] == expected
-    assert stats["size"] > box[3] - box[1]
+    assert stats["preferred_size"] == expected
+    assert stats["size"] < expected
     ink = _ink_bbox(out, base)
-    assert ink[3] - ink[1] > box[3] - box[1], "glyph block should be allowed to overflow the frame"
+    assert ink[3] - ink[1] <= box[3] - box[1], "glyph block should shrink to stay inside the frame"
+    assert ink[2] - ink[0] <= box[2] - box[0], "glyph block should shrink to stay inside the frame"
 
 
-def test_frame_anchor_center_holds_when_the_block_overflows_the_frame():
+def test_frame_anchor_center_holds_when_text_is_shrunk_to_fit_the_frame():
     base = Image.new("RGB", (700, 800), "white")
     box = (260, 350, 440, 430)
     center = (350, 390)
@@ -62,7 +63,8 @@ def test_frame_anchor_center_holds_when_the_block_overflows_the_frame():
     x1, y1, x2, y2 = _ink_bbox(out, base)
     assert abs((x1 + x2) / 2.0 - center[0]) <= 2.5
     assert abs((y1 + y2) / 2.0 - center[1]) <= 2.5
-    assert x1 < box[0] or x2 > box[2] or y1 < box[1] or y2 > box[3]
+    assert box[0] <= x1 and x2 <= box[2]
+    assert box[1] <= y1 and y2 <= box[3]
 
 
 def test_short_exclamation_is_not_inflated_by_the_box_floor():
