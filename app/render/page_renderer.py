@@ -177,6 +177,8 @@ def render_text_objects(
 
     def _invalidate_img_scratch() -> None:
         _scratch_img[0] = None
+        if clean is image:
+            _scratch_clean[0] = None
     style_maps = (colors_dict, fonts_dict, font_sizes_dict, bolds_dict, stroke_w_dict, stroke_c_dict,
                   bg_colors_dict, radii_dict, horizontal_aligns_dict, vertical_aligns_dict)
     core = (core_y1 if core_y1 is not None else 0, core_y2 if core_y2 is not None else img_h)
@@ -674,7 +676,13 @@ def render_text_objects(
             except ValueError:
                 probe_stats = {}
             finally:
-                _restore_scratch(render_base, probe_stats.get("draw_box"))
+                probe_plan = probe_stats.get("layout_plan")
+                probe_bg_box = None
+                if probe_plan is not None:
+                    fp_bg = probe_plan.footprint(background=True)
+                    if fp_bg is not None:
+                        probe_bg_box = fp_bg[0]
+                _restore_scratch(render_base, probe_stats.get("draw_box"), probe_bg_box)
             if probe_stats.get("lines", 0) and probe_stats["lines"] < len(render_text.splitlines()):
                 render_text = joined
         try:

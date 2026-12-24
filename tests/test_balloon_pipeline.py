@@ -368,6 +368,12 @@ def test_overlapping_diagonal_double_bubble_splits_symmetrically_without_starvin
         {"id": "lobe_bot", **_region((280, 280, 660, 660)), "bubble_mask": mask},
     ])
     assert [p["source_order"] for p in plans] == [["lobe_top"], ["lobe_bot"]]
+    assert plans[0]["bubble_mask"]["kind"] == "bubble"
+    assert plans[1]["bubble_mask"]["kind"] == "bubble"
     top_bm, bot_bm = plans[0]["bubble_mask"]["bbox"], plans[1]["bubble_mask"]["bbox"]
     assert top_bm[2] < bot_bm[2] and top_bm[3] < bot_bm[3]
     assert bot_bm[0] > top_bm[0] and bot_bm[1] > top_bm[1]
+    from app.render.composition import _interior
+    m_top = _interior((0, 0, 800, 800), plans[0]["bubble_mask"], False) > 0
+    m_bot = _interior((0, 0, 800, 800), plans[1]["bubble_mask"], False) > 0
+    assert int((m_top & m_bot).sum()) == 0

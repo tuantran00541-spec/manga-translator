@@ -1,6 +1,6 @@
 [package]
 name = "ctd-rs"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 publish = false
 description = "Native CTD mask kernels for manga-translator (PyO3, abi3): fused post chain, distance, blob pack, coarse-prob merge, PNG encode"

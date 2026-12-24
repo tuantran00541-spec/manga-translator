@@ -757,9 +757,11 @@ fn derive_bubble_core(
             }
         }
 
-        // Build tight padded sub-box (pad=6: 3px for dilate + 3px zero border
-        // for erode in vertical 7x1 morph_close, and 6px for 13x13 letter dilate)
-        let pad = 6usize;
+        // Build tight padded sub-box:
+        // - pad=6 without letters: 3px dilate + 3px zero border for erode in vertical 7x1 morph_close.
+        // - pad=10 with letters: 6px for 13x13 letter dilate + 4px margin so subsequent vertical 7x1
+        //   morph_close and 9x9 rim-contrast ring never hit the artificial sub-box border.
+        let pad = if letter_crop.is_some() { 10usize } else { 6usize };
         let sx0 = fx1.saturating_sub(pad);
         let sy0 = fy1.saturating_sub(pad);
         let sx1 = (fx2 + pad).min(cw - 1);
@@ -774,22 +776,23 @@ fn derive_bubble_core(
             flooded_sub[(py - sy0) * sw + (px - sx0)] = 1;
         }
 
-        let mut interior = Vec::new();
-        fill_holes_sub(&flooded_sub, sw, sh, &mut interior, &mut sub_queue);
-        morph_close_v7(&mut interior, sw, sh, &mut sub_tmp);
+        let mut filled = Vec::new();
+        fill_holes_sub(&flooded_sub, sw, sh, &mut filled, &mut sub_queue);
+        morph_close_v7(&mut filled, sw, sh, &mut sub_tmp);
 
+        let mut refilled_opt: Option<Vec<u8>> = None;
         if let Some(ref lmask) = letter_crop {
-            dilate_box(&interior, sw, sh, 6, &mut sub_tmp, &mut sub_dil1);
+            dilate_box(&filled, sw, sh, 6, &mut sub_tmp, &mut sub_dil1);
             let mut changed = false;
             for y in 0..sh {
                 let srow = y * sw;
                 let crow = (sy0 + y) * cw + sx0;
                 for x in 0..sw {
-                    if interior[srow + x] == 0 && sub_dil1[srow + x] != 0 && lmask[crow + x] != 0 {
+                    if filled[srow + x] == 0 && sub_dil1[srow + x] != 0 && lmask[crow + x] != 0 {
                         sub_dil1[srow + x] = 2;
                         changed = true;
                     } else {
-                        sub_dil1[srow + x] = interior[srow + x];
+                        sub_dil1[srow + x] = filled[srow + x];
                     }
                 }
             }
@@ -797,9 +800,10 @@ fn derive_bubble_core(
                 let mut refilled = Vec::new();
                 fill_holes_sub(&sub_dil1, sw, sh, &mut refilled, &mut sub_queue);
                 morph_close_v7(&mut refilled, sw, sh, &mut sub_tmp);
-                interior = refilled;
+                refilled_opt = Some(refilled);
             }
         }
+        let interior: &[u8] = refilled_opt.as_deref().unwrap_or(&filled);
 
         let filled_area = interior.iter().filter(|&&v| v != 0).count();
         let max_share = if is_short {
@@ -835,8 +839,9 @@ fn derive_bubble_core(
             if std_val > 28.0 {
                 continue;
             }
-            dilate_box(&interior, sw, sh, 4, &mut sub_tmp, &mut sub_dil1);
-            dilate_box(&interior, sw, sh, 1, &mut sub_tmp, &mut sub_dil2);
+            // Match Python bubble_mask.py: rim-contrast ring (9x9 \ 3x3) uses pre-refill `filled`.
+            dilate_box(&filled, sw, sh, 4, &mut sub_tmp, &mut sub_dil1);
+            dilate_box(&filled, sw, sh, 1, &mut sub_tmp, &mut sub_dil2);
             let mut ring_cnt = 0usize;
             let mut ring_hi = 0usize;
             for y in 0..sh {
@@ -936,7 +941,7 @@ fn derive_bubble_core(
         };
         if better {
             best_key = Some(key);
-            best_sub = Some((interior, sw, sh, ox1 + sx0 as i32, oy1 + sy0 as i32));
+            best_sub = Some((refilled_opt.unwrap_or(filled), sw, sh, ox1 + sx0 as i32, oy1 + sy0 as i32));
             if coverage >= 0.9 {
                 break;
             }
@@ -979,19 +984,31 @@ pub fn derive_bubble_from_edges(
     let gray_cow = super::u8_cow(&gray, py)?;
     let edges_cow = super::u8_cow(&edges, py)?;
     let (gray_stride, gray_base_offset) = if gray_is_full_page {
-        let pw = width.max(0) as usize;
-        let ph = height.max(0) as usize;
-        if gray_cow.len() < pw * ph {
+        if width <= 0 || height <= 0 || ox1 < 0 || oy1 < 0 || ox2 > width || oy2 > height || ox2 < ox1 || oy2 < oy1 {
             return Ok((false, None));
         }
-        (pw, (oy1.max(0) as usize) * pw + (ox1.max(0) as usize))
+        let pw = width as usize;
+        let ph = height as usize;
+        let Some(page_len) = pw.checked_mul(ph) else {
+            return Ok((false, None));
+        };
+        if gray_cow.len() < page_len {
+            return Ok((false, None));
+        }
+        (pw, (oy1 as usize) * pw + (ox1 as usize))
     } else {
-        if gray_cow.len() < ch * cw {
+        let Some(crop_len) = ch.checked_mul(cw) else {
+            return Ok((false, None));
+        };
+        if gray_cow.len() < crop_len {
             return Ok((false, None));
         }
         (cw, 0)
     };
-    if edges_cow.len() < ch * cw {
+    let Some(crop_len) = ch.checked_mul(cw) else {
+        return Ok((false, None));
+    };
+    if edges_cow.len() < crop_len {
         return Ok((false, None));
     }
     let letters_owned = match letters {
@@ -1009,15 +1026,14 @@ pub fn derive_bubble_from_edges(
         None => None,
     };
     let gray_slice = gray_cow.as_ref();
-    let edges_slice = &edges_cow[..ch * cw];
-    let res = py.detach(|| {
-        let lref = letters_owned
-            .as_ref()
-            .map(|(v, lw, lh)| (v.as_slice(), *lw, *lh));
-        derive_bubble_core(
-            gray_slice, gray_stride, gray_base_offset, edges_slice, cw, ch, ox1, oy1, ox2, oy2,
-            width, height, x1, y1, x2, y2, seed_x, seed_y, lref,
-        )
-    });
+    let edges_slice = &edges_cow[..crop_len];
+    // Hold the GIL while reading borrowed writable PyBuffer views (matches ctd-rs contract).
+    let lref = letters_owned
+        .as_ref()
+        .map(|(v, lw, lh)| (v.as_slice(), *lw, *lh));
+    let res = derive_bubble_core(
+        gray_slice, gray_stride, gray_base_offset, edges_slice, cw, ch, ox1, oy1, ox2, oy2,
+        width, height, x1, y1, x2, y2, seed_x, seed_y, lref,
+    );
     Ok(res)
 }

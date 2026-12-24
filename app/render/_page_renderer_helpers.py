@@ -603,6 +603,7 @@ def _plan_balloon_lettering(
     available = {}
     outlines = {}
     adjacent = {}
+    shared_groups: dict[tuple[int, int, int, int], tuple[dict, list[tuple[str, tuple[int, int, int, int]]]]] = {}
     for i, (obj, a, am, text, can_join) in enumerate(candidates):
         for j in range(i + 1, len(candidates)):
             other, b, bm, other_text, other_can_join = candidates[j]
@@ -621,13 +622,28 @@ def _plan_balloon_lettering(
                     outlines[obj["id"]] = pieces[first]
                     outlines[other["id"]] = pieces[second]
                     continue
-            from app.render.balloon_layout import _partition_mask_by_anchors
+            entry = shared_groups.setdefault(key, (common, []))
+            member_ids = {mid for mid, _ in entry[1]}
+            if obj["id"] not in member_ids:
+                entry[1].append((obj["id"], a))
+            if other["id"] not in member_ids:
+                entry[1].append((other["id"], b))
+    if shared_groups:
+        from app.render.balloon_layout import _partition_mask_by_anchors
 
-            split = _partition_mask_by_anchors(common, [a, b])
-            if len(split) == 2 and split[0] is not None and split[1] is not None:
-                outlines[obj["id"]] = split[0]
-                outlines[other["id"]] = split[1]
-            continue
+        for common, members in shared_groups.values():
+            if len(members) < 2:
+                continue
+            split = _partition_mask_by_anchors(common, [bounds for _, bounds in members])
+            if (
+                len(split) == len(members)
+                and all(
+                    part is not None and anchor_coverage(part, bounds) >= 0.45
+                    for part, (_, bounds) in zip(split, members)
+                )
+            ):
+                for (mid, _), part in zip(members, split):
+                    outlines[mid] = part
 
     groups = {}
     joined = set()

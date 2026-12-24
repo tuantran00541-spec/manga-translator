@@ -15,6 +15,9 @@ def test_zerofont_rs_kill_switch(monkeypatch):
     assert zfn.use_rs() is False
     assert zfn.catmull_rom_rs([(0.0, 0.0), (0.5, 0.5), (1.0, 0.0)], 6) is None
     assert zfn.resample_linear_rs([(0.0, 0.0), (1.0, 1.0)], 0.1) is None
+    assert zfn.rasterize_line_rs(16, 16, 2, 12.0, {}, [], []) is None
+    assert zfn.rasterize_line_tight_rs(16, 16, 2, 12.0, {}, [], []) is None
+    assert zfn.extract_typography_geometry_rs(np.zeros((8, 8), np.float32), np.zeros((8, 8), np.uint8), 250.0, True, False) is None
 
 
 @pytest.mark.skipif(not zfn.HAVE_RS, reason="zerofont_rs native wheel not installed")
@@ -61,7 +64,10 @@ def test_rasterize_line_parity(monkeypatch, text, dna):
     assert iou >= 0.80, f"Low Py/Rust raster IoU={iou:.4f} for {text!r}"
 
 
-@pytest.mark.skipif(not zfn.HAVE_RS, reason="zerofont_rs native wheel not installed")
+@pytest.mark.skipif(
+    not (zfn.HAVE_RS and hasattr(zfn._rs, "rasterize_line_tight")),
+    reason="zerofont_rs.rasterize_line_tight not installed",
+)
 @pytest.mark.parametrize("stroke_width", [0, 1, 2, 4, 6])
 def test_rasterize_line_tight_bit_exact_with_cv2_dilate(monkeypatch, stroke_width):
     import cv2
@@ -89,7 +95,10 @@ def test_rasterize_line_tight_bit_exact_with_cv2_dilate(monkeypatch, stroke_widt
     assert np.array_equal(rs_tight, ref_tight)
 
 
-@pytest.mark.skipif(not zfn.HAVE_RS, reason="zerofont_rs native wheel not installed")
+@pytest.mark.skipif(
+    not (zfn.HAVE_RS and hasattr(zfn._rs, "extract_typography_geometry")),
+    reason="zerofont_rs.extract_typography_geometry not installed",
+)
 def test_extract_typography_geometry_parity(monkeypatch):
     import cv2
 
@@ -107,3 +116,89 @@ def test_extract_typography_geometry_parity(monkeypatch):
     for key in ("thickness", "variation", "slant", "nib_contrast", "aspect"):
         assert abs(float(py_st[key]) - float(rs_st[key])) < 1e-4, f"Mismatch on {key}: {py_st[key]} vs {rs_st[key]}"
     assert py_st["terminal"] == rs_st["terminal"]
+
+    # Also verify return_core_ink=True and dark_text=False and is_sfx=True paths
+    py_col = zf.extract_source_typography_style(canvas, box, is_sfx=True, include_color=True)
+    monkeypatch.setenv(zfn.ZEROFONT_RS_ENV, "0")
+    py_col0 = zf.extract_source_typography_style(canvas, box, is_sfx=True, include_color=True)
+    for key in ("thickness", "variation", "slant", "nib_contrast", "aspect"):
+        assert abs(float(py_col0[key]) - float(py_col[key])) < 1e-4
+
+
+@pytest.mark.skipif(
+    not (zfn.HAVE_RS and hasattr(zfn._rs, "rasterize_line_tight")),
+    reason="zerofont_rs.rasterize_line_tight not installed",
+)
+def test_dilate_ellipse_tight_handles_sw_larger_than_height(monkeypatch):
+    """Regression for P0-1: sw > rh used to wrap rh_i - dy < 0 to usize::MAX and panic OOB."""
+    monkeypatch.setenv(zfn.ZEROFONT_RS_ENV, "1")
+    face = zf.ZeroFontFace(12)
+    tight, bbox = face._render_cached(".", stroke_width=24)
+    assert tight.size > 0 and bbox[2] > bbox[0] and bbox[3] > bbox[1]
+
+
+@pytest.mark.skipif(not zfn.HAVE_RS, reason="zerofont_rs native wheel not installed")
+@pytest.mark.parametrize(
+    "dna",
+    [
+        {"aspect": 0.66, "slant": 0.0, "thickness": 0.072, "superellipse": 0.8, "x_height": 0.66},
+        {"aspect": 0.66, "slant": 0.0, "thickness": 0.072, "superellipse": 0.0, "x_height": 0.76},
+        {"aspect": 0.66, "slant": 0.0, "thickness": 0.072, "superellipse": 0.6, "x_height": 0.56},
+    ],
+)
+def test_morph_point_parity_superellipse_and_xheight(monkeypatch, dna):
+    """Regression for P1-7: Rust morph_point must match Python _morph_stroke_pts."""
+    text = "bghdo OQ"
+    monkeypatch.setenv(zfn.ZEROFONT_RS_ENV, "0")
+    m_py, _, _ = zf._rasterize_line_mask(text, 36.0, dna)
+    monkeypatch.setenv(zfn.ZEROFONT_RS_ENV, "1")
+    m_rs, _, _ = zf._rasterize_line_mask(text, 36.0, dna)
+    b_py = m_py > 64
+    b_rs = m_rs > 64
+    iou = float((b_py & b_rs).sum()) / max(1, int((b_py | b_rs).sum()))
+    assert iou >= 0.85, f"Morph drift IoU={iou:.4f} for dna={dna}"
+
+
+def test_zero_font_vi_stacked_marks_and_thick_strokes_never_clip(monkeypatch):
+    """Regression for P1-5: all 16 uppercase stacked VI chars and thick strokes stay unclipped."""
+    monkeypatch.setenv(zfn.ZEROFONT_RS_ENV, "1" if zfn.HAVE_RS else "0")
+    stacked = "ẰẮẲẴẦẤẨẪỀẾỂỄỒỐỔỖ"
+    for size, sw in ((24, 0), (32, 0), (48, 0), (32, 3)):
+        face = zf.ZeroFontFace(size)
+        for ch in stacked:
+            alpha, _pad_x, _pad_top = zf._rasterize_line_mask(ch, face._cap_h, face._dna, stroke_width=sw)
+            if sw > 0:
+                import cv2
+                k = 2 * sw + 1
+                alpha = cv2.dilate(alpha, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+            assert int(alpha[0, :].max()) == 0, f"Top clipped for {ch} at size={size}, sw={sw}"
+    for ch in ("A", "W"):
+        alpha, _, _ = zf._rasterize_line_mask(ch, zf.ZeroFontFace(24)._cap_h, zf.ZeroFontFace(24)._dna, stroke_width=5)
+        import cv2
+        alpha = cv2.dilate(alpha, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11)))
+        assert int(alpha[:, 0].max()) == 0 and int(alpha[:, -1].max()) == 0
+
+
+def test_zero_font_overhang_and_bbox_cache_lru():
+    """Regression for P1-10 & P2 overhang: _bbox_cache evicts LRU and covers Ơ/Ư/đ."""
+    face = zf.ZeroFontFace(32)
+    for ch in ("Ơ", "Ư", "ơ", "ư", "đ"):
+        tight, rb = face._render_cached(ch, stroke_width=0)
+        bb = face.getbbox(ch, stroke_width=0, anchor="la")
+        assert rb[2] <= bb[2], f"Right overhang clipped for {ch}: raster x1={rb[2]} > getbbox x1={bb[2]}"
+    # Verify LRU eviction keeps cache bounded at 8192
+    face._bbox_cache.clear()
+    for i in range(8205):
+        face._bbox_cache[(f"k{i}", "", None, 0, None)] = (0, 0, 1, 1)
+    face.getbbox("NEW", stroke_width=0, anchor="la")
+    assert len(face._bbox_cache) <= 8192
+
+
+@pytest.mark.skipif(
+    not (zfn.HAVE_RS and hasattr(zfn._rs, "extract_typography_geometry")),
+    reason="zerofont_rs.extract_typography_geometry not installed",
+)
+def test_extract_typography_geometry_rejects_bad_buffer_lengths():
+    with pytest.raises(ValueError):
+        zfn._rs.extract_typography_geometry(b"\x00" * 4, b"\x00" * 4, 4, 4, 250.0, True, False, False)
+    assert zfn.extract_typography_geometry_rs(np.zeros((4, 4), np.float32), np.zeros((3, 4), np.uint8), 250.0, True, False) is None

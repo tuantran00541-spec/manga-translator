@@ -41,6 +41,8 @@ MANGA_DETECTOR_FILE = "kiuyha-manga-yolo26s.onnx"
 # .ctd_native falls back to the exact Python paths when absent). Wheel
 # built + parity-tested on windows-latest (run 50828017234, Shape A e2e
 # gate PASS 50802298684); abi3-py311 covers Python 3.11+.
+# Note: rust/ctd-rs is now bumped to 0.2.0 so the next CI publish adds a new
+# wheel asset without clobbering the live 0.1.0 pin below.
 CTD_RS_URL = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/ctd_rs-0.1.0-cp311-abi3-win_amd64.whl"
 CTD_RS_SHA256 = "dd9b5190273ec771a0f2b8044d60757ed054918701c51991e75682e79b288e14"
 CTD_RS_FILE = "ctd_rs-0.1.0-cp311-abi3-win_amd64.whl"
@@ -288,9 +290,9 @@ def _install_optional_wheel(python: Path, target: Path, uv: str | None, *,
         wheel.parent.mkdir(parents=True, exist_ok=True)
         download(url, wheel, sha256)
         if uv:
-            run(uv, "pip", "install", "-q", "--python", python, wheel)
+            run(uv, "pip", "install", "-q", "--force-reinstall", "--no-deps", "--python", python, wheel)
         else:
-            run(python, "-m", "pip", "install", "-q", wheel)
+            run(python, "-m", "pip", "install", "-q", "--force-reinstall", "--no-deps", wheel)
         probe = subprocess.run([str(python), "-c", f"import {module}"],
                                capture_output=True)
         if probe.returncode != 0:

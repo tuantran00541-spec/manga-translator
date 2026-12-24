@@ -1251,17 +1251,19 @@ def _build_rs_line_inputs(
     dna: dict[str, Any],
     *,
     ss: int = 2,
+    stroke_width: int = 0,
 ) -> tuple[int, int, int, int, list[tuple[bytes, float, float, float, float, int]], list[tuple[float, float, float, float, float]]]:
     aspect = float(dna.get("aspect", 0.66))
     slant = float(dna.get("slant", 0.0))
+    sw = max(0, int(stroke_width or 0))
     is_rtl_line = any(_is_arabic_char(c) for c in vis_ln)
     advs = [_char_advance_and_base(c)[0] * aspect * cap_h for c in vis_ln]
     sp = (0.04 if is_rtl_line else 0.16) * aspect * cap_h
     lw = sum(advs) + sp * max(0, len(vis_ln) - 1) if is_rtl_line else _line_units(vis_ln) * aspect * cap_h
-    pad_x = max(6, int(math.ceil(abs(slant) * cap_h + cap_h * 0.25)))
+    pad_x = max(6, int(math.ceil(abs(slant) * cap_h + cap_h * 0.25))) + sw
     r_b, r_m, clr = _mark_geometry(cap_h, dna, ss=ss, min_rad=0.85)
-    pad_top = max(6, int(math.ceil(cap_h * (r_b + 2 * clr + 3 * r_m + 0.36))))
-    pad_bot = max(6, int(math.ceil(cap_h * (1.28 + r_b + clr + 2 * r_m + 0.05))))
+    pad_top = max(6, int(math.ceil(cap_h * (r_b + 2 * clr + 4 * r_m + 0.48)))) + sw
+    pad_bot = max(6, int(math.ceil(cap_h * (1.28 + r_b + clr + 2 * r_m + 0.08)))) + sw
     w_px = max(8, int(math.ceil(lw)) + 2 * pad_x)
     h_px = max(8, int(math.ceil(cap_h)) + pad_top + pad_bot)
 
@@ -1301,14 +1303,23 @@ def _build_rs_line_inputs(
     return h_px, w_px, pad_x, pad_top, rs_strokes, extra_lines
 
 
-def _rasterize_line_mask(text: str, cap_h: float, dna: dict[str, Any]) -> tuple[np.ndarray, int, int]:
+def _rasterize_line_mask(
+    text: str,
+    cap_h: float,
+    dna: dict[str, Any],
+    *,
+    stroke_width: int = 0,
+) -> tuple[np.ndarray, int, int]:
     """Rasterize a single line of text into a tight uint8 alpha mask and return (mask, x_off, y_off_from_top)."""
     vis_ln = _visual_line_order(str(text or ""))
     if not vis_ln.strip():
         return np.zeros((1, 1), dtype=np.uint8), 0, 0
     ss = 2
+    sw = max(0, int(stroke_width or 0))
     if _zfn.use_rs():
-        h_px, w_px, pad_x, pad_top, rs_strokes, extra_lines = _build_rs_line_inputs(vis_ln, cap_h, dna, ss=ss)
+        h_px, w_px, pad_x, pad_top, rs_strokes, extra_lines = _build_rs_line_inputs(
+            vis_ln, cap_h, dna, ss=ss, stroke_width=sw
+        )
         alpha = _zfn.rasterize_line_rs(
             h_px, w_px, ss, cap_h, dna, rs_strokes, extra_lines, downsample=True
         )
@@ -1321,10 +1332,10 @@ def _rasterize_line_mask(text: str, cap_h: float, dna: dict[str, Any]) -> tuple[
     advs = [_char_advance_and_base(c)[0] * aspect * cap_h for c in vis_ln]
     sp = (0.04 if is_rtl_line else 0.16) * aspect * cap_h
     lw = sum(advs) + sp * max(0, len(vis_ln) - 1) if is_rtl_line else _line_units(vis_ln) * aspect * cap_h
-    pad_x = max(6, int(math.ceil(abs(slant) * cap_h + cap_h * 0.25)))
+    pad_x = max(6, int(math.ceil(abs(slant) * cap_h + cap_h * 0.25))) + sw
     r_b, r_m, clr = _mark_geometry(cap_h, dna, ss=ss, min_rad=0.85)
-    pad_top = max(6, int(math.ceil(cap_h * (r_b + 2 * clr + 3 * r_m + 0.36))))
-    pad_bot = max(6, int(math.ceil(cap_h * (1.28 + r_b + clr + 2 * r_m + 0.05))))
+    pad_top = max(6, int(math.ceil(cap_h * (r_b + 2 * clr + 4 * r_m + 0.48)))) + sw
+    pad_bot = max(6, int(math.ceil(cap_h * (1.28 + r_b + clr + 2 * r_m + 0.08)))) + sw
     w_px = max(8, int(math.ceil(lw)) + 2 * pad_x)
     h_px = max(8, int(math.ceil(cap_h)) + pad_top + pad_bot)
 
@@ -1367,7 +1378,7 @@ class ZeroFontFace(ImageFont.FreeTypeFont):
         self._cache_lock = threading.RLock()
         # getbbox is a pure function of (text, stroke_width, anchor) for a
         # fixed size/dna face; layout DP calls it per word-span per size.
-        self._bbox_cache: dict[tuple, tuple[int, int, int, int]] = {}
+        self._bbox_cache: OrderedDict[tuple, tuple[int, int, int, int]] = OrderedDict()
 
     def getname(self) -> tuple[str, str]:
         return (self.family, self.style)
@@ -1405,7 +1416,7 @@ class ZeroFontFace(ImageFont.FreeTypeFont):
                 res = (np.zeros((1, 1), dtype=np.uint8), (0, 0, w_est, 0))
             else:
                 h_px, w_px, pad_x, pad_top, rs_strokes, extra_lines = _build_rs_line_inputs(
-                    vis_ln, self._cap_h, self._dna, ss=2
+                    vis_ln, self._cap_h, self._dna, ss=2, stroke_width=sw
                 )
                 tight_out = _zfn.rasterize_line_tight_rs(
                     h_px, w_px, 2, self._cap_h, self._dna, rs_strokes, extra_lines, stroke_width=sw
@@ -1419,7 +1430,7 @@ class ZeroFontFace(ImageFont.FreeTypeFont):
                         top_shift = self._cap_top - pad_top
                         res = (tight, (x0 - pad_x, y0 + top_shift, x1 - pad_x, y1 + top_shift))
         if res is None:
-            alpha, pad_x, pad_top = _rasterize_line_mask(text, self._cap_h, self._dna)
+            alpha, pad_x, pad_top = _rasterize_line_mask(text, self._cap_h, self._dna, stroke_width=sw)
             if sw > 0 and alpha.max() > 0:
                 k = 2 * sw + 1
                 alpha = cv2.dilate(alpha, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
@@ -1482,12 +1493,17 @@ class ZeroFontFace(ImageFont.FreeTypeFont):
         if features is not None or language is not None:
             return self._getbbox_compute(text, mode, direction, features, language, stroke_width, anchor)
         key = (text, mode, direction, stroke_width, anchor)
-        hit = self._bbox_cache.get(key)
-        if hit is not None:
-            return hit
+        with self._cache_lock:
+            hit = self._bbox_cache.get(key)
+            if hit is not None:
+                self._bbox_cache.move_to_end(key)
+                return hit
         result = self._getbbox_compute(text, mode, direction, features, language, stroke_width, anchor)
-        if len(self._bbox_cache) < 8192:
+        with self._cache_lock:
             self._bbox_cache[key] = result
+            self._bbox_cache.move_to_end(key)
+            while len(self._bbox_cache) > 8192:
+                self._bbox_cache.popitem(last=False)
         return result
 
     def _getbbox_compute(
@@ -1514,8 +1530,11 @@ class ZeroFontFace(ImageFont.FreeTypeFont):
             w_est = float(_line_units(lines[0]) * self._aspect_cap) if lines[0] else 0.0
         else:
             w_est = max((float(_line_units(ln) * self._aspect_cap) if ln else 0.0) for ln in lines)
+        # Account for overhanging Vietnamese horn/bar glyphs (Ơ/Ư/ơ/ư/đ reach x=1.04..1.06).
+        has_overhang = any(ch in ("Ơ", "Ư", "ơ", "ư", "đ") for ch in s)
+        overhang_pad = 0.08 * self._aspect_cap if has_overhang else 0.0
         x0 = -int(math.ceil(rad + slant_pad + sw))
-        x1 = int(math.ceil(w_est + rad + slant_pad + sw))
+        x1 = int(math.ceil(w_est + rad + slant_pad + overhang_pad + sw))
         y_min_n, y_max_n = 1.0, 0.0
         for ch in set(s):
             if ch not in (" ", "\n", "\r"):

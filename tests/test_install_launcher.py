@@ -564,3 +564,27 @@ def test_ctd_rs_wheel_installer_delegates_to_optional_wheel_helper(tmp_path, mon
     monkeypatch.setattr(install, "WINDOWS", False)
     assert install.install_ctd_rs(Path("python"), tmp_path, None) is False
     assert len(calls) == 1
+
+
+def test_install_zerofont_rs_skips_when_unpinned_and_delegates_when_pinned(tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "WINDOWS", True)
+    monkeypatch.setattr(install.platform, "machine", lambda: "AMD64")
+    calls = []
+
+    def fake_helper(python, target, uv, *, file, url, sha256, module, label, ok_note):
+        calls.append(dict(file=file, url=url, sha256=sha256, module=module))
+        return True
+
+    monkeypatch.setattr(install, "_install_optional_wheel", fake_helper)
+    monkeypatch.setattr(install, "ZEROFONT_RS_SHA256", "")
+    assert install.install_zerofont_rs(Path("python"), tmp_path, None) is False
+    assert calls == []
+
+    monkeypatch.setattr(install, "ZEROFONT_RS_SHA256", "a" * 64)
+    assert install.install_zerofont_rs(Path("python"), tmp_path, None) is True
+    assert calls[0]["module"] == "zerofont_rs"
+    assert calls[0]["file"] == install.ZEROFONT_RS_FILE
+
+    monkeypatch.setattr(install, "WINDOWS", False)
+    assert install.install_zerofont_rs(Path("python"), tmp_path, None) is False
+    assert len(calls) == 1

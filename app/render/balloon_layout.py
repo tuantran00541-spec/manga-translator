@@ -483,8 +483,12 @@ def plan_balloon_regions(
     items.sort(key=lambda item: (item[2][1], item[2][0], item[0]))
 
     shapes = {}
-    clean_edges = PageEdges(clean) if isinstance(clean, np.ndarray) else None
-    orig_edges = PageEdges(original) if isinstance(original, np.ndarray) else None
+    clean_edges = PageEdges(clean) if items and isinstance(clean, np.ndarray) else None
+    orig_edges = (
+        clean_edges
+        if (items and original is clean)
+        else (PageEdges(original) if items and isinstance(original, np.ndarray) else None)
+    )
     for i, (_, bounds, anchor, stored) in enumerate(items):
         if stored:
             shapes.setdefault(tuple(stored["bbox"]), stored)

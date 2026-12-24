@@ -93,7 +93,7 @@ jobs:
         run: |
           MANGA_CTD_RS_POST=0 python tools/shape-a-e2e/subset_timing.py P
           MANGA_CTD_RS_POST=1 python tools/shape-a-e2e/subset_timing.py R
-          MANGA_CTD_RS=0 python tools/shape-a-e2e/subset_timing.py N
+          MANGA_CTD_RS=0 MANGA_BUBBLE_RS=0 MANGA_INPAINT_RS=0 python tools/shape-a-e2e/subset_timing.py N
 
       - name: Collect manifests + headline summary
         run: |

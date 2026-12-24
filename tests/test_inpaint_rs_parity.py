@@ -14,9 +14,16 @@ def test_inpaint_rs_kill_switch(monkeypatch):
     monkeypatch.setenv(rs_mod.INPAINT_RS_ENV, "0")
     assert rs_mod.use_rs() is False
     img = np.zeros((16, 16, 3), dtype=np.uint8)
+    gray = np.zeros((16, 16), dtype=np.uint8)
+    gray_f = np.zeros((16, 16), dtype=np.float32)
     mask = np.ones((16, 16), dtype=bool)
     assert rs_mod.screentone_low_chroma_spread_rs(img, mask) is None
+    assert rs_mod.screentone_score_lattice_shifts_rs(gray_f, mask, [(4, 0)], 0.7) is None
     assert rs_mod.cleanup_retained_stats_rs(img, img, mask) is None
+    assert rs_mod.cleanup_residual_mask_rs(img, img, mask, mask) is None
+    assert rs_mod.smart_fill_surface_native(img, gray, mask, np.array([0, 0, 0]), 20.0, 4.0, 2.0, 16) == (2, None)
+    assert rs_mod.smart_fill_gradient_native(img, gray, mask, 4.0, 2.0) == (2, None)
+    assert rs_mod.slicer_row_std_and_transitions_rs(gray, 28) is None
 
 
 @pytest.mark.skipif(not rs_mod.HAVE_RS, reason="ctd_rs inpaint kernels not installed")
@@ -111,7 +118,10 @@ def test_smart_fill_surface_and_gradient_parity(monkeypatch):
     assert int(np.max(np.abs(py_grad.astype(np.int16) - rs_grad.astype(np.int16)))) <= 1
 
 
-@pytest.mark.skipif(not rs_mod.HAVE_RS, reason="ctd_rs slicer kernel not installed")
+@pytest.mark.skipif(
+    not (rs_mod.HAVE_RS and hasattr(rs_mod._rs, "slicer_row_std_and_transitions")),
+    reason="ctd_rs slicer kernel not installed",
+)
 def test_slicer_row_std_and_transitions_parity(monkeypatch):
     from app.downloader.slicer import _get_row_scores, _row_std, _row_transitions
 
@@ -135,3 +145,27 @@ def test_slicer_row_std_and_transitions_parity(monkeypatch):
     monkeypatch.setenv(rs_mod.INPAINT_RS_ENV, "1")
     s_rs = _get_row_scores(gray)
     assert np.allclose(s_py, s_rs, atol=1e-4)
+
+
+@pytest.mark.skipif(not rs_mod.HAVE_RS, reason="ctd_rs inpaint kernels not installed")
+def test_inpaint_native_rejects_bgra_and_bad_inputs(monkeypatch):
+    """Regression for P0-3 / P1-9: 4-channel BGRA, 1-channel, float, and bad threshold must fall back safely."""
+    monkeypatch.setenv(rs_mod.INPAINT_RS_ENV, "1")
+    bgra = np.full((32, 32, 4), 200, dtype=np.uint8)
+    one_ch = np.full((32, 32, 1), 200, dtype=np.uint8)
+    mask = np.ones((32, 32), dtype=bool)
+    gray_u8 = np.zeros((32, 32), dtype=np.uint8)
+    assert rs_mod.screentone_low_chroma_spread_rs(bgra, mask) is None
+    assert rs_mod.screentone_low_chroma_spread_rs(one_ch, mask) is None
+    assert rs_mod.cleanup_retained_stats_rs(bgra, bgra, mask) is None
+    assert rs_mod.cleanup_residual_mask_rs(bgra, bgra, mask, mask) is None
+    assert rs_mod.smart_fill_surface_native(bgra, gray_u8, mask, np.array([0, 0, 0]), 20.0, 4.0, 2.0, 16) == (2, None)
+    assert rs_mod.smart_fill_gradient_native(bgra, gray_u8, mask, 4.0, 2.0) == (2, None)
+    assert rs_mod.slicer_row_std_and_transitions_rs(gray_u8, -1) is None
+    assert rs_mod.slicer_row_std_and_transitions_rs(gray_u8, 300) is None
+    assert rs_mod.slicer_row_std_and_transitions_rs(np.zeros((16,), dtype=np.uint8), 28) is None
+    # screentone _is_low_chroma on BGRA crop with high spread must not crash reshape(-1, 1, 3)
+    bgra_col = bgra.copy()
+    bgra_col[:, :, 2] = 250
+    bgra_col[:, :, 0] = 10
+    assert _is_low_chroma(bgra_col, mask) is True or _is_low_chroma(bgra_col, mask) is False

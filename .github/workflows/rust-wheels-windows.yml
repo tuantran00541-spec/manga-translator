@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Upload the ctd_rs wheel to the models-v1 release (then bump its sha256 pin in scripts/install.py)"
+        description: "Upload the ctd_rs and zerofont_rs wheels to the models-v1 release (then bump sha256 pins in scripts/install.py)"
         type: boolean
         default: false
         required: false
@@ -99,7 +99,7 @@ jobs:
           $wheelFiles = @(Get-ChildItem dist-wheels/*.whl | ForEach-Object { $_.FullName })
           & $py -m pip install --no-deps $wheelFiles
           if ($LASTEXITCODE -ne 0) { throw 'wheel install failed' }
-          & $py -c "import ctd_rs, zerofont_rs; print('ctd_rs threads:', ctd_rs.rs_threads(), '| zerofont_rs import ok')"
+          & $py -c "import ctd_rs, zerofont_rs; from app.detector import ctd_native, bubble_mask; from app.inpaint import inpaint_native; from app.render import zero_font_native; assert ctd_native.HAVE_RS, 'ctd_native.HAVE_RS False'; assert bubble_mask._HAVE_BUBBLE_RS, '_HAVE_BUBBLE_RS False'; assert inpaint_native.HAVE_RS, 'inpaint_native.HAVE_RS False'; assert hasattr(ctd_rs, 'slicer_row_std_and_transitions'), 'missing slicer kernel'; assert zero_font_native.HAVE_RS, 'zero_font_native.HAVE_RS False'; assert hasattr(zerofont_rs, 'rasterize_line_tight') and hasattr(zerofont_rs, 'extract_typography_geometry'), 'missing zerofont v2 symbols'; print('ctd_rs threads:', ctd_rs.rs_threads(), '| all Rust symbols verified')"
           if ($LASTEXITCODE -ne 0) { throw 'native module does not import' }
 
       - name: Run Rust parity tests

@@ -80,6 +80,7 @@ def _cached_font_object(font_path_str: str, size: int, revision: tuple) -> Image
 
 def _clear_font_caches() -> None:
     _cached_font_object.cache_clear()
+    _resolved_font_face_ids.cache_clear()
     from app.render.zero_font import clear_zero_font_face_cache
 
     clear_zero_font_face_cache()
@@ -162,24 +163,27 @@ def font_draws_text(font_path, text: str) -> bool:
 
 
 @lru_cache(maxsize=256)
-def _resolved_font_face_ids(spec: str) -> tuple[str, ...]:
+def _resolved_font_face_ids(spec: str, default_font_key: str, catalog_key: tuple[tuple[str, str], ...]) -> tuple[str, ...]:
     if is_zero_font_spec(spec):
         return ("default",)
     paths = json.loads(spec[len(_CASCADE_PREFIX):]) if spec.startswith(_CASCADE_PREFIX) else [spec]
     if all(is_zero_font_spec(p) for p in paths):
         return tuple("default" for _ in paths)
-    names = {str(record.path.resolve()): record.id for record in load_font_catalog().records}
-    names[str(DEFAULT_FONT.resolve())] = "default"
+    names = dict(catalog_key)
+    names[default_font_key] = "default"
     return tuple(
         "default" if is_zero_font_spec(path) else names.get(str(Path(path).resolve()), Path(path).name)
         for path in paths
     )
 
 
-def font_face_ids(spec: str) -> list[str]:
-    if is_zero_font_spec(spec):
+def font_face_ids(spec: str | Path) -> list[str]:
+    spec_str = str(spec)
+    if is_zero_font_spec(spec_str):
         return ["default"]
-    return list(_resolved_font_face_ids(spec))
+    default_key = str(DEFAULT_FONT.resolve())
+    catalog_key = tuple((str(record.path.resolve()), record.id) for record in load_font_catalog().records)
+    return list(_resolved_font_face_ids(spec_str, default_key, catalog_key))
 
 
 def drawable(font_path, text: str) -> tuple[Path | str, str]:

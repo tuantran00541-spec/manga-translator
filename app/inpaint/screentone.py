@@ -23,7 +23,7 @@ def _is_low_chroma(crop: np.ndarray, mask: np.ndarray) -> bool:
         if low_spread:
             return True
         # Only convert masked pixels to LAB instead of the whole crop (bit-exact per-pixel).
-        pts_u8 = crop[mask]
+        pts_u8 = crop[mask, :3]
         ab = cv2.cvtColor(pts_u8.reshape(-1, 1, 3), cv2.COLOR_BGR2LAB).reshape(-1, 3)[:, 1:3].astype(np.float32)
         return float(np.max(ab.std(axis=0))) <= 6.5
     if not np.any(mask):

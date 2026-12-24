@@ -7,7 +7,7 @@ source of truth: every helper here returns ``None`` when the native module
 is absent, disabled, handed an input it cannot prove equivalent, or raises,
 and the caller then runs the original Python implementation.
 
-Kill switches (same style as ``MANGA_HARVEST_RS``):
+Kill switches:
 ``MANGA_CTD_RS=0`` turns every native kernel off;
 ``MANGA_CTD_RS_POST=0`` turns only the fused ``ctd_post`` chain off while
 the bit-exact kernels (blob, merge, distance, PNG) stay on.

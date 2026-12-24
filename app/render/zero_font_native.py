@@ -120,19 +120,24 @@ def extract_typography_geometry_rs(
 ) -> tuple[float, float, float, float, float, bool, np.ndarray | None] | None:
     if not use_rs() or not hasattr(_rs, "extract_typography_geometry"):
         return None
-    h, w = raw_ink.shape[:2]
+    if gray_f32.ndim != 2 or raw_ink.ndim != 2 or gray_f32.shape != raw_ink.shape:
+        return None
+    h, w = raw_ink.shape
     g_bytes = np.ascontiguousarray(gray_f32, dtype=np.float32).tobytes()
     ink_bytes = np.ascontiguousarray(raw_ink, dtype=np.uint8).tobytes()
-    thickness, variation, slant, nib_contrast, aspect, is_serif, core_raw = _rs.extract_typography_geometry(
-        g_bytes,
-        ink_bytes,
-        int(w),
-        int(h),
-        float(bg_lum),
-        bool(dark_text),
-        bool(is_sfx),
-        bool(return_core_ink),
-    )
+    try:
+        thickness, variation, slant, nib_contrast, aspect, is_serif, core_raw = _rs.extract_typography_geometry(
+            g_bytes,
+            ink_bytes,
+            int(w),
+            int(h),
+            float(bg_lum),
+            bool(dark_text),
+            bool(is_sfx),
+            bool(return_core_ink),
+        )
+    except Exception:
+        return None
     core_arr = None
     if return_core_ink and core_raw:
         core_arr = np.frombuffer(core_raw, dtype=np.uint8).reshape(h, w).copy()

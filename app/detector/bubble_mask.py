@@ -388,39 +388,50 @@ def _derive_from_crop(image, box, seed, letters, crop=None, margin_share=None,
         edges = cv2.dilate(edges, np.ones((3, 3), np.uint8), iterations=1)
 
     if _use_bubble_rs():
-        if _page_edges is not None and _page_edges.gray.flags.c_contiguous:
-            gray_c = _page_edges.gray
-            gray_full = True
-        else:
-            gray_c = np.ascontiguousarray(gray, dtype=np.uint8)
-            gray_full = False
-        edges_c = edges if edges.flags.c_contiguous and edges.dtype == np.uint8 else np.ascontiguousarray(edges, dtype=np.uint8)
-        letters_c = None
-        if letters is not None:
-            l_arr = np.asarray(letters)
-            if l_arr.size and l_arr.shape == (y2 - y1, x2 - x1):
-                letters_c = np.ascontiguousarray((l_arr != 0).astype(np.uint8))
-        leak, res = _ctd_rs.derive_bubble_from_edges(
-            gray_c, gray_full, edges_c,
-            int(ox1), int(oy1), int(ox2), int(oy2),
-            int(width), int(height),
-            int(x1), int(y1), int(x2), int(y2),
-            int(seed[0]), int(seed[1]),
-            letters_c,
-        )
-        if leak and _state is not None:
-            _state["crop_edge_leak"] = True
-        if res is None:
-            return None
-        bbox_rs, rows_rs, pspans_rs = res
-        return {
-            "bbox": list(bbox_rs),
-            "cx": seed[0],
-            "cy": seed[1],
-            "rows": rows_rs,
-            "pixel_spans": [[a, b, runs] for a, b, runs in pspans_rs],
-            "kind": "bubble",
-        }
+        rs_out = None
+        try:
+            if (
+                _page_edges is not None
+                and _page_edges.gray.dtype == np.uint8
+                and _page_edges.gray.shape == (height, width)
+                and _page_edges.gray.flags.c_contiguous
+            ):
+                gray_c = _page_edges.gray
+                gray_full = True
+            else:
+                gray_c = np.ascontiguousarray(gray, dtype=np.uint8)
+                gray_full = False
+            edges_c = edges if edges.flags.c_contiguous and edges.dtype == np.uint8 else np.ascontiguousarray(edges, dtype=np.uint8)
+            letters_c = None
+            if letters is not None:
+                l_arr = np.asarray(letters)
+                if l_arr.size and l_arr.shape == (y2 - y1, x2 - x1):
+                    letters_c = np.ascontiguousarray((l_arr != 0).astype(np.uint8))
+            rs_out = _ctd_rs.derive_bubble_from_edges(
+                gray_c, gray_full, edges_c,
+                int(ox1), int(oy1), int(ox2), int(oy2),
+                int(width), int(height),
+                int(x1), int(y1), int(x2), int(y2),
+                int(seed[0]), int(seed[1]),
+                letters_c,
+            )
+        except Exception:
+            rs_out = None
+        if rs_out is not None:
+            leak, res = rs_out
+            if leak and _state is not None:
+                _state["crop_edge_leak"] = True
+            if res is None:
+                return None
+            bbox_rs, rows_rs, pspans_rs = res
+            return {
+                "bbox": list(bbox_rs),
+                "cx": seed[0],
+                "cy": seed[1],
+                "rows": rows_rs,
+                "pixel_spans": [[a, b, runs] for a, b, runs in pspans_rs],
+                "kind": "bubble",
+            }
 
     letter_points = None
     letter_mask_crop = None

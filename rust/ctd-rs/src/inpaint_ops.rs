@@ -28,7 +28,10 @@ use crate::{f32_cow, u8_cow};
 /// Returns `(has_pixels, low_spread)` where `low_spread = (max_{p in mask}(max(b,g,r)-min(b,g,r)) <= max_spread)`.
 pub fn screentone_low_chroma_spread_impl(bgr: &[u8], mask: &[u8], max_spread: u8) -> (bool, bool) {
     let n = mask.len();
-    if bgr.len() < n * 3 {
+    let Some(expected_bgr) = n.checked_mul(3) else {
+        return (false, false);
+    };
+    if bgr.len() != expected_bgr {
         return (false, false);
     }
     let mut has_any = false;
@@ -54,7 +57,10 @@ pub fn screentone_low_chroma_spread_impl(bgr: &[u8], mask: &[u8], max_spread: u8
 fn ncc_shift_impl(gray: &[f32], ctx: &[u8], h: usize, w: usize, dx: i32, dy: i32) -> f64 {
     let w_i = w as i32;
     let h_i = h as i32;
-    if dx.abs() >= w_i - 4 || dy.abs() >= h_i - 4 {
+    let (Some(adx), Some(ady)) = (dx.checked_abs(), dy.checked_abs()) else {
+        return 0.0;
+    };
+    if adx >= w_i - 4 || ady >= h_i - 4 {
         return 0.0;
     }
     let sx0 = 0i32.max(-dx) as usize;
@@ -117,7 +123,10 @@ pub fn screentone_score_lattice_shifts_impl(
     for &(bdx, bdy) in raw_shifts {
         for oy in -1..=1 {
             for ox in -1..=1 {
-                let cand = (bdx + ox, bdy + oy);
+                let (Some(cx), Some(cy)) = (bdx.checked_add(ox), bdy.checked_add(oy)) else {
+                    continue;
+                };
+                let cand = (cx, cy);
                 if cand == (0, 0) || seen.contains(&cand) {
                     continue;
                 }
@@ -361,13 +370,12 @@ fn solve_6x6_3rhs(ata: &[[f64; 6]; 6], atb: &[[f64; 3]; 6], n_rows: usize) -> Op
             res[r][k] = atb[r][k] - ax;
         }
     }
-    if let Some(dx) = solve_once(&res) {
-        for r in 0..6 {
-            for k in 0..3 {
-                x[r][k] += dx[r][k];
-                if !x[r][k].is_finite() {
-                    return None;
-                }
+    let dx = solve_once(&res)?;
+    for r in 0..6 {
+        for k in 0..3 {
+            x[r][k] += dx[r][k];
+            if !x[r][k].is_finite() {
+                return None;
             }
         }
     }
@@ -881,6 +889,8 @@ pub fn slicer_row_std_and_transitions_impl(
     (stds, trans)
 }
 
+// Hold the GIL during calls that borrow writable PyBuffer slices (matches
+// the ctd-rs contract in lib.rs); rayon parallelism stays internal.
 #[cfg(feature = "python")]
 #[pyfunction]
 pub fn slicer_row_std_and_transitions<'py>(
@@ -890,12 +900,14 @@ pub fn slicer_row_std_and_transitions<'py>(
     w: usize,
     threshold: u8,
 ) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
+    let n = h
+        .checked_mul(w)
+        .ok_or_else(|| PyValueError::new_err("image dimensions overflow"))?;
     let g = u8_cow(&gray, py)?;
-    if g.len() < h * w {
-        return Err(PyValueError::new_err("gray buffer too small for h*w"));
+    if g.len() != n {
+        return Err(PyValueError::new_err("gray buffer length mismatch for h*w"));
     }
-    let g_ref: &[u8] = &g;
-    let (stds, trans) = py.detach(|| slicer_row_std_and_transitions_impl(g_ref, h, w, threshold));
+    let (stds, trans) = slicer_row_std_and_transitions_impl(&g, h, w, threshold);
     let s_bytes: Vec<u8> = stds.iter().flat_map(|v| v.to_le_bytes()).collect();
     let t_bytes: Vec<u8> = trans.iter().flat_map(|v| v.to_le_bytes()).collect();
     Ok((PyBytes::new(py, &s_bytes), PyBytes::new(py, &t_bytes)))
@@ -915,9 +927,14 @@ pub fn screentone_low_chroma_spread(
 ) -> PyResult<(bool, bool)> {
     let b = u8_cow(&bgr, py)?;
     let m = u8_cow(&mask, py)?;
-    let b_ref: &[u8] = &b;
-    let m_ref: &[u8] = &m;
-    Ok(py.detach(|| screentone_low_chroma_spread_impl(b_ref, m_ref, max_spread)))
+    let expected_bgr = m
+        .len()
+        .checked_mul(3)
+        .ok_or_else(|| PyValueError::new_err("mask dimensions overflow"))?;
+    if b.len() != expected_bgr {
+        return Err(PyValueError::new_err("bgr buffer must be exact 3-channel HxWx3"));
+    }
+    Ok(screentone_low_chroma_spread_impl(&b, &m, max_spread))
 }
 
 #[cfg(feature = "python")]
@@ -931,14 +948,15 @@ pub fn screentone_score_lattice_shifts(
     raw_shifts: Vec<(i32, i32)>,
     ncc_min: f64,
 ) -> PyResult<Vec<(f64, i32, i32)>> {
+    let n = h
+        .checked_mul(w)
+        .ok_or_else(|| PyValueError::new_err("image dimensions overflow"))?;
     let g = f32_cow(&gray, py)?;
     let c = u8_cow(&context, py)?;
-    if g.len() < h * w || c.len() < h * w {
-        return Err(PyValueError::new_err("buffer too small for h*w"));
+    if g.len() != n || c.len() != n {
+        return Err(PyValueError::new_err("buffer length mismatch for h*w"));
     }
-    let g_ref: &[f32] = &g;
-    let c_ref: &[u8] = &c;
-    Ok(py.detach(|| screentone_score_lattice_shifts_impl(g_ref, c_ref, h, w, &raw_shifts, ncc_min)))
+    Ok(screentone_score_lattice_shifts_impl(&g, &c, h, w, &raw_shifts, ncc_min))
 }
 
 #[cfg(feature = "python")]
@@ -952,13 +970,14 @@ pub fn cleanup_retained_stats(
     let b = u8_cow(&before, py)?;
     let a = u8_cow(&after, py)?;
     let f = u8_cow(&fg, py)?;
-    if b.len() < f.len() * 3 || a.len() < f.len() * 3 {
-        return Err(PyValueError::new_err("before/after buffer mismatch"));
+    let expected_bgr = f
+        .len()
+        .checked_mul(3)
+        .ok_or_else(|| PyValueError::new_err("fg dimensions overflow"))?;
+    if b.len() != expected_bgr || a.len() != expected_bgr {
+        return Err(PyValueError::new_err("before/after buffer must be exact 3-channel HxWx3"));
     }
-    let b_ref: &[u8] = &b;
-    let a_ref: &[u8] = &a;
-    let f_ref: &[u8] = &f;
-    Ok(py.detach(|| cleanup_retained_stats_impl(b_ref, a_ref, f_ref)))
+    Ok(cleanup_retained_stats_impl(&b, &a, &f))
 }
 
 #[cfg(feature = "python")]
@@ -972,19 +991,20 @@ pub fn cleanup_residual_mask<'py>(
     h: usize,
     w: usize,
 ) -> PyResult<(Bound<'py, PyBytes>, usize)> {
+    let n = h
+        .checked_mul(w)
+        .ok_or_else(|| PyValueError::new_err("image dimensions overflow"))?;
+    let n3 = n
+        .checked_mul(3)
+        .ok_or_else(|| PyValueError::new_err("image byte length overflow"))?;
     let b = u8_cow(&before, py)?;
     let a = u8_cow(&after, py)?;
     let fr = u8_cow(&fg_raw, py)?;
     let fc = u8_cow(&fg_clean, py)?;
-    let n = h * w;
-    if b.len() < n * 3 || a.len() < n * 3 || fr.len() < n || fc.len() < n {
-        return Err(PyValueError::new_err("buffer too small for h*w"));
+    if b.len() != n3 || a.len() != n3 || fr.len() != n || fc.len() != n {
+        return Err(PyValueError::new_err("buffer length mismatch for h*w (BGR HxWx3 required)"));
     }
-    let b_ref: &[u8] = &b;
-    let a_ref: &[u8] = &a;
-    let fr_ref: &[u8] = &fr;
-    let fc_ref: &[u8] = &fc;
-    let (mask, cnt) = py.detach(|| cleanup_residual_mask_impl(b_ref, a_ref, fr_ref, fc_ref, h, w));
+    let (mask, cnt) = cleanup_residual_mask_impl(&b, &a, &fr, &fc, h, w);
     Ok((PyBytes::new(py, &mask), cnt))
 }
 
@@ -1006,30 +1026,30 @@ pub fn smart_fill_surface_rs<'py>(
     min_range: f32,
     min_ring_px: usize,
 ) -> PyResult<(u8, Bound<'py, PyBytes>)> {
+    let n = h
+        .checked_mul(w)
+        .ok_or_else(|| PyValueError::new_err("image dimensions overflow"))?;
+    let n3 = n
+        .checked_mul(3)
+        .ok_or_else(|| PyValueError::new_err("image byte length overflow"))?;
     let c = u8_cow(&crop, py)?;
     let m = u8_cow(&mask, py)?;
     let r = u8_cow(&ring, py)?;
-    let n = h * w;
-    if c.len() < n * 3 || m.len() < n || r.len() < n {
-        return Err(PyValueError::new_err("buffer too small for h*w"));
+    if c.len() != n3 || m.len() != n || r.len() != n {
+        return Err(PyValueError::new_err("buffer length mismatch for h*w (BGR HxWx3 required)"));
     }
-    let c_ref: &[u8] = &c;
-    let m_ref: &[u8] = &m;
-    let r_ref: &[u8] = &r;
-    let (status, out) = py.detach(|| {
-        smart_fill_surface_impl(
-            c_ref,
-            m_ref,
-            r_ref,
-            [fill_b, fill_g, fill_r],
-            h,
-            w,
-            seed_tol,
-            residual_max,
-            min_range,
-            min_ring_px,
-        )
-    });
+    let (status, out) = smart_fill_surface_impl(
+        &c,
+        &m,
+        &r,
+        [fill_b, fill_g, fill_r],
+        h,
+        w,
+        seed_tol,
+        residual_max,
+        min_range,
+        min_ring_px,
+    );
     Ok((status, PyBytes::new(py, &out)))
 }
 
@@ -1046,16 +1066,18 @@ pub fn smart_fill_gradient_rs<'py>(
     residual_max: f32,
     min_range: f32,
 ) -> PyResult<(u8, Bound<'py, PyBytes>)> {
+    let n = h
+        .checked_mul(w)
+        .ok_or_else(|| PyValueError::new_err("image dimensions overflow"))?;
+    let n3 = n
+        .checked_mul(3)
+        .ok_or_else(|| PyValueError::new_err("image byte length overflow"))?;
     let c = u8_cow(&crop, py)?;
     let m = u8_cow(&mask, py)?;
     let r = u8_cow(&ring, py)?;
-    let n = h * w;
-    if c.len() < n * 3 || m.len() < n || r.len() < n {
-        return Err(PyValueError::new_err("buffer too small for h*w"));
+    if c.len() != n3 || m.len() != n || r.len() != n {
+        return Err(PyValueError::new_err("buffer length mismatch for h*w (BGR HxWx3 required)"));
     }
-    let c_ref: &[u8] = &c;
-    let m_ref: &[u8] = &m;
-    let r_ref: &[u8] = &r;
-    let (status, out) = py.detach(|| smart_fill_gradient_impl(c_ref, m_ref, r_ref, h, w, residual_max, min_range));
+    let (status, out) = smart_fill_gradient_impl(&c, &m, &r, h, w, residual_max, min_range);
     Ok((status, PyBytes::new(py, &out)))
 }

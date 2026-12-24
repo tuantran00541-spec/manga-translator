@@ -11,6 +11,8 @@ use std::f32::consts::PI;
 mod style_extract;
 
 #[cfg(feature = "python")]
+use pyo3::exceptions::PyValueError;
+#[cfg(feature = "python")]
 use pyo3::prelude::*;
 #[cfg(feature = "python")]
 use pyo3::types::PyBytes;
@@ -249,16 +251,25 @@ fn draw_aa_ellipse(
 
 #[inline]
 fn draw_rect(buf: &mut [u8], w: usize, h: usize, cx: i32, cy: i32, rx: i32, ry: i32) {
-    let x0 = (cx - rx).max(0) as usize;
-    let x1 = (cx + rx).min(w as i32 - 1);
-    let y0 = (cy - ry).max(0) as usize;
-    let y1 = (cy + ry).min(h as i32 - 1);
-    if x1 < x0 as i32 || y1 < y0 as i32 {
+    if w == 0 || h == 0 {
         return;
     }
-    for py in y0..=(y1 as usize) {
+    let rx = rx.max(0);
+    let ry = ry.max(0);
+    let x0_i = cx.saturating_sub(rx).max(0);
+    let x1_i = cx.saturating_add(rx).min((w - 1).min(i32::MAX as usize) as i32);
+    let y0_i = cy.saturating_sub(ry).max(0);
+    let y1_i = cy.saturating_add(ry).min((h - 1).min(i32::MAX as usize) as i32);
+    if x1_i < x0_i || y1_i < y0_i {
+        return;
+    }
+    let x0 = x0_i as usize;
+    let x1 = x1_i as usize;
+    let y0 = y0_i as usize;
+    let y1 = y1_i as usize;
+    for py in y0..=y1 {
         let row = py * w;
-        for px in x0..=(x1 as usize) {
+        for px in x0..=x1 {
             buf[row + px] = 255;
         }
     }
@@ -273,22 +284,28 @@ fn morph_point(
     superellipse: f32,
     x_height: f32,
 ) -> (f32, f32) {
+    // Match app/render/zero_font.py::_morph_stroke_pts exactly.
     if is_lower && (x_height - 0.66).abs() > 0.01 {
-        let old_top = 0.34_f32;
-        let new_top = (1.0 - x_height).clamp(0.18, 0.44);
-        if y >= 0.25 && y <= 1.05 {
-            let t = (y - old_top) / (1.0 - old_top);
-            y = new_top + t * (1.0 - new_top);
-        } else if y < 0.25 {
-            y += new_top - old_top;
+        let y_top_new = 1.0 - x_height.clamp(0.54, 0.78);
+        if y >= 0.34 && y <= 1.00 {
+            y = y_top_new + (y - 0.34) / 0.66 * (1.0 - y_top_new);
+        } else if y < 0.34 && y_top_new > 0.02 {
+            y = y / 0.34 * y_top_new;
         }
     }
     if is_curved && superellipse > 0.02 {
         let cy = if is_lower { 0.67_f32 } else { 0.50_f32 };
-        let dx = (x - 0.50).abs() * 2.0;
-        let dy = (y - cy).abs() * (if is_lower { 3.0 } else { 2.0 });
-        let diag = (dx.min(1.0) * dy.min(1.0)).powf(0.85);
-        let gain = 1.0 + superellipse * 0.24 * diag;
+        let ry = if is_lower { 0.33_f32 } else { 0.50_f32 };
+        let dx = (x - 0.50) / 0.42;
+        let dy = (y - cy) / ry.max(0.15);
+        let r_euc = dx.hypot(dy);
+        let r_inf = dx.abs().max(dy.abs());
+        let push = if r_inf > 1e-4 {
+            r_euc / r_inf.max(1e-4)
+        } else {
+            1.0
+        };
+        let gain = 1.0 + superellipse.clamp(0.0, 1.0) * 0.36 * (push - 1.0).clamp(0.0, 0.45);
         x = (0.50 + (x - 0.50) * gain).clamp(0.02, 0.98);
         let y_lo = if is_lower { 0.30 } else { 0.0 };
         y = (cy + (y - cy) * gain).clamp(y_lo, 1.02);
@@ -567,7 +584,10 @@ fn dilate_ellipse_tight(
         let buf_idx = uniq_r.iter().position(|&v| v == r_u).unwrap();
         let hbuf = &h_bufs[buf_idx];
         let y_start = (0isize).max(-dy) as usize;
-        let y_end = rh_i.min(rh_i - dy) as usize;
+        let y_end = rh_i.min(rh_i - dy).max(0) as usize;
+        if y_start >= y_end {
+            continue;
+        }
         for ry in y_start..y_end {
             let sy = (ry as isize + dy) as usize;
             let s_slice = &hbuf[sy * rw..(sy + 1) * rw];
@@ -880,13 +900,23 @@ fn extract_typography_geometry<'py>(
     dark_text: bool,
     is_sfx: bool,
     return_core_ink: bool,
-) -> (f64, f64, f64, f64, f64, bool, Bound<'py, PyBytes>) {
+) -> PyResult<(f64, f64, f64, f64, f64, bool, Bound<'py, PyBytes>)> {
+    let n = w
+        .checked_mul(h)
+        .ok_or_else(|| PyValueError::new_err("image dimensions overflow"))?;
+    let expected_g = n
+        .checked_mul(4)
+        .ok_or_else(|| PyValueError::new_err("gray byte length overflow"))?;
     let g_bytes = gray_f32_bytes.as_bytes();
-    let mut gray = Vec::with_capacity(w * h);
+    let ink_bytes = raw_ink_bytes.as_bytes();
+    if g_bytes.len() != expected_g || ink_bytes.len() != n {
+        return Err(PyValueError::new_err("gray/raw_ink buffer length mismatch"));
+    }
+    let mut gray = Vec::with_capacity(n);
     for chunk in g_bytes.chunks_exact(4) {
         gray.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
     }
-    let raw_ink = raw_ink_bytes.as_bytes().to_vec();
+    let raw_ink = ink_bytes.to_vec();
     let res = py.detach(|| {
         style_extract::extract_typography_geometry_core(&gray, &raw_ink, w, h, bg_lum, dark_text, is_sfx)
     });
@@ -895,7 +925,7 @@ fn extract_typography_geometry<'py>(
     } else {
         PyBytes::new(py, &[])
     };
-    (
+    Ok((
         res.thickness,
         res.variation,
         res.slant,
@@ -903,7 +933,7 @@ fn extract_typography_geometry<'py>(
         res.aspect,
         res.is_serif,
         core_py,
-    )
+    ))
 }
 
 #[cfg(feature = "python")]
