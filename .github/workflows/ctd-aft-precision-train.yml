@@ -305,7 +305,7 @@ jobs:
       # Train artifact goes up BEFORE eval: an eval failure can never lose
       # checkpoints (user rule 2026-12-13).
       - name: Upload train artifacts (before eval)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always() && inputs.mode == 'train'
         with:
           name: ctd-aft-${{ inputs.name }}-s${{ inputs.seed }}
@@ -414,7 +414,7 @@ jobs:
           fi
 
       - name: Upload eval artifact (gates table + per-gate JSONL)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ctd-aft-eval-${{ inputs.name }}-s${{ inputs.seed }}-${{ github.run_id }}

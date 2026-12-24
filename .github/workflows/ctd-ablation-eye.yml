@@ -65,7 +65,7 @@ jobs:
         run: |
           python -m py_compile tools/ctd-ablation/eye_export.py
           python tools/ctd-ablation/eye_export.py --out-dir eye-out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: eye-export

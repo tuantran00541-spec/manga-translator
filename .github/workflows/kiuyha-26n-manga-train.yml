@@ -193,7 +193,7 @@ jobs:
             --out "eval-${{ matrix.arm }}/audit371" \
             --arm "${{ matrix.arm }}-best (${{ inputs.iou_loss }}, imgsz1280, e${{ inputs.epochs }})" 2>&1 | tee -a "eval-${{ matrix.arm }}.log" || echo "WARN: 371-GT audit step failed (see log)"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: manga26n-${{ matrix.arm }}-${{ github.run_id }}
