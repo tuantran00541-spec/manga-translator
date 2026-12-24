@@ -44,6 +44,12 @@ MANGA_DETECTOR_FILE = "kiuyha-manga-yolo26s.onnx"
 CTD_RS_URL = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/ctd_rs-0.1.0-cp311-abi3-win_amd64.whl"
 CTD_RS_SHA256 = "dd9b5190273ec771a0f2b8044d60757ed054918701c51991e75682e79b288e14"
 CTD_RS_FILE = "ctd_rs-0.1.0-cp311-abi3-win_amd64.whl"
+# zerofont-rs native Zero-Font spline/rasterizer & style extractor wheel
+# (optional accelerator; app.render.zero_font_native falls back cleanly when absent).
+# Set ZEROFONT_RS_SHA256 after dispatching rust-wheels-windows.yml with publish=true.
+ZEROFONT_RS_URL = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/zerofont_rs-0.1.0-cp311-abi3-win_amd64.whl"
+ZEROFONT_RS_SHA256 = ""
+ZEROFONT_RS_FILE = "zerofont_rs-0.1.0-cp311-abi3-win_amd64.whl"
 KEEP = frozenset({".venv", "models", "data", "logs", ".cache"})
 MARKER = ".manga-install.json"
 FREE_GB_NEEDED = 5
@@ -303,7 +309,17 @@ def install_ctd_rs(python: Path, target: Path, uv: str | None) -> bool:
     return _install_optional_wheel(
         python, target, uv, file=CTD_RS_FILE, url=CTD_RS_URL,
         sha256=CTD_RS_SHA256, module="ctd_rs", label="ctd-rs",
-        ok_note="đã cài ctd-rs (tăng tốc mask)")
+        ok_note="đã cài ctd-rs (tăng tốc mask/inpaint)")
+
+
+def install_zerofont_rs(python: Path, target: Path, uv: str | None) -> bool:
+    """Install the optional zerofont-rs wheel when sha256-pinned."""
+    if not rust_wheel_applies() or not ZEROFONT_RS_SHA256:
+        return False
+    return _install_optional_wheel(
+        python, target, uv, file=ZEROFONT_RS_FILE, url=ZEROFONT_RS_URL,
+        sha256=ZEROFONT_RS_SHA256, module="zerofont_rs", label="zerofont-rs",
+        ok_note="đã cài zerofont-rs (tăng tốc render chữ)")
 
 
 def remove_old_caches() -> None:
@@ -477,6 +493,7 @@ def main(argv: list[str] | None = None) -> None:
     steps.next("Cài thư viện (lần đầu mất vài phút, lần cập nhật nhanh hơn nhiều)")
     install_packages(python, target, uv, exact=target != ROOT)
     install_ctd_rs(python, target, uv)
+    install_zerofont_rs(python, target, uv)
     if target != ROOT:
         remove_old_caches()
     steps.next("Tải model")

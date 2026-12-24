@@ -109,3 +109,29 @@ def test_smart_fill_surface_and_gradient_parity(monkeypatch):
     assert py_grad is not None and rs_grad is not None
     assert py_grad.shape == rs_grad.shape
     assert int(np.max(np.abs(py_grad.astype(np.int16) - rs_grad.astype(np.int16)))) <= 1
+
+
+@pytest.mark.skipif(not rs_mod.HAVE_RS, reason="ctd_rs slicer kernel not installed")
+def test_slicer_row_std_and_transitions_parity(monkeypatch):
+    from app.downloader.slicer import _get_row_scores, _row_std, _row_transitions
+
+    rng = np.random.default_rng(7)
+    gray = rng.integers(0, 256, (512, 900), dtype=np.uint8)
+    gray[100:140, :] = 250  # flat white gutter
+    gray[250:260, ::4] = 10  # high-contrast text-like band
+
+    py_std = _row_std(gray)
+    py_tr = _row_transitions(gray, threshold=28)
+
+    monkeypatch.setenv(rs_mod.INPAINT_RS_ENV, "1")
+    pair = rs_mod.slicer_row_std_and_transitions_rs(gray, threshold=28)
+    assert pair is not None
+    rs_std, rs_tr = pair
+    assert np.allclose(py_std, rs_std, atol=1e-5)
+    assert np.array_equal(py_tr, rs_tr)
+
+    monkeypatch.setenv(rs_mod.INPAINT_RS_ENV, "0")
+    s_py = _get_row_scores(gray)
+    monkeypatch.setenv(rs_mod.INPAINT_RS_ENV, "1")
+    s_rs = _get_row_scores(gray)
+    assert np.allclose(s_py, s_rs, atol=1e-4)

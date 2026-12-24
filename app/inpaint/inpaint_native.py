@@ -149,3 +149,17 @@ def smart_fill_gradient_native(
     if status == 0:
         return 0, np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3).copy()
     return int(status), None
+
+
+def slicer_row_std_and_transitions_rs(
+    gray: np.ndarray,
+    threshold: int = 28,
+) -> tuple[np.ndarray, np.ndarray] | None:
+    if not use_rs() or not hasattr(_rs, "slicer_row_std_and_transitions"):
+        return None
+    h, w = gray.shape[:2]
+    g_u8 = np.ascontiguousarray(gray, dtype=np.uint8)
+    s_bytes, t_bytes = _rs.slicer_row_std_and_transitions(g_u8, int(h), int(w), int(threshold))
+    stds = np.frombuffer(s_bytes, dtype=np.float32).copy()
+    trans = np.frombuffer(t_bytes, dtype=np.float32).copy()
+    return stds, trans

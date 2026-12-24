@@ -1593,6 +1593,7 @@ fn ctd_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(inpaint_ops::cleanup_residual_mask, m)?)?;
     m.add_function(wrap_pyfunction!(inpaint_ops::smart_fill_surface_rs, m)?)?;
     m.add_function(wrap_pyfunction!(inpaint_ops::smart_fill_gradient_rs, m)?)?;
+    m.add_function(wrap_pyfunction!(inpaint_ops::slicer_row_std_and_transitions, m)?)?;
     m.add_class::<CtdPostSession>()?;
     Ok(())
 }

@@ -807,6 +807,101 @@ pub fn smart_fill_gradient_impl(
 }
 
 // =========================================================================
+// 4. Webtoon Slicer parallel row_std + row_transitions kernel
+// =========================================================================
+
+#[cfg(feature = "python")]
+use rayon::prelude::*;
+
+pub fn slicer_row_std_and_transitions_impl(
+    gray: &[u8],
+    h: usize,
+    w: usize,
+    threshold: u8,
+) -> (Vec<f32>, Vec<f32>) {
+    if h == 0 || w == 0 {
+        return (vec![0.0; h], vec![0.0; h]);
+    }
+    let inv_w2 = 1.0 / ((w as f64) * (w as f64));
+    let w_i64 = w as i64;
+    let mut stds = vec![0.0f32; h];
+    let mut trans = vec![0.0f32; h];
+
+    #[cfg(feature = "python")]
+    crate::pool().install(|| {
+        stds.par_iter_mut()
+            .zip(trans.par_iter_mut())
+            .enumerate()
+            .for_each(|(y, (s_out, t_out))| {
+                let row = &gray[y * w..(y + 1) * w];
+                let mut sum: i64 = 0;
+                let mut sq: i64 = 0;
+                let mut cnt: u32 = 0;
+                let mut prev = row[0];
+                sum += prev as i64;
+                sq += (prev as i64) * (prev as i64);
+                for &v in &row[1..] {
+                    let vi = v as i64;
+                    sum += vi;
+                    sq += vi * vi;
+                    if v.abs_diff(prev) > threshold {
+                        cnt += 1;
+                    }
+                    prev = v;
+                }
+                let var = (((w_i64 * sq - sum * sum) as f64) * inv_w2).max(0.0);
+                *s_out = var.sqrt() as f32;
+                *t_out = cnt as f32;
+            });
+    });
+
+    #[cfg(not(feature = "python"))]
+    for y in 0..h {
+        let row = &gray[y * w..(y + 1) * w];
+        let mut sum: i64 = 0;
+        let mut sq: i64 = 0;
+        let mut cnt: u32 = 0;
+        let mut prev = row[0];
+        sum += prev as i64;
+        sq += (prev as i64) * (prev as i64);
+        for &v in &row[1..] {
+            let vi = v as i64;
+            sum += vi;
+            sq += vi * vi;
+            if v.abs_diff(prev) > threshold {
+                cnt += 1;
+            }
+            prev = v;
+        }
+        let var = (((w_i64 * sq - sum * sum) as f64) * inv_w2).max(0.0);
+        stds[y] = var.sqrt() as f32;
+        trans[y] = cnt as f32;
+    }
+
+    (stds, trans)
+}
+
+#[cfg(feature = "python")]
+#[pyfunction]
+pub fn slicer_row_std_and_transitions<'py>(
+    py: Python<'py>,
+    gray: PyBuffer<u8>,
+    h: usize,
+    w: usize,
+    threshold: u8,
+) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>)> {
+    let g = u8_cow(&gray, py)?;
+    if g.len() < h * w {
+        return Err(PyValueError::new_err("gray buffer too small for h*w"));
+    }
+    let g_ref: &[u8] = &g;
+    let (stds, trans) = py.detach(|| slicer_row_std_and_transitions_impl(g_ref, h, w, threshold));
+    let s_bytes: Vec<u8> = stds.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let t_bytes: Vec<u8> = trans.iter().flat_map(|v| v.to_le_bytes()).collect();
+    Ok((PyBytes::new(py, &s_bytes), PyBytes::new(py, &t_bytes)))
+}
+
+// =========================================================================
 // PyO3 bindings
 // =========================================================================
 

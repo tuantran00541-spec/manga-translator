@@ -447,3 +447,22 @@ def test_post_default_on(native):
     assert cn.post_enabled() is True
     native(True, post=True)
     assert cn.post_enabled() is True
+
+
+@needs_rs
+def test_derive_bubble_from_edges_bit_exact(monkeypatch):
+    from app.detector.bubble_mask import derive_bubble_mask
+
+    img = np.full((360, 420, 3), 210, np.uint8)
+    cv2.ellipse(img, (210, 180), (140, 100), 0, 0, 360, (255, 255, 255), -1)
+    cv2.ellipse(img, (210, 180), (140, 100), 0, 0, 360, (20, 20, 20), 4)
+    cv2.putText(img, "HELLO", (130, 190), cv2.FONT_HERSHEY_DUPLEX, 1.5, (15, 15, 15), 4)
+    box = (115, 135, 305, 215)
+
+    monkeypatch.setenv("MANGA_BUBBLE_RS", "0")
+    py_res = derive_bubble_mask(img, box)
+    monkeypatch.setenv("MANGA_BUBBLE_RS", "1")
+    rs_res = derive_bubble_mask(img, box)
+
+    assert py_res is not None and rs_res is not None
+    assert py_res == rs_res

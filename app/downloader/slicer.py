@@ -530,9 +530,15 @@ def _row_transitions(
 
 
 def _get_row_scores(gray: np.ndarray) -> np.ndarray:
-    row_std = _row_std(gray)
+    from app.inpaint.inpaint_native import slicer_row_std_and_transitions_rs
+
+    rs_pair = slicer_row_std_and_transitions_rs(gray, threshold=28)
+    if rs_pair is not None:
+        row_std, text_transitions = rs_pair
+    else:
+        row_std = _row_std(gray)
+        text_transitions = _row_transitions(gray)
     content_count_per_row = np.count_nonzero(_content(gray), axis=1).astype(np.float32)
-    text_transitions = _row_transitions(gray)
     return (
         row_std
         + content_count_per_row * SLICE_CONTENT_SCORE_WEIGHT

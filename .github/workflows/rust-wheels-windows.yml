@@ -1,9 +1,9 @@
 name: Rust Wheels Windows
 
-# Builds the PyO3 abi3 wheel (ctd_rs) for Windows and
-# runs its parity suite. Only when dispatched with publish=true does it
-# upload the ctd_rs wheel to the models-v1 release; scripts/install.py
-# then fetches it by sha256-pinned URL (non-fatally) at install time.
+# Builds the PyO3 abi3 wheels (ctd_rs + zerofont_rs) for Windows and
+# runs their parity suites. Only when dispatched with publish=true does it
+# upload both wheels to the models-v1 release; scripts/install.py
+# then fetches them by sha256-pinned URL (non-fatally) at install time.
 # wheels.json in the artifact is the sha256 record for the pin commit.
 #
 # Dispatch-only by design: wheel builds never fire on push. Publishing is
@@ -62,13 +62,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'ctd_rs wheel build failed' }
           Get-ChildItem target/wheels | Format-List Name, Length
 
+      - name: Build zerofont_rs abi3 wheel
+        working-directory: rust/zerofont-rs
+        run: |
+          maturin build --release --interpreter python
+          if ($LASTEXITCODE -ne 0) { throw 'zerofont_rs wheel build failed' }
+          Get-ChildItem target/wheels | Format-List Name, Length
+
       - name: Collect wheels and verify abi3 win_amd64 tags
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist-wheels | Out-Null
           Copy-Item rust/ctd-rs/target/wheels/*.whl dist-wheels/
+          Copy-Item rust/zerofont-rs/target/wheels/*.whl dist-wheels/
           $wheels = @(Get-ChildItem dist-wheels/*.whl)
-          if ($wheels.Count -ne 1) { throw "expected exactly 1 wheel, got $($wheels.Count): $($wheels.Name -join ', ')" }
+          if ($wheels.Count -ne 2) { throw "expected exactly 2 wheels, got $($wheels.Count): $($wheels.Name -join ', ')" }
           foreach ($w in $wheels) {
             if ($w.Name -notlike '*abi3*win_amd64*.whl') { throw "wheel is not abi3 win_amd64: $($w.Name)" }
             Write-Host "$($w.Name)  $([math]::Round($w.Length / 1KB)) KB"
@@ -91,18 +99,14 @@ jobs:
           $wheelFiles = @(Get-ChildItem dist-wheels/*.whl | ForEach-Object { $_.FullName })
           & $py -m pip install --no-deps $wheelFiles
           if ($LASTEXITCODE -ne 0) { throw 'wheel install failed' }
-          & $py -c "import ctd_rs; print('ctd_rs import ok, ctd_rs threads:', ctd_rs.rs_threads())"
+          & $py -c "import ctd_rs, zerofont_rs; print('ctd_rs threads:', ctd_rs.rs_threads(), '| zerofont_rs import ok')"
           if ($LASTEXITCODE -ne 0) { throw 'native module does not import' }
 
-      - name: Run ctd_rs parity tests (when present)
+      - name: Run Rust parity tests
         shell: pwsh
         run: |
-          if (Test-Path tests/test_ctd_rs_parity.py) {
-            .venv-wheels\Scripts\python.exe -m pytest -q -rs tests/test_ctd_rs_parity.py
-            if ($LASTEXITCODE -ne 0) { throw 'ctd_rs parity tests failed' }
-          } else {
-            Write-Host 'tests/test_ctd_rs_parity.py not present yet; ctd_rs covered by import smoke only'
-          }
+          .venv-wheels\Scripts\python.exe -m pytest -q -rs tests/test_ctd_rs_parity.py tests/test_inpaint_rs_parity.py tests/test_zerofont_rs_parity.py
+          if ($LASTEXITCODE -ne 0) { throw 'Rust parity tests failed' }
 
       - name: Write wheels.json (sha256 record for the install.py pins)
         shell: pwsh
@@ -112,7 +116,7 @@ jobs:
 
           wheels = sorted(pathlib.Path("dist-wheels").glob("*.whl"))
           manifest = {}
-          for module in ("harvest_rs", "ctd_rs"):
+          for module in ("ctd_rs", "zerofont_rs"):
               matches = [w for w in wheels if w.name.startswith(module + "-")]
               assert len(matches) == 1, f"{module}: expected 1 wheel, got {[w.name for w in matches]}"
               wheel = matches[0]
@@ -139,14 +143,12 @@ jobs:
             wheels.json
           if-no-files-found: error
 
-      - name: Publish ctd_rs wheel to models-v1 release
+      - name: Publish Rust wheels to models-v1 release
         if: ${{ inputs.publish }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # ctd only: the harvest_rs asset is live + sha256-pinned in
-          # scripts/install.py; clobbering it would break that pin.
-          gh release upload models-v1 dist-wheels/ctd_rs-*.whl --clobber
+          gh release upload models-v1 dist-wheels/ctd_rs-*.whl dist-wheels/zerofont_rs-*.whl --clobber
           gh release view models-v1 --json assets --jq '.assets[] | select(.name | endswith(".whl")) | "\(.name)  \(.size) bytes"'
-          echo "Next: set CTD_RS_SHA256 in scripts/install.py to the ctd_rs sha256 from wheels.json above."
+          echo "Next: update CTD_RS_SHA256 and ZEROFONT_RS_SHA256 in scripts/install.py from wheels.json above."
