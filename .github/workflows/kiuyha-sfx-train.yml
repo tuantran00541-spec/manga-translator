@@ -1,0 +1,255 @@
+name: Kiuyha SFX hard train
+
+# Kiuyha SFX-hard candidate (2026-12-24, user order: dedupe 1303 -> 1289, train now).
+# Full-SPPF start from new5-start.pt (NO sppfcut), freeze=2 (unlock backbone
+# model.2..8 + SPPF + neck + head), lr0 0.0003, degrees 10, imgsz1280,
+# epochs=10 exact, EIoU, multi_scale + complex_aug. Dataset release
+# kiuyha-sfx-hard-v1 / sfx-hard-data.zip (train 950 / val 339, deduped).
+# Embedded eval same as nextleg rig. Manual dispatch only. Candidate only,
+# no deploy, no production weight changes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset_release:
+        description: "GitHub release tag holding the dataset asset"
+        type: string
+        default: kiuyha-sfx-hard-v1
+      dataset_asset:
+        description: "dataset zip asset name (top folder = asset stem)"
+        type: string
+        default: sfx-hard-data.zip
+      dataset_md5:
+        description: "md5 of the dataset asset (empty = warn only)"
+        type: string
+        default: "1c42c7319736289ce9f482dd1b63d96b"
+      expect_train:
+        description: "expected train image count (0 = report only)"
+        type: number
+        default: 950
+      expect_val:
+        description: "expected val image count (0 = report only)"
+        type: number
+        default: 339
+      iou_loss:
+        description: "IoU loss term (ciou=stock, siou, eiou)"
+        type: choice
+        options: [ciou, siou, eiou]
+        default: eiou
+      epochs:
+        description: "exact epochs (no time override)"
+        type: number
+        default: 10
+      imgsz:
+        description: "training resolution (1280 matches ONNX inference for small/SFX)"
+        type: choice
+        options: ["1024", "1280"]
+        default: "1280"
+      multi_scale:
+        description: "random batch scale variation (+/-50%) for small/SFX robustness"
+        type: boolean
+        default: true
+      complex_aug:
+        description: "enable copy-paste, mixup, and dark/glow HSV jitter"
+        type: boolean
+        default: true
+      eval_all_ckpts:
+        description: "score best.onnx + last.onnx (+ epoch*.onnx) with embedded_eval"
+        type: boolean
+        default: true
+      eval_control:
+        description: "also audit production NEW5 as control row (seed-0 job only)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  NEW5_PT_MD5: d521b31ab2d941ea822483dd6e4dbe44
+  EVAL_MD5: 007f8b8383b7ccfb10c1615834dfb617
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: sfx-s0
+            seed: 0
+          - arm: sfx-s1
+            seed: 1
+          - arm: sfx-s2
+            seed: 2
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-kiuyha-py312-t2141-u84164
+
+      - name: Install Ultralytics on CPU torch
+        run: |
+          python -m pip install --only-binary :all: torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --only-binary :all: ultralytics==8.4.164 onnx==1.23.2 onnxslim==0.1.98
+          python -c "import torch, ultralytics; print('torch', torch.__version__, '| ultralytics', ultralytics.__version__)"
+
+      - name: Fetch data + NEW5 start weights + eval pack (md5-checked)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DS_RELEASE: ${{ inputs.dataset_release }}
+          DS_ASSET: ${{ inputs.dataset_asset }}
+          DS_MD5: ${{ inputs.dataset_md5 }}
+          EXPECT_TRAIN: ${{ inputs.expect_train }}
+          EXPECT_VAL: ${{ inputs.expect_val }}
+        run: |
+          gh release download "$DS_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$DS_ASSET"
+          gh release download kiuyha-wudang-v1 --repo "$GITHUB_REPOSITORY" --pattern 'new5-start.pt'
+          gh release download kiuyha-eval-v1 --repo "$GITHUB_REPOSITORY" --pattern 'kiuyha-eval-v1.zip'
+          if [ -n "$DS_MD5" ]; then
+            echo "$DS_MD5  $DS_ASSET" | md5sum -c -
+          else
+            echo "WARN: dataset_md5 empty - dataset asset NOT md5-verified"; md5sum "$DS_ASSET"
+          fi
+          echo "$NEW5_PT_MD5  new5-start.pt" | md5sum -c -
+          echo "$EVAL_MD5  kiuyha-eval-v1.zip" | md5sum -c -
+          unzip -q -o "$DS_ASSET"
+          unzip -q -o kiuyha-eval-v1.zip
+          DATA_DIR="${DS_ASSET%.zip}"
+          test -d "$DATA_DIR/images/train" && test -d "$DATA_DIR/images/val" && test -f "$DATA_DIR/data.yaml"
+          echo "DATA_DIR=$DATA_DIR" >> "$GITHUB_ENV"
+          EXPECT_TRAIN="$EXPECT_TRAIN" EXPECT_VAL="$EXPECT_VAL" DATA_DIR="$DATA_DIR" python -c "
+          import os, pathlib
+          d = os.environ['DATA_DIR']
+          t = len(list(pathlib.Path(d, 'images/train').glob('*')))
+          v = len(list(pathlib.Path(d, 'images/val').glob('*')))
+          print('train', t, 'val', v)
+          et, ev = int(os.environ['EXPECT_TRAIN']), int(os.environ['EXPECT_VAL'])
+          if et > 0: assert t == et, ('train', t, et)
+          if ev > 0: assert v == ev, ('val', v, ev)
+          "
+          python -c "import json; m=json.load(open('kiuyha-eval-v1/MANIFEST.json')); print('eval pack:', m['audit_pages'], 'pages,', m['audit_gt_total'], 'GT,', m['wudang_gate_instances'], 'gate'); assert m['audit_gt_total']==371 and m['wudang_gate_instances']==6"
+
+      - name: Prep full-SPPF start weights (no sppfcut)
+        run: |
+          cp new5-start.pt start.pt
+          ls -la start.pt
+
+      - name: IoU-loss smoke (siou/eiou only)
+        if: inputs.iou_loss != 'ciou'
+        run: python tools/kiuyha-retrain/train.py --iou-loss "${{ inputs.iou_loss }}" --imgsz "${{ inputs.imgsz }}" --smoke
+
+      - name: Train (exact epochs, no time override)
+        env:
+          INPUT_IMGSZ: ${{ inputs.imgsz }}
+          INPUT_MULTI_SCALE: ${{ inputs.multi_scale }}
+          INPUT_COMPLEX_AUG: ${{ inputs.complex_aug }}
+        run: |
+          sed -i "s#^path: .*#path: $PWD/$DATA_DIR#" "$DATA_DIR/data.yaml"
+          EXTRA=()
+          if [ "$INPUT_MULTI_SCALE" = "true" ]; then
+            EXTRA+=(--multi-scale)
+          fi
+          if [ "$INPUT_COMPLEX_AUG" = "true" ]; then
+            EXTRA+=(--mixup 0.10 --copy-paste 0.15 --hsv-s 0.45 --hsv-v 0.45 --close-mosaic 3)
+          fi
+          python tools/kiuyha-retrain/train.py --iou-loss "${{ inputs.iou_loss }}" \
+            --model start.pt --data "$DATA_DIR/data.yaml" \
+            --imgsz "$INPUT_IMGSZ" \
+            --epochs "${{ inputs.epochs }}" --seed "${{ matrix.seed }}" \
+            --freeze 2 --lr0 0.0003 --degrees 10 \
+            --arm "${{ matrix.arm }}" --project "$PWD/runs" "${EXTRA[@]}" 2>&1 | tee train-${{ matrix.arm }}.log
+          echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
+          echo "epochs done:"; wc -l runs/${{ matrix.arm }}/results.csv
+
+      - name: Keep best + last + epoch checkpoints
+        if: always()
+        run: |
+          cp runs/${{ matrix.arm }}/weights/best.pt ${{ matrix.arm }}-best.pt
+          cp runs/${{ matrix.arm }}/weights/last.pt ${{ matrix.arm }}-last.pt
+          for f in runs/${{ matrix.arm }}/weights/epoch*.pt; do cp "$f" "${{ matrix.arm }}-$(basename $f)"; done
+          cp runs/${{ matrix.arm }}/results.csv .
+          md5sum ${{ matrix.arm }}-*.pt | tee md5.txt
+          ls -la *.pt results.csv
+
+      - name: Export ONNX at the app's size (best + last + epochs)
+        run: |
+          for f in ${{ matrix.arm }}-best.pt ${{ matrix.arm }}-last.pt ${{ matrix.arm }}-epoch*.pt; do
+            yolo export model=$f format=onnx imgsz=1280 opset=17
+          done
+          md5sum ${{ matrix.arm }}-*.onnx | tee -a md5.txt
+          ls -la *.onnx
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sfx-train-${{ matrix.arm }}-${{ github.run_id }}
+          path: |
+            ${{ matrix.arm }}-*.pt
+            ${{ matrix.arm }}-*.onnx
+            results.csv
+            md5.txt
+            train-${{ matrix.arm }}.log
+          retention-days: 30
+
+      - name: Install eval deps (app detector runtime, CPU)
+        run: |
+          python -m pip install --only-binary :all: opencv-contrib-python-headless==4.10.0.84 onnxruntime==1.24.1 loguru==0.7.2 pillow
+          python -c "import cv2, onnxruntime; print('cv2', cv2.__version__, '| ort', onnxruntime.__version__)"
+
+      - name: Embedded eval (S0/S4 audit gates + Wudang gate IoU/signed-area)
+        env:
+          PYTHONPATH: "."
+          MANGA_ORT_PROVIDER: cpu
+          MANGA_KIUYHA_AUX_MODEL: ${{ github.workspace }}/models/kiuyha-tuned-new5.onnx
+          EVAL_ALL_CKPTS: ${{ inputs.eval_all_ckpts }}
+        run: |
+          mkdir -p "eval-${{ matrix.arm }}"
+          if [ "$EVAL_ALL_CKPTS" = "true" ]; then
+            CANDS=$(ls "${{ matrix.arm }}-best.onnx" "${{ matrix.arm }}-last.onnx" "${{ matrix.arm }}"-epoch*.onnx 2>/dev/null | sort -u)
+          else
+            CANDS="${{ matrix.arm }}-last.onnx"
+          fi
+          FIRST=1
+          for ONNX in $CANDS; do
+            TAG="$(basename "$ONNX" .onnx)"
+            OUT_SUB="eval-${{ matrix.arm }}/$TAG"
+            CONTROL=""
+            if [ "$FIRST" = "1" ] && [ "${{ matrix.arm }}" = "sfx-s0" ] && [ "${{ inputs.eval_control }}" = "true" ]; then
+              CONTROL="--control-onnx models/kiuyha-tuned-new5.onnx"
+            fi
+            FIRST=0
+            python tools/kiuyha-retrain/embedded_eval.py \
+              --onnx "$ONNX" \
+              --pack kiuyha-eval-v1 \
+              --out "$OUT_SUB" \
+              --arm "$TAG (${{ inputs.iou_loss }}, imgsz${{ inputs.imgsz }}, e${{ inputs.epochs }})" \
+              $CONTROL 2>&1 | tee -a "eval-${{ matrix.arm }}.log"
+          done
+
+      - name: Body-convention metrics (audit body GT + gate v2-fixed)
+        if: always()
+        run: |
+          python tools/kiuyha-retrain/body_metrics.py --eval-root "eval-${{ matrix.arm }}" 2>&1 | tee -a "eval-${{ matrix.arm }}.log"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sfx-${{ matrix.arm }}-${{ github.run_id }}
+          path: |
+            ${{ matrix.arm }}-*.pt
+            ${{ matrix.arm }}-*.onnx
+            results.csv
+            md5.txt
+            train-${{ matrix.arm }}.log
+            eval-${{ matrix.arm }}.log
+            eval-${{ matrix.arm }}/
+          retention-days: 30
