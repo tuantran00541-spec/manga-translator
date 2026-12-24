@@ -351,3 +351,23 @@ def test_triple_stacked_stepped_rectangles_and_triple_bubbles_split_into_three()
         {"id": "o3", **_region((530, 580, 780, 760)), "bubble_mask": mask_o},
     ])
     assert [p["source_order"] for p in plans_o] == [["o1"], ["o2"], ["o3"]]
+
+
+def test_overlapping_diagonal_double_bubble_splits_symmetrically_without_starving_second_lobe():
+    """Two diagonally offset lobes whose Kiuyha bboxes overlap must both get verified disjoint masks."""
+    clean = Image.new("RGB", (800, 800), "black")
+    draw = ImageDraw.Draw(clean)
+    draw.ellipse((80, 60, 520, 500), fill="white")
+    draw.ellipse((280, 290, 700, 720), fill="white")
+    bgr = cv2.cvtColor(np.asarray(clean), cv2.COLOR_RGB2BGR)
+    mask = derive_bubble_mask(bgr, (150, 150, 600, 600))
+
+    # Diagonally overlapping Kiuyha boxes (mirrors P005/P017/P022/P077)
+    plans = plan_balloon_regions(bgr, bgr, [
+        {"id": "lobe_top", **_region((120, 120, 520, 520)), "bubble_mask": mask},
+        {"id": "lobe_bot", **_region((280, 280, 660, 660)), "bubble_mask": mask},
+    ])
+    assert [p["source_order"] for p in plans] == [["lobe_top"], ["lobe_bot"]]
+    top_bm, bot_bm = plans[0]["bubble_mask"]["bbox"], plans[1]["bubble_mask"]["bbox"]
+    assert top_bm[2] < bot_bm[2] and top_bm[3] < bot_bm[3]
+    assert bot_bm[0] > top_bm[0] and bot_bm[1] > top_bm[1]

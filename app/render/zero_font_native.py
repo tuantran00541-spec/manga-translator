@@ -1,0 +1,75 @@
+"""Native Zero-Font spline & AA stroke rasterizer (Rust `zerofont_rs`) with Python fallback.
+
+Kill switch: ``MANGA_ZEROFONT_RS=0`` disables the native lane cleanly (used for
+A/B benchmarks and parity tests).
+"""
+from __future__ import annotations
+
+import os
+from typing import Any
+
+import numpy as np
+
+ZEROFONT_RS_ENV = "MANGA_ZEROFONT_RS"
+
+try:
+    import zerofont_rs as _rs  # type: ignore[import-not-found]
+    HAVE_RS = True
+except Exception:  # pragma: no cover - optional native accelerator
+    _rs = None
+    HAVE_RS = False
+
+
+def use_rs() -> bool:
+    if not HAVE_RS:
+        return False
+    val = os.environ.get(ZEROFONT_RS_ENV, "1").strip().lower()
+    return val not in {"0", "false", "no", "off"}
+
+
+def catmull_rom_rs(pts: list[tuple[float, float]], samples_per_seg: int = 8) -> np.ndarray | None:
+    if not use_rs():
+        return None
+    raw = _rs.catmull_rom(pts, int(samples_per_seg))
+    return np.frombuffer(raw, dtype=np.float32).reshape(-1, 2).copy()
+
+
+def resample_linear_rs(pts: list[tuple[float, float]], step: float = 0.05) -> np.ndarray | None:
+    if not use_rs():
+        return None
+    raw = _rs.resample_linear(pts, float(step))
+    return np.frombuffer(raw, dtype=np.float32).reshape(-1, 2).copy()
+
+
+def rasterize_line_rs(
+    h_px: int,
+    w_px: int,
+    ss: int,
+    cap_h: float,
+    dna: dict[str, Any],
+    strokes: list[tuple[bytes, float, float, float, float, int]],
+    extra_lines: list[tuple[float, float, float, float, float]],
+    *,
+    downsample: bool = True,
+) -> np.ndarray | None:
+    if not use_rs():
+        return None
+    raw = _rs.rasterize_line(
+        int(h_px),
+        int(w_px),
+        int(ss),
+        float(cap_h),
+        float(dna.get("slant", 0.0)),
+        float(dna.get("nib_contrast", 1.0)),
+        float(dna.get("nib_angle", 0.0)),
+        float(dna.get("taper", 0.0)),
+        float(dna.get("superellipse", 0.0)),
+        float(dna.get("x_height", 0.66)),
+        str(dna.get("terminal", "round")) == "flat",
+        strokes,
+        extra_lines,
+        bool(downsample),
+    )
+    out_h = h_px if (downsample and ss > 1) else h_px * max(1, ss)
+    out_w = w_px if (downsample and ss > 1) else w_px * max(1, ss)
+    return np.frombuffer(raw, dtype=np.uint8).reshape(out_h, out_w).copy()

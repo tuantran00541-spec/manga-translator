@@ -50,11 +50,11 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Build + install Rust kernels (ctd_rs, harvest_rs)
+      - name: Build + install Rust kernels (ctd_rs)
         run: |
           python -m pip install "maturin>=1.7,<2.0"
-          python -m pip install ./rust/ctd-rs ./rust/harvest-rs
-          python -c "import ctd_rs, harvest_rs; print('ctd_rs', ctd_rs.__file__); print('harvest_rs', harvest_rs.__file__)"
+          python -m pip install ./rust/ctd-rs
+          python -c "import ctd_rs; print('ctd_rs', ctd_rs.__file__)"
 
       - name: Verify tracked models + download LaMa winner
         run: |

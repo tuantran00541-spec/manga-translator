@@ -133,16 +133,6 @@ def test_i_t3_blocks_skipped_ink_object():
     assert any(b["kind"] == "dialogue_missing_translation" for b in blockers)
 
 
-# --- FR-3: harvest punctuation predicate covers symbol glyphs ---
-
-def test_harvest_punct_only_covers_box_glyph():
-    from app.render.harvest_font import is_punct_only
-
-    assert is_punct_only("□ □ □") is True
-    assert is_punct_only("...") is True
-    assert is_punct_only("abc") is False
-
-
 # --- SEC: gateway chunked case, fallbacks SSRF, MCP downgrade, env allowlist ---
 
 def test_gateway_chunked_mixed_case_rejected():

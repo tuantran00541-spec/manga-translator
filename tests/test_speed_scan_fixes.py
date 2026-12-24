@@ -18,7 +18,6 @@ import app.config as cfg
 import app.manifest_utils as manifests
 from app.detector import boxes as boxes_mod
 from app.detector import bubble_mask as bm
-from app.render import harvest_font as hf
 from app.render import zero_font as zf
 
 
@@ -165,41 +164,6 @@ def test_flood_seed_matches_reference_on_random_masks():
         mask = (rng.random((h, w)) < density).astype(np.uint8) * 255
         seed = (int(rng.integers(-5, w + 5)), int(rng.integers(-5, h + 5)))
         assert bm._flood_seed(mask, seed) == _flood_seed_reference(mask, seed)
-
-
-# ---------------------------------------------------------------------------
-# _skeleton_graph equivalence
-# ---------------------------------------------------------------------------
-
-def _skeleton_graph_reference(skel):
-    pts_arr = np.argwhere(skel > 0)
-    H, W = skel.shape
-    idx = -np.ones((H, W), np.int32)
-    if len(pts_arr):
-        idx[pts_arr[:, 0], pts_arr[:, 1]] = np.arange(len(pts_arr))
-    neigh = []
-    for y, x in pts_arr:
-        nb = []
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                if dy == 0 and dx == 0:
-                    continue
-                yy, xx = y + dy, x + dx
-                if 0 <= yy < H and 0 <= xx < W and idx[yy, xx] >= 0:
-                    nb.append(int(idx[yy, xx]))
-        neigh.append(nb)
-    return pts_arr, neigh
-
-
-def test_skeleton_graph_matches_reference_on_random_skeletons():
-    rng = np.random.default_rng(7)
-    for _ in range(120):
-        h, w = rng.integers(1, 40, size=2)
-        skel = (rng.random((h, w)) < rng.uniform(0.0, 0.5)).astype(np.uint8)
-        pts_a, neigh_a = hf._skeleton_graph(skel)
-        pts_b, neigh_b = _skeleton_graph_reference(skel)
-        assert np.array_equal(pts_a, pts_b)
-        assert neigh_a == neigh_b
 
 
 # ---------------------------------------------------------------------------

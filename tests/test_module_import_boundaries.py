@@ -43,9 +43,8 @@ def test_render_font_metrics_does_not_import_visual_font_matcher():
     assert "app.render.visual_font_matcher" not in _imported_modules("app/render/font_metrics.py")
 
 
-def test_harvest_and_zero_font_do_not_import_visual_font_matcher():
-    for path in ("app/render/harvest_font.py", "app/render/zero_font.py"):
-        assert "app.render.visual_font_matcher" not in _imported_modules(path)
+def test_zero_font_does_not_import_visual_font_matcher():
+    assert "app.render.visual_font_matcher" not in _imported_modules("app/render/zero_font.py")
 
 
 def test_render_font_helpers_are_reexported_and_rank_fallbacks_is_injectable():

@@ -1,0 +1,21 @@
+[package]
+name = "zerofont-rs"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Native Zero-Font spline & AA stroke rasterizer kernels for manga-translator (PyO3, abi3)"
+
+[lib]
+name = "zerofont_rs"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["python"]
+python = ["dep:pyo3"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py311"], optional = true }
+
+[profile.release]
+lto = true
+opt-level = 3

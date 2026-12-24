@@ -3,11 +3,11 @@ requires = ["maturin>=1.7,<2.0"]
 build-backend = "maturin"
 
 [project]
-name = "harvest-rs"
+name = "zerofont-rs"
 version = "0.1.0"
-description = "Native harvest/render hot-loop kernels for manga-translator (PyO3, abi3)"
+description = "Native Zero-Font spline & AA stroke rasterizer kernels for manga-translator (PyO3, abi3)"
 requires-python = ">=3.11"
 
 [tool.maturin]
-module-name = "harvest_rs"
+module-name = "zerofont_rs"
 strip = true

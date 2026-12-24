@@ -37,12 +37,6 @@ CTD_SEG_SHA256 = "997d292bc9330dd73badd4e300828cc1917f3c7edb8c3e39ed24f0ed24e4ec
 MANGA_DETECTOR_URL = "https://huggingface.co/Kiuyha/Manga-Bubble-YOLO/resolve/main/onnx/yolo26s.onnx"
 MANGA_DETECTOR_SHA256 = "030961ef6041b17d43103e17c8b4dbd8840067e89d8898a4a12081bfe702b7cc"
 MANGA_DETECTOR_FILE = "kiuyha-manga-yolo26s.onnx"
-# harvest-rs native render lane (optional accelerator; the app falls back to
-# the exact Python paths when the wheel is absent). Wheel built + parity-tested
-# on windows-latest (run 50754684448); abi3-py311 covers Python 3.11+.
-HARVEST_RS_URL = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/harvest_rs-0.1.0-cp311-abi3-win_amd64.whl"
-HARVEST_RS_SHA256 = "55409d33ee9aeedcd6d65d869f73c63ef44355ea75dd96e63965344f0113330e"
-HARVEST_RS_FILE = "harvest_rs-0.1.0-cp311-abi3-win_amd64.whl"
 # ctd-rs native CTD/blob/PNG kernels (optional accelerator; app.detector
 # .ctd_native falls back to the exact Python paths when absent). Wheel
 # built + parity-tested on windows-latest (run 50828017234, Shape A e2e
@@ -274,12 +268,8 @@ def install_packages(python: Path, target: Path, uv: str | None, exact: bool) ->
 
 
 def rust_wheel_applies(machine: str | None = None) -> bool:
-    """Both native wheels ship as abi3 win_amd64 only."""
+    """Native wheels ship as abi3 win_amd64 only."""
     return WINDOWS and (machine or platform.machine()).upper() in {"AMD64", "X86_64"}
-
-
-def harvest_rs_wheel_applies(machine: str | None = None) -> bool:
-    return rust_wheel_applies(machine)
 
 
 def _install_optional_wheel(python: Path, target: Path, uv: str | None, *,
@@ -304,16 +294,6 @@ def _install_optional_wheel(python: Path, target: Path, uv: str | None, *,
         return False
     note(ok_note)
     return True
-
-
-def install_harvest_rs(python: Path, target: Path, uv: str | None) -> bool:
-    """Install the optional harvest-rs wheel (see _install_optional_wheel)."""
-    if not harvest_rs_wheel_applies():
-        return False
-    return _install_optional_wheel(
-        python, target, uv, file=HARVEST_RS_FILE, url=HARVEST_RS_URL,
-        sha256=HARVEST_RS_SHA256, module="harvest_rs", label="harvest-rs",
-        ok_note="đã cài harvest-rs (tăng tốc render)")
 
 
 def install_ctd_rs(python: Path, target: Path, uv: str | None) -> bool:
@@ -496,7 +476,6 @@ def main(argv: list[str] | None = None) -> None:
     python = ensure_venv(target, uv)
     steps.next("Cài thư viện (lần đầu mất vài phút, lần cập nhật nhanh hơn nhiều)")
     install_packages(python, target, uv, exact=target != ROOT)
-    install_harvest_rs(python, target, uv)
     install_ctd_rs(python, target, uv)
     if target != ROOT:
         remove_old_caches()

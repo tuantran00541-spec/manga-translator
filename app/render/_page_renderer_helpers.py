@@ -552,7 +552,7 @@ def _plan_balloon_lettering(
                 if first is not None and second is not None and first != second:
                     outlines[obj["id"]] = pieces[first]
                     outlines[other["id"]] = pieces[second]
-                continue
+                    continue
             from app.render.balloon_layout import _partition_mask_by_anchors
 
             split = _partition_mask_by_anchors(common, [a, b])
@@ -635,8 +635,6 @@ def fit_attempts(obj: dict, coords: tuple[int, int, int, int]) -> list:
 def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, int], **style) -> Image.Image:
     zero_font_raw = style.pop("zero_font_raw", None)
     zero_font_dna = style.pop("zero_font_dna", None)
-    harvest_ctx = style.pop("harvest_ctx", None)
-    harvest_verdict = style.pop("harvest_verdict", None)
     width, height = image.size
     x1, x2 = max(0, box[0]), min(width, box[2])
     top, bottom = max(0, -box[1]), max(0, box[3] - height)
@@ -659,20 +657,16 @@ def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, i
         )
 
     if not (top or bottom):
-        from app.render.harvest_font import harvest_style_context
-
-        with zero_font_style_context(zero_font_dna), harvest_style_context(harvest_ctx):
+        with zero_font_style_context(zero_font_dna):
             out = _get_render_text_in_box()(image, text, (x1, box[1], x2, box[3]), **style)
         stats = style.get("stats")
-        if isinstance(stats, dict) and harvest_verdict is not None:
-            stats["harvest"] = harvest_verdict
         if (
             isinstance(stats, dict)
             and stats.get("visible_glyph")
             and stats.get("frame_source") in (None, "region_no_frame")
             and (is_zero_font_id(style.get("font_name")) or zero_font_env_enabled())
         ):
-            stats["frame_source"] = "harvest_font" if harvest_ctx is not None else "zero_font"
+            stats["frame_source"] = "zero_font"
         return out
     pixels = np.asarray(image)
     pad = ((top, bottom), (0, 0)) + (((0, 0),) if pixels.ndim == 3 else ())
@@ -705,20 +699,17 @@ def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, i
                 "safe_surface": ((int(sf_frame[0]), int(sf_frame[1]) + top, int(sf_frame[2]), int(sf_frame[3]) + top), sf_mask),
             }
     from app.render.zero_font import zero_font_style_context
-    from app.render.harvest_font import harvest_style_context
 
-    with zero_font_style_context(zero_font_dna), harvest_style_context(harvest_ctx):
+    with zero_font_style_context(zero_font_dna):
         canvas = _get_render_text_in_box()(canvas, text, (x1, box[1] + top, x2, box[3] + top), **padded_style)
     stats = style.get("stats")
-    if isinstance(stats, dict) and harvest_verdict is not None:
-        stats["harvest"] = harvest_verdict
     if (
         isinstance(stats, dict)
         and stats.get("visible_glyph")
         and stats.get("frame_source") in (None, "region_no_frame")
         and (is_zero_font_id(style.get("font_name")) or zero_font_env_enabled())
     ):
-        stats["frame_source"] = "harvest_font" if harvest_ctx is not None else "zero_font"
+        stats["frame_source"] = "zero_font"
     if isinstance(stats, dict):
         if stats.get("layout_plan") is not None:
             stats["layout_plan"] = stats["layout_plan"].shifted(0, -top)

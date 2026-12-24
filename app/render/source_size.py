@@ -211,14 +211,6 @@ def _metrics(font_path: str) -> tuple[float, float, float]:
                 round(float(dna.get("nib_contrast", 1.0)), 2),
                 str(dna.get("terminal", "round")),
             )
-        try:
-            from app.render.harvest_font import get_active_harvest
-
-            harvest_ctx = get_active_harvest()
-            if harvest_ctx is not None:
-                dna_key = (dna_key, "harvest", getattr(harvest_ctx.bank, "uid", id(harvest_ctx.bank)), bool(harvest_ctx.fidelity))
-        except Exception:
-            pass
     return _metrics_keyed(path_str, dna_key)
 
 

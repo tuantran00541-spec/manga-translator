@@ -134,24 +134,24 @@ UPPER_STROKES: dict[str, list[tuple[bool, list[tuple[float, float]]]]] = {
     ],
     "9": [(True, [(0.84, 0.40), (0.64, 0.56), (0.32, 0.56), (0.14, 0.38), (0.18, 0.12), (0.48, 0.0), (0.78, 0.12), (0.86, 0.48), (0.74, 0.86), (0.46, 1.0), (0.22, 0.90)])],
     # Punctuation
-    "!": [(False, [(0.50, 0.0), (0.50, 0.68)]), (False, [(0.50, 0.90), (0.50, 0.99)])],
-    "?": [(True, [(0.20, 0.22), (0.30, 0.04), (0.54, 0.0), (0.78, 0.10), (0.80, 0.30), (0.62, 0.46), (0.50, 0.58), (0.50, 0.70)]), (False, [(0.50, 0.90), (0.50, 0.99)])],
-    ",": [(True, [(0.54, 0.82), (0.50, 0.96), (0.36, 1.12)])],
-    ".": [(False, [(0.50, 0.88), (0.50, 0.99)])],
-    ":": [(False, [(0.50, 0.36), (0.50, 0.44)]), (False, [(0.50, 0.88), (0.50, 0.96)])],
-    ";": [(False, [(0.50, 0.36), (0.50, 0.44)]), (True, [(0.54, 0.82), (0.50, 0.96), (0.36, 1.12)])],
-    "-": [(False, [(0.18, 0.54), (0.82, 0.54)])],
-    "—": [(False, [(0.04, 0.54), (0.96, 0.54)])],
-    "–": [(False, [(0.10, 0.54), (0.90, 0.54)])],
+    "!": [(False, [(0.50, 0.0), (0.50, 0.68)]), (False, [(0.50, 0.90), (0.50, 0.98)])],
+    "?": [(True, [(0.16, 0.22), (0.28, 0.03), (0.54, 0.0), (0.80, 0.10), (0.82, 0.30), (0.64, 0.46), (0.50, 0.58), (0.50, 0.70)]), (False, [(0.50, 0.91), (0.50, 0.99)])],
+    ",": [(True, [(0.58, 0.84), (0.50, 1.02), (0.30, 1.18)])],
+    ".": [(False, [(0.50, 0.90), (0.50, 0.98)])],
+    ":": [(False, [(0.50, 0.40), (0.50, 0.46)]), (False, [(0.50, 0.90), (0.50, 0.97)])],
+    ";": [(False, [(0.50, 0.40), (0.50, 0.46)]), (True, [(0.58, 0.84), (0.50, 1.02), (0.30, 1.18)])],
+    "-": [(False, [(0.22, 0.56), (0.78, 0.56)])],
+    "—": [(False, [(0.04, 0.56), (0.96, 0.56)])],
+    "–": [(False, [(0.12, 0.56), (0.88, 0.56)])],
     "…": [(False, [(0.14, 0.90), (0.14, 0.98)]), (False, [(0.50, 0.90), (0.50, 0.98)]), (False, [(0.86, 0.90), (0.86, 0.98)])],
     "⟨": [(False, [(0.74, 0.08), (0.26, 0.50), (0.74, 0.92)])],
     "⟩": [(False, [(0.26, 0.08), (0.74, 0.50), (0.26, 0.92)])],
-    "'": [(False, [(0.52, 0.04), (0.46, 0.26)])],
-    "’": [(False, [(0.52, 0.04), (0.46, 0.26)])],
-    "‘": [(False, [(0.48, 0.04), (0.54, 0.26)])],
-    '"': [(False, [(0.34, 0.04), (0.30, 0.26)]), (False, [(0.68, 0.04), (0.64, 0.26)])],
-    "“": [(False, [(0.34, 0.04), (0.30, 0.26)]), (False, [(0.68, 0.04), (0.64, 0.26)])],
-    "”": [(False, [(0.34, 0.04), (0.30, 0.26)]), (False, [(0.68, 0.04), (0.64, 0.26)])],
+    "'": [(False, [(0.54, 0.04), (0.44, 0.28)])],
+    "’": [(False, [(0.54, 0.04), (0.44, 0.28)])],
+    "‘": [(False, [(0.46, 0.04), (0.56, 0.28)])],
+    '"': [(False, [(0.24, 0.04), (0.18, 0.28)]), (False, [(0.78, 0.04), (0.72, 0.28)])],
+    "“": [(False, [(0.24, 0.04), (0.18, 0.28)]), (False, [(0.78, 0.04), (0.72, 0.28)])],
+    "”": [(False, [(0.24, 0.04), (0.18, 0.28)]), (False, [(0.78, 0.04), (0.72, 0.28)])],
     "(": [(True, [(0.68, 0.0), (0.36, 0.28), (0.32, 0.52), (0.38, 0.78), (0.68, 1.04)])],
     ")": [(True, [(0.32, 0.0), (0.64, 0.28), (0.68, 0.52), (0.62, 0.78), (0.32, 1.04)])],
     "/": [(False, [(0.82, 0.0), (0.18, 1.0)])],
@@ -246,8 +246,8 @@ LOWER_STROKES: dict[str, list[tuple[bool, list[tuple[float, float]]]]] = {
 
 UPPER_WIDTH: dict[str, float] = {
     "I": 0.40, "!": 0.36, ",": 0.36, ".": 0.36, ":": 0.36, ";": 0.38,
-    "'": 0.30, "’": 0.30, "‘": 0.30, '"': 0.54, "“": 0.54, "”": 0.54,
-    "(": 0.48, ")": 0.48, " ": 0.48, "-": 0.62, "—": 1.05, "–": 0.80,
+    "'": 0.32, "’": 0.32, "‘": 0.32, '"': 0.64, "“": 0.64, "”": 0.64,
+    "(": 0.48, ")": 0.48, " ": 0.48, "-": 0.54, "—": 1.15, "–": 0.80,
     "…": 1.05, "M": 1.18, "W": 1.24, "J": 0.80, "L": 0.84, "F": 0.84, "E": 0.86,
     "*": 0.66, "[": 0.46, "]": 0.46, "&": 1.00, "|": 0.34, "@": 1.16, "=": 0.90,
 }
@@ -583,16 +583,19 @@ def _mark_strokes(
     for m in marks:
         if m == "bar":
             if is_lower:
-                out.append((False, [(0.56, 0.50), (1.00, 0.50)]))
+                out.append((False, [(0.58, 0.18), (1.04, 0.18)]))
             else:
                 out.append((False, [(0.00, 0.50), (0.46, 0.50)]))
         elif m == "horn":
             if is_lower:
-                out.append((True, [(0.82, 0.42), (0.98, 0.32), (1.02, 0.48)]))
+                if base == "o":
+                    out.append((True, [(0.76, 0.43), (0.95, 0.39), (1.02, 0.25)]))
+                else:
+                    out.append((True, [(0.82, 0.42), (0.99, 0.38), (1.04, 0.24)]))
             elif base.upper() == "O":
-                out.append((True, [(0.82, 0.14), (0.98, 0.04), (1.02, 0.22)]))
+                out.append((True, [(0.78, 0.16), (0.97, 0.11), (1.04, -0.02)]))
             else:
-                out.append((True, [(0.84, 0.10), (1.02, 0.02), (1.02, 0.22)]))
+                out.append((True, [(0.84, 0.14), (1.01, 0.09), (1.06, -0.04)]))
         elif m == "dot":
             base_bottom = 1.28 if (is_lower and base == "y") else 1.00
             yb = base_bottom + r_base + clear + r_mark
@@ -626,13 +629,15 @@ def _mark_strokes(
             elif m == "grave":
                 strokes = [[(tx - 0.13, yb - 0.15), (tx + 0.09, yb)]]
             elif m == "hook":
-                strokes = [[(tx - 0.08, yb - 0.15), (tx + 0.05, yb - 0.20),
-                            (tx + 0.10, yb - 0.10), (tx, yb - 0.05), (tx, yb)]]
+                strokes = [[(tx - 0.11, yb - 0.17), (tx - 0.01, yb - 0.24),
+                            (tx + 0.11, yb - 0.17), (tx + 0.08, yb - 0.08),
+                            (tx - 0.01, yb - 0.03), (tx - 0.01, yb + 0.01)]]
             else:  # tilde
-                strokes = [[(tx - 0.15, yb - 0.01), (tx - 0.04, yb - 0.09),
-                            (tx + 0.06, yb), (tx + 0.17, yb - 0.08)]]
+                strokes = [[(tx - 0.20, yb - 0.02), (tx - 0.07, yb - 0.13),
+                            (tx + 0.07, yb + 0.01), (tx + 0.20, yb - 0.10)]]
+            curved_mark = m in ("hook", "tilde")
             for pts in strokes:
-                out.append((False, pts))
+                out.append((curved_mark, pts))
                 top_ink = min(top_ink, min(p[1] for p in pts) - r_mark)
     return out
 
@@ -678,7 +683,13 @@ def get_glyph_strokes(
     return list(UPPER_STROKES.get(u, [])), _mark_strokes(u, False, marks, r_base=geom[0], r_mark=geom[1], clear=geom[2]), UPPER_WIDTH.get(u, 1.0)
 
 
+from app.render import zero_font_native as _zfn
+
+
 def _catmull_rom(pts: list[tuple[float, float]], samples_per_seg: int = 8) -> np.ndarray:
+    rs_out = _zfn.catmull_rom_rs(pts, samples_per_seg)
+    if rs_out is not None:
+        return rs_out
     arr = np.array(pts, dtype=np.float32)
     if len(arr) < 3:
         return arr
@@ -695,6 +706,9 @@ def _catmull_rom(pts: list[tuple[float, float]], samples_per_seg: int = 8) -> np
 
 
 def _resample_linear(pts: list[tuple[float, float]], step: float = 0.05) -> np.ndarray:
+    rs_out = _zfn.resample_linear_rs(pts, step)
+    if rs_out is not None:
+        return rs_out
     if len(pts) < 2:
         return np.array(pts, dtype=np.float32)
     out = [pts[0]]
@@ -1106,65 +1120,6 @@ def _rasterize_styled_line_into(
         prev_b = b
 
 
-def _render_word_probe_mask(word: str, dna: dict[str, Any], height: int = 28) -> np.ndarray | None:
-    """Fast binary word rasterizer at CRAWL_HEIGHT for inverse StyleDNA optimization."""
-    clean_w = "".join(c for c in word if not c.isspace())
-    if not clean_w or not supports_zero_font_text(clean_w):
-        return None
-    aspect = float(dna["aspect"])
-    slant = float(dna["slant"])
-    cap_h = float(height)
-    advs = [_cached_glyph_splines(c)[0] * aspect * cap_h for c in clean_w]
-    sp = 0.16 * aspect * cap_h
-    pad_x = int(abs(slant) * cap_h) + 8
-    pad_y = 6
-    W = max(16, int(math.ceil(sum(advs) + sp * max(0, len(clean_w) - 1))) + 2 * pad_x)
-    H = height + 2 * pad_y
-    mask = np.zeros((H, W), dtype=np.uint8)
-    _rasterize_styled_line_into(
-        mask, clean_w, float(pad_x), float(pad_y), cap_h, dna,
-        ss=1, min_rad=0.9, draw_arabic_join=False,
-    )
-    ys, xs = np.nonzero(mask > 80)
-    if len(xs) < 6:
-        return None
-    return (mask[ys.min():ys.max() + 1, xs.min():xs.max() + 1] > 80).astype(np.uint8)
-
-
-def _score_word_fit(raw_norm: np.ndarray, raw_dt: np.ndarray, raw_dil: np.ndarray, pred_mask: np.ndarray | None) -> float:
-    """Compute glyph_crawler-style Soft-Dice minus Chamfer distance on aligned word masks."""
-    if pred_mask is None or not pred_mask.any():
-        return -1.0
-    rh, rw = raw_norm.shape[:2]
-    ph, pw = pred_mask.shape[:2]
-    scale = rh / max(1.0, float(ph))
-    nw = max(4, min(rw * 2, int(round(pw * scale))))
-    pred_rs = (cv2.resize(pred_mask * 255, (nw, rh), interpolation=cv2.INTER_AREA) >= 120).astype(np.uint8)
-    canvas = np.zeros((rh, rw), dtype=np.uint8)
-    if nw <= rw:
-        ox = (rw - nw) // 2
-        canvas[:, ox:ox + nw] = pred_rs
-    else:
-        ox = (nw - rw) // 2
-        canvas[:, :] = pred_rs[:, ox:ox + rw]
-    width_pen = abs(nw - rw) / max(1.0, float(rw))
-    pred_area = float(canvas.sum())
-    raw_area = float(raw_norm.sum())
-    if pred_area < 4 or raw_area < 4:
-        return -1.0
-    pred_dil = cv2.dilate(canvas, np.ones((3, 3), dtype=np.uint8))
-    soft_hit_p = float((canvas & raw_dil).sum())
-    soft_hit_r = float((raw_norm & pred_dil).sum())
-    soft_dice = (soft_hit_p + soft_hit_r) / (pred_area + raw_area)
-    inter = float((canvas & raw_norm).sum())
-    union = float((canvas | raw_norm).sum())
-    exact_iou = inter / max(1.0, union)
-    chamfer = float(raw_dt[canvas > 0].mean()) / max(1.0, float(rh))
-    return float(0.65 * soft_dice + 0.35 * exact_iou - 0.55 * chamfer - 0.35 * width_pen)
-
-
-
-
 # ---------------------------------------------------------------------------
 # 5. Layout, Wrapping & Main Entry Point
 # ---------------------------------------------------------------------------
@@ -1229,7 +1184,9 @@ def _cached_glyph_splines(
     mark_geom: tuple[float, float, float] | None = None,
 ) -> tuple[float, bool, bool, bool, float, float, tuple[tuple[bool, bool, np.ndarray], ...]]:
     """Precompute and cache Catmull-Rom / resampled stroke arrays and vertical bounds per char."""
-    base_ch, is_lo, _ = decompose_vi_char(ch)
+    base_ch, is_lo, marks = decompose_vi_char(ch)
+    if not marks and mark_geom is not None:
+        return _cached_glyph_splines(ch, None)
     is_cjk_ch = _is_cjk_char(ch)
     is_hangul = 0xAC00 <= ord(ch) <= 0xD7A3
     bs, ms, adv_u = get_glyph_strokes(ch, mark_geom=mark_geom)
@@ -1245,6 +1202,20 @@ def _cached_glyph_splines(
     if not strokes:
         y_min, y_max = 0.0, 1.0
     return adv_u, is_lo, is_cjk_ch, is_hangul, y_min, y_max, tuple(strokes)
+
+
+@lru_cache(maxsize=4096)
+def _cached_glyph_stroke_bytes(
+    ch: str,
+    mark_geom: tuple[float, float, float] | None = None,
+) -> tuple[float, bool, bool, bool, tuple[tuple[bytes, int], ...]]:
+    """Pre-packed f32 stroke bytes + bitflags for the native zerofont_rs lane."""
+    adv_u, is_lo, is_cjk_ch, is_hangul, _, _, strokes = _cached_glyph_splines(ch, mark_geom)
+    packed = []
+    for is_mark, is_c, pts in strokes:
+        flags = (1 if is_mark else 0) | (2 if is_c else 0) | (4 if is_lo else 0)
+        packed.append((np.ascontiguousarray(pts, dtype=np.float32).tobytes(), flags))
+    return adv_u, is_lo, is_cjk_ch, is_hangul, tuple(packed)
 
 
 def _rasterize_line_mask(text: str, cap_h: float, dna: dict[str, Any]) -> tuple[np.ndarray, int, int]:
@@ -1267,6 +1238,46 @@ def _rasterize_line_mask(text: str, cap_h: float, dna: dict[str, Any]) -> tuple[
     h_px = max(8, int(math.ceil(cap_h)) + pad_top + pad_bot)
 
     ss = 2
+    if _zfn.use_rs():
+        mark_geom = (r_b, r_m, clr)
+        base_rad = _stroke_radius(cap_h, dna, min_rad=0.85)
+        terminal = str(dna.get("terminal", "round"))
+        rs_strokes: list[tuple[bytes, float, float, float, float, int]] = []
+        extra_lines: list[tuple[float, float, float, float, float]] = []
+        x_cur = float(pad_x)
+        y_cur = float(pad_top)
+        prev_b = ""
+        for idx, (ch, adv) in enumerate(zip(vis_ln, advs)):
+            b = decompose_vi_char(ch)[0].upper()
+            if idx > 0:
+                x_cur += sp + (0.0 if is_rtl_line else KERNING.get((prev_b, b), 0.0) * aspect * cap_h)
+            if ch != " ":
+                _, is_lo, is_cjk_ch, is_hangul, packed = _cached_glyph_stroke_bytes(ch, mark_geom)
+                rad_ss = base_rad * (0.78 if is_cjk_ch else 1.0) * ss
+                allow_morph = 8 if (not is_rtl_line and not is_cjk_ch and not is_hangul) else 0
+                for pts_bytes, flags in packed:
+                    rs_strokes.append((pts_bytes, x_cur, y_cur, adv, rad_ss, flags | allow_morph))
+                if terminal == "serif" and not is_lo and not is_cjk_ch and b in _SERIF_FEET:
+                    foot_w = max(0.15 * adv, base_rad * 1.95)
+                    foot_r = max(1.0, base_rad * 0.44 * ss)
+                    for fx, fy in _SERIF_FEET[b]:
+                        cx_f = x_cur + fx * adv + (0.5 - fy) * cap_h * slant
+                        cy_f = y_cur + fy * cap_h
+                        extra_lines.append(((cx_f - foot_w) * ss, cy_f * ss, (cx_f + foot_w) * ss, cy_f * ss, foot_r))
+                if is_rtl_line and idx > 0 and _is_arabic_char(ch) and _is_arabic_char(vis_ln[idx - 1]):
+                    if ch not in _ARABIC_NON_JOIN_LEFT and vis_ln[idx - 1] not in ("،", "؟"):
+                        y_join = (y_cur + 0.78 * cap_h) * ss
+                        x_j0 = (x_cur - sp - 0.14 * advs[idx - 1]) * ss
+                        x_j1 = (x_cur + 0.16 * adv) * ss
+                        extra_lines.append((x_j0, y_join, x_j1, y_join, max(1.0, base_rad * ss * 0.8)))
+            x_cur += adv
+            prev_b = b
+        alpha = _zfn.rasterize_line_rs(
+            h_px, w_px, ss, cap_h, dna, rs_strokes, extra_lines, downsample=True
+        )
+        if alpha is not None:
+            return alpha, pad_x, pad_top
+
     mask_hi = np.zeros((h_px * ss, w_px * ss), dtype=np.uint8)
     _rasterize_styled_line_into(
         mask_hi, vis_ln, float(pad_x), float(pad_top), cap_h, dna,

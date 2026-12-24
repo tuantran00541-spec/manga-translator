@@ -430,13 +430,20 @@ def _partition_mask_by_anchors(mask, anchors):
         return ()
     ox, oy = frame[0], frame[1]
     h, w = interior.shape
-    distances = []
+    raw_seeds = []
     for ax1, ay1, ax2, ay2 in anchors:
         seed = np.zeros((h, w), dtype=np.uint8)
         lx1, ly1 = max(0, int(ax1) - ox), max(0, int(ay1) - oy)
         lx2, ly2 = min(w, int(ax2) - ox), min(h, int(ay2) - oy)
         if lx2 > lx1 and ly2 > ly1:
             seed[ly1:ly2, lx1:lx2] = interior[ly1:ly2, lx1:lx2]
+        raw_seeds.append(seed)
+    # Exclude overlap pixels claimed by 2+ anchors so overlapping diagonal bboxes
+    # split symmetrically along the midline instead of letting idx=0 steal the overlap.
+    claim_count = np.sum(raw_seeds, axis=0)
+    distances = []
+    for idx, (ax1, ay1, ax2, ay2) in enumerate(anchors):
+        seed = np.where((raw_seeds[idx] > 0) & (claim_count == 1), 1, 0).astype(np.uint8)
         if not np.any(seed):
             cx = max(0, min(w - 1, int(round((ax1 + ax2) * 0.5)) - ox))
             cy = max(0, min(h - 1, int(round((ay1 + ay2) * 0.5)) - oy))
@@ -519,7 +526,7 @@ def plan_balloon_regions(
             if not clean_disjoint:
                 split_masks = _partition_mask_by_anchors(mask, [items[k][2] for k in occupants])
                 for k, sub_mask in zip(occupants, split_masks):
-                    if sub_mask is not None and anchor_coverage(sub_mask, items[k][2]) >= 0.65:
+                    if sub_mask is not None and anchor_coverage(sub_mask, items[k][2]) >= 0.45:
                         sub_frame = sub_mask["bbox"]
                         sub_area = (sub_frame[2] - sub_frame[0]) * (sub_frame[3] - sub_frame[1])
                         proposals.append((len(occupants), sub_area, sub_mask, [k]))
@@ -546,14 +553,21 @@ def plan_balloon_regions(
         polygons = [[items[i][2][:2], items[i][2][2:]] for i in indices]
         order = reconstruct_reading_order(["x"] * len(indices), [], polygons, lang="")
         fragments = [items[indices[i]] for i in order["ordered_indices"]]
+        lb_union = _union([anchor for _, _, anchor, _ in fragments])
+        if len(fragments) == 1:
+            cx1, cy1 = max(lb_union[0], x1), max(lb_union[1], y1)
+            cx2, cy2 = min(lb_union[2], x2), min(lb_union[3], y2)
+            if cx2 > cx1 and cy2 > cy1:
+                lb_union = (cx1, cy1, cx2, cy2)
+        cap_boxes = [lb_union] if len(fragments) == 1 else [bounds for _, bounds, _, _ in fragments]
         caps = [
-            cap for _, bounds, _, _ in fragments
-            if (cap := (source_cap_px(original, bounds) or source_cap_px(original, bounds, min_pieces=1))) is not None
+            cap for box in cap_boxes
+            if (cap := (source_cap_px(original, box) or source_cap_px(original, box, min_pieces=1))) is not None
         ]
         plans.append({
             "sources": {oid: list(bounds) for oid, bounds, _, _ in fragments},
             "source_order": [oid for oid, _, _, _ in fragments],
-            "letter_bounds": dict(zip(REGION_KEYS, _union([anchor for _, _, anchor, _ in fragments]))),
+            "letter_bounds": dict(zip(REGION_KEYS, lb_union)),
             "bubble_mask": mask,
             "container": "box" if rectangular else "bubble",
             "plain_outline": not rectangular and _plain_outline(mask),
