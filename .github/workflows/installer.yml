@@ -31,7 +31,7 @@ jobs:
     env:
       MANGA_REF: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: One-line install (Windows PowerShell 5.1)
         shell: powershell
@@ -136,7 +136,7 @@ jobs:
       MANGA_REF: ${{ github.ref_name }}
       BROWSER: "true"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: One-line install, as a user whose PATH lacks ~/.local/bin
         run: |
