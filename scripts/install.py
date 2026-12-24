@@ -37,20 +37,17 @@ CTD_SEG_SHA256 = "997d292bc9330dd73badd4e300828cc1917f3c7edb8c3e39ed24f0ed24e4ec
 MANGA_DETECTOR_URL = "https://huggingface.co/Kiuyha/Manga-Bubble-YOLO/resolve/main/onnx/yolo26s.onnx"
 MANGA_DETECTOR_SHA256 = "030961ef6041b17d43103e17c8b4dbd8840067e89d8898a4a12081bfe702b7cc"
 MANGA_DETECTOR_FILE = "kiuyha-manga-yolo26s.onnx"
-# ctd-rs native CTD/blob/PNG kernels (optional accelerator; app.detector
-# .ctd_native falls back to the exact Python paths when absent). Wheel
-# built + parity-tested on windows-latest (run 50828017234, Shape A e2e
-# gate PASS 50802298684); abi3-py311 covers Python 3.11+.
-# Note: rust/ctd-rs is now bumped to 0.2.0 so the next CI publish adds a new
-# wheel asset without clobbering the live 0.1.0 pin below.
-CTD_RS_URL = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/ctd_rs-0.1.0-cp311-abi3-win_amd64.whl"
-CTD_RS_SHA256 = "dd9b5190273ec771a0f2b8044d60757ed054918701c51991e75682e79b288e14"
-CTD_RS_FILE = "ctd_rs-0.1.0-cp311-abi3-win_amd64.whl"
+# ctd-rs native CTD/blob/mask/inpaint/slicer kernels (optional accelerator;
+# falls back to the exact Python paths when absent). Wheel built, parity-tested,
+# and published on windows-latest (run 51504120669); abi3-py311 covers Python 3.11+.
+CTD_RS_URL = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/ctd_rs-0.2.0-cp311-abi3-win_amd64.whl"
+CTD_RS_SHA256 = "6b47645a5f4c236ed76d8b76c0c4083033bfdda4716dbf62566fea70165b47b2"
+CTD_RS_FILE = "ctd_rs-0.2.0-cp311-abi3-win_amd64.whl"
 # zerofont-rs native Zero-Font spline/rasterizer & style extractor wheel
 # (optional accelerator; app.render.zero_font_native falls back cleanly when absent).
-# Set ZEROFONT_RS_SHA256 after dispatching rust-wheels-windows.yml with publish=true.
+# Built, parity-tested, and published on windows-latest (run 51504120669).
 ZEROFONT_RS_URL = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/zerofont_rs-0.1.0-cp311-abi3-win_amd64.whl"
-ZEROFONT_RS_SHA256 = ""
+ZEROFONT_RS_SHA256 = "e2debe9c798090e4cd68e4fe1206f293d4d7780f850348c7ffff76a006edab8a"
 ZEROFONT_RS_FILE = "zerofont_rs-0.1.0-cp311-abi3-win_amd64.whl"
 KEEP = frozenset({".venv", "models", "data", "logs", ".cache"})
 MARKER = ".manga-install.json"

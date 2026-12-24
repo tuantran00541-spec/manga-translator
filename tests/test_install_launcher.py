@@ -519,7 +519,7 @@ def test_install_ctd_rs_downloads_and_installs_the_pinned_wheel(tmp_path, monkey
                         lambda *a, **k: type("R", (), {"returncode": 0})())
     assert install.install_ctd_rs(Path("python"), tmp_path, "uv") is True
     assert seen["download"] == (install.CTD_RS_URL, install.CTD_RS_SHA256)
-    assert any("ctd_rs-0.1.0-cp311-abi3-win_amd64.whl" in " ".join(map(str, r)) for r in seen["runs"])
+    assert any("ctd_rs-0.2.0-cp311-abi3-win_amd64.whl" in " ".join(map(str, r)) for r in seen["runs"])
 
 
 def test_install_ctd_rs_failure_is_never_fatal(tmp_path, monkeypatch):
