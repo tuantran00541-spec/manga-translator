@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from app.detector.bubble_mask import mask_inscribed_rect
+from app.render.font_catalog import is_zero_font_spec
 from app.render.layout_plan import LayoutPlan, RasterLayer
 from app.render.composition import compose_text, _interior, _exclude_art
 from app.parameters import (
@@ -608,6 +609,210 @@ def _render_rotated_text_in_box(
     return image
 
 
+VERTICAL_ASPECT_MIN = 1.6
+
+
+def _vertical_safe_frame(box: tuple[int, int, int, int], mask) -> tuple[int, int, int, int]:
+    """Largest mask-inscribed rectangle inside the box for vertical lettering."""
+    x1, y1, x2, y2 = (int(v) for v in box)
+    if isinstance(mask, dict) and mask.get("kind") == "bubble":
+        ix1, iy1, ix2, iy2 = mask_inscribed_rect(mask)
+        x1, y1, x2, y2 = max(x1, ix1), max(y1, iy1), min(x2, ix2), min(y2, iy2)
+    return x1, y1, x2, y2
+
+
+def _horizontal_block_fits_frame(
+    draw, lines, font, *, stroke_w: int, bold: bool, frame, positioned,
+    line_centres, draw_spans, h_align, centred, curved, pad, box_w, box_h,
+) -> bool:
+    """Check the horizontal preview stays inside its frame before vertical fallback."""
+    if not lines:
+        return False
+    x1, y1, x2, y2 = frame
+    if positioned:
+        bx0 = by0 = 10 ** 9
+        bx1 = by1 = -10 ** 9
+        for px, py, line in positioned:
+            gx0, gy0, gx1, gy1 = draw.textbbox((px, py), line, font=font, stroke_width=stroke_w)
+            if bold:
+                gx1 += 1
+                gy1 += 1
+            bx0, by0 = min(bx0, gx0), min(by0, gy0)
+            bx1, by1 = max(bx1, gx1), max(by1, gy1)
+        return bx0 >= x1 and by0 >= y1 and bx1 <= x2 and by1 <= y2
+    line_height = _calc_line_height(draw, font, stroke_w=stroke_w)
+    bold_extra = 1 if bold else 0
+    metrics = [measure_line_ink(draw, line, font, stroke_w=stroke_w, bold=bold) for line in lines]
+    if max((m[4] for m in metrics), default=0) > box_w:
+        return False
+    ink_min = min((i * line_height + m[1] for i, m in enumerate(metrics)), default=0)
+    ink_max = max((i * line_height + m[3] for i, m in enumerate(metrics)), default=0)
+    if max(line_height * len(lines), ink_max - ink_min) > box_h:
+        return False
+    for i, line in enumerate(lines):
+        start_x, _ = _line_start_x(
+            draw, line, font, x1=x1, pad=pad, box_w=box_w, h_align=h_align, centred=centred,
+            curved=curved, line_centres=line_centres, draw_spans=draw_spans, i=i,
+            line_count=len(lines), stroke_w=stroke_w, bold_extra=bold_extra,
+        )
+        gx0, _, gx1, _ = draw.textbbox((start_x, 0), line, font=font, stroke_width=stroke_w)
+        if bold:
+            gx1 += 1
+        if gx0 < x1 or gx1 > x2:
+            return False
+    return True
+
+
+def _render_vertical_rotated_text_in_box(
+    image: Image.Image,
+    text: str,
+    work_box: tuple[int, int, int, int],
+    rotation_deg: float,
+    kwargs: dict,
+    *,
+    target_box: tuple[int, int, int, int] | None = None,
+    min_size: int = 0,
+):
+    """Render horizontal text in a transposed patch then rotate the ink by 90 degrees."""
+    x1, y1, x2, y2 = (int(v) for v in work_box)
+    w, h = x2 - x1, y2 - y1
+    if w < 8 or h < 8 or abs(rotation_deg) != 90.0:
+        return None
+    vw, vh = h, w
+    patch = image.crop(work_box).rotate(-rotation_deg, resample=Image.Resampling.BILINEAR, expand=True)
+    if patch.size != (vw, vh):
+        return None
+    inner_stats: dict = {}
+    inner_kwargs = dict(kwargs)
+    inner_kwargs.update(
+        angle_deg=0.0,
+        obb=None,
+        bubble_mask=None,
+        letters=None,
+        letters_box=None,
+        source_letter_box=None,
+        safe_surface=None,
+        reserved_boxes=(),
+        verified_balloon=False,
+        lock_frame=False,
+        compose_layout=False,
+        anchor_center=None,
+        wrap_width=None,
+        bg_color="transparent",
+        shape="rectangle",
+        container=None,
+        patterned_bg_halo=False,
+        horizontal_align="center",
+        vertical_align="middle",
+        allow_below_readable_fallback=False,
+        stats=inner_stats,
+    )
+    try:
+        render_text_in_box(patch, text, (0, 0, vw, vh), **inner_kwargs)
+    except (MinimumReadableLayoutError, ValueError):
+        return None
+    inner_plan = inner_stats.get("layout_plan")
+    if inner_plan is None or not inner_plan.layers:
+        return None
+    inner_size = int(inner_plan.size)
+    if inner_size < min_size:
+        return None
+
+    virtual = Image.new("RGBA", (vw, vh), (0, 0, 0, 0))
+    inner_plan.paint(virtual)
+    rot = virtual.rotate(rotation_deg, resample=Image.Resampling.BICUBIC, expand=True)
+    if rot.size != (w, h):
+        return None
+    rot_alpha = np.asarray(rot)[:, :, 3]
+    ys, xs = np.nonzero(rot_alpha > 0)
+    if xs.size == 0:
+        return None
+    bx0, by0, bx1, by1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+    if bx1 - bx0 > w or by1 - by0 > h:
+        return None
+    tb = target_box if target_box is not None else work_box
+    want_cx = (tb[0] + tb[2]) * 0.5
+    want_cy = (tb[1] + tb[3]) * 0.5
+    cur_cx = x1 + (bx0 + bx1) * 0.5
+    cur_cy = y1 + (by0 + by1) * 0.5
+    dx = int(round(want_cx - cur_cx))
+    dy = int(round(want_cy - cur_cy))
+    dx = max(-bx0, min(w - bx1, dx))
+    dy = max(-by0, min(h - by1, dy))
+    content_alpha = rot_alpha[by0:by1, bx0:bx1] > 0
+    if not content_alpha.any():
+        return None
+
+    lx0, ly0 = bx0 + dx, by0 + dy
+    inside_box = np.ones((h, w), dtype=bool)
+    inside = np.zeros((h, w), dtype=bool)
+    inside[ly0:ly0 + content_alpha.shape[0], lx0:lx0 + content_alpha.shape[1]] = content_alpha
+    bubble_mask = kwargs.get("bubble_mask")
+    if kwargs.get("verified_balloon") and isinstance(bubble_mask, dict) and bubble_mask.get("kind") == "bubble":
+        inside_box &= _interior((x1, y1, x2, y2), bubble_mask, False).astype(bool)
+    safe_surface = kwargs.get("safe_surface")
+    if safe_surface is not None:
+        (sx0, sy0, sx1, sy1), surface = safe_surface
+        clipped = np.zeros((h, w), dtype=bool)
+        ax0, ay0 = max(sx0, x1), max(sy0, y1)
+        ax1, ay1 = min(sx1, x2), min(sy1, y2)
+        if ax0 < ax1 and ay0 < ay1:
+            clipped[ay0 - y1:ay1 - y1, ax0 - x1:ax1 - x1] = surface[ay0 - sy0:ay1 - sy0, ax0 - sx0:ax1 - sx0]
+        inside_box &= clipped
+    for rx1, ry1, rx2, ry2 in kwargs.get("reserved_boxes") or ():
+        ax0, ay0 = max(rx1, x1), max(ry1, y1)
+        ax1, ay1 = min(rx2, x2), min(ry2, y2)
+        if ax0 < ax1 and ay0 < ay1:
+            inside_box[ay0 - y1:ay1 - y1, ax0 - x1:ax1 - x1] = False
+    if np.any(inside & ~inside_box):
+        return None
+
+    fb = (x1 + lx0, y1 + ly0, x1 + lx0 + (bx1 - bx0), y1 + ly0 + (by1 - by0))
+    out = image.copy()
+    out.paste(rot, (x1 + dx, y1 + dy), rot)
+    before = np.asarray(image.crop(fb))
+    after = np.asarray(out.crop(fb))
+    changed = np.any(before != after, axis=2)
+    if not np.any(changed & content_alpha):
+        return None
+
+    vlines = []
+    for px, py, ln in inner_plan.lines:
+        if rotation_deg < 0:
+            lx = (vh - 1 - int(py)) + dx
+            ly = int(px) + dy
+        else:
+            lx = int(py) + dx
+            ly = (vw - 1 - int(px)) + dy
+        vlines.append((x1 + lx, y1 + ly, ln))
+    layer_rot = rot.crop((lx0, ly0, lx0 + (bx1 - bx0), ly0 + (by1 - by0)))
+    layer = RasterLayer.from_image("glyph", (fb[0], fb[1]), layer_rot)
+    plan = LayoutPlan(inner_plan.font, inner_size, tuple(vlines), (x1, y1, x2, y2), (layer,))
+    footprint = plan.footprint()
+
+    vstats = dict(inner_stats)
+    vstats.update(
+        size=inner_size,
+        lines=inner_stats.get("lines", len(inner_plan.lines)),
+        frame=(x1, y1, x2, y2),
+        fit_box=(x1, y1, x2, y2),
+        frame_source="mask" if isinstance(bubble_mask, dict) and bubble_mask.get("kind") == "bubble" else "region_no_frame",
+        ink_box=fb,
+        draw_box=fb,
+        raster_footprint=footprint,
+        layout_plan=plan,
+        visible_glyph=True,
+        angle_deg=round(float(rotation_deg), 1),
+        vertical_rotated=True,
+        writing_mode="vertical-rotated",
+        columns=int(inner_stats.get("lines") or len(inner_plan.lines) or 1),
+        below_readable_floor=False,
+        lines_source="vertical_rotated",
+        fallbacks=list(inner_stats.get("fallbacks") or []),
+    )
+    return out, vstats
+
+
 def render_text_in_box(
     image: Image.Image,
     text: str,
@@ -662,6 +867,7 @@ def render_text_in_box(
     raw_h = y2 - y1
     if raw_w <= 0 or raw_h <= 0 or not text or not str(text).strip():
         return image
+    _input_box = (x1, y1, x2, y2)
     norm_deg = _normalize_render_angle(angle_deg)
     if norm_deg != 0.0:
         return _render_rotated_text_in_box(
@@ -729,7 +935,7 @@ def render_text_in_box(
 
     if font_path is None:
         font_path = get_font_path(font_name)
-    else:
+    elif not is_zero_font_spec(font_path):
         font_path = Path(font_path)
     font_path, text = drawable(font_path, text)
 
@@ -977,6 +1183,72 @@ def render_text_in_box(
         raw_w, raw_h = x2 - x1, y2 - y1
         pad = max(2, min(padding, int(min(raw_w, raw_h) * RENDER_PADDING_RATIO_MAX)))
         box_w, box_h = raw_w - pad * 2, raw_h - pad * 2
+        if (
+            (_input_box[3] - _input_box[1]) >= VERTICAL_ASPECT_MIN * (_input_box[2] - _input_box[0])
+            and not (bg_color and str(bg_color).lower() not in ("", "none", "transparent"))
+        ):
+            preview_font = get_font_object(font_path_str, actual_size)
+            preview_lines = fitted_lines if fitted_lines else _wrap_text(
+                draw, text, preview_font, box_w, balance=True, keep_compounds=keep_compounds,
+                stroke_w=stroke_w, bold_extra=int(is_bold))
+            h_fits = _horizontal_block_fits_frame(
+                draw, preview_lines, preview_font, stroke_w=stroke_w, bold=is_bold,
+                frame=(x1, y1, x2, y2), positioned=fit_stats.get("composition"),
+                line_centres=line_centres, draw_spans=(spans_holder if spans_holder else None),
+                h_align=h_align, centred=centred, curved=curved, pad=pad, box_w=box_w, box_h=box_h,
+            )
+            scale = max(1.0, image.size[0] / REFERENCE_PAGE_WIDTH)
+            readable_floor = int(
+                fit_stats.get("readable_floor_px")
+                or int(RENDER_MIN_READABLE_FONT_SIZE * scale)
+            )
+            horizontal_ok = bool(fits_readably and h_fits)
+            if not (horizontal_ok and actual_size >= readable_floor):
+                sf = _vertical_safe_frame(_input_box, _mask)
+                fw, fh = sf[2] - sf[0], sf[3] - sf[1]
+                if fw >= 8 and fh >= 8:
+                    vpad = max(2, min(padding, int(min(fw, fh) * RENDER_PADDING_RATIO_MAX)))
+                    iw, ih = fw - 2 * vpad, fh - 2 * vpad
+                    if iw >= 4 and ih >= 4:
+                        vmax = min(MAX_RASTER_FONT_PX, SOURCE_MATCH_MAX_FONT_SIZE, int(MAX_FONT_SIZE * scale))
+                        probe_size, _probe_lines, probe_ok = _fit_text(
+                            draw, text, ih, iw, font_path_str, stroke_w=stroke_w,
+                            minimum_size=MIN_FONT_SIZE, maximum_size=vmax, curved=False, bands=None,
+                            keep_compounds=keep_compounds, bold_extra=int(is_bold),
+                        )
+                        need = max(
+                            int(actual_size) + 1,
+                            readable_floor if actual_size < readable_floor else 0,
+                        )
+                        if probe_ok and probe_size >= need and probe_size > actual_size:
+                            vkwargs = dict(
+                                font_path=font_path, padding=padding, fill=fill, font_size=font_size,
+                                is_bold=is_bold, font_name=font_name, stroke_width=stroke_width,
+                                stroke_color=stroke_color, bg_color=bg_color, corner_radius=corner_radius,
+                                shape=shape, horizontal_align=horizontal_align, vertical_align=vertical_align,
+                                source_cap_px=source_cap_px, enlarge=enlarge,
+                                min_source_share=min_source_share, container=container,
+                                source_letter_box=None, size_band_hi_cap=size_band_hi_cap,
+                                bubble_mask=bubble_mask, letters=None, letters_box=None,
+                                color_profile=color_profile, adapt_contrast=adapt_contrast,
+                                keep_compounds=keep_compounds, compose_layout=False,
+                                optical_size_hint=optical_size_hint, reserved_boxes=reserved_boxes,
+                                typography_role=typography_role, verified_balloon=verified_balloon,
+                                lock_frame=lock_frame, safe_surface=safe_surface, angle_deg=0.0,
+                                obb=None, patterned_bg_halo=patterned_bg_halo,
+                                compact_word_floor=compact_word_floor,
+                                allow_below_readable_fallback=False,
+                                anchor_center=None, wrap_width=None,
+                            )
+                            vertical = _render_vertical_rotated_text_in_box(
+                                image, text, sf, -90.0, vkwargs,
+                                target_box=_input_box, min_size=need,
+                            )
+                            if vertical is not None:
+                                out, vstats = vertical
+                                if isinstance(stats, dict):
+                                    stats.update(vstats)
+                                return out
         if not fits_readably and not allow_below_readable_fallback:
             raise MinimumReadableLayoutError(
                 "Translation does not fit at the minimum readable font size; "
