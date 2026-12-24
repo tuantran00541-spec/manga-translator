@@ -275,7 +275,7 @@ jobs:
       # Checkpoint upload comes FIRST and always runs: an eval failure
       # below must never cost the trained weights.
       - name: Upload results + checkpoint
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always() && inputs.mode != 'eval'
         with:
           name: lama-github-train-${{ github.run_id }}
@@ -342,7 +342,7 @@ jobs:
           cat lama-eval-out/eval_gate.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload eval gate results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always() && (inputs.mode == 'eval' || (inputs.mode == 'train' && inputs.run_eval_gate == 'true'))
         with:
           name: lama-eval-gate

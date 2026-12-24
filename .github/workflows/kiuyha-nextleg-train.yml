@@ -193,7 +193,7 @@ jobs:
           md5sum ${{ matrix.arm }}-*.onnx | tee -a md5.txt
           ls -la *.onnx
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: nextleg-train-${{ matrix.arm }}-${{ github.run_id }}
@@ -245,7 +245,7 @@ jobs:
         run: |
           python tools/kiuyha-retrain/body_metrics.py --eval-root "eval-${{ matrix.arm }}" 2>&1 | tee -a "eval-${{ matrix.arm }}.log"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: nextleg-${{ matrix.arm }}-${{ github.run_id }}
