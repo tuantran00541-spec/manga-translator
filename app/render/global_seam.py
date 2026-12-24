@@ -6,6 +6,7 @@ import hashlib
 import json
 import threading
 import tempfile
+import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,6 +23,8 @@ _MAX_GLOBAL_PIXELS = 24_000_000
 _cache_lock = threading.Lock()
 _GLOBAL_RASTER_CACHE: OrderedDict[str, "GlobalRaster | TiledGlobalRaster"] = OrderedDict()
 _GLOBAL_RASTER_CACHE_MAX = 8
+_FAILURE_CACHE: dict[str, tuple[float, str]] = {}
+_FAILURE_TTL_S = 300.0
 _DIGEST_LOCK = threading.Lock()
 _DIGEST_CACHE: dict[tuple[str, int, int, int, int, int], str] = {}
 _DIGEST_CACHE_MAX = 4096
@@ -483,6 +486,9 @@ def render_global_once(key,group,open_image,render,metadata_sink=None):
     if not group:
         raise ValueError("Empty global seam group")
     with _cache_lock:
+        failed = _FAILURE_CACHE.get(key)
+        if failed is not None and time.monotonic() - failed[0] < _FAILURE_TTL_S:
+            raise OSError(f"Global seam render recently failed: {failed[1]}")
         if key in _GLOBAL_RASTER_CACHE:
             raster = _GLOBAL_RASTER_CACHE[key]
             _GLOBAL_RASTER_CACHE.move_to_end(key)
@@ -502,7 +508,10 @@ def render_global_once(key,group,open_image,render,metadata_sink=None):
             group, width, skipped_indices=skipped_indices, suppressed_owners=suppressed_owners
         )
         if len(windows) > 1:
-            storage = tempfile.TemporaryDirectory(prefix="manga-global-seam-")
+            from app.config import cache_dir
+            tile_root = cache_dir() / "global-seam-tiles"
+            tile_root.mkdir(parents=True, exist_ok=True)
+            storage = tempfile.TemporaryDirectory(prefix="manga-global-seam-", dir=tile_root)
             ranges, aliases, issues, skipped, accepted, fonts, colors, tiles = {}, {}, {}, [], set(), {}, {}, []
             try:
                 for sequence, (items, window) in enumerate(windows):
@@ -538,15 +547,20 @@ def render_global_once(key,group,open_image,render,metadata_sink=None):
                 while len(_GLOBAL_RASTER_CACHE) > _GLOBAL_RASTER_CACHE_MAX:
                     _GLOBAL_RASTER_CACHE.popitem(last=False)
                 return result
-            except Exception:
+            except Exception as exc:
                 storage.cleanup()
+                _FAILURE_CACHE[key] = (time.monotonic(), str(exc)[:200])
                 raise
         clean,raw,synthetic,ranges,aliases = build_global_inputs(
             group, open_image,
             skipped_indices=skipped_indices,
             suppressed_owners=suppressed_owners,
         )
-        issues,skipped,accepted = render(clean,raw,synthetic)
+        try:
+            issues,skipped,accepted = render(clean,raw,synthetic)
+        except Exception as exc:
+            _FAILURE_CACHE[key] = (time.monotonic(), str(exc)[:200])
+            raise
         result = GlobalRaster(clean.size,clean.tobytes(),tuple(ranges.items()),
                               tuple(aliases.items()),tuple(issues.items()),tuple(skipped),frozenset(accepted),
                               copy.deepcopy((metadata_sink or {}).get("resolved_fonts") or {}),

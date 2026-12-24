@@ -311,3 +311,42 @@ def test_group_key_invariant_to_identical_byte_rewrite_and_multi_slot_cache(tmp_
     assert calls == [1, 1]
 
 
+
+def test_tiled_storage_under_cache_dir_not_system_tmp(tmp_path, monkeypatch):
+    # 86-slice webtoon group: tiles are ~512MB raw; system /tmp may be a
+    # 512MB tmpfs (ENOSPC hang 2026-12-24). Tiles must live under cache_dir.
+    import app.render.global_seam as seam
+    monkeypatch.setenv("MANGA_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(seam, "_MAX_GLOBAL_PIXELS", 60 * 110)
+    group = []
+    for index in range(4):
+        a, b = index * 50, (index + 1) * 50
+        offset, end = max(0, a-10), min(200, b+10)
+        group.append((index, {"original": f"raw{index}", "clean": f"clean{index}",
+            "source_page": 0, "slice_index": index, "boxes": [], "text_objects": [],
+            "stitch_core": {"source_y1": offset, "source_y2": end,
+                "core_source_y1": a, "core_source_y2": b,
+                "core_y1": a-offset, "core_y2": b-offset, "source_height": 200}}))
+    def open_image(value, raw):
+        idx = int(value[-1]); core = group[idx][1]["stitch_core"]
+        return Image.new("RGB", (60, core["source_y2"]-core["source_y1"]), "white")
+    raster = seam.render_global_once("test-tile-storage-dir", group, open_image,
+                                     lambda c, r, s: ({}, [], set()))
+    assert isinstance(raster, seam.TiledGlobalRaster)
+    for _top, _bottom, path in raster.tiles:
+        assert str(path).startswith(str(tmp_path))
+
+def test_global_render_failure_is_negative_cached(monkeypatch):
+    # One failed group render must not be retried per member slice
+    # (85 retries x ~88s looked like a render hang).
+    import app.render.global_seam as seam
+    group, open_image = fixture_group()
+    calls = []
+    def render(clean, raw, synthetic):
+        calls.append(1)
+        raise OSError(28, "No space left on device")
+    with pytest.raises(OSError):
+        seam.render_global_once("test-negative-cache", group, open_image, render)
+    with pytest.raises(OSError):
+        seam.render_global_once("test-negative-cache", group, open_image, render)
+    assert calls == [1]
