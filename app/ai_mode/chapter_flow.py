@@ -191,6 +191,34 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
     """
     skip_ids_by_page: dict[int, set[str]] = {}
     preserve_by_page: dict[int, list[dict]] = {}
+    items_by_page: dict[int, list] = {}
+    for it in items:
+        if it.page_index in pending_set:
+            items_by_page.setdefault(it.page_index, []).append(it)
+    non_story_pages: set[int] = set()
+    for pi_k, p_items in items_by_page.items():
+        if len(p_items) < 2 or not all(it.l1_done for it in p_items):
+            continue
+        has_story_or_bubble = False
+        has_skip_or_title = False
+        for it in p_items:
+            obj = objs_by_page.get(pi_k, {}).get(str(it.obj_id))
+            if obj is not None and (
+                obj.get("verified_balloon")
+                or str(obj.get("container") or "").lower() in ("bubble", "spiky")
+            ):
+                has_story_or_bubble = True
+                break
+            if it.kind in ("skip", "title"):
+                has_skip_or_title = True
+            elif it.kind != "sfx":
+                has_story_or_bubble = True
+                break
+        if has_skip_or_title and not has_story_or_bubble:
+            # Whole page has multiple read items, zero dialogue/bubbles, and
+            # at least one skip/title (credit/staff/banner page): preserve
+            # non-watermark text instead of wiping it with LaMa.
+            non_story_pages.add(pi_k)
     for it in items:
         if it.page_index not in pending_set:
             continue
@@ -208,7 +236,9 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
         if is_bubble:
             continue
         kind = it.kind
-        if kind == "title":
+        if it.page_index in non_story_pages and kind in ("skip", "title", "sfx"):
+            preserve = skip = True
+        elif kind == "title":
             preserve = True
             skip = _looks_like_art_text(it.raw_text, kind)
         elif kind == "sfx":

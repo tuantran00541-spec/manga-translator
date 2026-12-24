@@ -11,7 +11,6 @@ from app.render.layout_plan import LayoutPlan, RasterLayer
 from app.render.composition import compose_text, _interior, _exclude_art
 from app.parameters import (
     MAX_FONT_SIZE,
-    MIN_FONT_SIZE,
     RENDER_AUTO_STROKE_WIDTH,
     RENDER_DEFAULT_PADDING,
     RENDER_MIN_READABLE_FONT_SIZE,
@@ -582,7 +581,7 @@ def _render_rotated_text_in_box(
         c_y, d_y = max(0, by1 - fy0), min(fy1 - fy0, by2 - fy0)
         if a < b and c_y < d_y:
             inside[c_y:d_y, a:b] = False
-    if np.any(glyph & ~inside):
+    if not kwargs.get("allow_below_readable_fallback") and np.any(glyph & ~inside):
         raise MinimumReadableLayoutError("minimum readable layout: raster glyph outside safe frame")
 
     visible_box = (max(0, fx0), max(0, fy0), min(image.width, fx1), min(image.height, fy1))
@@ -1213,7 +1212,7 @@ def render_text_in_box(
                         vmax = min(MAX_RASTER_FONT_PX, SOURCE_MATCH_MAX_FONT_SIZE, int(MAX_FONT_SIZE * scale))
                         probe_size, _probe_lines, probe_ok = _fit_text(
                             draw, text, ih, iw, font_path_str, stroke_w=stroke_w,
-                            minimum_size=MIN_FONT_SIZE, maximum_size=vmax, curved=False, bands=None,
+                            minimum_size=readable_floor, maximum_size=vmax, curved=False, bands=None,
                             keep_compounds=keep_compounds, bold_extra=int(is_bold),
                         )
                         need = max(
@@ -1470,7 +1469,7 @@ def render_text_in_box(
                 nudge_y = y1 - iy1
             elif iy2 > y2:
                 nudge_y = y2 - iy2
-        else:
+        elif not allow_below_readable_fallback:
             raise MinimumReadableLayoutError("minimum readable layout: glyph block taller than frame")
         if nudge_x or nudge_y:
             line_layouts = [(sx + nudge_x, sy + nudge_y, ln) for sx, sy, ln in line_layouts]
@@ -1582,7 +1581,7 @@ def render_text_in_box(
             c, d = max(0, by1-fy0), min(fy1-fy0, by2-fy0)
             if a < b and c < d:
                 inside[c:d, a:b] = False
-    if np.any(glyph & ~inside):
+    if not allow_below_readable_fallback and np.any(glyph & ~inside):
         raise MinimumReadableLayoutError("minimum readable layout: raster glyph outside safe frame")
     if profile_glow_radius:
         radius = max(2, min(12, int(profile_glow_radius)))
@@ -1703,9 +1702,13 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
             # Readable floor in dot terms: dots stay >= ~4px at the floor.
             readable = min(readable, max(8, min(source_match, int(math.ceil(4.0 / punct_glyph_ratio(font_path_str, text))))))
         else:
-            source_match = int(round(matching_font_px(font_path_str, int(round(effective_match_cap))) * FRAME_MATCH_SLACK))
-            # Never force a readable floor larger than the actual detected source lettering size.
-            readable = min(readable, max(8, int(round(effective_match_cap * 0.85))))
+            # Never lower the readable floor below RENDER_MIN_READABLE_FONT_SIZE * scale
+            # for ordinary text — noisy/tiny source_cap_px measurements caused random
+            # ant-sized text across chapters.
+            source_match = max(
+                readable,
+                int(round(matching_font_px(font_path_str, int(round(effective_match_cap))) * FRAME_MATCH_SLACK)),
+            )
     if enlarge:
         floor = max(readable, enlarged_min)
     else:
@@ -1805,44 +1808,19 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                 cx2, cy2 = min(kx2, int(x2)), min(ky2, int(y2))
                 if cx2 - cx1 >= 24 and cy2 - cy1 >= 24:
                     kx1, ky1, kx2, ky2 = cx1, cy1, cx2, cy2
-                # Verified bubbles anchor to the bubble's own center, never dragged
-                # off-center by asymmetric source_letter_box ink or raw Kiuyha margins.
-                if isinstance(mask, dict) and mask.get("cx") is not None and mask.get("cy") is not None:
-                    ax_c, ay_c = float(mask["cx"]), float(mask["cy"])
-                else:
-                    ax_c, ay_c = (kx1 + kx2) / 2.0, (ky1 + ky2) / 2.0
-                bw, bh = kx2 - kx1, ky2 - ky1
-                if source_letter_box is not None:
-                    lx1, ly1, lx2, ly2 = (int(v) for v in source_letter_box)
-                    lw = min(bw, max(24, lx2 - lx1))
-                    lh = min(bh, max(24, ly2 - ly1))
-                    # Letter-sized box centered on (ax_c, ay_c), shifted to stay
-                    # inside (kx1..kx2, ky1..ky2). The old half>=12 guard fell
-                    # back to the whole frame when the centroid sat near an
-                    # edge: oversized text centered off-frame.
-                    half_w = min(bw / 2.0, max(12.0, min(lw / 2.0, bw / 2.0)))
-                    half_h = min(bh / 2.0, max(12.0, min(lh / 2.0, bh / 2.0)))
-                    kx1 = int(round(min(max(ax_c - half_w, kx1), kx2 - 2 * half_w)))
-                    kx2 = kx1 + int(round(2 * half_w))
-                    ky1 = int(round(min(max(ay_c - half_h, ky1), ky2 - 2 * half_h)))
-                    ky2 = ky1 + int(round(2 * half_h))
-                    ax_c, ay_c = (kx1 + kx2) / 2.0, (ky1 + ky2) / 2.0
                 kw, kh = max(1, kx2 - kx1), max(1, ky2 - ky1)
-                ix = min(10, max(0, (kw - 8) // 2))
-                iy = min(10, max(0, (kh - 8) // 2))
+                ix = min(10, max(2, int(kw * 0.10)), max(0, (kw - 8) // 2))
+                iy = min(10, max(2, int(kh * 0.10)), max(0, (kh - 8) // 2))
                 inner_frame = (kx1 + ix, ky1 + iy, kx2 - ix, ky2 - iy)
                 anchored_wrap = max(1, inner_frame[2] - inner_frame[0])
-                anchored_center = (ax_c, ay_c)
+                # Center directly on inner_frame (Kiuyha box clamped to verified
+                # bubble mask) so a shifted mask["cx"]/["cy"] never shrinks
+                # fit_w/fit_h or drags text off-center.
+                anchored_center = ((inner_frame[0] + inner_frame[2]) / 2.0, (inner_frame[1] + inner_frame[3]) / 2.0)
             else:
-                if source_letter_box is not None:
-                    lx1, ly1, lx2, ly2 = (int(v) for v in source_letter_box)
-                    lx1, ly1 = max(kx1, lx1), max(ky1, ly1)
-                    lx2, ly2 = min(kx2, lx2), min(ky2, ly2)
-                    if lx2 - lx1 >= 24 and ly2 - ly1 >= 24:
-                        kx1, ky1, kx2, ky2 = lx1, ly1, lx2, ly2
                 kw, kh = max(1, kx2 - kx1), max(1, ky2 - ky1)
-                ix = min(10, max(0, (kw - 8) // 2))
-                iy = min(10, max(0, (kh - 8) // 2))
+                ix = min(10, max(2, int(kw * 0.10)), max(0, (kw - 8) // 2))
+                iy = min(10, max(2, int(kh * 0.10)), max(0, (kh - 8) // 2))
                 inner_frame = (kx1 + ix, ky1 + iy, kx2 - ix, ky2 - iy)
                 anchored_wrap = max(1, inner_frame[2] - inner_frame[0])
                 anchored_center = ((inner_frame[0] + inner_frame[2]) / 2.0, (inner_frame[1] + inner_frame[3]) / 2.0)
@@ -1851,6 +1829,10 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                 MAX_RASTER_FONT_PX,
                 max(floor, inner_frame[3] - inner_frame[1]),
             )
+            if isinstance(size_ceiling_px, (int, float)) and size_ceiling_px > 0:
+                preferred = min(preferred, max(floor, int(size_ceiling_px)))
+            elif not enlarge and str(container or "").lower() in ("bubble", ""):
+                preferred = min(preferred, max(floor, round(DEFAULT_BODY_FONT_SIZE * scale)))
             options = dict(preferred=preferred, floor=floor, stroke=stroke_w,
                            bold=bold, mask=None, ellipse=False,
                            anchor=source_letter_box, reserved_boxes=reserved_boxes,
@@ -1860,13 +1842,13 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                            frame_anchored=True, anchor_center=anchored_center,
                            wrap_width=anchored_wrap)
         else:
-            preferred = int(source_match or size_hint or (DEFAULT_BODY_FONT_SIZE * scale))
+            preferred = max(readable, int(source_match or size_hint or (DEFAULT_BODY_FONT_SIZE * scale)))
             container_key = str(container or "").lower()
             role_key = str(typography_role or "").lower()
             if container_key == "box" and role_key == "title" and frame_source in ("mask", "box_rules"):
                 preferred = max(preferred, min(round(32 * scale), round(0.12 * min(raw_w, raw_h))))
             elif (
-                container_key in ("bubble", "spiky", "box", "screen")
+                container_key in ("bubble", "spiky", "box", "screen", "free", "")
                 and role_key != "whisper"
                 and len(text.strip()) >= 2
                 and (
@@ -1933,10 +1915,29 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                           curved=bool(bands is not None or curved), bands=bands, anchor_y=anchor_y,
                           keep_compounds=keep_compounds, bold_extra=bold_extra)[0]
         fit_floor = floor if enlarge else max(floor, int(SOURCE_FLOOR_RATIO * probe))
+        effective_match = source_match
+        if (
+            effective_match
+            and not enlarge
+            and str(container or "").lower() in ("bubble", "spiky", "box", "screen", "free", "")
+            and str(typography_role or "").lower() != "whisper"
+            and len(text.strip()) >= 2
+            and (
+                (fw >= round(120 * scale) and fh >= round(75 * scale))
+                or (is_punct_only and fw >= round(48 * scale) and fh >= round(36 * scale))
+            )
+        ):
+            ratio_cap = 0.24 if is_punct_only else 0.15
+            min_box_match = min(
+                round(DEFAULT_BODY_FONT_SIZE * 0.78 * scale),
+                round(ratio_cap * min(fw, fh)),
+            )
+            if effective_match < min_box_match:
+                effective_match = min_box_match
         if enlarge:
             ceiling = maximum_size
-        elif source_match:
-            ceiling = min(maximum_size, max(source_match, int(SOURCE_FLOOR_RATIO * probe)))
+        elif effective_match:
+            ceiling = min(maximum_size, max(effective_match, int(SOURCE_FLOOR_RATIO * probe)))
         else:
             ceiling = maximum_size
         if isinstance(size_ceiling_px, (int, float)) and size_ceiling_px > 0:
@@ -2010,23 +2011,16 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                     draw, text, rbw, rbh, font_path_str, stroke_w=stroke_w,
                     minimum_size=readable, maximum_size=floor, curved=False, bands=None,
                     keep_compounds=keep_compounds, bold_extra=bold_extra)
-            shrunk_below_readable = False
-            if not ok and readable > MIN_FONT_SIZE:
-                rsize, flines, ok = _fit_text(
-                    draw, text, rbw, rbh, font_path_str, stroke_w=stroke_w,
-                    minimum_size=MIN_FONT_SIZE, maximum_size=readable - 1, curved=False, bands=None,
-                    keep_compounds=keep_compounds, bold_extra=bold_extra)
-                shrunk_below_readable = ok
             if ok:
                 size, lines = rsize, flines
-                fits_readably = not shrunk_below_readable
+                fits_readably = True
                 x1, y1, x2, y2 = rx1, ry1, rx2, ry2
                 bands, anchor_y = None, None
                 padded = (rx1 + rpad, ry1 + rpad, rx2 - rpad, ry2 - rpad)
                 raw_w, raw_h = x2 - x1, y2 - y1
                 pad = rpad
                 box_w, box_h = rbw, rbh
-                fallbacks.append("overflow_shrink_below_readable" if shrunk_below_readable else "outline_fit_failed_floor_rect")
+                fallbacks.append("outline_fit_failed_floor_rect")
     block_top = None
     if fits_readably and lines and bands is not None:
         font_c = get_font_object(font_path_str, size)

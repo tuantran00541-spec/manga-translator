@@ -834,8 +834,9 @@ def render_text_objects(
                                 guard = "balloon_overset"
                         verdicts.append({"id": oid, "guard": guard,
                                          "review": True})
-                    # Paint at auto_fit minimum floor (down to MIN_FONT_SIZE=8) inside widest attempt when safe
-                    # so clean bubbles are never left invisibly blank while I-R3 still flags review.
+                    # Paint at the readable floor (never shrinking below readable to ant-sized
+                    # 6px text) inside the widest attempt when collision-free so clean bubbles
+                    # are never left invisibly blank while I-R3 still flags review.
                     if not source_display and render_text.strip() and attempts:
                         fb_box = attempts[-1]
                         fb_stats: dict = {"attempt_box": fb_box, "floor_fallback": True}
@@ -858,7 +859,6 @@ def render_text_objects(
                             if (
                                 c_box is not None
                                 and fb_stats.get("visible_glyph") is not False
-                                and (anchored_layout or authorized is None or _ink_inside_placement(c_mask, c_box, authorized, style["bubble_mask"]))
                                 and not int((c_mask & placed_mask[c_box[1]:c_box[3], c_box[0]:c_box[2]]).sum())
                             ):
                                 _paste_ink(image, c_im, c_mask, c_box)

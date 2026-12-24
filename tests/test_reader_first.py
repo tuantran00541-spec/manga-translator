@@ -482,14 +482,16 @@ def test_reader_first_pass1_puts_static_instructions_before_sheet_ids(monkeypatc
     u0 = m0[1]["content"][0]["text"]
     u1 = m1[1]["content"][0]["text"]
     assert marker in u0 and marker in u1 and u0 != u1
-    # Bounded default reasoning instead of hardcoded unbounded 'high'.
-    assert kw0["reasoning_effort"] == "low" and kw0["reasoning_max_tokens"] is None
-    assert kw1["reasoning_effort"] == "low" and kw0["max_tokens"] == 256000
+    # Pass 1 (l1_read) defaults to 'medium'; scan/l4_translate stay at 'low'.
+    assert kw0["reasoning_effort"] == "medium" and kw0["reasoning_max_tokens"] is None
+    assert kw1["reasoning_effort"] == "medium" and kw1["max_tokens"] == 256000
     assert l4_kwargs and l4_kwargs[0]["reasoning_effort"] == "low"
     assert l4_kwargs[0]["reasoning_max_tokens"] is None
 
-    monkeypatch.setenv("MANGA_READER_FIRST_REASONING_EFFORT", "medium")
-    assert client._reasoning_effort_for_stage("l1_read") == "medium"
+    monkeypatch.setenv("MANGA_READER_FIRST_REASONING_EFFORT", "high")
+    assert client._reasoning_effort_for_stage("l1_read") == "high"
+    monkeypatch.setenv("MANGA_READER_FIRST_L1_REASONING_EFFORT", "low")
+    assert client._reasoning_effort_for_stage("l1_read") == "low"
 
 
 def test_reader_first_pass1_includes_detector_hints_in_user_message_only(monkeypatch: pytest.MonkeyPatch) -> None:

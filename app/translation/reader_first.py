@@ -351,14 +351,24 @@ class ReaderFirstClient(WaterfallSessionClient):
 
     @staticmethod
     def _reasoning_effort_for_stage(stage: str) -> str:
-        """Resolve Reader-First reasoning effort without hardcoding unbounded 'high'."""
+        """Resolve Reader-First reasoning effort without hardcoding unbounded 'high'.
+
+        Pass 1 (`l1_read`, reading 3 annotated pages per turn) defaults to
+        ``medium`` because transcription/speaker/kind errors propagate across
+        the entire chapter; ``scan`` and ``l4_translate`` stay at ``low``.
+        """
+        valid = {"none", "minimal", "low", "medium", "high"}
+        if stage == "l1_read":
+            env_l1 = os.getenv("MANGA_READER_FIRST_L1_REASONING_EFFORT", "").strip().lower()
+            if env_l1 in valid:
+                return env_l1
         env_rf = os.getenv("MANGA_READER_FIRST_REASONING_EFFORT", "").strip().lower()
-        if env_rf in {"none", "minimal", "low", "medium", "high"}:
+        if env_rf in valid:
             return env_rf
         env_global = os.getenv("MANGA_TRANSLATION_REASONING_EFFORT", "").strip().lower()
-        if env_global in {"none", "minimal", "low", "medium", "high"}:
+        if env_global in valid:
             return env_global
-        return "low"
+        return "medium" if stage == "l1_read" else "low"
 
     def _build_pass1_system_prompt(self, *, session: bool = False) -> str:
         session_note = (
@@ -1217,6 +1227,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             self._save_state(state)
 
         # Apply Pass 1 results onto WaterfallItem
+        pass1_missing_seqs: list[int] = []
         for it in items:
             row = pass1_by_seq.get(it.seq)
             if row is not None:
@@ -1230,10 +1241,21 @@ class ReaderFirstClient(WaterfallSessionClient):
                 it.spk = str(row.get("spk") or "?").strip() or "?"
                 it.to = str(row.get("to") or "?").strip() or "?"
                 it.l1_done = True
+                if not it.raw_text and it.kind not in ("sfx", "skip", "title"):
+                    pass1_missing_seqs.append(it.seq)
             elif is_verbatim_non_translatable(it.ocr_text):
                 it.raw_text = str(it.ocr_text).strip()
                 it.kind = "speech"
                 it.l1_done = True
+            else:
+                pass1_missing_seqs.append(it.seq)
+
+        if pass1_missing_seqs:
+            errors.append(
+                "Reader-First Pass 1: "
+                f"{len(pass1_missing_seqs)} box(es) unreadable/missing after rescue "
+                f"(seq {', '.join(str(seq) for seq in pass1_missing_seqs[:12])})"
+            )
 
         if on_pass1_complete is not None:
             try:
