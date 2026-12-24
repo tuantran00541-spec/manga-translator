@@ -33,8 +33,16 @@ on:
         description: "AdamW lr (cosine to lr/10)"
         type: string
         default: "5e-5"
+      dataset_release:
+        description: "GitHub release tag holding the mask dataset asset"
+        type: string
+        default: ctd-aft-precision-v1
+      dataset_asset:
+        description: "mask dataset zip asset name"
+        type: string
+        default: ctd-sfx-mask-v1.zip
       dataset_md5:
-        description: "expected md5 of ctd-sfx-mask-v1.zip"
+        description: "expected md5 of the mask dataset asset"
         type: string
         default: "104c67782dcbca6b20bb3a0b889e2e2c"
 
@@ -91,6 +99,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_DATASET_MD5: ${{ inputs.dataset_md5 }}
+          DATASET_RELEASE: ${{ inputs.dataset_release }}
+          DATASET_ASSET: ${{ inputs.dataset_asset }}
         run: |
           mkdir -p work/data
           echo "${INIT_SHA256}  models/ctd_seg.onnx" | sha256sum -c -
