@@ -30,8 +30,9 @@ LAMA_FALLBACK_FILE = "lama-manga-dynamic.onnx"
 CTD_URL = "https://github.com/zyddnys/manga-image-translator/releases/download/beta-0.3/comictextdetector.pt.onnx"
 CTD_SHA256 = "1a86ace74961413cbd650002e7bb4dcec4980ffa21b2f19b86933372071d718f"
 CTD_SEG_URL = "https://github.com/tuantran00541-spec/manga-translator/releases/download/models-v1/ctd_seg.onnx"
-# V2 (D4 residual zeroed, deployed 2026-12-11); must match models/ctd_seg.onnx.
-CTD_SEG_SHA256 = "997d292bc9330dd73badd4e300828cc1917f3c7edb8c3e39ed24f0ed24e4ece8"
+# V2 (D4 residual zeroed + lossless zero-channel prune 95.68->17.92 MB,
+# deployed 2026-12-24); must match models/ctd_seg.onnx.
+CTD_SEG_SHA256 = "55a99a19dd48eea3b557731229706ce825fcbdd42c75d87059ae8ccfd5ab9562"
 # Dedicated manga-format detector (the manga pipeline refuses the webtoon
 # fallback, so manga chapters cannot run without it).
 MANGA_DETECTOR_URL = "https://huggingface.co/Kiuyha/Manga-Bubble-YOLO/resolve/main/onnx/yolo26s.onnx"
