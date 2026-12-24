@@ -3,8 +3,17 @@ name: Kiuyha SFX hard train
 # Kiuyha SFX-hard candidate (2026-12-24, user order: dedupe 1303 -> 1289, train now).
 # Full-SPPF start from new5-start.pt (NO sppfcut), freeze=2 (unlock backbone
 # model.2..8 + SPPF + neck + head), lr0 0.0003, degrees 10, imgsz1280,
-# epochs=10 exact, EIoU, multi_scale + complex_aug, batch4 (batch8 OOM exit143 run 51576583059). Dataset release
+# epochs=10 exact, EIoU, complex_aug. Dataset release
 # kiuyha-sfx-hard-v1 / sfx-hard-data.zip (train 950 / val 339, deduped).
+# ROOT CAUSE exit143 (runs 51576583059 batch8 + 51577795455 batch4, all 3 seeds
+# died in epoch 1 right after the Epoch header, no traceback = SIGTERM/OOM-kill
+# on the 16GB runner): freeze=2 keeps activations for the whole network
+# (freeze=9 trains at batch4@1280 fine), and multi_scale +/-50% peaks at
+# imgsz1920, so peak batch pixels were 4*1920^2=14.7M (+ mosaic/mixup/
+# copy-paste buffers). FIX (2026-12-24): batch 4->2 AND multi_scale default
+# false -> peak 2*1280^2=3.3M px, ~4.5x lower; scale aug still comes from
+# mosaic + scale=0.5. Plus an 8GB swapfile safety net + per-minute free -m
+# logging in the Train step so any future kill has memory evidence.
 # Embedded eval same as nextleg rig. Manual dispatch only. Candidate only,
 # no deploy, no production weight changes.
 
@@ -46,9 +55,9 @@ on:
         options: ["1024", "1280"]
         default: "1280"
       multi_scale:
-        description: "random batch scale variation (+/-50%) for small/SFX robustness"
+        description: "random batch scale variation (+/-50%); default OFF: peak imgsz1920 + freeze=2 OOM-killed runs 51576583059/51577795455 (exit143)"
         type: boolean
-        default: true
+        default: false
       complex_aug:
         description: "enable copy-paste, mixup, and dark/glow HSV jitter"
         type: boolean
@@ -147,13 +156,27 @@ jobs:
         if: inputs.iou_loss != 'ciou'
         run: python tools/kiuyha-retrain/train.py --iou-loss "${{ inputs.iou_loss }}" --imgsz "${{ inputs.imgsz }}" --smoke
 
+      - name: Swap safety net (8GB, best-effort)
+        run: |
+          free -h; df -h / | tail -1
+          if [ "$(free -m | awk '/^Swap:/{print $2}')" -lt 4096 ]; then
+            sudo fallocate -l 8G /swapfile-kiuyha && sudo chmod 600 /swapfile-kiuyha \
+              && sudo mkswap /swapfile-kiuyha && sudo swapon /swapfile-kiuyha \
+              && echo "swapfile on" || echo "WARN: swapfile setup failed, continuing without"
+          fi
+          free -h
+
       - name: Train (exact epochs, no time override)
         env:
           INPUT_IMGSZ: ${{ inputs.imgsz }}
           INPUT_MULTI_SCALE: ${{ inputs.multi_scale }}
           INPUT_COMPLEX_AUG: ${{ inputs.complex_aug }}
+          MALLOC_ARENA_MAX: "2"
         run: |
           sed -i "s#^path: .*#path: $PWD/$DATA_DIR#" "$DATA_DIR/data.yaml"
+          ( while true; do echo "MEM $(date -u +%H:%M:%S) $(free -m | awk '/^Mem:/{print "used="$3" free="$4" avail="$7} /^Swap:/{print "swap_used="$3}')"; sleep 60; done ) &
+          MEM_MON=$!
+          trap 'kill $MEM_MON 2>/dev/null || true' EXIT
           EXTRA=()
           if [ "$INPUT_MULTI_SCALE" = "true" ]; then
             EXTRA+=(--multi-scale)
@@ -165,7 +188,7 @@ jobs:
             --model start.pt --data "$DATA_DIR/data.yaml" \
             --imgsz "$INPUT_IMGSZ" \
             --epochs "${{ inputs.epochs }}" --seed "${{ matrix.seed }}" \
-            --freeze 2 --lr0 0.0003 --degrees 10 --batch 4 \
+            --freeze 2 --lr0 0.0003 --degrees 10 --batch 2 \
             --arm "${{ matrix.arm }}" --project "$PWD/runs" "${EXTRA[@]}" 2>&1 | tee train-${{ matrix.arm }}.log
           echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
           echo "epochs done:"; wc -l runs/${{ matrix.arm }}/results.csv
