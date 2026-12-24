@@ -44,7 +44,22 @@ def main():
                                prep_canvas, set_bcombo_hook, synth_mae)
     model = build_manga_torch(args.onnx, args.mapping, args.lama_repo)
     model.eval()
+    raw_ck = torch.load(args.ckpt, map_location="cpu", weights_only=False)
+    ck_config = raw_ck.get("config", {}) if isinstance(raw_ck, dict) else {}
+    del raw_ck
     sd, step = load_sd(args.ckpt)
+    # Learnable B-combo (roadmap stage 3): train installs a
+    # LearnableChannelScale as act_g[1], so learned full-width vecs
+    # live in the state_dict as "<ffc>.act_g.1.scale". They are not
+    # in the fresh model's state_dict and would be dropped below --
+    # collect them for the hooked parity run + ONNX fold.
+    bcombo_vecs = {}
+    for k, t in sd.items():
+        if k.endswith(".act_g.1.scale"):
+            bcombo_vecs[k[:-len(".act_g.1.scale")]] = \
+                [float(x) for x in t.float().flatten()]
+    if bcombo_vecs:
+        log(f"learned bcombo vecs in ckpt: {len(bcombo_vecs)} blocks")
     msd = model.state_dict()
     n = 0
     with torch.no_grad():
@@ -65,15 +80,35 @@ def main():
     x_t = torch.cat([img_t * (1.0 - mm_t), mm_t], dim=1)
     bmap = bcombo_map(os.path.join(cases, "bcombo_selectivity.csv"))
     handles = []
-    set_bcombo_hook(model, bmap, True, handles)
+    if bcombo_vecs:
+        sys.path.insert(0, HERE)
+        from train_lama_d6 import install_learnable_bcombo
+        params = install_learnable_bcombo(model, bmap, handles)
+        mods = dict(model.named_modules())
+        keys = [k for k in bmap if k in mods and hasattr(mods[k], "act_g")]
+        assert len(keys) == len(params), "bcombo install/order mismatch"
+        with torch.no_grad():
+            for k, p in zip(keys, params):
+                if k in bcombo_vecs:
+                    p.copy_(torch.tensor(bcombo_vecs[k], dtype=torch.float32))
+    else:
+        set_bcombo_hook(model, bmap, True, handles)
     with torch.inference_mode():
         hooked_raw = model(x_t).numpy()
     torch_mae = synth_mae(painted_from_raw(hooked_raw, geom), gt, mask)
     log(f"torch(hooked) s40={torch_mae}")
     set_bcombo_hook(model, bmap, False, handles)
+    if bcombo_vecs:
+        # undo the Sequential wrap so export_onnx folds exactly once
+        import torch.nn as nn
+        for k in bmap:
+            mod = model.get_submodule(k)
+            if isinstance(mod.act_g, nn.Sequential) and len(mod.act_g) == 2:
+                mod.act_g = mod.act_g[0]
 
     onnx_path = os.path.join(args.out, f"lama-d6-s{args.seed}-opset18.onnx")
-    wrapper = export_onnx(model, bmap, onnx_path, opset=18)
+    wrapper = export_onnx(model, bmap, onnx_path, opset=18,
+                          bcombo_vecs=bcombo_vecs or None)
     log(f"exported {onnx_path} {os.path.getsize(onnx_path)/1e6:.1f}MB")
     with torch.inference_mode():
         folded_raw = wrapper(img_t, mm_t).numpy()
@@ -97,6 +132,8 @@ def main():
     dyn_max = float(np.abs(out2 - ref2).max())
     md5 = hashlib.md5(open(onnx_path, "rb").read()).hexdigest()
     parity = {"seed": args.seed, "ckpt_step": step, "torch_s40": torch_mae,
+              "train_config": ck_config,
+              "bcombo_vecs": bcombo_vecs or None,
               "onnx_s40": ort_mae, "fold_maxdiff": fold_diff,
               "onnx_vs_torch_raw_maxdiff": raw_max,
               "dynamic_256x320_maxdiff": dyn_max,

@@ -450,7 +450,7 @@ def _register_fft_symbolics_matmul():
     torch.onnx.register_custom_op_symbolic("aten::complex", complex_sym, 18)
 
 
-def export_onnx(model, bmap, out_path, opset=17):
+def export_onnx(model, bmap, out_path, opset=17, bcombo_vecs=None):
     """Fold B-combo (ChannelScale after act_g) and export dynamic ONNX.
 
     opset 17 = DFT symbolics (proven, slow); opset 18 = MatMul
@@ -476,7 +476,13 @@ def export_onnx(model, bmap, out_path, opset=17):
         nch = (mod.bn_g.num_features if hasattr(mod.bn_g, "num_features")
                else mod.ffc.convl2g.out_channels)
         vec = torch.ones(nch)
-        vec[chans] = 2.0
+        if bcombo_vecs and ffc in bcombo_vecs:
+            learned = torch.tensor(bcombo_vecs[ffc], dtype=torch.float32)
+            assert learned.shape == vec.shape, \
+                f"bcombo vec {ffc}: {learned.shape} != ({nch},)"
+            vec = learned
+        else:
+            vec[chans] = 2.0
         mod.act_g = nn.Sequential(mod.act_g, ChannelScale(vec))
     model.eval()
 

@@ -552,6 +552,10 @@ def train(args):
                         "config": {"lr": args.lr, "lr_min": args.lr_min,
                                    "w_res": args.w_res, "w_cf": args.w_cf,
                                    "grad_accum": args.grad_accum, "winner": winfo,
+                                   "unfreeze_scope": args.unfreeze_scope,
+                                   "w_mid_fft": args.w_mid_fft,
+                                   "w_var": args.w_var,
+                                   "learnable_bcombo": bool(args.learnable_bcombo),
                                    "partial": True},
                         "history": history}, _ck + ".tmp")
             os.replace(_ck + ".tmp", _ck)
@@ -563,7 +567,10 @@ def train(args):
                 "step": args.steps, "seed": args.seed,
                 "config": {"lr": args.lr, "lr_min": args.lr_min,
                            "w_res": args.w_res, "w_cf": args.w_cf,
-                           "grad_accum": args.grad_accum, "winner": winfo},
+                           "grad_accum": args.grad_accum, "winner": winfo,
+                           "unfreeze_scope": args.unfreeze_scope,
+                           "w_mid_fft": args.w_mid_fft, "w_var": args.w_var,
+                           "learnable_bcombo": bool(args.learnable_bcombo)},
                 "history": history}, tmp)
     os.replace(tmp, ckpt)
     json.dump(history, open(os.path.join(args.out, "history.json"), "w"), indent=1)
@@ -581,6 +588,43 @@ def self_test():
     m = D6Pairs._dilate((a > 0.02).astype(np.float32), 3)
     assert m.shape == a.shape and m.sum() >= (a > 0.02).sum()
     log("self-test PASS (alpha composite + dilate)")
+    try:
+        import torch
+    except ImportError:
+        log("self-test: torch absent, roadmap loss/bcombo checks skipped")
+        return 0
+    torch.manual_seed(0)
+    B = torch.rand(1, 3, 128, 128)
+    mask = torch.zeros(1, 1, 128, 128)
+    mask[:, :, 32:96, 32:96] = 1.0
+    blurred = torch.nn.functional.avg_pool2d(B, 9, stride=1, padding=4)
+    assert float(mid_band_spectral_loss(B, B, mask)) == 0.0
+    assert float(mid_band_spectral_loss(blurred, B, mask)) > 0.0
+    flat = torch.full_like(B, 0.5)
+    assert float(mid_band_spectral_loss(blurred, flat, mask)) == 0.0
+    assert float(local_variance_loss(B, B, mask)) < 1e-5
+    assert float(local_variance_loss(blurred, B, mask)) > 0.0
+    assert float(local_variance_loss(blurred, flat, mask)) == 0.0
+    # unfreeze scopes: fake named_parameters via a tiny module tree
+    class Blk(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.conv1 = torch.nn.Conv2d(2, 2, 1)
+            self.conv2 = torch.nn.Conv2d(2, 2, 1)
+    class Fake(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.model = torch.nn.ModuleList([Blk() for _ in range(36)])
+    fake = Fake()
+    groups, counts = select_unfreeze_groups(fake, "wide_ffc_dec", 2e-5)
+    by_scale = {g["lr_scale"]: len(g["params"]) for g in groups}
+    # each Blk = 4 tensors (conv1 w/b, conv2 w/b)
+    assert by_scale == {1.0: 4 * 3 + 2, 0.6: 2 + 4 * 2, 0.5: 4 * 13,
+                        0.3: 4 * 4}, by_scale
+    groups2, _ = select_unfreeze_groups(fake, "wide_plus_early", 2e-5)
+    by2 = {g["lr_scale"]: len(g["params"]) for g in groups2}
+    assert by2[0.05] == 4 and by2[0.1] == 4 * 7, by2
+    log("self-test PASS (mid-fft + var + unfreeze scopes)")
     return 0
 
 
