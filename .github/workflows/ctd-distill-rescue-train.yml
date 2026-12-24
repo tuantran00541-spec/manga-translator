@@ -177,7 +177,7 @@ jobs:
           python -m pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.19.2 Pillow==11.1.0 opencv-python-headless==4.9.0.80 loguru==0.7.2
           python -c "import torch; print('torch', torch.__version__)"
       - name: Download labels artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: ctd-distill-labels-${{ inputs.name }}
           path: work/labels
@@ -332,7 +332,7 @@ jobs:
       - name: Install deps
         run: python -m pip install numpy==1.26.4 Pillow==11.1.0
       - name: Download arm artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: ctd-distill-abl-${{ inputs.name }}-*
           path: work/abl
