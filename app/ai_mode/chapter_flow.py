@@ -897,6 +897,35 @@ class ChapterFlowMixin:
                 # Pass-1 flags are already persisted above either way.
                 parallel_clean_started = True
 
+        series_title = str(
+            series.get("title")
+            or cur_manifest.get("series_title")
+            or cur_manifest.get("title")
+            or ""
+        ).strip()
+        src_lang_for_ocr = str(cur_manifest.get("source_lang") or "auto")
+
+        def _rf_ocr_fn(it) -> str:
+            im = _load_page_image(it.page_index)
+            if im is None:
+                return ""
+            h_im, w_im = im.shape[:2]
+            r = it.region
+            x1 = max(0, int(r["x1"]) - 6)
+            y1 = max(0, int(r["y1"]) - 6)
+            x2 = min(w_im, int(r["x2"]) + 6)
+            y2 = min(h_im, int(r["y2"]) + 6)
+            if x2 <= x1 or y2 <= y1:
+                return ""
+            crop_bgr = im[y1:y2, x1:x2]
+            crop_rgb = crop_bgr[:, :, ::-1] if crop_bgr.ndim == 3 and crop_bgr.shape[2] >= 3 else crop_bgr
+            from app.dependencies import get_ocr
+
+            res = get_ocr().read_detailed(crop_rgb, src_lang_for_ocr)
+            if getattr(res, "quality", None) in ("good", "review"):
+                return str(getattr(res, "text", "") or "").strip()
+            return ""
+
         with request_lane("primary"):
             ctx = copy_context()
             wf_res = await asyncio.to_thread(
@@ -906,6 +935,7 @@ class ChapterFlowMixin:
                 image_loader=_load_page_image,
                 dropped_by_page=dropped_by_page,
                 story_notes=self.settings.story_notes or series["notes"],
+                series_title=series_title,
                 existing_setting=existing_setting,
                 genre=manifest_genre,
                 comic_format=comic_format,
@@ -914,6 +944,7 @@ class ChapterFlowMixin:
                 series_address=settled_address or None,
                 checkpoint_state=saved_state,
                 on_pass1_complete=_on_pass1_complete,
+                ocr_fn=_rf_ocr_fn,
             )
 
         for err_msg in wf_res.errors:
@@ -1040,10 +1071,10 @@ class ChapterFlowMixin:
                 # lettered dialogue, not preserved art — fall through to the
                 # normal translation write below. Blank bubble sfx keep the
                 # flag/blocker path inside the branch.
-                _translated_bubble_sfx = (
-                    it.kind == "sfx" and _bubble_evidence and bool(it.vi_text)
+                _translated_bubble_item = (
+                    it.kind in ("sfx", "title", "skip") and _bubble_evidence and bool(it.vi_text)
                 )
-                if it.kind in ("title", "sfx") and not hall_reason and not _translated_bubble_sfx:
+                if it.kind in ("title", "sfx") and not hall_reason and not _translated_bubble_item:
                     is_bubble = bool(
                         obj.get("verified_balloon")
                         or str(obj.get("container") or "").lower() in ("bubble", "spiky")
@@ -1119,7 +1150,7 @@ class ChapterFlowMixin:
                         clear_resolved_untranslated(obj)
                         blank_count += 1
                     continue
-                if it.kind == "skip" or not it.raw_text or hall_reason:
+                if (it.kind == "skip" and not _translated_bubble_item) or not it.raw_text or hall_reason:
                     if not it.l1_done and not hall_reason:
                         unchecked_pages.add(pi + 1)
                         continue

@@ -528,12 +528,12 @@ def test_manga_and_manhwa_profiles_are_strictly_encapsulated():
     assert MANGA_PROFILE.use_shared_seam is False
     assert MANGA_PROFILE.use_global_seam is False
 
-    # Manhwa keeps Manga-only hooks disabled, except the bubble rim guard:
-    # without clamping, manhwa masks ate thin bubble rims (Star ch.27).
+    # Manhwa enables flat-bubble fill, rim guard, and broken-rim reconstruction
+    # so uniform webtoon bubbles never fall through to LaMa (e.g. near outside SFX).
     assert MANHWA_PROFILE.inpaint_kwargs() == {
         "clamp_compact_bubbles": True,
-        "fill_flat_bubbles": False,
-        "reconstruct_broken_rims": False,
+        "fill_flat_bubbles": True,
+        "reconstruct_broken_rims": True,
         "allow_mask_dilation_escalation": True,
         "prioritize_screentone": False,
         "mask_dilate_kernel_size": 7,
@@ -686,6 +686,40 @@ def test_manga_detector_exposes_page_leftover_boxes():
     det.source_model = "kiuyha-manga-yolo26s.onnx"
     det.raw_boxes = lambda image, conf_threshold=None: []
     assert det.page_leftover_boxes(np.full((64, 64, 3), 255, dtype=np.uint8)) == []
+
+
+def test_flat_bubble_interior_tiny_rim_residue_skips_lama(monkeypatch):
+    """After flat-bubble fill paints the interior white, <=120px of border-kiss
+    rim anti-aliasing inside verified bubbles must return without calling LaMa."""
+    from app.detector.boxes import BubbleBox
+    from app.detector.bubble_mask import derive_bubble_mask
+    from app.inpaint.lama_inpainter import Inpainter
+
+    img = np.zeros((300, 300, 3), dtype=np.uint8)
+    cv2.circle(img, (150, 150), 95, (10, 10, 10), -1)
+    cv2.circle(img, (150, 150), 87, (255, 255, 255), -1)
+    cv2.putText(img, "NO!", (115, 160), cv2.FONT_HERSHEY_DUPLEX, 1.0, (15, 15, 15), 2)
+    bm = derive_bubble_mask(img, (105, 120, 195, 180))
+    assert bm is not None and bm.get("kind") == "bubble"
+
+    box = BubbleBox(105, 120, 195, 180, confidence=0.9, bubble_mask=bm)
+    local_mask = np.zeros((300, 300), dtype=np.uint8)
+    local_mask[125:175, 110:190] = 255
+    # Include 24px overlapping the dark 1px rim (rim_dist > 60)
+    local_mask[62:66, 146:152] = 255
+
+    inp = Inpainter.__new__(Inpainter)
+    inp._metrics_local = __import__("threading").local()
+    inp._metrics_local.value = {}
+    lama_called = {"n": 0}
+    monkeypatch.setattr(inp, "_lama_fill", lambda *a, **k: lama_called.__setitem__("n", lama_called["n"] + 1) or img)
+
+    out = inp._smart_paint_region(
+        img.copy(), local_mask, (0, 0, 300, 300),
+        cluster=[box], fill_flat_bubbles=True, reconstruct_broken_rims=False,
+    )
+    assert lama_called["n"] == 0
+    assert int(out[150, 150].min()) == 255
 
 
 

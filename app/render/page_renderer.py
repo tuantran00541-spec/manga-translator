@@ -953,7 +953,9 @@ def render_text_objects(
                             guard = "recomposed"
                         else:
                             collision = max(collision, overlap)
-                    if collision == 0:
+                    box_area = max(1, (box[2] - box[0]) * (box[3] - box[1])) if box is not None else 1
+                    free_bbox_blocked = authorized is None and box is not None and overlap >= max(64, int(0.05 * box_area))
+                    if collision == 0 and not free_bbox_blocked:
                         if auto_contrast_scope:
                             if guard == "recomposed":
                                 median_contrast = _median_render_contrast(render_base, candidate, mask, box)
@@ -1098,23 +1100,26 @@ def render_text_objects(
                     item_stats = item[3] if len(item) > 3 and isinstance(item[3], dict) else {}
                     if box is not None and item_stats.get("visible_glyph") is not False:
                         actual_collision = int((mask & placed_mask[box[1]:box[3], box[0]:box[2]]).sum())
-                        if auto_contrast_scope:
-                            median_contrast = _median_render_contrast(render_base, candidate, mask, box)
-                            low_contrast_painted = median_contrast is not None and median_contrast < 45.0
-                        _paste_ink(image, candidate, mask, box)
-                        _invalidate_img_scratch()
-                        placed_boxes.append(box)
-                        placed_mask[box[1]:box[3], box[0]:box[2]] |= mask
-                        sframe = item_stats.get("frame")
-                        if sframe is not None:
-                            placed_frames.append((sframe, translation.strip()))
-                        verdict.update(guard="skipped_collision", bbox_overlap=actual_collision, review=True)
-                        if authorized is not None and not _ink_inside_placement(mask, box, authorized, style["bubble_mask"]):
-                            verdict["mask_overflow"] = True
-                        verdict.update(_stats_verdict_fields(item_stats, sframe, item[1]))
-                        painted = True
-                        force_painted = True
-                        painted_stats = item_stats
+                        if actual_collision == 0:
+                            if auto_contrast_scope:
+                                median_contrast = _median_render_contrast(render_base, candidate, mask, box)
+                                low_contrast_painted = median_contrast is not None and median_contrast < 45.0
+                            _paste_ink(image, candidate, mask, box)
+                            _invalidate_img_scratch()
+                            placed_boxes.append(box)
+                            placed_mask[box[1]:box[3], box[0]:box[2]] |= mask
+                            sframe = item_stats.get("frame")
+                            if sframe is not None:
+                                placed_frames.append((sframe, translation.strip()))
+                            verdict.update(guard="skipped_collision", bbox_overlap=actual_collision, review=True)
+                            if authorized is not None and not _ink_inside_placement(mask, box, authorized, style["bubble_mask"]):
+                                verdict["mask_overflow"] = True
+                            verdict.update(_stats_verdict_fields(item_stats, sframe, item[1]))
+                            painted = True
+                            force_painted = True
+                            painted_stats = item_stats
+                        else:
+                            verdict.update(guard="skipped_collision", bbox_overlap=actual_collision, review=True)
                 if painted:
                     if not force_painted:
                         verdict.pop("review", None)

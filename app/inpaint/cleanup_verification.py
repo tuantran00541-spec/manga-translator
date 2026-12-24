@@ -141,16 +141,31 @@ def residual_ink_mask(
     else:
         fg_raw = _foreground_ink(raw_gray) > 0
         fg_clean = _foreground_ink(clean_gray) > 0
-        # Guard against inverted Otsu polarity turning a bright bubble interior
-        # surrounded by dark artwork into one giant flat foreground blob.
+        # Guard against inverted Otsu polarity turning a bright bubble/starburst
+        # interior surrounded by dark artwork into one giant foreground blob.
         crop_area = max(1, int(raw_gray.size))
         n_raw, lbl_raw, st_raw, _ = cv2.connectedComponentsWithStats(fg_raw.astype(np.uint8), connectivity=8)
+        bright_core = np.zeros_like(fg_raw)
         for cid in range(1, n_raw):
             area = int(st_raw[cid, cv2.CC_STAT_AREA])
             if area > 0.35 * crop_area:
                 comp = lbl_raw == cid
-                if float(clean_gray[comp].std()) < 10.0:
+                comp_clean = clean_gray[comp].astype(np.float32)
+                comp_med = float(np.median(comp_clean))
+                inlier_share = float(np.mean(np.abs(comp_clean - comp_med) <= 16.0))
+                if comp_med >= 200.0 and (float(clean_gray[comp].std()) < 10.0 or inlier_share >= 0.85):
+                    bright_core |= comp
+                elif float(clean_gray[comp].std()) < 10.0:
                     fg_raw[comp] = False
+        if np.any(bright_core):
+            eroded_core = cv2.erode(bright_core.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+            if int(np.count_nonzero(eroded_core)) >= 64:
+                raw_bg = float(np.median(raw_gray[eroded_core]))
+                clean_bg = float(np.median(clean_gray[eroded_core]))
+                fg_raw = eroded_core & (raw_gray.astype(np.int16) < int(round(raw_bg)) - 24)
+                fg_clean = eroded_core & (clean_gray.astype(np.int16) < int(round(clean_bg)) - 18)
+            else:
+                fg_raw[bright_core] = False
 
     for region in preserve_regions or ():
         if not isinstance(region, dict):

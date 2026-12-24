@@ -221,3 +221,30 @@ def test_fingerprint_tokens_track_same_path_content_change_without_cache_clear(t
     token_v1 = pp._file_stat_token(str(model))
     model.write_bytes(b"weights-v2-longer")
     assert pp._file_stat_token(str(model)) != token_v1
+
+
+def test_c1_starburst_with_rect_bubble_mask_and_clean_core_produces_zero_residual():
+    """Bright spiky/starburst core on black border with bubble_mask=None/rect
+    must not trigger inverted Otsu polarity as giant residual ink after clean."""
+    raw = np.zeros((320, 440, 3), dtype=np.uint8)
+    pts = np.array([
+        [60, 160], [110, 90], [180, 60], [260, 60], [330, 90], [380, 160],
+        [330, 230], [260, 260], [180, 260], [110, 230],
+    ], dtype=np.int32)
+    cv2.fillPoly(raw, [pts], (254, 254, 254))
+    # Jagged black spikes encroaching on edges
+    for ang in range(0, 360, 15):
+        rad = np.deg2rad(ang)
+        x_in = int(220 + 135 * np.cos(rad))
+        y_in = int(160 + 82 * np.sin(rad))
+        x_out = int(220 + 170 * np.cos(rad))
+        y_out = int(160 + 110 * np.sin(rad))
+        cv2.line(raw, (x_in, y_in), (x_out, y_out), (0, 0, 0), 3)
+    clean = raw.copy()
+    cv2.putText(raw, "STRONGEST ASSASSIN", (115, 165), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (10, 10, 10), 2)
+
+    rect = (50, 50, 390, 270)
+    found = residual_ink_mask(raw, clean, rect, bubble_mask={"kind": "rect", "bbox": list(rect)})
+    assert found is None or found[2] < 12
+    target = BubbleBox(*rect, 0.85, np.zeros((220, 340), dtype=np.uint8), safe_to_inpaint=True, mask_source="text_segmenter")
+    assert residual_gated_reclean_boxes(raw, clean, [], [target]) == []

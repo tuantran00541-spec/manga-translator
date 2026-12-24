@@ -48,7 +48,7 @@ def _contains_outline(mask, outline):
     return area >= 0.88 * (c - a) * (d - b)
 
 
-def verified_outline(image, anchors, outlines, load_source=None, *, min_coverage=0.72, search_region=None,
+def verified_outline(image, anchors, outlines, load_source=None, *, min_coverage=0.50, search_region=None,
                      clean_edges: PageEdges | None = None, source_edges: PageEdges | None = None):
     union = _union(anchors)
     region = search_region or union
@@ -365,7 +365,11 @@ def balloon_chambers(mask, *, _depth: int = 0):
 
 def owning_chamber(chambers, anchor):
     shares = sorted(((anchor_coverage(mask, anchor), i) for i, mask in enumerate(chambers)), reverse=True)
-    if shares and shares[0][0] >= 0.64 and (len(shares) == 1 or shares[0][0] - shares[1][0] >= .15):
+    if not shares:
+        return None
+    if len(shares) == 1 and shares[0][0] >= 0.50:
+        return shares[0][1]
+    if shares[0][0] >= 0.64 and shares[0][0] - shares[1][0] >= .15:
         return shares[0][1]
     return None
 
@@ -511,7 +515,7 @@ def plan_balloon_regions(
 
     proposals = []
     for frame, mask in shapes.items():
-        contained = [i for i, item in enumerate(items) if anchor_coverage(mask, item[2]) >= 0.72]
+        contained = [i for i, item in enumerate(items) if anchor_coverage(mask, item[2]) >= 0.50]
         if not contained:
             continue
         chamber_groups = {}

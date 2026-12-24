@@ -792,3 +792,139 @@ def test_reader_first_punctuation_only_read_is_speech(monkeypatch: pytest.Monkey
     assert items[0].kind == "speech"
     assert items[0].vi_text == "..."
     assert not res.errors
+
+
+def test_reader_first_bubble_skip_and_title_join_pass2_unless_watermark(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Group 2b: non-watermark text inside a bubble must still reach Pass 2
+    even when Pass 1 tags it skip/title, preventing blank cleaned bubbles."""
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    client = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=2)
+    items = [
+        WaterfallItem(seq=1, page_index=0, obj_id="p0_b0", region={"x1": 10, "y1": 10, "x2": 120, "y2": 80}, sig="s1", char_budget=30, verified_balloon=True, container_hint="bubble"),
+        WaterfallItem(seq=2, page_index=0, obj_id="p0_b1", region={"x1": 130, "y1": 10, "x2": 220, "y2": 80}, sig="s2", char_budget=30, verified_balloon=True, container_hint="bubble"),
+    ]
+
+    def fake_call_chat_json(messages, **kwargs):
+        if kwargs.get("stage_tag") == "l1_read":
+            return (
+                {"items": [
+                    {"id": 1, "src": "BOOM ksshhh", "kind": "skip", "spk": "?", "to": "?"},
+                    {"id": 2, "src": "asurascans.com", "kind": "skip", "spk": "?", "to": "?"},
+                ]},
+                "{}", {"prompt_tokens": 50, "completion_tokens": 20}, 0.0005,
+            )
+        return (
+            {"setting": "Modern", "translations": [{"id": 1, "text": "Đoàng xèo"}]},
+            "{}", {"prompt_tokens": 40, "completion_tokens": 20}, 0.0003,
+        )
+
+    monkeypatch.setattr(client, "_call_chat_json", fake_call_chat_json)
+    img = np.full((300, 260, 3), 240, dtype=np.uint8)
+    res = client.run_chapter(items, image_loader=lambda _pi: img)
+
+    assert items[0].vi_text == "Đoàng xèo"
+    assert items[1].vi_text == ""
+    assert not res.errors
+
+
+def test_reader_first_bg_ocr_crosscheck_and_series_title_genre(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Group 3: background OCR populates ocr_text, attaches mismatched `ocr` to
+    Pass 2 script items, and series_title reaches the webtoon genre classifier."""
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    client = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=2)
+    items = [
+        WaterfallItem(seq=1, page_index=0, obj_id="p0_b0", region={"x1": 10, "y1": 10, "x2": 180, "y2": 80}, sig="s1", char_budget=80, verified_balloon=True, container_hint="bubble"),
+        WaterfallItem(seq=2, page_index=0, obj_id="p0_b1", region={"x1": 10, "y1": 100, "x2": 180, "y2": 170}, sig="s2", char_budget=40, verified_balloon=True, container_hint="bubble"),
+    ]
+    seen_prompts: dict[str, list[str]] = {"scan": [], "l4": []}
+
+    def fake_ocr(it: WaterfallItem) -> str:
+        return "HAS IT BEEN AROUND SIX YEARS?" if it.seq == 1 else "WHO ARE YOU?"
+
+    def fake_call_chat_json(messages, **kwargs):
+        tag = kwargs.get("stage_tag")
+        if tag == "l1_read":
+            return (
+                {"items": [
+                    {"id": 1, "src": "HAS IT BEEN SEVEN YEARS?", "kind": "speech", "spk": "Lady", "to": "Hajin"},
+                    {"id": 2, "src": "Who are you?", "kind": "speech", "spk": "Villain", "to": "Hero"},
+                ]},
+                "{}", {"prompt_tokens": 50, "completion_tokens": 20}, 0.0005,
+            )
+        if tag == "scan":
+            seen_prompts["scan"].append(str(messages))
+            return {"genre": "murim"}, "{}", {"prompt_tokens": 20, "completion_tokens": 10}, 0.0001
+        seen_prompts["l4"].append(str(messages))
+        return (
+            {"setting": "murim", "translations": [{"id": 1, "text": "Đã sáu năm rồi nhỉ?"}, {"id": 2, "text": "Ngươi là ai?"}]},
+            "{}", {"prompt_tokens": 60, "completion_tokens": 30}, 0.0004,
+        )
+
+    monkeypatch.setattr(client, "_call_chat_json", fake_call_chat_json)
+    img = np.full((300, 260, 3), 240, dtype=np.uint8)
+    res = client.run_chapter(
+        items,
+        image_loader=lambda _pi: img,
+        comic_format="manhwa",
+        series_title="Chronicles of the Demon Faction",
+        ocr_fn=fake_ocr,
+    )
+
+    assert not res.errors
+    assert items[0].ocr_text == "HAS IT BEEN AROUND SIX YEARS?"
+    assert seen_prompts["scan"] and "Chronicles of the Demon Faction" in seen_prompts["scan"][0]
+    assert seen_prompts["l4"]
+    # Mismatched seq=1 gets "ocr" cross-check; matching seq=2 omits redundant "ocr".
+    assert '"ocr": "HAS IT BEEN AROUND SIX YEARS?"' in seen_prompts["l4"][0]
+    assert '"ocr": "WHO ARE YOU?"' not in seen_prompts["l4"][0]
+    assert "MENU — MURIM" in seen_prompts["l4"][0]
+
+
+def test_reader_first_chunk2_receives_locked_chapter_updates(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Group 3: chunk 2+ receives incremental Locked chapter_updates from chunk 1
+    without mutating prior history turns (preserves KV-cache prefix)."""
+    provider = resolve_provider("minirouter", protocol="openai", api_base="https://api.minirouter.sh/v1")
+    client = ReaderFirstClient(provider, "meta/muse-ember", "test-key", target_lang="vi", workers=2)
+    total = PASS2_CHUNK_SIZE + 2
+    items = [
+        WaterfallItem(seq=i, page_index=0, obj_id=f"p0_b{i}", region={"x1": 10, "y1": i * 2, "x2": 140, "y2": i * 2 + 20}, sig=f"s{i}", char_budget=40)
+        for i in range(1, total + 1)
+    ]
+    l4_calls: list[list[dict]] = []
+
+    def fake_call_chat_json(messages, **kwargs):
+        tag = kwargs.get("stage_tag")
+        if tag == "l1_read":
+            return (
+                {"items": [{"id": it.seq, "src": f"Chun Hajin line {it.seq}", "kind": "speech", "spk": "A", "to": "B"} for it in items]},
+                "{}", {"prompt_tokens": 50, "completion_tokens": 20}, 0.0005,
+            )
+        l4_calls.append([dict(m) for m in messages])
+        if len(l4_calls) == 1:
+            return (
+                {
+                    "setting": "murim",
+                    "characters": {"Chun Hajin": "male assassin"},
+                    "glossary": {"Chun Hajin": "Xuân Hạ Tín"},
+                    "translations": [{"id": i, "text": f"Dòng {i}"} for i in range(1, PASS2_CHUNK_SIZE + 1)],
+                },
+                json.dumps({"setting": "murim", "glossary": {"Chun Hajin": "Xuân Hạ Tín"}, "translations": [{"id": i, "text": f"Dòng {i}"} for i in range(1, PASS2_CHUNK_SIZE + 1)]}, ensure_ascii=False),
+                {"prompt_tokens": 60, "completion_tokens": 30},
+                0.0004,
+            )
+        return (
+            {"setting": "murim", "translations": [{"id": i, "text": f"Dòng {i}"} for i in range(PASS2_CHUNK_SIZE + 1, total + 1)]},
+            "{}", {"prompt_tokens": 40, "completion_tokens": 20}, 0.0003,
+        )
+
+    monkeypatch.setattr(client, "_call_chat_json", fake_call_chat_json)
+    img = np.full((300, 260, 3), 240, dtype=np.uint8)
+    res = client.run_chapter(items, image_loader=lambda _pi: img, comic_format="manhwa", genre="murim")
+
+    assert not res.errors
+    assert len(l4_calls) == 2
+    chunk2_last_user = str(l4_calls[1][-1]["content"])
+    assert "Locked chapter_updates" in chunk2_last_user
+    assert "Xuân Hạ Tín" in chunk2_last_user
+    # Prior turns from chunk 1 stay byte-identical in chunk 2 messages prefix.
+    assert l4_calls[1][:len(l4_calls[0])] == l4_calls[0]

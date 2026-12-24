@@ -1521,7 +1521,20 @@ class Inpainter(LamaSessionRecoveryMixin):
                 orig_mask_for_rim = local_mask.copy()
                 local_mask = work_mask
                 mask_bool = local_mask > 127
-                if not np.any(mask_bool):
+                rem_px = int(np.count_nonzero(mask_bool))
+                all_bubbles = all(
+                    isinstance(getattr(b, "bubble_mask", None), dict)
+                    and b.bubble_mask.get("kind") == "bubble"
+                    for b in cluster
+                )
+                if rem_px <= (120 if all_bubbles else 48):
+                    # Remaining mask pixels are tiny border-kiss rim specks on a flat
+                    # bubble already filled above; leave original rim intact without
+                    # spinning up a full LaMa pass.
+                    if reconstruct_broken_rims:
+                        self._reconstruct_broken_bubble_rims(
+                            orig_crop_snap, image[cy1:cy2, cx1:cx2], orig_mask_for_rim, cluster, crop_box
+                        )
                     return image
                 crop = image[cy1:cy2, cx1:cx2]
 

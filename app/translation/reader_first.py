@@ -23,6 +23,8 @@ import copy
 import hashlib
 import json
 import os
+import re
+import threading
 import time
 from typing import Any, Callable
 
@@ -47,6 +49,7 @@ from app.translation.translation_cache import (
     translation_cache_key,
 )
 from app.translation.waterfall_session import (
+    _WATERMARK_RE,
     VALID_L1_KINDS,
     WATERFALL_CHECKPOINT_VERSION,
     WaterfallItem,
@@ -408,11 +411,12 @@ class ReaderFirstClient(WaterfallSessionClient):
     def _pass2_prompt_skeleton(self) -> str:
         return (
             f"You are an expert {self.target_lang_name} comic/manga translator.\n"
-            "1. Establish and lock natural character pronouns/registers (`characters` and `address_matrix` as 'Speaker -> Listener': 'self/other') across the chapter.\n"
+            "1. Set `setting` accurately and lock natural character pronouns/registers (`characters` and `address_matrix` as 'Speaker -> Listener': 'self/other') across the chapter (modern/comedy settings use tôi/cậu/anh/gã/tên kia, never archaic ta/ngươi unless historical/fantasy/villain monologue fits).\n"
             "2. Translate EVERY item in `script` into natural, concise "
             f"{self.target_lang_name} matching `spk`, `to`, `kind`, and staying <= `max_chars`.\n"
             "3. Keep `ui`/`system` impersonal (never use first-person 'tôi/mình/ta'). For ambiguous/neutral speaker or listener labels (or without explicit female evidence), use gender-neutral address ('ngươi'/'kẻ đó' in murim) — never assume 'cô'/'chị'/'nàng'.\n"
             "4. Translate EVERY id given and never return an empty value.\n"
+            "5. When an item includes an `ocr` field, cross-check `src` against `ocr` (especially numbers, proper nouns, and unclear words) and translate the most accurate reading.\n"
         )
 
     @staticmethod
@@ -677,13 +681,16 @@ class ReaderFirstClient(WaterfallSessionClient):
                 include_ingest_rules=False,
             ).encode("utf-8")
         ).hexdigest()[:12]
-        return f"rf-pass2-v2:{digest}"
+        return f"rf-pass2-v3:{digest}"
 
     def _pass2_line_key(self, line: dict[str, Any], ctx_digest: str, model_id: str,
                         genre: str | None = None, comic_format: str | None = None) -> str:
+        src_val = str(line.get("src") or "")
+        ocr_val = str(line.get("ocr") or "").strip()
+        combined_src = f"{src_val}\n[ocr:{ocr_val}]" if ocr_val else src_val
         return translation_cache_key(
             target_lang=self.target_lang,
-            source_text=str(line.get("src") or ""),
+            source_text=combined_src,
             kind=str(line.get("kind") or ""),
             spk=str(line.get("spk") or ""),
             to=str(line.get("to") or ""),
@@ -734,21 +741,34 @@ class ReaderFirstClient(WaterfallSessionClient):
         self,
         script_lines: list[dict[str, Any]],
         story_notes: str = "",
+        series_title: str = "",
     ) -> tuple[str | None, list[dict[str, Any]]]:
         """Classify a webtoon's genre once from Pass-1 transcript before Pass-2 chunk 1."""
-        sample = [
+        non_empty = [
             f"{ln.get('spk') or '?'}: {ln.get('src') or ''}"
-            for ln in script_lines[:40]
+            for ln in script_lines
             if str(ln.get("src") or "").strip()
         ]
-        if not sample and not (story_notes or "").strip():
+        head = non_empty[:45]
+        tail_pool = non_empty[45:]
+        if tail_pool:
+            step = max(1, len(tail_pool) // 25)
+            tail = tail_pool[::step][:25]
+        else:
+            tail = []
+        sample = head + tail
+        if not sample and not (story_notes or "").strip() and not (series_title or "").strip():
             return None, []
         options = "\n".join(f"- {k}: {v}" for k, v in GENRE_DESCRIPTIONS.items())
         prompt = (
-            "Classify this webtoon/manhwa chapter into ONE genre key for Vietnamese localization register:\n"
+            "Classify this webtoon/manhwa chapter into ONE specific genre key for Vietnamese localization register:\n"
             f"{options}\n"
+            "- Prefer the most specific world genre; ONLY choose 'generic-webtoon' when there are zero world cues.\n"
+            "- Cues: sects, clans, alliances, sword/blade/qi/inner energy, elixirs/herbs, Demon Faction/Orthodox -> 'murim'; "
+            "ranks/gates/hunters/dungeons/system windows -> 'hunter-gate'; noble/palace/duke/queen/emperor -> 'royal-romance'.\n"
             f"- SECURITY: {UNTRUSTED_DATA_RULE}\n"
             'Return ONLY JSON: {"genre": "<key>"}\n\n'
+            + (f"series_title: {series_title}\n" if (series_title or "").strip() else "")
             + (f"story_notes: {story_notes}\n" if (story_notes or "").strip() else "")
             + "lines:\n"
             + "\n".join(sample)
@@ -823,13 +843,34 @@ class ReaderFirstClient(WaterfallSessionClient):
             m.get("role") == "user" and "script =" in str(m.get("content") or "")
             for m in history
         )
+        sent_ctx = getattr(self, "_last_sent_pass2_ctx", None) or stable
+        incremental_updates: dict[str, Any] = {}
+        if sent_ctx is not None:
+            cur_setting = str(existing_setting or "").strip()
+            if cur_setting and cur_setting != sent_ctx.get("setting"):
+                incremental_updates["setting"] = cur_setting
+            for name, current, key in (
+                ("characters", known_characters, "characters"),
+                ("address_matrix", known_address, "address"),
+                ("glossary", known_glossary, "glossary"),
+            ):
+                base_map = sent_ctx.get(key) or {}
+                added = {k: v for k, v in current.items() if base_map.get(k) != v}
+                if added:
+                    incremental_updates[name] = added
         if has_prior_translate:
             # Multi-turn continuation: prior turns already carry instructions,
             # rulebook, stable context, and earlier translated chunks as a
             # byte-identical prefix so provider KV-caches hit on chunk 2+.
+            upd_line = (
+                f"Locked chapter_updates (follow strictly): {json.dumps(incremental_updates, ensure_ascii=False)}\n"
+                if incremental_updates
+                else ""
+            )
             user_prompt = (
                 "Continue translating the next chunk in the same JSON schema, keeping "
                 "established setting, characters, address_matrix, and glossary consistent.\n"
+                + upd_line
                 + f"script = {json.dumps(chunk, ensure_ascii=False)}"
             )
             messages = [*(history or []), {"role": "user", "content": user_prompt}]
@@ -856,6 +897,13 @@ class ReaderFirstClient(WaterfallSessionClient):
             reasoning_max_tokens=None,
             stage_tag="l4_translate",
         )
+        if sent_ctx is not None:
+            cur_s = str(existing_setting or "").strip()
+            if cur_s:
+                sent_ctx["setting"] = cur_s
+            sent_ctx["characters"] = dict(known_characters)
+            sent_ctx["address"] = dict(known_address)
+            sent_ctx["glossary"] = dict(known_glossary)
         out_dict = data if isinstance(data, dict) else {}
         menu_entries = out_dict.get("menu")
         if isinstance(menu_entries, list):
@@ -879,6 +927,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         image_loader: Callable[[int], np.ndarray | None],
         dropped_by_page: dict[int, list[str]] | None = None,
         story_notes: str = "",
+        series_title: str = "",
         existing_setting: str | None = None,
         series_characters: dict[str, str] | None = None,
         series_glossary: list[dict[str, str]] | None = None,
@@ -887,6 +936,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         genre: str | None = None,
         comic_format: str | None = None,
         on_pass1_complete: Callable[[list[WaterfallItem]], None] | None = None,
+        ocr_fn: Callable[[WaterfallItem], str] | None = None,
     ) -> WaterfallResult:
         t_start = time.time()
         dropped_map = dict(dropped_by_page or {})
@@ -1068,6 +1118,39 @@ class ReaderFirstClient(WaterfallSessionClient):
                     rec["turn"] = int(t["turn"])
                 archived_session_turns.append(rec)
             archived_session_turns = archived_session_turns[-SESSION_MAX_ARCHIVED_TURNS:]
+
+        ocr_results: dict[int, str] = {}
+        ocr_stop = threading.Event()
+        ocr_pool: ThreadPoolExecutor | None = None
+        ocr_future = None
+        if ocr_fn is not None:
+            ocr_targets = sorted(
+                [
+                    it for it in items
+                    if not (it.ocr_text or "").strip()
+                    and (it.region.get("x2", 0) - it.region.get("x1", 0)) >= 14
+                    and (it.region.get("y2", 0) - it.region.get("y1", 0)) >= 14
+                ],
+                key=lambda x: (
+                    0 if (getattr(x, "verified_balloon", False)
+                          or getattr(x, "container_hint", "") in ("bubble", "spiky")) else 1,
+                    x.seq,
+                ),
+            )
+            if ocr_targets:
+                def _run_bg_ocr() -> None:
+                    for it_o in ocr_targets:
+                        if ocr_stop.is_set() or (self.cancel_check and self.cancel_check()):
+                            break
+                        try:
+                            txt = str(ocr_fn(it_o) or "").strip()
+                            if txt:
+                                ocr_results[it_o.seq] = txt
+                        except Exception:
+                            continue
+
+                ocr_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="rf_ocr")
+                ocr_future = ocr_pool.submit(_run_bg_ocr)
 
         if not state.get("pass1_done"):
             if self.session_mode:
@@ -1263,6 +1346,19 @@ class ReaderFirstClient(WaterfallSessionClient):
             except Exception as exc:
                 logger.warning("Reader-First on_pass1_complete callback failed: {}", exc)
 
+        if ocr_future is not None:
+            try:
+                ocr_future.result(timeout=8.0)
+            except Exception:
+                pass
+            finally:
+                ocr_stop.set()
+        if ocr_pool is not None:
+            ocr_pool.shutdown(wait=False)
+        for it in items:
+            if not (it.ocr_text or "").strip() and it.seq in ocr_results:
+                it.ocr_text = ocr_results[it.seq]
+
         # Pass 2: Full-chapter translation in 1+ text calls
         known_characters: dict[str, str] = dict(series_characters or {})
         known_address: dict[str, str] = {}
@@ -1275,28 +1371,38 @@ class ReaderFirstClient(WaterfallSessionClient):
             if isinstance(g, dict) and g.get("source") and g.get("target"):
                 known_glossary[str(g["source"]).strip()] = str(g["target"]).strip()
 
+        _norm_ocr_re = re.compile(r"[^\w\u00c0-\u1ef9\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7a3]+")
         script_lines: list[dict[str, Any]] = []
         for it in items:
-            # B2 (night dig 4B): bubble sfx join Pass 2 like speech
-            # (waterfall L4 parity); titles/art sfx stay preserved.
-            _bubble_sfx = it.kind == "sfx" and (
+            # B2 + Group 2b: readable non-watermark text inside a bubble
+            # (even if Pass 1 tagged it sfx/title/skip) joins Pass 2 so LaMa
+            # never erases it into a blank bubble; standalone art sfx/title/skip
+            # outside bubbles stay preserved.
+            _is_bubble = (
                 getattr(it, "verified_balloon", False)
                 or getattr(it, "container_hint", "") in ("bubble", "spiky")
             )
-            if (it.kind in ("title", "sfx", "skip") and not _bubble_sfx) or not it.raw_text:
+            _compact_src = re.sub(r"\s+", "", str(it.raw_text or "").strip())
+            _is_wm = bool(_compact_src and len(_compact_src) <= 64 and _WATERMARK_RE.search(_compact_src))
+            _bubble_translatable = _is_bubble and it.kind in ("sfx", "title", "skip") and not _is_wm
+            if (it.kind in ("title", "sfx", "skip") and not _bubble_translatable) or not it.raw_text:
                 continue
             if is_verbatim_non_translatable(it.raw_text):
                 it.vi_text = it.raw_text
                 it.vi_before_qa = it.raw_text
                 continue
-            script_lines.append({
+            line_entry: dict[str, Any] = {
                 "id": it.seq,
                 "src": it.raw_text,
                 "kind": it.kind,
                 "spk": it.spk,
                 "to": it.to,
                 "max_chars": effective_char_budget(it.char_budget, it.raw_text),
-            })
+            }
+            ocr_txt = str(it.ocr_text or "").strip()
+            if ocr_txt and _norm_ocr_re.sub("", ocr_txt.lower()) != _norm_ocr_re.sub("", it.raw_text.lower()):
+                line_entry["ocr"] = ocr_txt
+            script_lines.append(line_entry)
 
         setting_out = str(existing_setting or "").strip()
         trans_by_id: dict[int, str] = {}
@@ -1366,6 +1472,11 @@ class ReaderFirstClient(WaterfallSessionClient):
             state["pass2_glossary"] = dict(known_glossary)
             self._save_state(state)
 
+        pass2_story_notes = story_notes or ""
+        clean_title = str(series_title or "").strip()
+        if clean_title and clean_title.lower() not in pass2_story_notes.lower():
+            pass2_story_notes = f"Title: {clean_title}" + (f"\n{pass2_story_notes}" if pass2_story_notes else "")
+
         if script_lines:
             if (
                 str(comic_format or "").strip().lower() == "manhwa"
@@ -1376,7 +1487,9 @@ class ReaderFirstClient(WaterfallSessionClient):
                 if saved_genre and saved_genre != "manga":
                     genre = saved_genre
                 elif not setting_out:
-                    classified_genre, g_usages = self._classify_webtoon_genre(script_lines, story_notes)
+                    classified_genre, g_usages = self._classify_webtoon_genre(
+                        script_lines, story_notes, series_title=clean_title
+                    )
                     if g_usages:
                         pass2_usage_records.extend(g_usages)
                     if classified_genre:
@@ -1396,7 +1509,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             else:
                 self._stable_pass2_context = {
                     "target_lang": self.target_lang_name,
-                    "story_notes": story_notes or "",
+                    "story_notes": pass2_story_notes,
                     "setting": setting_out,
                     "characters": dict(known_characters),
                     "address": dict(known_address),
@@ -1404,6 +1517,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 }
                 state["pass2_stable_context"] = copy.deepcopy(self._stable_pass2_context)
                 _persist_pass2()
+            self._last_sent_pass2_ctx = copy.deepcopy(self._stable_pass2_context)
             # P2-10 semantic cache: lines whose translation inputs are
             # unchanged since a previous run are restored without an AI
             # call. The context digest covers the stable Pass 2 context
