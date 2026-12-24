@@ -291,14 +291,9 @@ def compute_layout_char_budget(
             avg_span = sum(widths) / len(widths)
             if avg_span > 0:
                 usable_w = min(usable_w, avg_span * 0.84)
-    try:
-        cap = float(source_cap_px) if source_cap_px is not None else 0.0
-    except (TypeError, ValueError):
-        cap = 0.0
-    if cap <= 0.0:
-        cap = max(12.0, min(26.0, min(w, h) * 0.22))
-    else:
-        cap = max(10.0, min(64.0, cap))
+    # Derive target font size directly from Kiuyha box geometry rather than
+    # noisy connected-component source_cap_px measurements.
+    cap = max(14.0, min(28.0, min(w, h) * 0.22))
     lines = max(1, int(usable_h / (cap * 1.45)))
     chars_per_line = max(4, int(usable_w / (cap * 0.56)))
     return max(6, lines * chars_per_line)

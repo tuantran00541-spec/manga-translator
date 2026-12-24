@@ -348,6 +348,11 @@ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke
                     hi = mid - 1
             size, rows = best_size, best_rows
         else:
+            # If a single unbreakable token (e.g. elongated scream "GÀOOOO...")
+            # overflows fit_w horizontally even at floor_size, return None so
+            # text_renderer falls back to upright character-level wrapping.
+            if f_max_x - f_min_x > fit_w:
+                return None
             size, rows = floor_size, floor_rows
     else:
         size = top_size

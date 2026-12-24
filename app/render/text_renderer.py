@@ -1215,11 +1215,12 @@ def render_text_in_box(
                             minimum_size=readable_floor, maximum_size=vmax, curved=False, bands=None,
                             keep_compounds=keep_compounds, bold_extra=int(is_bold),
                         )
-                        need = max(
-                            int(actual_size) + 1,
-                            readable_floor if actual_size < readable_floor else 0,
+                        need = (
+                            max(int(actual_size) + 1, readable_floor)
+                            if horizontal_ok
+                            else readable_floor
                         )
-                        if probe_ok and probe_size >= need and probe_size > actual_size:
+                        if probe_ok and probe_size >= need and (not horizontal_ok or probe_size > actual_size):
                             vkwargs = dict(
                                 font_path=font_path, padding=padding, fill=fill, font_size=font_size,
                                 is_bold=is_bold, font_name=font_name, stroke_width=stroke_width,
@@ -1803,14 +1804,17 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
             ky1 = max(0, min(image_h, int(source_frame[1])))
             kx2 = max(kx1 + 1, min(image_w, int(source_frame[2])))
             ky2 = max(ky1 + 1, min(image_h, int(source_frame[3])))
+            is_spiky = str(container or "").lower() == "spiky"
+            inset_ratio = 0.15 if is_spiky else 0.10
+            max_inset = 14 if is_spiky else 10
             if use_mask:
                 cx1, cy1 = max(kx1, int(x1)), max(ky1, int(y1))
                 cx2, cy2 = min(kx2, int(x2)), min(ky2, int(y2))
                 if cx2 - cx1 >= 24 and cy2 - cy1 >= 24:
                     kx1, ky1, kx2, ky2 = cx1, cy1, cx2, cy2
                 kw, kh = max(1, kx2 - kx1), max(1, ky2 - ky1)
-                ix = min(10, max(2, int(kw * 0.10)), max(0, (kw - 8) // 2))
-                iy = min(10, max(2, int(kh * 0.10)), max(0, (kh - 8) // 2))
+                ix = min(max_inset, max(2, int(kw * inset_ratio)), max(0, (kw - 8) // 2))
+                iy = min(max_inset, max(2, int(kh * inset_ratio)), max(0, (kh - 8) // 2))
                 inner_frame = (kx1 + ix, ky1 + iy, kx2 - ix, ky2 - iy)
                 anchored_wrap = max(1, inner_frame[2] - inner_frame[0])
                 # Center directly on inner_frame (Kiuyha box clamped to verified
@@ -1819,8 +1823,8 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                 anchored_center = ((inner_frame[0] + inner_frame[2]) / 2.0, (inner_frame[1] + inner_frame[3]) / 2.0)
             else:
                 kw, kh = max(1, kx2 - kx1), max(1, ky2 - ky1)
-                ix = min(10, max(2, int(kw * 0.10)), max(0, (kw - 8) // 2))
-                iy = min(10, max(2, int(kh * 0.10)), max(0, (kh - 8) // 2))
+                ix = min(max_inset, max(2, int(kw * inset_ratio)), max(0, (kw - 8) // 2))
+                iy = min(max_inset, max(2, int(kh * inset_ratio)), max(0, (kh - 8) // 2))
                 inner_frame = (kx1 + ix, ky1 + iy, kx2 - ix, ky2 - iy)
                 anchored_wrap = max(1, inner_frame[2] - inner_frame[0])
                 anchored_center = ((inner_frame[0] + inner_frame[2]) / 2.0, (inner_frame[1] + inner_frame[3]) / 2.0)
@@ -1831,8 +1835,9 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
             )
             if isinstance(size_ceiling_px, (int, float)) and size_ceiling_px > 0:
                 preferred = min(preferred, max(floor, int(size_ceiling_px)))
-            elif not enlarge and str(container or "").lower() in ("bubble", ""):
-                preferred = min(preferred, max(floor, round(DEFAULT_BODY_FONT_SIZE * scale)))
+            elif not enlarge and str(container or "").lower() in ("bubble", "spiky", ""):
+                cap_mult = 1.2 if is_spiky else 1.0
+                preferred = min(preferred, max(floor, round(DEFAULT_BODY_FONT_SIZE * scale * cap_mult)))
             options = dict(preferred=preferred, floor=floor, stroke=stroke_w,
                            bold=bold, mask=None, ellipse=False,
                            anchor=source_letter_box, reserved_boxes=reserved_boxes,

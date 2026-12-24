@@ -625,7 +625,10 @@ def _preserves_wrapped_text(text: str, lines: list[str], *, split_tokens: bool =
         end = start + len(word)
         if not re.search(r"[\u2e80-\u9fff\uac00-\ud7af]", word):
             breaks = sum(start < point < end for point in boundaries)
-            if breaks > (3 if split_tokens else 0):
+            # Allow long screaming/elongated tokens (e.g. "GÀOOOO...", "ĐỆỆỆ...")
+            # to stack upright across as many lines as fit the Kiuyha box instead
+            # of failing _fits and falling back to tiny sideways text or overflow.
+            if not (split_tokens and len(word) >= 12) and breaks > (3 if split_tokens else 0):
                 return False
         start = end
     return True
@@ -779,8 +782,9 @@ def _fit_text(
                 )
                 if c_fit:
                     return c_size, c_lines, True
+            _retry_max = hi_max if any(len(w) >= 12 for w in text.split()) else minimum_size
             return _fit_text(draw, text, box_w, box_h, font_path_str, stroke_w=stroke_w,
-                             minimum_size=minimum_size, maximum_size=minimum_size,
+                             minimum_size=minimum_size, maximum_size=_retry_max,
                              curved=curved, bands=bands, anchor_y=anchor_y,
                              keep_compounds=keep_compounds, bold_extra=bold_extra, _split_tokens=True)
         min_font = get_font_object(font_path_str, minimum_size)
@@ -806,8 +810,9 @@ def _fit_text(
             )
             if c_fit:
                 return c_size, c_lines, True
+        _retry_max = hi_max if any(len(w) >= 12 for w in text.split()) else minimum_size
         return _fit_text(draw, text, box_w, box_h, font_path_str, stroke_w=stroke_w,
-                         minimum_size=minimum_size, maximum_size=minimum_size,
+                         minimum_size=minimum_size, maximum_size=_retry_max,
                          curved=curved, bands=bands, anchor_y=anchor_y,
                          keep_compounds=keep_compounds, bold_extra=bold_extra, _split_tokens=True)
     return best_size, best_lines, found_fit
