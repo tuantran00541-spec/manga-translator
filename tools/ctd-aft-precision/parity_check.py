@@ -19,7 +19,7 @@ import torch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from model import CTDSeg  # noqa: E402
+from model import build_from_onnx  # noqa: E402
 from train_precision import load_any_onnx  # noqa: E402
 
 
@@ -58,7 +58,7 @@ def main():
     ap.add_argument("--out", default="")
     args = ap.parse_args()
     torch.set_num_threads(2)
-    model = CTDSeg()
+    model = build_from_onnx(args.onnx)
     how = load_any_onnx(model, args.onnx)
     model.eval()
     opts = ort.SessionOptions()

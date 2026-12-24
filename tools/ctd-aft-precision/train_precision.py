@@ -52,7 +52,7 @@ import torch.nn.functional as F
 import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from model import CTDSeg, load_onnx_weights  # noqa: E402
+from model import CTDSeg, build_from_onnx, load_onnx_weights  # noqa: E402
 
 FREEZE_SHALLOW = ["c0", "c3", "c6", "c9", "c12", "c16", "c20"]
 HN_TYPES = {"hardneg", "hard_negative", "negative", "screentone"}
@@ -363,8 +363,12 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     cfg = vars(args).copy()
 
-    model = CTDSeg()
+    # Architecture from the init ONNX itself: the pruned 17MB model on main
+    # (neck/decoder/head widths cut, no D4res) and the old 100MB model both
+    # load through this path; parity_check.py gates the forward match.
+    model = build_from_onnx(args.init)
     print("init:", args.init, load_any_onnx(model, args.init), "device:", dev, "amp:", use_amp, flush=True)
+    print("arch: d4res", model.d4res, "widths", model.widths, flush=True)
     model.to(dev)
     for name in FREEZE_SHALLOW:
         for p in getattr(model, name).parameters():
@@ -406,8 +410,9 @@ def main():
               "optimizer": opt.state_dict(),
               "scheduler": sched.state_dict(),
               "variant": args.name, "seed": args.seed, "step": step,
-              "config": {"d4res": True, "e1_gate": False,
-                         "up_widths": list(model.up_widths)},
+              "config": {"d4res": model.d4res, "e1_gate": False,
+                         "up_widths": list(model.up_widths),
+                         "widths": dict(model.widths)},
               "train_config": cfg}
         torch.save(ck, out / f"{args.name}_step{step}.pt")
         torch.save(ck, out / "checkpoint_latest.pt")

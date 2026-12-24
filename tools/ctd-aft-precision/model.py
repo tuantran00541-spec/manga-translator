@@ -80,17 +80,88 @@ class UpConv(nn.Module):
         return F.relu(self.bn(x))
 
 
+# Neck/decoder/head output widths. Encoder widths are fixed (the exact-zero
+# prune on main, 5d367ec46, only cut neck/decoder/head channels). Every
+# in-channel count is derived from these + the fixed encoder skip widths
+# (e1=64, e2=128, e3=256, e4=512), so a pruned architecture is fully
+# described by this dict. Keys are module names; up1..up5 are the
+# post-pixel-shuffle widths.
+DEFAULT_WIDTHS = {
+    "c355": 256, "c357": 256, "c362": 256, "c365": 512,
+    "c367": 256, "c369": 256, "c374": 256, "c377": 512,
+    "up1": 256, "c383": 256, "c385": 256, "c390": 256, "c393": 512,
+    "up2": 256, "c399": 256, "c401": 256, "c406": 256, "c409": 512,
+    "up3": 256, "c415": 128, "c417": 128, "c422": 128, "c425": 256,
+    "up4": 128, "c431": 64, "c433": 64, "c438": 64, "c441": 128,
+    "up5": 64,
+}
+
+
+def widths_from_onnx(onnx_path: str):
+    """Derive (widths, d4res) from ONNX initializer shapes.
+
+    Accepts both namings: V1/pruned (Conv_355.weight, ConvTranspose_379...)
+    and torch-exported state_dict names (c355.conv.weight, up1.conv...).
+    """
+    import onnx
+
+    m = onnx.load(onnx_path)
+    shapes = {t.name: list(t.dims) for t in m.graph.initializer}
+
+    def out_ch(*names):
+        for n in names:
+            if n in shapes:
+                return shapes[n][0]
+        raise KeyError(f"none of {names} in {onnx_path}")
+
+    widths = {}
+    for mod, num in [("c355", 355), ("c357", 357), ("c362", 362),
+                     ("c365", 365), ("c367", 367), ("c369", 369),
+                     ("c374", 374), ("c377", 377), ("c383", 383),
+                     ("c385", 385), ("c390", 390), ("c393", 393),
+                     ("c399", 399), ("c401", 401), ("c406", 406),
+                     ("c409", 409), ("c415", 415), ("c417", 417),
+                     ("c422", 422), ("c425", 425), ("c431", 431),
+                     ("c438", 438), ("c441", 441)]:
+        widths[mod] = out_ch(f"Conv_{num}.weight", f"{mod}.conv.weight")
+    d4res = "Conv_433.weight" in shapes or "c433.conv.weight" in shapes
+    widths["c433"] = (out_ch("Conv_433.weight", "c433.conv.weight")
+                      if d4res else DEFAULT_WIDTHS["c433"])
+    for mod, num in [("up1", 379), ("up2", 395), ("up3", 411),
+                     ("up4", 427), ("up5", 443)]:
+        # ConvTranspose weight is [4*up_width, cin, 3, 3]; BN is [up_width].
+        if f"BatchNormalization_{num + 1}.weight" in shapes:
+            widths[mod] = shapes[f"BatchNormalization_{num + 1}.weight"][0]
+        elif f"{mod}.bn.weight" in shapes:
+            widths[mod] = shapes[f"{mod}.bn.weight"][0]
+        else:
+            widths[mod] = out_ch(f"ConvTranspose_{num}.conv.weight",
+                                 f"{mod}.conv.weight") // 4
+    return widths, d4res
+
+
 class CTDSeg(nn.Module):
-    def __init__(self, d4res=True, e1_gate=False, up_widths=(256, 256, 256)):
+    def __init__(self, d4res=True, e1_gate=False, up_widths=None, widths=None):
         """d4res=False: D4 residual branch (c433/c435) structurally removed.
         e1_gate=True: learnable per-channel gate on the E1res bottleneck output
         (replaces the fixed Add15 with Mul8 + gate*Mul14).
-        up_widths: post-pixel-shuffle widths of up1/up2/up3 (variant e prune;
-        default 256 = original). Merge convs shrink accordingly."""
+        up_widths: legacy post-pixel-shuffle widths of up1/up2/up3 (variant e
+        prune; default 256 = original). Merge convs shrink accordingly.
+        widths: full neck/decoder/head width dict (see DEFAULT_WIDTHS), e.g.
+        from widths_from_onnx() for the pruned 17MB architecture. Takes
+        precedence over up_widths."""
         super().__init__()
         self.d4res = d4res
         self.e1_gate = e1_gate
-        self.up_widths = tuple(up_widths)
+        w = dict(DEFAULT_WIDTHS)
+        if widths:
+            unknown = set(widths) - set(DEFAULT_WIDTHS)
+            assert not unknown, f"unknown width keys: {sorted(unknown)}"
+            w.update({k: int(v) for k, v in widths.items()})
+        elif up_widths is not None:
+            w["up1"], w["up2"], w["up3"] = (int(v) for v in up_widths)
+        self.widths = w
+        self.up_widths = (w["up1"], w["up2"], w["up3"])
         # --- encoder ---
         self.c0 = CSiLU(3, 32, 6, s=2, p=2)
         self.c3 = CSiLU(32, 64, 3, s=2, p=1)
@@ -126,45 +197,44 @@ class CTDSeg(nn.Module):
         self.c104 = CSiLU(512, 256, 1)
         self.c111 = CSiLU(1024, 512, 1)
         # --- neck (LeakyReLU) ---
-        self.c355 = CLReLU(512, 256, 1)
-        self.c357 = CLReLU(256, 256, 1)
-        self.c359 = CLReLU(256, 256, 3, p=1)
-        self.c362 = CLReLU(512, 256, 1)
-        self.c365 = CLReLU(512, 512, 1)
-        self.c367 = CLReLU(512, 256, 1)
-        self.c369 = CLReLU(256, 256, 1)
-        self.c371 = CLReLU(256, 256, 3, p=1)
-        self.c374 = CLReLU(512, 256, 1)
-        self.c377 = CLReLU(512, 512, 1)
+        self.c355 = CLReLU(512, w["c355"], 1)
+        self.c357 = CLReLU(w["c355"], w["c357"], 1)
+        self.c359 = CLReLU(w["c357"], w["c355"], 3, p=1)
+        self.c362 = CLReLU(512, w["c362"], 1)
+        self.c365 = CLReLU(w["c355"] + w["c362"], w["c365"], 1)
+        self.c367 = CLReLU(w["c365"], w["c367"], 1)
+        self.c369 = CLReLU(w["c367"], w["c369"], 1)
+        self.c371 = CLReLU(w["c369"], w["c367"], 3, p=1)
+        self.c374 = CLReLU(w["c365"], w["c374"], 1)
+        self.c377 = CLReLU(w["c367"] + w["c374"], w["c377"], 1)
         # --- decoder ---
-        w1, w2, w3 = self.up_widths
-        self.up1 = UpConv(512, 4 * w1)
-        self.c383 = CLReLU(512 + w1, 256, 1)
-        self.c385 = CLReLU(256, 256, 1)
-        self.c387 = CLReLU(256, 256, 3, p=1)
-        self.c390 = CLReLU(512 + w1, 256, 1)
-        self.c393 = CLReLU(512, 512, 1)
-        self.up2 = UpConv(512, 4 * w2)
-        self.c399 = CLReLU(256 + w2, 256, 1)
-        self.c401 = CLReLU(256, 256, 1)
-        self.c403 = CLReLU(256, 256, 3, p=1)
-        self.c406 = CLReLU(256 + w2, 256, 1)
-        self.c409 = CLReLU(512, 512, 1)
-        self.up3 = UpConv(512, 4 * w3)
-        self.c415 = CLReLU(128 + w3, 128, 1)
-        self.c417 = CLReLU(128, 128, 1)
-        self.c419 = CLReLU(128, 128, 3, p=1)
-        self.c422 = CLReLU(128 + w3, 128, 1)
-        self.c425 = CLReLU(256, 256, 1)
-        self.up4 = UpConv(256, 512)
-        self.c431 = CLReLU(192, 64, 1)
+        self.up1 = UpConv(w["c377"], 4 * w["up1"])
+        self.c383 = CLReLU(512 + w["up1"], w["c383"], 1)
+        self.c385 = CLReLU(w["c383"], w["c385"], 1)
+        self.c387 = CLReLU(w["c385"], w["c383"], 3, p=1)
+        self.c390 = CLReLU(512 + w["up1"], w["c390"], 1)
+        self.c393 = CLReLU(w["c383"] + w["c390"], w["c393"], 1)
+        self.up2 = UpConv(w["c393"], 4 * w["up2"])
+        self.c399 = CLReLU(256 + w["up2"], w["c399"], 1)
+        self.c401 = CLReLU(w["c399"], w["c401"], 1)
+        self.c403 = CLReLU(w["c401"], w["c399"], 3, p=1)
+        self.c406 = CLReLU(256 + w["up2"], w["c406"], 1)
+        self.c409 = CLReLU(w["c399"] + w["c406"], w["c409"], 1)
+        self.up3 = UpConv(w["c409"], 4 * w["up3"])
+        self.c415 = CLReLU(128 + w["up3"], w["c415"], 1)
+        self.c417 = CLReLU(w["c415"], w["c417"], 1)
+        self.c419 = CLReLU(w["c417"], w["c415"], 3, p=1)
+        self.c422 = CLReLU(128 + w["up3"], w["c422"], 1)
+        self.c425 = CLReLU(w["c415"] + w["c422"], w["c425"], 1)
+        self.up4 = UpConv(w["c425"], 4 * w["up4"])
+        self.c431 = CLReLU(64 + w["up4"], w["c431"], 1)
         if d4res:
-            self.c433 = CLReLU(64, 64, 1)
-            self.c435 = CLReLU(64, 64, 3, p=1)
-        self.c438 = CLReLU(192, 64, 1)
-        self.c441 = CLReLU(128, 128, 1)
-        self.up5 = UpConv(128, 256)
-        self.c446 = nn.Conv2d(64, 4, 3, stride=1, padding=1, bias=False)
+            self.c433 = CLReLU(w["c431"], w["c433"], 1)
+            self.c435 = CLReLU(w["c433"], w["c431"], 3, p=1)
+        self.c438 = CLReLU(64 + w["up4"], w["c438"], 1)
+        self.c441 = CLReLU(w["c431"] + w["c438"], w["c441"], 1)
+        self.up5 = UpConv(w["c441"], 4 * w["up5"])
+        self.c446 = nn.Conv2d(w["up5"], 4, 3, stride=1, padding=1, bias=False)
         if e1_gate:
             self.e1_gate_w = nn.Parameter(torch.ones(32))
 
@@ -254,6 +324,13 @@ for _n, _m in [(379, "up1"), (395, "up2"), (411, "up3"), (427, "up4"), (443, "up
     _ONNX_MAP[f"BatchNormalization_{_n + 1}.running_mean"] = (_m, "bn_mean")
     _ONNX_MAP[f"BatchNormalization_{_n + 1}.running_var"] = (_m, "bn_var")
 _ONNX_MAP["ConvTranspose_446.conv.weight"] = ("c446", "weight")
+
+
+def build_from_onnx(onnx_path: str, e1_gate=False) -> CTDSeg:
+    """CTDSeg with the architecture (widths + d4res) of an ONNX file,
+    weights not yet loaded. Works for the pruned 17MB model on main."""
+    widths, d4res = widths_from_onnx(onnx_path)
+    return CTDSeg(d4res=d4res, e1_gate=e1_gate, widths=widths)
 
 
 def load_onnx_weights(model: CTDSeg, onnx_path: str, strict=True):

@@ -37,7 +37,8 @@ def main():
     ck = torch.load(args.ckpt, map_location="cpu", weights_only=True)
     cfg = ck.get("config", {"d4res": True, "e1_gate": False})
     model = CTDSeg(d4res=cfg.get("d4res", True), e1_gate=cfg.get("e1_gate", False),
-                   up_widths=tuple(cfg.get("up_widths", (256, 256, 256))))
+                   up_widths=tuple(cfg.get("up_widths", (256, 256, 256))),
+                   widths=cfg.get("widths"))
     model.load_state_dict(ck["state_dict"])
     model.eval()
     out = Path(args.out)

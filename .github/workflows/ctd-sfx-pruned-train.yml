@@ -1,0 +1,215 @@
+name: CTD SFX pruned train
+
+# Manual dispatch only; never runs on push/PR.
+# Fine-tune the pruned 17MB CTD (models/ctd_seg.onnx on main, exact-zero
+# channel prune 5d367ec46, sha256-pinned below) on the SFX-hard ink-mask
+# dataset (release ctd-aft-precision-v1 / ctd-sfx-mask-v1.zip: 950 train /
+# 339 val chapter-disjoint crop+mask, mask GT from ink segmentation inside
+# the bbox — independent of CTD, see tools/ctd-aft-precision/
+# build_sfx_mask_dataset.py). Rig derives the pruned architecture from the
+# init ONNX initializer shapes (model.py: widths_from_onnx); parity gate
+# (torch-from-ONNX vs ORT, max|diff| <= 1e-4) runs before training and on
+# the exported candidate. Embedded gate: held-out val ink-mask pixel
+# F1/IoU/precision/recall/ghost-FP @0.3, candidate vs init paired
+# (eval_mask_gate.py) — a different metric from the deep-dig 80-box probe
+# (baseline F1_target 0.7927 / ghost 15.57% at reach0.6), never mixed.
+# Candidate only: artifacts, no production weights touched.
+
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: "config name (artifact/variant name)"
+        type: string
+        default: sfx_pruned_s0
+      steps:
+        description: "train steps (batch 4 x grad_accum 2 = eff. 8; 1500 steps ~ 12.6 epochs over 950)"
+        type: number
+        default: 1500
+      seed:
+        type: number
+        default: 0
+      lr:
+        description: "AdamW lr (cosine to lr/10)"
+        type: string
+        default: "5e-5"
+      dataset_md5:
+        description: "expected md5 of ctd-sfx-mask-v1.zip"
+        type: string
+        default: "104c67782dcbca6b20bb3a0b889e2e2c"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ctd-sfx-pruned-train-${{ inputs.name }}
+  cancel-in-progress: false
+
+env:
+  OMP_NUM_THREADS: "4"
+  MKL_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "4"
+  PYTHONUNBUFFERED: "1"
+  INIT_SHA256: "55a99a19dd48eea3b557731229706ce825fcbdd42c75d87059ae8ccfd5ab9562"
+  DATASET_RELEASE: ctd-aft-precision-v1
+  DATASET_ASSET: ctd-sfx-mask-v1.zip
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-ctd-py312-t251
+
+      - name: Install deps (torch CPU-only, pinned as ctd-aft-precision-train)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.19.2 Pillow==11.1.0 opencv-python-headless==4.9.0.80
+          python -c "import torch; print('torch', torch.__version__)"
+          nproc; free -m | head -2
+
+      - name: Smoke — compile rig scripts
+        run: |
+          python -m py_compile tools/ctd-aft-precision/model.py \
+            tools/ctd-aft-precision/train_precision.py \
+            tools/ctd-aft-precision/export_onnx.py \
+            tools/ctd-aft-precision/parity_check.py \
+            tools/ctd-aft-precision/eval_mask_gate.py \
+            tools/ctd-aft-precision/build_sfx_mask_dataset.py
+
+      - name: Fetch dataset asset (md5-checked) + verify pruned init
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_DATASET_MD5: ${{ inputs.dataset_md5 }}
+        run: |
+          mkdir -p work/data
+          echo "${INIT_SHA256}  models/ctd_seg.onnx" | sha256sum -c -
+          ls -lh models/ctd_seg.onnx
+          gh release download "${DATASET_RELEASE}" --repo "$GITHUB_REPOSITORY" \
+            --pattern "${DATASET_ASSET}" --dir work
+          echo "${INPUT_DATASET_MD5}  work/${DATASET_ASSET}" | md5sum -c -
+          unzip -q "work/${DATASET_ASSET}" -d work/data
+          ls work/data
+          python tools/ctd-aft-precision/build_sfx_mask_dataset.py \
+            --validate work/data
+
+      - name: Parity gate (torch-from-pruned-ONNX vs ORT, init)
+        run: |
+          python tools/ctd-aft-precision/parity_check.py \
+            --onnx models/ctd_seg.onnx --data work/data --n-crops 12 \
+            --out work/parity_init.json
+          cat work/parity_init.json
+
+      - name: Train
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_SEED: ${{ inputs.seed }}
+          INPUT_STEPS: ${{ inputs.steps }}
+          INPUT_LR: ${{ inputs.lr }}
+        run: |
+          [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name: $INPUT_NAME" >&2; exit 1; }
+          LR_MIN=$(python -c "import os; print(float(os.environ['INPUT_LR'])/10)")
+          python tools/ctd-aft-precision/train_precision.py \
+            --name "$INPUT_NAME" \
+            --init models/ctd_seg.onnx --data work/data \
+            --out "work/runs/$INPUT_NAME" \
+            --seed "$INPUT_SEED" --steps "$INPUT_STEPS" \
+            --batch 4 --grad-accum 2 \
+            --lr "$INPUT_LR" --lr-min "$LR_MIN" \
+            --pos-weight 1.5 --neg-weight 2.0 \
+            --far-mult 2.0 --far-px 3 \
+            --tversky-alpha 0.6 --tversky-beta 0.4 \
+            --dice-w 1.0 --tversky-w 0.0 \
+            --focal-gamma 1.0 --ohem-frac 0.6 \
+            --scale-jitter "0.75,1.20" \
+            --photometric-p 0.35 --threads 4 \
+            --log-every 20 --val-every 250 --save-every 250
+
+      - name: Export ONNX candidates + verify
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_STEPS: ${{ inputs.steps }}
+        run: |
+          [[ "$INPUT_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid run name: $INPUT_NAME" >&2; exit 1; }
+          LAST="work/runs/${INPUT_NAME}/${INPUT_NAME}_step${INPUT_STEPS}.pt"
+          test -f "$LAST" || { echo "missing $LAST"; ls -R work/runs; exit 1; }
+          mkdir -p work/models
+          for CK in work/runs/${INPUT_NAME}/${INPUT_NAME}_step*.pt; do
+            BASE="$(basename "$CK" .pt)"
+            python tools/ctd-aft-precision/export_onnx.py --ckpt "$CK" \
+              --out "work/models/${BASE}.onnx"
+          done
+          cp "work/models/${INPUT_NAME}_step${INPUT_STEPS}.onnx" \
+             "work/models/${INPUT_NAME}.onnx"
+          ls -lh work/models/; md5sum work/models/*.onnx
+
+      - name: Parity gate (exported candidate)
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+        run: |
+          python tools/ctd-aft-precision/parity_check.py \
+            --onnx "work/models/${INPUT_NAME}.onnx" --data work/data \
+            --n-crops 12 --out "work/models/${INPUT_NAME}_parity.json"
+          cat "work/models/${INPUT_NAME}_parity.json"
+
+      # Train artifact goes up BEFORE the gate: a gate failure can never
+      # lose checkpoints (user rule 2026-12-13).
+      - name: Upload train artifacts (before gate)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctd-sfx-pruned-${{ inputs.name }}-s${{ inputs.seed }}
+          path: |
+            work/runs/${{ inputs.name }}/
+            work/models/
+            work/parity_init.json
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Gate — held-out val ink-mask, candidate vs init (paired)
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_STEPS: ${{ inputs.steps }}
+        run: |
+          mkdir -p work/gate
+          python tools/ctd-aft-precision/eval_mask_gate.py \
+            --init models/ctd_seg.onnx \
+            --candidate "work/models/${INPUT_NAME}.onnx" \
+            --data work/data --split val --threshold 0.3 \
+            --out "work/gate/val_gate_${INPUT_NAME}.json"
+          MID=$(( INPUT_STEPS / 2 ))
+          if [ -f "work/models/${INPUT_NAME}_step${MID}.onnx" ]; then
+            python tools/ctd-aft-precision/eval_mask_gate.py \
+              --init models/ctd_seg.onnx \
+              --candidate "work/models/${INPUT_NAME}_step${MID}.onnx" \
+              --data work/data --split val --threshold 0.3 \
+              --out "work/gate/val_gate_${INPUT_NAME}_step${MID}.json"
+          fi
+          {
+            echo "## CTD SFX pruned gate (held-out val ink-mask @0.3, paired vs init)"
+            echo ""
+            echo '```json'
+            cat work/gate/val_gate_*.json
+            echo '```'
+            echo ""
+            echo "Reference only, different metric: deep-dig 80-box probe reach0.6 baseline F1_target 0.7927 / ghost 15.57% / glow 21.77%."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload gate artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctd-sfx-pruned-gate-${{ inputs.name }}-s${{ inputs.seed }}-${{ github.run_id }}
+          path: work/gate/
+          retention-days: 30
+          if-no-files-found: warn
