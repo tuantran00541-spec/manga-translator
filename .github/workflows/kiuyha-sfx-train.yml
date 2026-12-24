@@ -3,7 +3,7 @@ name: Kiuyha SFX hard train
 # Kiuyha SFX-hard candidate (2026-12-24, user order: dedupe 1303 -> 1289, train now).
 # Full-SPPF start from new5-start.pt (NO sppfcut), freeze=2 (unlock backbone
 # model.2..8 + SPPF + neck + head), lr0 0.0003, degrees 10, imgsz1280,
-# epochs=10 exact, EIoU, multi_scale + complex_aug. Dataset release
+# epochs=10 exact, EIoU, multi_scale + complex_aug, batch4 (batch8 OOM exit143 run 51576583059). Dataset release
 # kiuyha-sfx-hard-v1 / sfx-hard-data.zip (train 950 / val 339, deduped).
 # Embedded eval same as nextleg rig. Manual dispatch only. Candidate only,
 # no deploy, no production weight changes.
@@ -165,7 +165,7 @@ jobs:
             --model start.pt --data "$DATA_DIR/data.yaml" \
             --imgsz "$INPUT_IMGSZ" \
             --epochs "${{ inputs.epochs }}" --seed "${{ matrix.seed }}" \
-            --freeze 2 --lr0 0.0003 --degrees 10 \
+            --freeze 2 --lr0 0.0003 --degrees 10 --batch 4 \
             --arm "${{ matrix.arm }}" --project "$PWD/runs" "${EXTRA[@]}" 2>&1 | tee train-${{ matrix.arm }}.log
           echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
           echo "epochs done:"; wc -l runs/${{ matrix.arm }}/results.csv
