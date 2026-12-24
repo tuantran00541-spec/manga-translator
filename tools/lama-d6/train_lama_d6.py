@@ -400,7 +400,10 @@ def install_learnable_bcombo(model, bmap, handles):
         mod = dict(model.named_modules()).get(name)
         if mod is None or not hasattr(mod, "act_g"):
             continue
-        c = (mod.ffc.convg2g.out_channels if hasattr(mod.ffc, "convg2g")
+        # convg2g is a SpectralTransform (no out_channels); bn_g width
+        # is the act_g channel count (same source export_onnx folds).
+        c = (mod.bn_g.num_features if hasattr(mod, "bn_g")
+             and hasattr(mod.bn_g, "num_features")
              else mod.ffc.convl2g.out_channels)
         vec = torch.ones(c, dtype=torch.float32)
         for ch in chs:
