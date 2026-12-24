@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           # 3.11 is the abi3 floor (Cargo: abi3-py311); wheels built here
           # install on every Python >= 3.11 the app venv may use.
