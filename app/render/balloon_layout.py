@@ -4,7 +4,7 @@ from statistics import median
 import cv2
 import numpy as np
 
-from app.detector.bubble_mask import MASK_ROWS, derive_bubble_mask, find_waist, mask_row_spans, split_bubble_mask
+from app.detector.bubble_mask import MASK_ROWS, PageEdges, derive_bubble_mask, find_waist, mask_row_spans, split_bubble_mask
 from app.mask_store import decode_mask_value
 from app.ocr.reading_order import reconstruct_reading_order
 from app.render.composition import _edge_distances, _interior
@@ -48,14 +48,15 @@ def _contains_outline(mask, outline):
     return area >= 0.88 * (c - a) * (d - b)
 
 
-def verified_outline(image, anchors, outlines, load_source=None, *, min_coverage=0.72, search_region=None):
+def verified_outline(image, anchors, outlines, load_source=None, *, min_coverage=0.72, search_region=None,
+                     clean_edges: PageEdges | None = None, source_edges: PageEdges | None = None):
     union = _union(anchors)
     region = search_region or union
 
-    def trace(canvas):
+    def trace(canvas, pe=None):
         if isinstance(canvas, np.ndarray):
             seed = ((union[0] + union[2]) // 2, (union[1] + union[3]) // 2)
-            return derive_bubble_mask(canvas, region, seed=seed)
+            return derive_bubble_mask(canvas, region, seed=seed, page_edges=pe)
         return _derived_mask(canvas, region, union)
 
     def agrees(mask):
@@ -68,12 +69,12 @@ def verified_outline(image, anchors, outlines, load_source=None, *, min_coverage
                                   and outline.get("rows") == existing[0].get("rows") for outline in existing):
         if agrees(existing[0]):
             return existing[0]
-    mask = trace(image)
+    mask = trace(image, clean_edges)
     if agrees(mask):
         return mask
     original = load_source() if load_source is not None else None
     if original is not None:
-        mask = trace(original)
+        mask = trace(original, source_edges)
         if agrees(mask):
             return mask
     return None
@@ -482,17 +483,24 @@ def plan_balloon_regions(
     items.sort(key=lambda item: (item[2][1], item[2][0], item[0]))
 
     shapes = {}
+    clean_edges = PageEdges(clean) if isinstance(clean, np.ndarray) else None
+    orig_edges = PageEdges(original) if isinstance(original, np.ndarray) else None
     for i, (_, bounds, anchor, stored) in enumerate(items):
         if stored:
             shapes.setdefault(tuple(stored["bbox"]), stored)
             if anchor_coverage(stored, bounds) < 0.82:
-                expanded = _outline(verified_outline(clean, (bounds,), (stored,), lambda: original), width, core)
+                expanded = _outline(
+                    verified_outline(clean, (bounds,), (stored,), lambda: original,
+                                     clean_edges=clean_edges, source_edges=orig_edges),
+                    width, core,
+                )
                 if expanded:
                     shapes[tuple(expanded["bbox"])] = expanded
         for _, _, other, other_mask in items[i + 1:]:
             if not (stored or other_mask) or not _nearby(anchor, other, stored, other_mask):
                 continue
-            common = verified_outline(clean, (anchor, other), (stored, other_mask), lambda: original)
+            common = verified_outline(clean, (anchor, other), (stored, other_mask), lambda: original,
+                                      clean_edges=clean_edges, source_edges=orig_edges)
             common = _outline(common, width, core)
             if common:
                 shapes[tuple(common["bbox"])] = common

@@ -43,6 +43,8 @@ use pyo3::prelude::*;
 #[cfg(feature = "python")]
 use pyo3::types::PyBytes;
 
+mod bubble_mask;
+
 // ---------- helpers ----------
 
 /// Zero-copy read view over a contiguous numpy buffer (falls back to copy).
@@ -1583,6 +1585,7 @@ fn ctd_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(merge_coarse_prob_into, m)?)?;
     m.add_function(wrap_pyfunction!(png_encode, m)?)?;
     m.add_function(wrap_pyfunction!(rs_threads, m)?)?;
+    m.add_function(wrap_pyfunction!(bubble_mask::derive_bubble_from_edges, m)?)?;
     m.add_class::<CtdPostSession>()?;
     Ok(())
 }
