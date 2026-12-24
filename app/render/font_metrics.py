@@ -161,14 +161,25 @@ def font_draws_text(font_path, text: str) -> bool:
                for cluster in graphemes(str(text or "")))
 
 
-def font_face_ids(spec: str) -> list[str]:
+@lru_cache(maxsize=256)
+def _resolved_font_face_ids(spec: str) -> tuple[str, ...]:
+    if is_zero_font_spec(spec):
+        return ("default",)
     paths = json.loads(spec[len(_CASCADE_PREFIX):]) if spec.startswith(_CASCADE_PREFIX) else [spec]
+    if all(is_zero_font_spec(p) for p in paths):
+        return tuple("default" for _ in paths)
     names = {str(record.path.resolve()): record.id for record in load_font_catalog().records}
     names[str(DEFAULT_FONT.resolve())] = "default"
-    return [
+    return tuple(
         "default" if is_zero_font_spec(path) else names.get(str(Path(path).resolve()), Path(path).name)
         for path in paths
-    ]
+    )
+
+
+def font_face_ids(spec: str) -> list[str]:
+    if is_zero_font_spec(spec):
+        return ["default"]
+    return list(_resolved_font_face_ids(spec))
 
 
 def drawable(font_path, text: str) -> tuple[Path | str, str]:

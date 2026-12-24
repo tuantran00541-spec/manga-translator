@@ -168,6 +168,59 @@ def _candidate_footprint(base, candidate, stats):
     return changed, box
 
 
+def _candidate_footprint_roi(base, candidate, stats):
+    """ROI-only version of _candidate_footprint: returns (local_bool_mask, tight_box)."""
+    extent = stats.get("draw_box")
+    plan = stats.get("layout_plan")
+    footprint = plan.footprint(background=True) if plan is not None else stats.get("raster_footprint")
+    if extent is None:
+        changed, box = _candidate_footprint(base, candidate, stats)
+        if box is None:
+            return None, None
+        x1, y1, x2, y2 = box
+        return changed[y1:y2, x1:x2].copy(), box
+
+    w, h = base.width, base.height
+    ex1, ey1 = max(0, extent[0]), max(0, extent[1])
+    ex2, ey2 = min(w, extent[2]), min(h, extent[3])
+    has_ext = ex1 < ex2 and ey1 < ey2
+
+    has_fp = False
+    fx1 = fy1 = fx2 = fy2 = 0
+    fa = fb = fc = fd = 0
+    fp_alpha = None
+    if footprint is not None:
+        (fx1, fy1, fx2, fy2), fp_alpha = footprint
+        fa, fb, fc, fd = max(0, fx1), max(0, fy1), min(w, fx2), min(h, fy2)
+        has_fp = fa < fc and fb < fd
+
+    if not has_ext and not has_fp:
+        return None, None
+
+    if has_ext and has_fp:
+        ux1, uy1 = min(ex1, fa), min(ey1, fb)
+        ux2, uy2 = max(ex2, fc), max(ey2, fd)
+    elif has_ext:
+        ux1, uy1, ux2, uy2 = ex1, ey1, ex2, ey2
+    else:
+        ux1, uy1, ux2, uy2 = fa, fb, fc, fd
+
+    roi = np.zeros((uy2 - uy1, ux2 - ux1), dtype=bool)
+    if has_ext:
+        bounds = (ex1, ey1, ex2, ey2)
+        diff = _ink_mask(base.crop(bounds), candidate.crop(bounds))
+        roi[ey1 - uy1:ey2 - uy1, ex1 - ux1:ex2 - ux1] = diff
+    if has_fp:
+        roi[fb - uy1:fd - uy1, fa - ux1:fc - ux1] |= fp_alpha[fb - fy1:fd - fy1, fa - fx1:fc - fx1]
+
+    sub = _mask_bbox(roi)
+    if sub is None:
+        return None, None
+    sx1, sy1, sx2, sy2 = sub
+    local = roi[sy1:sy2, sx1:sx2].copy()
+    return local, (ux1 + sx1, uy1 + sy1, ux1 + sx2, uy1 + sy2)
+
+
 @dataclass(frozen=True)
 class InkPatch:
     """Immutable candidate footprint; retain only changed pixels between attempts."""
@@ -178,13 +231,17 @@ class InkPatch:
 
     @classmethod
     def capture(cls, base, candidate, stats):
-        mask, box = _candidate_footprint(base, candidate, stats)
-        if box is None:
+        local, box = _candidate_footprint_roi(base, candidate, stats)
+        if box is None or local is None:
             return cls(None, None, None)
-        x1, y1, x2, y2 = box
-        local = mask[y1:y2, x1:x2].copy()
         local.setflags(write=False)
         return cls(box, candidate.crop(box), local, stats.get("layout_plan"))
+
+    def patch_view(self):
+        """Return (cropped_pixels, local_changed_mask, box) with zero full-page copy."""
+        if self.box is None:
+            return None, None, None
+        return self.pixels, self.changed, self.box
 
     def materialize(self, base):
         mask = np.zeros((base.height, base.width), dtype=bool)
@@ -203,7 +260,10 @@ class InkPatch:
 def _paste_ink(image, candidate, mask, box):
     if box is not None:
         x1, y1, x2, y2 = box
-        image.paste(candidate.crop(box), box, Image.fromarray(mask[y1:y2, x1:x2]))
+        bw, bh = x2 - x1, y2 - y1
+        patch_img = candidate if candidate.size == (bw, bh) else candidate.crop(box)
+        local_mask = mask if mask.shape == (bh, bw) else mask[y1:y2, x1:x2]
+        image.paste(patch_img, box, Image.fromarray(local_mask))
 
 
 def _median_render_contrast(
@@ -213,11 +273,18 @@ def _median_render_contrast(
     box: tuple[int, int, int, int],
 ) -> float | None:
     x1, y1, x2, y2 = box
-    local_mask = mask[y1:y2, x1:x2]
+    bw, bh = x2 - x1, y2 - y1
+    local_mask = mask if mask.shape == (bh, bw) else mask[y1:y2, x1:x2]
     if not np.any(local_mask):
         return None
-    b_arr = np.asarray(base.crop(box).convert("RGB"), dtype=np.int16)
-    c_arr = np.asarray(candidate.crop(box).convert("RGB"), dtype=np.int16)
+    b_crop = base.crop(box)
+    if b_crop.mode != "RGB":
+        b_crop = b_crop.convert("RGB")
+    c_crop = candidate if candidate.size == (bw, bh) else candidate.crop(box)
+    if c_crop.mode != "RGB":
+        c_crop = c_crop.convert("RGB")
+    b_arr = np.asarray(b_crop, dtype=np.int16)
+    c_arr = np.asarray(c_crop, dtype=np.int16)
     diffs = np.abs(c_arr - b_arr).max(axis=2)[local_mask]
     if not diffs.size:
         return None
@@ -277,7 +344,8 @@ def _ink_inside_placement(changed, box, bounds, outline):
     left, top, right, bottom = bounds
     if x1 < left or y1 < top or x2 > right or y2 > bottom:
         return False
-    return outline is None or not np.any(changed[y1:y2, x1:x2] & (_interior(box, outline, False) == 0))
+    local = changed if changed.shape == (y2 - y1, x2 - x1) else changed[y1:y2, x1:x2]
+    return outline is None or not np.any(local & (_interior(box, outline, False) == 0))
 
 
 INK_GAP = 4
@@ -653,7 +721,7 @@ def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, i
         src_b = style.get("source_letter_box") or box
         is_sfx_role = str(style.get("role") or style.get("typography_role") or "").lower() == "sfx"
         zero_font_dna = extract_source_typography_style(
-            src_bgr, tuple(int(v) for v in src_b), is_sfx=is_sfx_role
+            src_bgr, tuple(int(v) for v in src_b), is_sfx=is_sfx_role, include_color=False
         )
 
     if not (top or bottom):

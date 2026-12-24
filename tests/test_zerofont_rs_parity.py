@@ -59,3 +59,51 @@ def test_rasterize_line_parity(monkeypatch, text, dna):
     b_rs = m_rs > 64
     iou = float((b_py & b_rs).sum()) / max(1, int((b_py | b_rs).sum()))
     assert iou >= 0.80, f"Low Py/Rust raster IoU={iou:.4f} for {text!r}"
+
+
+@pytest.mark.skipif(not zfn.HAVE_RS, reason="zerofont_rs native wheel not installed")
+@pytest.mark.parametrize("stroke_width", [0, 1, 2, 4, 6])
+def test_rasterize_line_tight_bit_exact_with_cv2_dilate(monkeypatch, stroke_width):
+    import cv2
+
+    monkeypatch.setenv(zfn.ZEROFONT_RS_ENV, "1")
+    face = zf.ZeroFontFace(28)
+    text = "Không thể từ chối là xong đâu!"
+    vis = zf._visual_line_order(text)
+    h_px, w_px, _pad_x, _pad_top, strokes, extra = zf._build_rs_line_inputs(vis, face._cap_h, face._dna, ss=2)
+
+    alpha_raw = zfn.rasterize_line_rs(h_px, w_px, 2, face._cap_h, face._dna, strokes, extra, downsample=True)
+    assert alpha_raw is not None
+    ref = alpha_raw.copy()
+    if stroke_width > 0:
+        k = 2 * stroke_width + 1
+        ref = cv2.dilate(ref, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    ys, xs = np.nonzero(ref > 12)
+    rx0, ry0, rx1, ry1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+    ref_tight = ref[ry0:ry1, rx0:rx1]
+
+    tight_out = zfn.rasterize_line_tight_rs(h_px, w_px, 2, face._cap_h, face._dna, strokes, extra, stroke_width=stroke_width)
+    assert tight_out is not None
+    rs_tight, x0, y0, x1, y1 = tight_out
+    assert (x0, y0, x1, y1) == (rx0, ry0, rx1, ry1)
+    assert np.array_equal(rs_tight, ref_tight)
+
+
+@pytest.mark.skipif(not zfn.HAVE_RS, reason="zerofont_rs native wheel not installed")
+def test_extract_typography_geometry_parity(monkeypatch):
+    import cv2
+
+    canvas = np.full((180, 320, 3), 248, dtype=np.uint8)
+    cv2.putText(canvas, "HELLO WORLD", (24, 72), cv2.FONT_HERSHEY_SIMPLEX, 1.1, (18, 18, 18), 3, cv2.LINE_AA)
+    cv2.putText(canvas, "TEST PARITY", (24, 132), cv2.FONT_HERSHEY_SIMPLEX, 1.1, (18, 18, 18), 3, cv2.LINE_AA)
+    box = (16, 30, 304, 152)
+
+    monkeypatch.setenv(zfn.ZEROFONT_RS_ENV, "0")
+    py_st = zf.extract_source_typography_style(canvas, box, is_sfx=False, include_color=False)
+
+    monkeypatch.setenv(zfn.ZEROFONT_RS_ENV, "1")
+    rs_st = zf.extract_source_typography_style(canvas, box, is_sfx=False, include_color=False)
+
+    for key in ("thickness", "variation", "slant", "nib_contrast", "aspect"):
+        assert abs(float(py_st[key]) - float(rs_st[key])) < 1e-4, f"Mismatch on {key}: {py_st[key]} vs {rs_st[key]}"
+    assert py_st["terminal"] == rs_st["terminal"]

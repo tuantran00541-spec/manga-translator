@@ -3,6 +3,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from app.inpaint import inpaint_native as _inpaint_rs
 from app.inpaint.screentone import has_periodic_screentone
 from app.parameters import (
     MANUAL_FEATHER_RADIUS,
@@ -391,8 +392,24 @@ def smart_fill_surface(
     margin = max(1, int(SMART_FILL_CLEAN_RING_MARGIN))
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (margin * 2 + 1, margin * 2 + 1))
     ring = (cv2.dilate(mask_bool.astype(np.uint8), kernel) > 0) & ~mask_bool
+    if crop.ndim != 3:
+        return None
+    status, rs_surface = _inpaint_rs.smart_fill_surface_native(
+        crop,
+        local_mask,
+        ring,
+        fill_color,
+        float(SMART_FILL_SURFACE_SEED_TOL),
+        float(SMART_FILL_SURFACE_RESIDUAL_MAX),
+        float(SMART_FILL_SURFACE_MIN_RANGE),
+        int(SMART_FILL_RING_PIXELS_MIN),
+    )
+    if status == 0:
+        return rs_surface
+    if status == 1:
+        return None
     ys, xs = np.nonzero(ring)
-    if xs.size < max(SMART_FILL_RING_PIXELS_MIN, 24) or crop.ndim != 3:
+    if xs.size < max(SMART_FILL_RING_PIXELS_MIN, 24):
         return None
     values = crop[ring].astype(np.float32)
     height, width = crop.shape[:2]
@@ -447,6 +464,18 @@ def smart_fill_gradient_surface(
     hp_vals = hp[ring]
     hp_mad = 1.4826 * float(np.median(np.abs(hp_vals - float(np.median(hp_vals)))))
     if hp_mad >= 4.2:
+        return None
+
+    status, rs_surface = _inpaint_rs.smart_fill_gradient_native(
+        crop,
+        local_mask,
+        ring,
+        float(SMART_FILL_SURFACE_RESIDUAL_MAX),
+        float(SMART_FILL_SURFACE_MIN_RANGE),
+    )
+    if status == 0:
+        return rs_surface
+    if status == 1:
         return None
 
     height, width = crop.shape[:2]

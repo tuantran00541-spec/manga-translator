@@ -133,6 +133,50 @@ def render_text_objects(
 
     objects = sorted(text_objects, key=_order_key)
     clean = image.copy() if len(objects) > 1 else image
+    _raw_bgr_cache: list[np.ndarray | None] = [None]
+    _clean_bgr_cache: list[np.ndarray | None] = [None]
+    _scratch_clean: list[Image.Image | None] = [None]
+    _scratch_img: list[Image.Image | None] = [None]
+
+    def _get_raw_bgr() -> np.ndarray | None:
+        if _raw_bgr_cache[0] is None and source_image_loader is not None:
+            raw_pil = source_image_loader()
+            if raw_pil is not None:
+                rgb_pil = raw_pil if raw_pil.mode == "RGB" else raw_pil.convert("RGB")
+                _raw_bgr_cache[0] = np.asarray(rgb_pil)[:, :, ::-1]
+        return _raw_bgr_cache[0]
+
+    def _get_clean_bgr() -> np.ndarray:
+        if _clean_bgr_cache[0] is None:
+            rgb_pil = clean if clean.mode == "RGB" else clean.convert("RGB")
+            _clean_bgr_cache[0] = np.asarray(rgb_pil)[:, :, ::-1]
+        return _clean_bgr_cache[0]
+
+    def _borrow_scratch(base: Image.Image) -> Image.Image:
+        slot = _scratch_clean if base is clean else _scratch_img
+        if slot[0] is None:
+            slot[0] = base.copy()
+        return slot[0]
+
+    def _restore_scratch(base: Image.Image, *boxes: tuple[int, int, int, int] | None) -> None:
+        slot = _scratch_clean if base is clean else _scratch_img
+        canvas = slot[0]
+        if canvas is None:
+            return
+        valid = [b for b in boxes if b is not None]
+        if not valid:
+            slot[0] = None
+            return
+        dx1 = max(0, min(b[0] for b in valid))
+        dy1 = max(0, min(b[1] for b in valid))
+        dx2 = min(img_w, max(b[2] for b in valid))
+        dy2 = min(img_h, max(b[3] for b in valid))
+        if dx1 < dx2 and dy1 < dy2:
+            rect = (dx1, dy1, dx2, dy2)
+            canvas.paste(base.crop(rect), rect)
+
+    def _invalidate_img_scratch() -> None:
+        _scratch_img[0] = None
     style_maps = (colors_dict, fonts_dict, font_sizes_dict, bolds_dict, stroke_w_dict, stroke_c_dict,
                   bg_colors_dict, radii_dict, horizontal_aligns_dict, vertical_aligns_dict)
     core = (core_y1 if core_y1 is not None else 0, core_y2 if core_y2 is not None else img_h)
@@ -625,10 +669,12 @@ def render_text_objects(
             joined = " ".join(render_text.split())
             probe_stats: dict = {}
             try:
-                _render_in_region(render_base.copy(), joined, attempts[-1],
+                _render_in_region(_borrow_scratch(render_base), joined, attempts[-1],
                                   stats=probe_stats, **style)
             except ValueError:
                 probe_stats = {}
+            finally:
+                _restore_scratch(render_base, probe_stats.get("draw_box"))
             if probe_stats.get("lines", 0) and probe_stats["lines"] < len(render_text.splitlines()):
                 render_text = joined
         try:
@@ -649,8 +695,8 @@ def render_text_objects(
                         from app.inpaint.cleanup_verification import retained_source_ink_stats
 
                         check_rect = style.get("source_letter_box") or coords
-                        raw_bgr = np.asarray(raw_src.convert("RGB"))[:, :, ::-1]
-                        clean_bgr = np.asarray(clean.convert("RGB"))[:, :, ::-1]
+                        raw_bgr = _get_raw_bgr()
+                        clean_bgr = _get_clean_bgr()
                         ink_stats = retained_source_ink_stats(
                             raw_bgr,
                             clean_bgr,
@@ -677,26 +723,32 @@ def render_text_objects(
             if source_image_loader is not None and (
                 is_zero_font_id(style.get("font_name")) or zero_font_env_enabled() or not DEFAULT_FONT.is_file()
             ):
-                src_pil = source_image_loader()
-                if src_pil is not None:
-                    src_bgr = np.asarray(src_pil.convert("RGB"))[:, :, ::-1]
+                src_bgr = _get_raw_bgr()
+                if src_bgr is not None:
                     src_b = style.get("source_letter_box") or attempts[0]
                     is_sfx_role = str(obj.get("typography_role") or "").lower() == "sfx"
                     zf_extra["zero_font_dna"] = extract_source_typography_style(
-                        src_bgr, tuple(int(v) for v in src_b), is_sfx=is_sfx_role
+                        src_bgr, tuple(int(v) for v in src_b), is_sfx=is_sfx_role, include_color=False
                     )
             effective_style = {**style, **zf_extra} if zf_extra else style
 
             floor_only = True
             for attempt, box in enumerate(attempts):
                 attempt_stats: dict = {"attempt_box": box}
+                used_scratch = False
                 try:
                     candidate = (_render_source_display(render_base, source_image_loader(), render_text, box,
                                                         obj, effective_style, placed_mask, attempt_stats) if source_display else None)
                     if candidate is None:
-                        candidate = _render_in_region(render_base.copy(), render_text, box,
+                        used_scratch = True
+                        scratch = _borrow_scratch(render_base)
+                        candidate = _render_in_region(scratch, render_text, box,
                                                       stats=attempt_stats, **effective_style)
+                        if candidate is not scratch:
+                            used_scratch = False
                 except ValueError as exc:
+                    if used_scratch:
+                        _restore_scratch(render_base, attempt_stats.get("draw_box"))
                     if not isinstance(exc, MinimumReadableLayoutError):
                         floor_only = False
                     last_error = exc
@@ -713,6 +765,8 @@ def render_text_objects(
                     spills = overlap * 2 < (ix2 - ix1) * (iy2 - iy1)
                 attempt_stats["spills_letter_box"] = spills
                 patch = InkPatch.capture(render_base, candidate, attempt_stats)
+                if used_scratch:
+                    _restore_scratch(render_base, attempt_stats.get("draw_box"), patch.box)
                 attempt_stats.pop("raster_footprint", None)
                 plan = attempt_stats.pop("layout_plan", None)
                 if plan is not None:
@@ -725,15 +779,21 @@ def render_text_objects(
                 vw, vh = vx2 - vx1, vy2 - vy1
                 if vw > 0 and vh >= vw * 1.8 and vw < 90:
                     rot_stats: dict = {"attempt_box": attempts[-1], "vertical_rotated": True}
+                    rot_scratch = _borrow_scratch(render_base)
+                    rot_used_scratch = True
                     try:
                         rot_cand = _render_in_region(
-                            render_base.copy(),
+                            rot_scratch,
                             render_text,
                             attempts[-1],
                             stats=rot_stats,
                             **{**effective_style, "angle_deg": -90.0},
                         )
+                        if rot_cand is not rot_scratch:
+                            rot_used_scratch = False
                         rot_patch = InkPatch.capture(render_base, rot_cand, rot_stats)
+                        if rot_used_scratch:
+                            _restore_scratch(render_base, rot_stats.get("draw_box"), rot_patch.box)
                         rot_stats.pop("raster_footprint", None)
                         rot_plan = rot_stats.pop("layout_plan", None)
                         if rot_plan is not None:
@@ -742,7 +802,8 @@ def render_text_objects(
                         rendered.append((rot_stats.get("lines", 0), len(attempts) - 1, rot_patch, rot_stats))
                         del rot_cand
                     except ValueError:
-                        pass
+                        if rot_used_scratch:
+                            _restore_scratch(render_base, rot_stats.get("draw_box"))
             if not rendered:
                 if pair:
                     seen_keys.discard(dup_key)
@@ -771,27 +832,34 @@ def render_text_objects(
                         fb_box = attempts[-1]
                         fb_stats: dict = {"attempt_box": fb_box, "floor_fallback": True}
                         try:
+                            fb_scratch = _borrow_scratch(render_base)
+                            fb_used = True
                             fb_cand = _render_in_region(
-                                render_base.copy(),
+                                fb_scratch,
                                 render_text,
                                 fb_box,
                                 stats=fb_stats,
                                 **{**effective_style, "allow_below_readable_fallback": True, "padding": 2},
                             )
+                            if fb_cand is not fb_scratch:
+                                fb_used = False
                             fb_patch = InkPatch.capture(render_base, fb_cand, fb_stats)
-                            c_im, c_mask, c_box = fb_patch.materialize(render_base)
+                            if fb_used:
+                                _restore_scratch(render_base, fb_stats.get("draw_box"), fb_patch.box)
+                            c_im, c_mask, c_box = fb_patch.patch_view()
                             if (
                                 c_box is not None
                                 and fb_stats.get("visible_glyph") is not False
                                 and (anchored_layout or authorized is None or _ink_inside_placement(c_mask, c_box, authorized, style["bubble_mask"]))
-                                and not int((c_mask & placed_mask).sum())
+                                and not int((c_mask & placed_mask[c_box[1]:c_box[3], c_box[0]:c_box[2]]).sum())
                             ):
                                 _paste_ink(image, c_im, c_mask, c_box)
+                                _invalidate_img_scratch()
                                 placed_boxes.append(c_box)
-                                placed_mask |= c_mask
+                                placed_mask[c_box[1]:c_box[3], c_box[0]:c_box[2]] |= c_mask
                                 rendered_count += 1
                         except ValueError:
-                            pass
+                            _restore_scratch(render_base, fb_stats.get("draw_box"))
                     continue
                 if last_error is not None and not anchored_layout:
                     raise last_error
@@ -806,7 +874,7 @@ def render_text_objects(
                 if render_text != translation.strip():
                     verdict["reflowed" if container in ("bubble", "spiky") else "joined_free"] = True
                 for item in _rank_renders(rendered):
-                    candidate, mask, box = item[2].materialize(render_base)
+                    candidate, mask, box = item[2].patch_view()
                     item_stats = item[3] if len(item) > 3 and isinstance(item[3], dict) else {}
                     if box is None or item_stats.get("visible_glyph") is False:
                         verdict.update(guard="no_visible_ink", review=True)
@@ -823,7 +891,10 @@ def render_text_objects(
                     if style.get("safe_surface") is not None and style.get("anchor_center") is None:
                         surface_frame, surface_mask = style["safe_surface"]
                         ax, ay, bx, by = surface_frame
-                        if not (ax <= box[0] < box[2] <= bx and ay <= box[1] < box[3] <= by) or np.any(mask[ay:by, ax:bx] & ~surface_mask):
+                        if (
+                            not (ax <= box[0] < box[2] <= bx and ay <= box[1] < box[3] <= by)
+                            or np.any(mask & ~surface_mask[box[1] - ay:box[3] - ay, box[0] - ax:box[2] - ax])
+                        ):
                             verdict.update(guard="placement_outside_bounds", review=True)
                             continue
                     if (authorized is not None and style.get("anchor_center") is None
@@ -835,7 +906,7 @@ def render_text_objects(
                         for px1, py1, px2, py2 in placed_boxes:
                             overlap += (max(0, min(box[2], px2) - max(box[0], px1))
                                         * max(0, min(box[3], py2) - max(box[1], py1)))
-                    collision = int((mask & placed_mask).sum()) if box is not None else 0
+                    collision = int((mask & placed_mask[box[1]:box[3], box[0]:box[2]]).sum()) if box is not None else 0
                     cand_frame = item_stats.get("frame")
                     dedup_frame = False
                     shared_frame = False
@@ -882,9 +953,15 @@ def render_text_objects(
                             else:
                                 low_contrast_painted = item_low_contrast
                         _paste_ink(image, candidate, mask, box)
+                        _invalidate_img_scratch()
                         if box is not None:
                             placed_boxes.append(box)
-                        placed_mask |= mask
+                            if mask.shape == (box[3] - box[1], box[2] - box[0]):
+                                placed_mask[box[1]:box[3], box[0]:box[2]] |= mask
+                            else:
+                                placed_mask |= mask
+                        else:
+                            placed_mask |= mask
                         if cand_frame is not None:
                             placed_frames.append((cand_frame, translation.strip()))
                         verdict.update(guard=guard, bbox_overlap=overlap)
@@ -926,6 +1003,7 @@ def render_text_objects(
                                     median_contrast = _median_render_contrast(image, scandidate, smask, sbox_ink)
                                     low_contrast_painted = median_contrast is not None and median_contrast < 45.0
                                 image.paste(scandidate)
+                                _invalidate_img_scratch()
                                 placed_boxes.append(sbox_ink)
                                 placed_mask |= smask
                                 sframe = sstats.get("frame") or cand_frame
@@ -981,6 +1059,7 @@ def render_text_objects(
                                 median_contrast = _median_render_contrast(image, scandidate, smask, sbox_ink)
                                 low_contrast_painted = median_contrast is not None and median_contrast < 45.0
                             image.paste(scandidate)
+                            _invalidate_img_scratch()
                             placed_boxes.append(sbox_ink)
                             placed_mask |= smask
                             sframe = sstats.get("frame") or cand_frame
@@ -1007,16 +1086,17 @@ def render_text_objects(
                 force_painted = False
                 if not painted and anchored_layout and rendered and verdict.get("guard") != "dedup_frame":
                     item = _rank_renders(rendered)[0]
-                    candidate, mask, box = item[2].materialize(render_base)
+                    candidate, mask, box = item[2].patch_view()
                     item_stats = item[3] if len(item) > 3 and isinstance(item[3], dict) else {}
                     if box is not None and item_stats.get("visible_glyph") is not False:
-                        actual_collision = int((mask & placed_mask).sum())
+                        actual_collision = int((mask & placed_mask[box[1]:box[3], box[0]:box[2]]).sum())
                         if auto_contrast_scope:
                             median_contrast = _median_render_contrast(render_base, candidate, mask, box)
                             low_contrast_painted = median_contrast is not None and median_contrast < 45.0
                         _paste_ink(image, candidate, mask, box)
+                        _invalidate_img_scratch()
                         placed_boxes.append(box)
-                        placed_mask |= mask
+                        placed_mask[box[1]:box[3], box[0]:box[2]] |= mask
                         sframe = item_stats.get("frame")
                         if sframe is not None:
                             placed_frames.append((sframe, translation.strip()))

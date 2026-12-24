@@ -3,6 +3,8 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from app.inpaint import inpaint_native as _inpaint_rs
+
 _PERIOD_MIN = 2.5
 _PERIOD_MAX = 18.0
 _FFT_PEAK_RATIO_MIN = 20.0
@@ -11,7 +13,20 @@ _SEAM_NCC_MIN = 0.68
 
 
 def _is_low_chroma(crop: np.ndarray, mask: np.ndarray) -> bool:
-    if crop.ndim != 3 or crop.shape[2] < 3 or not np.any(mask):
+    if crop.ndim != 3 or crop.shape[2] < 3:
+        return False
+    rs_res = _inpaint_rs.screentone_low_chroma_spread_rs(crop, mask, max_spread=28)
+    if rs_res is not None:
+        has_any, low_spread = rs_res
+        if not has_any:
+            return False
+        if low_spread:
+            return True
+        # Only convert masked pixels to LAB instead of the whole crop (bit-exact per-pixel).
+        pts_u8 = crop[mask]
+        ab = cv2.cvtColor(pts_u8.reshape(-1, 1, 3), cv2.COLOR_BGR2LAB).reshape(-1, 3)[:, 1:3].astype(np.float32)
+        return float(np.max(ab.std(axis=0))) <= 6.5
+    if not np.any(mask):
         return False
     pts = crop[mask].astype(np.float32)
     spread = float(np.max(pts.max(axis=1) - pts.min(axis=1)))
@@ -97,18 +112,22 @@ def _best_lattice_vectors(gray: np.ndarray, context: np.ndarray) -> list[tuple[i
     if not raw:
         return []
     gray_f = gray.astype(np.float32)
-    scored: list[tuple[float, tuple[int, int]]] = []
-    seen: set[tuple[int, int]] = set()
-    for base_dx, base_dy in raw:
-        for oy in (-1, 0, 1):
-            for ox in (-1, 0, 1):
-                cand = (base_dx + ox, base_dy + oy)
-                if cand == (0, 0) or cand in seen:
-                    continue
-                seen.add(cand)
-                score = _ncc_shift(gray_f, context, cand[0], cand[1])
-                if score >= _NCC_MIN:
-                    scored.append((score, cand))
+    rs_scored = _inpaint_rs.screentone_score_lattice_shifts_rs(gray_f, context, raw, _NCC_MIN)
+    if rs_scored is not None:
+        scored = rs_scored
+    else:
+        scored = []
+        seen: set[tuple[int, int]] = set()
+        for base_dx, base_dy in raw:
+            for oy in (-1, 0, 1):
+                for ox in (-1, 0, 1):
+                    cand = (base_dx + ox, base_dy + oy)
+                    if cand == (0, 0) or cand in seen:
+                        continue
+                    seen.add(cand)
+                    score = _ncc_shift(gray_f, context, cand[0], cand[1])
+                    if score >= _NCC_MIN:
+                        scored.append((score, cand))
     scored.sort(key=lambda item: (-item[0], item[1][0] ** 2 + item[1][1] ** 2))
     picked: list[tuple[int, int]] = []
     for _score, vec in scored:

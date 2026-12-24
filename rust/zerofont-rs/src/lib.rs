@@ -5,7 +5,10 @@
 //! `_resample_linear`, `_morph_stroke_pts`, `_draw_styled_stroke`,
 //! `_rasterize_styled_line_into`) + 2x2 box downsampling in a single native call.
 
+use std::collections::VecDeque;
 use std::f32::consts::PI;
+
+mod style_extract;
 
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
@@ -435,19 +438,264 @@ fn resample_linear<'py>(
     PyBytes::new(py, &bytes)
 }
 
+/// Build OpenCV-exact MORPH_ELLIPSE row half-widths for kernel (2*r+1, 2*r+1).
+/// Matches `cv::getStructuringElement(MORPH_ELLIPSE, Size(2*r+1, 2*r+1))` bit-for-bit.
+fn ellipse_row_half_widths(r: usize) -> Vec<i32> {
+    let mut widths = Vec::with_capacity(2 * r + 1);
+    let r_f = r as f64;
+    let inv_r2 = 1.0 / (r_f * r_f);
+    let r_i = r as i32;
+    for dy in -r_i..=r_i {
+        let dy_f = dy as f64;
+        let dx = (r_f * ((r_f * r_f - dy_f * dy_f) * inv_r2).max(0.0).sqrt()).round() as i32;
+        widths.push(dx);
+    }
+    widths
+}
+
+/// 1D horizontal sliding-window maximum of radius `rad` over `src[y0..y1, x0..x1]`.
+/// Output has shape `(rh, rw)` where `rh = y1 - y0`, `rw = x1 - x0`.
+fn sliding_max_h_roi(
+    src: &[u8],
+    full_w: usize,
+    x0: usize,
+    y0: usize,
+    rw: usize,
+    rh: usize,
+    rad: usize,
+    out: &mut [u8],
+    deque: &mut VecDeque<(usize, u8)>,
+) {
+    if rad == 0 {
+        for ry in 0..rh {
+            let s_off = (y0 + ry) * full_w + x0;
+            let d_off = ry * rw;
+            out[d_off..d_off + rw].copy_from_slice(&src[s_off..s_off + rw]);
+        }
+        return;
+    }
+    let full_w_i = full_w as isize;
+    for ry in 0..rh {
+        let s_row = (y0 + ry) * full_w;
+        let d_row = ry * rw;
+        deque.clear();
+        // Seed window for rx = 0: covers [x0 - rad ..= x0 + rad]
+        let x0_i = x0 as isize;
+        let init_lo = (x0_i - rad as isize).max(0) as usize;
+        let init_hi = (x0_i + rad as isize).min(full_w_i - 1) as usize;
+        for sx in init_lo..=init_hi {
+            let v = src[s_row + sx];
+            while let Some(&(_, back_v)) = deque.back() {
+                if back_v <= v {
+                    deque.pop_back();
+                } else {
+                    break;
+                }
+            }
+            deque.push_back((sx, v));
+        }
+        out[d_row] = deque.front().map_or(0, |&(_, v)| v);
+        for rx in 1..rw {
+            let cx = x0 + rx;
+            let enter = cx + rad;
+            if enter < full_w {
+                let v = src[s_row + enter];
+                while let Some(&(_, back_v)) = deque.back() {
+                    if back_v <= v {
+                        deque.pop_back();
+                    } else {
+                        break;
+                    }
+                }
+                deque.push_back((enter, v));
+            }
+            if cx > rad {
+                let leave = cx - rad - 1;
+                if let Some(&(front_x, _)) = deque.front() {
+                    if front_x <= leave {
+                        deque.pop_front();
+                    }
+                }
+            }
+            out[d_row + rx] = deque.front().map_or(0, |&(_, v)| v);
+        }
+    }
+}
+
+/// Fast O(roi_h * roi_w * r) OpenCV-exact elliptical dilation restricted to the active ROI.
+/// Returns `(dilated_roi, roi_x0, roi_y0, roi_w, roi_h)`.
+fn dilate_ellipse_tight(
+    src: &[u8],
+    w: usize,
+    h: usize,
+    sw: usize,
+    nz_x0: usize,
+    nz_y0: usize,
+    nz_x1: usize,
+    nz_y1: usize,
+) -> (Vec<u8>, usize, usize, usize, usize) {
+    let half_w = ellipse_row_half_widths(sw);
+    let rx0 = nz_x0.saturating_sub(sw);
+    let ry0 = nz_y0.saturating_sub(sw);
+    let rx1 = (nz_x1 + sw).min(w);
+    let ry1 = (nz_y1 + sw).min(h);
+    let rw = rx1 - rx0;
+    let rh = ry1 - ry0;
+
+    // Collect unique horizontal radii in half_w (at most sw+1 values)
+    let mut uniq_r: Vec<usize> = Vec::with_capacity(sw + 1);
+    for &dx in &half_w {
+        let r_u = dx.max(0) as usize;
+        if !uniq_r.contains(&r_u) {
+            uniq_r.push(r_u);
+        }
+    }
+    let mut h_bufs: Vec<Vec<u8>> = Vec::with_capacity(uniq_r.len());
+    let mut deque: VecDeque<(usize, u8)> = VecDeque::with_capacity(2 * sw + 4);
+    for &r_u in &uniq_r {
+        let mut hbuf = vec![0u8; rw * rh];
+        sliding_max_h_roi(src, w, rx0, ry0, rw, rh, r_u, &mut hbuf, &mut deque);
+        h_bufs.push(hbuf);
+    }
+
+    let r_i = sw as isize;
+    let rh_i = rh as isize;
+    let mut dst = vec![0u8; rw * rh];
+    for (idx, &dx) in half_w.iter().enumerate() {
+        let dy = (idx as isize) - r_i;
+        let r_u = dx.max(0) as usize;
+        let buf_idx = uniq_r.iter().position(|&v| v == r_u).unwrap();
+        let hbuf = &h_bufs[buf_idx];
+        let y_start = (0isize).max(-dy) as usize;
+        let y_end = rh_i.min(rh_i - dy) as usize;
+        for ry in y_start..y_end {
+            let sy = (ry as isize + dy) as usize;
+            let s_slice = &hbuf[sy * rw..(sy + 1) * rw];
+            let d_slice = &mut dst[ry * rw..(ry + 1) * rw];
+            for (d, &s) in d_slice.iter_mut().zip(s_slice.iter()) {
+                if s > *d {
+                    *d = s;
+                }
+            }
+        }
+    }
+    (dst, rx0, ry0, rw, rh)
+}
+
+struct StrokeMeta {
+    off: usize,
+    len: usize,
+    x_cur: f32,
+    y_cur: f32,
+    adv: f32,
+    rad_ss: f32,
+    flags: u8,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rasterize_line_core(
+    h_px: usize,
+    w_px: usize,
+    ss: usize,
+    cap_h: f32,
+    slant: f32,
+    contrast: f32,
+    nib_angle: f32,
+    taper: f32,
+    superellipse: f32,
+    x_height: f32,
+    terminal_flat: bool,
+    pts_blob: &[u8],
+    strokes: &[StrokeMeta],
+    extra_lines: &[(f32, f32, f32, f32, f32)],
+    downsample: bool,
+) -> Vec<u8> {
+    let ss = ss.max(1);
+    let hi_h = h_px * ss;
+    let hi_w = w_px * ss;
+    let ss_f = ss as f32;
+    let need_morph = (superellipse > 0.02) || ((x_height - 0.66).abs() > 0.01);
+
+    let mut buf = vec![0u8; hi_h * hi_w];
+    let mut scratch: Vec<(f32, f32)> = Vec::with_capacity(64);
+
+    for st in strokes {
+        let pts_bytes = &pts_blob[st.off..st.off + st.len];
+        let is_mark = (st.flags & 1) != 0;
+        let is_curved = (st.flags & 2) != 0;
+        let is_lower = (st.flags & 4) != 0;
+        let allow_morph = (st.flags & 8) != 0;
+
+        let n_pts = pts_bytes.len() / 8;
+        scratch.clear();
+        scratch.reserve(n_pts);
+        for chunk in pts_bytes.chunks_exact(8) {
+            let mut nx = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+            let mut ny = f32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
+            if need_morph && allow_morph && !is_mark {
+                let (mx, my) = morph_point(nx, ny, is_curved, is_lower, superellipse, x_height);
+                nx = mx;
+                ny = my;
+            }
+            let px = (st.x_cur + nx * st.adv + (0.5 - ny) * cap_h * slant) * ss_f;
+            let py = (st.y_cur + ny * cap_h) * ss_f;
+            scratch.push((px, py));
+        }
+        draw_styled_stroke_core(
+            &mut buf,
+            hi_w,
+            hi_h,
+            &scratch,
+            st.rad_ss,
+            is_mark,
+            if is_mark { 1.0 } else { contrast },
+            nib_angle,
+            if is_mark { 0.0 } else { taper },
+            if is_mark { false } else { terminal_flat },
+        );
+    }
+
+    for &(x0, y0, x1, y1, rad_ss) in extra_lines {
+        draw_aa_capsule(&mut buf, hi_w, hi_h, x0, y0, x1, y1, rad_ss);
+    }
+
+    if downsample && ss > 1 {
+        box_downsample(&buf, w_px, h_px, ss)
+    } else {
+        buf
+    }
+}
+
+#[cfg(feature = "python")]
+fn pack_strokes<'py>(
+    strokes: Vec<(Bound<'py, PyBytes>, f32, f32, f32, f32, u8)>,
+) -> (Vec<u8>, Vec<StrokeMeta>) {
+    let mut total_bytes = 0usize;
+    for (b, _, _, _, _, _) in &strokes {
+        total_bytes += b.as_bytes().len();
+    }
+    let mut blob = Vec::with_capacity(total_bytes);
+    let mut metas = Vec::with_capacity(strokes.len());
+    for (pts_py, x_cur, y_cur, adv, rad_ss, flags) in strokes {
+        let slice = pts_py.as_bytes();
+        let off = blob.len();
+        blob.extend_from_slice(slice);
+        metas.push(StrokeMeta {
+            off,
+            len: slice.len(),
+            x_cur,
+            y_cur,
+            adv,
+            rad_ss,
+            flags,
+        });
+    }
+    (blob, metas)
+}
+
 /// Rasterize all strokes + optional straight lines (serif feet / arabic joins)
 /// for a full line of text, returning a downsampled uint8 mask of shape (h_px, w_px).
-///
-/// Each stroke tuple is:
-///   (pts_f32_bytes, x_cur, y_cur, adv, rad_ss, flags)
-/// where flags bitmask:
-///   bit 0: is_mark
-///   bit 1: is_curved
-///   bit 2: is_lower
-///   bit 3: allow_morph
-///
-/// Each extra line tuple is:
-///   (x0, y0, x1, y1, rad_ss)
+/// Releases the Python GIL during rasterization.
 #[cfg(feature = "python")]
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
@@ -468,61 +716,194 @@ fn rasterize_line<'py>(
     extra_lines: Vec<(f32, f32, f32, f32, f32)>,
     downsample: bool,
 ) -> Bound<'py, PyBytes> {
-    let ss = ss.max(1);
-    let hi_h = h_px * ss;
-    let hi_w = w_px * ss;
-    let ss_f = ss as f32;
-    let need_morph = (superellipse > 0.02) || ((x_height - 0.66).abs() > 0.01);
-
-    let mut buf = vec![0u8; hi_h * hi_w];
-    let mut scratch: Vec<(f32, f32)> = Vec::with_capacity(64);
-
-    for (pts_py, x_cur, y_cur, adv, rad_ss, flags) in strokes {
-        let pts_bytes = pts_py.as_bytes();
-        let is_mark = (flags & 1) != 0;
-        let is_curved = (flags & 2) != 0;
-        let is_lower = (flags & 4) != 0;
-        let allow_morph = (flags & 8) != 0;
-
-        let n_pts = pts_bytes.len() / 8;
-        scratch.clear();
-        scratch.reserve(n_pts);
-        for chunk in pts_bytes.chunks_exact(8) {
-            let mut nx = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-            let mut ny = f32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
-            if need_morph && allow_morph && !is_mark {
-                let (mx, my) = morph_point(nx, ny, is_curved, is_lower, superellipse, x_height);
-                nx = mx;
-                ny = my;
-            }
-            let px = (x_cur + nx * adv + (0.5 - ny) * cap_h * slant) * ss_f;
-            let py = (y_cur + ny * cap_h) * ss_f;
-            scratch.push((px, py));
-        }
-        draw_styled_stroke_core(
-            &mut buf,
-            hi_w,
-            hi_h,
-            &scratch,
-            rad_ss,
-            is_mark,
-            if is_mark { 1.0 } else { contrast },
+    let (blob, metas) = pack_strokes(strokes);
+    let out = py.detach(|| {
+        rasterize_line_core(
+            h_px,
+            w_px,
+            ss,
+            cap_h,
+            slant,
+            contrast,
             nib_angle,
-            if is_mark { 0.0 } else { taper },
-            if is_mark { false } else { terminal_flat },
+            taper,
+            superellipse,
+            x_height,
+            terminal_flat,
+            &blob,
+            &metas,
+            &extra_lines,
+            downsample,
+        )
+    });
+    PyBytes::new(py, &out)
+}
+
+/// Rasterize + optional elliptical stroke dilation + tight bbox crop (`alpha > 12`)
+/// completely outside the GIL. Returns `(tight_bytes, x0, y0, x1, y1)`.
+/// If no pixel exceeds 12, returns `(b"", 0, 0, 0, 0)`.
+#[cfg(feature = "python")]
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn rasterize_line_tight<'py>(
+    py: Python<'py>,
+    h_px: usize,
+    w_px: usize,
+    ss: usize,
+    cap_h: f32,
+    slant: f32,
+    contrast: f32,
+    nib_angle: f32,
+    taper: f32,
+    superellipse: f32,
+    x_height: f32,
+    terminal_flat: bool,
+    strokes: Vec<(Bound<'py, PyBytes>, f32, f32, f32, f32, u8)>,
+    extra_lines: Vec<(f32, f32, f32, f32, f32)>,
+    stroke_width: usize,
+) -> (Bound<'py, PyBytes>, usize, usize, usize, usize) {
+    let (blob, metas) = pack_strokes(strokes);
+    let (tight, x0, y0, x1, y1) = py.detach(|| {
+        let alpha = rasterize_line_core(
+            h_px,
+            w_px,
+            ss,
+            cap_h,
+            slant,
+            contrast,
+            nib_angle,
+            taper,
+            superellipse,
+            x_height,
+            terminal_flat,
+            &blob,
+            &metas,
+            &extra_lines,
+            true,
         );
-    }
+        // First pass: find bounding box of non-zero pixels (and >12 if sw==0)
+        let mut nz_min_x = w_px;
+        let mut nz_min_y = h_px;
+        let mut nz_max_x = 0usize;
+        let mut nz_max_y = 0usize;
+        let mut found_nz = false;
+        let thr = if stroke_width > 0 { 0u8 } else { 12u8 };
+        for y in 0..h_px {
+            let row = y * w_px;
+            for x in 0..w_px {
+                if alpha[row + x] > thr {
+                    if x < nz_min_x { nz_min_x = x; }
+                    if x > nz_max_x { nz_max_x = x; }
+                    if y < nz_min_y { nz_min_y = y; }
+                    if y > nz_max_y { nz_max_y = y; }
+                    found_nz = true;
+                }
+            }
+        }
+        if !found_nz {
+            return (Vec::new(), 0, 0, 0, 0);
+        }
+        if stroke_width == 0 {
+            let x0 = nz_min_x;
+            let y0 = nz_min_y;
+            let x1 = nz_max_x + 1;
+            let y1 = nz_max_y + 1;
+            let tw = x1 - x0;
+            let th = y1 - y0;
+            let mut out = Vec::with_capacity(tw * th);
+            for y in y0..y1 {
+                let start = y * w_px + x0;
+                out.extend_from_slice(&alpha[start..start + tw]);
+            }
+            return (out, x0, y0, x1, y1);
+        }
 
-    for (x0, y0, x1, y1, rad_ss) in extra_lines {
-        draw_aa_capsule(&mut buf, hi_w, hi_h, x0, y0, x1, y1, rad_ss);
-    }
+        let (dil, rx0, ry0, rw, rh) = dilate_ellipse_tight(
+            &alpha,
+            w_px,
+            h_px,
+            stroke_width,
+            nz_min_x,
+            nz_min_y,
+            nz_max_x + 1,
+            nz_max_y + 1,
+        );
+        let mut min_x = rw;
+        let mut min_y = rh;
+        let mut max_x = 0usize;
+        let mut max_y = 0usize;
+        let mut found = false;
+        for ry in 0..rh {
+            let row = ry * rw;
+            for rx in 0..rw {
+                if dil[row + rx] > 12 {
+                    if rx < min_x { min_x = rx; }
+                    if rx > max_x { max_x = rx; }
+                    if ry < min_y { min_y = ry; }
+                    if ry > max_y { max_y = ry; }
+                    found = true;
+                }
+            }
+        }
+        if !found {
+            return (Vec::new(), 0, 0, 0, 0);
+        }
+        let tx0 = min_x;
+        let ty0 = min_y;
+        let tx1 = max_x + 1;
+        let ty1 = max_y + 1;
+        let tw = tx1 - tx0;
+        let th = ty1 - ty0;
+        let mut out = Vec::with_capacity(tw * th);
+        for ry in ty0..ty1 {
+            let start = ry * rw + tx0;
+            out.extend_from_slice(&dil[start..start + tw]);
+        }
+        (out, rx0 + tx0, ry0 + ty0, rx0 + tx1, ry0 + ty1)
+    });
+    (PyBytes::new(py, &tight), x0, y0, x1, y1)
+}
 
-    if downsample && ss > 1 {
-        let out = box_downsample(&buf, w_px, h_px, ss);
-        PyBytes::new(py, &out)
+/// Extract Zero-Font source typography geometry outside the GIL.
+/// Input: `gray_f32_bytes` (w*h f32 LE), `raw_ink_bytes` (w*h u8), `w`, `h`, `bg_lum`, `dark_text`, `is_sfx`, `return_core_ink`.
+/// Returns `(thickness, variation, slant, nib_contrast, aspect, is_serif, core_ink_bytes)`.
+#[cfg(feature = "python")]
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn extract_typography_geometry<'py>(
+    py: Python<'py>,
+    gray_f32_bytes: &Bound<'py, PyBytes>,
+    raw_ink_bytes: &Bound<'py, PyBytes>,
+    w: usize,
+    h: usize,
+    bg_lum: f32,
+    dark_text: bool,
+    is_sfx: bool,
+    return_core_ink: bool,
+) -> (f64, f64, f64, f64, f64, bool, Bound<'py, PyBytes>) {
+    let g_bytes = gray_f32_bytes.as_bytes();
+    let mut gray = Vec::with_capacity(w * h);
+    for chunk in g_bytes.chunks_exact(4) {
+        gray.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+    }
+    let raw_ink = raw_ink_bytes.as_bytes().to_vec();
+    let res = py.detach(|| {
+        style_extract::extract_typography_geometry_core(&gray, &raw_ink, w, h, bg_lum, dark_text, is_sfx)
+    });
+    let core_py = if return_core_ink {
+        PyBytes::new(py, &res.core_ink)
     } else {
-        PyBytes::new(py, &buf)
-    }
+        PyBytes::new(py, &[])
+    };
+    (
+        res.thickness,
+        res.variation,
+        res.slant,
+        res.nib_contrast,
+        res.aspect,
+        res.is_serif,
+        core_py,
+    )
 }
 
 #[cfg(feature = "python")]
@@ -531,5 +912,7 @@ fn zerofont_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(catmull_rom, m)?)?;
     m.add_function(wrap_pyfunction!(resample_linear, m)?)?;
     m.add_function(wrap_pyfunction!(rasterize_line, m)?)?;
+    m.add_function(wrap_pyfunction!(rasterize_line_tight, m)?)?;
+    m.add_function(wrap_pyfunction!(extract_typography_geometry, m)?)?;
     Ok(())
 }

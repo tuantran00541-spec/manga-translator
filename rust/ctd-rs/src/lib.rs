@@ -44,6 +44,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
 mod bubble_mask;
+mod inpaint_ops;
 
 // ---------- helpers ----------
 
@@ -1586,6 +1587,12 @@ fn ctd_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(png_encode, m)?)?;
     m.add_function(wrap_pyfunction!(rs_threads, m)?)?;
     m.add_function(wrap_pyfunction!(bubble_mask::derive_bubble_from_edges, m)?)?;
+    m.add_function(wrap_pyfunction!(inpaint_ops::screentone_low_chroma_spread, m)?)?;
+    m.add_function(wrap_pyfunction!(inpaint_ops::screentone_score_lattice_shifts, m)?)?;
+    m.add_function(wrap_pyfunction!(inpaint_ops::cleanup_retained_stats, m)?)?;
+    m.add_function(wrap_pyfunction!(inpaint_ops::cleanup_residual_mask, m)?)?;
+    m.add_function(wrap_pyfunction!(inpaint_ops::smart_fill_surface_rs, m)?)?;
+    m.add_function(wrap_pyfunction!(inpaint_ops::smart_fill_gradient_rs, m)?)?;
     m.add_class::<CtdPostSession>()?;
     Ok(())
 }

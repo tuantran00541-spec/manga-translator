@@ -4,6 +4,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from app.inpaint import inpaint_native as _inpaint_rs
 from app.mask_store import decode_mask_value
 from app.region_policy import geometry_in_preserve_regions
 
@@ -65,6 +66,12 @@ def retained_source_ink_stats(
         if c > a and d > b:
             fg[b - y1:d - y1, a - x1:c - x1] = False
 
+    rs_stats = _inpaint_rs.cleanup_retained_stats_rs(before, after, fg)
+    if rs_stats is not None:
+        ink_count, retained_count, mean_diff = rs_stats
+        if ink_count <= 0:
+            return None
+        return (x1, y1, x2, y2), fg, ink_count, retained_count, mean_diff
     ink_count = int(np.count_nonzero(fg))
     if ink_count <= 0:
         return None
@@ -158,6 +165,10 @@ def residual_ink_mask(
     ink_count = int(np.count_nonzero(fg_raw))
     if ink_count <= 0:
         return None
+    rs_res = _inpaint_rs.cleanup_residual_mask_rs(before, after, fg_raw, fg_clean)
+    if rs_res is not None:
+        residual, res_count = rs_res
+        return (x1, y1, x2, y2), residual, res_count, ink_count
     delta = np.max(np.abs(before.astype(np.int16) - after.astype(np.int16)), axis=2)
     near_raw = cv2.dilate(fg_raw.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
     # Retained ink barely changed; faded ghost ink is still foreground in
