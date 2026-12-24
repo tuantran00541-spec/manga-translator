@@ -277,6 +277,141 @@ def residual_loss(out, B_t, I_t, mask_t):
     return (diff * ink_w).sum() / ink_w.sum().clamp(min=1.0)
 
 
+def mid_band_spectral_loss(out, B_t, mask_t, r_lo=0.22, r_hi=0.62):
+    """Mid-frequency FFT magnitude L1 inside the padded hole bbox.
+
+    Runtime forensics on real Kiuyha+CTD masks showed LaMa retains only
+    14%-29% of clean-neighbor MID-band energy (causing flat/blurry fills).
+    Gated off on flat patches (std < 0.01) so white bubbles stay pure flat.
+    """
+    import torch
+    from train_lama import _luma, hole_bbox
+    lo = _luma(out)
+    lg = _luma(B_t)
+    y0, y1, x0, x1 = hole_bbox(mask_t[0, 0].detach().cpu().numpy())
+    co = lo[0, 0, y0:y1, x0:x1]
+    cg = lg[0, 0, y0:y1, x0:x1]
+    if min(co.shape) < 16 or float(cg.detach().std()) < 0.01:
+        return torch.zeros((), dtype=out.dtype, device=out.device)
+    m_out = torch.fft.rfft2(co - co.mean()).abs()
+    m_gt = torch.fft.rfft2(cg - cg.mean()).abs()
+    h, wf = m_gt.shape
+    fy = torch.fft.fftfreq(h, device=out.device, dtype=out.dtype)[:, None] * 2.0
+    fx = torch.fft.rfftfreq(cg.shape[1], device=out.device, dtype=out.dtype)[None, :] * 2.0
+    r = torch.sqrt(fy * fy + fx * fx)
+    band = ((r >= r_lo) & (r < r_hi)).to(out.dtype)
+    if float(band.sum()) < 1.0:
+        return torch.zeros((), dtype=out.dtype, device=out.device)
+    denom = (m_gt * band).sum() + band.sum() / 255.0
+    return ((m_out - m_gt).abs() * band).sum().div(denom).clamp(max=5.0)
+
+
+def local_variance_loss(out, B_t, mask_t, kernel_size=7, min_std=0.015):
+    """Penalizes local contrast/variance collapse inside textured holes.
+
+    Stops pure-L1 regression from choosing overly smooth blurry averages when
+    the ground-truth plate carries strokes, hatching, or screentone texture.
+    """
+    import torch.nn.functional as F
+    from train_lama import _luma
+    lo = _luma(out)
+    lg = _luma(B_t)
+    pad = kernel_size // 2
+    mo = F.avg_pool2d(lo, kernel_size, stride=1, padding=pad)
+    mg = F.avg_pool2d(lg, kernel_size, stride=1, padding=pad)
+    vo = (F.avg_pool2d(lo * lo, kernel_size, stride=1, padding=pad) - mo * mo).clamp(min=1e-6)
+    vg = (F.avg_pool2d(lg * lg, kernel_size, stride=1, padding=pad) - mg * mg).clamp(min=1e-6)
+    so = vo.sqrt()
+    sg = vg.sqrt()
+    hole = mask_t.clamp(0, 1) * (sg.detach() > min_std).to(out.dtype)
+    deficit = F.relu(sg - so)
+    return (deficit * hole).sum() / hole.sum().clamp(min=1.0)
+
+
+def select_unfreeze_groups(model, scope, base_lr):
+    """Return AdamW param groups for the requested unfreeze scope.
+
+    Per-block X-ray showed 183/225 layers untouched in lama-winner:
+      - dec(24-34): 0/4 changed (controls final sharpness & screentone grain)
+      - model.18-19 + 17.conv1: 0/30 changed despite sitting inside bottleneck
+      - model.15-16: 0/24 changed (strong H/V anisotropy 0.527)
+      - model.5: BN running_var=675,607 and 20/93 weak channels (keep very gentle)
+    """
+    import re
+    from train_lama import target_params
+    if scope == "bottleneck+decoder":
+        bot, dec = target_params(model, "bottleneck+decoder")
+        return (
+            [{"params": [p for _, p in bot], "lr": base_lr, "lr_scale": 1.0},
+             {"params": [p for _, p in dec], "lr": base_lr * 0.3, "lr_scale": 0.3}],
+            {"bot": len(bot), "dec": len(dec)},
+        )
+    if scope not in ("wide_ffc_dec", "wide_plus_early"):
+        raise ValueError(f"Unknown --unfreeze-scope: {scope!r}")
+    blk_re = re.compile(r"model\.(\d+)\.")
+    buckets = {"1.0": [], "0.6": [], "0.5": [], "0.3": [], "0.1": [], "0.05": []}
+    for name, p in model.named_parameters():
+        m = blk_re.search(name)
+        if not m:
+            continue
+        blk = int(m.group(1))
+        if blk == 17 and "conv2" in name:
+            buckets["1.0"].append(p)
+        elif blk in (20, 21, 22):
+            buckets["1.0"].append(p)
+        elif (blk == 17 and "conv1" in name) or blk in (18, 19):
+            buckets["0.6"].append(p)
+        elif blk >= 23:
+            buckets["0.5"].append(p)
+        elif blk in (15, 16) or blk in (13, 14):
+            buckets["0.3"].append(p)
+        elif scope == "wide_plus_early" and 6 <= blk <= 12:
+            buckets["0.1"].append(p)
+        elif scope == "wide_plus_early" and blk == 5:
+            buckets["0.05"].append(p)
+    groups = []
+    counts = {}
+    for k, ps in buckets.items():
+        if ps:
+            sc = float(k)
+            groups.append({"params": ps, "lr": base_lr * sc, "lr_scale": sc})
+            counts[f"scale_{k}"] = len(ps)
+    return groups, counts
+
+
+def install_learnable_bcombo(model, bmap, handles):
+    """Replace fixed x2 B-combo forward hooks with learnable ChannelScale params."""
+    import torch
+    import torch.nn as nn
+    for h in handles:
+        h.remove()
+    handles.clear()
+
+    class LearnableChannelScale(nn.Module):
+        def __init__(self, init_vec):
+            super().__init__()
+            self.scale = nn.Parameter(init_vec)
+
+        def forward(self, x):
+            return x * self.scale.view(1, -1, 1, 1)
+
+    learned_params = []
+    for name, chs in bmap.items():
+        mod = dict(model.named_modules()).get(name)
+        if mod is None or not hasattr(mod, "act_g"):
+            continue
+        c = (mod.ffc.convg2g.out_channels if hasattr(mod.ffc, "convg2g")
+             else mod.ffc.convl2g.out_channels)
+        vec = torch.ones(c, dtype=torch.float32)
+        for ch in chs:
+            if 0 <= int(ch) < c:
+                vec[int(ch)] = 2.0
+        cs = LearnableChannelScale(vec)
+        mod.act_g = nn.Sequential(mod.act_g, cs)
+        learned_params.append(cs.scale)
+    return learned_params
+
+
 def run_val(model, d6, tag, limit=48, device=None):
     import torch
     from train_lama import ghost_tcorr
@@ -314,21 +449,26 @@ def run_val(model, d6, tag, limit=48, device=None):
 def train(args):
     import torch
     import torch.nn.functional as F
-    from train_lama import compute_loss, lr_at_leg, target_params
+    from train_lama import compute_loss, lr_at_leg
     torch.manual_seed(args.seed)
     model, bmap, handles, winfo = build_winner(args)
-    bot, dec = target_params(model, "bottleneck+decoder")
-    tgt = bot + dec
     for p in model.parameters():
         p.requires_grad = False
-    for _, p in tgt:
-        p.requires_grad = True
-    n_tgt = sum(p.numel() for _, p in tgt)
-    log(f"trainable={n_tgt} bot={len(bot)} dec={len(dec)}")
-    model.eval()  # BN frozen; B-combo hooks stay ON (winner function)
+    groups, counts = select_unfreeze_groups(model, args.unfreeze_scope, args.lr)
+    bcombo_params = []
+    if args.learnable_bcombo:
+        bcombo_params = install_learnable_bcombo(model, bmap, handles)
+        if bcombo_params:
+            groups.append({"params": bcombo_params, "lr": args.lr * 0.3, "lr_scale": 0.3})
+            counts["bcombo"] = len(bcombo_params)
+    for g in groups:
+        for p in g["params"]:
+            p.requires_grad = True
+    n_tgt = sum(p.numel() for g in groups for p in g["params"])
+    log(f"trainable={n_tgt} scope={args.unfreeze_scope} counts={counts} "
+        f"w_mid_fft={args.w_mid_fft} w_var={args.w_var} learnable_bcombo={args.learnable_bcombo}")
+    model.eval()  # BN frozen; B-combo hooks or LearnableChannelScale stay ON
     dev = torch.device("cpu")
-    groups = [{"params": [p for _, p in bot], "lr": args.lr, "lr_scale": 1.0},
-              {"params": [p for _, p in dec], "lr": args.lr * 0.3, "lr_scale": 0.3}]
     opt = torch.optim.AdamW(groups, lr=args.lr)
     d6 = D6Pairs(args.data_dir)
     os.makedirs(args.out, exist_ok=True)
@@ -343,7 +483,7 @@ def train(args):
             g["lr"] = lr * g["lr_scale"]
         opt.zero_grad(set_to_none=True)
         t0 = time.perf_counter()
-        acc = {"total": 0.0, "hole": 0.0, "residual": 0.0, "cf": 0.0}
+        acc = {"total": 0.0, "hole": 0.0, "residual": 0.0, "cf": 0.0, "mid_fft": 0.0, "var": 0.0}
         last = {}
         for mb in range(args.grad_accum):
             draw = step * args.grad_accum + mb
@@ -356,6 +496,16 @@ def train(args):
             base, comps = compute_loss(out, B_t, m_t, 0.0, hole_focus=True)
             l_res = residual_loss(out, B_t, I_t, m_t)
             loss = base + args.w_res * l_res
+            l_mid_val = 0.0
+            l_var_val = 0.0
+            if args.w_mid_fft > 0.0:
+                l_mid = mid_band_spectral_loss(out, B_t, m_t)
+                loss = loss + args.w_mid_fft * l_mid
+                l_mid_val = float(l_mid)
+            if args.w_var > 0.0:
+                l_var = local_variance_loss(out, B_t, m_t)
+                loss = loss + args.w_var * l_var
+                l_var_val = float(l_var)
             l_cf_val = 0.0
             rng_cf = np.random.default_rng(args.seed * 104729 + draw)
             if smp["variant"] in ("full", "dm10g", "full_fb") and rng_cf.random() < 0.6:
@@ -374,9 +524,15 @@ def train(args):
             acc["hole"] += comps["hole"] / args.grad_accum
             acc["residual"] += float(l_res) / args.grad_accum
             acc["cf"] += l_cf_val / args.grad_accum
+            acc["mid_fft"] += l_mid_val / args.grad_accum
+            acc["var"] += l_var_val / args.grad_accum
             last = smp
         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
         opt.step()
+        if bcombo_params:
+            with torch.no_grad():
+                for p in bcombo_params:
+                    p.clamp_(0.5, 2.5)
         rec = {"step": step, "lr": lr, "stratum": last["stratum"],
                "variant": last["variant"], "id": last["id"],
                "time_s": round(time.perf_counter() - t0, 3),
@@ -444,6 +600,11 @@ def main():
     ap.add_argument("--grad-accum", type=int, default=2)
     ap.add_argument("--w-res", type=float, default=2.0)
     ap.add_argument("--w-cf", type=float, default=0.5)
+    ap.add_argument("--w-mid-fft", type=float, default=0.0)
+    ap.add_argument("--w-var", type=float, default=0.0)
+    ap.add_argument("--unfreeze-scope", default="bottleneck+decoder",
+                    choices=["bottleneck+decoder", "wide_ffc_dec", "wide_plus_early"])
+    ap.add_argument("--learnable-bcombo", action="store_true")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default="lama-d6-out")
     ap.add_argument("--self-test", action="store_true")

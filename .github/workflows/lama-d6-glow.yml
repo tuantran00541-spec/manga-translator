@@ -36,6 +36,23 @@ on:
         description: "eval only: previous run id whose lama-d6-s1 artifact supplies the s1 ONNX (recovery)"
         type: string
         default: ""
+      unfreeze_scope:
+        description: "trainable blocks: bottleneck+decoder (default) | wide_ffc_dec | wide_plus_early"
+        type: choice
+        options: ["bottleneck+decoder", "wide_ffc_dec", "wide_plus_early"]
+        default: "bottleneck+decoder"
+      w_mid_fft:
+        description: "mid-band FFT magnitude loss weight (0 disables; try 0.25 to recover MID energy)"
+        type: string
+        default: "0.0"
+      w_var:
+        description: "local variance collapse loss weight (0 disables; try 0.5 for sharper fills)"
+        type: string
+        default: "0.0"
+      learnable_bcombo:
+        description: "make the 19 B-combo x2 ChannelScale vectors learnable parameters"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -117,11 +134,17 @@ jobs:
           if [ "$INPUT_MODE" = "smoke" ]; then STEPS=6; fi
           python -m py_compile tools/lama-d6/train_lama_d6.py tools/lama-d6/export_d6.py tools/lama-d6/eval_p0.py
           python tools/lama-d6/train_lama_d6.py --self-test
+          BCOMBO_FLAG=""
+          if [ "${{ inputs.learnable_bcombo }}" = "true" ]; then BCOMBO_FLAG="--learnable-bcombo"; fi
           python -u tools/lama-d6/train_lama_d6.py \
             --onnx lama-manga-dynamic.onnx --lama-repo lama-repo \
             --base-ckpt "$BASE" --ckpt "$CKPT" \
             --data-dir lama-dataset --steps "$STEPS" \
             --threads "${{ inputs.threads }}" --seed "$INPUT_SEED" \
+            --unfreeze-scope "${{ inputs.unfreeze_scope }}" \
+            --w-mid-fft "${{ inputs.w_mid_fft }}" \
+            --w-var "${{ inputs.w_var }}" \
+            $BCOMBO_FLAG \
             --out "lama-d6-out-s$INPUT_SEED" 2>&1 | tee "train-s$INPUT_SEED.log"
           cp "train-s$INPUT_SEED.log" "lama-d6-out-s$INPUT_SEED/" || true
       - name: Export ONNX (runs even if train timed out, from periodic checkpoint)
