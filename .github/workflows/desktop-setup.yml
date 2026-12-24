@@ -28,7 +28,7 @@ jobs:
     env:
       MANGA_REF: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build the setup
         shell: powershell

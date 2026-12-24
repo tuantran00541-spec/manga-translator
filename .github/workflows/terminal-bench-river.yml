@@ -28,7 +28,7 @@ jobs:
       profile: ${{ steps.cfg.outputs.profile }}
       limits: ${{ steps.cfg.outputs.limits }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Read the run settings
@@ -112,7 +112,7 @@ jobs:
       OUT: audit-results/terminal-bench-2-1/river-deepseek/run-${{ github.run_id }}/shard-${{ matrix.shard }}
       PORT: "18080"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-python@v5
