@@ -60,9 +60,8 @@ import requests
 
 from app import api_proxy
 from app.ai_mode.checkpoint import is_state_fresh, state_fingerprint
-from app.ai_mode.vision_json import parse_json_object, stage_headers, sum_usage_dicts
+from app.ai_mode.vision_json import parse_json_object, sum_usage_dicts
 from app.ai_providers import (
-    CLOUD_PROVIDER_ID,
     PROVIDERS,
     AIProvider,
     auth_headers,
@@ -1250,7 +1249,7 @@ class WaterfallSessionClient:
     ) -> str:
         provider = route.provider if route is not None else self.provider
         key = route.api_key if route is not None else self.api_key
-        if provider.id != CLOUD_PROVIDER_ID and key:
+        if key:
             try:
                 from app.secret_store import get_provider_api_keys
 
@@ -1591,7 +1590,7 @@ class WaterfallSessionClient:
         # or always safe on OpenAI-compatible gateways.
         payload["response_format"] = {"type": "json_object"}
         payload.update(provider.chat_completion_extras(model))
-        if provider.id == CLOUD_PROVIDER_ID or is_reasoning_model(model):
+        if is_reasoning_model(model):
             model_key = (str(provider.id or ""), str(model or ""))
             if reasoning_effort == "none" and model_key in _REJECTED_NONE_EFFORT_MODELS:
                 payload.pop("thinking", None)
@@ -1629,7 +1628,6 @@ class WaterfallSessionClient:
                     headers={
                         **auth_headers(provider, api_key),
                         "Content-Type": "application/json",
-                        **stage_headers(provider, "translate"),
                     },
                     payload=payload,
                     provider=provider,

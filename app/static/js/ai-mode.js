@@ -11,14 +11,12 @@
     completed_with_errors: "Xong (có lỗi)",
     failed: "Lỗi", cancelled: "Đã hủy", skipped: "Bỏ qua",
   };
-  const CLOUD = "manga-cloud";
   let pollTimer = null;
   let pollGeneration = 0;
   let currentJob = null;
   let currentQueue = null;
   let discoveredChapters = [];
   let scopeMode = "single";
-  let account = null;
   const visionModelsCache = {};
   let visionModelsLoading = "";
 
@@ -240,7 +238,7 @@
 
   async function loadVisionModels(providerId) {
     const provider = String(providerId || "").trim();
-    if (!provider || provider === CLOUD) return;
+    if (!provider) return;
     const isActiveMenu = () => ($("ai-mode-provider")?.value || "") === provider && !$("ai-mode-model-pop")?.hidden;
     const info = window.aiProviderSettings?.[provider];
     if (info && !info.configured) {
@@ -285,225 +283,13 @@
     if (!provider || !model) return;
     model.value = storage("get", "manga_translation_vision_model_" + provider.value) || "";
     updateVisionTriggerLabel();
-    const cloud = provider.value === CLOUD;
-    const modelField = $("ai-mode-model-field") || model.closest("label");
-    if (modelField) modelField.hidden = cloud;
-    if (cloud) closeVisionModelMenu();
-    else void loadVisionModels(provider.value);
-    
-    if (budgetField) budgetField.hidden = cloud || provider.value !== "deepseek";
-  }
-
-  function ensureCloudOption() {
-    const provider = $("ai-mode-provider");
-    if (!provider || !account?.tiers) return;
-    if (![...provider.options].some((o) => o.value === CLOUD)) {
-      provider.prepend(new Option("Manga Cloud", CLOUD));
-    }
-    const stored = storage("get", "manga_translation_provider");
-    if (!stored || stored === CLOUD) provider.value = CLOUD;
+    void loadVisionModels(provider.value);
+    if (budgetField) budgetField.hidden = provider.value !== "deepseek";
   }
 
   const postJson = (url, body) => requestJson(url, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}),
   });
-  let topups = null;
-  let loginEmail = "";
-
-  function formatMoney(value, currency) {
-    return currency === "VND"
-      ? `${Number(value).toLocaleString("vi-VN")}đ`
-      : `$${Number(value).toFixed(2)}`;
-  }
-
-  function renderTopup(signedIn) {
-    const box = $("ai-mode-upgrade");
-    const options = $("ai-mode-upgrade-options");
-    const providers = topups?.providers || {};
-    const canBuy = signedIn && !account?.offline && (providers.payos || providers.lemonsqueezy);
-    box.hidden = !canBuy;
-    if (!canBuy) return;
-    const note = document.createElement("p");
-    note.className = "ai-mode-topup-note";
-    note.textContent = `Thanh toán theo đúng chi phí AI + ${topups.fee_percent}% phí; một chương dài ước tính khoảng `
-      + `${formatMoney(topups.chapter_estimate_usd, "USD")}. Miễn phí hoàn toàn khi sử dụng khóa API cá nhân.`;
-    const buttons = [];
-    const add = (provider, quote, via) => {
-      const paid = quote.pay !== quote.credit ? ` (trả ${formatMoney(quote.pay, quote.currency)})` : "";
-      buttons.push([provider, quote.credit, `Nạp ${formatMoney(quote.credit, quote.currency)}${paid} · ${via}`]);
-    };
-    if (providers.payos) (topups.topups?.payos || []).forEach((quote) => add("payos", quote, "QR ngân hàng"));
-    if (providers.lemonsqueezy) (topups.topups?.lemonsqueezy || []).forEach((quote) => add("lemonsqueezy", quote, "Thẻ quốc tế"));
-    options.replaceChildren(note, ...buttons.map(([provider, amount, text]) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "ui-btn ui-btn-compact";
-      button.textContent = text;
-      button.addEventListener("click", () => checkout(provider, amount, button));
-      return button;
-    }));
-  }
-
-  function renderAccount() {
-    const bar = $("ai-mode-plan");
-    if (!bar) return;
-    bar.hidden = !account?.tiers;
-    if (!account?.tiers) return;
-    const signedIn = account.signed_in && !account.invalid_token;
-    let text = "Đăng nhập để sử dụng Manga Cloud, hoặc chọn nhà cung cấp khác với khóa API cá nhân (miễn phí).";
-    if (account.invalid_token) text = "Phiên đăng nhập đã hết hạn — vui lòng đăng nhập lại.";
-    else if (account.offline) text = "Không thể kết nối Manga Cloud — vẫn có thể sử dụng khóa API cá nhân.";
-    else if (signedIn && typeof account.balance_usd === "number") {
-      text = `${account.email} · Số dư ${formatMoney(account.balance_usd, "USD")}`;
-      if (typeof account.chapters_left === "number") text += ` (≈ ${account.chapters_left} chương)`;
-    }
-    $("ai-mode-plan-text").textContent = text;
-    $("ai-mode-login-form").hidden = signedIn;
-    $("ai-mode-account").hidden = !signedIn;
-    renderTopup(signedIn);
-  }
-
-  async function loadAccount() {
-    try {
-      account = await requestJson("/api/account");
-      if (account?.tiers && !topups) topups = await requestJson("/api/account/topups").catch(() => null);
-    } catch (_) {
-      account = null;
-    }
-    ensureCloudOption();
-    renderAccount();
-    syncProviderFields();
-  }
-
-  function resetLogin() {
-    loginEmail = "";
-    $("ai-mode-code-field").hidden = true;
-    $("ai-mode-code").value = "";
-    $("ai-mode-email").disabled = false;
-    $("ai-mode-login-submit").textContent = "Gửi mã";
-  }
-
-  async function submitLogin(event) {
-    event.preventDefault();
-    const submit = $("ai-mode-login-submit");
-    submit.disabled = true;
-    try {
-      if (!loginEmail) {
-        const email = $("ai-mode-email").value.trim();
-        if (!email) return;
-        const sent = await postJson("/api/account/login/start", { email });
-        loginEmail = sent.email || email;
-        $("ai-mode-email").disabled = true;
-        $("ai-mode-code-field").hidden = false;
-        $("ai-mode-code").focus();
-        submit.textContent = "Đăng nhập";
-        window.showToast?.(sent.dev_code ? `Mã thử nghiệm: ${sent.dev_code}` : `Đã gửi mã tới ${loginEmail}`, "success");
-        return;
-      }
-      account = await postJson("/api/account/login/verify", { email: loginEmail, code: $("ai-mode-code").value.trim() });
-      resetLogin();
-      ensureCloudOption();
-      renderAccount();
-      syncProviderFields();
-    } catch (err) {
-      window.showToast?.("Không đăng nhập được: " + err.message, "error");
-    } finally {
-      submit.disabled = false;
-    }
-  }
-
-  async function checkout(provider, amount, button) {
-    button.disabled = true;
-    try {
-      const result = await postJson("/api/account/checkout", { provider, amount });
-      window.open(result.checkout_url, "_blank", "noopener");
-      window.showToast?.("Đã mở trang thanh toán. Số dư tự cộng sau khi thanh toán xong.", "success");
-    } catch (err) {
-      window.showToast?.("Không mở được thanh toán: " + err.message, "error");
-    } finally {
-      button.disabled = false;
-    }
-  }
-
-  async function signOut() {
-    try {
-      account = await postJson("/api/account/logout");
-    } catch (err) {
-      window.showToast?.("Không đăng xuất được: " + err.message, "error");
-    }
-    resetLogin();
-    renderAccount();
-  }
-
-  async function signOutEverywhere() {
-    if (!window.confirm("Đăng xuất Manga Cloud trên mọi máy đang dùng tài khoản này?")) return;
-    try {
-      account = await postJson("/api/account/logout-all");
-      window.showToast?.("Đã đăng xuất mọi thiết bị", "success");
-    } catch (err) {
-      window.showToast?.("Không đăng xuất được: " + err.message, "error");
-    }
-    resetLogin();
-    renderAccount();
-  }
-
-  async function deleteAccount() {
-    const warning = "Xóa tài khoản Manga Cloud? Địa chỉ email và phiên đăng nhập sẽ bị xóa. "
-      + "Số dư còn lại vẫn được bảo lưu và khôi phục khi bạn đăng nhập lại bằng đúng email này.";
-    if (!window.confirm(warning)) return;
-    try {
-      account = await requestJson("/api/account", { method: "DELETE" });
-      window.showToast?.("Đã xóa tài khoản", "success");
-    } catch (err) {
-      window.showToast?.("Không thể xóa tài khoản: " + err.message, "error");
-    }
-    resetLogin();
-    renderAccount();
-  }
-
-  async function showPayments() {
-    const list = $("ai-mode-payment-list");
-    try {
-      const { ledger } = await requestJson("/api/account/ledger");
-      const kinds = { topup: "Nạp tiền", chapter: "Chương Chế độ AI", refund: "Hoàn tiền", adjust: "Điều chỉnh" };
-      list.replaceChildren(...(ledger.length ? ledger : [null]).map((line) => {
-        const item = document.createElement("li");
-        const sign = line && line.amount_usd > 0 ? "+" : line && line.amount_usd < 0 ? "−" : "";
-        item.textContent = line
-          ? `${new Date(line.created_at * 1000).toLocaleDateString("vi-VN")} · ${kinds[line.kind] || line.kind} · `
-            + `${sign}${formatMoney(Math.abs(line.amount_usd), "USD")} · còn ${formatMoney(line.balance_usd, "USD")}`
-          : "Chưa có giao dịch nào.";
-        return item;
-      }));
-      list.hidden = false;
-    } catch (err) {
-      window.showToast?.("Không tải được lịch sử: " + err.message, "error");
-    }
-  }
-
-  function watchReturnFromCheckout() {
-    const params = new URLSearchParams(window.location.search);
-    const state = params.get("billing");
-    if (!state) return;
-    params.delete("billing");
-    const query = params.toString();
-    window.history.replaceState(null, "", window.location.pathname + (query ? `?${query}` : "") + window.location.hash);
-    if (state !== "paid") return;
-    window.showToast?.("Đang chờ xác nhận thanh toán…", "info");
-    const before = account?.balance_usd;
-    let tries = 0;
-    const timer = window.setInterval(async () => {
-      tries += 1;
-      await loadAccount();
-      const now = account?.balance_usd;
-      const grew = typeof now === "number" && typeof before === "number" && now > before;
-      if (grew || tries >= 20) {
-        window.clearInterval(timer);
-        if (grew) window.showToast?.(`Đã cộng ${formatMoney(now - before, "USD")} vào số dư`, "success");
-      }
-    }, 3000);
-  }
-
   function parseQueueUrls() {
     const raw = $("ai-mode-queue-urls")?.value || "";
     const out = [];
@@ -1041,7 +827,6 @@
         storage("set", QUEUE_KEY, queue.queue_id);
         renderQueue(queue);
         pollQueue(queue.queue_id);
-        if (base.provider === CLOUD) loadAccount();
       } catch (err) {
         setRunning(false, { isQueue: true });
         window.showToast?.("Không thể chạy hàng đợi AI: " + err.message, "error");
@@ -1058,7 +843,6 @@
       storage("set", JOB_KEY, job.job_id);
       render(job);
       poll(job.job_id);
-      if (base.provider === CLOUD) loadAccount();
     } catch (err) {
       setRunning(false, { isQueue: false });
       window.showToast?.("Không thể chạy Chế độ AI: " + err.message, "error");
@@ -1201,7 +985,6 @@
     });
     provider.addEventListener("ai-providers-updated", () => {
       for (const k of Object.keys(visionModelsCache)) delete visionModelsCache[k];
-      ensureCloudOption();
       syncProviderFields();
     });
     $("ai-mode-scope-single")?.addEventListener("click", () => setScopeMode("single"));
@@ -1283,11 +1066,6 @@
     $("ai-mode-series")?.addEventListener("toggle", (event) => { if (event.target.open) loadSeries(); });
     $("ai-mode-url")?.addEventListener("change", () => { if ($("ai-mode-series")?.open) loadSeries(); });
     $("ai-mode-series-save")?.addEventListener("click", saveSeries);
-    $("ai-mode-login-form").addEventListener("submit", submitLogin);
-    $("ai-mode-signout").addEventListener("click", signOut);
-    $("ai-mode-signout-all").addEventListener("click", signOutEverywhere);
-    $("ai-mode-delete-account").addEventListener("click", deleteAccount);
-    $("ai-mode-payments").addEventListener("click", showPayments);
     $("ai-mode-model-trigger")?.addEventListener("click", (event) => {
       event.stopPropagation();
       const pop = $("ai-mode-model-pop");
@@ -1348,7 +1126,6 @@
     syncProviderFields();
     setScopeMode("single");
     window.syncAIProviderSelects?.();
-    loadAccount().then(watchReturnFromCheckout);
     restore();
   }
 

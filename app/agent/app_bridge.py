@@ -455,7 +455,7 @@ def _ai_mode_status(_session, args: dict) -> str:
 
 def _ai_mode_start(_session, args: dict) -> str:
     from app.ai_mode.job import AIModeSettings
-    from app.ai_providers import CLOUD_PROVIDER_ID, validate_model_name
+    from app.ai_providers import validate_model_name
     from app.manifest_utils import load_manifest_raw
     from app.routers.ai_mode import ai_mode_jobs, ai_mode_queues
     from app.routers.visual_qc import _resolve_configured_provider
@@ -470,8 +470,6 @@ def _ai_mode_start(_session, args: dict) -> str:
         raise ToolError("story_notes must not contain API keys or credentials")
 
     provider_id = str(args.get("provider") or "gemini").strip()
-    if provider_id == CLOUD_PROVIDER_ID:
-        raise ToolError("Manga Cloud jobs must be started from the UI")
 
     try:
         if chapter_id:

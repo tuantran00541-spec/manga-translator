@@ -135,28 +135,6 @@ def test_i_t3_blocks_skipped_ink_object():
 
 # --- SEC: gateway chunked case, fallbacks SSRF, MCP downgrade, env allowlist ---
 
-def test_gateway_chunked_mixed_case_rejected():
-    import asyncio
-
-    from gateway.app import create_app
-    from gateway.mailer import Mailer
-    from gateway.store import Store
-    from gateway.app import Upstream
-
-    import tempfile
-    from pathlib import Path
-
-    store = Store(Path(tempfile.mkdtemp()) / "gw.sqlite")
-    app = create_app(store, Upstream("http://127.0.0.1:9", "", "m", 0, 0), "admin",
-                     mailer=Mailer(api_key="", sender="", dev_mode=True))
-    from fastapi.testclient import TestClient
-
-    client = TestClient(app, raise_server_exceptions=False)
-    resp = client.post("/v1/auth/start", content=b"{}",
-                       headers={"Transfer-Encoding": "Chunked", "Content-Type": "application/json"})
-    assert resp.status_code == 413
-
-
 def test_fallbacks_curl_blocks_loopback():
     from app.agent import fallbacks
 
@@ -263,25 +241,6 @@ def test_lane_swap_mirror_invalidates_text_sticky_generation():
     router.set_route(VISION, route("p2", "m2"))
     assert router.generation(TEXT) == gen_before + 1
     assert router.route_for(TEXT).provider_id == "p2"
-
-
-def test_gateway_add_cost_never_drives_balance_negative(tmp_path):
-    from gateway.store import Store
-
-    store = Store(str(tmp_path / "gw.db"), fee_rate=0.05)
-    account_id, _ = store.create_account("a@b.co")
-    store.adjust(account_id, 2.0, "seed")
-    job_id, _, cap = store.reserve_job(account_id, 0.315)
-    store.begin_request(job_id, 0.001)
-    store.add_cost(job_id, 5.0, prompt_tokens=1_000_000, completion_tokens=1_000_000, released_usd=0.001)
-    import sqlite3
-
-    conn = sqlite3.connect(str(tmp_path / "gw.db"))
-    balance, held = conn.execute("SELECT balance_micros, held_micros FROM accounts").fetchone()
-    charged, cost_usd, cap_usd = conn.execute("SELECT charged_micros, cost_usd, cost_cap_usd FROM jobs").fetchone()
-    assert balance >= 0 and held >= 0
-    assert charged <= 2_000_000
-    assert cost_usd == 5.0  # true upstream cost still recorded
 
 
 def test_reader_first_cache_key_depends_on_genre_and_format():

@@ -690,17 +690,6 @@ def test_auto_resume_respects_attempt_cap(tmp_path, monkeypatch):
     assert starts == []
 
 
-def test_auto_resume_skips_cloud(tmp_path, monkeypatch):
-    from app import cloud
-
-    _seed_checkpoint(tmp_path, monkeypatch, provider=cloud.CLOUD_PROVIDER_ID)
-    ai_router, starts = _auto_resume_env(monkeypatch)
-
-    asyncio.run(ai_router._auto_resume_interrupted())
-
-    assert starts == []
-
-
 def test_auto_resume_preflight_failure_consumes_no_attempt(tmp_path, monkeypatch):
     _seed_checkpoint(tmp_path, monkeypatch)
     ai_router, starts = _auto_resume_env(monkeypatch, missing_models=["kiuyha.onnx"])

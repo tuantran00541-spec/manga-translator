@@ -9,10 +9,10 @@ from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app import cloud, series_memory
+from app import series_memory
 from app.ai_mode.job import AIModeJobManager, AIModeSettings
 from app.ai_mode.queue import AIModeQueueManager, MAX_QUEUE_URLS
-from app.ai_providers import bind_cloud_job, normalize_provider_id, unbind_cloud_job, validate_model_name
+from app.ai_providers import normalize_provider_id, validate_model_name
 from app.downloader.series_toc import discover_chapter_urls
 from app.manifest_utils import load_manifest_raw
 from app.parameters import PIPELINE_DEFAULT_WORKERS
@@ -163,16 +163,6 @@ def _queue_snapshot_or_404(queue_id: str) -> dict:
         raise HTTPException(404, "Không tìm thấy hàng đợi Chế độ AI.") from exc
 
 
-def _cloud_finish_hook(job_token: str):
-    def finish(job) -> None:
-        cloud.finish_job(
-            job_token,
-            job.status if job.status in {"completed", "completed_with_blockers", "cancelled"} else "failed",
-        )
-
-    return finish
-
-
 def _ensure_idle() -> None:
     if ai_mode_jobs.active_job() is not None or ai_mode_queues.active_queue() is not None:
         raise HTTPException(409, "Một tác vụ hoặc hàng đợi Chế độ AI khác đang chạy.")
@@ -210,14 +200,6 @@ def _download_state_comic_format(chapter_id: str) -> str:
     except (OSError, ValueError):
         return ""
     return str(state.get("comic_format") or "") if isinstance(state, dict) else ""
-
-
-def _validate_cloud_translate(req: _AIModeBaseRequest) -> tuple[str | None, str | None]:
-    if not (req.translate_provider and req.translate_model):
-        return (None, None)
-    if req.translate_provider != cloud.CLOUD_PROVIDER_ID:
-        raise HTTPException(400, "Chế độ AI trên Manga Cloud sẽ dịch lại thông qua Manga Cloud.")
-    return (cloud.CLOUD_PROVIDER_ID, validate_model_name(req.translate_model, default=""))
 
 
 def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIModeSettings, object, str]:
@@ -266,55 +248,6 @@ def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIM
     return provider, api_key, settings, text_provider, text_api_key
 
 
-async def _start_cloud_job(
-    url: str,
-    req: _AIModeBaseRequest,
-    translate_provider_id: str | None,
-    translate_model_name: str | None,
-    ledger_carry: dict | None = None,
-    route_updates: dict | None = None,
-) -> dict:
-    reservation = await run_in_threadpool(cloud.reserve_job)
-    provider = cloud.cloud_provider(str(reservation.get("model") or ""))
-    settings = AIModeSettings(
-        url=url,
-        chapter_id=None,
-        provider=provider.id,
-        model=provider.default_qc_model,
-        target_lang=req.target_lang,
-        budget_usd=float(reservation.get("cost_cap_usd") or req.budget_usd),
-        workers=req.workers,
-        story_notes=req.story_notes,
-        execution_mode=req.execution_mode,
-        comic_format=req.comic_format,
-        translate_provider=translate_provider_id,
-        translate_model=translate_model_name,
-    )
-    job_token = str(reservation["job_token"])
-    if route_updates:
-        for update in route_updates.values():
-            if isinstance(update, dict):
-                if not update.get("api_key"):
-                    update["api_key"] = job_token
-                if update.get("fallback_provider") is not None and not update.get("fallback_api_key"):
-                    update["fallback_api_key"] = job_token
-    bound = bind_cloud_job(provider, job_token)
-    try:
-        return ai_mode_jobs.start(
-            settings, provider=provider, api_key=job_token,
-            on_finish=_cloud_finish_hook(job_token),
-            translate_provider=provider if translate_provider_id else None,
-            translate_api_key=job_token if translate_provider_id else "",
-            ledger_carry=ledger_carry,
-            route_updates=route_updates,
-        )
-    except Exception:
-        await run_in_threadpool(cloud.finish_job, job_token, "cancelled")
-        raise
-    finally:
-        unbind_cloud_job(bound)
-
-
 @router.post("/start")
 async def start_ai_mode(req: AIModeStartRequest) -> dict:
     return await _start_ai_mode(req)
@@ -341,44 +274,30 @@ async def _start_ai_mode(
                     raise
     else:
         await run_in_threadpool(validate_url, req.url)
-    # Model preflight (local execution only; cloud runs models
-    # server-side): a chapter that cannot finish (missing detector /
+    # Model preflight: a chapter that cannot finish (missing detector /
     # LaMa weights, e.g. a fresh worktree) must fail at start with the
     # missing list, not die mid-clean after burning API calls.
-    if req.provider != cloud.CLOUD_PROVIDER_ID:
-        from app.config import PROCESSED_DIR, check_models
+    from app.config import check_models
 
-        missing_models = await run_in_threadpool(check_models, req.comic_format)
-        if missing_models:
-            raise HTTPException(
-                503,
-                "Thiếu model bắt buộc: " + ", ".join(missing_models)
-                + ". Chạy trình cài đặt để tải model rồi thử lại.",
-            )
-        # File-count (inode) preflight: a chapter writes thousands of
-        # small files (masks, locks, state); starting one with a nearly
-        # exhausted file quota kills it mid-stage with Errno 122.
-        free_inodes = await run_in_threadpool(_free_inodes)
-        if 0 <= free_inodes < 5000:
-            raise HTTPException(
-                503,
-                f"Sắp hết quota file trên đĩa (còn {free_inodes} file). "
-                "Hãy dọn dữ liệu chương cũ rồi thử lại.",
-            )
+    missing_models = await run_in_threadpool(check_models, req.comic_format)
+    if missing_models:
+        raise HTTPException(
+            503,
+            "Thiếu model bắt buộc: " + ", ".join(missing_models)
+            + ". Chạy trình cài đặt để tải model rồi thử lại.",
+        )
+    # File-count (inode) preflight: a chapter writes thousands of
+    # small files (masks, locks, state); starting one with a nearly
+    # exhausted file quota kills it mid-stage with Errno 122.
+    free_inodes = await run_in_threadpool(_free_inodes)
+    if 0 <= free_inodes < 5000:
+        raise HTTPException(
+            503,
+            f"Sắp hết quota file trên đĩa (còn {free_inodes} file). "
+            "Hãy dọn dữ liệu chương cũ rồi thử lại.",
+        )
     async with _START_LOCK:
         _ensure_idle()
-        if req.provider == cloud.CLOUD_PROVIDER_ID:
-            if req.chapter_id:
-                raise HTTPException(400, "chapter_id chỉ dùng cục bộ; Manga Cloud bắt đầu từ URL.")
-            translate_provider_id, translate_model_name = _validate_cloud_translate(req)
-            try:
-                return await _start_cloud_job(
-                    req.url or "", req, translate_provider_id, translate_model_name,
-                    ledger_carry=ledger_carry, route_updates=route_updates,
-                )
-            except RuntimeError as exc:
-                raise HTTPException(409, str(exc)) from exc
-
         provider, api_key, base_settings, text_provider, text_api_key = await run_in_threadpool(
             _resolve_direct_execution, req
         )
@@ -429,34 +348,15 @@ async def start_ai_mode_queue(req: AIModeQueueStartRequest) -> dict:
     async with _START_LOCK:
         _ensure_idle()
 
-        if req.provider == cloud.CLOUD_PROVIDER_ID:
-            translate_provider_id, translate_model_name = _validate_cloud_translate(req)
-            base_settings = AIModeSettings(
-                url=req.urls[0],
-                provider=cloud.CLOUD_PROVIDER_ID,
-                model="",
-                target_lang=req.target_lang,
-                budget_usd=req.budget_usd,
-                workers=req.workers,
-                story_notes=req.story_notes,
-                execution_mode=req.execution_mode,
-                comic_format=req.comic_format,
-                translate_provider=translate_provider_id,
-                translate_model=translate_model_name,
-            )
+        provider, api_key, base_settings, text_provider, text_api_key = await run_in_threadpool(
+            _resolve_direct_execution, req
+        )
 
-            async def starter(item_settings: AIModeSettings) -> dict:
-                return await _start_cloud_job(item_settings.url, req, translate_provider_id, translate_model_name)
-        else:
-            provider, api_key, base_settings, text_provider, text_api_key = await run_in_threadpool(
-                _resolve_direct_execution, req
+        async def starter(item_settings: AIModeSettings) -> dict:
+            return ai_mode_jobs.start(
+                item_settings, provider=provider, api_key=api_key,
+                translate_provider=text_provider, translate_api_key=text_api_key,
             )
-
-            async def starter(item_settings: AIModeSettings) -> dict:
-                return ai_mode_jobs.start(
-                    item_settings, provider=provider, api_key=api_key,
-                    translate_provider=text_provider, translate_api_key=text_api_key,
-                )
 
         try:
             return ai_mode_queues.start(
@@ -576,8 +476,6 @@ async def _resume_chapter_job(
             route_updates = await run_in_threadpool(
                 _route_updates_from_targets,
                 targets,
-                job_provider_id=req.provider,
-                cloud_key="",
             )
     return await _start_ai_mode(
         req,
@@ -643,7 +541,6 @@ async def _auto_resume_interrupted() -> None:
                 and not item.get("auto_resume_blocked")
                 and int(item.get("auto_resume_attempts") or 0) < MAX_AUTO_RESUME_ATTEMPTS
                 and isinstance(item.get("settings"), dict)
-                and str(item["settings"].get("provider") or "") != cloud.CLOUD_PROVIDER_ID
             ]
             if not candidates:
                 return
@@ -808,17 +705,8 @@ class AIModeRouteRequest(BaseModel):
         return out
 
 
-def _resolve_lane(role: str, provider_id: str, model: str, *, job_provider_id: str, cloud_key: str = ""):
+def _resolve_lane(role: str, provider_id: str, model: str):
     """Resolve one lane target to (provider, api_key) with route-endpoint errors."""
-    if job_provider_id == cloud.CLOUD_PROVIDER_ID and provider_id != cloud.CLOUD_PROVIDER_ID:
-        # A cloud job's lanes stay on the cloud gateway: routing to a local
-        # provider would spend local keys against a cloud reservation and
-        # permanently break resume (cloud validation rejects local lanes).
-        raise HTTPException(400, "Cloud jobs can only route lanes to Manga Cloud")
-    if provider_id == cloud.CLOUD_PROVIDER_ID:
-        if job_provider_id != cloud.CLOUD_PROVIDER_ID:
-            raise HTTPException(400, "Manga Cloud chỉ dùng được cho tác vụ Manga Cloud.")
-        return cloud.cloud_provider(model), cloud_key
     try:
         provider = (
             resolve_vision_provider(provider_id)
@@ -835,15 +723,10 @@ def _resolve_lane(role: str, provider_id: str, model: str, *, job_provider_id: s
     return provider, api_key
 
 
-def _route_updates_from_targets(
-    targets: dict[str, AIModeRouteTarget], *, job_provider_id: str, cloud_key: str = ""
-) -> dict:
+def _route_updates_from_targets(targets: dict[str, AIModeRouteTarget]) -> dict:
     updates: dict = {}
     for role, target in targets.items():
-        provider, api_key = _resolve_lane(
-            role, target.provider, target.model,
-            job_provider_id=job_provider_id, cloud_key=cloud_key,
-        )
+        provider, api_key = _resolve_lane(role, target.provider, target.model)
         update: dict = {
             "provider": provider,
             "model": target.model,
@@ -851,10 +734,7 @@ def _route_updates_from_targets(
             "clear_fallback": target.clear_fallback,
         }
         if target.fallback_provider and target.fallback_model:
-            fb_provider, fb_key = _resolve_lane(
-                role, target.fallback_provider, target.fallback_model,
-                job_provider_id=job_provider_id, cloud_key=cloud_key,
-            )
+            fb_provider, fb_key = _resolve_lane(role, target.fallback_provider, target.fallback_model)
             update["fallback_provider"] = fb_provider
             update["fallback_model"] = target.fallback_model
             update["fallback_api_key"] = fb_key
@@ -869,18 +749,9 @@ async def route_ai_mode_job(job_id: str, req: AIModeRouteRequest) -> dict:
         job = ai_mode_jobs.get_job(job_id)
     except KeyError as exc:
         raise HTTPException(404, "Không tìm thấy tác vụ Chế độ AI.") from exc
-    runner = getattr(job, "runner", None)
-    # Cloud identity is immutable (job.cloud, set at start); settings.provider
-    # is rewritten by vision swaps and must not decide cloud-ness.
-    job_provider_id = (
-        cloud.CLOUD_PROVIDER_ID if getattr(job, "cloud", False) else job.settings.provider
-    )
-    cloud_key = str(getattr(runner, "api_key", "") or "") if job_provider_id == cloud.CLOUD_PROVIDER_ID else ""
     updates = await run_in_threadpool(
         _route_updates_from_targets,
         req.targets(),
-        job_provider_id=job_provider_id,
-        cloud_key=cloud_key,
     )
     try:
         return ai_mode_jobs.route(job_id, updates)

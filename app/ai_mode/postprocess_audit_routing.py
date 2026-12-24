@@ -77,7 +77,7 @@ def _resolve_audit_key(lease, fallback_key: str, sticky: dict[str, Any] | None, 
     route = lease.route
     provider = route.provider
     route_key = str(route.api_key or fallback_key or "")
-    if str(getattr(provider, "id", "")) not in ("", "manga-cloud") and route_key:
+    if str(getattr(provider, "id", "")) and route_key:
         try:
             from app.secret_store import get_provider_api_keys
 

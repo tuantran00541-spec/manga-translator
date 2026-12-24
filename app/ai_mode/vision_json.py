@@ -13,7 +13,6 @@ from fastapi import HTTPException
 
 from app import api_proxy
 from app.ai_providers import (
-    CLOUD_PROVIDER_ID,
     PROVIDERS,
     AIProvider,
     auth_headers,
@@ -145,7 +144,7 @@ def request_vision_json(
         provider, model = _route0.provider, _route0.model
         api_key = _route0.api_key or api_key
     key = str(api_key or "").strip()
-    if provider.id != CLOUD_PROVIDER_ID and key:
+    if key:
         try:
             from app.secret_store import get_provider_api_key, get_provider_api_keys
 
@@ -282,10 +281,6 @@ def request_vision_json(
         return _merge_vision_results(results)
 
 
-def stage_headers(provider: AIProvider, stage: str | None) -> dict:
-    return {"X-MT-Stage": stage} if stage and provider.id == CLOUD_PROVIDER_ID else {}
-
-
 def _openai(provider, model, api_key, prompt, encoded, *, max_tokens, reasoning_effort=None, stage=None,
             cancel_check=None) -> VisionJSONResult:
     url = str(provider.chat_url or "")
@@ -305,7 +300,7 @@ def _openai(provider, model, api_key, prompt, encoded, *, max_tokens, reasoning_
         "stream": False,
     }
     payload.update(provider.chat_completion_extras(model))
-    if provider.id == CLOUD_PROVIDER_ID or is_reasoning_model(model):
+    if is_reasoning_model(model):
         if reasoning_effort or stage in {"scan", "review", "glossary", "setting", "polish", "retranslate"}:
             fields = reasoning_payload_fields(model, stage=stage, reasoning_effort=reasoning_effort)
             if not fields:
@@ -316,8 +311,7 @@ def _openai(provider, model, api_key, prompt, encoded, *, max_tokens, reasoning_
         try:
             response, _, _ = api_proxy.proxy_post(
                 url=url,
-                headers={**auth_headers(provider, api_key), "Content-Type": "application/json",
-                         **stage_headers(provider, stage)},
+                headers={**auth_headers(provider, api_key), "Content-Type": "application/json"},
                 payload=payload,
                 provider=provider,
                 api_key=api_key,

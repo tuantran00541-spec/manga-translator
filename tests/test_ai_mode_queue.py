@@ -277,12 +277,12 @@ def test_queue_stops_on_fatal_billing_or_auth_error_even_if_continue_enabled():
     async def exercise():
         jobs = AIModeJobManager()
         queues = AIModeQueueManager(jobs)
-        base = AIModeSettings(url="", provider="manga-cloud", model="")
+        base = AIModeSettings(url="", provider="openai", model="gpt-5-mini")
         calls: list[str] = []
 
         async def starter(item_settings: AIModeSettings) -> dict:
             calls.append(item_settings.url)
-            raise HTTPException(402, "Số dư Manga Cloud không đủ.")
+            raise HTTPException(402, "Hết hạn mức nhà cung cấp AI.")
 
         snap = queues.start(
             ["https://example.com/ch-1", "https://example.com/ch-2", "https://example.com/ch-3"],

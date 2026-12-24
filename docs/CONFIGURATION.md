@@ -1,6 +1,6 @@
 # Configuration
 
-A.I providers, Manga Cloud and the environment variables the app reads.
+A.I providers and the environment variables the app reads.
 
 ## AI setup
 
@@ -22,23 +22,6 @@ Internal A.I calls (translation, A.I mode, Chaos agent) and local OpenAI-compati
 
 - **Security boundaries**: `/api/proxy/*` accepts loopback same-origin requests only (`Sec-Fetch-Site`, `Origin`/`Referer`, and `Content-Type: application/json` enforced). Passing an explicit `X-Target-Base-URL`, `base_url`, or `target_base_url` strictly requires the caller's own `Authorization: Bearer <key>` and never reads keys from the app's secret store. Non-local traffic pins the validated public IP at socket connect time, and API secrets/query tokens are redacted from stored logs and error details.
 - **Monitoring**: view recent rescue events and manage auto-wrapped `(api_base, model)` rules in **Settings → Proxy API** (or `GET /api/proxy/status`, `POST /api/proxy/unwrap`, `POST /api/proxy/logs/clear`).
-
-### Manga Cloud (experimental, off by default)
-
-Every feature, A.I mode included, is free with your own A.I key. Manga Cloud is for people without one: with `MANGA_TIERS=1` the app offers a Manga Cloud provider served by the gateway at `MANGA_CLOUD_URL`. Users sign in from the A.I mode panel with their email and a 6-digit code and top up a prepaid balance. Each A.I call of a chapter is charged at its real cost plus a 5 % fee (`GATEWAY_FEE_PERCENT`). A long webtoon chapter costs about $0.30, so a chapter needs about $0.32 of balance to start. Payment-provider fees are added to what the user pays, so the balance always gets the full top-up. The gateway stops a chapter at what the balance can pay for, and at $2 whatever the balance.
-
-The gateway lives in `gateway/` and runs with `python -m gateway`. [DEPLOY.md](DEPLOY.md) puts it online behind Caddy with HTTPS and lists its limits and admin commands.
-
-| Area | Variables |
-| --- | --- |
-| A.I upstream | `GATEWAY_UPSTREAM_BASE`, `GATEWAY_UPSTREAM_KEY`, `GATEWAY_UPSTREAM_MODEL`, `GATEWAY_PRICE_INPUT_PER_M` (default 0.14 USD/1M), `GATEWAY_PRICE_OUTPUT_PER_M` (default 0.28 USD/1M) — defaults are the DeepSeek direct-API rates in `app/parameters.py` `MODEL_PRICE_TABLE` (verified 2026-12-21); override both when the upstream or its published rates change; for Azure OpenAI also `GATEWAY_UPSTREAM_AUTH=api-key` and `GATEWAY_UPSTREAM_MAX_TOKENS_FIELD=max_completion_tokens` |
-| Login email | `GATEWAY_RESEND_API_KEY`, `GATEWAY_MAIL_FROM`, `GATEWAY_DEV_LOGIN=1` (shows the code instead of mailing it, local testing only) |
-| Wallet | `GATEWAY_FEE_PERCENT` (5), `GATEWAY_CHAPTER_ESTIMATE_USD` (0.30), `GATEWAY_VND_PER_USD` (26000), `GATEWAY_TOPUPS_VND`, `GATEWAY_TOPUPS_USD` |
-| payOS (VietQR) | `GATEWAY_PAYOS_CLIENT_ID`, `GATEWAY_PAYOS_API_KEY`, `GATEWAY_PAYOS_CHECKSUM_KEY`, `GATEWAY_PAYOS_FEE_PERCENT` (0); webhook `/v1/billing/payos/webhook` |
-| Lemon Squeezy (cards) | `GATEWAY_LS_API_KEY`, `GATEWAY_LS_STORE_ID`, `GATEWAY_LS_VARIANT`, `GATEWAY_LS_WEBHOOK_SECRET`, `GATEWAY_LS_FEE_PERCENT` (5), `GATEWAY_LS_FEE_FIXED_USD` (0.50); webhook `/v1/billing/lemonsqueezy/webhook` |
-| Other | `GATEWAY_DB`, `GATEWAY_ADMIN_KEY`, `GATEWAY_RETURN_URL`, `GATEWAY_HOST`, `GATEWAY_PORT`, `GATEWAY_TRUSTED_PROXIES` |
-
-Signed-in users see their balance and every top-up and chapter charge, and can sign out on every device or delete their account from the A.I mode panel. A payOS top-up is credited once, when its webhook reports the exact amount. A Lemon Squeezy top-up is a one-time order at a custom price on one product variant; a refund takes the credit back.
 
 ## Runtime settings
 

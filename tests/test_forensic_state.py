@@ -63,11 +63,9 @@ def _ensure_importable() -> None:
         "app.api_proxy": {},
         "app.ai_mode.vision_json": {
             "parse_json_object": lambda text: json.loads(text or "{}"),
-            "stage_headers": lambda *a, **k: {},
             "sum_usage_dicts": lambda *a, **k: {},
         },
         "app.ai_providers": {
-            "CLOUD_PROVIDER_ID": "cloud",
             "PROVIDERS": {},
             "AIProvider": object,
             "auth_headers": lambda *a, **k: {},

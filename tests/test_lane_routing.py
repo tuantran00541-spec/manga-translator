@@ -639,16 +639,6 @@ def test_upgrade_cost_tracking_enables_budget():
     assert ledger.snapshot()["limits"]["tracks_cost"] is True
 
 
-def test_cloud_job_rejects_local_lane_target():
-    from fastapi import HTTPException
-
-    from app.routers.ai_mode import _resolve_lane
-
-    with pytest.raises(HTTPException) as exc:
-        _resolve_lane("text", "minirouter", "m", job_provider_id="manga-cloud")
-    assert exc.value.status_code == 400
-
-
 def test_fallback_vision_lease_is_not_timeout_capped(monkeypatch):
     import app.api_proxy as api_proxy
     from app.translation.waterfall_session import WaterfallSessionClient

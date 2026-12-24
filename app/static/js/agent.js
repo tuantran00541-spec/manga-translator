@@ -729,7 +729,7 @@
       const response = await fetch("/api/visual_qc/settings");
       data = await window.parseApiResponse(response);
     }
-    const ready = Object.values(data.providers || {}).filter((p) => p.configured && p.id !== "manga-cloud");
+    const ready = Object.values(data.providers || {}).filter((p) => p.configured);
     providerModels = Object.fromEntries(ready.map((p) => [p.id, p.model || ""]));
     $("agent-provider").replaceChildren(...ready.map((p) => new Option(p.label || p.id, p.id)));
     if (!ready.length) {
@@ -1098,7 +1098,7 @@
     loaded = true;
     try {
       const hintProvider = store("get", "manga_agent_provider") || store("get", "manga_ai_active_provider") || "";
-      if (hintProvider && hintProvider !== "manga-cloud") {
+      if (hintProvider) {
         window.aiModelCache?.fetchModels?.(hintProvider).catch(() => {});
       }
       const [config, settingsData] = await Promise.all([

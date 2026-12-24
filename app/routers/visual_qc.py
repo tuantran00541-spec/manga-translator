@@ -15,7 +15,6 @@ from app.ai_providers import (
     PROVIDERS,
     api_base_candidates,
     auth_headers,
-    cloud_job_provider,
     normalize_api_base,
     normalize_provider_id,
     resolve_provider,
@@ -73,9 +72,6 @@ def clear_models_cache(provider_id: str | None = None) -> None:
 
 def _resolve_configured_provider(provider_id: str):
     normalized = normalize_provider_id(provider_id)
-    cloud = cloud_job_provider(normalized)
-    if cloud is not None:
-        return cloud
     if normalized in PROVIDERS:
         return PROVIDERS[normalized]
     stored = get_provider_config(normalized)

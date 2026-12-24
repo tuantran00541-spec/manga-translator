@@ -28,7 +28,6 @@ from app.logging_config import logger
 from app.manifest_utils import get_manifest_lock, get_page_lock, load_manifest_raw, save_manifest_raw
 from app.parameters import PIPELINE_DEFAULT_WORKERS
 from app.security import validate_managed_path
-from app.ai_providers import CLOUD_PROVIDER_ID
 from app.translation.lane_routing import VISION, LaneRoute, LaneRouter
 from app.translation.prompt_cache import merge_prompt_cache_with_ledger
 from app.translation.request_ledger import RequestLedger, active_ledger
@@ -92,9 +91,6 @@ class AIModeJob:
     task: asyncio.Task | None = field(default=None, repr=False)
     request_ledger: RequestLedger = field(default_factory=RequestLedger, repr=False)
     runner: Any = field(default=None, repr=False)
-    # Immutable: set at start from the start provider.  Route swaps mutate
-    # settings.provider, so cloud identity must not be read from there.
-    cloud: bool = False
     # Bounded auto-resume accounting (4A): persisted in the checkpoint so
     # repeated VM restarts cannot restart a job forever.
     auto_resume_attempts: int = 0
@@ -751,7 +747,6 @@ class AIModeJobManager:
                 carried = report_carry.get(key)
                 if isinstance(carried, list) and carried:
                     job.report[key] = list(carried)
-        job.cloud = str(getattr(provider, "id", "")) == CLOUD_PROVIDER_ID
         job.stages = {
             key: {"label": label, "status": "pending", "done": 0, "total": 0, "detail": "", "elapsed_s": None}
             for key, label in STAGES

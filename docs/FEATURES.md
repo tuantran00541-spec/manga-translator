@@ -37,14 +37,14 @@ Everything on the cleanup path is a small ONNX model that runs on any laptop CPU
 
 **By hand.** Import a chapter and clean it, then correct, OCR, translate and letter it in the browser workbench. Every step can be redone.
 
-**A.I mode.** Paste a single chapter URL or scan a series table of contents to run a sequential multi-chapter queue (up to 500 chapters, with skip-on-error) using your own AI key or Manga Cloud, choosing any supported vision model from a searchable per-provider picker and target language (**Vietnamese, English, Korean, Japanese, Chinese, Indonesian, Spanish, Portuguese, French, or German**, with JA/ZH registers and CJK font fallback). **Crash-safe disk checkpoints** persist progress across restarts for 1-click resume. Four main phases run the chapter, and the lettered result opens in the same editor:
+**A.I mode.** Paste a single chapter URL or scan a series table of contents to run a sequential multi-chapter queue (up to 500 chapters, with skip-on-error) using your own AI key, choosing any supported vision model from a searchable per-provider picker and target language (**Vietnamese, English, Korean, Japanese, Chinese, Indonesian, Spanish, Portuguese, French, or German**, with JA/ZH registers and CJK font fallback). **Crash-safe disk checkpoints** persist progress across restarts for 1-click resume. Four main phases run the chapter, and the lettered result opens in the same editor:
 
 1. **Scan** the raw slices: skip credit and textless slices, keep series logos untouched.
 2. **Clean** the text (Kiuyha + CTD + LaMa, with seam handling across webtoon cuts and shout-bubble leftover ink recovery).
 3. **Review** each raw and clean slice pair: erase missed text, repaint leftovers, restore art erased by mistake.
 4. **Translate** via **Reader-First 2-pass** (sole production engine; archived-image session mode on by default: reads 3 annotated pages per turn sequentially with detector container hints, archives finished images while keeping the JSON transcript, then translates Pass 2 inside the same session using terse genre menus and neutral gender inference for back views/long hair). When `comic_format="auto"`, a 1-call vision probe sheet classifies `manhwa` vs `manga` before slicing/reading.
 
-The selected vision model checks candidate regions before cleaning. Inconclusive regions stay available for review. Optional translation polish uses the selected model for direct providers. Manga Cloud uses its configured text judge when available.
+The selected vision model checks candidate regions before cleaning. Inconclusive regions stay available for review. Optional translation polish uses the selected model.
 
 Across five chapters of five series, A.I mode cost about **$0.07** of model calls per chapter.
 

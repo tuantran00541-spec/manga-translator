@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from app.agent import mcp, skill_install, skills
 from app.agent.session import AgentSessionManager
 from app.agent.tools import Workspace
-from app.ai_providers import CLOUD_PROVIDER_ID, PROVIDERS, normalize_provider_id, validate_model_name
+from app.ai_providers import PROVIDERS, normalize_provider_id, validate_model_name
 from app.config import BASE_DIR
 from app.routers.visual_qc import _resolve_configured_provider
 from app.secret_store import SecretStoreUnavailable, get_provider_api_keys, get_provider_config, list_provider_configs, provider_key_status
@@ -117,8 +117,6 @@ def _session(session_id: str):
 
 
 async def _provider_and_key(provider_id: str):
-    if provider_id == CLOUD_PROVIDER_ID:
-        raise HTTPException(400, "Manga Cloud chỉ dùng cho Chế độ AI.")
     try:
         provider = await run_in_threadpool(_resolve_configured_provider, provider_id)
         api_keys = await run_in_threadpool(get_provider_api_keys, provider.id, provider_label=provider.label)

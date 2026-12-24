@@ -81,7 +81,7 @@ def test_csrf_middleware_blocks_cross_origin_and_simple_content_types():
     # Cross-origin Referer blocked when Origin absent
     st, _ = _run_csrf(
         "DELETE",
-        "/api/account",
+        "/api/ai_mode/resumable/abcd1234",
         [(b"host", b"127.0.0.1:8000"), (b"referer", b"https://evil.example/page")],
     )
     assert st == 403
@@ -158,7 +158,7 @@ def test_csrf_middleware_blocks_cross_origin_and_simple_content_types():
 
     # Non-simple methods force a CORS preflight cross-origin, so a headerless
     # bodyless DELETE stays allowed (only POST is form-forgeable).
-    st, _ = _run_csrf("DELETE", "/api/account", [(b"host", b"127.0.0.1:8000")])
+    st, _ = _run_csrf("DELETE", "/api/ai_mode/resumable/abcd1234", [(b"host", b"127.0.0.1:8000")])
     assert st == 200
 
 

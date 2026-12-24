@@ -30,14 +30,13 @@ app/
   ai_mode/        1-call vision format classifier, checkpoints, chapter queue and postprocess tools
   render/         Zero-Font procedural typography, layout/placement and font catalog
   visual_qc/      Gemini and DeepSeek image helpers used by A.I mode
-  routers/        FastAPI API surface (12 routers incl. api_proxy, agent, extension)
+  routers/        FastAPI API surface (11 routers incl. api_proxy, agent, extension)
   static/         browser workbench (4 CSS + 26 JS incl. i18n switcher, proxy monitor & review-stitch module)
   api_proxy.py    API error-rescue proxy and learned auto-wrap rules
   model_contracts.py  ONNX input/output contract validators (LaMa & Kiuyha)
   pipeline*.py    chapter processing and runtime coordination
 rust/             optional native Rust acceleration crates (ctd-rs, harvest-rs)
 extension/        Chrome/Edge unpacked extension for browser-side chapter capture
-gateway/          Manga Cloud: accounts, wallet, metered A.I upstream
 tests/            correctness and release regressions
 models/           local model artifacts (Kiuyha ONNX weights + LaMa/CTD downloads)
 data/             runtime chapter data

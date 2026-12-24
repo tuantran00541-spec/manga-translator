@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from app.ai_providers import (
     PROVIDERS,
-    cloud_job_provider,
     normalize_provider_id,
     resolve_provider,
 )
@@ -29,10 +28,7 @@ def validate_lang_code(value: str) -> str:
 
 def resolve_text_provider(provider_id: str):
     normalized = normalize_provider_id(provider_id)
-    cloud = cloud_job_provider(normalized)
-    if cloud is not None:
-        provider = cloud
-    elif normalized in PROVIDERS:
+    if normalized in PROVIDERS:
         provider = PROVIDERS[normalized]
     else:
         stored = get_provider_config(normalized)

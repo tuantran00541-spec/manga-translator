@@ -12,7 +12,7 @@ flowchart TB
 
     subgraph Server["FastAPI (app/main.py)"]
         MW["RequestSizeLimitMiddleware"]
-        RTR["Routers (12)<br/>chapters · ocr · editor · render_commit · image · export<br/>visual_qc · ai_mode · account · agent · api_proxy · extension"]
+        RTR["Routers (11)<br/>chapters · ocr · editor · render_commit · image · export<br/>visual_qc · ai_mode · agent · api_proxy · extension"]
     end
 
     subgraph Core["Core Business Logic"]
@@ -89,7 +89,7 @@ flowchart TD
     D --> E["main.py: lifespan"]
     E --> F["check_models() → log status"]
     E --> G["mount /static → app/static/"]
-    E --> H["include_router × 12: chapters · ocr · editor · render_commit · image · export · visual_qc · ai_mode · account · agent · api_proxy · extension"]
+    E --> H["include_router × 11: chapters · ocr · editor · render_commit · image · export · visual_qc · ai_mode · agent · api_proxy · extension"]
     E --> I["attach RequestSizeLimitMiddleware"]
     E --> J["GET /health → {status, models_missing}"]
     E --> K["GET / → app/templates/index.html"]

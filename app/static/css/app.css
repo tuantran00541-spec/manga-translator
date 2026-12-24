@@ -285,13 +285,6 @@
   .ai-mode-queue-meta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ai-mode-queue-meta span { color: var(--text-muted); overflow-wrap: anywhere; }
   .ai-mode-queue-item .ui-btn { flex: 0 0 auto; min-height: var(--control-sm); height: var(--control-sm); padding: 0 var(--space-2); font-size: var(--fs-caption); }
-  .ai-mode-plan { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--fs-small); }
-  .ai-mode-login { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  .ai-mode-upgrade summary { list-style: none; cursor: pointer; }
-  .ai-mode-upgrade { position: relative; }
-  .ai-mode-topup-note { margin: 0; max-width: 300px; font-size: var(--fs-small); color: var(--text-muted); }
-  .ai-mode-payment-list { margin: 0; padding: 0 0 0 var(--space-4); max-height: 180px; overflow: auto; }
-  .ai-mode-upgrade-options { position: absolute; z-index: 5; top: calc(100% + var(--space-1)); left: 0; display: grid; gap: var(--space-2); min-width: 300px; padding: var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-container); background: var(--surface-raised); box-shadow: var(--elev-2); }
   .ai-mode-stages { display: grid; margin: 0; padding: 0; gap: var(--space-1); list-style: none; }
   .ai-mode-stage { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-element); font-size: var(--fs-small); }
   .ai-mode-stage span { min-width: 0; overflow-wrap: anywhere; color: var(--text-muted); text-align: right; }

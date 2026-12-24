@@ -7,9 +7,7 @@ import threading
 import uuid
 
 from app.ai_providers import (
-    CLOUD_PROVIDER_ID,
     PROVIDERS,
-    cloud_job_key,
     normalize_provider_id,
     resolve_provider,
     validate_provider_label,
@@ -369,9 +367,6 @@ def _raw_provider_key(provider_id: str, provider_label: str | None) -> str | Non
 def get_provider_api_keys(
     provider_id: str, *, provider_label: str | None = None
 ) -> list[str]:
-    if (provider_id or "").strip().lower() == CLOUD_PROVIDER_ID:
-        key = cloud_job_key()
-        return [key] if key else []
     return split_keys(_raw_provider_key(provider_id, provider_label))
 
 
@@ -772,19 +767,3 @@ def delete_provider_config(provider_id: str) -> None:
                 ) from exc
         ids = [pid for pid in _custom_provider_ids() if pid != normalized]
         _set_custom_provider_ids(ids)
-
-
-_CLOUD_ACCOUNT = "manga-cloud-account-token"
-_CLOUD_ENV = ("MANGA_CLOUD_TOKEN",)
-
-
-def get_cloud_token() -> str | None:
-    return _get_api_key(_CLOUD_ACCOUNT, _CLOUD_ENV, "Manga Cloud")
-
-
-def set_cloud_token(value: str) -> None:
-    _set_api_key(_CLOUD_ACCOUNT, value, "Manga Cloud")
-
-
-def delete_cloud_token() -> None:
-    _delete_api_key(_CLOUD_ACCOUNT, "Manga Cloud")
