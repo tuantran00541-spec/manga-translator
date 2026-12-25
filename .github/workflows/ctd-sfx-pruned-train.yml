@@ -197,14 +197,18 @@ jobs:
             --candidate "work/models/${INPUT_NAME}.onnx" \
             --data work/data --split val --threshold 0.3 \
             --out "work/gate/val_gate_${INPUT_NAME}.json"
-          MID=$(( INPUT_STEPS / 2 ))
-          if [ -f "work/models/${INPUT_NAME}_step${MID}.onnx" ]; then
-            python tools/ctd-aft-precision/eval_mask_gate.py \
-              --init models/ctd_seg.onnx \
-              --candidate "work/models/${INPUT_NAME}_step${MID}.onnx" \
-              --data work/data --split val --threshold 0.3 \
-              --out "work/gate/val_gate_${INPUT_NAME}_step${MID}.json"
-          fi
+          # Gate mid + 3/4 + final: final<mid repeated on v2 full set, so
+          # checkpoint selection needs the 3/4 point too (pre-registered
+          # points only, not best-of-all-250-step checkpoints).
+          for FRAC_STEP in $(( INPUT_STEPS / 2 )) $(( INPUT_STEPS * 3 / 4 )); do
+            if [ -f "work/models/${INPUT_NAME}_step${FRAC_STEP}.onnx" ]; then
+              python tools/ctd-aft-precision/eval_mask_gate.py \
+                --init models/ctd_seg.onnx \
+                --candidate "work/models/${INPUT_NAME}_step${FRAC_STEP}.onnx" \
+                --data work/data --split val --threshold 0.3 \
+                --out "work/gate/val_gate_${INPUT_NAME}_step${FRAC_STEP}.json"
+            fi
+          done
           {
             echo "## CTD SFX pruned gate (held-out val ink-mask @0.3, paired vs init)"
             echo ""
