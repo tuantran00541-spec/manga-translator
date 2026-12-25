@@ -242,7 +242,7 @@ def surgery_loss(torch, F, out, target, mask):
         yy = torch.linspace(-1.0, 1.0, h, device=out.device).view(-1, 1)
         xx = torch.linspace(-1.0, 1.0, w, device=out.device).view(1, -1)
         rr = torch.sqrt(yy * yy + xx * xx)
-        mid = ((rr >= 0.22) & (rr < 0.62)).unsqueeze(0)
+        mid = ((rr >= 0.22) & (rr < 0.62)).unsqueeze(0).expand_as(fo)
         l_fft = (fo.abs()[mid] - ft.abs()[mid]).abs().mean().clamp_max(5.0)
 
     total = 2.0 * l_hole + 0.5 * l_valid + 0.5 * l_edge + 0.20 * l_fft
