@@ -1,0 +1,116 @@
+name: Engram continue train
+
+# Manual dispatch only; never runs on push/PR.
+# Continue of DS1214 engram (ENGRAM-DS1214): CTD linear+VQ engram on the
+# full 13-part v4-clean corpus with independent dev split (parts 11-12)
+# selecting alpha/threshold, single val333 eval vs base vs DS v2 +
+# shuffled control; Kiuyha learned rescue verifier, chapter-disjoint CV
+# (logistic/MLP/GBM/RF/ET) + conf-threshold combos + audit371 transfer.
+# Candidate only: no deploy, no promote. Assets: release
+# engram-continue-assets-v1 + ctd-sfx-mask-v4-clean (same repo).
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "both | ctd | kiuyha"
+        type: choice
+        options: [both, ctd, kiuyha]
+        default: both
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engram-continue-train
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: "1"
+  OMP_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "4"
+  MKL_NUM_THREADS: "4"
+
+jobs:
+  ctd:
+    if: inputs.mode == 'both' || inputs.mode == 'ctd'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install --quiet numpy scipy opencv-python-headless onnxruntime
+      - name: Download assets + CTD dataset (same repo releases)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work/assets work/data
+          gh release download engram-continue-assets-v1 -R "$GITHUB_REPOSITORY" \
+            -p 'engram-continue-assets-v1.tar.gz' -D work
+          tar -xzf work/engram-continue-assets-v1.tar.gz -C work/assets --strip-components=1
+          gh release download ctd-sfx-mask-v4-clean -R "$GITHUB_REPOSITORY" \
+            -p 'ctd-sfx-mask-v4-clean.zip' -D work
+          unzip -q work/ctd-sfx-mask-v4-clean.zip -d work/data
+          find work/data -name dataset.json
+          ls -lh work/assets
+      - name: CTD stream extract (13 parts)
+        run: |
+          DATA=$(dirname "$(find work/data -name dataset.json | head -1)")
+          echo "DATA=$DATA"
+          python tools/engram-continue/ctd_extract.py \
+            --data "$DATA" --onnx work/assets/ctd_candidate.onnx \
+            --out work/corpus --split train --chunk 500 --nsamp 600
+          ls -lh work/corpus
+      - name: CTD fit + dev select + val333 eval
+        run: |
+          DATA=$(dirname "$(find work/data -name dataset.json | head -1)")
+          mkdir -p work/out-ctd
+          python tools/engram-continue/ctd_engram.py \
+            --data "$DATA" --onnx work/assets/ctd_candidate.onnx \
+            --corpus work/corpus --ds-model work/assets/ctd_engram_v2_model.npz \
+            --out work/out-ctd
+          cat work/out-ctd/ctd_summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload CTD results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engram-continue-ctd
+          path: work/out-ctd
+          if-no-files-found: warn
+
+  kiuyha:
+    if: inputs.mode == 'both' || inputs.mode == 'kiuyha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install --quiet numpy scipy scikit-learn
+      - name: Download assets (same repo release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work/assets
+          gh release download engram-continue-assets-v1 -R "$GITHUB_REPOSITORY" \
+            -p 'engram-continue-assets-v1.tar.gz' -D work
+          tar -xzf work/engram-continue-assets-v1.tar.gz -C work/assets --strip-components=1
+          ls -lh work/assets
+      - name: Kiuyha verifier CV + operating points + audit transfer
+        run: |
+          mkdir -p work/out-kiuyha
+          python tools/engram-continue/kiuyha_verifier.py \
+            --assets work/assets --out work/out-kiuyha
+          cat work/out-kiuyha/kiuyha_summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload Kiuyha results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engram-continue-kiuyha
+          path: work/out-kiuyha
+          if-no-files-found: warn
