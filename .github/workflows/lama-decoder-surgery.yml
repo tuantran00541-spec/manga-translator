@@ -27,6 +27,10 @@ on:
         description: "initial AdamW learning rate for new SkipDecoder"
         type: string
         default: "2e-4"
+      warmup:
+        description: "warmup steps"
+        type: number
+        default: 50
       seed:
         description: "random seed"
         type: number
@@ -112,7 +116,8 @@ jobs:
             --steps "$STEPS" \
             --lr "${{ inputs.lr }}" \
             --seed "${{ inputs.seed }}" \
-            --threads "${{ inputs.threads }}"
+            --threads "${{ inputs.threads }}" \
+            --warmup "${{ inputs.warmup }}"
       - name: Upload SkipDecoder artifact
         if: always()
         uses: actions/upload-artifact@v4
