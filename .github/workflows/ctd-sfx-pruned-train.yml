@@ -110,6 +110,17 @@ jobs:
           echo "${INPUT_DATASET_MD5}  work/${DATASET_ASSET}" | md5sum -c -
           unzip -q "work/${DATASET_ASSET}" -d work/data
           ls work/data
+          # v4 asset wraps entries in a top folder (asset stem); v1-v3 were
+          # flat. Flatten one level so --validate/train see work/data/dataset.json.
+          if [ ! -f work/data/dataset.json ]; then
+            SUB=$(find work/data -mindepth 2 -maxdepth 2 -name dataset.json | head -1)
+            if [ -n "$SUB" ]; then
+              DIR=$(dirname "$SUB")
+              cp -a "$DIR"/. work/data/
+              rm -rf "$DIR"
+            fi
+          fi
+          ls work/data
           python tools/ctd-aft-precision/build_sfx_mask_dataset.py \
             --validate work/data
 
