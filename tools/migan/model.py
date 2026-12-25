@@ -304,11 +304,17 @@ class _Pad128(torch.autograd.Function):
     @staticmethod
     def forward(ctx, image, mask):
         h, w = image.shape[2], image.shape[3]
+        ctx.h, ctx.w = h, w
         ph, pw = (-h) % 128, (-w) % 128
         if ph == 0 and pw == 0:
             return image, mask
         return (F.pad(image, (0, pw, 0, ph), mode='replicate'),
                 F.pad(mask, (0, pw, 0, ph), mode='replicate'))
+
+    @staticmethod
+    def backward(ctx, grad_image, grad_mask):
+        return (grad_image[:, :, :ctx.h, :ctx.w],
+                grad_mask[:, :, :ctx.h, :ctx.w])
 
     @staticmethod
     def symbolic(g, image, mask):
@@ -331,7 +337,15 @@ class _CropTo(torch.autograd.Function):
 
     @staticmethod
     def forward(ctx, x, ref):
+        ctx.x_shape = x.shape
         return x[:, :, :ref.shape[2], :ref.shape[3]]
+
+    @staticmethod
+    def backward(ctx, grad_out):
+        _n, _c, h, w = ctx.x_shape
+        ph = h - grad_out.shape[2]
+        pw = w - grad_out.shape[3]
+        return F.pad(grad_out, (0, pw, 0, ph)), None
 
     @staticmethod
     def symbolic(g, x, ref):

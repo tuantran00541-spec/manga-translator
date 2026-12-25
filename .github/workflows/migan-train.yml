@@ -103,7 +103,7 @@ jobs:
           cp "train-s$INPUT_SEED.log" "migan-out-s$INPUT_SEED/" || true
           cat "migan-out-s$INPUT_SEED/meta.json"
       - name: Export zero-shot base ONNX (seed 0 job only)
-        if: matrix.seed == 0
+        if: always() && matrix.seed == 0
         run: |
           python -u tools/migan/train_migan.py \
             --weights migan_512_places2.pt --data-dir lama-dataset \
@@ -159,6 +159,7 @@ jobs:
           unzip -q -o /tmp/dl/slices.zip -d slices_pkg
           unzip -q -o /tmp/dl/cases.zip -d cases_pkg
           find cases_pkg -name cases.json
+          mkdir -p seeds
           find seeds -name "*.onnx"
       - name: Run P0 paired eval (fine-tuned gate + zero-shot reference)
         env:
