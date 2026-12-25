@@ -352,9 +352,8 @@ def main():
         for _ in range(bs):
             row = ds.by_stratum[rng.choice(ds.strata, p=ds.strata_p)]
             sample = row[int(rng.integers(0, len(row)))]
-            I, B, ac, ah = ds._canvas(sample, rng, size=512)
-            a = np.clip(ac + (1.0 - ac) * ah, 0.0, 1.0)
-            mask = ds._dilate((a > 0.02).astype(np.uint8), int(rng.integers(1, 7))).astype(np.float32)
+            I, B, _a, full, _core = ds._canvas(sample, rng, size=512)
+            mask = ds._dilate(full, int(rng.integers(1, 7))).astype(np.float32)
             imgs.append(I.transpose(2, 0, 1))
             tgts.append(B.transpose(2, 0, 1))
             msks.append(mask[None])
