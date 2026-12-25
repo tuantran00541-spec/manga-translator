@@ -1,0 +1,204 @@
+name: MI-GAN manga clean train (D6 fine-tune + P0 paired eval)
+
+# MI-GAN-512 Places2 (5.95M params, MIT code+weights) fine-tuned on the
+# SAME D6 manga clean pairs as LaMa-D6, exported under the app dynamic
+# LaMa ONNX contract, then judged by the SAME embedded P0 gate
+# (tools/lama-d6/eval_p0.py) vs the LaMa winner + DM10G control.
+# Zero-shot base arm evaluated separately as reference.
+# Manual dispatch only. Candidate only, no deploy, no ai-cost.
+# Pre-registration: tools/migan/README.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke = 30-step end-to-end path check; full = probe + P0 gate eval"
+        type: choice
+        options: [smoke, full]
+        default: smoke
+      steps:
+        description: "full mode: optimizer steps per seed"
+        type: number
+        default: 3000
+      seeds:
+        description: "JSON list of seeds to train"
+        type: string
+        default: "[0, 1]"
+      threads:
+        description: "torch CPU threads"
+        type: number
+        default: 4
+      lr:
+        description: "AdamW peak lr"
+        type: string
+        default: "0.0001"
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  OMP_NUM_THREADS: ${{ inputs.threads }}
+  MKL_NUM_THREADS: ${{ inputs.threads }}
+  OPENBLAS_NUM_THREADS: ${{ inputs.threads }}
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(inputs.seeds) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-migan-py312-t251
+      - name: Install deps (torch CPU pinned as lama-d6)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.20.1 Pillow==11.1.0
+          python -c "import torch; print('torch', torch.__version__)"
+          free -m; nproc
+      - name: Fetch MI-GAN-512 Places2 weights (sha256-verified, MIT)
+        run: |
+          curl -L --fail --retry 6 --retry-delay 15 --retry-all-errors \
+            -o migan_512_places2.pt \
+            https://huggingface.co/datasets/Supbatomic/mian/resolve/main/migan_512_places2.pt
+          echo "1d6087eee0aac8923ad2606be5d8caeb4824d3e4de331995e420c74e124a466a  migan_512_places2.pt" | sha256sum -c -
+          ls -la migan_512_places2.pt
+      - name: Download D6 dataset asset (md5-verified, same as LaMa-D6)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download data-train-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern d6-lama-glow-v1.zip --dir dataset-dl
+          echo "e8783fdde18fc7aa135b23fe12ae6cdb  dataset-dl/d6-lama-glow-v1.zip" | md5sum -c -
+          mkdir -p lama-dataset
+          python -c "import zipfile; zipfile.ZipFile('dataset-dl/d6-lama-glow-v1.zip').extractall('lama-dataset')"
+          wc -l lama-dataset/manifest.jsonl
+      - name: Train seed ${{ matrix.seed }} + export ONNX
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_STEPS: ${{ inputs.steps }}
+          INPUT_SEED: ${{ matrix.seed }}
+        run: |
+          set -o pipefail
+          STEPS="$INPUT_STEPS"
+          if [ "$INPUT_MODE" = "smoke" ]; then STEPS=30; fi
+          python -m py_compile tools/migan/model.py tools/migan/train_migan.py
+          python -u tools/migan/train_migan.py \
+            --weights migan_512_places2.pt \
+            --data-dir lama-dataset --steps "$STEPS" \
+            --threads "${{ inputs.threads }}" --seed "$INPUT_SEED" \
+            --lr "${{ inputs.lr }}" \
+            --out "migan-out-s$INPUT_SEED" 2>&1 | tee "train-s$INPUT_SEED.log"
+          cp "train-s$INPUT_SEED.log" "migan-out-s$INPUT_SEED/" || true
+          cat "migan-out-s$INPUT_SEED/meta.json"
+      - name: Export zero-shot base ONNX (seed 0 job only)
+        if: matrix.seed == 0
+        run: |
+          python -u tools/migan/train_migan.py \
+            --weights migan_512_places2.pt --data-dir lama-dataset \
+            --export-base-only --out migan-base-out
+          cat migan-base-out/meta.json
+      - name: Upload seed artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: migan-s${{ matrix.seed }}-${{ github.run_id }}
+          path: migan-out-s${{ matrix.seed }}/
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Upload base artifact
+        uses: actions/upload-artifact@v4
+        if: always() && matrix.seed == 0
+        with:
+          name: migan-base-${{ github.run_id }}
+          path: migan-base-out/
+          retention-days: 30
+          if-no-files-found: warn
+
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    needs: train
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps (app-eval deps, as lama-d6 eval)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy==1.26.4" "Pillow==11.1.0" "onnxruntime==1.19.2" "opencv-python-headless==4.9.0.80"
+          python -m pip install "loguru==0.7.2" "requests==2.32.3" "keyring==25.6.0" "psutil==6.1.1" "pydantic==2.9.2"
+      - name: Download seed + base artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: migan-*-${{ github.run_id }}
+          path: seeds
+          merge-multiple: false
+      - name: Download slices + cases + winner ONNX (control)
+        run: |
+          set -e
+          BASE="https://github.com/${{ github.repository }}/releases/download"
+          mkdir -p /tmp/dl slices_pkg cases_pkg
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/slices.zip "$BASE/hayai-eval-v1/hayai-eval-slices-v1.zip"
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/cases.zip "$BASE/hayai-eval-v1/p0-oracle-cases-full-v1.zip"
+          curl -fsSL --retry 6 --retry-delay 15 --retry-all-errors -o /tmp/dl/lama-winner-a125-opset18.onnx "$BASE/models-v1/lama-winner-a125-opset18.onnx"
+          echo "7e43932e79f78a9a3d1347e95b23f533  /tmp/dl/lama-winner-a125-opset18.onnx" | md5sum -c -
+          unzip -q -o /tmp/dl/slices.zip -d slices_pkg
+          unzip -q -o /tmp/dl/cases.zip -d cases_pkg
+          find cases_pkg -name cases.json
+          find seeds -name "*.onnx"
+      - name: Run P0 paired eval (fine-tuned gate + zero-shot reference)
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_SEEDS: ${{ inputs.seeds }}
+          MANGA_ORT_PROVIDER: cpu
+        run: |
+          set -o pipefail
+          CASES_JSON="$(find cases_pkg -name cases.json | head -n 1)"
+          test -n "$CASES_JSON"
+          CAND_ARGS=()
+          for s in $(python3 -c "import json,os; print(' '.join(str(x) for x in json.loads(os.environ['INPUT_SEEDS'])))"); do
+            f="$(find seeds -name "migan-s$s-opset18.onnx" | head -n 1)"
+            test -n "$f" || { echo "missing candidate ONNX for seed s$s" >&2; exit 1; }
+            CAND_ARGS+=(--cand-onnx "s$s=$f")
+          done
+          EXTRA=""
+          if [ "$INPUT_MODE" = "smoke" ]; then EXTRA="--smoke --max-cases 6"; fi
+          mkdir -p out
+          python -u tools/lama-d6/eval_p0.py \
+            --cases "$CASES_JSON" --data-root slices_pkg \
+            --control-onnx /tmp/dl/lama-winner-a125-opset18.onnx \
+            "${CAND_ARGS[@]}" \
+            --out out/migan-eval $EXTRA 2>&1 | tee out/eval.log
+          echo "## MI-GAN fine-tuned vs LaMa winner+DM10G (P0 gate)" >> "$GITHUB_STEP_SUMMARY"
+          cat out/migan-eval/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+          BASE_ONNX="$(find seeds -name 'migan-base-opset18.onnx' | head -n 1)"
+          if [ -n "$BASE_ONNX" ]; then
+            python -u tools/lama-d6/eval_p0.py \
+              --cases "$CASES_JSON" --data-root slices_pkg \
+              --control-onnx /tmp/dl/lama-winner-a125-opset18.onnx \
+              --cand-onnx "base=$BASE_ONNX" \
+              --out out/migan-base-eval $EXTRA 2>&1 | tee out/eval-base.log
+            echo "## MI-GAN zero-shot base vs LaMa winner+DM10G (reference)" >> "$GITHUB_STEP_SUMMARY"
+            cat out/migan-base-eval/SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload eval results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: migan-eval-${{ inputs.mode }}
+          path: out/
+          retention-days: 30
