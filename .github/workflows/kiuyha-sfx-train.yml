@@ -70,6 +70,10 @@ on:
         description: "also audit production NEW5 as control row (seed-0 job only)"
         type: boolean
         default: true
+      warmup_epochs:
+        description: "LR warmup epochs (train.py default 3.0 eats short runs: epochs=2 geo run never left warmup; use 1 for epochs<=8 clean-data runs)"
+        type: string
+        default: "3"
 
 permissions:
   contents: read
@@ -188,7 +192,7 @@ jobs:
             --model start.pt --data "$DATA_DIR/data.yaml" \
             --imgsz "$INPUT_IMGSZ" \
             --epochs "${{ inputs.epochs }}" --seed "${{ matrix.seed }}" \
-            --freeze 2 --lr0 0.0003 --degrees 10 --batch 2 \
+            --freeze 2 --lr0 0.0003 --degrees 10 --batch 2 --warmup-epochs "${{ inputs.warmup_epochs }}" \
             --arm "${{ matrix.arm }}" --project "$PWD/runs" "${EXTRA[@]}" 2>&1 | tee train-${{ matrix.arm }}.log
           echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
           echo "epochs done:"; wc -l runs/${{ matrix.arm }}/results.csv
