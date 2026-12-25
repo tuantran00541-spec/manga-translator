@@ -1,0 +1,81 @@
+name: Engram CTD round2 train
+
+# Manual dispatch only; never runs on push/PR.
+# CTD engram round 2: train tiếp từ fit13 (val333 microF1 0.7405 ghost
+# 0.160, run 51800789703). Arms: ref512 refit, joint VQ1024/2048
+# (linear+VQ values jointly optimized), MLP residual ensemble,
+# mlp+joint, second-stage stack, stack literally on downloaded
+# round-1 fit13 model. Dev parts 11-12 select arm/alpha/th, fit13
+# single val333 eval. Gate: micro >= 0.7455 and ghost <= 0.160.
+# Candidate only: no deploy, no promote. Assets: release
+# engram-continue-assets-v1 + ctd-sfx-mask-v4-clean (same repo).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: engram-ctd-r2-train
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: "1"
+  OMP_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "4"
+  MKL_NUM_THREADS: "4"
+
+jobs:
+  ctd-r2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install --quiet numpy scipy opencv-python-headless onnxruntime
+      - name: Download assets + CTD dataset + prev fit13 (same repo)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work/assets work/data work/prev
+          gh release download engram-continue-assets-v1 -R "$GITHUB_REPOSITORY" \
+            -p 'engram-continue-assets-v1.tar.gz' -D work
+          tar -xzf work/engram-continue-assets-v1.tar.gz -C work/assets --strip-components=1
+          gh release download ctd-sfx-mask-v4-clean -R "$GITHUB_REPOSITORY" \
+            -p 'ctd-sfx-mask-v4-clean.zip' -D work
+          unzip -q work/ctd-sfx-mask-v4-clean.zip -d work/data
+          find work/data -name dataset.json
+          gh run download 51800789703 -R "$GITHUB_REPOSITORY" \
+            -n engram-continue-ctd -D work/prev || echo "prev artifact unavailable"
+          ls -lh work/assets work/prev || true
+      - name: CTD stream extract (13 parts, nsamp 900)
+        run: |
+          DATA=$(dirname "$(find work/data -name dataset.json | head -1)")
+          echo "DATA=$DATA"
+          python tools/engram-continue/ctd_extract.py \
+            --data "$DATA" --onnx work/assets/ctd_candidate.onnx \
+            --out work/corpus --split train --chunk 500 --nsamp 900
+          ls -lh work/corpus
+      - name: CTD engram round2 fit + dev select + val333 eval
+        run: |
+          DATA=$(dirname "$(find work/data -name dataset.json | head -1)")
+          mkdir -p work/out-ctd-r2
+          PREV=$(find work/prev -name 'ctd_engram_fit13.npz' | head -1)
+          echo "PREV=$PREV"
+          python tools/engram-continue/ctd_engram_r2.py \
+            --data "$DATA" --onnx work/assets/ctd_candidate.onnx \
+            --corpus work/corpus --prev-model "$PREV" \
+            --out work/out-ctd-r2
+          cat work/out-ctd-r2/ctd_r2_summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload CTD round2 results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engram-ctd-r2
+          path: work/out-ctd-r2
+          if-no-files-found: warn
