@@ -323,8 +323,14 @@ def main():
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    backbone, _bmap, _handles, win_info = d6.build_winner(args)
-    log(f"Loaded winner backbone: {win_info}")
+    if args.ckpt and args.base_ckpt:
+        backbone, _bmap, _handles, win_info = d6.build_winner(args)
+        log(f"Loaded winner backbone: {win_info}")
+    else:
+        from train_lama import build_manga_torch
+        backbone = build_manga_torch(args.onnx, args.mapping, args.lama_repo)
+        backbone.eval()
+        log(f"Loaded ONNX backbone directly (no ckpt delta): {args.onnx}")
     model = wrap_lama_with_surgery(backbone, torch, nn, F)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model.to(device)
