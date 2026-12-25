@@ -9,6 +9,11 @@ name: LaMa Decoder Block Surgery (SkipDecoder)
 on:
   workflow_dispatch:
     inputs:
+      version:
+        description: "decoder version v3=expanded 384/192/96 ~9.7M"
+        type: choice
+        options: [v3, v2, v1]
+        default: v3
       mode:
         description: "smoke = 10-step path check; full = train SkipDecoder + export ONNX"
         type: choice
@@ -94,13 +99,14 @@ jobs:
           BASE="$(find base-artifact -name 'checkpoint_latest.pt' | head -n 1)"
           test -n "$CKPT" && test -n "$BASE"
           STEPS="${{ inputs.mode == 'smoke' && '10' || inputs.steps }}"
-          python -m py_compile tools/lama-decoder-surgery/train_surgery.py
-          python tools/lama-decoder-surgery/train_surgery.py --self-test
-          python -u tools/lama-decoder-surgery/train_surgery.py \
+          if [ "${{ inputs.version }}" = "v1" ]; then SCRIPT=train_surgery.py; EXTRA="--ckpt $CKPT --base-ckpt $BASE"; elif [ "${{ inputs.version }}" = "v2" ]; then SCRIPT=train_surgery_v2.py; EXTRA=""; else SCRIPT=train_surgery_v3.py; EXTRA=""; fi
+          echo "version=${{ inputs.version }} script=$SCRIPT"
+          python -m py_compile tools/lama-decoder-surgery/$SCRIPT
+          python tools/lama-decoder-surgery/$SCRIPT --self-test
+          python -u tools/lama-decoder-surgery/$SCRIPT \
             --onnx lama-manga-dynamic.onnx \
             --lama-repo lama-repo \
-            --ckpt "$CKPT" \
-            --base-ckpt "$BASE" \
+            $EXTRA \
             --data-dir lama-dataset \
             --out-dir out_surgery \
             --steps "$STEPS" \
