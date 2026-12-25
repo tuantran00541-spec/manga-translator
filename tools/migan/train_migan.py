@@ -206,8 +206,11 @@ def losses(out, B_t, I_t, mask_t):
         y1, x1 = min(512, y1 + 16), min(512, x1 + 16)
         co, cg = lo[0, 0, y0:y1, x0:x1], lg[0, 0, y0:y1, x0:x1]
         if min(co.shape) >= 16 and float(cg.detach().std()) >= 0.01:
-            m_out = torch.fft.rfft2(co - co.mean()).abs()
-            m_gt = torch.fft.rfft2(cg - cg.mean()).abs()
+            # eps inside sqrt: |z| gradient is NaN at z=0 (smoke NaN)
+            fo = torch.fft.rfft2(co - co.mean())
+            fg = torch.fft.rfft2(cg - cg.mean())
+            m_out = torch.sqrt(fo.real ** 2 + fo.imag ** 2 + 1e-6)
+            m_gt = torch.sqrt(fg.real ** 2 + fg.imag ** 2 + 1e-6)
             h, wf = m_gt.shape
             fy = torch.fft.fftfreq(h, dtype=out.dtype)[:, None] * 2.0
             fx = torch.fft.rfftfreq(cg.shape[1], dtype=out.dtype)[None, :] * 2.0
@@ -222,7 +225,9 @@ def losses(out, B_t, I_t, mask_t):
     mg = Fn.avg_pool2d(lg, k, stride=1, padding=k // 2)
     vo = Fn.avg_pool2d(lo * lo, k, stride=1, padding=k // 2) - mo * mo
     vg = Fn.avg_pool2d(lg * lg, k, stride=1, padding=k // 2) - mg * mg
-    so, sg = torch.sqrt(vo.clamp(min=0)), torch.sqrt(vg.clamp(min=0))
+    # eps inside sqrt: sqrt'(0)=inf -> NaN grads on flat regions
+    so = torch.sqrt(vo.clamp(min=0) + 1e-6)
+    sg = torch.sqrt(vg.clamp(min=0) + 1e-6)
     wgt = ((sg > 0.015).to(out.dtype)) * band
     l_var = ((so - sg).abs() * wgt).sum() / wgt.sum().clamp(min=1.0)
     total = 6.0 * l_hole + 1.0 * l_valid + 2.0 * l_res + 1.0 * l_grad \
@@ -299,7 +304,7 @@ def main():
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--threads", type=int, default=4)
-    ap.add_argument("--lr", type=float, default=1e-4)
+    ap.add_argument("--lr", type=float, default=5e-5)
     ap.add_argument("--out", required=True)
     ap.add_argument("--export-base-only", action="store_true",
                     help="export zero-shot pretrained ONNX and exit")
@@ -363,9 +368,11 @@ def main():
                         * band).sum() / band.sum().clamp(min=1.0)
                 loss = loss + 0.5 * l_cf
                 parts["cf"] = float(l_cf.detach())
+        assert torch.isfinite(loss), f"non-finite loss at step {step}: {parts}"
         opt.zero_grad(set_to_none=True)
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(gen.parameters(), 1.0)
+        gnorm = torch.nn.utils.clip_grad_norm_(gen.parameters(), 1.0)
+        assert torch.isfinite(gnorm), f"non-finite grad norm at step {step}"
         opt.step()
         if step % 100 == 0 or step == args.steps - 1:
             rec = {"step": step, "loss": round(float(loss.detach()), 4),

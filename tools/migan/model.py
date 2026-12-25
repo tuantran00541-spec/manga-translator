@@ -112,12 +112,19 @@ class Upsample2d(nn.Module):
 
 
 def _dyn_noise(x, phase):
-    """Deterministic ~U(-sqrt3, sqrt3) field (variance 1), dynamic HxW."""
-    rows = torch.cumsum(torch.ones_like(x[:, :1, :, :1]), dim=2)
-    cols = torch.cumsum(torch.ones_like(x[:, :1, :1, :]), dim=3)
-    u = torch.sin(rows * 12.9898 + cols * 78.233 + phase) * 43758.5453
+    """Deterministic ~U(-sqrt3, sqrt3) field (variance 1), dynamic HxW.
+
+    Computed in float64 with argument reduction: float32 sin of a
+    ~40000-radian argument differs between torch and ONNX Runtime
+    enough to break export parity (smoke 51787199228, maxdiff 0.29).
+    """
+    rows = torch.cumsum(torch.ones_like(x[:, :1, :, :1]), dim=2).double()
+    cols = torch.cumsum(torch.ones_like(x[:, :1, :1, :]), dim=3).double()
+    a = rows * 12.9898 + cols * 78.233 + float(phase)
+    a = a - torch.floor(a / 6.283185307179586) * 6.283185307179586
+    u = torch.sin(a) * 43758.5453
     u = u - torch.floor(u)
-    return (u - 0.5) * 3.4641016
+    return ((u - 0.5) * 3.4641016).float()
 
 
 class SeparableConv2d(nn.Module):

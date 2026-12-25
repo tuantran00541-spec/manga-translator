@@ -31,7 +31,7 @@ on:
       lr:
         description: "AdamW peak lr"
         type: string
-        default: "0.0001"
+        default: "0.00005"
 
 permissions:
   contents: read

@@ -18,7 +18,7 @@ MIT code+weights — train it on GitHub and see if it beats LaMa.
   glow/screentone/flat/sfx (0.70/0.12/0.10/0.08), 512 canvas.
   Loss: hole L1 x6 + valid x1 + ink-residual x2 + grad x1 +
   mid-FFT x0.25 + var-collapse x0.5 + counterfactual x0.5 (p=0.6).
-  AdamW lr 1e-4 -> 1e-5 cosine, warmup 50, batch 1, full fine-tune,
+  AdamW lr 5e-5 -> 5e-6 cosine, warmup 50, batch 1, full fine-tune,
   2 seeds.
 - Eval (embedded): SAME P0 lock + gate as LaMa-D6
   (`tools/lama-d6/eval_p0.py`, glow 40 + screentone 22, control =
