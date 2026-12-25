@@ -134,10 +134,11 @@ def wrap_lama_with_surgery(backbone, torch, nn, F):
         def _make_hook(i):
             def _hook(_mod, _inp, out):
                 if isinstance(out, tuple):
-                    # FFC layers return (x_l, x_g) -> concat along channel dim
-                    t = torch.cat([x for x in out if x is not None and x.dim() == 4], dim=1)
-                    feats[i] = t
-                elif hasattr(out, "dim") and out.dim() == 4:
+                    # FFC layers return (x_l, 0) when ratio_gout == 0
+                    ts = [x for x in out if isinstance(x, torch.Tensor) and x.dim() == 4]
+                    if ts:
+                        feats[i] = torch.cat(ts, dim=1) if len(ts) > 1 else ts[0]
+                elif isinstance(out, torch.Tensor) and out.dim() == 4:
                     feats[i] = out
             return _hook
         hooks.append(seq[idx].register_forward_hook(_make_hook(idx)))
@@ -197,7 +198,8 @@ def wrap_lama_with_surgery(backbone, torch, nn, F):
                 for i, mod in enumerate(self.prefix):
                     x = mod(x)
                     if isinstance(x, tuple):
-                        cat = torch.cat([t for t in x if t is not None and t.dim() == 4], dim=1)
+                        ts = [t for t in x if isinstance(t, torch.Tensor) and t.dim() == 4]
+                        cat = torch.cat(ts, dim=1) if len(ts) > 1 else ts[0]
                     else:
                         cat = x
                     if i == self.i_s1:
