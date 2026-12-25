@@ -1,0 +1,115 @@
+name: LaMa Decoder Block Surgery (SkipDecoder)
+
+# Freezes LaMa winner Encoder (0..4) + FFC Backbone (5..22) and replaces
+# Decoder (23..35, 3x3 ConvTranspose without skips) with a checkerboard-free
+# Skip-Connection UNet Decoder (Bilinear Upsample + Conv + GroupNorm + SiLU).
+# Balanced sampling: glow=0.35, flat_dialogue=0.30, screentone=0.20, sfx=0.15.
+# Manual dispatch only. Never auto-deploys.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke = 10-step path check; full = train SkipDecoder + export ONNX"
+        type: choice
+        options: [smoke, full]
+        default: smoke
+      steps:
+        description: "optimizer steps"
+        type: number
+        default: 1000
+      lr:
+        description: "initial AdamW learning rate for new SkipDecoder"
+        type: string
+        default: "2e-4"
+      seed:
+        description: "random seed"
+        type: number
+        default: 0
+      threads:
+        description: "torch CPU threads"
+        type: number
+        default: 2
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  OMP_NUM_THREADS: ${{ inputs.threads }}
+  MKL_NUM_THREADS: ${{ inputs.threads }}
+  OPENBLAS_NUM_THREADS: ${{ inputs.threads }}
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-lama-py312-t251
+      - name: Install deps (torch CPU pinned as lama-github-train)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.20.1 Pillow==11.1.0
+      - name: Fetch model code + manga weights (sha256-verified)
+        run: |
+          git clone --depth 1 https://github.com/advimman/lama.git lama-repo
+          curl -L --fail -o lama-manga-dynamic.onnx \
+            https://huggingface.co/ogkalu/lama-manga-onnx-dynamic/resolve/main/lama-manga-dynamic.onnx
+          echo "de31ffa5ba26916b8ea35319f6c12151ff9654d4261bccf0583a69bb095315f9  lama-manga-dynamic.onnx" | sha256sum -c -
+      - name: Download winner checkpoints
+        uses: actions/download-artifact@v4
+        with:
+          name: lama-github-train-49088403486
+          run-id: 49088403486
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: winner-artifact
+      - name: Download ft1000 base checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: lama-github-train-48758271239
+          run-id: 48758271239
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: base-artifact
+      - name: Download D6 dataset asset (md5-verified)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download data-train-v1 --repo "$GITHUB_REPOSITORY" \
+            --pattern d6-lama-glow-v1.zip --dir dataset-dl
+          echo "e8783fdde18fc7aa135b23fe12ae6cdb  dataset-dl/d6-lama-glow-v1.zip" | md5sum -c -
+          mkdir -p lama-dataset
+          python -c "import zipfile; zipfile.ZipFile('dataset-dl/d6-lama-glow-v1.zip').extractall('lama-dataset')"
+      - name: Self-test + train SkipDecoder
+        run: |
+          CKPT="$(find winner-artifact -name 'checkpoint_step4500.pt' | head -n 1)"
+          BASE="$(find base-artifact -name 'checkpoint_latest.pt' | head -n 1)"
+          test -n "$CKPT" && test -n "$BASE"
+          STEPS="${{ inputs.mode == 'smoke' && '10' || inputs.steps }}"
+          python -m py_compile tools/lama-decoder-surgery/train_surgery.py
+          python tools/lama-decoder-surgery/train_surgery.py --self-test
+          python -u tools/lama-decoder-surgery/train_surgery.py \
+            --onnx lama-manga-dynamic.onnx \
+            --lama-repo lama-repo \
+            --ckpt "$CKPT" \
+            --base-ckpt "$BASE" \
+            --data-dir lama-dataset \
+            --out-dir out_surgery \
+            --steps "$STEPS" \
+            --lr "${{ inputs.lr }}" \
+            --seed "${{ inputs.seed }}" \
+            --threads "${{ inputs.threads }}"
+      - name: Upload SkipDecoder artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lama-surgery-s${{ inputs.seed }}-${{ github.run_id }}
+          path: out_surgery/
