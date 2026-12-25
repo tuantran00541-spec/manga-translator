@@ -349,6 +349,52 @@ def export_standalone_decoder_onnx(torch, dec, out_onnx: Path):
     log(f"Exported standalone SkipDecoderV2 ONNX: {out_onnx} ({out_onnx.stat().st_size / 1048576:.2f} MB)")
 
 
+def export_full_onnx(torch, nn, model, out_onnx: Path):
+    """Export backbone-prefix + SkipDecoder as app dynamic LaMa contract:
+    image/mask -> inpainted (0..1), known pixels composited from input.
+    FFT in FFC prefix uses export_winner matmul symbolics (opset18)."""
+    sys.path.insert(0, GT_DIR)
+    from export_winner import _register_fft_symbolics_matmul
+    _register_fft_symbolics_matmul()
+
+    class FullWrapper(nn.Module):
+        def __init__(self, m):
+            super().__init__()
+            self.m = m
+
+        def forward(self, image, mask):
+            out = self.m(image, mask)
+            return out * mask + image * (1.0 - mask)
+
+    wrapper = FullWrapper(model.eval().cpu()).eval()
+    with torch.no_grad():
+        torch.onnx.export(
+            wrapper,
+            (torch.rand(1, 3, 256, 256), (torch.rand(1, 1, 256, 256) > 0.7).float()),
+            str(out_onnx), input_names=["image", "mask"],
+            output_names=["inpainted"],
+            dynamic_axes={"image": {0: "batch", 2: "height", 3: "width"},
+                          "mask": {0: "batch", 2: "height", 3: "width"},
+                          "inpainted": {0: "batch", 2: "height", 3: "width"}},
+            opset_version=18, do_constant_folding=True, dynamo=False)
+    import onnxruntime as ort
+    sess = ort.InferenceSession(str(out_onnx), providers=["CPUExecutionProvider"])
+    checks = {}
+    rng = np.random.default_rng(0)
+    with torch.no_grad():
+        for (h, w) in [(512, 512), (384, 256), (320, 240), (128, 640)]:
+            img = rng.random((1, 3, h, w), dtype=np.float32)
+            m = (rng.random((1, 1, h, w)) > 0.7).astype(np.float32)
+            ref = wrapper(torch.from_numpy(img), torch.from_numpy(m)).numpy()
+            got = sess.run(["inpainted"], {"image": img, "mask": m})[0]
+            assert got.shape == ref.shape, (h, w, got.shape, ref.shape)
+            checks[f"{h}x{w}"] = float(np.abs(got - ref).max())
+    log(f"Exported full SkipDec ONNX: {out_onnx} "
+        f"({out_onnx.stat().st_size / 1048576:.2f} MB) parity_maxdiff={checks}")
+    (out_onnx.parent / "export_parity.json").write_text(
+        json.dumps({"onnx": out_onnx.name, "parity_maxdiff": checks}, indent=2))
+
+
 def self_test():
     import torch
     import torch.nn as nn
@@ -385,6 +431,10 @@ def main():
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--save-every", type=int, default=500)
     ap.add_argument("--no-vgg", action="store_true")
+    ap.add_argument("--resume-decoder", default="",
+                    help="surgery_dec_v2_step<N>.pt to continue from")
+    ap.add_argument("--start-step", type=int, default=0,
+                    help="global step offset when resuming (naming/history)")
     args = ap.parse_args()
 
     if args.self_test:
@@ -409,6 +459,13 @@ def main():
     backbone.eval()
     log(f"Loaded ONNX backbone: {args.onnx}")
     model = wrap_lama_with_surgery_v2(backbone, torch, nn, F)
+    if args.resume_decoder:
+        ck = torch.load(args.resume_decoder, map_location="cpu", weights_only=False)
+        sd = ck["decoder"] if isinstance(ck, dict) and "decoder" in ck else ck
+        missing, unexpected = model.decoder.load_state_dict(sd, strict=False)
+        log(f"Resumed decoder from {args.resume_decoder} ckpt_step={ck.get('step') if isinstance(ck, dict) else '?'} "
+            f"missing={missing} unexpected={unexpected}")
+        assert not missing and not unexpected, "resume state_dict mismatch"
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model.to(device)
     vgg_fn = None if args.no_vgg else try_build_vgg_perceptual(torch, nn, device)
@@ -470,7 +527,7 @@ def main():
         if step == 1 or step % 50 == 0 or step == args.steps:
             elapsed = time.time() - t_start
             rec = {
-                "step": step,
+                "step": args.start_step + step,
                 "total": float(loss.detach()),
                 "lr": float(sched.get_last_lr()[0]),
                 "sec": round(elapsed, 1),
@@ -485,12 +542,14 @@ def main():
 
         if step % args.save_every == 0 or step == args.steps:
             diag = diagnose_decoder(torch, model, probe_img, probe_msk)
-            log(f"DIAG @{step}: {diag}")
-            ckpt = out_dir / f"surgery_dec_v2_step{step}.pt"
-            torch.save({"step": step, "decoder": model.decoder.state_dict(), "args": vars(args), "diag": diag}, ckpt)
+            gstep = args.start_step + step
+            log(f"DIAG @{gstep}: {diag}")
+            ckpt = out_dir / f"surgery_dec_v2_step{gstep}.pt"
+            torch.save({"step": gstep, "decoder": model.decoder.state_dict(), "args": vars(args), "diag": diag}, ckpt)
 
     (out_dir / "history_v2.json").write_text(json.dumps(history, indent=2), encoding="utf-8")
     export_standalone_decoder_onnx(torch, model.decoder, out_dir / "skip_dec_v3.onnx")
+    export_full_onnx(torch, nn, model, out_dir / f"lama-skipdec-s{args.seed}-opset18.onnx")
 
 
 if __name__ == "__main__":
