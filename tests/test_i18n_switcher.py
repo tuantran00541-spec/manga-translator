@@ -23,6 +23,9 @@ def test_i18n_switcher_wiring_and_contracts():
     assert "NodeFilter.FILTER_REJECT" in i18n_js
     assert ".review-proof-source" in i18n_js
     assert ".translation-textarea" in i18n_js
+    assert 'data-lang="vi"' in index_html and 'data-lang="en"' in index_html
+    keys = re.findall(r'^    "((?:[^"\\]|\\.)*)":', i18n_js, re.M)
+    assert len(keys) == len(set(keys)), "duplicate i18n keys"
     assert '"Xong": "Done"' in i18n_js
     assert '"Cứu:": "Rescued:"' in i18n_js
     assert i18n_js.count('"Chọn":') == 1
