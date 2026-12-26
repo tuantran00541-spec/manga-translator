@@ -185,11 +185,29 @@ PAGE_CACHE_S, PAGE_CACHE_SIZE = 600, 20
 MAX_SUGGEST_FILES = 20_000
 
 
+def _spill_output(text: str) -> str:
+    """Persist oversized tool output so the model can read slices instead of re-running."""
+    try:
+        import hashlib
+        import tempfile
+        spill_dir = Path(tempfile.gettempdir()) / "manga-agent-output"
+        spill_dir.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()[:12]
+        path = spill_dir / f"out-{digest}.txt"
+        if not path.exists():
+            path.write_text(text, encoding="utf-8", errors="replace")
+        return str(path)
+    except OSError:
+        return ""
+
+
 def clip(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
     if len(text) <= limit:
         return text
     half = limit // 2
-    return f"{text[:half]}\n… [{len(text) - limit} characters cut] …\n{text[-half:]}"
+    saved = _spill_output(text)
+    pointer = f"; full output saved to {saved}" if saved else ""
+    return f"{text[:half]}\n… [{len(text) - limit} characters cut{pointer}] …\n{text[-half:]}"
 
 
 def _path_glob(rel: str, pattern: str) -> bool:
