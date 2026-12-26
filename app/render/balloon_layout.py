@@ -1,4 +1,7 @@
+import hashlib
+import json
 import math
+from collections import OrderedDict
 from statistics import median
 
 import cv2
@@ -301,8 +304,35 @@ def _stepped_rect_chambers(interior, frame):
     return tuple(sorted(chambers, key=lambda c: (c["bbox"][1], c["bbox"][0])))
 
 
+_CHAMBERS_CACHE: OrderedDict = OrderedDict()
+_CHAMBERS_CACHE_MAX = 512
+
+
 def balloon_chambers(mask, *, _depth: int = 0):
-    """Split a connected outline when it has two or more distinct interior cores."""
+    """Split a connected outline when it has two or more distinct interior cores.
+
+    Cached by outline geometry: the same bubble outline is queried per
+    text object, and the pinch-chord search is expensive on large
+    global-seam outlines (repeated calls stalled chapter render).
+    """
+    try:
+        key = (_depth, hashlib.md5(json.dumps(
+            [mask.get("bbox"), mask.get("rows"), mask.get("pixel_spans")],
+            separators=(",", ":")).encode()).hexdigest())
+    except (TypeError, ValueError, AttributeError):
+        key = None
+    if key is not None and key in _CHAMBERS_CACHE:
+        _CHAMBERS_CACHE.move_to_end(key)
+        return _CHAMBERS_CACHE[key]
+    result = _balloon_chambers_uncached(mask, _depth=_depth)
+    if key is not None:
+        _CHAMBERS_CACHE[key] = result
+        while len(_CHAMBERS_CACHE) > _CHAMBERS_CACHE_MAX:
+            _CHAMBERS_CACHE.popitem(last=False)
+    return result
+
+
+def _balloon_chambers_uncached(mask, *, _depth: int = 0):
     frame = tuple(map(int, mask["bbox"]))
     if min(frame[2] - frame[0], frame[3] - frame[1]) < 48:
         return ()

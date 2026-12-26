@@ -629,12 +629,17 @@ class AIModeRenderingMixin:
                     self._check_cancel()
                     manifest = self._manifest()
                     _b, _f = _signature_context(manifest)
+                    group_rendered = False
                     if any(_page_needs_render(chapter_id, m, manifest,
                                                size_bands=_b, precomputed_fonts_rev=_f)
                            for m in members):
                         await self._render_one(rep_index)
-                    # Catch any individual member that still needs rendering (e.g. skipped-object or overset restore)
-                    if len(members) > 1:
+                        group_rendered = True
+                    # Catch any individual member that still needs rendering (e.g. skipped-object or overset restore).
+                    # A successful seam-group render already committed every
+                    # member slice; re-rendering members one by one would
+                    # redo the whole global canvas per slice (113x here).
+                    if len(members) > 1 and not group_rendered:
                         manifest_after = self._manifest()
                         _b2, _f2 = _signature_context(manifest_after)
                         for m in members:
