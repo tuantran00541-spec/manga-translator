@@ -72,10 +72,12 @@
 
   function inline(text) {
     const out = document.createDocumentFragment();
-    String(text).split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/).forEach((part) => {
+    String(text).split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^*\n]+\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/).forEach((part) => {
       const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(part);
       if (/^`[^`]+`$/.test(part)) out.append(el("code", "", part.slice(1, -1)));
       else if (/^\*\*[^*]+\*\*$/.test(part)) out.append(el("strong", "", part.slice(2, -2)));
+      else if (/^~~[^~]+~~$/.test(part)) out.append(el("del", "", part.slice(2, -2)));
+      else if (/^\*[^*]+\*$/.test(part) && part.length > 2) out.append(el("em", "", part.slice(1, -1)));
       else if (link) {
         const a = el("a", "", link[1]);
         a.href = link[2];
@@ -156,6 +158,12 @@
           if (!lines.length) return;
           if (lines.length >= 2 && lines[0].includes("|") && isTableSep(lines[1])) {
             wrap.append(renderTableBlock(lines));
+          } else if (lines.length === 1 && /^\s*(?:---+|\*\*\*+|___+)\s*$/.test(lines[0])) {
+            wrap.append(el("hr", "agent-hr"));
+          } else if (lines.every((l) => /^\s*>\s?/.test(l))) {
+            const q = el("blockquote", "agent-quote");
+            lines.forEach((l, n) => { if (n) q.append(el("br")); q.append(inline(l.replace(/^\s*>\s?/, ""))); });
+            wrap.append(q);
           } else if (lines.every((l) => /^\s*[-*] /.test(l)) || lines.every((l) => /^\s*\d+[.)] /.test(l))) {
             const list = el(/^\s*\d/.test(lines[0]) ? "ol" : "ul");
             lines.forEach((l) => { const item = el("li"); item.append(inline(l.replace(/^\s*(?:[-*]|\d+[.)]) /, ""))); list.append(item); });

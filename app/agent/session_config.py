@@ -62,12 +62,12 @@ WAIT_DEFAULT = 120
 WAIT_MAX = 900
 NICKNAMES = ("ash", "birch", "cedar", "elm", "fern", "hazel", "ivy", "juniper", "maple", "oak", "pine", "rowan", "sage", "willow",
              "alder", "beech", "clover", "dahlia", "fir", "holly", "iris", "laurel", "moss", "nettle")
-COMPACT_AT_TOKENS = 900_000
+COMPACT_AT_TOKENS = 160_000
 CHARS_PER_TOKEN = 3.5
-KEEP_RECENT_CHARS = 60_000
+KEEP_RECENT_CHARS = 40_000
 COMPACT_REARM = 1.25
 ROLLOVER_KEEP_CHARS = 15_000
-WINDOW_SHARE = 0.8
+WINDOW_SHARE = 0.7
 EFFORTS = ("", "low", "medium", "high", "xhigh")
 EFFORT_WORDS = {"mặc định": "", "default": "", "thấp": "low", "vừa": "medium", "cao": "high", "rất cao": "xhigh"}
 LATE_SHARE = 1 / 3
