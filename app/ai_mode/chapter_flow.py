@@ -655,7 +655,7 @@ class ChapterFlowMixin:
         self.report["polish_policy"] = "reader_first_chapter_context"
         indices = self._active_pages()
 
-        key = series_memory.series_key(self.settings.url)
+        key = series_memory.resolve_key(getattr(self.settings, "series_key", ""), self.settings.url)
         series = self._series = series_memory.load(key)
         self._memory = ChapterMemory(
             self.settings.story_notes or series["notes"],

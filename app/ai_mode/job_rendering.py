@@ -1065,7 +1065,7 @@ class AIModeRenderingMixin:
             self.report["prompt_cache"] = merge_prompt_cache_with_ledger(
                 self.report.get("prompt_cache"), self.report["request_ledger"]
             )
-            key = series_memory.series_key(self.settings.url)
+            key = series_memory.resolve_key(getattr(self.settings, "series_key", ""), self.settings.url)
             # A chapter that failed the editorial preflight must not teach the series:
             # its translations can be blank, dropped or still unresolved, and memory
             # learned from an unapproved chapter propagates to every later chapter.

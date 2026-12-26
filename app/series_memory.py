@@ -80,6 +80,27 @@ def series_key(url: str) -> str | None:
     return key
 
 
+def project_key(project_id: str) -> str | None:
+    """Series-memory key scoped to a project, not a chapter URL.
+
+    Project mode runs chapters that may come from different URLs or from a
+    local chapter_id with no URL at all; keying memory by project keeps
+    names, terms and address forms consistent across the whole project.
+    """
+    cleaned = str(project_id or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", cleaned):
+        return None
+    return f"project-{cleaned}"
+
+
+def resolve_key(explicit_key: str | None, url: str) -> str | None:
+    """Explicit (project) key wins; otherwise fall back to URL keying."""
+    cleaned = str(explicit_key or "").strip().lower()
+    if re.fullmatch(r"[a-z0-9-]{1,100}", cleaned):
+        return cleaned
+    return series_key(url)
+
+
 def _path(key: str) -> Path:
     if not re.fullmatch(r"[a-z0-9-]{1,100}", key or ""):
         raise ValueError("invalid series key")
@@ -123,6 +144,44 @@ def save(key: str, data: dict) -> dict:
 def update(key: str, mutate: Callable[[dict], dict]) -> dict:
     with FileLock(str(_path(key)) + ".lock"):
         return _write(key, mutate(load(key)))
+
+
+def seed_manual_text(key: str, text: str, notes: str = "") -> dict:
+    """Merge user-entered glossary text into a memory as manual entries.
+
+    Seeded entries are locked as manual (they outrank machine-learned
+    guesses) and win on collisions; previously learned entries that do
+    not collide are kept. Safe to call before every project run.
+    """
+    if not str(text or "").strip() and not str(notes or "").strip():
+        return load(key)
+
+    def merge(current: dict) -> dict:
+        seeded = from_text(text, current)
+        merged = {
+            "notes": _field(notes, MAX_NOTES) or current.get("notes", ""),
+            "chapters": current.get("chapters", []),
+            "typography": current.get("typography", {}),
+        }
+        for kind in ("names", "terms", "characters", "address"):
+            merged[kind] = list(seeded.get(kind) or []) + list(current.get(kind) or [])
+        locked = lock_manual_entries({**merged, "manual_keys": {}})
+        # Keep locks for seeded entries plus any earlier manual locks.
+        prior_locks = current.get("manual_keys") or {}
+        locks = {}
+        for kind in ("names", "terms", "characters", "address"):
+            seeded_keys = {_entry_key(kind, e) for e in seeded.get(kind) or []}
+            available = {_entry_key(kind, e) for e in locked.get(kind) or []}
+            keep = sorted((seeded_keys | set(prior_locks.get(kind) or [])) & available)
+            if keep:
+                locks[kind] = keep
+        if locks:
+            locked["manual_keys"] = locks
+        else:
+            locked.pop("manual_keys", None)
+        return locked
+
+    return update(key, merge)
 
 
 def list_series() -> list[dict]:

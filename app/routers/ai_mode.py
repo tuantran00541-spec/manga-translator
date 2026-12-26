@@ -39,6 +39,16 @@ class _AIModeBaseRequest(BaseModel):
     translate_provider: str | None = None
     translate_model: str | None = None
     comic_format: Literal["auto", "manhwa", "manga"] = "manhwa"
+    # Project mode scopes series memory by project instead of chapter URL.
+    series_key: str = Field(default="", max_length=100)
+
+    @field_validator("series_key")
+    @classmethod
+    def _series_key(cls, value: str) -> str:
+        cleaned = str(value or "").strip().lower()
+        if cleaned and not all(c.isalnum() and c.isascii() or c == "-" for c in cleaned):
+            raise ValueError("series_key must be lowercase letters, digits and dashes")
+        return cleaned
 
     @field_validator("execution_mode")
     @classmethod
@@ -244,6 +254,7 @@ def _resolve_direct_execution(req: _AIModeBaseRequest) -> tuple[object, str, AIM
         comic_format=req.comic_format,
         translate_provider=translate_provider_id,
         translate_model=translate_model_name,
+        series_key=req.series_key,
     )
     return provider, api_key, settings, text_provider, text_api_key
 
@@ -319,6 +330,7 @@ async def _start_ai_mode(
             comic_format=base_settings.comic_format,
             translate_provider=base_settings.translate_provider,
             translate_model=base_settings.translate_model,
+            series_key=base_settings.series_key,
         )
         try:
             return ai_mode_jobs.start(
@@ -447,6 +459,7 @@ async def _resume_chapter_job(
         ),
         translate_provider=saved.get("translate_provider") or None,
         translate_model=saved.get("translate_model") or None,
+        series_key=str(saved.get("series_key") or ""),
     )
     # Restore lane fallbacks recorded in the checkpoint; current lane
     # provider/model already ride in the saved settings above.

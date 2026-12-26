@@ -18,10 +18,12 @@
     return data;
   }
 
+  const STATE_LABELS = { todo: "Chờ chạy", running: "Đang chạy", done: "Hoàn tất", error: "Lỗi" };
+
   function chapterRow(project, chapter) {
     return `<li class="project-chapter">
-      <span class="project-chapter-title">${esc(chapter.title || chapter.url)}</span>
-      <span class="status-pill">${esc(chapter.state)}</span>
+      <span class="project-chapter-title" data-no-i18n>${esc(chapter.title || chapter.url)}</span>
+      <span class="status-pill" data-state="${esc(chapter.state)}">${esc(STATE_LABELS[chapter.state] || chapter.state)}</span>
       ${chapter.error ? `<span class="project-error">${esc(chapter.error)}</span>` : ""}
     </li>`;
   }
@@ -29,9 +31,9 @@
   function projectCard(project) {
     const chapters = (project.chapters || []).map((c) => chapterRow(project, c)).join("");
     return `<article class="project-card" data-project-id="${esc(project.id)}">
-      <header><strong>${esc(project.name)}</strong>
-      <span class="project-meta">${esc(project.comic_format)} · ${esc(project.provider)}/${esc(project.model)} · ${esc(project.target_lang)}</span></header>
-      ${project.story_notes ? `<p class="project-notes">${esc(project.story_notes)}</p>` : ""}
+      <header><strong data-no-i18n>${esc(project.name)}</strong>
+      <span class="project-meta" data-no-i18n>${esc(project.comic_format)} · ${esc(project.provider)}/${esc(project.model)} · ${esc(project.target_lang)}</span></header>
+      ${project.story_notes ? `<p class="project-notes" data-no-i18n>${esc(project.story_notes)}</p>` : ""}
       <ul class="project-chapters">${chapters || '<li class="project-muted">Chưa có chương nào.</li>'}</ul>
       <form class="project-add-chapter">
         <input name="url" type="url" placeholder="Dán URL chương…" aria-label="URL chương">
@@ -39,6 +41,15 @@
         <button class="ui-btn ui-btn-compact ui-btn-primary project-run" type="button">Chạy nối tiếp</button>
         <button class="ui-btn ui-btn-compact project-delete" type="button">Xoá project</button>
       </form>
+      <details class="project-memory-editor">
+        <summary>Bộ nhớ bộ truyện (tính theo project)</summary>
+        <textarea class="project-memory-text" rows="4" maxlength="20000" data-no-i18n placeholder="Mỗi dòng một mục: Tên gốc = Tên dịch · term: Thuật ngữ = Bản dịch · A -> B: tôi / cậu"></textarea>
+        <button class="ui-btn ui-btn-compact project-memory-save" type="button">Lưu bộ nhớ</button>
+      </details>
+      <details class="project-memory-chapter">
+        <summary>Bộ nhớ chương (memory_chapter.md)</summary>
+        <pre class="project-memory-chapter-text" data-no-i18n></pre>
+      </details>
     </article>`;
   }
 
@@ -66,6 +77,7 @@
           comic_format: document.getElementById("project-format").value,
           target_lang: document.getElementById("project-lang").value,
           story_notes: document.getElementById("project-notes").value,
+          series_memory: document.getElementById("project-memory")?.value || "",
         }),
       });
       form.reset();
@@ -120,13 +132,57 @@
     }
   });
 
+  listEl.addEventListener("toggle", async (event) => {
+    const chapterDetails = event.target.closest?.(".project-memory-chapter");
+    if (chapterDetails && chapterDetails.open && !chapterDetails.dataset.loaded) {
+      const card = chapterDetails.closest("[data-project-id]");
+      try {
+        const data = await api(`/api/project_mode/projects/${card.dataset.projectId}/memory-chapter`);
+        chapterDetails.querySelector(".project-memory-chapter-text").textContent = data.markdown || "";
+        chapterDetails.dataset.loaded = "1";
+      } catch (err) {
+        statusEl.textContent = `Không tải được bộ nhớ chương: ${err.message}`;
+      }
+      return;
+    }
+    const details = event.target.closest?.(".project-memory-editor");
+    if (!details || !details.open || details.dataset.loaded) return;
+    const card = details.closest("[data-project-id]");
+    try {
+      const data = await api(`/api/project_mode/projects/${card.dataset.projectId}/series-memory`);
+      details.querySelector(".project-memory-text").value = data.text || "";
+      details.dataset.loaded = "1";
+    } catch (err) {
+      statusEl.textContent = `Không tải được bộ nhớ: ${err.message}`;
+    }
+  }, true);
+
+  listEl.addEventListener("click", async (event) => {
+    const save = event.target.closest(".project-memory-save");
+    if (!save) return;
+    const card = save.closest("[data-project-id]");
+    const text = card.querySelector(".project-memory-text").value;
+    save.disabled = true;
+    try {
+      await api(`/api/project_mode/projects/${card.dataset.projectId}/series-memory`, {
+        method: "PUT",
+        body: JSON.stringify({ text }),
+      });
+      statusEl.textContent = "Đã lưu bộ nhớ bộ truyện cho project.";
+    } catch (err) {
+      statusEl.textContent = `Không lưu được bộ nhớ: ${err.message}`;
+    } finally {
+      save.disabled = false;
+    }
+  });
+
   const refreshBtn = document.getElementById("project-refresh");
   if (refreshBtn) refreshBtn.addEventListener("click", load);
   // Poll while any chapter is running so status never looks dead.
   setInterval(() => {
     if (!document.getElementById("project-view")?.hidden &&
         listEl.querySelector(".status-pill") &&
-        [...listEl.querySelectorAll(".status-pill")].some((el) => el.textContent === "running")) {
+        [...listEl.querySelectorAll(".status-pill")].some((el) => el.dataset.state === "running")) {
       load();
     }
   }, 5000);

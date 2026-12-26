@@ -2123,3 +2123,5 @@
 .project-add-chapter { display: flex; gap: 8px; flex-wrap: wrap; }
 .project-add-chapter input { flex: 1 1 280px; }
 .project-error { color: var(--danger, #c0392b); }
+.project-memory-text { width: 100%; box-sizing: border-box; }
+.project-memory-chapter-text { white-space: pre-wrap; word-break: break-word; max-height: 420px; overflow: auto; font-size: .85em; }

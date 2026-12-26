@@ -70,6 +70,29 @@
     "Tải ảnh / ZIP / CBZ từ máy": "Upload images / ZIP / CBZ from device",
     "Hỗ trợ PNG, JPG, WEBP, BMP, ZIP hoặc CBZ.": "Supports PNG, JPG, WEBP, BMP, ZIP, or CBZ.",
 
+    // Project mode
+    "Không gian riêng cho một bộ truyện: cài đặt và bộ nhớ dùng chung cho mọi chương, tách biệt với Chế độ AI mặc định. Model test mặc định: Qwen4-35B-A3B (FPT).": "A dedicated space for one series: shared settings and memory across chapters, separate from default AI Mode. Default test model: Qwen4-35B-A3B (FPT).",
+    "Tên project / bộ truyện": "Project / series name",
+    "Ví dụ: Murim Login": "e.g. Murim Login",
+    "Bối cảnh truyện (dùng chung mọi chương)": "Story context (shared across chapters)",
+    "Thể loại, nhân vật chính, cách xưng hô…": "Genre, main characters, forms of address…",
+    "Ngôn ngữ đích (menu prompt riêng)": "Target language (dedicated prompt menu)",
+    "Tạo project": "Create project",
+    "Làm mới trạng thái": "Refresh status",
+    "Chưa có chương nào.": "No chapters yet.",
+    "Chưa có project nào. Tạo project đầu tiên ở trên.": "No projects yet. Create your first project above.",
+    "Dán URL chương…": "Paste chapter URL…",
+    "URL chương": "Chapter URL",
+    "Thêm chương": "Add chapter",
+    "Chạy nối tiếp": "Run in sequence",
+    "Xoá project": "Delete project",
+    "Chờ chạy": "Queued",
+    "Bộ nhớ bộ truyện (tính theo project)": "Series memory (scoped to this project)",
+    "Mỗi dòng một mục: Tên gốc = Tên dịch · term: Thuật ngữ = Bản dịch · A -> B: tôi / cậu": "One entry per line: Source name = Translated name · term: Term = Translation · A -> B: I / you",
+    "Lưu bộ nhớ": "Save memory",
+    "Đã lưu bộ nhớ bộ truyện cho project.": "Series memory saved for this project.",
+    "Bộ nhớ chương (memory_chapter.md)": "Chapter memory (memory_chapter.md)",
+
     // Import & AI Mode
     "Dán liên kết chương hoặc tải ảnh, ZIP, CBZ từ máy. Ngôn ngữ gốc được tự nhận diện sau khi xử lý ảnh.": "Paste a chapter URL or upload images, ZIP, or CBZ. Source language is auto-detected.",
     "Mở chương mới": "Open new chapter",
@@ -117,7 +140,6 @@
     "Dán liên kết chương rồi mở mục này để xem bộ nhớ của bộ truyện.": "Paste a chapter URL then open this section to inspect series memory.",
     "Bộ truyện này chưa có chương nào chạy Chế độ AI; bạn có thể nhập trước tên riêng và cách xưng hô.": "This series has no prior AI Mode chapters; you can pre-enter names and address rules here.",
     "Đã lưu bộ nhớ bộ truyện.": "Series memory saved.",
-    "Lưu bộ nhớ": "Save memory",
     "Nâng cao: hiệu đính câu dịch. Các câu chưa tự nhiên, thiếu mạch lạc hoặc tối nghĩa sẽ được gửi lại để AI biên tập.": "Advanced: AI proofreads awkward or unclear translated lines.",
     "Chạy Chế độ AI": "Run AI Mode",
     "Chạy hàng đợi": "Run queue",
@@ -990,6 +1012,16 @@
   });
 
   const PATTERNS = [
+    // Project mode status
+    [/^Đã xếp (\d+) chương chạy nối tiếp\.$/, "Queued $1 chapter(s) to run in sequence."],
+    [/^Không tải được project:\s*(.+)$/, "Could not load projects: $1"],
+    [/^Không tạo được project:\s*(.+)$/, "Could not create project: $1"],
+    [/^Không thêm được chương:\s*(.+)$/, "Could not add chapter: $1"],
+    [/^Không chạy được project:\s*(.+)$/, "Could not run project: $1"],
+    [/^Không xoá được project:\s*(.+)$/, "Could not delete project: $1"],
+    [/^Không tải được bộ nhớ:\s*(.+)$/, "Could not load series memory: $1"],
+    [/^Không lưu được bộ nhớ:\s*(.+)$/, "Could not save series memory: $1"],
+    [/^Không tải được bộ nhớ chương:\s*(.+)$/, "Could not load chapter memory: $1"],
     // Numbers / counters
     [/^Đã tẩy nền (\d+\/\d+) · Đã dịch (\d+\/\d+) · Đã kết xuất (\d+\/\d+)$/, "Cleaned $1 · Translated $2 · Rendered $3"],
     [/^(.+?) · (Tạm dừng|Đã hủy|Đang chạy|Hoàn tất|Lỗi)$/, (_, id, st) => `${id} · ${translateText(st)}`],

@@ -1,0 +1,325 @@
+"""memory_chapter.md — per-project chapter memory, updated after each chapter.
+
+Structure (user design, 2026-12-26):
+1. Characters and how many times each appears, per chapter.
+2. Translation principles and things to watch.
+3. What happened in the most recent chapter (the closing section).
+
+The model writes the latest-chapter summary after translation; counts and
+rules are merged deterministically so re-running a chapter is idempotent.
+"""
+from __future__ import annotations
+
+import os
+import re
+import threading
+from pathlib import Path
+
+from app.config import BASE_DIR
+
+_LOCK = threading.Lock()
+MAX_RULES = 60
+MAX_SUMMARY = 4000
+
+HEAD_CHARACTERS = "## Nhân vật và số lần xuất hiện"
+HEAD_RULES = "## Nguyên tắc dịch và điều cần để tâm"
+HEAD_LATEST = "## Diễn biến chapter gần nhất"
+
+
+def _dir(project_id: str) -> Path:
+    override = os.getenv("MANGA_PROJECT_MEMORY_DIR", "").strip()
+    base = Path(override) if override else BASE_DIR / "data" / "project_mode"
+    cleaned = re.sub(r"[^A-Za-z0-9-]", "", str(project_id or ""))[:64]
+    return base / cleaned
+
+
+def memory_path(project_id: str) -> Path:
+    return _dir(project_id) / "memory_chapter.md"
+
+
+def _clean(value: object, limit: int = 300) -> str:
+    return " ".join(str(value or "").split())[:limit]
+
+
+def empty_state() -> dict:
+    return {"characters": {}, "rules": [], "latest_label": "", "latest_summary": ""}
+
+
+def parse(text: str) -> dict:
+    state = empty_state()
+    section = ""
+    latest_lines: list[str] = []
+    for raw in str(text or "").splitlines():
+        line = raw.strip()
+        if line == HEAD_CHARACTERS:
+            section = "characters"; continue
+        if line == HEAD_RULES:
+            section = "rules"; continue
+        if line == HEAD_LATEST:
+            section = "latest"; continue
+        if section == "characters" and line.startswith("|") and "---" not in line:
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            if len(cells) >= 4 and cells[0] and cells[0] != "Nhân vật":
+                per_chapter = {}
+                for part in cells[3].split(","):
+                    label, _, count = part.strip().rpartition(":")
+                    if label and count.strip().isdigit():
+                        per_chapter[label.strip()] = int(count)
+                if per_chapter:
+                    state["characters"][cells[0]] = per_chapter
+        elif section == "rules" and line.startswith("- "):
+            rule = _clean(line[2:], 300)
+            if rule and rule not in state["rules"]:
+                state["rules"].append(rule)
+        elif section == "latest":
+            if line.startswith("**Chapter:**"):
+                state["latest_label"] = _clean(line.removeprefix("**Chapter:**"), 200)
+            elif line:
+                latest_lines.append(line)
+    state["latest_summary"] = "\n".join(latest_lines).strip()[:MAX_SUMMARY]
+    return state
+
+
+def render(project_name: str, state: dict) -> str:
+    lines = [f"# Bộ nhớ chương — {_clean(project_name, 200) or 'Project'}", ""]
+    lines += [HEAD_CHARACTERS, "",
+              "| Nhân vật | Tổng số lần xuất hiện | Chapter gần nhất | Theo từng chương |",
+              "|---|---:|---:|---|"]
+    latest_label = state.get("latest_label") or ""
+    rows = []
+    for name, per_chapter in (state.get("characters") or {}).items():
+        total = sum(per_chapter.values())
+        rows.append((total, name, per_chapter))
+    for total, name, per_chapter in sorted(rows, key=lambda r: (-r[0], r[1].lower())):
+        by_chapter = ", ".join(f"{label}:{count}" for label, count in per_chapter.items())
+        lines.append(f"| {name} | {total} | {per_chapter.get(latest_label, 0)} | {by_chapter} |")
+    if not rows:
+        lines.append("| (chưa có) | 0 | 0 | - |")
+    lines += ["", HEAD_RULES, ""]
+    rules = [_clean(r, 300) for r in state.get("rules") or [] if _clean(r, 300)][:MAX_RULES]
+    lines += [f"- {rule}" for rule in rules] or ["- (chưa có)"]
+    lines += ["", HEAD_LATEST, ""]
+    if latest_label:
+        lines.append(f"**Chapter:** {latest_label}")
+        lines.append("")
+    lines.append((state.get("latest_summary") or "(chưa có chapter nào hoàn tất)")[:MAX_SUMMARY])
+    lines.append("")
+    return "\n".join(lines)
+
+
+def read(project_id: str, project_name: str = "") -> str:
+    try:
+        return memory_path(project_id).read_text(encoding="utf-8")
+    except OSError:
+        return render(project_name, empty_state())
+
+
+def update_after_chapter(
+    project_id: str,
+    project_name: str,
+    chapter_label: str,
+    character_counts: dict[str, int],
+    rules: list[str],
+    latest_summary: str,
+) -> str:
+    """Merge one finished chapter into memory_chapter.md and return its text.
+
+    Idempotent per chapter label: re-running the same chapter replaces its
+    counts instead of double-counting.
+    """
+    label = _clean(chapter_label, 200) or "chapter"
+    with _LOCK:
+        path = memory_path(project_id)
+        try:
+            state = parse(path.read_text(encoding="utf-8"))
+        except OSError:
+            state = empty_state()
+        for name, count in (character_counts or {}).items():
+            clean_name = _clean(name, 80).replace("|", "/")
+            if not clean_name:
+                continue
+            try:
+                n = max(0, int(count))
+            except (TypeError, ValueError):
+                continue
+            state["characters"].setdefault(clean_name, {})[label] = n
+        for rule in rules or []:
+            clean_rule = _clean(rule, 300)
+            if clean_rule and clean_rule not in state["rules"]:
+                state["rules"].append(clean_rule)
+        state["rules"] = state["rules"][:MAX_RULES]
+        state["latest_label"] = label
+        if str(latest_summary or "").strip():
+            state["latest_summary"] = validate_summary(latest_summary)
+        text = render(project_name, state)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".md.tmp")
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(path)
+        return text
+
+
+def count_appearances(characters: list[str], texts: list[str]) -> dict[str, int]:
+    """Count name mentions in chapter text; cast presence counts at least 1."""
+    blob = "\n".join(texts or [])
+    counts: dict[str, int] = {}
+    for name in characters or []:
+        clean_name = _clean(name, 80)
+        if not clean_name:
+            continue
+        mentions = len(re.findall(re.escape(clean_name), blob, flags=re.I))
+        # Also count the last word (surname/given name) when it is distinctive.
+        parts = clean_name.split()
+        if len(parts) > 1 and len(parts[-1]) >= 3:
+            mentions = max(mentions, len(re.findall(rf"\b{re.escape(parts[-1])}\b", blob, flags=re.I)))
+        counts[clean_name] = max(mentions, 1)
+    return counts
+
+
+def rules_from_memory(series: dict, cast_bible: dict | None = None) -> list[str]:
+    rules: list[str] = []
+    for entry in series.get("names") or []:
+        rules.append(f"Tên: {entry.get('source')} = {entry.get('target')}")
+    for entry in series.get("terms") or []:
+        rules.append(f"Thuật ngữ: {entry.get('source')} = {entry.get('target')}")
+    for entry in series.get("address") or []:
+        rules.append(
+            f"Xưng hô: {entry.get('from')} -> {entry.get('to')}: "
+            f"{entry.get('self', '')} / {entry.get('other', '')}")
+    if series.get("notes"):
+        rules.append(f"Bối cảnh: {_clean(series['notes'], 300)}")
+    cast = cast_bible or {}
+    for source, target in (cast.get("glossary") or {}).items():
+        rules.append(f"Thuật ngữ: {source} = {target}")
+    for pair, forms in (cast.get("address_matrix") or {}).items():
+        rules.append(f"Xưng hô: {pair}: {forms}")
+    seen, out = set(), []
+    for rule in rules:
+        clean_rule = _clean(rule, 300)
+        if clean_rule and clean_rule.lower() not in seen:
+            seen.add(clean_rule.lower()); out.append(clean_rule)
+    return out[:MAX_RULES]
+
+
+def chapter_texts_and_cast(manifest: dict) -> tuple[list[str], list[str], dict]:
+    texts: list[str] = []
+    for page in manifest.get("pages") or []:
+        for obj in page.get("text_objects") or []:
+            for field in ("translation", "source_text", "text"):
+                value = str(obj.get(field) or "").strip()
+                if value:
+                    texts.append(value)
+                    break
+    cast = manifest.get("cast_bible") or {}
+    characters = list((cast.get("characters") or {}).keys())
+    return texts, characters, cast
+
+
+MAX_SUMMARY_CHARS = 1400
+MAX_SUMMARY_SENTENCES = 9
+
+
+def validate_summary(text: str) -> str:
+    """Keep the model-written section neat, ordered and concise.
+
+    Only the latest-chapter section may be long, and even it is capped:
+    strip markdown/headings, drop duplicate lines, keep at most
+    MAX_SUMMARY_SENTENCES sentences / MAX_SUMMARY_CHARS characters,
+    cutting at a sentence boundary.
+    """
+    lines = []
+    seen = set()
+    for raw in str(text or "").splitlines():
+        line = raw.strip().lstrip("#").strip()
+        line = re.sub(r"^\*\*(.+)\*\*$", r"\1", line)
+        if not line or line.lower() in seen:
+            continue
+        seen.add(line.lower())
+        lines.append(line)
+    body = " ".join(lines)
+    sentences = re.split(r"(?<=[.!?…])\s+", body)
+    body = " ".join(sentences[:MAX_SUMMARY_SENTENCES]).strip()
+    if len(body) > MAX_SUMMARY_CHARS:
+        cut = body[:MAX_SUMMARY_CHARS]
+        boundary = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+        body = cut[: boundary + 1].strip() if boundary > 200 else cut.strip()
+    return body
+
+
+def fallback_summary(chapter_label: str, texts: list[str]) -> str:
+    lines = [t for t in texts if len(t) > 12][:3]
+    tail = [t for t in texts if len(t) > 12][-2:]
+    body = " ".join(lines + tail)
+    return _clean(f"{chapter_label}: {body}", 1200) if body else f"{chapter_label}: (không có thoại)"
+
+
+def summarize_with_model(
+    provider_id: str,
+    model: str,
+    target_lang: str,
+    chapter_label: str,
+    texts: list[str],
+    characters: list[str],
+) -> tuple[str, bool]:
+    """Ask the project model to write the latest-chapter section.
+
+    Returns (summary, model_written). Never raises: a memory update must
+    not fail a finished chapter, so any error falls back to an extract.
+    """
+    import json
+    import urllib.request
+
+    sample = "\n".join(texts)[:12000]
+    if not sample.strip():
+        return fallback_summary(chapter_label, texts), False
+    lang_name = "tiếng Việt" if target_lang == "vi" else target_lang
+    prompt = (
+        f"Bạn là người ghi bộ nhớ chương cho một bộ truyện. Dưới đây là toàn bộ "
+        f"thoại đã dịch của {chapter_label}. Nhân vật: {', '.join(characters) or '(chưa rõ)'}.\n"
+        f"Viết phần \"Diễn biến chapter gần nhất\" bằng {lang_name}, ngăn nắp và "
+        f"đúng trình tự thời gian, theo đúng schema này:\n"
+        f"1) Mở đầu chapter: 1 câu.\n"
+        f"2) Biến cố chính theo thứ tự xảy ra: 3-5 câu, mỗi sự kiện một câu, "
+        f"không lặp lại, không suy diễn ngoài thoại.\n"
+        f"3) Kết chapter dừng ở đâu: 1 câu.\n"
+        f"4) Điều cần nhớ cho chapter sau: đúng 1 câu, bắt đầu bằng "
+        f"\"Điều cần nhớ:\" nếu tiếng Việt.\n"
+        f"Tổng tối đa 8 câu, tối đa 180 từ, một đoạn văn duy nhất. "
+        f"Chỉ viết đoạn diễn biến, không tiêu đề, không gạch đầu dòng, "
+        f"không bịa sự kiện, không bình luận.\n\nThoại:\n{sample}"
+    )
+    try:
+        from app.ai_providers import reasoning_payload_fields
+        from app.secret_store import get_provider_api_key
+        from app.translation.helpers import resolve_text_provider
+
+        provider = resolve_text_provider(provider_id)
+        if not provider.chat_url:
+            return fallback_summary(chapter_label, texts), False
+        api_key = get_provider_api_key(provider.id, provider_label=provider.label)
+        if not api_key:
+            return fallback_summary(chapter_label, texts), False
+        payload = {
+            "model": model or provider.default_translation_model or provider.default_qc_model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.3,
+            **reasoning_payload_fields(model, stage="translate", provider_id=provider.id),
+        }
+        request = urllib.request.Request(
+            provider.chat_url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+                "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=180) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        content = validate_summary(data["choices"][0]["message"]["content"])
+        if content:
+            return content, True
+    except Exception:
+        pass
+    return fallback_summary(chapter_label, texts), False

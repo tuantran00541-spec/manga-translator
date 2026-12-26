@@ -72,6 +72,9 @@ class AIModeSettings:
     chapter_id: str | None = None
     execution_mode: str = "reader_first"
     comic_format: str = "manhwa"
+    # Explicit series-memory key (project mode). Empty keeps the default
+    # AI-mode behaviour: memory keyed by chapter URL.
+    series_key: str = ""
 
 
 @dataclass
