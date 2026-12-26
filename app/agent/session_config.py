@@ -62,7 +62,7 @@ WAIT_DEFAULT = 120
 WAIT_MAX = 900
 NICKNAMES = ("ash", "birch", "cedar", "elm", "fern", "hazel", "ivy", "juniper", "maple", "oak", "pine", "rowan", "sage", "willow",
              "alder", "beech", "clover", "dahlia", "fir", "holly", "iris", "laurel", "moss", "nettle")
-COMPACT_AT_TOKENS = 160_000
+COMPACT_AT_TOKENS = 400_000
 CHARS_PER_TOKEN = 3.5
 KEEP_RECENT_CHARS = 40_000
 COMPACT_REARM = 1.25
