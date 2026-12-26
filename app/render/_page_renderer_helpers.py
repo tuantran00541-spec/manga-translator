@@ -733,11 +733,22 @@ def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, i
     )
 
     if zero_font_dna is None and zero_font_raw is not None:
-        src_bgr = np.asarray(zero_font_raw.convert("RGB"))[:, :, ::-1]
-        src_b = style.get("source_letter_box") or box
+        src_b = tuple(int(v) for v in (style.get("source_letter_box") or box))
+        # Crop first: zero_font_raw may be the whole global canvas;
+        # converting it per object stalls long-chapter render.
+        if hasattr(zero_font_raw, "crop"):
+            iw, ih = zero_font_raw.size
+            pad = 16
+            crop_box = (max(0, src_b[0] - pad), max(0, src_b[1] - pad),
+                        min(iw, src_b[2] + pad), min(ih, src_b[3] + pad))
+            src_bgr = np.asarray(zero_font_raw.crop(crop_box).convert("RGB"))[:, :, ::-1]
+            src_b = (src_b[0] - crop_box[0], src_b[1] - crop_box[1],
+                     src_b[2] - crop_box[0], src_b[3] - crop_box[1])
+        else:
+            src_bgr = np.asarray(zero_font_raw.convert("RGB"))[:, :, ::-1]
         is_sfx_role = str(style.get("role") or style.get("typography_role") or "").lower() == "sfx"
         zero_font_dna = extract_source_typography_style(
-            src_bgr, tuple(int(v) for v in src_b), is_sfx=is_sfx_role, include_color=False
+            src_bgr, src_b, is_sfx=is_sfx_role, include_color=False
         )
 
     if not (top or bottom):
