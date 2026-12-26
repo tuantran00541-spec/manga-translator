@@ -216,7 +216,9 @@ def build_global_inputs(group, open_image, window=None, *, skipped_indices=None,
     expected = top
     for sequence, (index, page) in enumerate(ordered, start=first_sequence):
         skipped = index in skipped_indices
-        if not skipped and (page.get("process_required") or not page.get("clean")):
+        # A stale process_required flag with a clean image present must
+        # not fail the whole group render; only a missing clean does.
+        if not skipped and not page.get("clean"):
             raise ValueError("All slices of a shared lettering source must be processed")
         if (not skipped and not page.get("text_objects")
                 and any(not b.get("removed") and not b.get("overlap_context_only")
