@@ -210,20 +210,30 @@ def bubble_mask_is_clean(bmask: dict | None, kbox: tuple[int, int, int, int], so
 
     # 4. Artwork edge density inside the extra bubble interior outside kbox (clean bubble interiors are blank).
     if source_image is not None:
-        arr = np.asarray(source_image.convert("RGB")) if hasattr(source_image, "convert") else np.asarray(source_image)
+        # Crop to the bubble first: source_image may be the whole global
+        # canvas (tens of thousands of px tall); converting it per object
+        # made render crawl for tens of minutes on long chapters.
+        if hasattr(source_image, "crop"):
+            iw, ih = source_image.size
+            crop_box = (max(0, bx1), max(0, by1), min(iw, bx2), min(ih, by2))
+            arr = np.asarray(source_image.crop(crop_box).convert("RGB"))
+            ox, oy = crop_box[0], crop_box[1]
+        else:
+            arr = np.asarray(source_image)
+            ox = oy = 0
         if arr.ndim == 3 and arr.shape[0] > 0 and arr.shape[1] > 0:
             h, w = arr.shape[:2]
-            cx1, cy1, cx2, cy2 = max(0, bx1), max(0, by1), min(w, bx2), min(h, by2)
+            cx1, cy1, cx2, cy2 = max(0, bx1 - ox), max(0, by1 - oy), min(w, bx2 - ox), min(h, by2 - oy)
             if cx2 - cx1 > 12 and cy2 - cy1 > 12:
                 patch = cv2.cvtColor(arr[cy1:cy2, cx1:cx2], cv2.COLOR_RGB2GRAY)
                 m = np.ones(patch.shape, dtype=bool)
                 if inter is not None and inter.shape == (bh, bw):
-                    sub_inter = (inter[cy1 - by1:cy2 - by1, cx1 - bx1:cx2 - bx1] > 0).astype(np.uint8)
+                    sub_inter = (inter[cy1 + oy - by1:cy2 + oy - by1, cx1 + ox - bx1:cx2 + ox - bx1] > 0).astype(np.uint8)
                     eroded = cv2.erode(sub_inter, np.ones((7, 7), np.uint8)) > 0
                     if int(np.count_nonzero(eroded)) >= 250:
                         m &= eroded
-                lx1, ly1 = max(0, kx1 - cx1), max(0, ky1 - cy1)
-                lx2, ly2 = min(cx2 - cx1, kx2 - cx1), min(cy2 - cy1, ky2 - cy1)
+                lx1, ly1 = max(0, kx1 - ox - cx1), max(0, ky1 - oy - cy1)
+                lx2, ly2 = min(cx2 - cx1, kx2 - ox - cx1), min(cy2 - cy1, ky2 - oy - cy1)
                 if lx2 > lx1 and ly2 > ly1:
                     m[ly1:ly2, lx1:lx2] = False
                 m[:5, :] = False

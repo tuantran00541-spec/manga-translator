@@ -246,8 +246,16 @@ def _derived_mask(image, box, letter_box):
             mask = _shift_derived_mask(local_mask, cx1, cy1)
 
     if mask is None:
-        arr = np.asarray(image) if is_pil else arr_full
-        mask = derive_bubble_mask(_to_bgr(arr), box_t, seed=seed)
+        if has_crop and crop_arr is not None and not full_crop:
+            # Never convert the whole canvas here: on a global-seam
+            # chapter it is tens of thousands of px tall and this
+            # fallback ran per object, stalling render for tens of
+            # minutes. The crop (box + generous margin) already had
+            # its chance; report no bubble instead.
+            mask = _shift_derived_mask(local_mask, cx1, cy1)
+        else:
+            arr = np.asarray(image) if is_pil else arr_full
+            mask = derive_bubble_mask(_to_bgr(arr), box_t, seed=seed)
 
     with _DERIVED_MASK_CACHE_LOCK:
         _DERIVED_MASK_CACHE[key] = copy.deepcopy(mask)
