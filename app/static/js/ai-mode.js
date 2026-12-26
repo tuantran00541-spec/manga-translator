@@ -1017,8 +1017,7 @@
     const syncLimitsHint = () => {
       const hint = $("ai-mode-limits-hint");
       if (!hint) return;
-      const b = Number($("ai-mode-budget")?.value || 0.3).toFixed(2);
-      hint.textContent = `Trần ngân sách: $${b} · Tối đa 33k token/lượt · KV-Cache bật`;
+      hint.textContent = "Tối đa 33k token/lượt · KV-Cache bật";
     };
     $("ai-mode-budget")?.addEventListener("input", syncLimitsHint);
     syncLimitsHint();

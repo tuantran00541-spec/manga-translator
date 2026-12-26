@@ -39,6 +39,14 @@
     "Bắt đầu dự án đầu tiên": "Start first project",
     "Chương chưa đặt tên": "Untitled chapter",
     "Không có ảnh bìa": "No cover image",
+    "Lọc dự án": "Filter projects",
+    "Tìm dự án": "Search projects",
+    "Tìm tên truyện hoặc mã chương…": "Search series name or chapter ID…",
+    "Phiên AI đang làm dở": "Unfinished AI sessions",
+    "Phiên Chế độ AI đang làm dở (tự lưu khi tắt máy)": "Unfinished AI Mode sessions (auto-saved)",
+    "Tiếp tục": "Resume",
+    "Tùy chọn nâng cao (Bối cảnh truyện · Bộ nhớ bộ truyện)": "Advanced options (Story context · Series memory)",
+    "Tối đa 33k token/lượt · KV-Cache bật": "Max 33k tokens/turn · KV-Cache on",
 
     // Import & AI Mode
     "Dán liên kết chương hoặc tải ảnh, ZIP, CBZ từ máy. Ngôn ngữ gốc được tự nhận diện sau khi xử lý ảnh.": "Paste a chapter URL or upload images, ZIP, or CBZ files. Source language is auto-detected after processing.",
@@ -730,6 +738,7 @@
     [/^Đã tải (\d+) mô hình\.$/, "Loaded $1 models."],
     [/^Đã lưu nhà cung cấp (.+)$/, "Saved provider $1"],
     [/^Đã xóa nhà cung cấp (.+)$/, "Removed provider $1"],
+    [/^(\d+)\s*trang\s*·\s*$/, "$1 pages · "],
     [/^(\d+) vùng chữ · (\d+(?:\/\d+)?) đã dịch$/, "$1 boxes · $2 translated"],
     [/^(\d+) vùng · (\d+) đã dịch$/, "$1 boxes · $2 translated"],
     [/^(\d+) \/ (\d+) vùng$/, "$1 / $2 regions"],
