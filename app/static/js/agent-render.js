@@ -113,8 +113,27 @@
   function splitTableRow(line) {
     let t = String(line || "").trim();
     if (t.startsWith("|")) t = t.slice(1);
-    if (t.endsWith("|")) t = t.slice(0, -1);
-    return t.split("|").map((cell) => cell.trim());
+    if (t.endsWith("|") && !t.endsWith("\\|")) t = t.slice(0, -1);
+    const cells = [];
+    let cur = "";
+    let inCode = false;
+    for (let i = 0; i < t.length; i += 1) {
+      const ch = t[i];
+      if (ch === "\\" && i + 1 < t.length && t[i + 1] === "|") {
+        cur += "|";
+        i += 1;
+        continue;
+      }
+      if (ch === "`") inCode = !inCode;
+      if (ch === "|" && !inCode) {
+        cells.push(cur.trim());
+        cur = "";
+      } else {
+        cur += ch;
+      }
+    }
+    cells.push(cur.trim());
+    return cells;
   }
 
   function renderTableBlock(lines) {
@@ -130,7 +149,13 @@
     lines.slice(2).forEach((rowLine) => {
       if (!rowLine.includes("|")) return;
       const tr = el("tr");
-      splitTableRow(rowLine).forEach((cell) => {
+      const rawCells = splitTableRow(rowLine);
+      // Merge any overflow cells back into the last column so row never breaks table layout.
+      const cells = rawCells.length > headers.length
+        ? rawCells.slice(0, headers.length - 1).concat(rawCells.slice(headers.length - 1).join(" | "))
+        : rawCells;
+      while (cells.length < headers.length) cells.push("");
+      cells.forEach((cell) => {
         const td = el("td");
         td.append(inline(cell));
         tr.append(td);
