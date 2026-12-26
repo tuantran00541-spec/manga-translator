@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 
 from app.config import (
     BASE_DIR,
@@ -322,6 +323,7 @@ class CSRFAndSecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(RequestSizeLimitMiddleware)
 app.add_middleware(CSRFAndSecurityHeadersMiddleware)
 app.add_middleware(LocalHostOnlyMiddleware)

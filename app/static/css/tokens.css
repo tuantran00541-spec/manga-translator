@@ -97,10 +97,10 @@
   --control-sm: 28px;
   --control-md: 34px;
   --control-lg: 40px;
-  --motion-fast: 125ms;
-  --motion-med: 250ms;
+  --motion-fast: 160ms;
+  --motion-med: 280ms;
   --motion-normal: var(--motion-med);
-  --ease-standard: cubic-bezier(.2, .6, .2, 1);
+  --ease-standard: cubic-bezier(.22, 1, .36, 1);
   --topbar-height: 72px;
   --ps-tool-rail: 52px;
   --ps-dock-width: 310px;

@@ -119,6 +119,7 @@ function renderPreview() {
   railList.className = "koharu-page-list";
 
   const cardRefs = [];
+  const railFrag = document.createDocumentFragment();
   pages.forEach((item, index) => {
     const info = pageStateSummary(item);
     const labelText = pageLabel(pages, index);
@@ -166,10 +167,11 @@ function renderPreview() {
       previewActivePageIndex = index;
       renderPreview();
     });
-    railList.appendChild(card);
+    railFrag.appendChild(card);
     cardRefs.push(card);
   });
 
+  railList.appendChild(railFrag);
   railFilter.addEventListener("input", () => {
     const q = railFilter.value.trim().toLowerCase();
     cardRefs.forEach((card) => {
@@ -252,6 +254,8 @@ function renderPreview() {
   const imgWrap = document.createElement("div");
   imgWrap.className = "preview-image-wrap";
   const img = document.createElement("img");
+  img.decoding = "async";
+  img.fetchPriority = "high";
   img.src = page.original;
   img.alt = pageLabel(pages, previewActivePageIndex);
   img.draggable = false;

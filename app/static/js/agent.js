@@ -685,6 +685,39 @@
     host.replaceChildren(mStats, mTok, mCtx);
   }
 
+
+  // Silky streaming without lag: a 350ms poll chunk is revealed in 3 light
+  // steps (~70ms apart) instead of one jump or a 60fps typewriter, so text
+  // flows but layout runs at most ~14x/s on the single live node.
+  const revealState = new WeakMap();
+  function smoothReveal(node, target) {
+    const shown = node.textContent;
+    if (shown === target) return;
+    if (!target.startsWith(shown) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const st = revealState.get(node);
+      if (st) { clearInterval(st.timer); revealState.delete(node); }
+      node.textContent = target;
+      return;
+    }
+    let st = revealState.get(node);
+    if (!st) { st = { target, timer: 0 }; revealState.set(node, st); }
+    st.target = target;
+    if (st.timer) return;
+    st.timer = setInterval(() => {
+      const cur = node.textContent;
+      const backlog = st.target.length - cur.length;
+      if (backlog <= 0 || !node.isConnected) {
+        clearInterval(st.timer); st.timer = 0;
+        if (backlog > 0 && node.isConnected) node.textContent = st.target;
+        return;
+      }
+      const step = Math.max(4, Math.ceil(backlog / 3));
+      const chunk = st.target.slice(cur.length, cur.length + step);
+      if (node.firstChild) node.firstChild.appendData(chunk);
+      else node.textContent = chunk;
+    }, 70);
+  }
+
   function showStatus(snap) {
     const busy = snap.status === "running" || snap.status === "waiting";
     const wasRunning = agentRunning;
@@ -746,10 +779,7 @@
         log.append(liveThink);
       }
       const txtEl = liveThink.querySelector(".agent-live-think-text");
-      if (txtEl && txtEl.textContent !== live.reasoning) {
-        if (live.reasoning.startsWith(txtEl.textContent) && txtEl.firstChild) txtEl.firstChild.appendData(live.reasoning.slice(txtEl.textContent.length));
-        else txtEl.textContent = live.reasoning;
-      }
+      if (txtEl) smoothReveal(txtEl, live.reasoning);
     } else if (liveThink) {
       liveThink.remove();
     }
@@ -763,11 +793,7 @@
         liveEl = el("pre", "agent-live", "");
         log.append(liveEl);
       }
-      if (liveEl.textContent !== liveText) {
-        // Append only the new suffix when streaming grows by prefix (no relayout of old text).
-        if (liveText.startsWith(liveEl.textContent) && liveEl.firstChild) liveEl.firstChild.appendData(liveText.slice(liveEl.textContent.length));
-        else liveEl.textContent = liveText;
-      }
+      smoothReveal(liveEl, liveText);
     } else if (liveEl) {
       liveEl.remove();
     }
@@ -1089,7 +1115,7 @@
       if (!session || session.id !== sid || generation !== pollGeneration) return;
       snap.events.forEach((event) => { render(event); lastSeq = Math.max(lastSeq, event.seq); });
       showStatus(snap);
-      follow(stick && snap.events.length > 0);
+      follow(stick && (snap.events.length > 0 || Boolean(snap.live)));
       if (snap.status !== "idle") pollTimer = setTimeout(() => poll(generation), snap.live ? POLL_MS / 2 : POLL_MS);
       else loadSessions();
     } catch (error) {

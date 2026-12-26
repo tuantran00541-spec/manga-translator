@@ -85,7 +85,7 @@
       const max = document.documentElement.scrollHeight - window.innerHeight;
       const diff = max - window.scrollY;
       if (diff <= 1) { followRaf = 0; return; }
-      window.scrollTo(0, window.scrollY + Math.max(2, diff * 0.28));
+      window.scrollTo(0, window.scrollY + Math.max(1, diff * 0.2));
       followRaf = requestAnimationFrame(step);
     };
     followRaf = requestAnimationFrame(step);
