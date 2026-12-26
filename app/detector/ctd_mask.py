@@ -31,6 +31,7 @@ FRINGE_FADE = 0.2
 FRINGE_TOLERANCE = knob("mask.fringe_tolerance")
 FRINGE_FLAT_SHARE = knob("mask.fringe_flat_share")
 FRINGE_INK_SHARE = knob("mask.fringe_ink_share")
+GROW_MODE = knob("mask.grow_mode")
 
 _session = None
 _lock = threading.Lock()
@@ -333,6 +334,9 @@ def _edge_fragments(img: np.ndarray, seed: np.ndarray, grown: np.ndarray, size: 
     return grown | (pad & area)
 
 
+_DIL1_KERNEL = np.ones((3, 3), np.uint8)
+
+
 def letter_mask(image: np.ndarray, box: tuple[int, int, int, int], *, with_letters: bool = False):
     x1, y1, x2, y2 = box
     h, w = image.shape[:2]
@@ -344,6 +348,10 @@ def letter_mask(image: np.ndarray, box: tuple[int, int, int, int], *, with_lette
     bx1, by1, bx2, by2 = first
     crop = image[by1:by2, bx1:bx2]
     prob = probability(crop)
+    if int(knob("mask.grow_mode")) == 0:
+        seed = _faint_letters(prob > THRESHOLD, prob)
+        grown = cv2.dilate(seed.astype(np.uint8), _DIL1_KERNEL) > 0
+        return ((bx1, by1, bx2, by2), grown, seed) if with_letters else ((bx1, by1, bx2, by2), grown)
     native = _cn.post(
         image, first, prob,
         threshold=THRESHOLD, ring=RING, reach_k=REACH, outline=OUTLINE,

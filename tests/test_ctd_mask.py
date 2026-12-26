@@ -52,7 +52,9 @@ def test_the_model_sees_the_padded_box_at_full_and_half_size(ink_model):
     assert len(ink_model.shapes) == 2 and all(s[2] % 64 == 0 and s[3] % 64 == 0 for s in ink_model.shapes)
 
 
-def test_an_outline_the_model_misses_is_erased_with_the_letters():
+def test_an_outline_the_model_misses_is_erased_with_the_letters(monkeypatch):
+    _orig = ctd_mask.knob
+    monkeypatch.setattr(ctd_mask, "knob", lambda name: 1 if name == "mask.grow_mode" else _orig(name))
     image = np.full((400, 900, 3), (120, 140, 150), np.uint8)
     cv2.putText(image, "WORTH", (120, 260), cv2.FONT_HERSHEY_DUPLEX, 4.0, (255, 255, 255), 40)
     cv2.putText(image, "WORTH", (120, 260), cv2.FONT_HERSHEY_DUPLEX, 4.0, (20, 20, 20), 12)
@@ -61,7 +63,9 @@ def test_an_outline_the_model_misses_is_erased_with_the_letters():
     assert (_full(image, box, mask) & outline).sum() >= 0.9 * outline.sum()
 
 
-def test_glow_round_letters_is_erased_to_the_background():
+def test_glow_round_letters_is_erased_to_the_background(monkeypatch):
+    _orig = ctd_mask.knob
+    monkeypatch.setattr(ctd_mask, "knob", lambda name: 1 if name == "mask.grow_mode" else _orig(name))
     ctd_mask._session = InkModel(light_above=225)
     rng = np.random.default_rng(1)
     background = np.clip(rng.normal(30, 6, (400, 1000, 3)), 0, 255).astype(np.uint8)
@@ -122,7 +126,9 @@ def test_one_image_always_gives_one_mask():
     assert all(np.array_equal(masks[0], mask) for mask in masks[1:])
 
 
-def test_a_soft_drop_shadow_on_a_flat_balloon_is_erased_but_the_outline_stays():
+def test_a_soft_drop_shadow_on_a_flat_balloon_is_erased_but_the_outline_stays(monkeypatch):
+    _orig = ctd_mask.knob
+    monkeypatch.setattr(ctd_mask, "knob", lambda name: 1 if name == "mask.grow_mode" else _orig(name))
     image = np.full((420, 1000, 3), 255, np.uint8)
     image[:60] = (230, 200, 150)
     cv2.rectangle(image, (60, 90), (940, 390), (20, 20, 20), 5)
@@ -140,7 +146,9 @@ def test_a_soft_drop_shadow_on_a_flat_balloon_is_erased_but_the_outline_stays():
     assert not full[88:93, 60:940].any(), "the outline stays"
 
 
-def test_letters_on_a_dark_badge_are_erased_with_the_badge():
+def test_letters_on_a_dark_badge_are_erased_with_the_badge(monkeypatch):
+    _orig = ctd_mask.knob
+    monkeypatch.setattr(ctd_mask, "knob", lambda name: 1 if name == "mask.grow_mode" else _orig(name))
     ctd_mask._session = InkModel(light_above=200)
     image = np.full((300, 900, 3), (25, 15, 20), np.uint8)
     cv2.rectangle(image, (60, 128), (420, 176), (150, 40, 120), -1)

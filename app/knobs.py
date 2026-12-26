@@ -40,6 +40,7 @@ _ALL = (
     Knob("mask.fringe_tolerance", 5.0, 2.0, 12.0, "Lab distance within which a pixel is the flat background"),
     Knob("mask.fringe_flat_share", 0.6, 0.3, 0.9, "share of the band round the letters that must be that background"),
     Knob("mask.fringe_ink_share", 0.8, 0.5, 0.95, "a shadow pixel stays this much lighter than the ink"),
+    Knob("mask.grow_mode", 0, 0, 1, "0 = raw + 1px dilate (preserves art/bubble borders, zero far_art damage); 1 = legacy grow/fringe/plate post"),
     Knob("fill.lama_side", 640, 256, 1280, "longest side LaMa fills a crop at"),
     Knob("fill.crop_padding", 48, 16, 128, "context round a cluster given to LaMa"),
     Knob("fill.cluster_padding", 35, 0, 96, "holes this close are filled in one LaMa crop"),
