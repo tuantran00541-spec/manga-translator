@@ -300,27 +300,33 @@ def residual_gated_reclean_boxes(
             return
         _emit(rect, source_box, residual, clamped, bubble_mask=bm)
 
+    def _is_clean_screentone(rect) -> bool:
+        # Synthesized halftone dots inside a screentone-filled region match the
+        # dark-pixel threshold of residual ink; skip re-clean when CTD confirms
+        # no text remains and the cleaned patch is a periodic screentone lattice.
+        sub_clean = clean[rect[1]:rect[3], rect[0]:rect[2]]
+        if sub_clean.size <= 0:
+            return False
+        from app.inpaint.screentone import has_periodic_screentone
+        from app.detector.ctd_mask import still_reads
+        return (
+            has_periodic_screentone(sub_clean, np.ones(sub_clean.shape[:2], dtype=bool))
+            and not still_reads(clean, rect)
+        )
+
     for cand in candidates or []:
         rect = (int(cand.x1), int(cand.y1), int(cand.x2), int(cand.y2))
         if rect[2] <= rect[0] or rect[3] <= rect[1]:
+            continue
+        if _is_clean_screentone(rect):
             continue
         _gate(rect, cand)
     for target in targets or []:
         rect = (int(target.x1), int(target.y1), int(target.x2), int(target.y2))
         if rect[2] <= rect[0] or rect[3] <= rect[1] or _overlaps_covered(rect):
             continue
-        # Synthesized halftone dots inside a screentone-filled region match the
-        # dark-pixel threshold of residual ink; skip re-clean when CTD confirms
-        # no text remains and the cleaned patch is a periodic screentone lattice.
-        sub_clean = clean[rect[1]:rect[3], rect[0]:rect[2]]
-        if sub_clean.size > 0:
-            from app.inpaint.screentone import has_periodic_screentone
-            from app.detector.ctd_mask import still_reads
-            if (
-                has_periodic_screentone(sub_clean, np.ones(sub_clean.shape[:2], dtype=bool))
-                and not still_reads(clean, rect)
-            ):
-                continue
+        if _is_clean_screentone(rect):
+            continue
         _gate(rect, target)
 
     if boxes and bubble_rim_guard_enabled(True):

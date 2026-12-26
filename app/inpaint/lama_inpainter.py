@@ -608,6 +608,26 @@ class Inpainter(LamaSessionRecoveryMixin):
                     if sb_x > sa:
                         inter[y, sa:sb_x] = 255
             safe_inter = cv2.erode(inter, k3) > 0
+            # Drop false-positive CTD components that sit almost entirely on/outside the
+            # bubble's own drawn outline (e.g. spiky corners on shout bubbles) BEFORE filling
+            # so neither flat-fill nor downstream MI-GAN/LaMa erases the bubble border itself.
+            k25 = np.ones((25, 25), dtype=np.uint8)
+            rim_band = (cv2.dilate(inter, k25) > 0) & (~safe_inter)
+            orig_m = local_mask > 127
+            if np.any(orig_m & rim_band):
+                n_lbl, lbls, stats, _ = cv2.connectedComponentsWithStats(orig_m.astype(np.uint8), connectivity=8)
+                for cid in range(1, n_lbl):
+                    c_area = int(stats[cid, cv2.CC_STAT_AREA])
+                    if c_area <= 0:
+                        continue
+                    comp = lbls == cid
+                    in_safe = int(np.count_nonzero(comp & safe_inter))
+                    if in_safe > 0.25 * c_area:
+                        continue
+                    in_rim = int(np.count_nonzero(comp & rim_band))
+                    if in_rim >= 0.50 * c_area:
+                        local_mask[comp] = 0
+
             fill_px = (local_mask > 127) & safe_inter
             if not np.any(fill_px):
                 continue

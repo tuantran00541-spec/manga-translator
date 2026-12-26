@@ -457,7 +457,7 @@ def _border_ink_components_cropped(gray: np.ndarray, region: np.ndarray, letters
         comp = labels[y:y + h, x:x + w] == i
         touches_band = bool(np.any(comp & border_band[y:y + h, x:x + w]))
         ring_like = (
-            w >= 40 and h >= 40 and area / float(w * h) <= 0.4
+            w >= 16 and h >= 16 and area / float(w * h) <= 0.4
             and sum((bool(np.any(comp[:3, :])), bool(np.any(comp[-3:, :])),
                      bool(np.any(comp[:, :3])), bool(np.any(comp[:, -3:])))) >= 3
         )

@@ -166,7 +166,7 @@ def decode_mask_value(value) -> np.ndarray | None:
                 return None
     elif isinstance(value, str):
         try:
-            raw = base64.b64decode(value, validate=True)
+            raw = base64.b64decode("".join(value.split()), validate=True)
         except (ValueError, TypeError, binascii.Error):
             return None
     else:
@@ -208,7 +208,7 @@ def _legacy_png_bytes(value) -> bytes | None:
     if not isinstance(value, str) or not value or is_mask_ref(value):
         return None
     try:
-        raw = base64.b64decode(value, validate=True)
+        raw = base64.b64decode("".join(value.split()), validate=True)
     except (ValueError, TypeError, binascii.Error):
         return None
     if not raw:
@@ -262,7 +262,7 @@ def externalize_page_masks(
                 continue
             raw = _mask_raw_bytes(value)
             if raw is None:
-                box[key] = None
+                # Preserve existing value on transient/unreadable mask rather than wiping it.
                 continue
             entry_key = (
                 f"{_safe_box_id(box, fallback_index)}.{key}."
