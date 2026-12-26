@@ -40,6 +40,17 @@ from app.region_policy import text_object_in_preserve_region
 router = APIRouter(prefix="/api", tags=["export"])
 
 
+def _render_group_workers(use_global_seam: bool, groups: list[list[int]]) -> int:
+    # A global-seam group commits every member page to the manifest at once.
+    # Rendering a singleton group beside it makes one commit stale the
+    # other's snapshot, so the whole chapter render dies with 409 even
+    # though nothing changed outside the render itself. The global group
+    # dominates the work, so serializing groups costs ~nothing.
+    if use_global_seam and any(len(group) > 1 for group in groups):
+        return 1
+    return min(4, max(1, len(groups)))
+
+
 BLOCKER_LABELS = {
     "untranslated_story_object": "chưa dịch",
     "story_object_missing_ocr": "chưa có chữ gốc",
@@ -585,7 +596,7 @@ def render_chapter(chapter_id: str, force: bool = False) -> dict:
     skipped = 0
     restore_failures: list[dict] = []
     review_list: list[dict] = []
-    max_workers = min(4, max(1, len(groups)))
+    max_workers = _render_group_workers(profile.use_global_seam, groups)
     if max_workers <= 1:
         group_results = [_render_group(g) for g in groups]
     else:
