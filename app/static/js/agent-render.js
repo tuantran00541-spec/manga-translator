@@ -103,6 +103,43 @@
     return card;
   }
 
+  function isTableSep(line) {
+    const t = String(line || "").trim();
+    return /^\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?::?-{2,}:?\s*)?\|?$/.test(t) && t.includes("|");
+  }
+
+  function splitTableRow(line) {
+    let t = String(line || "").trim();
+    if (t.startsWith("|")) t = t.slice(1);
+    if (t.endsWith("|")) t = t.slice(0, -1);
+    return t.split("|").map((cell) => cell.trim());
+  }
+
+  function renderTableBlock(lines) {
+    const tblWrap = el("div", "agent-table-wrap");
+    const tbl = el("table", "agent-table");
+    const thead = el("thead");
+    const hr = el("tr");
+    const headers = splitTableRow(lines[0]);
+    headers.forEach((h) => { const th = el("th"); th.append(inline(h)); hr.append(th); });
+    thead.append(hr);
+    tbl.append(thead);
+    const tbody = el("tbody");
+    lines.slice(2).forEach((rowLine) => {
+      if (!rowLine.includes("|")) return;
+      const tr = el("tr");
+      splitTableRow(rowLine).forEach((cell) => {
+        const td = el("td");
+        td.append(inline(cell));
+        tr.append(td);
+      });
+      tbody.append(tr);
+    });
+    tbl.append(tbody);
+    tblWrap.append(tbl);
+    return tblWrap;
+  }
+
   function prose(text) {
     const wrap = el("div", "agent-prose");
     const raw = String(text || "");
@@ -110,10 +147,16 @@
     for (let i = 0; i < parts.length; i += 2) {
       const chunk = parts[i];
       if (chunk) {
-        chunk.replace(/^(#{1,4} .*)\n(?=\S)/gm, "$1\n\n").split(/\n{2,}/).forEach((block) => {
+        // Normalize headings and insert a blank line before a table header when the model omits it.
+        const norm = chunk
+          .replace(/^(#{1,4} .*)\n(?=\S)/gm, "$1\n\n")
+          .replace(/^([^\n|][^\n]*)\n(\|[^\n]+\|\n\|?(?:\s*:?-{2,}:?\s*\|))/gm, "$1\n\n$2");
+        norm.split(/\n{2,}/).forEach((block) => {
           const lines = block.split("\n").filter((l) => l.trim());
           if (!lines.length) return;
-          if (lines.every((l) => /^\s*[-*] /.test(l)) || lines.every((l) => /^\s*\d+[.)] /.test(l))) {
+          if (lines.length >= 2 && lines[0].includes("|") && isTableSep(lines[1])) {
+            wrap.append(renderTableBlock(lines));
+          } else if (lines.every((l) => /^\s*[-*] /.test(l)) || lines.every((l) => /^\s*\d+[.)] /.test(l))) {
             const list = el(/^\s*\d/.test(lines[0]) ? "ol" : "ul");
             lines.forEach((l) => { const item = el("li"); item.append(inline(l.replace(/^\s*(?:[-*]|\d+[.)]) /, ""))); list.append(item); });
             wrap.append(list);
