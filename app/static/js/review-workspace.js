@@ -533,11 +533,19 @@
     const defaultRow = el("label", "ai-default-row");
     defaultRow.append(el("span", "", "Mặc định"), active);
 
-    const providerTabsBar = el("div", "settings-provider-tabs");
-    const topBar = el("div", "settings-models-topbar");
-    topBar.append(providerTabsBar, defaultRow);
+    const modelsTopBar = el("div", "settings-models-topbar dsh-models-topbar");
+    modelsTopBar.append(
+      el("p", "settings-intro-note", "Nhập khóa API để dùng các mô hình từ những nhà cung cấp bên dưới."),
+      defaultRow,
+    );
 
-    const customNote = el("p", "settings-intro-note", "Kết nối dịch vụ trung gian, máy chủ tự lưu trữ hoặc điểm cuối tương thích OpenAI / Gemini thông qua URL gốc, giao thức và danh sách mô hình.");
+    const providerListWrap = el("div", "dsh-provider-list");
+    const addProviderCardBtn = button("+ Thêm nhà cung cấp", "dsh-add-provider-btn");
+    const inlineEditorWrap = el("div", "dsh-provider-editor-shell");
+
+    // Preserve hidden compatibility references for existing element wiring
+    const customNote = el("p", "settings-intro-note");
+    customNote.hidden = true;
     const customId = input("acme-gateway", "Mã định danh nhà cung cấp");
     customId.pattern = "[a-z0-9][a-z0-9_\\-]{0,63}";
     const customLabel = input("Tên hiển thị (VD: MiniRouter)", "Tên hiển thị");
@@ -550,38 +558,80 @@
     customKey.autocomplete = "new-password";
 
     const customStatus = el("span", "ai-provider-status");
-    const customSave = button("Lưu nhà cung cấp", "ui-btn ui-btn-primary ui-btn-compact");
-    const customAdd = button("Thêm khóa");
+    const customSave = button("Áp dụng", "ui-btn ui-btn-primary ui-btn-compact");
+    const customCancel = button("Hủy", "ui-btn ui-btn-ghost ui-btn-compact");
+    const customAdd = button("Thêm khóa", "ui-btn ui-btn-ghost ui-btn-compact");
     customAdd.title = "Giữ lại các khóa đã lưu và bổ sung thêm khóa này";
-    const customClear = button("Xóa nhà cung cấp", "ai-link-btn");
+    const customClear = button("Xóa", "dsh-danger-link");
     customClear.hidden = true;
-    const customActions = el("div", "ai-provider-actions");
+    const customActions = el("div", "dsh-editor-footer");
     const leftActions = el("div", "settings-action-group");
-    leftActions.append(customSave, customAdd, customClear);
-    customActions.append(leftActions, customStatus);
+    leftActions.append(customAdd, customClear, customStatus);
+    const rightActions = el("div", "settings-action-group");
+    rightActions.append(customCancel, customSave);
+    customActions.append(leftActions, rightActions);
 
-    const modelsHeader = el("div", "settings-models-head");
-    const modelsTitle = el("strong", "settings-field-label", "Danh sách mô hình");
+    const modelsHeader = el("div", "dsh-models-section-head");
+    const modelsTitleGroup = el("div", "dsh-models-title-group");
+    const modelsTitle = el("strong", "settings-field-label", "Models");
+    const modelsMetaHint = el("span", "dsh-models-subhint", "Đã cấu hình");
+    modelsTitleGroup.append(modelsTitle, modelsMetaHint);
     const fetchModelsBtn = button("Tải danh sách mô hình", "settings-fetch-btn");
-    modelsHeader.append(modelsTitle, fetchModelsBtn);
+    modelsHeader.append(modelsTitleGroup, fetchModelsBtn);
 
     const modelsFilter = input("Tìm nhanh mô hình…", "Tìm mô hình trong danh sách");
     modelsFilter.className = "ui-input settings-models-filter";
     modelsFilter.hidden = true;
-    const modelsBox = el("div", "settings-models-box");
+    const modelsBox = el("div", "settings-models-box dsh-models-list");
+    const addModelBtn = button("+ Add model", "ui-btn ui-btn-ghost ui-btn-compact dsh-add-model-btn");
 
-    modelsPanel.append(
-      topBar,
-      customNote,
-      fieldBlock("Mã định danh nhà cung cấp", customId, "Định danh viết thường (a-z, 0-9, -), dùng để phân biệt nhà cung cấp trong yêu cầu và kho khóa bảo mật."),
+    const editorHeader = el("div", "dsh-editor-header");
+    const editorTitleWrap = el("div", "dsh-provider-identity");
+    const editorNameEl = el("strong", "dsh-provider-name", "Nhà cung cấp mới");
+    const editorIdEl = el("span", "dsh-provider-slug", "");
+    const editorBadgeEl = el("span", "dsh-custom-badge", "Custom");
+    const editorDotEl = el("span", "dsh-status-dot");
+    editorTitleWrap.append(editorNameEl, editorIdEl, editorBadgeEl, editorDotEl);
+    const editorTopDel = button("Xóa", "dsh-danger-link");
+    editorHeader.append(editorTitleWrap, editorTopDel);
+
+    const metaGrid = el("div", "dsh-field-grid-2");
+    metaGrid.append(
+      fieldBlock("Mã định danh nhà cung cấp", customId, "Viết thường (a-z, 0-9, -)."),
       fieldBlock("Tên hiển thị", customLabel),
-      fieldBlock("URL gốc (Base URL)", customBase),
-      fieldBlock("Giao thức API", customProtocol),
-      fieldBlock("Khóa API", customKey),
-      customActions,
+    );
+    const connGrid = el("div", "dsh-field-grid-2");
+    connGrid.append(
+      fieldBlock("API protocol", customProtocol),
+      fieldBlock("Base URL", customBase),
+    );
+
+    const apiKeySection = el("div", "dsh-apikey-section");
+    const apiKeyLabel = el("span", "settings-field-label", "API key");
+    const apiKeyRow = el("div", "dsh-apikey-row");
+    const apiKeyHint = el("span", "dsh-apikey-mask", "");
+    apiKeyHint.hidden = true;
+    apiKeyRow.append(apiKeyHint, customKey);
+    apiKeySection.append(apiKeyLabel, apiKeyRow);
+
+    const editorDivider = el("hr", "dsh-divider");
+    inlineEditorWrap.append(
+      editorHeader,
+      metaGrid,
+      connGrid,
+      apiKeySection,
+      editorDivider,
       modelsHeader,
       modelsFilter,
       modelsBox,
+      addModelBtn,
+      customActions,
+    );
+
+    modelsPanel.append(
+      modelsTopBar,
+      providerListWrap,
+      addProviderCardBtn,
     );
 
     const rotateCard = el("div", "key-rotate-card");
@@ -826,57 +876,203 @@
       return id;
     };
 
+    let expandedKey = "";
+    let cachedUserInfos = [];
+
+    const loadModelMeta = (providerId, modelId) => {
+      try {
+        const raw = localStorage.getItem(`manga_model_meta_${providerId}_${modelId}`);
+        if (raw) return JSON.parse(raw);
+      } catch (_) {}
+      return {
+        displayName: "",
+        contextWindow: "",
+        maxOutputTokens: "",
+        inputText: true,
+        inputImage: true,
+        reasoningEnabled: true,
+        reasoningLevels: [
+          { level: "low", apiValue: "low" },
+          { level: "medium", apiValue: "medium" },
+          { level: "high", apiValue: "high" },
+        ],
+      };
+    };
+
+    const saveModelMeta = (providerId, modelId, meta) => {
+      try {
+        localStorage.setItem(`manga_model_meta_${providerId}_${modelId}`, JSON.stringify(meta));
+      } catch (_) {}
+    };
+
     const renderModelsBox = (providerId, models) => {
       currentModelsList = Array.isArray(models) ? models : [];
       modelsFilter.hidden = currentModelsList.length <= 6;
+      modelsMetaHint.textContent = currentModelsList.length ? `${currentModelsList.length} model` : "Chưa tải";
       const query = modelsFilter.value.trim().toLowerCase();
       const filtered = query ? currentModelsList.filter((m) => m.toLowerCase().includes(query)) : currentModelsList;
       if (!filtered.length) {
-        modelsBox.className = "settings-models-box is-empty";
+        modelsBox.className = "settings-models-box dsh-models-list is-empty";
         modelsBox.replaceChildren(
-          el("p", "settings-models-empty", currentModelsList.length ? "Không tìm thấy mô hình phù hợp." : "Chưa có mô hình nào được tải. Lưu nhà cung cấp hoặc chọn 'Tải danh sách mô hình' để lấy danh sách từ máy chủ."),
+          el("p", "settings-models-empty", currentModelsList.length ? "Không tìm thấy mô hình phù hợp." : "Chưa có mô hình nào được tải. Lưu nhà cung cấp hoặc nhấn 'Tải danh sách mô hình'."),
         );
         return;
       }
-      modelsBox.className = "settings-models-box";
+      modelsBox.className = "settings-models-box dsh-models-list";
       const activeModel = localStorage.getItem(`manga_agent_model_${providerId}`) || localStorage.getItem(`manga_ai_model_${providerId}`) || currentModelsList[0];
       const items = filtered.slice(0, 120).map((modelId) => {
-        const item = el("details", "settings-model-item");
-        const sum = el("summary", "settings-model-summary");
-        const nameCode = el("code", "settings-model-id", modelId);
-        const isDefault = modelId === activeModel;
-        const pickBtn = button(isDefault ? "Đang chọn" : "Chọn mặc định", `ui-btn ui-btn-compact ${isDefault ? "is-active" : "ui-btn-ghost"}`);
+        const isDraft = modelId.startsWith("__new_model_");
+        const metaKey = modelId;
+        const meta = loadModelMeta(providerId, metaKey);
+        const item = el("details", "settings-model-item dsh-model-item");
+        if (isDraft) item.open = true;
+        const sum = el("summary", "settings-model-summary dsh-model-summary");
+        const left = el("div", "dsh-model-title");
+        const idCode = el("code", "settings-model-id", isDraft ? (meta.draftId || "New model") : modelId);
+        left.append(idCode);
+        const subName = el("span", "dsh-model-display", meta.displayName || "");
+        left.append(subName);
+        const isDefault = !isDraft && modelId === activeModel;
+        const pickBtn = button(isDefault ? "Mặc định" : "Chọn", `ui-btn ui-btn-compact ${isDefault ? "is-active" : "ui-btn-ghost"}`);
         pickBtn.addEventListener("click", (e) => {
           e.preventDefault();
           e.stopPropagation();
-          localStorage.setItem(`manga_ai_model_${providerId}`, modelId);
-          localStorage.setItem(`manga_agent_model_${providerId}`, modelId);
-          localStorage.setItem(`manga_translation_vision_model_${providerId}`, modelId);
+          const finalId = isDraft ? (meta.draftId || "").trim() : modelId;
+          if (!finalId) return;
+          localStorage.setItem(`manga_ai_model_${providerId}`, finalId);
+          localStorage.setItem(`manga_agent_model_${providerId}`, finalId);
+          localStorage.setItem(`manga_translation_vision_model_${providerId}`, finalId);
           renderModelsBox(providerId, currentModelsList);
           window.syncAIProviderSelects?.();
         });
-        sum.append(nameCode, pickBtn);
-
-        const body = el("div", "settings-model-body");
-        const effortRow = el("div", "settings-model-row");
-        effortRow.append(el("span", "settings-field-help", "Mức độ suy luận:"));
-        const effortSelect = el("select", "ui-select settings-row-select");
-        [
-          ["", "Mặc định của mô hình"],
-          ["low", "Thấp (low)"],
-          ["medium", "Vừa (medium)"],
-          ["high", "Cao (high)"],
-          ["xhigh", "Tối đa (xhigh)"],
-        ].forEach(([val, text]) => effortSelect.add(new Option(text, val)));
-        const effortKey = `manga_agent_effort_${providerId}_${modelId}`;
-        effortSelect.value = localStorage.getItem(effortKey) || "";
-        effortSelect.addEventListener("change", () => {
-          localStorage.setItem(effortKey, effortSelect.value);
-          window.syncAIProviderSelects?.();
+        const delModelBtn = button("×", "dsh-icon-del");
+        delModelBtn.title = "Xóa model";
+        delModelBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          currentModelsList = currentModelsList.filter((m) => m !== modelId);
+          renderModelsBox(providerId, currentModelsList);
         });
-        effortRow.append(effortSelect);
+        sum.append(left, pickBtn, el("span", "dsh-chevron", "›"), delModelBtn);
 
-        body.append(effortRow);
+        // Layer 3: Expanded model metadata editor
+        const body = el("div", "settings-model-body dsh-model-body");
+        const topRow = el("div", "dsh-field-grid-2");
+        const idRead = input("Model ID", "Model ID");
+        idRead.value = isDraft ? (meta.draftId || "") : modelId;
+        idRead.readOnly = !isDraft;
+        if (isDraft) {
+          idRead.addEventListener("input", () => {
+            meta.draftId = idRead.value;
+            idCode.textContent = idRead.value.trim() || "New model";
+            saveModelMeta(providerId, metaKey, meta);
+          });
+        }
+        const dispInput = input("Display name", "Display name");
+        dispInput.value = meta.displayName || "";
+        dispInput.addEventListener("input", () => {
+          meta.displayName = dispInput.value;
+          subName.textContent = dispInput.value;
+          saveModelMeta(providerId, metaKey, meta);
+        });
+        topRow.append(idRead, dispInput);
+
+        const capRow = el("div", "dsh-field-grid-2");
+        const ctxInput = input("1M", "Context window");
+        ctxInput.value = meta.contextWindow || "";
+        ctxInput.addEventListener("input", () => { meta.contextWindow = ctxInput.value; saveModelMeta(providerId, modelId, meta); });
+        const maxOutInput = input("128K", "Max output tokens");
+        maxOutInput.value = meta.maxOutputTokens || "";
+        maxOutInput.addEventListener("input", () => { meta.maxOutputTokens = maxOutInput.value; saveModelMeta(providerId, modelId, meta); });
+        capRow.append(fieldBlock("Context window", ctxInput), fieldBlock("Max output tokens", maxOutInput));
+
+        const ioWrap = el("div", "dsh-input-types");
+        ioWrap.append(el("span", "settings-field-help", "Input types"));
+        const ioRow = el("div", "dsh-checkbox-row");
+        const mkChk = (label, key) => {
+          const l = el("label", "dsh-check-label");
+          const c = document.createElement("input");
+          c.type = "checkbox";
+          c.checked = meta[key] !== false;
+          c.addEventListener("change", () => { meta[key] = c.checked; saveModelMeta(providerId, modelId, meta); });
+          l.append(c, document.createTextNode(label));
+          return l;
+        };
+        ioRow.append(mkChk("Text", "inputText"), mkChk("Image", "inputImage"));
+        ioWrap.append(ioRow);
+
+        const rsWrap = el("div", "dsh-reasoning-section");
+        const rsHead = el("div", "dsh-reasoning-head");
+        rsHead.append(el("span", "settings-field-help", "Reasoning levels"));
+        const rsToggle = document.createElement("input");
+        rsToggle.type = "checkbox";
+        rsToggle.className = "dsh-toggle";
+        rsToggle.checked = meta.reasoningEnabled !== false;
+        const rsList = el("div", "dsh-reasoning-list");
+        rsList.hidden = !rsToggle.checked;
+        rsToggle.addEventListener("change", () => {
+          meta.reasoningEnabled = rsToggle.checked;
+          rsList.hidden = !rsToggle.checked;
+          saveModelMeta(providerId, modelId, meta);
+        });
+        rsHead.append(rsToggle);
+
+        const LEVEL_ORDER = ["low", "medium", "high", "xhigh", "max"];
+        const ALL_LEVELS = ["off", "low", "medium", "high", "xhigh", "max"];
+        const renderLevels = () => {
+          rsList.replaceChildren();
+          const levels = meta.reasoningLevels || [];
+          const hdr = el("div", "dsh-reasoning-row is-hdr");
+          hdr.append(el("span", "", "Level"), el("span", "", "API value"), el("span", "", ""));
+          rsList.append(hdr);
+          levels.forEach((lv, idx) => {
+            const row = el("div", "dsh-reasoning-row");
+            const sel = el("select", "ui-select");
+            ALL_LEVELS.forEach((o) => sel.add(new Option(o, o)));
+            sel.value = lv.level || "medium";
+            sel.addEventListener("change", () => {
+              const prev = lv.level;
+              lv.level = sel.value;
+              if (!lv.apiValue || lv.apiValue === prev) {
+                lv.apiValue = sel.value === "off" ? "" : sel.value;
+                valIn.value = lv.apiValue;
+              }
+              valIn.placeholder = lv.level === "off" ? "Turns reasoning off" : lv.level;
+              saveModelMeta(providerId, modelId, meta);
+            });
+            const valIn = input(lv.level === "off" ? "Turns reasoning off" : lv.level, "API value");
+            valIn.value = lv.apiValue || "";
+            valIn.addEventListener("input", () => { lv.apiValue = valIn.value; saveModelMeta(providerId, modelId, meta); });
+            const delBtn = button("×", "dsh-icon-del");
+            delBtn.title = "Xóa mức";
+            delBtn.addEventListener("click", () => {
+              meta.reasoningLevels.splice(idx, 1);
+              saveModelMeta(providerId, modelId, meta);
+              renderLevels();
+            });
+            row.append(sel, valIn, delBtn);
+            rsList.append(row);
+          });
+          const used = new Set(levels.map((l) => l.level));
+          const nextLevel = LEVEL_ORDER.find((o) => !used.has(o)) || ALL_LEVELS.find((o) => !used.has(o));
+          const addLvBtn = button("+ Add level", "ui-btn ui-btn-ghost ui-btn-compact");
+          addLvBtn.disabled = !nextLevel;
+          addLvBtn.addEventListener("click", () => {
+            if (!nextLevel) return;
+            meta.reasoningLevels = meta.reasoningLevels || [];
+            meta.reasoningLevels.push({
+              level: nextLevel,
+              apiValue: nextLevel === "off" ? "" : nextLevel,
+            });
+            saveModelMeta(providerId, modelId, meta);
+            renderLevels();
+          });
+          rsList.append(addLvBtn);
+        };
+        renderLevels();
+        rsWrap.append(rsHead, rsList);
+
+        body.append(topRow, capRow, ioWrap, rsWrap);
         item.append(sum, body);
         return item;
       });
@@ -931,10 +1127,76 @@
     };
     fetchModelsBtn.addEventListener("click", () => fetchProviderModels(customProviderId(), false));
 
-    const selectProviderTab = (info) => {
+    const deleteProvider = async (id, label) => {
+      if (!id) return;
+      customClear.disabled = editorTopDel.disabled = true;
+      try {
+        const response = await fetch(`/api/visual_qc/providers/${encodeURIComponent(id)}/key?remove_config=true&provider_label=${encodeURIComponent(label || id)}`, { method: "DELETE" });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+        window.aiModelCache?.invalidate?.(id);
+        localStorage.removeItem(`manga_ai_model_${id}`);
+        localStorage.removeItem(`manga_agent_model_${id}`);
+        localStorage.removeItem(`manga_translation_vision_model_${id}`);
+        window.showToast?.(`Đã xóa nhà cung cấp ${label || id}.`, "success");
+        selectedProviderId = "";
+        expandedKey = "";
+        await refresh();
+      } catch (err) {
+        window.showToast?.("Không thể xóa nhà cung cấp: " + err.message, "error");
+      } finally {
+        customClear.disabled = editorTopDel.disabled = false;
+      }
+    };
+
+    const renderProviderCards = () => {
+      providerListWrap.replaceChildren();
+      cachedUserInfos.forEach((info) => {
+        const isEditing = expandedKey === info.id;
+        if (isEditing) {
+          inlineEditorWrap.className = "dsh-provider-editor-shell is-open";
+          providerListWrap.append(inlineEditorWrap);
+          return;
+        }
+        const card = el("div", "dsh-provider-card");
+        const identity = el("div", "dsh-provider-identity");
+        identity.append(el("strong", "dsh-provider-name", info.label || info.id));
+        if (!info.builtin) identity.append(el("span", "dsh-custom-badge", "Custom"));
+        const dot = el("span", `dsh-status-dot${info.configured ? " is-ok" : ""}`);
+        dot.title = info.configured ? (info.count > 1 ? `Đã kết nối · ${info.count} khóa` : "Đã kết nối") : "Chưa có khóa";
+        identity.append(dot);
+        if (info.configured && info.count > 1) {
+          identity.append(el("span", "dsh-provider-slug", `${info.count} keys`));
+        }
+        const actions = el("div", "dsh-provider-actions");
+        const editBtn = button("Edit", "ui-btn ui-btn-ghost ui-btn-compact");
+        editBtn.addEventListener("click", () => selectProviderTab(info));
+        actions.append(editBtn);
+        if (!info.builtin || info.configured) {
+          const delBtn = button("Delete", "dsh-danger-link");
+          delBtn.addEventListener("click", () => deleteProvider(info.id, info.label || info.id));
+          actions.append(delBtn);
+        }
+        card.append(identity, actions);
+        providerListWrap.append(card);
+      });
+      if (expandedKey === "__new__") {
+        inlineEditorWrap.className = "dsh-provider-editor-shell is-open";
+        providerListWrap.append(inlineEditorWrap);
+      }
+      addProviderCardBtn.hidden = expandedKey === "__new__";
+    };
+
+    const selectProviderTab = (info, collapse = false) => {
       modelFetchSeq += 1;
       fetchModelsBtn.disabled = false;
       fetchModelsBtn.textContent = "Tải danh sách mô hình";
+      if (collapse) {
+        expandedKey = "";
+        selectedProviderId = "";
+        renderProviderCards();
+        return;
+      }
       const geminiOpt = [...customProtocol.options].find((o) => o.value === "gemini");
       const allowGemini = Boolean(info?.builtin && info?.protocol === "gemini");
       if (geminiOpt) {
@@ -942,8 +1204,15 @@
         geminiOpt.hidden = !allowGemini;
       }
       if (!info) {
+        expandedKey = "__new__";
         selectedProviderId = "";
         idManuallyEdited = false;
+        editorNameEl.textContent = "Add model provider";
+        editorIdEl.textContent = "";
+        editorBadgeEl.hidden = false;
+        editorDotEl.className = "dsh-status-dot";
+        editorTopDel.hidden = true;
+        customSave.textContent = "Create provider";
         customId.disabled = false;
         customId.value = "";
         customLabel.value = "";
@@ -951,13 +1220,21 @@
         customProtocol.value = "openai";
         customKey.value = "";
         customKey.placeholder = "Nhập khóa API của bạn";
+        apiKeyHint.hidden = true;
         customStatus.textContent = "";
         customClear.hidden = true;
         modelsFilter.value = "";
         renderModelsBox("", []);
       } else {
+        expandedKey = info.id;
         selectedProviderId = info.id;
         idManuallyEdited = true;
+        editorNameEl.textContent = info.label || info.id || "";
+        editorIdEl.textContent = info.id || "";
+        editorBadgeEl.hidden = Boolean(info.builtin);
+        editorDotEl.className = `dsh-status-dot${info.configured ? " is-ok" : ""}`;
+        editorTopDel.hidden = false;
+        customSave.textContent = "Apply";
         customId.disabled = true;
         customId.value = info.id || "";
         customLabel.value = info.label || info.id || "";
@@ -965,22 +1242,37 @@
         customProtocol.value = allowGemini ? "gemini" : (info.protocol || "openai");
         if (!allowGemini && customProtocol.value === "gemini") customProtocol.value = "openai";
         customKey.value = "";
-        customKey.placeholder = info.configured ? "Đã lưu khóa — nhập khóa mới nếu muốn thay thế hoặc bổ sung" : "Nhập khóa API của bạn";
-        customStatus.textContent = info.configured ? (info.count > 1 ? `Đã kết nối · ${info.count} khóa` : "Đã kết nối") : "Chưa có khóa";
+        customKey.placeholder = info.configured ? "Nhập khóa mới để thay thế hoặc bổ sung" : "Nhập khóa API của bạn";
+        apiKeyHint.hidden = !info.configured;
+        apiKeyHint.textContent = info.key_hint || "••••••••••••••••";
+        customStatus.textContent = info.configured ? (info.count > 1 ? `${info.count} keys` : "Đã kết nối") : "Chưa có khóa";
         customStatus.classList.toggle("configured", Boolean(info.configured));
-        customClear.hidden = false;
+        customClear.hidden = true;
         modelsFilter.value = "";
         void fetchProviderModels(info.id, true);
       }
-      providerTabsBar.querySelectorAll(".settings-provider-pill").forEach((pill) => {
-        pill.classList.toggle("is-active", pill.dataset.providerId === (info ? info.id : "__new__"));
-      });
+      renderProviderCards();
     };
+
+    customCancel.addEventListener("click", () => selectProviderTab(null, true));
+    editorTopDel.addEventListener("click", () => deleteProvider(customProviderId(), customLabel.value.trim() || customProviderId()));
+    addProviderCardBtn.addEventListener("click", () => selectProviderTab(null));
+    addModelBtn.addEventListener("click", () => {
+      const pid = customProviderId() || "__new__";
+      const draftKey = `__new_model_${Date.now()}`;
+      currentModelsList = [draftKey, ...currentModelsList];
+      renderModelsBox(pid, currentModelsList);
+      const firstInput = modelsBox.querySelector("details.dsh-model-item input");
+      firstInput?.focus();
+    });
 
     const saveCustom = async (append) => {
       const id = customProviderId();
       if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id)) return window.showToast?.("Mã định danh nhà cung cấp chỉ gồm chữ thường, số, dấu gạch ngang hoặc gạch dưới.", "error");
-      if (!customLabel.value.trim() || !customBase.value.trim() || !customKey.value.trim()) {
+      const curInfo = cachedUserInfos.find((info) => info.id === id);
+      const keyVal = customKey.value.trim();
+      const canReuseKey = !append && Boolean(curInfo?.configured);
+      if (!customLabel.value.trim() || !customBase.value.trim() || (!keyVal && !canReuseKey)) {
         return window.showToast?.("Vui lòng nhập Tên hiển thị, URL gốc và Khóa API.", "error");
       }
       customSave.disabled = customAdd.disabled = true;
@@ -988,7 +1280,7 @@
         const response = await fetch(`/api/visual_qc/providers/${encodeURIComponent(id)}/key`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            api_key: customKey.value.trim(), provider_label: customLabel.value.trim(),
+            api_key: keyVal, provider_label: customLabel.value.trim(),
             provider_protocol: customProtocol.value || "openai", provider_api_base: customBase.value.trim(), append,
           }),
         });
@@ -996,6 +1288,7 @@
         if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
         window.aiModelCache?.invalidate?.(id);
         selectedProviderId = id;
+        expandedKey = "";
         window.showToast?.(`Đã lưu nhà cung cấp ${customLabel.value.trim()} (${data.api_base || ""}, ${data.count || 1} khóa).`, "success");
         await refresh();
       } catch (err) {
@@ -1006,27 +1299,7 @@
     };
     customSave.addEventListener("click", () => saveCustom(false));
     customAdd.addEventListener("click", () => saveCustom(true));
-    customClear.addEventListener("click", async () => {
-      const id = customProviderId();
-      if (!id) return;
-      customClear.disabled = true;
-      try {
-        const response = await fetch(`/api/visual_qc/providers/${encodeURIComponent(id)}/key?remove_config=true&provider_label=${encodeURIComponent(customLabel.value.trim() || id)}`, { method: "DELETE" });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
-        window.aiModelCache?.invalidate?.(id);
-        localStorage.removeItem(`manga_ai_model_${id}`);
-        localStorage.removeItem(`manga_agent_model_${id}`);
-        localStorage.removeItem(`manga_translation_vision_model_${id}`);
-        window.showToast?.(`Đã xóa nhà cung cấp ${customLabel.value.trim() || id}.`, "success");
-        selectedProviderId = "";
-        await refresh();
-      } catch (err) {
-        window.showToast?.("Không thể xóa nhà cung cấp: " + err.message, "error");
-      } finally {
-        customClear.disabled = false;
-      }
-    });
+    customClear.addEventListener("click", () => deleteProvider(customProviderId(), customLabel.value.trim() || customProviderId()));
 
     const setStatus = (node, configured, text) => {
       node.textContent = text;
@@ -1041,18 +1314,7 @@
         window.aiProviderSettings = data.providers || {};
         const userInfos = Object.values(data.providers || {}).filter((info) => !info.builtin || info.configured);
         const ready = userInfos.filter((info) => info.configured).length;
-
-        providerTabsBar.replaceChildren();
-        userInfos.forEach((info) => {
-          const pill = button(info.label || info.id, "settings-provider-pill");
-          pill.dataset.providerId = info.id;
-          pill.addEventListener("click", () => selectProviderTab(info));
-          providerTabsBar.append(pill);
-        });
-        const addPill = button("+ Thêm nhà cung cấp", "settings-provider-pill settings-provider-pill-add");
-        addPill.dataset.providerId = "__new__";
-        addPill.addEventListener("click", () => selectProviderTab(null));
-        providerTabsBar.append(addPill);
+        cachedUserInfos = userInfos;
 
         defaultRow.hidden = !userInfos.length;
         active.replaceChildren(...userInfos.map((info) => new Option(info.label || info.id, info.id)));
@@ -1064,8 +1326,11 @@
           localStorage.setItem("manga_ai_active_provider", active.value);
         }
 
-        const currentInfo = userInfos.find((info) => info.id === selectedProviderId) || userInfos[0] || null;
-        selectProviderTab(currentInfo);
+        if (expandedKey && expandedKey !== "__new__" && !userInfos.some((info) => info.id === expandedKey)) {
+          expandedKey = "";
+          selectedProviderId = "";
+        }
+        renderProviderCards();
 
         window.syncAIProviderSelects?.();
         setStatus(status, ready > 0, ready ? `${ready} nhà cung cấp sẵn sàng` : "Chưa có nhà cung cấp nào");

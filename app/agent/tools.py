@@ -41,6 +41,7 @@ IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 SYMBOL_LINE = re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:(?:public|private|protected|static|final|abstract|pub|override)\s+)*"
                          r"(def|class|function|func|fn|struct|enum|interface|trait|type|impl|module|object)\s+\*?([A-Za-z_$][\w$]*)")
 COMMAND_TIMEOUT = 120
+DEFAULT_UNSET_TIMEOUT = 30
 MAX_COMMAND_TIMEOUT = 1800
 
 KIND = {"list_dir": "read", "read_file": "read", "symbols": "read", "view_image": "read", "search": "read", "glob": "read", "write_file": "edit",
@@ -74,7 +75,7 @@ SPECS = [
                                             "(skills, helper agents, web, MCP, created tools, branch, adopt) is also a shell command, "
                                             "`<name> key=value ...`, that prints its result; `agent-tool --help` lists them.",
      "parameters": {"type": "object", "required": ["command"], "properties": {
-         "command": {"type": "string"}, "timeout": {"type": "integer", "description": "Seconds, at most 1800."},
+         "command": {"type": "string"}, "timeout": {"type": "integer", "description": "Seconds, at most 1800. Defaults to 30s when omitted; if still running after 30s it moves to background so you can inspect or set an explicit timeout."},
          "background": {"type": "boolean", "description": "Start it and return a job id at once; read it with job_output, stop it with job_stop."},
          "tty": {"type": "boolean", "description": "With background: run it on a terminal so job_input can type into it."}}}},
     {"name": "web_fetch", "description": "Fetch a web page as Markdown; offset reads further, find returns the matching lines.",

@@ -558,7 +558,7 @@ class OcrTextObjectRequest(BaseModel):
 
 
 class VisualQCKeyRequest(BaseModel):
-    api_key: str
+    api_key: str = ""
     append: bool = False
     provider_label: str | None = None
     provider_protocol: str | None = None
@@ -568,8 +568,6 @@ class VisualQCKeyRequest(BaseModel):
     @classmethod
     def _api_key_not_empty(cls, v: str) -> str:
         v = (v or "").strip()
-        if not v:
-            raise ValueError("API key is required")
         if len(v) > 4096:
             raise ValueError("API key is unexpectedly long")
         return v

@@ -76,6 +76,23 @@
     const body = el("div", "agent-row-body");
     if (c.name === "edit_file") editPairs(a).forEach((e) => body.append(el("pre", "agent-pre agent-old", (e && e.old_text) || ""), el("pre", "agent-pre agent-new", (e && e.new_text) || "")));
     else if (c.name === "write_file") body.append(el("pre", "agent-pre agent-new", a.content || ""));
+    else if (c.name === "run_command") {
+      const cmdText = String(a.command || "").trim();
+      const card = el("div", "agent-cmd-card");
+      const cmdHead = el("div", "agent-cmd-head");
+      const dot = el("span", "agent-cmd-dot");
+      const cmdCode = el("code", "agent-cmd-text", cmdText);
+      const copyBtn = button("Copy", "agent-cmd-copy", (e) => {
+        e.stopPropagation();
+        navigator.clipboard?.writeText(cmdText).then(() => {
+          copyBtn.textContent = "Copied";
+          setTimeout(() => { copyBtn.textContent = "Copy"; }, 1400);
+        }).catch(() => {});
+      });
+      cmdHead.append(dot, cmdCode, copyBtn);
+      card.append(cmdHead);
+      body.append(card);
+    }
     else if (c.name === "create") body.append(el("pre", "agent-pre", a.code || ""));
     else if (c.name === "task") body.append(el("pre", "agent-pre", a.prompt || ""));
     else if (c.name === "run_script") body.append(el("pre", "agent-pre", a.code || ""));
@@ -161,10 +178,29 @@
       const row = log.querySelector(`.agent-row[data-call-id="${CSS.escape(event.id)}"]`);
       if (row) {
         row.classList.add(event.ok ? "agent-row-ok" : "agent-row-failed");
-        row.querySelector(".agent-row-body").append(el("pre", "agent-pre agent-out", event.output));
-        if (!event.ok && group && row.closest(".agent-group") === group.box) {
-          group.failed += 1;
-          refreshGroup();
+        const body = row.querySelector(".agent-row-body");
+        const cmdCard = body?.querySelector(".agent-cmd-card");
+        if (cmdCard) {
+          cmdCard.querySelector(".agent-cmd-dot")?.classList.add(event.ok ? "is-ok" : "is-fail");
+          const outText = String(event.output || "").trimEnd();
+          if (outText) cmdCard.append(el("pre", "agent-cmd-out", outText));
+        } else {
+          body?.append(el("pre", "agent-pre agent-out", event.output));
+        }
+        if (!event.ok) {
+          const sum = row.querySelector(":scope > summary");
+          if (sum && !sum.querySelector(".agent-exit-pill")) {
+            const m = /exit\s+code\s+(-?\d+)/i.exec(String(event.output || ""));
+            const pillText = m ? `• exit code ${m[1]}` : "• failed";
+            const pill = el("span", "agent-exit-pill", pillText);
+            const targetEl = sum.querySelector(".agent-target");
+            if (targetEl) targetEl.after(pill);
+            else sum.append(pill);
+          }
+          if (group && row.closest(".agent-group") === group.box) {
+            group.failed += 1;
+            refreshGroup();
+          }
         }
       }
     } else if (event.type === "approval") {
@@ -352,6 +388,8 @@
     return row;
   }
 
+  let tpsTrack = { sid: "", output: 0, modelS: 0, tps: 0 };
+
   function renderMetricsBar(snap, usage, statsData) {
     const host = $("agent-metrics-bar");
     if (!host) return;
@@ -366,21 +404,34 @@
     host.hidden = false;
     // Preserve which popover is open across live SSE updates.
     const openKey = host.querySelector("details[open]")?.dataset.metric || "";
-    const evs = Array.isArray(snap.events) ? snap.events : [];
-    const turns = evs.filter((e) => e?.type === "user").length;
-    const steps = evs.filter((e) => e?.type === "assistant" || e?.type === "tool").length;
+    const logEl = $("agent-log");
+    const turns = logEl ? logEl.querySelectorAll(".agent-user").length : 0;
+    const steps = logEl ? logEl.querySelectorAll(".agent-row").length : 0;
     const modelS = Number(statsData.model_seconds || 0);
     const toolS = Number(statsData.tool_seconds || 0);
-    const tps = modelS > 0.5 && output > 0 ? Math.round(output / modelS) : 0;
+    const sid = String(snap.id || session?.id || "");
+    if (tpsTrack.sid !== sid || output < tpsTrack.output || modelS < tpsTrack.modelS) {
+      tpsTrack = { sid, output, modelS, tps: 0 };
+    } else {
+      const dOut = output - tpsTrack.output;
+      const dSec = modelS - tpsTrack.modelS;
+      if (dOut > 0 && dSec >= 0.5) {
+        tpsTrack.tps = Math.round(dOut / dSec);
+        tpsTrack.output = output;
+        tpsTrack.modelS = modelS;
+      }
+    }
+    const tps = tpsTrack.tps;
     const cachePct = prompt > 0 ? Math.round((100 * cached) / prompt) : 0;
     const uncached = Math.max(0, prompt - cached);
 
     // Estimate active context usage vs compact_at limit.
     const limit = Number(snap.compact_at || 400000);
     const lastEst = (() => {
-      const msgTok = Math.round(JSON.stringify(snap.events || []).length / 3.5);
-      const sysTok = 6800;
-      const toolTok = 14200;
+      const textLen = logEl ? (logEl.textContent || "").length : JSON.stringify(snap.events || []).length;
+      const msgTok = Math.round(textLen / 3.5);
+      const sysTok = 2200;
+      const toolTok = 4500;
       return { sysTok, toolTok, msgTok, sum: sysTok + toolTok + msgTok };
     })();
     const ctxPct = Math.min(100, Math.round((100 * lastEst.sum) / Math.max(1, limit)));
@@ -478,17 +529,8 @@
     const titlePill = el("span", "agent-badge agent-badge-title", snap.title || "Phiên mới");
     bar.append(titlePill);
 
-    const detailedPerf = (store("get", "manga_agent_perf_detail") || "detailed") !== "compact";
-    if (detailedPerf) {
-      const tokenText = `${formatTokens(usage.prompt_tokens)} vào · ${formatTokens(usage.completion_tokens)} ra${usage.prompt_tokens ? ` · cache ${statsData.cache_pct || 0}%` : ""}`;
-      bar.append(el("span", "agent-badge", tokenText));
-
-      if (statsData.cost != null) {
-        bar.append(el("span", "agent-badge agent-badge-mono", `$${statsData.cost}`));
-      }
-      if (statsData.model_seconds || statsData.tool_seconds) {
-        bar.append(el("span", "agent-badge agent-badge-mono", `Mô hình ${statsData.model_seconds || 0}s · Công cụ ${statsData.tool_seconds || 0}s`));
-      }
+    if (statsData.cost != null) {
+      bar.append(el("span", "agent-badge agent-badge-mono", `$${statsData.cost}`));
     }
     if (snap.goal) bar.append(el("span", "agent-badge agent-badge-mode", `Mục tiêu: ${snap.goal}`));
     if (snap.text_tools) bar.append(el("span", "agent-badge", "Công cụ văn bản"));
@@ -503,16 +545,26 @@
     const log = $("agent-log");
     log.querySelector(".agent-working")?.remove();
     log.querySelector(".agent-live")?.remove();
+    log.querySelector(".agent-live-think")?.remove();
     const live = snap.live;
-    if (live && (live.text || live.tools.length)) {
-      const tools = live.tools.length ? `\nĐang gọi: ${live.tools.join(", ")}` : "";
-      log.append(el("pre", "agent-live", live.text + tools));
+    if (live && live.reasoning) {
+      const think = el("details", "agent-think agent-live-think");
+      think.open = true;
+      const body = el("div", "agent-think-body");
+      body.append(el("p", "agent-live-think-text", live.reasoning));
+      think.append(el("summary", "", "Suy luận…"), body);
+      log.append(think);
+    }
+    if (live && (live.text || live.tools?.length)) {
+      const tools = live.tools?.length ? `\nĐang gọi: ${live.tools.join(", ")}` : "";
+      log.append(el("pre", "agent-live", (live.text || "") + tools));
     }
     if (state) {
       const working = el("p", "agent-working");
       working.append(el("span", "agent-dot"), el("span", "", `${state}…`));
       log.append(working);
     }
+    updateScrollBtn();
     showTodos(snap.todos);
     showInfo(snap);
     showKeyPrompt(snap.key_prompt);
@@ -901,43 +953,224 @@
     await loadModels();
   }
 
+  const WS_STATE_KEY = "manga_agent_ws_ui_v1";
+  const loadWsState = () => {
+    try {
+      const parsed = JSON.parse(store("get", WS_STATE_KEY) || "{}");
+      return {
+        groupBy: parsed.groupBy || "workspace",
+        orderBy: parsed.orderBy || "updated",
+        filter: parsed.filter || "active",
+        pinned: Array.isArray(parsed.pinned) ? parsed.pinned : [],
+        archived: Array.isArray(parsed.archived) ? parsed.archived : [],
+        collapsed: Array.isArray(parsed.collapsed) ? parsed.collapsed : [],
+        folders: Array.isArray(parsed.folders) ? parsed.folders : [],
+        limits: parsed.limits && typeof parsed.limits === "object" ? parsed.limits : {},
+      };
+    } catch (_) {
+      return { groupBy: "workspace", orderBy: "updated", filter: "active", pinned: [], archived: [], collapsed: [], folders: [], limits: {} };
+    }
+  };
+  let wsState = loadWsState();
+  const saveWsState = () => store("set", WS_STATE_KEY, JSON.stringify(wsState));
+
+  function relAge(tsSec) {
+    const t = Number(tsSec || 0);
+    if (!t) return "";
+    const diff = Math.max(0, Math.floor(Date.now() / 1000 - t));
+    if (diff < 60) return "now";
+    if (diff < 3600) return `${Math.floor(diff / 60)}m`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
+    if (diff < 2592000) return `${Math.floor(diff / 86400)}d`;
+    return `${Math.floor(diff / 2592000)}mo`;
+  }
+
+  function wsSvg(d) {
+    const ns = "http://www.w3.org/2000/svg";
+    const s = document.createElementNS(ns, "svg");
+    s.setAttribute("viewBox", "0 0 24 24");
+    s.setAttribute("aria-hidden", "true");
+    d.forEach((pd) => {
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("d", pd);
+      s.append(p);
+    });
+    return s;
+  }
+
+  function renderViewOptionsPop() {
+    const pop = $("agent-ws-view-pop");
+    if (!pop) return;
+    const mkSection = (title, items, cur, onPick) => {
+      const sec = el("div", "agent-ws-pop-sec");
+      sec.append(el("div", "agent-ws-pop-title", title));
+      items.forEach(([val, label]) => {
+        const b = el("button", `agent-ws-pop-opt${cur === val ? " is-active" : ""}`);
+        b.type = "button";
+        b.append(el("span", "", label), el("span", "agent-ws-pop-chk", cur === val ? "✓" : ""));
+        b.addEventListener("click", (e) => {
+          e.stopPropagation();
+          onPick(val);
+          saveWsState();
+          renderViewOptionsPop();
+          renderSessions();
+        });
+        sec.append(b);
+      });
+      return sec;
+    };
+    pop.replaceChildren(
+      mkSection("Group by", [["workspace", "Workspace"], ["flat", "In one list"]], wsState.groupBy, (v) => { wsState.groupBy = v; }),
+      mkSection("Order by", [["manual", "Manual"], ["updated", "Last updated"]], wsState.orderBy, (v) => { wsState.orderBy = v; }),
+      mkSection("Filter sessions", [["active", "Hide archived"], ["all", "All conversations"], ["archived", "Archived only"]], wsState.filter, (v) => { wsState.filter = v; }),
+    );
+  }
+
+  function buildSessionItem(row) {
+    const pinnedSet = new Set(wsState.pinned);
+    const archivedSet = new Set(wsState.archived);
+    const isPinned = pinnedSet.has(row.id);
+    const isArchived = archivedSet.has(row.id);
+    const item = el("li", `agent-ws-session${row.id === session?.id ? " agent-session-current" : ""}${isPinned ? " is-pinned" : ""}`);
+    const open = button("", "agent-session-open", () => {
+      if (narrow()) showSide(false);
+      resume(row.id);
+    });
+    const titleSpan = el("span", "agent-session-title", row.title || "(chưa có tin nhắn)");
+    open.append(titleSpan);
+    open.title = `${row.title || ""}\n${row.model || ""} · ${row.workspace || ""}`.trim();
+
+    const age = el("span", "agent-ws-age", isPinned ? "📌" : relAge(row.updated_at));
+    const hoverActs = el("div", "agent-ws-row-acts");
+    const delBtn = button("", "agent-ws-row-btn is-danger", async (e) => {
+      e.stopPropagation();
+      await call(`/api/agent/sessions/${row.id}`, { method: "DELETE" }).catch(() => {});
+      wsState.pinned = wsState.pinned.filter((x) => x !== row.id);
+      wsState.archived = wsState.archived.filter((x) => x !== row.id);
+      saveWsState();
+      if (row.id === session?.id) resetLog();
+      loadSessions();
+    });
+    delBtn.title = "Delete";
+    delBtn.append(wsSvg(["M3 6h18", "M8 6V4h8v2", "M6 6l1 14h10l1-14"]));
+
+    const archBtn = button("", "agent-ws-row-btn", (e) => {
+      e.stopPropagation();
+      wsState.archived = isArchived
+        ? wsState.archived.filter((x) => x !== row.id)
+        : [...new Set([...wsState.archived, row.id])];
+      saveWsState();
+      renderSessions();
+    });
+    archBtn.title = isArchived ? "Unarchive" : "Archive";
+    archBtn.append(wsSvg(["M3 5h18v4H3z", "M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9", "M10 13h4"]));
+
+    const pinBtn = button("", `agent-ws-row-btn${isPinned ? " is-on" : ""}`, (e) => {
+      e.stopPropagation();
+      wsState.pinned = isPinned
+        ? wsState.pinned.filter((x) => x !== row.id)
+        : [...new Set([...wsState.pinned, row.id])];
+      saveWsState();
+      renderSessions();
+    });
+    pinBtn.title = isPinned ? "Unpin" : "Pin";
+    pinBtn.append(wsSvg(["M12 17v5", "M9 3h6l-1 7 3 3v2H7v-2l3-3z"]));
+
+    hoverActs.append(delBtn, archBtn, pinBtn);
+    item.append(open, age, hoverActs);
+    return item;
+  }
+
   function renderSessions() {
     const list = $("agent-sessions");
     if (!list) return;
     const query = ($("agent-session-filter")?.value || "").trim().toLowerCase();
-    const filtered = allSessions.slice(0, 40).filter((row) => {
+    const pinnedSet = new Set(wsState.pinned);
+    const archivedSet = new Set(wsState.archived);
+
+    let filtered = allSessions.filter((row) => {
+      const isArch = archivedSet.has(row.id);
+      if (wsState.filter === "active" && isArch) return false;
+      if (wsState.filter === "archived" && !isArch) return false;
       if (!query) return true;
       const hay = `${row.title || ""} ${row.model || ""} ${row.workspace || ""}`.toLowerCase();
       return hay.includes(query);
     });
-    let folder = null;
-    const rows = filtered.flatMap((row) => {
-      const item = el("li", row.id === session?.id ? "agent-session-current" : "");
-      const open = button("", "agent-session-open", () => {
-        if (narrow()) showSide(false);
-        resume(row.id);
-      });
-      const shortModel = (row.model || "").split("/").pop() || row.provider || "";
-      open.append(
-        el("span", "agent-session-title", row.title || "(chưa có tin nhắn)"),
-        el("span", "agent-session-meta", shortModel || "Phiên làm việc")
-      );
-      open.title = `${row.model} · ${row.workspace}`;
-      const remove = button("Xóa", "agent-session-del", async () => {
-        await call(`/api/agent/sessions/${row.id}`, { method: "DELETE" }).catch(() => {});
-        if (row.id === session?.id) resetLog();
-        loadSessions();
-      });
-      item.append(open, remove);
-      const place = (row.workspace || "").split(/[\\/]/).filter(Boolean).pop() || row.workspace || "";
-      if (place === folder) return [item];
-      folder = place;
-      const head = el("li", "agent-side-head", place);
-      head.title = row.workspace || "";
-      return [head, item];
+
+    filtered = [...filtered].sort((a, b) => {
+      const pa = pinnedSet.has(a.id) ? 1 : 0;
+      const pb = pinnedSet.has(b.id) ? 1 : 0;
+      if (pa !== pb) return pb - pa;
+      if (wsState.orderBy === "manual") return 0;
+      return Number(b.updated_at || 0) - Number(a.updated_at || 0);
     });
-    const emptyMsg = query ? "Không tìm thấy phiên phù hợp." : "Chưa có phiên nào.";
-    list.replaceChildren(...(rows.length ? rows : [el("li", "agent-muted", emptyMsg)]));
+
+    const out = [];
+    if (wsState.groupBy === "flat") {
+      filtered.slice(0, 60).forEach((row) => out.push(buildSessionItem(row)));
+    } else {
+      const groups = new Map();
+      wsState.folders.forEach((p) => groups.set(p, []));
+      filtered.forEach((row) => {
+        const key = (row.workspace || "").trim() || "__ungrouped__";
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(row);
+      });
+      groups.forEach((rows, key) => {
+        const isUngrouped = key === "__ungrouped__";
+        const label = isUngrouped ? "Ungrouped" : (key.split(/[\\/]/).filter(Boolean).pop() || key);
+        const collapsed = wsState.collapsed.includes(key);
+        const head = el("li", `agent-ws-folder${collapsed ? " is-collapsed" : ""}`);
+        const headBtn = button("", "agent-ws-folder-btn", () => {
+          wsState.collapsed = collapsed
+            ? wsState.collapsed.filter((k) => k !== key)
+            : [...wsState.collapsed, key];
+          saveWsState();
+          renderSessions();
+        });
+        headBtn.append(
+          wsSvg(["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"]),
+          el("span", "agent-ws-folder-name", label),
+        );
+        headBtn.title = isUngrouped ? "Ungrouped" : key;
+        head.append(headBtn);
+        if (!isUngrouped) {
+          const addBtn = button("", "agent-ws-folder-add", (e) => {
+            e.stopPropagation();
+            if (collapsed) {
+              wsState.collapsed = wsState.collapsed.filter((k) => k !== key);
+              saveWsState();
+            }
+            $("agent-workspace").value = key;
+            showFolder();
+            resetLog();
+            if (narrow()) showSide(false);
+            $("agent-input")?.focus();
+          });
+          addBtn.title = `New session in ${label}`;
+          addBtn.setAttribute("aria-label", `New session in ${label}`);
+          addBtn.append(wsSvg(["M12 5v14", "M5 12h14"]));
+          head.append(addBtn);
+        }
+        out.push(head);
+        if (collapsed) return;
+        const limit = wsState.limits[key] || 5;
+        rows.slice(0, limit).forEach((r) => out.push(buildSessionItem(r)));
+        if (rows.length > limit) {
+          const remain = rows.length - limit;
+          const moreLi = el("li", "agent-ws-more-li");
+          const moreBtn = button(`Show ${remain} more sessions`, "agent-ws-more-btn", () => {
+            wsState.limits[key] = limit + 10;
+            saveWsState();
+            renderSessions();
+          });
+          moreLi.append(moreBtn);
+          out.push(moreLi);
+        }
+      });
+    }
+    const emptyMsg = query ? "No matching sessions." : "No sessions yet.";
+    list.replaceChildren(...(out.length ? out : [el("li", "agent-muted", emptyMsg)]));
   }
 
   async function loadSessions() {
@@ -1388,11 +1621,104 @@
       if (!event.target.closest(".agent-menu")) {
         document.querySelectorAll(".agent-menu[open]").forEach((menu) => { menu.open = false; });
       }
+      if (!event.target.closest("#agent-ws-view-btn") && !event.target.closest("#agent-ws-view-pop")) {
+        const pop = $("agent-ws-view-pop");
+        if (pop) pop.hidden = true;
+        $("agent-ws-view-btn")?.setAttribute("aria-expanded", "false");
+      }
     });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         document.querySelectorAll(".agent-menu[open]").forEach((menu) => { menu.open = false; });
+        const pop = $("agent-ws-view-pop");
+        if (pop) pop.hidden = true;
+        $("agent-ws-view-btn")?.setAttribute("aria-expanded", "false");
       }
     });
+    $("agent-ws-search-btn")?.addEventListener("click", () => {
+      const box = $("agent-side-search");
+      if (!box) return;
+      box.hidden = !box.hidden;
+      if (!box.hidden) $("agent-session-filter")?.focus();
+      else {
+        const inp = $("agent-session-filter");
+        if (inp) inp.value = "";
+        renderSessions();
+      }
+    });
+    $("agent-ws-search-clear")?.addEventListener("click", () => {
+      const inp = $("agent-session-filter");
+      if (inp) inp.value = "";
+      const box = $("agent-side-search");
+      if (box) box.hidden = true;
+      renderSessions();
+    });
+    $("agent-ws-view-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const pop = $("agent-ws-view-pop");
+      if (!pop) return;
+      const open = pop.hidden;
+      renderViewOptionsPop();
+      pop.hidden = !open;
+      $("agent-ws-view-btn")?.setAttribute("aria-expanded", String(open));
+    });
+    const applyWsFolder = (val) => {
+      const clean = (val || "").trim();
+      if (!clean) return;
+      wsState.folders = [...new Set([clean, ...wsState.folders])];
+      saveWsState();
+      $("agent-workspace").value = clean;
+      showFolder();
+      const box = $("agent-ws-add-box");
+      if (box) box.hidden = true;
+      renderSessions();
+    };
+    const addWsFolder = () => {
+      const inp = $("agent-ws-add-input");
+      applyWsFolder(inp?.value || "");
+      if (inp) inp.value = "";
+    };
+    $("agent-ws-add-btn")?.addEventListener("click", async () => {
+      const btn = $("agent-ws-add-btn");
+      if (btn) btn.disabled = true;
+      try {
+        const res = await post("/api/agent/workspace/pick", {});
+        if (res?.path) applyWsFolder(res.path);
+      } catch (_) {
+        const box = $("agent-ws-add-box");
+        if (box) {
+          box.hidden = !box.hidden;
+          if (!box.hidden) $("agent-ws-add-input")?.focus();
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+    $("agent-ws-add-save")?.addEventListener("click", addWsFolder);
+    $("agent-ws-add-input")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); addWsFolder(); }
+      if (e.key === "Escape") { const box = $("agent-ws-add-box"); if (box) box.hidden = true; }
+    });
+    const dock = document.querySelector(".agent-dock");
+    if (dock && !$("agent-scroll-bottom")) {
+      const scrollBtn = button("", "agent-scroll-bottom", () => {
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
+      });
+      scrollBtn.id = "agent-scroll-bottom";
+      scrollBtn.title = "Cuộn xuống cuối";
+      scrollBtn.setAttribute("aria-label", "Cuộn xuống cuối");
+      scrollBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+      scrollBtn.hidden = true;
+      dock.prepend(scrollBtn);
+      window.addEventListener("scroll", updateScrollBtn, { passive: true });
+      window.addEventListener("resize", updateScrollBtn, { passive: true });
+    }
   });
+
+  function updateScrollBtn() {
+    const btn = $("agent-scroll-bottom");
+    if (!btn) return;
+    const hasScroll = document.documentElement.scrollHeight > window.innerHeight + 120;
+    btn.hidden = !hasScroll || nearBottom();
+  }
 })();

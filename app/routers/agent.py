@@ -134,6 +134,40 @@ def agent_config() -> dict:
     return {"workspace": str(BASE_DIR)}
 
 
+@router.post("/workspace/pick")
+async def pick_workspace_folder() -> dict:
+    """Open native OS folder picker dialog in a subprocess (safe for uvicorn threads)."""
+    import subprocess
+    import sys
+
+    script = (
+        "import tkinter as tk\n"
+        "from tkinter import filedialog\n"
+        "root = tk.Tk()\n"
+        "root.withdraw()\n"
+        "root.attributes('-topmost', True)\n"
+        "path = filedialog.askdirectory(title='Chọn thư mục Workspace')\n"
+        "root.destroy()\n"
+        "print(path or '', end='')\n"
+    )
+    def _run() -> str:
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(proc.stderr.strip() or "Folder dialog unavailable")
+        return proc.stdout.strip()
+
+    try:
+        picked = await run_in_threadpool(_run)
+    except Exception as exc:
+        raise HTTPException(501, f"Không mở được hộp thoại chọn thư mục: {exc}") from exc
+    return {"path": picked}
+
+
 def _skill_home() -> Path:
     return agent_sessions.home if agent_sessions.home is not None else Path.home()
 

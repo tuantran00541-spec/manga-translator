@@ -239,16 +239,31 @@ def _set_api_key(account: str, value: str, provider: str) -> None:
         ) from exc
 
 
-def _delete_api_key(account: str, provider: str) -> None:
-    keyring, KeyringError = _keyring_module()
+def _delete_keyring_entry(keyring, KeyringError, account: str, error_prefix: str) -> None:
     try:
         keyring.delete_password(_SERVICE_NAME, account)
     except KeyringError as exc:
         detail = str(exc).lower()
-        if "not found" not in detail and "no password" not in detail:
-            raise SecretStoreUnavailable(
-                f"Cannot delete {provider} API key from OS secure storage: {exc}"
-            ) from exc
+        if "not found" in detail or "no password" in detail:
+            return
+        # Windows Credential Manager can raise PasswordDeleteError(<service>) when
+        # the entry does not exist (message omits "not found"). Treat as already deleted.
+        try:
+            if type(exc).__name__ == "PasswordDeleteError" and not keyring.get_password(_SERVICE_NAME, account):
+                return
+        except KeyringError:
+            pass
+        raise SecretStoreUnavailable(f"{error_prefix}: {exc}") from exc
+
+
+def _delete_api_key(account: str, provider: str) -> None:
+    keyring, KeyringError = _keyring_module()
+    _delete_keyring_entry(
+        keyring,
+        KeyringError,
+        account,
+        f"Cannot delete {provider} API key from OS secure storage",
+    )
 
 
 def _key_status(
@@ -755,15 +770,11 @@ def delete_provider_config(provider_id: str) -> None:
                     f"Cannot delete AI provider configuration: {exc}"
                 ) from exc
         keyring, KeyringError = _keyring_module()
-        try:
-            keyring.delete_password(
-                _SERVICE_NAME, _provider_config_account(normalized)
-            )
-        except KeyringError as exc:
-            detail = str(exc).lower()
-            if "not found" not in detail and "no password" not in detail:
-                raise SecretStoreUnavailable(
-                    f"Cannot delete AI provider configuration: {exc}"
-                ) from exc
+        _delete_keyring_entry(
+            keyring,
+            KeyringError,
+            _provider_config_account(normalized),
+            "Cannot delete AI provider configuration",
+        )
         ids = [pid for pid in _custom_provider_ids() if pid != normalized]
         _set_custom_provider_ids(ids)

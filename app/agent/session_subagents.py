@@ -23,7 +23,7 @@ from app.agent import (
     skills,
 )
 from app.agent.session_config import *  # noqa: F401, F403
-from app.agent.tools import COMMAND_TIMEOUT, KIND, MAX_COMMAND_TIMEOUT, SPECS, ToolError, Workspace, clip
+from app.agent.tools import COMMAND_TIMEOUT, DEFAULT_UNSET_TIMEOUT, KIND, MAX_COMMAND_TIMEOUT, SPECS, ToolError, Workspace, clip
 
 
 def _ses(name: str):
@@ -168,8 +168,14 @@ class AgentSubagentsMixin:
         command = str(args.get("command") or "").strip()
         if not command:
             raise ToolError("command is empty")
+        raw_timeout = args.get("timeout")
+        explicit_timeout = raw_timeout is not None and str(raw_timeout).strip() != ""
         try:
-            limit = max(1, min(MAX_COMMAND_TIMEOUT, int(args.get("timeout") or COMMAND_TIMEOUT)))
+            limit = (
+                max(1, min(MAX_COMMAND_TIMEOUT, int(raw_timeout)))
+                if explicit_timeout
+                else DEFAULT_UNSET_TIMEOUT
+            )
         except (TypeError, ValueError) as exc:
             raise ToolError("timeout must be a whole number of seconds") from exc
         root = self.workspace.root
@@ -177,9 +183,9 @@ class AgentSubagentsMixin:
         job = self._command_job(command)
         if hasattr(job, "close_input"):
             job.close_input()
-        return self._await_job(job, limit, guard)
+        return self._await_job(job, limit, guard, explicit_timeout=explicit_timeout)
 
-    def _await_job(self, job: "process.Job", limit: int, guard) -> str:
+    def _await_job(self, job: "process.Job", limit: int, guard, *, explicit_timeout: bool = True) -> str:
         root = self.workspace.root
         end, paused = time.time() + limit, self._root().asked_s
         while job.code is None and (time.time() < end + self._root().asked_s - paused or self._root().status == "waiting") and not self._stop:
@@ -191,8 +197,14 @@ class AgentSubagentsMixin:
             if name:
                 self.jobs[name] = job
         if name:
-            return clip(f"{job.read().strip()}\n[still running after {limit} s; it was not stopped but moved to the background as {name}: read it with job_output, "
-                        f"stop it with job_stop; you are told when it ends]{warning}", 400_000)
+            reason = (
+                f"[still running after {limit} s; it was not stopped but moved to the background as {name}: read it with job_output, "
+                f"stop it with job_stop; you are told when it ends]"
+                if explicit_timeout
+                else f"[no timeout was set and this command is still running after {limit} s; it was moved to the background as {name}: "
+                     f"check it with job_output, stop it with job_stop, or set an explicit timeout=<seconds> if it needs longer]"
+            )
+            return clip(f"{job.read().strip()}\n{reason}{warning}", 400_000)
         finished = job.code is not None
         with self._usage_lock:
             kept = f"job{next(i for i in range(1, 100) if f'job{i}' not in self.jobs)}" if (

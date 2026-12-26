@@ -226,19 +226,26 @@ def save_provider_key(provider_id: str, req: VisualQCKeyRequest) -> dict:
                 api_base=req.provider_api_base,
             )
             _validate_custom_remote(provider)
-            provider = _discover_api_base(provider, req.api_key)
+            if req.api_key:
+                provider = _discover_api_base(provider, req.api_key)
             set_provider_config(
                 normalized,
                 label=provider.label,
                 protocol=provider.protocol,
                 api_base=provider.api_base,
             )
-        count = set_provider_api_key(
-            normalized,
-            req.api_key,
-            provider_label=label,
-            append=req.append,
-        )
+        if req.api_key:
+            count = set_provider_api_key(
+                normalized,
+                req.api_key,
+                provider_label=label,
+                append=req.append,
+            )
+        else:
+            existing = provider_key_status(normalized, provider_label=label)
+            if not existing.get("configured"):
+                raise ValueError("API key is required")
+            count = int(existing.get("count") or 1)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except SecretStoreUnavailable as exc:

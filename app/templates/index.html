@@ -157,7 +157,24 @@
             </div>
             <button id="agent-more" class="agent-side-item" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Tùy chỉnh</span></button>
           </div>
-          <div class="agent-side-search"><input id="agent-session-filter" class="agent-session-filter" type="search" placeholder="Tìm phiên làm việc…" autocomplete="off" spellcheck="false" aria-label="Tìm phiên làm việc"></div>
+          <div class="agent-ws-bar">
+            <span class="agent-ws-label">Workspaces</span>
+            <div class="agent-ws-actions">
+              <button id="agent-ws-search-btn" class="agent-ws-icon" type="button" title="Search session names" aria-label="Search session names"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
+              <button id="agent-ws-view-btn" class="agent-ws-icon" type="button" title="View options" aria-label="View options" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+              <button id="agent-ws-add-btn" class="agent-ws-icon" type="button" title="Add workspace folder" aria-label="Add workspace folder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v4M10 13h4"/></svg></button>
+            </div>
+            <div id="agent-ws-view-pop" class="agent-ws-view-pop" hidden></div>
+          </div>
+          <div id="agent-side-search" class="agent-side-search" hidden>
+            <svg class="agent-search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <input id="agent-session-filter" class="agent-session-filter" type="search" placeholder="Search session names" autocomplete="off" spellcheck="false" aria-label="Search session names">
+            <button id="agent-ws-search-clear" class="agent-ws-icon" type="button" title="Close search" aria-label="Close search">×</button>
+          </div>
+          <div id="agent-ws-add-box" class="agent-ws-add-box" hidden>
+            <input id="agent-ws-add-input" class="agent-session-filter" type="text" placeholder="C:\path\to\project" autocomplete="off" spellcheck="false" aria-label="Workspace path">
+            <button id="agent-ws-add-save" class="agent-ws-icon" type="button" title="Add" aria-label="Add">+</button>
+          </div>
           <ul id="agent-sessions" class="agent-sessions"><li class="agent-muted">Chưa có phiên nào.</li></ul>
         </aside>
         <div class="agent-main">
