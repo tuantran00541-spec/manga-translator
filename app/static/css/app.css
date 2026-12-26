@@ -1992,7 +1992,9 @@
   /* Long-session windowing: offscreen log entries skip layout/paint entirely
      (content-visibility), intrinsic size remembers real height once rendered.
      Live/working/approval rows stay always-rendered. */
-  .agent-log > *:not(.agent-live):not(.agent-live-think):not(.agent-working):not(.agent-approval) {
+  /* :where() keeps specificity at zero so the per-type intrinsic sizes below
+     actually win; a plain :not() chain outranked them (all rows got 48px). */
+  .agent-log > :where(*:not(.agent-live):not(.agent-live-think):not(.agent-working):not(.agent-approval):not(.agent-empty)) {
     content-visibility: auto;
     contain-intrinsic-size: auto 48px;
   }
