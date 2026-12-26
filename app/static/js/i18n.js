@@ -92,6 +92,10 @@
     "Lưu bộ nhớ": "Save memory",
     "Đã lưu bộ nhớ bộ truyện cho project.": "Series memory saved for this project.",
     "Bộ nhớ chương (memory_chapter.md)": "Chapter memory (memory_chapter.md)",
+    "Dừng chạy": "Stop run",
+    "Đã yêu cầu dừng project. Chapter đang chạy sẽ dừng ở biên stage.": "Stop requested. The running chapter stops at the next stage boundary.",
+    "Project không đang chạy.": "Project is not running.",
+    "Đã dừng bởi người dùng": "Stopped by user",
 
     // Import & AI Mode
     "Dán liên kết chương hoặc tải ảnh, ZIP, CBZ từ máy. Ngôn ngữ gốc được tự nhận diện sau khi xử lý ảnh.": "Paste a chapter URL or upload images, ZIP, or CBZ. Source language is auto-detected.",
@@ -1022,6 +1026,8 @@
     [/^Không tải được bộ nhớ:\s*(.+)$/, "Could not load series memory: $1"],
     [/^Không lưu được bộ nhớ:\s*(.+)$/, "Could not save series memory: $1"],
     [/^Không tải được bộ nhớ chương:\s*(.+)$/, "Could not load chapter memory: $1"],
+    [/^Không dừng được project:\s*(.+)$/, "Could not stop project: $1"],
+    [/^Hoàn tất với cảnh báo QC(?::\s*(.+))?$/, (_, b) => `Completed with QC warnings${b ? `: ${b}` : ""}`],
     // Numbers / counters
     [/^Đã tẩy nền (\d+\/\d+) · Đã dịch (\d+\/\d+) · Đã kết xuất (\d+\/\d+)$/, "Cleaned $1 · Translated $2 · Rendered $3"],
     [/^(.+?) · (Tạm dừng|Đã hủy|Đang chạy|Hoàn tất|Lỗi)$/, (_, id, st) => `${id} · ${translateText(st)}`],

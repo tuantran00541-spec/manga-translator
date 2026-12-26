@@ -221,6 +221,148 @@ def test_memory_chapter_endpoint_from_translated_chapter(client, tmp_path, monke
     assert client.get("/api/project_mode/projects/nope/memory-chapter").status_code == 404
 
 
+def test_completed_with_blockers_is_done_with_warning_and_updates_memory(client, monkeypatch, tmp_path):
+    import asyncio
+
+    monkeypatch.setenv("MANGA_PROJECT_MEMORY_DIR", str(tmp_path / "mem"))
+    from app.routers import project_mode as pm
+
+    project = client.post("/api/project_mode/projects", json={"name": "Murim"}).json()["project"]
+    client.post(f"/api/project_mode/projects/{project['id']}/chapters",
+                json={"url": "https://example.com/m/chapter-1"})
+
+    async def fake_start(req):
+        return {"job_id": "job1"}
+
+    class FakeJobs:
+        async def wait_for_job(self, job_id):
+            return {"status": "completed_with_blockers", "chapter_id": "c1",
+                    "report": {"editorial_blockers": 2, "chapter_local_qc_pending": 1}}
+
+    updated = {}
+
+    async def fake_memory(project_, chapter, chapter_id):
+        updated["chapter_id"] = chapter_id
+        return {}
+
+    monkeypatch.setattr("app.routers.ai_mode._start_ai_mode", fake_start)
+    monkeypatch.setattr("app.routers.ai_mode.ai_mode_jobs", FakeJobs())
+    monkeypatch.setattr(pm, "_update_memory_chapter", fake_memory)
+    asyncio.run(pm._run_project_sequential(project["id"]))
+
+    chapter = client.get(f"/api/project_mode/projects/{project['id']}").json()["project"]["chapters"][0]
+    assert chapter["state"] == "done"
+    assert "cảnh báo QC" in chapter["warning"]
+    assert "editorial_blockers" in chapter["warning"]
+    assert updated["chapter_id"] == "c1"
+
+
+def test_no_translation_timeout_and_stop_cleanup(client, monkeypatch):
+    import asyncio
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "app/routers/project_mode.py").read_text()
+    assert "asyncio.wait_for" not in source and "MANGA_PROJECT_JOB_TIMEOUT" not in source
+
+    from app.routers import project_mode as pm
+
+    project = client.post("/api/project_mode/projects", json={"name": "Murim"}).json()["project"]
+    for n in (1, 2):
+        client.post(f"/api/project_mode/projects/{project['id']}/chapters",
+                    json={"url": f"https://example.com/m/chapter-{n}"})
+
+    started_jobs = []
+
+    async def fake_start(req):
+        started_jobs.append(req.url)
+        return {"job_id": f"job{len(started_jobs)}"}
+
+    class FakeJobs:
+        def __init__(self):
+            self.cancelled = []
+
+        def cancel(self, job_id):
+            self.cancelled.append(job_id)
+            return {"status": "cancelled"}
+
+        async def wait_for_job(self, job_id):
+            # Simulate a long chapter: stop arrives while waiting.
+            entry = pm._RUN_STATE[project["id"]]
+            entry["stop_requested"] = True
+            return {"status": "cancelled", "chapter_id": "c1"}
+
+    fake_jobs = FakeJobs()
+    monkeypatch.setattr("app.routers.ai_mode._start_ai_mode", fake_start)
+    monkeypatch.setattr("app.routers.ai_mode.ai_mode_jobs", fake_jobs)
+
+    async def run_and_stop():
+        resp = client.post(f"/api/project_mode/projects/{project['id']}/run", json={})
+        assert resp.status_code == 200
+        await asyncio.sleep(0.2)
+        stop = client.post(f"/api/project_mode/projects/{project['id']}/stop", json={})
+        assert stop.status_code == 200
+        await asyncio.sleep(0.2)
+
+    asyncio.run(run_and_stop())
+    chapters = client.get(f"/api/project_mode/projects/{project['id']}").json()["project"]["chapters"]
+    # Only chapter 1 started; chapter 2 never ran; state is clear, not error.
+    assert len(started_jobs) == 1
+    assert chapters[0]["state"] == "todo" and "Đã dừng" in chapters[0]["warning"]
+    assert chapters[1]["state"] == "todo"
+    # Run state cleaned up, no ghost entry; stopping again is a no-op.
+    assert project["id"] not in pm._RUN_STATE
+    again = client.post(f"/api/project_mode/projects/{project['id']}/stop", json={}).json()
+    assert again["stopped"] is False
+
+
+def test_memory_summary_uses_proxy_post_ledger_cancel_and_fallback(monkeypatch):
+    from app import api_proxy
+    from app.project_mode import memory_chapter as mc
+
+    calls = {}
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {"choices": [{"message": {"content": "Mở đầu yên bình. Biến cố nổ ra. Chapter dừng ở cổng thành. Điều cần nhớ: Raon chưa lộ thân phận."}}]}
+
+        def close(self):
+            pass
+
+    def fake_proxy_post(**kwargs):
+        calls.update(kwargs)
+        from app.translation.request_ledger import observe_attempt
+        observe_attempt(caller=kwargs["caller"], provider_id="fpt",
+                        model=kwargs["payload"]["model"], attempt=1,
+                        elapsed_ms=5, response=None)
+        return FakeResponse(), kwargs["payload"], {"rescues": 1}
+
+    monkeypatch.setattr(api_proxy, "proxy_post", fake_proxy_post)
+    monkeypatch.setattr("app.secret_store.get_provider_api_key", lambda *a, **k: "test-key")
+    summary, written, meta = mc.summarize_with_model(
+        "fpt", "Qwen4-35B-A3B", "vi", "Chapter 1", ["Raon nói"], ["Raon"])
+    assert written and "Điều cần nhớ" in summary
+    assert calls["caller"] == "ai_mode:memory_chapter"
+    assert meta["proxy"]["rescues"] == 1
+    assert meta["ledger"]["requests"] >= 1
+
+    # Cancel check short-circuits before any request, fallback is reported.
+    summary, written, meta = mc.summarize_with_model(
+        "fpt", "Qwen4-35B-A3B", "vi", "Chapter 1", ["Raon nói"], ["Raon"],
+        cancel_check=lambda: True)
+    assert not written and meta["fallback_reason"] == "cancelled"
+
+    # 429 that proxy cannot rescue: fallback only then, with reason logged.
+    def failing_proxy_post(**kwargs):
+        raise RuntimeError("HTTP 429 quota")
+
+    monkeypatch.setattr(api_proxy, "proxy_post", failing_proxy_post)
+    summary, written, meta = mc.summarize_with_model(
+        "fpt", "Qwen4-35B-A3B", "vi", "Chapter 1", ["Raon nói một câu dài"], ["Raon"])
+    assert not written and "429" in meta["fallback_reason"]
+
+
 def test_fpt_reasoning_payload_avoids_nested_reasoning_object():
     from app.ai_providers import reasoning_payload_fields
 

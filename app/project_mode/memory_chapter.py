@@ -260,18 +260,23 @@ def summarize_with_model(
     chapter_label: str,
     texts: list[str],
     characters: list[str],
-) -> tuple[str, bool]:
+    cancel_check=None,
+) -> tuple[str, bool, dict]:
     """Ask the project model to write the latest-chapter section.
 
-    Returns (summary, model_written). Never raises: a memory update must
-    not fail a finished chapter, so any error falls back to an extract.
+    Goes through api_proxy.proxy_post (the standard path): 429/quota
+    rescue, key-pool rotation, circuit breaker + lane failover, and
+    request-ledger accounting. Returns (summary, model_written, meta).
+    The extract fallback is last resort only and is logged/reported in
+    meta["fallback_reason"]; it never silently replaces a rescuable call.
     """
-    import json
-    import urllib.request
+    from app.logging_config import logger
 
     sample = "\n".join(texts)[:12000]
     if not sample.strip():
-        return fallback_summary(chapter_label, texts), False
+        return fallback_summary(chapter_label, texts), False, {"fallback_reason": "no dialogue"}
+    if cancel_check is not None and cancel_check():
+        return fallback_summary(chapter_label, texts), False, {"fallback_reason": "cancelled"}
     lang_name = "tiếng Việt" if target_lang == "vi" else target_lang
     prompt = (
         f"Bạn là người ghi bộ nhớ chương cho một bộ truyện. Dưới đây là toàn bộ "
@@ -288,38 +293,67 @@ def summarize_with_model(
         f"Chỉ viết đoạn diễn biến, không tiêu đề, không gạch đầu dòng, "
         f"không bịa sự kiện, không bình luận.\n\nThoại:\n{sample}"
     )
+    meta: dict = {}
     try:
-        from app.ai_providers import reasoning_payload_fields
+        from app import api_proxy
+        from app.ai_providers import auth_headers, reasoning_payload_fields
         from app.secret_store import get_provider_api_key
         from app.translation.helpers import resolve_text_provider
+        from app.translation.request_ledger import RequestLedger, active_ledger
 
         provider = resolve_text_provider(provider_id)
         if not provider.chat_url:
-            return fallback_summary(chapter_label, texts), False
+            raise RuntimeError("provider has no chat completions")
         api_key = get_provider_api_key(provider.id, provider_label=provider.label)
         if not api_key:
-            return fallback_summary(chapter_label, texts), False
+            raise RuntimeError("no API key configured")
+        model_name = model or provider.default_translation_model or provider.default_qc_model
         payload = {
-            "model": model or provider.default_translation_model or provider.default_qc_model,
+            "model": model_name,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.3,
-            **reasoning_payload_fields(model, stage="translate", provider_id=provider.id),
+            **reasoning_payload_fields(model_name, stage="translate", provider_id=provider.id),
         }
-        request = urllib.request.Request(
-            provider.chat_url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
-                "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36",
-            },
-            method="POST",
-        )
-        with urllib.request.urlopen(request, timeout=180) as response:
-            data = json.loads(response.read().decode("utf-8"))
-        content = validate_summary(data["choices"][0]["message"]["content"])
+        # Ledger: reuse the job ledger when active, else a fresh one so
+        # the memory call's cost/attempts are always accounted.
+        ledger = active_ledger.get()
+        own_ledger = ledger is None
+        if own_ledger:
+            ledger = RequestLedger()
+            token = active_ledger.set(ledger)
+        try:
+            response, _final_payload, proxy_meta = api_proxy.proxy_post(
+                url=provider.chat_url,
+                headers={**auth_headers(provider, api_key), "Content-Type": "application/json"},
+                payload=payload,
+                provider=provider,
+                api_key=api_key,
+                caller="ai_mode:memory_chapter",
+                timeout=(15, 180),
+                stream=False,
+                is_gemini=False,
+                allow_local=provider.builtin,
+                cancel_check=cancel_check,
+            )
+        finally:
+            if own_ledger:
+                active_ledger.reset(token)
+        meta["proxy"] = proxy_meta
+        meta["ledger"] = ledger.snapshot()
+        try:
+            status = int(getattr(response, "status_code", 0) or 0)
+            if not api_proxy.is_success_response(response):
+                raise RuntimeError(f"HTTP {status}")
+            body = response.json()
+            content = validate_summary(body["choices"][0]["message"]["content"])
+        finally:
+            if hasattr(response, "close"):
+                response.close()
         if content:
-            return content, True
-    except Exception:
-        pass
-    return fallback_summary(chapter_label, texts), False
+            return content, True, meta
+        raise RuntimeError("empty model summary")
+    except Exception as exc:
+        reason = f"{type(exc).__name__}: {exc}"[:300]
+        logger.warning("memory_chapter model summary failed, extract fallback: {}", reason)
+        meta["fallback_reason"] = reason
+        return fallback_summary(chapter_label, texts), False, meta

@@ -25,6 +25,7 @@
       <span class="project-chapter-title" data-no-i18n>${esc(chapter.title || chapter.url)}</span>
       <span class="status-pill" data-state="${esc(chapter.state)}">${esc(STATE_LABELS[chapter.state] || chapter.state)}</span>
       ${chapter.error ? `<span class="project-error">${esc(chapter.error)}</span>` : ""}
+      ${chapter.warning ? `<span class="project-warning">${esc(chapter.warning)}</span>` : ""}
     </li>`;
   }
 
@@ -39,6 +40,7 @@
         <input name="url" type="url" placeholder="Dán URL chương…" aria-label="URL chương">
         <button class="ui-btn ui-btn-compact" type="submit">Thêm chương</button>
         <button class="ui-btn ui-btn-compact ui-btn-primary project-run" type="button">Chạy nối tiếp</button>
+        <button class="ui-btn ui-btn-compact project-stop" type="button">Dừng chạy</button>
         <button class="ui-btn ui-btn-compact project-delete" type="button">Xoá project</button>
       </form>
       <details class="project-memory-editor">
@@ -106,12 +108,29 @@
   });
 
   listEl.addEventListener("click", async (event) => {
+    const stop = event.target.closest(".project-stop");
+    if (stop) {
+      const card = stop.closest("[data-project-id]");
+      stop.disabled = true;
+      try {
+        const data = await api(`/api/project_mode/projects/${card.dataset.projectId}/stop`, { method: "POST", body: "{}" });
+        statusEl.textContent = data.stopped
+          ? "Đã yêu cầu dừng project. Chapter đang chạy sẽ dừng ở biên stage."
+          : "Project không đang chạy.";
+        await load();
+      } catch (err) {
+        statusEl.textContent = `Không dừng được project: ${err.message}`;
+      } finally {
+        stop.disabled = false;
+      }
+      return;
+    }
     const run = event.target.closest(".project-run");
     if (run) {
       const card = run.closest("[data-project-id]");
       run.disabled = true;
       try {
-        const data = await api(`/api/project_mode/projects/${card.dataset.projectId}/run`, { method: "POST" });
+        const data = await api(`/api/project_mode/projects/${card.dataset.projectId}/run`, { method: "POST", body: "{}" });
         statusEl.textContent = `Đã xếp ${data.chapters_queued} chương chạy nối tiếp.`;
         await load();
       } catch (err) {

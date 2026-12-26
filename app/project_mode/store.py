@@ -118,6 +118,7 @@ def add_chapter(project_id: str, payload: dict) -> dict | None:
         "job_id": "",
         "chapter_id": "",
         "error": "",
+        "warning": "",
         "created_at": _now(),
         "updated_at": _now(),
     }
@@ -146,7 +147,7 @@ def update_chapter(project_id: str, chapter_id: str, payload: dict) -> dict | No
                     continue
                 if state:
                     chapter["state"] = state
-                for key, limit in (("job_id", 128), ("chapter_id", 128), ("error", 500)):
+                for key, limit in (("job_id", 128), ("chapter_id", 128), ("error", 500), ("warning", 500)):
                     if key in payload:
                         chapter[key] = _clean_text(payload.get(key), limit)
                 chapter["updated_at"] = _now()

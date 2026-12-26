@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -165,7 +164,23 @@ async def add_chapter(project_id: str, req: ChapterCreate) -> dict:
     return {"chapter": chapter}
 
 
-_RUN_TASKS: dict[str, object] = {}
+# Live project runs: project_id -> {"task", "job_id", "stop_requested"}.
+# Entries are removed by a done-callback when the run ends for any reason
+# (finished, error, or user stop), so no ghost state leaks.
+_RUN_STATE: dict[str, dict] = {}
+
+_DONE_STATUSES = {"done", "completed", "success", "completed_with_blockers"}
+
+
+def _blockers_text(final: dict) -> str:
+    report = final.get("report") or {}
+    keys = [k for k in (
+        "editorial_blockers", "finish_blockers", "render_layout_blockers",
+        "translate_errors", "clean_errors", "waterfall_blockers",
+        "chapter_unchecked_slices", "chapter_recovery_pending",
+        "chapter_local_qc_pending",
+    ) if report.get(k)]
+    return ", ".join(keys)
 
 
 def _chapter_label(project: dict, chapter: dict) -> str:
@@ -193,7 +208,8 @@ async def _update_memory_chapter(project: dict, chapter: dict, chapter_id: str) 
         characters = [e.get("name") for e in series.get("characters") or [] if e.get("name")]
     counts = memory_chapter.count_appearances(characters, texts)
     rules = memory_chapter.rules_from_memory(series, cast)
-    summary, model_written = await asyncio.to_thread(
+    run_state = _RUN_STATE.get(project["id"]) or {}
+    summary, model_written, summary_meta = await asyncio.to_thread(
         memory_chapter.summarize_with_model,
         project.get("provider") or store.DEFAULT_PROVIDER,
         project.get("model") or store.DEFAULT_MODEL,
@@ -201,17 +217,25 @@ async def _update_memory_chapter(project: dict, chapter: dict, chapter_id: str) 
         label,
         texts,
         characters,
+        cancel_check=lambda: bool(run_state.get("stop_requested")),
     )
     text = memory_chapter.update_after_chapter(
         project["id"], project.get("name") or "", label, counts, rules, summary)
     return {"label": label, "model_written": model_written,
-            "characters": counts, "markdown": text}
+            "characters": counts, "markdown": text, "summary_meta": summary_meta}
 
 
 async def _run_project_sequential(project_id: str) -> None:
-    """Run pending chapters one at a time through the native AI-mode job."""
+    """Run pending chapters one at a time through the native AI-mode job.
+
+    No timeout of any kind: a chapter runs until it finishes, fails for
+    real, or the user stops the project. A translated chapter with QC
+    blockers (completed_with_blockers) counts as done with a warning and
+    still updates memory_chapter.md; it is never re-run from scratch.
+    """
     from app.routers.ai_mode import AIModeStartRequest, _start_ai_mode, ai_mode_jobs
 
+    state = _RUN_STATE.setdefault(project_id, {"stop_requested": False, "job_id": ""})
     project = store.get_project(project_id)
     if project is None:
         return
@@ -226,11 +250,14 @@ async def _run_project_sequential(project_id: str) -> None:
             project.get("story_notes") or "",
         )
     for chapter in list(project.get("chapters", [])):
+        if state.get("stop_requested"):
+            break
         if chapter.get("state") == "done":
             continue
         if not chapter.get("url") and not chapter.get("source_chapter_id"):
             continue
-        store.update_chapter(project_id, chapter["id"], {"state": "running", "error": ""})
+        store.update_chapter(project_id, chapter["id"],
+                             {"state": "running", "error": "", "warning": ""})
         try:
             req = AIModeStartRequest(
                 url=chapter.get("url") or None,
@@ -244,37 +271,56 @@ async def _run_project_sequential(project_id: str) -> None:
             )
             started = await _start_ai_mode(req)
             job_id = started.get("job_id") or ""
+            state["job_id"] = job_id
             store.update_chapter(project_id, chapter["id"], {"job_id": job_id})
-            timeout = float(os.getenv("MANGA_PROJECT_JOB_TIMEOUT_S", "1800") or 1800)
-            # Poll snapshot with a deadline: wait_for() cannot interrupt a
-            # job stuck in a worker thread (finish gate), so it would hang
-            # the whole project queue (verified live 2026-12-26).
-            wait_task = asyncio.create_task(ai_mode_jobs.wait_for_job(job_id))
-            try:
-                final = await asyncio.wait_for(asyncio.shield(wait_task), timeout=timeout)
-            except TimeoutError:
-                wait_task.cancel()
-                raise TimeoutError(f"job {job_id} exceeded {timeout:.0f}s") from None
-            ok = final.get("status") in {"done", "completed", "success"}
+            # No timeout: wait until the job itself finishes, fails, or
+            # the user stops the project (stop cancels this job).
+            final = await ai_mode_jobs.wait_for_job(job_id)
+            status = str(final.get("status") or "")
             done_chapter_id = final.get("chapter_id") or chapter.get("source_chapter_id") or ""
+            if status in _DONE_STATUSES:
+                warning = ""
+                if status == "completed_with_blockers":
+                    blockers = _blockers_text(final)
+                    warning = "Hoàn tất với cảnh báo QC" + (f": {blockers}" if blockers else "")
+                store.update_chapter(
+                    project_id, chapter["id"],
+                    {"state": "done", "chapter_id": done_chapter_id,
+                     "error": "", "warning": warning},
+                )
+                if done_chapter_id:
+                    # Model writes memory_chapter.md after translation.
+                    try:
+                        await _update_memory_chapter(project, chapter, done_chapter_id)
+                    except Exception:
+                        pass  # memory update must never fail a finished chapter
+            elif status == "cancelled" or state.get("stop_requested"):
+                store.update_chapter(
+                    project_id, chapter["id"],
+                    {"state": "todo", "chapter_id": done_chapter_id,
+                     "error": "", "warning": "Đã dừng bởi người dùng"},
+                )
+                break
+            else:
+                store.update_chapter(
+                    project_id, chapter["id"],
+                    {"state": "error", "chapter_id": done_chapter_id,
+                     "error": str(final.get("error") or status or "job failed")[:500]},
+                )
+        except asyncio.CancelledError:
             store.update_chapter(
-                project_id,
-                chapter["id"],
-                {
-                    "state": "done" if ok else "error",
-                    "chapter_id": done_chapter_id,
-                    "error": "" if ok else str(final.get("error") or final.get("status") or "job failed"),
-                },
+                project_id, chapter["id"],
+                {"state": "todo", "error": "", "warning": "Đã dừng bởi người dùng"},
             )
-            if ok and done_chapter_id:
-                # Model writes memory_chapter.md after translation.
-                try:
-                    await _update_memory_chapter(project, chapter, done_chapter_id)
-                except Exception:
-                    pass  # memory update must never fail a finished chapter
+            raise
         except Exception as exc:  # continue-on-error: next chapter still runs
             detail = getattr(exc, "detail", None) or str(exc)
-            store.update_chapter(project_id, chapter["id"], {"state": "error", "error": str(detail)[:500]})
+            store.update_chapter(project_id, chapter["id"],
+                                 {"state": "error", "error": str(detail)[:500]})
+        finally:
+            state["job_id"] = ""
+    if "task" not in state:
+        _RUN_STATE.pop(project_id, None)
 
 
 @router.post("/projects/{project_id}/run")
@@ -288,11 +334,45 @@ async def run_project(project_id: str) -> dict:
     ]
     if not pending:
         raise HTTPException(status_code=422, detail="project has no pending chapters")
-    task = _RUN_TASKS.get(project_id)
-    if task is not None and not task.done():
+    existing = _RUN_STATE.get(project_id)
+    if existing is not None and not existing["task"].done():
         raise HTTPException(status_code=409, detail="project is already running")
-    _RUN_TASKS[project_id] = asyncio.create_task(_run_project_sequential(project_id))
+    task = asyncio.create_task(_run_project_sequential(project_id))
+    _RUN_STATE[project_id] = {"task": task, "job_id": "", "stop_requested": False}
+
+    def _cleanup(_task, pid=project_id):
+        entry = _RUN_STATE.get(pid)
+        if entry is not None and entry.get("task") is _task:
+            _RUN_STATE.pop(pid, None)
+
+    task.add_done_callback(_cleanup)
     return {"project_id": project_id, "chapters_queued": len(pending), "mode": "sequential"}
+
+
+@router.post("/projects/{project_id}/stop")
+async def stop_project(project_id: str) -> dict:
+    """Stop a running project: cancel the current job, run no more chapters.
+
+    Limitation: cancelling marks the job cancelled and takes effect at
+    the next stage boundary; a worker thread already inside a stage may
+    hold resources until it returns (zombie worker), but the project
+    queue itself stops immediately and never starts the next chapter.
+    """
+    if store.get_project(project_id) is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    entry = _RUN_STATE.get(project_id)
+    if entry is None or entry["task"].done():
+        return {"project_id": project_id, "stopped": False, "reason": "not running"}
+    entry["stop_requested"] = True
+    job_id = entry.get("job_id") or ""
+    if job_id:
+        from app.routers.ai_mode import ai_mode_jobs
+
+        try:
+            ai_mode_jobs.cancel(job_id)
+        except Exception:
+            pass
+    return {"project_id": project_id, "stopped": True, "job_id": job_id}
 
 
 @router.patch("/projects/{project_id}/chapters/{chapter_id}")
