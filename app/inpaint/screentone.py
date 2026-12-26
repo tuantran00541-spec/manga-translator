@@ -176,7 +176,7 @@ def _has_crossing_linework(crop: np.ndarray, mask_bool: np.ndarray, context: np.
 def _adjacent_white_halo(gray: np.ndarray, mask_bool: np.ndarray, hole_bool: np.ndarray | None = None) -> np.ndarray:
     """Return flat white letter-halo pixels immediately touching mask_bool."""
     flat_white = cv2.erode(gray, np.ones((5, 5), np.uint8)) >= 235
-    near = cv2.dilate(mask_bool.astype(np.uint8), np.ones((21, 21), np.uint8)) > 0
+    near = cv2.dilate(mask_bool.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
     cand = flat_white & near & ~mask_bool
     if hole_bool is not None:
         cand &= ~hole_bool

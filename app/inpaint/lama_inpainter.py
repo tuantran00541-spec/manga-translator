@@ -1804,7 +1804,7 @@ class Inpainter(LamaSessionRecoveryMixin):
                 (width, height),
                 interpolation=cv2.INTER_AREA,
             )
-            return (coverage >= 64.0).astype(np.uint8) * 255
+            return (coverage >= 1.0).astype(np.uint8) * 255
         return cv2.resize(source, (width, height), interpolation=cv2.INTER_NEAREST)
 
     _FFT_SMOOTH_DIMS = (64, 80, 96, 112, 128, 144, 160, 192, 224, 240, 256, 288, 320, 384, 432, 480, 512, 576, 640)
