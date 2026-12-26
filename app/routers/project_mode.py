@@ -269,7 +269,17 @@ async def _run_project_sequential(project_id: str) -> None:
                 story_notes=project.get("story_notes") or "",
                 series_key=memory_key,
             )
-            started = await _start_ai_mode(req)
+            # A resumed job from a previous server life may hold the
+            # single AI-mode slot; wait for it instead of failing every
+            # chapter. No timeout: user stop breaks the wait.
+            while True:
+                try:
+                    started = await _start_ai_mode(req)
+                    break
+                except Exception as exc:
+                    if getattr(exc, "status_code", None) != 409 or state.get("stop_requested"):
+                        raise
+                    await asyncio.sleep(10)
             job_id = started.get("job_id") or ""
             state["job_id"] = job_id
             store.update_chapter(project_id, chapter["id"], {"job_id": job_id})
