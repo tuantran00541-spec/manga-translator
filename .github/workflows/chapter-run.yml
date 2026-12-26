@@ -10,6 +10,9 @@ on:
       chapter_url:
         description: "Chapter to clean"
         required: false
+      download_urls:
+        description: "Space-separated chapter URLs to download as artifact (project mode)"
+        required: false
 
 permissions:
   contents: write
@@ -75,7 +78,20 @@ jobs:
           ls -la models
           test -f models/lama-manga-dynamic.onnx && test -f models/kiuyha-tuned-new5.onnx
 
+      - name: Download project chapters
+        if: ${{ inputs.download_urls != '' }}
+        run: python scripts/project_download_chapters.py project-chapters ${{ inputs.download_urls }}
+
+      - name: Upload project chapters
+        if: ${{ inputs.download_urls != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-chapters
+          path: project-chapters
+          retention-days: 3
+
       - name: Process the whole chapter
+        if: ${{ inputs.download_urls == '' }}
         run: |
           if [ -n "$CHAPTER_URL" ]; then
             python scripts/chapter_run.py "$CHAPTER_URL" --out audit-results/chapter-run
@@ -85,7 +101,7 @@ jobs:
           fi
 
       - name: Save evidence to audit-evidence
-        if: always()
+        if: ${{ always() && inputs.download_urls == '' }}
         uses: ./.github/actions/save-evidence
         with:
           paths: audit-results/chapter-run
