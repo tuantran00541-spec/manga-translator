@@ -2108,3 +2108,18 @@
   .agent-msg-meta { margin-left: 8px; font-size: 11.5px; color: var(--text-quiet); font-variant-numeric: tabular-nums; }
   @media (max-width: 680px) { .dsh-field-grid-2 { grid-template-columns: 1fr; } }
 }
+
+/* Project mode (separate tab) */
+.project-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.project-help { max-width: 72ch; }
+.project-help, .project-muted { opacity: .75; }
+.project-form { display: grid; gap: 12px; max-width: 640px; }
+.project-list { display: grid; gap: 12px; }
+.project-card { border: 1px solid var(--border, #8884); border-radius: 12px; padding: 14px; display: grid; gap: 8px; }
+.project-card header { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+.project-meta { opacity: .7; font-size: .9em; }
+.project-chapters { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.project-chapter { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.project-add-chapter { display: flex; gap: 8px; flex-wrap: wrap; }
+.project-add-chapter input { flex: 1 1 280px; }
+.project-error { color: var(--danger, #c0392b); }

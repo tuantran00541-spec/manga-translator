@@ -302,7 +302,7 @@ def _openai(provider, model, api_key, prompt, encoded, *, max_tokens, reasoning_
     payload.update(provider.chat_completion_extras(model))
     if is_reasoning_model(model):
         if reasoning_effort or stage in {"scan", "review", "glossary", "setting", "polish", "retranslate"}:
-            fields = reasoning_payload_fields(model, stage=stage, reasoning_effort=reasoning_effort)
+            fields = reasoning_payload_fields(model, stage=stage, reasoning_effort=reasoning_effort, provider_id=provider.id)
             if not fields:
                 fields = {"reasoning_effort": reasoning_effort or "low"}
             payload.update(fields)

@@ -72,14 +72,24 @@ def reasoning_payload_fields(
     stage: str | None = None,
     reasoning_effort: str | None = None,
     reasoning_max_tokens: int | None = None,
+    provider_id: str | None = None,
 ) -> dict:
     """Build provider-agnostic reasoning control fields for OpenAI-compatible payloads.
 
     Live gateway tests showed Qwen3 models expand reasoning_effort='low'/'minimal'
     to 1024+ reasoning tokens, whereas reasoning.max_tokens=256 caps thinking
     precisely without causing language leaks seen at 'none'.
+
+    FPT (token-api.fpt.ai) rejects the nested ``reasoning`` object with
+    HTTP 400 (verified live 2026-12-26 with Qwen4-35B-A3B vision), while
+    plain ``reasoning_effort`` is accepted, so FPT always gets the flat field.
     """
     explicit_effort = str(reasoning_effort or "").strip().lower()
+    if str(provider_id or "").strip().lower() == "fpt":
+        # FPT accepts only reasoning_effort low/high (verified live
+        # 2026-12-26: none/minimal/medium -> HTTP 400, low/high -> OK).
+        effort = "high" if explicit_effort in {"high", "xhigh"} else "low"
+        return {"reasoning_effort": effort}
     if reasoning_max_tokens and int(reasoning_max_tokens) > 0:
         effort = explicit_effort if explicit_effort in _VALID_REASONING_EFFORTS else "high"
         return {"reasoning_effort": effort, "reasoning": {"max_tokens": int(reasoning_max_tokens)}}
@@ -174,6 +184,20 @@ class AIProvider:
 
 
 PROVIDERS: dict[str, AIProvider] = {
+    "fpt": AIProvider(
+        id="fpt",
+        label="FPT AI",
+        protocol="openai",
+        api_base="https://token-api.fpt.ai/v1",
+        default_qc_model=os.getenv("FPT_VISUAL_QC_MODEL", "Qwen4-35B-A3B"),
+        default_translation_model=os.getenv("FPT_TRANSLATION_MODEL", "Qwen4-35B-A3B"),
+        env_names=("FPT_API_KEY",),
+        request_profile="standard",
+        image_transport="data_url",
+        supports_visual_qc=True,
+        supports_translation=True,
+        tracks_cost=False,
+    ),
     "gemini": AIProvider(
         id="gemini",
         label="Google Gemini",

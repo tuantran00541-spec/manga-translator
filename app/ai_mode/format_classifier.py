@@ -241,7 +241,7 @@ def _build_request(
             }
         ],
     }
-    payload.update(reasoning_payload_fields(model, stage="scan"))
+    payload.update(reasoning_payload_fields(model, stage="scan", provider_id=provider.id))
     return url, headers, payload
 
 

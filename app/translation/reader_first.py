@@ -37,7 +37,7 @@ from app.logging_config import logger
 from app.translation.genre_menus import GENRE_DESCRIPTIONS, parse_genre
 from app.translation.lane_routing import TEXT, VISION
 from app.translation.token_budget import ContextOverflow, OutputTruncated
-from app.translation.prompts import NON_STORY_SKIP_TAXONOMY, UNTRUSTED_DATA_RULE, shared_rulebook
+from app.translation.prompts import NON_STORY_SKIP_TAXONOMY, UNTRUSTED_DATA_RULE, compact_translation_menu, shared_rulebook
 from app.translation.prompt_cache import (
     extract_cache_counts,
     prompt_cache_report_from_stage_usages,
@@ -68,7 +68,9 @@ from app.translation.waterfall_session import (
 )
 
 PAGES_PER_SHEET = 4
-PASS2_CHUNK_SIZE = 30
+# Env-tunable: weaker/free models (Qwen4 FPT, verified 2026-12-26) echo
+# the script instead of translating at 30 lines/chunk; 10 works.
+PASS2_CHUNK_SIZE = max(1, int(os.getenv("MANGA_PASS2_CHUNK_SIZE", "30") or 30))
 SESSION_PAGES_PER_TURN = 3
 SESSION_PAGE_MAX_W = 850
 # Generous cap: covers 120-slice chapters without sliding-window prefix churn,
@@ -207,9 +209,19 @@ def _parse_translations(res: dict[str, Any]) -> dict[int, str]:
     """
     raw = None
     for key in ("translations", "lines", "items"):
-        if isinstance(res.get(key), (list, dict)):
+        if isinstance(res.get(key), (list, dict)) and res[key]:
             raw = res[key]
             break
+    if raw is None and isinstance(res.get("menu"), list):
+        # Some models nest translations inside menu entries (Qwen4 FPT,
+        # verified live 2026-12-26); accept that shape instead of
+        # silently dropping valid output.
+        nested: list = []
+        for entry in res["menu"]:
+            if isinstance(entry, dict) and isinstance(entry.get("translations"), list):
+                nested.extend(entry["translations"])
+        if nested:
+            raw = nested
     out: dict[int, str] = {}
 
     def _tid(value: Any) -> int | None:
@@ -422,10 +434,16 @@ class ReaderFirstClient(WaterfallSessionClient):
     @staticmethod
     def _pass2_output_schema() -> str:
         return (
-            'Return ONLY JSON: {"setting": "...", "characters": {"Name": "note"}, '
-            '"address_matrix": {"A -> B": "self/other"}, "glossary": {"src": "tgt"}, '
-            '"menu": [{"id": "C1", "done": true, "evidence": []}], '
-            '"translations": [{"id": 1, "text": "..."}]}\n\n'
+            'Return ONLY JSON with TOP-LEVEL "translations" first: '
+            '{"translations": [{"id": 1, "text": "Bản dịch tiếng Việt của dòng 1"}], '
+            '"setting": "Modern city, superhero manga", '
+            '"characters": {"Saitama": "bald hero"}, '
+            '"address_matrix": {"Saitama -> Genos": "tôi/cậu"}, '
+            '"glossary": {"hero": "anh hùng"}}\n'
+            'One translations entry for EVERY script id, at top level, '
+            'never nested inside menu. Replace every example value with '
+            'the real chapter content; never copy the example text or '
+            'emit "..." placeholders.\n\n'
         )
 
     @staticmethod
@@ -839,7 +857,8 @@ class ReaderFirstClient(WaterfallSessionClient):
             }
             updates_block = {}
 
-        has_prior_translate = bool(history) and any(
+        stateless = os.getenv("MANGA_PASS2_STATELESS", "") == "1"
+        has_prior_translate = not stateless and bool(history) and any(
             m.get("role") == "user" and "script =" in str(m.get("content") or "")
             for m in history
         )
@@ -875,11 +894,10 @@ class ReaderFirstClient(WaterfallSessionClient):
             )
             messages = [*(history or []), {"role": "user", "content": user_prompt}]
         else:
-            rulebook = shared_rulebook(
-                self.target_lang, context_block["setting"] or None,
-                genre=genre, comic_format=comic_format,
-                include_ingest_rules=False,
-            )
+            # Compact menu prompt, split VI vs other languages: readable
+            # complete translation without the heavy tick/evidence menu
+            # (Qwen4 FPT nested empty translations inside menu ticks).
+            rulebook = compact_translation_menu(self.target_lang, self.target_lang_name)
             user_prompt = (
                 self._pass2_prompt_skeleton()
                 + f"{rulebook}\n"
@@ -888,7 +906,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 + (f"chapter_updates = {json.dumps(updates_block, ensure_ascii=False)}\n" if updates_block else "")
                 + f"script = {json.dumps(chunk, ensure_ascii=False)}"
             )
-            messages = [*(history or []), {"role": "user", "content": user_prompt}]
+            messages = [{"role": "user", "content": user_prompt}] if stateless else [*(history or []), {"role": "user", "content": user_prompt}]
 
         data, raw_text, usage, _ = self._call_chat_json(
             messages,
@@ -905,6 +923,32 @@ class ReaderFirstClient(WaterfallSessionClient):
             sent_ctx["address"] = dict(known_address)
             sent_ctx["glossary"] = dict(known_glossary)
         out_dict = data if isinstance(data, dict) else {}
+        if not _parse_translations(out_dict):
+            # Weak/free models (Qwen4 FPT live: ~50% of 10-line chunks
+            # echo the script) often succeed on one explicit retry.
+            retry_messages = [*messages, {"role": "user", "content":
+                "Your previous reply had no translations. Reply ONLY with "
+                "top-level JSON {\"translations\": [{\"id\": <id>, "
+                "\"text\": \"<Vietnamese translation>\"}]} with one entry "
+                "for EVERY script id above. Do not echo the script."}]
+            try:
+                data2, raw2, usage2, _ = self._call_chat_json(
+                    retry_messages,
+                    reasoning_effort=self._reasoning_effort_for_stage("l4_translate"),
+                    max_tokens=256000, reasoning_max_tokens=None,
+                    stage_tag="l4_translate",
+                )
+                if isinstance(data2, dict) and _parse_translations(data2):
+                    data, raw_text, out_dict = data2, raw2, data2
+                    if usage2:
+                        usage = usage2
+            except Exception:
+                logger.exception("Reader-First Pass 2 retry failed")
+        if not _parse_translations(out_dict):
+            logger.warning(
+                "Reader-First Pass 2 returned no parseable translations; raw[:800]={}",
+                str(raw_text or "")[:800],
+            )
         menu_entries = out_dict.get("menu")
         if isinstance(menu_entries, list):
             unmet = [
@@ -914,7 +958,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             ]
             if unmet:
                 logger.warning("Reader-First menu self-check reported done=false: {}", ", ".join(unmet))
-        if history is not None:
+        if history is not None and not stateless:
             assistant_text = str(raw_text or "").strip() or json.dumps(out_dict, ensure_ascii=False)
             history.append({"role": "user", "content": user_prompt})
             history.append({"role": "assistant", "content": assistant_text})

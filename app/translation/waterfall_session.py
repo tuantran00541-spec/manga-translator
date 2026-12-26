@@ -1594,7 +1594,7 @@ class WaterfallSessionClient:
             else:
                 fields = reasoning_payload_fields(
                     model, stage=stage_tag, reasoning_effort=reasoning_effort,
-                    reasoning_max_tokens=reasoning_max_tokens,
+                    reasoning_max_tokens=reasoning_max_tokens, provider_id=provider.id,
                 )
                 if not fields:
                     fields = {"reasoning_effort": reasoning_effort}

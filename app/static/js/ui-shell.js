@@ -68,16 +68,19 @@
   }
 
   function setLandingMode(mode = "home") {
-    const resolved = ["import", "agent"].includes(mode) ? mode : "home";
+    const resolved = ["import", "agent", "project"].includes(mode) ? mode : "home";
     document.body.dataset.landingMode = resolved;
     const home = document.getElementById("home-view");
     const importView = document.getElementById("import-view");
     const agentView = document.getElementById("agent-view");
+    const projectView = document.getElementById("project-view");
     if (home) home.hidden = resolved !== "home";
     if (importView) importView.hidden = resolved !== "import";
     if (agentView) agentView.hidden = resolved !== "agent";
-    setPageTitle({ home: "Trang chủ", import: "Nhập nội dung", agent: "Chaos" }[resolved]);
+    if (projectView) projectView.hidden = resolved !== "project";
+    setPageTitle({ home: "Trang chủ", import: "Nhập nội dung", agent: "Chaos", project: "Project" }[resolved]);
     if (resolved === "agent") window.openAgentView?.();
+    if (resolved === "project") window.openProjectView?.();
     
     if (resolved === "home") window.loadRecentChapters?.();
     const start = document.getElementById("start-action");

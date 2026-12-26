@@ -36,7 +36,7 @@ from app.parameters import (
     STALE_TEMP_MAX_AGE_SECONDS,
     USE_DYNAMIC_LAMA,
 )
-from app.routers import agent, ai_mode, api_proxy, chapters, editor, export, extension, image, ocr, render_commit, visual_qc
+from app.routers import agent, ai_mode, api_proxy, chapters, editor, export, extension, image, ocr, project_mode, render_commit, visual_qc
 from app.security import MAX_REQUEST_BYTES, MAX_UPLOAD_TOTAL_BYTES
 
 
@@ -345,6 +345,7 @@ app.include_router(image.router)
 app.include_router(export.router)
 app.include_router(visual_qc.router)
 app.include_router(ai_mode.router)
+app.include_router(project_mode.router)
 app.include_router(agent.router)
 app.include_router(api_proxy.router)
 app.include_router(extension.router)
