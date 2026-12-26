@@ -195,20 +195,26 @@ async function loadRecentChapters() {
       info.className = "recent-info";
       let displayName = String(ch?.chapter_name || "").trim() || chapterId || "Chương chưa đặt tên";
       const sourceUrl = String(ch?.source_url || "");
-      if (sourceUrl && !ch?.chapter_name) {
+      let subtitle = sourceUrl || "";
+      if (sourceUrl) {
         try {
           const parsed = new URL(sourceUrl);
-          const pathName = decodeURIComponent(parsed.pathname).split("/").filter(Boolean).pop();
-          if (pathName) displayName = pathName.replace(/[-_]+/g, " ");
+          const parts = decodeURIComponent(parsed.pathname).split("/").filter(Boolean);
+          // Show readable series name + chapter number instead of bare "1" or "124"
+          const chIdx = parts.findIndex((p) => p.toLowerCase() === "chapter" || p.toLowerCase() === "chapters");
+          if (chIdx > 0) {
+            const rawSlug = parts[chIdx - 1].replace(/-[0-9a-f]{6,}$/i, "");
+            const seriesTitle = rawSlug.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+            const chNum = parts[chIdx + 1] || displayName;
+            displayName = seriesTitle;
+            subtitle = `Ch. ${chNum} · ${parsed.hostname.replace(/^www\./, "")}`;
+          } else if (!ch?.chapter_name && parts.length) {
+            displayName = parts[parts.length - 1].replace(/[-_]+/g, " ");
+          }
         } catch (_) {}
       }
       appendText(info, "strong", "recent-name", displayName);
-      appendText(
-        info,
-        "span",
-        "recent-url",
-        sourceUrl || chapterId,
-      );
+      appendText(info, "span", "recent-url", subtitle || "Local upload");
 
       const meta = document.createElement("span");
       meta.className = "recent-meta";
