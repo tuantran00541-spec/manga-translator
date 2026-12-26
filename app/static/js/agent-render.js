@@ -66,8 +66,29 @@
     return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
   }
 
+  // Smooth stick-to-bottom: ease toward the tail on rAF instead of teleporting
+  // on every poll (the OpenCode/macOS feel). Any manual scroll input cancels.
+  let followRaf = 0;
+  const cancelFollow = () => { if (followRaf) cancelAnimationFrame(followRaf); followRaf = 0; };
+  window.addEventListener("wheel", cancelFollow, { passive: true });
+  window.addEventListener("touchstart", cancelFollow, { passive: true });
+  window.addEventListener("keydown", (e) => {
+    if (["PageUp", "Home", "ArrowUp"].includes(e.key)) cancelFollow();
+  });
   function follow(stick) {
-    if (stick) window.scrollTo({ top: document.documentElement.scrollHeight });
+    if (!stick || followRaf) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      window.scrollTo({ top: document.documentElement.scrollHeight });
+      return;
+    }
+    const step = () => {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const diff = max - window.scrollY;
+      if (diff <= 1) { followRaf = 0; return; }
+      window.scrollTo(0, window.scrollY + Math.max(2, diff * 0.28));
+      followRaf = requestAnimationFrame(step);
+    };
+    followRaf = requestAnimationFrame(step);
   }
 
   function inline(text) {

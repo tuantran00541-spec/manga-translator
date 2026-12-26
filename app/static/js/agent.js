@@ -537,6 +537,7 @@
   }
 
   let tpsTrack = { sid: "", output: 0, modelS: 0, tps: 0 };
+  let metricsCache = { seq: -1, sid: "", textLen: 0 };
 
   function renderMetricsBar(snap, usage, statsData) {
     const host = $("agent-metrics-bar");
@@ -596,7 +597,11 @@
       ? `${limit / 1_000_000}M`
       : formatTokens(limit);
     const lastEst = (() => {
-      const textLen = logEl ? (logEl.textContent || "").length : JSON.stringify(snap.events || []).length;
+      // textContent serializes the whole log; only redo it when new events landed.
+      if (metricsCache.seq !== lastSeq || metricsCache.sid !== sid) {
+        metricsCache = { seq: lastSeq, sid, textLen: logEl ? (logEl.textContent || "").length : JSON.stringify(snap.events || []).length };
+      }
+      const textLen = metricsCache.textLen;
       const msgTok = Math.round(textLen / 3.5);
       const sysTok = 2200;
       const toolTok = 4500;
@@ -674,6 +679,9 @@
       ],
     );
 
+    const sig = [turns, steps, total, cachePct, ctxPct, tps, Math.round(modelS), Math.round(toolS), compactAt, openKey].join("|");
+    if (host.dataset.sig === sig) return;
+    host.dataset.sig = sig;
     host.replaceChildren(mStats, mTok, mCtx);
   }
 
@@ -712,7 +720,11 @@
     if (snap.goal) bar.append(el("span", "agent-badge agent-badge-mode", `Mục tiêu: ${snap.goal}`));
     if (snap.text_tools) bar.append(el("span", "agent-badge", "Công cụ văn bản"));
 
-    $("agent-status").replaceChildren(bar);
+    const statusSig = [state || "", snap.title || "", statsData.cost ?? "", snap.goal || "", snap.text_tools ? 1 : 0].join("|");
+    if ($("agent-status").dataset.sig !== statusSig) {
+      $("agent-status").dataset.sig = statusSig;
+      $("agent-status").replaceChildren(bar);
+    }
     renderMetricsBar(snap, usage, statsData);
     // A /effort typed in the chat moves the picker too.
     if (typeof snap.effort === "string" && $("agent-effort").value !== snap.effort) {
@@ -734,7 +746,10 @@
         log.append(liveThink);
       }
       const txtEl = liveThink.querySelector(".agent-live-think-text");
-      if (txtEl && txtEl.textContent !== live.reasoning) txtEl.textContent = live.reasoning;
+      if (txtEl && txtEl.textContent !== live.reasoning) {
+        if (live.reasoning.startsWith(txtEl.textContent) && txtEl.firstChild) txtEl.firstChild.appendData(live.reasoning.slice(txtEl.textContent.length));
+        else txtEl.textContent = live.reasoning;
+      }
     } else if (liveThink) {
       liveThink.remove();
     }
@@ -748,7 +763,11 @@
         liveEl = el("pre", "agent-live", "");
         log.append(liveEl);
       }
-      if (liveEl.textContent !== liveText) liveEl.textContent = liveText;
+      if (liveEl.textContent !== liveText) {
+        // Append only the new suffix when streaming grows by prefix (no relayout of old text).
+        if (liveText.startsWith(liveEl.textContent) && liveEl.firstChild) liveEl.firstChild.appendData(liveText.slice(liveEl.textContent.length));
+        else liveEl.textContent = liveText;
+      }
     } else if (liveEl) {
       liveEl.remove();
     }
@@ -1552,7 +1571,10 @@
         const card = approvalCard(snap.pending);
         if (card) frag.append(card);
       }
-      $("agent-log").replaceChildren(frag);
+      const logEl = $("agent-log");
+      logEl.classList.add("no-enter-anim");
+      logEl.replaceChildren(frag);
+      requestAnimationFrame(() => requestAnimationFrame(() => logEl.classList.remove("no-enter-anim")));
       showStatus(snap);
       showHub(false);
       document.querySelectorAll(".agent-menu[open]").forEach((menu) => { menu.open = false; });

@@ -1989,6 +1989,19 @@
   .agent-ws-row-menu .agent-ws-pop-opt.is-danger:hover { background: rgba(248, 113, 113, 0.14); }
   .agent-ws-draft .agent-session-title { color: var(--text-primary); }
 
+  /* Long-session windowing: offscreen log entries skip layout/paint entirely
+     (content-visibility), intrinsic size remembers real height once rendered.
+     Live/working/approval rows stay always-rendered. */
+  .agent-log > *:not(.agent-live):not(.agent-live-think):not(.agent-working):not(.agent-approval) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 48px;
+  }
+  .agent-log > .agent-user { contain-intrinsic-size: auto 72px; }
+  .agent-log > .agent-msg-block { contain-intrinsic-size: auto 120px; }
+  .agent-log > .agent-row, .agent-log > .agent-group, .agent-log > .agent-think { contain-intrinsic-size: auto 30px; }
+  /* Bulk history load: no enter animation storm on hundreds of rows. */
+  .agent-log.no-enter-anim > * { animation: none !important; }
+
   /* OpenCode-style silky motion: smooth <details> accordions, GPU fade-in, zero flicker */
   @keyframes agent-slide-in {
     from { opacity: 0; transform: translateY(6px); }
