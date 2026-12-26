@@ -300,6 +300,163 @@
     commands = snap.commands || commands;
   }
 
+  function metricSvg(pathD) {
+    const ns = "http://www.w3.org/2000/svg";
+    const s = document.createElementNS(ns, "svg");
+    s.setAttribute("class", "agent-metric-svg");
+    s.setAttribute("viewBox", "0 0 24 24");
+    s.setAttribute("aria-hidden", "true");
+    pathD.forEach((d) => {
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("d", d);
+      s.append(p);
+    });
+    return s;
+  }
+
+  function ctxRingSvg(pct) {
+    const ns = "http://www.w3.org/2000/svg";
+    const r = 5.2;
+    const c = 2 * Math.PI * r;
+    const clamped = Math.max(0, Math.min(100, pct));
+    const s = document.createElementNS(ns, "svg");
+    s.setAttribute("class", "agent-ctx-ring");
+    s.setAttribute("viewBox", "0 0 14 14");
+    s.setAttribute("aria-hidden", "true");
+    const bg = document.createElementNS(ns, "circle");
+    bg.setAttribute("class", "ring-bg");
+    bg.setAttribute("cx", "7"); bg.setAttribute("cy", "7"); bg.setAttribute("r", String(r));
+    const fg = document.createElementNS(ns, "circle");
+    fg.setAttribute("class", "ring-fg");
+    fg.setAttribute("cx", "7"); fg.setAttribute("cy", "7"); fg.setAttribute("r", String(r));
+    fg.setAttribute("stroke-dasharray", `${c.toFixed(2)}`);
+    fg.setAttribute("stroke-dashoffset", `${(c * (1 - clamped / 100)).toFixed(2)}`);
+    s.append(bg, fg);
+    return s;
+  }
+
+  function fmtDur(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}m${String(s % 60).padStart(2, "0")}s`;
+    return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}m`;
+  }
+
+  function metricRow(label, value, dotCls) {
+    const row = el("div", "agent-metric-row");
+    const lbl = el("span", "lbl");
+    if (dotCls) lbl.append(el("span", `agent-metric-dot ${dotCls}`));
+    lbl.append(document.createTextNode(label));
+    row.append(lbl, el("span", "val", value));
+    return row;
+  }
+
+  function renderMetricsBar(snap, usage, statsData) {
+    const host = $("agent-metrics-bar");
+    if (!host) return;
+    const prompt = Number(usage.prompt_tokens || 0);
+    const cached = Number(usage.cached_tokens || 0);
+    const output = Number(usage.completion_tokens || 0);
+    const total = prompt + output;
+    if (!total && !statsData.model_seconds && !(snap.events || []).length) {
+      host.hidden = true;
+      return;
+    }
+    host.hidden = false;
+    // Preserve which popover is open across live SSE updates.
+    const openKey = host.querySelector("details[open]")?.dataset.metric || "";
+    const evs = Array.isArray(snap.events) ? snap.events : [];
+    const turns = evs.filter((e) => e?.type === "user").length;
+    const steps = evs.filter((e) => e?.type === "assistant" || e?.type === "tool").length;
+    const modelS = Number(statsData.model_seconds || 0);
+    const toolS = Number(statsData.tool_seconds || 0);
+    const tps = modelS > 0.5 && output > 0 ? Math.round(output / modelS) : 0;
+    const cachePct = prompt > 0 ? Math.round((100 * cached) / prompt) : 0;
+    const uncached = Math.max(0, prompt - cached);
+
+    // Estimate active context usage vs compact_at limit.
+    const limit = Number(snap.compact_at || 400000);
+    const lastEst = (() => {
+      const msgTok = Math.round(JSON.stringify(snap.events || []).length / 3.5);
+      const sysTok = 6800;
+      const toolTok = 14200;
+      return { sysTok, toolTok, msgTok, sum: sysTok + toolTok + msgTok };
+    })();
+    const ctxPct = Math.min(100, Math.round((100 * lastEst.sum) / Math.max(1, limit)));
+
+    const makeMenu = (key, cls, summaryChildren, popChildren) => {
+      const d = el("details", `agent-metric-menu${cls ? ` ${cls}` : ""}`);
+      d.dataset.metric = key;
+      if (openKey === key) d.open = true;
+      const sm = el("summary");
+      summaryChildren.forEach((c) => sm.append(c));
+      const pop = el("div", "agent-metric-pop");
+      popChildren.forEach((c) => pop.append(c));
+      d.addEventListener("toggle", () => {
+        if (d.open) {
+          host.querySelectorAll("details[open]").forEach((o) => { if (o !== d) o.open = false; });
+        }
+      });
+      d.append(sm, pop);
+      return d;
+    };
+
+    // 1. Session statistics
+    const mStats = makeMenu(
+      "stats",
+      "",
+      [
+        metricSvg(["M12 12l4-4", "M20.5 14A9 9 0 1 0 3.5 14"]),
+        document.createTextNode(`${turns} turns ${steps} steps${tps ? ` · ${tps} tok/s` : ""}`),
+      ],
+      [
+        (() => { const h = el("div", "agent-metric-head"); h.append(el("span", "", "Session statistics"), el("span", "", `${turns} turns ${steps} steps`)); return h; })(),
+        metricRow("LLM time", fmtDur(modelS)),
+        metricRow("Tool time", fmtDur(toolS)),
+        metricRow("Tokens / sec (TPS)", tps ? `${tps} tok/s` : "—"),
+      ],
+    );
+
+    // 2. Token usage & Cache hit
+    const mTok = makeMenu(
+      "tokens",
+      "",
+      [
+        metricSvg(["M4 6c0 1.7 3.6 3 8 3s8-1.3 8-3-3.6-3-8-3-8 1.3-8 3Z", "M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3", "M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"]),
+        document.createTextNode(`${formatTokens(total)} tok${prompt ? ` · Cache hit ${cachePct}%` : ""}`),
+      ],
+      [
+        (() => { const h = el("div", "agent-metric-head"); h.append(el("span", "", "Token usage"), el("span", "", `${total.toLocaleString("en-US")} tok`)); return h; })(),
+        metricRow("Cache hit", `${cachePct}%`),
+        metricRow("Uncached input", `${uncached.toLocaleString("en-US")} tok`),
+        metricRow("Cached input", `${cached.toLocaleString("en-US")} tok`),
+        metricRow("Output", `${output.toLocaleString("en-US")} tok`),
+      ],
+    );
+
+    // 3. Context ring & breakdown
+    const stack = el("div", "agent-ctx-stack");
+    const denom = Math.max(1, limit);
+    const seg = (cls, tok) => { const sp = el("span", cls); sp.style.width = `${Math.max(tok > 0 ? 1 : 0, (100 * tok) / denom).toFixed(1)}%`; return sp; };
+    stack.append(seg("seg-sys", lastEst.sysTok), seg("seg-tools", lastEst.toolTok), seg("seg-msg", lastEst.msgTok));
+
+    const mCtx = makeMenu(
+      "ctx",
+      "is-right",
+      [ctxRingSvg(ctxPct), document.createTextNode(`${ctxPct}%`)],
+      [
+        (() => { const h = el("div", "agent-metric-head"); h.append(el("span", "", `${ctxPct}% of context used`), el("span", "", `~${formatTokens(lastEst.sum)} / ${formatTokens(limit)}`)); return h; })(),
+        stack,
+        metricRow("System prompt", `~${formatTokens(lastEst.sysTok)}`, "is-sys"),
+        metricRow("Tool definitions", `~${formatTokens(lastEst.toolTok)}`, "is-tools"),
+        metricRow("Messages", `~${formatTokens(lastEst.msgTok)}`, "is-msg"),
+      ],
+    );
+
+    host.replaceChildren(mStats, mTok, mCtx);
+  }
+
   function showStatus(snap) {
     const busy = snap.status === "running" || snap.status === "waiting";
     const stopBtn = $("agent-stop");
@@ -337,6 +494,7 @@
     if (snap.text_tools) bar.append(el("span", "agent-badge", "Công cụ văn bản"));
 
     $("agent-status").replaceChildren(bar);
+    renderMetricsBar(snap, usage, statsData);
     // A /effort typed in the chat moves the picker too.
     if (typeof snap.effort === "string" && $("agent-effort").value !== snap.effort) {
       $("agent-effort").value = snap.effort;

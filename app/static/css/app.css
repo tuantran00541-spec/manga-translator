@@ -654,6 +654,32 @@
   .agent-table td code { white-space: normal; overflow-wrap: anywhere; }
   .agent-quote { margin: 0; padding: var(--space-2) var(--space-3); border-left: 3px solid var(--border-strong); border-radius: 0 var(--radius-inner) var(--radius-inner) 0; background: var(--surface-quiet); color: var(--text-secondary); }
   .agent-hr { margin: var(--space-2) 0; border: 0; border-top: 1px solid var(--border-subtle); }
+  .agent-metrics-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-2) 0; font-size: var(--fs-caption, 12px); color: var(--text-quiet); }
+  .agent-metric-menu { position: relative; }
+  .agent-metric-menu > summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border: 1px solid transparent; border-radius: 999px; cursor: pointer; color: var(--text-quiet); transition: background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard); user-select: none; }
+  .agent-metric-menu > summary::-webkit-details-marker { display: none; }
+  .agent-metric-menu > summary:hover, .agent-metric-menu[open] > summary { background: var(--surface-quiet); border-color: var(--border-subtle); color: var(--text-primary); }
+  .agent-metric-svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: 0.85; }
+  .agent-ctx-ring { width: 14px; height: 14px; transform: rotate(-90deg); }
+  .agent-ctx-ring circle { fill: none; stroke-width: 2.2; }
+  .agent-ctx-ring .ring-bg { stroke: var(--border-strong); opacity: 0.35; }
+  .agent-ctx-ring .ring-fg { stroke: #60a5fa; stroke-linecap: round; }
+  .agent-metric-pop { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 40; min-width: 248px; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: var(--radius-container); background: var(--surface-canvas); color: var(--text-primary); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38); display: grid; gap: 8px; }
+  .agent-metric-menu.is-right .agent-metric-pop { left: auto; right: 0; }
+  .agent-metric-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 6px; border-bottom: 1px solid var(--border-subtle); font-weight: var(--fw-semibold); font-size: var(--fs-small); }
+  .agent-metric-head span:last-child { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .agent-metric-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; font-size: var(--fs-small); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .agent-metric-row .lbl { display: inline-flex; align-items: center; gap: 7px; }
+  .agent-metric-row .val { color: var(--text-primary); font-weight: 500; }
+  .agent-metric-dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .agent-metric-dot.is-sys { background: #9ca3af; }
+  .agent-metric-dot.is-tools { background: #a78bfa; }
+  .agent-metric-dot.is-msg { background: #3b82f6; }
+  .agent-ctx-stack { display: flex; width: 100%; height: 5px; border-radius: 999px; overflow: hidden; background: var(--surface-quiet); gap: 1px; }
+  .agent-ctx-stack span { display: block; height: 100%; }
+  .agent-ctx-stack .seg-sys { background: #9ca3af; }
+  .agent-ctx-stack .seg-tools { background: #a78bfa; }
+  .agent-ctx-stack .seg-msg { background: #3b82f6; }
   .agent-code-card { overflow: hidden; border: 1px solid var(--border-subtle); border-radius: var(--radius-container); background: var(--surface-quiet); }
   .agent-code-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--border-subtle); background: var(--surface-canvas); font-size: var(--fs-small); }
   .agent-code-lang { color: var(--text-quiet); font: var(--fw-semibold) var(--fs-caption)/1.2 var(--font-mono); text-transform: uppercase; letter-spacing: 0.04em; }
