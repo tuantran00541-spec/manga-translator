@@ -245,6 +245,7 @@ class AgentCommandsMixin:
                 "workspace": str(self.workspace.root),
                 "created_at": self.created_at, "updated_at": self.updated_at, "usage": self.usage, "todos": self.todos, "notes": self.notes,
                 "text_tools": self.text_tools, "effort": self.effort, "goal": self.goal, "active_skills": self.active_skills, "schedules": self.schedules, "compact_at": self.compact_at,
+                "translator_mode": bool(getattr(self, "translator_mode", False)),
                 "history": [{k: v for k, v in h.items() if k != "images"} for h in self.history], "events": self.events,
                 "tainted": self.tainted, "tainted_files": sorted(self._tainted_files), "taint_latch": self._taint_latch}
         tmp = self.store.with_name(f"{self.store.stem}.tmp-{os.getpid()}-{threading.get_ident()}")
@@ -281,6 +282,7 @@ class AgentCommandsMixin:
             self._start_scheduler()
         self.usage.update(data.get("usage") or {})
         self.text_tools = bool(data.get("text_tools"))
+        self.translator_mode = bool(data.get("translator_mode"))
         if isinstance(data.get("active_skills"), list):
             self.active_skills = [n for n in data["active_skills"] if isinstance(n, str) and n in self.skills]
         goal = data.get("goal")
@@ -471,9 +473,31 @@ class AgentCommandsMixin:
             return {"message": agents.catalog(self.agents)}
         if name == "rules":
             return {"message": rules.describe(self.rules)}
+        if name == "translator":
+            arg = args.strip().lower()
+            cur = bool(getattr(self, "translator_mode", False))
+            if arg in ("on", "1", "true", "bat", "bật"):
+                nxt = True
+            elif arg in ("off", "0", "false", "tat", "tắt"):
+                nxt = False
+            elif not arg:
+                nxt = not cur
+            else:
+                raise RuntimeError("Dùng /translator, /translator on hoặc /translator off")
+            self.translator_mode = nxt
+            self._pinned = None
+            self.save()
+            return {"message": (
+                "Đã bật Translator Mode — model chỉ còn các tool điều khiển app Manga Translator (`app_*`, `view_image`, `ask_user`). Gõ `/translator off` để thoát."
+                if nxt
+                else "Đã tắt Translator Mode — quay về chế độ Code-Mode (`create`, `branch`, `adopt`)."
+            )}
         if name == "compact" and args.split()[:1] == ["auto"]:
             return {"message": self._compact_auto(args.split()[1:])}
         if name == "compact":
+            raw_arg = args.strip()
+            if re.fullmatch(r"\[?\s*(?:\d+(?:\.\d+)?[km]?|off|tắt|tat)\s*\]?", raw_arg, re.I):
+                return {"message": self._compact_auto([raw_arg.strip("[] ")])}
             with self._lock:
                 if self.status != "idle":
                     raise RuntimeError("The agent is still working")

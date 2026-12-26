@@ -20,6 +20,109 @@
   let infoRev = "";
   let group = null;
   let soloStep = null;
+  let agentRunning = false;
+  let pendingQueue = [];
+  let queueCollapsed = false;
+  let queueFlushing = false;
+
+  function renderQueueTray() {
+    const dock = document.querySelector(".agent-dock");
+    if (!dock) return;
+    let tray = $("agent-queue-tray");
+    if (!pendingQueue.length) {
+      tray?.remove();
+      return;
+    }
+    if (!tray) {
+      tray = el("div", "agent-queue-tray");
+      tray.id = "agent-queue-tray";
+      const composer = $("agent-composer") || dock.querySelector(".agent-composer");
+      if (composer) dock.insertBefore(tray, composer);
+      else dock.prepend(tray);
+    }
+    const head = el("button", "agent-queue-head");
+    head.type = "button";
+    const left = el("span", "agent-queue-head-left");
+    left.append(
+      el("strong", "agent-queue-title", "Tin nhắn trong hàng đợi"),
+      el("span", "agent-queue-badge", String(pendingQueue.length)),
+      el("span", "agent-queue-sub", "Sẽ gửi sau khi tác nhân hoàn tất"),
+    );
+    const chev = el("span", `agent-queue-chev${queueCollapsed ? " is-collapsed" : ""}`, "⌄");
+    head.append(left, chev);
+    head.addEventListener("click", () => {
+      queueCollapsed = !queueCollapsed;
+      renderQueueTray();
+    });
+
+    const list = el("div", "agent-queue-list");
+    list.hidden = queueCollapsed;
+    pendingQueue.forEach((item) => {
+      const row = el("div", "agent-queue-row");
+      row.append(el("span", "agent-queue-text", item.text));
+      const acts = el("div", "agent-queue-acts");
+
+      const sendNow = button("", "agent-queue-btn", async () => {
+        pendingQueue = pendingQueue.filter((q) => q.id !== item.id);
+        renderQueueTray();
+        await dispatchMessage(item.text);
+      });
+      sendNow.title = "Gửi ngay";
+      sendNow.setAttribute("aria-label", "Gửi ngay");
+      sendNow.append(wsSvg(["M5 12h14", "M13 6l6 6-6 6"]));
+
+      const editBtn = button("", "agent-queue-btn", () => {
+        pendingQueue = pendingQueue.filter((q) => q.id !== item.id);
+        renderQueueTray();
+        const inp = $("agent-input");
+        if (inp) {
+          inp.value = item.text;
+          autosize();
+          inp.focus();
+        }
+      });
+      editBtn.title = "Sửa prompt";
+      editBtn.setAttribute("aria-label", "Sửa prompt");
+      editBtn.append(wsSvg(["M12 20h9", "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"]));
+
+      const delBtn = button("", "agent-queue-btn is-danger", () => {
+        pendingQueue = pendingQueue.filter((q) => q.id !== item.id);
+        renderQueueTray();
+      });
+      delBtn.title = "Xóa prompt";
+      delBtn.setAttribute("aria-label", "Xóa prompt");
+      delBtn.append(wsSvg(["M3 6h18", "M8 6V4h8v2", "M6 6l1 14h10l1-14"]));
+
+      acts.append(sendNow, editBtn, delBtn);
+      row.append(acts);
+      list.append(row);
+    });
+    tray.replaceChildren(head, list);
+  }
+
+  async function dispatchMessage(text) {
+    const sendEpoch = sessionEpoch;
+    try {
+      const activeSession = await ensureSession();
+      if (!activeSession || sendEpoch !== sessionEpoch) return false;
+      if (draftWorkspace) {
+        draftWorkspace = "";
+        renderSessions();
+      }
+      const reply = await post(`/api/agent/sessions/${activeSession.id}/messages`, { text });
+      if (sendEpoch !== sessionEpoch || !session || session.id !== activeSession.id) return false;
+      if (reply.message) {
+        $("agent-log").querySelector(".agent-empty")?.remove();
+        $("agent-log").append(el("pre", "agent-pre agent-command", reply.message));
+      }
+      follow(true);
+      poll();
+      return true;
+    } catch (error) {
+      window.showToast?.(error.message, "error");
+      return false;
+    }
+  }
 
   function clearStepGroup() {
     group = null;
@@ -171,7 +274,52 @@
       }
       if (event.text) {
         clearStepGroup();
-        log.append(prose(event.text));
+        const wrap = el("div", "agent-msg-block");
+        wrap.append(prose(event.text));
+        const hasCalls = Array.isArray(event.calls) && event.calls.length > 0;
+        if (!hasCalls) {
+          const bar = el("div", "agent-msg-actions");
+          const copyBtn = button("", "agent-msg-act-btn", () => {
+            navigator.clipboard?.writeText(String(event.text || "")).then(() => {
+              copyBtn.classList.add("is-ok");
+              setTimeout(() => copyBtn.classList.remove("is-ok"), 1200);
+            }).catch(() => {});
+          });
+          copyBtn.title = "Copy response";
+          copyBtn.setAttribute("aria-label", "Copy response");
+          copyBtn.append(wsSvg(["M9 9h11v11H9z", "M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"]));
+
+          const upBtn = button("", "agent-msg-act-btn", () => {
+            const on = !upBtn.classList.contains("is-on");
+            upBtn.classList.toggle("is-on", on);
+            if (on) downBtn.classList.remove("is-on");
+          });
+          upBtn.title = "Good response";
+          upBtn.setAttribute("aria-label", "Good response");
+          upBtn.append(wsSvg(["M7 10v11", "M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"]));
+
+          const downBtn = button("", "agent-msg-act-btn", () => {
+            const on = !downBtn.classList.contains("is-on");
+            downBtn.classList.toggle("is-on", on);
+            if (on) upBtn.classList.remove("is-on");
+          });
+          downBtn.title = "Poor response";
+          downBtn.setAttribute("aria-label", "Poor response");
+          downBtn.append(wsSvg(["M17 14V3", "M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"]));
+
+          const tsRaw = event.ts || event.time || event.at || Date.now() / 1000;
+          const d = new Date(Number(tsRaw) > 1e12 ? Number(tsRaw) : Number(tsRaw) * 1000);
+          const pad = (n) => String(n).padStart(2, "0");
+          const stamp = `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+          const tokTotal = event.usage
+            ? Number(event.usage.prompt_tokens || 0) + Number(event.usage.completion_tokens || 0)
+            : 0;
+          bar.append(copyBtn, upBtn, downBtn);
+          if (tokTotal > 0) bar.append(el("span", "agent-msg-meta", `Usage ${formatTokens(tokTotal)} tok`));
+          bar.append(el("span", "agent-msg-meta", stamp));
+          wrap.append(bar);
+        }
+        log.append(wrap);
       }
       (event.calls || []).forEach((c) => addRow(c, targetLog));
     } else if (event.type === "tool") {
@@ -425,8 +573,28 @@
     const cachePct = prompt > 0 ? Math.round((100 * cached) / prompt) : 0;
     const uncached = Math.max(0, prompt - cached);
 
-    // Estimate active context usage vs compact_at limit.
-    const limit = Number(snap.compact_at || 400000);
+    // Context window defaults to 1M (or model metadata override); compact_at is shown separately.
+    const compactAt = Number(snap.compact_at ?? 400000);
+    const parseWin = (raw) => {
+      const m = /^\s*(\d+(?:\.\d+)?)\s*([km]?)\s*$/i.exec(String(raw || ""));
+      if (!m) return 0;
+      const mult = m[2].toLowerCase() === "m" ? 1_000_000 : m[2].toLowerCase() === "k" ? 1000 : 1;
+      return Math.round(Number(m[1]) * mult);
+    };
+    const modelMetaWin = (() => {
+      try {
+        const pid = $("agent-provider")?.value || "";
+        const mid = $("agent-model")?.value?.trim() || "";
+        const meta = JSON.parse(localStorage.getItem(`manga_model_meta_${pid}_${mid}`) || "{}");
+        return parseWin(meta.contextWindow);
+      } catch (_) {
+        return 0;
+      }
+    })();
+    const limit = modelMetaWin || 1_000_000;
+    const limitLabel = limit >= 1_000_000 && limit % 1_000_000 === 0
+      ? `${limit / 1_000_000}M`
+      : formatTokens(limit);
     const lastEst = (() => {
       const textLen = logEl ? (logEl.textContent || "").length : JSON.stringify(snap.events || []).length;
       const msgTok = Math.round(textLen / 3.5);
@@ -497,11 +665,12 @@
       "is-right",
       [ctxRingSvg(ctxPct), document.createTextNode(`${ctxPct}%`)],
       [
-        (() => { const h = el("div", "agent-metric-head"); h.append(el("span", "", `${ctxPct}% of context used`), el("span", "", `~${formatTokens(lastEst.sum)} / ${formatTokens(limit)}`)); return h; })(),
+        (() => { const h = el("div", "agent-metric-head"); h.append(el("span", "", `${ctxPct}% of context used`), el("span", "", `~${formatTokens(lastEst.sum)} / ${limitLabel}`)); return h; })(),
         stack,
         metricRow("System prompt", `~${formatTokens(lastEst.sysTok)}`, "is-sys"),
         metricRow("Tool definitions", `~${formatTokens(lastEst.toolTok)}`, "is-tools"),
         metricRow("Messages", `~${formatTokens(lastEst.msgTok)}`, "is-msg"),
+        metricRow("Auto-compact at", compactAt > 0 ? formatTokens(compactAt) : "Off"),
       ],
     );
 
@@ -510,6 +679,14 @@
 
   function showStatus(snap) {
     const busy = snap.status === "running" || snap.status === "waiting";
+    const wasRunning = agentRunning;
+    agentRunning = snap.status === "running";
+    if (!busy && wasRunning && pendingQueue.length && !queueFlushing) {
+      queueFlushing = true;
+      const next = pendingQueue.shift();
+      renderQueueTray();
+      void dispatchMessage(next.text).finally(() => { queueFlushing = false; });
+    }
     const stopBtn = $("agent-stop");
     stopBtn.hidden = !busy;
     if (!busy) {
@@ -543,26 +720,53 @@
       showPicks();
     }
     const log = $("agent-log");
-    log.querySelector(".agent-working")?.remove();
-    log.querySelector(".agent-live")?.remove();
-    log.querySelector(".agent-live-think")?.remove();
     const live = snap.live;
+
+    // Reuse live nodes in place across polls to avoid flicker and layout thrash.
+    let liveThink = log.querySelector(".agent-live-think");
     if (live && live.reasoning) {
-      const think = el("details", "agent-think agent-live-think");
-      think.open = true;
-      const body = el("div", "agent-think-body");
-      body.append(el("p", "agent-live-think-text", live.reasoning));
-      think.append(el("summary", "", "Suy luận…"), body);
-      log.append(think);
+      if (!liveThink) {
+        liveThink = el("details", "agent-think agent-live-think");
+        liveThink.open = true;
+        const body = el("div", "agent-think-body");
+        body.append(el("p", "agent-live-think-text", ""));
+        liveThink.append(el("summary", "", "Suy luận…"), body);
+        log.append(liveThink);
+      }
+      const txtEl = liveThink.querySelector(".agent-live-think-text");
+      if (txtEl && txtEl.textContent !== live.reasoning) txtEl.textContent = live.reasoning;
+    } else if (liveThink) {
+      liveThink.remove();
     }
-    if (live && (live.text || live.tools?.length)) {
-      const tools = live.tools?.length ? `\nĐang gọi: ${live.tools.join(", ")}` : "";
-      log.append(el("pre", "agent-live", (live.text || "") + tools));
+
+    let liveEl = log.querySelector(".agent-live");
+    const liveText = live && (live.text || live.tools?.length)
+      ? (live.text || "") + (live.tools?.length ? `\nĐang gọi: ${live.tools.join(", ")}` : "")
+      : "";
+    if (liveText) {
+      if (!liveEl) {
+        liveEl = el("pre", "agent-live", "");
+        log.append(liveEl);
+      }
+      if (liveEl.textContent !== liveText) liveEl.textContent = liveText;
+    } else if (liveEl) {
+      liveEl.remove();
     }
+
+    let working = log.querySelector(".agent-working");
     if (state) {
-      const working = el("p", "agent-working");
-      working.append(el("span", "agent-dot"), el("span", "", `${state}…`));
-      log.append(working);
+      if (!working) {
+        working = el("p", "agent-working");
+        working.append(el("span", "agent-dot"), el("span", "agent-working-label", ""));
+        log.append(working);
+      }
+      const labelEl = working.querySelector(".agent-working-label");
+      const nextLabel = `${state}…`;
+      if (labelEl && labelEl.textContent !== nextLabel) labelEl.textContent = nextLabel;
+      // Keep working indicator as last node without recreating it if already last.
+      if (log.lastElementChild !== working) log.append(working);
+    } else if (working) {
+      working.remove();
     }
     updateScrollBtn();
     showTodos(snap.todos);
@@ -972,6 +1176,7 @@
     }
   };
   let wsState = loadWsState();
+  let draftWorkspace = "";
   const saveWsState = () => store("set", WS_STATE_KEY, JSON.stringify(wsState));
 
   function relAge(tsSec) {
@@ -1026,6 +1231,35 @@
     );
   }
 
+  const normWsPath = (p) => String(p || "").trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+
+  function showWsHoverCard(anchor, row) {
+    let card = $("agent-ws-hover-card");
+    if (!card) {
+      card = el("div", "agent-ws-hover-card");
+      card.id = "agent-ws-hover-card";
+      document.body.append(card);
+    }
+    const ageText = relAge(row.updated_at);
+    const statusText = row.status === "running" ? "Running" : row.status === "waiting" ? "Waiting" : "Idle";
+    const statusRow = el("div", "agent-ws-hc-status");
+    statusRow.append(el("span", `agent-ws-hc-dot${row.status === "running" ? " is-run" : ""}`), el("span", "", statusText));
+    card.replaceChildren(
+      el("div", "agent-ws-hc-title", row.title || "(chưa có tin nhắn)"),
+      el("div", "agent-ws-hc-path", row.workspace || ""),
+      el("div", "agent-ws-hc-age", ageText ? (ageText === "now" ? "Just now" : `${ageText} ago`) : ""),
+      statusRow,
+    );
+    const rect = anchor.getBoundingClientRect();
+    card.style.left = `${Math.min(window.innerWidth - 260, rect.right + 10)}px`;
+    card.style.top = `${Math.max(12, Math.min(window.innerHeight - 130, rect.top - 4))}px`;
+    card.classList.add("is-open");
+  }
+
+  function hideWsHoverCard() {
+    $("agent-ws-hover-card")?.classList.remove("is-open");
+  }
+
   function buildSessionItem(row) {
     const pinnedSet = new Set(wsState.pinned);
     const archivedSet = new Set(wsState.archived);
@@ -1033,12 +1267,15 @@
     const isArchived = archivedSet.has(row.id);
     const item = el("li", `agent-ws-session${row.id === session?.id ? " agent-session-current" : ""}${isPinned ? " is-pinned" : ""}`);
     const open = button("", "agent-session-open", () => {
+      draftWorkspace = "";
+      hideWsHoverCard();
       if (narrow()) showSide(false);
       resume(row.id);
     });
     const titleSpan = el("span", "agent-session-title", row.title || "(chưa có tin nhắn)");
     open.append(titleSpan);
-    open.title = `${row.title || ""}\n${row.model || ""} · ${row.workspace || ""}`.trim();
+    item.addEventListener("mouseenter", () => showWsHoverCard(item, row));
+    item.addEventListener("mouseleave", hideWsHoverCard);
 
     const age = el("span", "agent-ws-age", isPinned ? "📌" : relAge(row.updated_at));
     const hoverActs = el("div", "agent-ws-row-acts");
@@ -1054,13 +1291,43 @@
     delBtn.title = "Delete";
     delBtn.append(wsSvg(["M3 6h18", "M8 6V4h8v2", "M6 6l1 14h10l1-14"]));
 
+    const showArchiveToast = (sessionId, isNowArchived) => {
+      $("agent-ws-toast")?.remove();
+      const toast = el("div", "agent-ws-toast");
+      toast.id = "agent-ws-toast";
+      toast.append(el("span", "agent-ws-toast-ico", "✓"));
+      if (isNowArchived) {
+        toast.append(el("span", "", "Session archived. You can "));
+        const undoBtn = button("undo", "agent-ws-toast-link", () => {
+          wsState.archived = wsState.archived.filter((x) => x !== sessionId);
+          saveWsState();
+          renderSessions();
+          toast.remove();
+        });
+        const filterBtn = button("filter archived sessions", "agent-ws-toast-link", () => {
+          wsState.filter = "archived";
+          saveWsState();
+          renderViewOptionsPop();
+          renderSessions();
+          toast.remove();
+        });
+        toast.append(undoBtn, el("span", "", " or "), filterBtn);
+      } else {
+        toast.append(el("span", "", "Session restored."));
+      }
+      document.body.append(toast);
+      setTimeout(() => toast.remove(), 5500);
+    };
+
     const archBtn = button("", "agent-ws-row-btn", (e) => {
       e.stopPropagation();
-      wsState.archived = isArchived
-        ? wsState.archived.filter((x) => x !== row.id)
-        : [...new Set([...wsState.archived, row.id])];
+      const archiving = !isArchived;
+      wsState.archived = archiving
+        ? [...new Set([...wsState.archived, row.id])]
+        : wsState.archived.filter((x) => x !== row.id);
       saveWsState();
       renderSessions();
+      showArchiveToast(row.id, archiving);
     });
     archBtn.title = isArchived ? "Unarchive" : "Archive";
     archBtn.append(wsSvg(["M3 5h18v4H3z", "M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9", "M10 13h4"]));
@@ -1076,7 +1343,58 @@
     pinBtn.title = isPinned ? "Unpin" : "Pin";
     pinBtn.append(wsSvg(["M12 17v5", "M9 3h6l-1 7 3 3v2H7v-2l3-3z"]));
 
-    hoverActs.append(delBtn, archBtn, pinBtn);
+    const moreBtn = button("", "agent-ws-row-btn", (e) => {
+      e.stopPropagation();
+      $("agent-ws-row-menu")?.remove();
+      const menu = el("div", "agent-ws-row-menu");
+      menu.id = "agent-ws-row-menu";
+      const mkItem = (label, onClick, danger = false) => {
+        const b = button(label, `agent-ws-pop-opt${danger ? " is-danger" : ""}`, (ev) => {
+          ev.stopPropagation();
+          menu.remove();
+          onClick();
+        });
+        return b;
+      };
+      menu.append(
+        mkItem(isPinned ? "Unpin session" : "Pin session", () => {
+          wsState.pinned = isPinned
+            ? wsState.pinned.filter((x) => x !== row.id)
+            : [...new Set([...wsState.pinned, row.id])];
+          saveWsState();
+          renderSessions();
+        }),
+        mkItem("Copy Session ID", () => {
+          navigator.clipboard?.writeText(row.id).catch(() => {});
+          window.showToast?.(`Copied ID: ${row.id}`, "success");
+        }),
+        mkItem(isArchived ? "Unarchive session" : "Archive session", () => {
+          const archiving = !isArchived;
+          wsState.archived = archiving
+            ? [...new Set([...wsState.archived, row.id])]
+            : wsState.archived.filter((x) => x !== row.id);
+          saveWsState();
+          renderSessions();
+          showArchiveToast(row.id, archiving);
+        }),
+        mkItem("Delete session", async () => {
+          await call(`/api/agent/sessions/${row.id}`, { method: "DELETE" }).catch(() => {});
+          wsState.pinned = wsState.pinned.filter((x) => x !== row.id);
+          wsState.archived = wsState.archived.filter((x) => x !== row.id);
+          saveWsState();
+          if (row.id === session?.id) resetLog();
+          loadSessions();
+        }, true),
+      );
+      const r = moreBtn.getBoundingClientRect();
+      menu.style.left = `${Math.min(window.innerWidth - 210, r.left)}px`;
+      menu.style.top = `${Math.min(window.innerHeight - 170, r.bottom + 4)}px`;
+      document.body.append(menu);
+    });
+    moreBtn.title = "More actions";
+    moreBtn.append(wsSvg(["M5 12h.01", "M12 12h.01", "M19 12h.01"]));
+
+    hoverActs.append(moreBtn, archBtn, pinBtn);
     item.append(open, age, hoverActs);
     return item;
   }
@@ -1110,15 +1428,29 @@
       filtered.slice(0, 60).forEach((row) => out.push(buildSessionItem(row)));
     } else {
       const groups = new Map();
-      wsState.folders.forEach((p) => groups.set(p, []));
+      const groupLabels = new Map();
+      wsState.folders.forEach((p) => {
+        const display = String(p || "").trim().replace(/\//g, "\\").replace(/\\+$/, "");
+        if (!display) return;
+        const norm = normWsPath(display);
+        if (!groups.has(norm)) {
+          groups.set(norm, []);
+          groupLabels.set(norm, display);
+        }
+      });
       filtered.forEach((row) => {
-        const key = (row.workspace || "").trim() || "__ungrouped__";
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(row);
+        const raw = (row.workspace || "").trim().replace(/\//g, "\\").replace(/\\+$/, "");
+        const norm = raw ? normWsPath(raw) : "__ungrouped__";
+        if (!groups.has(norm)) {
+          groups.set(norm, []);
+          groupLabels.set(norm, raw || "Ungrouped");
+        }
+        groups.get(norm).push(row);
       });
       groups.forEach((rows, key) => {
         const isUngrouped = key === "__ungrouped__";
-        const label = isUngrouped ? "Ungrouped" : (key.split(/[\\/]/).filter(Boolean).pop() || key);
+        const fullPath = groupLabels.get(key) || key;
+        const label = isUngrouped ? "Ungrouped" : (fullPath.split(/[\\/]/).filter(Boolean).pop() || fullPath);
         const collapsed = wsState.collapsed.includes(key);
         const head = el("li", `agent-ws-folder${collapsed ? " is-collapsed" : ""}`);
         const headBtn = button("", "agent-ws-folder-btn", () => {
@@ -1132,7 +1464,7 @@
           wsSvg(["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"]),
           el("span", "agent-ws-folder-name", label),
         );
-        headBtn.title = isUngrouped ? "Ungrouped" : key;
+        headBtn.title = isUngrouped ? "Ungrouped" : fullPath;
         head.append(headBtn);
         if (!isUngrouped) {
           const addBtn = button("", "agent-ws-folder-add", (e) => {
@@ -1141,9 +1473,11 @@
               wsState.collapsed = wsState.collapsed.filter((k) => k !== key);
               saveWsState();
             }
-            $("agent-workspace").value = key;
+            draftWorkspace = fullPath;
+            $("agent-workspace").value = fullPath;
             showFolder();
             resetLog();
+            renderSessions();
             if (narrow()) showSide(false);
             $("agent-input")?.focus();
           });
@@ -1154,6 +1488,13 @@
         }
         out.push(head);
         if (collapsed) return;
+        if (draftWorkspace && normWsPath(draftWorkspace) === key) {
+          const draftLi = el("li", "agent-ws-session agent-session-current agent-ws-draft");
+          const draftBtn = button("", "agent-session-open", () => $("agent-input")?.focus());
+          draftBtn.append(el("span", "agent-session-title", "New Session"));
+          draftLi.append(draftBtn);
+          out.push(draftLi);
+        }
         const limit = wsState.limits[key] || 5;
         rows.slice(0, limit).forEach((r) => out.push(buildSessionItem(r)));
         if (rows.length > limit) {
@@ -1417,6 +1758,8 @@
     if (!text) return;
     if (text === "/clear" || text === "/new") {
       input.value = "";
+      pendingQueue = [];
+      renderQueueTray();
       resetLog();
       showHints();
       return;
@@ -1427,24 +1770,23 @@
       $("agent-model-sheet")?.querySelector("button")?.focus();
       return;
     }
-    $("agent-send").disabled = true;
-    const sendEpoch = sessionEpoch;
-    try {
-      const activeSession = await ensureSession();
-      if (!activeSession || sendEpoch !== sessionEpoch) return;
-      const reply = await post(`/api/agent/sessions/${activeSession.id}/messages`, { text });
-      if (sendEpoch !== sessionEpoch || !session || session.id !== activeSession.id) return;
+    if (agentRunning && !text.startsWith("/")) {
+      pendingQueue.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text });
+      queueCollapsed = false;
+      renderQueueTray();
       input.value = "";
       autosize();
       showHints();
-      if (reply.message) {
-        $("agent-log").querySelector(".agent-empty")?.remove();
-        $("agent-log").append(el("pre", "agent-pre agent-command", reply.message));
+      return;
+    }
+    $("agent-send").disabled = true;
+    try {
+      const ok = await dispatchMessage(text);
+      if (ok) {
+        input.value = "";
+        autosize();
+        showHints();
       }
-      follow(true);
-      poll();
-    } catch (error) {
-      window.showToast?.(error.message, "error");
     } finally {
       $("agent-send").disabled = false;
     }
@@ -1626,6 +1968,9 @@
         if (pop) pop.hidden = true;
         $("agent-ws-view-btn")?.setAttribute("aria-expanded", "false");
       }
+      if (!event.target.closest("#agent-ws-row-menu")) {
+        $("agent-ws-row-menu")?.remove();
+      }
     });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
@@ -1663,9 +2008,11 @@
       $("agent-ws-view-btn")?.setAttribute("aria-expanded", String(open));
     });
     const applyWsFolder = (val) => {
-      const clean = (val || "").trim();
+      const clean = (val || "").trim().replace(/\//g, "\\").replace(/\\+$/, "");
       if (!clean) return;
-      wsState.folders = [...new Set([clean, ...wsState.folders])];
+      const norm = normWsPath(clean);
+      const deduped = wsState.folders.filter((p) => normWsPath(p) !== norm);
+      wsState.folders = [clean, ...deduped];
       saveWsState();
       $("agent-workspace").value = clean;
       showFolder();

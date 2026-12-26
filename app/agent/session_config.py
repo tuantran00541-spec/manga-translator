@@ -362,9 +362,17 @@ LEAN_TOOLS = frozenset()
 TOOL_ALIASES = {"bash": "run_command", "shell": "run_command", "execute": "run_command",
                 "create_file": "write_file"}
 LEAN_PROMPT = IDENTITY + """
-Top-level tools: `create`, `branch`, `adopt`, `findings_append` (+ saved `create` tools). All other capabilities run as `tools.<name>(...)` in Python.
+Top-level tools: `create`, `branch`, `adopt` (+ saved `create` tools). All other capabilities run as `tools.<name>(...)` in Python.
 
 """ + RHYTHM + "\n\n" + VOICE
+TRANSLATOR_PROMPT = """# Chaos — Manga Translator Mode
+You are in **Translator Mode**. You ONLY have tools to inspect, translate, clean, edit boxes, and render manga/webtoon pages inside the Manga Translator app (`app_*`, plus `view_image` and `ask_user`).
+No shell, file editing, or coding tools are available in this mode.
+Workflow:
+1. Check chapters/pages (`app_chapters`, `app_page`, `app_preflight`).
+2. Inspect crops visually (`app_crop_inspect` + `view_image`) before editing text/boxes/clean masks.
+3. Apply changes cleanly (`app_update_text`, `app_edit_text_object`, `app_edit_boxes`, `app_repaint_region`, `app_restore_region`, `app_render_page`).
+4. Report concisely in the user's language."""
 ACTIVE_SKILLS = "Active skills"
 SHELL_COMMANDS = (
     "Shell fallback (only when running scripts via tools.run_command): Python scripts can `from agent_tools import tools`, "
@@ -569,6 +577,7 @@ BUILTIN_COMMANDS = {
     "tools": "Tool model đã tạo: /tools, /tools show TÊN, /tools rm TÊN, /tools trust, /tools export TÊN",
     "models": "Nguồn và vai model: /models xem nguồn, vai và lượng dùng hôm nay; /models NGUỒN [từ khoá] xem model và giá",
     "intent": "Xem bản agent hình dung yêu cầu hiện tại (intent.md), viết tự động khi chuỗi đầu tiên của yêu cầu chạy",
+    "translator": "Bật/tắt chế độ chỉ điều khiển app Manga Translator: /translator [on|off]",
 }
 GOAL_PROMPT = ("Goal: {text}\nKeep working across as many steps as it takes until the goal is met and its check passes. Then call goal_done "
                "with a short report; ask the user only for a decision that is theirs. If the goal cannot be met or its check never "

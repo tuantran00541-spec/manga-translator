@@ -36,6 +36,8 @@ class AgentLoopMixin:
     """Prompt assembly, model turn execution, compaction, and agent loop."""
 
     def system_prompt(self) -> str:
+        if not self.depth and getattr(self, "translator_mode", False):
+            return _ses("TRANSLATOR_PROMPT")
         if self.depth:
             agent_obj = self.agent or agents.BUILTIN["explore"]
             is_ro = agent_obj.tools is not None and not (agent_obj.tools & {"edit_file", "write_file", "run_command"})
@@ -356,20 +358,25 @@ class AgentLoopMixin:
     def _compact_auto(self, rest: list[str]) -> str:
         if not rest:
             return f"Tự tóm gọn khi ngữ cảnh gần {self.compact_at:,} token." if self.compact_at else "Tự tóm gọn đang tắt."
-        word = rest[0].lower().replace("_", "").replace(",", "")
+        word = rest[0].strip("[] ").lower().replace("_", "").replace(",", "")
         if word in ("off", "0", "tat", "tắt"):
             self.compact_at = 0
             self.save()
             return "Đã tắt tự tóm gọn."
         match = re.fullmatch(r"(\d+(?:\.\d+)?)([km]?)", word)
         if not match:
-            raise ValueError("Dùng /compact auto 900k, /compact auto 1m hoặc /compact auto off")
-        tokens = int(float(match.group(1)) * {"": 1, "k": 1000, "m": 1_000_000}[match.group(2)])
+            raise ValueError("Dùng /compact 550 (mặc định nghìn token), /compact 550k, /compact 1m hoặc /compact off")
+        num = float(match.group(1))
+        unit = match.group(2)
+        if not unit:
+            tokens = int(num * 1000) if num < 10_000 else int(num)
+        else:
+            tokens = int(num * (1000 if unit == "k" else 1_000_000))
         if not 20_000 <= tokens <= 10_000_000:
             raise ValueError("Mức tự tóm gọn phải từ 20k đến 10m token")
         self.compact_at = tokens
         self.save()
-        return f"Sẽ tự tóm gọn khi ngữ cảnh gần {tokens:,} token."
+        return f"Đã đặt ngưỡng tự tóm gọn: {tokens:,} token (áp dụng tự động ở các lượt sau)."
 
     def _compact_job(self, focus: str) -> None:
         try:

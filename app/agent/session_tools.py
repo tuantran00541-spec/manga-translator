@@ -59,10 +59,14 @@ class AgentToolsMixin:
             allowed = self.agent.allowed(every) if self.agent else agents.READ_TOOLS
             rows = [s for s in SPECS if s["name"] in allowed]
             return rows + ([SESSION_SPECS["skill"]] if self.skills and "skill" in allowed else [])
+        if getattr(self, "translator_mode", False):
+            app_rows = [t.spec for t in self.registry.tools.values() if t.spec["name"].startswith("app_")]
+            extras = [s for s in SPECS if s["name"] == "view_image"] + [SESSION_SPECS["ask_user"]]
+            return app_rows + extras
         return self._lean_specs()
 
     def _lean_specs(self) -> list[dict]:
-        rows = [SESSION_SPECS["create"], SESSION_SPECS["branch"], SESSION_SPECS["adopt"], SESSION_SPECS["findings_append"]]
+        rows = [SESSION_SPECS["create"], SESSION_SPECS["branch"], SESSION_SPECS["adopt"]]
         rows += [{k: tool[k] for k in ("name", "description", "parameters")} for tool in self.created.values()]
         if self.quirks.get("direct_tools"):
             rows += [t.spec for t in self.registry.tools.values()]
@@ -82,8 +86,7 @@ class AgentToolsMixin:
         if self.skills:
             rows.append(SESSION_SPECS["skill"])
         rows += [SESSION_SPECS["job_output"], SESSION_SPECS["job_input"], SESSION_SPECS["job_stop"], SESSION_SPECS["checkpoint"]]
-        rows += [SESSION_SPECS["schedule_create"], SESSION_SPECS["schedule_list"], SESSION_SPECS["schedule_delete"],
-                 SESSION_SPECS["todo_write"], SESSION_SPECS["ask_user"], SESSION_SPECS["findings_append"],
+        rows += [SESSION_SPECS["todo_write"], SESSION_SPECS["ask_user"], SESSION_SPECS["findings_append"],
                  SESSION_SPECS["memory"], SESSION_SPECS["plugin_write"], task, spawn, fan, SESSION_SPECS["wait_agent"], SESSION_SPECS["send_input"], SESSION_SPECS["close_agent"]]
         rows += [t.spec for t in self.registry.tools.values()]
         if self.goal or self.profile["notes_context"]:
