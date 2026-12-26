@@ -232,7 +232,7 @@ async function loadRecentChapters() {
     const applyHomeFilter = () => {
       const activeFmt = document.querySelector("#home-filter-bar .is-active")?.dataset.homeFilter || "all";
       const q = (document.getElementById("home-search-input")?.value || "").trim().toLowerCase();
-      list.querySelectorAll(".recent-card").forEach((card) => {
+      container.querySelectorAll(".recent-card").forEach((card) => {
         const fmtOk = activeFmt === "all" || (card.dataset.comicFormat || "manhwa") === activeFmt;
         const textOk = !q || (card.dataset.searchText || "").includes(q);
         card.hidden = !(fmtOk && textOk);
