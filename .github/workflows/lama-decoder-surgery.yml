@@ -45,6 +45,14 @@ on:
         description: "torch CPU threads"
         type: number
         default: 4
+      drop_blocks:
+        description: "comma-separated FFC blocks (5..22) to prune, e.g. 10,16,18,19,20,21 for Body-12"
+        type: string
+        default: ""
+      tag:
+        description: "optional output onnx tag (e.g. body12)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -124,6 +132,12 @@ jobs:
             test -n "$RESUME_CKPT" || { echo "resume ckpt missing"; find resume-artifact -type f; exit 1; }
             EXTRA="--resume-decoder $RESUME_CKPT --start-step ${{ inputs.start_step }}"
           fi
+          if [ -n "${{ inputs.drop_blocks }}" ]; then
+            EXTRA="$EXTRA --drop-blocks ${{ inputs.drop_blocks }}"
+          fi
+          if [ -n "${{ inputs.tag }}" ]; then
+            EXTRA="$EXTRA --tag ${{ inputs.tag }}"
+          fi
           python -m py_compile tools/lama-decoder-surgery/train_surgery_v3.py
           python tools/lama-decoder-surgery/train_surgery_v3.py --self-test
           python -u tools/lama-decoder-surgery/train_surgery_v3.py \
@@ -194,7 +208,7 @@ jobs:
           test -n "$CASES_JSON"
           CAND_ARGS=()
           for s in $(python3 -c "import json,os; print(' '.join(str(x) for x in json.loads(os.environ['INPUT_SEEDS'])))"); do
-            f="$(find seeds -name "lama-skipdec-s$s-opset18.onnx" | head -n 1)"
+            f="$(find seeds -name "lama-skipdec*-s$s-opset18.onnx" | head -n 1)"
             test -n "$f" || { echo "missing candidate ONNX for seed s$s" >&2; exit 1; }
             CAND_ARGS+=(--cand-onnx "s$s=$f")
           done

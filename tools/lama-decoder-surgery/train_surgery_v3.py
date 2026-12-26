@@ -135,8 +135,9 @@ def build_surgery_v2_module(torch, nn, F, skip_channels: dict[str, int], bot_ch:
     return SkipDecoderV2()
 
 
-def wrap_lama_with_surgery_v2(backbone, torch, nn, F):
-    """Freeze LaMa model.0..22 and graft SkipDecoderV2."""
+def wrap_lama_with_surgery_v2(backbone, torch, nn, F, drop_blocks: tuple[int, ...] = ()):
+    """Freeze LaMa model.0..22 (optionally pruning redundant FFC blocks) and graft SkipDecoderV2."""
+    drop_set = set(drop_blocks)
     seq = backbone.model
     for p in backbone.parameters():
         p.requires_grad = False
@@ -185,11 +186,20 @@ def wrap_lama_with_surgery_v2(backbone, torch, nn, F):
     class LaMaSkipSurgeryV2(nn.Module):
         def __init__(self):
             super().__init__()
-            self.prefix = nn.ModuleList([seq[i] for i in range(23)])
+            # Build pruned prefix list preserving encoder skip indices (<= 4)
+            kept_mods = []
+            for i in range(23):
+                if i >= 5 and i in drop_set:
+                    continue
+                kept_mods.append(seq[i])
+            self.prefix = nn.ModuleList(kept_mods)
             self.i_s1 = i_s1
             self.i_s2 = i_s2
             self.i_s4 = i_s4
+            self.drop_blocks = tuple(sorted(drop_set))
             self.decoder = dec
+            if self.drop_blocks:
+                log(f"Body pruned: dropped {len(self.drop_blocks)} FFC blocks {list(self.drop_blocks)} -> kept {18 - len(self.drop_blocks)}/18")
 
         def train(self, mode: bool = True):
             super().train(mode)
@@ -435,6 +445,10 @@ def main():
                     help="surgery_dec_v2_step<N>.pt to continue from")
     ap.add_argument("--start-step", type=int, default=0,
                     help="global step offset when resuming (naming/history)")
+    ap.add_argument("--drop-blocks", default="",
+                    help="comma-separated FFC block indices (5..22) to prune from body, e.g. '10,16,18,19,20,21' for Body-12")
+    ap.add_argument("--tag", default="",
+                    help="optional output onnx name prefix tag (e.g. 'body12')")
     args = ap.parse_args()
 
     if args.self_test:
@@ -458,7 +472,10 @@ def main():
     backbone = build_manga_torch(args.onnx, args.mapping, args.lama_repo)
     backbone.eval()
     log(f"Loaded ONNX backbone: {args.onnx}")
-    model = wrap_lama_with_surgery_v2(backbone, torch, nn, F)
+    drop_blocks = tuple(int(x.strip()) for x in args.drop_blocks.split(",") if x.strip())
+    if any(b < 5 or b > 22 for b in drop_blocks):
+        raise ValueError(f"--drop-blocks must be within 5..22, got {drop_blocks}")
+    model = wrap_lama_with_surgery_v2(backbone, torch, nn, F, drop_blocks=drop_blocks)
     if args.resume_decoder:
         ck = torch.load(args.resume_decoder, map_location="cpu", weights_only=False)
         sd = ck["decoder"] if isinstance(ck, dict) and "decoder" in ck else ck
@@ -548,8 +565,9 @@ def main():
             torch.save({"step": gstep, "decoder": model.decoder.state_dict(), "args": vars(args), "diag": diag}, ckpt)
 
     (out_dir / "history_v2.json").write_text(json.dumps(history, indent=2), encoding="utf-8")
-    export_standalone_decoder_onnx(torch, model.decoder, out_dir / "skip_dec_v3.onnx")
-    export_full_onnx(torch, nn, model, out_dir / f"lama-skipdec-s{args.seed}-opset18.onnx")
+    tag_suf = f"-{args.tag}" if args.tag else (f"-body{18-len(drop_blocks)}" if drop_blocks else "")
+    export_standalone_decoder_onnx(torch, model.decoder, out_dir / f"skip_dec_v3{tag_suf}.onnx")
+    export_full_onnx(torch, nn, model, out_dir / f"lama-skipdec{tag_suf}-s{args.seed}-opset18.onnx")
 
 
 if __name__ == "__main__":
