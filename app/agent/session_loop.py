@@ -71,9 +71,7 @@ class AgentLoopMixin:
 
     def _findings_prompt(self) -> str:
         path = self.findings_path
-        return (f"Incremental findings: append durable findings as you go to {path} with findings_append (what was found, "
-                "exact file paths, open questions). Write early and often so nothing is lost if the session dies; "
-                "you may also read the file back later.")
+        return f"Findings log: append durable findings (paths, open questions) to {path} via findings_append."
 
     def _volatile(self) -> dict[str, str]:
         rows = {"Skills": skills.catalog(self.skills, paths=not self.depth)}

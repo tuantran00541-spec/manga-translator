@@ -39,11 +39,9 @@ PREWALK_CHECKLIST = ("[Before you call it done] Every place that uses what you c
                      "search for them. Behaviour outside the asked change stays as it was; the smallest correct diff wins. Run the whole affected "
                      "test file or module, not just the test you expect to flip. Say done only when all three hold.")
 RULINGS = (
-    "Default policy: when a small detail is ambiguous or missing, pick the safest reversible option, "
-    "log one line 'Ruling: <choice> - <why> - <what it costs if wrong>', and keep going. "
-    "STOP and ask the user before: (1) irreversible/destructive actions (delete data, force-reset, drop schema), "
-    "(2) security/auth changes or actions outside this workspace (git push, merge, publish, external APIs), "
-    "or (3) any blocker where every way forward is a blind guess. Never weaken tests or checks to force PASS."
+    "Default policy: on minor ambiguity, pick the safest reversible option and note 'Ruling: <choice> - <why>'. "
+    "STOP and ask before: (1) destructive/irreversible actions, (2) security/auth changes or external actions (git push, merge, publish, external APIs), "
+    "(3) blind-guess blockers. Never weaken tests to force PASS."
 )
 EMPTY_NUDGE = "[Your last reply was empty. Go on: make a tool call or write your answer.]"
 CHECK_NUDGE = ("[Before you finish: no passing check was seen since the work began; the last command did not exit 0. If the request asked for "
@@ -328,10 +326,9 @@ READ_ONLY_RHYTHM = """## Read-Only Workflow (no edits or mutating commands)
 3. Cross-check assumptions against real code.
 4. Return one complete structured report; mark anything unverified."""
 VOICE = (
-    "Language: English for internal notes/helpers; reply in the user's language. "
-    "Be concise and direct: lead with the answer/result, use short bullets/tables, no filler intros/outros or repeating the prompt. "
-    "Skip narration text between tool calls unless reporting a blocker. "
-    "Use ```mermaid blocks for architecture/flow diagrams."
+    "Reply in the user's language. Answer only what was asked. "
+    "Be concise and direct: lead with the result, use short bullets/tables, no filler intros/outros. "
+    "Skip narration between tool calls unless blocked. Use ```mermaid for flow/architecture diagrams."
 )
 SYSTEM_PROMPT = IDENTITY + """
 Your tools are listed with their schemas. Independent read-only calls can be issued together in one reply to run in parallel.
@@ -363,14 +360,8 @@ INTENT_PROMPT = (
 PRICE_CAP = (1.0, 1.0)
 INTENT_CHECK = "[intent check: 1 line on progress; stop and ask only if scope drifted or a hard-to-undo step is blocked.]"
 MADE_TOOLS = (
-    "Standard create contract (any language): create(name, code, language='python'|'javascript'|'shell'|'rust'|'powershell', parameters=<JSON schema>, "
-    "returns=<JSON schema>, args=<run now>, keep, kind, scope, timeout_s). Python: `def <name>(...)` returning a value OR a bare body "
-    "(top-level `return` allowed; `args` holds parameters). JavaScript: `async function <name>(args, tools)` or a bare body using `args`/`tools`. "
-    "Shell: a bash body reading $AGENT_ARGS_JSON, calling harness tools as `agent-tool <name> '<json>'`. Rust: `fn <name>() -> String` "
-    "(helpers args_json()/arg_str(key)/agent_tool(tool,json), no crates). PowerShell: `function <name>($ToolArgs)` or a bare body using $ToolArgs/agent-tool. "
-    "A missing runtime returns a hint naming the install or the fallback language. Result is the return value/stdout "
-    "(JSON when it parses as JSON). `keep: false` runs once and discards; omitting it saves `<name>` for future turns and it is callable "
-    "immediately by that exact name. A wrong call or crash returns a [create hint] with the exact fix — follow it and repair the same tool, never rename it."
+    "Create contract: see `create` schema (default runs once & drops; `keep: true` keeps in session RAM; "
+    "on error follow `[create hint]` and repair the same tool, never rename)."
 )
 LEAN_TOOLS = frozenset()
 TOOL_ALIASES = {"bash": "run_command", "shell": "run_command", "execute": "run_command",
