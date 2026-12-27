@@ -37,6 +37,7 @@ def _ses(name: str):
 
 PINNED_CREATED_TOOLS = ("readf", "grep_src", "grep_any", "lsdir", "fts_scan")
 MAX_SAVED_TOOLS = 25
+_SHIMS_LOCK = threading.Lock()
 
 
 class AgentToolsMixin:
@@ -331,7 +332,7 @@ class AgentToolsMixin:
         looks = tool.get("kind") == "read"
         state = self._outputs_dir() / "state"
         state.mkdir(parents=True, exist_ok=True)
-        with self._kernel_lock:
+        with _SHIMS_LOCK:
             self._write_library(state)
         run_id = uuid.uuid4().hex[:12]
         rpc = state / "rpc" / run_id
@@ -486,7 +487,7 @@ class AgentToolsMixin:
 
     def _command_job(self, command: str, tty: bool = False) -> "process.Job":
         state = self._outputs_dir() / "state"
-        with self._kernel_lock:
+        with _SHIMS_LOCK:
             self._write_library(state)
         rpc = state / "rpc" / uuid.uuid4().hex[:12]
         rpc.mkdir(parents=True)
