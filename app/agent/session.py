@@ -23,6 +23,7 @@ from app.agent.session_tools import AgentToolsMixin
 from app.agent.session_chains import AgentChainsMixin
 from app.agent.session_subagents import AgentSubagentsMixin
 from app.agent.session_loop import AgentLoopMixin
+from app.agent.session_md import SessionMarkdown
 
 PARALLEL_CALLS = frozenset({"list_dir", "read_file", "search", "glob", "symbols", "web_fetch", "web_search", "task"})
 
@@ -189,6 +190,11 @@ class AgentSession(
         self._plain = False
         self._mcp_ready = depth > 0
         self._started = False
+        if depth:
+            self.session_md = None
+        else:
+            md_root = (store.parent / f"{session_id}.md") if store is not None else (self._outputs_dir() / "session-md")
+            self.session_md = SessionMarkdown(md_root, session_id)
 
     @property
     def workspace(self):
@@ -417,6 +423,8 @@ class AgentSessionManager:
         path = self._path(session_id)
         if session_id.isalnum():
             shutil.rmtree((self.home if self.home is not None else Path.home()) / ".manga-agent" / "outputs" / session_id, ignore_errors=True)
+        if path is not None and session_id.isalnum():
+            shutil.rmtree(path.parent / f"{session_id}.md", ignore_errors=True)
         if path is not None and session_id.isalnum() and path.is_file():
             path.unlink()
             path.with_name(path.stem + ".meta.json").unlink(missing_ok=True)

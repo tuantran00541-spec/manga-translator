@@ -602,7 +602,7 @@
         metricsCache = { seq: lastSeq, sid, textLen: logEl ? (logEl.textContent || "").length : JSON.stringify(snap.events || []).length };
       }
       const textLen = metricsCache.textLen;
-      const msgTok = Math.round(textLen / 3.5);
+      const msgTok = Number(snap.session_md?.packet_tokens || Math.round(textLen / 3.5));
       const sysTok = 2200;
       const toolTok = 4500;
       return { sysTok, toolTok, msgTok, sum: sysTok + toolTok + msgTok };
@@ -674,12 +674,23 @@
         stack,
         metricRow("System prompt", `~${formatTokens(lastEst.sysTok)}`, "is-sys"),
         metricRow("Tool definitions", `~${formatTokens(lastEst.toolTok)}`, "is-tools"),
-        metricRow("Messages", `~${formatTokens(lastEst.msgTok)}`, "is-msg"),
+        metricRow(snap.session_md ? "Messages (lazy MD packet)" : "Messages", `~${formatTokens(lastEst.msgTok)}`, "is-msg"),
         metricRow("Auto-compact at", compactAt > 0 ? formatTokens(compactAt) : "Off"),
+        ...(snap.session_md ? [
+          metricRow("Session MD", `${snap.session_md.active_segment} · ${Number(snap.session_md.active_words || 0).toLocaleString("en-US")}/${Number(snap.session_md.word_limit || 0).toLocaleString("en-US")} words`),
+          metricRow("MD segments", `${snap.session_md.segments || 0} · ${Number(snap.session_md.total_words || 0).toLocaleString("en-US")} words total`),
+          metricRow("MD compact", snap.session_md.compact || "— (/md_compact)"),
+          ...((snap.session_md.files || []).map((f) => metricRow(
+            `${f.latest ? "★ LATEST " : ""}${f.file}`,
+            `${Number(f.words || 0).toLocaleString("en-US")} words · ~${Number(f.estimated_tokens || 0).toLocaleString("en-US")} tok · ${f.modified || "—"} · ${f.state} · ${f.compacted ? "compacted" : "raw"}`,
+          ))),
+        ] : []),
       ],
     );
 
-    const sig = [turns, steps, total, cachePct, ctxPct, tps, Math.round(modelS), Math.round(toolS), compactAt, openKey].join("|");
+    const mdSig = snap.session_md ? [snap.session_md.active_segment, snap.session_md.active_words, snap.session_md.segments, snap.session_md.compact,
+      (snap.session_md.files || []).map((f) => `${f.file}:${f.words}:${f.compacted ? 1 : 0}`).join(",")].join(":") : "";
+    const sig = [turns, steps, total, cachePct, ctxPct, tps, Math.round(modelS), Math.round(toolS), compactAt, openKey, mdSig].join("|");
     if (host.dataset.sig === sig) return;
     host.dataset.sig = sig;
     host.replaceChildren(mStats, mTok, mCtx);

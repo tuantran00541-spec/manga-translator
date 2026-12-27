@@ -2674,7 +2674,9 @@ def test_auto_compaction_off_keeps_every_tool_output(ws, home):
     session.compact_at = 0
     session.history = [{"role": "user", "content": "go"}] + [{"role": "tool", "id": str(i), "name": "read_file", "content": "x" * 5_000} for i in range(4)]
     size = session._make_room()
-    assert all(h["content"] == "x" * 5_000 for h in session.history if h["role"] == "tool") and size == session._size()
+    # Lazy session MD: history/tool outputs stay intact; request size is the
+    # bounded Markdown packet, not the whole JSON history.
+    assert all(h["content"] == "x" * 5_000 for h in session.history if h["role"] == "tool") and size > 0
 
 
 def test_trust_without_a_file_holds_for_the_process_and_files_are_reread_only_when_changed(tmp_path):

@@ -566,6 +566,7 @@ for line in sys.stdin:
 BUILTIN_NAMES = frozenset({s["name"] for s in SPECS} | set(SESSION_SPECS) | set(KIND))
 BUILTIN_COMMANDS = {
     "help": "Xem các lệnh", "compact": "Tóm gọn hội thoại để giải phóng chỗ (có thể ghi điều cần giữ); /compact auto 900k đặt mức tự tóm gọn",
+    "md_compact": "Quét/lọc/nén session Markdown thành bản compact, giữ nguyên segment gốc; /md_compact [điều cần giữ]",
     "init": "Viết AGENTS.md mô tả dự án này", "skills": "Xem skill; /skills add CHỦ/REPO[/THƯ-MỤC] cài skill từ GitHub",
     "mcp": "Xem MCP server và công cụ của chúng", "model": "Đổi model: /model TÊN",
     "effort": "Đổi mức suy nghĩ: /effort mặc định|thấp|vừa|cao|rất cao",

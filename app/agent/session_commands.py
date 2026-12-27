@@ -215,7 +215,9 @@ class AgentCommandsMixin:
                     "text_tools": self.text_tools, "usage": dict(self.usage), "stats": self._stats(), "live": self._live_view(),
                     "pending": self.pending, "todos": self.todos, "key_prompt": self.key_prompt, "keys": len(self.api_keys),
                     "effort": self.effort, "goal": self.goal and self.goal["text"], "queued": len(self.queue),
-                    "rate_limited": dict(self.rate_limited), "info_rev": digest, "events": [e for e in self.events if e["seq"] > after]}
+                    "rate_limited": dict(self.rate_limited), "info_rev": digest,
+                    "session_md": self.session_md.status() if getattr(self, "session_md", None) is not None else None,
+                    "events": [e for e in self.events if e["seq"] > after]}
             if rev != digest:
                 snap.update(info)
             return snap
@@ -239,6 +241,8 @@ class AgentCommandsMixin:
                 "cache_pct": round(100 * cached / prompt) if prompt else 0, "cost": cost}
 
     def save(self) -> None:
+        if getattr(self, "session_md", None) is not None:
+            self._sync_session_md()
         if self.store is None or self._closing:
             return
         data = {"id": self.id, "provider": self.provider.id, "model": self.model, "title": self.title,
@@ -246,6 +250,7 @@ class AgentCommandsMixin:
                 "created_at": self.created_at, "updated_at": self.updated_at, "usage": self.usage, "todos": self.todos, "notes": self.notes,
                 "text_tools": self.text_tools, "effort": self.effort, "goal": self.goal, "active_skills": self.active_skills, "schedules": self.schedules, "compact_at": self.compact_at,
                 "translator_mode": bool(getattr(self, "translator_mode", False)),
+                "session_md": self.session_md.status() if getattr(self, "session_md", None) is not None else None,
                 "history": [{k: v for k, v in h.items() if k != "images"} for h in self.history], "events": self.events,
                 "tainted": self.tainted, "tainted_files": sorted(self._tainted_files), "taint_latch": self._taint_latch}
         tmp = self.store.with_name(f"{self.store.stem}.tmp-{os.getpid()}-{threading.get_ident()}")
@@ -291,6 +296,8 @@ class AgentCommandsMixin:
         self.tainted = bool(data.get("tainted"))
         self._taint_latch = bool(data.get("taint_latch"))
         self._tainted_files = {str(p) for p in (data.get("tainted_files") or []) if isinstance(p, str)}
+        if getattr(self, "session_md", None) is not None:
+            self._sync_session_md()
 
     def set_model(self, model: str) -> None:
         self.model = model
@@ -361,6 +368,8 @@ class AgentCommandsMixin:
             self.history.append({"role": "user", "content": update})
             self.cache_log["context updates"] += 1
         self.history.append({"role": "user", "content": text + extra, "from_user": True})
+        if getattr(self, "session_md", None) is not None:
+            self._sync_session_md()
         threading.Thread(target=self._loop, name=f"agent-{self.id}", daemon=True).start()
         return False
 
@@ -492,6 +501,15 @@ class AgentCommandsMixin:
                 if nxt
                 else "Đã tắt Translator Mode — quay về chế độ Code-Mode (`create`, `branch`, `adopt`)."
             )}
+        if name == "md_compact":
+            with self._lock:
+                if self.status != "idle":
+                    raise RuntimeError("The agent is still working")
+                self.status = "running"
+            self._sync_session_md()
+            listing = self.session_md.listing() if getattr(self, "session_md", None) is not None else ""
+            threading.Thread(target=self._md_compact_job, args=(args,), daemon=True).start()
+            return {"message": "Đang quét và nén session Markdown; segment gốc giữ nguyên…\n\n" + listing}
         if name == "compact" and args.split()[:1] == ["auto"]:
             return {"message": self._compact_auto(args.split()[1:])}
         if name == "compact":
