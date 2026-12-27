@@ -164,6 +164,43 @@ def test_project_runner_passes_project_series_key(client, monkeypatch):
     assert data["terms"] == [{"source": "Murim", "target": "Võ lâm"}]
 
 
+def test_project_runner_prefers_local_chapter_over_url(client, monkeypatch):
+    """Chapter with both provenance URL and imported chapter_id must run
+    locally: AIModeStartRequest accepts exactly one of url/chapter_id
+    (live bug 2026-12-27, Asura import via runner artifact)."""
+    import asyncio
+
+    from app.routers import project_mode as pm
+
+    project = client.post(
+        "/api/project_mode/projects", json={"name": "Genius Professor"},
+    ).json()["project"]
+    client.post(
+        f"/api/project_mode/projects/{project['id']}/chapters",
+        json={"url": "https://example.com/comics/x/chapter/1",
+              "title": "Chapter 1", "source_chapter_id": "f21d345b"},
+    )
+    seen = {}
+
+    async def fake_start(req):
+        seen["url"] = req.url
+        seen["chapter_id"] = req.chapter_id
+        return {"job_id": "job1"}
+
+    class FakeJobs:
+        async def wait_for_job(self, job_id):
+            return {"status": "done", "chapter_id": "f21d345b"}
+
+    monkeypatch.setattr("app.routers.ai_mode._start_ai_mode", fake_start)
+    monkeypatch.setattr("app.routers.ai_mode.ai_mode_jobs", FakeJobs())
+    asyncio.run(pm._run_project_sequential(project["id"]))
+
+    assert seen == {"url": None, "chapter_id": "f21d345b"}
+    chapters = client.get(
+        f"/api/project_mode/projects/{project['id']}").json()["project"]["chapters"]
+    assert chapters[0]["state"] == "done"
+
+
 def test_memory_chapter_md_structure_and_idempotent_update(tmp_path, monkeypatch):
     monkeypatch.setenv("MANGA_PROJECT_MEMORY_DIR", str(tmp_path))
     from app.project_mode import memory_chapter as mc

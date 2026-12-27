@@ -259,8 +259,13 @@ async def _run_project_sequential(project_id: str) -> None:
         store.update_chapter(project_id, chapter["id"],
                              {"state": "running", "error": "", "warning": ""})
         try:
+            # A chapter may carry both its source URL (provenance) and a
+            # locally imported chapter_id (images already downloaded, e.g.
+            # via the runner artifact when the site blocks this host).
+            # AIModeStartRequest takes exactly one; the local chapter wins
+            # so the run never re-downloads from the URL.
             req = AIModeStartRequest(
-                url=chapter.get("url") or None,
+                url=None if chapter.get("source_chapter_id") else (chapter.get("url") or None),
                 chapter_id=chapter.get("source_chapter_id") or None,
                 provider=project.get("provider") or store.DEFAULT_PROVIDER,
                 model=project.get("model") or store.DEFAULT_MODEL,
