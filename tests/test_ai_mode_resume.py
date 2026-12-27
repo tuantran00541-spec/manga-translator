@@ -254,3 +254,21 @@ def test_waterfall_checkpoint_expires_only_on_terminal_job_completion(monkeypatc
     assert blocked_job.status == "completed_with_blockers"
     assert ckpt.load_waterfall_state(cid) is not None
 
+
+
+def test_parallel_clean_can_be_disabled_for_low_ram(monkeypatch):
+    """MANGA_PARALLEL_CLEAN=0: no overlap job started (clean runs in its
+    normal stage); default keeps the overlap (live thrash 2026-12-27)."""
+    import asyncio as _asyncio
+
+    from app.ai_mode import job as ai_job
+
+    runner = object.__new__(ai_job.AIModeRunner)
+    runner.job = ai_job.AIModeJob(
+        job_id="j_pc",
+        settings=ai_job.AIModeSettings(url="https://example.com", provider="fpt", model="m"),
+        chapter_id="cid_pc",
+        stages={},
+    )
+    monkeypatch.setenv("MANGA_PARALLEL_CLEAN", "0")
+    assert _asyncio.run(runner._start_parallel_clean([0, 1, 2])) is None

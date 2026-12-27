@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import os
 import copy
 import threading
 import time
@@ -425,7 +426,16 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         self._check_cancel()
 
     async def _start_parallel_clean(self, pending_indices: list[int]) -> str | None:
-        """Start background clean immediately after Pass 1 so it overlaps Pass 2."""
+        """Start background clean immediately after Pass 1 so it overlaps Pass 2.
+
+        MANGA_PARALLEL_CLEAN=0 disables the overlap (clean then runs in its
+        normal stage after translate): on low-RAM hosts the overlap holds
+        detector+CTD+LaMa sessions plus Pass-2 state at once and thrashes
+        (live 2026-12-27: RSS 5.48GB, IO pressure 98%, API dead 20+ min on
+        a 6GB cell). Default stays on; production behavior unchanged.
+        """
+        if os.getenv("MANGA_PARALLEL_CLEAN", "1").strip().lower() in ("0", "false", "no", "off"):
+            return None
         if not pending_indices or self.job.cancel_requested:
             return None
         from app.page_processing_jobs import ChapterProcessingBusy, ChapterProcessingJobManager
