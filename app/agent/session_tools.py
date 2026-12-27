@@ -74,17 +74,20 @@ class AgentToolsMixin:
         # Cap created-tool specs: hundreds of one-off tools otherwise ride in
         # every request (~15-20k tokens) and drown the model's choice. The
         # rest stay reachable via tools.find_tools/describe inside create.
-        pinned = {"readf", "grep_src", "grep_any", "lsdir", "fts_scan"}
-        used = {str(item.get("name")) for item in getattr(self, "history", []) if item.get("role") == "tool"}
-        fresh = getattr(self._root(), "_fresh_created", set())
+        # Deterministic order: ranking by used/fresh/mtime reshuffled the
+        # tool-schema head of the prompt after almost every step and
+        # dropped provider prefix cache. Pinned tools keep a fixed order,
+        # the rest sort by name; anything past the cap stays reachable via
+        # find_tools/describe and callable by name.
+        pinned = ["readf", "grep_src", "grep_any", "lsdir", "fts_scan"]
         ranked = sorted(self.created.values(),
-                        key=lambda t: (t["name"] not in fresh and t["name"] not in pinned and t["name"] not in used,
-                                       -float(t.get("_mtime") or 0), t["name"]))
+                        key=lambda t: (pinned.index(t["name"]) if t["name"] in pinned else len(pinned), t["name"]))
         rows += [{k: tool[k] for k in ("name", "description", "parameters")} for tool in ranked[:30]]
         if self.quirks.get("direct_tools"):
-            rows += [t.spec for t in self.registry.tools.values()]
+            rows += [t.spec for t in sorted(self.registry.tools.values(), key=lambda t: t.spec["name"])]
             rows += [{"name": name, "description": f"[MCP {server}] {tool.get('description') or tool['name']}"[:1024],
-                      "parameters": tool.get("inputSchema") or OBJ} for name, (server, tool) in self._root().mcp_tools.items()]
+                      "parameters": tool.get("inputSchema") or OBJ}
+                     for name, (server, tool) in sorted(self._root().mcp_tools.items())]
         if self.jobs:
             rows += [SESSION_SPECS["job_output"], SESSION_SPECS["job_input"], SESSION_SPECS["job_stop"]]
         if self.goal:

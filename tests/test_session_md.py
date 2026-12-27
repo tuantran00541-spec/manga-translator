@@ -138,3 +138,40 @@ def test_current_request_pinned_after_rollover(tmp_path):
         assert session.session_md.status()["segments"] >= 2
     finally:
         session.close(); mgr.close_all()
+
+
+def test_lazy_packet_extends_previous_packet_prefix(tmp_path):
+    """Cache shape: each step extends the previous packet, volatile tail last."""
+    root = tmp_path / "cache.md"
+    store = SessionMarkdown(root, "cache123", limit=6000)
+    history = [{"role": "user", "content": "Task CACHE-42 " + words("u", 200), "from_user": True}]
+    store.sync_history(history)
+    first = store.lazy_packet()
+    history.append({"role": "assistant", "content": "Working " + words("a", 200), "calls": []})
+    history.append({"role": "tool", "id": "t1", "name": "grep_src", "content": words("tool", 200)})
+    store.sync_history(history)
+    second = store.lazy_packet()
+    # Everything before the volatile tail of packet 1 is a prefix of packet 2:
+    # divergence may only start at packet 1's closing active tag / index.
+    cut = first.index("</active_segment>")
+    assert second.startswith(first[:cut])
+    assert second.index("<active_segment") < second.index("<index>")
+    assert "modified" not in second.split("<index>")[1].lower()
+    assert "sha" not in second.split("<index>")[1].lower()
+
+
+def test_header_frozen_within_request(tmp_path):
+    mgr, session = make_session(tmp_path, lambda *a, **k: {"text": "x", "calls": []})
+    try:
+        session._new_request("go")
+        system1, specs1 = session._header()
+        session._create({"name": "cacheprobe", "code": "def cacheprobe():\n    return 1\n"})
+        system2, specs2 = session._header()
+        assert system1 == system2
+        assert [s["name"] for s in specs1] == [s["name"] for s in specs2]
+        # Next request picks the new tool up.
+        session._new_request("again")
+        _, specs3 = session._header()
+        assert "cacheprobe" in [s["name"] for s in specs3]
+    finally:
+        session.close(); mgr.close_all()

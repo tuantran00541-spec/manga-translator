@@ -95,7 +95,18 @@ class AgentLoopMixin:
         return "<context_update>\n" + "\n\n".join(blocks) + "\n</context_update>" if blocks else ""
 
     def _header(self) -> tuple[str, list[dict]]:
+        # Freeze system+tool specs for the whole user request. Tool specs
+        # render at the head of the provider prompt; a created tool, a job
+        # or a goal appearing mid-turn used to rewrite that head and drop
+        # prefix cache for every following step. New tools stay callable
+        # by name immediately (create contract) and join the specs on the
+        # next request.
+        frozen = getattr(self, "_frozen_header", None)
+        if frozen is not None and frozen[0] == self._request_no:
+            self.cache_log["requests"] += 1
+            return frozen[1], frozen[2]
         system, specs = self.system_prompt(), self.specs()
+        self._frozen_header = (self._request_no, system, specs)
         names = [s["name"] for s in specs]
         specs_json = json.dumps(specs)
         if self._last_header is not None and (

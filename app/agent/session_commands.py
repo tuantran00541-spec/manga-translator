@@ -664,6 +664,13 @@ class AgentCommandsMixin:
 
     def _request_fields(self) -> dict:
         fields = dict(self.quirks.get("request")) if isinstance(self.quirks.get("request"), dict) else {}
+        # Stable routing hint for prefix cache: FPT accepts prompt_cache_key
+        # (verified live 2026-12-27, Qwen4-35B-A3B) and cache lives per
+        # replica, so the same session should keep landing on the replica
+        # that already holds its prefix. Scoped to FPT; the client's
+        # refused-extra path drops the field if a gateway ever rejects it.
+        if "token-api.fpt.ai" in str(getattr(self.provider, "api_base", "")) or str(self.provider.id).startswith("fpt"):
+            fields.setdefault("prompt_cache_key", f"chaos-{self.id}")
         if self._root().effort:
             fields["reasoning_effort"] = self._root().effort
         clock, late = self._root()._clock, self.quirks.get("late_request")
