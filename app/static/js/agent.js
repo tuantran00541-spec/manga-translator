@@ -65,10 +65,25 @@
       const sendNow = button("", "agent-queue-btn", async () => {
         pendingQueue = pendingQueue.filter((q) => q.id !== item.id);
         renderQueueTray();
+        if (agentRunning && session?.id) {
+          queueFlushing = true;
+          try {
+            await post(`/api/agent/sessions/${encodeURIComponent(session.id)}/stop`);
+            const deadline = Date.now() + 5000;
+            while (agentRunning && Date.now() < deadline) {
+              await new Promise((r) => setTimeout(r, 150));
+              await poll();
+            }
+          } catch (_) {
+            // Fall back to normal dispatch even if stop already completed.
+          } finally {
+            queueFlushing = false;
+          }
+        }
         await dispatchMessage(item.text);
       });
-      sendNow.title = "Gửi ngay";
-      sendNow.setAttribute("aria-label", "Gửi ngay");
+      sendNow.title = "Ngắt lượt hiện tại và gửi ngay";
+      sendNow.setAttribute("aria-label", "Ngắt lượt hiện tại và gửi ngay");
       sendNow.append(wsSvg(["M5 12h14", "M13 6l6 6-6 6"]));
 
       const editBtn = button("", "agent-queue-btn", () => {
@@ -100,6 +115,49 @@
     tray.replaceChildren(head, list);
   }
 
+  function renderCommandCard(cmdText, message) {
+    const frag = document.createDocumentFragment();
+    const trimmedCmd = String(cmdText || "").trim();
+    if (trimmedCmd.startsWith("/")) {
+      const pillRow = el("div", "agent-cmd-pill-row");
+      pillRow.append(el("span", "agent-cmd-pill", trimmedCmd));
+      frag.append(pillRow);
+    }
+    const card = el("div", "agent-cmd-card");
+    const raw = String(message || "").trim();
+    const lines = raw.split(/\r?\n/);
+    const nonEmpty = lines.filter((l) => l.trim().length > 0);
+    const hasMarkdown = /^#{1,6}\s|```/m.test(raw);
+    const kvPairs = !hasMarkdown
+      ? nonEmpty.map((l) => {
+          const m = /^\s*([^:\t][^:]{0,42}?)\s*:\s+(.+)$/.exec(l);
+          return m ? [m[1].trim(), m[2].trim()] : null;
+        })
+      : [];
+    const kvCount = kvPairs.filter(Boolean).length;
+    if (!hasMarkdown && nonEmpty.length >= 2 && kvCount >= Math.ceil(nonEmpty.length * 0.6)) {
+      const grid = el("div", "agent-cmd-grid");
+      nonEmpty.forEach((line, idx) => {
+        const pair = kvPairs[idx];
+        if (pair) {
+          const [k, v] = pair;
+          const strong = /^(on|off|true|false|enabled|disabled|pass|fail|\d+(?:\.\d+)?%)$/i.test(v) || idx === 0;
+          grid.append(
+            el("span", "agent-cmd-k", k),
+            el("span", `agent-cmd-v${strong ? " is-strong" : ""}`, v),
+          );
+        } else {
+          grid.append(el("div", "agent-cmd-section", line.trim()));
+        }
+      });
+      card.append(grid);
+    } else {
+      card.append(prose(raw));
+    }
+    frag.append(card);
+    return frag;
+  }
+
   async function dispatchMessage(text) {
     const sendEpoch = sessionEpoch;
     try {
@@ -113,7 +171,7 @@
       if (sendEpoch !== sessionEpoch || !session || session.id !== activeSession.id) return false;
       if (reply.message) {
         $("agent-log").querySelector(".agent-empty")?.remove();
-        $("agent-log").append(el("pre", "agent-pre agent-command", reply.message));
+        $("agent-log").append(renderCommandCard(text, reply.message));
       }
       follow(true);
       poll();
@@ -806,12 +864,10 @@
     }
 
     let liveEl = log.querySelector(".agent-live");
-    const liveText = live && (live.text || live.tools?.length)
-      ? (live.text || "") + (live.tools?.length ? `\nĐang gọi: ${live.tools.join(", ")}` : "")
-      : "";
+    const liveText = live && live.text ? live.text : "";
     if (liveText) {
       if (!liveEl) {
-        liveEl = el("pre", "agent-live", "");
+        liveEl = el("div", "agent-live", "");
         log.append(liveEl);
       }
       smoothReveal(liveEl, liveText);
@@ -820,14 +876,17 @@
     }
 
     let working = log.querySelector(".agent-working");
-    if (state) {
+    const workingText = live && live.tools?.length
+      ? `Đang gọi ${live.tools.join(", ")}`
+      : state;
+    if (workingText) {
       if (!working) {
         working = el("p", "agent-working");
         working.append(el("span", "agent-dot"), el("span", "agent-working-label", ""));
         log.append(working);
       }
       const labelEl = working.querySelector(".agent-working-label");
-      const nextLabel = `${state}…`;
+      const nextLabel = `${workingText}…`;
       if (labelEl && labelEl.textContent !== nextLabel) labelEl.textContent = nextLabel;
       // Keep working indicator as last node without recreating it if already last.
       if (log.lastElementChild !== working) log.append(working);

@@ -21,15 +21,18 @@ INBOX = os.path.join(HOME, "inbox")
 builtins.memo = {}
 real_out, real_err = os.dup(1), os.dup(2)
 orig_stdout, orig_stderr = sys.stdout, sys.stderr
+_idle = 0
 while True:
     try:
         names = sorted(n for n in os.listdir(INBOX) if n.endswith(".run"))
     except OSError:
-        time.sleep(0.05)
+        time.sleep(0.02)
         continue
     if not names:
-        time.sleep(0.01)
+        _idle += 1
+        time.sleep(0.002 if _idle < 30 else 0.015)
         continue
+    _idle = 0
     path = os.path.join(INBOX, names[0])
     try:
         with open(path, encoding="utf-8") as f:

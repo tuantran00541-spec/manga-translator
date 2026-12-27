@@ -742,7 +742,7 @@
   .agent-think-body .agent-prose code { border-color: var(--line-quiet); color: var(--text-secondary); }
   .agent-note { margin: var(--space-1) 0; padding: var(--space-1) 0; border: 0; border-radius: 0; background: transparent; color: var(--text-quiet); font-size: var(--fs-small); }
   .agent-error { margin: var(--space-1) 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-subtle); border-left: 2px solid var(--text-primary); border-radius: var(--radius-element); background: var(--surface-quiet); color: var(--text-primary); font-weight: var(--fw-medium); }
-  .agent-live { margin: 0; padding: var(--space-2) var(--space-3); border: 1px dashed var(--border-on-media); border-radius: var(--radius-container); background: var(--surface-media); white-space: pre-wrap; word-break: break-word; color: var(--text-on-media); font: var(--fs-small)/1.5 var(--font-mono); }
+  .agent-live { margin: var(--space-1) 0; padding: 0; border: 0; border-radius: 0; background: transparent; white-space: pre-wrap; word-break: break-word; color: var(--text-primary); font: inherit; font-size: var(--fs-body); line-height: 1.65; }
   .agent-working { margin: var(--space-1) 0; color: var(--text-quiet); font-size: var(--fs-body); font-weight: var(--fw-medium); animation: agent-pulse 1.4s ease-in-out infinite; }
   @keyframes agent-pulse { 50% { opacity: .35; } }
   .agent-approval { display: grid; gap: var(--space-3); margin: var(--space-2) 0; padding: var(--space-4) var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-container); background: var(--surface-raised); box-shadow: var(--elev-2); }
@@ -798,6 +798,18 @@
   .agent-hints li:hover { background: var(--surface-quiet); }
   .agent-hint { flex: 0 0 auto; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-element); background: var(--surface-canvas); color: var(--text-primary); font: var(--fw-semibold) var(--fs-small) ui-monospace, Menlo, Consolas, monospace; cursor: pointer; }
   .agent-command { white-space: pre-wrap; }
+  .agent-cmd-pill-row { display: flex; justify-content: flex-end; margin: var(--space-2) 0 var(--space-1); }
+  .agent-cmd-pill { display: inline-flex; align-items: center; padding: 6px 14px; border-radius: 999px; background: var(--text-primary); color: var(--surface-canvas); font-size: 13px; font-weight: var(--fw-semibold); letter-spacing: -0.01em; }
+  .agent-cmd-card { width: fit-content; min-width: min(360px, 100%); max-width: 100%; margin: var(--space-1) 0 var(--space-2); padding: 16px 20px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--surface-raised); color: var(--text-primary); box-shadow: var(--elev-1); animation: agent-slide-in 220ms var(--ease-glide) both; }
+  .agent-cmd-card .agent-prose { gap: var(--space-2); margin: 0; font-size: 13.5px; }
+  .agent-cmd-card .agent-prose h1, .agent-cmd-card .agent-prose h2, .agent-cmd-card .agent-prose h3 { margin-top: 6px; font-size: 14.5px; color: var(--text-primary); }
+  .agent-cmd-card .agent-prose h1:first-child, .agent-cmd-card .agent-prose h2:first-child, .agent-cmd-card .agent-prose h3:first-child { margin-top: 0; }
+  .agent-cmd-grid { display: grid; grid-template-columns: minmax(120px, auto) minmax(0, 1fr); gap: 8px 28px; align-items: baseline; }
+  .agent-cmd-k { color: var(--text-quiet); font-size: 13.5px; line-height: 1.5; white-space: nowrap; }
+  .agent-cmd-v { color: var(--text-secondary); font-size: 13.5px; line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .agent-cmd-v.is-strong { color: var(--text-primary); font-weight: var(--fw-semibold); }
+  .agent-cmd-section { grid-column: 1 / -1; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line-quiet); color: var(--text-primary); font-size: 13px; font-weight: var(--fw-semibold); }
+  .agent-cmd-section:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
   .proxy-monitor-host { margin-top: 0; }
   .proxy-monitor-card { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-container); background: var(--surface-raised); box-shadow: var(--elev-1); }
   .proxy-monitor-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }

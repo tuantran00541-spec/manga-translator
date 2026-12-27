@@ -589,22 +589,30 @@ class AgentToolsMixin:
             reply = folder / request.name.replace(".req", ".res")
             part = reply.with_suffix(".part")
             part.write_text(json.dumps({"ok": ok, "output": output}), encoding="utf-8")
-            os.chmod(part, 0o600)
+            if os.name != "nt":
+                os.chmod(part, 0o600)
             part.replace(reply)
 
         with ThreadPoolExecutor(max_workers=8) as pool:
+            idle_polls = 0
             while True:
                 done = job.code is not None
+                handled = False
                 for request in sorted(folder.glob("*.req")):
                     try:
                         data = json.loads(request.read_text(encoding="utf-8"))
                         request.unlink()
                     except (OSError, ValueError):
                         continue
+                    handled = True
                     pool.submit(answer, request, data if isinstance(data, dict) else {})
                 if done or self._stop:
                     break
-                time.sleep(0.02)
+                if handled:
+                    idle_polls = 0
+                else:
+                    idle_polls += 1
+                    time.sleep(0.001 if idle_polls < 40 else 0.015)
         if self._stop:
             self._refuse_pending(folder)
         shutil.rmtree(folder, ignore_errors=True)

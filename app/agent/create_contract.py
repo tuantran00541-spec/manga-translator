@@ -208,10 +208,18 @@ def frame(name: str, language: str, code: str, args: dict, agent_tool: str) -> t
     payload = json.dumps(args, ensure_ascii=False, default=str, separators=(",", ":"))
     if language == "javascript":
         head = (
-            "const {execFileSync} = require('child_process');\n"
+            "const {execFileSync: _execFileSync} = require('child_process');\n"
             f"const args = {payload};\n"
+            f"const _bin = {json.dumps(agent_tool)};\n"
+            "const _winCmd = process.platform === 'win32' && /\\.(cmd|bat)$/i.test(_bin);\n"
+            "const _winQ = (s) => '\"' + String(s).replace(/(\\\\*)(\")/g, '$1$1\\\\\"').replace(/(\\\\+)$/, '$1$1') + '\"';\n"
             "const tools = new Proxy({}, {get: (_, tool) => (a = {}) => {\n"
-            f"  const out = execFileSync({agent_tool!r}, [String(tool), JSON.stringify(a)], {{encoding: 'utf8'}});\n"
+            "  const _argv = [String(tool), JSON.stringify(a)];\n"
+            "  const out = _winCmd\n"
+            "    ? _execFileSync(process.env.ComSpec || 'cmd.exe',\n"
+            "        ['/d', '/s', '/c', '\"' + [_bin, ..._argv].map(_winQ).join(' ') + '\"'],\n"
+            "        {encoding: 'utf8', windowsVerbatimArguments: true})\n"
+            "    : _execFileSync(_bin, _argv, {encoding: 'utf8'});\n"
             "  try { return JSON.parse(out); } catch { return out.trim(); } }});\n")
         tail = (
             "\n;(async () => {\n"
@@ -223,15 +231,15 @@ def frame(name: str, language: str, code: str, args: dict, agent_tool: str) -> t
         return f"{name}.js", head + code + tail
     if language == "rust":
         helpers = (
-            "use std::process::Command;\n"
-            f"fn args_json() -> String {{ {json.dumps(payload)}.to_string() }}\n"
-            "fn arg_str(key: &str) -> String {\n"
+            "#[allow(unused_imports)]\nuse std::process::Command;\n"
+            f"#[allow(dead_code)]\nfn args_json() -> String {{ {json.dumps(payload)}.to_string() }}\n"
+            "#[allow(dead_code)]\nfn arg_str(key: &str) -> String {\n"
             "    let text = args_json();\n"
             '    let needle = format!("\\"{}\\":\\"", key);\n'
             "    match text.split(&needle).nth(1) {\n"
             '        Some(rest) => rest.split(\'"\').next().unwrap_or("").to_string(),\n'
             "        None => String::new(),\n    }\n}\n"
-            "fn agent_tool(tool: &str, json: &str) -> String {\n"
+            "#[allow(dead_code)]\nfn agent_tool(tool: &str, json: &str) -> String {\n"
             f"    let out = Command::new({json.dumps(agent_tool)}).args([tool, json]).output().expect(\"agent-tool\");\n"
             "    String::from_utf8_lossy(&out.stdout).trim().to_string()\n}\n")
         if re.search(r"fn\s+main\s*\(", code):

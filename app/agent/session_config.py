@@ -159,14 +159,17 @@ def _call(name, args):
     _tmp = _os.path.join(folder, rid + ".tmp")
     with open(_tmp, "w", encoding="utf-8") as f:
         _json.dump({{"name": name, "args": args}}, f)
-    _os.chmod(_tmp, 0o600)  # Call args may carry secrets.
+    if _os.name != "nt":
+        _os.chmod(_tmp, 0o600)  # Call args may carry secrets.
     _os.replace(_tmp, _os.path.join(folder, rid + ".req"))
     reply = _os.path.join(folder, rid + ".res")
     _deadline = _time.time() + 1800
+    _polls = 0
     while not _os.path.exists(reply):
         if _time.time() > _deadline:
             raise RuntimeError("the agent stopped; the tool call was never answered")
-        _time.sleep(0.02)
+        _polls += 1
+        _time.sleep(0.001 if _polls < 30 else 0.015)
     for _attempt in range(5):
         try:
             with open(reply, encoding="utf-8") as f:
@@ -463,7 +466,7 @@ SESSION_SPECS = {
         "for any other language/format like HTML/CSS/Go/C++, write/run it via python or shell). "
         "Python: def <name>(...) or bare body with return & args (signature -> schema), call other tools via tools.<name>(...). "
         "Other runtimes read $AGENT_ARGS_JSON / args and call harness tools via `agent-tool <name> '<json>'` (or tools.* in JS). "
-        "args/smoke_args runs now; keep: false runs once & drops; same name replaces, empty code deletes. "
+        "args/smoke_args runs now; use keep: false for one-off probes/tests (runs once & drops); same name replaces, empty code deletes. "
         "kind: read restricts to read-only tools; scope: workspace saves to .agents/tools/. "
         "On error, follow [create hint] to repair the same tool (never rename). Harness plugins: tools.plugin_write."),
                "parameters": {"type": "object", "required": ["name", "code"], "properties": {
