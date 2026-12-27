@@ -2111,10 +2111,14 @@
       if (!narrow() || $("agent-view").classList.contains("agent-side-closed")) return;
       if (!event.target.closest("#agent-side, #agent-side-toggle, #agent-side-close")) showSide(false);
     });
-    $("agent-provider").addEventListener("change", () => {
-      store("set", "manga_agent_provider", $("agent-provider").value);
-      resetLog();
-      loadModels();
+    $("agent-provider").addEventListener("change", async () => {
+      const pid = $("agent-provider").value;
+      store("set", "manga_agent_provider", pid);
+      await loadModels();
+      if (session && pid) {
+        const mid = $("agent-model").value.trim();
+        void syncSession({ provider: pid, ...(mid ? { model: mid } : {}), effort: $("agent-effort").value });
+      }
     });
     document.addEventListener("ai-providers-updated", () => {
       if (loaded) loadProviders();
@@ -2135,7 +2139,7 @@
       }
       loadEffort();
       showPicks();
-      syncSession({ model: $("agent-model").value.trim(), effort: $("agent-effort").value });
+      syncSession({ provider: $("agent-provider").value, model: $("agent-model").value.trim(), effort: $("agent-effort").value });
     });
     $("agent-effort").addEventListener("change", () => {
       store("set", effortKey(), $("agent-effort").value);

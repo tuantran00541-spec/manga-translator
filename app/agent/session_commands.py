@@ -342,6 +342,19 @@ class AgentCommandsMixin:
         self.quirks = models.quirks(model, self.profile["models"])
         self._apply_caps()
 
+    def set_provider(self, provider, api_keys: list[str], model: str | None = None) -> None:
+        keys = [k for k in (api_keys or []) if k]
+        if not keys:
+            raise ValueError(f"Chưa có API key cho {getattr(provider, 'label', provider.id)}.")
+        self.provider = provider
+        self.api_keys = keys
+        self.key_index = 0
+        self.api_key = keys[0]
+        self.echo_reasoning = provider.id == "deepseek" if self.profile["echo_reasoning"] is None else self.profile["echo_reasoning"]
+        if model:
+            self.set_model(model)
+        self.save()
+
     def _apply_caps(self) -> None:
         window = self.quirks.get("context_window")
         if isinstance(window, int) and 4_000 <= window <= 10_000_000:

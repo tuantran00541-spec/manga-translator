@@ -107,6 +107,7 @@ class KeyChoice(BaseModel):
 
 
 class SessionUpdate(BaseModel):
+    provider: str | None = None
     effort: str | None = None
     model: str | None = None
 
@@ -547,12 +548,16 @@ def stop(session_id: str) -> dict:
 
 
 @router.patch("/sessions/{session_id}")
-def update_session(session_id: str, req: SessionUpdate) -> dict:
+async def update_session(session_id: str, req: SessionUpdate) -> dict:
     session = _session(session_id)
     try:
         if req.effort is not None:
             session.set_effort(req.effort)
-        if req.model is not None:
+        if req.provider is not None:
+            provider, keys = await _provider_and_key(req.provider)
+            next_model = validate_model_name(req.model, default="") if req.model is not None else None
+            session.set_provider(provider, keys, model=next_model or None)
+        elif req.model is not None:
             session.set_model(validate_model_name(req.model, default=""))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
