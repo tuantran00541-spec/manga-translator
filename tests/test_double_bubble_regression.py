@@ -143,3 +143,105 @@ def test_double_lobe_paragraphs_anchor_to_lobes_not_kiuyha_union_centre():
     assert abs(np.mean([c[0] for c in first]) - union_cx) > 60
     # Paragraphs must not stick together across the neck.
     assert min(c[1] for c in second) - max(c[1] for c in first) > plan.size
+
+
+def _double_lobe_mask(clean):
+    from app.detector.bubble_mask import derive_bubble_mask, merge_bubble_masks
+    from app.render.balloon_layout import balloon_chambers
+    draw = ImageDraw.Draw(clean)
+    draw.ellipse((70, 60, 620, 490), outline="black", width=5)
+    draw.ellipse((310, 390, 830, 800), outline="black", width=5)
+    bgr = cv2.cvtColor(np.asarray(clean), cv2.COLOR_RGB2BGR)
+    mask = merge_bubble_masks([
+        derive_bubble_mask(bgr, (180, 160, 520, 380)),
+        derive_bubble_mask(bgr, (430, 500, 720, 700)),
+    ])
+    assert mask is not None
+    chambers = balloon_chambers(mask)
+    assert len(chambers) >= 2
+    return mask, chambers
+
+
+def _line_centres(clean, plan):
+    from app.config import DEFAULT_FONT
+    from app.render.font_metrics import get_font_object
+    draw = ImageDraw.Draw(clean)
+    font = get_font_object(str(DEFAULT_FONT), plan.size)
+    centres = []
+    for x, y, line in plan.lines:
+        left, top, right, bottom = draw.textbbox((x, y), line, font=font)
+        centres.append(((left + right) / 2, (top + bottom) / 2, line))
+    return centres
+
+
+def test_short_two_paragraph_double_bubble_splits_lobes():
+    """<8 words with authored paragraphs: one paragraph per lobe.
+
+    Before: guard >=8 words fell through to union compose, both
+    paragraphs glued in the upper lobe (centres y 239/288), lower empty.
+    """
+    from app.config import DEFAULT_FONT
+    from app.render.composition import compose_text
+    clean = Image.new("RGB", (900, 900), "white")
+    mask, chambers = _double_lobe_mask(clean)
+    plan = compose_text(clean, "Chạy đi ngay!\n\nĐừng quay lại!",
+                        tuple(mask["bbox"]), str(DEFAULT_FONT),
+                        preferred=49, floor=24, stroke=0, bold=False,
+                        mask=mask, verified_balloon=True,
+                        anchor=(65, 60, 835, 805))
+    assert plan is not None and plan.size >= 36
+    centres = _line_centres(clean, plan)
+    assert len(centres) == 2
+    lobe_cy = [(c["bbox"][1] + c["bbox"][3]) / 2 for c in chambers]
+    assert abs(centres[0][1] - lobe_cy[0]) < 60
+    assert abs(centres[1][1] - lobe_cy[-1]) < 60
+    assert centres[1][1] - centres[0][1] > 4 * plan.size
+
+
+def test_short_single_double_bubble_letters_in_one_lobe_not_waist():
+    """<8 words single utterance: whole in one lobe, never union centre.
+
+    Before: a source box spanning both lobes centred the block at the
+    waist (403,328); lobe centres are (345,275) and (570,595).
+    """
+    from app.config import DEFAULT_FONT
+    from app.render.composition import compose_text
+    clean = Image.new("RGB", (900, 900), "white")
+    mask, chambers = _double_lobe_mask(clean)
+    for anchor, lobe in (((65, 60, 835, 805), 0), ((430, 500, 720, 700), -1)):
+        plan = compose_text(clean, "Đừng quay lại nữa!",
+                            tuple(mask["bbox"]), str(DEFAULT_FONT),
+                            preferred=49, floor=24, stroke=0, bold=False,
+                            mask=mask, verified_balloon=True, anchor=anchor)
+        assert plan is not None and plan.size >= 36
+        centres = _line_centres(clean, plan)
+        cx = (chambers[lobe]["bbox"][0] + chambers[lobe]["bbox"][2]) / 2
+        cy = (chambers[lobe]["bbox"][1] + chambers[lobe]["bbox"][3]) / 2
+        assert all(abs(x - cx) < 60 and abs(y - cy) < 60
+                   for x, y, _ in centres)
+
+
+def test_collided_lower_lobe_falls_back_per_lobe_not_lost():
+    """Reserved/collided lower lobe: dialogue survives in the free lobe.
+
+    Before: segment for the reserved lobe failed the whole chamber
+    plan, dropping back to union compose.
+    """
+    from app.config import DEFAULT_FONT
+    from app.render.composition import compose_text
+    clean = Image.new("RGB", (900, 900), "white")
+    mask, chambers = _double_lobe_mask(clean)
+    text = ("Ta đã gây ra mạng người. Có lẽ ta sẽ bị đem ra công đường "
+            "xét xử,\n\nmà nếu họa đến cực điểm, ta có thể bị giam cầm, "
+            "hoặc thậm chí bị hành hình...")
+    plan = compose_text(clean, text, tuple(mask["bbox"]), str(DEFAULT_FONT),
+                        preferred=49, floor=24, stroke=0, bold=False,
+                        mask=mask, verified_balloon=True,
+                        reserved_boxes=((310, 390, 830, 800),))
+    assert plan is not None and plan.size >= 24
+    rendered = " ".join(line for _, _, line in plan.lines)
+    for word in ("mạng", "xét", "giam", "hành", "hình..."):
+        assert word in rendered
+    centres = _line_centres(clean, plan)
+    upper_cy = (chambers[0]["bbox"][1] + chambers[0]["bbox"][3]) / 2
+    assert all(y < upper_cy + 150 for _, y, _ in centres)

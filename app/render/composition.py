@@ -428,12 +428,22 @@ def _chamber_segments(text, chambers):
 
 
 def _compose_chambers(image, text, frame, font_path, *, preferred, floor, stroke, bold,
-                      glow, mask, reserved_boxes, verified_balloon, safe_surface):
+                      glow, mask, reserved_boxes, verified_balloon, safe_surface,
+                      anchor=None):
     """Letter each lobe separately; never centre on the union/Kiuyha box.
 
     The previous mask-interior path used one weighted anchor for the whole
     union mask, so every line was pulled toward the waist/Kiuyha centre and
     authored paragraphs stuck together across the neck (Asura ch4 p60).
+
+    Short dialogue (<8 words) used to fall through that same union path:
+    two authored paragraphs glued into one lobe with the other empty, and
+    a source box spanning both lobes dragged the block to the waist.
+    Short text now either splits by authored paragraph or letters whole
+    inside the single lobe the source anchor/seed points at. If a lobe
+    cannot take its segment (reserved/collided ink, narrow lobe), the
+    split is redistributed, then the whole dialogue falls back to one
+    lobe -- never a failed plan that drops back to the union anchor.
     """
     try:
         from app.render.balloon_layout import balloon_chambers
@@ -444,9 +454,7 @@ def _compose_chambers(image, text, frame, font_path, *, preferred, floor, stroke
         return None
     # Guard against junk multi-chamber masks (SFX/credit/empty regions in
     # the Asura scan): only a substantial, balanced, offset double lobe
-    # with enough dialogue gets split. Short text stays in one chamber.
-    if len(text.split()) < 8:
-        return None
+    # is lettered per chamber.
     areas = []
     for chamber in chambers:
         bbox = tuple(int(v) for v in chamber["bbox"])
@@ -458,32 +466,83 @@ def _compose_chambers(image, text, frame, font_path, *, preferred, floor, stroke
     if max(abs(a[0] - b[0]) + abs(a[1] - b[1])
            for a in centres for b in centres) < 80:
         return None
-    segments = _chamber_segments(text, chambers)
-    if len(segments) != len(chambers) or not all(segments):
-        return None
 
     top = max(int(floor), int(preferred))
     bottom = max(1, int(floor))
-    step = max(1, (top - bottom) // 16)
-    candidates = list(dict.fromkeys((*range(top, bottom - 1, -step), bottom)))
-    for size in candidates:
-        plans = []
-        for segment, chamber in zip(segments, chambers):
+
+    def in_chamber(segment, chamber, size):
+        bbox = tuple(int(v) for v in chamber["bbox"])
+        plan = compose_text(
+            image, segment, bbox, font_path, preferred=size, floor=size,
+            stroke=stroke, bold=bold, glow=glow, mask=chamber, anchor=None,
+            reserved_boxes=reserved_boxes, verified_balloon=verified_balloon,
+            safe_surface=safe_surface, _split_chambers=False)
+        return plan if plan is not None and plan.size >= size else None
+
+    def try_split(segments):
+        step = max(1, (top - bottom) // 16)
+        for size in dict.fromkeys((*range(top, bottom - 1, -step), bottom)):
+            plans = [in_chamber(segment, chamber, size)
+                     for segment, chamber in zip(segments, chambers)]
+            if all(plans):
+                lines = tuple(line for plan in plans for line in plan.lines)
+                return Composition(size, lines, sum(p.score for p in plans),
+                                   min(p.clearance for p in plans), top)
+        return None
+
+    def lobe_order():
+        """Chambers by source evidence: anchor overlap, seed, then area."""
+        scored = []
+        for index, chamber in enumerate(chambers):
             bbox = tuple(int(v) for v in chamber["bbox"])
+            overlap = 0
+            if anchor is not None:
+                overlap = (max(0, min(bbox[2], anchor[2]) - max(bbox[0], anchor[0]))
+                           * max(0, min(bbox[3], anchor[3]) - max(bbox[1], anchor[1])))
+            seed_in = (bbox[0] <= mask.get("cx", -1) < bbox[2]
+                       and bbox[1] <= mask.get("cy", -1) < bbox[3])
+            scored.append((-overlap, not seed_in, -areas[index], index))
+        return [chambers[item[3]] for item in sorted(scored)]
+
+    def whole_in_one_lobe():
+        for chamber in lobe_order():
             plan = compose_text(
-                image, segment, bbox, font_path, preferred=size, floor=size,
-                stroke=stroke, bold=bold, glow=glow, mask=chamber, anchor=None,
+                image, text, tuple(int(v) for v in chamber["bbox"]), font_path,
+                preferred=top, floor=bottom, stroke=stroke, bold=bold,
+                glow=glow, mask=chamber, anchor=None,
                 reserved_boxes=reserved_boxes, verified_balloon=verified_balloon,
                 safe_surface=safe_surface, _split_chambers=False)
-            if plan is None or plan.size < size:
-                plans = []
-                break
-            plans.append(plan)
-        if plans:
-            lines = tuple(line for plan in plans for line in plan.lines)
-            return Composition(size, lines, sum(plan.score for plan in plans),
-                               min(plan.clearance for plan in plans), top)
-    return None
+            if plan is not None:
+                return Composition(plan.size, plan.lines, plan.score,
+                                   plan.clearance, top)
+        return None
+
+    paragraphs = [p for p in text.splitlines() if p.strip()]
+    words = text.split()
+    if len(words) < 8 and len(paragraphs) < 2:
+        # Short single utterance: one lobe, chosen by source evidence,
+        # not split across the neck and not centred on the union.
+        return whole_in_one_lobe()
+
+    segments = _chamber_segments(text, chambers)
+    if len(segments) == len(chambers) and all(segments):
+        plan = try_split(segments)
+        if plan is not None:
+            return plan
+        # Per-lobe fallback: one lobe could not take its share at the
+        # readable floor (collided/reserved ink, narrow lobe). Shift the
+        # word boundary across both lobes before giving up the split.
+        if len(chambers) == 2 and len(paragraphs) < 2 and len(words) >= 2:
+            base = len(segments[0].split())
+            for cut in sorted(range(1, len(words)), key=lambda i: abs(i - base)):
+                if cut == base:
+                    continue
+                plan = try_split([" ".join(words[:cut]), " ".join(words[cut:])])
+                if plan is not None:
+                    return plan
+    # Last per-lobe resort: every word in one lobe at >= floor, rather
+    # than a failed plan falling back to the union/Kiuyha anchor.
+    return whole_in_one_lobe()
 
 
 def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bold,
@@ -505,7 +564,7 @@ def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bol
             image, text, frame, font_path, preferred=preferred, floor=floor,
             stroke=stroke, bold=bold, glow=glow, mask=mask,
             reserved_boxes=reserved_boxes, verified_balloon=verified_balloon,
-            safe_surface=safe_surface)
+            safe_surface=safe_surface, anchor=anchor)
         if chamber_plan is not None:
             return chamber_plan
     text, words, ends = _word_spans(text)
