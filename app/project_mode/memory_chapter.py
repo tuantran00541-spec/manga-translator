@@ -83,7 +83,7 @@ def parse(text: str) -> dict:
 def render(project_name: str, state: dict) -> str:
     lines = [f"# Bộ nhớ chương — {_clean(project_name, 200) or 'Project'}", ""]
     lines += [HEAD_CHARACTERS, "",
-              "| Nhân vật | Tổng số lần xuất hiện | Chapter gần nhất | Theo từng chương |",
+              "| Nhân vật | Tổng số lần xuất hiện | Ở chapter gần nhất | Theo từng chương |",
               "|---|---:|---:|---|"]
     latest_label = state.get("latest_label") or ""
     rows = []

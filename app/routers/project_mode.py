@@ -298,17 +298,21 @@ async def _run_project_sequential(project_id: str) -> None:
                 if status == "completed_with_blockers":
                     blockers = _blockers_text(final)
                     warning = "Hoàn tất với cảnh báo QC" + (f": {blockers}" if blockers else "")
+                if done_chapter_id:
+                    # Model writes memory_chapter.md BEFORE the chapter is
+                    # marked done: pollers that see "done" fetch memory and
+                    # may stop the server, which used to kill the memory
+                    # call mid-flight and leave an empty memory file
+                    # (live 2026-12-27, chapter 1).
+                    try:
+                        await _update_memory_chapter(project, chapter, done_chapter_id)
+                    except Exception:
+                        pass  # memory update must never fail a finished chapter
                 store.update_chapter(
                     project_id, chapter["id"],
                     {"state": "done", "chapter_id": done_chapter_id,
                      "error": "", "warning": warning},
                 )
-                if done_chapter_id:
-                    # Model writes memory_chapter.md after translation.
-                    try:
-                        await _update_memory_chapter(project, chapter, done_chapter_id)
-                    except Exception:
-                        pass  # memory update must never fail a finished chapter
             elif status == "cancelled" or state.get("stop_requested"):
                 store.update_chapter(
                     project_id, chapter["id"],
