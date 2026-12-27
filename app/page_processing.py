@@ -557,6 +557,19 @@ class PageProcessingMixin:
                 b for b in existing_boxes_copy
                 if isinstance(b, dict) and not b.get("manual")
             ]
+            # Optional Pass 1.5 save filter (off by default): a vision
+            # model numbers the Kiuyha boxes and returns {"save": [...]};
+            # non-saved boxes get pass1_skip_clean so no CTD mask is built
+            # and LaMa never cleans them. Fail-open on any error.
+            from app.translation import pass15_save as _p15
+            _p15_filter = getattr(self, "pass15_save_filter", None)
+            if _p15.enabled() and callable(_p15_filter) and non_manual:
+                try:
+                    _save = _p15_filter(image, non_manual)
+                    if _save is not None:
+                        _p15.apply_save(non_manual, list(_save))
+                except Exception:
+                    pass
             to_seg_indices: list[int] = []
             to_seg_boxes: list[BubbleBox] = []
             can_segment = hasattr(active_detector, "segment_boxes")

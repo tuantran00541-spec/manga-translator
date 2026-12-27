@@ -82,15 +82,15 @@
               <div class="pipeline-cards-grid is-three" id="ai-mode-format-cards" role="radiogroup" aria-label="Loại truyện">
                 <button type="button" class="pipeline-card" data-comic-format="auto" role="radio" aria-checked="false">
                   <div class="pipeline-card-head"><span class="pipeline-card-title">Tự động nhận diện</span></div>
-                  <p class="pipeline-card-desc">Phân tích tỉ lệ ảnh &amp; nguồn tải để tự chọn pipeline phù hợp.</p>
+                  <p class="pipeline-card-desc">Tự chọn pipeline theo ảnh &amp; nguồn.</p>
                 </button>
                 <button type="button" class="pipeline-card is-selected" data-comic-format="manhwa" role="radio" aria-checked="true">
                   <div class="pipeline-card-head"><span class="pipeline-card-title">Manhwa / Webtoon</span><span class="format-badge format-badge-manhwa">MANHWA</span></div>
-                  <p class="pipeline-card-desc">Cuộn dọc · Cắt lát &amp; ghép seam · Đọc trên xuống dưới · Nền màu.</p>
+                  <p class="pipeline-card-desc">Cuộn dọc · Cắt lát, ghép seam · Nền màu.</p>
                 </button>
                 <button type="button" class="pipeline-card" data-comic-format="manga" role="radio" aria-checked="false">
                   <div class="pipeline-card-head"><span class="pipeline-card-title">Manga (Trang rời)</span><span class="format-badge format-badge-manga">MANGA · RTL</span></div>
-                  <p class="pipeline-card-desc">Giữ trang đơn/đôi · Đọc phải sang trái · Tách bubble đôi &amp; screentone.</p>
+                  <p class="pipeline-card-desc">Trang đơn/đôi · Đọc phải sang trái · Screentone.</p>
                 </button>
               </div>
             </div>
@@ -146,7 +146,7 @@
             </div>
             <div id="manual-file-pane" class="unified-subpane landing-file-source" aria-labelledby="file-source-title" hidden>
               <div class="source-copy"><h2 id="file-source-title">Tải ảnh / ZIP / CBZ từ máy</h2><p>Hỗ trợ PNG, JPG, WEBP, BMP, ZIP hoặc CBZ.</p></div>
-              <button id="upload-dropzone" type="button" aria-controls="upload-input"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 14v5h14v-5"/></svg><span class="upload-copy"><strong>Kéo thả tệp vào đây</strong><span>hoặc <span id="upload-browse-text">chọn từ thiết bị</span></span></span><span id="upload-hint">Có thể chọn nhiều ảnh cùng lúc</span></button>
+              <button id="upload-dropzone" type="button" aria-controls="upload-input"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 14v5h14v-5"/></svg><span class="upload-copy"><strong>Kéo thả tệp vào đây</strong><span>hoặc <span id="upload-browse-text">chọn từ thiết bị</span></span></span><span id="upload-hint">Chọn nhiều ảnh cùng lúc</span></button>
               <input type="file" id="upload-input" accept="image/png,image/jpeg,image/webp,image/bmp,.zip,.cbz" multiple hidden>
             </div>
           </section>
