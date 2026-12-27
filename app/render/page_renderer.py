@@ -985,10 +985,17 @@ def render_text_objects(
                     key = (collision, overlap)
                     if best is None or key < best[0]:
                         best = (key, None, None, box, item_stats, item[1])
-                if not painted and best is not None and best[4].get("layout_score") is None and authorized is None:
+                if not painted and best is not None:
+                    # Collision fallback for every object, including
+                    # authorized-chamber and compose-layout ones: the old
+                    # gate (layout_score None + authorized None) meant a
+                    # double-bubble lobe that collided was dropped as
+                    # skipped_collision with no shift/stack attempt
+                    # (Asura ch4 p60 lost dialogue). Ink-inside-authorized
+                    # checks below still guard placement.
                     _, _, _, box, item_stats, best_attempt = best
-                    cand_frame = item_stats.get("frame")
-                    cand_fit = item_stats.get("fit_box")
+                    cand_frame = item_stats.get("frame") or authorized
+                    cand_fit = item_stats.get("fit_box") or cand_frame
                     dy = None
                     if box is not None:
                         dy = _clearing_shift(
@@ -1007,7 +1014,7 @@ def render_text_objects(
                             scandidate, smask, sbox_ink, sstats = shifted_res
                             b_outline = style.get("bubble_mask")
                             if b_outline is None or _ink_inside_placement(
-                                smask, sbox_ink, cand_frame or (0, 0, img_w, img_h), b_outline
+                                smask, sbox_ink, authorized or cand_frame or (0, 0, img_w, img_h), b_outline
                             ):
                                 if auto_contrast_scope:
                                     median_contrast = _median_render_contrast(image, scandidate, smask, sbox_ink)
@@ -1059,7 +1066,7 @@ def render_text_objects(
                                     if res is not None:
                                         b_outline = style.get("bubble_mask")
                                         if b_outline is None or _ink_inside_placement(
-                                            res[1], res[2], cand_frame or (0, 0, img_w, img_h), b_outline
+                                            res[1], res[2], authorized or cand_frame or (0, 0, img_w, img_h), b_outline
                                         ):
                                             stacked = res
                                             break

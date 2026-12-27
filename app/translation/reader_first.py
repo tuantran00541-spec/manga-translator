@@ -251,6 +251,78 @@ def _parse_translations(res: dict[str, Any]) -> dict[int, str]:
     return out
 
 
+def _strip_diacritics(text: str) -> str:
+    import unicodedata
+
+    decomposed = unicodedata.normalize("NFD", str(text or ""))
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).replace("đ", "d").replace("Đ", "D")
+
+
+def enforce_glossary_diacritics(text: str, source: str, glossary: dict[str, str] | None) -> str:
+    """Restore exact glossary spelling when the model drops diacritics.
+
+    Asura ch1 p22: memory/glossary says Shaolin = Thiếu Lâm, the model
+    returned THIÊU LÂM (missing grave) and nothing downstream checked
+    the glossary deterministically. Only fires when the source term is
+    present in the source line and a diacritic-stripped variant of the
+    target appears in the translation; case shape is preserved.
+    """
+    out = str(text or "")
+    if not out or not glossary:
+        return out
+    src_low = str(source or "").lower()
+    for term, target in glossary.items():
+        term_s, target_s = str(term or "").strip(), str(target or "").strip()
+        if not term_s or not target_s or term_s.lower() not in src_low:
+            continue
+        stripped = _strip_diacritics(target_s)
+        if stripped.lower() == target_s.lower():
+            continue
+        # Match word-by-word on diacritic-stripped forms: THIÊU keeps
+        # the circumflex but loses the grave, so a literal stripped
+        # pattern ("Thieu") never matches it.
+        target_words = target_s.split()
+        tokens = re.split(r"(\s+)", out)
+        word_idx = [i for i, tok in enumerate(tokens) if tok and not tok.isspace()]
+        for start in range(len(word_idx) - len(target_words) + 1):
+            idxs = word_idx[start:start + len(target_words)]
+            found_words = [tokens[i] for i in idxs]
+            if [_strip_diacritics(w).lower() for w in found_words] != [
+                    _strip_diacritics(w).lower() for w in target_words]:
+                continue
+            if found_words == target_words:
+                continue
+            for pos, i in enumerate(idxs):
+                found, want = found_words[pos], target_words[pos]
+                if found.isupper():
+                    tokens[i] = want.upper()
+                elif found[:1].isupper():
+                    tokens[i] = want[:1].upper() + want[1:]
+                else:
+                    tokens[i] = want
+        out = "".join(tokens)
+    return out
+
+
+def _translation_needs_repair(text: str, source: str, target_lang: str = "vi") -> bool:
+    """Leak/truncation guard Reader-First lacked (waterfall has L5 QA).
+
+    Asura ch4 p60: source 27 words, translation 10 words mixing
+    untranslated English; ch2 p102 similar. Either signal triggers
+    one bounded repair retry instead of silently rendering the leak.
+    """
+    value, src = str(text or "").strip(), str(source or "").strip()
+    if not value or not src:
+        return False
+    from app.translation.vision import is_untranslated_leak
+
+    if is_untranslated_leak(value, src, target_lang=target_lang):
+        return True
+    src_words = re.findall(r"[^\W_]+", src, flags=re.UNICODE)
+    out_words = re.findall(r"[^\W_]+", value, flags=re.UNICODE)
+    return len(src_words) >= 12 and len(out_words) < 0.45 * len(src_words)
+
+
 def _script_line_hash(line: dict[str, Any]) -> str:
     """Hash of everything a Pass 2 translation depends on for one line."""
     return state_fingerprint({
@@ -949,6 +1021,52 @@ class ReaderFirstClient(WaterfallSessionClient):
                 "Reader-First Pass 2 returned no parseable translations; raw[:800]={}",
                 str(raw_text or "")[:800],
             )
+        # Leak/truncation repair: Reader-First has no L5 QA fork, so a
+        # mixed-language or truncated line used to render as-is
+        # (Asura ch4 p60, ch2 p102). One bounded retry for bad ids only.
+        _parsed_now = _parse_translations(out_dict)
+        _bad_lines = [
+            line for line in chunk
+            if line.get("id") in _parsed_now
+            and _translation_needs_repair(
+                _parsed_now[line["id"]], str(line.get("src") or ""), self.target_lang)
+        ]
+        if _bad_lines:
+            _bad_ids = [line["id"] for line in _bad_lines]
+            logger.warning(
+                "Reader-First Pass 2 leak/truncation repair for ids {}", _bad_ids)
+            repair_messages = [*messages, {"role": "user", "content": (
+                "Some translations above are incomplete or still contain "
+                f"untranslated source language: ids {_bad_ids}. "
+                "Reply ONLY with top-level JSON {\"translations\": [{\"id\": <id>, "
+                "\"text\": \"<complete translation>\"}]} for ONLY those ids. "
+                "Translate EVERY word of the source, keep glossary terms "
+                "exactly, no source-language words left."
+            )}]
+            try:
+                data3, _raw3, usage3, _ = self._call_chat_json(
+                    repair_messages,
+                    reasoning_effort=self._reasoning_effort_for_stage("l4_translate"),
+                    max_tokens=256000, reasoning_max_tokens=None,
+                    stage_tag="l4_translate",
+                )
+                repaired = _parse_translations(data3) if isinstance(data3, dict) else {}
+                accepted = {
+                    seq: text for seq, text in repaired.items()
+                    if seq in _bad_ids and not _translation_needs_repair(
+                        text,
+                        str(next((l.get("src") for l in _bad_lines if l["id"] == seq), "")),
+                        self.target_lang)
+                }
+                if accepted:
+                    merged = dict(_parsed_now)
+                    merged.update(accepted)
+                    out_dict = {**out_dict, "translations": [
+                        {"id": seq, "text": text} for seq, text in sorted(merged.items())]}
+                    if usage3:
+                        usage = usage3
+            except Exception:
+                logger.exception("Reader-First Pass 2 leak repair failed")
         menu_entries = out_dict.get("menu")
         if isinstance(menu_entries, list):
             unmet = [
@@ -1626,7 +1744,8 @@ class ReaderFirstClient(WaterfallSessionClient):
                         if seq in trans_by_id:
                             continue
                         hit = _tcache.get(_p2_line_keys[seq])
-                        if hit is not None:
+                        if hit is not None and not _translation_needs_repair(
+                                hit["translation"], str(line.get("src") or ""), self.target_lang):
                             trans_by_id[seq] = hit["translation"]
                             route = hit.get("route")
                             if isinstance(route, dict) and route.get("model"):
@@ -1781,7 +1900,12 @@ class ReaderFirstClient(WaterfallSessionClient):
         speaker_map: dict[str, str] = {}
         for it in items:
             if it.seq in trans_by_id:
-                it.vi_text = trans_by_id[it.seq]
+                # Deterministic glossary spelling (diacritics) over every
+                # source: fresh, cached, restored, and glossary terms
+                # learned later in the same chapter.
+                it.vi_text = enforce_glossary_diacritics(
+                    trans_by_id[it.seq], str(it.raw_text or ""), known_glossary)
+                trans_by_id[it.seq] = it.vi_text
                 it.vi_before_qa = it.vi_text
             if it.spk and it.spk != "?":
                 speaker_map[str(it.seq)] = it.spk

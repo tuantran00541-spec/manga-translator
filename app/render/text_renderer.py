@@ -1835,9 +1835,17 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
             )
             if isinstance(size_ceiling_px, (int, float)) and size_ceiling_px > 0:
                 preferred = min(preferred, max(floor, int(size_ceiling_px)))
-            elif not enlarge and str(container or "").lower() in ("bubble", "spiky", ""):
+            elif not enlarge and str(container or "").lower() in ("bubble", "spiky", "box", "screen", ""):
+                # Cap by body size OR the measured source lettering size,
+                # whichever is larger. The old bubble-only cap at
+                # DEFAULT_BODY made large-source dialogue ant-sized
+                # (Asura ch4 p60: source_match 60 capped to 38), while
+                # container="box" thought balloons bypassed the cap
+                # entirely and ballooned to frame height (size 84/123),
+                # colliding with the neighbouring lobe.
                 cap_mult = 1.2 if is_spiky else 1.0
-                preferred = min(preferred, max(floor, round(DEFAULT_BODY_FONT_SIZE * scale * cap_mult)))
+                body_cap = round(DEFAULT_BODY_FONT_SIZE * scale * cap_mult)
+                preferred = min(preferred, max(floor, body_cap, int(source_match or 0)))
             options = dict(preferred=preferred, floor=floor, stroke=stroke_w,
                            bold=bold, mask=None, ellipse=False,
                            anchor=source_letter_box, reserved_boxes=reserved_boxes,
@@ -1846,6 +1854,19 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                            exclude_box_art=False,
                            frame_anchored=True, anchor_center=anchored_center,
                            wrap_width=anchored_wrap)
+            if use_mask and isinstance(mask, dict):
+                # Double-lobe bubble: frame-anchored centring puts every
+                # line at the union centre (the waist), overflowing the
+                # lobe walls and leaving one lobe empty. Compose against
+                # the mask interior instead so lines distribute across
+                # both chambers (Asura ch4 p60 lower bubble).
+                from app.render.balloon_layout import balloon_chambers
+
+                if len(balloon_chambers(mask)) >= 2:
+                    inner_frame = (max(0, x1), max(0, y1),
+                                   min(image_w, x2), min(image_h, y2))
+                    options.update(mask=mask, frame_anchored=False,
+                                   anchor_center=None, wrap_width=None)
         else:
             preferred = max(readable, int(source_match or size_hint or (DEFAULT_BODY_FONT_SIZE * scale)))
             container_key = str(container or "").lower()

@@ -314,7 +314,15 @@ def _bubble_outline(mask, region):
 
 def _placement_outline(clean, anchors, mask, source_loader, verified, search_region, core):
     anchor = anchor_union(anchors)
-    if _bubble_outline(mask, anchor) and all(anchor_coverage(mask, spot) >= .72 for spot in anchors):
+    # A verified chamber mask from plan_balloon_regions may cover only
+    # ~0.45-0.70 of the detector anchor when the Kiuyha box spills into
+    # the neighbouring lobe of a double/stepped bubble (Asura ch4 p60:
+    # coverage 0.646). Rejecting it at 0.72 dropped the chamber, fell
+    # back to the overlapping detector region, and the collision guard
+    # then swallowed the dialogue. 0.45 matches the partition proposal
+    # threshold in plan_balloon_regions.
+    min_coverage = .45 if verified else .72
+    if _bubble_outline(mask, anchor) and all(anchor_coverage(mask, spot) >= min_coverage for spot in anchors):
         outline = mask
     elif search_region is not None:
         outline = verified_outline(clean, anchors, (), source_loader, search_region=search_region)
@@ -333,8 +341,12 @@ def _placement_outline(clean, anchors, mask, source_loader, verified, search_reg
     owner = owning_chamber(chambers, anchor)
     if owner is not None and all(anchor_coverage(chambers[owner], spot) >= .72 for spot in anchors):
         return chambers[owner]
-    # A verified outline is not evidence that a single chamber owns every fragment.
-    return outline if verified and len(anchors) > 1 and all(anchor_coverage(outline, spot) >= .72 for spot in anchors) else None
+    # A verified outline whose anchor spans both lobes of a double
+    # bubble is still the correct placement surface: returning None
+    # centred the text on the raw detector region and left one lobe
+    # empty (Asura ch4 p60 lower bubble). Keep the union outline so
+    # composition sees both chambers.
+    return outline if verified and all(anchor_coverage(outline, spot) >= min_coverage for spot in anchors) else None
 
 
 def _ink_inside_placement(changed, box, bounds, outline):
