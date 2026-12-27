@@ -218,6 +218,8 @@ class AgentSession(
         path = os.path.normpath(str(args.get("path") or ".")).lstrip("/")
         if name in PARALLEL_CALLS:
             return (frozenset({path}) if name in ("list_dir", "read_file", "search", "glob", "symbols") else frozenset()), frozenset()
+        if name == "create" and args.get("kind") == "read" and args.get("keep") is False:
+            return frozenset({"."}), frozenset()
         if name in ("write_file", "edit_file") and args.get("path"):
             return frozenset(), frozenset({path})
         if name == "run_command" and not args.get("background") and rules.safe_readonly(str(args.get("command") or "")):

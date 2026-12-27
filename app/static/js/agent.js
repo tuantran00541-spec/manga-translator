@@ -14,6 +14,7 @@
   let lastSeq = 0;
   let pollTimer = null;
   let pollGeneration = 0;
+  let streamController = null;
   let loaded = false;
   let commands = [];
   let allSessions = [];
@@ -1182,21 +1183,76 @@
     next.focus();
   }
 
+  function stopStream() {
+    if (streamController) {
+      try { streamController.abort(); } catch (_) {}
+      streamController = null;
+    }
+  }
+
+  function applySnap(snap) {
+    const stick = nearBottom();
+    snap.events.forEach((event) => { render(event); lastSeq = Math.max(lastSeq, event.seq); });
+    showStatus(snap);
+    follow(stick && (snap.events.length > 0 || Boolean(snap.live)));
+  }
+
+  async function startStream(sid, generation) {
+    stopStream();
+    const ctrl = new AbortController();
+    streamController = ctrl;
+    try {
+      const res = await fetch(
+        `/api/agent/sessions/${encodeURIComponent(sid)}/stream?after=${lastSeq}&rev=${encodeURIComponent(infoRev)}`,
+        { headers: { "X-Manga-Agent": "1" }, signal: ctrl.signal },
+      );
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      let lastStatus = "running";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (!session || session.id !== sid || generation !== pollGeneration) return;
+        buf += dec.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf("\n\n")) !== -1) {
+          const frame = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          const dataLines = frame.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim());
+          if (!dataLines.length) continue;
+          try {
+            const snap = JSON.parse(dataLines.join("\n"));
+            lastStatus = snap.status || lastStatus;
+            applySnap(snap);
+          } catch (_) {}
+        }
+      }
+      if (!session || session.id !== sid || generation !== pollGeneration) return;
+      if (lastStatus === "idle") loadSessions();
+      else pollTimer = setTimeout(() => poll(generation), POLL_MS);
+    } catch (err) {
+      if (ctrl.signal.aborted || !session || session.id !== sid || generation !== pollGeneration) return;
+      pollTimer = setTimeout(() => poll(generation), POLL_MS);
+    } finally {
+      if (streamController === ctrl) streamController = null;
+    }
+  }
+
   async function poll(generation) {
     clearTimeout(pollTimer);
+    stopStream();
     if (!session || session.saved_only) return;
     // Only the latest poll loop may apply responses; a fresh poll() (send,
     // approval, session open) supersedes any loop still awaiting a reply.
     if (generation === undefined) generation = ++pollGeneration;
     try {
-      const stick = nearBottom();
       const sid = session.id;
       const snap = await call(`/api/agent/sessions/${session.id}?after=${lastSeq}&rev=${encodeURIComponent(infoRev)}`);
       if (!session || session.id !== sid || generation !== pollGeneration) return;
-      snap.events.forEach((event) => { render(event); lastSeq = Math.max(lastSeq, event.seq); });
-      showStatus(snap);
-      follow(stick && (snap.events.length > 0 || Boolean(snap.live)));
-      if (snap.status !== "idle") pollTimer = setTimeout(() => poll(generation), snap.live ? POLL_MS / 2 : POLL_MS);
+      applySnap(snap);
+      if (snap.status !== "idle") void startStream(sid, generation);
       else loadSessions();
     } catch (error) {
       if (generation !== pollGeneration) return;
@@ -1808,6 +1864,7 @@
     sessionEpoch += 1;
     hydratePromise = null;
     clearTimeout(pollTimer);
+    stopStream();
     pollGeneration++;
     session = null;
     lastSeq = 0;

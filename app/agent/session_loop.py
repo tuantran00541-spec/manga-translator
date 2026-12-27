@@ -175,6 +175,9 @@ class AgentLoopMixin:
         if self._interrupt is not None:
             return True
         self.live = live
+        self._live_rev = getattr(self, "_live_rev", 0) + 1
+        with self._lock:
+            self._lock.notify_all()
         return False
 
     def _call_model(self, messages: list[dict], tools: list[dict] | None) -> dict:
@@ -918,6 +921,27 @@ class AgentLoopMixin:
                 with self._usage_lock:
                     self.stats["tool_s"] += time.time() - started
 
+        def spill_if_large(call: dict, output: str) -> str:
+            limit = 5000
+            cname = str(call.get("name") or "")
+            if len(output) <= limit or cname in ("read_file", "view_image", "skill", "context_notes", "findings_append"):
+                return output
+            try:
+                spill_dir = (self.home if self.home is not None else Path.home()) / ".manga-agent" / "outputs" / self.id / "spill"
+                spill_dir.mkdir(parents=True, exist_ok=True)
+                tag = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(call.get("id") or f"{cname}_{int(time.time() * 1000)}"))[:48]
+                spill_path = spill_dir / f"{tag}.txt"
+                spill_path.write_text(output, encoding="utf-8")
+                head = output[:2000].rstrip()
+                tail = output[-1200:].lstrip()
+                return (
+                    f"{head}\n\n"
+                    f"... [output spilled: {len(output):,} chars total; full text saved to {spill_path} — read slices if needed] ...\n\n"
+                    f"{tail}"
+                )
+            except OSError:
+                return output
+
         def record(call: dict, output: str, ok: bool) -> None:
             if self._before_summary:
                 output += self._redone(call, output, ok)
@@ -941,7 +965,8 @@ class AgentLoopMixin:
                         self._fail_streak += 1
                     else:
                         self._fail_streak = 0
-            self.history.append({"role": "tool", "id": call["id"], "name": call["name"], "content": output,
+            hist_output = spill_if_large(call, output)
+            self.history.append({"role": "tool", "id": call["id"], "name": call["name"], "content": hist_output,
                                  **({} if ok else {"failed": True}),
                                  **({"tainted": True} if self.tainted else {})})
             self.emit("tool", id=call["id"], name=call["name"], ok=ok, output=clip(output, EVENT_OUTPUT),
@@ -949,13 +974,21 @@ class AgentLoopMixin:
 
         index = 0
         while index < len(calls):
-            batch, seen = [calls[index]], self._footprint(calls[index])
+            first = calls[index]
+            batch, seen = [first], self._footprint(first)
+            seen_create = {str((first.get("args") or {}).get("name") or "")} if first.get("name") == "create" else set()
             while seen is not None and index + len(batch) < len(calls) and len(batch) < 10:
-                nxt = self._footprint(calls[index + len(batch)])
+                cand = calls[index + len(batch)]
+                if cand.get("name") == "create":
+                    cname = str((cand.get("args") or {}).get("name") or "")
+                    if cname in seen_create:
+                        break
+                    seen_create.add(cname)
+                nxt = self._footprint(cand)
                 if nxt is None or self._conflict(seen, nxt):
                     break
                 seen = (seen[0] | nxt[0], seen[1] | nxt[1])
-                batch.append(calls[index + len(batch)])
+                batch.append(cand)
             if len(batch) > 1:
                 workers = MAX_PARALLEL if any(c["name"] == "task" for c in batch) else 10
                 with ThreadPoolExecutor(max_workers=workers) as pool:

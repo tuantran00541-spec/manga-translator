@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import json
 import os
 import shutil
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.agent import mcp, skill_install, skills
@@ -419,6 +421,50 @@ async def delete_mcp(name: str, workspace: str = "") -> dict:
 @router.get("/sessions/{session_id}")
 def session_events(session_id: str, after: int = 0, rev: str = "") -> dict:
     return _session(session_id).snapshot(after, rev)
+
+
+@router.get("/sessions/{session_id}/stream")
+async def session_stream(session_id: str, request: Request, after: int = 0, rev: str = "") -> StreamingResponse:
+    session = _session(session_id)
+
+    def _wait_change(last_seq: int, last_live_rev: int, last_status: str) -> None:
+        with session._lock:
+            cur_seq = session.events[-1]["seq"] if session.events else 0
+            cur_live = getattr(session, "_live_rev", 0)
+            if cur_seq != last_seq or cur_live != last_live_rev or session.status != last_status:
+                return
+            session._lock.wait(timeout=0.4)
+
+    async def gen():
+        cur_after = after
+        cur_rev = rev
+        last_live_rev = -1
+        last_status = ""
+        while not await request.is_disconnected():
+            snap = session.snapshot(cur_after, cur_rev)
+            cur_live = getattr(session, "_live_rev", 0)
+            events = snap.get("events") or []
+            status = str(snap.get("status") or "")
+            changed = bool(events) or cur_live != last_live_rev or status != last_status or last_live_rev == -1
+            if changed:
+                if events:
+                    cur_after = max(cur_after, max(int(e.get("seq") or 0) for e in events))
+                cur_rev = str(snap.get("info_rev") or cur_rev)
+                last_live_rev = cur_live
+                last_status = status
+                yield f"data: {json.dumps(snap, ensure_ascii=False)}\n\n"
+                if status == "idle" and not snap.get("live"):
+                    break
+                if snap.get("live"):
+                    await asyncio.sleep(0.035)
+                    continue
+            await run_in_threadpool(_wait_change, cur_after, last_live_rev, last_status)
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/sessions/{session_id}/messages")
