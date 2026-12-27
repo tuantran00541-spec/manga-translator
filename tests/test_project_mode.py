@@ -382,3 +382,19 @@ def test_compact_menu_prompt_splits_vietnamese_and_other_languages():
     old = shared_rulebook("vi", None, comic_format="manga", include_ingest_rules=False)
     assert len(vi) < len(old) / 2
     assert "evidence" not in vi and "evidence" not in en
+
+
+def test_code_1_marker_menu_parser_and_translation_strip():
+    from app.ai_mode.vision_json import parse_json_object
+    from app.translation.prompts import compact_translation_menu
+    from app.translation.reader_first import _parse_translations
+
+    assert "[code 1]" in compact_translation_menu("vi")
+    assert "[code 1]" in compact_translation_menu("en", "English")
+    flagged = parse_json_object('{"translations":[{"id":1,"text":"Xin chào"}]}\n[code 1]')
+    assert flagged["_code_1"] is True
+    assert _parse_translations(flagged) == {1: "Xin chào"}
+    clean = parse_json_object('{"translations":[{"id":1,"text":"Xin chào"}]}')
+    assert "_code_1" not in clean
+    leaked = {"translations": [{"id": 2, "text": "Đi thôi [code 1]"}]}
+    assert _parse_translations(leaked) == {2: "Đi thôi"}

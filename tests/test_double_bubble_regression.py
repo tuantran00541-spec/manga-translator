@@ -13,7 +13,7 @@ Three user-visible defects returned despite earlier fixes:
 """
 from PIL import Image, ImageDraw
 
-from app.detector.bubble_mask import derive_bubble_mask
+from app.detector.bubble_mask import derive_bubble_mask, merge_bubble_masks
 from app.render._page_renderer_helpers import _placement_outline
 from app.render.page_renderer import RenderRequest, render_text_objects
 from app.translation.reader_first import (
@@ -98,3 +98,48 @@ def test_leak_and_truncation_need_repair():
         "TA ĐÃ GÂY RA MẠNG NGƯỜI. TA CÓ THỂ BỊ ĐƯA RA XÉT XỬ, VÀ TRONG "
         "TRƯỜNG HỢP TỆ NHẤT, TA CÓ THỂ BỊ GIAM HOẶC BỊ XỬ TỬ...", src)
     assert not _translation_needs_repair("CHẠY ĐI!", "RUN!")
+
+
+def test_double_lobe_paragraphs_anchor_to_lobes_not_kiuyha_union_centre():
+    """Asura ch4 p60: union-anchor compose stuck paragraphs at the waist."""
+    from app.config import DEFAULT_FONT
+    from app.render.balloon_layout import balloon_chambers
+    from app.render.composition import compose_text
+    from app.render.font_metrics import get_font_object
+
+    clean = Image.new("RGB", (900, 900), "white")
+    draw = ImageDraw.Draw(clean)
+    draw.ellipse((70, 60, 620, 490), outline="black", width=5)
+    draw.ellipse((310, 390, 830, 800), outline="black", width=5)
+    bgr = cv2.cvtColor(np.asarray(clean), cv2.COLOR_RGB2BGR)
+    mask = merge_bubble_masks([
+        derive_bubble_mask(bgr, (180, 160, 520, 380)),
+        derive_bubble_mask(bgr, (430, 500, 720, 700)),
+    ])
+    assert mask is not None
+    chambers = balloon_chambers(mask)
+    assert len(chambers) >= 2, chambers
+
+    text = ("Ta đã gây ra mạng người. Có lẽ ta sẽ bị đem ra công đường xét xử,\n\n"
+            "mà nếu họa đến cực điểm, ta có thể bị giam cầm, hoặc thậm chí bị hành hình...")
+    plan = compose_text(clean, text, tuple(mask["bbox"]), str(DEFAULT_FONT),
+                        preferred=49, floor=24, stroke=0, bold=False,
+                        mask=mask, verified_balloon=True)
+    assert plan is not None and plan.size >= 36
+    font = get_font_object(str(DEFAULT_FONT), plan.size)
+    centres = []
+    for x, y, line in plan.lines:
+        left, top, right, bottom = draw.textbbox((x, y), line, font=font)
+        centres.append(((left + right) / 2, (top + bottom) / 2, line))
+    gaps = [centres[i + 1][1] - centres[i][1] for i in range(len(centres) - 1)]
+    split = int(np.argmax(gaps)) + 1
+    first, second = centres[:split], centres[split:]
+    assert first and second
+    lobe1_cx = (chambers[0]["bbox"][0] + chambers[0]["bbox"][2]) / 2
+    lobe2_cx = (chambers[-1]["bbox"][0] + chambers[-1]["bbox"][2]) / 2
+    union_cx = (mask["bbox"][0] + mask["bbox"][2]) / 2
+    assert abs(np.mean([c[0] for c in first]) - lobe1_cx) < 45
+    assert abs(np.mean([c[0] for c in second]) - lobe2_cx) < 45
+    assert abs(np.mean([c[0] for c in first]) - union_cx) > 60
+    # Paragraphs must not stick together across the neck.
+    assert min(c[1] for c in second) - max(c[1] for c in first) > plan.size

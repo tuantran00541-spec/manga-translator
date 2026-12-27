@@ -1855,11 +1855,14 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                            frame_anchored=True, anchor_center=anchored_center,
                            wrap_width=anchored_wrap)
             if use_mask and isinstance(mask, dict):
-                # Double-lobe bubble: frame-anchored centring puts every
-                # line at the union centre (the waist), overflowing the
-                # lobe walls and leaving one lobe empty. Compose against
-                # the mask interior instead so lines distribute across
-                # both chambers (Asura ch4 p60 lower bubble).
+                # Separate the Kiuyha box roles (user diagnosis
+                # 2026-12-27): the Kiuyha region must not both cap the
+                # font size and anchor placement. When a coherent
+                # verified bubble mask exists, placement/size come from
+                # the mask interior (chambers for double-lobe bubbles,
+                # Asura ch4 p60); the Kiuyha frame anchor above is only
+                # the no-mask fallback. Preferred stays capped by
+                # body/source_match, never by Kiuyha frame height.
                 from app.render.balloon_layout import balloon_chambers
 
                 if len(balloon_chambers(mask)) >= 2:
@@ -1867,6 +1870,18 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                                    min(image_w, x2), min(image_h, y2))
                     options.update(mask=mask, frame_anchored=False,
                                    anchor_center=None, wrap_width=None)
+                else:
+                    # Single chamber: anchor on the mask bbox centre,
+                    # not the Kiuyha region centre.
+                    mx1, my1 = max(0, x1), max(0, y1)
+                    mx2, my2 = min(image_w, x2), min(image_h, y2)
+                    ix = min(max_inset, max(2, int((mx2 - mx1) * inset_ratio)))
+                    iy = min(max_inset, max(2, int((my2 - my1) * inset_ratio)))
+                    inner_frame = (mx1 + ix, my1 + iy, mx2 - ix, my2 - iy)
+                    options.update(
+                        frame_anchored=True,
+                        anchor_center=((mx1 + mx2) / 2.0, (my1 + my2) / 2.0),
+                        wrap_width=max(1, inner_frame[2] - inner_frame[0]))
         else:
             preferred = max(readable, int(source_match or size_hint or (DEFAULT_BODY_FONT_SIZE * scale)))
             container_key = str(container or "").lower()

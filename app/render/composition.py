@@ -376,11 +376,121 @@ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke
     return Composition(size, lines, 0.0, gap, max(int(floor), int(preferred)))
 
 
+def _chamber_segments(text, chambers):
+    """Split dialogue across lobes, preferring authored paragraph breaks."""
+    paragraphs = [" ".join(p.split()) for p in text.splitlines() if p.strip()]
+    if not paragraphs:
+        return []
+    areas = []
+    for chamber in chambers:
+        bbox = tuple(int(v) for v in chamber["bbox"])
+        areas.append(max(1, int(_interior(bbox, chamber, False).sum())))
+    shares = [area / sum(areas) for area in areas]
+
+    if len(paragraphs) >= 2:
+        # Group contiguous paragraphs by cumulative character share so a
+        # two-paragraph double bubble keeps one paragraph per lobe.
+        total = sum(len(p) for p in paragraphs)
+        segments, start, cumulative = [], 0, 0.0
+        for index, share in enumerate(shares):
+            cumulative += share
+            if index == len(shares) - 1:
+                end = len(paragraphs)
+            else:
+                end = start + 1
+                while end < len(paragraphs) - (len(shares) - index - 1):
+                    before = sum(len(p) for p in paragraphs[:end]) / total
+                    after = sum(len(p) for p in paragraphs[:end + 1]) / total
+                    if abs(after - cumulative) >= abs(before - cumulative):
+                        break
+                    end += 1
+            segments.append("\n".join(paragraphs[start:end]))
+            start = end
+        return segments
+
+    words = paragraphs[0].split()
+    if len(words) < len(chambers):
+        return []
+    segments, start, cumulative = [], 0, 0.0
+    for index, share in enumerate(shares):
+        cumulative += share
+        if index == len(shares) - 1:
+            end = len(words)
+        else:
+            target = cumulative * len(words)
+            candidates = range(start + 1, len(words) - (len(shares) - index - 1) + 1)
+            end = min(candidates,
+                      key=lambda i: (abs(i - target)
+                                     - (0.75 if words[i - 1].endswith((".", "!", "?", "…", ",", ";", ":")) else 0)))
+        segments.append(" ".join(words[start:end]))
+        start = end
+    return segments
+
+
+def _compose_chambers(image, text, frame, font_path, *, preferred, floor, stroke, bold,
+                      glow, mask, reserved_boxes, verified_balloon, safe_surface):
+    """Letter each lobe separately; never centre on the union/Kiuyha box.
+
+    The previous mask-interior path used one weighted anchor for the whole
+    union mask, so every line was pulled toward the waist/Kiuyha centre and
+    authored paragraphs stuck together across the neck (Asura ch4 p60).
+    """
+    try:
+        from app.render.balloon_layout import balloon_chambers
+        chambers = balloon_chambers(mask)
+    except Exception:
+        return None
+    if len(chambers) < 2:
+        return None
+    # Guard against junk multi-chamber masks (SFX/credit/empty regions in
+    # the Asura scan): only a substantial, balanced, offset double lobe
+    # with enough dialogue gets split. Short text stays in one chamber.
+    if len(text.split()) < 8:
+        return None
+    areas = []
+    for chamber in chambers:
+        bbox = tuple(int(v) for v in chamber["bbox"])
+        areas.append(max(1, int(_interior(bbox, chamber, False).sum())))
+    if min(areas) / sum(areas) < 0.25:
+        return None
+    centres = [((c["bbox"][0] + c["bbox"][2]) / 2, (c["bbox"][1] + c["bbox"][3]) / 2)
+               for c in chambers]
+    if max(abs(a[0] - b[0]) + abs(a[1] - b[1])
+           for a in centres for b in centres) < 80:
+        return None
+    segments = _chamber_segments(text, chambers)
+    if len(segments) != len(chambers) or not all(segments):
+        return None
+
+    top = max(int(floor), int(preferred))
+    bottom = max(1, int(floor))
+    step = max(1, (top - bottom) // 16)
+    candidates = list(dict.fromkeys((*range(top, bottom - 1, -step), bottom)))
+    for size in candidates:
+        plans = []
+        for segment, chamber in zip(segments, chambers):
+            bbox = tuple(int(v) for v in chamber["bbox"])
+            plan = compose_text(
+                image, segment, bbox, font_path, preferred=size, floor=size,
+                stroke=stroke, bold=bold, glow=glow, mask=chamber, anchor=None,
+                reserved_boxes=reserved_boxes, verified_balloon=verified_balloon,
+                safe_surface=safe_surface, _split_chambers=False)
+            if plan is None or plan.size < size:
+                plans = []
+                break
+            plans.append(plan)
+        if plans:
+            lines = tuple(line for plan in plans for line in plan.lines)
+            return Composition(size, lines, sum(plan.score for plan in plans),
+                               min(plan.clearance for plan in plans), top)
+    return None
+
+
 def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bold,
                  glow=0, mask=None, ellipse=False, anchor=None, reserved_boxes=(),
                  verified_balloon=False, preserve_paragraph_shape=False, safe_surface=None,
                  exclude_box_art=False, frame_anchored=False, anchor_center=None,
-                 wrap_width=None) -> Composition | None:
+                 wrap_width=None, _split_chambers=True) -> Composition | None:
     x1, y1, x2, y2 = frame
     w, h = x2 - x1, y2 - y1
     if min(w, h) < 8:
@@ -390,6 +500,14 @@ def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bol
         return _compose_anchored(image, text, frame, font_path, preferred=preferred, floor=floor,
                                  stroke=stroke, bold=bold, glow=glow, anchor_center=anchor_center,
                                  wrap_width=wrap_width, verified_balloon=verified_balloon)
+    if _split_chambers and mask is not None:
+        chamber_plan = _compose_chambers(
+            image, text, frame, font_path, preferred=preferred, floor=floor,
+            stroke=stroke, bold=bold, glow=glow, mask=mask,
+            reserved_boxes=reserved_boxes, verified_balloon=verified_balloon,
+            safe_surface=safe_surface)
+        if chamber_plan is not None:
+            return chamber_plan
     text, words, ends = _word_spans(text)
     if not words or len(words) > 350:
         return None

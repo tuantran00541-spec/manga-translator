@@ -5,6 +5,7 @@ from app.translation.token_budget import BillableResponseError, ContextOverflow,
 
 import copy
 import json
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -39,8 +40,22 @@ class VisionJSONResult:
     model: str = ""
 
 
+CODE_1_MARKER = "[code 1]"
+
+
+def extract_code_1_marker(content: str) -> bool:
+    """True when the model appended the [code 1] clean/blur flag."""
+    return bool(re.search(r"\[code\s*1\]", str(content or ""), re.I))
+
+
 def parse_json_object(content: str) -> dict:
     source = str(content or "").strip()
+    code_1 = extract_code_1_marker(source)
+    if code_1:
+        # Marker lives after the JSON object (or, from weaker models,
+        # inside a trailing field); strip it so parsing/rendering stay
+        # clean and surface it as a flag instead of dialogue text.
+        source = re.sub(r"\[code\s*1\]", "", source, flags=re.I).strip()
     if source.startswith("```"):
         source = source.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
     try:
@@ -66,6 +81,8 @@ def parse_json_object(content: str) -> dict:
             raise RuntimeError("Vision model returned invalid JSON")
     if not isinstance(data, dict):
         raise RuntimeError("Vision model must return a JSON object")
+    if code_1:
+        data["_code_1"] = True
     return data
 
 

@@ -231,7 +231,7 @@ def _parse_translations(res: dict[str, Any]) -> dict[int, str]:
             return None
 
     def _txt(value: Any) -> str:
-        text = str(value or "").strip()
+        text = re.sub(r"\[code\s*1\]", "", str(value or ""), flags=re.I).strip()
         return "" if not text or is_placeholder_translation(text) else text
 
     if isinstance(raw, list):
@@ -477,6 +477,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             "- `title`: chapter title / subtitle cards (preserve original art, do not translate).\n"
             "- `sfx`: standalone sound effects drawn on art (preserve original art). Spoken cries inside speech/shout bubbles are `speech` or `shout`, NOT `sfx`.\n"
             f"- `skip`: {NON_STORY_SKIP_TAXONOMY}.\n"
+            "- If the image has clean-up errors (leftover text/ghosting) or is blurry/hard to read, still read everything, then add a line [code 1] at the very end after the JSON object, never inside item text.\n"
             'Return ONLY JSON: {"items": [{"id": 1, "src": "...", "kind": "speech", "spk": "...", "to": "..."}]}'
         )
 
@@ -995,6 +996,13 @@ class ReaderFirstClient(WaterfallSessionClient):
             sent_ctx["address"] = dict(known_address)
             sent_ctx["glossary"] = dict(known_glossary)
         out_dict = data if isinstance(data, dict) else {}
+        if out_dict.get("_code_1") or "[code 1]" in str(raw_text or "").lower():
+            flags = getattr(self, "_code_1_flags", None)
+            if flags is None:
+                flags = self._code_1_flags = []
+            flags.append({"stage": "pass2", "ids": [line.get("id") for line in chunk]})
+            logger.warning("[code 1] model flagged clean/blur image issue in Pass 2 chunk ids={}",
+                           [line.get("id") for line in chunk])
         if not _parse_translations(out_dict):
             # Weak/free models (Qwen4 FPT live: ~50% of 10-line chunks
             # echo the script) often succeed on one explicit retry.
@@ -1972,6 +1980,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                     "routes": self.lane_router.snapshot(),
                     "pass1_route_lines": len(pass1_route_by_seq),
                     "pass2_route_lines": len(pass2_route_by_id),
+                    "code_1_flags": list(getattr(self, "_code_1_flags", [])),
                 }
             },
             prompt_cache=prompt_cache,
