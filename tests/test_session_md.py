@@ -52,11 +52,11 @@ def test_long_session_rollover_sealed_immutable_and_resume(tmp_path):
     assert resumed.status()["files"][-1]["latest"] is True
     packet = resumed.lazy_packet()
     assert "★ LATEST" in packet
-    assert 'latest="true"' in packet
-    assert "segment-0001.md" in packet  # index only
-    assert "u0_0" not in packet  # sealed segment body is not resent
+    assert 'latest="segment-' in packet
+    # Segment chain rides append-only until /md_compact covers it: that is
+    # what keeps prefix cache alive across rollover.
+    assert "u0_0" in packet
     assert "Resume decision" in packet
-    assert len(packet) < sum(len(p.read_text()) for p in segments) // 2
 
 
 def test_single_huge_item_splits_across_segments(tmp_path):
@@ -125,7 +125,7 @@ def test_md_compact_command_is_registered(tmp_path):
         mgr.close_all()
 
 
-def test_current_request_pinned_after_rollover(tmp_path):
+def test_current_request_not_duplicated_after_rollover(tmp_path):
     mgr, session = make_session(tmp_path, lambda *a, **k: {"text": "x", "calls": []})
     try:
         session.history = [
@@ -133,8 +133,9 @@ def test_current_request_pinned_after_rollover(tmp_path):
             {"role": "tool", "id": "t", "name": "grep_src", "content": words("new", 3000)},
         ]
         packet = session._lazy_history()[0]["content"]
-        assert "<current_request>" in packet
-        assert "CURRENT TASK MD-CHECK-42" in packet
+        # Request is inside the segment chain, so no volatile duplicate pin.
+        assert "<current_request>" not in packet
+        assert packet.count("CURRENT TASK MD-CHECK-42") == 1
         assert session.session_md.status()["segments"] >= 2
     finally:
         session.close(); mgr.close_all()
@@ -153,14 +154,13 @@ def test_lazy_packet_extends_previous_packet_prefix(tmp_path):
     second = store.lazy_packet()
     # Everything before the volatile tail of packet 1 is a prefix of packet 2:
     # divergence may only start at packet 1's closing active tag / index.
-    cut = first.index("</active_segment>")
+    cut = first.index("</segment>")
     assert second.startswith(first[:cut])
-    assert second.index("<active_segment") < second.index("<index>")
-    assert "modified" not in second.split("<index>")[1].lower()
-    assert "sha" not in second.split("<index>")[1].lower()
+    assert "<index>" not in second
+    assert "previous_segment_bridge" not in second
 
 
-def test_header_frozen_within_request(tmp_path):
+def test_header_frozen_across_session(tmp_path):
     mgr, session = make_session(tmp_path, lambda *a, **k: {"text": "x", "calls": []})
     try:
         session._new_request("go")
@@ -169,9 +169,44 @@ def test_header_frozen_within_request(tmp_path):
         system2, specs2 = session._header()
         assert system1 == system2
         assert [s["name"] for s in specs1] == [s["name"] for s in specs2]
-        # Next request picks the new tool up.
+        # Header stays frozen across requests too (session-lifetime);
+        # the new tool is callable by name without rewriting specs.
         session._new_request("again")
-        _, specs3 = session._header()
-        assert "cacheprobe" in [s["name"] for s in specs3]
+        system3, specs3 = session._header()
+        assert system3 == system1
+        assert [s["name"] for s in specs3] == [s["name"] for s in specs1]
+        assert "job_output" in [s["name"] for s in specs3]
+        assert "goal_done" in [s["name"] for s in specs3]
+    finally:
+        session.close(); mgr.close_all()
+
+
+def test_packet_prefix_survives_rollover(tmp_path):
+    """Rollover must only append: packet after sealing extends packet before."""
+    root = tmp_path / "roll.md"
+    store = SessionMarkdown(root, "roll123", limit=600)
+    history = [{"role": "user", "content": "Task " + words("u", 400), "from_user": True}]
+    store.sync_history(history)
+    first = store.lazy_packet()
+    history.append({"role": "tool", "id": "t", "name": "grep_src", "content": words("tool", 500)})
+    info = store.sync_history(history)
+    assert info["rollovers"] >= 1
+    second = store.lazy_packet()
+    cut = first.index("</segment>")
+    assert second.startswith(first[:cut])
+
+
+def test_cache_request_stats_min_median_p95(tmp_path):
+    mgr, session = make_session(tmp_path, lambda *a, **k: {"text": "x", "calls": []})
+    try:
+        for prompt, cached in [(1000, 0), (1000, 500), (1000, 950), (1000, 990)]:
+            session._record_cache_request("step", {"prompt_tokens": prompt, "cached_tokens": cached})
+        stats = session._stats()
+        assert stats["cache_requests"] == 4
+        assert stats["cache_min_pct"] == 0.0
+        assert stats["cache_median_pct"] == 95.0
+        assert stats["cache_p95_pct"] == 99.0
+        assert stats["cache_below_90"] == 2
+        assert stats["cache_below_95"] == 2
     finally:
         session.close(); mgr.close_all()

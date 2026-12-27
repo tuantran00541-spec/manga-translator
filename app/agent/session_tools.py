@@ -88,10 +88,10 @@ class AgentToolsMixin:
             rows += [{"name": name, "description": f"[MCP {server}] {tool.get('description') or tool['name']}"[:1024],
                       "parameters": tool.get("inputSchema") or OBJ}
                      for name, (server, tool) in sorted(self._root().mcp_tools.items())]
-        if self.jobs:
-            rows += [SESSION_SPECS["job_output"], SESSION_SPECS["job_input"], SESSION_SPECS["job_stop"]]
-        if self.goal:
-            rows.append(SESSION_SPECS["goal_done"])
+        # Always listed, even with no job/goal yet: appearing mid-session
+        # would rewrite the frozen header and break prefix cache.
+        rows += [SESSION_SPECS["job_output"], SESSION_SPECS["job_input"], SESSION_SPECS["job_stop"],
+                 SESSION_SPECS["goal_done"]]
         return rows
 
     def library_specs(self) -> list[dict]:

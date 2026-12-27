@@ -2233,12 +2233,15 @@ def test_auto_compaction_starts_near_the_configured_token_count_once_and_not_aga
     (home / ".manga-agent").mkdir()
     (home / ".manga-agent" / "profile.json").write_text(json.dumps({"compact_at_tokens": 20_000}))
     summaries = []
+    steps = []
 
     def complete(provider, key, model, messages, *, tools):
         if messages[0]["content"] == "You write exact handover notes.":
             summaries.append(1)
             return turn("Summary of the work so far.")
-        n = sum(m["role"] == "assistant" for m in messages)
+        # Lazy MD packet is one user message; count steps, not assistant rows.
+        n = len(steps)
+        steps.append(1)
         out = turn(calls=[call("list_dir", path=f"d{n}")]) if n < 5 else turn("All done.")
         out["usage"] = {"prompt_tokens": 30_000, "completion_tokens": 10}
         return out

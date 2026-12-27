@@ -84,29 +84,61 @@ class AgentLoopMixin:
     def _context_update(self) -> str:
         if self._pinned is None:
             return ""
+        # Delta goes into history (append-only). Never mutate _pinned:
+        # it feeds the frozen system prompt, and rewriting it there breaks
+        # prefix cache for the whole packet while duplicating the delta.
+        seen = getattr(self, "_context_seen", None)
+        if seen is None:
+            seen = self._context_seen = dict(self._pinned)
         fresh, blocks = self._volatile(), []
         for name, text in fresh.items():
-            old = self._pinned.get(name, "")
+            old = seen.get(name, "")
             if text == old or name == ACTIVE_SKILLS:
                 continue
             delta = [line for line in difflib.ndiff(old.splitlines(), text.splitlines()) if line[:2] in ("+ ", "- ")]
             blocks.append(f"{name}:\n" + "\n".join(delta[:40]) + (f"\n… {len(delta) - 40} more lines" if len(delta) > 40 else ""))
-            self._pinned[name] = text
+            seen[name] = text
         return "<context_update>\n" + "\n\n".join(blocks) + "\n</context_update>" if blocks else ""
 
+    def _record_cache_request(self, kind: str, usage: dict) -> None:
+        """Per-request cache evidence: hit rate must be visible per step,
+        turn, rollover, compact and resume, not only as a session total."""
+        prompt = int(usage.get("prompt_tokens") or 0)
+        if not prompt:
+            return
+        cached = int(usage.get("cached_tokens") or 0)
+        store = getattr(self, "session_md", None)
+        rows = getattr(self, "cache_requests", None)
+        if rows is None:
+            rows = self.cache_requests = []
+        rows.append({
+            "n": len(rows) + 1, "kind": kind, "request_no": self._request_no,
+            "prompt_tokens": prompt, "cached_tokens": cached,
+            "cache_pct": round(100 * cached / prompt, 1),
+            "segment": store.status()["active_segment"] if store is not None else None,
+            "segments": store.status()["segments"] if store is not None else None,
+        })
+        del rows[:-500]
+
     def _header(self) -> tuple[str, list[dict]]:
-        # Freeze system+tool specs for the whole user request. Tool specs
-        # render at the head of the provider prompt; a created tool, a job
-        # or a goal appearing mid-turn used to rewrite that head and drop
-        # prefix cache for every following step. New tools stay callable
-        # by name immediately (create contract) and join the specs on the
-        # next request.
+        # Freeze system+tool specs for the whole session, not just one user
+        # request. Tool specs render at the head of the provider prompt; a
+        # created tool, a job or a goal appearing between turns used to
+        # rewrite that head and drop prefix cache for the whole next turn.
+        # The freeze key covers only explicit configuration changes
+        # (provider/model/workspace/skills/translator mode); new tools stay
+        # callable by name immediately (create contract) and join the specs
+        # on resume or the next configuration change. Job/goal specs are
+        # always listed (see _lean_specs) so freezing cannot hide them.
+        key = (getattr(self.provider, "id", ""), self.model, str(self.workspace.root),
+               bool(getattr(self, "translator_mode", False)), self.depth,
+               tuple(sorted(getattr(self, "active_skills", []) or [])))
         frozen = getattr(self, "_frozen_header", None)
-        if frozen is not None and frozen[0] == self._request_no:
+        if frozen is not None and frozen[0] == key:
             self.cache_log["requests"] += 1
             return frozen[1], frozen[2]
         system, specs = self.system_prompt(), self.specs()
-        self._frozen_header = (self._request_no, system, specs)
+        self._frozen_header = (key, system, specs)
         names = [s["name"] for s in specs]
         specs_json = json.dumps(specs)
         if self._last_header is not None and (
@@ -228,7 +260,11 @@ class AgentLoopMixin:
         current = next((str(item.get("content") or "") for item in reversed(self.history)
                         if item.get("role") == "user" and item.get("from_user")), self._last_request)
         state = []
-        if current:
+        # Pin only when the request fell out of the packet window. When it
+        # is already in the active segment, repeating it in the volatile
+        # tail re-bills those tokens uncached on every step.
+        probe = " ".join(str(current or "").split())[:160]
+        if current and probe and probe not in " ".join(packet.split()):
             state.append("<current_request>\n" + current[:12000] + "\n</current_request>")
         if self.goal:
             state.append(f"<goal>{self.goal.get('text', '')}</goal>")
@@ -238,8 +274,16 @@ class AgentLoopMixin:
         if state:
             packet += "\n\n" + "\n".join(state)
         rows = [{"role": "user", "content": packet, "from_user": False}]
-        # Images cannot live in Markdown; resend only the newest image item.
-        image_item = next((item for item in reversed(self.history) if item.get("images")), None)
+        # Images cannot live in Markdown. Resend the newest image only
+        # while it is still unanswered; resending it on every later step
+        # re-bills the image tokens and breaks the cached tail each time.
+        image_item = None
+        for item in reversed(self.history):
+            if item.get("role") == "assistant":
+                break
+            if item.get("images"):
+                image_item = item
+                break
         if image_item is not None:
             rows.append({"role": "user", "content": str(image_item.get("content") or "Images you asked to see."),
                          "images": list(image_item.get("images") or [])})
@@ -340,7 +384,6 @@ class AgentLoopMixin:
                    f"<notebook>\n{self.notes or '(empty)'}\n</notebook>\n<user_request>\n{request[:6000]}\n</user_request>")
         ack = [{"role": "assistant", "content": "Continuing from my notebook.", "calls": []}] if not tail or tail[0]["role"] == "user" else []
         self.history = [{"role": "user", "content": opening}] + ack + tail
-        self._pinned = None
         self.cache_log["context rollovers"] += 1
         self.emit("notice", text="Đã mở ngữ cảnh mới từ ghi chú.")
 
@@ -407,7 +450,21 @@ class AgentLoopMixin:
                                 for c in item.get("calls") or [] if c.get("id") in results and c.get("name") not in LOOK_ONLY}
         self._after_summary = self._repeats = 0
         self.history = marker + ack + tail
-        self._pinned = None
+        store = getattr(self, "session_md", None)
+        if store is not None and not self.depth:
+            # The packet carries the segment chain until a compact covers
+            # it; a history-only rewrite would leave the packet huge and
+            # re-trigger auto-compaction every step. Register the summary
+            # as the compact derivative so covered segments drop out.
+            try:
+                self._sync_session_md()
+                store.write_compact(summary + self._file_lists(head),
+                                    model=self.profile.get("compact_model") or self.model, focus=focus)
+                store.seal_active()
+                store.forget(self.history)
+                self._sync_session_md()
+            except OSError as exc:
+                logger.warning("Agent session {} could not register compact derivative: {}", self.id, exc)
         self.cache_log["compactions"] += 1
         self.emit("notice", text=f"Đã tóm gọn {len(head)} mục cũ.")
         return True
@@ -475,12 +532,14 @@ class AgentLoopMixin:
             usage = reply.get("usage") or {}
             for key in self.usage:
                 self.usage[key] += int(usage.get(key) or 0)
+            self._record_cache_request("md_compact", usage)
             extract = str(reply.get("text") or "").strip()
             if not extract:
                 reply = self._md_complete(messages, 12000)
                 usage = reply.get("usage") or {}
                 for key in self.usage:
                     self.usage[key] += int(usage.get(key) or 0)
+                self._record_cache_request("md_compact", usage)
                 extract = str(reply.get("text") or "").strip()
             if not extract:
                 raise RuntimeError(f"Model trả rỗng khi nén {path.name}; bản gốc giữ nguyên")
@@ -496,12 +555,14 @@ class AgentLoopMixin:
             usage = reply.get("usage") or {}
             for key in self.usage:
                 self.usage[key] += int(usage.get(key) or 0)
+            self._record_cache_request("md_compact", usage)
             merged = str(reply.get("text") or "").strip()
             if not merged:
                 reply = self._md_complete(messages, 16000)
                 usage = reply.get("usage") or {}
                 for key in self.usage:
                     self.usage[key] += int(usage.get(key) or 0)
+                self._record_cache_request("md_compact", usage)
                 merged = str(reply.get("text") or "").strip()
             if not merged:
                 raise RuntimeError("Model trả rỗng khi gộp bản nén; bản gốc giữ nguyên")
@@ -920,13 +981,18 @@ class AgentLoopMixin:
     def _wrap_up(self, limit: str = "token budget") -> None:
         self.history.append({"role": "user", "content": WRAP_UP.format(limit=limit)})
         try:
-            turn = self._call_model(client.render(self._lazy_history() or self.history, self.system_prompt(), self.text_tools, [], reasoning=self.echo_reasoning), None)
+            # Same frozen header as normal steps: a fresh system + no specs
+            # would make this one request fully cold.
+            system, specs = self._header()
+            turn = self._call_model(client.render(self._lazy_history() or self.history, system, self.text_tools, specs, reasoning=self.echo_reasoning),
+                                    None if self.text_tools else specs)
         except Exception as exc:
             logger.warning("Agent session {} could not wrap up: {}", self.id, exc)
             return
         usage = turn.get("usage") or {}
         for key in self.usage:
             self.usage[key] += int(usage.get(key) or 0)
+        self._record_cache_request("wrap_up", usage)
         text = str(turn.get("text") or "")
         self.history.append({"role": "assistant", "content": text, "calls": []})
         self.emit("assistant", text=text, reasoning="", calls=[])
@@ -976,6 +1042,7 @@ class AgentLoopMixin:
             self._last_prompt = (int(usage.get("prompt_tokens") or 0), size_before)
             for key in self.usage:
                 self.usage[key] += int(usage.get(key) or 0)
+            self._record_cache_request("step", usage)
             if self._interrupt is not None:
                 rule, self._interrupt = self._interrupt, None
                 self._fired[rule["name"]] = self._fired.get(rule["name"], 0) + 1

@@ -237,8 +237,17 @@ class AgentCommandsMixin:
         cost = None
         if price.get("in") is not None and price.get("out") is not None:
             cost = round(((prompt - cached) * price["in"] + cached * price.get("cached", price["in"]) + self.usage["completion_tokens"] * price["out"]) / 1e6, 4)
+        rows = getattr(self, "cache_requests", []) or []
+        pcts = sorted(r["cache_pct"] for r in rows)
+        def pct_at(q):
+            return pcts[min(len(pcts) - 1, int(q * len(pcts)))] if pcts else None
         return {"model_seconds": round(self.stats["model_s"], 1), "tool_seconds": round(self.stats["tool_s"], 1),
-                "cache_pct": round(100 * cached / prompt) if prompt else 0, "cost": cost}
+                "cache_pct": round(100 * cached / prompt) if prompt else 0, "cost": cost,
+                "cache_requests": len(rows),
+                "cache_min_pct": pcts[0] if pcts else None,
+                "cache_median_pct": pct_at(0.5), "cache_p95_pct": pct_at(0.95),
+                "cache_below_90": sum(1 for p in pcts if p < 90),
+                "cache_below_95": sum(1 for p in pcts if p < 95)}
 
     def save(self) -> None:
         if getattr(self, "session_md", None) is not None:
@@ -250,6 +259,7 @@ class AgentCommandsMixin:
                 "created_at": self.created_at, "updated_at": self.updated_at, "usage": self.usage, "todos": self.todos, "notes": self.notes,
                 "text_tools": self.text_tools, "effort": self.effort, "goal": self.goal, "active_skills": self.active_skills, "schedules": self.schedules, "compact_at": self.compact_at,
                 "translator_mode": bool(getattr(self, "translator_mode", False)),
+                "cache_requests": getattr(self, "cache_requests", []),
                 "session_md": self.session_md.status() if getattr(self, "session_md", None) is not None else None,
                 "history": [{k: v for k, v in h.items() if k != "images"} for h in self.history], "events": self.events,
                 "tainted": self.tainted, "tainted_files": sorted(self._tainted_files), "taint_latch": self._taint_latch}
@@ -286,6 +296,7 @@ class AgentCommandsMixin:
         if self.schedules:
             self._start_scheduler()
         self.usage.update(data.get("usage") or {})
+        self.cache_requests = [r for r in (data.get("cache_requests") or []) if isinstance(r, dict)][-500:]
         self.text_tools = bool(data.get("text_tools"))
         self.translator_mode = bool(data.get("translator_mode"))
         if isinstance(data.get("active_skills"), list):
