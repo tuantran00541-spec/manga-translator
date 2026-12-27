@@ -67,7 +67,15 @@ class AgentToolsMixin:
 
     def _lean_specs(self) -> list[dict]:
         rows = [SESSION_SPECS["create"], SESSION_SPECS["branch"], SESSION_SPECS["adopt"]]
-        rows += [{k: tool[k] for k in ("name", "description", "parameters")} for tool in self.created.values()]
+        # Cap created-tool specs: hundreds of one-off tools otherwise ride in
+        # every request (~15-20k tokens) and drown the model's choice. The
+        # rest stay reachable via tools.find_tools/describe inside create.
+        pinned = {"readf", "grep_src", "grep_any", "lsdir", "fts_scan"}
+        used = {str(item.get("name")) for item in getattr(self, "history", []) if item.get("role") == "tool"}
+        ranked = sorted(self.created.values(),
+                        key=lambda t: (t["name"] not in pinned and t["name"] not in used,
+                                       -float(t.get("_mtime") or 0), t["name"]))
+        rows += [{k: tool[k] for k in ("name", "description", "parameters")} for tool in ranked[:30]]
         if self.quirks.get("direct_tools"):
             rows += [t.spec for t in self.registry.tools.values()]
             rows += [{"name": name, "description": f"[MCP {server}] {tool.get('description') or tool['name']}"[:1024],
@@ -170,6 +178,10 @@ class AgentToolsMixin:
                     self.untrusted_tools.append(tool["name"])
                     continue
                 tool["scope"], tool["kind"] = scope, "read" if tool.get("kind") == "read" else "exec"
+                try:
+                    tool["_mtime"] = path.stat().st_mtime
+                except OSError:
+                    tool["_mtime"] = 0
                 found[tool["name"]] = tool
         return found
 
@@ -386,6 +398,16 @@ class AgentToolsMixin:
         if not write or not root.profile["intent"] or root._intent_request == root._request_no or not root._last_request.strip():
             return current
         root._intent_request = root._request_no
+        if not getattr(root, "_intent_sync", False):
+            # Writing intent.md costs a full model call (~25s at 45 tok/s);
+            # never block the first tool batch of a turn on it.
+            threading.Thread(target=self._intent_write, args=(current,), daemon=True).start()
+            return current
+        return self._intent_write(current)
+
+    def _intent_write(self, current: str) -> str:
+        root = self._root()
+        path = root._outputs_dir() / "state" / "intent.md"
         asked = "\n\n".join([m[:3000] for m in root._user_messages()[-4:]] + root._answers[-6:])
         messages = [{"role": "system", "content": INTENT_PROMPT},
                     {"role": "user", "content": (f"Earlier picture:\n{current[:4000]}\n\n" if current else "") + f"What the user said, latest last:\n{asked}"}]

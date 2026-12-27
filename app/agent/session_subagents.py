@@ -623,10 +623,16 @@ class AgentSubagentsMixin:
         if call["name"] not in known:
             if not self.depth and "create" in known and call["name"] in self._chain_targets():
                 return (
-                    f"Tool {call['name']!r} is in the Python tool library, not top-level (top-level: {', '.join(sorted(known))}). "
+                    f"Tool {call['name']!r} is in the Python tool library, not top-level "
+                    f"({len(known)} top-level tools; use create/branch/adopt or a listed created tool). "
                     f"Call create(name='step', keep=false, code='return tools.{call['name']}(...)') instead."
                 ), False
-            return f"Unknown tool {call['name']!r}; available: {', '.join(sorted(known))}", False
+            shown = ", ".join(sorted(known)[:20])
+            return f"Unknown tool {call['name']!r}; available ({len(known)}): {shown}" + (" …" if len(known) > 20 else ""), False
+        if call["name"] == "create" and isinstance(call["args"], dict) and not call["args"].get("name"):
+            found = re.search(r"^def\s+([A-Za-z_]\w*)\s*\(", str(call["args"].get("code") or ""), re.M)
+            if found:
+                call["args"]["name"] = found.group(1)
         required = offered[call["name"]].get("parameters", {}).get("required") or []
         missing = [k for k in required if isinstance(call["args"], dict) and k not in call["args"]]
         if missing and not str(call.get("id", "")).startswith("script-"):
@@ -727,8 +733,7 @@ class AgentSubagentsMixin:
                 self._failing[command] = self._commands
             else:
                 self._failing.pop(command, None)
-        if name == "run_command" or name in self.mcp_tools or name in self.replaced or name in self.registry.tools or name in self._root().created:
-            output = self._offload(call, output)
+        output = self._offload(call, output)
         if call["name"] not in SESSION_SPECS:
             _, notes = self._run_hooks("PostToolUse", call, output)
             for fn in self.registry.hooks["post_tool"]:

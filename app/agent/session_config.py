@@ -224,7 +224,10 @@ class _Tools:
 
     def __getattr__(self, name):
         if name in _REMOTE and name not in _SOURCES:
-            first = {{"skill": "name", "agent": "prompt", "think": "question", "vote": "question", "models": "source"}}.get(name)
+            first = {{"skill": "name", "agent": "prompt", "think": "question", "vote": "question", "models": "source",
+                      "read_file": "path", "list_dir": "path", "search": "pattern", "glob": "pattern",
+                      "symbols": "path", "run_command": "command", "web_search": "query", "web_fetch": "url",
+                      "view_image": "path", "todo_write": "todos"}}.get(name)
             return lambda *a, **args: (self._step(), _call(name, {{first: a[0], **args}} if first and a else args))[1]
         if not name.startswith("_") and name not in _SOURCES:
             # A tool made earlier in this same chain is fetched from the agent.
@@ -349,10 +352,7 @@ INTENT_PROMPT = (
     "If an earlier intent.md is provided and the new request continues it, update it incrementally."
 )
 PRICE_CAP = (1.0, 1.0)
-INTENT_CHECK = (
-    "[intent.md check: state in 1 line what changed toward the goal. If scope drifted from # Request or a hard-to-undo assumption is blocked, "
-    "stop and ask the user (end with the question); if it fits but is not done, go on.]"
-)
+INTENT_CHECK = "[intent check: 1 line on progress; stop and ask only if scope drifted or a hard-to-undo step is blocked.]"
 MADE_TOOLS = (
     "Python code inside create: write either `def <name>(...)` returning a value OR a bare body (top-level `return` is allowed; `args` holds parameters). "
     "`keep: false` runs once and discards; omitting it saves `<name>` as a reusable tool for future turns. "

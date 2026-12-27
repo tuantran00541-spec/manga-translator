@@ -30,8 +30,9 @@ WIN_BROAD_FOLDERS = {
 SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", ".mypy_cache", ".pytest_cache"}
 ROOT_SKIP_DIRS = {"data", "models", "logs"}
 MAX_READ_LINES = 2000
+DEFAULT_READ_LINES = 500
 MAX_OUTPUT_CHARS = 20_000
-MAX_SEARCH_HITS = 200
+MAX_SEARCH_HITS = 80
 MAX_LIST_ENTRIES = 500
 MAX_SEARCH_FILE_BYTES = 1_000_000
 MAX_FETCH_BYTES = 5_000_000
@@ -50,14 +51,15 @@ KIND = {"list_dir": "read", "read_file": "read", "symbols": "read", "view_image"
 SPECS = [
     {"name": "list_dir", "description": "List what a folder holds, depth 1 to 4.",
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "depth": {"type": "integer", "description": "1 to 4"}}}},
-    {"name": "read_file", "description": "Read a text file with line numbers; offset and limit read part of it.",
+    {"name": "read_file", "description": "Read a text file with line numbers. offset is 1-based (default 1), limit defaults to 500 lines; the tail says the next offset when more remains. Prefer symbols/search first, then read the exact range.",
      "parameters": {"type": "object", "required": ["path"], "properties": {
-         "path": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}}},
+         "path": {"type": "string"}, "offset": {"type": "integer", "description": "1-based first line"},
+         "limit": {"type": "integer", "description": "lines to read, default 500, max 2000"}}}},
     {"name": "symbols", "description": "List a file's classes and functions, or find where a name is defined.",
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "name": {"type": "string"}}}},
     {"name": "view_image", "description": "Look at an image file.",
      "parameters": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}},
-    {"name": "search", "description": "Search files for a regular expression and list the matching file:line rows.",
+    {"name": "search", "description": "Search files for a regular expression, file:line rows, capped at 80 hits. Narrow path/glob first; files_only lists per-file counts; context adds that many lines around each hit.",
      "parameters": {"type": "object", "required": ["pattern"], "properties": {
          "pattern": {"type": "string"}, "path": {"type": "string"}, "glob": {"type": "string"}, "ignore_case": {"type": "boolean"},
          "context": {"type": "integer"}, "files_only": {"type": "boolean"}}}},
@@ -397,7 +399,7 @@ class Workspace:
             rows.append(f"… stopped at {MAX_LIST_ENTRIES} entries")
         return "\n".join(rows) or "(empty folder)"
 
-    def _tool_read_file(self, path: str, offset: int = 1, limit: int = MAX_READ_LINES) -> str:
+    def _tool_read_file(self, path: str, offset: int = 1, limit: int = DEFAULT_READ_LINES) -> str:
         target = self.resolve(path)
         if target.is_dir():
             return f"{path} is a folder; its entries:\n{self._tool_list_dir(path)}"
@@ -413,7 +415,7 @@ class Workspace:
         chunk = lines[start - 1:start - 1 + count]
         body = "\n".join(f"{start + i:>6}\t{line}" for i, line in enumerate(chunk))
         more = len(lines) - (start - 1 + len(chunk))
-        tail = f"\n… {more} more lines" if more > 0 else ""
+        tail = f"\n… {more} more lines; continue with offset={start + len(chunk)}" if more > 0 else ""
         return clip(body + tail) if chunk else f"(file has {len(lines)} lines)"
 
     def _tool_symbols(self, path: str = ".", name: str | None = None) -> str:
@@ -482,7 +484,7 @@ class Workspace:
             regex = re.compile(pattern, flags)
             whole = None if re.search(r"\\[AZ]", pattern) else re.compile(pattern, flags | re.MULTILINE)
         except re.error as exc:
-            raise ToolError(f"Bad regular expression: {exc}") from exc
+            raise ToolError(f"Bad regular expression: {exc}. Escape literal brackets/dots (\\[, \\.); for plain text use a simple substring.") from exc
         hits: list[str] = []
         around = max(0, min(5, int(context or 0)))
         for file in self._files(self.resolve(path), glob):
@@ -516,7 +518,7 @@ class Workspace:
                 hits += [f"{self.rel(file)}:{i + 1}: {lines[i].strip()[:300]}" for i in matched]
             if len(hits) >= MAX_SEARCH_HITS * (1 + 2 * around):
                 return "\n".join(hits) + f"\n… stopped after {len(hits)} lines; narrow the path or glob"
-        return "\n".join(hits).rstrip("-\n") or "No matches"
+        return clip("\n".join(hits).rstrip("-\n"), 12_000) if hits else "No matches; try a shorter pattern, wider path, or files_only=true"
 
     def _tool_glob(self, pattern: str, path: str = ".") -> str:
         top = self.resolve(path)
