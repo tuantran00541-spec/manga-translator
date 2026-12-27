@@ -251,8 +251,21 @@ class AgentCommandsMixin:
         pcts = sorted(r["cache_pct"] for r in rows)
         def pct_at(q):
             return pcts[min(len(pcts) - 1, int(q * len(pcts)))] if pcts else None
+        sys_tok = 0
+        tool_tok = 0
+        try:
+            sp_text = self.system_prompt() if callable(self.system_prompt) else (self.system_prompt or "")
+            sys_tok = max(1, len(sp_text) // 4) if sp_text else 0
+        except Exception:
+            sys_tok = 0
+        try:
+            specs = self._lean_specs() if hasattr(self, "_lean_specs") else []
+            tool_tok = max(1, len(json.dumps(specs, ensure_ascii=False)) // 4) if specs else 0
+        except Exception:
+            tool_tok = 0
         return {"model_seconds": round(self.stats["model_s"], 1), "tool_seconds": round(self.stats["tool_s"], 1),
                 "cache_pct": round(100 * cached / prompt) if prompt else 0, "cost": cost,
+                "sys_tokens": sys_tok, "tool_tokens": tool_tok,
                 "cache_requests": len(rows),
                 "cache_min_pct": pcts[0] if pcts else None,
                 "cache_median_pct": pct_at(0.5), "cache_p95_pct": pct_at(0.95),

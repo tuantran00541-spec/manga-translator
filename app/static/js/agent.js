@@ -603,8 +603,8 @@
       }
       const textLen = metricsCache.textLen;
       const msgTok = Number(snap.session_md?.packet_tokens || Math.round(textLen / 3.5));
-      const sysTok = 2200;
-      const toolTok = 4500;
+      const sysTok = Number(snap.stats?.sys_tokens ?? 1400);
+      const toolTok = Number(snap.stats?.tool_tokens ?? 1000);
       return { sysTok, toolTok, msgTok, sum: sysTok + toolTok + msgTok };
     })();
     const ctxPct = Math.min(100, Math.round((100 * lastEst.sum) / Math.max(1, limit)));

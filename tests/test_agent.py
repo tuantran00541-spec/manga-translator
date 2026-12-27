@@ -389,7 +389,7 @@ def test_skills_todos_and_the_read_only_helper(ws, home):
         helper_read, turn("f returns 1."),
         turn("Done."))
     session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=main)
-    assert "- style: House style rules." in session.system_prompt()
+    assert "style" in session.system_prompt() and "SKILL.md" in session.system_prompt()
     session.send("go")
     wait_for(session, "idle")
     outputs = {e["name"]: e["output"] for e in session.events if e["type"] == "tool"}
@@ -3520,7 +3520,7 @@ def test_the_skill_list_with_paths_names_each_folder_once(tmp_path):
     found = {n: s for n, s in skills_module.discover(tmp_path / "nowhere", tmp_path / "nohome").items() if not s.builtin}
     found.update({n: skills_module.Skill(n, f"Does {n}.", (tmp_path / "s" / n).resolve()) for n in ("one", "two")})
     text = skills_module.catalog(found, paths=True)
-    assert text.count(str((tmp_path / "s").resolve())) == 1 and "- one: Does one." in text and "SKILL.md" in text.splitlines()[0]
+    assert text.count(str((tmp_path / "s").resolve())) == 1 and "one, two" in text and "SKILL.md" in text.splitlines()[0]
 
 
 def test_late_request_fields_take_over_in_the_last_third_of_a_clocked_run(ws, home, monkeypatch):

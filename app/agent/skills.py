@@ -135,14 +135,13 @@ def catalog(found: dict[str, Skill], paths: bool = False) -> str:
         groups.setdefault(s.folder.parent, []).append(s)
 
     def _entry(s: Skill) -> str:
-        label = f"{s.name} ({s.folder.name}/SKILL.md)" if s.folder.name != s.name else s.name
-        return f"- {label}: {_short(s.description)}"
+        return f"{s.name} ({s.folder.name}/SKILL.md)" if s.folder.name != s.name else s.name
 
     rows = "\n".join(
-        f"In {root}:\n" + "\n".join(_entry(s) for s in items)
+        f"- {root}: " + ", ".join(_entry(s) for s in items)
         for root, items in groups.items()
     )
-    return f"Skills (read <folder>/<name>/SKILL.md before a task that matches, at most three per task):\n{rows}"
+    return f"Skills (read <folder>/<name>/SKILL.md only when a task matches; at most 3 per task):\n{rows}"
 
 
 def _short(text: str, limit: int = 160) -> str:

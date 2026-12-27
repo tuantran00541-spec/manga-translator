@@ -222,47 +222,72 @@
 
   function prose(text) {
     const wrap = el("div", "agent-prose");
-    const raw = String(text || "");
-    const parts = raw.split(/```([\w-]*)\n?/);
-    for (let i = 0; i < parts.length; i += 2) {
-      const chunk = parts[i];
-      if (chunk) {
-        // Normalize headings and insert a blank line before a table header when the model omits it.
-        const norm = chunk
-          .replace(/^(#{1,4} .*)\n(?=\S)/gm, "$1\n\n")
-          .replace(/^([^\n|][^\n]*)\n(\|[^\n]+\|\n\|?(?:\s*:?-{2,}:?\s*\|))/gm, "$1\n\n$2");
-        norm.split(/\n{2,}/).forEach((block) => {
-          const lines = block.split("\n").filter((l) => l.trim());
-          if (!lines.length) return;
-          if (lines.length >= 2 && lines[0].includes("|") && isTableSep(lines[1])) {
-            wrap.append(renderTableBlock(lines));
-          } else if (lines.length === 1 && /^\s*(?:---+|\*\*\*+|___+)\s*$/.test(lines[0])) {
-            wrap.append(el("hr", "agent-hr"));
-          } else if (lines.every((l) => /^\s*>\s?/.test(l))) {
-            const q = el("blockquote", "agent-quote");
-            lines.forEach((l, n) => { if (n) q.append(el("br")); q.append(inline(l.replace(/^\s*>\s?/, ""))); });
-            wrap.append(q);
-          } else if (lines.every((l) => /^\s*[-*] /.test(l)) || lines.every((l) => /^\s*\d+[.)] /.test(l))) {
-            const list = el(/^\s*\d/.test(lines[0]) ? "ol" : "ul");
-            lines.forEach((l) => { const item = el("li"); item.append(inline(l.replace(/^\s*(?:[-*]|\d+[.)]) /, ""))); list.append(item); });
-            wrap.append(list);
-          } else if (/^#{1,4} /.test(lines[0]) && lines.length === 1) {
-            const head = el("p", "agent-prose-head");
-            head.append(inline(lines[0].replace(/^#+ /, "")));
-            wrap.append(head);
-          } else {
-            const para = el("p");
-            lines.forEach((l, n) => { if (n) para.append(el("br")); para.append(inline(l)); });
-            wrap.append(para);
-          }
-        });
+    const raw = String(text || "").replace(/\r\n/g, "\n");
+    // Line-by-line fenced code scanner so multiple code blocks never desync.
+    const segments = [];
+    let buf = [];
+    let inFence = false;
+    let fenceLang = "code";
+    let fenceMark = "```";
+    for (const line of raw.split("\n")) {
+      const mOpen = !inFence && /^\s*(`{3,})([\w.+-]*)\s*$/.exec(line);
+      const mClose = inFence && new RegExp(`^\\s*${fenceMark}\\s*$`).test(line);
+      if (mOpen) {
+        if (buf.length) segments.push({ type: "prose", text: buf.join("\n") });
+        buf = [];
+        inFence = true;
+        fenceMark = mOpen[1];
+        fenceLang = mOpen[2] || "code";
+      } else if (mClose) {
+        segments.push({ type: "code", lang: fenceLang, text: buf.join("\n") });
+        buf = [];
+        inFence = false;
+        fenceLang = "code";
+      } else {
+        buf.push(line);
       }
-      if (i + 2 < parts.length) {
-        const lang = parts[i + 1] || "code";
-        const body = parts[i + 2] || "";
-        wrap.append(codeCard(body, lang));
-        i += 1;
+    }
+    if (buf.length) {
+      segments.push(inFence
+        ? { type: "code", lang: fenceLang, text: buf.join("\n") }
+        : { type: "prose", text: buf.join("\n") });
+    }
+    for (const seg of segments) {
+      if (seg.type === "code") {
+        wrap.append(codeCard(seg.text, seg.lang));
+        continue;
       }
+      const chunk = seg.text;
+      if (!chunk.trim()) continue;
+      // Normalize headings and insert a blank line before a table header when the model omits it.
+      const norm = chunk
+        .replace(/^(#{1,4} .*)\n(?=\S)/gm, "$1\n\n")
+        .replace(/^([^\n|][^\n]*)\n(\|[^\n]+\|\n\|?(?:\s*:?-{2,}:?\s*\|))/gm, "$1\n\n$2");
+      norm.split(/\n{2,}/).forEach((block) => {
+        const lines = block.split("\n").filter((l) => l.trim());
+        if (!lines.length) return;
+        if (lines.length >= 2 && lines[0].includes("|") && isTableSep(lines[1])) {
+          wrap.append(renderTableBlock(lines));
+        } else if (lines.length === 1 && /^\s*(?:---+|\*\*\*+|___+)\s*$/.test(lines[0])) {
+          wrap.append(el("hr", "agent-hr"));
+        } else if (lines.every((l) => /^\s*>\s?/.test(l))) {
+          const q = el("blockquote", "agent-quote");
+          lines.forEach((l, n) => { if (n) q.append(el("br")); q.append(inline(l.replace(/^\s*>\s?/, ""))); });
+          wrap.append(q);
+        } else if (lines.every((l) => /^\s*[-*] /.test(l)) || lines.every((l) => /^\s*\d+[.)] /.test(l))) {
+          const list = el(/^\s*\d/.test(lines[0]) ? "ol" : "ul");
+          lines.forEach((l) => { const item = el("li"); item.append(inline(l.replace(/^\s*(?:[-*]|\d+[.)]) /, ""))); list.append(item); });
+          wrap.append(list);
+        } else if (/^#{1,4} /.test(lines[0]) && lines.length === 1) {
+          const head = el("p", "agent-prose-head");
+          head.append(inline(lines[0].replace(/^#+ /, "")));
+          wrap.append(head);
+        } else {
+          const para = el("p");
+          lines.forEach((l, n) => { if (n) para.append(el("br")); para.append(inline(l)); });
+          wrap.append(para);
+        }
+      });
     }
     return wrap;
   }
