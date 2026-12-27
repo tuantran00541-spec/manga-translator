@@ -3178,7 +3178,7 @@ def test_a_chain_that_calls_tools_wrongly_is_stopped_before_it_runs(ws, home):
             "    tools.create(name='made', code='def made():\\n    return 1\\n')\n    tools.made()\n"
             "    try:\n        tools.maybe()\n    except AttributeError:\n        pass\n    tools.think('q', model='x')\n    tools.search('read')\n")
     assert chaincheck.check(code, known) == ["line 2: tools.reed is not a tool this chain can reach; did you mean read, create?",
-                                             "line 3: tools.read has no argument 'pth'; it takes offset, path"]
+                                             "line 3: tools.read has no argument 'pth'; it takes offset, path — call tools.read(offset=..., path=...)"]
     (home / ".manga-agent").mkdir(exist_ok=True)
     (home / ".manga-agent" / "profile.json").write_text(json.dumps({"tools": "create", "intent": False}))
     session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=lambda *a, **k: turn("ok"))

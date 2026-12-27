@@ -13,6 +13,7 @@ from pathlib import Path
 
 from app.agent import (
     agents,
+    create_contract,
     gitguard,
     injection_guard,
     isolate,
@@ -36,21 +37,25 @@ class AgentSubagentsMixin:
     def _session_tool(self, call: dict) -> str:
         args = call["args"]
         if call["name"] == "create":
-            if args.get("keep") is False and str(args.get("name") or "").strip() in self._root().created:
-                raise ToolError("a one-off script needs a name no kept tool has, or it would replace and then delete that tool")
+            args, _notes = create_contract.normalise_create(args if isinstance(args, dict) else {})
+            name = create_contract.normalise_name(str(args.get("name") or ""), str(args.get("code") or ""))
+            if args.get("keep") is False and name in self._root().created:
+                raise ToolError(f"a one-off script needs a name no kept tool has ({name} is kept), or it would replace and then delete that tool; "
+                                f"use a fresh one-off name, or drop keep=false to update {name} itself")
             made = self._create(args)
-            if (not isinstance(args.get("args"), dict) and args.get("keep") is not False) or not str(args.get("code") or "").strip():
+            run_args = args.get("args") if isinstance(args.get("args"), dict) else args.get("smoke_args")
+            if (not isinstance(run_args, dict) and args.get("keep") is not False) or not str(args.get("code") or "").strip():
                 return made
-            name = str(args.get("name") or "").strip()
             kept = self._root().created.get(name, {})
             try:
-                output, _ = self._run_call({"id": f"{call.get('id', 'create')}-run", "name": name,
-                                            "args": args["args"] if isinstance(args.get("args"), dict) else {}})
+                output, ok = self._run_call({"id": f"{call.get('id', 'create')}-run", "name": name,
+                                            "args": run_args if isinstance(run_args, dict) else {}})
             finally:
                 if args.get("keep") is False:
                     self._create({"name": name, "code": ""})
             if args.get("keep") is not False:
-                return f"{made}\n{output}"
+                label = "smoke" if isinstance(args.get("smoke_args"), dict) and not isinstance(args.get("args"), dict) else "run"
+                return f"{made}\n[{label} {'ok' if ok else 'FAILED'}]\n{output}"
             return f"Ran a one-off tool (not kept).\n{output}{self._note_one_off(name, kept, output)}"
         if call["name"] == "branch":
             output, ok = self._branch(args)
@@ -612,6 +617,8 @@ class AgentSubagentsMixin:
         if call.get("error"):
             return call["error"], False
         offered = {s["name"]: s for s in self.specs()}
+        for _n, _t in self._root().created.items():
+            offered.setdefault(_n, {k: _t[k] for k in ("name", "description", "parameters")})
         if str(call.get("id", "")).startswith(("chain-", "script-", "mcp-", "plugin-")) and call["name"] not in offered:
             offered |= {s["name"]: s for s in self.specs(self.library_specs()) if s["name"] not in offered}
             if call["name"] not in offered and (spec := self._target_spec(call["name"])):
@@ -628,11 +635,18 @@ class AgentSubagentsMixin:
                     f"Call create(name='step', keep=false, code='return tools.{call['name']}(...)') instead."
                 ), False
             shown = ", ".join(sorted(known)[:20])
-            return f"Unknown tool {call['name']!r}; available ({len(known)}): {shown}" + (" …" if len(known) > 20 else ""), False
+            return (f"Unknown tool {call['name']!r}; available ({len(known)}): {shown}" + (" …" if len(known) > 20 else "")
+                    + ". [create hint] If you just created it, call it by the exact name create returned; "
+                      "otherwise discover with tools.find_tools(words) inside create, or make it first with "
+                      f"create(name={create_contract.normalise_name(call['name']) or 'my_tool'!r}, code=..., keep=false)."), False
         if call["name"] == "create" and isinstance(call["args"], dict) and not call["args"].get("name"):
             found = re.search(r"^def\s+([A-Za-z_]\w*)\s*\(", str(call["args"].get("code") or ""), re.M)
             if found:
                 call["args"]["name"] = found.group(1)
+        if call["name"] in self._root().created and isinstance(call["args"], dict):
+            bad = create_contract.validate_args(call["name"], offered[call["name"]].get("parameters"), call["args"])
+            if bad:
+                return create_contract.call_hint(call["name"], offered[call["name"]].get("parameters"), bad), False
         required = offered[call["name"]].get("parameters", {}).get("required") or []
         missing = [k for k in required if isinstance(call["args"], dict) and k not in call["args"]]
         if missing and not str(call.get("id", "")).startswith("script-"):

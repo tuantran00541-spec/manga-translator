@@ -17,6 +17,7 @@ from pathlib import Path
 
 from app.agent import (
     agents,
+    create_contract,
     chaincheck,
     gitguard,
     models,
@@ -72,8 +73,9 @@ class AgentToolsMixin:
         # rest stay reachable via tools.find_tools/describe inside create.
         pinned = {"readf", "grep_src", "grep_any", "lsdir", "fts_scan"}
         used = {str(item.get("name")) for item in getattr(self, "history", []) if item.get("role") == "tool"}
+        fresh = getattr(self._root(), "_fresh_created", set())
         ranked = sorted(self.created.values(),
-                        key=lambda t: (t["name"] not in pinned and t["name"] not in used,
+                        key=lambda t: (t["name"] not in fresh and t["name"] not in pinned and t["name"] not in used,
                                        -float(t.get("_mtime") or 0), t["name"]))
         rows += [{k: tool[k] for k in ("name", "description", "parameters")} for tool in ranked[:30]]
         if self.quirks.get("direct_tools"):
@@ -178,6 +180,7 @@ class AgentToolsMixin:
                     self.untrusted_tools.append(tool["name"])
                     continue
                 tool["scope"], tool["kind"] = scope, "read" if tool.get("kind") == "read" else "exec"
+                tool["language"] = tool.get("language") if tool.get("language") in create_contract.LANGUAGES else "python"
                 try:
                     tool["_mtime"] = path.stat().st_mtime
                 except OSError:
@@ -195,51 +198,79 @@ class AgentToolsMixin:
         self._pinned = None
 
     def _create(self, args: dict) -> str:
+        args, notes = create_contract.normalise_create(args if isinstance(args, dict) else {})
         asked = str(args.get("name") or "").strip()
-        name = re.sub(r"[^a-z0-9_]+", "_", asked.lower()).strip("_")[:41]
-        if name and not name[0].isalpha():
-            name = f"t_{name}"[:41]
+        name = create_contract.normalise_name(asked, str(args.get("code") or ""))
+        if name and not asked:
+            notes.append(f"name taken from the function: {name}")
         if not CREATED_NAME.fullmatch(name):
-            raise ToolError("name must be lower_case letters, digits and _, starting with a letter")
+            raise ToolError("create needs a lower_case name (letters, digits, _, starting with a letter), "
+                            "e.g. create(name='check', code='def check(): return 1', keep=false)"
+                            + create_contract.fix_hint(name or "check", "python"))
         created = self._root().created
         if name in BUILTIN_NAMES or name in self.registry.tools or name in self._root().mcp_tools:
-            raise ToolError(f"{name} is reserved; pick another name, e.g. shell, read, edit")
+            raise ToolError(f"{name} is reserved; pick another name, e.g. {name}_tool, and keep that name for every retry")
         old = created.get(name)
         scope = args.get("scope") if args.get("scope") in ("user", "workspace") else (old or {}).get("scope", "user")
         path = self._tools_folder(scope) / f"{name}.json"
         code = re.sub(r"\A\s*```[\w+-]*[ \t]*\n(.*?)\n?```\s*\Z", r"\1", str(args.get("code") or ""), flags=re.S)
         if not code.strip():
             if name not in created:
-                raise ToolError(f"No created tool {name}; created: {', '.join(created) or 'none'}")
+                raise ToolError(f"No created tool {name} to delete; pass code to create it: "
+                                f"create(name={name!r}, code='def {name}(): return 1', keep=false)")
             gone = created.pop(name)
             (self._tools_folder(gone.get("scope", "user")) / f"{name}.json").unlink(missing_ok=True)
             if gone.get("scope") == "workspace":
                 self.trust.allow(self.workspace.root, "tools", self._workspace_tools_digest())
             return f"Deleted tool {name}."
-        code = _as_function(name, code)
-        try:
-            compile(code, f"{name}.py", "exec")
-        except SyntaxError as exc:
-            raise ToolError(f"Syntax error: {exc}") from exc
-        signature, doc, inferred = _signature(name, code)
+        language = args.get("language") or (old or {}).get("language", "python")
+        if language not in create_contract.LANGUAGES:
+            raise ToolError(f"language {language!r} is not in the standard create contract; use one of "
+                            f"{', '.join(create_contract.LANGUAGES)} (any other language can run inside shell/python)"
+                            + create_contract.fix_hint(name, "python"))
+        if language == "python":
+            code = _as_function(name, code)
+        problem = create_contract.syntax_problem(name, language, code)
+        if problem:
+            raise ToolError(problem + create_contract.fix_hint(
+                name, language, "Send the full corrected code under the same name."))
+        if language == "python":
+            signature, doc, inferred = _signature(name, code)
+        else:
+            signature, doc, inferred = f"{name}(args)", "", {"type": "object", "properties": {}}
         params = args.get("parameters") if isinstance(args.get("parameters"), dict) and args["parameters"].get("properties") else inferred
         params = {"type": "object", "properties": {}, **params}
         about = str(args.get("description") or doc or (old or {}).get("about", (old or {}).get("description")) or "").strip()
         kind = args.get("kind") if args.get("kind") in ("read", "exec") else (old or {}).get("kind", "exec")
+        raw_timeout = args.get("timeout_s") or (old or {}).get("timeout_s")
+        try:
+            timeout_s = max(1, min(300, int(raw_timeout))) if raw_timeout else None
+        except (TypeError, ValueError):
+            timeout_s = None
+            notes.append("timeout_s was not a number; using the default")
         tool = {"name": name, "description": (f"{signature}: {about}" if about and signature not in about else about or signature)[:1024],
-                "about": about, "parameters": params, "code": code, "kind": kind}
+                "about": about, "parameters": params, "code": code, "kind": kind,
+                "language": language, "contract": create_contract.CONTRACT,
+                **({"timeout_s": timeout_s} if timeout_s else {})}
+        if isinstance(args.get("returns"), dict):
+            tool["returns"] = args["returns"]
+        elif (old or {}).get("returns"):
+            tool["returns"] = old["returns"]
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(tool, ensure_ascii=False, indent=1), encoding="utf-8")
         if old and old.get("scope", "user") != scope:
             (self._tools_folder(old.get("scope", "user")) / f"{name}.json").unlink(missing_ok=True)
         if "workspace" in (scope, (old or {}).get("scope")) and not self.tainted:
             self.trust.allow(self.workspace.root, "tools", self._workspace_tools_digest())
-        created[name] = {**tool, "scope": scope}
+        created[name] = {**tool, "scope": scope, "_mtime": time.time()}
+        root = self._root()
+        root._fresh_created = (getattr(root, "_fresh_created", set()) | {name})
         takes = ", ".join(params["properties"]) or "no arguments"
-        loose = "" if "def " in code else " It has no function, so it reads its arguments from the dict args."
         where = "with this project" if scope == "workspace" else "for later sessions"
-        return (f"{'Updated' if old else 'Created'} tool {tool['description'].rstrip('.')}. Call {name} directly as a tool ({takes}); "
-                f"it runs directly and is kept {where}.{loose}" + (f" The name {asked!r} was not valid, so it is {name}." if asked != name else ""))
+        bent = f" [create: {'; '.join(notes)}]" if notes else ""
+        return (f"{'Updated' if old else 'Created'} tool {tool['description'].rstrip('.')} [{language}, {create_contract.CONTRACT}]. "
+                f"Call {name} directly as a tool ({takes}); it is callable now by that exact name and is kept {where}."
+                + (f" The name {asked!r} was not valid, so it is {name}." if asked and asked != name else "") + bent)
 
     def _looks_only(self, name: str) -> bool:
         plugin = self.registry.tools.get(name)
@@ -252,9 +283,15 @@ class AgentToolsMixin:
     def _run_created(self, call: dict) -> str:
         tool = self._root().created[call["name"]]
         args = call["args"] if isinstance(call["args"], dict) else {}
-        problems = chaincheck.check(self._with_callees(tool["code"]), self._chain_arguments())
+        language = tool.get("language") or "python"
+        bad = create_contract.validate_args(tool["name"], tool.get("parameters"), args)
+        if bad:
+            raise ToolError(create_contract.call_hint(tool["name"], tool.get("parameters"), bad))
+        problems = chaincheck.check(self._with_callees(tool["code"]), self._chain_arguments()) if language == "python" else []
         if problems:
-            raise ToolError("The chain was not run, because its code calls tools that cannot work:\n" + "\n".join(problems[:10]))
+            raise ToolError("The chain was not run, because its code calls tools that cannot work:\n" + "\n".join(problems[:10])
+                            + create_contract.fix_hint(tool["name"], language,
+                                                       "Correct the tools.<name>(...) call shown above; tools.describe(name) shows its exact arguments."))
         looks = tool.get("kind") == "read"
         state = self._outputs_dir() / "state"
         state.mkdir(parents=True, exist_ok=True)
@@ -266,10 +303,27 @@ class AgentToolsMixin:
         prelude = (f"import builtins as _b, os as _os, sys as _sys\n_os.environ['AGENT_STATE'] = {where!r}\n_sys.path.insert(0, _os.path.join({where!r}, 'lib'))\n"
                    f"_os.environ['AGENT_RPC'] = _os.path.join({where!r}, 'rpc', {run_id!r})\nfrom agent_tools import tools\n"
                    "memo = _b.memo = getattr(_b, 'memo', {})\n")
-        script = prelude + f"args = __import__('json').loads({json.dumps(json.dumps(args, ensure_ascii=False, default=str))})\n" + tool["code"] + CREATED_CALL.format(args=json.dumps(args, ensure_ascii=False, default=str), name=tool["name"])
-        self._write_private(rpc / "main.py", script)
-        target = str(rpc / "main.py")
-        command = (subprocess.list2cmdline([sys.executable, target]) if os.name == "nt" else f"{shlex.quote(sys.executable)} {shlex.quote(target)}")
+        if language == "python":
+            script = prelude + f"args = __import__('json').loads({json.dumps(json.dumps(args, ensure_ascii=False, default=str))})\n" + tool["code"] + CREATED_CALL.format(args=json.dumps(args, ensure_ascii=False, default=str), name=tool["name"])
+            self._write_private(rpc / "main.py", script)
+            target = str(rpc / "main.py")
+            command = (subprocess.list2cmdline([sys.executable, target]) if os.name == "nt" else f"{shlex.quote(sys.executable)} {shlex.quote(target)}")
+        else:
+            agent_tool = str(state / "bin" / ("agent-tool.cmd" if os.name == "nt" else "agent-tool"))
+            filename, script = create_contract.frame(tool["name"], language, tool["code"], args, agent_tool)
+            self._write_private(rpc / filename, script)
+            target = str(rpc / filename)
+            env = (f"AGENT_STATE={shlex.quote(where)} AGENT_RPC={shlex.quote(str(rpc))} "
+                   f"PATH={shlex.quote(str(state / 'bin'))}:$PATH ")
+            if language == "rust":
+                binary = str(rpc / tool["name"])
+                command = (f"{env}rustc --edition=2021 -C opt-level=0 {shlex.quote(target)} "
+                           f"-o {shlex.quote(binary)} && {shlex.quote(binary)}")
+            elif language == "powershell":
+                command = f"{env}pwsh -NoProfile -File {shlex.quote(target)}"
+            else:
+                exe = "node" if language == "javascript" else "bash"
+                command = env + f"{exe} {shlex.quote(target)}"
         self._intent()
         if not self._watch.ready or self._watch_request != self._request_no:
             self._watch.refresh()
@@ -287,9 +341,9 @@ class AgentToolsMixin:
                 self._repl.close()
                 self._repl = None
                 restarted = True
-            if self._repl is None:
+            if self._repl is None and language == "python":
                 self._repl = repl.Kernel(state)
-            job = None if self._repl.state != state else self._repl.start(
+            job = None if language != "python" or self._repl is None or self._repl.state != state else self._repl.start(
                 run_id, target, self.workspace.root, where
             )
             note = job.note if job is not None else "[ran in a fresh process because another tool call was still running, so memo started empty]\n"
@@ -300,21 +354,26 @@ class AgentToolsMixin:
                 job.close_input()
         server = threading.Thread(target=self._serve_chain, args=(rpc, job, None, looks), name=f"agent-chain-{self.id}", daemon=True)
         server.start()
-        output = self._await_job(job, _ses("CREATED_TIMEOUT"), guard)
+        output = self._await_job(job, int(tool.get("timeout_s") or _ses("CREATED_TIMEOUT")), guard)
         if job.code is not None:
             server.join(2)
         changed = self._record_changes()
         if top and re.search(r"^PASS\b", output, re.M):
             self._auto_mark(f"pass-{tool['name']}")
         check = f"\n{INTENT_CHECK}" if not self.depth and self.profile["intent"] and self._intent(write=False) else ""
-        return note + output + (f"\n[changed: {', '.join(changed[:30])}{' …' if len(changed) > 30 else ''}]" if changed else "") + check
+        hint = ""
+        if job.code not in (None, 0) or "[exit code " in output and "[exit code 0]" not in output:
+            hint = create_contract.fix_hint(tool["name"], language,
+                                            "The traceback/error above names the failing line; change only that, keep the same name and arguments.")
+        return note + output + hint + (f"\n[changed: {', '.join(changed[:30])}{' …' if len(changed) > 30 else ''}]" if changed else "") + check
 
     def _write_library(self, state: Path) -> None:
         (state / "lib").mkdir(parents=True, exist_ok=True)
-        sources = {n: t["code"] for n, t in self._root().created.items()}
+        sources = {n: t["code"] for n, t in self._root().created.items() if (t.get("language") or "python") == "python"}
+        remote = self._chain_targets() | {n for n, t in self._root().created.items() if (t.get("language") or "python") != "python"}
         part = state / "lib" / f"agent_tools.{uuid.uuid4().hex[:8]}.part"
         part.write_text(TOOLS_LIBRARY.format(sources=json.dumps(sources, ensure_ascii=False),
-                                             remote=json.dumps(sorted(self._chain_targets()))), encoding="utf-8")
+                                             remote=json.dumps(sorted(remote))), encoding="utf-8")
         part.replace(state / "lib" / "agent_tools.py")
         (state / "bin").mkdir(exist_ok=True)
         lib = state / "lib"
@@ -432,7 +491,7 @@ class AgentToolsMixin:
         return names | ({"skill"} if self.skills else set())
 
     def _serve_chain(self, folder: Path, job: "process.Job", ws: Workspace | None = None, looks: bool = False, origin: str = "chain-") -> None:
-        targets = self._chain_targets()
+        targets = self._chain_targets() | set(self._root().created)
 
         def answer(request: Path, data: dict) -> None:
             name, args = str(data.get("name") or ""), data.get("args") if isinstance(data.get("args"), dict) else {}
