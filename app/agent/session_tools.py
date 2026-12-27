@@ -331,7 +331,8 @@ class AgentToolsMixin:
         looks = tool.get("kind") == "read"
         state = self._outputs_dir() / "state"
         state.mkdir(parents=True, exist_ok=True)
-        self._write_library(state)
+        with self._kernel_lock:
+            self._write_library(state)
         run_id = uuid.uuid4().hex[:12]
         rpc = state / "rpc" / run_id
         rpc.mkdir(parents=True)
@@ -465,21 +466,28 @@ class AgentToolsMixin:
         names = {n for n in names if n in own or not shutil.which(n)}
         if getattr(self, "_shims", None) == (bin_dir, names):
             return
-        for old in bin_dir.iterdir():
-            if old.stem not in names and old.stem != "agent-tool" and SHIM_MARK in old.read_text(encoding="utf-8", errors="replace")[:200]:
-                old.unlink()
+        for old in list(bin_dir.iterdir()):
+            try:
+                if old.stem not in names and old.stem != "agent-tool" and SHIM_MARK in old.read_text(encoding="utf-8", errors="replace")[:200]:
+                    old.unlink(missing_ok=True)
+            except OSError:
+                continue
         for name in names:
-            if os.name == "nt":
-                (bin_dir / f"{name}.cmd").write_text(f'@rem {SHIM_MARK}\r\n@"{bin_dir / "agent-tool.cmd"}" {name} %*\r\n', encoding="utf-8")
-            else:
-                shim = bin_dir / name
-                shim.write_text(f'#!/bin/sh\n# {SHIM_MARK}\nexec {shlex.quote(str(bin_dir / "agent-tool"))} {name} "$@"\n', encoding="utf-8")
-                shim.chmod(0o755)
+            try:
+                if os.name == "nt":
+                    (bin_dir / f"{name}.cmd").write_text(f'@rem {SHIM_MARK}\r\n@"{bin_dir / "agent-tool.cmd"}" {name} %*\r\n', encoding="utf-8")
+                else:
+                    shim = bin_dir / name
+                    shim.write_text(f'#!/bin/sh\n# {SHIM_MARK}\nexec {shlex.quote(str(bin_dir / "agent-tool"))} {name} "$@"\n', encoding="utf-8")
+                    shim.chmod(0o755)
+            except OSError:
+                continue
         self._shims = (bin_dir, names)
 
     def _command_job(self, command: str, tty: bool = False) -> "process.Job":
         state = self._outputs_dir() / "state"
-        self._write_library(state)
+        with self._kernel_lock:
+            self._write_library(state)
         rpc = state / "rpc" / uuid.uuid4().hex[:12]
         rpc.mkdir(parents=True)
         job = process.Job(command, self.workspace.root, tty=tty,
