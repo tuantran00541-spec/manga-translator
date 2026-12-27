@@ -327,7 +327,7 @@ READ_ONLY_RHYTHM = """## Read-Only Workflow (no edits or mutating commands)
 2. Gather evidence in parallel with exact paths, line numbers, and symbols.
 3. Cross-check assumptions against real code.
 4. Return one complete structured report; mark anything unverified."""
-VOICE = "Language: English for internal notes/helpers; reply in the user's language."
+VOICE = "Language: English for internal notes/helpers; reply in the user's language. Use ```mermaid blocks for architecture/flow diagrams."
 SYSTEM_PROMPT = IDENTITY + """
 Your tools are listed with their schemas. Independent read-only calls can be issued together in one reply to run in parallel.
 

@@ -220,6 +220,95 @@
     return tblWrap;
   }
 
+  let mermaidPromise = null;
+  let mermaidSeq = 0;
+  function loadMermaid() {
+    if (window.mermaid) return Promise.resolve(window.mermaid);
+    if (mermaidPromise) return mermaidPromise;
+    mermaidPromise = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "/static/vendor/mermaid.min.js";
+      s.async = true;
+      s.onload = () => {
+        try {
+          window.mermaid?.initialize({
+            startOnLoad: false,
+            theme: "dark",
+            securityLevel: "strict",
+            fontFamily: "inherit",
+            themeVariables: {
+              darkMode: true,
+              background: "transparent",
+              primaryColor: "#1f2430",
+              primaryTextColor: "#eef1f6",
+              primaryBorderColor: "#3a4254",
+              lineColor: "#8b97ad",
+              secondaryColor: "#181c24",
+              tertiaryColor: "#14171f",
+            },
+          });
+          resolve(window.mermaid);
+        } catch (err) {
+          reject(err);
+        }
+      };
+      s.onerror = () => reject(new Error("Could not load mermaid.min.js"));
+      document.head.appendChild(s);
+    });
+    return mermaidPromise;
+  }
+
+  function mermaidCard(code) {
+    const clean = String(code || "").replace(/^\n+|\n+$/g, "");
+    const card = el("div", "agent-code-card agent-mermaid-card");
+    const head = el("div", "agent-code-head");
+    const acts = el("div", "agent-mermaid-acts");
+    let showingCode = false;
+
+    const stage = el("div", "agent-mermaid-stage");
+    stage.append(el("span", "agent-mermaid-loading", "Đang vẽ sơ đồ…"));
+    const pre = el("pre", "agent-pre agent-mermaid-src", clean);
+    pre.hidden = true;
+
+    const toggle = button("Code", "agent-code-copy", () => {
+      showingCode = !showingCode;
+      stage.hidden = showingCode;
+      pre.hidden = !showingCode;
+      toggle.textContent = showingCode ? "Sơ đồ" : "Code";
+    });
+    const copy = button("Sao chép", "agent-code-copy", () => {
+      navigator.clipboard?.writeText(clean).then(() => {
+        copy.textContent = "Đã chép";
+        setTimeout(() => { copy.textContent = "Sao chép"; }, 1400);
+      });
+    });
+
+    acts.append(toggle, copy);
+    head.append(el("span", "agent-code-lang", "DIAGRAM"), acts);
+    card.append(head, stage, pre);
+
+    const id = `agent-mmd-${Date.now()}-${++mermaidSeq}`;
+    loadMermaid()
+      .then((mmd) => mmd.render(id, clean))
+      .then((res) => {
+        stage.innerHTML = res.svg || "";
+        const svg = stage.querySelector("svg");
+        if (svg) {
+          svg.removeAttribute("height");
+          svg.style.maxWidth = "100%";
+          svg.style.height = "auto";
+        }
+      })
+      .catch(() => {
+        // Fallback to raw code if syntax is invalid or mermaid failed to load.
+        showingCode = true;
+        stage.hidden = true;
+        pre.hidden = false;
+        toggle.hidden = true;
+      });
+    return card;
+  }
+
   function prose(text) {
     const wrap = el("div", "agent-prose");
     const raw = String(text || "").replace(/\r\n/g, "\n");
@@ -254,7 +343,7 @@
     }
     for (const seg of segments) {
       if (seg.type === "code") {
-        wrap.append(codeCard(seg.text, seg.lang));
+        wrap.append(seg.lang.toLowerCase() === "mermaid" ? mermaidCard(seg.text) : codeCard(seg.text, seg.lang));
         continue;
       }
       const chunk = seg.text;

@@ -199,6 +199,8 @@ class AgentLoopMixin:
         try:
             extra = {"on_delta": self._on_delta} if streams else {}
             if self._base_complete is client.complete:
+                if self.effort in ("high", "max") and self._max_out < 16384:
+                    self._max_out = min(16384, self._out_ceiling())
                 extra["max_tokens"] = self._max_out
             chain = [self.profile["prewalk_model"] if self._prewalk else self.model] + self.profile["fallback_models"]
             self._fallback_at = max(0, min(self._fallback_at, len(chain) - 1))
@@ -1051,6 +1053,9 @@ class AgentLoopMixin:
             calls = turn.get("calls") or []
             turn_text = str(turn.get("text") or "")
             turn_reasoning = str(turn.get("reasoning") or "")
+            used_out = int(usage.get("completion_tokens") or 0)
+            if used_out > 0 and self._max_out < self._out_ceiling() and used_out >= int(self._max_out * 0.7):
+                self._max_out = min(max(1024, self._max_out * 2), self._out_ceiling())
             if not turn_text and not calls:
                 empties += 1
                 used = usage.get("completion_tokens") or 0

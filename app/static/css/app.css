@@ -810,6 +810,11 @@
   .agent-cmd-v.is-strong { color: var(--text-primary); font-weight: var(--fw-semibold); }
   .agent-cmd-section { grid-column: 1 / -1; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line-quiet); color: var(--text-primary); font-size: 13px; font-weight: var(--fw-semibold); }
   .agent-cmd-section:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+  .agent-mermaid-acts { display: inline-flex; align-items: center; gap: 6px; }
+  .agent-mermaid-stage { display: flex; justify-content: center; align-items: center; padding: 16px; overflow-x: auto; background: var(--surface-canvas); min-height: 72px; }
+  .agent-mermaid-stage svg { display: block; max-width: 100%; height: auto; }
+  .agent-mermaid-loading { color: var(--text-quiet); font-size: 12.5px; }
+  .agent-mermaid-src { border-top: 1px solid var(--line-quiet); }
   .proxy-monitor-host { margin-top: 0; }
   .proxy-monitor-card { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-container); background: var(--surface-raised); box-shadow: var(--elev-1); }
   .proxy-monitor-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
