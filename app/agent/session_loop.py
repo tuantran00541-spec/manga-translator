@@ -1079,7 +1079,7 @@ class AgentLoopMixin:
             self.history.append({"role": "assistant", "content": turn_text, "calls": calls,
                                  **({"reasoning": turn_reasoning if self.echo_reasoning == "all" else turn_reasoning[-20000:]}
                                     if self.echo_reasoning and turn_reasoning else {})})
-            self.emit("assistant", text=turn_text, reasoning=turn_reasoning[-4000:], calls=calls)
+            self.emit("assistant", text=turn_text, reasoning=turn_reasoning[-32000:], calls=calls)
             if not calls:
                 if turn.get("finish") == "length" and cuts < EMPTY_RETRIES:
                     cuts += 1

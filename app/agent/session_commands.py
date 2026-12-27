@@ -236,7 +236,7 @@ class AgentCommandsMixin:
         live = self.live
         if not live:
             return None
-        return {"text": live["text"][-1500:], "reasoning": live["reasoning"][-600:], "tools": live["tools"]}
+        return {"text": live["text"][-16000:], "reasoning": live["reasoning"][-32000:], "tools": live["tools"]}
 
     def _spent(self) -> int:
         return self.usage["prompt_tokens"] - self.usage["cached_tokens"] + self.usage["completion_tokens"]

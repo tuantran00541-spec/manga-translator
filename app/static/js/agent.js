@@ -726,10 +726,13 @@
         if (backlog > 0 && node.isConnected) node.textContent = st.target;
         return;
       }
+      const box = node.parentElement;
+      const stick = box && box.scrollHeight > box.clientHeight && (box.scrollHeight - box.scrollTop - box.clientHeight) < 48;
       const step = Math.max(4, Math.ceil(backlog / 3));
       const chunk = st.target.slice(cur.length, cur.length + step);
       if (node.firstChild) node.firstChild.appendData(chunk);
       else node.textContent = chunk;
+      if (stick) box.scrollTop = box.scrollHeight;
     }, 70);
   }
 
@@ -793,8 +796,11 @@
         liveThink.append(el("summary", "", "Suy luận…"), body);
         log.append(liveThink);
       }
+      const bodyEl = liveThink.querySelector(".agent-think-body");
       const txtEl = liveThink.querySelector(".agent-live-think-text");
+      const stick = bodyEl ? (bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight) < 48 : false;
       if (txtEl) smoothReveal(txtEl, live.reasoning);
+      if (bodyEl && stick) bodyEl.scrollTop = bodyEl.scrollHeight;
     } else if (liveThink) {
       liveThink.remove();
     }
