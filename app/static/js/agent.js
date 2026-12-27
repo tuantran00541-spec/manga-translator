@@ -16,7 +16,31 @@
   let pollGeneration = 0;
   let streamController = null;
   let loaded = false;
-  let commands = [];
+  // Seed slash-command hints so /trans… works in a fresh session before the
+  // first snapshot arrives; snapshot commands replace this list.
+  let commands = [
+    { name: "help", description: "Xem các lệnh" },
+    { name: "compact", description: "Tóm gọn hội thoại để giải phóng chỗ (có thể ghi điều cần giữ); /compact auto 900k đặt mức tự tóm gọn" },
+    { name: "md_compact", description: "Quản lý session MD: /md_compact (xem status & danh sách file) | scan | del <file|all> | [524] (đặt ngưỡng words, mặc định 524k)" },
+    { name: "init", description: "Viết AGENTS.md mô tả dự án này" },
+    { name: "skills", description: "Xem skill; /skills add CHỦ/REPO[/THƯ-MỤC] cài skill từ GitHub" },
+    { name: "mcp", description: "Xem MCP server và công cụ của chúng" },
+    { name: "model", description: "Đổi model: /model TÊN" },
+    { name: "effort", description: "Đổi mức suy nghĩ: /effort mặc định|thấp|vừa|cao|rất cao" },
+    { name: "new", description: "Bắt đầu phiên mới trống (phiên cũ vẫn được giữ nguyên)" },
+    { name: "goal", description: "Giao mục tiêu để agent tự làm nhiều lượt: /goal MỤC TIÊU hoặc /goal off" },
+    { name: "undo", description: "Hoàn tác file agent đã sửa ở lượt gần nhất" },
+    { name: "memory", description: "Xem ghi nhớ: /memory, /memory add NỘI DUNG, /memory rm project|user SỐ" },
+    { name: "agents", description: "Xem các agent con" },
+    { name: "rules", description: "Xem luật cho phép/hỏi/chặn" },
+    { name: "cache", description: "Xem tỉ lệ cache và những lần tiền tố yêu cầu bị đổi" },
+    { name: "receipts", description: "Xem mọi file đã sửa, lệnh đã chạy và lần duyệt của phiên này" },
+    { name: "plugins", description: "Xem plugin và tính năng đã tắt; /plugins reload nạp lại" },
+    { name: "tools", description: "Tool model đã tạo (tối đa 25): /tools, /tools show TÊN, /tools rm TÊN, /tools clear, /tools trust, /tools export TÊN" },
+    { name: "models", description: "Nguồn và vai model: /models xem nguồn, vai và lượng dùng hôm nay; /models NGUỒN [từ khoá] xem model và giá" },
+    { name: "intent", description: "Xem bản agent hình dung yêu cầu hiện tại (intent.md), viết tự động khi chuỗi đầu tiên của yêu cầu chạy" },
+    { name: "translator", description: "Bật/tắt chế độ chỉ điều khiển app Manga Translator: /translator [on|off]" },
+  ];
   let allSessions = [];
   let infoRev = "";
   let group = null;
@@ -125,7 +149,7 @@
       frag.append(pillRow);
     }
     const card = el("div", "agent-cmd-card");
-    const raw = String(message || "").trim();
+    const raw = String(message || "").trim().split(/\r?\n/).map((l) => window.t ? window.t(l) : l).join("\n");
     const lines = raw.split(/\r?\n/);
     const nonEmpty = lines.filter((l) => l.trim().length > 0);
     const hasMarkdown = /^#{1,6}\s|```/m.test(raw);
