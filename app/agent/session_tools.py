@@ -61,7 +61,10 @@ class AgentToolsMixin:
             rows = [s for s in SPECS if s["name"] in allowed]
             return rows + ([SESSION_SPECS["skill"]] if self.skills and "skill" in allowed else [])
         if getattr(self, "translator_mode", False):
-            app_rows = [t.spec for t in self.registry.tools.values() if t.spec["name"].startswith("app_")]
+            # Built-in app tools only (group "app"): a plugin registering an
+            # app_* name must not ride into Translator Mode.
+            app_rows = [t.spec for t in self.registry.tools.values()
+                        if t.group == "app" and t.spec["name"].startswith("app_")]
             extras = [s for s in SPECS if s["name"] == "view_image"] + [SESSION_SPECS["ask_user"]]
             return app_rows + extras
         return self._lean_specs()

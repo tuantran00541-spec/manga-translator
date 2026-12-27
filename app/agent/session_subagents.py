@@ -617,9 +617,13 @@ class AgentSubagentsMixin:
         if call.get("error"):
             return call["error"], False
         offered = {s["name"]: s for s in self.specs()}
-        for _n, _t in self._root().created.items():
-            offered.setdefault(_n, {k: _t[k] for k in ("name", "description", "parameters")})
-        if str(call.get("id", "")).startswith(("chain-", "script-", "mcp-", "plugin-")) and call["name"] not in offered:
+        translator = bool(getattr(self, "translator_mode", False)) and not self.depth
+        if not translator:
+            # Created tools are arbitrary code; Translator Mode must not
+            # offer them even though they are not in specs().
+            for _n, _t in self._root().created.items():
+                offered.setdefault(_n, {k: _t[k] for k in ("name", "description", "parameters")})
+        if not translator and str(call.get("id", "")).startswith(("chain-", "script-", "mcp-", "plugin-")) and call["name"] not in offered:
             offered |= {s["name"]: s for s in self.specs(self.library_specs()) if s["name"] not in offered}
             if call["name"] not in offered and (spec := self._target_spec(call["name"])):
                 offered[call["name"]] = spec
@@ -635,6 +639,11 @@ class AgentSubagentsMixin:
                     f"Call create(name='step', keep=false, code='return tools.{call['name']}(...)') instead."
                 ), False
             shown = ", ".join(sorted(known)[:20])
+            if translator:
+                return (f"Unknown tool {call['name']!r}; Translator Mode only offers app tools "
+                        f"({len(known)}): {shown}" + (" …" if len(known) > 20 else "")
+                        + ". No shell, file, or create tools exist in this mode; "
+                          "ask the user to run /translator off for Code Mode."), False
             return (f"Unknown tool {call['name']!r}; available ({len(known)}): {shown}" + (" …" if len(known) > 20 else "")
                     + ". [create hint] If you just created it, call it by the exact name create returned; "
                       "otherwise discover with tools.find_tools(words) inside create, or make it first with "
