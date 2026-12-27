@@ -3449,7 +3449,7 @@ def test_the_worked_example_in_the_prompt_runs_as_written(ws, home, monkeypatch)
     (ws.root / "tests" / "test_text.py").write_text("from app.text import slugify\n\n\ndef test_slug():\n    assert slugify('Hello, World!') == 'hello-world'\n")
     session = manager(home).create(PROVIDERS["openai"], "k", "m", ws, complete=scripted(turn("x")))
     session._new_request("go")
-    assert session_module.EXAMPLE_BRANCH in session.system_prompt()
+    assert "code-mode-guide" in session.system_prompt()
     run = lambda name, code, **extra: session._session_tool({"id": name, "name": "create", "args": {"name": name, "code": code, **extra}})
     first = run("check", session_module.EXAMPLE_CHECK, args={})
     assert "hello,-world" in first and "[exit code 1]" in first and "failure.. " not in first, first

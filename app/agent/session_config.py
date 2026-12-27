@@ -404,15 +404,11 @@ LEAN_CREATE = (
     "## Code Mode (`create` · `branch` · `adopt`)\n"
     "- Batch multi-step work in Python via `create`. Discover/inspect with `tools.find_tools(words)` and `tools.describe(name)`{script}.\n"
     "- **Core `tools.*`**: read_file, edit_file, write_file, search, glob, list_dir, symbols, run_command, web_search, web_fetch, skill, agent, fan_out, checkpoint, memory, todo_write, ask_user, plugins, MCP.\n"
-    "- **App `tools.*`**: app_chapters, app_page, app_preflight, app_ensure_text_objects, app_crop_inspect, app_update_text, app_edit_text_object, app_edit_boxes, app_repaint_region, app_restore_region, app_reset_manual_clean, app_render_page, app_skip_pages, app_series, app_series_save, app_providers, app_ai_mode_status, app_ai_mode_start, app_ai_mode_cancel (`app_crop_inspect` + `view_image` for visual QA).\n"
-    "- **State & reuse**: `builtins.memo` persists across `create` calls. Save helpers/checks without `keep=false`; use `keep=false` for one-off runs.\n"
+    "- **App `tools.*`**: Manga Translator controls (`tools.find_tools('app')`, e.g. `app_chapters`, `app_page`, `app_render_page`; `app_crop_inspect` + `view_image` for visual QA).\n"
+    "- **State & reuse**: `builtins.memo` persists across `create` calls. Omitted/`keep=false` runs once & drops; `keep=true` keeps in session RAM.\n"
     "- **Parallel test**: `branch(branches={{'a': ..., 'b': ...}}, check=...)` runs isolated copies; apply winner with `adopt(name='a')`.\n"
     "- " + MADE_TOOLS + "\n"
-    "- " + SHELL_COMMANDS.replace("{", "{{").replace("}", "}}") + "\n\n"
-    "### Example (`slugify` in `app/text.py`)\n"
-    "1. Save check & confirm failure:\n```python\n" + EXAMPLE_CHECK.replace("{", "{{").replace("}", "}}") + "\n```\n"
-    "2. Test hypotheses in parallel:\n```python\n" + EXAMPLE_BRANCH.replace("{", "{{").replace("}", "}}") + "\n```\n"
-    "3. Adopt winner & re-verify:\n```python\n" + EXAMPLE_ADOPT + "\n```"
+    "- Examples (`branch`/`adopt` pattern, shell fallback): read builtin skill `code-mode-guide/SKILL.md` if needed."
 )
 NUDGE_BRANCH_ON_FAIL = (
     "[Hint] Two consecutive checks/runs failed after editing. Instead of guessing again on the live workspace, "
