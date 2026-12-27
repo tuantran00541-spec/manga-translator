@@ -62,8 +62,15 @@
     return node;
   }
 
+  function scrollHost() {
+    const stage = document.querySelector(".app-stage");
+    if (stage && stage.scrollHeight > stage.clientHeight + 2) return stage;
+    return document.scrollingElement || document.documentElement;
+  }
+
   function nearBottom() {
-    return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
+    const sc = scrollHost();
+    return sc.clientHeight + sc.scrollTop >= sc.scrollHeight - 160;
   }
 
   // Smooth stick-to-bottom: ease toward the tail on rAF instead of teleporting
@@ -77,15 +84,17 @@
   });
   function follow(stick) {
     if (!stick || followRaf) return;
+    const sc = scrollHost();
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      window.scrollTo({ top: document.documentElement.scrollHeight });
+      sc.scrollTop = sc.scrollHeight;
       return;
     }
     const step = () => {
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      const diff = max - window.scrollY;
+      const host = scrollHost();
+      const max = host.scrollHeight - host.clientHeight;
+      const diff = max - host.scrollTop;
       if (diff <= 1) { followRaf = 0; return; }
-      window.scrollTo(0, window.scrollY + Math.max(1, diff * 0.2));
+      host.scrollTop = host.scrollTop + Math.max(1, diff * 0.22);
       followRaf = requestAnimationFrame(step);
     };
     followRaf = requestAnimationFrame(step);
@@ -93,19 +102,42 @@
 
   function inline(text) {
     const out = document.createDocumentFragment();
-    String(text).split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^*\n]+\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/).forEach((part) => {
+    const codes = [];
+    const safe = String(text).replace(/`([^`\n]+)`/g, (_, inner) => {
+      const idx = codes.push(inner) - 1;
+      return `\u0000C${idx}\u0000`;
+    });
+    const appendPlain = (parent, s) => {
+      String(s).split(/(\u0000C\d+\u0000)/).forEach((seg) => {
+        const m = /^\u0000C(\d+)\u0000$/.exec(seg);
+        if (m) parent.append(el("code", "", codes[Number(m[1])]));
+        else if (seg) parent.append(document.createTextNode(seg));
+      });
+    };
+    safe.split(/(\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^*\n]+\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/).forEach((part) => {
       const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(part);
-      if (/^`[^`]+`$/.test(part)) out.append(el("code", "", part.slice(1, -1)));
-      else if (/^\*\*[^*]+\*\*$/.test(part)) out.append(el("strong", "", part.slice(2, -2)));
-      else if (/^~~[^~]+~~$/.test(part)) out.append(el("del", "", part.slice(2, -2)));
-      else if (/^\*[^*]+\*$/.test(part) && part.length > 2) out.append(el("em", "", part.slice(1, -1)));
-      else if (link) {
-        const a = el("a", "", link[1]);
+      if (/^\*\*[^*]+\*\*$/.test(part)) {
+        const st = el("strong");
+        appendPlain(st, part.slice(2, -2));
+        out.append(st);
+      } else if (/^~~[^~]+~~$/.test(part)) {
+        const dl = el("del");
+        appendPlain(dl, part.slice(2, -2));
+        out.append(dl);
+      } else if (/^\*[^*]+\*$/.test(part) && part.length > 2) {
+        const em = el("em");
+        appendPlain(em, part.slice(1, -1));
+        out.append(em);
+      } else if (link) {
+        const a = el("a");
+        appendPlain(a, link[1]);
         a.href = link[2];
         a.target = "_blank";
         a.rel = "noopener noreferrer";
         out.append(a);
-      } else if (part) out.append(document.createTextNode(part));
+      } else if (part) {
+        appendPlain(out, part);
+      }
     });
     return out;
   }

@@ -128,6 +128,7 @@ def test_md_compact_command_is_registered(tmp_path):
 def test_current_request_not_duplicated_after_rollover(tmp_path):
     mgr, session = make_session(tmp_path, lambda *a, **k: {"text": "x", "calls": []})
     try:
+        session.session_md.limit = 6000
         session.history = [
             {"role": "user", "content": "CURRENT TASK MD-CHECK-42 " + words("old", 7000), "from_user": True},
             {"role": "tool", "id": "t", "name": "grep_src", "content": words("new", 3000)},

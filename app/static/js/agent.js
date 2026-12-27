@@ -610,19 +610,22 @@
     const ctxPct = Math.min(100, Math.round((100 * lastEst.sum) / Math.max(1, limit)));
 
     const makeMenu = (key, cls, summaryChildren, popChildren) => {
-      const d = el("details", `agent-metric-menu${cls ? ` ${cls}` : ""}`);
-      d.dataset.metric = key;
-      if (openKey === key) d.open = true;
-      const sm = el("summary");
-      summaryChildren.forEach((c) => sm.append(c));
-      const pop = el("div", "agent-metric-pop");
-      popChildren.forEach((c) => pop.append(c));
-      d.addEventListener("toggle", () => {
-        if (d.open) {
-          host.querySelectorAll("details[open]").forEach((o) => { if (o !== d) o.open = false; });
-        }
-      });
-      d.append(sm, pop);
+      let d = host.querySelector(`details.agent-metric-menu[data-metric="${key}"]`);
+      if (!d) {
+        d = el("details", `agent-metric-menu${cls ? ` ${cls}` : ""}`);
+        d.dataset.metric = key;
+        const sm = el("summary");
+        const pop = el("div", "agent-metric-pop");
+        d.addEventListener("toggle", () => {
+          if (d.open) {
+            host.querySelectorAll("details[open]").forEach((o) => { if (o !== d) o.open = false; });
+          }
+        });
+        d.append(sm, pop);
+        host.append(d);
+      }
+      d.querySelector(":scope > summary")?.replaceChildren(...summaryChildren);
+      d.querySelector(":scope > .agent-metric-pop")?.replaceChildren(...popChildren);
       return d;
     };
 
@@ -677,23 +680,24 @@
         metricRow(snap.session_md ? "Messages (lazy MD packet)" : "Messages", `~${formatTokens(lastEst.msgTok)}`, "is-msg"),
         metricRow("Auto-compact at", compactAt > 0 ? formatTokens(compactAt) : "Off"),
         ...(snap.session_md ? [
-          metricRow("Session MD", `${snap.session_md.active_segment} · ${Number(snap.session_md.active_words || 0).toLocaleString("en-US")}/${Number(snap.session_md.word_limit || 0).toLocaleString("en-US")} words`),
-          metricRow("MD segments", `${snap.session_md.segments || 0} · ${Number(snap.session_md.total_words || 0).toLocaleString("en-US")} words total`),
-          metricRow("MD compact", snap.session_md.compact || "— (/md_compact)"),
-          ...((snap.session_md.files || []).map((f) => metricRow(
-            `${f.latest ? "★ LATEST " : ""}${f.file}`,
-            `${Number(f.words || 0).toLocaleString("en-US")} words · ~${Number(f.estimated_tokens || 0).toLocaleString("en-US")} tok · ${f.modified || "—"} · ${f.state} · ${f.compacted ? "compacted" : "raw"}`,
-          ))),
+          metricRow("Session MD", `${snap.session_md.segments || 0} files`),
+          metricRow(
+            String(snap.session_md.active_segment || "segment-0001.md"),
+            `${Number(snap.session_md.active_words || 0).toLocaleString("en-US")} / ${Number(snap.session_md.word_limit || 524000).toLocaleString("en-US")} w`,
+          ),
         ] : []),
       ],
     );
 
     const mdSig = snap.session_md ? [snap.session_md.active_segment, snap.session_md.active_words, snap.session_md.segments, snap.session_md.compact,
       (snap.session_md.files || []).map((f) => `${f.file}:${f.words}:${f.compacted ? 1 : 0}`).join(",")].join(":") : "";
-    const sig = [turns, steps, total, cachePct, ctxPct, tps, Math.round(modelS), Math.round(toolS), compactAt, openKey, mdSig].join("|");
-    if (host.dataset.sig === sig) return;
+    const sig = [turns, steps, total, cachePct, ctxPct, tps, Math.round(modelS), Math.round(toolS), compactAt, mdSig].join("|");
+    if (host.dataset.sig === sig && host.childElementCount === 3) return;
     host.dataset.sig = sig;
-    host.replaceChildren(mStats, mTok, mCtx);
+    // Update existing <details> nodes in-place so open popovers never flicker or close on poll.
+    void mStats;
+    void mTok;
+    void mCtx;
   }
 
 
@@ -1377,6 +1381,7 @@
 
     const archBtn = button("", "agent-ws-row-btn", (e) => {
       e.stopPropagation();
+      hideWsHoverCard();
       const archiving = !isArchived;
       wsState.archived = archiving
         ? [...new Set([...wsState.archived, row.id])]
@@ -1615,7 +1620,8 @@
       showStatus(snap);
       showHub(false);
       document.querySelectorAll(".agent-menu[open]").forEach((menu) => { menu.open = false; });
-      follow(true);
+      store("set", "manga_agent_last_session", snap.id);
+      jumpToBottom();
       renderSessions();
       if (!allSessions.some((row) => row.id === snap.id)) loadSessions();
       if (!snap.saved_only && snap.status !== "idle") poll();
@@ -1750,6 +1756,15 @@
     stopRequested = false;
     $("agent-send").hidden = false;
     $("agent-status").textContent = "";
+    const mBar = $("agent-metrics-bar");
+    if (mBar) {
+      mBar.hidden = true;
+      mBar.dataset.sig = "";
+      mBar.replaceChildren();
+    }
+    tpsTrack = { sid: "", output: 0, modelS: 0, tps: 0 };
+    metricsCache = { seq: -1, sid: "", textLen: 0 };
+    updateScrollBtn();
     showTodos([]);
   }
 
@@ -1903,6 +1918,10 @@
         if (launchFolder) store("set", "manga_agent_workspace", launchFolder);
         showFolder();
         await loadProviders(settingsData);
+        const lastSid = !launchFolder ? store("get", "manga_agent_last_session") : "";
+        if (lastSid && allSessions.some((row) => row.id === lastSid)) {
+          await resume(lastSid);
+        }
       }
     } catch (error) {
       loaded = false;
@@ -2108,23 +2127,46 @@
     const dock = document.querySelector(".agent-dock");
     if (dock && !$("agent-scroll-bottom")) {
       const scrollBtn = button("", "agent-scroll-bottom", () => {
-        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
+        const sc = getAgentScrollHost();
+        sc.scrollTo({ top: sc.scrollHeight, behavior: "smooth" });
       });
       scrollBtn.id = "agent-scroll-bottom";
       scrollBtn.title = "Cuộn xuống cuối";
       scrollBtn.setAttribute("aria-label", "Cuộn xuống cuối");
-      scrollBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+      scrollBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>';
       scrollBtn.hidden = true;
       dock.prepend(scrollBtn);
+      const stage = document.querySelector(".app-stage");
+      if (stage) stage.addEventListener("scroll", updateScrollBtn, { passive: true });
       window.addEventListener("scroll", updateScrollBtn, { passive: true });
       window.addEventListener("resize", updateScrollBtn, { passive: true });
     }
   });
 
+  function getAgentScrollHost() {
+    const stage = document.querySelector(".app-stage");
+    if (stage && stage.scrollHeight > stage.clientHeight + 2) return stage;
+    return document.scrollingElement || document.documentElement;
+  }
+
+  function jumpToBottom() {
+    const snapDown = () => {
+      const sc = getAgentScrollHost();
+      sc.scrollTop = sc.scrollHeight;
+      updateScrollBtn();
+    };
+    snapDown();
+    requestAnimationFrame(snapDown);
+    setTimeout(snapDown, 140);
+    setTimeout(snapDown, 320);
+  }
+
   function updateScrollBtn() {
     const btn = $("agent-scroll-bottom");
     if (!btn) return;
-    const hasScroll = document.documentElement.scrollHeight > window.innerHeight + 120;
-    btn.hidden = !hasScroll || nearBottom();
+    const sc = getAgentScrollHost();
+    const hasScroll = sc.scrollHeight > sc.clientHeight + 120;
+    const atBottom = sc.clientHeight + sc.scrollTop >= sc.scrollHeight - 160;
+    btn.hidden = !hasScroll || atBottom;
   }
 })();

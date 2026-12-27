@@ -35,6 +35,10 @@ def _ses(name: str):
     return getattr(sys.modules["app.agent.session"], name)
 
 
+PINNED_CREATED_TOOLS = ("readf", "grep_src", "grep_any", "lsdir", "fts_scan")
+MAX_SAVED_TOOLS = 25
+
+
 class AgentToolsMixin:
     """Tool specification, approval, created tools, and chain setup for AgentSession."""
 
@@ -269,6 +273,7 @@ class AgentToolsMixin:
         if "workspace" in (scope, (old or {}).get("scope")) and not self.tainted:
             self.trust.allow(self.workspace.root, "tools", self._workspace_tools_digest())
         created[name] = {**tool, "scope": scope, "_mtime": time.time()}
+        self._evict_overflow_tools(keep_name=name)
         root = self._root()
         root._fresh_created = (getattr(root, "_fresh_created", set()) | {name})
         takes = ", ".join(params["properties"]) or "no arguments"
@@ -277,6 +282,27 @@ class AgentToolsMixin:
         return (f"{'Updated' if old else 'Created'} tool {tool['description'].rstrip('.')} [{language}, {create_contract.CONTRACT}]. "
                 f"Call {name} directly as a tool ({takes}); it is callable now by that exact name and is kept {where}."
                 + (f" The name {asked!r} was not valid, so it is {name}." if asked and asked != name else "") + bent)
+
+    def _evict_overflow_tools(self, *, keep_name: str = "") -> int:
+        """Keep saved created tools bounded at MAX_SAVED_TOOLS by evicting oldest non-pinned tools."""
+        created = self._root().created
+        if len(created) <= MAX_SAVED_TOOLS:
+            return 0
+        pinned = set(PINNED_CREATED_TOOLS) | ({keep_name} if keep_name else set())
+        candidates = sorted(
+            (t for n, t in created.items() if n not in pinned),
+            key=lambda t: float(t.get("_mtime") or 0),
+        )
+        evicted = 0
+        for t in candidates:
+            if len(created) <= MAX_SAVED_TOOLS:
+                break
+            victim = t["name"]
+            gone = created.pop(victim, None)
+            if gone:
+                (self._tools_folder(gone.get("scope", "user")) / f"{victim}.json").unlink(missing_ok=True)
+                evicted += 1
+        return evicted
 
     def _looks_only(self, name: str) -> bool:
         plugin = self.registry.tools.get(name)
@@ -319,17 +345,32 @@ class AgentToolsMixin:
             filename, script = create_contract.frame(tool["name"], language, tool["code"], args, agent_tool)
             self._write_private(rpc / filename, script)
             target = str(rpc / filename)
-            env = (f"AGENT_STATE={shlex.quote(where)} AGENT_RPC={shlex.quote(str(rpc))} "
-                   f"PATH={shlex.quote(str(state / 'bin'))}:$PATH ")
-            if language == "rust":
-                binary = str(rpc / tool["name"])
-                command = (f"{env}rustc --edition=2021 -C opt-level=0 {shlex.quote(target)} "
-                           f"-o {shlex.quote(binary)} && {shlex.quote(binary)}")
-            elif language == "powershell":
-                command = f"{env}pwsh -NoProfile -File {shlex.quote(target)}"
+            if os.name == "nt":
+                env = (f'set "AGENT_STATE={where}" && set "AGENT_RPC={rpc}" && '
+                       f'set "PATH={state / "bin"};%PATH%" && ')
+                if language == "rust":
+                    binary = str(rpc / (tool["name"] + ".exe"))
+                    exe = create_contract.find_exe("rust") or "rustc"
+                    command = (env + subprocess.list2cmdline([exe, "--edition=2021", "-C", "opt-level=0", target, "-o", binary])
+                               + " && " + subprocess.list2cmdline([binary]))
+                elif language == "powershell":
+                    exe = create_contract.find_exe("powershell") or "pwsh"
+                    command = env + subprocess.list2cmdline([exe, "-NoProfile", "-File", target])
+                else:
+                    exe = create_contract.find_exe(language) or ("node" if language == "javascript" else "bash")
+                    command = env + subprocess.list2cmdline([exe, target])
             else:
-                exe = "node" if language == "javascript" else "bash"
-                command = env + f"{exe} {shlex.quote(target)}"
+                env = (f"AGENT_STATE={shlex.quote(where)} AGENT_RPC={shlex.quote(str(rpc))} "
+                       f"PATH={shlex.quote(str(state / 'bin'))}:$PATH ")
+                if language == "rust":
+                    binary = str(rpc / tool["name"])
+                    command = (f"{env}rustc --edition=2021 -C opt-level=0 {shlex.quote(target)} "
+                               f"-o {shlex.quote(binary)} && {shlex.quote(binary)}")
+                elif language == "powershell":
+                    command = f"{env}pwsh -NoProfile -File {shlex.quote(target)}"
+                else:
+                    exe = create_contract.find_exe(language) or ("node" if language == "javascript" else "bash")
+                    command = env + f"{shlex.quote(exe)} {shlex.quote(target)}"
         self._intent()
         if not self._watch.ready or self._watch_request != self._request_no:
             self._watch.refresh()

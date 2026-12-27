@@ -92,12 +92,22 @@ class AgentCommandsMixin:
             return f"Không có tool {name!r}; đã tạo: {', '.join(created) or 'chưa có'}"
         if verb == "show":
             return f"{created[name]['description']}\n\n{created[name]['code']}"
+        if verb in ("clear", "prune"):
+            pinned = {"readf", "grep_src", "grep_any", "lsdir", "fts_scan"}
+            victims = [n for n in list(created) if n not in pinned]
+            for victim in victims:
+                gone = created.pop(victim, None)
+                if gone:
+                    (self._tools_folder(gone.get("scope", "user")) / f"{victim}.json").unlink(missing_ok=True)
+            if not victims:
+                return "Không có tool rác nào để xóa (giữ nguyên nhóm pinned)."
+            return f"Đã xóa {len(victims)} tool đã tạo (giữ nguyên nhóm pinned: {', '.join(sorted(pinned & set(created))) or 'none'})."
         if verb == "rm":
             return self._create({"name": name, "code": ""})
         if verb == "export":
             return self._export_tool(created[name])
         if verb:
-            return "Dùng: /tools, /tools show TÊN, /tools rm TÊN, /tools trust, /tools export TÊN"
+            return "Dùng: /tools, /tools show TÊN, /tools rm TÊN, /tools clear, /tools trust, /tools export TÊN"
         rows = [f"  {t['name']} ({t.get('kind', 'exec')}, {t.get('scope', 'user')}): {t.get('about') or t['description']}"[:200] for t in created.values()]
         rows += [f"  {n} (dự án, chưa tin cậy: /tools trust)" for n in getattr(self._root(), "untrusted_tools", [])]
         return "\n".join(["Tool đã tạo:"] + rows) if rows else "Chưa có tool nào; model tạo tool bằng create."
@@ -292,6 +302,10 @@ class AgentCommandsMixin:
         self.effort = data.get("effort") if data.get("effort") in EFFORTS else ""
         if isinstance(data.get("compact_at"), int) and data["compact_at"] >= 0:
             self.compact_at = data["compact_at"]
+        md_info = data.get("session_md")
+        if isinstance(md_info, dict) and isinstance(md_info.get("word_limit"), int) and md_info["word_limit"] >= 1000:
+            if getattr(self, "session_md", None) is not None:
+                self.session_md.limit = md_info["word_limit"]
         self.schedules = [t for t in (data.get("schedules") or []) if isinstance(t, dict) and {"id", "prompt", "next_at", "every"} <= set(t)][:MAX_SCHEDULES]
         if self.schedules:
             self._start_scheduler()
@@ -513,13 +527,48 @@ class AgentCommandsMixin:
                 else "Đã tắt Translator Mode — quay về chế độ Code-Mode (`create`, `branch`, `adopt`)."
             )}
         if name == "md_compact":
+            raw_arg = args.strip()
+            if getattr(self, "session_md", None) is None:
+                raise RuntimeError("Session Markdown chưa được bật trên phiên này")
+            self._sync_session_md()
+            # 1. No args -> clean /status-like card listing MD files & commands
+            if not raw_arg:
+                return {"message": self.session_md.status_card()}
+            # 2. Numeric threshold: /md_compact [128] / 128k / 1m
+            m_lim = re.fullmatch(r"\[?\s*(\d+(?:\.\d+)?)([km]?)\s*\]?", raw_arg, re.I)
+            if m_lim:
+                num = float(m_lim.group(1))
+                unit = m_lim.group(2).lower()
+                if not unit:
+                    words = int(num * 1000) if num < 10_000 else int(num)
+                else:
+                    words = int(num * (1000 if unit == "k" else 1_000_000))
+                if not 1_000 <= words <= 2_000_000:
+                    raise RuntimeError("Giới hạn words mỗi file session MD phải từ 1k đến 2m words")
+                self.session_md.limit = words
+                self.save()
+                return {"message": f"Đã đặt ngưỡng tạo file session MD mới: {words:,} words/file (tự tách file mới khi chạm mức này)."}
+            parts = raw_arg.split(None, 1)
+            sub = parts[0].lower()
+            rest = parts[1].strip() if len(parts) > 1 else ""
+            # 3. Delete a segment/compact file: /md_compact del segment-0001.md
+            if sub in ("del", "rm", "delete"):
+                if not rest:
+                    raise RuntimeError("Dùng: /md_compact del <tên_file> (ví dụ: /md_compact del segment-0001.md)")
+                try:
+                    msg = self.session_md.delete_file(rest)
+                except ValueError as exc:
+                    raise RuntimeError(str(exc)) from exc
+                self.save()
+                return {"message": msg + "\n\n" + self.session_md.status_card()}
+            # 4. Scan & compact: /md_compact scan [focus] (or custom focus text)
+            focus = rest if sub == "scan" else raw_arg
             with self._lock:
                 if self.status != "idle":
                     raise RuntimeError("The agent is still working")
                 self.status = "running"
-            self._sync_session_md()
-            listing = self.session_md.listing() if getattr(self, "session_md", None) is not None else ""
-            threading.Thread(target=self._md_compact_job, args=(args,), daemon=True).start()
+            listing = self.session_md.listing()
+            threading.Thread(target=self._md_compact_job, args=(focus,), daemon=True).start()
             return {"message": "Đang quét và nén session Markdown; segment gốc giữ nguyên…\n\n" + listing}
         if name == "compact" and args.split()[:1] == ["auto"]:
             return {"message": self._compact_auto(args.split()[1:])}

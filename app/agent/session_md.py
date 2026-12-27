@@ -9,7 +9,7 @@ from collections import Counter
 import time
 from pathlib import Path
 
-SEGMENT_WORD_LIMIT = 6000
+SEGMENT_WORD_LIMIT = 524000
 BRIDGE_WORDS = 1200
 COMPACT_CHAR_LIMIT = 16000
 _WORD_RE = re.compile(r"\S+")
@@ -328,6 +328,82 @@ class SessionMarkdown:
                 f"{mark}{row['file']} · {row['words']:,} từ · ~{row['estimated_tokens']:,} tok · "
                 f"{row['modified'] or '—'} · {row['state']} · {'compacted' if row['compacted'] else 'raw'}")
         return "\n".join(lines)
+
+    def delete_file(self, filename: str) -> str:
+        """Delete a sealed segment, a compact Markdown file, or all non-active MD files."""
+        raw = str(filename or "").strip()
+        if raw.lower() in ("all", "<all>", "*"):
+            with self._lock:
+                removed_files: list[str] = []
+                for no in [n for n in sorted(self._meta) if n != self._active_no]:
+                    try:
+                        self._segment_path(no).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    self._meta.pop(no, None)
+                    removed_files.append(f"segment-{no:04d}.md")
+                for p in sorted(self.root.glob("compact-*.md")):
+                    try:
+                        p.unlink(missing_ok=True)
+                        removed_files.append(p.name)
+                    except OSError:
+                        pass
+                self._compact_name = ""
+                self._compact_sources = set()
+                self._total_words = sum(int(m.get("words") or 0) for m in self._meta.values())
+                self._write_index()
+                if not removed_files:
+                    return f"Không có file MD cũ nào để xóa (giữ nguyên file đang hoạt động segment-{self._active_no:04d}.md)."
+                return f"Đã xóa {len(removed_files)} file MD cũ (giữ nguyên file đang hoạt động segment-{self._active_no:04d}.md)."
+        clean = Path(raw).name
+        if not clean or clean != raw or not clean.endswith(".md"):
+            raise ValueError("Tên file không hợp lệ (ví dụ: segment-0001.md hoặc all)")
+        with self._lock:
+            m_seg = re.fullmatch(r"segment-(\d{4})\.md", clean)
+            if m_seg:
+                no = int(m_seg.group(1))
+                if no == self._active_no:
+                    raise ValueError(f"Không thể xóa file đang hoạt động ({clean})")
+                if no not in self._meta:
+                    raise ValueError(f"Không tìm thấy {clean}")
+                path = self._segment_path(no)
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError as exc:
+                    raise ValueError(f"Không xóa được {clean}: {exc}") from exc
+                removed = self._meta.pop(no, None) or {}
+                self._total_words = max(0, self._total_words - int(removed.get("words") or 0))
+                self._compact_sources.discard(clean)
+                self._write_index()
+                return f"Đã xóa {clean}."
+            if clean.startswith("compact-") and (self.root / clean).is_file():
+                try:
+                    (self.root / clean).unlink(missing_ok=True)
+                except OSError as exc:
+                    raise ValueError(f"Không xóa được {clean}: {exc}") from exc
+                if self._compact_name == clean:
+                    self._compact_name = ""
+                    self._compact_sources = set()
+                self._write_index()
+                return f"Đã xóa {clean}."
+            raise ValueError(f"Không tìm thấy file MD {clean} trong phiên này")
+
+    def status_card(self) -> str:
+        st = self.status()
+        rows = [
+            ("Session MD files", f"{st['segments']} files"),
+            ("Active file", f"{st['active_segment']} ({st['active_words']:,} / {st['word_limit']:,} words)"),
+            ("Total words", f"{st['total_words']:,} words"),
+            ("Latest compact", st["compact"] or "none"),
+            ("Packet estimate", f"~{st['packet_tokens']:,} tok"),
+        ]
+        head = "\n".join(f"{k:<18}  {v}" for k, v in rows)
+        files = []
+        for f in st["files"]:
+            tag = "★ active" if f["latest"] else f["state"]
+            files.append(f"  {f['file']:<16}  {f['words']:>7,}w  (~{f['estimated_tokens']:,} tok)  [{tag}]")
+        help_line = "Lệnh: /md_compact scan | /md_compact del <tên_file|all> | /md_compact [128]"
+        return "\n".join([head, "", "Files:", *files, "", help_line])
 
     def status(self) -> dict:
         return {

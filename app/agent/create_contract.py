@@ -127,6 +127,26 @@ def fix_hint(name: str, language: str, detail: str = "") -> str:
             f"args=<same arguments>) re-runs it immediately. {detail}".rstrip())
 
 
+def find_exe(language: str) -> str | None:
+    """Resolve the runtime executable, avoiding the broken Windows System32 WSL bash stub."""
+    import os
+    exe = RUNTIME_EXE.get(language)
+    if not exe:
+        return None
+    if os.name == "nt" and language == "shell":
+        for candidate in (
+            r"C:\Program Files\Git\bin\bash.exe",
+            r"C:\Program Files (x86)\Git\bin\bash.exe",
+        ):
+            if os.path.isfile(candidate):
+                return candidate
+        found = shutil.which("bash")
+        if found and "system32" not in found.lower() and "windowsapps" not in found.lower():
+            return found
+        return None
+    return shutil.which(exe)
+
+
 def syntax_problem(name: str, language: str, code: str) -> str | None:
     """Static smoke: compile/check the body in its own language."""
     if language == "python":
@@ -138,11 +158,12 @@ def syntax_problem(name: str, language: str, code: str) -> str | None:
             return (f"Syntax error at line {exc.lineno}, column {exc.offset}: {exc.msg}"
                     + (f"\n  line {exc.lineno}: {excerpt}" if excerpt else ""))
         return None
-    exe = RUNTIME_EXE[language]
+    exe = find_exe(language)
     suffix = {"javascript": ".js", "shell": ".sh", "rust": ".rs", "powershell": ".ps1"}[language]
-    if not shutil.which(exe):
-        return (f"{language} runtime {exe!r} is not installed on this machine, so this tool cannot run here yet. "
-                f"Install {exe}, or resend the same create with language='python' (always available), "
+    if not exe:
+        hint_exe = RUNTIME_EXE[language]
+        return (f"{language} runtime {hint_exe!r} is not installed on this machine, so this tool cannot run here yet. "
+                f"Install {hint_exe}, or resend the same create with language='python' (always available), "
                 "'javascript'/'shell' if present — keep the same name, parameters and args, only the body changes.")
     import os
     import tempfile
@@ -184,7 +205,7 @@ def frame(name: str, language: str, code: str, args: dict, agent_tool: str) -> t
     ``agent-tool <name> '<json>'`` (shell/PowerShell); the return value or
     stdout is the result (JSON when it parses as JSON).
     """
-    payload = json.dumps(args, ensure_ascii=False, default=str)
+    payload = json.dumps(args, ensure_ascii=False, default=str, separators=(",", ":"))
     if language == "javascript":
         head = (
             "const {execFileSync} = require('child_process');\n"

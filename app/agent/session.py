@@ -337,6 +337,10 @@ class AgentSessionManager:
             "queued": 0,
             "rate_limited": {},
             "info_rev": "",
+            "compact_at": int(data.get("compact_at")) if isinstance(data.get("compact_at"), int) else COMPACT_AT_TOKENS,
+            "session_md": data.get("session_md") if isinstance(data.get("session_md"), dict) else None,
+            "commands": [{"name": k, "description": v} for k, v in BUILTIN_COMMANDS.items()],
+            "skills": [],
             "events": list(events or []),
         }
 
