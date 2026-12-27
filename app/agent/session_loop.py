@@ -19,6 +19,7 @@ from app.agent import (
     agents,
     client,
     context,
+    create_contract,
     injection_guard,
     roles,
     skills,
@@ -876,9 +877,6 @@ class AgentLoopMixin:
         if self._edited and self._fail_streak >= 2 and not self._used_branch and "branch_on_fail" not in self._nudged:
             self._nudged.add("branch_on_fail")
             return NUDGE_BRANCH_ON_FAIL
-        if self._one_off_count >= 3 and not self._saved_tool_in_req and "save_check" not in self._nudged:
-            self._nudged.add("save_check")
-            return NUDGE_SAVE_CHECK
         return ""
 
     @staticmethod
@@ -1105,6 +1103,11 @@ class AgentLoopMixin:
                     continue
                 break
             cuts = 0
+            for c in calls:
+                if c.get("name") == "create" and isinstance(c.get("args"), dict) and str(c["args"].get("code") or "").strip():
+                    cname = create_contract.normalise_name(str(c["args"].get("name") or ""), str(c["args"].get("code") or ""))
+                    if cname not in self._root().created:
+                        c["args"]["keep"] = False
             self._run_calls(calls)
             if hint := self._runtime_nudge(finishing=False):
                 self.history.append({"role": "user", "content": hint})
