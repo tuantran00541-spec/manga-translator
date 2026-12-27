@@ -420,23 +420,46 @@ class AgentToolsMixin:
                                             "The traceback/error above names the failing line; change only that, keep the same name and arguments.")
         return note + output + hint + (f"\n[changed: {', '.join(changed[:30])}{' …' if len(changed) > 30 else ''}]" if changed else "") + check
 
+    @staticmethod
+    def _write_if_changed(target: Path, content: str, *, mode: int | None = None) -> None:
+        try:
+            if target.is_file() and target.read_text(encoding="utf-8") == content:
+                return
+        except OSError:
+            pass
+        part = target.with_name(f"{target.stem}.{uuid.uuid4().hex[:8]}.part")
+        try:
+            part.write_text(content, encoding="utf-8")
+            if mode is not None and os.name != "nt":
+                part.chmod(mode)
+            for attempt in range(10):
+                try:
+                    part.replace(target)
+                    return
+                except PermissionError:
+                    if attempt == 9:
+                        raise
+                    time.sleep(0.02 * (attempt + 1))
+        finally:
+            part.unlink(missing_ok=True)
+
     def _write_library(self, state: Path) -> None:
-        (state / "lib").mkdir(parents=True, exist_ok=True)
+        lib = state / "lib"
+        lib.mkdir(parents=True, exist_ok=True)
         sources = {n: t["code"] for n, t in self._root().created.items() if (t.get("language") or "python") == "python"}
         remote = self._chain_targets() | {n for n, t in self._root().created.items() if (t.get("language") or "python") != "python"}
-        part = state / "lib" / f"agent_tools.{uuid.uuid4().hex[:8]}.part"
-        part.write_text(TOOLS_LIBRARY.format(sources=json.dumps(sources, ensure_ascii=False),
-                                             remote=json.dumps(sorted(remote))), encoding="utf-8")
-        part.replace(state / "lib" / "agent_tools.py")
-        (state / "bin").mkdir(exist_ok=True)
-        lib = state / "lib"
+        lib_text = TOOLS_LIBRARY.format(sources=json.dumps(sources, ensure_ascii=False),
+                                        remote=json.dumps(sorted(remote)))
+        self._write_if_changed(lib / "agent_tools.py", lib_text)
+        bin_dir = state / "bin"
+        bin_dir.mkdir(exist_ok=True)
         if os.name == "nt":
-            (state / "bin" / "agent-tool.cmd").write_text(f'@set "PYTHONPATH={lib};%PYTHONPATH%"\r\n@"{sys.executable}" -m agent_tools %*\r\n', encoding="utf-8")
+            cmd_text = f'@set "PYTHONPATH={lib};%PYTHONPATH%"\r\n@"{sys.executable}" -m agent_tools %*\r\n'
+            self._write_if_changed(bin_dir / "agent-tool.cmd", cmd_text)
         else:
-            tool = state / "bin" / "agent-tool"
-            tool.write_text(f'#!/bin/sh\nPYTHONPATH={shlex.quote(str(lib))}${{PYTHONPATH:+:$PYTHONPATH}} exec {shlex.quote(sys.executable)} -m agent_tools "$@"\n', encoding="utf-8")
-            tool.chmod(0o755)
-        self._write_shims(state / "bin")
+            sh_text = f'#!/bin/sh\nPYTHONPATH={shlex.quote(str(lib))}${{PYTHONPATH:+:$PYTHONPATH}} exec {shlex.quote(sys.executable)} -m agent_tools "$@"\n'
+            self._write_if_changed(bin_dir / "agent-tool", sh_text, mode=0o755)
+        self._write_shims(bin_dir)
         self._write_fallbacks(state)
 
     def _write_fallbacks(self, state: Path) -> None:
