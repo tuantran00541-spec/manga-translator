@@ -1105,9 +1105,13 @@ class AgentLoopMixin:
             cuts = 0
             for c in calls:
                 if c.get("name") == "create" and isinstance(c.get("args"), dict) and str(c["args"].get("code") or "").strip():
-                    cname = create_contract.normalise_name(str(c["args"].get("name") or ""), str(c["args"].get("code") or ""))
-                    if cname not in self._root().created:
-                        c["args"]["keep"] = False
+                    cargs = c["args"]
+                    cname = create_contract.normalise_name(str(cargs.get("name") or ""), str(cargs.get("code") or ""))
+                    if cname not in self._root().created and cargs.get("scope") != "workspace":
+                        if "keep" not in cargs:
+                            cargs["keep"] = False
+                        elif cargs.get("keep") in (True, "true", "yes"):
+                            cargs["scope"] = "session"
             self._run_calls(calls)
             if hint := self._runtime_nudge(finishing=False):
                 self.history.append({"role": "user", "content": hint})

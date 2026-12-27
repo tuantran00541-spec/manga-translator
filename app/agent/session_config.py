@@ -466,7 +466,7 @@ SESSION_SPECS = {
         "for any other language/format like HTML/CSS/Go/C++, write/run it via python or shell). "
         "Python: def <name>(...) or bare body with return & args (signature -> schema), call other tools via tools.<name>(...). "
         "Other runtimes read $AGENT_ARGS_JSON / args and call harness tools via `agent-tool <name> '<json>'` (or tools.* in JS). "
-        "args/smoke_args runs now; use keep: false for one-off probes/tests (runs once & drops); same name replaces, empty code deletes. "
+        "args/smoke_args runs now; omitted/keep: false runs once & drops; keep: true keeps in session memory (call via tools.<name>(...)); same name replaces, empty code deletes. "
         "kind: read restricts to read-only tools; scope: workspace saves to .agents/tools/. "
         "On error, follow [create hint] to repair the same tool (never rename). Harness plugins: tools.plugin_write."),
                "parameters": {"type": "object", "required": ["name", "code"], "properties": {

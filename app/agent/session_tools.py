@@ -84,7 +84,7 @@ class AgentToolsMixin:
         # the rest sort by name; anything past the cap stays reachable via
         # find_tools/describe and callable by name.
         pinned = ["readf", "grep_src", "grep_any", "lsdir", "fts_scan"]
-        ranked = sorted(self.created.values(),
+        ranked = sorted((t for t in self.created.values() if t.get("scope") != "session"),
                         key=lambda t: (pinned.index(t["name"]) if t["name"] in pinned else len(pinned), t["name"]))
         rows += [{k: tool[k] for k in ("name", "description", "parameters")} for tool in ranked[:30]]
         if self.quirks.get("direct_tools"):
@@ -221,15 +221,16 @@ class AgentToolsMixin:
         if name in BUILTIN_NAMES or name in self.registry.tools or name in self._root().mcp_tools:
             raise ToolError(f"{name} is reserved; pick another name, e.g. {name}_tool, and keep that name for every retry")
         old = created.get(name)
-        scope = args.get("scope") if args.get("scope") in ("user", "workspace") else (old or {}).get("scope", "user")
-        path = self._tools_folder(scope) / f"{name}.json"
+        scope = args.get("scope") if args.get("scope") in ("user", "workspace", "session") else (old or {}).get("scope", "user")
+        path = None if scope == "session" else self._tools_folder(scope) / f"{name}.json"
         code = re.sub(r"\A\s*```[\w+-]*[ \t]*\n(.*?)\n?```\s*\Z", r"\1", str(args.get("code") or ""), flags=re.S)
         if not code.strip():
             if name not in created:
                 raise ToolError(f"No created tool {name} to delete; pass code to create it: "
                                 f"create(name={name!r}, code='def {name}(): return 1', keep=false)")
             gone = created.pop(name)
-            (self._tools_folder(gone.get("scope", "user")) / f"{name}.json").unlink(missing_ok=True)
+            if gone.get("scope") != "session":
+                (self._tools_folder(gone.get("scope", "user")) / f"{name}.json").unlink(missing_ok=True)
             if gone.get("scope") == "workspace":
                 self.trust.allow(self.workspace.root, "tools", self._workspace_tools_digest())
             return f"Deleted tool {name}."
@@ -266,21 +267,24 @@ class AgentToolsMixin:
             tool["returns"] = args["returns"]
         elif (old or {}).get("returns"):
             tool["returns"] = old["returns"]
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(tool, ensure_ascii=False, indent=1), encoding="utf-8")
-        if old and old.get("scope", "user") != scope:
+        if path is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(tool, ensure_ascii=False, indent=1), encoding="utf-8")
+        if old and old.get("scope", "user") not in (scope, "session"):
             (self._tools_folder(old.get("scope", "user")) / f"{name}.json").unlink(missing_ok=True)
         if "workspace" in (scope, (old or {}).get("scope")) and not self.tainted:
             self.trust.allow(self.workspace.root, "tools", self._workspace_tools_digest())
         created[name] = {**tool, "scope": scope, "_mtime": time.time()}
-        self._evict_overflow_tools(keep_name=name)
+        if scope != "session":
+            self._evict_overflow_tools(keep_name=name)
         root = self._root()
         root._fresh_created = (getattr(root, "_fresh_created", set()) | {name})
         takes = ", ".join(params["properties"]) or "no arguments"
-        where = "with this project" if scope == "workspace" else "for later sessions"
+        where = ("in memory for this session" if scope == "session"
+                 else "with this project" if scope == "workspace" else "for later sessions")
         bent = f" [create: {'; '.join(notes)}]" if notes else ""
         return (f"{'Updated' if old else 'Created'} tool {tool['description'].rstrip('.')} [{language}, {create_contract.CONTRACT}]. "
-                f"Call {name} directly as a tool ({takes}); it is callable now by that exact name and is kept {where}."
+                f"Call via tools.{name}(...) ({takes}); kept {where}."
                 + (f" The name {asked!r} was not valid, so it is {name}." if asked and asked != name else "") + bent)
 
     def _evict_overflow_tools(self, *, keep_name: str = "") -> int:
