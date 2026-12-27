@@ -140,3 +140,11 @@ def test_long_source_images_are_split_into_readable_overlapping_strips():
         offsets.append((start, end))
     assert offsets[0][0] == 0 and offsets[-1][1] == image.shape[0]
     assert all(a[1] > b[0] for a, b in zip(offsets, offsets[1:]))
+
+
+def test_untranslated_leak_catches_cjk_in_vietnamese_output():
+    from app.translation.vision import is_untranslated_leak
+    assert is_untranslated_leak("万岁新晋者!", "LONG LIVE THE NEW ASCENDANT!")
+    assert is_untranslated_leak("Ta định tấn công ngay sau khi封印...", "I PLAN TO STRIKE")
+    assert is_untranslated_leak("Thầy演示...", "HELP ME DEMONSTRATE")
+    assert not is_untranslated_leak("Ta sẽ trở thành giáo sư.", "I will become a professor.")

@@ -170,6 +170,8 @@ def is_untranslated_leak(
             return False
     if all(w in _KEEP_VERBATIM_ASCII for w in words):
         return False
+    if _FOREIGN_SCRIPT.search(norm):
+        return True
     if _untranslated_english(text):
         return True
     if not _has_non_ascii_letter(norm):
