@@ -66,37 +66,70 @@ _SNAPSHOT_JS = r"""
     const role = (el.getAttribute('role') || '').toLowerCase();
     const type = (el.getAttribute('type') || '').toLowerCase();
     const lbl = labelFor(el).slice(0, 100);
+    const states = [];
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true') states.push('disabled');
+    if (el.getAttribute('aria-expanded') === 'true') states.push('expanded');
+    else if (el.getAttribute('aria-expanded') === 'false') states.push('collapsed');
+    if (el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current')) states.push('active');
+    if (el.getAttribute('aria-invalid') === 'true') states.push('invalid');
+    if (el.required || el.getAttribute('aria-required') === 'true') states.push('required');
+    const stStr = states.length ? ' ' + states.join(' ') : '';
     if (tag === 'a') {
       const href = el.getAttribute('href') || '';
       const shortHref = href.length > 72 ? href.slice(0, 69) + '…' : href;
-      return `- [link @${ref}] ${lbl || shortHref || '(link)'}${shortHref && lbl ? ` (${shortHref})` : ''}`;
+      return `- [link @${ref}${stStr}] ${lbl || shortHref || '(link)'}${shortHref && lbl ? ` (${shortHref})` : ''}`;
     }
     if (tag === 'button' || role === 'button' || (tag === 'input' && ['submit', 'button', 'reset'].includes(type))) {
-      const dis = el.disabled ? ' disabled' : '';
-      return `- [button @${ref}${dis}] ${lbl || '(button)'}`;
+      return `- [button @${ref}${stStr}] ${lbl || '(button)'}`;
     }
     if (tag === 'input' && ['checkbox', 'radio'].includes(type)) {
-      const st = el.checked ? 'checked' : 'unchecked';
-      return `- [${type} @${ref} ${st}] ${lbl || el.name || '(option)'}`;
+      const ck = el.checked ? 'checked' : 'unchecked';
+      return `- [${type} @${ref} ${ck}${stStr}] ${lbl || el.name || '(option)'}`;
     }
     if (tag === 'input' || tag === 'textarea' || el.getAttribute('contenteditable') === 'true') {
       const kind = tag === 'textarea' ? 'textarea' : (type || 'text');
       const val = type === 'password' ? (el.value ? '***' : '') : clean(el.value || '').slice(0, 60);
-      return `- [input @${ref} ${kind}] ${lbl || el.name || '(input)'}${val ? ` (value="${val}")` : ''}`;
+      return `- [input @${ref} ${kind}${stStr}] ${lbl || el.name || '(input)'}${val ? ` (value="${val}")` : ''}`;
     }
     if (tag === 'select') {
       const opts = Array.from(el.options || []).slice(0, 12).map(o => (o.selected ? clean(o.text) + '*' : clean(o.text)));
-      return `- [select @${ref}] ${lbl || el.name || '(select)'}: [${opts.join(', ')}]`;
+      return `- [select @${ref}${stStr}] ${lbl || el.name || '(select)'}: [${opts.join(', ')}]`;
     }
-    return `- [${role || tag} @${ref}] ${lbl || '(element)'}`;
+    return `- [${role || tag} @${ref}${stStr}] ${lbl || '(element)'}`;
   };
 
+  const seenLandmarks = new Set();
+  const LANDMARKS = {
+    header: 'HEADER', nav: 'NAV', main: 'MAIN', aside: 'SIDEBAR', footer: 'FOOTER', form: 'FORM',
+  };
+  const modalEls = new Set();
+  for (const m of document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"]')) {
+    if (isVisible(m)) modalEls.add(m);
+  }
+  const visited = new Set();
+
   const walk = (node) => {
-    if (!node || lines.length >= maxLines) return;
+    if (!node || lines.length >= maxLines || visited.has(node)) return;
     if (node.nodeType !== 1) return;
     const tag = node.tagName.toLowerCase();
     if (['script', 'style', 'noscript', 'svg', 'template', 'head'].includes(tag)) return;
     if (!isVisible(node)) return;
+    visited.add(node);
+
+    const role = (node.getAttribute('role') || '').toLowerCase();
+    if (role === 'alert' || role === 'status') {
+      const alertTxt = clean(node.innerText).slice(0, 200);
+      if (alertTxt && !seenText.has(alertTxt)) {
+        seenText.add(alertTxt);
+        lines.push(`> [ALERT] ${alertTxt}`);
+      }
+    } else if (LANDMARKS[tag] && inWindow(node)) {
+      const lm = LANDMARKS[tag];
+      if (!seenLandmarks.has(lm)) {
+        seenLandmarks.add(lm);
+        lines.push(`\n## [${lm}]`);
+      }
+    }
 
     if (tag === 'img') {
       if (!inWindow(node)) return;
@@ -156,6 +189,12 @@ _SNAPSHOT_JS = r"""
     }
   };
 
+  if (modalEls.size) {
+    for (const m of modalEls) {
+      lines.push('\n## [MODAL]');
+      walk(m);
+    }
+  }
   if (document.body) walk(document.body);
   if (!lines.length && document.body) {
     const fallback = String(document.body.innerText || '').trim();
@@ -232,6 +271,9 @@ class BrowserSession:
         self._headed = headed_default
         self._page = None
         self._context = None
+        self._last_url = ""
+        self._last_body_lines: list[str] = []
+        self._errors: list[str] = []
 
     def _ensure_worker(self, headed: bool | None = None) -> None:
         with self._lock:
@@ -294,12 +336,18 @@ class BrowserSession:
             pw = sync_playwright().start()
             browser, context = self._launch_context(pw)
             self._context = context
+            def _attach_listeners(p):
+                p.set_default_timeout(15_000)
+                p.on("console", lambda msg: self._errors.append(f"console.{msg.type}: {msg.text[:140]}") if msg.type == "error" else None)
+                p.on("pageerror", lambda exc: self._errors.append(f"pageerror: {str(exc)[:140]}"))
+                p.on("response", lambda resp: self._errors.append(f"HTTP {resp.status} {resp.url[:100]}") if resp.status >= 400 else None)
+
             page = context.pages[0] if context.pages else context.new_page()
-            page.set_default_timeout(15_000)
+            _attach_listeners(page)
             self._page = page
 
             def _on_page(new_page):
-                new_page.set_default_timeout(15_000)
+                _attach_listeners(new_page)
                 self._page = new_page
 
             context.on("page", _on_page)
@@ -333,22 +381,56 @@ class BrowserSession:
                 except Exception:
                     pass
 
-    def _snapshot(self, page, note: str = "", *, full: bool = False) -> str:
+    def _snapshot(self, page, note: str = "", *, full: bool = False, diff_ok: bool = False) -> str:
         data = page.evaluate(_SNAPSHOT_JS, bool(full))
         title = data.get("title") or "(untitled)"
         url = data.get("url") or ""
         sy, vh, sh = int(data.get("scrollY") or 0), int(data.get("viewportH") or 0), int(data.get("scrollH") or 0)
         pct = min(100, round((sy + vh) / max(1, sh) * 100)) if sh > 0 else 100
         refs = int(data.get("refs") or 0)
-        head = [f"# {title}", f"URL: {url}", f"Viewport: y={sy}/{sh}px ({pct}%) · {refs} interactive refs (@e1..@e{refs})" + (" [full]" if full else " [viewport; use 'scroll down' or 'snap full']")]
-        if note:
-            head.append(f"Action: {note}")
         body = str(data.get("body") or "").strip() or "(empty page)"
+        body_lines = [l for l in body.splitlines() if l.strip()]
+
+        errors, self._errors = self._errors[-5:], []
+        err_line = f"Errors: {' | '.join(errors)}" if errors else ""
+
+        # Always save latest full structured viewport Markdown to page.md
+        md_file = (self._shots_dir or (Path.home() / ".manga-agent" / "browser-shots")) / "page.md"
+        full_head = [f"# {title}", f"URL: {url}", f"Viewport: y={sy}/{sh}px ({pct}%) · {refs} refs" + (" [full]" if full else " [viewport]")]
+        if note:
+            full_head.append(f"Action: {note}")
+        if err_line:
+            full_head.append(err_line)
+        full_md = "\n".join(full_head) + "\n\n" + body
+        try:
+            md_file.parent.mkdir(parents=True, exist_ok=True)
+            md_file.write_text(full_md, encoding="utf-8")
+        except OSError:
+            pass
+
+        # Compact diff when staying on the same URL after click/type/hover/select/press
+        prev_url, prev_lines = self._last_url, self._last_body_lines
+        self._last_url, self._last_body_lines = url, body_lines
+        if diff_ok and not full and url == prev_url and prev_lines:
+            prev_set, cur_set = set(prev_lines), set(body_lines)
+            added = [l for l in body_lines if l not in prev_set]
+            removed = [l for l in prev_lines if l not in cur_set]
+            if len(added) + len(removed) <= max(18, len(body_lines) // 2):
+                diff_parts = [f"# {title} (same URL, diff)", f"URL: {url}", f"Action: {note or 'updated'} · {refs} refs · full: {md_file}"]
+                if err_line:
+                    diff_parts.append(err_line)
+                if added:
+                    diff_parts.append("\n### + Added / Updated\n" + "\n".join(added[:50]))
+                if removed:
+                    diff_parts.append("\n### - Removed\n" + "\n".join(removed[:30]))
+                if not added and not removed:
+                    diff_parts.append("\n(no visible DOM change)")
+                return "\n".join(diff_parts)
+
         cap = 16_000 if full else 6_000
-        out = "\n".join(head) + "\n\n" + body
-        if len(out) > cap:
-            out = out[:cap] + "\n… [truncated; use 'scroll down' or 'snap full']"
-        return out
+        if len(full_md) > cap:
+            full_md = full_md[:cap] + f"\n… [truncated; full saved to {md_file}, or use 'scroll down' / 'snap full']"
+        return full_md
 
     @staticmethod
     def _norm_ref(raw: str) -> str:
@@ -396,7 +478,7 @@ class BrowserSession:
             except Exception:
                 pass
             page.wait_for_timeout(450)
-            return self._snapshot(page, f"clicked @{ref}")
+            return self._snapshot(page, f"clicked @{ref}", diff_ok=True)
 
         if op == "hover":
             ref = self._norm_ref(args[0])
@@ -407,7 +489,7 @@ class BrowserSession:
             self._show_cursor(page, loc, f"hover @{ref}")
             loc.hover(timeout=8_000)
             page.wait_for_timeout(350)
-            return self._snapshot(page, f"hovered @{ref}")
+            return self._snapshot(page, f"hovered @{ref}", diff_ok=True)
 
         if op == "type":
             ref, text, press_enter = self._norm_ref(args[0]), str(args[1]), bool(args[2])
@@ -425,7 +507,7 @@ class BrowserSession:
                 except Exception:
                     pass
                 page.wait_for_timeout(450)
-            return self._snapshot(page, f"typed into @{ref}" + (" + Enter" if press_enter else ""))
+            return self._snapshot(page, f"typed into @{ref}" + (" + Enter" if press_enter else ""), diff_ok=True)
 
         if op == "tabs":
             pages = [p for p in (self._context.pages if self._context else [page]) if not p.is_closed()]
@@ -463,13 +545,13 @@ class BrowserSession:
             except Exception:
                 loc.select_option(value=value, timeout=5_000)
             page.wait_for_timeout(250)
-            return self._snapshot(page, f"selected {value!r} in @{ref}")
+            return self._snapshot(page, f"selected {value!r} in @{ref}", diff_ok=True)
 
         if op == "press":
             key = str(args[0]).strip()
             page.keyboard.press(key)
             page.wait_for_timeout(350)
-            return self._snapshot(page, f"pressed {key}")
+            return self._snapshot(page, f"pressed {key}", diff_ok=True)
 
         if op == "scroll":
             target = str(args[0] or "down").strip().lower()
@@ -517,6 +599,16 @@ class BrowserSession:
         raw = str(q or "").strip()
         if not raw:
             return self._call("snap")
+        # Support chained actions separated by ' ; ' (e.g. "type @e1 admin ; type @e2 123 ; click @e3")
+        if " ; " in raw:
+            steps = [s.strip() for s in raw.split(" ; ") if s.strip()]
+            last: str | dict = ""
+            for step in steps:
+                last = self._run_one(step)
+            return last
+        return self._run_one(raw)
+
+    def _run_one(self, raw: str) -> str | dict:
         tokens = raw.split()
         cmd = tokens[0].lower()
         rest = raw[len(tokens[0]):].strip()

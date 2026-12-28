@@ -70,13 +70,17 @@ def test_browser_markdown_snapshot_click_type_scroll_and_readonly(tmp_path: Path
         out_sc, ok_sc = s._run_call({"id": "b3", "name": "browser", "args": {"q": "scroll down"}})
         assert ok_sc and "scrolled down" in out_sc
 
-        # 2. Workspace Write: type + click actually drive Chrome and update Markdown
+        # 2. Workspace Write: type + click (returns compact diff on same URL!) + chained ' ; ' batch
         s.set_access_mode("workspace_write")
         out_t, ok_t = s._run_call({"id": "b4", "name": "browser", "args": {"q": "type @e1 One Piece"}})
         assert ok_t and 'value="One Piece"' in out_t
 
         out_c, ok_c = s._run_call({"id": "b5", "name": "browser", "args": {"q": "click @e2"}})
-        assert ok_c and "Result: One Piece" in out_c
+        assert ok_c and "Result: One Piece" in out_c and "same URL, diff" in out_c
+
+        # Chained batch action in 1 call
+        out_ch, ok_ch = s._run_call({"id": "b5b2", "name": "browser", "args": {"q": "type @e1 Naruto ; click @e2"}})
+        assert ok_ch and "Result: Naruto" in out_ch
 
         # Custom non-<select> hint
         out_sel, ok_sel = s._run_call({"id": "b5s", "name": "browser", "args": {"q": "select @e1 foo"}})
