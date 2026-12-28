@@ -604,7 +604,23 @@ BUILTIN_COMMANDS = {
     "models": "Nguồn và vai model: /models xem nguồn, vai và lượng dùng hôm nay; /models NGUỒN [từ khoá] xem model và giá",
     "intent": "Xem bản agent hình dung yêu cầu hiện tại (intent.md), viết tự động khi chuỗi đầu tiên của yêu cầu chạy",
     "translator": "Bật/tắt chế độ chỉ điều khiển app Manga Translator: /translator [on|off]",
+    "persistent": "Tự kiểm tra lại sau khi báo xong, sửa lỗi và chạy lại tới khi có bằng chứng đạt: /persistent on|off|toggle|status",
 }
+PERSISTENT_VERDICT = re.compile(r"^PERSISTENT_VERDICT:\s*(PASS|BLOCKED)\b[ \t]*(.*)$", re.M)
+PERSISTENT_VERIFY = """[Persistent mode — verify round {round}/{max_rounds}] Your previous reply claimed the request below is done. Do not trust that claim: re-check it against reality now.
+<original_request>
+{request}
+</original_request>
+1. Re-read the original request and list every requirement it actually asked for (do not expand scope; do not deploy, merge to main, push, publish, or delete large data unless the request itself explicitly asked for that).
+2. Gather fresh evidence with tool calls in this round: re-run the relevant check/test/command, or read back the produced files/state. A verdict with no tool call in this round is rejected by the harness.
+3. If evidence shows any defect, incompleteness, or a failing check: fix it, then re-run the check after the fix. Repeat until the evidence passes.
+4. Only then finish with a normal final report whose last line is exactly one of:
+PERSISTENT_VERDICT: PASS <the evidence: command/check run and its passing result>
+PERSISTENT_VERDICT: BLOCKED <the real blocker, what you tried, and what decision/input is needed>
+Never claim PASS while the last check failed or was not re-run after your last edit."""
+PERSISTENT_REJECT = """[Persistent mode — verdict rejected: {reason}] The harness does not accept that finish. {hint}
+Gather the missing evidence with tool calls now (fix and re-run if needed), then end with exactly one last line:
+PERSISTENT_VERDICT: PASS <evidence>  or  PERSISTENT_VERDICT: BLOCKED <real blocker>"""
 GOAL_PROMPT = ("Goal: {text}\nKeep working across as many steps as it takes until the goal is met and its check passes. Then call goal_done "
                "with a short report; ask the user only for a decision that is theirs. If the goal cannot be met or its check never "
                "passes, stop and call goal_done with a short report saying so, what was tried, and what blocks it — do not keep looping.")

@@ -42,6 +42,7 @@
     { name: "models", description: "Nguồn và vai model: /models xem nguồn, vai và lượng dùng hôm nay; /models NGUỒN [từ khoá] xem model và giá" },
     { name: "intent", description: "Xem bản agent hình dung yêu cầu hiện tại (intent.md), viết tự động khi chuỗi đầu tiên của yêu cầu chạy" },
     { name: "translator", description: "Bật/tắt chế độ chỉ điều khiển app Manga Translator: /translator [on|off]" },
+    { name: "persistent", description: "Tự kiểm tra lại sau khi báo xong, sửa lỗi và chạy lại tới khi có bằng chứng đạt: /persistent on|off|toggle|status" },
   ];
   let allSessions = [];
   let infoRev = "";
@@ -982,9 +983,18 @@
       bar.append(el("span", "agent-badge agent-badge-mono", `$${statsData.cost}`));
     }
     if (snap.goal) bar.append(el("span", "agent-badge agent-badge-mode", `Mục tiêu: ${snap.goal}`));
+    if (snap.persistent_mode) {
+      const p = snap.persistent || {};
+      const label = p.status === "verifying" ? `Persistent: kiểm tra ${p.round || 0}/${p.max_rounds || 3}`
+        : p.status === "pass" ? "Persistent: đạt" : p.status === "blocked" ? "Persistent: blocker"
+        : p.status === "limit" ? "Persistent: chạm giới hạn" : p.status === "no_progress" ? "Persistent: không tiến triển"
+        : p.status === "cancelled" ? "Persistent: đã dừng" : "Persistent: bật";
+      bar.append(el("span", "agent-badge agent-badge-mode", label));
+    }
     if (snap.text_tools) bar.append(el("span", "agent-badge", "Công cụ văn bản"));
 
-    const statusSig = [state || "", snap.title || "", statsData.cost ?? "", snap.goal || "", snap.text_tools ? 1 : 0].join("|");
+    const statusSig = [state || "", snap.title || "", statsData.cost ?? "", snap.goal || "", snap.text_tools ? 1 : 0,
+      snap.persistent_mode ? `p:${snap.persistent?.status || ""}:${snap.persistent?.round || 0}` : ""].join("|");
     if ($("agent-status").dataset.sig !== statusSig) {
       $("agent-status").dataset.sig = statusSig;
       $("agent-status").replaceChildren(bar);

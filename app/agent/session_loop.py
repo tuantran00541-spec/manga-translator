@@ -833,6 +833,91 @@ class AgentLoopMixin:
             return False
         return bool(HANDOFF.search(text.strip()[-300:]))
 
+
+    def _persistent_finish(self, status: str, verdict: str, reason: str) -> str:
+        self._persistent_awaiting = False
+        self.persistent_state = {"status": status, "round": self._persistent_round,
+                                 "max_rounds": self._persistent_max_rounds(), "verdict": verdict,
+                                 "reason": reason[:500], "tool_calls": self._persistent_tool_calls}
+        labels = {"pass": "đạt bằng chứng", "blocked": "blocker thật", "limit": "chạm giới hạn vòng/token/thời gian",
+                  "no_progress": "không tiến triển (lặp lại cùng kết luận không bằng chứng mới)"}
+        self.emit("notice", text=f"Persistent: kết thúc vòng kiểm tra {self._persistent_round}/{self._persistent_max_rounds()} — {labels.get(status, status)}"
+                  + (f": {reason[:240]}" if reason else "."))
+        self.save()
+        return "break"
+
+    def _persistent_gate(self, turn_text: str) -> str | None:
+        """Harness-enforced verify loop for /persistent.
+
+        Returns "continue" (a verify/reject prompt was appended to history,
+        append-only so the frozen cache header is untouched), "break" (gate
+        decided the turn ends: pass/blocked/limit/no-progress), or None when
+        persistent mode does not apply and normal finishing rules run.
+        """
+        if self.depth or not getattr(self, "persistent_mode", False) or self._stop or self.queue:
+            return None
+        max_rounds = self._persistent_max_rounds()
+        if not self._persistent_awaiting:
+            if self._persistent_round >= max_rounds:
+                return self._persistent_finish("limit", "", "Đã dùng hết số vòng kiểm tra cho yêu cầu này.")
+            self._persistent_round += 1
+            self._persistent_awaiting = True
+            self._persistent_tool_calls = 0
+            self._persistent_edits = 0
+            self._persistent_check_after_edit = True
+            if self._persistent_round == 1:
+                self._persistent_started = time.time()
+                self._persistent_spent_start = self._spent()
+            self.persistent_state = {"status": "verifying", "round": self._persistent_round, "max_rounds": max_rounds,
+                                     "verdict": "", "reason": "", "tool_calls": 0}
+            self.history.append({"role": "user", "content": PERSISTENT_VERIFY.format(
+                round=self._persistent_round, max_rounds=max_rounds, request=(self._last_request or "")[:6000])})
+            self.emit("notice", text=f"Persistent: vòng kiểm tra {self._persistent_round}/{max_rounds} — ép kiểm tra lại bằng tool trước khi kết thúc.")
+            self.save()
+            return "continue"
+        matches = PERSISTENT_VERDICT.findall(turn_text or "")
+        verdict, evidence = (matches[-1][0], matches[-1][1].strip()) if matches else ("", "")
+        last = self._last_command or ""
+        last_failed = bool(re.search(r"\[exit code (-?\d+)\]", last[-400:]) and re.findall(r"\[exit code (-?\d+)\]", last[-400:])[-1] != "0")
+        reason = ""
+        if not verdict:
+            reason = "chưa có dòng PERSISTENT_VERDICT: PASS/BLOCKED ở cuối báo cáo"
+        elif verdict == "PASS" and self._persistent_tool_calls == 0:
+            reason = "PASS nhưng không có tool call nào trong vòng kiểm tra để làm bằng chứng"
+        elif verdict == "PASS" and self._persistent_edits and not self._persistent_check_after_edit:
+            reason = "đã sửa trong vòng kiểm tra nhưng chưa chạy kiểm tra/đọc lại sau lần sửa cuối"
+        elif verdict == "PASS" and last_failed:
+            reason = "PASS nhưng lệnh kiểm tra gần nhất vẫn exit khác 0"
+        elif len(evidence) < 8:
+            reason = f"{verdict} nhưng không ghi bằng chứng/blocker cụ thể"
+        if not reason:
+            return self._persistent_finish("pass" if verdict == "PASS" else "blocked", verdict, evidence)
+        fingerprint = hashlib.sha256(re.sub(r"\s+", " ", (turn_text or "").lower()).encode()).hexdigest()[:16] \
+            + f":{self._persistent_tool_calls}:{self._persistent_edits}:{sorted(self._failing)}"
+        if fingerprint in self._persistent_fingerprints:
+            return self._persistent_finish("no_progress", verdict, reason)
+        self._persistent_fingerprints.append(fingerprint)
+        token_budget = int(self.profile.get("persistent_token_budget") or 250_000)
+        time_budget = int(self.profile.get("persistent_time_s") or 1800)
+        if self._spent() - self._persistent_spent_start > token_budget:
+            return self._persistent_finish("limit", verdict, f"Vượt ngân sách token vòng kiểm tra ({token_budget:,}). {reason}")
+        if self._persistent_started and time.time() - self._persistent_started > time_budget:
+            return self._persistent_finish("limit", verdict, f"Vượt ngân sách thời gian vòng kiểm tra ({time_budget}s). {reason}")
+        if self._persistent_round >= max_rounds:
+            return self._persistent_finish("limit", verdict, reason)
+        self._persistent_round += 1
+        self._persistent_rejects += 1
+        self._persistent_tool_calls = 0
+        self._persistent_edits = 0
+        self._persistent_check_after_edit = True
+        self.persistent_state = {"status": "verifying", "round": self._persistent_round, "max_rounds": max_rounds,
+                                 "verdict": verdict, "reason": reason, "tool_calls": 0}
+        self.history.append({"role": "user", "content": PERSISTENT_REJECT.format(
+            reason=reason, hint="Chạy kiểm tra thật bằng tool (sửa và chạy lại nếu lỗi), đừng chỉ viết lại báo cáo.")})
+        self.emit("notice", text=f"Persistent: từ chối kết thúc ở vòng {self._persistent_round - 1}/{max_rounds} — {reason}.")
+        self.save()
+        return "continue"
+
     def _more_work(self) -> bool:
         with self._lock:
             if self.queue or self._stop:
@@ -966,6 +1051,19 @@ class AgentLoopMixin:
                         self._fail_streak += 1
                     else:
                         self._fail_streak = 0
+            # Persistent evidence: full-access checks run via create(step)
+            # wrapping tools.run_command, so create/branch count as a check
+            # (a failing check still lands in _last_command/_failing).
+            if getattr(self, "_persistent_awaiting", False) and not self.depth:
+                self._persistent_tool_calls += 1
+                if ok and (KIND.get(call["name"]) == "edit" or call["name"] in ("adopt", "plugin_write")):
+                    self._persistent_edits += 1
+                    self._persistent_check_after_edit = False
+                elif ok and call["name"] in ("run_command", "read", "read_file", "browser", "view_image", "search", "list_dir", "create", "branch") \
+                        or (ok and call["name"] in self._root().created):
+                    self._persistent_check_after_edit = True
+                self.persistent_state = {**(getattr(self, "persistent_state", {}) or {}),
+                                         "tool_calls": self._persistent_tool_calls}
             hist_output = spill_if_large(call, output)
             self.history.append({"role": "tool", "id": call["id"], "name": call["name"], "content": hist_output,
                                  **({} if ok else {"failed": True}),
@@ -1132,6 +1230,11 @@ class AgentLoopMixin:
                     continue
                 if self._more_work():
                     continue
+                gate = self._persistent_gate(turn_text)
+                if gate == "continue":
+                    continue
+                if gate == "break":
+                    break
                 if self._handed_off(turn_text):
                     self._handoff_nudged = True
                     self.history.append({"role": "user", "content": HANDOFF_NUDGE})

@@ -146,6 +146,17 @@ class AgentSession(
         self.effort = ""
         self.access_mode = parent.access_mode if (depth and parent is not None) else "full_access"
         self.goal: dict | None = None
+        self.persistent_mode = False
+        self.persistent_state: dict = {"status": "off", "round": 0, "max_rounds": 3, "verdict": "", "reason": "", "tool_calls": 0}
+        self._persistent_round = 0
+        self._persistent_awaiting = False
+        self._persistent_tool_calls = 0
+        self._persistent_edits = 0
+        self._persistent_check_after_edit = True
+        self._persistent_rejects = 0
+        self._persistent_fingerprints: list[str] = []
+        self._persistent_started = 0.0
+        self._persistent_spent_start = 0
         self.active_skills: list[str] = []
         self._recent: list[str] = []
         self._approval_lock = threading.RLock()
