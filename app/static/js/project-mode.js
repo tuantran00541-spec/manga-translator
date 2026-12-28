@@ -26,6 +26,7 @@
       <span class="status-pill" data-state="${esc(chapter.state)}">${esc(STATE_LABELS[chapter.state] || chapter.state)}</span>
       ${chapter.error ? `<span class="project-error">${esc(chapter.error)}</span>` : ""}
       ${chapter.warning ? `<span class="project-warning">${esc(chapter.warning)}</span>` : ""}
+      ${chapter.chapter_id ? `<button class="ui-btn ui-btn-compact project-memory-update" type="button" data-chapter-id="${esc(chapter.chapter_id)}">Cập nhật bộ nhớ chương</button>` : ""}
     </li>`;
   }
 
@@ -177,6 +178,25 @@
   }, true);
 
   listEl.addEventListener("click", async (event) => {
+    const update = event.target.closest(".project-memory-update");
+    if (update) {
+      const card = update.closest("[data-project-id]");
+      update.disabled = true;
+      try {
+        await api(`/api/project_mode/projects/${card.dataset.projectId}/memory-chapter/update`, {
+          method: "POST",
+          body: JSON.stringify({ chapter_id: update.dataset.chapterId }),
+        });
+        statusEl.textContent = "Đã cập nhật bộ nhớ chương từ chương này.";
+        const details = card.querySelector(".project-memory-chapter");
+        if (details) delete details.dataset.loaded;
+      } catch (err) {
+        statusEl.textContent = `Không cập nhật được bộ nhớ chương: ${err.message}`;
+      } finally {
+        update.disabled = false;
+      }
+      return;
+    }
     const save = event.target.closest(".project-memory-save");
     if (!save) return;
     const card = save.closest("[data-project-id]");

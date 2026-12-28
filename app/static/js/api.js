@@ -365,9 +365,22 @@ async function loadChapter() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url, workers: getWorkersSetting(), comic_format: comicFormat }),
     });
-    const data = await parseApiResponse(resp);
+    let data = await parseApiResponse(resp);
     if (!resp.ok) {
-      throw new Error(getErrorMessage(resp.status, data));
+      const message = getErrorMessage(resp.status, data);
+      // Partial download kept server-side for resume (4A): the error names
+      // the chapter, so offer to fetch only the missing pages instead of
+      // leaving the user with a toast and no way to continue.
+      const partial = /chương ([0-9a-f]{8})\)/.exec(message);
+      if (!partial || !window.confirm(`${message}\nTải tiếp phần còn thiếu ngay?`)) {
+        throw new Error(message);
+      }
+      if (loadBtn) loadBtn.textContent = "Đang tải tiếp phần còn thiếu…";
+      const resumeResp = await fetch(`/api/chapter/${partial[1]}/resume-download`, { method: "POST" });
+      data = await parseApiResponse(resumeResp);
+      if (!resumeResp.ok) {
+        throw new Error(getErrorMessage(resumeResp.status, data));
+      }
     }
     if (navigationSeq !== _chapterNavigationSeq) return;
     await flushEditsBeforeChapterChange();
