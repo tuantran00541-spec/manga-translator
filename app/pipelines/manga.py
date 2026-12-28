@@ -89,17 +89,14 @@ MANGA_PROFILE = PipelineProfile(
     use_shared_seam=False,
     use_global_seam=False,
     allow_multi_box_balloon_merge=False,
-    clamp_compact_bubble_masks=True,
-    fill_flat_bubble_interiors=True,
-    reconstruct_broken_bubble_rims=True,
+    clamp_compact_bubble_masks=False,
+    fill_flat_bubble_interiors=False,
+    reconstruct_broken_bubble_rims=False,
     allow_mask_dilation_escalation=False,
     prioritize_screentone=True,
-    # 3 (1px fringe) over 5: paired bench 2026-12-28, 292 manga boxes
-    # retained ink +42px (+0.2% rel) for damage -262px / border -290px;
-    # Mieruko-chan 275 boxes ghost -145px, damage -641px. The 2px fringe
-    # was eating art without buying ghost removal (DM10G model-side
-    # dilation already covers the glow halo).
-    mask_dilate_kernel_size=3,
+    # Kernel 1: ablation 2026-12-28, 292 manga boxes, damage 1653->1446px
+    # vs kernel 3, retained +54px; DM10G model-side dilation covers halo.
+    mask_dilate_kernel_size=1,
     dm10g_dilation=True,
     mask_l1_sibling_regions=True,
     patterned_bg_halo=True,

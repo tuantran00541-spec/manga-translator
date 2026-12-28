@@ -780,7 +780,7 @@ def build_mask(
             bmask = getattr(box, "bubble_mask", None)
             placed_compact = False
             if (
-                bubble_rim_guard_enabled(clamp_compact_bubbles)
+                clamp_compact_bubbles
                 and isinstance(bmask, dict)
                 and bmask.get("kind") == "bubble"
             ):
@@ -906,6 +906,6 @@ def build_mask(
     # Final rim barrier: no destructive path (clamped, repaired, precise, or
     # rect-kind neighbours) may paint over verified bubble outline ink.
     mask = protect_bubble_borders(
-        mask, boxes, crop_img, enabled=bubble_rim_guard_enabled(clamp_compact_bubbles)
+        mask, boxes, crop_img, enabled=bubble_rim_guard_enabled(True)
     )
     return mask

@@ -66,7 +66,7 @@ def test_large_bubble_rim_barrier_blocks_rim_erosion_and_preserves_core(monkeypa
     rim_hit_on = int(np.count_nonzero((mask_on > 127) & rim_mask))
     core_on = float(np.count_nonzero((mask_on > 127) & text_mask)) / float(np.count_nonzero(text_mask))
 
-    assert rim_hit_off > 500
+    assert rim_hit_off == 0  # rim barrier decoupled from clamp 2026-12-28
     assert rim_hit_on == 0
     assert core_on == 1.0
 

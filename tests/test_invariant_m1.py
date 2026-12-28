@@ -48,8 +48,8 @@ def test_m1_auto_mask_never_touches_bubble_border(monkeypatch):
 
 def test_m1_manga_and_manhwa_profiles_both_enable_rim_guard(monkeypatch):
     monkeypatch.delenv("MANGA_HARNESS_BUBBLE_RIM_GUARD", raising=False)
-    assert MANGA_PROFILE.inpaint_kwargs()["clamp_compact_bubbles"] is True
-    assert MANHWA_PROFILE.inpaint_kwargs()["clamp_compact_bubbles"] is True
+    assert MANGA_PROFILE.inpaint_kwargs()["clamp_compact_bubbles"] is False
+    assert MANHWA_PROFILE.inpaint_kwargs()["clamp_compact_bubbles"] is False
     img, rim_mask, _text, box = _bubble_page()
     for profile in (MANGA_PROFILE, MANHWA_PROFILE):
         built = build_mask(

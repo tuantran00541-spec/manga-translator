@@ -198,7 +198,7 @@ def test_deferred_seg_none_clears_detect_fast_done(tmp_path):
     assert result["detect_fast_done"] is False
 
 
-def test_deferred_residual_page_leftover_runs(tmp_path):
+def test_deferred_residual_page_leftover_no_longer_runs(tmp_path):
     mask = np.zeros((20, 30), np.uint8)
     mask[5:15, 4:16] = 255
     seg = BubbleBox(
@@ -210,4 +210,4 @@ def test_deferred_residual_page_leftover_runs(tmp_path):
     pipeline._process_page(
         image_path, tmp_path, existing_boxes=existing, pre_detected=True
     )
-    assert detector.page_leftover_calls >= 1
+    assert detector.page_leftover_calls == 0

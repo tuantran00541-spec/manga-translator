@@ -208,8 +208,10 @@ def _fold_leftover(records: list[dict], box: BubbleBox) -> None:
                    box.x1, box.y1)
 
 
-# I-C1: residual-gated re-clean runs at most two rounds.
-LEFTOVER_PASSES = 2
+# Residual re-clean removed 2026-12-28: paired ablation 292 manga +
+# 137 webtoon boxes, reclean retained -1712/-179px for damage
+# +21062/+4230px. Verify still flags residue; no destructive second pass.
+LEFTOVER_PASSES = 0
 SEAM_CONTAINED = 0.5
 
 
@@ -918,7 +920,7 @@ class PageProcessingMixin:
             _run_leftover_pass(leftovers)
             leftover_targets = leftovers
 
-        if residual_rounds < 2 and hasattr(active_detector, "page_leftover_boxes"):
+        if LEFTOVER_PASSES and residual_rounds < 2 and hasattr(active_detector, "page_leftover_boxes"):
             from app.inpaint.cleanup_verification import residual_gated_reclean_boxes
 
             page_cands = [

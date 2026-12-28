@@ -371,3 +371,18 @@ def test_contained_real_dialogue_is_not_deduped():
                  "Đi thôi nào.")
     count, _verdicts, _out, _base = _render_objects([big, other])
     assert count == 2
+
+
+def test_screentone_stamp_into_white_ring_rejected():
+    import numpy as np
+    from app.inpaint.screentone import _stamps_dark_into_white_ring
+    gray = np.full((120, 160), 255, np.uint8)
+    filled = np.full((120, 160, 3), 255, np.uint8)
+    fill = np.zeros((120, 160), bool); fill[40:80, 50:110] = True
+    filled[40:80:9, 50:110] = 0  # stamped dark ticks, Mieruko ch2 p9
+    assert _stamps_dark_into_white_ring(gray, filled, fill, fill)
+    filled[:] = 255
+    assert not _stamps_dark_into_white_ring(gray, filled, fill, fill)
+    gray[:] = 180  # genuine tone surround: guard must not fire
+    filled[40:80:9, 50:110] = 0
+    assert not _stamps_dark_into_white_ring(gray, filled, fill, fill)

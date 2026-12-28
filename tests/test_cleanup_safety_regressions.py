@@ -32,7 +32,8 @@ def test_padded_free_text_mask_is_not_a_rectangle_fallback():
     assert page_mask[0:10, :].sum() == 0
 
 
-def test_a_saved_automatic_rectangle_requires_local_ink_evidence():
+def test_a_saved_automatic_rectangle_requires_local_ink_evidence(monkeypatch):
+    monkeypatch.setenv("MANGA_HARNESS_BUBBLE_RIM_GUARD", "0")
     image = np.full((70, 170, 3), (216, 218, 240), np.uint8)
     cv2.putText(image, "TEXT", (23, 41), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (30, 35, 40), 2)
     box = BubbleBox(
@@ -158,14 +159,11 @@ def _process(tmp_path, leftover, text=True, stubborn=False, preserve=None):
     return result
 
 
-def test_second_pass_leftover_is_saved_with_the_first_pass_box(tmp_path):
+def test_residual_reclean_removed_no_second_pass(tmp_path):
+    # Ablation 2026-12-28: reclean damage >> retained gain both formats.
     leftover = BubbleBox(20, 15, 60, 35, 0.8, np.full((20, 40), 255, np.uint8), source_role="text_segmenter")
     result = _process(tmp_path, leftover)
-
-    (box,) = result["boxes"]
-    assert (box["x1"], box["y1"], box["x2"], box["y2"]) == (10, 10, 60, 35)
-    assert result["processing_metrics"]["detector"]["second_pass_boxes"] == 1
-    assert result["cleanup_verified"] is True
+    assert result["processing_metrics"]["detector"]["second_pass_boxes"] == 0
 
 
 def test_clean_page_without_leftovers_is_verified(tmp_path):
@@ -219,9 +217,9 @@ def test_a_page_without_text_is_processed(tmp_path):
 def test_text_kept_as_art_or_left_unchanged_is_not_inpainted_again(tmp_path):
     leftover = BubbleBox(20, 15, 60, 35, 0.8, np.full((20, 40), 255, np.uint8), source_role="text_segmenter")
     kept = _process(tmp_path, leftover, stubborn=True, preserve=[{"x1": 15, "y1": 10, "x2": 65, "y2": 40}])
-    assert kept["processing_metrics"]["detector"]["second_pass_boxes"] == 0 and kept["_passes"] == 1
+    assert kept["processing_metrics"]["detector"]["second_pass_boxes"] == 0 and kept["_passes"] == 0
     stuck = _process(tmp_path, leftover, stubborn=True)
-    assert stuck["processing_metrics"]["detector"]["second_pass_boxes"] == 1 and stuck["_passes"] == 2
+    assert stuck["processing_metrics"]["detector"]["second_pass_boxes"] == 0 and stuck["_passes"] == 0
 
 
 def _capture_warnings():

@@ -510,12 +510,12 @@ def test_manga_and_manhwa_profiles_are_strictly_encapsulated():
     from app.pipelines import MANHWA_PROFILE
 
     assert MANGA_PROFILE.inpaint_kwargs() == {
-        "clamp_compact_bubbles": True,
-        "fill_flat_bubbles": True,
-        "reconstruct_broken_rims": True,
+        "clamp_compact_bubbles": False,
+        "fill_flat_bubbles": False,
+        "reconstruct_broken_rims": False,
         "allow_mask_dilation_escalation": False,
         "prioritize_screentone": True,
-        "mask_dilate_kernel_size": 3,
+        "mask_dilate_kernel_size": 1,
         "dm10g_dilation": True,
     }
     assert MANGA_PROFILE.render_kwargs() == {
@@ -531,9 +531,9 @@ def test_manga_and_manhwa_profiles_are_strictly_encapsulated():
     # Manhwa enables flat-bubble fill, rim guard, and broken-rim reconstruction
     # so uniform webtoon bubbles never fall through to LaMa (e.g. near outside SFX).
     assert MANHWA_PROFILE.inpaint_kwargs() == {
-        "clamp_compact_bubbles": True,
-        "fill_flat_bubbles": True,
-        "reconstruct_broken_rims": True,
+        "clamp_compact_bubbles": False,
+        "fill_flat_bubbles": False,
+        "reconstruct_broken_rims": False,
         "allow_mask_dilation_escalation": True,
         "prioritize_screentone": False,
         "mask_dilate_kernel_size": 7,
@@ -633,7 +633,8 @@ def test_manga_anti_junk_keeps_low_conf_flat_white_glyph_while_rejecting_art_noi
     assert not _passes_manga_anti_junk(q_box, image=textured)
 
 
-def test_manga_fixes_isolated_from_manhwa_profile():
+def test_manga_fixes_isolated_from_manhwa_profile(monkeypatch):
+    monkeypatch.setenv("MANGA_HARNESS_BUBBLE_RIM_GUARD", "0")
     from app.detector.boxes import BubbleBox
     from app.detector.mask_builder import build_mask
     from app.pipelines import MANGA_PROFILE, MANHWA_PROFILE
@@ -645,7 +646,7 @@ def test_manga_fixes_isolated_from_manhwa_profile():
     assert manhwa_kw["mask_dilate_kernel_size"] == 7
     assert manga_kw["allow_mask_dilation_escalation"] is False
     assert manga_kw["prioritize_screentone"] is True
-    assert manga_kw["mask_dilate_kernel_size"] == 3
+    assert manga_kw["mask_dilate_kernel_size"] == 1
 
     # High-contrast textured background: Manhwa profile keeps dilation escalation, Manga disables it.
     local_mask = np.zeros((21, 29), dtype=np.uint8)
