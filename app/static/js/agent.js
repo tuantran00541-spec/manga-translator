@@ -1951,7 +1951,7 @@
         }
       });
     }
-    const emptyMsg = query ? "No matching sessions." : "No sessions yet.";
+    const emptyMsg = query ? "Không có phiên khớp." : "Chưa có phiên nào.";
     list.replaceChildren(...(out.length ? out : [el("li", "agent-muted", emptyMsg)]));
   }
 
@@ -2221,7 +2221,7 @@
       showHints();
       return;
     }
-    if (!$("agent-provider").value || !$("agent-model").value.trim()) {
+    if (!text.startsWith("/") && (!$("agent-provider").value || !$("agent-model").value.trim())) {
       window.showToast?.("Vui lòng chọn nhà cung cấp và mô hình.", "error");
       $("agent-model-menu").open = true;
       $("agent-model-sheet")?.querySelector("button")?.focus();
