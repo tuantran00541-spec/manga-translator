@@ -2,7 +2,7 @@
   const HEAD = { "X-Manga-Agent": "1" };
   const VERBS = {
     "": "Lệnh lỗi",
-    list_dir: "Xem thư mục", read_file: "Đọc", search: "Tìm", glob: "Tìm tệp", write_file: "Ghi", edit_file: "Sửa",
+    read: "Đọc", write: "Ghi", list_dir: "Xem thư mục", read_file: "Đọc", search: "Tìm", glob: "Tìm tệp", write_file: "Ghi", edit_file: "Sửa",
     run_command: "Chạy", web_fetch: "Tải trang", skill: "Kỹ năng", todo_write: "Kế hoạch",
     plugin_write: "Ghi phần mở rộng", task: "Tác vụ con", spawn_agent: "Tạo tác vụ con", wait_agent: "Chờ tác vụ con",
     send_input: "Nhắn tác vụ con", close_agent: "Đóng tác vụ con", memory: "Ghi nhớ", ask_user: "Hỏi người dùng",
@@ -16,7 +16,7 @@
   };
 
   const TALLY = {
-    run_command: ["chạy", "lệnh"], read_file: ["đọc", "tệp"], edit_file: ["sửa", "tệp"], write_file: ["sửa", "tệp"],
+    run_command: ["chạy", "lệnh"], read: ["đọc", "tệp"], write: ["sửa", "tệp"], read_file: ["đọc", "tệp"], edit_file: ["sửa", "tệp"], write_file: ["sửa", "tệp"],
     create: ["chạy", "công cụ"],
     spawn_agent: ["tạo", "tác vụ con"], wait_agent: ["chờ", "tác vụ con"],
     send_input: ["nhắn", "tác vụ con"], close_agent: ["đóng", "tác vụ con"], memory: ["ghi nhớ", "mục"],
@@ -438,12 +438,53 @@
     return icon;
   }
 
+  function _shortReadQuery(a) {
+    const raw = String(a.q || (Array.isArray(a.paths) ? a.paths.join(", ") : "") || "").trim();
+    if (!raw) return "all";
+    const compactPath = (s) => s.replace(/[A-Za-z]:[\\/][^,\s\[\]]+/g, (m) => {
+      const parts = m.replace(/\\/g, "/").split("/").filter(Boolean);
+      return parts.length > 3 ? parts.slice(-3).join("/") : parts.join("/");
+    });
+    const out = compactPath(raw) + (a.lines ? ` [${a.lines}]` : "");
+    return out.length > 96 ? `${out.slice(0, 93)}…` : out;
+  }
+
   function toolBadge(c) {
     const name = c.name || "";
-    const path = String((c.args || {}).path || "");
+    const args = c.args || {};
+    const path = String(args.path || "");
     const dot = path.lastIndexOf(".");
     const ext = dot > -1 ? path.slice(dot + 1).toLowerCase() : "";
     const wrap = el("span", "agent-row-icon");
+    if (name === "read") {
+      const q = String(args.q || (Array.isArray(args.paths) ? args.paths[0] : "") || "").trim();
+      const ql = q.toLowerCase();
+      if (ql.startsWith("search ") || ql.startsWith("web ") || ql.startsWith("http://") || ql.startsWith("https://")) {
+        wrap.append(svgIcon(["M7 3A4 4 0 1 0 7 11A4 4 0 1 0 7 3", "M10.2 10.2L13.5 13.5"]));
+        return wrap;
+      }
+      const firstFile = q.split(",")[0].replace(/\s*\[.*$/, "").replace(/:\d.*$/, "").replace(/^outline\s+/i, "").trim();
+      const fdot = firstFile.lastIndexOf(".");
+      const fext = fdot > -1 ? firstFile.slice(fdot + 1).toLowerCase() : "";
+      if (fext && /^[a-z0-9]{1,4}$/.test(fext) && !ql.startsWith("all")) {
+        wrap.append(el("span", "agent-ext-badge", fext.toUpperCase()));
+        return wrap;
+      }
+      wrap.append(svgIcon(["M4 2.5H9.5L12.5 5.5V13.5H4Z", "M9.5 2.5V5.5H12.5"]));
+      return wrap;
+    }
+    if (name === "write") {
+      const firstPath = Array.isArray(args.files) && args.files[0]?.path ? String(args.files[0].path) : path;
+      const cleanP = firstPath.replace(/\s*\[.*$/, "").trim();
+      const edot = cleanP.lastIndexOf(".");
+      const eext = edot > -1 ? cleanP.slice(edot + 1).toLowerCase() : "";
+      if (eext && /^[a-z0-9]{1,4}$/.test(eext)) {
+        wrap.append(el("span", "agent-ext-badge", eext.toUpperCase()));
+        return wrap;
+      }
+      wrap.append(svgIcon(["M10.8 2.8L13.2 5.2L5.8 12.6L2.8 13.2L3.4 10.2Z"]));
+      return wrap;
+    }
     if ((name === "edit_file" || name === "write_file" || name === "read_file" || name === "plugin_write") && ext && /^[a-z0-9]{1,4}$/.test(ext)) {
       wrap.append(el("span", "agent-ext-badge", ext.toUpperCase()));
       return wrap;
@@ -466,6 +507,16 @@
 
   function rowTarget(c) {
     const a = c.args || {};
+    if (c.name === "read") {
+      return _shortReadQuery(a);
+    }
+    if (c.name === "write") {
+      if (Array.isArray(a.files) && a.files.length) {
+        const names = a.files.map((f) => shortPath(String((f || {}).path || "").replace(/\s*\[.*$/, ""))).filter(Boolean);
+        return names.length <= 2 ? names.join(", ") : `${names[0]}, ${names[1]} (+${names.length - 2})`;
+      }
+      return shortPath(a.path) + (a.delete ? " (xóa)" : "");
+    }
     if (c.name === "read_file" || c.name === "edit_file" || c.name === "write_file" || c.name === "view_image") {
       const base = shortPath(a.path);
       if (c.name === "read_file" && a.start_line && a.end_line) return `${base} #L${a.start_line}-${a.end_line}`;
@@ -489,6 +540,25 @@
   function diffStats(c) {
     const a = c.args || {};
     const count = (s) => (String(s || "").match(/\n/g) || []).length + (s ? 1 : 0);
+    if (c.name === "write") {
+      const items = Array.isArray(a.files) && a.files.length ? a.files : [a];
+      let add = 0, rem = 0;
+      for (const it of items) {
+        if (!it || typeof it !== "object") continue;
+        if (it.content != null) { add += count(it.content); }
+        else if (Array.isArray(it.edits) && it.edits.length) {
+          for (const e of it.edits) {
+            if (!e) continue;
+            add += count(e.new ?? e.new_text);
+            rem += count(e.old ?? e.old_text);
+          }
+        } else {
+          add += count(it.new ?? it.new_text);
+          rem += count(it.old ?? it.old_text);
+        }
+      }
+      return (add || rem) ? [add, rem] : null;
+    }
     if (c.name === "edit_file") return editPairs(a).reduce((t, e) => [t[0] + count((e || {}).new_text), t[1] + count((e || {}).old_text)], [0, 0]);
     if (c.name === "write_file") return [count(a.content), 0];
     return null;

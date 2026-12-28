@@ -224,7 +224,7 @@ class AgentCommandsMixin:
                     "model": self.model, "workspace": str(self.workspace.root), "title": self.title,
                     "text_tools": self.text_tools, "usage": dict(self.usage), "stats": self._stats(), "live": self._live_view(),
                     "pending": self.pending, "todos": self.todos, "key_prompt": self.key_prompt, "keys": len(self.api_keys),
-                    "effort": self.effort, "goal": self.goal and self.goal["text"], "queued": len(self.queue),
+                    "effort": self.effort, "access_mode": getattr(self, "access_mode", "workspace_write"), "goal": self.goal and self.goal["text"], "queued": len(self.queue),
                     "rate_limited": dict(self.rate_limited), "info_rev": digest,
                     "session_md": self.session_md.status() if getattr(self, "session_md", None) is not None else None,
                     "events": [e for e in self.events if e["seq"] > after]}
@@ -280,7 +280,7 @@ class AgentCommandsMixin:
         data = {"id": self.id, "provider": self.provider.id, "model": self.model, "title": self.title,
                 "workspace": str(self.workspace.root),
                 "created_at": self.created_at, "updated_at": self.updated_at, "usage": self.usage, "todos": self.todos, "notes": self.notes,
-                "text_tools": self.text_tools, "effort": self.effort, "goal": self.goal, "active_skills": self.active_skills, "schedules": self.schedules, "compact_at": self.compact_at,
+                "text_tools": self.text_tools, "effort": self.effort, "access_mode": getattr(self, "access_mode", "workspace_write"), "goal": self.goal, "active_skills": self.active_skills, "schedules": self.schedules, "compact_at": self.compact_at,
                 "translator_mode": bool(getattr(self, "translator_mode", False)),
                 "cache_requests": getattr(self, "cache_requests", []),
                 "session_md": self.session_md.status() if getattr(self, "session_md", None) is not None else None,
@@ -313,6 +313,8 @@ class AgentCommandsMixin:
         self.todos, self.title = list(data.get("todos") or []), str(data.get("title") or "")
         self.notes = str(data.get("notes") or "")
         self.effort = data.get("effort") if data.get("effort") in EFFORTS else ""
+        saved_mode = str(data.get("access_mode") or "workspace_write")
+        self.access_mode = saved_mode if saved_mode in ACCESS_MODES else "workspace_write"
         if isinstance(data.get("compact_at"), int) and data["compact_at"] >= 0:
             self.compact_at = data["compact_at"]
         md_info = data.get("session_md")
@@ -370,6 +372,13 @@ class AgentCommandsMixin:
             raise ValueError("effort must be one of: default, low, medium, high, xhigh")
         self.effort = effort
 
+    def set_access_mode(self, mode: str) -> None:
+        norm = ACCESS_MODE_ALIASES.get(str(mode or "").strip().lower(), "")
+        if norm not in ACCESS_MODES:
+            raise ValueError("access_mode must be one of: read_only, workspace_write, full_access")
+        self.access_mode = norm
+        self.save()
+
     def _builtin_commands(self) -> dict[str, str]:
         return {k: v for k, v in BUILTIN_COMMANDS.items() if registry.COMMAND_GROUPS.get(k) not in self.disabled}
 
@@ -418,7 +427,18 @@ class AgentCommandsMixin:
         if update:
             self.history.append({"role": "user", "content": update})
             self.cache_log["context updates"] += 1
-        self.history.append({"role": "user", "content": text + extra, "from_user": True})
+        cur_mode = getattr(self, "access_mode", "workspace_write")
+        prev_announced = getattr(self, "_announced_access_mode", "workspace_write")
+        mode_note = ""
+        if cur_mode != prev_announced:
+            self._announced_access_mode = cur_mode
+            if cur_mode == "read_only":
+                mode_note = "\n\n[Access mode: Read Only — inspect only with read (files, [start:end], outline, all, search, web <query|url>), view_image, findings_append, todo_write; do not call create, branch, adopt, write_file, edit_file, or run_command.]"
+            elif cur_mode == "workspace_write":
+                mode_note = "\n\n[Access mode: Workspace Write — use read, write (file writes restricted to workspace), and run_command (runs in workspace cwd); create/branch/adopt are disabled.]"
+            elif cur_mode == "full_access":
+                mode_note = "\n\n[Access mode: Full access — read/write/run allowed including paths outside the workspace.]"
+        self.history.append({"role": "user", "content": text + extra + mode_note, "from_user": True})
         if getattr(self, "session_md", None) is not None:
             self._sync_session_md()
         threading.Thread(target=self._loop, name=f"agent-{self.id}", daemon=True).start()
@@ -608,6 +628,15 @@ class AgentCommandsMixin:
                 self.status = "running"
             threading.Thread(target=self._compact_job, args=(args,), daemon=True).start()
             return {"message": "Đang tóm gọn hội thoại…"}
+        if name == "access":
+            raw_arg = args.strip()
+            labels = {"read_only": "Read Only", "workspace_write": "Workspace Write", "full_access": "Full access"}
+            if not raw_arg:
+                cur = getattr(self, "access_mode", "workspace_write")
+                return {"message": f"Quyền hiện tại: **{labels.get(cur, cur)}** (`{cur}`).\nDùng `/access readonly`, `/access workspace`, hoặc `/access full`."}
+            self.set_access_mode(raw_arg)
+            cur = self.access_mode
+            return {"message": f"Đã chuyển quyền sang **{labels.get(cur, cur)}** (`{cur}`)."}
         if name == "init":
             self.send(INIT_PROMPT)
             return {"sent": True}

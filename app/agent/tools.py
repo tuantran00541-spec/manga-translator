@@ -45,10 +45,44 @@ COMMAND_TIMEOUT = 120
 DEFAULT_UNSET_TIMEOUT = 30
 MAX_COMMAND_TIMEOUT = 1800
 
-KIND = {"list_dir": "read", "read_file": "read", "symbols": "read", "view_image": "read", "search": "read", "glob": "read", "write_file": "edit",
+KIND = {"read": "read", "write": "edit", "list_dir": "read", "read_file": "read", "symbols": "read", "view_image": "read", "search": "read", "glob": "read", "write_file": "edit",
         "edit_file": "edit", "run_command": "exec", "web_fetch": "net", "web_search": "net", "web_download": "edit"}
 
 SPECS = [
+    {"name": "read", "description": (
+        "Read files, line slices, file listings, outlines, code search, or web search/fetch in one call. "
+        "Pass q as: 'a.py' (full file), 'a.py, b.py' (multiple files), "
+        "'a.py:120' or 'a.py 120' or 'a.py[120]' (lines 1-120), 'a.py[120:300]' (lines 120-300), "
+        "'a.py[-80:]' (last 80 lines), 'a.py[1:40, 200:260]' (multiple slices), "
+        "'outline a.py' (functions/classes with line numbers), "
+        "'all [dir] [-<pattern> ...]' (all files with line/size counts; e.g. 'all app -tests -*.png'), "
+        "'search <name_or_regex> [in:dir] [-<pattern>]' (definitions first + references with context), "
+        "'web <query> [recent:day|week|month|year]' (web search), or "
+        "'web <url> [find:<term>] [offset:<n>]' (fetch web page as Markdown)."
+    ),
+     "parameters": {"type": "object", "properties": {
+         "q": {"type": "string", "description": "Compact read query, e.g. 'app/main.py[1:120]', 'a.py, b.py', 'all -tests', 'outline app/main.py', 'search compact in:app/agent', 'web fastapi streaming', 'web https://example.com'."},
+         "paths": {"type": "array", "items": {"type": "string"}, "description": "Optional list of file specs."},
+         "lines": {"type": "string", "description": "Optional line range for path(s), e.g. '120', '120:300', '-80:', '1:40,200:260'."},
+         "max_chars": {"type": "integer", "description": "Optional output cap (default 32000, max 120000)."}}}},
+    {"name": "write", "description": (
+        "Create, edit, or delete one or multiple files: validates all targets before writing (all-or-nothing), "
+        "saves checkpoints for /undo, and runs post-write syntax check. "
+        "Single file: pass path + (old & new, or edits=[{old,new}], or path='a.py[10:15]' + new, or content for create/overwrite, or delete=true). "
+        "Multiple files: pass files=[{path, old, new}, {path, content}, {path, delete: true}, ...]. "
+        "Supports replace_all=true."
+    ),
+     "parameters": {"type": "object", "properties": {
+         "path": {"type": "string", "description": "File path (optionally with line range like 'app/main.py[10:15]')."},
+         "old": {"type": "string", "description": "Exact text to replace (alias: old_text)."},
+         "new": {"type": "string", "description": "Replacement text (alias: new_text)."},
+         "old_text": {"type": "string"},
+         "new_text": {"type": "string"},
+         "content": {"type": "string", "description": "Full file content to create or overwrite."},
+         "edits": {"type": "array", "items": {"type": "object"}, "description": "Multiple {old, new} replacements in one file."},
+         "replace_all": {"type": "boolean"},
+         "delete": {"type": "boolean", "description": "Delete the file (checkpointed for /undo)."},
+         "files": {"type": "array", "items": {"type": "object"}, "description": "Batch of file operations: each {path, old/new | edits | content | delete}."}}}},
     {"name": "list_dir", "description": "List what a folder holds, depth 1 to 4.",
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "depth": {"type": "integer", "description": "1 to 4"}}}},
     {"name": "read_file", "description": "Read a text file with line numbers. offset is 1-based (default 1), limit defaults to 500 lines; the tail says the next offset when more remains. Prefer symbols/search first, then read the exact range.",
@@ -247,6 +281,7 @@ class Workspace:
         self.pages: dict[str, tuple[str, list[str], float]] = {}
         self.searched: dict[str, tuple[str, float]] = {}
         self.new_images: list[tuple[str, str]] = []
+        self.cancel_check = None
 
     def resolve(self, path: str | None, *, write: bool = False) -> Path:
         if path and "\n" in path:
@@ -259,8 +294,9 @@ class Workspace:
         want = str(path or "").replace("\\", "/").strip("/").lower()
         name = want.rsplit("/", 1)[-1]
         found = []
+        deadline = time.monotonic() + 0.35
         for count, file in enumerate(self._files(self.root)):
-            if count >= MAX_SUGGEST_FILES:
+            if count >= 2_000 or time.monotonic() > deadline:
                 break
             rel = self.rel(file)
             if what == "folder":
@@ -287,7 +323,7 @@ class Workspace:
         if handler is None:
             raise ToolError(f"Unknown tool {name!r}")
         if not isinstance(args, dict):
-            raise ToolError("Tool arguments must be a JSON object")
+            raise ToolError(f"{name}: arguments must be a JSON object")
         args = self._coerce(name, args)
         try:
             output = handler(**args)
@@ -323,6 +359,14 @@ class Workspace:
         try:
             if name in ("write_file", "edit_file", "web_download"):
                 return [self.resolve(args.get("path"), write=True)]
+            if name == "write":
+                out: list[Path] = []
+                entries = args.get("files") if isinstance(args.get("files"), list) else ([args] if args.get("path") else [])
+                for item in entries:
+                    if isinstance(item, dict) and item.get("path"):
+                        raw_p = re.sub(r"\s*\[[^\]]+\]\s*$", "", str(item["path"]).strip())
+                        out.append(self.resolve(raw_p, write=True))
+                return out
         except ToolError:
             pass
         return []
@@ -357,12 +401,19 @@ class Workspace:
                 rows.append(f"{self.rel(path)}: {' '.join(str(exc).split())[:240] or type(exc).__name__}")
         return "\n".join(rows)
 
+    def _check_cancel(self) -> None:
+        if self.cancel_check and self.cancel_check():
+            raise ToolError("Stopped by the user.")
+
     def _files(self, top: Path, name_glob: str | None = None):
+        self._check_cancel()
         if top.is_file():
             yield top
             return
         by_path = bool(name_glob) and "/" in name_glob
+        seen = 0
         for folder, dirs, names in os.walk(top):
+            self._check_cancel()
             kept_dirs = []
             for d in sorted(dirs):
                 sub = Path(folder) / d
@@ -373,6 +424,9 @@ class Workspace:
                 kept_dirs.append(d)
             dirs[:] = kept_dirs
             for n in sorted(names):
+                seen += 1
+                if seen & 63 == 0:
+                    self._check_cancel()
                 path = Path(folder) / n
                 if not name_glob or (_path_glob(path.relative_to(top).as_posix(), name_glob) if by_path else fnmatch.fnmatch(n, name_glob)):
                     yield path
@@ -398,6 +452,362 @@ class Workspace:
         if len(rows) >= MAX_LIST_ENTRIES:
             rows.append(f"… stopped at {MAX_LIST_ENTRIES} entries")
         return "\n".join(rows) or "(empty folder)"
+
+    @staticmethod
+    def _read_split_specs(raw: str) -> list[str]:
+        parts, buf, depth = [], [], 0
+        for ch in raw:
+            if ch == "[":
+                depth += 1
+                buf.append(ch)
+            elif ch == "]":
+                depth = max(0, depth - 1)
+                buf.append(ch)
+            elif ch == "," and depth == 0:
+                token = "".join(buf).strip()
+                if token:
+                    parts.append(token)
+                buf = []
+            else:
+                buf.append(ch)
+        token = "".join(buf).strip()
+        if token:
+            parts.append(token)
+        return parts
+
+    @staticmethod
+    def _read_parse_ranges(spec: str, total: int) -> list[tuple[int, int]]:
+        if total <= 0:
+            return []
+        ranges: list[tuple[int, int]] = []
+        for raw_part in spec.split(","):
+            part = raw_part.strip().strip("[] ")
+            if not part:
+                continue
+            if ":" in part:
+                left, right = part.split(":", 1)
+                left, right = left.strip(), right.strip()
+                if left.startswith("-"):
+                    n = abs(int(left))
+                    start = max(1, total - n + 1)
+                    end = total if not right else min(total, int(right))
+                else:
+                    start = max(1, int(left)) if left else 1
+                    if not right:
+                        end = total
+                    elif right.startswith("-"):
+                        end = max(start, total + int(right))
+                    else:
+                        end = min(total, int(right))
+            elif "-" in part and not part.startswith("-"):
+                left, right = part.split("-", 1)
+                start = max(1, int(left.strip()))
+                end = min(total, int(right.strip()))
+            else:
+                val = int(part)
+                if val < 0:
+                    start, end = max(1, total + val + 1), total
+                else:
+                    start, end = 1, min(total, val)
+            if start <= end and start <= total:
+                ranges.append((start, end))
+        return ranges
+
+    @staticmethod
+    def _read_excluded(rel: str, excludes: list[str]) -> bool:
+        rel_l = rel.lower()
+        parts = rel_l.split("/")
+        for ex in excludes:
+            pat = ex.lstrip("-").strip().strip("/").lower()
+            if not pat:
+                continue
+            if any(c in pat for c in "*?[]"):
+                if fnmatch.fnmatch(rel_l, pat) or fnmatch.fnmatch(parts[-1], pat) or any(fnmatch.fnmatch(p, pat) for p in parts):
+                    return True
+            elif rel_l == pat or rel_l.startswith(pat + "/") or pat in parts:
+                return True
+        return False
+
+    @staticmethod
+    def _read_fmt_size(size: int) -> str:
+        if size < 1024:
+            return f"{size}B"
+        if size < 1024 * 1024:
+            return f"{size / 1024:.1f}KB"
+        return f"{size / (1024 * 1024):.1f}MB"
+
+    def _read_all(self, tokens: list[str], cap: int) -> str:
+        excludes: list[str] = []
+        dirs: list[str] = []
+        in_exclude_flag = False
+        for tok in tokens:
+            low = tok.lower()
+            if low in ("-exclude", "--exclude", "-except", "--except"):
+                in_exclude_flag = True
+                continue
+            if tok.startswith("-"):
+                in_exclude_flag = False
+                excludes.append(tok)
+            elif in_exclude_flag:
+                excludes.append("-" + tok)
+            else:
+                dirs.append(tok)
+        top = self.resolve(dirs[0]) if dirs else self.root
+        if not top.exists():
+            raise self.missing(dirs[0], "folder")
+        if top.is_file():
+            return self._read_one_file(self.rel(top), None)
+        rows: list[str] = []
+        total_files = 0
+        total_bytes = 0
+        deadline = time.monotonic() + 10.0
+        timed_out = False
+        for file in self._files(top):
+            if time.monotonic() > deadline:
+                timed_out = True
+                break
+            rel = self.rel(file)
+            if self._read_excluded(rel, excludes):
+                continue
+            total_files += 1
+            try:
+                size = file.stat().st_size
+            except OSError:
+                continue
+            total_bytes += size
+            if len(rows) < 1000:
+                line_info = ""
+                if size <= MAX_SEARCH_FILE_BYTES and file.suffix.lower() not in IMAGE_TYPES:
+                    try:
+                        raw = file.read_bytes()
+                        if b"\0" not in raw[:4096]:
+                            line_info = f"{len(raw.splitlines())}L, "
+                    except OSError:
+                        pass
+                rows.append(f"  {rel}  ({line_info}{self._read_fmt_size(size)})")
+        header = f"Files ({total_files} total, {self._read_fmt_size(total_bytes)})"
+        if dirs:
+            header += f" in {dirs[0]}"
+        if excludes:
+            header += f" excluding {' '.join(excludes)}"
+        if total_files > 1000:
+            rows.append(f"  … {total_files - 1000} more files omitted (narrow directory or add -exclude)")
+        if timed_out:
+            rows.append("  … scan stopped after 10s (narrow directory or add -exclude)")
+        return clip(header + "\n" + ("\n".join(rows) if rows else "  (no files)"), cap)
+
+    def _read_outline(self, rest: str, cap: int) -> str:
+        specs = self._read_split_specs(rest)
+        if not specs:
+            raise ToolError("outline needs a file path, e.g. 'outline app/main.py'")
+        blocks = []
+        for raw in specs:
+            target = self.resolve(raw.strip())
+            if not target.is_file():
+                blocks.append(f"=== {raw} (not found) ===")
+                continue
+            rows = self._outline(target)
+            blocks.append(f"=== {self.rel(target)} ({len(rows)} symbols) ===\n" + ("\n".join(rows) or "(no definitions found)"))
+        return clip("\n\n".join(blocks), cap)
+
+    def _read_search(self, rest: str, cap: int) -> str:
+        tokens = rest.split()
+        excludes: list[str] = []
+        scope_dir = "."
+        query_parts: list[str] = []
+        for tok in tokens:
+            if tok.startswith("-") and len(tok) > 1:
+                excludes.append(tok)
+            elif tok.lower().startswith(("in:", "path:")):
+                scope_dir = tok.split(":", 1)[1].strip() or "."
+            else:
+                query_parts.append(tok)
+        query = " ".join(query_parts).strip()
+        if not query:
+            raise ToolError("search needs a symbol name or pattern, e.g. 'search compact in:app/agent'")
+        try:
+            rx = re.compile(query, re.I)
+        except re.error:
+            rx = re.compile(re.escape(query), re.I)
+        top = self.resolve(scope_dir)
+        if not top.exists():
+            raise self.missing(scope_dir, "folder")
+        defs: list[str] = []
+        refs: list[str] = []
+        def_keys: set[tuple[str, int]] = set()
+        deadline = time.monotonic() + 10.0
+        timed_out = False
+        for file in self._files(top):
+            if time.monotonic() > deadline:
+                timed_out = True
+                break
+            rel = self.rel(file)
+            if self._read_excluded(rel, excludes):
+                continue
+            if file.suffix.lower() in IMAGE_TYPES:
+                continue
+            try:
+                if file.stat().st_size > MAX_SEARCH_FILE_BYTES:
+                    continue
+                raw = file.read_bytes()
+            except OSError:
+                continue
+            if b"\0" in raw[:4096]:
+                continue
+            lines = raw.decode("utf-8", errors="replace").splitlines()
+            for idx, line in enumerate(lines, 1):
+                if not rx.search(line):
+                    continue
+                m = SYMBOL_LINE.match(line)
+                lo, hi = max(1, idx - 2), min(len(lines), idx + 2)
+                snippet = "\n".join(f"  {n:>5}{' >' if n == idx else '  '} {lines[n - 1]}" for n in range(lo, hi + 1))
+                if m and rx.search(m.group(2)):
+                    def_keys.add((rel, idx))
+                    if len(defs) < 40:
+                        defs.append(f"{rel}:{idx} ({m.group(1)} {m.group(2)})\n{snippet}")
+                elif len(refs) < 60:
+                    refs.append(f"{rel}:{idx}\n{snippet}")
+        out = [f"Search '{query}'" + (f" in {scope_dir}" if scope_dir != "." else "") + f": {len(defs)} definition(s), {len(refs)} reference(s)"]
+        if defs:
+            out.append("\n## Definitions\n" + "\n\n".join(defs))
+        if refs:
+            out.append("\n## References\n" + "\n\n".join(refs))
+        if not defs and not refs:
+            out.append("(no matches)")
+        if timed_out:
+            out.append("\n… scan stopped after 10s; narrow with in:<dir> or -<exclude>")
+        return clip("\n".join(out), cap)
+
+    def _read_one_file(self, raw_spec: str, fallback_lines: str | None) -> str:
+        spec = raw_spec.strip()
+        range_spec = fallback_lines
+        m_bracket = re.match(r"^(.*?)\s*\[([^\]]+)\]\s*$", spec)
+        if m_bracket:
+            spec, range_spec = m_bracket.group(1).strip(), m_bracket.group(2).strip()
+        else:
+            m_colon = re.match(r"^(.*?\.[A-Za-z0-9_]+|[^:]+?):(-?\d+(?::\d*)?|-?\d+-\d+)\s*$", spec)
+            if m_colon and not re.match(r"^[A-Za-z]:[\\/]", spec[len(m_colon.group(1)):]):
+                spec, range_spec = m_colon.group(1).strip(), m_colon.group(2).strip()
+            else:
+                m_space = re.match(r"^(.+?)\s+(-?\d+(?::\d*)?)\s*$", spec)
+                if m_space:
+                    spec, range_spec = m_space.group(1).strip(), m_space.group(2).strip()
+        target = self.resolve(spec)
+        if target.is_dir():
+            return f"=== {self.rel(target)}/ (folder) ===\n{self._tool_list_dir(spec)}"
+        if not target.is_file():
+            raise self.missing(spec)
+        rel = self.rel(target)
+        size = target.stat().st_size
+        if size > 10_000_000 and not range_spec:
+            return f"=== {rel} (large file, {self._read_fmt_size(size)}; pass a line range like '{rel}[1:200]' or '{rel}[-200:]') ==="
+        data = target.read_bytes()
+        if b"\0" in data[:8192] or target.suffix.lower() in IMAGE_TYPES:
+            return f"=== {rel} (binary, {self._read_fmt_size(len(data))}) ==="
+        self._stamp(target)
+        lines = data.decode("utf-8", errors="replace").splitlines()
+        total = len(lines)
+        if not total:
+            return f"=== {rel} (0 lines) ==="
+        if range_spec:
+            try:
+                slices = self._read_parse_ranges(range_spec, total)
+            except ValueError as exc:
+                raise ToolError(f"Invalid line range {range_spec!r} for {rel}: {exc}") from exc
+            if not slices:
+                return f"=== {rel} ({total} lines; range {range_spec!r} out of bounds) ==="
+            parts = []
+            for start, end in slices:
+                head = f"=== {rel} [{start}:{end} / {total}L] ==="
+                body = "\n".join(f"{n:>6}\t{lines[n - 1]}" for n in range(start, end + 1))
+                parts.append(f"{head}\n{body}")
+            return "\n\n".join(parts)
+        body = "\n".join(f"{n:>6}\t{line}" for n, line in enumerate(lines, 1))
+        return f"=== {rel} ({total} lines) ===\n{body}"
+
+    def _read_web(self, rest: str, cap: int) -> str:
+        raw = rest.strip()
+        if not raw:
+            raise ToolError("web needs a search query or URL, e.g. 'web fastapi docs' or 'web https://example.com'")
+        tokens = raw.split()
+        first = tokens[0]
+        if first.lower().startswith(("http://", "https://")):
+            url = first
+            offset = 0
+            find_parts: list[str] = []
+            for tok in tokens[1:]:
+                low = tok.lower()
+                if low.startswith("offset:"):
+                    try:
+                        offset = max(0, int(tok.split(":", 1)[1]))
+                    except ValueError:
+                        pass
+                elif low.startswith("find:"):
+                    find_parts.append(tok.split(":", 1)[1])
+                else:
+                    find_parts.append(tok)
+            return self._tool_web_fetch(url=url, max_chars=cap, offset=offset, find=" ".join(find_parts).strip())
+        recency = ""
+        count = 8
+        q_parts: list[str] = []
+        for tok in tokens:
+            low = tok.lower()
+            if low.startswith(("recent:", "recency:")):
+                val = low.split(":", 1)[1]
+                if val in ("day", "week", "month", "year"):
+                    recency = val
+            elif low.startswith("count:"):
+                try:
+                    count = max(1, min(20, int(tok.split(":", 1)[1])))
+                except ValueError:
+                    pass
+            else:
+                q_parts.append(tok)
+        query = " ".join(q_parts).strip()
+        if not query:
+            raise ToolError("web search query is empty")
+        return self._tool_web_search(query=query, count=count, recency=recency)
+
+    def _tool_read(self, q: str = "", paths: list[str] | None = None, lines: str | None = None, max_chars: int = 32_000) -> str:
+        cap = max(2_000, min(120_000, int(max_chars or 32_000)))
+        query = str(q or "").strip()
+        if not query and not paths:
+            return self._read_all([], cap)
+        if query and not paths:
+            if "|" in query and not query.lower().startswith(("search ", "web ", "http://", "https://")):
+                raise ToolError("read does not support shell pipes ('|'); use line ranges like 'file[1:40]' or 'all [dir] [-<pattern>]'")
+            lower = query.lower()
+            if lower == "all" or lower.startswith("all "):
+                return self._read_all(query.split()[1:], cap)
+            m_tail_all = re.match(r"^(.+?)[\\/]all(?:\s+(.*))?$", query, re.I)
+            if m_tail_all:
+                dir_part = m_tail_all.group(1).strip()
+                rest_tokens = (m_tail_all.group(2) or "").split()
+                return self._read_all([dir_part] + rest_tokens, cap)
+            if lower.startswith("outline "):
+                return self._read_outline(query[8:].strip(), cap)
+            if lower.startswith("search "):
+                return self._read_search(query[7:].strip(), cap)
+            if lower.startswith("web "):
+                return self._read_web(query[4:].strip(), cap)
+            if lower.startswith(("http://", "https://")):
+                return self._read_web(query, cap)
+        specs = [str(p).strip() for p in (paths or []) if str(p).strip()]
+        if query:
+            specs = self._read_split_specs(query) + specs
+        if not specs:
+            raise ToolError("read needs a file path, 'all', 'outline <file>', 'search <name>', or 'web <query|url>'")
+        per_block = max(2_000, cap // len(specs)) if len(specs) > 1 else cap
+        blocks: list[str] = []
+        for spec in specs:
+            try:
+                block = self._read_one_file(spec, lines)
+                blocks.append(clip(block, per_block) if len(specs) > 1 and len(block) > per_block else block)
+            except ToolError as exc:
+                if len(specs) == 1:
+                    raise
+                blocks.append(f"=== {spec} (error: {exc}) ===")
+        return clip("\n\n".join(blocks), cap)
 
     def _tool_read_file(self, path: str, offset: int = 1, limit: int = DEFAULT_READ_LINES) -> str:
         target = self.resolve(path)
@@ -425,7 +835,10 @@ class Workspace:
             return "\n".join(rows) or "No definitions found"
         needle = (name or "").lower()
         hits: list[str] = []
+        deadline = time.monotonic() + 10.0
         for file in self._files(top):
+            if time.monotonic() > deadline:
+                return "\n".join(hits) + ("\n" if hits else "") + "… scan stopped after 10s; pass a narrower path"
             if file.suffix in IMAGE_TYPES or file.stat().st_size > MAX_SEARCH_FILE_BYTES:
                 continue
             for row in self._outline(file, flat=True):
@@ -528,6 +941,129 @@ class Workspace:
         matched.sort(key=lambda f: f.stat().st_mtime if f.exists() else 0, reverse=True)
         rows = [self.rel(f) for f in matched[:MAX_LIST_ENTRIES]]
         return "\n".join(rows) + (f"\n… {len(matched) - len(rows)} more" if len(matched) > len(rows) else "") if rows else "No files"
+
+    def _edit_prepare_one(self, item: dict, default_replace_all: bool = False) -> tuple[Path, str | None, str]:
+        raw_path = str(item.get("path") or "").strip()
+        if not raw_path:
+            raise ToolError("edit entry needs 'path'")
+        range_spec = None
+        m_br = re.match(r"^(.*?)\s*\[([^\]]+)\]\s*$", raw_path)
+        if m_br:
+            raw_path, range_spec = m_br.group(1).strip(), m_br.group(2).strip()
+        target = self.resolve(raw_path, write=True)
+        if target.is_dir():
+            raise ToolError(f"{raw_path!r} is a folder")
+        rel = self.rel(target)
+
+        if item.get("delete"):
+            if not target.is_file():
+                raise self.missing(raw_path)
+            self._fresh(target, raw_path)
+            old_lines = len(target.read_bytes().decode("utf-8", errors="replace").splitlines())
+            return target, None, f"Deleted {rel} (-{old_lines}L)"
+
+        if "content" in item and item["content"] is not None:
+            new_text = str(item["content"])
+            existed = target.is_file()
+            if existed:
+                self._fresh(target, raw_path, overwrite=True)
+                old_lines = len(target.read_bytes().decode("utf-8", errors="replace").splitlines())
+                new_lines = len(new_text.splitlines())
+                return target, new_text, f"Wrote {rel} ({new_lines}L, was {old_lines}L)"
+            return target, new_text, f"Created {rel} (+{len(new_text.splitlines())}L)"
+
+        if not target.is_file():
+            raise self.missing(raw_path)
+        self._fresh(target, raw_path)
+        orig = target.read_bytes().decode("utf-8", errors="replace")
+
+        if range_spec:
+            replacement = item.get("new") if "new" in item else item.get("new_text")
+            if replacement is None:
+                raise ToolError(f"{rel}[{range_spec}]: pass 'new' text for line-range edit")
+            lines = orig.splitlines(keepends=True)
+            total = len(lines)
+            slices = self._read_parse_ranges(range_spec, max(1, total))
+            if len(slices) != 1:
+                raise ToolError(f"{rel}: line-range edit needs a single [start:end] slice")
+            start, end = slices[0]
+            ending = "\r\n" if (lines and lines[min(end, total) - 1].endswith("\r\n")) else "\n"
+            rep_str = str(replacement)
+            if rep_str and not rep_str.endswith(("\n", "\r\n")):
+                rep_str += ending
+            if ending == "\r\n":
+                rep_str = rep_str.replace("\r\n", "\n").replace("\n", "\r\n")
+            updated = "".join(lines[:start - 1]) + rep_str + "".join(lines[end:])
+            added = len(str(replacement).splitlines())
+            removed = max(0, end - start + 1)
+            return target, updated, f"Edited {rel} [{start}:{end}] (+{added} -{removed})"
+
+        edits = item.get("edits")
+        old_val = item.get("old") if "old" in item else item.get("old_text")
+        new_val = item.get("new") if "new" in item else item.get("new_text")
+        replace_all = bool(item.get("replace_all", default_replace_all))
+        if not edits:
+            if old_val is None or new_val is None:
+                raise ToolError(f"{rel}: give old & new, edits=[...], path[start:end] & new, content, or delete=true")
+            edits = [{"old": old_val, "new": new_val}]
+        if not isinstance(edits, list):
+            raise ToolError(f"{rel}: edits must be a list")
+        text, changes = orig, 0
+        for idx, e in enumerate(edits, 1):
+            where = f"{rel} edit {idx}: " if len(edits) > 1 else f"{rel}: "
+            if not isinstance(e, dict):
+                raise ToolError(f"{where}each edit must be an object")
+            eo = e.get("old") if "old" in e else e.get("old_text")
+            en = e.get("new") if "new" in e else e.get("new_text")
+            if eo is None or en is None:
+                raise ToolError(f"{where}needs old and new")
+            text, cnt = _replace(text, str(eo), str(en), replace_all, where)
+            changes += cnt
+        old_l, new_l = len(orig.splitlines()), len(text.splitlines())
+        delta = new_l - old_l
+        sign = f"+{delta}" if delta >= 0 else str(delta)
+        return target, text, f"Edited {rel} ({changes} change{'s' if changes != 1 else ''}, {sign}L)"
+
+    def _tool_write(self, path: str | None = None, old: str | None = None, new: str | None = None,
+                   old_text: str | None = None, new_text: str | None = None, content: str | None = None,
+                   edits: list | None = None, replace_all: bool = False, delete: bool = False,
+                   files: list | None = None) -> str:
+        if files is not None:
+            if not isinstance(files, list) or not files:
+                raise ToolError("files must be a non-empty list of file edit objects")
+            items = files
+        else:
+            single: dict = {"path": path, "replace_all": replace_all, "delete": delete}
+            if old is not None:
+                single["old"] = old
+            if new is not None:
+                single["new"] = new
+            if old_text is not None:
+                single["old_text"] = old_text
+            if new_text is not None:
+                single["new_text"] = new_text
+            if content is not None:
+                single["content"] = content
+            if edits is not None:
+                single["edits"] = edits
+            items = [single]
+        # Phase 1: validate & prepare all edits in memory (all-or-nothing)
+        prepared: list[tuple[Path, str | None, str]] = []
+        for idx, item in enumerate(items, 1):
+            if not isinstance(item, dict):
+                raise ToolError(f"files[{idx - 1}] must be an object")
+            prepared.append(self._edit_prepare_one(item, default_replace_all=bool(replace_all)))
+        # Phase 2: apply atomically
+        summaries: list[str] = []
+        for target, new_text, summary in prepared:
+            if new_text is None:
+                target.unlink(missing_ok=True)
+                self.seen.pop(target, None)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                _atomic_write_text(target, new_text)
+            summaries.append(summary)
+        return "\n".join(summaries)
 
     def _tool_write_file(self, path: str, content: str) -> str:
         target = self.resolve(path, write=True)

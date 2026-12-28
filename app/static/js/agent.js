@@ -54,6 +54,38 @@
   function trackFileCall(c) {
     if (!c || !c.args) return;
     const a = c.args;
+    if (c.name === "write") {
+      const items = Array.isArray(a.files) && a.files.length ? a.files : [a];
+      const count = (s) => (String(s || "").match(/\n/g) || []).length + (s ? 1 : 0);
+      for (const it of items) {
+        if (!it || typeof it !== "object") continue;
+        const p = String(it.path || "").replace(/\s*\[.*$/, "").trim();
+        if (!p) continue;
+        const entry = turnChanges.get(p) || { path: p, added: 0, removed: 0, hunks: [] };
+        if (it.content != null) {
+          const txt = String(it.content);
+          entry.added += count(txt);
+          entry.hunks.push({ oldText: "", newText: txt });
+        } else if (Array.isArray(it.edits) && it.edits.length) {
+          for (const e of it.edits) {
+            if (!e) continue;
+            const o = String(e.old ?? e.old_text ?? "");
+            const n = String(e.new ?? e.new_text ?? "");
+            entry.added += count(n);
+            entry.removed += count(o);
+            entry.hunks.push({ oldText: o, newText: n });
+          }
+        } else if (!it.delete) {
+          const o = String(it.old ?? it.old_text ?? "");
+          const n = String(it.new ?? it.new_text ?? "");
+          entry.added += count(n);
+          entry.removed += count(o);
+          entry.hunks.push({ oldText: o, newText: n });
+        }
+        turnChanges.set(p, entry);
+      }
+      return;
+    }
     const p = String(a.path || "").trim();
     if (!p) return;
     if (c.name !== "edit_file" && c.name !== "write_file") return;
@@ -331,6 +363,29 @@
     const body = el("div", "agent-row-body");
     if (c.name === "edit_file") editPairs(a).forEach((e) => body.append(el("pre", "agent-pre agent-old", (e && e.old_text) || ""), el("pre", "agent-pre agent-new", (e && e.new_text) || "")));
     else if (c.name === "write_file") body.append(el("pre", "agent-pre agent-new", a.content || ""));
+    else if (c.name === "write") {
+      const items = Array.isArray(a.files) && a.files.length ? a.files : [a];
+      items.forEach((it) => {
+        if (!it || typeof it !== "object") return;
+        if (items.length > 1 && it.path) body.append(el("div", "agent-muted", String(it.path)));
+        if (it.content != null) {
+          body.append(el("pre", "agent-pre agent-new", String(it.content)));
+        } else if (Array.isArray(it.edits) && it.edits.length) {
+          it.edits.forEach((e) => {
+            if (!e) return;
+            const o = String(e.old ?? e.old_text ?? "");
+            const n = String(e.new ?? e.new_text ?? "");
+            if (o) body.append(el("pre", "agent-pre agent-old", o));
+            if (n) body.append(el("pre", "agent-pre agent-new", n));
+          });
+        } else if (!it.delete) {
+          const o = String(it.old ?? it.old_text ?? "");
+          const n = String(it.new ?? it.new_text ?? "");
+          if (o) body.append(el("pre", "agent-pre agent-old", o));
+          if (n) body.append(el("pre", "agent-pre agent-new", n));
+        }
+      });
+    }
     else if (c.name === "run_command") {
       const cmdText = String(a.command || "").trim();
       const card = el("div", "agent-cmd-card");
@@ -883,7 +938,7 @@
         return;
       }
       const box = node.parentElement;
-      const stick = box && box.scrollHeight > box.clientHeight && (box.scrollHeight - box.scrollTop - box.clientHeight) < 48;
+      const stick = box && box.dataset.autoScroll === "1" && box.scrollHeight > box.clientHeight;
       const step = Math.max(4, Math.ceil(backlog / 3));
       const chunk = st.target.slice(cur.length, cur.length + step);
       if (node.firstChild) node.firstChild.appendData(chunk);
@@ -944,6 +999,9 @@
       $("agent-effort").value = snap.effort;
       showPicks();
     }
+    if (typeof snap.access_mode === "string" && snap.access_mode && accessMode !== snap.access_mode) {
+      setAccessModeUi(snap.access_mode);
+    }
     const log = $("agent-log");
     const live = snap.live;
 
@@ -954,13 +1012,25 @@
         liveThink = el("details", "agent-think agent-live-think");
         liveThink.open = true;
         const body = el("div", "agent-think-body");
+        body.dataset.autoScroll = "1";
+        body.addEventListener("wheel", (ev) => {
+          if (ev.deltaY < 0) {
+            body.dataset.autoScroll = "0";
+          } else if (ev.deltaY > 0 && (body.scrollHeight - body.scrollTop - body.clientHeight) <= 24) {
+            body.dataset.autoScroll = "1";
+          }
+        }, { passive: true });
+        body.addEventListener("scroll", () => {
+          const dist = body.scrollHeight - body.scrollTop - body.clientHeight;
+          if (dist <= 20) body.dataset.autoScroll = "1";
+        }, { passive: true });
         body.append(el("p", "agent-live-think-text", ""));
         liveThink.append(el("summary", "", "Suy luận…"), body);
         log.append(liveThink);
       }
       const bodyEl = liveThink.querySelector(".agent-think-body");
       const txtEl = liveThink.querySelector(".agent-live-think-text");
-      const stick = bodyEl ? (bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight) < 48 : false;
+      const stick = bodyEl && bodyEl.dataset.autoScroll === "1";
       if (txtEl) smoothReveal(txtEl, live.reasoning);
       if (bodyEl && stick) bodyEl.scrollTop = bodyEl.scrollHeight;
     } else if (liveThink) {
@@ -1200,6 +1270,88 @@
     }));
 
     sheet.replaceChildren(...nodes);
+  }
+
+  const ACCESS_MODES = [
+    {
+      id: "read_only",
+      label: "Read Only",
+      title: "Chỉ đọc (chặn sửa file, chạy lệnh và create)",
+      paths: ["M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z", "m9.5 12 2 2 3.5-4"],
+    },
+    {
+      id: "workspace_write",
+      label: "Workspace Write",
+      title: "Đọc/ghi trong workspace hiện tại",
+      paths: ["M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z", "M9.5 14.5 14.5 9.5", "M13 9.5h1.5V11"],
+    },
+    {
+      id: "full_access",
+      label: "Full access",
+      title: "Toàn quyền (đọc/ghi cả ngoài workspace)",
+      paths: ["M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z", "M12 8.5v4.5", "M12 16h.01"],
+    },
+  ];
+  let accessMode = "workspace_write";
+
+  function makeShieldSvg(paths, cls) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    if (cls) svg.setAttribute("class", cls);
+    paths.forEach((d) => {
+      const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      p.setAttribute("d", d);
+      svg.append(p);
+    });
+    return svg;
+  }
+
+  function makeCheckSvg() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("class", "agent-opt-check");
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p.setAttribute("d", "m5 12.5 4.5 4.5L19 7.5");
+    svg.append(p);
+    return svg;
+  }
+
+  function setAccessModeUi(mode) {
+    const picked = ACCESS_MODES.find((m) => m.id === mode) || ACCESS_MODES[1];
+    accessMode = picked.id;
+    const labelEl = $("agent-access-label");
+    if (labelEl) labelEl.textContent = picked.label;
+    const iconEl = $("agent-access-icon");
+    if (iconEl) {
+      const fresh = makeShieldSvg(picked.paths, "agent-access-icon");
+      fresh.id = "agent-access-icon";
+      iconEl.replaceWith(fresh);
+    }
+    const summary = $("agent-access-menu")?.querySelector("summary");
+    if (summary) summary.title = picked.title;
+    const pop = $("agent-access-pop");
+    if (pop) {
+      pop.replaceChildren(...ACCESS_MODES.map((m) => {
+        const btn = el("button", "agent-access-opt");
+        btn.type = "button";
+        btn.setAttribute("role", "menuitemradio");
+        btn.setAttribute("aria-checked", String(m.id === accessMode));
+        btn.title = m.title;
+        btn.append(makeShieldSvg(m.paths, "agent-access-icon"), el("span", "agent-access-opt-label", m.label));
+        if (m.id === accessMode) btn.append(makeCheckSvg());
+        btn.addEventListener("click", () => {
+          const menu = $("agent-access-menu");
+          if (menu) menu.open = false;
+          if (m.id === accessMode) return;
+          setAccessModeUi(m.id);
+          store("set", "manga_agent_access_mode", m.id);
+          if (session) void syncSession({ access_mode: m.id });
+        });
+        return btn;
+      }));
+    }
   }
 
   function showPicks() {
@@ -1830,6 +1982,7 @@
       }
       $("agent-model").value = snap.model;
       $("agent-effort").value = snap.effort || "";
+      setAccessModeUi(snap.access_mode || "workspace_write");
       showPicks();
       const frag = document.createDocumentFragment();
       snap.events.forEach((event) => { if (event.type !== "approval") render(event, frag); lastSeq = Math.max(lastSeq, event.seq); });
@@ -2019,7 +2172,7 @@
     const epoch = sessionEpoch;
     const body = {
       provider: $("agent-provider").value, model: $("agent-model").value.trim(), effort: $("agent-effort").value,
-      workspace: $("agent-workspace").value.trim(),
+      workspace: $("agent-workspace").value.trim(), access_mode: accessMode,
     };
     const created = await post("/api/agent/sessions", body);
     if (epoch !== sessionEpoch || session) return session || null;
@@ -2250,6 +2403,7 @@
       showPicks();
       syncSession({ effort: $("agent-effort").value });
     });
+    setAccessModeUi(store("get", "manga_agent_access_mode") || "workspace_write");
     $("agent-model").addEventListener("input", showPicks);
     document.querySelectorAll(".agent-menu").forEach((menu) => menu.addEventListener("toggle", () => {
       if (menu.open) {
