@@ -220,3 +220,27 @@ def test_mask_tail_bbox_does_not_drag_or_shrink_dialogue():
     assert stats["size"] > 67
     assert ink[2] - ink[0] >= 500
     assert ink[3] - ink[1] >= 130
+
+
+def test_punctuation_source_match_explosion_is_capped():
+    # Murim ch1 p78: "..." with source_cap 75 makes punct source_match
+    # 565 (dots sized by glyph height). The uncapped letter-block base
+    # left preferred=565, compose returned an oversize plan that
+    # validation rejected, and the object fell to the mask-band
+    # fallback at size 48 skipped_collision.
+    base = Image.new("RGB", (900, 1398), "white")
+    stats: dict = {}
+    out = render_text_in_box(
+        base.copy(), "...", (716, 472, 895, 759),
+        fill="#000000", font_name="default", source_cap_px=75,
+        container="bubble", compose_layout=True,
+        anchor_center=(805.5, 615.5),
+        source_letter_box=(731, 480, 889, 753),
+        letter_block=(731, 480, 889, 753),
+        verified_balloon=True, stats=stats,
+    )
+    ink = _ink_bbox(out, base)
+    assert stats["preferred_size"] <= 200
+    assert stats["size"] >= 100
+    assert abs((ink[0] + ink[2]) / 2.0 - 805.5) <= 30.0
+    assert abs((ink[1] + ink[3]) / 2.0 - 615.5) <= 30.0

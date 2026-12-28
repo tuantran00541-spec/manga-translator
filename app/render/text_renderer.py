@@ -1849,9 +1849,16 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                 # letter box does not balloon). Compose still shrinks
                 # to fit the Kiuyha frame, so long text cannot spill.
                 cap_mult = 1.2 if is_spiky else 1.0
-                base = max(floor, round(DEFAULT_BODY_FONT_SIZE * scale * cap_mult),
-                           int(source_match or 0))
-                preferred = base
+                # Punctuation-only source_match can explode (dots sized
+                # by glyph height: cap 75 -> font 565, murim ch1 p78).
+                # An uncapped base made the probe fail at floor=base and
+                # left preferred=565, so compose returned an oversize
+                # plan that validation rejected and the object fell to
+                # the mask-band fallback at size 48 skipped_collision.
+                base = min(SOURCE_MATCH_MAX_FONT_SIZE, MAX_RASTER_FONT_PX,
+                           max(floor, round(DEFAULT_BODY_FONT_SIZE * scale * cap_mult),
+                               int(source_match or 0)))
+                preferred = min(base, max(floor, inner_frame[3] - inner_frame[1]))
                 # letter_block is the true source letter_bounds;
                 # source_letter_box may be the placement anchor union
                 # (whole Kiuyha region), which must not size text.
