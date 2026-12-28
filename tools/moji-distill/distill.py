@@ -275,6 +275,19 @@ def cmd_shard(a):
             cands = [c for c in cands
                      if not (roi["label"] in ("bubble", "box") and c["tight_ratio"] > 0.95)]
             for c in cands:
+                # v3 role-noise filter: v4 dataset excluded purple
+                # watermark/credits (purple-frac > 0.30, HSV H125-165
+                # S>70 V>40, eye-checked); v2 overlay re-added
+                # ASURASCANS watermark boxes (~3/24 sample).
+                bx1, by1, bx2, by2 = (int(v) for v in c["box"])
+                crop = img[max(0, by1):by2, max(0, bx1):bx2]
+                if crop.size:
+                    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+                    purple = ((hsv[:, :, 0] >= 125) & (hsv[:, :, 0] <= 165)
+                              & (hsv[:, :, 1] > 70) & (hsv[:, :, 2] > 40)).mean()
+                    if purple > 0.30:
+                        counts["rejected_purple_watermark"] += 1
+                        continue
                 rows.append({"kind": "pos", "image": path.name, "w": w, "h": h,
                              "box": [round(v, 1) for v in c["box"]],
                              "roi": [round(v, 1) for v in rb],
