@@ -66,7 +66,8 @@ SPECS = [
          "lines": {"type": "string", "description": "Optional line range for path(s), e.g. '120', '120:300', '-80:', '1:40,200:260'."},
          "max_chars": {"type": "integer", "description": "Optional output cap (default 32000, max 120000)."}}}},
     {"name": "write", "description": (
-        "Create, edit, or delete one or multiple files atomically (all-or-nothing) with checkpoint & syntax check. "
+        "Create, edit, or delete one or multiple files: validates all targets before writing (all-or-nothing), "
+        "saves checkpoints for /undo, and runs post-write syntax check. "
         "Single file: pass path + (old & new, or edits=[{old,new}], or path='a.py[10:15]' + new, or content for create/overwrite, or delete=true). "
         "Multiple files: pass files=[{path, old, new}, {path, content}, {path, delete: true}, ...]. "
         "Supports replace_all=true."
@@ -322,7 +323,7 @@ class Workspace:
         if handler is None:
             raise ToolError(f"Unknown tool {name!r}")
         if not isinstance(args, dict):
-            raise ToolError("Tool arguments must be a JSON object")
+            raise ToolError(f"{name}: arguments must be a JSON object")
         args = self._coerce(name, args)
         try:
             output = handler(**args)
@@ -778,6 +779,11 @@ class Workspace:
             lower = query.lower()
             if lower == "all" or lower.startswith("all "):
                 return self._read_all(query.split()[1:], cap)
+            m_tail_all = re.match(r"^(.+?)[\\/]all(?:\s+(.*))?$", query, re.I)
+            if m_tail_all:
+                dir_part = m_tail_all.group(1).strip()
+                rest_tokens = (m_tail_all.group(2) or "").split()
+                return self._read_all([dir_part] + rest_tokens, cap)
             if lower.startswith("outline "):
                 return self._read_outline(query[8:].strip(), cap)
             if lower.startswith("search "):

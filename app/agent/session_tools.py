@@ -78,11 +78,20 @@ class AgentToolsMixin:
         return self._lean_specs()
 
     def _lean_specs(self) -> list[dict]:
+        mode = getattr(self, "access_mode", "full_access")
+        by_name = {s["name"]: s for s in SPECS}
+        if mode == "read_only":
+            rows = [by_name[n] for n in ("read", "view_image") if n in by_name]
+            rows += [SESSION_SPECS[n] for n in ("todo_write", "findings_append", "ask_user", "goal_done") if n in SESSION_SPECS]
+            return rows
+        if mode == "workspace_write":
+            rows = [by_name[n] for n in ("read", "write", "run_command", "view_image") if n in by_name]
+            rows += [SESSION_SPECS[n] for n in ("job_output", "job_input", "job_stop", "todo_write", "findings_append", "ask_user", "goal_done") if n in SESSION_SPECS]
+            return rows
         rows = [SESSION_SPECS["create"], SESSION_SPECS["branch"], SESSION_SPECS["adopt"]]
         for extra_name in ("read", "write"):
-            extra_spec = next((s for s in SPECS if s["name"] == extra_name), None)
-            if extra_spec is not None:
-                rows.append(extra_spec)
+            if extra_name in by_name:
+                rows.append(by_name[extra_name])
         # Cap created-tool specs: hundreds of one-off tools otherwise ride in
         # every request (~15-20k tokens) and drown the model's choice. The
         # rest stay reachable via tools.find_tools/describe inside create.

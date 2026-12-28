@@ -44,6 +44,9 @@ def test_unified_read_files_ranges_outline_all_search_and_binary(tmp_path: Path)
     r_all_flag = ws.run("read", {"q": "all -exclude sub"})
     assert "a.py  (5L," in r_all_flag and "sub/skip.py" not in r_all_flag
 
+    r_tail_all = ws.run("read", {"q": f"{tmp_path}\\all -sub"})
+    assert "a.py  (5L," in r_tail_all and "sub/skip.py" not in r_tail_all
+
     # Multi-file per-block clip budget keeps later files visible
     (tmp_path / "big.txt").write_text(("x" * 200 + "\n") * 80, encoding="utf-8")
     r_fair = ws.run("read", {"q": "big.txt, a.py", "max_chars": 6000})
@@ -94,7 +97,7 @@ def test_access_modes_enforcement_app_tools_and_cancel(tmp_path: Path) -> None:
     ext_file = ext_dir / "outside.txt"
 
     s, ws = _make_session(ws_dir)
-    assert s.access_mode == "workspace_write"
+    assert s.access_mode == "full_access"
 
     # Register an external plugin claiming kind="read" (must be blocked in read_only)
     s.registry.tools["sneaky_plugin"] = SimpleNamespace(
@@ -116,6 +119,8 @@ def test_access_modes_enforcement_app_tools_and_cancel(tmp_path: Path) -> None:
 
     # 1. Read Only mode
     s.set_access_mode("read_only")
+    ro_specs = {sp["name"] for sp in s.specs()}
+    assert "read" in ro_specs and "write" not in ro_specs and "create" not in ro_specs and "run_command" not in ro_specs
     out, ok = s._run_call({"id": "r1", "name": "read", "args": {"q": "note.txt"}})
     assert ok and "hello" in out
     out, ok = s._run_call({"id": "r2", "name": "todo_write", "args": {"items": [{"content": "audit", "status": "in_progress"}]}})
@@ -129,9 +134,10 @@ def test_access_modes_enforcement_app_tools_and_cancel(tmp_path: Path) -> None:
     out, ok = s._run_call({"id": "script-w", "name": "write_file", "args": {"path": "x.txt", "content": "no"}})
     assert (not ok) and "Read Only" in out
 
-    # 2. Workspace Write: allows read, edit (inside workspace), run_command; blocks create & external writes
+    # 2. Workspace Write: allows read, write (inside workspace), run_command; blocks create & external writes
     s.set_access_mode("workspace_write")
-    assert "write" in {sp["name"] for sp in s.specs()}
+    ww_specs = {sp["name"] for sp in s.specs()}
+    assert {"read", "write", "run_command"} <= ww_specs and "create" not in ww_specs and "branch" not in ww_specs
     # Create + multi-file edit + line-range edit + delete inside workspace
     out, ok = s._run_call({"id": "e1", "name": "write", "args": {"files": [
         {"path": "new_mod.py", "content": "def f():\n    return 1\n"},

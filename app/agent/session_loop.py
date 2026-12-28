@@ -131,6 +131,7 @@ class AgentLoopMixin:
         # always listed (see _lean_specs) so freezing cannot hide them.
         key = (getattr(self.provider, "id", ""), self.model, str(self.workspace.root),
                bool(getattr(self, "translator_mode", False)), self.depth,
+               getattr(self, "access_mode", "full_access"),
                tuple(sorted(getattr(self, "active_skills", []) or [])))
         frozen = getattr(self, "_frozen_header", None)
         if frozen is not None and frozen[0] == key:

@@ -641,6 +641,18 @@ class AgentSubagentsMixin:
         if call["name"] not in known and TOOL_ALIASES.get(call["name"]) in known:
             call["name"] = TOOL_ALIASES[call["name"]]
         if call["name"] not in known:
+            if not translator and cur_mode == "read_only":
+                return (
+                    f"Blocked: session is in Read Only mode ({call['name']} is not allowed). "
+                    "Use read(q=...) (single/multi-file, [start:end], 'outline <file>', 'all [-<pattern>]', 'search <name>', 'web <query|url>') "
+                    "or view_image."
+                ), False
+            if not translator and cur_mode == "workspace_write":
+                return (
+                    f"Blocked: session is in Workspace Write mode ({call['name']} is not allowed). "
+                    "Use read, write (inside workspace), and run_command (workspace cwd). "
+                    "Ask the user to switch to Full access for create/branch/adopt/plugins."
+                ), False
             if not self.depth and "create" in known and call["name"] in self._chain_targets():
                 return (
                     f"Tool {call['name']!r} is in the Python tool library, not top-level "

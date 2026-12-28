@@ -144,7 +144,7 @@ class AgentSession(
         self.cache_log: collections.Counter = collections.Counter()
         self._fired: dict[str, int] = {}
         self.effort = ""
-        self.access_mode = parent.access_mode if (depth and parent is not None) else "workspace_write"
+        self.access_mode = parent.access_mode if (depth and parent is not None) else "full_access"
         self.goal: dict | None = None
         self.active_skills: list[str] = []
         self._recent: list[str] = []
