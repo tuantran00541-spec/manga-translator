@@ -789,6 +789,10 @@ def _render_in_region(image: Image.Image, text: str, box: tuple[int, int, int, i
         sb = style["source_letter_box"]
         padded_style = {**padded_style,
                         "source_letter_box": (sb[0], sb[1] + top, sb[2], sb[3] + top)}
+    if top and isinstance(style.get("letter_block"), tuple):
+        lb = style["letter_block"]
+        padded_style = {**padded_style,
+                        "letter_block": (lb[0], lb[1] + top, lb[2], lb[3] + top)}
     if top and style.get("reserved_boxes"):
         padded_style = {**padded_style, "reserved_boxes":
                         tuple((a, b + top, c, d + top) for a, b, c, d in style["reserved_boxes"])}

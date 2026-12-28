@@ -182,15 +182,41 @@ def _centroid_render(cx, cy):
     return _ink_bbox(out, base), stats
 
 
-def test_verified_bubble_anchors_to_mask_centroid_not_letter_box():
+def test_verified_bubble_anchors_to_kiuyha_frame_not_mask_centroid():
+    # Single-chamber mask geometry (centroid / bbox incl. tail) must not
+    # move dialogue off the Kiuyha frame anchor.
     ink, _stats = _centroid_render(180, 200)
-    assert abs((ink[0] + ink[2]) / 2.0 - 180) <= 4.0
+    assert abs((ink[0] + ink[2]) / 2.0 - 250) <= 4.0
     assert abs((ink[1] + ink[3]) / 2.0 - 200) <= 4.0
 
 
 def test_centroid_at_frame_edge_stays_inside_frame_and_letter_sized():
-    # half_w < 12 fallback used to keep the whole frame as the text box:
-    # ink escaped the frame at 4x the letter-matched size.
     ink, stats = _centroid_render(108, 108)
     assert ink[0] >= 100 and ink[1] >= 100 and ink[2] <= 400 and ink[3] <= 300
-    assert stats["size"] <= 40
+    assert stats["size"] <= 60
+
+
+def test_mask_tail_bbox_does_not_drag_or_shrink_dialogue():
+    # Genius Professor ch2 p20 geometry: Kiuyha 714x686, source letter
+    # block 569x156, bubble-mask bbox 644x811 including the tail.
+    # The deleted mask-bbox anchor rendered size 67 centred 87px below
+    # the Kiuyha/letter centre with a 450x126 block.
+    base = Image.new("RGB", (900, 1250), "white")
+    mask = {"kind": "bubble", "bbox": (139, 366, 783, 1177),
+            "cx": 461, "cy": 771, "rows": []}
+    stats: dict = {}
+    out = render_text_in_box(
+        base.copy(), "Ta sẽ vào học viện và trở thành giáo sư.",
+        (97, 342, 811, 1028),
+        fill="#000000", font_name="default", source_cap_px=40,
+        container="bubble", compose_layout=True,
+        anchor_center=(454, 685),
+        source_letter_box=(177, 606, 746, 762),
+        bubble_mask=mask, verified_balloon=True, stats=stats,
+    )
+    ink = _ink_bbox(out, base)
+    assert abs((ink[0] + ink[2]) / 2.0 - 454) <= 4.0
+    assert abs((ink[1] + ink[3]) / 2.0 - 685) <= 4.0
+    assert stats["size"] > 67
+    assert ink[2] - ink[0] >= 500
+    assert ink[3] - ink[1] >= 130

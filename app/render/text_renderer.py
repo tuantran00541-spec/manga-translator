@@ -834,6 +834,7 @@ def render_text_in_box(
     min_source_share: float = 0.0,
     container: str | None = None,
     source_letter_box: tuple[int, int, int, int] | None = None,
+    letter_block: tuple[int, int, int, int] | None = None,
     stats: dict | None = None,
     size_band_hi_cap: int | None = None,
     bubble_mask: dict | None = None,
@@ -1169,7 +1170,7 @@ def render_text_in_box(
             draw, text, (x1, y1, x2, y2), image.size, font_path_str, padding=padding, stroke_w=stroke_w,
             source_cap_px=source_cap_px, enlarge=enlarge, opaque_caption=opaque_caption,
             curved=curved, image=image, centered=centred, container=container,
-            source_letter_box=source_letter_box, centres_out=line_centres,
+            source_letter_box=source_letter_box, letter_block=letter_block, centres_out=line_centres,
             stats_out=fit_stats, min_source_share=min_source_share,
             size_ceiling_px=size_band_hi_cap, bubble_mask=_mask, spans_out=spans_holder,
             letters=letters, letters_box=letters_box, keep_compounds=keep_compounds,
@@ -1667,6 +1668,7 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
              stroke_w: int = RENDER_AUTO_STROKE_WIDTH, source_cap_px: int | None = None, enlarge: bool = False,
              opaque_caption: bool = False, curved: bool = False, image=None, centered: bool = True,
              container: str | None = None, source_letter_box: tuple[int, int, int, int] | None = None,
+             letter_block: tuple[int, int, int, int] | None = None,
              centres_out: list | None = None, stats_out: dict | None = None,
              min_source_share: float = 0.0, size_ceiling_px: int | None = None,
              bubble_mask: dict | None = None, spans_out: list | None = None,
@@ -1807,45 +1809,96 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
             is_spiky = str(container or "").lower() == "spiky"
             inset_ratio = 0.15 if is_spiky else 0.10
             max_inset = 14 if is_spiky else 10
-            if use_mask:
-                cx1, cy1 = max(kx1, int(x1)), max(ky1, int(y1))
-                cx2, cy2 = min(kx2, int(x2)), min(ky2, int(y2))
-                if cx2 - cx1 >= 24 and cy2 - cy1 >= 24:
-                    kx1, ky1, kx2, ky2 = cx1, cy1, cx2, cy2
-                kw, kh = max(1, kx2 - kx1), max(1, ky2 - ky1)
-                ix = min(max_inset, max(2, int(kw * inset_ratio)), max(0, (kw - 8) // 2))
-                iy = min(max_inset, max(2, int(kh * inset_ratio)), max(0, (kh - 8) // 2))
-                inner_frame = (kx1 + ix, ky1 + iy, kx2 - ix, ky2 - iy)
-                anchored_wrap = max(1, inner_frame[2] - inner_frame[0])
-                # Center directly on inner_frame (Kiuyha box clamped to verified
-                # bubble mask) so a shifted mask["cx"]/["cy"] never shrinks
-                # fit_w/fit_h or drags text off-center.
-                anchored_center = ((inner_frame[0] + inner_frame[2]) / 2.0, (inner_frame[1] + inner_frame[3]) / 2.0)
-            else:
-                kw, kh = max(1, kx2 - kx1), max(1, ky2 - ky1)
-                ix = min(max_inset, max(2, int(kw * inset_ratio)), max(0, (kw - 8) // 2))
-                iy = min(max_inset, max(2, int(kh * inset_ratio)), max(0, (kh - 8) // 2))
-                inner_frame = (kx1 + ix, ky1 + iy, kx2 - ix, ky2 - iy)
-                anchored_wrap = max(1, inner_frame[2] - inner_frame[0])
-                anchored_center = ((inner_frame[0] + inner_frame[2]) / 2.0, (inner_frame[1] + inner_frame[3]) / 2.0)
+            # Single-chamber frame is the Kiuyha frame itself. Clamping
+            # it to the bubble-mask bbox kept the mask (tail included)
+            # in charge of fit height and shrank dialogue whenever the
+            # Kiuyha anchor sat off the mask centre. The mask only
+            # splits double-lobe bubbles into chambers below.
+            kw, kh = max(1, kx2 - kx1), max(1, ky2 - ky1)
+            ix = min(max_inset, max(2, int(kw * inset_ratio)), max(0, (kw - 8) // 2))
+            iy = min(max_inset, max(2, int(kh * inset_ratio)), max(0, (kh - 8) // 2))
+            inner_frame = (kx1 + ix, ky1 + iy, kx2 - ix, ky2 - iy)
+            anchored_wrap = max(1, inner_frame[2] - inner_frame[0])
+            _letter = letter_block or source_letter_box
+            if isinstance(_letter, (tuple, list)) and len(_letter) == 4:
+                _letter_w = int(_letter[2]) - int(_letter[0])
+                if 16 <= _letter_w < anchored_wrap:
+                    # Wrap in the source letter column when it is
+                    # narrower than the Kiuyha frame: the frame can be
+                    # wider than the actual narration box (murim ch4
+                    # p60 region 576 vs letter column 460) and a
+                    # frame-wide wrap spills across the box border.
+                    anchored_wrap = max(_letter_w, int(anchored_wrap * 0.8))
+            # Placement follows the Kiuyha frame / source letter anchor
+            # passed by the caller. The bubble-mask bbox (which includes
+            # the tail) must never re-anchor single-chamber dialogue:
+            # Genius ch2 p20 mask bbox centre y=771.5 vs Kiuyha/letter
+            # centre y=685/684 dragged the block 87px down.
+            anchored_center = (float(anchor_center[0]), float(anchor_center[1]))
             preferred = min(
                 SOURCE_MATCH_MAX_FONT_SIZE,
                 MAX_RASTER_FONT_PX,
                 max(floor, inner_frame[3] - inner_frame[1]),
             )
+            if not enlarge and str(container or "").lower() in ("bubble", "spiky", "box", "screen", ""):
+                # Size follows the source letter block, not the bubble
+                # height and not a body/source_match cap. Probe the
+                # block at the source-matched size; if it is smaller
+                # than the letter block, scale preferred up toward the
+                # letter block (growth capped so short text in a huge
+                # letter box does not balloon). Compose still shrinks
+                # to fit the Kiuyha frame, so long text cannot spill.
+                cap_mult = 1.2 if is_spiky else 1.0
+                base = max(floor, round(DEFAULT_BODY_FONT_SIZE * scale * cap_mult),
+                           int(source_match or 0))
+                preferred = base
+                # letter_block is the true source letter_bounds;
+                # source_letter_box may be the placement anchor union
+                # (whole Kiuyha region), which must not size text.
+                letter = letter_block or source_letter_box
+                if isinstance(letter, (tuple, list)) and len(letter) == 4:
+                    lx1, ly1, lx2, ly2 = (int(v) for v in letter)
+                    letter_w, letter_h = lx2 - lx1, ly2 - ly1
+                    overlaps = (min(lx2, source_frame[2]) > max(lx1, source_frame[0])
+                                and min(ly2, source_frame[3]) > max(ly1, source_frame[1]))
+                    if letter_w >= 16 and letter_h >= 16 and overlaps:
+                        probe = compose_text(
+                            image, text, inner_frame, font_path_str,
+                            preferred=base, floor=base, stroke=stroke_w,
+                            bold=bold, glow=glow, frame_anchored=True,
+                            anchor_center=anchored_center,
+                            wrap_width=anchored_wrap,
+                            verified_balloon=verified_balloon and use_mask)
+                        if probe is not None and probe.lines:
+                            probe_font = get_font_object(font_path_str, probe.size)
+                            boxes = []
+                            for px, py, line in probe.lines:
+                                ink = measure_line_ink(
+                                    draw, line, probe_font,
+                                    stroke_w=stroke_w, bold=bold)
+                                boxes.append((px + ink[0], py + ink[1],
+                                              px + ink[2], py + ink[3]))
+                            block_w = max(b[2] for b in boxes) - min(b[0] for b in boxes)
+                            block_h = max(b[3] for b in boxes) - min(b[1] for b in boxes)
+                            if block_w > 0 and block_h > 0:
+                                # Two-sided letter-block scale: grow a
+                                # block smaller than the source letters,
+                                # shrink one already larger (longer
+                                # translation at source-matched size
+                                # otherwise spills the narration box,
+                                # murim ch4 p60 size 91 vs letter block
+                                # 460x344). Clamped both ways so noisy
+                                # letter boxes cannot balloon or ant-size.
+                                growth = min(letter_w / block_w, letter_h / block_h)
+                                growth = max(0.75, min(1.35, growth))
+                                preferred = min(
+                                    SOURCE_MATCH_MAX_FONT_SIZE,
+                                    MAX_RASTER_FONT_PX,
+                                    max(floor, round(base * growth)),
+                                    max(floor, inner_frame[3] - inner_frame[1]),
+                                )
             if isinstance(size_ceiling_px, (int, float)) and size_ceiling_px > 0:
                 preferred = min(preferred, max(floor, int(size_ceiling_px)))
-            elif not enlarge and str(container or "").lower() in ("bubble", "spiky", "box", "screen", ""):
-                # Cap by body size OR the measured source lettering size,
-                # whichever is larger. The old bubble-only cap at
-                # DEFAULT_BODY made large-source dialogue ant-sized
-                # (Asura ch4 p60: source_match 60 capped to 38), while
-                # container="box" thought balloons bypassed the cap
-                # entirely and ballooned to frame height (size 84/123),
-                # colliding with the neighbouring lobe.
-                cap_mult = 1.2 if is_spiky else 1.0
-                body_cap = round(DEFAULT_BODY_FONT_SIZE * scale * cap_mult)
-                preferred = min(preferred, max(floor, body_cap, int(source_match or 0)))
             options = dict(preferred=preferred, floor=floor, stroke=stroke_w,
                            bold=bold, mask=None, ellipse=False,
                            anchor=source_letter_box, reserved_boxes=reserved_boxes,
@@ -1855,14 +1908,6 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                            frame_anchored=True, anchor_center=anchored_center,
                            wrap_width=anchored_wrap)
             if use_mask and isinstance(mask, dict):
-                # Separate the Kiuyha box roles (user diagnosis
-                # 2026-12-27): the Kiuyha region must not both cap the
-                # font size and anchor placement. When a coherent
-                # verified bubble mask exists, placement/size come from
-                # the mask interior (chambers for double-lobe bubbles,
-                # Asura ch4 p60); the Kiuyha frame anchor above is only
-                # the no-mask fallback. Preferred stays capped by
-                # body/source_match, never by Kiuyha frame height.
                 from app.render.balloon_layout import balloon_chambers
 
                 if len(balloon_chambers(mask)) >= 2:
@@ -1870,18 +1915,6 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                                    min(image_w, x2), min(image_h, y2))
                     options.update(mask=mask, frame_anchored=False,
                                    anchor_center=None, wrap_width=None)
-                else:
-                    # Single chamber: anchor on the mask bbox centre,
-                    # not the Kiuyha region centre.
-                    mx1, my1 = max(0, x1), max(0, y1)
-                    mx2, my2 = min(image_w, x2), min(image_h, y2)
-                    ix = min(max_inset, max(2, int((mx2 - mx1) * inset_ratio)))
-                    iy = min(max_inset, max(2, int((my2 - my1) * inset_ratio)))
-                    inner_frame = (mx1 + ix, my1 + iy, mx2 - ix, my2 - iy)
-                    options.update(
-                        frame_anchored=True,
-                        anchor_center=((mx1 + mx2) / 2.0, (my1 + my2) / 2.0),
-                        wrap_width=max(1, inner_frame[2] - inner_frame[0]))
         else:
             preferred = max(readable, int(source_match or size_hint or (DEFAULT_BODY_FONT_SIZE * scale)))
             container_key = str(container or "").lower()

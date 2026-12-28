@@ -484,6 +484,7 @@ def render_text_objects(
             anchor = tuple(int(bounds[k]) for k in ("x1", "y1", "x2", "y2"))
             if _boxes_overlap(anchor, coords_raw):
                 style["source_letter_box"] = anchor
+                style["letter_block"] = anchor
         if (user_color_auto and not saved_palette and _is_auto_style(lettering_c) and auto_text
                 and _uses_auto_geometry(original) and source_image_loader is not None
                 and not (active_color_profile or {}).get("gradient")):
@@ -550,10 +551,10 @@ def render_text_objects(
             and style["bubble_mask"].get("kind") == "bubble"
         )
         if moved_by_user and not agent_contained:
-            style.update(bubble_mask=None, container=None, source_letter_box=None,
+            style.update(bubble_mask=None, container=None, source_letter_box=None, letter_block=None,
                          letters=None, letters_box=None, obb=None)
         elif agent_contained:
-            style.update(source_letter_box=None, letters=None, letters_box=None, obb=None)
+            style.update(source_letter_box=None, letter_block=None, letters=None, letters_box=None, obb=None)
         if oid in chambers and not moved_by_user:
             style.update(bubble_mask=chambers[oid], letters=None, letters_box=None, obb=None)
         mask = style["bubble_mask"]
@@ -637,8 +638,13 @@ def render_text_objects(
                               and user_color_auto and not has_manual_color_profile(active_color_profile)
                               and _is_auto_style(stroke_w) and _is_auto_style(stroke_c)
                               and str(bg_c or "").lower() in ("", "none", "transparent"))
-        attempts = [coords] if authorized is not None or has_outline or moved_by_user else fit_attempts(obj, coords)
         anchored_layout = style.get("anchor_center") is not None
+        # Anchored dialogue letters in the Kiuyha frame only. The tight
+        # letter-box / half attempts shrink the fit frame around the
+        # Kiuyha anchor and the lines-first rank then prefers a
+        # one-line ant-sized attempt over the full-frame size
+        # (Genius ch2 p5: size 30 tight vs 60 Kiuyha frame).
+        attempts = [coords] if authorized is not None or has_outline or moved_by_user or anchored_layout else fit_attempts(obj, coords)
         render_text = translation.strip()
         if auto_text and container in ("bubble", "spiky"):
             render_text = _reflow_dialogue(render_text)
