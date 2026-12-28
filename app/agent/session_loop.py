@@ -922,7 +922,7 @@ class AgentLoopMixin:
         def spill_if_large(call: dict, output: str) -> str:
             limit = 5000
             cname = str(call.get("name") or "")
-            if len(output) <= limit or cname in ("read_file", "view_image", "skill", "context_notes", "findings_append"):
+            if len(output) <= limit or cname in ("read", "read_file", "view_image", "skill", "context_notes", "findings_append"):
                 return output
             try:
                 spill_dir = (self.home if self.home is not None else Path.home()) / ".manga-agent" / "outputs" / self.id / "spill"

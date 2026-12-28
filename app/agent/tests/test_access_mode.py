@@ -41,6 +41,21 @@ def test_unified_read_files_ranges_outline_all_search_and_binary(tmp_path: Path)
     r_all = ws.run("read", {"q": "all -sub"})
     assert "a.py  (5L," in r_all and "b.py  (5L," in r_all and "sub/skip.py" not in r_all
 
+    r_all_flag = ws.run("read", {"q": "all -exclude sub"})
+    assert "a.py  (5L," in r_all_flag and "sub/skip.py" not in r_all_flag
+
+    # Multi-file per-block clip budget keeps later files visible
+    (tmp_path / "big.txt").write_text(("x" * 200 + "\n") * 80, encoding="utf-8")
+    r_fair = ws.run("read", {"q": "big.txt, a.py", "max_chars": 6000})
+    assert "=== big.txt" in r_fair and "=== a.py" in r_fair and "def alpha()" in r_fair
+
+    # Pipe hint
+    try:
+        ws.run("read", {"q": "all | head -10"})
+        raise AssertionError("Expected ToolError for pipe")
+    except ToolError as exc:
+        assert "pipes" in str(exc)
+
     r_search = ws.run("read", {"q": "search alpha"})
     assert "## Definitions" in r_search and "## References" in r_search
     assert "a.py:1" in r_search and "a.py:5" in r_search

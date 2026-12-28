@@ -55,8 +55,8 @@ SPECS = [
         "'a.py:120' or 'a.py 120' or 'a.py[120]' (lines 1-120), 'a.py[120:300]' (lines 120-300), "
         "'a.py[-80:]' (last 80 lines), 'a.py[1:40, 200:260]' (multiple slices), "
         "'outline a.py' (functions/classes with line numbers), "
-        "'all [dir] [-exclude ...]' (all files with line/size counts; '-' excludes), "
-        "'search <name_or_regex> [in:dir] [-exclude]' (definitions first + references with context), "
+        "'all [dir] [-<pattern> ...]' (all files with line/size counts; e.g. 'all app -tests -*.png'), "
+        "'search <name_or_regex> [in:dir] [-<pattern>]' (definitions first + references with context), "
         "'web <query> [recent:day|week|month|year]' (web search), or "
         "'web <url> [find:<term>] [offset:<n>]' (fetch web page as Markdown)."
     ),
@@ -511,8 +511,21 @@ class Workspace:
         return f"{size / (1024 * 1024):.1f}MB"
 
     def _read_all(self, tokens: list[str], cap: int) -> str:
-        excludes = [t for t in tokens if t.startswith("-")]
-        dirs = [t for t in tokens if not t.startswith("-")]
+        excludes: list[str] = []
+        dirs: list[str] = []
+        in_exclude_flag = False
+        for tok in tokens:
+            low = tok.lower()
+            if low in ("-exclude", "--exclude", "-except", "--except"):
+                in_exclude_flag = True
+                continue
+            if tok.startswith("-"):
+                in_exclude_flag = False
+                excludes.append(tok)
+            elif in_exclude_flag:
+                excludes.append("-" + tok)
+            else:
+                dirs.append(tok)
         top = self.resolve(dirs[0]) if dirs else self.root
         if not top.exists():
             raise self.missing(dirs[0], "folder")
@@ -658,8 +671,11 @@ class Workspace:
             return f"=== {self.rel(target)}/ (folder) ===\n{self._tool_list_dir(spec)}"
         if not target.is_file():
             raise self.missing(spec)
-        data = target.read_bytes()
         rel = self.rel(target)
+        size = target.stat().st_size
+        if size > 10_000_000 and not range_spec:
+            return f"=== {rel} (large file, {self._read_fmt_size(size)}; pass a line range like '{rel}[1:200]' or '{rel}[-200:]') ==="
+        data = target.read_bytes()
         if b"\0" in data[:8192] or target.suffix.lower() in IMAGE_TYPES:
             return f"=== {rel} (binary, {self._read_fmt_size(len(data))}) ==="
         self._stamp(target)
@@ -732,6 +748,8 @@ class Workspace:
         if not query and not paths:
             return self._read_all([], cap)
         if query and not paths:
+            if "|" in query and not query.lower().startswith(("search ", "web ", "http://", "https://")):
+                raise ToolError("read does not support shell pipes ('|'); use line ranges like 'file[1:40]' or 'all [dir] [-<pattern>]'")
             lower = query.lower()
             if lower == "all" or lower.startswith("all "):
                 return self._read_all(query.split()[1:], cap)
@@ -747,11 +765,13 @@ class Workspace:
         if query:
             specs = self._read_split_specs(query) + specs
         if not specs:
-            raise ToolError("read needs a file path, 'all', 'outline <file>', or 'search <name>'")
+            raise ToolError("read needs a file path, 'all', 'outline <file>', 'search <name>', or 'web <query|url>'")
+        per_block = max(2_000, cap // len(specs)) if len(specs) > 1 else cap
         blocks: list[str] = []
         for spec in specs:
             try:
-                blocks.append(self._read_one_file(spec, lines))
+                block = self._read_one_file(spec, lines)
+                blocks.append(clip(block, per_block) if len(specs) > 1 and len(block) > per_block else block)
             except ToolError as exc:
                 if len(specs) == 1:
                     raise
