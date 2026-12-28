@@ -49,6 +49,75 @@
   let pendingQueue = [];
   let queueCollapsed = false;
   let queueFlushing = false;
+  let turnChanges = new Map();
+
+  function trackFileCall(c) {
+    if (!c || !c.args) return;
+    const a = c.args;
+    const p = String(a.path || "").trim();
+    if (!p) return;
+    if (c.name !== "edit_file" && c.name !== "write_file") return;
+    const d = diffStats(c) || [0, 0];
+    const entry = turnChanges.get(p) || { path: p, added: 0, removed: 0, hunks: [] };
+    entry.added += d[0];
+    entry.removed += d[1];
+    if (c.name === "edit_file") {
+      editPairs(a).forEach((e) => {
+        if (e) entry.hunks.push({ oldText: String(e.old_text || ""), newText: String(e.new_text || "") });
+      });
+    } else if (c.name === "write_file") {
+      entry.hunks.push({ oldText: "", newText: String(a.content || "") });
+    }
+    turnChanges.set(p, entry);
+  }
+
+  function trackChangedOutput(output) {
+    const m = /\[changed:\s*([^\]]+)\]/g;
+    let hit;
+    while ((hit = m.exec(String(output || ""))) !== null) {
+      hit[1].split(",").map((s) => s.replace(/…$/, "").trim()).filter(Boolean).forEach((p) => {
+        if (!turnChanges.has(p)) turnChanges.set(p, { path: p, added: 0, removed: 0, hunks: [] });
+      });
+    }
+  }
+
+  function renderChangesCard() {
+    if (!turnChanges.size) return null;
+    const items = [...turnChanges.values()];
+    const totAdd = items.reduce((s, x) => s + x.added, 0);
+    const totRem = items.reduce((s, x) => s + x.removed, 0);
+    const card = el("details", "agent-changes-card");
+    const sum = el("summary", "agent-changes-head");
+    const title = el("span", "agent-changes-title", `${items.length} ${items.length === 1 ? "file" : "files"} changed`);
+    sum.append(wsSvg(["M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z", "M14 2v6h6"]), title);
+    if (totAdd || totRem) sum.append(stats(totAdd, totRem));
+    card.append(sum);
+
+    const list = el("div", "agent-changes-list");
+    items.forEach((it) => {
+      if (it.hunks.length) {
+        const row = el("details", "agent-changes-file");
+        const rSum = el("summary", "agent-changes-file-head");
+        rSum.append(el("span", "agent-changes-path", it.path));
+        if (it.added || it.removed) rSum.append(stats(it.added, it.removed));
+        row.append(rSum);
+        const body = el("div", "agent-changes-diff");
+        it.hunks.forEach((h) => {
+          if (h.oldText) body.append(el("pre", "agent-pre agent-old", h.oldText));
+          if (h.newText) body.append(el("pre", "agent-pre agent-new", h.newText));
+        });
+        row.append(body);
+        list.append(row);
+      } else {
+        const row = el("div", "agent-changes-file-static");
+        row.append(el("span", "agent-changes-path", it.path), el("span", "agent-changes-tag", "modified"));
+        list.append(row);
+      }
+    });
+    card.append(list);
+    turnChanges.clear();
+    return card;
+  }
 
   function renderQueueTray() {
     const dock = document.querySelector(".agent-dock");
@@ -337,6 +406,7 @@
     log.querySelector(".agent-empty")?.remove();
     if (event.type === "user") {
       clearStepGroup();
+      turnChanges.clear();
       const bubble = el("div", "agent-user", event.text);
       if (event.refs?.length) bubble.append(el("span", "agent-refs", `Đính kèm: ${event.refs.join(", ")}`));
       if (event.queued) bubble.append(el("span", "agent-refs", "Đã xếp hàng, đọc ở bước sau"));
@@ -361,6 +431,8 @@
         wrap.append(prose(event.text));
         const hasCalls = Array.isArray(event.calls) && event.calls.length > 0;
         if (!hasCalls) {
+          const changesCard = renderChangesCard();
+          if (changesCard) wrap.append(changesCard);
           const bar = el("div", "agent-msg-actions");
           const copyBtn = button("", "agent-msg-act-btn", () => {
             navigator.clipboard?.writeText(String(event.text || "")).then(() => {
@@ -404,8 +476,9 @@
         }
         log.append(wrap);
       }
-      (event.calls || []).forEach((c) => addRow(c, targetLog));
+      (event.calls || []).forEach((c) => { trackFileCall(c); addRow(c, targetLog); });
     } else if (event.type === "tool") {
+      if (event.ok !== false && event.output) trackChangedOutput(event.output);
       const row = log.querySelector(`.agent-row[data-call-id="${CSS.escape(event.id)}"]`);
       if (row) {
         row.classList.add(event.ok ? "agent-row-ok" : "agent-row-failed");
@@ -763,7 +836,7 @@
         metricRow(snap.session_md ? "Messages (lazy MD packet)" : "Messages", `~${formatTokens(lastEst.msgTok)}`, "is-msg"),
         metricRow("Auto-compact at", compactAt > 0 ? formatTokens(compactAt) : "Off"),
         ...(snap.session_md ? [
-          metricRow("Session MD", `${snap.session_md.segments || 0} files`),
+          metricRow("Session MD", `${snap.session_md.segments || 0} ${(snap.session_md.segments || 0) === 1 ? "file" : "files"}`),
           metricRow(
             String(snap.session_md.active_segment || "segment-0001.md"),
             `${Number(snap.session_md.active_words || 0).toLocaleString("en-US")} / ${Number(snap.session_md.word_limit || 524000).toLocaleString("en-US")} w`,
@@ -858,6 +931,12 @@
     if ($("agent-status").dataset.sig !== statusSig) {
       $("agent-status").dataset.sig = statusSig;
       $("agent-status").replaceChildren(bar);
+    }
+    const ctxEl = $("app-context");
+    if (ctxEl && document.body.dataset.landingMode === "agent") {
+      const wsRaw = String(snap.workspace || $("agent-workspace")?.value || "").replace(/[\\/]+$/, "");
+      const wsName = wsRaw.split(/[\\/]/).pop() || "Chaos";
+      if (ctxEl.textContent !== wsName) ctxEl.textContent = wsName;
     }
     renderMetricsBar(snap, usage, statsData);
     // A /effort typed in the chat moves the picker too.
@@ -1895,6 +1974,7 @@
     infoRev = "";
     if (keyDialog?.open) keyDialog.close();
     clearStepGroup();
+    turnChanges.clear();
     $("agent-log").replaceChildren(emptyState());
     $("agent-tools-info")?.replaceChildren();
     $("agent-stop").hidden = true;

@@ -502,6 +502,7 @@
 
   function formatTokens(n) {
     const val = Number(n || 0);
+    if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(val >= 10_000_000 ? 1 : 2)}M`;
     return val >= 1000 ? `${(val / 1000).toFixed(1)}k` : String(val);
   }
 

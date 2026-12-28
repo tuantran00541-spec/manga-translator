@@ -430,12 +430,12 @@
   
   body[data-app-stage="landing"][data-landing-mode="agent"] :is(.app-sidebar, .app-header, .sidebar-footer, .sidebar-link.active, .sidebar-link > span) { border-color: transparent; }
   body[data-app-stage="landing"][data-landing-mode="agent"] .sidebar-link.active { background: var(--surface-quiet); }
-  .agent-header-brand { display: none; align-items: center; height: 30px; margin-right: var(--space-1); flex: 0 0 auto; }
+  .agent-header-brand { display: none; align-items: center; height: 30px; margin-right: var(--space-2); padding-right: 10px; flex: 0 0 auto; overflow: visible; }
   body[data-app-stage="landing"][data-landing-mode="agent"] .agent-header-brand { display: inline-flex; }
   .agent-view { display: flex; align-items: flex-start; min-height: calc(100vh - var(--ps-topbar, 44px)); font-size: var(--fs-emph); line-height: 1.6; }
   .agent-main { display: flex; flex: 1 1 auto; flex-direction: column; align-self: stretch; min-width: 0; min-height: calc(100vh - var(--ps-topbar, 44px)); padding: 0 var(--space-6); }
   .agent-main > * { width: min(100%, 840px); margin-inline: auto; }
-  .agent-main > .agent-top { width: 100%; max-width: none; margin-inline: 0; }
+  .agent-main > .agent-top { width: min(100%, 840px); margin-inline: auto; }
   .agent-main > .agent-log { margin-block: 0; }
   .agent-side { position: sticky; top: 0; display: flex; flex: 0 0 264px; flex-direction: column; gap: var(--space-3); height: calc(100vh - var(--ps-topbar, 44px)); overflow: auto; padding: var(--space-4) var(--space-3); border-right: 1px solid var(--border-subtle); background: var(--surface-quiet); }
   .agent-side-closed .agent-side { display: none; }
@@ -815,6 +815,23 @@
   .agent-mermaid-stage svg { display: block; max-width: 100%; height: auto; }
   .agent-mermaid-loading { color: var(--text-quiet); font-size: 12.5px; }
   .agent-mermaid-src { border-top: 1px solid var(--line-quiet); }
+  .agent-changes-card { margin: var(--space-2) 0 var(--space-1); border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--surface-raised); overflow: hidden; animation: agent-slide-in 200ms var(--ease-glide) both; }
+  .agent-changes-head { display: flex; align-items: center; gap: 8px; padding: 9px 13px; cursor: pointer; list-style: none; user-select: none; font-size: 13px; color: var(--text-primary); transition: background var(--motion-fast) var(--ease-glide); }
+  .agent-changes-head::-webkit-details-marker { display: none; }
+  .agent-changes-head:hover { background: var(--surface-hover); }
+  .agent-changes-head svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: 0.72; flex: 0 0 auto; }
+  .agent-changes-title { font-weight: var(--fw-semibold); flex: 1 1 auto; min-width: 0; }
+  .agent-changes-list { display: grid; border-top: 1px solid var(--line-quiet); }
+  .agent-changes-file { border-bottom: 1px solid var(--line-quiet); }
+  .agent-changes-file:last-child, .agent-changes-file-static:last-child { border-bottom: 0; }
+  .agent-changes-file-head, .agent-changes-file-static { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 13px; font-size: 12.5px; }
+  .agent-changes-file-head { cursor: pointer; list-style: none; transition: background var(--motion-fast) var(--ease-glide); }
+  .agent-changes-file-head::-webkit-details-marker { display: none; }
+  .agent-changes-file-head:hover { background: var(--surface-quiet); }
+  .agent-changes-path { font-family: var(--font-mono); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .agent-changes-tag { font-size: 11px; color: var(--text-quiet); padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line-quiet); }
+  .agent-changes-diff { display: grid; gap: 6px; padding: 8px 12px 10px; background: var(--surface-canvas); border-top: 1px solid var(--line-quiet); }
+  .agent-changes-diff .agent-pre { max-height: 220px; font-size: 12px; }
   .proxy-monitor-host { margin-top: 0; }
   .proxy-monitor-card { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-container); background: var(--surface-raised); box-shadow: var(--elev-1); }
   .proxy-monitor-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
