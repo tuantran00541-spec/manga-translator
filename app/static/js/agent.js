@@ -2213,6 +2213,16 @@
     const input = $("agent-input");
     const text = input.value.trim();
     if (!text) return;
+    if (text === "/help") {
+      input.value = "";
+      $("agent-log").querySelector(".agent-empty")?.remove();
+      $("agent-log").append(renderCommandCard(text,
+        commands.map((c) => `/${c.name}: ${c.description || ""}`).join("\n")));
+      autosize();
+      showHints();
+      follow(true);
+      return;
+    }
     if (text === "/clear" || text === "/new") {
       input.value = "";
       pendingQueue = [];
