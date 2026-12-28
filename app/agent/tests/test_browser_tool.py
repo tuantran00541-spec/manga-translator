@@ -52,6 +52,7 @@ def test_browser_markdown_snapshot_click_type_scroll_and_readonly(tmp_path: Path
     t.start()
 
     ws = Workspace(tmp_path)
+    ws.browser_allow_local = True  # local dev server: explicit opt-in (/browser local on)
     prov = SimpleNamespace(id="test", label="Test", api_base="http://localhost", api_kind="openai")
     s = AgentSession("test-browser", prov, "fake-key", "test-model", ws)
     try:
@@ -66,6 +67,11 @@ def test_browser_markdown_snapshot_click_type_scroll_and_readonly(tmp_path: Path
 
         out_blk, ok_blk = s._run_call({"id": "b2", "name": "browser", "args": {"q": "click @e2"}})
         assert (not ok_blk) and "Read Only" in out_blk
+
+        out_chain, ok_chain = s._run_call({"id": "b2c", "name": "browser", "args": {"q": "snap ; click @e2"}})
+        assert (not ok_chain) and "Read Only" in out_chain
+        out_hover, ok_hover = s._run_call({"id": "b2h", "name": "browser", "args": {"q": "hover @e2"}})
+        assert (not ok_hover) and "Read Only" in out_hover
 
         out_sc, ok_sc = s._run_call({"id": "b3", "name": "browser", "args": {"q": "scroll down"}})
         assert ok_sc and "scrolled down" in out_sc

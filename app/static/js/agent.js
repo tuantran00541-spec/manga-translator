@@ -22,7 +22,7 @@
     { name: "help", description: "Xem các lệnh" },
     { name: "compact", description: "Tóm gọn hội thoại để giải phóng chỗ (có thể ghi điều cần giữ); /compact auto 900k đặt mức tự tóm gọn" },
     { name: "access", description: "Đổi quyền thao tác: /access readonly | workspace | full" },
-    { name: "browser", description: "Chế độ trình duyệt: /browser | text [yêu cầu] | image [yêu cầu] | close" },
+    { name: "browser", description: "Trình duyệt: /browser live|text|image|local on|off|logout|close" },
     { name: "md_compact", description: "Quản lý session MD: /md_compact (xem status & danh sách file) | scan | del <file|all> | [524] (đặt ngưỡng words, mặc định 524k)" },
     { name: "init", description: "Viết AGENTS.md mô tả dự án này" },
     { name: "skills", description: "Xem skill; /skills add CHỦ/REPO[/THƯ-MỤC] cài skill từ GitHub" },
@@ -390,7 +390,7 @@
     }
     else if (c.name === "run_command") {
       const cmdText = String(a.command || "").trim();
-      const card = el("div", "agent-cmd-card");
+      const card = el("div", "agent-run-card");
       const cmdHead = el("div", "agent-cmd-head");
       const dot = el("span", "agent-cmd-dot");
       const cmdCode = el("code", "agent-cmd-text", cmdText);
@@ -540,7 +540,7 @@
       if (row) {
         row.classList.add(event.ok ? "agent-row-ok" : "agent-row-failed");
         const body = row.querySelector(".agent-row-body");
-        const cmdCard = body?.querySelector(".agent-cmd-card");
+        const cmdCard = body?.querySelector(".agent-run-card");
         if (cmdCard) {
           cmdCard.querySelector(".agent-cmd-dot")?.classList.add(event.ok ? "is-ok" : "is-fail");
           const outText = String(event.output || "").trimEnd();
@@ -1719,6 +1719,7 @@
     const hoverActs = el("div", "agent-ws-row-acts");
     const delBtn = button("", "agent-ws-row-btn is-danger", async (e) => {
       e.stopPropagation();
+      if (!window.confirm(window.t ? window.t("Xóa phiên này? Toàn bộ lịch sử sẽ mất.") : "Xóa phiên này? Toàn bộ lịch sử sẽ mất.")) return;
       await call(`/api/agent/sessions/${row.id}`, { method: "DELETE" }).catch(() => {});
       wsState.pinned = wsState.pinned.filter((x) => x !== row.id);
       wsState.archived = wsState.archived.filter((x) => x !== row.id);
@@ -1817,6 +1818,7 @@
           showArchiveToast(row.id, archiving);
         }),
         mkItem("Delete session", async () => {
+          if (!window.confirm(window.t ? window.t("Xóa phiên này? Toàn bộ lịch sử sẽ mất.") : "Xóa phiên này? Toàn bộ lịch sử sẽ mất.")) return;
           await call(`/api/agent/sessions/${row.id}`, { method: "DELETE" }).catch(() => {});
           wsState.pinned = wsState.pinned.filter((x) => x !== row.id);
           wsState.archived = wsState.archived.filter((x) => x !== row.id);

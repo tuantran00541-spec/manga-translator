@@ -377,6 +377,10 @@ class AgentCommandsMixin:
         if norm not in ACCESS_MODES:
             raise ValueError("access_mode must be one of: read_only, workspace_write, full_access")
         self.access_mode = norm
+        order = {"read_only": 0, "workspace_write": 1, "full_access": 2}
+        for child in list(getattr(self, "children", {}).values()):
+            if order.get(getattr(child, "access_mode", norm), 2) > order[norm]:
+                child.set_access_mode(norm)
         self.save()
 
     def _builtin_commands(self) -> dict[str, str]:
@@ -638,10 +642,22 @@ class AgentCommandsMixin:
             if not raw:
                 mode_label = "image (xem ảnh full)" if cur else "text (thuần Markdown, bỏ qua ảnh)"
                 win_label = "cửa sổ trực tiếp (live)" if headed else "chạy ngầm (headless)"
-                return {"message": f"Chế độ `/browser` hiện tại: **{mode_label}** · **{win_label}** (profile giữ đăng nhập).\nDùng `/browser live [yêu cầu]` (mở cửa sổ Chrome xem trực tiếp + chuột AI), `/browser text [yêu cầu]`, `/browser image [yêu cầu]`, `/browser headless`, hoặc `/browser close`."}
+                return {"message": f"Chế độ `/browser` hiện tại: **{mode_label}** · **{win_label}** (profile giữ đăng nhập).\nDùng `/browser live [yêu cầu]` (mở cửa sổ Chrome xem trực tiếp + chuột AI), `/browser text [yêu cầu]`, `/browser image [yêu cầu]`, `/browser headless`, `/browser local on|off`, `/browser logout`, hoặc `/browser close`."}
             parts = raw.split(None, 1)
             head = parts[0].lower()
             rest = parts[1].strip() if len(parts) > 1 else ""
+            if head == "local" and rest.lower() in ("on", "off", ""):
+                self.workspace.browser_allow_local = rest.lower() != "off"
+                state = "bật" if self.workspace.browser_allow_local else "tắt"
+                return {"message": f"Đã {state} `/browser local` (mở localhost/LAN cho dev; mặc định tắt để chặn SSRF)."}
+            if head in ("logout", "clear") and not rest:
+                if getattr(self.workspace, "browser", None) is not None:
+                    self.workspace.browser.close()
+                    self.workspace.browser = None
+                import shutil as _shutil
+                if self.workspace.browser_profile is not None:
+                    _shutil.rmtree(self.workspace.browser_profile, ignore_errors=True)
+                return {"message": "Đã đóng trình duyệt và xoá profile đăng nhập (`/browser logout`)."}
             if head in ("close", "stop", "quit") and not rest:
                 if getattr(self.workspace, "browser", None) is not None:
                     self.workspace.browser.close()

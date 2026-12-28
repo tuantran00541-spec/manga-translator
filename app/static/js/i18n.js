@@ -1130,9 +1130,45 @@
     "Nguồn và vai model: /models xem nguồn, vai và lượng dùng hôm nay; /models NGUỒN [từ khoá] xem model và giá": "Model sources and roles: /models for sources, roles, and today's usage; /models SOURCE [keyword] for models and prices",
     "Xem bản agent hình dung yêu cầu hiện tại (intent.md), viết tự động khi chuỗi đầu tiên của yêu cầu chạy": "The agent's sketch of the current request (intent.md), written when the first chain runs",
     "Bật/tắt chế độ chỉ điều khiển app Manga Translator: /translator [on|off]": "Toggle Manga Translator app-only mode: /translator [on|off]",
+    "Đổi quyền thao tác: /access readonly | workspace | full": "Access mode: /access readonly | workspace | full",
+    "Trình duyệt: /browser live|text|image|local on|off|logout|close": "Browser: /browser live|text|image|local on|off|logout|close",
+    "Chỉ đọc (chặn sửa file, chạy lệnh và create)": "Read only (no edits, commands, or create)",
+    "Đọc/ghi trong workspace hiện tại": "Read/write inside this workspace",
+    "Toàn quyền (đọc/ghi cả ngoài workspace)": "Full access (read/write outside the workspace too)",
+    "Quyền thao tác của agent": "Agent access mode",
+    "Quyền thao tác": "Access mode",
+    "Xóa phiên này? Toàn bộ lịch sử sẽ mất.": "Delete this session? All history will be lost.",
+    "Chưa có chương nào.": "No chapters yet.",
+    "Chưa có project nào. Tạo project đầu tiên ở trên.": "No projects yet. Create the first one above.",
+    "Đã đóng trình duyệt.": "Browser closed.",
+    "Đã đóng trình duyệt và xoá profile đăng nhập (`/browser logout`).": "Browser closed and login profile deleted (`/browser logout`).",
+    "Đã bật `/browser local` (mở localhost/LAN cho dev; mặc định tắt để chặn SSRF).": "`/browser local` on (localhost/LAN allowed for dev; off by default to block SSRF).",
+    "Đã tắt `/browser local` (mở localhost/LAN cho dev; mặc định tắt để chặn SSRF).": "`/browser local` off (localhost/LAN blocked; SSRF guard on).",
+    "Đã bật `/browser live` (mở cửa sổ Chrome trực tiếp + con trỏ chuột AI + giữ cookie/đăng nhập).": "`/browser live` on (visible Chrome window + AI cursor + saved login).",
+    "Đã chuyển `/browser` sang chạy ngầm (headless).": "Browser switched to headless.",
+    "Đã bật `/browser image` (xem ảnh full + `browser(q=\"shot\")` trên model có vision).": "`/browser image` on (full screenshots via `browser(q=\"shot\")` on vision models).",
+    "Đã chuyển sang `/browser text` (thuần Markdown, bỏ qua ảnh).": "Switched to `/browser text` (Markdown only, no images).",
   });
 
   const PATTERNS = [
+    [/^Chế độ `\/browser` hiện tại: \*\*(.+)\*\* · \*\*(.+)\*\*(.*)$/, "Current `/browser` mode: **$1** · **$2**$3"],
+    [/^text \(thuần Markdown, bỏ qua ảnh\)$/, "text (Markdown only, no images)"],
+    [/^chạy ngầm \(headless\)$/, "headless"],
+    [/^Đang tóm gọn hội thoại…$/, "Compacting conversation…"],
+    [/^Đã bỏ mục tiêu\.$/, "Goal cleared."],
+    [/^Đã dừng\.$/, "Stopped."],
+    [/^Đã dừng: vượt (.+) token\. Nhắn để làm tiếp\.$/, "Stopped: over $1 tokens. Send a message to continue."],
+    [/^Đã tóm gọn (.+) mục cũ\.$/, "Compacted $1 old items."],
+    [/^Vượt ngữ cảnh: đang tóm gọn và thử lại\.$/, "Over context: compacting and retrying."],
+    [/^Chưa đạt mục tiêu, làm tiếp \((.+)\)\.$/, "Goal not reached yet, continuing ($1)."],
+    [/^Mức suy luận: (.+)$/, "Reasoning level: $1"],
+    [/^Không thể dừng phiên: (.+)$/, "Could not stop session: $1"],
+    [/^Không thể hủy OCR: (.+)$/, "Could not cancel OCR: $1"],
+    [/^Không thể thử lại OCR: (.+)$/, "Could not retry OCR: $1"],
+    [/^Xuất chương thất bại: (.+)$/, "Chapter export failed: $1"],
+    [/^Quyền hiện tại: \*\*(.+)\*\* \(`(.+)`\)\.$/, "Current access: **$1** (`$2`)."],
+    [/^Dùng `\/access readonly`, `\/access workspace`, hoặc `\/access full`\.$/, "Use `/access readonly`, `/access workspace`, or `/access full`."],
+    [/^Đã chuyển quyền sang \*\*(.+)\*\* \(`(.+)`\)\.$/, "Access switched to **$1** (`$2`)."],
     // Specific patterns first: generic Đã xóa/Đã lưu patterns below would shadow these
     [/^Đã xóa toàn bộ khóa của (.+)\.$/, "Deleted all keys for $1."],
     [/^Đã lưu nhà cung cấp (.+) \((.+), (\d+) khóa\)\.$/, "Saved provider $1 ($2, $3 keys)."],
@@ -1454,7 +1490,7 @@
     if (applyDepth === 0 && observer) observer.takeRecords();
   }
 
-  const TEXT_SKIP_SELECTOR = "[data-no-i18n], .agent-user, .agent-prose, .agent-pre, .agent-think-body, .agent-target, .ocr-textarea, .review-translation-input, .review-inline-translation, .review-inline-editor, .review-overlay-preview-text, .koharu-layer-name, .proofing-source, .proofing-translation, .review-proof-source, .review-proof-translation, .translation-textarea";
+  const TEXT_SKIP_SELECTOR = "[data-no-i18n], .agent-user, .agent-prose, .agent-pre, .agent-think-body, .agent-cmd-out, .agent-live, .agent-queue-text, .agent-session-title, .agent-changes-path, .ocr-textarea, .review-translation-input, .review-inline-translation, .review-inline-editor, .review-overlay-preview-text, .koharu-layer-name, .proofing-source, .proofing-translation, .review-proof-source, .review-proof-translation, .translation-textarea";
 
   function isHardSkippedElement(el) {
     if (!el || el.nodeType !== 1) return false;

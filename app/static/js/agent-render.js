@@ -27,6 +27,38 @@
     schedule_create: ["hẹn", "lượt"], web_search: ["tìm web", "lần"],
   };
 
+  const VERBS_EN = {
+    "": "Tool error",
+    read: "Read", write: "Write", browser: "Browse", list_dir: "List", read_file: "Read", search: "Search", glob: "Find files", write_file: "Write", edit_file: "Edit",
+    run_command: "Run", web_fetch: "Fetch page", skill: "Skill", todo_write: "Plan",
+    plugin_write: "Write extension", task: "Subtask", spawn_agent: "Spawn agent", wait_agent: "Wait for agent",
+    send_input: "Message agent", close_agent: "Close agent", memory: "Memory", ask_user: "Ask user",
+    goal_done: "Goal done", findings_append: "Record findings",
+    symbols: "Find symbol", web_search: "Web search", web_download: "Download", view_image: "View image",
+    tool_search: "Find tool", create: "Create tool", run_script: "Run script", fan_out: "Run parallel",
+    job_output: "Read job", job_input: "Job input", job_stop: "Stop job",
+    context_notes: "Notes", new_context: "New context",
+    schedule_create: "Schedule", schedule_list: "Schedules", schedule_delete: "Cancel schedule",
+    use_model: "Use paid model",
+  };
+  const TALLY_EN = {
+    run_command: ["ran", "commands"], read: ["read", "files"], write: ["edited", "files"], browser: ["browsed", "pages"], read_file: ["read", "files"], edit_file: ["edited", "files"], write_file: ["edited", "files"],
+    create: ["ran", "tools"],
+    spawn_agent: ["spawned", "agents"], wait_agent: ["waited for", "agents"],
+    send_input: ["messaged", "agents"], close_agent: ["closed", "agents"], memory: ["saved", "memories"],
+    list_dir: ["listed", "folders"], search: ["searched", "times"], glob: ["searched", "times"], symbols: ["searched", "times"],
+    web_fetch: ["fetched", "pages"], skill: ["opened", "skills"], task: ["ran", "subtasks"], mcp: ["called", "MCP tools"],
+    run_script: ["ran", "scripts"], fan_out: ["ran", "parallel batches"], job_input: ["sent input to", "jobs"],
+    job_output: ["read", "jobs"], job_stop: ["stopped", "jobs"],
+    schedule_create: ["scheduled", "runs"], web_search: ["searched web", "times"],
+  };
+  const langPick = (vi, en) => new Proxy(vi, {
+    get: (t, k) => (document.documentElement.dataset.uiLang === "en" && k in en ? en[k] : t[k]),
+    has: (t, k) => k in t || k in en,
+  });
+  const VERBS_L = langPick(VERBS, VERBS_EN);
+  const TALLY_L = langPick(TALLY, TALLY_EN);
+
   const $ = (id) => document.getElementById(id);
 
   function store(action, key, value) {
@@ -585,8 +617,8 @@
   }
 
   window._AgentUI = {
-    VERBS,
-    TALLY,
+    VERBS: VERBS_L,
+    TALLY: TALLY_L,
     $,
     store,
     call,

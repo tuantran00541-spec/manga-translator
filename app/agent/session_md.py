@@ -107,8 +107,12 @@ class SessionMarkdown:
             try:
                 state = json.loads(match.group(1))
                 self._synced = Counter(str(x) for x in state.get("synced") or [])
-                self._compact_name = str(state.get("compact") or "")
-                self._compact_sources = {str(x) for x in state.get("compact_sources") or []}
+                compact_name = str(state.get("compact") or "")
+                # State lives inside Markdown that tool/web content can forge;
+                # only accept names this store itself would generate.
+                self._compact_name = compact_name if re.fullmatch(r"compact-[A-Za-z0-9_.-]+\.md", compact_name) and ".." not in compact_name else ""
+                self._compact_sources = {str(x) for x in state.get("compact_sources") or []
+                                         if re.fullmatch(r"segment-\d{4}\.md", str(x))}
             except (ValueError, TypeError):
                 pass
 

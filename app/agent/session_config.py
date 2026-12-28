@@ -590,7 +590,7 @@ WORKSPACE_WRITE_ALLOWED = frozenset({
 BUILTIN_COMMANDS = {
     "help": "Xem các lệnh", "compact": "Tóm gọn hội thoại để giải phóng chỗ (có thể ghi điều cần giữ); /compact auto 900k đặt mức tự tóm gọn",
     "access": "Đổi quyền thao tác: /access readonly | workspace | full",
-    "browser": "Chế độ trình duyệt: /browser (xem trạng thái) | text (bỏ qua ảnh, mặc định) | image (xem ảnh full) | close",
+    "browser": "Trình duyệt: /browser live|text|image|local on|off|logout|close",
     "md_compact": "Quản lý session MD: /md_compact (xem status & danh sách file) | scan | del <file|all> | [524] (đặt ngưỡng words, mặc định 524k)",
     "init": "Viết AGENTS.md mô tả dự án này", "skills": "Xem skill; /skills add CHỦ/REPO[/THƯ-MỤC] cài skill từ GitHub",
     "mcp": "Xem MCP server và công cụ của chúng", "model": "Đổi model: /model TÊN",

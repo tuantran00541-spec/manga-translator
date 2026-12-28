@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import collections
 import ipaddress
 import os
+import socket
+import uuid
 from pathlib import Path
 import queue
 import re
@@ -58,7 +61,7 @@ _SNAPSHOT_JS = r"""
       const t = clean(parentLabel.innerText);
       if (t) return t;
     }
-    return clean(el.innerText || el.value || el.name || '');
+    return clean(el.innerText || el.name || '');
   };
 
   const describeInteractive = (el, ref) => {
@@ -88,11 +91,15 @@ _SNAPSHOT_JS = r"""
     }
     if (tag === 'input' || tag === 'textarea' || el.getAttribute('contenteditable') === 'true') {
       const kind = tag === 'textarea' ? 'textarea' : (type || 'text');
-      const val = type === 'password' ? (el.value ? '***' : '') : clean(el.value || '').slice(0, 60);
+      const sensitive = type === 'password' || /one-time-code|cc-|current-password|new-password/.test(el.getAttribute('autocomplete') || '') || /pass|otp|token|secret|cvv|cvc/i.test((el.name || '') + ' ' + (el.id || ''));
+      const val = sensitive ? (el.value ? '***' : '') : clean(el.value || '').slice(0, 60);
       return `- [input @${ref} ${kind}${stStr}] ${lbl || el.name || '(input)'}${val ? ` (value="${val}")` : ''}`;
     }
     if (tag === 'select') {
-      const opts = Array.from(el.options || []).slice(0, 12).map(o => (o.selected ? clean(o.text) + '*' : clean(o.text)));
+      const allOpts = Array.from(el.options || []);
+      const opts = allOpts.slice(0, 12).map(o => (o.selected ? clean(o.text) + '*' : clean(o.text)));
+      const sel = allOpts.find(o => o.selected);
+      if (sel && allOpts.indexOf(sel) >= 12) opts.push(clean(sel.text) + '*');
       return `- [select @${ref}${stStr}] ${lbl || el.name || '(select)'}: [${opts.join(', ')}]`;
     }
     return `- [${role || tag} @${ref}${stStr}] ${lbl || '(element)'}`;
@@ -107,9 +114,10 @@ _SNAPSHOT_JS = r"""
     if (isVisible(m)) modalEls.add(m);
   }
   const visited = new Set();
+  let nodeBudget = 20000;
 
   const walk = (node) => {
-    if (!node || lines.length >= maxLines || visited.has(node)) return;
+    if (!node || lines.length >= maxLines || visited.has(node) || nodeBudget-- <= 0) return;
     if (node.nodeType !== 1) return;
     const tag = node.tagName.toLowerCase();
     if (['script', 'style', 'noscript', 'svg', 'template', 'head'].includes(tag)) return;
@@ -131,6 +139,13 @@ _SNAPSHOT_JS = r"""
       }
     }
 
+    if (tag === 'iframe') {
+      const src = node.getAttribute('src') || '';
+      const ttl = clean(node.getAttribute('title') || '');
+      if (/captcha|recaptcha|hcaptcha|turnstile/i.test(src + ' ' + ttl)) lines.push('> [CAPTCHA] challenge iframe present; a human may need to solve it in live mode');
+      else if (src) lines.push(`[iframe: ${ttl || src.slice(0, 80)}]`);
+      return;
+    }
     if (tag === 'img') {
       if (!inWindow(node)) return;
       const alt = clean(node.getAttribute('alt') || '');
@@ -234,10 +249,108 @@ _CURSOR_JS = r"""
 """
 
 
-def _validate_url(url: str) -> str:
+READ_ONLY_BROWSER_COMMANDS = frozenset({
+    "open", "goto", "go", "snap", "snapshot", "read", "scroll",
+    "tabs", "shot", "back", "forward", "wait",
+})
+INTERACTIVE_BROWSER_COMMANDS = frozenset({
+    "click", "tap", "hover", "type", "fill", "input", "select", "press",
+    "tab", "reload", "close", "quit", "stop",
+})
+_SENSITIVE_QS = re.compile(r"(?i)(token|secret|password|passwd|api[_-]?key|session|auth|code)=[^&\s]*")
+
+
+def parse_steps(q: str) -> list[str]:
+    """Split a chained browser command on ' ; ' outside quotes.
+
+    Quote type text to keep a literal semicolon: type @e1 "a ; b" ; click @e2
+    """
+    raw = str(q or "").strip()
+    if not raw:
+        return []
+    steps, buf, quote = [], [], ""
+    i = 0
+    while i < len(raw):
+        ch = raw[i]
+        if quote:
+            buf.append(ch)
+            if ch == quote:
+                quote = ""
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            buf.append(ch)
+            i += 1
+            continue
+        if raw.startswith(" ; ", i):
+            step = "".join(buf).strip()
+            if step:
+                steps.append(step)
+            buf = []
+            i += 3
+            continue
+        buf.append(ch)
+        i += 1
+    step = "".join(buf).strip()
+    if step:
+        steps.append(step)
+    return steps
+
+
+def step_command(step: str) -> str:
+    tokens = str(step or "").strip().split()
+    if not tokens:
+        return ""
+    cmd = tokens[0].lower()
+    if cmd.startswith(("http://", "https://")):
+        return "open"
+    return cmd
+
+
+def _redact_url(url: str) -> str:
+    raw = str(url or "")
+    raw = re.sub(r"(https?://)[^/@\s]+@", r"\1***@", raw)
+    return _SENSITIVE_QS.sub(r"\1=***", raw)
+
+
+def _host_ip(host: str):
+    """Parse literal IPs including inet_aton numeric forms Chrome accepts."""
+    try:
+        return ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    if re.fullmatch(r"(0x[0-9a-f]+|\d+)(\.(0x[0-9a-f]+|\d+))*", host):
+        try:
+            return ipaddress.ip_address(socket.inet_ntoa(socket.inet_aton(host)))
+        except (OSError, ValueError):
+            return None
+    return None
+
+
+def _host_is_private(host: str) -> bool:
+    host = str(host or "").strip().lower().rstrip(".")
+    if not host:
+        return True
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        return True
+    ip = _host_ip(host)
+    if ip is None:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return not ip.is_global
+
+
+def _validate_url(url: str, *, allow_local: bool = False) -> str:
     raw = str(url or "").strip()
     if not raw:
         raise ValueError("URL is empty")
+    scheme_match = re.match(r"^([a-z][a-z0-9+.-]*):", raw, re.I)
+    if scheme_match and not re.match(r"^https?://", raw, re.I):
+        # host:port without scheme (example.com:8080/x) is not a scheme
+        if not re.match(r"^[a-z0-9.-]+:\d+(/|$)", raw, re.I):
+            raise ValueError(f"Unsupported URL scheme: {scheme_match.group(1)!r} (only http/https allowed)")
     if not re.match(r"^https?://", raw, re.I):
         raw = "https://" + raw
     parsed = urlparse(raw)
@@ -246,14 +359,11 @@ def _validate_url(url: str) -> str:
     host = (parsed.hostname or "").strip().lower()
     if not host:
         raise ValueError(f"Invalid URL: {url!r}")
-    # Block cloud metadata endpoints (169.254.169.254, etc.) while allowing localhost for local dev
-    try:
-        ip = ipaddress.ip_address(host)
-        if ip.is_link_local or ip.is_multicast:
-            raise ValueError(f"Blocked address: {host}")
-    except ValueError as exc:
-        if "Blocked address" in str(exc):
-            raise
+    if not allow_local and _host_is_private(host):
+        raise ValueError(
+            f"Blocked private/local address: {host}. "
+            "The user can allow local dev targets with /browser local on."
+        )
     return raw
 
 
@@ -273,15 +383,33 @@ class BrowserSession:
         self._context = None
         self._last_url = ""
         self._last_body_lines: list[str] = []
-        self._errors: list[str] = []
+        self._last_full = False
+        self._last_page_id = 0
+        self._ref_fingerprints: dict[str, tuple[str, str]] = {}
+        self._errors: collections.deque = collections.deque(maxlen=50)
+        self._allow_local = False
+        self._read_only = False
+        self._cancelled: set[int] = set()
 
     def _ensure_worker(self, headed: bool | None = None) -> None:
+        want = self._headed_default if headed is None else bool(headed)
         with self._lock:
-            if self._closed:
-                self._closed = False
+            alive = self._thread is not None and self._thread.is_alive()
+            if alive and want != self._headed:
+                restart = True
+            elif alive:
+                return
+            else:
+                restart = False
+            self._headed = want
+        if restart:
+            self.close()
+            with self._lock:
+                self._headed = want
+        with self._lock:
             if self._thread is not None and self._thread.is_alive():
                 return
-            self._headed = self._headed_default if headed is None else bool(headed)
+            self._closed = False
             self._thread = threading.Thread(target=self._worker_loop, name="chaos-browser", daemon=True)
             self._thread.start()
 
@@ -292,6 +420,9 @@ class BrowserSession:
         try:
             ok, payload = res_q.get(timeout=timeout)
         except queue.Empty as exc:
+            # Worker drops cancelled ops that have not started yet; an op
+            # already running cannot be interrupted safely.
+            self._cancelled.add(id(res_q))
             raise RuntimeError(f"Browser operation {op!r} timed out after {int(timeout)}s") from exc
         if not ok:
             raise RuntimeError(str(payload))
@@ -308,7 +439,7 @@ class BrowserSession:
                         "headless": headless,
                         "viewport": {"width": 1280, "height": 840},
                         "args": common_args,
-                        "ignore_default_args": ["--enable-automation"],
+                        "ignore_default_args": ["--enable-automation"], "accept_downloads": False,
                     }
                     if channel:
                         kw["channel"] = channel
@@ -322,7 +453,7 @@ class BrowserSession:
                 if channel:
                     kw["channel"] = channel
                 br = pw.chromium.launch(**kw)
-                ctx = br.new_context(viewport={"width": 1280, "height": 840})
+                ctx = br.new_context(viewport={"width": 1280, "height": 840}, accept_downloads=False)
                 return br, ctx
             except Exception:
                 continue
@@ -336,24 +467,49 @@ class BrowserSession:
             pw = sync_playwright().start()
             browser, context = self._launch_context(pw)
             self._context = context
+            def _route_guard(route):
+                try:
+                    req_url = route.request.url
+                    parsed = urlparse(req_url)
+                    if parsed.scheme in ("http", "https") and not self._allow_local and _host_is_private(parsed.hostname or ""):
+                        self._errors.append(f"blocked private request: {_redact_url(req_url)[:100]}")
+                        route.abort("blockedbyclient")
+                        return
+                    route.continue_()
+                except Exception:
+                    try:
+                        route.continue_()
+                    except Exception:
+                        pass
+            try:
+                context.route("**/*", _route_guard)
+            except Exception:
+                pass
+
             def _attach_listeners(p):
                 p.set_default_timeout(15_000)
-                p.on("console", lambda msg: self._errors.append(f"console.{msg.type}: {msg.text[:140]}") if msg.type == "error" else None)
-                p.on("pageerror", lambda exc: self._errors.append(f"pageerror: {str(exc)[:140]}"))
-                p.on("response", lambda resp: self._errors.append(f"HTTP {resp.status} {resp.url[:100]}") if resp.status >= 400 else None)
+                p.on("console", lambda msg: self._errors.append(f"console.{msg.type}: {_redact_url(msg.text[:140])}") if msg.type == "error" else None)
+                p.on("pageerror", lambda exc: self._errors.append(f"pageerror: {_redact_url(str(exc)[:140])}"))
+                p.on("response", lambda resp: self._errors.append(f"HTTP {resp.status} {_redact_url(resp.url)[:100]}") if resp.status >= 400 else None)
+                p.on("dialog", lambda d: (self._errors.append(f"dialog dismissed: {d.type} {_redact_url(d.message[:80])}"), d.dismiss()))
+                p.on("download", lambda d: (self._errors.append(f"download blocked: {d.suggested_filename[:80]}"), d.cancel()))
 
             page = context.pages[0] if context.pages else context.new_page()
             _attach_listeners(page)
             self._page = page
 
             def _on_page(new_page):
+                # Do not let a popup hijack the session; click dispatch
+                # switches explicitly when its own action opened the tab.
                 _attach_listeners(new_page)
-                self._page = new_page
 
             context.on("page", _on_page)
 
             while True:
                 op, args, res_q = self._q.get()
+                if id(res_q) in self._cancelled:
+                    self._cancelled.discard(id(res_q))
+                    continue
                 if op == "__close__":
                     res_q.put((True, "Browser closed."))
                     break
@@ -384,15 +540,21 @@ class BrowserSession:
     def _snapshot(self, page, note: str = "", *, full: bool = False, diff_ok: bool = False) -> str:
         data = page.evaluate(_SNAPSHOT_JS, bool(full))
         title = data.get("title") or "(untitled)"
-        url = data.get("url") or ""
+        url = _redact_url(data.get("url") or "")
         sy, vh, sh = int(data.get("scrollY") or 0), int(data.get("viewportH") or 0), int(data.get("scrollH") or 0)
         pct = min(100, round((sy + vh) / max(1, sh) * 100)) if sh > 0 else 100
         refs = int(data.get("refs") or 0)
         body = str(data.get("body") or "").strip() or "(empty page)"
         body_lines = [l for l in body.splitlines() if l.strip()]
 
-        errors, self._errors = self._errors[-5:], []
+        errors = list(self._errors)[-5:]; self._errors.clear()
         err_line = f"Errors: {' | '.join(errors)}" if errors else ""
+
+        self._ref_fingerprints = {}
+        for line in body_lines:
+            m = re.match(r"- \[(\w+) @(e\d+)[^\]]*\] (.*?)(?: \(value=.*)?$", line)
+            if m:
+                self._ref_fingerprints[m.group(2)] = (m.group(1), m.group(3).strip())
 
         # Always save latest full structured viewport Markdown to page.md
         md_file = (self._shots_dir or (Path.home() / ".manga-agent" / "browser-shots")) / "page.md"
@@ -404,25 +566,51 @@ class BrowserSession:
         full_md = "\n".join(full_head) + "\n\n" + body
         try:
             md_file.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                md_file.parent.chmod(0o700)
+            except OSError:
+                pass
             md_file.write_text(full_md, encoding="utf-8")
+            try:
+                md_file.chmod(0o600)
+            except OSError:
+                pass
         except OSError:
             pass
 
         # Compact diff when staying on the same URL after click/type/hover/select/press
         prev_url, prev_lines = self._last_url, self._last_body_lines
+        same_context = (url == prev_url and bool(prev_lines)
+                        and self._last_full == bool(full)
+                        and self._last_page_id == id(page))
         self._last_url, self._last_body_lines = url, body_lines
-        if diff_ok and not full and url == prev_url and prev_lines:
-            prev_set, cur_set = set(prev_lines), set(body_lines)
-            added = [l for l in body_lines if l not in prev_set]
-            removed = [l for l in prev_lines if l not in cur_set]
-            if len(added) + len(removed) <= max(18, len(body_lines) // 2):
+        self._last_full, self._last_page_id = bool(full), id(page)
+        if diff_ok and not full and same_context:
+            def _multiset_diff(cur, prev):
+                remaining = collections.Counter(prev)
+                out = []
+                for line in cur:
+                    if remaining[line] > 0:
+                        remaining[line] -= 1
+                    else:
+                        out.append(line)
+                return out
+            added = _multiset_diff(body_lines, prev_lines)
+            removed = _multiset_diff(prev_lines, body_lines)
+            strip_ref = lambda lines: [re.sub(r"@e\d+", "@e", l) for l in lines]
+            renumbered = (collections.Counter(strip_ref(body_lines))
+                          == collections.Counter(strip_ref(prev_lines))
+                          and body_lines != prev_lines)
+            if not renumbered and len(added) + len(removed) <= max(18, len(body_lines) // 2):
                 diff_parts = [f"# {title} (same URL, diff)", f"URL: {url}", f"Action: {note or 'updated'} · {refs} refs · full: {md_file}"]
                 if err_line:
                     diff_parts.append(err_line)
                 if added:
-                    diff_parts.append("\n### + Added / Updated\n" + "\n".join(added[:50]))
+                    diff_parts.append("\n### + Added / Updated\n" + "\n".join(added[:50])
+                                      + (f"\n… {len(added) - 50} more added lines" if len(added) > 50 else ""))
                 if removed:
-                    diff_parts.append("\n### - Removed\n" + "\n".join(removed[:30]))
+                    diff_parts.append("\n### - Removed\n" + "\n".join(removed[:30])
+                                      + (f"\n… {len(removed) - 30} more removed lines" if len(removed) > 30 else ""))
                 if not added and not removed:
                     diff_parts.append("\n(no visible DOM change)")
                 return "\n".join(diff_parts)
@@ -450,9 +638,36 @@ class BrowserSession:
         except Exception:
             pass
 
+    def _locator(self, page, ref: str):
+        loc = page.locator(f'[data-chaos-ref="{ref}"]').first
+        if loc.count() == 0:
+            raise RuntimeError(f"Element @{ref} not found; run 'snap' to refresh refs")
+        expected = self._ref_fingerprints.get(ref)
+        if expected:
+            kind, label = expected
+            try:
+                actual = loc.evaluate(
+                    "el => ({tag: el.tagName.toLowerCase(), type: (el.getAttribute('type')||'').toLowerCase(),"
+                    " text: (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').replace(/\\s+/g,' ').trim()})"
+                )
+            except Exception:
+                actual = {}
+            tag, typ, text = actual.get("tag", ""), actual.get("type", ""), actual.get("text", "")
+            kind_tags = {
+                "link": {"a"}, "button": {"button", "input"}, "input": {"input", "textarea"},
+                "select": {"select"}, "checkbox": {"input"}, "radio": {"input"},
+            }
+            if kind in kind_tags and tag and tag not in kind_tags[kind]:
+                raise RuntimeError(f"Element @{ref} is stale (now <{tag}>, was {kind}); run 'snap' to refresh refs")
+            if kind in ("button", "link", "checkbox", "radio") and label and text and not text.startswith(label[:40]):
+                raise RuntimeError(f"Element @{ref} is stale (now {text[:40]!r}, was {label[:40]!r}); run 'snap' to refresh refs")
+            if typ == "file":
+                raise RuntimeError(f"Element @{ref} is a file upload input; uploads are not supported by the browser tool")
+        return loc
+
     def _dispatch(self, page, op: str, args: tuple) -> Any:
         if op == "open":
-            url = _validate_url(args[0])
+            url = _validate_url(args[0], allow_local=self._allow_local)
             page.goto(url, wait_until="domcontentloaded", timeout=25_000)
             try:
                 page.wait_for_load_state("networkidle", timeout=2_500)
@@ -466,25 +681,30 @@ class BrowserSession:
 
         if op == "click":
             ref = self._norm_ref(args[0])
-            loc = page.locator(f'[data-chaos-ref="{ref}"]').first
-            if loc.count() == 0:
-                raise RuntimeError(f"Element @{ref} not found; run 'snap' to refresh refs")
+            loc = self._locator(page, ref)
             loc.scroll_into_view_if_needed(timeout=5_000)
             self._show_cursor(page, loc, f"click @{ref}")
+            pages_before = list(self._context.pages) if self._context else []
             loc.click(timeout=10_000)
-            page = self._page or page
+            page.wait_for_timeout(250)
+            new_pages = [pg for pg in (self._context.pages if self._context else []) if pg not in pages_before and not pg.is_closed()]
+            note = f"clicked @{ref}"
+            if new_pages:
+                self._page = new_pages[-1]
+                page = self._page
+                note += f" (switched to popup tab {len(self._context.pages)})"
+            else:
+                page = self._page or page
             try:
                 page.wait_for_load_state("domcontentloaded", timeout=4_000)
             except Exception:
                 pass
             page.wait_for_timeout(450)
-            return self._snapshot(page, f"clicked @{ref}", diff_ok=True)
+            return self._snapshot(page, note, diff_ok=not new_pages)
 
         if op == "hover":
             ref = self._norm_ref(args[0])
-            loc = page.locator(f'[data-chaos-ref="{ref}"]').first
-            if loc.count() == 0:
-                raise RuntimeError(f"Element @{ref} not found; run 'snap' to refresh refs")
+            loc = self._locator(page, ref)
             loc.scroll_into_view_if_needed(timeout=5_000)
             self._show_cursor(page, loc, f"hover @{ref}")
             loc.hover(timeout=8_000)
@@ -493,9 +713,7 @@ class BrowserSession:
 
         if op == "type":
             ref, text, press_enter = self._norm_ref(args[0]), str(args[1]), bool(args[2])
-            loc = page.locator(f'[data-chaos-ref="{ref}"]').first
-            if loc.count() == 0:
-                raise RuntimeError(f"Element @{ref} not found; run 'snap' to refresh refs")
+            loc = self._locator(page, ref)
             loc.scroll_into_view_if_needed(timeout=5_000)
             self._show_cursor(page, loc, f"type @{ref}")
             loc.fill(text, timeout=10_000)
@@ -531,9 +749,7 @@ class BrowserSession:
 
         if op == "select":
             ref, value = self._norm_ref(args[0]), str(args[1])
-            loc = page.locator(f'[data-chaos-ref="{ref}"]').first
-            if loc.count() == 0:
-                raise RuntimeError(f"Element @{ref} not found; run 'snap' to refresh refs")
+            loc = self._locator(page, ref)
             tag = str(loc.evaluate("el => el.tagName.toLowerCase()") or "")
             if tag != "select":
                 raise RuntimeError(
@@ -589,24 +805,34 @@ class BrowserSession:
         if op == "shot":
             folder = self._shots_dir or (Path.home() / ".manga-agent" / "browser-shots")
             folder.mkdir(parents=True, exist_ok=True)
-            path = folder / f"shot-{int(time.time() * 1000)}.png"
+            path = folder / f"shot-{uuid.uuid4().hex}.png"
             page.screenshot(path=str(path), full_page=False)
             return {"path": str(path), "url": page.url, "title": page.title()}
 
         raise ValueError(f"Unknown browser command: {op!r}")
 
-    def run(self, q: str) -> str | dict:
-        raw = str(q or "").strip()
-        if not raw:
+    def run(self, q: str, *, read_only: bool = False, allow_local: bool = False) -> str | dict:
+        self._read_only = bool(read_only)
+        self._allow_local = bool(allow_local)
+        steps = parse_steps(q)
+        if not steps:
             return self._call("snap")
-        # Support chained actions separated by ' ; ' (e.g. "type @e1 admin ; type @e2 123 ; click @e3")
-        if " ; " in raw:
-            steps = [s.strip() for s in raw.split(" ; ") if s.strip()]
-            last: str | dict = ""
-            for step in steps:
-                last = self._run_one(step)
-            return last
-        return self._run_one(raw)
+        cmds = [step_command(step) for step in steps]
+        if read_only:
+            blocked = [c for c in cmds if c not in READ_ONLY_BROWSER_COMMANDS]
+            if blocked:
+                raise ValueError(
+                    f"Blocked: session is in Read Only mode (browser '{blocked[0]}' is not allowed). "
+                    "Use open/scroll/snap/shot/back/forward, or ask the user to switch to Workspace Write / Full access to interact."
+                )
+        if "shot" in cmds and len(steps) > 1:
+            raise ValueError("browser 'shot' must be the only step so the screenshot file has one owner; run it alone")
+        if any(c in ("close", "quit", "stop") for c in cmds[:-1]):
+            raise ValueError("browser 'close' must be the last step")
+        last: str | dict = ""
+        for step in steps:
+            last = self._run_one(step)
+        return last
 
     def _run_one(self, raw: str) -> str | dict:
         tokens = raw.split()
@@ -628,6 +854,8 @@ class BrowserSession:
             headed = True if "visible" in flags else (False if "headless" in flags else None)
             return self._call("open", parts[0], headed=headed)
         if cmd in ("snap", "snapshot", "read"):
+            if rest and rest.lower() != "full":
+                raise ValueError("snap takes no argument or 'full', e.g. 'snap full'")
             return self._call("snap", "full" if rest.lower() == "full" else "")
         if cmd in ("click", "tap"):
             if not rest:
@@ -640,16 +868,21 @@ class BrowserSession:
         if cmd == "tabs":
             return self._call("tabs")
         if cmd == "tab":
-            if not rest:
+            if not rest or not rest.split()[0].isdigit():
                 raise ValueError("tab needs a 1-based tab number, e.g. 'tab 2'")
             return self._call("tab", rest.split()[0])
         if cmd == "wait":
-            return self._call("wait", rest.split()[0] if rest else "1000")
+            wait_arg = rest.split()[0] if rest else "1000"
+            if not wait_arg.isdigit():
+                raise ValueError("wait needs milliseconds, e.g. 'wait 1000'")
+            return self._call("wait", wait_arg)
         if cmd in ("type", "fill", "input"):
             parts = rest.split(None, 1)
             if len(parts) < 2:
                 raise ValueError("type needs ref and text, e.g. 'type @e1 hello --enter'")
             ref, text = parts[0], parts[1]
+            if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
+                text = text[1:-1]
             enter = False
             if text.endswith(" --enter"):
                 enter = True
@@ -668,7 +901,10 @@ class BrowserSession:
                 raise ValueError("press needs a key name, e.g. 'press Enter'")
             return self._call("press", rest.split()[0])
         if cmd == "scroll":
-            return self._call("scroll", rest.split()[0] if rest else "down")
+            target = rest.split()[0] if rest else "down"
+            if target.lower() not in ("down", "up", "top", "bottom") and not re.fullmatch(r"@?e\d+", target):
+                raise ValueError("scroll needs down|up|top|bottom|@eN, e.g. 'scroll down'")
+            return self._call("scroll", target)
         if cmd in ("back", "forward", "reload", "shot"):
             return self._call(cmd)
         raise ValueError(
@@ -690,3 +926,7 @@ class BrowserSession:
             except Exception:
                 pass
             t.join(timeout=3.0)
+        try:
+            ((self._shots_dir or (Path.home() / ".manga-agent" / "browser-shots")) / "page.md").unlink(missing_ok=True)
+        except OSError:
+            pass

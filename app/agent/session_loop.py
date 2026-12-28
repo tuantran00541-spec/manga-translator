@@ -574,6 +574,7 @@ class AgentLoopMixin:
                 raise RuntimeError("Model trả rỗng khi gộp bản nén; bản gốc giữ nguyên")
             body = merged
         path = store.write_compact(body, model=self.profile.get("compact_model") or self.model, focus=focus)
+        store.seal_active()
         info = store.status()
         self.cache_log["md compactions"] += 1
         self.emit("notice", text=(f"Đã tạo {path.name} từ {len(segments)} segment MD; bản gốc giữ nguyên. "

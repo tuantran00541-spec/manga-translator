@@ -8,7 +8,8 @@ import re
 
 ACTIONS = ("allow", "ask", "deny")
 CATEGORY = {"run_command": "bash", "read_file": "read", "list_dir": "read", "search": "read", "glob": "read",
-            "write_file": "edit", "edit_file": "edit",
+            "read": "read", "view_image": "read", "symbols": "read", "write": "edit",
+            "write_file": "edit", "edit_file": "edit", "browser": "webfetch",
             "web_fetch": "webfetch", "web_download": "webfetch", "web_search": "websearch", "task": "task", "spawn_agent": "task", "skill": "skill"}
 CLAUDE_CATEGORY = {"Bash": "bash", "Read": "read", "Edit": "edit", "Write": "edit", "WebFetch": "webfetch", "Task": "task"}
 SETTINGS = {"user": (".manga-agent/settings.json", ".claude/settings.json"),
@@ -210,10 +211,39 @@ def _names_denied_path(rules: list[Rule], command: str) -> bool:
 def subjects(name: str, args: dict, path_of) -> list[str]:
     if name == "run_command":
         return [part.strip() for part in _shell_parts(str(args.get("command") or "")) if part.strip()]
-    if name in ("read_file", "list_dir", "search", "glob", "write_file", "edit_file"):
+    if name in ("read_file", "list_dir", "search", "glob", "write_file", "edit_file", "view_image", "symbols"):
         return [path_of(args.get("path") or ".")]
+    if name in ("read", "write", "browser"):
+        # One-door tools carry paths inside q / paths / files[].path; surface
+        # every candidate token so DEFAULT deny (.env, .git/*, *.pem) applies
+        # exactly like the legacy tools. Tokens that are not paths simply
+        # match no deny pattern.
+        out: list[str] = []
+        q = str(args.get("q") or "")
+        for token in re.split(r"[\s,;]+", q):
+            token = re.sub(r"\s*\[[^\]]*\]\s*$", "", token.strip("'\""))
+            if token and token not in ("all", "search", "outline", "web", "open", "snap", "scroll", "click", "type"):
+                out.append(path_of(token))
+        for key in ("paths", "files"):
+            entries = args.get(key)
+            if isinstance(entries, str):
+                try:
+                    entries = json.loads(entries)
+                except ValueError:
+                    entries = [entries]
+            if isinstance(entries, list):
+                for item in entries:
+                    raw = item.get("path") if isinstance(item, dict) else item
+                    if raw:
+                        out.append(path_of(re.sub(r"\s*\[[^\]]*\]\s*$", "", str(raw).strip())))
+        if args.get("path"):
+            out.append(path_of(args["path"]))
+        return out or [path_of(".")]
     if name in ("web_fetch", "web_download"):
-        return [str(args.get("url") or "")]
+        subs = [str(args.get("url") or "")]
+        if name == "web_download" and args.get("path"):
+            subs.append(path_of(args["path"]))
+        return subs
     if name == "web_search":
         return [str(args.get("query") or "")]
     if name in ("task", "spawn_agent"):
