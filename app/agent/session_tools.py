@@ -81,15 +81,15 @@ class AgentToolsMixin:
         mode = getattr(self, "access_mode", "full_access")
         by_name = {s["name"]: s for s in SPECS}
         if mode == "read_only":
-            rows = [by_name[n] for n in ("read", "view_image") if n in by_name]
+            rows = [by_name[n] for n in ("read", "browser", "view_image") if n in by_name]
             rows += [SESSION_SPECS[n] for n in ("todo_write", "findings_append", "ask_user", "goal_done") if n in SESSION_SPECS]
             return rows
         if mode == "workspace_write":
-            rows = [by_name[n] for n in ("read", "write", "run_command", "view_image") if n in by_name]
+            rows = [by_name[n] for n in ("read", "write", "browser", "run_command", "view_image") if n in by_name]
             rows += [SESSION_SPECS[n] for n in ("job_output", "job_input", "job_stop", "todo_write", "findings_append", "ask_user", "goal_done") if n in SESSION_SPECS]
             return rows
         rows = [SESSION_SPECS["create"], SESSION_SPECS["branch"], SESSION_SPECS["adopt"]]
-        for extra_name in ("read", "write"):
+        for extra_name in ("read", "write", "browser"):
             if extra_name in by_name:
                 rows.append(by_name[extra_name])
         # Cap created-tool specs: hundreds of one-off tools otherwise ride in

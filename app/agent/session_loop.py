@@ -21,6 +21,7 @@ from app.agent import (
     context,
     create_contract,
     injection_guard,
+    models,
     roles,
     skills,
 )
@@ -923,7 +924,7 @@ class AgentLoopMixin:
         def spill_if_large(call: dict, output: str) -> str:
             limit = 5000
             cname = str(call.get("name") or "")
-            if len(output) <= limit or cname in ("read", "read_file", "view_image", "skill", "context_notes", "findings_append"):
+            if len(output) <= limit or cname in ("read", "browser", "read_file", "view_image", "skill", "context_notes", "findings_append"):
                 return output
             try:
                 spill_dir = (self.home if self.home is not None else Path.home()) / ".manga-agent" / "outputs" / self.id / "spill"
@@ -1031,6 +1032,12 @@ class AgentLoopMixin:
 
     def _show_images(self) -> None:
         images, self.workspace.new_images = self.workspace.new_images, []
+        sees = models.sees_images(self.provider.id, self.model, self.quirks["vision"] if isinstance(self.quirks.get("vision"), bool) else self.profile["vision"])
+        if not sees:
+            for item in self.history:
+                if item.get("images"):
+                    item["images"] = []
+            return
         if not images:
             return
         keep = max(0, MAX_IMAGES - 1)

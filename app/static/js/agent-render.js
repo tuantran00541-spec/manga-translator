@@ -2,7 +2,7 @@
   const HEAD = { "X-Manga-Agent": "1" };
   const VERBS = {
     "": "Lệnh lỗi",
-    read: "Đọc", write: "Ghi", list_dir: "Xem thư mục", read_file: "Đọc", search: "Tìm", glob: "Tìm tệp", write_file: "Ghi", edit_file: "Sửa",
+    read: "Đọc", write: "Ghi", browser: "Mở web", list_dir: "Xem thư mục", read_file: "Đọc", search: "Tìm", glob: "Tìm tệp", write_file: "Ghi", edit_file: "Sửa",
     run_command: "Chạy", web_fetch: "Tải trang", skill: "Kỹ năng", todo_write: "Kế hoạch",
     plugin_write: "Ghi phần mở rộng", task: "Tác vụ con", spawn_agent: "Tạo tác vụ con", wait_agent: "Chờ tác vụ con",
     send_input: "Nhắn tác vụ con", close_agent: "Đóng tác vụ con", memory: "Ghi nhớ", ask_user: "Hỏi người dùng",
@@ -16,7 +16,7 @@
   };
 
   const TALLY = {
-    run_command: ["chạy", "lệnh"], read: ["đọc", "tệp"], write: ["sửa", "tệp"], read_file: ["đọc", "tệp"], edit_file: ["sửa", "tệp"], write_file: ["sửa", "tệp"],
+    run_command: ["chạy", "lệnh"], read: ["đọc", "tệp"], write: ["sửa", "tệp"], browser: ["duyệt", "trang"], read_file: ["đọc", "tệp"], edit_file: ["sửa", "tệp"], write_file: ["sửa", "tệp"],
     create: ["chạy", "công cụ"],
     spawn_agent: ["tạo", "tác vụ con"], wait_agent: ["chờ", "tác vụ con"],
     send_input: ["nhắn", "tác vụ con"], close_agent: ["đóng", "tác vụ con"], memory: ["ghi nhớ", "mục"],
@@ -473,6 +473,10 @@
       wrap.append(svgIcon(["M4 2.5H9.5L12.5 5.5V13.5H4Z", "M9.5 2.5V5.5H12.5"]));
       return wrap;
     }
+    if (name === "browser") {
+      wrap.append(svgIcon(["M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2Z", "M2.5 8h11", "M8 2c1.8 1.6 1.8 10.4 0 12", "M8 2c-1.8 1.6-1.8 10.4 0 12"]));
+      return wrap;
+    }
     if (name === "write") {
       const firstPath = Array.isArray(args.files) && args.files[0]?.path ? String(args.files[0].path) : path;
       const cleanP = firstPath.replace(/\s*\[.*$/, "").trim();
@@ -509,6 +513,10 @@
     const a = c.args || {};
     if (c.name === "read") {
       return _shortReadQuery(a);
+    }
+    if (c.name === "browser") {
+      const q = String(a.q || "snap").trim();
+      return q.length > 90 ? `${q.slice(0, 87)}…` : q;
     }
     if (c.name === "write") {
       if (Array.isArray(a.files) && a.files.length) {

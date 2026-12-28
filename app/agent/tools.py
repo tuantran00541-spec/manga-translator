@@ -45,7 +45,7 @@ COMMAND_TIMEOUT = 120
 DEFAULT_UNSET_TIMEOUT = 30
 MAX_COMMAND_TIMEOUT = 1800
 
-KIND = {"read": "read", "write": "edit", "list_dir": "read", "read_file": "read", "symbols": "read", "view_image": "read", "search": "read", "glob": "read", "write_file": "edit",
+KIND = {"read": "read", "write": "edit", "browser": "net", "list_dir": "read", "read_file": "read", "symbols": "read", "view_image": "read", "search": "read", "glob": "read", "write_file": "edit",
         "edit_file": "edit", "run_command": "exec", "web_fetch": "net", "web_search": "net", "web_download": "edit"}
 
 SPECS = [
@@ -83,6 +83,13 @@ SPECS = [
          "replace_all": {"type": "boolean"},
          "delete": {"type": "boolean", "description": "Delete the file (checkpointed for /undo)."},
          "files": {"type": "array", "items": {"type": "object"}, "description": "Batch of file operations: each {path, old/new | edits | content | delete}."}}}},
+    {"name": "browser", "description": (
+        "Interactive Chrome browser returning pages as compact Markdown with element refs (@e1, @e2...). "
+        "Pass q as: 'open <url> [visible|headless]' (or '<url>'), 'click @e3', 'hover @e3', 'type @e1 <text> [--enter]', "
+        "'select @e4 <option>', 'scroll down|up|top|bottom|@eN', 'press <Key>', 'tabs', 'tab <n>', 'wait <ms>', 'back', 'forward', 'reload', 'snap [full]', or 'close'."
+    ),
+     "parameters": {"type": "object", "required": ["q"], "properties": {
+         "q": {"type": "string", "description": "Browser command, e.g. 'open https://example.com', 'click @e3', 'type @e1 hello --enter', 'scroll down'."}}}},
     {"name": "list_dir", "description": "List what a folder holds, depth 1 to 4.",
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "depth": {"type": "integer", "description": "1 to 4"}}}},
     {"name": "read_file", "description": "Read a text file with line numbers. offset is 1-based (default 1), limit defaults to 500 lines; the tail says the next offset when more remains. Prefer symbols/search first, then read the exact range.",
@@ -282,6 +289,10 @@ class Workspace:
         self.searched: dict[str, tuple[str, float]] = {}
         self.new_images: list[tuple[str, str]] = []
         self.cancel_check = None
+        self.browser = None
+        self.browser_images = False
+        self.browser_headed = False
+        self.browser_profile: Path | None = None
 
     def resolve(self, path: str | None, *, write: bool = False) -> Path:
         if path and "\n" in path:
@@ -430,6 +441,27 @@ class Workspace:
                 path = Path(folder) / n
                 if not name_glob or (_path_glob(path.relative_to(top).as_posix(), name_glob) if by_path else fnmatch.fnmatch(n, name_glob)):
                     yield path
+
+    def _tool_browser(self, q: str = "") -> str:
+        from app.agent.browser import BrowserSession
+        if self.browser is None:
+            self.browser = BrowserSession(
+                profile_dir=self.browser_profile,
+                headed_default=bool(getattr(self, "browser_headed", False)),
+            )
+        cmd = (str(q or "").strip().split()[:1] or [""])[0].lower()
+        if cmd == "shot" and not getattr(self, "browser_images", False):
+            return "Browser is in Markdown-only mode (/browser text — images skipped). Use /browser image to enable screenshots."
+        try:
+            res = self.browser.run(q)
+        except (ValueError, RuntimeError) as exc:
+            raise ToolError(str(exc)) from exc
+        if isinstance(res, dict) and res.get("path"):
+            p = Path(res["path"])
+            if p.is_file() and p.stat().st_size <= MAX_IMAGE_BYTES:
+                self.new_images.append((p.name, f"data:image/png;base64,{base64.b64encode(p.read_bytes()).decode()}"))
+            return f"Screenshot saved to {p} ({res.get('title') or ''} — {res.get('url') or ''}); image loaded for visual inspection."
+        return str(res)
 
     def _tool_list_dir(self, path: str = ".", depth: int = 1) -> str:
         top = self.resolve(path)

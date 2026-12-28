@@ -409,12 +409,13 @@ class AgentCommandsMixin:
             blocks.append(f'<attached path="{name}">\n{body}\n</attached>')
         return ("\n\n" + "\n".join(blocks)) if blocks else "", names
 
-    def send(self, text: str, scheduled: bool = False) -> bool:
+    def send(self, text: str, scheduled: bool = False, hint: str = "") -> bool:
         extra, names = self._references(text)
+        payload = text + extra + (f"\n\n{hint}" if hint else "")
         with self._lock:
             queued = self.status in ("running", "waiting")
             if queued:
-                self.queue.append(text + extra)
+                self.queue.append(payload)
             else:
                 self.status, self._stop = "running", False
                 self._stop_event.clear()
@@ -422,7 +423,7 @@ class AgentCommandsMixin:
         self.emit("user", text=text, refs=names, queued=queued)
         if queued:
             return True
-        self._new_request(text + extra, scheduled=scheduled)
+        self._new_request(payload, scheduled=scheduled)
         update = self._context_update()
         if update:
             self.history.append({"role": "user", "content": update})
@@ -438,7 +439,7 @@ class AgentCommandsMixin:
                 mode_note = "\n\n[Access mode: Workspace Write — use read, write (file writes restricted to workspace), and run_command (runs in workspace cwd); create/branch/adopt are disabled.]"
             elif cur_mode == "full_access":
                 mode_note = "\n\n[Access mode: Full access — read/write/run allowed including paths outside the workspace.]"
-        self.history.append({"role": "user", "content": text + extra + mode_note, "from_user": True})
+        self.history.append({"role": "user", "content": payload + mode_note, "from_user": True})
         if getattr(self, "session_md", None) is not None:
             self._sync_session_md()
         threading.Thread(target=self._loop, name=f"agent-{self.id}", daemon=True).start()
@@ -628,6 +629,56 @@ class AgentCommandsMixin:
                 self.status = "running"
             threading.Thread(target=self._compact_job, args=(args,), daemon=True).start()
             return {"message": "Đang tóm gọn hội thoại…"}
+        if name == "browser":
+            raw = args.strip()
+            cur = bool(getattr(self.workspace, "browser_images", False))
+            headed = bool(getattr(self.workspace, "browser_headed", False))
+            if self.workspace.browser_profile is None:
+                self.workspace.browser_profile = (self.home if self.home is not None else Path.home()) / ".manga-agent" / "browser-profile"
+            if not raw:
+                mode_label = "image (xem ảnh full)" if cur else "text (thuần Markdown, bỏ qua ảnh)"
+                win_label = "cửa sổ trực tiếp (live)" if headed else "chạy ngầm (headless)"
+                return {"message": f"Chế độ `/browser` hiện tại: **{mode_label}** · **{win_label}** (profile giữ đăng nhập).\nDùng `/browser live [yêu cầu]` (mở cửa sổ Chrome xem trực tiếp + chuột AI), `/browser text [yêu cầu]`, `/browser image [yêu cầu]`, `/browser headless`, hoặc `/browser close`."}
+            parts = raw.split(None, 1)
+            head = parts[0].lower()
+            rest = parts[1].strip() if len(parts) > 1 else ""
+            if head in ("close", "stop", "quit") and not rest:
+                if getattr(self.workspace, "browser", None) is not None:
+                    self.workspace.browser.close()
+                return {"message": "Đã đóng trình duyệt."}
+            if head in ("live", "visible", "show"):
+                if getattr(self.workspace, "browser", None) is not None and not headed:
+                    self.workspace.browser.close()
+                    self.workspace.browser = None
+                self.workspace.browser_headed = True
+                if not rest:
+                    return {"message": "Đã bật `/browser live` (mở cửa sổ Chrome trực tiếp + con trỏ chuột AI + giữ cookie/đăng nhập)."}
+                self.send(f"/browser {raw}", hint="[Use browser tool (live visible Chrome window; Markdown text-only unless image mode enabled)]")
+                return {"sent": True}
+            if head == "headless":
+                if getattr(self.workspace, "browser", None) is not None and headed:
+                    self.workspace.browser.close()
+                    self.workspace.browser = None
+                self.workspace.browser_headed = False
+                if not rest:
+                    return {"message": "Đã chuyển `/browser` sang chạy ngầm (headless)."}
+                self.send(f"/browser {raw}", hint="[Use browser tool (headless mode)]")
+                return {"sent": True}
+            if head in ("image", "images", "full", "on", "vision"):
+                self.workspace.browser_images = True
+                if not rest:
+                    return {"message": "Đã bật `/browser image` (xem ảnh full + `browser(q=\"shot\")` trên model có vision)."}
+                self.send(f"/browser {raw}", hint="[Use browser tool (image mode)]")
+                return {"sent": True}
+            if head in ("text", "md", "markdown", "off", "no-image", "skip"):
+                self.workspace.browser_images = False
+                if not rest:
+                    return {"message": "Đã chuyển sang `/browser text` (thuần Markdown, bỏ qua ảnh)."}
+                self.send(f"/browser {raw}", hint="[Use browser tool (Markdown text-only mode, skip images)]")
+                return {"sent": True}
+            mode_note = "image mode" if cur else "Markdown text-only mode, skip images"
+            self.send(f"/browser {raw}", hint=f"[Use browser tool ({mode_note})]")
+            return {"sent": True}
         if name == "access":
             raw_arg = args.strip()
             labels = {"read_only": "Read Only", "workspace_write": "Workspace Write", "full_access": "Full access"}
@@ -859,6 +910,8 @@ class AgentCommandsMixin:
                 shutil.rmtree(child.copy, ignore_errors=True)
         if self._repl is not None:
             self._repl.close()
+        if getattr(self.workspace, "browser", None) is not None:
+            self.workspace.browser.close()
         for server in self.mcp_servers.values():
             server.close()
         self.mcp_servers.clear()

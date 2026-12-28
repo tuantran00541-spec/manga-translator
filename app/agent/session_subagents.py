@@ -709,9 +709,16 @@ class AgentSubagentsMixin:
             if not is_read_tool:
                 return (
                     f"Blocked: session is in Read Only mode ({tool_name} is not allowed). "
-                    "Use read(q=...) (single/multi-file, [start:end], 'outline <file>', 'all [-exclude]', 'search <name>') "
-                    "or read_file / view_image to inspect without modifying files or running commands."
+                    "Use read(q=...) (single/multi-file, [start:end], 'outline <file>', 'all [-<pattern>]', 'search <name>', 'web <query|url>') "
+                    "or browser(q='open <url>|scroll|snap|shot') or view_image."
                 ), False
+            if tool_name == "browser" and isinstance(call.get("args"), dict):
+                bcmd = (str(call["args"].get("q") or "").strip().split()[:1] or [""])[0].lower()
+                if bcmd in ("click", "tap", "type", "fill", "input", "select", "press"):
+                    return (
+                        f"Blocked: session is in Read Only mode (browser '{bcmd}' is not allowed). "
+                        "Use open/scroll/snap/shot/back/forward, or ask the user to switch to Workspace Write / Full access to interact."
+                    ), False
         elif access_mode == "workspace_write":
             tool_name = call["name"]
             is_created = tool_name in self._root().created
@@ -795,9 +802,9 @@ class AgentSubagentsMixin:
             and isinstance(call.get("args"), dict)
             and str(call["args"].get("q") or "").strip().lower().startswith(("web ", "http://", "https://"))
         )
-        if read_web or name in ("web_fetch", "web_search", "web_download", "mcp_resource") or (name in self.mcp_tools and role in (None, "net")):
+        if read_web or name in ("browser", "web_fetch", "web_search", "web_download", "mcp_resource") or (name in self.mcp_tools and role in (None, "net")):
             self.tainted = True
-            if ok and (read_web or name in ("web_fetch", "web_search", "mcp_resource")):
+            if ok and (read_web or name in ("browser", "web_fetch", "web_search", "mcp_resource")):
                 args = call["args"] if isinstance(call["args"], dict) else {}
                 src = str(args.get("q") or args.get("url") or args.get("uri") or args.get("query") or name)[:200]
                 label = "UNTRUSTED MCP RESOURCE" if name == "mcp_resource" else "UNTRUSTED WEB CONTENT"

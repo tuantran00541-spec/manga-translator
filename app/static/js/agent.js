@@ -21,6 +21,8 @@
   let commands = [
     { name: "help", description: "Xem các lệnh" },
     { name: "compact", description: "Tóm gọn hội thoại để giải phóng chỗ (có thể ghi điều cần giữ); /compact auto 900k đặt mức tự tóm gọn" },
+    { name: "access", description: "Đổi quyền thao tác: /access readonly | workspace | full" },
+    { name: "browser", description: "Chế độ trình duyệt: /browser | text [yêu cầu] | image [yêu cầu] | close" },
     { name: "md_compact", description: "Quản lý session MD: /md_compact (xem status & danh sách file) | scan | del <file|all> | [524] (đặt ngưỡng words, mặc định 524k)" },
     { name: "init", description: "Viết AGENTS.md mô tả dự án này" },
     { name: "skills", description: "Xem skill; /skills add CHỦ/REPO[/THƯ-MỤC] cài skill từ GitHub" },
