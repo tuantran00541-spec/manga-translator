@@ -715,7 +715,7 @@ OUTPUT_CAPS: dict[tuple[str, str], int] = {}
 
 def output_cap(provider: AIProvider, model: str) -> int | None:
     with _CLIENT_LOCK:
-        return OUTPUT_CAPS.get((provider.api_base, model))
+        return OUTPUT_CAPS.get((getattr(provider, "api_base", ""), model))
 
 
 def complete(provider: AIProvider, api_key: str, model: str, messages: list[dict], *, tools: list[dict] | None, on_delta=None,

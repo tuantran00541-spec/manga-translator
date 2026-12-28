@@ -78,7 +78,10 @@ class AgentToolsMixin:
         return self._lean_specs()
 
     def _lean_specs(self) -> list[dict]:
+        read_spec = next((s for s in SPECS if s["name"] == "read"), None)
         rows = [SESSION_SPECS["create"], SESSION_SPECS["branch"], SESSION_SPECS["adopt"]]
+        if read_spec is not None:
+            rows.append(read_spec)
         # Cap created-tool specs: hundreds of one-off tools otherwise ride in
         # every request (~15-20k tokens) and drown the model's choice. The
         # rest stay reachable via tools.find_tools/describe inside create.

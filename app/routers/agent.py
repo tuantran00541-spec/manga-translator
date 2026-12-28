@@ -70,6 +70,7 @@ class SessionRequest(BaseModel):
     model: str
     effort: str = ""
     workspace: str = ""
+    access_mode: str = "workspace_write"
 
 
 class McpServer(BaseModel):
@@ -110,6 +111,7 @@ class SessionUpdate(BaseModel):
     provider: str | None = None
     effort: str | None = None
     model: str | None = None
+    access_mode: str | None = None
 
 
 def _session(session_id: str):
@@ -247,6 +249,8 @@ async def create_session(req: SessionRequest) -> dict:
         workspace = Workspace(req.workspace.strip() or BASE_DIR)
         session = await run_in_threadpool(agent_sessions.create, provider, api_key, model, workspace)
         session.set_effort(req.effort)
+        if req.access_mode:
+            session.set_access_mode(req.access_mode)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return session.snapshot()
@@ -553,6 +557,8 @@ async def update_session(session_id: str, req: SessionUpdate) -> dict:
     try:
         if req.effort is not None:
             session.set_effort(req.effort)
+        if req.access_mode is not None:
+            session.set_access_mode(req.access_mode)
         if req.provider is not None:
             provider, keys = await _provider_and_key(req.provider)
             next_model = validate_model_name(req.model, default="") if req.model is not None else None

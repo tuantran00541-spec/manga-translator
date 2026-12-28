@@ -69,6 +69,7 @@ class AgentSession(
         self._key_lock = threading.Lock()
         self._workspace_local = threading.local()
         self._workspace = workspace
+        workspace.cancel_check = lambda: self._stop
         self.store, self.depth = store, depth
         self._raw_complete = complete
         self.complete = _Keyed(self, complete)
@@ -143,6 +144,7 @@ class AgentSession(
         self.cache_log: collections.Counter = collections.Counter()
         self._fired: dict[str, int] = {}
         self.effort = ""
+        self.access_mode = parent.access_mode if (depth and parent is not None) else "workspace_write"
         self.goal: dict | None = None
         self.active_skills: list[str] = []
         self._recent: list[str] = []
@@ -335,6 +337,7 @@ class AgentSessionManager:
             "key_prompt": None,
             "keys": 1,
             "effort": str(data.get("effort") or ""),
+            "access_mode": str(data.get("access_mode") or "workspace_write"),
             "goal": str(goal.get("text", "")) if isinstance(goal, dict) else None,
             "queued": 0,
             "rate_limited": {},

@@ -570,8 +570,20 @@ for line in sys.stdin:
         reply(id_, error={{"code": -32601, "message": f"unknown method {{method}}"}})
 '''
 BUILTIN_NAMES = frozenset({s["name"] for s in SPECS} | set(SESSION_SPECS) | set(KIND))
+ACCESS_MODES = ("read_only", "workspace_write", "full_access")
+ACCESS_MODE_ALIASES = {
+    "read_only": "read_only", "readonly": "read_only", "read-only": "read_only", "read": "read_only", "ro": "read_only",
+    "workspace_write": "workspace_write", "workspace-write": "workspace_write", "workspace": "workspace_write", "write": "workspace_write", "ws": "workspace_write",
+    "full_access": "full_access", "full-access": "full_access", "full": "full_access", "all": "full_access",
+}
+READ_ONLY_ALLOWED = frozenset({
+    "read", "read_file", "view_image",
+    "ask_user", "skill", "todo_write", "context_notes", "new_context",
+    "goal_done", "findings_append",
+})
 BUILTIN_COMMANDS = {
     "help": "Xem các lệnh", "compact": "Tóm gọn hội thoại để giải phóng chỗ (có thể ghi điều cần giữ); /compact auto 900k đặt mức tự tóm gọn",
+    "access": "Đổi quyền thao tác: /access readonly | workspace | full",
     "md_compact": "Quản lý session MD: /md_compact (xem status & danh sách file) | scan | del <file|all> | [524] (đặt ngưỡng words, mặc định 524k)",
     "init": "Viết AGENTS.md mô tả dự án này", "skills": "Xem skill; /skills add CHỦ/REPO[/THƯ-MỤC] cài skill từ GitHub",
     "mcp": "Xem MCP server và công cụ của chúng", "model": "Đổi model: /model TÊN",

@@ -11,7 +11,7 @@
 <link rel="preload" as="style" href="/static/css/tokens.css">
 <link rel="preload" as="style" href="/static/css/foundation.css">
 <link rel="preload" as="style" href="/static/css/studio.css?v=3">
-<link rel="stylesheet" href="/static/css/app.css?v=4">
+<link rel="stylesheet" href="/static/css/app.css?v=5">
 </head>
 <body data-app-stage="landing" data-landing-mode="home">
 <div id="app" class="app-shell">
@@ -286,6 +286,14 @@
               <label class="sr-only" for="agent-input">Tin nhắn</label>
               <textarea id="agent-input" rows="1" placeholder="Việc cần làm… (/ xem lệnh)" required></textarea>
               <div class="agent-bar">
+                <details id="agent-access-menu" class="agent-menu agent-access-menu">
+                  <summary class="agent-pick agent-access-pick" title="Quyền thao tác của agent">
+                    <svg id="agent-access-icon" class="agent-access-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z"/><path d="m9.5 12 2 2 3.5-4"/></svg>
+                    <span id="agent-access-label">Workspace Write</span>
+                    <svg class="agent-caret agent-caret-up" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5"/></svg>
+                  </summary>
+                  <div id="agent-access-pop" class="agent-pop agent-pop-up agent-access-pop" role="menu" aria-label="Quyền thao tác"></div>
+                </details>
                 <span class="agent-bar-gap"></span>
                 <details id="agent-model-menu" class="agent-menu"><summary class="agent-pick" title="Nhà cung cấp và mô hình"><span id="agent-model-label" class="agent-model-label"><span class="agent-model-name">Chọn mô hình</span></span><svg class="agent-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary><div id="agent-model-pop" class="agent-pop agent-pop-up agent-pop-right agent-model-pop">
                   <div class="agent-native-selects" hidden>

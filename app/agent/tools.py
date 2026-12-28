@@ -45,10 +45,26 @@ COMMAND_TIMEOUT = 120
 DEFAULT_UNSET_TIMEOUT = 30
 MAX_COMMAND_TIMEOUT = 1800
 
-KIND = {"list_dir": "read", "read_file": "read", "symbols": "read", "view_image": "read", "search": "read", "glob": "read", "write_file": "edit",
+KIND = {"read": "read", "list_dir": "read", "read_file": "read", "symbols": "read", "view_image": "read", "search": "read", "glob": "read", "write_file": "edit",
         "edit_file": "edit", "run_command": "exec", "web_fetch": "net", "web_search": "net", "web_download": "edit"}
 
 SPECS = [
+    {"name": "read", "description": (
+        "Read files, line slices, file listings, outlines, code search, or web search/fetch in one call. "
+        "Pass q as: 'a.py' (full file), 'a.py, b.py' (multiple files), "
+        "'a.py:120' or 'a.py 120' or 'a.py[120]' (lines 1-120), 'a.py[120:300]' (lines 120-300), "
+        "'a.py[-80:]' (last 80 lines), 'a.py[1:40, 200:260]' (multiple slices), "
+        "'outline a.py' (functions/classes with line numbers), "
+        "'all [dir] [-exclude ...]' (all files with line/size counts; '-' excludes), "
+        "'search <name_or_regex> [in:dir] [-exclude]' (definitions first + references with context), "
+        "'web <query> [recent:day|week|month|year]' (web search), or "
+        "'web <url> [find:<term>] [offset:<n>]' (fetch web page as Markdown)."
+    ),
+     "parameters": {"type": "object", "properties": {
+         "q": {"type": "string", "description": "Compact read query, e.g. 'app/main.py[1:120]', 'a.py, b.py', 'all -tests', 'outline app/main.py', 'search compact in:app/agent', 'web fastapi streaming', 'web https://example.com'."},
+         "paths": {"type": "array", "items": {"type": "string"}, "description": "Optional list of file specs."},
+         "lines": {"type": "string", "description": "Optional line range for path(s), e.g. '120', '120:300', '-80:', '1:40,200:260'."},
+         "max_chars": {"type": "integer", "description": "Optional output cap (default 32000, max 120000)."}}}},
     {"name": "list_dir", "description": "List what a folder holds, depth 1 to 4.",
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "depth": {"type": "integer", "description": "1 to 4"}}}},
     {"name": "read_file", "description": "Read a text file with line numbers. offset is 1-based (default 1), limit defaults to 500 lines; the tail says the next offset when more remains. Prefer symbols/search first, then read the exact range.",
@@ -247,6 +263,7 @@ class Workspace:
         self.pages: dict[str, tuple[str, list[str], float]] = {}
         self.searched: dict[str, tuple[str, float]] = {}
         self.new_images: list[tuple[str, str]] = []
+        self.cancel_check = None
 
     def resolve(self, path: str | None, *, write: bool = False) -> Path:
         if path and "\n" in path:
@@ -259,8 +276,9 @@ class Workspace:
         want = str(path or "").replace("\\", "/").strip("/").lower()
         name = want.rsplit("/", 1)[-1]
         found = []
+        deadline = time.monotonic() + 0.35
         for count, file in enumerate(self._files(self.root)):
-            if count >= MAX_SUGGEST_FILES:
+            if count >= 2_000 or time.monotonic() > deadline:
                 break
             rel = self.rel(file)
             if what == "folder":
@@ -357,12 +375,19 @@ class Workspace:
                 rows.append(f"{self.rel(path)}: {' '.join(str(exc).split())[:240] or type(exc).__name__}")
         return "\n".join(rows)
 
+    def _check_cancel(self) -> None:
+        if self.cancel_check and self.cancel_check():
+            raise ToolError("Stopped by the user.")
+
     def _files(self, top: Path, name_glob: str | None = None):
+        self._check_cancel()
         if top.is_file():
             yield top
             return
         by_path = bool(name_glob) and "/" in name_glob
+        seen = 0
         for folder, dirs, names in os.walk(top):
+            self._check_cancel()
             kept_dirs = []
             for d in sorted(dirs):
                 sub = Path(folder) / d
@@ -373,6 +398,9 @@ class Workspace:
                 kept_dirs.append(d)
             dirs[:] = kept_dirs
             for n in sorted(names):
+                seen += 1
+                if seen & 63 == 0:
+                    self._check_cancel()
                 path = Path(folder) / n
                 if not name_glob or (_path_glob(path.relative_to(top).as_posix(), name_glob) if by_path else fnmatch.fnmatch(n, name_glob)):
                     yield path
@@ -398,6 +426,337 @@ class Workspace:
         if len(rows) >= MAX_LIST_ENTRIES:
             rows.append(f"… stopped at {MAX_LIST_ENTRIES} entries")
         return "\n".join(rows) or "(empty folder)"
+
+    @staticmethod
+    def _read_split_specs(raw: str) -> list[str]:
+        parts, buf, depth = [], [], 0
+        for ch in raw:
+            if ch == "[":
+                depth += 1
+                buf.append(ch)
+            elif ch == "]":
+                depth = max(0, depth - 1)
+                buf.append(ch)
+            elif ch == "," and depth == 0:
+                token = "".join(buf).strip()
+                if token:
+                    parts.append(token)
+                buf = []
+            else:
+                buf.append(ch)
+        token = "".join(buf).strip()
+        if token:
+            parts.append(token)
+        return parts
+
+    @staticmethod
+    def _read_parse_ranges(spec: str, total: int) -> list[tuple[int, int]]:
+        if total <= 0:
+            return []
+        ranges: list[tuple[int, int]] = []
+        for raw_part in spec.split(","):
+            part = raw_part.strip().strip("[] ")
+            if not part:
+                continue
+            if ":" in part:
+                left, right = part.split(":", 1)
+                left, right = left.strip(), right.strip()
+                if left.startswith("-"):
+                    n = abs(int(left))
+                    start = max(1, total - n + 1)
+                    end = total if not right else min(total, int(right))
+                else:
+                    start = max(1, int(left)) if left else 1
+                    if not right:
+                        end = total
+                    elif right.startswith("-"):
+                        end = max(start, total + int(right))
+                    else:
+                        end = min(total, int(right))
+            elif "-" in part and not part.startswith("-"):
+                left, right = part.split("-", 1)
+                start = max(1, int(left.strip()))
+                end = min(total, int(right.strip()))
+            else:
+                val = int(part)
+                if val < 0:
+                    start, end = max(1, total + val + 1), total
+                else:
+                    start, end = 1, min(total, val)
+            if start <= end and start <= total:
+                ranges.append((start, end))
+        return ranges
+
+    @staticmethod
+    def _read_excluded(rel: str, excludes: list[str]) -> bool:
+        rel_l = rel.lower()
+        parts = rel_l.split("/")
+        for ex in excludes:
+            pat = ex.lstrip("-").strip().strip("/").lower()
+            if not pat:
+                continue
+            if any(c in pat for c in "*?[]"):
+                if fnmatch.fnmatch(rel_l, pat) or fnmatch.fnmatch(parts[-1], pat) or any(fnmatch.fnmatch(p, pat) for p in parts):
+                    return True
+            elif rel_l == pat or rel_l.startswith(pat + "/") or pat in parts:
+                return True
+        return False
+
+    @staticmethod
+    def _read_fmt_size(size: int) -> str:
+        if size < 1024:
+            return f"{size}B"
+        if size < 1024 * 1024:
+            return f"{size / 1024:.1f}KB"
+        return f"{size / (1024 * 1024):.1f}MB"
+
+    def _read_all(self, tokens: list[str], cap: int) -> str:
+        excludes = [t for t in tokens if t.startswith("-")]
+        dirs = [t for t in tokens if not t.startswith("-")]
+        top = self.resolve(dirs[0]) if dirs else self.root
+        if not top.exists():
+            raise self.missing(dirs[0], "folder")
+        if top.is_file():
+            return self._read_one_file(self.rel(top), None)
+        rows: list[str] = []
+        total_files = 0
+        total_bytes = 0
+        deadline = time.monotonic() + 10.0
+        timed_out = False
+        for file in self._files(top):
+            if time.monotonic() > deadline:
+                timed_out = True
+                break
+            rel = self.rel(file)
+            if self._read_excluded(rel, excludes):
+                continue
+            total_files += 1
+            try:
+                size = file.stat().st_size
+            except OSError:
+                continue
+            total_bytes += size
+            if len(rows) < 1000:
+                line_info = ""
+                if size <= MAX_SEARCH_FILE_BYTES and file.suffix.lower() not in IMAGE_TYPES:
+                    try:
+                        raw = file.read_bytes()
+                        if b"\0" not in raw[:4096]:
+                            line_info = f"{len(raw.splitlines())}L, "
+                    except OSError:
+                        pass
+                rows.append(f"  {rel}  ({line_info}{self._read_fmt_size(size)})")
+        header = f"Files ({total_files} total, {self._read_fmt_size(total_bytes)})"
+        if dirs:
+            header += f" in {dirs[0]}"
+        if excludes:
+            header += f" excluding {' '.join(excludes)}"
+        if total_files > 1000:
+            rows.append(f"  … {total_files - 1000} more files omitted (narrow directory or add -exclude)")
+        if timed_out:
+            rows.append("  … scan stopped after 10s (narrow directory or add -exclude)")
+        return clip(header + "\n" + ("\n".join(rows) if rows else "  (no files)"), cap)
+
+    def _read_outline(self, rest: str, cap: int) -> str:
+        specs = self._read_split_specs(rest)
+        if not specs:
+            raise ToolError("outline needs a file path, e.g. 'outline app/main.py'")
+        blocks = []
+        for raw in specs:
+            target = self.resolve(raw.strip())
+            if not target.is_file():
+                blocks.append(f"=== {raw} (not found) ===")
+                continue
+            rows = self._outline(target)
+            blocks.append(f"=== {self.rel(target)} ({len(rows)} symbols) ===\n" + ("\n".join(rows) or "(no definitions found)"))
+        return clip("\n\n".join(blocks), cap)
+
+    def _read_search(self, rest: str, cap: int) -> str:
+        tokens = rest.split()
+        excludes: list[str] = []
+        scope_dir = "."
+        query_parts: list[str] = []
+        for tok in tokens:
+            if tok.startswith("-") and len(tok) > 1:
+                excludes.append(tok)
+            elif tok.lower().startswith(("in:", "path:")):
+                scope_dir = tok.split(":", 1)[1].strip() or "."
+            else:
+                query_parts.append(tok)
+        query = " ".join(query_parts).strip()
+        if not query:
+            raise ToolError("search needs a symbol name or pattern, e.g. 'search compact in:app/agent'")
+        try:
+            rx = re.compile(query, re.I)
+        except re.error:
+            rx = re.compile(re.escape(query), re.I)
+        top = self.resolve(scope_dir)
+        if not top.exists():
+            raise self.missing(scope_dir, "folder")
+        defs: list[str] = []
+        refs: list[str] = []
+        def_keys: set[tuple[str, int]] = set()
+        deadline = time.monotonic() + 10.0
+        timed_out = False
+        for file in self._files(top):
+            if time.monotonic() > deadline:
+                timed_out = True
+                break
+            rel = self.rel(file)
+            if self._read_excluded(rel, excludes):
+                continue
+            if file.suffix.lower() in IMAGE_TYPES:
+                continue
+            try:
+                if file.stat().st_size > MAX_SEARCH_FILE_BYTES:
+                    continue
+                raw = file.read_bytes()
+            except OSError:
+                continue
+            if b"\0" in raw[:4096]:
+                continue
+            lines = raw.decode("utf-8", errors="replace").splitlines()
+            for idx, line in enumerate(lines, 1):
+                if not rx.search(line):
+                    continue
+                m = SYMBOL_LINE.match(line)
+                lo, hi = max(1, idx - 2), min(len(lines), idx + 2)
+                snippet = "\n".join(f"  {n:>5}{' >' if n == idx else '  '} {lines[n - 1]}" for n in range(lo, hi + 1))
+                if m and rx.search(m.group(2)):
+                    def_keys.add((rel, idx))
+                    if len(defs) < 40:
+                        defs.append(f"{rel}:{idx} ({m.group(1)} {m.group(2)})\n{snippet}")
+                elif len(refs) < 60:
+                    refs.append(f"{rel}:{idx}\n{snippet}")
+        out = [f"Search '{query}'" + (f" in {scope_dir}" if scope_dir != "." else "") + f": {len(defs)} definition(s), {len(refs)} reference(s)"]
+        if defs:
+            out.append("\n## Definitions\n" + "\n\n".join(defs))
+        if refs:
+            out.append("\n## References\n" + "\n\n".join(refs))
+        if not defs and not refs:
+            out.append("(no matches)")
+        if timed_out:
+            out.append("\n… scan stopped after 10s; narrow with in:<dir> or -<exclude>")
+        return clip("\n".join(out), cap)
+
+    def _read_one_file(self, raw_spec: str, fallback_lines: str | None) -> str:
+        spec = raw_spec.strip()
+        range_spec = fallback_lines
+        m_bracket = re.match(r"^(.*?)\s*\[([^\]]+)\]\s*$", spec)
+        if m_bracket:
+            spec, range_spec = m_bracket.group(1).strip(), m_bracket.group(2).strip()
+        else:
+            m_colon = re.match(r"^(.*?\.[A-Za-z0-9_]+|[^:]+?):(-?\d+(?::\d*)?|-?\d+-\d+)\s*$", spec)
+            if m_colon and not re.match(r"^[A-Za-z]:[\\/]", spec[len(m_colon.group(1)):]):
+                spec, range_spec = m_colon.group(1).strip(), m_colon.group(2).strip()
+            else:
+                m_space = re.match(r"^(.+?)\s+(-?\d+(?::\d*)?)\s*$", spec)
+                if m_space:
+                    spec, range_spec = m_space.group(1).strip(), m_space.group(2).strip()
+        target = self.resolve(spec)
+        if target.is_dir():
+            return f"=== {self.rel(target)}/ (folder) ===\n{self._tool_list_dir(spec)}"
+        if not target.is_file():
+            raise self.missing(spec)
+        data = target.read_bytes()
+        rel = self.rel(target)
+        if b"\0" in data[:8192] or target.suffix.lower() in IMAGE_TYPES:
+            return f"=== {rel} (binary, {self._read_fmt_size(len(data))}) ==="
+        self._stamp(target)
+        lines = data.decode("utf-8", errors="replace").splitlines()
+        total = len(lines)
+        if not total:
+            return f"=== {rel} (0 lines) ==="
+        if range_spec:
+            try:
+                slices = self._read_parse_ranges(range_spec, total)
+            except ValueError as exc:
+                raise ToolError(f"Invalid line range {range_spec!r} for {rel}: {exc}") from exc
+            if not slices:
+                return f"=== {rel} ({total} lines; range {range_spec!r} out of bounds) ==="
+            parts = []
+            for start, end in slices:
+                head = f"=== {rel} [{start}:{end} / {total}L] ==="
+                body = "\n".join(f"{n:>6}\t{lines[n - 1]}" for n in range(start, end + 1))
+                parts.append(f"{head}\n{body}")
+            return "\n\n".join(parts)
+        body = "\n".join(f"{n:>6}\t{line}" for n, line in enumerate(lines, 1))
+        return f"=== {rel} ({total} lines) ===\n{body}"
+
+    def _read_web(self, rest: str, cap: int) -> str:
+        raw = rest.strip()
+        if not raw:
+            raise ToolError("web needs a search query or URL, e.g. 'web fastapi docs' or 'web https://example.com'")
+        tokens = raw.split()
+        first = tokens[0]
+        if first.lower().startswith(("http://", "https://")):
+            url = first
+            offset = 0
+            find_parts: list[str] = []
+            for tok in tokens[1:]:
+                low = tok.lower()
+                if low.startswith("offset:"):
+                    try:
+                        offset = max(0, int(tok.split(":", 1)[1]))
+                    except ValueError:
+                        pass
+                elif low.startswith("find:"):
+                    find_parts.append(tok.split(":", 1)[1])
+                else:
+                    find_parts.append(tok)
+            return self._tool_web_fetch(url=url, max_chars=cap, offset=offset, find=" ".join(find_parts).strip())
+        recency = ""
+        count = 8
+        q_parts: list[str] = []
+        for tok in tokens:
+            low = tok.lower()
+            if low.startswith(("recent:", "recency:")):
+                val = low.split(":", 1)[1]
+                if val in ("day", "week", "month", "year"):
+                    recency = val
+            elif low.startswith("count:"):
+                try:
+                    count = max(1, min(20, int(tok.split(":", 1)[1])))
+                except ValueError:
+                    pass
+            else:
+                q_parts.append(tok)
+        query = " ".join(q_parts).strip()
+        if not query:
+            raise ToolError("web search query is empty")
+        return self._tool_web_search(query=query, count=count, recency=recency)
+
+    def _tool_read(self, q: str = "", paths: list[str] | None = None, lines: str | None = None, max_chars: int = 32_000) -> str:
+        cap = max(2_000, min(120_000, int(max_chars or 32_000)))
+        query = str(q or "").strip()
+        if not query and not paths:
+            return self._read_all([], cap)
+        if query and not paths:
+            lower = query.lower()
+            if lower == "all" or lower.startswith("all "):
+                return self._read_all(query.split()[1:], cap)
+            if lower.startswith("outline "):
+                return self._read_outline(query[8:].strip(), cap)
+            if lower.startswith("search "):
+                return self._read_search(query[7:].strip(), cap)
+            if lower.startswith("web "):
+                return self._read_web(query[4:].strip(), cap)
+            if lower.startswith(("http://", "https://")):
+                return self._read_web(query, cap)
+        specs = [str(p).strip() for p in (paths or []) if str(p).strip()]
+        if query:
+            specs = self._read_split_specs(query) + specs
+        if not specs:
+            raise ToolError("read needs a file path, 'all', 'outline <file>', or 'search <name>'")
+        blocks: list[str] = []
+        for spec in specs:
+            try:
+                blocks.append(self._read_one_file(spec, lines))
+            except ToolError as exc:
+                if len(specs) == 1:
+                    raise
+                blocks.append(f"=== {spec} (error: {exc}) ===")
+        return clip("\n\n".join(blocks), cap)
 
     def _tool_read_file(self, path: str, offset: int = 1, limit: int = DEFAULT_READ_LINES) -> str:
         target = self.resolve(path)
@@ -425,7 +784,10 @@ class Workspace:
             return "\n".join(rows) or "No definitions found"
         needle = (name or "").lower()
         hits: list[str] = []
+        deadline = time.monotonic() + 10.0
         for file in self._files(top):
+            if time.monotonic() > deadline:
+                return "\n".join(hits) + ("\n" if hits else "") + "… scan stopped after 10s; pass a narrower path"
             if file.suffix in IMAGE_TYPES or file.stat().st_size > MAX_SEARCH_FILE_BYTES:
                 continue
             for row in self._outline(file, flat=True):
