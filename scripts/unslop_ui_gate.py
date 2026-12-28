@@ -139,6 +139,8 @@ def run(base: str, out: Path) -> dict:
                     page.wait_for_timeout(1500)
                     name = f"{tag}-command-card.png"
                     page.screenshot(path=str(out / name)); report["shots"].append(name)
+                    if page.locator(".agent-cmd-card, .agent-run-card").count() == 0:
+                        report["failures"].append(f"{tag}: /help produced no command card")
                     c = contrast(page, ".agent-cmd-card, .agent-run-card")
                     if c and c["ratio"] < 4.5:
                         report["failures"].append(f"{tag}: command card contrast {c}")
