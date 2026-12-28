@@ -1169,6 +1169,8 @@
     "Đã lưu trữ phiên. Bạn có thể ": "Session archived. You can ",
     "Đã khôi phục phiên.": "Session restored.",
     "Sao chép ID phiên": "Copy Session ID",
+    "Không gian làm việc": "Workspaces",
+    "Không có phiên khớp.": "No matching sessions.",
     "hoàn tác": "undo",
     "lọc phiên đã lưu trữ": "filter archived sessions",
     " hoặc ": " or ",
