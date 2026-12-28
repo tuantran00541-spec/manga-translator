@@ -1,0 +1,255 @@
+name: Kiuyha Moji distill train
+
+# Moji RF-DETR (Apache-2.0) -> Kiuyha distillation, candidate only.
+# Teacher contract: Moji sliced coverage 61/90, SFX 12/26, dialogue 2/20,
+# precision 0.174, single/small 0/13; its boxes are containers and must
+# NEVER enter training raw. Moji proposes ROIs on TRAIN crops only
+# (chapter-disjoint base, audit/Wudang/unseen excluded by guard); the
+# training box is the tight bbox of CTD letter-mask ink inside the ROI
+# minus ink already covered by existing labels. Added positives capped
+# at 30% of final positives; hard negatives = high-conf ROI with ~empty
+# letter mask, as background crops (<=8% of train images).
+# Base dataset: kiuyha-sfx-hard-v4-geo-clean / sfx-hard-geo-v4-clean.zip
+# (train 4574 / val 234, geo clean, no oversample; the x4-oversample mix
+# run 51909037395 harmed, so it is not the base). Val is never touched.
+# Jobs: label (8 shards) -> merge (stats gate, overlays, delta artifact)
+# -> train (3 seeds, embedded audit371+Wudang eval, CPU timing).
+# Manual dispatch only. No deploy, no production weight changes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      epochs:
+        description: "exact epochs (5 x 4574 train ~= mix-run image-epochs)"
+        type: number
+        default: 5
+      warmup_epochs:
+        description: "LR warmup epochs"
+        type: string
+        default: "1"
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  DS_RELEASE: kiuyha-sfx-hard-v4-geo-clean
+  DS_ASSET: sfx-hard-geo-v4-clean.zip
+  DS_MD5: e78ca8f463d80e6e9781cf4d22099ea2
+  MOJI_URL: https://huggingface.co/adambarbato/moji-detect-rfdetr/resolve/main/model.onnx
+  MOJI_SHA256: 54f73a1424c4e8a1bc1b31b88fe11f50de1cab87af54f43452e78fa4b48e18f1
+  NEW5_PT_MD5: d521b31ab2d941ea822483dd6e4dbe44
+  EVAL_MD5: 007f8b8383b7ccfb10c1615834dfb617
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install labeling deps (CPU)
+        run: |
+          python -m pip install --only-binary :all: opencv-contrib-python-headless==4.10.0.84 onnxruntime==1.24.1 pillow numpy
+          python tools/moji-distill/distill.py selftest
+      - name: Fetch dataset (md5) + Moji RF-DETR (sha256, Apache-2.0)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$DS_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$DS_ASSET"
+          echo "$DS_MD5  $DS_ASSET" | md5sum -c -
+          unzip -q -o "$DS_ASSET"
+          DATA_DIR="$(dirname "$(find . -maxdepth 3 -name data.yaml | head -1)")"
+          test -d "$DATA_DIR/images/train" && test -d "$DATA_DIR/images/val"
+          echo "DATA_DIR=$DATA_DIR" >> "$GITHUB_ENV"
+          ls "$DATA_DIR/images/train" | wc -l; ls "$DATA_DIR/images/val" | wc -l
+          curl -fL --retry 3 -o moji-rfdetr.onnx "$MOJI_URL"
+          echo "$MOJI_SHA256  moji-rfdetr.onnx" | sha256sum -c -
+          sha256sum models/ctd_seg.onnx
+      - name: Teacher sliced + CTD tightening (shard ${{ matrix.shard }}/8, train only)
+        run: |
+          python tools/moji-distill/distill.py shard \
+            --data-dir "$DATA_DIR" --moji moji-rfdetr.onnx \
+            --ctd models/ctd_seg.onnx \
+            --shard ${{ matrix.shard }} --num-shards 8 \
+            --out "shard-out/shard-${{ matrix.shard }}.jsonl" 2>&1 | tee "label-shard-${{ matrix.shard }}.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: moji-shard-${{ matrix.shard }}-${{ github.run_id }}
+          path: |
+            shard-out/
+            label-shard-${{ matrix.shard }}.log
+          retention-days: 30
+
+  merge:
+    needs: label
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install merge deps (CPU)
+        run: |
+          python -m pip install --only-binary :all: opencv-contrib-python-headless==4.10.0.84 pillow numpy
+          python tools/moji-distill/distill.py selftest
+      - name: Fetch dataset (md5)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$DS_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$DS_ASSET"
+          echo "$DS_MD5  $DS_ASSET" | md5sum -c -
+          unzip -q -o "$DS_ASSET"
+          DATA_DIR="$(dirname "$(find . -maxdepth 3 -name data.yaml | head -1)")"
+          echo "DATA_DIR=$DATA_DIR" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: moji-shard-*-${{ github.run_id }}
+          path: shards
+          merge-multiple: true
+      - name: Merge + dedup + 30% cap + stats gate + overlays
+        run: |
+          python tools/moji-distill/distill.py merge \
+            --data-dir "$DATA_DIR" --shards shards --out delta 2>&1 | tee merge.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: moji-delta-${{ github.run_id }}
+          path: |
+            delta/
+            merge.log
+          retention-days: 30
+
+  train:
+    needs: merge
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: moji-s0
+            seed: 0
+          - arm: moji-s1
+            seed: 1
+          - arm: moji-s2
+            seed: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-kiuyha-py312-t2141-u84164
+      - name: Install Ultralytics on CPU torch
+        run: |
+          python -m pip install --only-binary :all: torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --only-binary :all: ultralytics==8.4.164 onnx==1.23.2 onnxslim==0.1.98 opencv-contrib-python-headless==4.10.0.84 onnxruntime==1.24.1 loguru==0.7.2 pillow
+          python -c "import torch, ultralytics; print('torch', torch.__version__, '| ultralytics', ultralytics.__version__)"
+      - name: Fetch dataset + start weights + eval pack (md5-checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$DS_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$DS_ASSET"
+          gh release download kiuyha-wudang-v1 --repo "$GITHUB_REPOSITORY" --pattern 'new5-start.pt'
+          gh release download kiuyha-eval-v1 --repo "$GITHUB_REPOSITORY" --pattern 'kiuyha-eval-v1.zip'
+          echo "$DS_MD5  $DS_ASSET" | md5sum -c -
+          echo "$NEW5_PT_MD5  new5-start.pt" | md5sum -c -
+          echo "$EVAL_MD5  kiuyha-eval-v1.zip" | md5sum -c -
+          unzip -q -o "$DS_ASSET"
+          unzip -q -o kiuyha-eval-v1.zip
+          DATA_DIR="$(find . -maxdepth 3 -name data.yaml | grep -v kiuyha-eval | head -1 | xargs dirname)"
+          test -d "$DATA_DIR/images/train" && test -d "$DATA_DIR/images/val"
+          echo "DATA_DIR=$DATA_DIR" >> "$GITHUB_ENV"
+          python -c "import json; m=json.load(open('kiuyha-eval-v1/MANIFEST.json')); print('eval pack:', m['audit_pages'], 'pages,', m['audit_gt_total'], 'GT,', m['wudang_gate_instances'], 'gate'); assert m['audit_gt_total']==371 and m['wudang_gate_instances']==6"
+      - uses: actions/download-artifact@v4
+        with:
+          name: moji-delta-${{ github.run_id }}
+          path: delta-dl
+      - name: Apply Moji delta (train labels + hard negatives; val untouched)
+        run: |
+          cat delta-dl/delta/stats.md
+          python tools/moji-distill/distill.py apply --data-dir "$DATA_DIR" --delta delta-dl/delta
+          cp new5-start.pt start.pt
+      - name: IoU-loss smoke (eiou)
+        run: python tools/kiuyha-retrain/train.py --iou-loss eiou --imgsz 1280 --smoke
+      - name: Swap safety net (8GB, best-effort)
+        run: |
+          free -h; df -h / | tail -1
+          if [ "$(free -m | awk '/^Swap:/{print $2}')" -lt 4096 ]; then
+            sudo fallocate -l 8G /swapfile-kiuyha && sudo chmod 600 /swapfile-kiuyha \
+              && sudo mkswap /swapfile-kiuyha && sudo swapon /swapfile-kiuyha \
+              && echo "swapfile on" || echo "WARN: swapfile setup failed, continuing without"
+          fi
+          free -h
+      - name: Train candidate (exact epochs, freeze=2, eiou, complex aug)
+        env:
+          MALLOC_ARENA_MAX: "2"
+        run: |
+          sed -i "s#^path: .*#path: $PWD/$DATA_DIR#" "$DATA_DIR/data.yaml"
+          ( while true; do echo "MEM $(date -u +%H:%M:%S) $(free -m | awk '/^Mem:/{print "used="$3" free="$4" avail="$7} /^Swap:/{print "swap_used="$3}')"; sleep 60; done ) &
+          MEM_MON=$!
+          trap 'kill $MEM_MON 2>/dev/null || true' EXIT
+          python tools/kiuyha-retrain/train.py --iou-loss eiou \
+            --model start.pt --data "$DATA_DIR/data.yaml" \
+            --imgsz 1280 --epochs "${{ inputs.epochs }}" --seed "${{ matrix.seed }}" \
+            --freeze 2 --lr0 0.0003 --degrees 10 --batch 2 \
+            --warmup-epochs "${{ inputs.warmup_epochs }}" \
+            --mixup 0.10 --copy-paste 0.15 --hsv-s 0.45 --hsv-v 0.45 --close-mosaic 3 \
+            --arm "${{ matrix.arm }}" --project "$PWD/runs" 2>&1 | tee train-${{ matrix.arm }}.log
+          echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
+      - name: Keep best + last, export ONNX, CPU timing
+        run: |
+          cp runs/${{ matrix.arm }}/weights/best.pt ${{ matrix.arm }}-best.pt
+          cp runs/${{ matrix.arm }}/weights/last.pt ${{ matrix.arm }}-last.pt
+          cp runs/${{ matrix.arm }}/results.csv .
+          for f in ${{ matrix.arm }}-best.pt ${{ matrix.arm }}-last.pt; do
+            yolo export model=$f format=onnx imgsz=1280 opset=17
+          done
+          md5sum ${{ matrix.arm }}-*.pt ${{ matrix.arm }}-*.onnx | tee md5.txt
+          python tools/moji-distill/distill.py timing --onnx ${{ matrix.arm }}-best.onnx --imgsz 1280 | tee timing-${{ matrix.arm }}.log
+          python tools/moji-distill/distill.py timing --onnx ${{ matrix.arm }}-last.onnx --imgsz 1280 | tee -a timing-${{ matrix.arm }}.log
+      - name: Embedded eval (audit371 S0/S4 + Wudang gate, best + last)
+        env:
+          PYTHONPATH: "."
+          MANGA_ORT_PROVIDER: cpu
+          MANGA_KIUYHA_AUX_MODEL: ${{ github.workspace }}/models/kiuyha-tuned-new5.onnx
+        run: |
+          mkdir -p "eval-${{ matrix.arm }}"
+          for ONNX in ${{ matrix.arm }}-best.onnx ${{ matrix.arm }}-last.onnx; do
+            TAG="$(basename "$ONNX" .onnx)"
+            CONTROL=""
+            if [ "$TAG" = "${{ matrix.arm }}-best" ] && [ "${{ matrix.arm }}" = "moji-s0" ]; then
+              CONTROL="--control-onnx models/kiuyha-tuned-new5.onnx"
+            fi
+            python tools/kiuyha-retrain/embedded_eval.py \
+              --onnx "$ONNX" --pack kiuyha-eval-v1 \
+              --out "eval-${{ matrix.arm }}/$TAG" \
+              --arm "$TAG (moji-distill eiou imgsz1280 e${{ inputs.epochs }})" \
+              $CONTROL 2>&1 | tee -a "eval-${{ matrix.arm }}.log"
+          done
+          python tools/kiuyha-retrain/body_metrics.py --eval-root "eval-${{ matrix.arm }}" 2>&1 | tee -a "eval-${{ matrix.arm }}.log" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: moji-train-${{ matrix.arm }}-${{ github.run_id }}
+          path: |
+            ${{ matrix.arm }}-*.pt
+            ${{ matrix.arm }}-*.onnx
+            results.csv
+            md5.txt
+            train-${{ matrix.arm }}.log
+            eval-${{ matrix.arm }}.log
+            timing-${{ matrix.arm }}.log
+            eval-${{ matrix.arm }}/
+          retention-days: 30
