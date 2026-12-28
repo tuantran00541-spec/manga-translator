@@ -66,6 +66,10 @@ jobs:
       - name: Exercise desktop and mobile application flows
         run: python scripts/live_ui_smoke.py --artifacts artifacts/ui-smoke
 
+      - name: Unslop UI gate (VI/EN x light/dark x desktop/mobile)
+        if: hashFiles('scripts/unslop_ui_gate.py') != ''
+        run: python scripts/unslop_ui_gate.py --out artifacts/unslop-ui-gate
+
       - name: Upload browser evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -73,6 +77,7 @@ jobs:
           name: live-ui-smoke-${{ github.run_id }}
           path: |
             artifacts/ui-smoke
+            artifacts/unslop-ui-gate
             server.log
           if-no-files-found: warn
 
