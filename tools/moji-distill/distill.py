@@ -79,8 +79,10 @@ def size_bucket(box):
 
 
 def priority(cand):
+    # v2: NO tiny-box bonus. v1 bonus + fragment clusters filled the cap
+    # with ink fragments (median 28x27, tight_ratio median 0.011).
     w, h = cand["box"][2] - cand["box"][0], cand["box"][3] - cand["box"][1]
-    bonus = 1.30 if max(w, h) <= 64 else 1.15 if max(w, h) <= 128 else 1.0
+    bonus = 1.10 if 32 <= max(w, h) <= 160 else 0.95 if max(w, h) > 256 else 1.0
     return cand["score"] * CLASS_WEIGHT[cand["label"]] * bonus
 
 
@@ -191,36 +193,43 @@ def tighten(mask, roi, old_boxes, img_w, img_h):
         cx, cy = ox + cent[i][0], oy + cent[i][1]
         comp = [ox + x, oy + y, ox + x + w, oy + y + h]
         # Ink belonging to an existing label is not a new positive.
-        if any((b[0] - 4 <= cx <= b[2] + 4 and b[1] - 4 <= cy <= b[3] + 4)
-               or cover(comp, b) > 0.50 for b in old_boxes):
+        if any((b[0] - 6 <= cx <= b[2] + 6 and b[1] - 6 <= cy <= b[3] + 6)
+               or cover(comp, b) > 0.30 for b in old_boxes):
             continue
         keep[lab == i] = 1
         heights.append(h)
     if not keep.any():
         return []
-    med_h = statistics.median(heights) if heights else 16
-    k = int(min(25, max(5, round(med_h * 0.8)))) | 1
+    # v2 clustering: kernel scaled to ROI so letters/words/lines merge
+    # into one text block instead of per-stroke fragments.
+    roi_min = min(roi[2] - roi[0], roi[3] - roi[1])
+    k = int(min(45, max(15, round(roi_min / 10)))) | 1
     dilated = cv2.dilate(keep, np.ones((k, k), np.uint8))
     n2, lab2 = cv2.connectedComponents(dilated, connectivity=8)
     out = []
     roi_area = max(1.0, (roi[2] - roi[0]) * (roi[3] - roi[1]))
     for i in range(1, n2):
         ys, xs = np.nonzero((lab2 == i) & (keep > 0))
-        if len(xs) < 12:
+        if len(xs) < 120:
             continue
         x1, x2 = ox + xs.min() - 3, ox + xs.max() + 4
         y1, y2 = oy + ys.min() - 3, oy + ys.max() + 4
         box = [float(max(0, x1)), float(max(0, y1)),
                float(min(img_w, x2)), float(min(img_h, y2))]
         bw, bh = box[2] - box[0], box[3] - box[1]
-        if bw < 8 or bh < 8 or bw / max(1.0, bh) > 12 or bh / max(1.0, bw) > 12:
+        if bw < 20 or bh < 20 or bw * bh < 600:
+            continue  # ink fragment, not a text box (v1 poison)
+        if bw / max(1.0, bh) > 12 or bh / max(1.0, bw) > 12:
             continue
         density = len(xs) / max(1.0, bw * bh)
-        if density < 0.03 or density > 0.85:  # empty / solid fill (bubble, panel)
+        if density < 0.04 or density > 0.85:  # empty / solid fill (bubble, panel)
             continue
-        if bw * bh > 0.90 * img_w * img_h:
+        if bw * bh > 0.90 * img_w * img_h or bw * bh / roi_area < 0.03:
             continue
-        if any(iou(box, b) >= 0.35 or cover(b, box) >= 0.50 for b in old_boxes):
+        # Any overlap with an old label expanded 10px = fragment of that
+        # label's ink spilling outside its box (v1 overlay evidence).
+        if any(box[0] < b[2] + 10 and box[2] > b[0] - 10
+               and box[1] < b[3] + 10 and box[3] > b[1] - 10 for b in old_boxes):
             continue
         out.append({"box": box, "ink_px": int(len(xs)),
                     "ink_density": round(float(density), 4),
@@ -343,14 +352,14 @@ def cmd_merge(a):
             continue
         kept.append(r); per_image_boxes[r["image"]].append(r["box"])
     # Cap: Moji positives <= 30% of final positives; <=3/image; chapter cap.
-    cap = int(0.30 / 0.70 * old_pos)
-    chapter_cap = max(50, int(0.15 * cap))
+    cap = int(0.15 / 0.85 * old_pos)  # v2: 15% of final, well under 30% ceiling
+    chapter_cap = max(40, int(0.10 * cap))
     added, per_img, per_ch = [], Counter(), Counter()
     for r in kept:
         if len(added) >= cap:
             break
         ch = chapter_of(r["image"])
-        if per_img[r["image"]] >= 3 or per_ch[ch] >= chapter_cap:
+        if per_img[r["image"]] >= 2 or per_ch[ch] >= chapter_cap:
             continue
         added.append(r); per_img[r["image"]] += 1; per_ch[ch] += 1
     # Hard negatives: <=8% of train images, <=1/image, highest conf first.
@@ -379,7 +388,7 @@ def cmd_merge(a):
                     "rois": sum(m["counts"].get("rois", 0) for m in shard_meta),
                     "pos_candidates_raw": len(pos), "pos_after_dedup": len(kept),
                     "hn_candidates_raw": len(hn)},
-        "added": {"count": len(added), "cap_30pct": cap,
+        "added": {"count": len(added), "cap_15pct": cap,
                   "ratio_of_final_positives": round(final_ratio, 4),
                   "by_moji_class": dict(Counter(r["label"] for r in added)),
                   "sfx": sum(1 for r in added if r["label"] == "sfx"),
@@ -389,7 +398,14 @@ def cmd_merge(a):
                   "tight_ratio_median": round(statistics.median(
                       [r["tight_ratio"] for r in added]), 4) if added else None,
                   "score_median": round(statistics.median(
-                      [r["score"] for r in added]), 4) if added else None},
+                      [r["score"] for r in added]), 4) if added else None,
+                  "w_median": round(statistics.median(
+                      [r["box"][2] - r["box"][0] for r in added]), 1) if added else None,
+                  "h_median": round(statistics.median(
+                      [r["box"][3] - r["box"][1] for r in added]), 1) if added else None,
+                  "fragment_share_maxdim_le32": round(
+                      sum(1 for r in added if max(r["box"][2] - r["box"][0],
+                          r["box"][3] - r["box"][1]) <= 32) / max(1, len(added)), 4)},
         "hard_negatives": {"count": len(hn_kept), "cap": hn_cap,
                            "by_moji_class": dict(Counter(r["label"] for r in hn_kept))},
         "leak": {"chapter_overlap": sorted(train_ch & val_ch),
@@ -413,8 +429,10 @@ def cmd_merge(a):
         hn_records.append({"file": fname, "source_image": r["image"], "box": r["box"],
                            "label": r["label"], "score": r["score"]})
     stats["hard_negatives"]["count"] = len(hn_records)
+    import random as _random
+    overlay_pool = list(added); _random.Random(0).shuffle(overlay_pool)
     seen_img, n_overlay = set(), 0
-    for r in added:
+    for r in overlay_pool:
         if n_overlay >= 24 or r["image"] in seen_img:
             continue
         seen_img.add(r["image"])
@@ -455,7 +473,9 @@ def cmd_merge(a):
           f"filename overlap {len(name_overlap)}, hash overlap "
           f"{stats['leak']['content_hash_overlap']}, val modified: no",
           f"- tight_ratio median {stats['added']['tight_ratio_median']} "
-          f"(1.0 would mean container passed through)", ""]
+          f"(1.0 would mean container passed through); w/h median "
+          f"{stats['added']['w_median']}x{stats['added']['h_median']}; "
+          f"fragment share (maxdim<=32) {stats['added']['fragment_share_maxdim_le32']}", ""]
     (delta / "stats.md").write_text("\n".join(md))
     print("\n".join(md), flush=True)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
@@ -470,6 +490,14 @@ def cmd_merge(a):
         problems.append(f"added SFX {stats['added']['sfx']} < 20")
     if final_ratio > 0.30:
         problems.append("Moji ratio > 30%")
+    # v2 anti-fragment eye-gate proxies (v1: tight_ratio med 0.011,
+    # 49% maxdim<=32, w/h med 28x27 -> poison, train cancelled).
+    if (stats["added"]["tight_ratio_median"] or 0) < 0.05:
+        problems.append(f"tight_ratio median {stats['added']['tight_ratio_median']} < 0.05 (fragment clusters)")
+    if stats["added"]["fragment_share_maxdim_le32"] > 0.15:
+        problems.append(f"fragment share {stats['added']['fragment_share_maxdim_le32']} > 0.15")
+    if (stats["added"]["w_median"] or 0) < 24 or (stats["added"]["h_median"] or 0) < 24:
+        problems.append(f"w/h median {stats['added']['w_median']}x{stats['added']['h_median']} < 24")
     if stats["leak"]["chapter_overlap"] or name_overlap or stats["leak"]["content_hash_overlap"]:
         problems.append("train/val leak detected")
     if problems:
@@ -544,11 +572,13 @@ def cmd_selftest(a):
         return
     mask = np.zeros((200, 300), bool)
     mask[20:60, 20:120] = True    # old-labelled ink
-    mask[120:170, 180:260] = True  # novel ink
+    mask[120:175, 180:270] = True  # novel ink
     out = tighten(mask, [0, 0, 300, 200], [[15, 15, 125, 65]], 300, 200)
     assert len(out) == 1, out
     b = out[0]["box"]
     assert b[0] >= 170 and b[1] >= 110, b  # tight around novel ink only
+    frag = np.zeros((200, 300), bool); frag[30:48, 130:148] = True
+    assert tighten(frag, [0, 0, 300, 200], [[15, 15, 125, 65]], 300, 200) == []  # fragment next to old label
     solid = np.ones((100, 100), bool)
     assert tighten(solid, [0, 0, 100, 100], [], 100, 100) == []  # solid fill rejected
     print("SELFTEST PASS (pure + tighten)")
