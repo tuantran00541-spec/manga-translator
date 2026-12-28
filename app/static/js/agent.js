@@ -394,11 +394,11 @@
       const cmdHead = el("div", "agent-cmd-head");
       const dot = el("span", "agent-cmd-dot");
       const cmdCode = el("code", "agent-cmd-text", cmdText);
-      const copyBtn = button("Copy", "agent-cmd-copy", (e) => {
+      const copyBtn = button("Sao chép", "agent-cmd-copy", (e) => {
         e.stopPropagation();
         navigator.clipboard?.writeText(cmdText).then(() => {
           copyBtn.textContent = "Copied";
-          setTimeout(() => { copyBtn.textContent = "Copy"; }, 1400);
+          setTimeout(() => { copyBtn.textContent = "Sao chép"; }, 1400);
         }).catch(() => {});
       });
       cmdHead.append(dot, cmdCode, copyBtn);
@@ -497,8 +497,8 @@
               setTimeout(() => copyBtn.classList.remove("is-ok"), 1200);
             }).catch(() => {});
           });
-          copyBtn.title = "Copy response";
-          copyBtn.setAttribute("aria-label", "Copy response");
+          copyBtn.title = "Sao chép phản hồi";
+          copyBtn.setAttribute("aria-label", "Sao chép phản hồi");
           copyBtn.append(wsSvg(["M9 9h11v11H9z", "M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"]));
 
           const upBtn = button("", "agent-msg-act-btn", () => {
@@ -854,7 +854,7 @@
         (() => { const h = el("div", "agent-metric-head"); h.append(el("span", "", "Session statistics"), el("span", "", `${turns} turns ${steps} steps`)); return h; })(),
         metricRow("LLM time", fmtDur(modelS)),
         metricRow("Tool time", fmtDur(toolS)),
-        metricRow("Tokens / sec (TPS)", tps ? `${tps} tok/s` : "—"),
+        metricRow("Token / giây (TPS)", tps ? `${tps} tok/s` : "—"),
       ],
     );
 
@@ -864,13 +864,13 @@
       "",
       [
         metricSvg(["M4 6c0 1.7 3.6 3 8 3s8-1.3 8-3-3.6-3-8-3-8 1.3-8 3Z", "M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3", "M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"]),
-        document.createTextNode(`${formatTokens(total)} tok${prompt ? ` · Cache hit ${cachePct}%` : ""}`),
+        document.createTextNode(`${formatTokens(total)} tok${prompt ? ` · Trúng cache ${cachePct}%` : ""}`),
       ],
       [
         (() => { const h = el("div", "agent-metric-head"); h.append(el("span", "", "Token usage"), el("span", "", `${total.toLocaleString("en-US")} tok`)); return h; })(),
-        metricRow("Cache hit", `${cachePct}%`),
-        metricRow("Uncached input", `${uncached.toLocaleString("en-US")} tok`),
-        metricRow("Cached input", `${cached.toLocaleString("en-US")} tok`),
+        metricRow("Trúng cache", `${cachePct}%`),
+        metricRow("Đầu vào chưa cache", `${uncached.toLocaleString("en-US")} tok`),
+        metricRow("Đầu vào đã cache", `${cached.toLocaleString("en-US")} tok`),
         metricRow("Output", `${output.toLocaleString("en-US")} tok`),
       ],
     );
@@ -886,12 +886,12 @@
       "is-right",
       [ctxRingSvg(ctxPct), document.createTextNode(`${ctxPct}%`)],
       [
-        (() => { const h = el("div", "agent-metric-head"); h.append(el("span", "", `${ctxPct}% of context used`), el("span", "", `~${formatTokens(lastEst.sum)} / ${limitLabel}`)); return h; })(),
+        (() => { const h = el("div", "agent-metric-head"); h.append(el("span", "", `Đã dùng ${ctxPct}% ngữ cảnh`), el("span", "", `~${formatTokens(lastEst.sum)} / ${limitLabel}`)); return h; })(),
         stack,
-        metricRow("System prompt", `~${formatTokens(lastEst.sysTok)}`, "is-sys"),
-        metricRow("Tool definitions", `~${formatTokens(lastEst.toolTok)}`, "is-tools"),
+        metricRow("Prompt hệ thống", `~${formatTokens(lastEst.sysTok)}`, "is-sys"),
+        metricRow("Định nghĩa tool", `~${formatTokens(lastEst.toolTok)}`, "is-tools"),
         metricRow(snap.session_md ? "Messages (lazy MD packet)" : "Messages", `~${formatTokens(lastEst.msgTok)}`, "is-msg"),
-        metricRow("Auto-compact at", compactAt > 0 ? formatTokens(compactAt) : "Off"),
+        metricRow("Tự tóm gọn tại", compactAt > 0 ? formatTokens(compactAt) : "Tắt"),
         ...(snap.session_md ? [
           metricRow("Session MD", `${snap.session_md.segments || 0} ${(snap.session_md.segments || 0) === 1 ? "file" : "files"}`),
           metricRow(
@@ -1277,19 +1277,19 @@
   const ACCESS_MODES = [
     {
       id: "read_only",
-      label: "Read Only",
+      label: "Chỉ đọc",
       title: "Chỉ đọc (chặn sửa file, chạy lệnh và create)",
       paths: ["M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z", "m9.5 12 2 2 3.5-4"],
     },
     {
       id: "workspace_write",
-      label: "Workspace Write",
+      label: "Ghi trong workspace",
       title: "Đọc/ghi trong workspace hiện tại",
       paths: ["M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z", "M9.5 14.5 14.5 9.5", "M13 9.5h1.5V11"],
     },
     {
       id: "full_access",
-      label: "Full access",
+      label: "Toàn quyền",
       title: "Toàn quyền (đọc/ghi cả ngoài workspace)",
       paths: ["M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z", "M12 8.5v4.5", "M12 16h.01"],
     },
@@ -1685,7 +1685,7 @@
     card.replaceChildren(
       el("div", "agent-ws-hc-title", row.title || "(chưa có tin nhắn)"),
       el("div", "agent-ws-hc-path", row.workspace || ""),
-      el("div", "agent-ws-hc-age", ageText ? (ageText === "now" ? "Just now" : `${ageText} ago`) : ""),
+      el("div", "agent-ws-hc-age", ageText ? (ageText === "now" ? "Vừa xong" : `${ageText} trước`) : ""),
       statusRow,
     );
     const rect = anchor.getBoundingClientRect();
@@ -1736,23 +1736,23 @@
       toast.id = "agent-ws-toast";
       toast.append(el("span", "agent-ws-toast-ico", "✓"));
       if (isNowArchived) {
-        toast.append(el("span", "", "Session archived. You can "));
-        const undoBtn = button("undo", "agent-ws-toast-link", () => {
+        toast.append(el("span", "", "Đã lưu trữ phiên. Bạn có thể "));
+        const undoBtn = button("hoàn tác", "agent-ws-toast-link", () => {
           wsState.archived = wsState.archived.filter((x) => x !== sessionId);
           saveWsState();
           renderSessions();
           toast.remove();
         });
-        const filterBtn = button("filter archived sessions", "agent-ws-toast-link", () => {
+        const filterBtn = button("lọc phiên đã lưu trữ", "agent-ws-toast-link", () => {
           wsState.filter = "archived";
           saveWsState();
           renderViewOptionsPop();
           renderSessions();
           toast.remove();
         });
-        toast.append(undoBtn, el("span", "", " or "), filterBtn);
+        toast.append(undoBtn, el("span", "", " hoặc "), filterBtn);
       } else {
-        toast.append(el("span", "", "Session restored."));
+        toast.append(el("span", "", "Đã khôi phục phiên."));
       }
       document.body.append(toast);
       setTimeout(() => toast.remove(), 5500);
@@ -1804,7 +1804,7 @@
           saveWsState();
           renderSessions();
         }),
-        mkItem("Copy Session ID", () => {
+        mkItem("Sao chép ID phiên", () => {
           navigator.clipboard?.writeText(row.id).catch(() => {});
           window.showToast?.(`Copied ID: ${row.id}`, "success");
         }),

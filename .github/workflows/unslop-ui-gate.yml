@@ -1,0 +1,71 @@
+name: Unslop UI gate
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: unslop-ui-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui-gate:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install server and browser dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-test.txt
+          python -m playwright install chromium
+
+      - name: Theme/i18n contracts
+        run: |
+          node --check app/static/js/agent.js
+          node --check app/static/js/i18n.js
+          python -m pytest -q tests/test_theme_picker_contract.py tests/test_i18n_switcher.py
+
+      - name: Seed a model-free browser chapter
+        run: python scripts/create_ui_smoke_fixture.py
+
+      - name: Start the real application server
+        run: |
+          python run.py > server.log 2>&1 &
+          echo $! > server.pid
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8000/docs > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat server.log
+          exit 1
+
+      - name: Live UI smoke (desktop/mobile flows)
+        run: python scripts/live_ui_smoke.py --artifacts artifacts/ui-smoke
+
+      - name: Unslop UI gate (VI/EN x light/dark x desktop/mobile)
+        run: python scripts/unslop_ui_gate.py --out artifacts/unslop-ui-gate
+
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unslop-ui-gate-${{ github.run_id }}
+          path: |
+            artifacts/ui-smoke
+            artifacts/unslop-ui-gate
+            server.log
+          if-no-files-found: warn
+
+      - name: Stop application server
+        if: always()
+        run: |
+          if [ -f server.pid ]; then
+            kill "$(cat server.pid)" || true
+          fi
