@@ -17,6 +17,13 @@ name: Kiuyha Moji distill train
 # Manual dispatch only. No deploy, no production weight changes.
 
 on:
+  # workflow_dispatch only registers from the default branch, and this
+  # experiment must not touch main: pushing this branch is the dispatch.
+  push:
+    branches: [exp/moji-kiuyha-distill-20261228]
+    paths:
+      - ".github/workflows/kiuyha-moji-distill.yml"
+      - "tools/moji-distill/**"
   workflow_dispatch:
     inputs:
       epochs:
@@ -202,9 +209,9 @@ jobs:
           trap 'kill $MEM_MON 2>/dev/null || true' EXIT
           python tools/kiuyha-retrain/train.py --iou-loss eiou \
             --model start.pt --data "$DATA_DIR/data.yaml" \
-            --imgsz 1280 --epochs "${{ inputs.epochs }}" --seed "${{ matrix.seed }}" \
+            --imgsz 1280 --epochs "${{ inputs.epochs || 5 }}" --seed "${{ matrix.seed }}" \
             --freeze 2 --lr0 0.0003 --degrees 10 --batch 2 \
-            --warmup-epochs "${{ inputs.warmup_epochs }}" \
+            --warmup-epochs "${{ inputs.warmup_epochs || 1 }}" \
             --mixup 0.10 --copy-paste 0.15 --hsv-s 0.45 --hsv-v 0.45 --close-mosaic 3 \
             --arm "${{ matrix.arm }}" --project "$PWD/runs" 2>&1 | tee train-${{ matrix.arm }}.log
           echo "--- results.csv ---"; tail -5 runs/${{ matrix.arm }}/results.csv
@@ -235,7 +242,7 @@ jobs:
             python tools/kiuyha-retrain/embedded_eval.py \
               --onnx "$ONNX" --pack kiuyha-eval-v1 \
               --out "eval-${{ matrix.arm }}/$TAG" \
-              --arm "$TAG (moji-distill eiou imgsz1280 e${{ inputs.epochs }})" \
+              --arm "$TAG (moji-distill eiou imgsz1280 e${{ inputs.epochs || 5 }})" \
               $CONTROL 2>&1 | tee -a "eval-${{ matrix.arm }}.log"
           done
           python tools/kiuyha-retrain/body_metrics.py --eval-root "eval-${{ matrix.arm }}" 2>&1 | tee -a "eval-${{ matrix.arm }}.log" || true
