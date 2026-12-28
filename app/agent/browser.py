@@ -372,7 +372,11 @@ class BrowserSession:
         if op == "open":
             url = _validate_url(args[0])
             page.goto(url, wait_until="domcontentloaded", timeout=25_000)
-            page.wait_for_timeout(450)
+            try:
+                page.wait_for_load_state("networkidle", timeout=2_500)
+            except Exception:
+                pass
+            page.wait_for_timeout(300)
             return self._snapshot(page, f"opened {url}")
 
         if op == "snap":
