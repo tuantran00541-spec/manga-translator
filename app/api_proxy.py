@@ -63,7 +63,7 @@ TOOLS_UNSUPPORTED_RE = re.compile(
 )
 PAYLOAD_LARGE_RE = re.compile(
     r"(?:request entity too large|payload too large|body too large|content too large|"
-    r"image(?:s)?\s+(?:is\s+)?too (?:large|big)|size exceeds|maximum.*(?:mb|bytes|size)|exceeds.*mb)",
+    r"image(?:s)?\s+(?:is\s+)?too (?:large|big)|size exceeds|maximum.*(?:mb|bytes|size|dimension|width|height|pixels?)|exceeds.*mb|dimensions?\s+(?:exceed|too)|image\s+dimensions?)",
     re.I,
 )
 CONTEXT_OVERFLOW_RE = re.compile(
@@ -909,12 +909,22 @@ def _image_parts(payload: dict, is_gemini: bool):
 
 
 def downsize_payload_images(payload: dict, attempt: int = 1, *, is_gemini: bool = False,
-                            original_payload: dict | None = None) -> tuple[dict, bool]:
-    """Recompress and resize embedded base64 images to recover from 413/size errors."""
-    sides = (1024, 720, 512)
-    qualities = (68, 50, 38)
+                            original_payload: dict | None = None,
+                            detail: str = "") -> tuple[dict, bool]:
+    """Shrink embedded images only after a provider size-limit error.
+
+    Images are sent at original pixels/lossless by default; this runs
+    solely on a real provider limit. When the error names a dimension
+    or byte cap, shrink to that number; otherwise step down gently
+    (2048/q90 -> 1536/q82 -> 1024/q72), never the old 1024/q68 cliff.
+    """
+    sides = (2048, 1536, 1024)
+    qualities = (90, 82, 72)
     idx = min(max(0, attempt - 1), len(sides) - 1)
     max_side, quality = sides[idx], qualities[idx]
+    dim = re.search(r"(\d{3,5})\s*(?:px|pixels?)", detail or "", re.I)
+    if dim:
+        max_side = min(max_side, int(dim.group(1)))
     updated = copy.deepcopy(payload)
     changed = False
     if original_payload is not None:
@@ -1570,10 +1580,10 @@ def proxy_post(
                 )
                 raise ImageLimitExceeded(split_cap, img_count, detail)
             new_payload, did = downsize_payload_images(current_payload, attempt=downsize_attempts, is_gemini=is_gemini,
-                                                      original_payload=payload)
+                                                      original_payload=payload, detail=detail)
             if did:
                 current_payload = new_payload
-                rescued_desc = f"Nén & thu nhỏ ảnh lần {downsize_attempts} (HTTP {status_code})"
+                rescued_desc = f"Provider giới hạn ảnh: thu nhỏ lần {downsize_attempts} (HTTP {status_code}): {detail[:160]}"
                 rescue_types.append("payload_too_large")
         elif category == "stream_unsupported" and current_stream:
             current_stream = False

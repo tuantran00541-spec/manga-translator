@@ -1903,6 +1903,8 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                             bold=bold, glow=glow, frame_anchored=True,
                             anchor_center=anchored_center,
                             wrap_width=anchored_wrap,
+                            mask=mask if use_mask else None,
+                            ellipse=curved and not use_mask,
                             verified_balloon=verified_balloon and use_mask)
                         if probe is not None and probe.lines:
                             probe_font = get_font_object(font_path_str, probe.size)
@@ -1924,15 +1926,22 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                                 # murim ch4 p60 size 91 vs letter block
                                 # 460x344). Clamped both ways so noisy
                                 # letter boxes cannot balloon or ant-size.
-                                # Bubble/spiky never shrink preferred
-                                # toward the letter column: the bubble
-                                # frame is the fit constraint and compose
-                                # shrinks to it; shrinking toward a
-                                # 44-90px manga letter column is the ant
-                                # mechanism itself.
-                                growth = min(letter_w / block_w, letter_h / block_h)
-                                growth_floor = 1.0 if container_key in ("bubble", "spiky") else 0.75
-                                growth = max(growth_floor, min(1.35, growth))
+                                # Area-ratio scale, not min-axis: a
+                                # narrow manga letter column must not
+                                # shrink dialogue back to ant size, but
+                                # a block already far larger than the
+                                # source letters (Mieruko ch2 p9: ink
+                                # 113x195 vs letter 127x87) must shrink
+                                # even in a tall bubble whose bbox frame
+                                # alone never forces it down.
+                                if container_key in ("bubble", "spiky"):
+                                    growth = ((letter_w * letter_h)
+                                              / (block_w * block_h)) ** 0.5
+                                    growth = max(0.85, min(1.35, growth))
+                                else:
+                                    growth = min(letter_w / block_w,
+                                                 letter_h / block_h)
+                                    growth = max(0.75, min(1.35, growth))
                                 preferred = min(
                                     SOURCE_MATCH_MAX_FONT_SIZE,
                                     MAX_RASTER_FONT_PX,
@@ -1942,7 +1951,8 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
             if isinstance(size_ceiling_px, (int, float)) and size_ceiling_px > 0:
                 preferred = min(preferred, max(floor, int(size_ceiling_px)))
             options = dict(preferred=preferred, floor=floor, stroke=stroke_w,
-                           bold=bold, mask=None, ellipse=False,
+                           bold=bold, mask=mask if use_mask else None,
+                           ellipse=curved and not use_mask,
                            anchor=source_letter_box, reserved_boxes=reserved_boxes,
                            preserve_paragraph_shape=False,
                            verified_balloon=verified_balloon and use_mask, safe_surface=safe_surface,

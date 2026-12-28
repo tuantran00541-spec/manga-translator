@@ -48,13 +48,6 @@ def enabled() -> bool:
     return os.getenv("MANGA_PASS15_SAVE", "").strip() in ("1", "true", "yes", "on")
 
 
-def jpeg_quality() -> int:
-    try:
-        return max(50, min(100, int(os.getenv("MANGA_PASS15_JPEG_QUALITY", "90"))))
-    except ValueError:
-        return 90
-
-
 def overlay_numbered(image, boxes):
     """Draw large high-contrast numbers at each box's top-left, offset above
     the box so the label does not cover the text inside."""
@@ -80,11 +73,12 @@ def overlay_numbered(image, boxes):
     return img
 
 
-def encode_jpeg(img, quality: int | None = None) -> bytes:
+def encode_png(img) -> bytes:
+    """Lossless original-pixel Pass 1.5 image (no pre-compression)."""
     import io
 
     buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=quality or jpeg_quality())
+    img.save(buf, format="PNG")
     return buf.getvalue()
 
 

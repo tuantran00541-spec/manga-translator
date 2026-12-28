@@ -213,8 +213,16 @@ def _track_tops(reference, minimum, maximum, height, step, lines, window_widths,
 
 
 def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke, bold,
-                      glow, anchor_center, wrap_width, verified_balloon):
-    """Shrink the frame-derived size to fit the Kiuyha frame, returning None when unletterable."""
+                      glow, anchor_center, wrap_width, verified_balloon,
+                      mask=None, ellipse=False):
+    """Shrink the frame-derived size to fit the Kiuyha frame, returning None when unletterable.
+
+    When a bubble mask/ellipse is known the fit test is against the
+    interior shape, not its bounding rectangle: a tall oval's bbox is
+    wide at every height, so rectangle fitting lettered size-40 text
+    across the narrow bottom of the Mieruko ch2 p9 bubble and spilled
+    ink outside the outline while reporting guard=clear.
+    """
 
     x1, y1, x2, y2 = frame
     floor_size = max(int(floor), 1)
@@ -290,20 +298,22 @@ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke
                 for dx in range(1 + shadow):
                     tile_draw.text((ox + dx, oy + dy), line, font=font, fill=255,
                                    stroke_width=edge)
-            ys, xs = np.nonzero(np.asarray(tile))
+            ink = np.asarray(tile) > 0
+            ys, xs = np.nonzero(ink)
             if not xs.size:
-                return left, top, right, bottom
+                return left, top, right, bottom, None
             return (int(xs.min()) - ox, int(ys.min()) - oy,
-                    int(xs.max()) + 1 - ox, int(ys.max()) + 1 - oy)
+                    int(xs.max()) + 1 - ox, int(ys.max()) + 1 - oy,
+                    ink[ys.min():ys.max() + 1, xs.min():xs.max() + 1])
 
         rows = []
         for index, (first, last) in enumerate(line_pairs):
             line, _left, _top, _right, _bottom = metric(first, last)
-            left, top, right, bottom = raster_ink(line)
+            left, top, right, bottom, ink = raster_ink(line)
             rel_x = -(left + right) / 2.0
             rel_y = index * step
             rows.append([line, rel_x, rel_y, rel_x + left, rel_y + top,
-                         rel_x + right, rel_y + bottom])
+                         rel_x + right, rel_y + bottom, ink])
         return rows
 
     def block(rows):
@@ -317,15 +327,54 @@ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke
     fit_w = fit_w if fit_w > 0 else max(1, x2 - x1)
     fit_h = fit_h if fit_h > 0 else max(1, y2 - y1)
 
+    safe = None
+    centroid = None
+    if mask is not None or ellipse:
+        inside = _interior((x1, y1, x2, y2), mask, ellipse)
+        if inside.any() and not inside.all():
+            # Fit against the outline itself: eroding it shrank webtoon
+            # dialogue below readable size (ant 50 -> 104 on the gate)
+            # for clearance the frame inset already provides.
+            safe = inside
+            ys, xs = np.nonzero(inside)
+            centroid = (x1 + float(xs.mean()), y1 + float(ys.mean()))
+
     def fits(rows):
+        """Return the (dx, dy) placement when the block fits, else None."""
         fx1, fx2, fy1, fy2 = block(rows)
-        return (fx2 - fx1 <= fit_w and fy2 - fy1 <= fit_h
-                and fx2 - fx1 <= page_w and fy2 - fy1 <= page_h)
+        if not (fx2 - fx1 <= fit_w and fy2 - fy1 <= fit_h
+                and fx2 - fx1 <= page_w and fy2 - fy1 <= page_h):
+            return None
+        centres = [(ax_lim, ay_lim), ((x1 + x2) / 2.0, (y1 + y2) / 2.0),
+                   (ax_lim, (y1 + y2) / 2.0), ((x1 + x2) / 2.0, ay_lim)]
+        if centroid is not None:
+            centres += [centroid, (centroid[0], ay_lim), (ax_lim, centroid[1])]
+        for cx, cy in dict.fromkeys(centres):
+            dx = cx - (fx1 + fx2) / 2.0
+            dy = cy - (fy1 + fy2) / 2.0
+            if safe is None:
+                return dx, dy
+            ok = True
+            for row in rows:
+                ink = row[7]
+                if ink is None:
+                    continue
+                oy = int(round(dy + row[4])) - y1
+                ox = int(round(dx + row[3])) - x1
+                if oy < 0 or ox < 0 or oy + ink.shape[0] > safe.shape[0] \
+                        or ox + ink.shape[1] > safe.shape[1] \
+                        or not safe[oy:oy + ink.shape[0], ox:ox + ink.shape[1]][ink].all():
+                    ok = False
+                    break
+            if ok:
+                return dx, dy
+        return None
 
     rows = layout(top_size)
     if rows is None:
         return None
-    if not fits(rows):
+    placed = fits(rows)
+    if placed is None:
         # Shrink before spilling past the frame or cutting at the page edge.
         floor_rows = layout(floor_size) if floor_size != top_size else rows
         if floor_rows is None:
@@ -335,14 +384,16 @@ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke
         # the floor loses most lines to clipping (I-R3).
         if f_max_y - f_min_y > page_h:
             return None
-        if fits(floor_rows):
+        floor_placed = fits(floor_rows)
+        if floor_placed is not None:
             lo, hi = floor_size, top_size - 1
-            best_size, best_rows = floor_size, floor_rows
+            best_size, best_rows, placed = floor_size, floor_rows, floor_placed
             while lo <= hi:
                 mid = (lo + hi) // 2
                 mid_rows = layout(mid)
-                if mid_rows is not None and fits(mid_rows):
-                    best_size, best_rows = mid, mid_rows
+                mid_placed = fits(mid_rows) if mid_rows is not None else None
+                if mid_placed is not None:
+                    best_size, best_rows, placed = mid, mid_rows, mid_placed
                     lo = mid + 1
                 else:
                     hi = mid - 1
@@ -354,15 +405,15 @@ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke
             if f_max_x - f_min_x > fit_w:
                 return None
             size, rows = floor_size, floor_rows
+            placed = None
     else:
         size = top_size
     min_x, max_x, min_y, max_y = block(rows)
-    if anchor_center is not None:
-        ax, ay = float(anchor_center[0]), float(anchor_center[1])
+    if placed is not None:
+        dx, dy = placed
     else:
-        ax, ay = (x1 + x2) / 2.0, (y1 + y2) / 2.0
-    dx = ax - (min_x + max_x) / 2.0
-    dy = ay - (min_y + max_y) / 2.0
+        dx = ax_lim - (min_x + max_x) / 2.0
+        dy = ay_lim - (min_y + max_y) / 2.0
     if min_x + dx < 0:
         dx = -min_x
     elif max_x + dx > page_w:
@@ -558,7 +609,8 @@ def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bol
     if frame_anchored:
         return _compose_anchored(image, text, frame, font_path, preferred=preferred, floor=floor,
                                  stroke=stroke, bold=bold, glow=glow, anchor_center=anchor_center,
-                                 wrap_width=wrap_width, verified_balloon=verified_balloon)
+                                 wrap_width=wrap_width, verified_balloon=verified_balloon,
+                                 mask=mask, ellipse=ellipse)
     if _split_chambers and mask is not None:
         chamber_plan = _compose_chambers(
             image, text, frame, font_path, preferred=preferred, floor=floor,

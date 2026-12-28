@@ -72,32 +72,23 @@ PAGES_PER_SHEET = 4
 # the script instead of translating at 30 lines/chunk; 10 works.
 PASS2_CHUNK_SIZE = max(1, int(os.getenv("MANGA_PASS2_CHUNK_SIZE", "30") or 30))
 SESSION_PAGES_PER_TURN = 3
-SESSION_PAGE_MAX_W = 850
 # Generous cap: covers 120-slice chapters without sliding-window prefix churn,
 # while bounding context length on 200+ slice mega-chapters.
 SESSION_MAX_ARCHIVED_TURNS = 40
 SESSION_MODE_ENV = "MANGA_READER_FIRST_SESSION"
-TILE_MAX_W = 960
-TILE_MAX_H = 1360
-SHEET_RESIZE_ENV = "MANGA_SHEET_RESIZE"
 
 
-def _sheet_tile_interpolation() -> int:
-    """Sheet tile downscale interpolation.
+def _encode_png_b64(img: np.ndarray) -> str:
+    """Lossless Pass-1 image at original pixels.
 
-    INTER_LINEAR is ~6.8x faster than INTER_AREA at tile scale and is the
-    default; MANGA_SHEET_RESIZE=area restores INTER_AREA (kill switch).
-    Detector (Kiuyha/CTD) resizes are unaffected.
+    Pass 1 reads the source text; downscaling/JPEG here destroyed small
+    lettering before the model ever saw it. Provider image limits are
+    handled reactively in api_proxy (split batch / shrink to the limit
+    the provider reports), never by pre-compressing every page.
     """
-    if os.environ.get(SHEET_RESIZE_ENV, "").strip().lower() == "area":
-        return cv2.INTER_AREA
-    return cv2.INTER_LINEAR
-
-
-def _encode_jpeg_b64(img: np.ndarray, quality: int = 88) -> str:
-    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
+    ok, buf = cv2.imencode(".png", img, [int(cv2.IMWRITE_PNG_COMPRESSION), 6])
     if not ok:
-        raise RuntimeError("Failed to encode Reader-First sheet JPEG")
+        raise RuntimeError("Failed to encode Reader-First Pass-1 PNG")
     return base64.b64encode(buf.tobytes()).decode("ascii")
 
 
@@ -107,25 +98,26 @@ def _draw_annotated_tile(
     page_num: int,
 ) -> np.ndarray:
     h, w = im.shape[:2]
-    scale = min(1.0, TILE_MAX_W / max(1, w), TILE_MAX_H / max(1, h))
-    tw = max(1, int(round(w * scale)))
-    th = max(1, int(round(h * scale)))
-    tile = cv2.resize(im, (tw, th), interpolation=_sheet_tile_interpolation()) if scale < 1.0 else im.copy()
+    tile = im.copy()
     if tile.ndim == 2:
         tile = cv2.cvtColor(tile, cv2.COLOR_GRAY2BGR)
     elif tile.shape[2] == 4:
         tile = cv2.cvtColor(tile, cv2.COLOR_BGRA2BGR)
-
-    # Page header badge
-    cv2.rectangle(tile, (4, 4), (74, 28), (20, 20, 20), -1)
+    # Header strip is added above the page so it never covers lettering;
+    # box coordinates shift by the strip height.
+    header_h = 30
+    canvas = np.full((h + header_h, w, 3), 20, dtype=np.uint8)
+    canvas[header_h:, :] = tile
+    tile = canvas
+    tw, th = w, h + header_h
     cv2.putText(tile, f"P{page_num}", (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
 
     for it in page_items:
         r = it.region
-        x1 = max(0, min(tw - 1, int(round(r["x1"] * scale))))
-        y1 = max(0, min(th - 1, int(round(r["y1"] * scale))))
-        x2 = max(x1 + 2, min(tw, int(round(r["x2"] * scale))))
-        y2 = max(y1 + 2, min(th, int(round(r["y2"] * scale))))
+        x1 = max(0, min(tw - 1, int(round(r["x1"]))))
+        y1 = max(0, min(th - 1, int(round(r["y1"])) + header_h))
+        x2 = max(x1 + 2, min(tw, int(round(r["x2"]))))
+        y2 = max(y1 + 2, min(th, int(round(r["y2"])) + header_h))
         cv2.rectangle(tile, (x1, y1), (x2, y2), (0, 0, 235), 2)
         label = str(it.seq)
         (lw, lh), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 1)
@@ -579,7 +571,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             for b64, _items in units:
                 content.append({
                     "type": "image_url",
-                    "image_url": {"url": f"data:image/jpeg;base64,{b64}"},
+                    "image_url": {"url": f"data:image/png;base64,{b64}"},
                 })
             messages = [*history, {"role": "user", "content": content}]
             data, raw_text, usage, _ = self._call_chat_json(
@@ -656,7 +648,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                     "role": "user",
                     "content": [
                         {"type": "text", "text": user_text},
-                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{sheet_b64}"}},
+                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{sheet_b64}"}},
                     ],
                 },
             ],
@@ -719,7 +711,7 @@ class ReaderFirstClient(WaterfallSessionClient):
         for c in crops:
             strip[y_off : y_off + c.shape[0], : c.shape[1]] = c
             y_off += c.shape[0] + 6
-        b64 = _encode_jpeg_b64(strip, quality=90)
+        b64 = _encode_png_b64(strip)
         ids = [it.seq for it in missed]
         system_prompt = (
             "Read these missed numbered boxes verbatim.\n"
@@ -734,7 +726,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                     "role": "user",
                     "content": [
                         {"type": "text", "text": user_text},
-                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
                     ],
                 },
             ],
@@ -1372,14 +1364,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                             continue
                         p_items = pages_map[pi]
                         tile = _draw_annotated_tile(im, p_items, pi + 1)
-                        if tile.shape[1] > SESSION_PAGE_MAX_W:
-                            sc = SESSION_PAGE_MAX_W / float(tile.shape[1])
-                            tile = cv2.resize(
-                                tile,
-                                (SESSION_PAGE_MAX_W, max(1, int(round(tile.shape[0] * sc)))),
-                                interpolation=_sheet_tile_interpolation(),
-                            )
-                        page_units.append((_encode_jpeg_b64(tile, quality=75), p_items))
+                        page_units.append((_encode_png_b64(tile), p_items))
                     if not page_units:
                         continue
                     # Partial-turn resume: drop any stale transcript for a turn about to be re-read.
@@ -1447,7 +1432,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                         batch_items.extend(p_items)
                     if tiles and batch_items:
                         sheet_img = _compose_sheet(tiles, rtl=rtl, z_layout=(self.sheet_layout == "z"))
-                        sheet_batches.append((_encode_jpeg_b64(sheet_img, quality=88), batch_items))
+                        sheet_batches.append((_encode_png_b64(sheet_img), batch_items))
 
                 if sheet_batches:
                     max_w = min(3, self.workers, len(sheet_batches))

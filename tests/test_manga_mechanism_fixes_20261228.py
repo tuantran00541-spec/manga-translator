@@ -49,6 +49,41 @@ def test_bubble_outline_frame_replaces_letter_column_frame():
     assert abs((y1 + y2) / 2 - 380) <= 8
 
 
+def test_tall_oval_bubble_render_stays_inside_outline():
+    # Mieruko ch2 p9: 127x87 letter block inside a 141x267 tall oval.
+    # The outline bbox was adopted as a rectangular compose frame and the
+    # bubble growth floor blocked shrinking toward the letter block, so
+    # size-40 lettering spilled 160px outside the oval (mask_overflow).
+    base = Image.new("RGB", (975, 1400), (180, 180, 180))
+    bbox = (302, 927, 443, 1194)
+    ImageDraw.Draw(base).ellipse(bbox, fill="white", outline="black", width=3)
+    spans = []
+    cx, cy = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
+    rx, ry = (bbox[2] - bbox[0]) / 2, (bbox[3] - bbox[1]) / 2
+    for y in range(bbox[1], bbox[3]):
+        half = rx * max(0.0, 1 - ((y + 0.5 - cy) / ry) ** 2) ** 0.5
+        spans.append([y - bbox[1], y - bbox[1] + 1,
+                      [[int(cx - half) - bbox[0], int(cx + half) - bbox[0]]]])
+    mask = {"kind": "bubble", "bbox": bbox, "cx": int(cx), "cy": int(cy),
+            "rows": [], "pixel_spans": spans}
+    region = (309, 1019, 436, 1106)
+    stats: dict = {}
+    out = render_text_in_box(
+        base.copy(), "NHÌN KIA, KHÔNG CÓ GÌ--", region, fill="#000000",
+        container="bubble", source_cap_px=20, source_letter_box=region,
+        letter_block=region, compose_layout=True, keep_compounds=True,
+        anchor_center=(372.5, 1062.5), bubble_mask=mask,
+        verified_balloon=True, stats=stats,
+    )
+    diff = np.abs(np.asarray(out).astype(int) - np.asarray(base).astype(int)).max(axis=2) > 0
+    inside = np.zeros(diff.shape, dtype=bool)
+    for top, bottom, intervals in spans:
+        for left, right in intervals:
+            inside[bbox[1] + top:bbox[1] + bottom, bbox[0] + left:bbox[0] + right] = True
+    assert int((diff & ~inside).sum()) == 0, stats
+    assert stats["size"] <= 36, stats
+
+
 def test_derived_bubble_outline_frame_replaces_letter_column_frame():
     # Same geometry but no mask supplied: the outline is derived from the
     # cleaned page (white ellipse on art) and must still become the frame.
