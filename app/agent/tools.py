@@ -458,9 +458,12 @@ class Workspace:
             raise ToolError(str(exc)) from exc
         if isinstance(res, dict) and res.get("path"):
             p = Path(res["path"])
-            if p.is_file() and p.stat().st_size <= MAX_IMAGE_BYTES:
-                self.new_images.append((p.name, f"data:image/png;base64,{base64.b64encode(p.read_bytes()).decode()}"))
-            return f"Screenshot saved to {p} ({res.get('title') or ''} — {res.get('url') or ''}); image loaded for visual inspection."
+            try:
+                if p.is_file() and p.stat().st_size <= MAX_IMAGE_BYTES:
+                    self.new_images.append((p.name, f"data:image/png;base64,{base64.b64encode(p.read_bytes()).decode()}"))
+            finally:
+                p.unlink(missing_ok=True)
+            return f"Screenshot captured ({res.get('title') or ''} — {res.get('url') or ''}); temporary image cleaned up."
         return str(res)
 
     def _tool_list_dir(self, path: str = ".", depth: int = 1) -> str:
