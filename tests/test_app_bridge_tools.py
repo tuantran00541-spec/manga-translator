@@ -521,3 +521,19 @@ def test_postprocess_includes_all_active_pages_and_excludes_skipped():
 
 
 
+
+def test_app_render_page_returns_rendered_file_path(monkeypatch):
+    # render_page returns {"output": "/api/image/..."}; the bridge used to
+    # read res["rendered"] and always return rendered_path "" (2026-12-28).
+    import app.manifest_utils as mu
+    import app.routers.export as export_router
+    import app.routers.render_commit as rc
+    monkeypatch.setattr(mu, "load_manifest_raw",
+                        lambda cid: {"pages": [{"skipped": False}]})
+    monkeypatch.setattr(export_router, "_render_request_from_page",
+                        lambda cid, idx, page: object())
+    monkeypatch.setattr(rc, "render_page",
+                        lambda req: {"output": "/api/image/deadbeef/0/rendered",
+                                     "skipped_objects": []})
+    out = json.loads(app_bridge._render_page(None, {"chapter_id": "deadbeef", "page_index": 0}))
+    assert out["results"][0]["rendered_path"].endswith("data/output/deadbeef/page_000.png")

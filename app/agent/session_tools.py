@@ -45,7 +45,9 @@ class AgentToolsMixin:
 
     def specs(self, listed: list[dict] | None = None) -> list[dict]:
         sees = models.sees_images(self.provider.id, self.model, self.quirks["vision"] if isinstance(self.quirks.get("vision"), bool) else self.profile["vision"])
-        swap = self.replaced
+        # Translator Mode is app-only: a profile replace (e.g. view_image ->
+        # an MCP shell tool) must not swap a non-app tool into the specs.
+        swap = {} if (not self.depth and getattr(self, "translator_mode", False)) else self.replaced
         tools = self._root().mcp_tools
         rows = []
         for row in self._all_specs() if listed is None else listed:
@@ -66,10 +68,11 @@ class AgentToolsMixin:
             rows = [s for s in SPECS if s["name"] in allowed]
             return rows + ([SESSION_SPECS["skill"]] if self.skills and "skill" in allowed else [])
         if getattr(self, "translator_mode", False):
-            # Built-in app tools only (group "app"): a plugin registering an
-            # app_* name must not ride into Translator Mode.
+            # Built-in app tools only: keyed on the names app_bridge itself
+            # registered, so a plugin registering an app_* name (or a plugin
+            # file named app.py, whose group is "app") cannot ride in.
             app_rows = [t.spec for t in self.registry.tools.values()
-                        if t.group == "app" and t.spec["name"].startswith("app_")]
+                        if t.spec["name"] in self.registry.app_tools]
             extras = [s for s in SPECS if s["name"] == "view_image"] + [SESSION_SPECS["ask_user"]]
             return app_rows + extras
         return self._lean_specs()

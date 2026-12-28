@@ -318,10 +318,13 @@ def _render_page(_session, args: dict) -> str:
             res = render_page(_render_request_from_page(chapter_id, page_index, page))
         except HTTPException as exc:
             raise _http_err(exc) from exc
+        from app.config import OUTPUT_DIR
         results.append({
             "page_index": page_index,
             "skipped_objects": list(res.get("skipped_objects") or []) if isinstance(res, dict) else [],
-            "rendered_path": _rel(res.get("rendered") if isinstance(res, dict) else None),
+            # render_page returns an /api/image URL in "output", not a path;
+            # the model needs the file path for view_image.
+            "rendered_path": _rel(str(OUTPUT_DIR / chapter_id / f"page_{page_index:03d}.png")),
         })
     return _json({"chapter_id": chapter_id, "results": results})
 
@@ -972,3 +975,6 @@ def register(reg) -> None:
         if spec["name"] not in reg.tools and spec["name"] not in reg.reserved:
             close_object_schemas(spec["parameters"])
             reg.tool(spec, handler, kind=kind, group="app", always_ask=always_ask)
+            if not hasattr(reg, "app_tools"):
+                reg.app_tools = set()
+            reg.app_tools.add(spec["name"])

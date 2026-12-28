@@ -134,6 +134,10 @@ class Registry:
         self.loops: dict[str, Callable] = {}
         self.providers: dict[str, Callable] = {}
         self.plugins: list[dict] = []
+        # Names registered by the built-in app bridge. Translator Mode keys
+        # off this set, never the group string: a plugin file named app.py
+        # gets group "app" from its stem and must not pass as a built-in.
+        self.app_tools: set[str] = set()
         self._current = ""
 
     def tool(self, spec: dict, handler: Callable, kind: str = "exec", group: str | None = None, always_ask: bool = False) -> None:

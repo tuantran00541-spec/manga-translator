@@ -690,7 +690,7 @@ class AgentSubagentsMixin:
             try:
                 if call["name"] in SESSION_SPECS:
                     output, ok = self._session_tool(call), True
-                elif call["name"] in self.replaced:
+                elif call["name"] in self.replaced and not translator:
                     root = self._root()
                     server, tool = root.mcp_tools[self.replaced[call["name"]]]
                     if KIND.get(call["name"]) == "edit" and isinstance(call["args"], dict) and call["args"].get("path"):
