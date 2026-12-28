@@ -131,6 +131,8 @@ async def lifespan(app: FastAPI):
                 name="lama-preload",
                 daemon=True,
             ).start()
+        else:
+            logger.info("ONNX inpaint preload skipped (chat/lazy mode — will load on first chapter run)")
     try:
         yield
     finally:
