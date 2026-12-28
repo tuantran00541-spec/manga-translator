@@ -155,3 +155,29 @@ def test_invariant_m1_spiky_shout_rays_within_16px_of_bubble_bbox_are_protected(
     assert not np.any(ray_area & ray_ink)
 
 
+
+
+def test_m1_sibling_boxes_sharing_bubble_do_not_block_each_others_letters(monkeypatch):
+    """Sibling boxes on one bubble: each box's border band must exempt the
+    union of all boxes' letters, not only its own. Regression for the
+    2026-12-28 bench where a sibling band blocked 87% of a box's letters
+    and the source ink survived cleaning."""
+    monkeypatch.delenv("MANGA_HARNESS_BUBBLE_RIM_GUARD", raising=False)
+    img, rim_mask, text_mask, box = _bubble_page()
+    bx1, by1, bx2, by2 = box.x1, box.y1, box.x2, box.y2
+    mid = (by1 + by2) // 2
+    siblings = []
+    for y1, y2 in ((by1, mid), (mid, by2)):
+        letters = text_mask[y1:y2, bx1:bx2].astype(np.uint8) * 255
+        mask = cv2.dilate(letters, np.ones((9, 9), np.uint8))
+        sib = BubbleBox(bx1, y1, bx2, y2, 0.95, mask,
+                        safe_to_inpaint=True, letters=letters)
+        sib.bubble_mask = box.bubble_mask
+        siblings.append(sib)
+    protect = bubble_border_protect_mask(img.shape[:2], siblings, img)
+    assert protect is not None
+    assert int(np.count_nonzero(protect & text_mask)) == 0
+    built = build_mask(img.shape[:2], siblings, img, clamp_compact_bubbles=True)
+    assert int(np.count_nonzero((built > 127) & rim_mask)) == 0
+    core = float(np.count_nonzero((built > 127) & text_mask)) / float(np.count_nonzero(text_mask))
+    assert core == 1.0

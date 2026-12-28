@@ -375,12 +375,17 @@ def _bubble_border_band_cropped(raw: np.ndarray, gray: np.ndarray) -> np.ndarray
         touching = touching[touching > 0]
         for lab in touching:
             comp = labels == lab
-            thin = comp & (cv2.distanceTransform(comp.astype(np.uint8), cv2.DIST_L2, 3) <= _BAND.thin_stroke_dist)
             # Exterior outline ink (spikes/rays beyond the interior) is
-            # protected without the thin-stroke/boundary caps: thick or
+            # protected without the boundary cap via ~raw: thick or
             # disconnected shout outlines live outside raw, and capping
             # them left up to 44.7% of border pixels paintable (dig 3B).
-            allowed = comp & ((boundary_dist <= rim_attach_dist) | thin | ~raw)
+            # No thin-stroke exemption inside raw: glyph strokes are thin,
+            # so it let the band swallow dense interior text that touches
+            # the ring (newspaper block: band 24-37k px, 87% of a sibling
+            # box's letters blocked, ink retained; bench 2026-12-28).
+            # Interior outline arcs sit within rim_attach_dist of the
+            # boundary and stay protected through that term.
+            allowed = comp & ((boundary_dist <= rim_attach_dist) | ~raw)
             # Geodesic growth from the ring-ink seeds through allowed
             # pixels: keep the allowed components that touch a seed.
             _n, allowed_labels = cv2.connectedComponents(
@@ -516,8 +521,16 @@ def bubble_border_protect_mask(
         sy1, sx1 = ty1 - box.y1, tx1 - box.x1
         target[ty1:ty2, tx1:tx2] |= arr[sy1:sy1 + (ty2 - ty1), sx1:sx1 + (tx2 - tx1)] > 0
 
+    # Letter-core exemption must see every box's letters up front: sibling
+    # boxes sharing one bubble each contribute a border band, and a band
+    # that only exempts its own box's letters protects (blocks) the
+    # sibling's letter ink inside the shared interior, leaving it uncleaned
+    # (measured 2026-12-28: 6/292 manga boxes >20% letters blocked,
+    # 30,601 letter px, worst box 87% blocked / 91% ink retained).
     for box in boxes:
         _place_letters(letters_union, box)
+
+    for box in boxes:
         bmask = getattr(box, "bubble_mask", None)
         if not isinstance(bmask, dict) or bmask.get("kind") != "bubble":
             # Rotated boxes: the ring-like ink in the rect region is the
@@ -539,12 +552,14 @@ def bubble_border_protect_mask(
         band = bubble_border_band(mask_shape, bmask, gray)
         pair = _bubble_interior_masks(mask_shape, bmask)
         if band is not None:
-            if pair is not None:
-                _safe, raw = pair
-                core = np.zeros(mask_shape, dtype=bool)
-                _place_letters(core, box)
-                if np.any(core):
-                    band = band & ~(core & raw)
+            # Letters are text evidence: the barrier exists to stop mask
+            # dilation spilling onto outline ink, never to veto the letter
+            # pixels themselves. Exempting only letters inside the coarse
+            # interior still blocked dense text whose bubble_mask rows are
+            # sparse/misaligned (bench 2026-12-28: 23,248 letter px blocked
+            # across 292 manga boxes after the sibling-union fix).
+            if np.any(letters_union):
+                band = band & ~letters_union
             protected |= band
         # No container/semantic shout tag exists in production
         # (BubbleBox has no container field; stress-4 semantic_type is
