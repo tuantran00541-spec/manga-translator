@@ -620,7 +620,6 @@ def editorial_preflight(
             if isinstance(box, dict)
             and box.get("id")
             and not box.get("removed")
-            and box.get("safe_to_inpaint")
         }
         candidates = [
             box

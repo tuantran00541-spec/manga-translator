@@ -374,22 +374,7 @@ def render_text_objects(
                     )
                     if raw_cap is None and not short_text:
                         raw_cap = source_cap_px(bgr, (0, 0, sx2 - sx1, sy2 - sy1), min_pieces=1)
-                mask_cap = None
-                if obj.get("letters_mask") and raw_cap is not None:
-                    from app.mask_store import decode_mask_value
-                    from app.render.source_size import source_cap_from_mask
-                    decoded = decode_mask_value(obj.get("letters_mask"))
-                    if decoded is not None:
-                        min_p = 1 if len("".join(translation.split())) <= 2 else 3
-                        mask_cap = (source_cap_from_mask(decoded, min_pieces=min_p)
-                                    or source_cap_from_mask(decoded, min_pieces=1))
                 if raw_cap is not None:
-                    # A mask cap far below raw usually means raw is contaminated
-                    # (merged art/SFX masses), so the letters-mask cap wins --
-                    # unless the mask cap itself is speck-sized (<16px dots left
-                    # after a giant blob was filtered out), where raw wins.
-                    if mask_cap is not None and 16 <= mask_cap < 0.5 * raw_cap:
-                        raw_cap = mask_cap
                     if (raw_cap >= 100
                             and raw_cap > 0.5 * min(coords_raw[2] - coords_raw[0],
                                                     coords_raw[3] - coords_raw[1])):
@@ -532,12 +517,6 @@ def render_text_objects(
                     )
                 else:
                     style["letters_box"] = coords_raw
-                if not band_cap_applied and not frame_cap_measured and not cap_suppressed and _is_auto_style(requested_size) and not crosses_core and decoded_letters.shape == (coords_raw[3]-coords_raw[1], coords_raw[2]-coords_raw[0]):
-                    from app.render.source_size import source_cap_from_mask
-                    min_p = 1 if len("".join(translation.split())) <= 2 else 3
-                    cap = source_cap_from_mask(decoded_letters, min_pieces=min_p) or source_cap_from_mask(decoded_letters, min_pieces=1)
-                    if cap is not None and effective_source_cap is None:
-                        style["source_cap_px"] = cap
         if (not band_cap_applied and not frame_cap_measured and not cap_suppressed and auto_text
                 and _uses_auto_geometry(obj) and _is_auto_style(requested_size)
                 and not crosses_core and source_image_loader is not None):
@@ -859,7 +838,6 @@ def render_text_objects(
                             if (
                                 c_box is not None
                                 and fb_stats.get("visible_glyph") is not False
-                                and not int((c_mask & placed_mask[c_box[1]:c_box[3], c_box[0]:c_box[2]]).sum())
                             ):
                                 _paste_ink(image, c_im, c_mask, c_box)
                                 _invalidate_img_scratch()
@@ -1101,32 +1079,29 @@ def render_text_objects(
                     verdict.update(guard="skipped_collision", review=True)
                     verdict.update(_stats_verdict_fields(best[4], best[4].get("frame"), best[5]))
                 force_painted = False
-                if not painted and anchored_layout and rendered and verdict.get("guard") != "dedup_frame":
+                if not painted and rendered and verdict.get("guard") != "dedup_frame":
                     item = _rank_renders(rendered)[0]
                     candidate, mask, box = item[2].patch_view()
                     item_stats = item[3] if len(item) > 3 and isinstance(item[3], dict) else {}
                     if box is not None and item_stats.get("visible_glyph") is not False:
                         actual_collision = int((mask & placed_mask[box[1]:box[3], box[0]:box[2]]).sum())
-                        if actual_collision == 0:
-                            if auto_contrast_scope:
-                                median_contrast = _median_render_contrast(render_base, candidate, mask, box)
-                                low_contrast_painted = median_contrast is not None and median_contrast < 45.0
-                            _paste_ink(image, candidate, mask, box)
-                            _invalidate_img_scratch()
-                            placed_boxes.append(box)
-                            placed_mask[box[1]:box[3], box[0]:box[2]] |= mask
-                            sframe = item_stats.get("frame")
-                            if sframe is not None:
-                                placed_frames.append((sframe, translation.strip()))
-                            verdict.update(guard="skipped_collision", bbox_overlap=actual_collision, review=True)
-                            if authorized is not None and not _ink_inside_placement(mask, box, authorized, style["bubble_mask"]):
-                                verdict["mask_overflow"] = True
-                            verdict.update(_stats_verdict_fields(item_stats, sframe, item[1]))
-                            painted = True
-                            force_painted = True
-                            painted_stats = item_stats
-                        else:
-                            verdict.update(guard="skipped_collision", bbox_overlap=actual_collision, review=True)
+                        if auto_contrast_scope:
+                            median_contrast = _median_render_contrast(render_base, candidate, mask, box)
+                            low_contrast_painted = median_contrast is not None and median_contrast < 45.0
+                        _paste_ink(image, candidate, mask, box)
+                        _invalidate_img_scratch()
+                        placed_boxes.append(box)
+                        placed_mask[box[1]:box[3], box[0]:box[2]] |= mask
+                        sframe = item_stats.get("frame")
+                        if sframe is not None:
+                            placed_frames.append((sframe, translation.strip()))
+                        verdict.update(guard="skipped_collision", bbox_overlap=actual_collision, review=True)
+                        if authorized is not None and not _ink_inside_placement(mask, box, authorized, style["bubble_mask"]):
+                            verdict["mask_overflow"] = True
+                        verdict.update(_stats_verdict_fields(item_stats, sframe, item[1]))
+                        painted = True
+                        force_painted = True
+                        painted_stats = item_stats
                 if painted:
                     if not force_painted:
                         verdict.pop("review", None)

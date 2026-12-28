@@ -1160,6 +1160,9 @@ class ChapterFlowMixin:
                     )
                     obj["translation"] = ""
                     obj["translation_attempted"] = True
+                    if it.raw_text:
+                        obj["source_read"] = it.raw_text
+                        obj["translation_input_text"] = str(it.raw_text).strip()
                     if is_bubble and not hall_reason:
                         # I-T3: never silently downgrade a real bubble to fragment/sfx.
                         cur_vk = str(obj.get("vision_kind") or "").strip().lower()

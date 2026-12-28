@@ -70,7 +70,6 @@ from app.ai_providers import (
 )
 from app.logging_config import logger
 from app.parameters import TRANSLATION_CONNECT_TIMEOUT_SECONDS, TRANSLATION_READ_TIMEOUT_SECONDS
-from app.region_policy import text_object_in_preserve_region
 from app.security import validate_url
 from app.translation import prompts, retrieval
 from app.translation.cost import language_name, response_cost_usd
@@ -666,7 +665,6 @@ def dedup_chapter_items(
             and not o.get("overlap_dropped")
             and not o.get("removed")
             and str(o.get("id")) not in mirrors
-            and not text_object_in_preserve_region(page, o)
         ]
         stats["raw_objects"] += len(raw_objs)
         if reading_order == "rtl_ttb":
@@ -766,7 +764,7 @@ def sanitize_l1_item(raw_t: str, kind: str, verified_balloon: bool) -> tuple[str
     norm_kind = str(kind or "speech").strip().lower()
     if norm_kind not in VALID_L1_KINDS:
         norm_kind = "speech"
-    if not text or norm_kind == "skip":
+    if not text:
         return "", "skip"
     if _WATERMARK_RE.search(text):
         return "", "skip"

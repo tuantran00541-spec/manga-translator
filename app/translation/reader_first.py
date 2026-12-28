@@ -792,7 +792,15 @@ class ReaderFirstClient(WaterfallSessionClient):
         )
 
     def _translate_chunk_resilient(self, chunk, *, history: list[dict[str, Any]] | None = None, **kwargs):
-        """Translate a chunk; reset multi-turn history on ContextOverflow, split on OutputTruncated."""
+        """Translate a chunk; split on ANY failure down to single lines.
+
+        A provider 524 on a 30-line chunk used to drop the whole chunk,
+        then one bounded rescue at the same size 524'd again and the
+        lines stayed untranslated forever (Genius ch1: 18 lines, ch3: 5).
+        Splitting to per-line calls deletes that acceptance path: a
+        transient chunk failure can only lose a line if the single-line
+        call itself fails.
+        """
         try:
             return self._translate_script_chunk(chunk, history=history, **kwargs)
         except ContextOverflow:
@@ -800,7 +808,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 history.clear()
                 return self._translate_chunk_resilient(chunk, history=history, **kwargs)
             raise
-        except OutputTruncated:
+        except Exception:
             if len(chunk) <= 1:
                 raise
             mid = len(chunk) // 2
@@ -1075,6 +1083,21 @@ class ReaderFirstClient(WaterfallSessionClient):
                         usage = usage3
             except Exception:
                 logger.exception("Reader-First Pass 2 leak repair failed")
+        _chunk_ids = [line.get("id") for line in chunk]
+        _parsed_ids = sorted(_parse_translations(out_dict))
+        if set(_parsed_ids) != set(_chunk_ids):
+            _raw_log = getattr(self, "_pass2_raw_chunks", None)
+            if _raw_log is None:
+                _raw_log = self._pass2_raw_chunks = []
+            _raw_log.append({
+                "chunk_ids": _chunk_ids,
+                "parsed_ids": _parsed_ids,
+                "missing_ids": [i for i in _chunk_ids if i not in _parsed_ids],
+                "raw": str(raw_text or "")[:4000],
+            })
+            logger.warning(
+                "Reader-First Pass 2 partial chunk: ids={} parsed={} raw[:800]={}",
+                _chunk_ids, _parsed_ids, str(raw_text or "")[:800])
         menu_entries = out_dict.get("menu")
         if isinstance(menu_entries, list):
             unmet = [
@@ -1865,11 +1888,18 @@ class ReaderFirstClient(WaterfallSessionClient):
                 except Exception as exc:
                     errors.append(f"Reader-First Pass 2 chunk {start // PASS2_CHUNK_SIZE + 1}: {str(exc)[:180]}")
 
-            # Bounded rescue for any missing translations
-            missed_lines = [line for line in script_lines if line["id"] not in trans_by_id]
-            if missed_lines:
-                for rstart in range(0, len(missed_lines), PASS2_CHUNK_SIZE):
-                    rchunk = missed_lines[rstart : rstart + PASS2_CHUNK_SIZE]
+            # Rescue missing translations at shrinking chunk sizes down
+            # to per-line calls. The old single bounded round at full
+            # chunk size turned a transient provider 524 / model omission
+            # into permanently untranslated dialogue (Genius ch1 18 lines,
+            # ch3 5 lines); there is no round cap here, only smaller
+            # chunks until every line has had a single-line attempt.
+            for rescue_size in (PASS2_CHUNK_SIZE, 10, 3, 1):
+                missed_lines = [line for line in script_lines if line["id"] not in trans_by_id]
+                if not missed_lines:
+                    break
+                for rstart in range(0, len(missed_lines), rescue_size):
+                    rchunk = missed_lines[rstart : rstart + rescue_size]
                     try:
                         rescue_res, rescue_usages = self._translate_chunk_resilient(
                             rchunk,
@@ -1892,10 +1922,10 @@ class ReaderFirstClient(WaterfallSessionClient):
                         _p2_store_translations(parsed_rescue)
                         _persist_pass2()
                     except Exception as exc:
-                        errors.append(f"Reader-First Pass 2 rescue: {str(exc)[:180]}")
+                        errors.append(f"Reader-First Pass 2 rescue size={rescue_size}: {str(exc)[:180]}")
 
             # Rescue exhaustion must surface: a line still untranslated
-            # after the bounded rescue is a named error (and therefore a
+            # after per-line rescue is a named error (and therefore a
             # finish blocker), never a silently blank speech bubble.
             still_missing = [line["id"] for line in script_lines if line["id"] not in trans_by_id]
             if still_missing:
@@ -1981,6 +2011,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                     "pass1_route_lines": len(pass1_route_by_seq),
                     "pass2_route_lines": len(pass2_route_by_id),
                     "code_1_flags": list(getattr(self, "_code_1_flags", [])),
+                    "pass2_raw_chunks": list(getattr(self, "_pass2_raw_chunks", [])),
                 }
             },
             prompt_cache=prompt_cache,

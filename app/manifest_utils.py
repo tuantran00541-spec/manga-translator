@@ -1398,7 +1398,7 @@ def page_finish_blockers(
             or str(obj.get("container") or "").strip().lower() in ("bubble", "spiky")
         )
         cur_vk = str(obj.get("vision_kind") or "").strip().lower()
-        is_dialogue_or_fragment = cur_vk in {"speech", "dialogue", "narration", "system", "ui", "fragment"}
+        is_dialogue_or_fragment = cur_vk in {"speech", "dialogue", "thought", "shout", "narration", "system", "ui", "fragment"}
         # B3a: a readable chapter title flagged title_untranslated is
         # I-T3-visible even though it is neither bubble nor dialogue;
         # a reviewed preserve disposition above remains the human exit.
