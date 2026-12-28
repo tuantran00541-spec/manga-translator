@@ -53,7 +53,7 @@ def contrast(page, selector: str):
           const el = document.querySelector(sel);
           if (!el || el.offsetParent === null) return null;
           const cs = getComputedStyle(el);
-          const parse = (c) => (c.match(/[\\d.]+/g) || []).slice(0, 3).map(Number);
+          const parse = (c) => { const v = (c.match(/[\\d.]+/g) || []).slice(0, 3).map(Number); return c.startsWith('color(') ? v.map(x => x * 255) : v; };
           const lum = (rgb) => rgb.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); })
             .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
           let bgEl = el, bg = cs.backgroundColor;
