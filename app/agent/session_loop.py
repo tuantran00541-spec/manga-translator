@@ -870,7 +870,7 @@ class AgentLoopMixin:
             return False
 
     def _runtime_nudge(self, *, finishing: bool = False) -> str:
-        if self.depth:
+        if self.depth or getattr(self, "access_mode", "workspace_write") != "full_access":
             return ""
         if finishing:
             if self._branches and "adopt_branch" not in self._nudged:

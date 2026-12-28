@@ -435,7 +435,7 @@ class AgentCommandsMixin:
             if cur_mode == "read_only":
                 mode_note = "\n\n[Access mode: Read Only — inspect only with read (files, [start:end], outline, all, search, web <query|url>), view_image, findings_append, todo_write; do not call create, branch, adopt, write_file, edit_file, or run_command.]"
             elif cur_mode == "workspace_write":
-                mode_note = "\n\n[Access mode: Workspace Write — read/write/run allowed inside the current workspace only.]"
+                mode_note = "\n\n[Access mode: Workspace Write — use read, write (create/edit/delete inside workspace), and run_command (tests/checks in workspace); do not call create, branch, adopt, or modify external files.]"
             elif cur_mode == "full_access":
                 mode_note = "\n\n[Access mode: Full access — read/write/run allowed including paths outside the workspace.]"
         self.history.append({"role": "user", "content": text + extra + mode_note, "from_user": True})

@@ -743,7 +743,7 @@
   .agent-think[open] > summary { margin-bottom: var(--space-1); color: var(--text-secondary); }
   .agent-think[open] > summary::after { transform: rotate(90deg); }
   .agent-think-body { margin: 2px 0 var(--space-2) var(--space-3); padding: 2px 0 2px var(--space-2); border-left: 0; color: var(--text-quiet); font-size: 13px; line-height: 1.6; }
-  .agent-live-think > .agent-think-body { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; -ms-overflow-style: none; }
+  .agent-live-think > .agent-think-body { max-height: 280px; overflow-y: auto; overscroll-behavior: auto; scrollbar-width: none; -ms-overflow-style: none; }
   .agent-live-think > .agent-think-body::-webkit-scrollbar { display: none; }
   .agent-live-think-text { margin: 0; white-space: pre-wrap; word-break: break-word; color: var(--text-quiet); font-size: 13px; line-height: 1.6; opacity: 0.92; }
   .agent-think-body .agent-prose { gap: var(--space-2); margin: 0; }

@@ -581,6 +581,12 @@ READ_ONLY_ALLOWED = frozenset({
     "ask_user", "skill", "todo_write", "context_notes", "new_context",
     "goal_done", "findings_append",
 })
+WORKSPACE_WRITE_ALLOWED = frozenset({
+    "read", "write", "read_file", "edit_file", "write_file", "view_image", "run_command",
+    "job_output", "job_input", "job_stop",
+    "ask_user", "skill", "todo_write", "context_notes", "new_context",
+    "goal_done", "findings_append", "checkpoint",
+})
 BUILTIN_COMMANDS = {
     "help": "Xem các lệnh", "compact": "Tóm gọn hội thoại để giải phóng chỗ (có thể ghi điều cần giữ); /compact auto 900k đặt mức tự tóm gọn",
     "access": "Đổi quyền thao tác: /access readonly | workspace | full",

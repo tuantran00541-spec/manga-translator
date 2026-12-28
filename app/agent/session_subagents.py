@@ -623,12 +623,14 @@ class AgentSubagentsMixin:
             # offer them even though they are not in specs().
             for _n, _t in self._root().created.items():
                 offered.setdefault(_n, {k: _t[k] for k in ("name", "description", "parameters")})
-        if not translator and getattr(self, "access_mode", "workspace_write") == "read_only":
+        cur_mode = getattr(self, "access_mode", "workspace_write")
+        if not translator and cur_mode in ("read_only", "workspace_write"):
+            allow_set = READ_ONLY_ALLOWED if cur_mode == "read_only" else WORKSPACE_WRITE_ALLOWED
             for _s in SPECS:
-                if _s["name"] in READ_ONLY_ALLOWED:
+                if _s["name"] in allow_set:
                     offered.setdefault(_s["name"], _s)
             for _n, _s in SESSION_SPECS.items():
-                if _n in READ_ONLY_ALLOWED:
+                if _n in allow_set:
                     offered.setdefault(_n, _s)
         if not translator and str(call.get("id", "")).startswith(("chain-", "script-", "mcp-", "plugin-")) and call["name"] not in offered:
             offered |= {s["name"]: s for s in self.specs(self.library_specs()) if s["name"] not in offered}
@@ -699,9 +701,21 @@ class AgentSubagentsMixin:
                     "or read_file / view_image to inspect without modifying files or running commands."
                 ), False
         elif access_mode == "workspace_write":
-            if KIND.get(call["name"]) == "edit" and isinstance(call["args"], dict):
+            tool_name = call["name"]
+            is_created = tool_name in self._root().created
+            is_ws_tool = (not is_created) and (
+                tool_name in WORKSPACE_WRITE_ALLOWED
+                or tool_name in self.registry.app_tools
+            )
+            if not is_ws_tool:
+                return (
+                    f"Blocked: session is in Workspace Write mode ({tool_name} is not allowed). "
+                    "Use read, write (create/edit/delete files inside workspace), and run_command (tests/checks in workspace). "
+                    "Ask the user to switch to Full access for create/branch/adopt/plugins."
+                ), False
+            if KIND.get(tool_name) == "edit" and isinstance(call["args"], dict):
                 ws_root = self.workspace.root.resolve()
-                for target in self.workspace.targets(call["name"], call["args"]):
+                for target in self.workspace.targets(tool_name, call["args"]):
                     if not target.resolve().is_relative_to(ws_root):
                         return (
                             f"Blocked: Workspace Write mode cannot modify files outside the workspace ({target}). "

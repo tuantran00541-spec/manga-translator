@@ -129,14 +129,37 @@ def test_access_modes_enforcement_app_tools_and_cancel(tmp_path: Path) -> None:
     out, ok = s._run_call({"id": "script-w", "name": "write_file", "args": {"path": "x.txt", "content": "no"}})
     assert (not ok) and "Read Only" in out
 
-    # 2. Workspace Write blocks external writes, Full access allows them
+    # 2. Workspace Write: allows read, edit (inside workspace), run_command; blocks create & external writes
     s.set_access_mode("workspace_write")
-    out, ok = s._run_call({"id": "script-ext1", "name": "write_file", "args": {"path": str(ext_file), "content": "no"}})
-    assert (not ok) and "Workspace Write" in out and not ext_file.exists()
+    assert "write" in {sp["name"] for sp in s.specs()}
+    # Create + multi-file edit + line-range edit + delete inside workspace
+    out, ok = s._run_call({"id": "e1", "name": "write", "args": {"files": [
+        {"path": "new_mod.py", "content": "def f():\n    return 1\n"},
+        {"path": "note.txt", "old": "hello", "new": "hello world"},
+    ]}})
+    assert ok and (ws_dir / "new_mod.py").is_file() and "hello world" in (ws_dir / "note.txt").read_text(encoding="utf-8"), (ok, out)
+    # Line-range edit
+    out, ok = s._run_call({"id": "e2", "name": "write", "args": {"path": "new_mod.py[2:2]", "new": "    return 42"}})
+    assert ok and "return 42" in (ws_dir / "new_mod.py").read_text(encoding="utf-8"), (ok, out)
+    # All-or-nothing rollback on failure: first file untouched when second fails
+    out, ok = s._run_call({"id": "e3", "name": "write", "args": {"files": [
+        {"path": "note.txt", "old": "hello world", "new": "SHOULD_NOT_WRITE"},
+        {"path": "new_mod.py", "old": "NONEXISTENT_TEXT", "new": "x"},
+    ]}})
+    assert (not ok) and "SHOULD_NOT_WRITE" not in (ws_dir / "note.txt").read_text(encoding="utf-8"), (ok, out)
+    # Workspace Write blocks create & external write
+    out, ok = s._run_call({"id": "w_cr", "name": "create", "args": {"name": "x", "code": "return 1"}})
+    assert (not ok) and "Workspace Write" in out, (ok, out)
+    out, ok = s._run_call({"id": "e_ext", "name": "write", "args": {"path": str(ext_file), "content": "no"}})
+    assert (not ok) and "Workspace Write" in out and not ext_file.exists(), (ok, out)
+    # Workspace Write allows run_command inside workspace (e.g. tests)
+    out, ok = s._run_call({"id": "w_rc", "name": "run_command", "args": {"command": "echo ws_test_ok"}})
+    assert ok and "ws_test_ok" in out, (ok, out)
 
+    # 3. Full access allows external write & create
     s.set_access_mode("full_access")
-    out, ok = s._run_call({"id": "script-ext2", "name": "write_file", "args": {"path": str(ext_file), "content": "yes"}})
-    assert ok and ext_file.read_text(encoding="utf-8") == "yes"
+    out, ok = s._run_call({"id": "e_ext2", "name": "write", "args": {"path": str(ext_file), "content": "yes"}})
+    assert ok and ext_file.read_text(encoding="utf-8") == "yes", (ok, out)
 
     # 3. /access command + system_prompt cache stability
     sp_before = s.system_prompt()

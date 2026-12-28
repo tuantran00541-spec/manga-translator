@@ -54,6 +54,38 @@
   function trackFileCall(c) {
     if (!c || !c.args) return;
     const a = c.args;
+    if (c.name === "write") {
+      const items = Array.isArray(a.files) && a.files.length ? a.files : [a];
+      const count = (s) => (String(s || "").match(/\n/g) || []).length + (s ? 1 : 0);
+      for (const it of items) {
+        if (!it || typeof it !== "object") continue;
+        const p = String(it.path || "").replace(/\s*\[.*$/, "").trim();
+        if (!p) continue;
+        const entry = turnChanges.get(p) || { path: p, added: 0, removed: 0, hunks: [] };
+        if (it.content != null) {
+          const txt = String(it.content);
+          entry.added += count(txt);
+          entry.hunks.push({ oldText: "", newText: txt });
+        } else if (Array.isArray(it.edits) && it.edits.length) {
+          for (const e of it.edits) {
+            if (!e) continue;
+            const o = String(e.old ?? e.old_text ?? "");
+            const n = String(e.new ?? e.new_text ?? "");
+            entry.added += count(n);
+            entry.removed += count(o);
+            entry.hunks.push({ oldText: o, newText: n });
+          }
+        } else if (!it.delete) {
+          const o = String(it.old ?? it.old_text ?? "");
+          const n = String(it.new ?? it.new_text ?? "");
+          entry.added += count(n);
+          entry.removed += count(o);
+          entry.hunks.push({ oldText: o, newText: n });
+        }
+        turnChanges.set(p, entry);
+      }
+      return;
+    }
     const p = String(a.path || "").trim();
     if (!p) return;
     if (c.name !== "edit_file" && c.name !== "write_file") return;
@@ -331,6 +363,29 @@
     const body = el("div", "agent-row-body");
     if (c.name === "edit_file") editPairs(a).forEach((e) => body.append(el("pre", "agent-pre agent-old", (e && e.old_text) || ""), el("pre", "agent-pre agent-new", (e && e.new_text) || "")));
     else if (c.name === "write_file") body.append(el("pre", "agent-pre agent-new", a.content || ""));
+    else if (c.name === "write") {
+      const items = Array.isArray(a.files) && a.files.length ? a.files : [a];
+      items.forEach((it) => {
+        if (!it || typeof it !== "object") return;
+        if (items.length > 1 && it.path) body.append(el("div", "agent-muted", String(it.path)));
+        if (it.content != null) {
+          body.append(el("pre", "agent-pre agent-new", String(it.content)));
+        } else if (Array.isArray(it.edits) && it.edits.length) {
+          it.edits.forEach((e) => {
+            if (!e) return;
+            const o = String(e.old ?? e.old_text ?? "");
+            const n = String(e.new ?? e.new_text ?? "");
+            if (o) body.append(el("pre", "agent-pre agent-old", o));
+            if (n) body.append(el("pre", "agent-pre agent-new", n));
+          });
+        } else if (!it.delete) {
+          const o = String(it.old ?? it.old_text ?? "");
+          const n = String(it.new ?? it.new_text ?? "");
+          if (o) body.append(el("pre", "agent-pre agent-old", o));
+          if (n) body.append(el("pre", "agent-pre agent-new", n));
+        }
+      });
+    }
     else if (c.name === "run_command") {
       const cmdText = String(a.command || "").trim();
       const card = el("div", "agent-cmd-card");
@@ -883,7 +938,7 @@
         return;
       }
       const box = node.parentElement;
-      const stick = box && box.dataset.userScrolled !== "1" && box.scrollHeight > box.clientHeight && (box.scrollHeight - box.scrollTop - box.clientHeight) <= 16;
+      const stick = box && box.dataset.autoScroll === "1" && box.scrollHeight > box.clientHeight;
       const step = Math.max(4, Math.ceil(backlog / 3));
       const chunk = st.target.slice(cur.length, cur.length + step);
       if (node.firstChild) node.firstChild.appendData(chunk);
@@ -957,16 +1012,17 @@
         liveThink = el("details", "agent-think agent-live-think");
         liveThink.open = true;
         const body = el("div", "agent-think-body");
+        body.dataset.autoScroll = "1";
         body.addEventListener("wheel", (ev) => {
           if (ev.deltaY < 0) {
-            body.dataset.userScrolled = "1";
+            body.dataset.autoScroll = "0";
           } else if (ev.deltaY > 0 && (body.scrollHeight - body.scrollTop - body.clientHeight) <= 24) {
-            body.dataset.userScrolled = "";
+            body.dataset.autoScroll = "1";
           }
         }, { passive: true });
         body.addEventListener("scroll", () => {
           const dist = body.scrollHeight - body.scrollTop - body.clientHeight;
-          if (dist <= 12) body.dataset.userScrolled = "";
+          if (dist <= 20) body.dataset.autoScroll = "1";
         }, { passive: true });
         body.append(el("p", "agent-live-think-text", ""));
         liveThink.append(el("summary", "", "Suy luận…"), body);
@@ -974,7 +1030,7 @@
       }
       const bodyEl = liveThink.querySelector(".agent-think-body");
       const txtEl = liveThink.querySelector(".agent-live-think-text");
-      const stick = bodyEl && bodyEl.dataset.userScrolled !== "1" && (bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight) <= 16;
+      const stick = bodyEl && bodyEl.dataset.autoScroll === "1";
       if (txtEl) smoothReveal(txtEl, live.reasoning);
       if (bodyEl && stick) bodyEl.scrollTop = bodyEl.scrollHeight;
     } else if (liveThink) {

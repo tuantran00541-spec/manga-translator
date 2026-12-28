@@ -45,7 +45,7 @@ COMMAND_TIMEOUT = 120
 DEFAULT_UNSET_TIMEOUT = 30
 MAX_COMMAND_TIMEOUT = 1800
 
-KIND = {"read": "read", "list_dir": "read", "read_file": "read", "symbols": "read", "view_image": "read", "search": "read", "glob": "read", "write_file": "edit",
+KIND = {"read": "read", "write": "edit", "list_dir": "read", "read_file": "read", "symbols": "read", "view_image": "read", "search": "read", "glob": "read", "write_file": "edit",
         "edit_file": "edit", "run_command": "exec", "web_fetch": "net", "web_search": "net", "web_download": "edit"}
 
 SPECS = [
@@ -65,6 +65,23 @@ SPECS = [
          "paths": {"type": "array", "items": {"type": "string"}, "description": "Optional list of file specs."},
          "lines": {"type": "string", "description": "Optional line range for path(s), e.g. '120', '120:300', '-80:', '1:40,200:260'."},
          "max_chars": {"type": "integer", "description": "Optional output cap (default 32000, max 120000)."}}}},
+    {"name": "write", "description": (
+        "Create, edit, or delete one or multiple files atomically (all-or-nothing) with checkpoint & syntax check. "
+        "Single file: pass path + (old & new, or edits=[{old,new}], or path='a.py[10:15]' + new, or content for create/overwrite, or delete=true). "
+        "Multiple files: pass files=[{path, old, new}, {path, content}, {path, delete: true}, ...]. "
+        "Supports replace_all=true."
+    ),
+     "parameters": {"type": "object", "properties": {
+         "path": {"type": "string", "description": "File path (optionally with line range like 'app/main.py[10:15]')."},
+         "old": {"type": "string", "description": "Exact text to replace (alias: old_text)."},
+         "new": {"type": "string", "description": "Replacement text (alias: new_text)."},
+         "old_text": {"type": "string"},
+         "new_text": {"type": "string"},
+         "content": {"type": "string", "description": "Full file content to create or overwrite."},
+         "edits": {"type": "array", "items": {"type": "object"}, "description": "Multiple {old, new} replacements in one file."},
+         "replace_all": {"type": "boolean"},
+         "delete": {"type": "boolean", "description": "Delete the file (checkpointed for /undo)."},
+         "files": {"type": "array", "items": {"type": "object"}, "description": "Batch of file operations: each {path, old/new | edits | content | delete}."}}}},
     {"name": "list_dir", "description": "List what a folder holds, depth 1 to 4.",
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "depth": {"type": "integer", "description": "1 to 4"}}}},
     {"name": "read_file", "description": "Read a text file with line numbers. offset is 1-based (default 1), limit defaults to 500 lines; the tail says the next offset when more remains. Prefer symbols/search first, then read the exact range.",
@@ -341,6 +358,14 @@ class Workspace:
         try:
             if name in ("write_file", "edit_file", "web_download"):
                 return [self.resolve(args.get("path"), write=True)]
+            if name == "write":
+                out: list[Path] = []
+                entries = args.get("files") if isinstance(args.get("files"), list) else ([args] if args.get("path") else [])
+                for item in entries:
+                    if isinstance(item, dict) and item.get("path"):
+                        raw_p = re.sub(r"\s*\[[^\]]+\]\s*$", "", str(item["path"]).strip())
+                        out.append(self.resolve(raw_p, write=True))
+                return out
         except ToolError:
             pass
         return []
@@ -910,6 +935,129 @@ class Workspace:
         matched.sort(key=lambda f: f.stat().st_mtime if f.exists() else 0, reverse=True)
         rows = [self.rel(f) for f in matched[:MAX_LIST_ENTRIES]]
         return "\n".join(rows) + (f"\n… {len(matched) - len(rows)} more" if len(matched) > len(rows) else "") if rows else "No files"
+
+    def _edit_prepare_one(self, item: dict, default_replace_all: bool = False) -> tuple[Path, str | None, str]:
+        raw_path = str(item.get("path") or "").strip()
+        if not raw_path:
+            raise ToolError("edit entry needs 'path'")
+        range_spec = None
+        m_br = re.match(r"^(.*?)\s*\[([^\]]+)\]\s*$", raw_path)
+        if m_br:
+            raw_path, range_spec = m_br.group(1).strip(), m_br.group(2).strip()
+        target = self.resolve(raw_path, write=True)
+        if target.is_dir():
+            raise ToolError(f"{raw_path!r} is a folder")
+        rel = self.rel(target)
+
+        if item.get("delete"):
+            if not target.is_file():
+                raise self.missing(raw_path)
+            self._fresh(target, raw_path)
+            old_lines = len(target.read_bytes().decode("utf-8", errors="replace").splitlines())
+            return target, None, f"Deleted {rel} (-{old_lines}L)"
+
+        if "content" in item and item["content"] is not None:
+            new_text = str(item["content"])
+            existed = target.is_file()
+            if existed:
+                self._fresh(target, raw_path, overwrite=True)
+                old_lines = len(target.read_bytes().decode("utf-8", errors="replace").splitlines())
+                new_lines = len(new_text.splitlines())
+                return target, new_text, f"Wrote {rel} ({new_lines}L, was {old_lines}L)"
+            return target, new_text, f"Created {rel} (+{len(new_text.splitlines())}L)"
+
+        if not target.is_file():
+            raise self.missing(raw_path)
+        self._fresh(target, raw_path)
+        orig = target.read_bytes().decode("utf-8", errors="replace")
+
+        if range_spec:
+            replacement = item.get("new") if "new" in item else item.get("new_text")
+            if replacement is None:
+                raise ToolError(f"{rel}[{range_spec}]: pass 'new' text for line-range edit")
+            lines = orig.splitlines(keepends=True)
+            total = len(lines)
+            slices = self._read_parse_ranges(range_spec, max(1, total))
+            if len(slices) != 1:
+                raise ToolError(f"{rel}: line-range edit needs a single [start:end] slice")
+            start, end = slices[0]
+            ending = "\r\n" if (lines and lines[min(end, total) - 1].endswith("\r\n")) else "\n"
+            rep_str = str(replacement)
+            if rep_str and not rep_str.endswith(("\n", "\r\n")):
+                rep_str += ending
+            if ending == "\r\n":
+                rep_str = rep_str.replace("\r\n", "\n").replace("\n", "\r\n")
+            updated = "".join(lines[:start - 1]) + rep_str + "".join(lines[end:])
+            added = len(str(replacement).splitlines())
+            removed = max(0, end - start + 1)
+            return target, updated, f"Edited {rel} [{start}:{end}] (+{added} -{removed})"
+
+        edits = item.get("edits")
+        old_val = item.get("old") if "old" in item else item.get("old_text")
+        new_val = item.get("new") if "new" in item else item.get("new_text")
+        replace_all = bool(item.get("replace_all", default_replace_all))
+        if not edits:
+            if old_val is None or new_val is None:
+                raise ToolError(f"{rel}: give old & new, edits=[...], path[start:end] & new, content, or delete=true")
+            edits = [{"old": old_val, "new": new_val}]
+        if not isinstance(edits, list):
+            raise ToolError(f"{rel}: edits must be a list")
+        text, changes = orig, 0
+        for idx, e in enumerate(edits, 1):
+            where = f"{rel} edit {idx}: " if len(edits) > 1 else f"{rel}: "
+            if not isinstance(e, dict):
+                raise ToolError(f"{where}each edit must be an object")
+            eo = e.get("old") if "old" in e else e.get("old_text")
+            en = e.get("new") if "new" in e else e.get("new_text")
+            if eo is None or en is None:
+                raise ToolError(f"{where}needs old and new")
+            text, cnt = _replace(text, str(eo), str(en), replace_all, where)
+            changes += cnt
+        old_l, new_l = len(orig.splitlines()), len(text.splitlines())
+        delta = new_l - old_l
+        sign = f"+{delta}" if delta >= 0 else str(delta)
+        return target, text, f"Edited {rel} ({changes} change{'s' if changes != 1 else ''}, {sign}L)"
+
+    def _tool_write(self, path: str | None = None, old: str | None = None, new: str | None = None,
+                   old_text: str | None = None, new_text: str | None = None, content: str | None = None,
+                   edits: list | None = None, replace_all: bool = False, delete: bool = False,
+                   files: list | None = None) -> str:
+        if files is not None:
+            if not isinstance(files, list) or not files:
+                raise ToolError("files must be a non-empty list of file edit objects")
+            items = files
+        else:
+            single: dict = {"path": path, "replace_all": replace_all, "delete": delete}
+            if old is not None:
+                single["old"] = old
+            if new is not None:
+                single["new"] = new
+            if old_text is not None:
+                single["old_text"] = old_text
+            if new_text is not None:
+                single["new_text"] = new_text
+            if content is not None:
+                single["content"] = content
+            if edits is not None:
+                single["edits"] = edits
+            items = [single]
+        # Phase 1: validate & prepare all edits in memory (all-or-nothing)
+        prepared: list[tuple[Path, str | None, str]] = []
+        for idx, item in enumerate(items, 1):
+            if not isinstance(item, dict):
+                raise ToolError(f"files[{idx - 1}] must be an object")
+            prepared.append(self._edit_prepare_one(item, default_replace_all=bool(replace_all)))
+        # Phase 2: apply atomically
+        summaries: list[str] = []
+        for target, new_text, summary in prepared:
+            if new_text is None:
+                target.unlink(missing_ok=True)
+                self.seen.pop(target, None)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                _atomic_write_text(target, new_text)
+            summaries.append(summary)
+        return "\n".join(summaries)
 
     def _tool_write_file(self, path: str, content: str) -> str:
         target = self.resolve(path, write=True)
