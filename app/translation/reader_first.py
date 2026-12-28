@@ -1059,6 +1059,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 "Translate EVERY word of the source, keep glossary terms "
                 "exactly, no source-language words left."
             )}]
+            accepted: dict[int, str] = {}
             try:
                 data3, _raw3, usage3, _ = self._call_chat_json(
                     repair_messages,
@@ -1074,15 +1075,20 @@ class ReaderFirstClient(WaterfallSessionClient):
                         str(next((l.get("src") for l in _bad_lines if l["id"] == seq), "")),
                         self.target_lang)
                 }
-                if accepted:
-                    merged = dict(_parsed_now)
-                    merged.update(accepted)
-                    out_dict = {**out_dict, "translations": [
-                        {"id": seq, "text": text} for seq, text in sorted(merged.items())]}
-                    if usage3:
-                        usage = usage3
+                if accepted and usage3:
+                    usage = usage3
             except Exception:
                 logger.exception("Reader-First Pass 2 leak repair failed")
+            # A bad line whose repair also leaked (Mieruko ch2 id 81:
+            # CJK word survived both calls) must not render as-is.
+            # Drop unrepaired ids so the missing-translation rescue
+            # retries them at shrinking chunk sizes instead.
+            merged = {seq: text for seq, text in _parsed_now.items()
+                      if seq not in _bad_ids}
+            merged.update(accepted)
+            if set(merged) != set(_parsed_now) or accepted:
+                out_dict = {**out_dict, "translations": [
+                    {"id": seq, "text": text} for seq, text in sorted(merged.items())]}
         _chunk_ids = [line.get("id") for line in chunk]
         _parsed_ids = sorted(_parse_translations(out_dict))
         if set(_parsed_ids) != set(_chunk_ids):

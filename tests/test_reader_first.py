@@ -928,3 +928,21 @@ def test_reader_first_chunk2_receives_locked_chapter_updates(monkeypatch: pytest
     assert "Xuân Hạ Tín" in chunk2_last_user
     # Prior turns from chunk 1 stay byte-identical in chunk 2 messages prefix.
     assert l4_calls[1][:len(l4_calls[0])] == l4_calls[0]
+
+
+def test_pass2_unrepaired_leak_is_dropped_for_rescue(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mieruko-chan ch2 id 81: CJK word survived the repair call too and
+    the leaking original rendered as-is. Unrepaired bad ids must be
+    dropped so the missing-translation rescue retries them."""
+    provider = resolve_provider("fpt")
+    client = ReaderFirstClient(provider, "Qwen4-35B-A3B", "k", target_lang="vi", workers=1)
+    leak = {"translations": [{"id": 81, "text": "Rồi lúc họ放松 quay lại, sẽ có quái vật ngay sau lưng họ."}]}
+    replies = [dict(leak), dict(leak)]
+    monkeypatch.setattr(client, "_call_chat_json",
+                        lambda messages, **kw: (replies.pop(0), "{}", {}, None))
+    chunk = [{"id": 81, "kind": "speech",
+              "src": "THEN WHEN THEY RELAX AND TURN AROUND, THERE'S A MONSTER RIGHT BEHIND THEM."}]
+    out, _ = client._translate_script_chunk(
+        chunk, story_notes="", existing_setting=None,
+        known_characters={}, known_address={}, known_glossary={})
+    assert 81 not in _parse_translations(out)
