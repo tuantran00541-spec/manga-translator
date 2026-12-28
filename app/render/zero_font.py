@@ -1039,7 +1039,11 @@ _DESCENT_RATIO = 0.24
 
 
 def _stroke_radius(cap_h: float, dna: dict[str, Any], *, min_rad: float = 0.85) -> float:
-    return max(min_rad, cap_h * float(dna.get("thickness", 0.068)) * 0.86)
+    # The radius floor scales with cap height: a fixed 0.85px floor made
+    # the effective stroke ~5.7px against a ~5.4px advance at size 14,
+    # merging glyphs and closing counters (2026-12-28 manga audit).
+    floor = min(min_rad, cap_h * 0.045)
+    return max(floor, cap_h * float(dna.get("thickness", 0.068)) * 0.86)
 
 
 def _mark_geometry(

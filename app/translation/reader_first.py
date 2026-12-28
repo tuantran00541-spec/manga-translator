@@ -1583,7 +1583,28 @@ class ReaderFirstClient(WaterfallSessionClient):
             )
             _compact_src = re.sub(r"\s+", "", str(it.raw_text or "").strip())
             _is_wm = bool(_compact_src and len(_compact_src) <= 64 and _WATERMARK_RE.search(_compact_src))
-            _bubble_translatable = _is_bubble and it.kind in ("sfx", "title", "skip") and not _is_wm
+            # A readable sentence tagged skip is dialogue until proven
+            # otherwise, bubble evidence or not: gating on _is_bubble made
+            # skip terminal and the clean step erased the line into a
+            # blank bubble (2026-12-28 manga audit, ch1p5). Credit /
+            # watermark matter and short SFX-like reads stay skip; sfx and
+            # title keep the bubble gate.
+            _src_text = str(it.raw_text or "").strip()
+            _word_tokens = re.findall(r"[A-Za-zÀ-ỹ][A-Za-zÀ-ỹ']*", _src_text)
+            _is_credit = bool(re.search(
+                r"\b(?:presented|translated|typeset|proofread|redrawn|scanlated|"
+                r"brought\s+to\s+you)\b[^.]{0,40}\bby\b"
+                r"|\b(?:www\.|https?://|discord\.gg)|\.com\b",
+                _src_text, re.I))
+            _skip_sentence = (
+                it.kind == "skip" and not _is_wm and not _is_credit
+                and len(_word_tokens) >= 3
+                and sum(len(t) for t in _word_tokens) >= 12
+            )
+            _bubble_translatable = (
+                (_is_bubble and it.kind in ("sfx", "title", "skip") and not _is_wm)
+                or _skip_sentence
+            )
             if (it.kind in ("title", "sfx", "skip") and not _bubble_translatable) or not it.raw_text:
                 continue
             if is_verbatim_non_translatable(it.raw_text):

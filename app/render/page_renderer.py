@@ -1,3 +1,4 @@
+import re
 import time
 import math
 from collections import defaultdict, deque
@@ -229,11 +230,33 @@ def render_text_objects(
         _seen_by_area.append((_area, _o["id"], _tr, (_rx1, _ry1, _rx2, _ry2)))
     _seen_by_area.sort(key=lambda item: item[0], reverse=True)
     _kept_same_text: list[tuple[str, str, tuple[int, int, int, int]]] = []
+
+    def _norm_words(value: str) -> str:
+        return " ".join(re.findall(r"[^\W_]+", value.casefold(), flags=re.UNICODE))
+
     for _area, _oid, _tr, _rect in _seen_by_area:
+        _norm = _norm_words(_tr)
         if any(
-            _ktr == _tr
-            and max(_rect[0], _kr[0]) < min(_rect[2], _kr[2])
-            and max(_rect[1], _kr[1]) <= min(_rect[3], _kr[3]) + 24
+            (
+                _ktr == _tr
+                and max(_rect[0], _kr[0]) < min(_rect[2], _kr[2])
+                and max(_rect[1], _kr[1]) <= min(_rect[3], _kr[3]) + 24
+            )
+            or (
+                # Stray fragment split off a larger object ("CAN" ->
+                # "NHÌN" painted over art, 2026-12-28 manga audit): the
+                # fragment region sits inside the larger region and its
+                # words are already part of the larger translation.
+                # Contained dialogue with different words is kept.
+                _norm
+                and len(_norm) >= 2
+                and _norm != _norm_words(_ktr)
+                and f" {_norm} " in f" {_norm_words(_ktr)} "
+                and _area > 0
+                and (max(0, min(_rect[2], _kr[2]) - max(_rect[0], _kr[0]))
+                     * max(0, min(_rect[3], _kr[3]) - max(_rect[1], _kr[1])))
+                >= 0.9 * _area
+            )
             for _koid, _ktr, _kr in _kept_same_text
         ):
             consumed.add(_oid)
@@ -628,7 +651,9 @@ def render_text_objects(
         if style["compose_layout"]:
             style["anchor_center"] = _frame_anchor_center(
                 coords_raw, style.get("source_letter_box"), bool(style.get("lock_frame")))
-            style["wrap_width"] = max(1, coords_raw[2] - coords_raw[0])
+            # No wrap_width pinned to the region: the region is the source
+            # letter column in manga, and compose must wrap in the bubble
+            # frame/outline (auto_fit derives anchored_wrap from it).
         render_base = clean if style["compose_layout"] else image
         source_display = bool(anchors and not has_outline and not original.get("seam_owner")
                               and container == "free" and role_key == "sfx" and style["compose_layout"]
@@ -767,7 +792,11 @@ def render_text_objects(
                     attempt_stats["font_faces"] = font_face_ids(plan.font)
                 rendered.append((attempt_stats.get("lines", 0), attempt, patch, attempt_stats))
                 del candidate
-            if not rendered and not source_display and not effective_style.get("angle_deg") and not has_outline and attempts:
+            # Bubble/spiky dialogue never retries rotated: a tall letter
+            # column is not vertical lettering (2026-12-28 manga audit).
+            if (not rendered and not source_display and not effective_style.get("angle_deg")
+                    and not has_outline and attempts
+                    and container not in ("bubble", "spiky")):
                 vx1, vy1, vx2, vy2 = attempts[-1]
                 vw, vh = vx2 - vx1, vy2 - vy1
                 if vw > 0 and vh >= vw * 1.8 and vw < 90:

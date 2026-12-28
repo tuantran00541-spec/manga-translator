@@ -1183,8 +1183,14 @@ def render_text_in_box(
         raw_w, raw_h = x2 - x1, y2 - y1
         pad = max(2, min(padding, int(min(raw_w, raw_h) * RENDER_PADDING_RATIO_MAX)))
         box_w, box_h = raw_w - pad * 2, raw_h - pad * 2
+        # No vertical-rotation fallback for bubble/spiky dialogue: a
+        # tall manga letter column is not vertical lettering, and rotated
+        # VI is unreadable where horizontal ant text + review is not
+        # (2026-12-28 manga audit). Detector angle_deg still rotates
+        # genuinely tilted SFX; free strips keep the fallback.
         if (
-            (_input_box[3] - _input_box[1]) >= VERTICAL_ASPECT_MIN * (_input_box[2] - _input_box[0])
+            str(container or "").lower() not in ("bubble", "spiky")
+            and (_input_box[3] - _input_box[1]) >= VERTICAL_ASPECT_MIN * (_input_box[2] - _input_box[0])
             and not (bg_color and str(bg_color).lower() not in ("", "none", "transparent"))
         ):
             preview_font = get_font_object(font_path_str, actual_size)
@@ -1533,6 +1539,16 @@ def render_text_in_box(
                 and all((_local_contrast(rgb, backgrounds) >= threshold).all() for rgb in adjusted)):
             stroke_w = 0
 
+    if stroke_w_auto and stroke_w and not profile_stroke_applied:
+        # Fixed auto stroke=2 dilates zero-font glyphs into each other at
+        # dialogue sizes (advance ~58% of a real font): scale the auto
+        # stroke with the fitted size so glyphs stay separate. Explicit
+        # user stroke and saved-palette profile stroke are untouched.
+        from app.render.zero_font import ZeroFontFace
+
+        if isinstance(font, ZeroFontFace):
+            stroke_w = 0 if int(actual_size) < 28 else min(stroke_w, int(actual_size) // 18)
+
     # Validate the actual raster footprint, not just a colour difference.
     # The mask is local to the ink bounds, so this does not allocate a full-page layer.
     if ink_box is None:
@@ -1806,21 +1822,33 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
             ky1 = max(0, min(image_h, int(source_frame[1])))
             kx2 = max(kx1 + 1, min(image_w, int(source_frame[2])))
             ky2 = max(ky1 + 1, min(image_h, int(source_frame[3])))
-            is_spiky = str(container or "").lower() == "spiky"
+            container_key = str(container or "").lower()
+            is_spiky = container_key == "spiky"
             inset_ratio = 0.15 if is_spiky else 0.10
             max_inset = 14 if is_spiky else 10
-            # Single-chamber frame is the Kiuyha frame itself. Clamping
-            # it to the bubble-mask bbox kept the mask (tail included)
-            # in charge of fit height and shrank dialogue whenever the
-            # Kiuyha anchor sat off the mask centre. The mask only
-            # splits double-lobe bubbles into chambers below.
+            # Bubble/spiky dialogue composes in the bubble outline, not
+            # the source letter column: manga regions are the EN letter
+            # column (44-90px wide) inside a ~150px bubble, and framing
+            # compose on the column shrank VI to the readable floor
+            # (ant text, 2026-12-28 manga audit). The anchor centre is
+            # unchanged, so a tail-inclusive mask bbox cannot drag the
+            # block; the outline is adopted only when it actually widens
+            # the fit around the anchor without collapsing fit height.
+            if use_mask and container_key in ("bubble", "spiky"):
+                ax, ay = float(anchor_center[0]), float(anchor_center[1])
+                src_fit_w = 2.0 * min(ax - kx1, kx2 - ax)
+                src_fit_h = 2.0 * min(ay - ky1, ky2 - ay)
+                mask_fit_w = 2.0 * min(ax - x1, x2 - ax)
+                mask_fit_h = 2.0 * min(ay - y1, y2 - ay)
+                if mask_fit_w > src_fit_w and mask_fit_h >= 0.75 * src_fit_h:
+                    kx1, ky1, kx2, ky2 = x1, y1, x2, y2
             kw, kh = max(1, kx2 - kx1), max(1, ky2 - ky1)
             ix = min(max_inset, max(2, int(kw * inset_ratio)), max(0, (kw - 8) // 2))
             iy = min(max_inset, max(2, int(kh * inset_ratio)), max(0, (kh - 8) // 2))
             inner_frame = (kx1 + ix, ky1 + iy, kx2 - ix, ky2 - iy)
             anchored_wrap = max(1, inner_frame[2] - inner_frame[0])
             _letter = letter_block or source_letter_box
-            if isinstance(_letter, (tuple, list)) and len(_letter) == 4:
+            if container_key not in ("bubble", "spiky") and isinstance(_letter, (tuple, list)) and len(_letter) == 4:
                 _letter_w = int(_letter[2]) - int(_letter[0])
                 if 16 <= _letter_w < anchored_wrap:
                     # Wrap in the source letter column when it is
@@ -1896,8 +1924,15 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                                 # murim ch4 p60 size 91 vs letter block
                                 # 460x344). Clamped both ways so noisy
                                 # letter boxes cannot balloon or ant-size.
+                                # Bubble/spiky never shrink preferred
+                                # toward the letter column: the bubble
+                                # frame is the fit constraint and compose
+                                # shrinks to it; shrinking toward a
+                                # 44-90px manga letter column is the ant
+                                # mechanism itself.
                                 growth = min(letter_w / block_w, letter_h / block_h)
-                                growth = max(0.75, min(1.35, growth))
+                                growth_floor = 1.0 if container_key in ("bubble", "spiky") else 0.75
+                                growth = max(growth_floor, min(1.35, growth))
                                 preferred = min(
                                     SOURCE_MATCH_MAX_FONT_SIZE,
                                     MAX_RASTER_FONT_PX,

@@ -1071,8 +1071,13 @@ class ChapterFlowMixin:
                 # lettered dialogue, not preserved art — fall through to the
                 # normal translation write below. Blank bubble sfx keep the
                 # flag/blocker path inside the branch.
-                _translated_bubble_item = (
-                    it.kind in ("sfx", "title", "skip") and _bubble_evidence and bool(it.vi_text)
+                # A skip item Pass 2 actually translated is a readable
+                # sentence (reader_first gates credit/SFX-like reads out),
+                # so it is lettered even without bubble evidence; sfx and
+                # title still need the bubble to fall through.
+                _translated_bubble_item = bool(it.vi_text) and (
+                    it.kind == "skip"
+                    or (it.kind in ("sfx", "title") and _bubble_evidence)
                 )
                 if it.kind in ("title", "sfx") and not hall_reason and not _translated_bubble_item:
                     is_bubble = bool(

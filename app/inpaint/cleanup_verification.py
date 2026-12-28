@@ -358,8 +358,13 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
         return checked
     height, width = raw.shape[:2]
     for box in page.get("boxes") or []:
+        # No safe_to_inpaint gate: leftover source text in a deferred /
+        # unsafe box was invisible to every net and shipped as leftover EN
+        # (2026-12-28 manga audit). Removed, overlap-context and preserved
+        # boxes stay excluded; reclean downstream only acts on residue
+        # overlapping translated objects, so preserved SFX/art is flagged
+        # at most, never repainted by this check.
         if (box.get("removed") or box.get("overlap_context_only")
-                or not box.get("safe_to_inpaint")
                 or geometry_in_preserve_regions({"preserve_regions": preserve_regions}, box)):
             continue
         x1, y1, x2, y2 = (int(box[k]) for k in ("x1", "y1", "x2", "y2"))
