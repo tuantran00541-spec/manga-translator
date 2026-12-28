@@ -874,6 +874,10 @@
   .proxy-log-rescue .ui-icon { width: 12px; height: 12px; vertical-align: -2px; }
   @media (max-width: 640px) {
     .agent-main { padding: 0 var(--space-3); }
+    .agent-top { flex-wrap: wrap; }
+    .agent-status { flex-basis: 100%; order: 3; }
+    .agent-composer { padding: var(--space-3); }
+    .agent-bar .agent-pick > span { max-width: 118px; }
     .agent-bar .agent-pick > span { max-width: 140px; }
     .agent-user { max-width: 92%; }
     .agent-starters, .agent-skill-list { grid-template-columns: 1fr; }
