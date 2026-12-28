@@ -44,6 +44,7 @@ from app.render._page_renderer_helpers import (
     _boxes_overlap,
     _bubble_outline,
     _placement_outline,
+    _stored_containment_mask,
     _ink_inside_placement,
     INK_GAP,
     INK_SHIFT_CAP,
@@ -616,7 +617,14 @@ def render_text_objects(
                 if verdicts is not None:
                     verdicts.append({"id": oid, "guard": "placement_unverified", "review": True})
                 continue
-            style.update(source_letter_box=anchor, verified_balloon=mask is not None, bubble_mask=mask, lock_frame=True)
+            outline_verified = mask is not None
+            if mask is None:
+                # Outline rejected (spiky/shout masks fail the clean gate):
+                # keep a coherent stored mask as containment surface instead
+                # of painting in the raw detector region with no bubble
+                # containment (region_no_frame spill, gate 693).
+                mask = _stored_containment_mask(style["bubble_mask"], style.get("letter_block") or anchor)
+            style.update(source_letter_box=anchor, verified_balloon=outline_verified, bubble_mask=mask, lock_frame=True)
             if container == "free" and mask is None and not seam and not moved_by_user:
                 surface = free_text_surface(clean, coords, anchor)
                 if surface is not None:
@@ -650,7 +658,7 @@ def render_text_objects(
                                    and (core_y1 or 0) <= fit_y1 < fit_y2 <= (core_y2 or img_h))
         if style["compose_layout"]:
             style["anchor_center"] = _frame_anchor_center(
-                coords_raw, style.get("source_letter_box"), bool(style.get("lock_frame")))
+                coords_raw, style.get("letter_block") or style.get("source_letter_box"), bool(style.get("lock_frame")))
             # No wrap_width pinned to the region: the region is the source
             # letter column in manga, and compose must wrap in the bubble
             # frame/outline (auto_fit derives anchored_wrap from it).

@@ -27,6 +27,7 @@ class Composition:
     score: float
     clearance: int
     target: int
+    contained: bool = True
 
 
 def _word_spans(text: str) -> tuple[str, list[tuple[int, int]], list[int]]:
@@ -349,6 +350,13 @@ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke
                    (ax_lim, (y1 + y2) / 2.0), ((x1 + x2) / 2.0, ay_lim)]
         if centroid is not None:
             centres += [centroid, (centroid[0], ay_lim), (ax_lim, centroid[1])]
+            # Search around anchor/centroid before shrinking: 7 fixed centres
+            # missed placements that fit offset in asymmetric bubbles and
+            # binary search then ant-shrank dialogue (gate 693 cap<.75 36).
+            for fx in (-0.09, 0.09):
+                for fy in (-0.09, 0.09):
+                    centres.append((centroid[0] + fx * (x2 - x1), centroid[1] + fy * (y2 - y1)))
+                    centres.append((ax_lim + fx * (x2 - x1), ay_lim + fy * (y2 - y1)))
         for cx, cy in dict.fromkeys(centres):
             dx = cx - (fx1 + fx2) / 2.0
             dy = cy - (fy1 + fy2) / 2.0
@@ -397,6 +405,14 @@ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke
                     lo = mid + 1
                 else:
                     hi = mid - 1
+            # Feasibility is not monotone in size (line breaks change):
+            # scan upward from the binary-search result for a larger fit.
+            for cand in range(top_size - 1, best_size, -1):
+                cand_rows = layout(cand)
+                cand_placed = fits(cand_rows) if cand_rows is not None else None
+                if cand_placed is not None:
+                    best_size, best_rows, placed = cand, cand_rows, cand_placed
+                    break
             size, rows = best_size, best_rows
         else:
             # If a single unbreakable token (e.g. elongated scream "GÀOOOO...")
@@ -424,7 +440,7 @@ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke
         dy = page_h - max_y
     lines = tuple((int(round(row[1] + dx)), int(round(row[2] + dy)), row[0]) for row in rows)
     gap = max(2, round(0.065 * min(max(1, x2 - x1), max(1, y2 - y1))))
-    return Composition(size, lines, 0.0, gap, max(int(floor), int(preferred)))
+    return Composition(size, lines, 0.0, gap, max(int(floor), int(preferred)), contained=placed is not None)
 
 
 def _chamber_segments(text, chambers):

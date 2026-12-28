@@ -63,16 +63,49 @@ def _is_auto_style(value) -> bool:
 
 
 def _frame_anchor_center(region, letter_box, locked: bool):
-    """Return the Kiuyha frame centre, honouring a matching locked source letter box."""
+    """Anchor on the source letters when they sit inside the detector region.
+
+    The old rule returned the letter centre only when it was within ~9px of
+    the region centre -- i.e. only when it barely mattered. Webtoon detector
+    regions routinely include art/spikes far beyond the bubble (gate 693:
+    region/letter area >2 in 510/1094), so region-centre anchoring painted
+    dialogue above the bubble (genius4 p36: region centre y=787, letter
+    centre y=1024, 50,375px ink outside). Source letters are where the
+    original text was; centre there when the letter box is coherent.
+    """
     rx1, ry1, rx2, ry2 = (float(v) for v in region)
     cx, cy = (rx1 + rx2) / 2.0, (ry1 + ry2) / 2.0
     if locked and isinstance(letter_box, (tuple, list)) and len(letter_box) == 4:
         lx1, ly1, lx2, ly2 = (float(v) for v in letter_box)
-        lcx, lcy = (lx1 + lx2) / 2.0, (ly1 + ly2) / 2.0
-        tolerance = min(9.0, max(3.0, 0.03 * min(rx2 - rx1, ry2 - ry1)))
-        if math.hypot(lcx - cx, lcy - cy) <= tolerance:
-            return (lcx, lcy)
+        if lx2 > lx1 and ly2 > ly1 and rx1 <= lx1 and ry1 <= ly1 \
+                and lx2 <= rx2 and ly2 <= ry2:
+            return ((lx1 + lx2) / 2.0, (ly1 + ly2) / 2.0)
     return (cx, cy)
+
+
+def _stored_containment_mask(mask, anchor):
+    """Keep a stored bubble mask as containment surface when coherent.
+
+    _placement_outline rejects spiky/shout masks (fill<0.42, edge density,
+    centre shift) and the fallback then painted in the raw detector region
+    with no bubble containment at all (region_no_frame = 95% of outside
+    pixels on gate 693). A stored mask that covers the source letters and
+    is not panel-sized is still the best-known bubble outline: keep it for
+    fit/containment even when it is not trusted as a verified frame.
+    """
+    if not isinstance(mask, dict) or mask.get("kind") != "bubble":
+        return None
+    bbox = mask.get("bbox")
+    if not (isinstance(bbox, (list, tuple)) and len(bbox) == 4 and anchor):
+        return None
+    bx1, by1, bx2, by2 = (float(v) for v in bbox)
+    ax1, ay1, ax2, ay2 = (float(v) for v in anchor)
+    anchor_area = max(1.0, (ax2 - ax1) * (ay2 - ay1))
+    bbox_area = max(0.0, (bx2 - bx1) * (by2 - by1))
+    overlap = max(0.0, min(bx2, ax2) - max(bx1, ax1)) * max(0.0, min(by2, ay2) - max(by1, ay1))
+    if overlap < 0.8 * anchor_area or bbox_area > 4.5 * anchor_area:
+        return None
+    return mask
 
 
 def _resolve_ocr_style(requested, stored, ocr_value, fallback):
@@ -443,7 +476,8 @@ def _rerender_non_colliding(
         if style["bubble_mask"].get("kind") == "bubble" and sub_mask is None:
             return None
     sub_style = {**style, "bubble_mask": sub_mask, "letters": None,
-                 "letters_box": None, "source_letter_box": None}
+                 "letters_box": None, "source_letter_box": None,
+                 "anchor_center": None, "letter_block": None}
     try:
         scandidate = _render_in_region(image.copy(), text, sbox, stats=sstats, **sub_style)
     except ValueError:
@@ -478,6 +512,7 @@ def _stats_verdict_fields(stats: dict, frame, attempt: int) -> dict:
         "edge_clearance": stats.get("edge_clearance"),
         "layout_score": stats.get("layout_score"),
         "preferred_size": stats.get("preferred_size"),
+        "contained": stats.get("contained", True),
         "font_faces": stats.get("font_faces"),
     }
     if fields["font_faces"] is None and stats.get("layout_plan") is not None:
@@ -487,6 +522,8 @@ def _stats_verdict_fields(stats: dict, frame, attempt: int) -> dict:
         fields.update(sfx_angle=stats["sfx_angle"], sfx_tapered=stats["sfx_tapered"], sfx_font=stats["sfx_font"])
     if "sfx_depth_ratio" in stats:
         fields.update(sfx_depth_ratio=stats["sfx_depth_ratio"])
+    if fields["contained"] is False:
+        fields["mask_overflow"] = True
     return fields
 
 

@@ -1329,6 +1329,7 @@ def render_text_in_box(
             stats["anchor_center"] = fit_stats.get("anchor_center")
             stats["anchor_shift_px"] = fit_stats.get("anchor_shift_px")
             stats["anchor_shift_capped"] = bool(fit_stats.get("anchor_shift_capped", False))
+            stats["contained"] = fit_stats.get("contained", True)
             stats["lines_source"] = lines_source
             if positioned:
                 for key in ("layout_score", "edge_clearance", "preferred_size"):
@@ -2013,7 +2014,7 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
             if stats_out is not None:
                 stats_out.update(frame=inner_frame, frame_source=frame_source, floor_px=floor,
                                  composition=plan.lines, layout_score=plan.score,
-                                 edge_clearance=plan.clearance, preferred_size=plan.target, omit_glow=omit_glow,
+                                 edge_clearance=plan.clearance, preferred_size=plan.target, omit_glow=omit_glow, contained=plan.contained,
                                  frame_anchored=frame_anchored, anchor_center=anchor_center)
             return plan.size, [line for _, _, line in plan.lines], True, inner_frame
         fallbacks.append("compose_text_fallback")
