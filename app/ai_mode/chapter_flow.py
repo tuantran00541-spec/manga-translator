@@ -33,6 +33,7 @@ class _BoundedImageDict(OrderedDict):
 from fastapi import HTTPException
 
 from app.ai_mode.job_utils import append_capped, detail
+from app.bubble_evidence import has_bubble_evidence, has_source_ink, item_has_bubble_evidence
 from app.translation.prompt_cache import merge_prompt_cache_with_ledger
 from app.translation.request_ledger import CHAPTER_REQUEST_LIMIT, request_lane
 
@@ -63,7 +64,7 @@ def _hallucination_or_watermark_reason(
     vi_text: str,
     raw_cache: dict[int, object],
 ) -> str | None:
-    if obj.get("verified_balloon"):
+    if has_bubble_evidence(obj):
         return None
     if _is_scanlator_watermark(raw_src) or _is_scanlator_watermark(vi_text):
         return "watermark"
@@ -178,6 +179,41 @@ def _looks_like_art_text(text: str, kind: str) -> bool:
     return False
 
 
+def _promote_skipped_bubble_ocr(items, ocr_fn, cancel_check=None) -> int:
+    """Promote OCR into bubble items Pass 1 left unread, BEFORE Pass 2.
+
+    Runs from the on_pass1_complete callback, which reader_first fires
+    after applying Pass-1 reads and before building the Pass-2 script.
+    The old post-Pass-2 block set raw_text/kind="speech" after
+    translation had already run, so the recovered line could never be
+    translated — it only turned a blank bubble into a
+    missing_translation flag. Existing ocr_text is promoted without a
+    new OCR call; otherwise ocr_fn reads the crop synchronously.
+    Only empty reads are filled: a skip with a real Pass-1 read keeps
+    that read (Pass 2 already includes bubble skips).
+    """
+    promoted = 0
+    for it in items:
+        if cancel_check is not None and cancel_check():
+            break
+        if (it.raw_text or "").strip() or not item_has_bubble_evidence(it):
+            continue
+        text = str(it.ocr_text or "").strip()
+        if not text and ocr_fn is not None:
+            try:
+                text = str(ocr_fn(it) or "").strip()
+            except Exception:
+                continue
+        if not text:
+            continue
+        it.ocr_text = text
+        it.raw_text = text
+        if it.kind in ("skip", "sfx", "title", ""):
+            it.kind = "speech"
+        promoted += 1
+    return promoted
+
+
 def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
     """Single source of truth for Pass-1 skip-clean boxes + preserve regions.
 
@@ -203,10 +239,7 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
         has_skip_or_title = False
         for it in p_items:
             obj = objs_by_page.get(pi_k, {}).get(str(it.obj_id))
-            if obj is not None and (
-                obj.get("verified_balloon")
-                or str(obj.get("container") or "").lower() in ("bubble", "spiky")
-            ):
+            if obj is not None and has_bubble_evidence(obj):
                 has_story_or_bubble = True
                 break
             if it.kind in ("skip", "title"):
@@ -229,10 +262,7 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
             continue
         if obj.get("i_t3_skipped_ink"):
             continue
-        is_bubble = bool(
-            obj.get("verified_balloon")
-            or str(obj.get("container") or "").lower() in ("bubble", "spiky")
-        )
+        is_bubble = has_bubble_evidence(obj)
         if is_bubble:
             continue
         kind = it.kind
@@ -248,15 +278,7 @@ def _collect_pass1_skip_and_preserve(items, objs_by_page, pending_set):
         elif kind == "skip":
             cur_vk = str(obj.get("vision_kind") or "").strip().lower()
             is_dialogue_kind = cur_vk in ("speech", "dialogue", "narration", "system", "ui")
-            try:
-                stroke_cov = float(obj.get("source_stroke_cov") or 0.0)
-            except (TypeError, ValueError):
-                stroke_cov = 0.0
-            has_ink = bool(
-                stroke_cov > 0.02
-                or obj.get("source_cap_px") is not None
-                or str(obj.get("source_read") or "").strip()
-            )
+            has_ink = has_source_ink(obj, it.raw_text)
             if has_ink and not is_dialogue_kind:
                 continue
             preserve = skip = True
@@ -705,10 +727,7 @@ class ChapterFlowMixin:
                     oid_set = set(oids)
                     for obj in latest["pages"][pi].get("text_objects") or []:
                         if isinstance(obj, dict) and str(obj.get("id")) in oid_set:
-                            is_bubble_obj = bool(
-                                obj.get("verified_balloon")
-                                or str(obj.get("container") or "").lower() in ("bubble", "spiky")
-                            )
+                            is_bubble_obj = has_bubble_evidence(obj)
                             obj["translation"] = ""
                             obj["translation_attempted"] = True
                             if is_bubble_obj:
@@ -828,8 +847,52 @@ class ChapterFlowMixin:
         loop = asyncio.get_running_loop()
         parallel_clean_started = False
 
+        series_title = str(
+            series.get("title")
+            or cur_manifest.get("series_title")
+            or cur_manifest.get("title")
+            or ""
+        ).strip()
+        src_lang_for_ocr = str(cur_manifest.get("source_lang") or "auto")
+
+        def _rf_ocr_fn(it) -> str:
+            im = _load_page_image(it.page_index)
+            if im is None:
+                return ""
+            h_im, w_im = im.shape[:2]
+            r = it.region
+            x1 = max(0, int(r["x1"]) - 6)
+            y1 = max(0, int(r["y1"]) - 6)
+            x2 = min(w_im, int(r["x2"]) + 6)
+            y2 = min(h_im, int(r["y2"]) + 6)
+            if x2 <= x1 or y2 <= y1:
+                return ""
+            crop_bgr = im[y1:y2, x1:x2]
+            crop_rgb = crop_bgr[:, :, ::-1] if crop_bgr.ndim == 3 and crop_bgr.shape[2] >= 3 else crop_bgr
+            from app.dependencies import get_ocr
+
+            res = get_ocr().read_detailed(crop_rgb, src_lang_for_ocr)
+            if getattr(res, "quality", None) in ("good", "review"):
+                return str(getattr(res, "text", "") or "").strip()
+            return ""
+
         def _on_pass1_complete(p1_items) -> None:
             nonlocal parallel_clean_started
+            # OCR promotion first, unconditionally: it must land before
+            # Pass 2 builds its script and before clean skip/preserve
+            # collection below reads item kinds, even when parallel
+            # clean is unavailable.
+            try:
+                _promote_skipped_bubble_ocr(
+                    p1_items, _rf_ocr_fn,
+                    cancel_check=lambda: self.job.cancel_requested,
+                )
+            except Exception as exc:
+                # Never swallow silently: a dead promotion leaves
+                # verified bubbles blank with no signal anywhere.
+                self.report.setdefault("translate_errors", []).append(
+                    f"skipped-bubble OCR promotion failed: {type(exc).__name__}: {exc}"
+                )
             if self.job.cancel_requested or not hasattr(self, "_start_parallel_clean"):
                 return
             from app.config import PROCESSED_DIR
@@ -897,35 +960,6 @@ class ChapterFlowMixin:
                 # Pass-1 flags are already persisted above either way.
                 parallel_clean_started = True
 
-        series_title = str(
-            series.get("title")
-            or cur_manifest.get("series_title")
-            or cur_manifest.get("title")
-            or ""
-        ).strip()
-        src_lang_for_ocr = str(cur_manifest.get("source_lang") or "auto")
-
-        def _rf_ocr_fn(it) -> str:
-            im = _load_page_image(it.page_index)
-            if im is None:
-                return ""
-            h_im, w_im = im.shape[:2]
-            r = it.region
-            x1 = max(0, int(r["x1"]) - 6)
-            y1 = max(0, int(r["y1"]) - 6)
-            x2 = min(w_im, int(r["x2"]) + 6)
-            y2 = min(h_im, int(r["y2"]) + 6)
-            if x2 <= x1 or y2 <= y1:
-                return ""
-            crop_bgr = im[y1:y2, x1:x2]
-            crop_rgb = crop_bgr[:, :, ::-1] if crop_bgr.ndim == 3 and crop_bgr.shape[2] >= 3 else crop_bgr
-            from app.dependencies import get_ocr
-
-            res = get_ocr().read_detailed(crop_rgb, src_lang_for_ocr)
-            if getattr(res, "quality", None) in ("good", "review"):
-                return str(getattr(res, "text", "") or "").strip()
-            return ""
-
         with request_lane("primary"):
             ctx = copy_context()
             wf_res = await asyncio.to_thread(
@@ -950,58 +984,6 @@ class ChapterFlowMixin:
         for err_msg in wf_res.errors:
             append_capped(self.report["translate_errors"], err_msg)
         self.report["waterfall_blockers"] = list(wf_res.blockers)
-
-        # Bounded OCR fallback for verified bubbles that L1 returned as skip/empty
-        # so I-T3 / postprocess / editorial gate have real source text instead of
-        # leaving a cleaned speech bubble silently blank.
-        skipped_bubbles = [
-            it for it in wf_res.items
-            if (it.verified_balloon or it.container_hint == "bubble")
-            and (it.kind == "skip" or not (it.raw_text or "").strip())
-            and not (it.ocr_text or "").strip()
-        ]
-        if skipped_bubbles:
-            try:
-                from app.dependencies import ocr as _ocr_engine
-                from app.dependencies import pipeline as _pipeline
-                from app.ocr.service import OCRService
-
-                ocr_svc = OCRService(_ocr_engine, _pipeline)
-                pre_manifest = load_manifest_raw(self.job.chapter_id)
-                src_lang = str(pre_manifest.get("source_lang") or "auto")
-                pages_ref = pre_manifest.get("pages") or []
-                for it in skipped_bubbles:
-                    if self.job.cancel_requested or not (0 <= it.page_index < len(pages_ref)):
-                        break
-                    p_objs = pages_ref[it.page_index].get("text_objects") or []
-                    t_obj = next(
-                        (o for o in p_objs if isinstance(o, dict) and str(o.get("id")) == it.obj_id),
-                        None,
-                    )
-                    s_boxes = (t_obj or {}).get("source_boxes") or []
-                    if not s_boxes:
-                        continue
-                    try:
-                        res = await asyncio.to_thread(
-                            ocr_svc.inspect_box_id,
-                            self.job.chapter_id,
-                            it.page_index,
-                            str(s_boxes[0]),
-                            src_lang,
-                        )
-                        rec_text = str((res or {}).get("text") or "").strip()
-                        if rec_text:
-                            it.ocr_text = rec_text
-                            it.raw_text = rec_text
-                            it.kind = "speech"
-                    except Exception:
-                        continue
-            except Exception as exc:
-                # Never swallow silently: a dead fallback leaves verified
-                # bubbles blank with no signal anywhere.
-                self.report.setdefault("translate_errors", []).append(
-                    f"skipped-bubble OCR fallback failed: {type(exc).__name__}: {exc}"
-                )
 
         spk_map = (wf_res.director.get("speaker_map") or {}) if isinstance(wf_res.director, dict) else {}
         art_preserve_by_page: dict[int, list[dict]] = {}
@@ -1063,10 +1045,7 @@ class ChapterFlowMixin:
                 hall_reason = _hallucination_or_watermark_reason(
                     self.job.chapter_id, pi, obj, page, it.raw_text, it.vi_text, raw_cache_wf,
                 )
-                _bubble_evidence = bool(
-                    obj.get("verified_balloon")
-                    or str(obj.get("container") or "").lower() in ("bubble", "spiky")
-                )
+                _bubble_evidence = has_bubble_evidence(obj)
                 # B2 (night dig 4B): a bubble sfx L4 actually translated is
                 # lettered dialogue, not preserved art — fall through to the
                 # normal translation write below. Blank bubble sfx keep the
@@ -1080,10 +1059,7 @@ class ChapterFlowMixin:
                     or (it.kind in ("sfx", "title") and _bubble_evidence)
                 )
                 if it.kind in ("title", "sfx") and not hall_reason and not _translated_bubble_item:
-                    is_bubble = bool(
-                        obj.get("verified_balloon")
-                        or str(obj.get("container") or "").lower() in ("bubble", "spiky")
-                    )
+                    is_bubble = has_bubble_evidence(obj)
                     if (
                         it.kind == "title"
                         and not is_bubble
@@ -1159,10 +1135,7 @@ class ChapterFlowMixin:
                     if not it.l1_done and not hall_reason:
                         unchecked_pages.add(pi + 1)
                         continue
-                    is_bubble = bool(
-                        obj.get("verified_balloon")
-                        or str(obj.get("container") or "").lower() in ("bubble", "spiky")
-                    )
+                    is_bubble = has_bubble_evidence(obj)
                     obj["translation"] = ""
                     obj["translation_attempted"] = True
                     if it.raw_text:
@@ -1179,19 +1152,11 @@ class ChapterFlowMixin:
                     else:
                         cur_vk = str(obj.get("vision_kind") or "").strip().lower()
                         is_dialogue_kind = cur_vk in ("speech", "dialogue", "narration", "system", "ui")
-                        try:
-                            stroke_cov = float(obj.get("source_stroke_cov") or 0.0)
-                        except (TypeError, ValueError):
-                            stroke_cov = 0.0
                         # A skip verdict on a box with real source ink (e.g. a
                         # punctuation-only "..." / "?" crop L1 calls "no
                         # readable letters") must never silently erase the
                         # glyphs: keep pixels, flag review, let I-T3 block.
-                        has_ink = bool(
-                            stroke_cov > 0.02
-                            or obj.get("source_cap_px") is not None
-                            or str(obj.get("source_read") or "").strip()
-                        )
+                        has_ink = has_source_ink(obj, it.raw_text)
                         if it.kind == "skip" and not hall_reason and has_ink and not is_dialogue_kind:
                             obj["vision_kind"] = "fragment"
                             obj["typography_role"] = "dialogue"
@@ -1200,7 +1165,7 @@ class ChapterFlowMixin:
                             obj.pop("editorial_disposition", None)
                             obj.pop("editorial_reviewed", None)
                         else:
-                            obj["vision_kind"] = "fragment" if obj.get("verified_balloon") else (cur_vk if is_dialogue_kind else "skip")
+                            obj["vision_kind"] = "fragment" if is_bubble else (cur_vk if is_dialogue_kind else "skip")
                             obj["typography_role"] = "dialogue" if is_dialogue_kind else "sfx"
                             if hall_reason == "watermark" or (it.kind == "skip" and not is_bubble and not is_dialogue_kind):
                                 obj["editorial_disposition"] = "non_story"
@@ -1208,7 +1173,7 @@ class ChapterFlowMixin:
                             elif not is_bubble and not is_dialogue_kind and not obj.get("i_t3_skipped_ink"):
                                 obj["editorial_disposition"] = "preserve"
                                 obj["editorial_reviewed"] = True
-                        if (obj.get("verified_balloon") or is_dialogue_kind) and not hall_reason and not str(obj.get("ocr_text") or "").strip():
+                        if (is_bubble or is_dialogue_kind) and not hall_reason and not str(obj.get("ocr_text") or "").strip():
                             obj["needs_review"] = True
                     if hall_reason:
                         obj["hallucination_blocked"] = hall_reason

@@ -101,6 +101,8 @@ class AgentSubagentsMixin:
             text = str(args.get("text") or "").strip()
             if not text:
                 raise ToolError("text is empty")
+            if len(text) > 20000:
+                raise ToolError("findings_append is limited to 20000 characters per call; append in smaller pieces")
             path = self.findings_path
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a", encoding="utf-8") as handle:
@@ -621,7 +623,10 @@ class AgentSubagentsMixin:
         if not translator:
             # Created tools are arbitrary code; Translator Mode must not
             # offer them even though they are not in specs().
+            agent_tools = getattr(getattr(self, "agent", None), "tools", None)
             for _n, _t in self._root().created.items():
+                if self.depth and agent_tools is not None and _t.get("kind") != "read":
+                    continue  # read-only subagent must not reach created exec tools
                 offered.setdefault(_n, {k: _t[k] for k in ("name", "description", "parameters")})
         cur_mode = getattr(self, "access_mode", "workspace_write")
         if not translator and cur_mode in ("read_only", "workspace_write"):
@@ -633,7 +638,11 @@ class AgentSubagentsMixin:
                 if _n in allow_set:
                     offered.setdefault(_n, _s)
         if not translator and str(call.get("id", "")).startswith(("chain-", "script-", "mcp-", "plugin-")) and call["name"] not in offered:
-            offered |= {s["name"]: s for s in self.specs(self.library_specs()) if s["name"] not in offered}
+            library = self.specs(self.library_specs())
+            agent_tools = getattr(getattr(self, "agent", None), "tools", None)
+            if self.depth and agent_tools is not None:
+                library = [s for s in library if s["name"] in agent_tools]
+            offered |= {s["name"]: s for s in library if s["name"] not in offered}
             if call["name"] not in offered and (spec := self._target_spec(call["name"])):
                 offered[call["name"]] = spec
         known = set(offered)
@@ -713,10 +722,12 @@ class AgentSubagentsMixin:
                     "or browser(q='open <url>|scroll|snap|shot') or view_image."
                 ), False
             if tool_name == "browser" and isinstance(call.get("args"), dict):
-                bcmd = (str(call["args"].get("q") or "").strip().split()[:1] or [""])[0].lower()
-                if bcmd in ("click", "tap", "type", "fill", "input", "select", "press"):
+                from app.agent.browser import READ_ONLY_BROWSER_COMMANDS, parse_steps, step_command
+                blocked = [c for c in (step_command(st) for st in parse_steps(str(call["args"].get("q") or "")))
+                           if c not in READ_ONLY_BROWSER_COMMANDS]
+                if blocked:
                     return (
-                        f"Blocked: session is in Read Only mode (browser '{bcmd}' is not allowed). "
+                        f"Blocked: session is in Read Only mode (browser '{blocked[0]}' is not allowed). "
                         "Use open/scroll/snap/shot/back/forward, or ask the user to switch to Workspace Write / Full access to interact."
                     ), False
         elif access_mode == "workspace_write":
@@ -740,6 +751,7 @@ class AgentSubagentsMixin:
                             f"Blocked: Workspace Write mode cannot modify files outside the workspace ({target}). "
                             "Ask the user to switch to Full access to edit external paths."
                         ), False
+        self.workspace.access_mode = access_mode
         call = copy.deepcopy(call)
         if call["name"] not in SESSION_SPECS:
             allowed, message = self._run_hooks("PreToolUse", call)

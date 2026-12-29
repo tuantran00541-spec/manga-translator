@@ -492,6 +492,20 @@ def _ai_mode_start(_session, args: dict) -> str:
     if not api_key:
         raise ToolError(f"API key is not configured for provider {provider.label}")
 
+    try:
+        budget_value = float(args.get("budget_usd") or 2.0)
+        workers_value = int(args.get("workers") or 2)
+    except (TypeError, ValueError) as exc:
+        raise ToolError(f"invalid budget_usd/workers: {exc}") from exc
+    if budget_value != budget_value or budget_value in (float("inf"), float("-inf")):
+        budget_value = 2.0
+    # Free-bytes preflight parity with the router start path (bug11).
+    from app.routers.ai_mode import MIN_FREE_BYTES, _free_bytes
+
+    free_bytes = _free_bytes()
+    if 0 <= free_bytes < MIN_FREE_BYTES:
+        raise ToolError(
+            f"low disk space ({free_bytes // (1024 * 1024)} MB free); clean old chapters first")
     comic_format = str(args.get("comic_format") or "manhwa").strip().lower()
     if comic_format not in ("auto", "manhwa", "manga"):
         comic_format = "manhwa"
@@ -501,8 +515,8 @@ def _ai_mode_start(_session, args: dict) -> str:
         provider=provider.id,
         model=model,
         target_lang=str(args.get("target_lang") or "vi").strip()[:16],
-        budget_usd=max(0.05, min(20.0, float(args.get("budget_usd") or 2.0))),
-        workers=max(1, min(8, int(args.get("workers") or 2))),
+        budget_usd=max(0.01, min(2.0, budget_value)),  # same cap as router (bug10c)
+        workers=max(1, min(8, workers_value)),
         story_notes=story_notes,
         execution_mode="reader_first",
         comic_format=comic_format,

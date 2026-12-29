@@ -59,8 +59,8 @@ _EXFIL = re.compile(
     r"(?i)(\bcurl\b[^|;&]*(-d|--data|--upload-file|-F)\s*@|\bwget\b[^|;&]*--post-file|"
     r"\bnc\b\s+[^|;&]*\d{2,5}\s*<|base64[^|;&]*\|\s*(curl|nc|wget))"
 )
-_READISH = frozenset({"read_file", "list_dir", "search", "glob", "symbols", "run_command",
-                      "web_fetch", "mcp_resource", "job_output"})
+_READISH = frozenset({"read", "read_file", "list_dir", "search", "glob", "symbols", "run_command",
+                      "view_image", "browser", "web_fetch", "mcp_resource", "job_output"})
 # Dotenv-shaped lines under any filename (two-step bypass: cp .env ok.txt,
 # then read ok.txt). Only long mixed letter+digit values redact, so normal
 # config (HOST=localhost, PORT=8000, BASE_URL=https://...) passes untouched.
@@ -75,10 +75,17 @@ _TAINTED_LOCK = threading.Lock()
 
 def _names_secret_file(name: str, args: dict) -> bool:
     texts = []
-    for key in ("path", "command", "url", "uri"):
+    for key in ("path", "command", "url", "uri", "q"):
         value = args.get(key)
         if isinstance(value, str):
             texts.append(value)
+    for key in ("paths", "files"):
+        entries = args.get(key)
+        if isinstance(entries, list):
+            for item in entries:
+                raw = item.get("path") if isinstance(item, dict) else item
+                if isinstance(raw, str):
+                    texts.append(raw)
     for text in texts:
         if _EXAMPLE_FILE.search(text.strip().strip("'\"")):
             continue

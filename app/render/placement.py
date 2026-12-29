@@ -188,6 +188,17 @@ def bubble_mask_is_clean(bmask: dict | None, kbox: tuple[int, int, int, int], so
     if kw > 80 and bw > 2.4 * kw:
         return False
 
+    # 1b. Gutter leak (worst-12 murim1 p101): flood fill escaped through
+    # the bubble tail notch into the white gutter, so the mask spans the
+    # full page width while the letter anchor is less than half as wide.
+    # Signature is rare in the 693-slice gate set (3/2043 objects).
+    if kw > 80 and bw > 2.0 * kw and source_image is not None:
+        _iw = getattr(source_image, "width", None)
+        if _iw is None and hasattr(source_image, "shape"):
+            _iw = source_image.shape[1]
+        if _iw and bx1 <= 2 and bx2 >= int(_iw) - 2:
+            return False
+
     # 2. Strong 1-sided shift pulling bubble center far away from the detected text box.
     bcx, bcy = (bx1 + bx2) / 2.0, (by1 + by2) / 2.0
     kcx, kcy = (kx1 + kx2) / 2.0, (ky1 + ky2) / 2.0

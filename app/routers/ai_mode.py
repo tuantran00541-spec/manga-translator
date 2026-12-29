@@ -178,6 +178,20 @@ def _ensure_idle() -> None:
         raise HTTPException(409, "Một tác vụ hoặc hàng đợi Chế độ AI khác đang chạy.")
 
 
+MIN_FREE_BYTES = 512 * 1024 * 1024
+
+
+def _free_bytes() -> int:
+    """Free bytes on the processed-data filesystem, -1 when unknown (bug11)."""
+    from app.config import PROCESSED_DIR
+
+    try:
+        st = os.statvfs(PROCESSED_DIR)
+        return int(st.f_bavail) * int(st.f_frsize)
+    except (OSError, AttributeError):
+        return -1
+
+
 def _free_inodes() -> int:
     from app.config import PROCESSED_DIR
 
@@ -305,6 +319,15 @@ async def _start_ai_mode(
         raise HTTPException(
             503,
             f"Sắp hết quota file trên đĩa (còn {free_inodes} file). "
+            "Hãy dọn dữ liệu chương cũ rồi thử lại.",
+        )
+    # Free-bytes preflight (bug11): inodes alone miss a full disk; a
+    # chapter writes raw+clean+rendered images and dies mid-stage ENOSPC.
+    free_bytes = await run_in_threadpool(_free_bytes)
+    if 0 <= free_bytes < MIN_FREE_BYTES:
+        raise HTTPException(
+            503,
+            f"Sắp hết dung lượng đĩa (còn {free_bytes // (1024 * 1024)} MB). "
             "Hãy dọn dữ liệu chương cũ rồi thử lại.",
         )
     async with _START_LOCK:
@@ -441,6 +464,14 @@ async def _resume_chapter_job(
         images_per_request = int(saved.get("images_per_request") if saved.get("images_per_request") is not None else 2)
     except (TypeError, ValueError) as exc:
         raise HTTPException(400, f"Điểm lưu Chế độ AI có tham số số không hợp lệ: {exc}") from exc
+    # Clamp checkpoint numerics to the request contract (bug10c): a saved
+    # budget/workers from another entry point (bridge allowed $20) must
+    # resume clamped, not die as an uncaught validation 500.
+    if not math.isfinite(budget_usd):
+        budget_usd = 0.30
+    budget_usd = max(0.01, min(2.0, budget_usd))
+    workers = max(1, min(8, workers))
+    images_per_request = max(1, min(8, images_per_request))
     req = AIModeStartRequest(
         url=None,
         chapter_id=chapter_id,
@@ -449,7 +480,7 @@ async def _resume_chapter_job(
         target_lang=str(saved.get("target_lang") or "vi"),
         budget_usd=budget_usd,
         workers=workers,
-        story_notes=str(saved.get("story_notes") or ""),
+        story_notes=str(saved.get("story_notes") or "")[:1500],
         polish=bool(saved.get("polish") or False),
         images_per_request=images_per_request,
         execution_mode="reader_first",
@@ -512,6 +543,9 @@ def _auto_resume_preflight(saved: dict) -> str | None:
         return "transient"
     free_inodes = _free_inodes()
     if 0 <= free_inodes < 5000:
+        return "transient"
+    free_bytes = _free_bytes()
+    if 0 <= free_bytes < MIN_FREE_BYTES:
         return "transient"
     try:
         provider = resolve_vision_provider(str(saved.get("provider") or ""))

@@ -357,7 +357,17 @@ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke
                 for fy in (-0.09, 0.09):
                     centres.append((centroid[0] + fx * (x2 - x1), centroid[1] + fy * (y2 - y1)))
                     centres.append((ax_lim + fx * (x2 - x1), ay_lim + fy * (y2 - y1)))
+        # Worst-12 trace (murim1 p101): a leaked bubble mask made the frame
+        # far larger than the bubble; fits() then accepted the frame centre
+        # in the white gutter 193px from the source-letter anchor instead
+        # of shrinking/wrapping near the anchor, contained=true. Cap how
+        # far a placement centre may drift from the anchor; beyond the
+        # budget the size search shrinks instead of relocating dialogue.
+        _diag = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
+        _drift_cap = max(32.0, 0.08 * _diag)
         for cx, cy in dict.fromkeys(centres):
+            if ((cx - ax_lim) ** 2 + (cy - ay_lim) ** 2) ** 0.5 > _drift_cap:
+                continue
             dx = cx - (fx1 + fx2) / 2.0
             dy = cy - (fy1 + fy2) / 2.0
             if safe is None:

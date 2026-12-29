@@ -524,6 +524,18 @@ def _stats_verdict_fields(stats: dict, frame, attempt: int) -> dict:
         fields.update(sfx_depth_ratio=stats["sfx_depth_ratio"])
     if fields["contained"] is False:
         fields["mask_overflow"] = True
+        fields["review"] = True
+    # Worst-12 trace: ant text (size far below the preferred/band size,
+    # e.g. 15 vs 68 in a sliver region) painted with guard=clear and no
+    # review flag. Paint still happens; the verdict must say so.
+    _size = fields.get("size")
+    _preferred = fields.get("preferred_size")
+    if (
+        isinstance(_size, (int, float)) and isinstance(_preferred, (int, float))
+        and _preferred > 0 and _size < 0.5 * _preferred
+    ):
+        fields["ant_text"] = True
+        fields["review"] = True
     return fields
 
 

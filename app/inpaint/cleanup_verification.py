@@ -413,17 +413,32 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
         # letters masks carry light anti-aliased edge pixels.)
         raw_gray_box = cv2.cvtColor(before, cv2.COLOR_BGR2GRAY)
         clean_gray_box = cv2.cvtColor(after, cv2.COLOR_BGR2GRAY)
-        raw_bg = float(np.median(raw_gray_box))
         seed_only = seed > 0
         for region in preserve_regions or []:
             a, b = max(x1, int(region["x1"])), max(y1, int(region["y1"]))
             c, d = min(x2, int(region["x2"])), min(y2, int(region["y2"]))
             if c > a and d > b:
                 seed_only[b-y1:d-y1, a-x1:c-x1] = False
+        # Background tone from OUTSIDE the seed (bug13): the whole-crop
+        # median is polluted by the letter ink itself when the seed covers
+        # much of the box, shifting raw_bg toward ink and hiding retained
+        # strokes. Clean gets its own outside-seed tone so a legit fill
+        # tone change is not read as retained ink.
+        bg_mask = ~seed_only
+        for region in preserve_regions or []:
+            a, b = max(x1, int(region["x1"])), max(y1, int(region["y1"]))
+            c, d = min(x2, int(region["x2"])), min(y2, int(region["y2"]))
+            if c > a and d > b:
+                bg_mask[b-y1:d-y1, a-x1:c-x1] = False
+        if int(np.count_nonzero(bg_mask)) >= 16:
+            raw_bg = float(np.median(raw_gray_box[bg_mask]))
+            clean_bg = float(np.median(clean_gray_box[bg_mask]))
+        else:
+            raw_bg = clean_bg = float(np.median(raw_gray_box))
         # Polarity-agnostic: ink is seed pixels far from the fill tone;
         # retained ink stays far from it on the same side in clean.
         raw_dev = raw_gray_box.astype(np.int16) - int(raw_bg)
-        clean_dev = clean_gray_box.astype(np.int16) - int(raw_bg)
+        clean_dev = clean_gray_box.astype(np.int16) - int(clean_bg)
         raw_ink = seed_only & (np.abs(raw_dev) >= 40)
         ink_n = int(np.count_nonzero(raw_ink))
         seed_retained = (
@@ -435,6 +450,83 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
         if seed_retained >= 0.25 or np.count_nonzero(retained) / sel_count >= retain_threshold:
             issues.append({"x1": x1, "y1": y1, "x2": x2, "y2": y2,
                            "box_id": box.get("id"), "reason": "retained_source_ink"})
+        # Worst-12 trace (murim3 p29, manga p5): the detector box cut
+        # through glyphs; ink outside the box was structurally invisible
+        # to this verify, which only crops the box rect, so
+        # cleanup_verified stayed True over thousands of retained glyph
+        # pixels. When the letters seed touches a box edge (not the page
+        # edge), measure retained ink in the annulus just outside that
+        # edge, aligned with the touching rows/cols. Flag only -- no
+        # repaint (residual reclean ablation 2026-12-28 stands).
+        # Touch evidence from letters OR the inpaint mask: murim3 letters
+        # stop 15px short of the cut edge while the mask touches it with
+        # 118px, so letters-only touch missed the truncation.
+        _mask_arr = box.get("_mask_array")
+        if not isinstance(_mask_arr, np.ndarray):
+            _mask_arr = decode_mask_value(box.get("mask"))
+        _touch_src = seed_only
+        if isinstance(_mask_arr, np.ndarray) and _mask_arr.shape == seed_only.shape:
+            _touch_src = seed_only | (_mask_arr > 0)
+        _touch = {
+            "right": (int(np.count_nonzero(_touch_src[:, -1])), x2 < width),
+            "left": (int(np.count_nonzero(_touch_src[:, 0])), x1 > 0),
+            "bottom": (int(np.count_nonzero(_touch_src[-1, :])), y2 < height),
+            "top": (int(np.count_nonzero(_touch_src[0, :])), y1 > 0),
+        }
+        for _side, (_touch_px, _has_outside) in _touch.items():
+            if _touch_px < 8 or not _has_outside:
+                continue
+            _strip = int(min(160, max(24, (y2 - y1) // 2)))
+            if _side == "right":
+                _ax1, _ay1, _ax2, _ay2 = x2, y1, min(width, x2 + _strip), y2
+                _rows = np.nonzero(_touch_src[:, -1])[0]
+                _band = (y1 + int(_rows.min()), y1 + int(_rows.max()) + 1)
+                _sl = (slice(_band[0], _band[1]), slice(_ax1, _ax2))
+            elif _side == "left":
+                _ax1, _ay1, _ax2, _ay2 = max(0, x1 - _strip), y1, x1, y2
+                _rows = np.nonzero(_touch_src[:, 0])[0]
+                _band = (y1 + int(_rows.min()), y1 + int(_rows.max()) + 1)
+                _sl = (slice(_band[0], _band[1]), slice(_ax1, _ax2))
+            elif _side == "bottom":
+                _ax1, _ay1, _ax2, _ay2 = x1, y2, x2, min(height, y2 + _strip)
+                _cols = np.nonzero(_touch_src[-1, :])[0]
+                _band = (x1 + int(_cols.min()), x1 + int(_cols.max()) + 1)
+                _sl = (slice(_ay1, _ay2), slice(_band[0], _band[1]))
+            else:
+                _ax1, _ay1, _ax2, _ay2 = x1, max(0, y1 - _strip), x2, y1
+                _cols = np.nonzero(_touch_src[0, :])[0]
+                _band = (x1 + int(_cols.min()), x1 + int(_cols.max()) + 1)
+                _sl = (slice(_ay1, _ay2), slice(_band[0], _band[1]))
+            if _ax2 <= _ax1 or _ay2 <= _ay1:
+                continue
+            _raw_out = cv2.cvtColor(raw[_sl], cv2.COLOR_BGR2GRAY).astype(np.int16) - int(raw_bg)
+            _clean_out = cv2.cvtColor(clean[_sl], cv2.COLOR_BGR2GRAY).astype(np.int16) - int(clean_bg)
+            _retained_mask = (
+                (np.abs(_raw_out) >= 40)
+                & (np.abs(_clean_out) >= 24)
+                & (np.sign(_clean_out) == np.sign(_raw_out))
+            )
+            _retained_out = int(np.count_nonzero(_retained_mask))
+            # Continuation ink must touch the cut edge itself; a wide
+            # annulus otherwise flags neighbouring columns/art that were
+            # never this box's glyphs (manga p5 left strip: 7k px of the
+            # adjacent column).
+            if _side == "right":
+                _edge_band = _retained_mask[:, :8]
+            elif _side == "left":
+                _edge_band = _retained_mask[:, -8:]
+            elif _side == "bottom":
+                _edge_band = _retained_mask[:8, :]
+            else:
+                _edge_band = _retained_mask[-8:, :]
+            if _retained_out >= 150 and int(np.count_nonzero(_edge_band)) >= 24:
+                issues.append({
+                    "x1": _ax1, "y1": _ay1, "x2": _ax2, "y2": _ay2,
+                    "box_id": box.get("id"),
+                    "reason": "retained_source_ink_outside_box",
+                    "retained_pixels": _retained_out,
+                    "edge": _side,
+                })
     page["residue_regions"] = issues
     page["residue_checked"] = True
     page["cleanup_verified"] = not issues and not page.get("detection_issues")

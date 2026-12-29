@@ -224,7 +224,8 @@ class AgentCommandsMixin:
                     "model": self.model, "workspace": str(self.workspace.root), "title": self.title,
                     "text_tools": self.text_tools, "usage": dict(self.usage), "stats": self._stats(), "live": self._live_view(),
                     "pending": self.pending, "todos": self.todos, "key_prompt": self.key_prompt, "keys": len(self.api_keys),
-                    "effort": self.effort, "access_mode": getattr(self, "access_mode", "workspace_write"), "goal": self.goal and self.goal["text"], "queued": len(self.queue),
+                    "effort": self.effort, "access_mode": getattr(self, "access_mode", "workspace_write"), "goal": self.goal and self.goal["text"],
+                    "persistent_mode": bool(getattr(self, "persistent_mode", False)), "persistent": dict(getattr(self, "persistent_state", {}) or {}), "queued": len(self.queue),
                     "rate_limited": dict(self.rate_limited), "info_rev": digest,
                     "session_md": self.session_md.status() if getattr(self, "session_md", None) is not None else None,
                     "events": [e for e in self.events if e["seq"] > after]}
@@ -283,6 +284,7 @@ class AgentCommandsMixin:
                 "created_at": self.created_at, "updated_at": self.updated_at, "usage": self.usage, "todos": self.todos, "notes": self.notes,
                 "text_tools": self.text_tools, "effort": self.effort, "access_mode": getattr(self, "access_mode", "workspace_write"), "goal": self.goal, "active_skills": self.active_skills, "schedules": self.schedules, "compact_at": self.compact_at,
                 "translator_mode": bool(getattr(self, "translator_mode", False)),
+                "persistent_mode": bool(getattr(self, "persistent_mode", False)), "persistent_state": dict(getattr(self, "persistent_state", {}) or {}),
                 "cache_requests": getattr(self, "cache_requests", []),
                 "session_md": self.session_md.status() if getattr(self, "session_md", None) is not None else None,
                 "history": [{k: v for k, v in h.items() if k != "images"} for h in self.history], "events": self.events,
@@ -329,6 +331,16 @@ class AgentCommandsMixin:
         self.cache_requests = [r for r in (data.get("cache_requests") or []) if isinstance(r, dict)][-500:]
         self.text_tools = bool(data.get("text_tools"))
         self.translator_mode = bool(data.get("translator_mode"))
+        self.persistent_mode = bool(data.get("persistent_mode"))
+        saved_persistent = data.get("persistent_state") if isinstance(data.get("persistent_state"), dict) else {}
+        self.persistent_state = {"status": str(saved_persistent.get("status") or ("idle" if self.persistent_mode else "off"))[:40],
+                                 "round": int(saved_persistent.get("round") or 0), "max_rounds": int(saved_persistent.get("max_rounds") or 3),
+                                 "verdict": str(saved_persistent.get("verdict") or "")[:20], "reason": str(saved_persistent.get("reason") or "")[:500],
+                                 "tool_calls": int(saved_persistent.get("tool_calls") or 0)}
+        if self.persistent_state["status"] == "verifying":
+            # A resumed session is not mid-verify: the gate re-arms on the
+            # next final instead of trusting a stale awaiting flag.
+            self.persistent_state["status"] = "idle" if self.persistent_mode else "off"
         if isinstance(data.get("active_skills"), list):
             self.active_skills = [n for n in data["active_skills"] if isinstance(n, str) and n in self.skills]
         goal = data.get("goal")
@@ -378,7 +390,34 @@ class AgentCommandsMixin:
         if norm not in ACCESS_MODES:
             raise ValueError("access_mode must be one of: read_only, workspace_write, full_access")
         self.access_mode = norm
+        order = {"read_only": 0, "workspace_write": 1, "full_access": 2}
+        for child in list(getattr(self, "children", {}).values()):
+            if order.get(getattr(child, "access_mode", norm), 2) > order[norm]:
+                child.set_access_mode(norm)
         self.save()
+
+    def _persistent_max_rounds(self) -> int:
+        try:
+            return max(1, min(8, int(self.profile.get("persistent_max_rounds") or 3)))
+        except (TypeError, ValueError):
+            return 3
+
+    def set_persistent(self, enabled: bool) -> None:
+        self.persistent_mode = bool(enabled)
+        self._persistent_awaiting = False
+        self.persistent_state = {"status": "idle" if enabled else "off", "round": 0,
+                                 "max_rounds": self._persistent_max_rounds(), "verdict": "", "reason": "", "tool_calls": 0}
+        self.save()
+
+    def _persistent_status_text(self) -> str:
+        state = getattr(self, "persistent_state", {}) or {}
+        on = bool(getattr(self, "persistent_mode", False))
+        return (f"Persistent mode: **{'bật' if on else 'tắt'}** (`{'on' if on else 'off'}`), "
+                f"trạng thái `{state.get('status') or ('idle' if on else 'off')}`, "
+                f"vòng kiểm tra {state.get('round') or 0}/{state.get('max_rounds') or self._persistent_max_rounds()}"
+                + (f", kết luận `{state['verdict']}`" if state.get("verdict") else "")
+                + (f" — {state['reason']}" if state.get("reason") else "")
+                + ".\nDùng `/persistent on`, `/persistent off`, `/persistent toggle`, hoặc `/persistent status`.")
 
     def _builtin_commands(self) -> dict[str, str]:
         return {k: v for k, v in BUILTIN_COMMANDS.items() if registry.COMMAND_GROUPS.get(k) not in self.disabled}
@@ -455,6 +494,18 @@ class AgentCommandsMixin:
             self.tainted = True
         self._inherit_taint = False
         self._edited = self._plan_nudged = self._continued = self._check_nudged = self._handoff_nudged = False
+        self._persistent_round = 0
+        self._persistent_awaiting = False
+        self._persistent_tool_calls = 0
+        self._persistent_edits = 0
+        self._persistent_check_after_edit = True
+        self._persistent_rejects = 0
+        self._persistent_fingerprints = []
+        self._persistent_started = 0.0
+        self._persistent_spent_start = self._spent()
+        if getattr(self, "persistent_mode", False):
+            self.persistent_state = {"status": "idle", "round": 0, "max_rounds": self._persistent_max_rounds(),
+                                     "verdict": "", "reason": "", "tool_calls": 0}
         self._last_command: str | None = None
         self._failing: dict[str, int] = {}
         self._commands = 0
@@ -555,6 +606,23 @@ class AgentCommandsMixin:
             return {"message": agents.catalog(self.agents)}
         if name == "rules":
             return {"message": rules.describe(self.rules)}
+        if name == "persistent":
+            arg = args.strip().lower()
+            cur = bool(getattr(self, "persistent_mode", False))
+            if arg in ("", "status", "trang-thai", "trạng-thái"):
+                return {"message": self._persistent_status_text()}
+            if arg in ("on", "1", "true", "bat", "bật"):
+                nxt = True
+            elif arg in ("off", "0", "false", "tat", "tắt"):
+                nxt = False
+            elif arg in ("toggle", "dao", "đảo"):
+                nxt = not cur
+            else:
+                raise RuntimeError("Dùng /persistent on, /persistent off, /persistent toggle hoặc /persistent status")
+            self.set_persistent(nxt)
+            return {"message": (
+                "Đã bật Persistent mode — sau khi model báo xong, harness ép vòng kiểm tra lại bằng tool, sửa lỗi và chạy lại tới khi có bằng chứng đạt hoặc blocker thật. Gõ `/persistent off` để tắt."
+                if nxt else "Đã tắt Persistent mode — model kết thúc như bình thường khi báo xong.")}
         if name == "translator":
             arg = args.strip().lower()
             cur = bool(getattr(self, "translator_mode", False))
@@ -639,10 +707,22 @@ class AgentCommandsMixin:
             if not raw:
                 mode_label = "image (xem ảnh full)" if cur else "text (thuần Markdown, bỏ qua ảnh)"
                 win_label = "cửa sổ trực tiếp (live)" if headed else "chạy ngầm (headless)"
-                return {"message": f"Chế độ `/browser` hiện tại: **{mode_label}** · **{win_label}** (profile giữ đăng nhập).\nDùng `/browser live [yêu cầu]` (mở cửa sổ Chrome xem trực tiếp + chuột AI), `/browser text [yêu cầu]`, `/browser image [yêu cầu]`, `/browser headless`, hoặc `/browser close`."}
+                return {"message": f"Chế độ `/browser` hiện tại: **{mode_label}** · **{win_label}** (profile giữ đăng nhập).\nDùng `/browser live [yêu cầu]` (mở cửa sổ Chrome xem trực tiếp + chuột AI), `/browser text [yêu cầu]`, `/browser image [yêu cầu]`, `/browser headless`, `/browser local on|off`, `/browser logout`, hoặc `/browser close`."}
             parts = raw.split(None, 1)
             head = parts[0].lower()
             rest = parts[1].strip() if len(parts) > 1 else ""
+            if head == "local" and rest.lower() in ("on", "off", ""):
+                self.workspace.browser_allow_local = rest.lower() != "off"
+                state = "bật" if self.workspace.browser_allow_local else "tắt"
+                return {"message": f"Đã {state} `/browser local` (mở localhost/LAN cho dev; mặc định tắt để chặn SSRF)."}
+            if head in ("logout", "clear") and not rest:
+                if getattr(self.workspace, "browser", None) is not None:
+                    self.workspace.browser.close()
+                    self.workspace.browser = None
+                import shutil as _shutil
+                if self.workspace.browser_profile is not None:
+                    _shutil.rmtree(self.workspace.browser_profile, ignore_errors=True)
+                return {"message": "Đã đóng trình duyệt và xoá profile đăng nhập (`/browser logout`)."}
             if head in ("close", "stop", "quit") and not rest:
                 if getattr(self.workspace, "browser", None) is not None:
                     self.workspace.browser.close()
@@ -880,6 +960,9 @@ class AgentCommandsMixin:
             self._stop_event.set()
             self.queue.clear()
             self.goal = None
+            self._persistent_awaiting = False
+            if getattr(self, "persistent_mode", False):
+                self.persistent_state = {**(getattr(self, "persistent_state", {}) or {}), "status": "cancelled", "reason": "Đã dừng theo yêu cầu."}
             hooks = list(self._cancel_hooks)
             self._lock.notify_all()
         for hook in hooks:

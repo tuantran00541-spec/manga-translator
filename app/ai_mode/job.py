@@ -171,7 +171,7 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
             "waterfall": {}, "waterfall_l0": {}, "waterfall_blockers": [],
             "postprocess_tools": {}, "prompt_cache": {}, "request_ledger": {},
             "review_sheets": [], "review_strategy": "", "series_memory_deferred": "",
-            "chapter_budget_exceeded": False, "chapter_local_qc_pending": [],
+            "chapter_budget_exceeded": False, "budget_warning": False, "qc_error_count": 0, "render_error_count": 0, "chapter_local_qc_pending": [],
             "chapter_recovery_pending": [], "chapter_requests_remaining": 0,
             "chapter_requests_used": 0, "chapter_unchecked_slices": [],
             "manifest": "",
@@ -728,13 +728,60 @@ class AIModeRunner(ChapterFlowMixin, AIModeSeamsMixin, AIModeRenderingMixin):
         await self.chapter_waterfall_translate()
 
 
+def report_has_blockers(report: dict) -> bool:
+    """Blocker verdict for a finished job (S3 + bug10a).
+
+    qc/render errors are blockers like translate/clean errors. Budget is
+    NOT: chapter_flow runs with enforce_budget=False (budget = warning),
+    so translate_out_of_budget / chapter_budget_exceeded alone must not
+    flip a clean chapter to completed_with_blockers -- real damage from
+    running out of budget already surfaces as editorial/translate errors.
+    """
+    waterfall = report.get("waterfall") if isinstance(report.get("waterfall"), dict) else {}
+    return bool(
+        report.get("editorial_blockers")
+        or report.get("finish_blockers")
+        or report.get("render_fit_blockers")
+        or report.get("render_layout_blockers")
+        or report.get("translate_errors")
+        or report.get("clean_errors")
+        or report.get("qc_errors")
+        or report.get("render_errors")
+        or report.get("waterfall_blockers")
+        or waterfall.get("blockers")
+        or report.get("chapter_billing_blocker")
+        or report.get("chapter_unchecked_slices")
+        or report.get("chapter_recovery_pending")
+        or report.get("chapter_local_qc_pending")
+    )
+
+
+def budget_warning_from_ledger(ledger_snapshot: dict, budget_usd: float) -> bool:
+    """Warning-only budget signal, decoupled from enforcement (bug10a)."""
+    try:
+        committed = float(ledger_snapshot.get("budget_committed_usd") or 0.0)
+        budget = float(budget_usd or 0.0)
+    except (TypeError, ValueError):
+        return False
+    return bool(budget > 0 and committed > budget + 1e-12)
+
+
 class AIModeJobManager:
     def __init__(self, runner_factory=AIModeRunner):
         self._jobs: dict[str, AIModeJob] = {}
         self._runner_factory = runner_factory
 
+    @staticmethod
+    def _is_active(job: AIModeJob) -> bool:
+        # L4 zombie: cancel() flips status to "cancelled" immediately but
+        # the task may still be inside a stage holding the chapter/GPU.
+        # Until the task actually ends the job still occupies the slot.
+        if job.status in {"pending", "running"}:
+            return True
+        return bool(job.cancel_requested and job.task is not None and not job.task.done())
+
     def active_job(self) -> AIModeJob | None:
-        return next((job for job in self._jobs.values() if job.status in {"pending", "running"}), None)
+        return next((job for job in self._jobs.values() if self._is_active(job)), None)
 
     def start(
         self,
@@ -802,6 +849,19 @@ class AIModeJobManager:
         return self.snapshot(job.job_id)
 
     async def _run(self, job: AIModeJob, runner, on_finish=None) -> None:
+        if job.cancel_requested:
+            # Stop landed between start() and the task's first step (L4):
+            # never overwrite "cancelled" with "running" and run stages.
+            job.status = "cancelled"
+            job.request_ledger.close_chapter()
+            job.updated_at = time.time()
+            save_job_checkpoint(job)
+            if on_finish is not None:
+                try:
+                    await asyncio.to_thread(on_finish, job)
+                except Exception as exc:
+                    logger.warning("A.I mode finish hook failed: {}", type(exc).__name__)
+            return
         job.status = "running"
         ledger_token = active_ledger.set(job.request_ledger)
         try:
@@ -822,22 +882,15 @@ class AIModeJobManager:
                 job.updated_at = time.time()
                 save_job_checkpoint(job)
             report = runner.__dict__.get("report") or {}
-            waterfall_report = report.get("waterfall") if isinstance(report.get("waterfall"), dict) else {}
-            has_blockers = bool(
-                report.get("editorial_blockers")
-                or report.get("finish_blockers")
-                or report.get("render_fit_blockers")
-                or report.get("render_layout_blockers")
-                or report.get("translate_errors")
-                or report.get("clean_errors")
-                or report.get("waterfall_blockers")
-                or waterfall_report.get("blockers")
-                or report.get("translate_out_of_budget")
-                or report.get("chapter_billing_blocker")
-                or report.get("chapter_unchecked_slices")
-                or report.get("chapter_recovery_pending")
-                or report.get("chapter_local_qc_pending")
+            report["qc_error_count"] = len(report.get("qc_errors") or [])
+            report["render_error_count"] = len(report.get("render_errors") or [])
+            report["budget_warning"] = bool(
+                report.get("translate_out_of_budget")
+                or report.get("chapter_budget_exceeded")
+                or budget_warning_from_ledger(
+                    job.request_ledger.snapshot(), job.settings.budget_usd)
             )
+            has_blockers = report_has_blockers(report)
             job.status = "completed_with_blockers" if has_blockers else "completed"
             if job.chapter_id and job.status == "completed":
                 if not report.get("translate_errors"):
@@ -957,6 +1010,13 @@ class AIModeJobManager:
         report["prompt_cache"] = merge_prompt_cache_with_ledger(
             report.get("prompt_cache"), ledger
         )
+        report["qc_error_count"] = len(report.get("qc_errors") or [])
+        report["render_error_count"] = len(report.get("render_errors") or [])
+        report["budget_warning"] = bool(
+            report.get("budget_warning")
+            or report.get("translate_out_of_budget")
+            or budget_warning_from_ledger(ledger, job.settings.budget_usd)
+        )
         return {
             "job_id": job.job_id,
             "status": job.status,
@@ -1017,6 +1077,6 @@ class AIModeJobManager:
         return job
 
     def _prune(self) -> None:
-        finished = [job_id for job_id, job in self._jobs.items() if job.status not in {"pending", "running"}]
+        finished = [job_id for job_id, job in self._jobs.items() if not self._is_active(job)]
         while len(self._jobs) >= MAX_RETAINED_JOBS and finished:
             self._jobs.pop(finished.pop(0), None)

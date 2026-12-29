@@ -180,8 +180,11 @@ def test_chapter_flow_fallback_references_exist():
     src = pathlib.Path("app/ai_mode/chapter_flow.py").read_text()
     assert "self.pipeline" not in src
     assert "self.settings.source_lang" not in src
-    # The fallback must log, not swallow.
-    assert "skipped-bubble OCR fallback failed" in src
+    # OCR promotion runs before Pass 2 (on_pass1_complete) and must log,
+    # not swallow; the old post-Pass-2 fallback block is gone.
+    assert "skipped-bubble OCR promotion failed" in src
+    assert "_promote_skipped_bubble_ocr" in src
+    assert "skipped_bubbles" not in src
 
 
 def test_ocr_service_constructs_with_dependencies_pipeline():

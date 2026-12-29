@@ -13,6 +13,7 @@ import tempfile
 import stat
 import unicodedata
 
+import regex as regex_module
 import requests
 
 from app.agent import gitguard, process, webread, websearch
@@ -234,12 +235,18 @@ def _spill_output(text: str) -> str:
     try:
         import hashlib
         import tempfile
-        spill_dir = Path(tempfile.gettempdir()) / "manga-agent-output"
+        spill_dir = Path.home() / ".manga-agent" / "outputs" / "spill"
         spill_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            spill_dir.chmod(0o700)
+        except OSError:
+            pass
         digest = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()[:12]
         path = spill_dir / f"out-{digest}.txt"
         if not path.exists():
-            path.write_text(text, encoding="utf-8", errors="replace")
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
+                handle.write(text)
         return str(path)
     except OSError:
         return ""
@@ -294,12 +301,29 @@ class Workspace:
         self.browser_headed = False
         self.browser_profile: Path | None = None
         self.browser_shots: Path | None = None
+        self.browser_allow_local = False
+        self.access_mode = "full_access"
 
     def resolve(self, path: str | None, *, write: bool = False) -> Path:
         if path and "\n" in path:
             raise ToolError(f"path holds a line break, so the other arguments ended up inside it: {path.splitlines()[0]!r} … "
                             "Pass each argument (path, old_text, new_text, content) as its own field.")
         target = (self.root / (path or ".")).resolve()
+        if getattr(self, "access_mode", "full_access") != "full_access":
+            if not target.is_relative_to(self.root):
+                raise ToolError(
+                    f"Blocked: {path!r} is outside the workspace. "
+                    "Read Only / Workspace Write stay inside the workspace; ask the user for Full access for external paths."
+                )
+            name = target.name.lower()
+            secret = (
+                (name == ".env" or (name.startswith(".env.") and name not in (".env.example", ".env.sample", ".env.template")))
+                or name.startswith(("id_rsa", "id_ed25519", "id_ecdsa"))
+                or name.endswith((".pem", ".key", ".p12", ".pfx"))
+                or name in ("credentials", "credentials.json", ".netrc")
+            )
+            if secret:
+                raise ToolError(f"Blocked: {target.name} looks like a secret file; Full access is required to read or edit it.")
         return target
 
     def missing(self, path: str, what: str = "file") -> ToolError:
@@ -368,6 +392,7 @@ class Workspace:
         return fixed
 
     def targets(self, name: str, args: dict) -> list[Path]:
+        args = self._coerce(name, dict(args or {}))
         try:
             if name in ("write_file", "edit_file", "web_download"):
                 return [self.resolve(args.get("path"), write=True)]
@@ -451,11 +476,16 @@ class Workspace:
                 profile_dir=self.browser_profile,
                 headed_default=bool(getattr(self, "browser_headed", False)),
             )
-        cmd = (str(q or "").strip().split()[:1] or [""])[0].lower()
-        if cmd == "shot" and not getattr(self, "browser_images", False):
+        from app.agent.browser import parse_steps, step_command
+        cmds = [step_command(step) for step in parse_steps(q)]
+        if "shot" in cmds and not getattr(self, "browser_images", False):
             return "Browser is in Markdown-only mode (/browser text — images skipped). Use /browser image to enable screenshots."
         try:
-            res = self.browser.run(q)
+            res = self.browser.run(
+                q,
+                read_only=getattr(self, "access_mode", "full_access") == "read_only",
+                allow_local=bool(getattr(self, "browser_allow_local", False)),
+            )
         except (ValueError, RuntimeError) as exc:
             raise ToolError(str(exc)) from exc
         if isinstance(res, dict) and res.get("path"):
@@ -465,6 +495,8 @@ class Workspace:
                     self.new_images.append((p.name, f"data:image/png;base64,{base64.b64encode(p.read_bytes()).decode()}"))
             finally:
                 p.unlink(missing_ok=True)
+            if not self.new_images or self.new_images[-1][0] != p.name:
+                return f"Screenshot was larger than {MAX_IMAGE_BYTES // 1_000_000} MB and was not loaded; temporary image cleaned up."
             return f"Screenshot captured ({res.get('title') or ''} — {res.get('url') or ''}); temporary image cleaned up."
         return str(res)
 
@@ -663,9 +695,9 @@ class Workspace:
         if not query:
             raise ToolError("search needs a symbol name or pattern, e.g. 'search compact in:app/agent'")
         try:
-            rx = re.compile(query, re.I)
-        except re.error:
-            rx = re.compile(re.escape(query), re.I)
+            rx = regex_module.compile(query, regex_module.I)
+        except regex_module.error:
+            rx = regex_module.compile(regex_module.escape(query), regex_module.I)
         top = self.resolve(scope_dir)
         if not top.exists():
             raise self.missing(scope_dir, "folder")
@@ -693,12 +725,17 @@ class Workspace:
                 continue
             lines = raw.decode("utf-8", errors="replace").splitlines()
             for idx, line in enumerate(lines, 1):
-                if not rx.search(line):
+                try:
+                    matched = rx.search(line[:4000], timeout=0.05)
+                except TimeoutError:
+                    timed_out = True
+                    break
+                if not matched:
                     continue
                 m = SYMBOL_LINE.match(line)
                 lo, hi = max(1, idx - 2), min(len(lines), idx + 2)
                 snippet = "\n".join(f"  {n:>5}{' >' if n == idx else '  '} {lines[n - 1]}" for n in range(lo, hi + 1))
-                if m and rx.search(m.group(2)):
+                if m and rx.search(m.group(2), timeout=0.05):
                     def_keys.add((rel, idx))
                     if len(defs) < 40:
                         defs.append(f"{rel}:{idx} ({m.group(1)} {m.group(2)})\n{snippet}")
@@ -738,6 +775,34 @@ class Workspace:
         size = target.stat().st_size
         if size > 10_000_000 and not range_spec:
             return f"=== {rel} (large file, {self._read_fmt_size(size)}; pass a line range like '{rel}[1:200]' or '{rel}[-200:]') ==="
+        if range_spec and size > 10_000_000:
+            # Stream only the wanted slices; never load a huge log whole.
+            # Total line count is unknown without scanning, so negative
+            # ranges fall back to a bounded tail scan below.
+            head = target.open("rb").read(8192)
+            if b"\0" in head or target.suffix.lower() in IMAGE_TYPES:
+                return f"=== {rel} (binary, {self._read_fmt_size(size)}) ==="
+            self._stamp(target)
+            try:
+                slices = self._read_parse_ranges(range_spec, 10**12)
+            except ValueError as exc:
+                raise ToolError(f"Invalid line range {range_spec!r} for {rel}: {exc}") from exc
+            slices = [(a, min(b, a + 5000)) for a, b in slices if a < 10**11]
+            if not slices:
+                return f"=== {rel} (large file; negative ranges need a smaller file or 'search') ==="
+            wanted = {}
+            last = max(b for _, b in slices)
+            with target.open("r", encoding="utf-8", errors="replace") as fh:
+                for n, line in enumerate(fh, 1):
+                    if n > last:
+                        break
+                    if any(a <= n <= b for a, b in slices):
+                        wanted[n] = line.rstrip("\n")[:2000]
+            parts = []
+            for start, end in slices:
+                body = "\n".join(f"{n:>6}\t{wanted[n]}" for n in range(start, end + 1) if n in wanted)
+                parts.append(f"=== {rel} [{start}:{end} / large file] ===\n{body}")
+            return "\n\n".join(parts)
         data = target.read_bytes()
         if b"\0" in data[:8192] or target.suffix.lower() in IMAGE_TYPES:
             return f"=== {rel} (binary, {self._read_fmt_size(len(data))}) ==="
@@ -831,7 +896,14 @@ class Workspace:
                 return self._read_web(query, cap)
         specs = [str(p).strip() for p in (paths or []) if str(p).strip()]
         if query:
-            specs = self._read_split_specs(query) + specs
+            try:
+                whole = self.resolve(query)
+            except ToolError:
+                whole = None
+            if whole is not None and whole.is_file():
+                specs = [query] + specs
+            else:
+                specs = self._read_split_specs(query) + specs
         if not specs:
             raise ToolError("read needs a file path, 'all', 'outline <file>', 'search <name>', or 'web <query|url>'")
         per_block = max(2_000, cap // len(specs)) if len(specs) > 1 else cap
@@ -852,18 +924,30 @@ class Workspace:
             return f"{path} is a folder; its entries:\n{self._tool_list_dir(path)}"
         if not target.is_file():
             raise self.missing(path)
-        data = target.read_bytes()
-        if b"\0" in data[:8192]:
+        with target.open("rb") as fh:
+            head = fh.read(8192)
+        if b"\0" in head:
             raise ToolError(f"{path!r} is a binary file")
         self._stamp(target)
-        lines = data.decode("utf-8", errors="replace").splitlines()
         start = max(1, int(offset))
         count = max(1, min(MAX_READ_LINES, int(limit)))
-        chunk = lines[start - 1:start - 1 + count]
+        chunk: list[str] = []
+        total = 0
+        with target.open("r", encoding="utf-8", errors="replace") as fh:
+            for n, line in enumerate(fh, 1):
+                total = n
+                if start <= n < start + count:
+                    chunk.append(line.rstrip("\n")[:4000])
+                if n >= start + count and target.stat().st_size > 10_000_000:
+                    total = -1  # unknown without full scan; do not claim a count
+                    break
         body = "\n".join(f"{start + i:>6}\t{line}" for i, line in enumerate(chunk))
-        more = len(lines) - (start - 1 + len(chunk))
-        tail = f"\n… {more} more lines; continue with offset={start + len(chunk)}" if more > 0 else ""
-        return clip(body + tail) if chunk else f"(file has {len(lines)} lines)"
+        if total < 0:
+            tail = f"\n… more lines; continue with offset={start + len(chunk)}"
+        else:
+            more = total - (start - 1 + len(chunk))
+            tail = f"\n… {more} more lines; continue with offset={start + len(chunk)}" if more > 0 else ""
+        return clip(body + tail) if chunk else f"(file has {max(total, 0)} lines)"
 
     def _tool_symbols(self, path: str = ".", name: str | None = None) -> str:
         top = self.resolve(path)
@@ -887,6 +971,8 @@ class Workspace:
 
     def _outline(self, file: Path, flat: bool = False) -> list[str]:
         try:
+            if file.stat().st_size > 2_000_000:
+                return []
             data = file.read_bytes()
         except OSError:
             return []
@@ -924,16 +1010,25 @@ class Workspace:
             raise ToolError(f"{path!r} is not a png, jpg, gif or webp image")
         if target.stat().st_size > MAX_IMAGE_BYTES:
             raise ToolError(f"{path!r} is larger than {MAX_IMAGE_BYTES // 1_000_000} MB; make a smaller copy with a command first")
-        self.new_images.append((self.rel(target), f"data:{kind};base64,{base64.b64encode(target.read_bytes()).decode()}"))
+        data = target.read_bytes()
+        magic_ok = (
+            (kind == "image/png" and data.startswith(b"\x89PNG\r\n\x1a\n"))
+            or (kind == "image/jpeg" and data.startswith(b"\xff\xd8\xff"))
+            or (kind == "image/gif" and data[:6] in (b"GIF87a", b"GIF89a"))
+            or (kind == "image/webp" and data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+        )
+        if not magic_ok:
+            raise ToolError(f"{path!r} does not contain {kind} data (magic bytes mismatch); refusing to send it as an image")
+        self.new_images.append((self.rel(target), f"data:{kind};base64,{base64.b64encode(data).decode()}"))
         return f"Image {self.rel(target)} loaded; it is shown to you in the next message."
 
     def _tool_search(self, pattern: str, path: str = ".", glob: str | None = None, ignore_case: bool = False, context: int = 0,
                      files_only: bool = False) -> str:
         flags = re.IGNORECASE if ignore_case else 0
         try:
-            regex = re.compile(pattern, flags)
-            whole = None if re.search(r"\\[AZ]", pattern) else re.compile(pattern, flags | re.MULTILINE)
-        except re.error as exc:
+            regex = regex_module.compile(pattern, flags)
+            whole = None if re.search(r"\\[AZ]", pattern) else regex_module.compile(pattern, flags | regex_module.MULTILINE)
+        except regex_module.error as exc:
             raise ToolError(f"Bad regular expression: {exc}. Escape literal brackets/dots (\\[, \\.); for plain text use a simple substring.") from exc
         hits: list[str] = []
         around = max(0, min(5, int(context or 0)))
@@ -947,10 +1042,19 @@ class Workspace:
             if b"\0" in data[:8192]:
                 continue
             text = data.decode("utf-8", errors="replace").replace("\r\n", "\n")
-            if whole is not None and not whole.search(text):
+            try:
+                if whole is not None and not whole.search(text, timeout=0.2):
+                    continue
+            except TimeoutError:
                 continue
             lines = text.splitlines()
-            matched = [i for i, line in enumerate(lines) if regex.search(line)]
+            matched = []
+            for i, line in enumerate(lines):
+                try:
+                    if regex.search(line[:4000], timeout=0.05):
+                        matched.append(i)
+                except TimeoutError:
+                    break
             if not matched:
                 continue
             if files_only:
@@ -1086,10 +1190,15 @@ class Workspace:
             items = [single]
         # Phase 1: validate & prepare all edits in memory (all-or-nothing)
         prepared: list[tuple[Path, str | None, str]] = []
+        seen_targets: set[Path] = set()
         for idx, item in enumerate(items, 1):
             if not isinstance(item, dict):
                 raise ToolError(f"files[{idx - 1}] must be an object")
-            prepared.append(self._edit_prepare_one(item, default_replace_all=bool(replace_all)))
+            entry = self._edit_prepare_one(item, default_replace_all=bool(replace_all))
+            if entry[0] in seen_targets:
+                raise ToolError(f"Duplicate write target {self.rel(entry[0])} in one batch; combine the edits into one entry")
+            seen_targets.add(entry[0])
+            prepared.append(entry)
         # Phase 2: apply atomically
         summaries: list[str] = []
         for target, new_text, summary in prepared:
@@ -1164,8 +1273,22 @@ class Workspace:
             response.close()
         except Exception as exc:
             raise ToolError(f"Could not download {url}: {getattr(exc, 'detail', exc)}") from exc
+        self._fresh(target, path, overwrite=True)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(body)
+        fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".dl-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(body)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, target)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        self._stamp(target)
         return f"Saved {self.rel(target)} ({len(body)} bytes)"
 
     def _tool_web_fetch(self, url: str, max_chars: int = MAX_OUTPUT_CHARS, offset: int = 0, find: str = "") -> str:

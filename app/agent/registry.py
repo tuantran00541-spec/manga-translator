@@ -37,7 +37,7 @@ def group_of(tool: str) -> str | None:
 def load_profile(workspace: Path, home: Path) -> dict:
     profile: dict = {"disable": [], "loop": "default", "echo_reasoning": None, "keep_jobs": False, "subagent_model": "",
                      "compact_model": "", "untrusted_guard": True, "intent": True, "token_budget": 10_000_000, "max_steps": AGENT_MAX_STEPS,
-                     "models": {}, "prices": {}, "vision": None, "isolate_writers": True, "max_output_tokens": 8192, "goal_turns": 8, "stream_rules": [], "notes_context": False,
+                     "models": {}, "prices": {}, "vision": None, "isolate_writers": True, "max_output_tokens": 8192, "goal_turns": 8, "persistent_max_rounds": 3, "persistent_token_budget": 250_000, "persistent_time_s": 1800, "stream_rules": [], "notes_context": False,
                      "timeout_to_background": True, "compact_at_tokens": 400_000, "context_window": 0, "fallback_models": [], "prewalk_model": "",
                      "replace": {}, "roles": {}, "model_roles": {}, "model_sources": {}, "plugins": {}, "adapters": {}, "skills_on": []}
     for scope, base in (("user", home), ("workspace", workspace)):
@@ -87,6 +87,12 @@ def load_profile(workspace: Path, home: Path) -> dict:
                     profile["notes_context"] = data["notes_context"]
                 if isinstance(data.get("goal_turns"), int) and data["goal_turns"] > 0:
                     profile["goal_turns"] = data["goal_turns"]
+                if isinstance(data.get("persistent_max_rounds"), int) and 1 <= data["persistent_max_rounds"] <= 8:
+                    profile["persistent_max_rounds"] = data["persistent_max_rounds"]
+                if isinstance(data.get("persistent_token_budget"), int) and data["persistent_token_budget"] > 0:
+                    profile["persistent_token_budget"] = data["persistent_token_budget"]
+                if isinstance(data.get("persistent_time_s"), int) and 60 <= data["persistent_time_s"] <= 86400:
+                    profile["persistent_time_s"] = data["persistent_time_s"]
                 if isinstance(data.get("max_output_tokens"), int) and data["max_output_tokens"] > 0:
                     profile["max_output_tokens"] = data["max_output_tokens"]
                 if isinstance(data.get("isolate_writers"), bool):

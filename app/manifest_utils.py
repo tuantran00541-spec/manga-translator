@@ -43,6 +43,7 @@ _STALE_TEMP_PATTERNS = (
     "masks/*.tmp.masks",
     ".page-*.artifact-txn.json.*.tmp",
     ".*.rollback",
+    ".*.publish-rollback",  # actual publish_then_commit backup suffix (bug11)
 )
 
 _ARTIFACT_TRANSACTION_PATTERN = ".page-*.artifact-txn.json"
@@ -89,7 +90,7 @@ def publish_then_commit(src: Path | str, dst: Path | str, commit_callback) -> No
     if dst_path.is_file():
         rollback = dst_path.with_name(f".{dst_path.name}.{uuid.uuid4().hex}.publish-rollback")
         _copy_rollback_snapshot(dst_path, rollback)
-    published = committed = False
+    published = committed = restored = False
     try:
         atomic_replace(src_path, dst_path)
         published = True
@@ -99,12 +100,17 @@ def publish_then_commit(src: Path | str, dst: Path | str, commit_callback) -> No
         if published:
             if rollback is not None and rollback.is_file():
                 atomic_replace(rollback, dst_path)
-                rollback = None
+                restored = True
             else:
                 dst_path.unlink(missing_ok=True)
+                restored = True
         raise
     finally:
-        if committed and rollback is not None:
+        # Always reclaim the backup except when a restore failed and the
+        # backup is the only copy of the original (stale-temp cleanup can
+        # reclaim it later via the .publish-rollback pattern). Previously
+        # a failure before publication leaked the backup forever.
+        if rollback is not None and (committed or restored or not published):
             rollback.unlink(missing_ok=True)
 
 
@@ -133,19 +139,26 @@ def publish_group_then_commit(pairs: list[tuple[Path, Path]], commit_callback) -
         commit_callback()
         committed = True
     except Exception:
+        # Restore every published file even if one restore fails; a failed
+        # restore keeps its backup (only copy of the original).
         for dst in reversed(published):
             backup = backups[dst]
-            if backup is not None and backup.is_file():
-                atomic_replace(backup, dst)
+            try:
+                if backup is not None and backup.is_file():
+                    atomic_replace(backup, dst)
+                else:
+                    dst.unlink(missing_ok=True)
                 backups[dst] = None
-            else:
-                dst.unlink(missing_ok=True)
+            except Exception:
+                pass
         raise
     finally:
-        if committed:
-            for backup in backups.values():
-                if backup is not None:
-                    backup.unlink(missing_ok=True)
+        # Reclaim backups for committed and never-published targets too;
+        # previously a mid-group failure leaked backups of unpublished
+        # files (bug11).
+        for dst, backup in backups.items():
+            if backup is not None and (committed or dst not in published):
+                backup.unlink(missing_ok=True)
 
 
 def _artifact_path_under(root: Path, value: str | Path) -> Path:
@@ -1295,6 +1308,7 @@ def page_finish_blockers(
     page_index: int,
     *,
     rendered_current=None,
+    target_lang: str = "vi",
 ) -> list[dict]:
     """I-J1 blockers for one page: stale/unrendered render or fit blockers."""
     blockers: list[dict] = []
@@ -1378,6 +1392,13 @@ def page_finish_blockers(
             })
 
     # I-T3: dialogue bubble objects with source ink/text must never finish silently untranslated.
+    # Worst-12 trace (2026-12-29): stored auto-stamps (hallucination_blocked /
+    # non_story disposition) exempted verified-bubble dialogue whose source
+    # clean had already erased, shipping blank bubbles with zero blockers.
+    # Re-derive from bubble evidence instead of trusting the stamp: only a
+    # human-reviewed disposition exempts a bubble-evidence object.
+    from app.bubble_evidence import has_bubble_evidence
+
     for obj in page.get("text_objects") or []:
         if not isinstance(obj, dict):
             continue
@@ -1387,16 +1408,16 @@ def page_finish_blockers(
             or obj.get("overlap_dropped")
             or obj.get("seam_owner")
             or obj.get("removed")
-            or obj.get("hallucination_blocked")
         ):
             continue
+        bubble_evidence = has_bubble_evidence(obj)
         disposition = str(obj.get("editorial_disposition") or "").strip().lower()
-        if disposition in {"duplicate", "non_story", "noise", "preserve"}:
+        auto_exempt = bool(obj.get("hallucination_blocked")) or disposition in {
+            "duplicate", "non_story", "noise", "preserve",
+        }
+        if auto_exempt and (not bubble_evidence or obj.get("human_reviewed")):
             continue
-        is_bubble = bool(
-            obj.get("verified_balloon")
-            or str(obj.get("container") or "").strip().lower() in ("bubble", "spiky")
-        )
+        is_bubble = bubble_evidence
         cur_vk = str(obj.get("vision_kind") or "").strip().lower()
         is_dialogue_or_fragment = cur_vk in {"speech", "dialogue", "thought", "shout", "narration", "system", "ui", "fragment"}
         # B3a: a readable chapter title flagged title_untranslated is
@@ -1430,6 +1451,64 @@ def page_finish_blockers(
                     else "bubble dialogue has source text/ink but empty translation (I-T3)"
                 ),
             })
+
+    # Worst-12 trace: a non-empty translation is not proof of the target
+    # language. Old data carried a Chinese translation for a vi chapter
+    # with no translation_language_issue flag, and every gate trusted the
+    # flag. Re-derive with the same leak check used at write time.
+    from app.translation.vision import is_untranslated_leak
+
+    for obj in page.get("text_objects") or []:
+        if not isinstance(obj, dict):
+            continue
+        if obj.get("source_missing") or obj.get("removed") or obj.get("human_reviewed"):
+            continue
+        translation = str(obj.get("translation") or "").strip()
+        if not translation:
+            continue
+        if is_untranslated_leak(
+            translation,
+            str(obj.get("source_read") or obj.get("ocr_text") or ""),
+            target_lang=target_lang,
+        ):
+            blockers.append({
+                "kind": "translation_language",
+                "page_index": int(page_index),
+                "object_id": str(obj.get("id") or ""),
+                "reason": "translation failed target-language validation (re-derived)",
+            })
+
+    # Worst-12 trace: retained source ink under an object that HAS a
+    # translation renders as garble (new glyphs painted over leftover
+    # source glyphs). Residue on preserved SFX with no translation is
+    # artwork and does not block.
+    objects_by_suffix = {}
+    for obj in page.get("text_objects") or []:
+        if isinstance(obj, dict) and obj.get("id"):
+            oid = str(obj["id"])
+            objects_by_suffix[oid] = obj
+            objects_by_suffix[oid.removeprefix("text_")] = obj
+    for entry in page.get("residue_regions") or []:
+        if not isinstance(entry, dict):
+            continue
+        if not str(entry.get("reason") or "").startswith("retained_source_ink"):
+            continue
+        box_id = str(entry.get("box_id") or "")
+        obj = objects_by_suffix.get(box_id) or objects_by_suffix.get(
+            box_id.removeprefix("box_")
+        )
+        if obj is None:
+            continue
+        if not str(obj.get("translation") or "").strip():
+            continue
+        if obj.get("human_reviewed"):
+            continue
+        blockers.append({
+            "kind": "retained_source_ink",
+            "page_index": int(page_index),
+            "object_id": str(obj.get("id") or ""),
+            "reason": "retained source ink under rendered translation",
+        })
     return blockers
 
 
@@ -1449,9 +1528,13 @@ def finish_blockers(
             "page_index": -1,
             "reason": f"stage_count={int(expected_page_count)} manifest_count={len(pages)} active_count={active_count}",
         })
+    target_lang = str(manifest.get("translation_target_lang") or "vi")
     for page_index, page in enumerate(pages):
         blockers.extend(
-            page_finish_blockers(page, page_index, rendered_current=rendered_current)
+            page_finish_blockers(
+                page, page_index,
+                rendered_current=rendered_current, target_lang=target_lang,
+            )
         )
     return blockers
 

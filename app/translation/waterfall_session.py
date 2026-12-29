@@ -59,6 +59,7 @@ from fastapi import HTTPException
 import requests
 
 from app import api_proxy
+from app.bubble_evidence import derive_container_hint, has_bubble_evidence, item_has_bubble_evidence
 from app.ai_mode.checkpoint import is_state_fresh, state_fingerprint
 from app.ai_mode.vision_json import parse_json_object, sum_usage_dicts
 from app.ai_providers import (
@@ -687,6 +688,7 @@ def dedup_chapter_items(
                 continue
             oid = str(obj["id"])
             vb = bool(obj.get("verified_balloon"))
+            hint = derive_container_hint(obj)
             cy = (y1 + y2) * 0.5
             # Drop out-of-core overlap duplicates cleanly using slice stitch_core.
             if sc:
@@ -697,7 +699,7 @@ def dedup_chapter_items(
                     stats["core_dropped"] += 1
                     continue
             # Filter tiny unverified detector specks (<12px side).
-            if not vb and ((x2 - x1) < 12 or (y2 - y1) < 12):
+            if not has_bubble_evidence(obj) and ((x2 - x1) < 12 or (y2 - y1) < 12):
                 stats["speck_dropped"] += 1
                 dropped_by_page.setdefault(pi, []).append(oid)
                 continue
@@ -719,10 +721,14 @@ def dedup_chapter_items(
                 # resumed item set (and checkpoint fingerprint) drifts.
                 if dup_idx is not None and vb and not kept_on_page[dup_idx].verified_balloon:
                     kept_on_page[dup_idx].verified_balloon = True
+                if dup_idx is not None and hint in ("bubble", "spiky"):
+                    kept_on_page[dup_idx].container_hint = hint
                 continue
             if dup_idx is not None:
                 if vb and not kept_on_page[dup_idx].verified_balloon:
                     kept_on_page[dup_idx].verified_balloon = True
+                if hint in ("bubble", "spiky"):
+                    kept_on_page[dup_idx].container_hint = hint
                 stats["iou_dropped"] += 1
                 dropped_by_page.setdefault(pi, []).append(oid)
                 continue
@@ -733,13 +739,13 @@ def dedup_chapter_items(
                 region={"x1": x1, "y1": y1, "x2": x2, "y2": y2},
                 sig=region_signature({"x1": x1, "y1": y1, "x2": x2, "y2": y2}),
                 verified_balloon=vb,
-                container_hint=str(obj.get("container") or ("bubble" if vb else "box")),
+                container_hint=hint,
                 ocr_text=str(obj.get("ocr_text") or "").strip(),
                 char_budget=compute_layout_char_budget(
                     {"x1": x1, "y1": y1, "x2": x2, "y2": y2},
                     bubble_mask=obj.get("bubble_mask") if isinstance(obj.get("bubble_mask"), dict) else None,
                     source_cap_px=obj.get("source_cap_px"),
-                    container_hint=str(obj.get("container") or ("bubble" if vb else "box")),
+                    container_hint=hint,
                 ),
             )
             kept_on_page.append(item)
@@ -751,7 +757,7 @@ def dedup_chapter_items(
 
 def _recover_bubble_l1_fallback(it: WaterfallItem, t: str, k: str) -> tuple[str, str]:
     """I-T3: recover OCR text for verified/bubble dialogue when L1 returns skip or blank."""
-    if (not t or k == "skip") and it.ocr_text and (it.verified_balloon or it.container_hint == "bubble"):
+    if (not t or k == "skip") and it.ocr_text and item_has_bubble_evidence(it):
         fb_t, fb_k = sanitize_l1_item(it.ocr_text, "speech", True)
         if fb_t and fb_k != "skip":
             return fb_t, fb_k
@@ -2529,9 +2535,7 @@ class WaterfallSessionClient:
             # B2 (night dig 4B): bubble sfx are lettered dialogue in a
             # verified balloon — they join L4 like speech. Only titles and
             # non-bubble (drawn art) sfx stay verbatim-preserved.
-            _bubble_sfx = it.kind == "sfx" and (
-                it.verified_balloon or it.container_hint in ("bubble", "spiky")
-            )
+            _bubble_sfx = it.kind == "sfx" and item_has_bubble_evidence(it)
             if it.kind in ("title", "sfx") and not _bubble_sfx:
                 # Policy: preserve original artwork for chapter titles & SFX (never translate/erase).
                 verbatim_ids.add(it.obj_id)

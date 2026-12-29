@@ -1061,6 +1061,11 @@ def render_text_in_box(
 
     if compose_layout and h_align == "center" and v_align == "middle" and source_letter_box is None:
         source_letter_box = (x1, y1, x2, y2)
+    if letter_block is None:
+        # Direct callers assert source_letter_box IS the letter box;
+        # page_renderer always passes letter_block explicitly so its
+        # placement anchor union can never leak in here.
+        letter_block = source_letter_box
     _mask, _mask_source = _resolve_mask(None if lock_frame else image, (x1, y1, x2, y2), container,
                                         source_letter_box, bubble_mask,
                                         letters, letters_box, verified_balloon=verified_balloon)
@@ -1848,7 +1853,7 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
             iy = min(max_inset, max(2, int(kh * inset_ratio)), max(0, (kh - 8) // 2))
             inner_frame = (kx1 + ix, ky1 + iy, kx2 - ix, ky2 - iy)
             anchored_wrap = max(1, inner_frame[2] - inner_frame[0])
-            _letter = letter_block or source_letter_box
+            _letter = letter_block
             if container_key not in ("bubble", "spiky") and isinstance(_letter, (tuple, list)) and len(_letter) == 4:
                 _letter_w = int(_letter[2]) - int(_letter[0])
                 if 16 <= _letter_w < anchored_wrap:
@@ -1884,14 +1889,24 @@ def auto_fit(draw, text: str, box, image_size, font_path_str: str, *, padding: i
                 # left preferred=565, so compose returned an oversize
                 # plan that validation rejected and the object fell to
                 # the mask-band fallback at size 48 skipped_collision.
+                # A measured source cap is the size evidence: do not let
+                # the generic body default inflate a tiny-cap box/screen
+                # (alert_1 cap=9 in a 320x200 region rendered 51px).
+                # Default body only applies when no cap was measured.
+                if source_match and container_key in ("box", "screen", "free"):
+                    _base_seed = int(source_match)
+                elif source_match:
+                    _base_seed = max(round(DEFAULT_BODY_FONT_SIZE * scale),
+                                     int(source_match))
+                else:
+                    _base_seed = round(DEFAULT_BODY_FONT_SIZE * scale)
                 base = min(SOURCE_MATCH_MAX_FONT_SIZE, MAX_RASTER_FONT_PX,
-                           max(floor, round(DEFAULT_BODY_FONT_SIZE * scale * cap_mult),
-                               int(source_match or 0)))
+                           max(floor, round(_base_seed * cap_mult)))
                 preferred = min(base, max(floor, inner_frame[3] - inner_frame[1]))
                 # letter_block is the true source letter_bounds;
                 # source_letter_box may be the placement anchor union
                 # (whole Kiuyha region), which must not size text.
-                letter = letter_block or source_letter_box
+                letter = letter_block
                 if isinstance(letter, (tuple, list)) and len(letter) == 4:
                     lx1, ly1, lx2, ly2 = (int(v) for v in letter)
                     letter_w, letter_h = lx2 - lx1, ly2 - ly1

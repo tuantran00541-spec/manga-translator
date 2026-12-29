@@ -500,6 +500,10 @@ def render_text_objects(
             optical_size_hint=ocr_size_default,
             verified_balloon=verified_balloon,
             reserved_boxes=protected_boxes,
+            # letter_block is explicit: true letter_bounds below, else
+            # the detector region. The placement anchor union written
+            # into source_letter_box later must never size text.
+            letter_block=coords_raw,
             angle_deg=float(obj.get("angle_deg") or 0.0),
             obb=obj.get("obb"),
         )
@@ -623,7 +627,9 @@ def render_text_objects(
                 # keep a coherent stored mask as containment surface instead
                 # of painting in the raw detector region with no bubble
                 # containment (region_no_frame spill, gate 693).
-                mask = _stored_containment_mask(style["bubble_mask"], style.get("letter_block") or anchor)
+                _lb = style.get("letter_block")
+                mask = _stored_containment_mask(
+                    style["bubble_mask"], _lb if _lb and _lb != coords_raw else anchor)
             style.update(source_letter_box=anchor, verified_balloon=outline_verified, bubble_mask=mask, lock_frame=True)
             if container == "free" and mask is None and not seam and not moved_by_user:
                 surface = free_text_surface(clean, coords, anchor)
@@ -657,8 +663,12 @@ def render_text_objects(
         style["compose_layout"] = (compose_layout and h_align == "center" and v_align == "middle"
                                    and (core_y1 or 0) <= fit_y1 < fit_y2 <= (core_y2 or img_h))
         if style["compose_layout"]:
+            # Centre may follow the anchor union; sizing may not (letter_block).
+            _anchor_letter = style.get("letter_block")
+            if _anchor_letter == coords_raw:
+                _anchor_letter = style.get("source_letter_box")
             style["anchor_center"] = _frame_anchor_center(
-                coords_raw, style.get("letter_block") or style.get("source_letter_box"), bool(style.get("lock_frame")))
+                coords_raw, _anchor_letter, bool(style.get("lock_frame")))
             # No wrap_width pinned to the region: the region is the source
             # letter column in manga, and compose must wrap in the bubble
             # frame/outline (auto_fit derives anchored_wrap from it).
@@ -1121,33 +1131,8 @@ def render_text_objects(
                 if not painted and best is not None and (authorized is not None or best[4].get("layout_score") is not None):
                     verdict.update(guard="skipped_collision", review=True)
                     verdict.update(_stats_verdict_fields(best[4], best[4].get("frame"), best[5]))
-                force_painted = False
-                if not painted and rendered and verdict.get("guard") != "dedup_frame":
-                    item = _rank_renders(rendered)[0]
-                    candidate, mask, box = item[2].patch_view()
-                    item_stats = item[3] if len(item) > 3 and isinstance(item[3], dict) else {}
-                    if box is not None and item_stats.get("visible_glyph") is not False:
-                        actual_collision = int((mask & placed_mask[box[1]:box[3], box[0]:box[2]]).sum())
-                        if auto_contrast_scope:
-                            median_contrast = _median_render_contrast(render_base, candidate, mask, box)
-                            low_contrast_painted = median_contrast is not None and median_contrast < 45.0
-                        _paste_ink(image, candidate, mask, box)
-                        _invalidate_img_scratch()
-                        placed_boxes.append(box)
-                        placed_mask[box[1]:box[3], box[0]:box[2]] |= mask
-                        sframe = item_stats.get("frame")
-                        if sframe is not None:
-                            placed_frames.append((sframe, translation.strip()))
-                        verdict.update(guard="skipped_collision", bbox_overlap=actual_collision, review=True)
-                        if authorized is not None and not _ink_inside_placement(mask, box, authorized, style["bubble_mask"]):
-                            verdict["mask_overflow"] = True
-                        verdict.update(_stats_verdict_fields(item_stats, sframe, item[1]))
-                        painted = True
-                        force_painted = True
-                        painted_stats = item_stats
                 if painted:
-                    if not force_painted:
-                        verdict.pop("review", None)
+                    verdict.pop("review", None)
                     if style.get("anchor_center") is not None and painted_stats is not None:
                         if painted_stats.get("anchor_shift_capped"):
                             verdict["anchor_shift_capped"] = True
@@ -1164,6 +1149,14 @@ def render_text_objects(
                             verdict["page_overflow"] = True
                     if verdict.get("mask_overflow"):
                         verdict["review"] = True
+                        # Guard must not say clear for ink outside the
+                        # authorized outline (worst-12 manga p5).
+                        if verdict.get("guard") in (None, "clear"):
+                            verdict["guard"] = "mask_overflow"
+                    if verdict.get("ant_text"):
+                        verdict["review"] = True
+                        if verdict.get("guard") in (None, "clear"):
+                            verdict["guard"] = "ant_text"
                     if low_contrast_painted:
                         verdict.update(guard="low_render_contrast", review=True)
                 if stale_outline:
