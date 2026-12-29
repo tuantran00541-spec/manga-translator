@@ -1149,6 +1149,14 @@ def render_text_objects(
                             verdict["page_overflow"] = True
                     if verdict.get("mask_overflow"):
                         verdict["review"] = True
+                        # Guard must not say clear for ink outside the
+                        # authorized outline (worst-12 manga p5).
+                        if verdict.get("guard") in (None, "clear"):
+                            verdict["guard"] = "mask_overflow"
+                    if verdict.get("ant_text"):
+                        verdict["review"] = True
+                        if verdict.get("guard") in (None, "clear"):
+                            verdict["guard"] = "ant_text"
                     if low_contrast_painted:
                         verdict.update(guard="low_render_contrast", review=True)
                 if stale_outline:
