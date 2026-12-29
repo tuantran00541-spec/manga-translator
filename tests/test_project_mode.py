@@ -235,7 +235,7 @@ def test_memory_chapter_md_structure_and_idempotent_update(tmp_path, monkeypatch
     assert "| Raon | 9 | 4 | Chapter 1:5, Chapter 2:4 |" in text
 
     counts = mc.count_appearances(["Bald man", "Chihiro"], ["Chihiro nói", "chihiro cười", "hello"])
-    assert counts == {"Bald man": 1, "Chihiro": 2}
+    assert counts == {"Bald man": 0, "Chihiro": 2}  # no floor (S4)
 
     # Validator: model must not ramble — headings/dupes stripped, capped.
     rambling = "# Diễn biến\n" + "\n".join(

@@ -404,8 +404,13 @@ def test_contained_real_dialogue_is_not_deduped():
                "NHÌN KIA, KHÔNG CÓ GÌ CẢ.")
     other = _obj("other", {"x1": 150, "y1": 150, "x2": 260, "y2": 230},
                  "Đi thôi nào.")
-    count, _verdicts, _out, _base = _render_objects([big, other])
-    assert count == 2
+    count, verdicts, _out, _base = _render_objects([big, other])
+    # Not deduped: the contained dialogue keeps its own verdict. With the
+    # force_painted backdoor deleted it cannot paint over the big object's
+    # ink, so it surfaces as a reviewed collision instead of overlapping.
+    assert count == 1
+    other_v = next(v for v in verdicts if v.get("id") == "other")
+    assert other_v["guard"] == "skipped_collision" and other_v["review"]
 
 
 def test_screentone_stamp_into_white_ring_rejected():

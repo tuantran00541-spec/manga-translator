@@ -64,11 +64,18 @@ def translation_cache_key(
     max_chars: Any,
     prompt_version: str,
     model: str,
+    source_lang: str = "",
+    menu_hash: str = "",
 ) -> str:
+    # Bug12: source language and the actual prompt-menu identity are part
+    # of the key — same source string in another language, or under a
+    # different genre menu, must miss instead of replaying.
     return content_key({
         "cache_version": TRANSLATION_CACHE_VERSION,
         "kind_of_entry": "translation",
         "target_lang": str(target_lang or "").strip().lower(),
+        "source_lang": str(source_lang or "").strip().lower(),
+        "menu_hash": str(menu_hash or ""),
         "source": normalize_source(source_text),
         "kind": str(kind or "").strip().lower(),
         "spk": str(spk or "").strip(),

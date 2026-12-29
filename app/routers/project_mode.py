@@ -148,6 +148,9 @@ async def update_memory_chapter(project_id: str, req: MemoryChapterUpdate) -> di
 
 @router.delete("/projects/{project_id}")
 async def delete_project(project_id: str) -> dict:
+    # Stop a live run first (L5): deleting under a running sequential task
+    # left it translating the remaining chapters from its stale snapshot.
+    _request_stop(project_id)
     if not store.delete_project(project_id):
         raise HTTPException(status_code=404, detail="project not found")
     return {"deleted": project_id}
@@ -174,13 +177,19 @@ _DONE_STATUSES = {"done", "completed", "success", "completed_with_blockers"}
 
 def _blockers_text(final: dict) -> str:
     report = final.get("report") or {}
-    keys = [k for k in (
-        "editorial_blockers", "finish_blockers", "render_layout_blockers",
-        "translate_errors", "clean_errors", "waterfall_blockers",
+    parts = []
+    for key in (
+        "editorial_blockers", "finish_blockers", "render_fit_blockers",
+        "render_layout_blockers", "translate_errors", "clean_errors",
+        "qc_errors", "render_errors", "waterfall_blockers",
         "chapter_unchecked_slices", "chapter_recovery_pending",
         "chapter_local_qc_pending",
-    ) if report.get(k)]
-    return ", ".join(keys)
+    ):
+        value = report.get(key)
+        if value:
+            count = len(value) if isinstance(value, (list, tuple)) else int(value)
+            parts.append(f"{key}={count}")
+    return ", ".join(parts)
 
 
 def _chapter_label(project: dict, chapter: dict) -> str:
@@ -221,7 +230,11 @@ async def _update_memory_chapter(project: dict, chapter: dict, chapter_id: str) 
     )
     text = memory_chapter.update_after_chapter(
         project["id"], project.get("name") or "", label, counts, rules, summary)
-    return {"label": label, "model_written": model_written,
+    warning = ""
+    if not model_written:
+        reason = str((summary_meta or {}).get("fallback_reason") or "model summary unavailable")
+        warning = f"Bộ nhớ chương dùng bản trích xuất dự phòng: {reason}"[:500]
+    return {"label": label, "model_written": model_written, "warning": warning,
             "characters": counts, "markdown": text, "summary_meta": summary_meta}
 
 
@@ -252,6 +265,8 @@ async def _run_project_sequential(project_id: str) -> None:
     for chapter in list(project.get("chapters", [])):
         if state.get("stop_requested"):
             break
+        if store.get_project(project_id) is None:
+            break  # deleted mid-run (L5): never translate from stale snapshot
         if chapter.get("state") == "done":
             continue
         if not chapter.get("url") and not chapter.get("source_chapter_id"):
@@ -271,7 +286,8 @@ async def _run_project_sequential(project_id: str) -> None:
                 model=project.get("model") or store.DEFAULT_MODEL,
                 target_lang=project.get("target_lang") or store.DEFAULT_TARGET_LANG,
                 comic_format=project.get("comic_format") or "manhwa",
-                story_notes=project.get("story_notes") or "",
+                story_notes=memory_chapter.story_notes_context(
+                    project_id, project.get("story_notes") or ""),  # S4 wiring
                 series_key=memory_key,
             )
             # A resumed job from a previous server life may hold the
@@ -287,6 +303,13 @@ async def _run_project_sequential(project_id: str) -> None:
                     await asyncio.sleep(10)
             job_id = started.get("job_id") or ""
             state["job_id"] = job_id
+            if state.get("stop_requested") and job_id:
+                # Stop landed while _start_ai_mode was in flight and saw no
+                # job_id to cancel (L4): cancel the just-started job now.
+                try:
+                    ai_mode_jobs.cancel(job_id)
+                except Exception:
+                    pass
             store.update_chapter(project_id, chapter["id"], {"job_id": job_id})
             # No timeout: wait until the job itself finishes, fails, or
             # the user stops the project (stop cancels this job).
@@ -305,9 +328,16 @@ async def _run_project_sequential(project_id: str) -> None:
                     # call mid-flight and leave an empty memory file
                     # (live 2026-12-27, chapter 1).
                     try:
-                        await _update_memory_chapter(project, chapter, done_chapter_id)
-                    except Exception:
-                        pass  # memory update must never fail a finished chapter
+                        memory_result = await _update_memory_chapter(
+                            project, chapter, done_chapter_id)
+                        if memory_result.get("warning"):
+                            warning = "; ".join(
+                                part for part in (warning, memory_result["warning"]) if part)
+                    except Exception as exc:
+                        # Never fail a finished chapter, but never silent (S4).
+                        memory_warning = f"Cập nhật bộ nhớ chương thất bại: {exc}"[:500]
+                        warning = "; ".join(
+                            part for part in (warning, memory_warning) if part)
                 store.update_chapter(
                     project_id, chapter["id"],
                     {"state": "done", "chapter_id": done_chapter_id,
@@ -368,17 +398,7 @@ async def run_project(project_id: str) -> dict:
     return {"project_id": project_id, "chapters_queued": len(pending), "mode": "sequential"}
 
 
-@router.post("/projects/{project_id}/stop")
-async def stop_project(project_id: str) -> dict:
-    """Stop a running project: cancel the current job, run no more chapters.
-
-    Limitation: cancelling marks the job cancelled and takes effect at
-    the next stage boundary; a worker thread already inside a stage may
-    hold resources until it returns (zombie worker), but the project
-    queue itself stops immediately and never starts the next chapter.
-    """
-    if store.get_project(project_id) is None:
-        raise HTTPException(status_code=404, detail="project not found")
+def _request_stop(project_id: str) -> dict:
     entry = _RUN_STATE.get(project_id)
     if entry is None or entry["task"].done():
         return {"project_id": project_id, "stopped": False, "reason": "not running"}
@@ -392,6 +412,20 @@ async def stop_project(project_id: str) -> dict:
         except Exception:
             pass
     return {"project_id": project_id, "stopped": True, "job_id": job_id}
+
+
+@router.post("/projects/{project_id}/stop")
+async def stop_project(project_id: str) -> dict:
+    """Stop a running project: cancel the current job, run no more chapters.
+
+    Limitation: cancelling marks the job cancelled and takes effect at
+    the next stage boundary; a worker thread already inside a stage may
+    hold resources until it returns (zombie worker), but the project
+    queue itself stops immediately and never starts the next chapter.
+    """
+    if store.get_project(project_id) is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    return _request_stop(project_id)
 
 
 @router.patch("/projects/{project_id}/chapters/{chapter_id}")

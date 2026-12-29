@@ -96,7 +96,7 @@ def render(project_name: str, state: dict) -> str:
     if not rows:
         lines.append("| (chưa có) | 0 | 0 | - |")
     lines += ["", HEAD_RULES, ""]
-    rules = [_clean(r, 300) for r in state.get("rules") or [] if _clean(r, 300)][:MAX_RULES]
+    rules = [_clean(r, 300) for r in state.get("rules") or [] if _clean(r, 300)][-MAX_RULES:]
     lines += [f"- {rule}" for rule in rules] or ["- (chưa có)"]
     lines += ["", HEAD_LATEST, ""]
     if latest_label:
@@ -112,6 +112,37 @@ def read(project_id: str, project_name: str = "") -> str:
         return memory_path(project_id).read_text(encoding="utf-8")
     except OSError:
         return render(project_name, empty_state())
+
+
+def story_notes_context(project_id: str, base_notes: str = "", limit: int = 1500) -> str:
+    """Base story_notes + memory_chapter rules/latest, fitted to ``limit``.
+
+    This is the wiring that makes chapter N+1 actually read what chapter N
+    taught memory_chapter.md; without it the file was write-only. Memory
+    (newest rules + latest summary) is reserved space first so a long base
+    note cannot truncate it away.
+    """
+    base = str(base_notes or "").strip()
+    try:
+        state = parse(memory_path(project_id).read_text(encoding="utf-8"))
+    except OSError:
+        return base[:limit]
+    parts = []
+    rules = [r for r in state.get("rules") or [] if r and r != "(chưa có)"]
+    if rules:
+        parts.append("Nguyên tắc từ bộ nhớ chương: " + "; ".join(rules[-20:]))
+    if state.get("latest_summary"):
+        label = state.get("latest_label") or "chapter trước"
+        parts.append(f"Diễn biến {label}: {state['latest_summary']}")
+    if not parts:
+        return base[:limit]
+    memory = "\n".join(parts)
+    if not base:
+        return memory[:limit]
+    # Reserve at least half the budget (or all memory needs) for memory.
+    memory_budget = min(len(memory), max(limit // 2, limit - len(base) - 1))
+    memory = memory[:memory_budget]
+    return (base[: max(0, limit - len(memory) - 1)] + "\n" + memory)[:limit]
 
 
 def update_after_chapter(
@@ -147,7 +178,7 @@ def update_after_chapter(
             clean_rule = _clean(rule, 300)
             if clean_rule and clean_rule not in state["rules"]:
                 state["rules"].append(clean_rule)
-        state["rules"] = state["rules"][:MAX_RULES]
+        state["rules"] = state["rules"][-MAX_RULES:]  # keep newest, drop oldest
         state["latest_label"] = label
         if str(latest_summary or "").strip():
             state["latest_summary"] = validate_summary(latest_summary)
@@ -160,7 +191,7 @@ def update_after_chapter(
 
 
 def count_appearances(characters: list[str], texts: list[str]) -> dict[str, int]:
-    """Count name mentions in chapter text; cast presence counts at least 1."""
+    """Count name mentions in chapter text (no floor: absent = 0)."""
     blob = "\n".join(texts or [])
     counts: dict[str, int] = {}
     for name in characters or []:
@@ -172,7 +203,7 @@ def count_appearances(characters: list[str], texts: list[str]) -> dict[str, int]
         parts = clean_name.split()
         if len(parts) > 1 and len(parts[-1]) >= 3:
             mentions = max(mentions, len(re.findall(rf"\b{re.escape(parts[-1])}\b", blob, flags=re.I)))
-        counts[clean_name] = max(mentions, 1)
+        counts[clean_name] = mentions
     return counts
 
 
@@ -314,9 +345,17 @@ def summarize_with_model(
             "temperature": 0.3,
             **reasoning_payload_fields(model_name, stage="translate", provider_id=provider.id),
         }
-        # Ledger: reuse the job ledger when active, else a fresh one so
-        # the memory call's cost/attempts are always accounted.
+        # Ledger: reuse the job ledger only while it can still admit this
+        # caller. A closed ledger (job finish closes it before project
+        # memory runs) or a configured chapter plan (whose caller allowlist
+        # excludes ai_mode:memory_chapter) would deny admission and lose
+        # the summary to the extract fallback; use a fresh ledger then so
+        # cost/attempts are still accounted (bug14).
         ledger = active_ledger.get()
+        if ledger is not None:
+            snap = ledger.snapshot()
+            if snap.get("closed") or snap.get("limits") is not None:
+                ledger = None
         own_ledger = ledger is None
         if own_ledger:
             ledger = RequestLedger()

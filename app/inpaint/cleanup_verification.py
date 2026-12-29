@@ -413,17 +413,32 @@ def verify_cleanup(page: dict, raw: np.ndarray, clean: np.ndarray, preserve_regi
         # letters masks carry light anti-aliased edge pixels.)
         raw_gray_box = cv2.cvtColor(before, cv2.COLOR_BGR2GRAY)
         clean_gray_box = cv2.cvtColor(after, cv2.COLOR_BGR2GRAY)
-        raw_bg = float(np.median(raw_gray_box))
         seed_only = seed > 0
         for region in preserve_regions or []:
             a, b = max(x1, int(region["x1"])), max(y1, int(region["y1"]))
             c, d = min(x2, int(region["x2"])), min(y2, int(region["y2"]))
             if c > a and d > b:
                 seed_only[b-y1:d-y1, a-x1:c-x1] = False
+        # Background tone from OUTSIDE the seed (bug13): the whole-crop
+        # median is polluted by the letter ink itself when the seed covers
+        # much of the box, shifting raw_bg toward ink and hiding retained
+        # strokes. Clean gets its own outside-seed tone so a legit fill
+        # tone change is not read as retained ink.
+        bg_mask = ~seed_only
+        for region in preserve_regions or []:
+            a, b = max(x1, int(region["x1"])), max(y1, int(region["y1"]))
+            c, d = min(x2, int(region["x2"])), min(y2, int(region["y2"]))
+            if c > a and d > b:
+                bg_mask[b-y1:d-y1, a-x1:c-x1] = False
+        if int(np.count_nonzero(bg_mask)) >= 16:
+            raw_bg = float(np.median(raw_gray_box[bg_mask]))
+            clean_bg = float(np.median(clean_gray_box[bg_mask]))
+        else:
+            raw_bg = clean_bg = float(np.median(raw_gray_box))
         # Polarity-agnostic: ink is seed pixels far from the fill tone;
         # retained ink stays far from it on the same side in clean.
         raw_dev = raw_gray_box.astype(np.int16) - int(raw_bg)
-        clean_dev = clean_gray_box.astype(np.int16) - int(raw_bg)
+        clean_dev = clean_gray_box.astype(np.int16) - int(clean_bg)
         raw_ink = seed_only & (np.abs(raw_dev) >= 40)
         ink_n = int(np.count_nonzero(raw_ink))
         seed_retained = (

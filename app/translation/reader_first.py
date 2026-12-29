@@ -76,6 +76,7 @@ SESSION_PAGES_PER_TURN = 3
 # while bounding context length on 200+ slice mega-chapters.
 SESSION_MAX_ARCHIVED_TURNS = 40
 SESSION_MODE_ENV = "MANGA_READER_FIRST_SESSION"
+RESCUE_STRIP_MAX_H = 8192  # bug6: cap rescue strip height (provider-safe)
 
 
 def _encode_png_b64(img: np.ndarray) -> str:
@@ -704,6 +705,43 @@ class ReaderFirstClient(WaterfallSessionClient):
             crops.append(crop)
         if not crops:
             return {}, [], None
+        # Bug6: the rescue strip stacked up to 8 crops with no height cap;
+        # tall webtoon crops made a >16k-px strip providers reject/downscale
+        # into illegibility. Group crops under a strip-height cap (one call
+        # per group) and scale a single over-cap crop down to the cap.
+        groups: list[list[np.ndarray]] = []
+        cur: list[np.ndarray] = []
+        cur_h = 0
+        for c in crops:
+            if c.shape[0] > RESCUE_STRIP_MAX_H:
+                scale = RESCUE_STRIP_MAX_H / c.shape[0]
+                c = cv2.resize(c, (max(1, round(c.shape[1] * scale)), RESCUE_STRIP_MAX_H),
+                               interpolation=cv2.INTER_AREA)
+            add_h = c.shape[0] + (6 if cur else 0)
+            if cur and cur_h + add_h > RESCUE_STRIP_MAX_H:
+                groups.append(cur)
+                cur, cur_h, add_h = [], 0, c.shape[0]
+            cur.append(c)
+            cur_h += add_h
+        if cur:
+            groups.append(cur)
+        if len(groups) > 1:
+            out_all: dict[int, dict[str, Any]] = {}
+            usages_all: list[dict[str, Any]] = []
+            route_all = None
+            # Re-enter per group via crop lists is not possible (crops are
+            # derived from items), so call the strip sender per group here.
+            for group in groups:
+                rows_g, usages_g, route_g = self._rescue_strip_call(group, missed)
+                out_all.update(rows_g)
+                usages_all.extend(usages_g)
+                if route_g:
+                    route_all = route_g
+            return out_all, usages_all, route_all
+        crops = groups[0]
+        return self._rescue_strip_call(crops, missed)
+
+    def _rescue_strip_call(self, crops, missed):
         max_w = max(c.shape[1] for c in crops)
         total_h = sum(c.shape[0] for c in crops) + 6 * (len(crops) - 1)
         strip = np.full((total_h, max_w, 3), 24, dtype=np.uint8)
@@ -752,19 +790,31 @@ class ReaderFirstClient(WaterfallSessionClient):
 
         Hashes the shared rulebook (the static bulk of the Pass 2 prompt)
         so a rulebook edit busts cached translations automatically; bump
-        the ``rf-pass2-v2`` prefix when the inline instruction skeleton in
+        the ``rf-pass2-v4`` prefix when the inline instruction skeleton in
         ``_translate_script_chunk`` changes. Genre and comic_format select
         different rulebook menus, so they are part of the identity: a
         cached line produced under one menu must never replay under
         another. (Setting is covered by the context digest.)
         """
-        digest = hashlib.sha256(
+        # Bug3: hash what the model actually receives — skeleton + schema +
+        # compact menu carrying the genre menu — plus the shared rulebook.
+        # Prefix bumped v3 -> v4: genre menu now reaches Pass 2, so every
+        # pre-fix cached translation must miss.
+        if not getattr(self, "target_lang_name", None):
+            self.target_lang_name = str(getattr(self, "target_lang", "") or "")
+        material = "\n".join([
+            self._pass2_prompt_skeleton(),
+            self._pass2_output_schema(),
+            compact_translation_menu(
+                self.target_lang, getattr(self, "target_lang_name", None),
+                genre=genre, comic_format=comic_format, include_genre=True),
             shared_rulebook(
                 self.target_lang, None, genre=genre, comic_format=comic_format,
                 include_ingest_rules=False,
-            ).encode("utf-8")
-        ).hexdigest()[:12]
-        return f"rf-pass2-v3:{digest}"
+            ),
+        ])
+        digest = hashlib.sha256(material.encode("utf-8")).hexdigest()[:12]
+        return f"rf-pass2-v4:{digest}"
 
     def _pass2_line_key(self, line: dict[str, Any], ctx_digest: str, model_id: str,
                         genre: str | None = None, comic_format: str | None = None) -> str:
@@ -781,6 +831,10 @@ class ReaderFirstClient(WaterfallSessionClient):
             max_chars=line.get("max_chars"),
             prompt_version=self._pass2_prompt_version(genre, comic_format),
             model=model_id,
+            source_lang=str(getattr(self, "source_lang", "") or ""),
+            menu_hash=hashlib.sha256(compact_translation_menu(
+                self.target_lang, getattr(self, "target_lang_name", None),
+                genre=genre, comic_format=comic_format, include_genre=True).encode("utf-8")).hexdigest()[:12],
         )
 
     def _translate_chunk_resilient(self, chunk, *, history: list[dict[str, Any]] | None = None, **kwargs):
@@ -796,8 +850,12 @@ class ReaderFirstClient(WaterfallSessionClient):
         try:
             return self._translate_script_chunk(chunk, history=history, **kwargs)
         except ContextOverflow:
-            if history:
-                history.clear()
+            # L3: drop conversation turns but RETAIN system/developer
+            # messages — clearing history wholesale lost the Pass-2 system
+            # contract on the overflow retry.
+            if history and any(m.get("role") not in ("system", "developer") for m in history):
+                history[:] = [m for m in history
+                              if m.get("role") in ("system", "developer")]
                 return self._translate_chunk_resilient(chunk, history=history, **kwargs)
             raise
         except Exception:
@@ -970,7 +1028,9 @@ class ReaderFirstClient(WaterfallSessionClient):
             # Compact menu prompt, split VI vs other languages: readable
             # complete translation without the heavy tick/evidence menu
             # (Qwen4 FPT nested empty translations inside menu ticks).
-            rulebook = compact_translation_menu(self.target_lang, self.target_lang_name)
+            rulebook = compact_translation_menu(
+                self.target_lang, self.target_lang_name,
+                genre=genre, setting=existing_setting, comic_format=comic_format, include_genre=True)
             user_prompt = (
                 self._pass2_prompt_skeleton()
                 + f"{rulebook}\n"
@@ -988,6 +1048,9 @@ class ReaderFirstClient(WaterfallSessionClient):
             reasoning_max_tokens=None,
             stage_tag="l4_translate",
         )
+        # L3: retry/repair usages ACCUMULATE; overwriting `usage` dropped
+        # the first (billed) call from cost/cache accounting.
+        _usages: list[dict[str, Any]] = [usage] if usage else []
         if sent_ctx is not None:
             cur_s = str(existing_setting or "").strip()
             if cur_s:
@@ -1018,10 +1081,10 @@ class ReaderFirstClient(WaterfallSessionClient):
                     max_tokens=256000, reasoning_max_tokens=None,
                     stage_tag="l4_translate",
                 )
+                if usage2:
+                    _usages.append(usage2)
                 if isinstance(data2, dict) and _parse_translations(data2):
                     data, raw_text, out_dict = data2, raw2, data2
-                    if usage2:
-                        usage = usage2
             except Exception:
                 logger.exception("Reader-First Pass 2 retry failed")
         if not _parse_translations(out_dict):
@@ -1067,8 +1130,8 @@ class ReaderFirstClient(WaterfallSessionClient):
                         str(next((l.get("src") for l in _bad_lines if l["id"] == seq), "")),
                         self.target_lang)
                 }
-                if accepted and usage3:
-                    usage = usage3
+                if usage3:
+                    _usages.append(usage3)
             except Exception:
                 logger.exception("Reader-First Pass 2 leak repair failed")
             # A bad line whose repair also leaked (Mieruko ch2 id 81:
@@ -1105,11 +1168,25 @@ class ReaderFirstClient(WaterfallSessionClient):
             ]
             if unmet:
                 logger.warning("Reader-First menu self-check reported done=false: {}", ", ".join(unmet))
-        if history is not None and not stateless:
-            assistant_text = str(raw_text or "").strip() or json.dumps(out_dict, ensure_ascii=False)
+        # Bug4: history must carry a CLEAN out_dict (parsed translations +
+        # learned context only), never raw model text (echoed script, menu
+        # ticks, [code 1], leaked lines poison every later chunk), and an
+        # empty result appends NOTHING (an empty assistant turn taught the
+        # model to keep returning empty).
+        _clean_parsed = _parse_translations(out_dict)
+        clean_dict: dict[str, Any] = {
+            "translations": [{"id": seq, "text": text}
+                             for seq, text in sorted(_clean_parsed.items())],
+        }
+        for _k in ("setting", "characters", "address_matrix", "glossary"):
+            if isinstance(out_dict.get(_k), (dict, str)) and out_dict.get(_k):
+                clean_dict[_k] = out_dict[_k]
+        if history is not None and not stateless and _clean_parsed:
             history.append({"role": "user", "content": user_prompt})
-            history.append({"role": "assistant", "content": assistant_text})
-        return out_dict, ([usage] if usage else [])
+            history.append({"role": "assistant",
+                            "content": json.dumps(clean_dict, ensure_ascii=False)})
+        merged_usage = self._merge_usages(_usages)
+        return clean_dict, ([merged_usage] if merged_usage else [])
 
     def run_chapter(
         self,
@@ -1677,6 +1754,7 @@ class ReaderFirstClient(WaterfallSessionClient):
             state["pass2_glossary"] = dict(known_glossary)
             self._save_state(state)
 
+        self._p2_persist_final = _persist_pass2
         pass2_story_notes = story_notes or ""
         clean_title = str(series_title or "").strip()
         if clean_title and clean_title.lower() not in pass2_story_notes.lower():
@@ -1765,6 +1843,8 @@ class ReaderFirstClient(WaterfallSessionClient):
                                 target[str(k).strip()] = str(v).strip()
 
             def _p2_store_translations(parsed: dict[int, str]) -> None:
+                # exposed for the post-glossary-enforce re-store (bug12)
+                self._p2_store_final = _p2_store_translations
                 if _tcache is None or not parsed:
                     return
                 try:
@@ -1948,17 +2028,34 @@ class ReaderFirstClient(WaterfallSessionClient):
                 )
 
         speaker_map: dict[str, str] = {}
+        _enforced_changed: dict[int, str] = {}
         for it in items:
             if it.seq in trans_by_id:
                 # Deterministic glossary spelling (diacritics) over every
                 # source: fresh, cached, restored, and glossary terms
                 # learned later in the same chapter.
+                _before_enforce = trans_by_id[it.seq]
                 it.vi_text = enforce_glossary_diacritics(
-                    trans_by_id[it.seq], str(it.raw_text or ""), known_glossary)
+                    _before_enforce, str(it.raw_text or ""), known_glossary)
                 trans_by_id[it.seq] = it.vi_text
+                if it.vi_text != _before_enforce:
+                    _enforced_changed[it.seq] = it.vi_text
                 it.vi_before_qa = it.vi_text
             if it.spk and it.spk != "?":
                 speaker_map[str(it.seq)] = it.spk
+        # Bug12: cache/checkpoint stored the PRE-enforce spelling; re-store
+        # enforced text so a rerun replays the corrected glossary form
+        # instead of re-serving (and re-fixing) the diacritic-dropped one.
+        if _enforced_changed:
+            _store_final = getattr(self, "_p2_store_final", None)
+            if callable(_store_final):
+                _store_final(_enforced_changed)
+            _persist_final = getattr(self, "_p2_persist_final", None)
+            if callable(_persist_final):
+                try:
+                    _persist_final()
+                except Exception:
+                    pass
 
         wall_s = round(time.time() - t_start, 2)
         prompt_cache = prompt_cache_report_from_stage_usages(

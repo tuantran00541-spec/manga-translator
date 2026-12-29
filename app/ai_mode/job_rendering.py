@@ -1033,8 +1033,10 @@ class AIModeRenderingMixin:
             self.report["finish_blockers"] = blockers
             self.report["finish_blocked"] = bool(blockers)
             fit_blockers = [b for b in blockers if b.get("kind") == "render_fit"]
-            if fit_blockers and not self.report.get("render_fit_blockers"):
-                self.report["render_fit_blockers"] = len(fit_blockers)
+            # Finish gate is authoritative (S3): the render-stage counter
+            # only accumulates, so it goes stale both ways (fixed blockers
+            # stay counted; newly found ones are missed).
+            self.report["render_fit_blockers"] = len(fit_blockers)
             with _j("get_manifest_lock", get_manifest_lock)(chapter_id):
                 latest_manifest = _j("load_manifest_raw", load_manifest_raw)(chapter_id)
                 if blockers:
@@ -1074,10 +1076,14 @@ class AIModeRenderingMixin:
             # A chapter that failed the editorial preflight must not teach the series:
             # its translations can be blank, dropped or still unresolved, and memory
             # learned from an unapproved chapter propagates to every later chapter.
+            self.report["qc_error_count"] = len(self.report.get("qc_errors") or [])
+            self.report["render_error_count"] = len(self.report.get("render_errors") or [])
+            # Budget warning alone does not defer memory (bug10a, warning-only);
+            # qc/render errors do (S3).
             if (self.report.get("editorial_blockers") or self.report.get("finish_blockers") or layout_reviews
+                    or self.report.get("qc_errors") or self.report.get("render_errors")
                     or self.report.get("chapter_unchecked_slices") or self.report.get("chapter_recovery_pending")
-                    or self.report.get("chapter_billing_blocker") or self.report.get("chapter_budget_exceeded")
-                    or self.report.get("translate_out_of_budget") or self.report.get("chapter_local_qc_pending")):
+                    or self.report.get("chapter_billing_blocker") or self.report.get("chapter_local_qc_pending")):
                 self.report["series_memory_deferred"] = (
                     f"Chưa học bộ nhớ truyện: {int(self.report['editorial_blockers'])} blocker "
                     f"editorial và {len(layout_reviews)} lỗi layout; "

@@ -203,6 +203,7 @@ def test_waterfall_checkpoint_expires_only_on_terminal_job_completion(monkeypatc
             self.report = {}
 
         async def download(self): pass
+        async def detect(self): pass
         async def clean(self): pass
         async def review(self): pass
         async def translate(self): pass
@@ -227,6 +228,7 @@ def test_waterfall_checkpoint_expires_only_on_terminal_job_completion(monkeypatc
             self.report = {}
 
         async def download(self): pass
+        async def detect(self): pass
         async def clean(self): pass
         async def review(self): pass
         async def translate(self): pass

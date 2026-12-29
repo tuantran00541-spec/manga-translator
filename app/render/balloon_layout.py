@@ -555,19 +555,25 @@ def plan_balloon_regions(
             if chamber is not None:
                 chamber_groups.setdefault(chamber, []).append(i)
         area = (frame[2] - frame[0]) * (frame[3] - frame[1])
-        # Never merge multiple Kiuyha boxes into one balloon: split connected
-        # figure-8 / double-bubble interiors per anchor so each box stays intact.
         intruders = [
             i for i, item in enumerate(items)
             if i not in contained and anchor_coverage(mask, item[2]) >= 0.15
         ]
         occupants = contained + intruders
         if len(occupants) > 1:
+            # Single-chamber semantics: no chamber split means ONE
+            # balloon interior, so every contained fragment is the same
+            # dialogue and merges into one plan. Partitioning it per
+            # anchor (the old behaviour) split one speech into rival
+            # half-bubbles. Only a proven multi-chamber outline splits,
+            # and fragments sharing one chamber still merge together.
+            if not chambers and not intruders:
+                proposals.append((len(contained), area, mask, list(contained)))
+                continue
             clean_disjoint = (
                 not intruders
                 and bool(chambers)
                 and sum(len(v) for v in chamber_groups.values()) == len(contained)
-                and all(len(v) == 1 for v in chamber_groups.values())
             )
             if not clean_disjoint:
                 split_masks = _partition_mask_by_anchors(mask, [items[k][2] for k in occupants])
@@ -579,8 +585,6 @@ def plan_balloon_regions(
                 continue
         for chamber, indices in chamber_groups.items():
             outline = chambers[chamber] if chambers else mask
-            if len(indices) > 1:
-                continue
             proposals.append((len(contained), area, outline, indices))
 
     plans = []
@@ -594,8 +598,6 @@ def plan_balloon_regions(
             continue
         fill = sum(b - a for row in mask["rows"] for a, b in row) / (MASK_ROWS * (x2 - x1))
         rectangular = fill >= 0.91
-        if rectangular and len(indices) > 1:
-            continue
         polygons = [[items[i][2][:2], items[i][2][2:]] for i in indices]
         order = reconstruct_reading_order(["x"] * len(indices), [], polygons, lang="")
         fragments = [items[indices[i]] for i in order["ordered_indices"]]

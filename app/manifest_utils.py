@@ -43,6 +43,7 @@ _STALE_TEMP_PATTERNS = (
     "masks/*.tmp.masks",
     ".page-*.artifact-txn.json.*.tmp",
     ".*.rollback",
+    ".*.publish-rollback",  # actual publish_then_commit backup suffix (bug11)
 )
 
 _ARTIFACT_TRANSACTION_PATTERN = ".page-*.artifact-txn.json"
@@ -89,7 +90,7 @@ def publish_then_commit(src: Path | str, dst: Path | str, commit_callback) -> No
     if dst_path.is_file():
         rollback = dst_path.with_name(f".{dst_path.name}.{uuid.uuid4().hex}.publish-rollback")
         _copy_rollback_snapshot(dst_path, rollback)
-    published = committed = False
+    published = committed = restored = False
     try:
         atomic_replace(src_path, dst_path)
         published = True
@@ -99,12 +100,17 @@ def publish_then_commit(src: Path | str, dst: Path | str, commit_callback) -> No
         if published:
             if rollback is not None and rollback.is_file():
                 atomic_replace(rollback, dst_path)
-                rollback = None
+                restored = True
             else:
                 dst_path.unlink(missing_ok=True)
+                restored = True
         raise
     finally:
-        if committed and rollback is not None:
+        # Always reclaim the backup except when a restore failed and the
+        # backup is the only copy of the original (stale-temp cleanup can
+        # reclaim it later via the .publish-rollback pattern). Previously
+        # a failure before publication leaked the backup forever.
+        if rollback is not None and (committed or restored or not published):
             rollback.unlink(missing_ok=True)
 
 
@@ -133,19 +139,26 @@ def publish_group_then_commit(pairs: list[tuple[Path, Path]], commit_callback) -
         commit_callback()
         committed = True
     except Exception:
+        # Restore every published file even if one restore fails; a failed
+        # restore keeps its backup (only copy of the original).
         for dst in reversed(published):
             backup = backups[dst]
-            if backup is not None and backup.is_file():
-                atomic_replace(backup, dst)
+            try:
+                if backup is not None and backup.is_file():
+                    atomic_replace(backup, dst)
+                else:
+                    dst.unlink(missing_ok=True)
                 backups[dst] = None
-            else:
-                dst.unlink(missing_ok=True)
+            except Exception:
+                pass
         raise
     finally:
-        if committed:
-            for backup in backups.values():
-                if backup is not None:
-                    backup.unlink(missing_ok=True)
+        # Reclaim backups for committed and never-published targets too;
+        # previously a mid-group failure leaked backups of unpublished
+        # files (bug11).
+        for dst, backup in backups.items():
+            if backup is not None and (committed or dst not in published):
+                backup.unlink(missing_ok=True)
 
 
 def _artifact_path_under(root: Path, value: str | Path) -> Path:

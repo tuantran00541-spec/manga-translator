@@ -138,12 +138,15 @@ def test_overlong_balloon_remains_editable_without_restoring_original(monkeypatc
     manifest_utils.save_manifest_raw(chapter, manifest)
     request = export._render_request_from_page(chapter, 0, page)
     result = render_commit.render_page(request)
-    assert result["skipped_objects"] == [] and result["layout_conflicts"] == [obj["id"]]
+    # Single-chamber merge gives the object the full balloon interior, so
+    # the overlong text now fits contained at the readable floor instead
+    # of force-painting a half-bubble fragment into a layout conflict.
+    assert result["skipped_objects"] == [] and result["layout_conflicts"] == []
     summary = export.render_chapter(chapter, force=True)["chapter_render"]
-    assert summary["restored_regions"] == 0 and summary["layout_conflicts"] == 1
+    assert summary["restored_regions"] == 0 and summary["layout_conflicts"] == 0
     stored = manifest_utils.load_manifest_raw(chapter)["pages"][0]
     assert stored["text_objects"][0]["translation"] == "W" * 300
-    assert stored["render_layout_issue_types"] == {obj["id"]: "balloon_overset"}
+    assert not stored.get("render_layout_issue_types")
 
 
 def test_render_identity_includes_the_chapters_body_size_for_verified_dialogue(tmp_path):

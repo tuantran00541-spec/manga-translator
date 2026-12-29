@@ -5,6 +5,7 @@ import os
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from app.config import BASE_DIR
@@ -27,13 +28,32 @@ def _store_path() -> Path:
     return BASE_DIR / "data" / "project_mode" / "projects.json"
 
 
+def _quarantine_corrupt(path: Path) -> Path:
+    """Move a corrupt store aside instead of letting the next save erase it."""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+    target = path.with_name(f"{path.name}.corrupt-{stamp}-{uuid.uuid4().hex[:8]}")
+    path.replace(target)  # raises if it cannot: caller must not overwrite
+    return target
+
+
 def _load() -> dict:
     path = _store_path()
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return {"projects": []}
+    except OSError:
+        raise
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        data = None
     if not isinstance(data, dict) or not isinstance(data.get("projects"), list):
+        # Corrupt / wrong shape: quarantine the original bytes for manual
+        # recovery, then start empty. Never return empty while the corrupt
+        # file is still in place -- the next _save would overwrite every
+        # project it held (L5).
+        _quarantine_corrupt(path)
         return {"projects": []}
     return data
 
@@ -41,7 +61,7 @@ def _load() -> dict:
 def _save(data: dict) -> None:
     path = _store_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(path)
 

@@ -22,8 +22,21 @@ existing pipeline is unchanged when disabled.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+
+logger = logging.getLogger(__name__)
+
+
+class Pass15ParseError(ValueError):
+    """Pass 1.5 model output could not be parsed (L6 fail-loud).
+
+    Previously parse_save silently returned ALL boxes on any parse error:
+    the filter looked enabled while doing nothing, with no trace anywhere.
+    Raising (and logging) makes the failure visible; callers that prefer
+    fail-open catch it explicitly at their own boundary.
+    """
 
 PROMPT = """You are shown one manga/manhwa page image. Detected text boxes are outlined and numbered with large red labels (1, 2, 3, ...). The number sits at the top-left corner of its box.
 
@@ -84,27 +97,42 @@ def encode_png(img) -> bytes:
 
 def parse_save(text: str, box_count: int) -> list[int]:
     """Extract the save list; tolerate code fences / surrounding prose.
-    Returns sorted unique 1-based indices within range. On unparseable
-    output returns all boxes (fail-open: never drop dialogue on a parse
-    error)."""
+    Returns sorted unique 1-based indices within range.
+
+    L6 fail-loud: unparseable output, a non-list ``save``, or invalid /
+    out-of-range entries raise Pass15ParseError instead of silently
+    keeping every box (filter enabled but inert, invisibly).
+    """
     raw = str(text or "")
     match = re.search(r"\{[^{}]*\"save\"[^{}]*\}", raw, re.S)
     if not match:
-        return list(range(1, box_count + 1))
+        logger.error("pass15 parse_save: no save JSON in model output %r", raw[:200])
+        raise Pass15ParseError(f"pass15: no save JSON in model output: {raw[:200]!r}")
     try:
         data = json.loads(match.group(0))
-        save = data.get("save")
-        if not isinstance(save, list):
-            return list(range(1, box_count + 1))
-    except Exception:
-        return list(range(1, box_count + 1))
+    except Exception as exc:
+        logger.error("pass15 parse_save: invalid JSON %r", match.group(0)[:200])
+        raise Pass15ParseError(f"pass15: invalid save JSON: {exc}") from exc
+    save = data.get("save") if isinstance(data, dict) else None
+    if not isinstance(save, list):
+        logger.error("pass15 parse_save: save is not a list: %r", save)
+        raise Pass15ParseError(f"pass15: save is not a list: {save!r}")
     out = []
     for v in save:
-        try:
-            n = int(v)
-        except (TypeError, ValueError):
-            continue
-        if 1 <= n <= box_count and n not in out:
+        if isinstance(v, bool) or not isinstance(v, int):
+            # Tolerate numeric strings, reject everything else loudly.
+            try:
+                n = int(str(v).strip())
+            except (TypeError, ValueError):
+                logger.error("pass15 parse_save: invalid save entry %r", v)
+                raise Pass15ParseError(f"pass15: invalid save entry {v!r}") from None
+        else:
+            n = v
+        if not 1 <= n <= box_count:
+            logger.error("pass15 parse_save: save entry %s out of range 1..%s", n, box_count)
+            raise Pass15ParseError(
+                f"pass15: save entry {n} out of range 1..{box_count}")
+        if n not in out:
             out.append(n)
     return sorted(out)
 
@@ -113,6 +141,10 @@ def apply_save(boxes: list[dict], save: list[int]) -> tuple[int, int]:
     """Mark non-saved boxes pass1_skip_clean so CTD/LaMa skip them.
     Returns (kept, dropped)."""
     keep = set(save)
+    if boxes and not keep:
+        # L6: dropping every box is legal only as an explicit model
+        # decision; make it loud in logs instead of silent mass-skip.
+        logger.warning("pass15 apply_save: save list empty, dropping all %d boxes", len(boxes))
     kept = dropped = 0
     for i, rec in enumerate(boxes, start=1):
         if i in keep:

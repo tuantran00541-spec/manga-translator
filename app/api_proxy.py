@@ -876,7 +876,48 @@ def rescue_payload_images_limit(
     return updated, desc
 
 
-def _shrink_b64_image_with_mime(raw_b64: str, max_side: int, quality: int) -> tuple[str, str] | None:
+def parse_dimension_caps(detail: str) -> dict[str, int | None]:
+    """Parse provider size caps from an error detail (S2).
+
+    The old regex took the FIRST ``N px`` in the message, which is often
+    the offending image's actual size ("image is 4000px, maximum is
+    2048px" -> cap 4000, no shrink). Only numbers anchored to cap words
+    (max/at most/limit/exceed/<=) count; WxH, separate width/height caps,
+    and byte caps (MB/KB) are recognised too.
+    """
+    text = str(detail or "")
+    caps: dict[str, int | None] = {"max_side": None, "max_w": None, "max_h": None, "max_bytes": None}
+    def _set(key: str, val: int) -> None:
+        if val > 0 and (caps[key] is None or val < caps[key]):
+            caps[key] = val
+    for m in re.finditer(
+            r"(?:max(?:imum)?|at most|limit(?:ed)?(?:\s+to)?|exceeds?|<=|<)\D{0,24}?(\d{2,5})\s*[x×]\s*(\d{2,5})",
+            text, re.I):
+        _set("max_w", int(m.group(1))); _set("max_h", int(m.group(2)))
+    for axis, key in (("width", "max_w"), ("height", "max_h")):
+        for m in re.finditer(
+                rf"{axis}\D{{0,24}}?(?:max(?:imum)?|at most|limit(?:ed)?(?:\s+to)?|exceeds?|<=|<)\D{{0,12}}?(\d{{2,5}})",
+                text, re.I):
+            _set(key, int(m.group(1)))
+        for m in re.finditer(
+                rf"(?:max(?:imum)?|at most|limit(?:ed)?(?:\s+to)?)\s+{axis}\D{{0,12}}?(\d{{2,5}})",
+                text, re.I):
+            _set(key, int(m.group(1)))
+    for m in re.finditer(
+            r"(?:max(?:imum)?|at most|limit(?:ed)?(?:\s+to)?|exceeds?|<=|<)\D{0,24}?(\d{3,5})\s*(?:px|pixels?)",
+            text, re.I):
+        _set("max_side", int(m.group(1)))
+    for m in re.finditer(
+            r"(?:max(?:imum)?|at most|limit(?:ed)?(?:\s+to)?|exceeds?|<=|<)\D{0,24}?(\d+(?:\.\d+)?)\s*(mb|kb|bytes?)",
+            text, re.I):
+        mult = {"mb": 1024 * 1024, "kb": 1024, "byte": 1, "bytes": 1}[m.group(2).lower()]
+        _set("max_bytes", int(float(m.group(1)) * mult))
+    return caps
+
+
+def _shrink_b64_image_with_mime(raw_b64: str, max_side: int, quality: int, *,
+                                max_w: int | None = None, max_h: int | None = None,
+                                max_bytes: int | None = None) -> tuple[str, str] | None:
     try:
         raw_bytes = base64.b64decode(raw_b64, validate=False)
         arr = np.frombuffer(raw_bytes, dtype=np.uint8)
@@ -884,17 +925,44 @@ def _shrink_b64_image_with_mime(raw_b64: str, max_side: int, quality: int) -> tu
         if img is None:
             return None
         h, w = img.shape[:2]
-        scale = min(1.0, max(max_side / max(h, w), min(1.0, 256 / min(h, w))))
-        if scale < 1.0:
-            img = cv2.resize(img, (max(1, round(w * scale)), max(1, round(h * scale))), interpolation=cv2.INTER_AREA)
+        # S2: the old scale floored at 256/min-side, so a narrow-tall image
+        # (200x8000) got scale=1.0 and never shrank under a height cap.
+        # Cap the longest side / each axis directly.
+        scale = min(1.0, max_side / max(h, w))
+        if max_w:
+            scale = min(scale, max_w / w)
+        if max_h:
+            scale = min(scale, max_h / h)
+        if scale >= 1.0 and max(h, w) > 512 and not (max_w or max_h or max_bytes):
+            # Downsize only runs after a provider size error; an image
+            # already under the rung side must still shrink relatively,
+            # else re-encode at scale 1 changes nothing and the 413
+            # rescue stalls (1600px image vs 2048 rung).
+            scale = 0.85
         has_alpha = img.ndim == 3 and img.shape[2] == 4
-        suffix = ".png" if has_alpha else ".jpg"
-        options = [cv2.IMWRITE_PNG_COMPRESSION, 9] if has_alpha else [cv2.IMWRITE_JPEG_QUALITY, quality]
-        ok, buf = cv2.imencode(suffix, img, options)
-        if not ok:
-            return None
-        shrunk = base64.b64encode(buf.tobytes()).decode("ascii")
-        return (shrunk, "image/png" if has_alpha else "image/jpeg") if len(shrunk) < len(raw_b64) else None
+        cur_quality = quality
+        for _ in range(7):
+            work = img
+            if scale < 1.0:
+                work = cv2.resize(img, (max(1, round(w * scale)), max(1, round(h * scale))),
+                                  interpolation=cv2.INTER_AREA)
+            suffix = ".png" if has_alpha else ".jpg"
+            options = [cv2.IMWRITE_PNG_COMPRESSION, 9] if has_alpha else [cv2.IMWRITE_JPEG_QUALITY, cur_quality]
+            ok, buf = cv2.imencode(suffix, work, options)
+            if not ok:
+                return None
+            shrunk = base64.b64encode(buf.tobytes()).decode("ascii")
+            if not max_bytes or len(buf) <= max_bytes:
+                # Dimension-capped output counts even if re-encode is not
+                # smaller in bytes; otherwise require a real saving.
+                if scale < 1.0 or len(shrunk) < len(raw_b64):
+                    return shrunk, "image/png" if has_alpha else "image/jpeg"
+                return None
+            if cur_quality > 45 and not has_alpha:
+                cur_quality = max(45, cur_quality - 15)
+            else:
+                scale *= 0.75
+        return None
     except Exception:
         return None
 
@@ -918,13 +986,16 @@ def downsize_payload_images(payload: dict, attempt: int = 1, *, is_gemini: bool 
     or byte cap, shrink to that number; otherwise step down gently
     (2048/q90 -> 1536/q82 -> 1024/q72), never the old 1024/q68 cliff.
     """
-    sides = (2048, 1536, 1024)
-    qualities = (90, 82, 72)
+    # Bug5: rung ladder extended past the old 1024 floor — attempt 4+ used
+    # to re-encode at the same 1024 rung, burning rescue attempts without
+    # getting smaller, until the loop gave up without splitting.
+    sides = (2048, 1536, 1024, 768, 512)
+    qualities = (90, 82, 72, 64, 56)
     idx = min(max(0, attempt - 1), len(sides) - 1)
     max_side, quality = sides[idx], qualities[idx]
-    dim = re.search(r"(\d{3,5})\s*(?:px|pixels?)", detail or "", re.I)
-    if dim:
-        max_side = min(max_side, int(dim.group(1)))
+    caps = parse_dimension_caps(detail or "")
+    if caps["max_side"]:
+        max_side = min(max_side, caps["max_side"])
     updated = copy.deepcopy(payload)
     changed = False
     if original_payload is not None:
@@ -941,7 +1012,7 @@ def downsize_payload_images(payload: dict, attempt: int = 1, *, is_gemini: bool 
     if is_gemini:
         for item in updated.get("input") or []:
             if isinstance(item, dict) and item.get("type") == "image" and item.get("data"):
-                shrunk = _shrink_b64_image_with_mime(str(item["data"]), max_side, quality)
+                shrunk = _shrink_b64_image_with_mime(str(item["data"]), max_side, quality, max_w=caps["max_w"], max_h=caps["max_h"], max_bytes=caps["max_bytes"])
                 if shrunk:
                     item["data"], item["mime_type"] = shrunk
                     changed = True
@@ -958,7 +1029,7 @@ def downsize_payload_images(payload: dict, attempt: int = 1, *, is_gemini: bool 
             if not url.startswith("data:image/") or ";base64," not in url:
                 continue
             _, _, b64_part = url.partition(";base64,")
-            shrunk = _shrink_b64_image_with_mime(b64_part, max_side, quality)
+            shrunk = _shrink_b64_image_with_mime(b64_part, max_side, quality, max_w=caps["max_w"], max_h=caps["max_h"], max_bytes=caps["max_bytes"])
             if shrunk:
                 data, mime = shrunk
                 part["image_url"]["url"] = f"data:{mime};base64,{data}"
@@ -982,18 +1053,35 @@ def compact_payload_context(payload: dict, *, is_gemini: bool = False) -> tuple[
     if len(msgs) <= 2:
         changed = False
         for msg in msgs:
-            if isinstance(msg, dict) and isinstance(msg.get("content"), str) and len(msg["content"]) > 4000:
+            # L3: never truncate system/developer — it carries the output
+            # contract; truncating it to fit context silently drops rules.
+            if (isinstance(msg, dict) and msg.get("role") not in ("system", "developer")
+                    and isinstance(msg.get("content"), str) and len(msg["content"]) > 4000):
                 msg["content"] = msg["content"][:3200] + "\n...[đã rút gọn ngữ cảnh]"
                 changed = True
         return updated, changed
 
-    keep_head = 1 if msgs and msgs[0].get("role") in ("system", "developer") else 0
+    # L3: retain ALL leading system/developer messages, not just the first.
+    keep_head = 0
+    while keep_head < len(msgs) and isinstance(msgs[keep_head], dict) \
+            and msgs[keep_head].get("role") in ("system", "developer"):
+        keep_head += 1
     keep_tail = min(4, max(1, len(msgs) - keep_head))
     middle_end = len(msgs) - keep_tail
     changed = False
+    if middle_end <= keep_head:
+        # No disposable middle (e.g. system+developer+one huge user):
+        # truncate the non-system tail, retain system verbatim (L3).
+        for msg in msgs[keep_head:]:
+            if (isinstance(msg, dict) and msg.get("role") not in ("system", "developer")
+                    and isinstance(msg.get("content"), str) and len(msg["content"]) > 4000):
+                msg["content"] = msg["content"][:3200] + "\n...[đã rút gọn ngữ cảnh]"
+                changed = True
+        return updated, changed
     if middle_end > keep_head:
         for msg in msgs[keep_head:middle_end]:
-            if isinstance(msg, dict) and isinstance(msg.get("content"), str) and len(msg["content"]) > 300:
+            if (isinstance(msg, dict) and msg.get("role") not in ("system", "developer")
+                    and isinstance(msg.get("content"), str) and len(msg["content"]) > 300):
                 msg["content"] = msg["content"][:220] + "\n...[đã nén lịch sử cũ]"
                 changed = True
         if not changed and middle_end - keep_head >= 2:
@@ -1361,7 +1449,7 @@ def proxy_post(
         if active is not None:
             cancel_check = getattr(active, "_cancel_check", None)
 
-    for attempt in range(1, MAX_RESCUES_PER_CALL + 2):
+    for attempt in range(1, MAX_RESCUES_PER_CALL + 3):
         if _cancel_requested(cancel_check):
             raise RuntimeError("cancelled")
         response = None
@@ -1497,7 +1585,11 @@ def proxy_post(
             )
             return response, current_payload, {"errors_seen": errors_seen, "rescues_applied": rescues_applied, "skipped_quota": True}
 
-        if attempt > MAX_RESCUES_PER_CALL or category == "auth":
+        # Bug5: a 413 gets one final decision attempt past the rescue cap
+        # so the rung walk can end in a split instead of a bare failure.
+        if (attempt > MAX_RESCUES_PER_CALL
+                and not (category == "payload_too_large" and attempt == MAX_RESCUES_PER_CALL + 1)) \
+                or category == "auth":
             record_event(
                 caller=caller, provider=provider_label, model=model_name,
                 status="failed", attempts=attempt, latency_ms=round((time.monotonic() - started) * 1000),
@@ -1566,7 +1658,31 @@ def proxy_post(
         elif category == "payload_too_large":
             downsize_attempts += 1
             img_count = count_payload_images(current_payload, is_gemini=is_gemini)
-            if raise_on_image_split and img_count > 1 and downsize_attempts > 1:
+            # Bug5 rung walk + split: walk downsize rungs first; split when
+            # the caller asked for it after 2 rungs, or unconditionally
+            # once rungs are exhausted / shrinking changes nothing (the old
+            # code re-encoded at the capped rung until attempts ran out and
+            # returned the 413, and a no-change shrink failed immediately).
+            _rungs_exhausted = downsize_attempts > 5
+            if not _rungs_exhausted and img_count > 1 and downsize_attempts == 1:
+                # Already at/below the smallest rung and no byte cap named:
+                # quality-only re-encodes cannot fix this 413; split now.
+                _caps0 = parse_dimension_caps(detail)
+                _max_side0 = 0
+                for _part in _image_parts(current_payload, is_gemini):
+                    _b64 = str(_part.get("data") or "") if is_gemini else str(
+                        (_part.get("image_url") or {}).get("url") or "").partition(";base64,")[2]
+                    try:
+                        _arr = cv2.imdecode(np.frombuffer(base64.b64decode(_b64), np.uint8),
+                                            cv2.IMREAD_UNCHANGED)
+                        if _arr is not None:
+                            _max_side0 = max(_max_side0, _arr.shape[0], _arr.shape[1])
+                    except Exception:
+                        pass
+                if 0 < _max_side0 <= 512 and not _caps0["max_bytes"]:
+                    _rungs_exhausted = True
+            if img_count > 1 and ((raise_on_image_split and downsize_attempts > 2)
+                                  or _rungs_exhausted):
                 if hasattr(response, "close"):
                     response.close()
                 note = f"Chia batch {img_count} ảnh do lỗi dung lượng 413"
@@ -1582,9 +1698,41 @@ def proxy_post(
             new_payload, did = downsize_payload_images(current_payload, attempt=downsize_attempts, is_gemini=is_gemini,
                                                       original_payload=payload, detail=detail)
             if did:
+                def _img_bytes(pl: dict) -> int:
+                    total = 0
+                    for part in _image_parts(pl, is_gemini):
+                        if is_gemini:
+                            total += len(str(part.get("data") or ""))
+                        else:
+                            total += len(str((part.get("image_url") or {}).get("url") or ""))
+                    return total
+                if _img_bytes(new_payload) >= _img_bytes(current_payload):
+                    did = False  # no real progress vs current payload
+            if did and not _rungs_exhausted:
                 current_payload = new_payload
                 rescued_desc = f"Provider giới hạn ảnh: thu nhỏ lần {downsize_attempts} (HTTP {status_code}): {detail[:160]}"
                 rescue_types.append("payload_too_large")
+            elif img_count > 1:
+                # Shrink cannot help (already small / text-heavy): split.
+                if hasattr(response, "close"):
+                    response.close()
+                split_cap = max(1, img_count // 2)
+                note = f"Chia batch {img_count} ảnh do lỗi dung lượng 413 (thu nhỏ không còn tác dụng)"
+                rescues_applied.append(note)
+                rescue_types.append("payload_too_large")
+                record_event(
+                    caller=caller, provider=provider_label, model=model_name,
+                    status="rescued", attempts=attempt, latency_ms=round((time.monotonic() - started) * 1000),
+                    errors_seen=errors_seen, rescues_applied=rescues_applied, rescue_types=rescue_types, detail=detail,
+                )
+                raise ImageLimitExceeded(split_cap, img_count, detail)
+            else:
+                # Single/no image 413: compact context as the last rung.
+                new_payload, did = compact_payload_context(current_payload, is_gemini=is_gemini)
+                if did:
+                    current_payload = new_payload
+                    rescued_desc = "Nén ngữ cảnh do lỗi dung lượng 413"
+                    rescue_types.append("payload_too_large")
         elif category == "stream_unsupported" and current_stream:
             current_stream = False
             if not is_gemini:
