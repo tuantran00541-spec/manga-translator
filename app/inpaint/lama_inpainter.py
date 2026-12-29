@@ -34,7 +34,11 @@ from app.inpaint.smart_fill import (
     smart_fill_surface,
     try_flat_interior_letters_fill,
 )
-from app.detector.mask_builder import build_mask
+from app.detector.mask_builder import (
+    bubble_border_protect_mask,
+    bubble_rim_guard_enabled,
+    build_mask,
+)
 from app.logging_config import logger
 from app.model_contracts import validate_lama_session
 from app.ort_utils import make_session
@@ -1591,7 +1595,17 @@ class Inpainter(LamaSessionRecoveryMixin):
             if lmk is not None:
                 bx1, by1, bx2, by2 = box0.x1, box0.y1, box0.x2, box0.y2
                 b_crop = image[by1:by2, bx1:bx2]
-                flat_letters = try_flat_interior_letters_fill(b_crop, lmk)
+                # I-M1: this fill paints from letters directly, outside
+                # build_mask's rim barrier; clip it off verified outline
+                # ink the same way (letters can contain rim arcs).
+                protect = None
+                if bubble_rim_guard_enabled(True):
+                    protect = bubble_border_protect_mask(
+                        b_crop.shape[:2], [_local_box(box0, bx1, by1)], b_crop
+                    )
+                flat_letters = try_flat_interior_letters_fill(
+                    b_crop, lmk, protect_mask=protect
+                )
                 if flat_letters is not None:
                     fill_bgr, fill_mask = flat_letters
                     out_img = image.copy()

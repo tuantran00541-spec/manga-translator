@@ -181,3 +181,77 @@ def test_m1_sibling_boxes_sharing_bubble_do_not_block_each_others_letters(monkey
     assert int(np.count_nonzero((built > 127) & rim_mask)) == 0
     core = float(np.count_nonzero((built > 127) & text_mask)) / float(np.count_nonzero(text_mask))
     assert core == 1.0
+
+
+def test_m1_letters_containing_rim_arc_do_not_exempt_the_rim(monkeypatch):
+    """CTD letters can contain bubble-outline arcs (Grand Duke ch.3 p.73:
+    letters held 1,169 of 4,258 rim-dark px). A letters component that lies
+    overwhelmingly inside the border band is outline ink, not text, so the
+    letter exemption must not strip its protection."""
+    monkeypatch.delenv("MANGA_HARNESS_BUBBLE_RIM_GUARD", raising=False)
+    img, rim_mask, text_mask, box = _bubble_page()
+    bx1, by1, bx2, by2 = box.x1, box.y1, box.x2, box.y2
+    letters = box.letters.copy()
+    rim_in_box = rim_mask[by1:by2, bx1:bx2]
+    rim_in_box[:, (bx2 - bx1) // 2:] = False  # left rim arc, as CTD emits
+    letters[rim_in_box] = 255
+    mask = cv2.dilate(letters, np.ones((9, 9), np.uint8))
+    arc_box = BubbleBox(bx1, by1, bx2, by2, 0.95, mask,
+                        safe_to_inpaint=True, letters=letters)
+    arc_box.bubble_mask = box.bubble_mask
+    built = build_mask(img.shape[:2], [arc_box], img)
+    assert int(np.count_nonzero((built > 127) & rim_mask)) == 0
+    core = float(np.count_nonzero((built > 127) & text_mask)) / float(np.count_nonzero(text_mask))
+    assert core == 1.0
+
+
+def test_m1_rescue_letters_equal_to_mask_do_not_nullify_barrier(monkeypatch):
+    """Residual re-clean boxes set letters=(mask>0) (cleanup_verification
+    _emit); if the residual mask contains rim arcs, the letter exemption
+    would exempt the whole mask and the barrier protects nothing."""
+    monkeypatch.delenv("MANGA_HARNESS_BUBBLE_RIM_GUARD", raising=False)
+    img, rim_mask, text_mask, box = _bubble_page()
+    bx1, by1, bx2, by2 = box.x1, box.y1, box.x2, box.y2
+    residual = np.zeros((by2 - by1, bx2 - bx1), dtype=np.uint8)
+    residual[text_mask[by1:by2, bx1:bx2]] = 255
+    rim_in_box = rim_mask[by1:by2, bx1:bx2].copy()
+    rim_in_box[:, :(bx2 - bx1) // 2] = False  # right rim arc residual
+    residual[rim_in_box] = 255
+    rescue = BubbleBox(bx1, by1, bx2, by2, 0.95, residual,
+                       safe_to_inpaint=True, letters=(residual > 0),
+                       mask_source="residual_ink")
+    rescue.bubble_mask = box.bubble_mask
+    built = build_mask(img.shape[:2], [rescue], img)
+    assert int(np.count_nonzero((built > 127) & rim_mask)) == 0
+    core = float(np.count_nonzero((built > 127) & text_mask)) / float(np.count_nonzero(text_mask))
+    assert core == 1.0
+
+
+def test_m1_flat_letters_fill_respects_border_protect_mask(monkeypatch):
+    """try_flat_interior_letters_fill paints from letters directly, bypassing
+    build_mask's rim barrier (Grand Duke ch.3 p.73 auto clean erased 743
+    rim-dark px this way). Given the border protect mask it must clip its
+    fill off the rim while still covering the glyphs."""
+    monkeypatch.delenv("MANGA_HARNESS_BUBBLE_RIM_GUARD", raising=False)
+    from app.inpaint.smart_fill import try_flat_interior_letters_fill
+
+    img, rim_mask, text_mask, box = _bubble_page()
+    bx1, by1, bx2, by2 = box.x1, box.y1, box.x2, box.y2
+    letters = box.letters.copy()
+    rim_in_box = rim_mask[by1:by2, bx1:bx2]
+    rim_in_box[:, (bx2 - bx1) // 2:] = False
+    letters[rim_in_box] = 255
+    arc_box = BubbleBox(bx1, by1, bx2, by2, 0.95, box.mask,
+                        safe_to_inpaint=True, letters=letters)
+    arc_box.bubble_mask = box.bubble_mask
+    protect = bubble_border_protect_mask(img.shape[:2], [arc_box], img)
+    assert protect is not None
+    res = try_flat_interior_letters_fill(
+        img[by1:by2, bx1:bx2], letters,
+        protect_mask=protect[by1:by2, bx1:bx2],
+    )
+    assert res is not None
+    _color, fill_mask = res
+    assert int(np.count_nonzero(fill_mask & rim_mask[by1:by2, bx1:bx2])) == 0
+    text_in_box = text_mask[by1:by2, bx1:bx2]
+    assert int(np.count_nonzero(fill_mask & text_in_box)) == int(np.count_nonzero(text_in_box))

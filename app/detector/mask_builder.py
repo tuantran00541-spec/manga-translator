@@ -485,6 +485,39 @@ def _border_ink_components_cropped(gray: np.ndarray, region: np.ndarray, letters
     return protected
 
 
+def _exempt_letter_mask(letters_union: np.ndarray, band_union: np.ndarray) -> np.ndarray:
+    """Letters pixels that may override border protection, component-wise.
+
+    Letters are text evidence, so a glyph component that merely touches or
+    crosses the border band stays fully paintable (dense text against the
+    rim; sibling boxes sharing one bubble). But CTD letters also contain
+    bubble-outline arcs, and residual re-clean boxes set letters to their
+    own mask: a component lying mostly inside the band is outline ink, not
+    text, and exempting it strips the rim's protection exactly where the
+    mask paints (Grand Duke ch.3 p.73: letters held 1,169 of 4,258 rim-dark
+    px; the rescue pass then repainted the unprotected arcs).
+    """
+    if not np.any(letters_union) or not np.any(band_union):
+        return letters_union
+    ys, xs = np.nonzero(letters_union)
+    y1, y2 = int(ys.min()), int(ys.max()) + 1
+    x1, x2 = int(xs.min()), int(xs.max()) + 1
+    letters_c = letters_union[y1:y2, x1:x2]
+    band_c = band_union[y1:y2, x1:x2]
+    n, labels = cv2.connectedComponents(letters_c.astype(np.uint8), connectivity=8)
+    if n <= 1:
+        return letters_union
+    area = np.bincount(labels.ravel(), minlength=n)
+    in_band = np.bincount(labels[band_c].ravel(), minlength=n)
+    outline = np.zeros(n, dtype=bool)
+    outline[1:] = in_band[1:] >= 0.5 * np.maximum(area[1:], 1)
+    if not np.any(outline):
+        return letters_union
+    exempt = letters_union.copy()
+    exempt[y1:y2, x1:x2] = letters_c & ~outline[labels]
+    return exempt
+
+
 def bubble_border_protect_mask(
     image_shape: tuple[int, int],
     boxes: list[BubbleBox],
@@ -502,7 +535,7 @@ def bubble_border_protect_mask(
     if gray.shape[:2] != tuple(image_shape):
         return None
     mask_shape = tuple(image_shape)
-    protected = np.zeros(mask_shape, dtype=bool)
+    band_union = np.zeros(mask_shape, dtype=bool)
     letters_union = np.zeros(mask_shape, dtype=bool)
     rect_region = np.zeros(mask_shape, dtype=bool)
     def _place_letters(target: np.ndarray, box) -> None:
@@ -552,15 +585,11 @@ def bubble_border_protect_mask(
         band = bubble_border_band(mask_shape, bmask, gray)
         pair = _bubble_interior_masks(mask_shape, bmask)
         if band is not None:
-            # Letters are text evidence: the barrier exists to stop mask
-            # dilation spilling onto outline ink, never to veto the letter
-            # pixels themselves. Exempting only letters inside the coarse
-            # interior still blocked dense text whose bubble_mask rows are
-            # sparse/misaligned (bench 2026-12-28: 23,248 letter px blocked
-            # across 292 manga boxes after the sibling-union fix).
-            if np.any(letters_union):
-                band = band & ~letters_union
-            protected |= band
+            # Letter exemption is applied once, component-wise, after every
+            # band is known (_exempt_letter_mask): glyph components stay
+            # paintable even against the rim, outline-arc components that
+            # CTD/rescue masks smuggle into letters do not exempt the rim.
+            band_union |= band
         # No container/semantic shout tag exists in production
         # (BubbleBox has no container field; stress-4 semantic_type is
         # never "shout"), so spiky handling keys on geometry only
@@ -602,8 +631,10 @@ def bubble_border_protect_mask(
                 rect_region[ry1:ry2, rx1:rx2] |= ~pair[1][ry1:ry2, rx1:rx2]
             else:
                 rect_region[ry1:ry2, rx1:rx2] = True
+    exempt_letters = _exempt_letter_mask(letters_union, band_union)
+    protected = band_union & ~exempt_letters
     if np.any(rect_region):
-        protected |= _border_ink_components(gray, rect_region, letters_union)
+        protected |= _border_ink_components(gray, rect_region, exempt_letters)
     return protected
 
 
@@ -658,6 +689,12 @@ def manual_mask_protect_mask(
         sy1, sx1 = ty1 - box.y1, tx1 - box.x1
         letters_union[ty1:ty2, tx1:tx2] |= arr[sy1:sy1 + (ty2 - ty1), sx1:sx1 + (tx2 - tx1)] > 0
     region = cv2.dilate((mask > 127).astype(np.uint8), np.ones((9, 9), dtype=np.uint8)) > 0
+    # Same component-wise exemption as the band barrier: outline arcs inside
+    # letters must not subtract themselves from the ring protection. The
+    # already-computed protected mask stands in for the band union (glyph
+    # components were exempted out of it, outline components remain in it).
+    if protected is not None and np.any(protected):
+        letters_union = _exempt_letter_mask(letters_union, protected)
     outline = _border_ink_components(gray, region, letters_union)
     if protected is None:
         return outline

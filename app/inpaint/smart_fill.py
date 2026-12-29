@@ -112,12 +112,16 @@ def _is_eligible_letter_component(area: int, w: int, h: int, cw: int, ch: int) -
 def try_flat_interior_letters_fill(
     crop: np.ndarray,
     letters_mask: np.ndarray,
+    protect_mask: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray] | None:
     """Fill enclosed glyph components sitting inside a uniform bubble interior.
 
     Guards against bloated bubble masks touching spiky/sunburst rims by using
     the tighter ``letters_mask``, dropping border-touching components and thin
     outline arcs, and verifying both per-component and global surround flatness.
+    ``protect_mask`` (bubble outline ink, same shape as ``crop``) is clipped
+    out of the fill: this path paints from letters directly and must not
+    bypass the rim barrier build_mask applies (I-M1).
     Returns ``(fill_bgr_u8, fill_mask_bool)`` or ``None``.
     """
     if crop.ndim != 3 or letters_mask is None or letters_mask.shape[:2] != crop.shape[:2]:
@@ -184,6 +188,10 @@ def try_flat_interior_letters_fill(
 
     dil = cv2.dilate(keep * 255, np.ones((5, 5), np.uint8)) > 127
     dil[ring] = False
+    if protect_mask is not None and np.shape(protect_mask) == dil.shape:
+        dil &= ~(np.asarray(protect_mask) > 0)
+        if not dil.any():
+            return None
     near = (cv2.dilate(keep, np.ones((15, 15), np.uint8)) > 0) & ~dil & (fg == 0)
     if not near.any():
         return None
