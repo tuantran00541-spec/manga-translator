@@ -160,3 +160,41 @@ def test_raw_font_style_maps_cleanly_and_skips_pixel_matcher(monkeypatch):
     # Also ensure U+2026 ellipsis no longer disqualifies dialogue.mac-dinh-3 in visual_font_matcher
     ids = [r.id for r in visual_font_matcher._candidate_records("Nỗi đau này…")]
     assert "dialogue.mac-dinh-3" in ids
+
+
+def test_source_ink_anchor_ignores_neighbour_ink_inside_the_detector_box():
+    """Grand Duke ch2 p87: letters_mask also covers SFX strokes below the
+    bubble, so a bbox over every mask pixel dragged the anchor centre
+    left/down and the render started outside the bubble. The anchor must
+    be the dominant letter cluster, not every pixel in the box."""
+    from app.image_io import encode_mask
+
+    mask = np.zeros((371, 515), np.uint8)
+    mask[91:159, 201:361] = 255    # LADY line blob
+    mask[166:237, 148:417] = 255   # ADRIANA, line blob
+    mask[286:371, 6:31] = 255      # neighbouring SFX stroke at box edge
+    mask[295:371, 100:142] = 255   # neighbouring SFX stroke
+    orig = Image.new("RGB", (900, 700), (255, 255, 255))
+    ImageDraw.Draw(orig).rectangle((316, 284, 585, 430), fill=(0, 0, 0))
+    record = {"x1": 168, "y1": 193, "x2": 683, "y2": 564,
+              "letters_mask": encode_mask(mask),
+              "source_role": "text_segmenter", "source_model": "kiuyha"}
+    assert source_ink_bounds(record, orig, orig.copy()) == (316, 284, 585, 430)
+
+
+def test_letter_bounds_ignore_neighbour_ink_inside_the_detector_box():
+    from app.ai_mode.seams import set_letter_bounds
+    from app.image_io import encode_mask
+
+    mask = np.zeros((371, 515), np.uint8)
+    mask[91:159, 201:361] = 255
+    mask[166:237, 148:417] = 255
+    mask[286:371, 6:31] = 255
+    mask[295:371, 100:142] = 255
+    page = {"boxes": [{"id": "box_a", "x1": 168, "y1": 193, "x2": 683, "y2": 564,
+                       "letters_mask": encode_mask(mask)}],
+            "text_objects": [{"id": "text_a", "source_boxes": ["box_a"],
+                              "region": {"x1": 168, "y1": 193, "x2": 683, "y2": 564}}]}
+    set_letter_bounds(page)
+    assert page["text_objects"][0]["letter_bounds"] == {
+        "x1": 316, "y1": 284, "x2": 585, "y2": 430}

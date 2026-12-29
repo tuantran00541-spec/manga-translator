@@ -149,6 +149,7 @@ def _apply_merged_masks(
 def set_letter_bounds(page: dict) -> None:
     from app.detector.bubble_mask import find_waist
     from app.mask_store import decode_mask_value
+    from app.render.placement import ink_cluster_bounds
     from app.text_objects import source_box_ids
 
     boxes = {str(box.get("id")): box for box in page.get("boxes") or [] if isinstance(box, dict)}
@@ -201,13 +202,20 @@ def set_letter_bounds(page: dict) -> None:
             if top is not None:
                 rects.append(top)
             elif letters is not None and letters.shape == (y2 - y1, x2 - x1) and letters.any():
-                ys, xs = letters.nonzero()
-                rects.append((x1 + int(xs.min()), y1 + int(ys.min()), x1 + int(xs.max()) + 1, y1 + int(ys.max()) + 1))
+                # Dominant letter cluster, not every mask pixel: the box
+                # also contains neighbour ink (SFX, outline, next balloon).
+                bounds = ink_cluster_bounds(letters, (x1, y1))
+                if bounds is not None:
+                    rects.append(bounds)
+                else:
+                    box_rects.append((x1, y1, x2, y2))
             else:
                 mask = decode_mask_value(box.get("mask"))
-                if mask is not None and mask.shape == (y2 - y1, x2 - x1) and mask.any():
-                    ys, xs = mask.nonzero()
-                    rects.append((x1 + int(xs.min()), y1 + int(ys.min()), x1 + int(xs.max()) + 1, y1 + int(ys.max()) + 1))
+                bounds = (ink_cluster_bounds(mask, (x1, y1))
+                          if mask is not None and mask.shape == (y2 - y1, x2 - x1) and mask.any()
+                          else None)
+                if bounds is not None:
+                    rects.append(bounds)
                 else:
                     box_rects.append((x1, y1, x2, y2))
         use = rects or box_rects

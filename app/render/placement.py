@@ -21,12 +21,60 @@ def detector_position(obj: dict, source_boxes: dict) -> bool:
                 and not (user_position(obj) or manual_source))
 
 
-def _pixel_bounds(mask, origin):
-    rows, cols = np.nonzero(mask)
-    if rows.size < 4:
+def ink_cluster_bounds(mask, origin=(0, 0)):
+    """Bounds of the dominant letter cluster in a glyph mask.
+
+    A detector box routinely contains ink that is not this text: SFX
+    strokes below the bubble, bubble outline arcs, the neighbouring
+    balloon's letters (Grand Duke ch2 p87 / ch1 p102 / ch1 p114). A bbox
+    over every mask pixel lets those strays drag the anchor centre and
+    inflate the letter block, so the render starts outside the bubble
+    and the outline check rejects the bubble as containment. Letters of
+    one text block sit within a fraction of a glyph height of each
+    other; neighbour ink is separated by a larger empty gap. Cluster
+    components by that gap and bound the cluster holding the most ink.
+    """
+    binary = (np.asarray(mask) > 0).astype(np.uint8)
+    total = int(binary.sum())
+    if total < 4:
         return None
-    x, y = origin
-    return (x + int(cols.min()), y + int(rows.min()), x + int(cols.max()) + 1, y + int(rows.max()) + 1)
+    _, _, stats, _ = cv2.connectedComponentsWithStats(binary, connectivity=8)
+    comps = []
+    for x, y, w, h, area in stats[1:]:
+        if area >= 4:
+            comps.append((int(x), int(y), int(x + w), int(y + h), int(area)))
+    if not comps:
+        return None
+    significant = [c for c in comps if c[4] >= max(12, 0.005 * total)] or comps
+    typical_h = float(np.median([c[3] - c[1] for c in significant]))
+    gap = min(64.0, max(10.0, 0.45 * typical_h))
+    comps.sort(key=lambda c: c[0])
+    parent = list(range(len(comps)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, a in enumerate(comps):
+        for j in range(i + 1, len(comps)):
+            b = comps[j]
+            if b[0] - a[2] > gap:
+                break
+            dx = max(a[0] - b[2], b[0] - a[2], 0)
+            dy = max(a[1] - b[3], b[1] - a[3], 0)
+            if dx <= gap and dy <= gap:
+                pi, pj = find(i), find(j)
+                if pi != pj:
+                    parent[pi] = pj
+    clusters: dict[int, list] = {}
+    for i, comp in enumerate(comps):
+        clusters.setdefault(find(i), []).append(comp)
+    best = max(clusters.values(), key=lambda group: sum(c[4] for c in group))
+    ox, oy = origin
+    return (ox + min(c[0] for c in best), oy + min(c[1] for c in best),
+            ox + max(c[2] for c in best), oy + max(c[3] for c in best))
 
 
 def _visible_ink(original, anchor):
@@ -56,7 +104,7 @@ def source_ink_bounds(record, original, clean):
     seed = decode_mask_value(record.get("letters_mask"))
     if seed is not None and seed.shape == (y2 - y1, x2 - x1):
         visible_seed = seed[top - y1:bottom - y1, left - x1:right - x1]
-        anchor = _pixel_bounds(visible_seed, (left, top))
+        anchor = ink_cluster_bounds(visible_seed, (left, top))
         if anchor is not None:
             return anchor if original is None or _visible_ink(original, anchor) else None
     if original is None or min(right - left, bottom - top) < 8:
@@ -74,7 +122,7 @@ def source_ink_bounds(record, original, clean):
         _, labels, pieces, _ = cv2.connectedComponentsWithStats(changed.astype(np.uint8), connectivity=8)
         keep = (pieces[:, cv2.CC_STAT_AREA] >= 12) & (pieces[:, cv2.CC_STAT_HEIGHT] >= 5)
         keep[0] = False
-        anchor = _pixel_bounds(keep[labels], (left, top))
+        anchor = ink_cluster_bounds(keep[labels], (left, top))
         if anchor is not None and _visible_ink(original, anchor):
             return anchor
 
