@@ -91,11 +91,13 @@ jobs:
           python -c "import json; m=json.load(open('kiuyha-eval-v1/MANIFEST.json')); print('eval pack:', m['audit_pages'], 'pages,', m['audit_gt_total'], 'GT,', m['wudang_gate_instances'], 'gate'); assert m['audit_gt_total']==371 and m['wudang_gate_instances']==6"
       - name: Convert YOLO+delta to COCO (full + touched subset, stats gate, overlay)
         run: |
+          set -o pipefail
           python tools/moji-finetune/finetune.py convert \
             --data-dir "$DATA_DIR" --delta delta-dl/delta --out coco \
             2>&1 | tee convert.log
       - name: Smoke gate (strict load, parity, surgery, timing, recipe choice)
         run: |
+          set -o pipefail
           python tools/moji-finetune/finetune.py smoke \
             --ckpt moji-checkpoint_best_ema.pth --onnx moji-rfdetr.onnx \
             --parity-image "$PARITY_IMAGE" \
@@ -117,6 +119,7 @@ jobs:
         env:
           MALLOC_ARENA_MAX: "2"
         run: |
+          set -o pipefail
           source smoke.env
           echo "CHOSEN dataset=$CHOSEN_DATASET res=$CHOSEN_RES epochs=$CHOSEN_EPOCHS"
           ( while true; do echo "MEM $(date -u +%H:%M:%S) $(free -m | awk '/^Mem:/{print "used="$3" free="$4" avail="$7} /^Swap:/{print "swap_used="$3}')"; sleep 120; done ) &
@@ -130,6 +133,7 @@ jobs:
             2>&1 | tee train.log
       - name: Export ONNX (best + last) with parity
         run: |
+          set -o pipefail
           source smoke.env
           ls -la train-out/
           BEST=""
@@ -156,6 +160,7 @@ jobs:
           md5sum moji-ft-*.onnx "$BEST" ${LAST:-} | tee md5.txt
       - name: Eval candidate vs orig (val sweep, audit371, Wudang, timing)
         run: |
+          set -o pipefail
           source smoke.env
           python tools/moji-finetune/finetune.py eval \
             --candidate-onnx moji-ft-best.onnx --orig-onnx moji-rfdetr.onnx \

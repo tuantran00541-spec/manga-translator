@@ -550,7 +550,8 @@ def cmd_train(a):
     # pretrain_weights = surgery checkpoint: train() rebuilds from this file,
     # so Moji weights (not COCO, not random) are the start. freeze_encoder
     # is a model-config field and survives the rebuild.
-    model = RFDETRLarge(num_classes=1, pretrain_weights=a.surgery_ckpt,
+    # absolute: rfdetr resolves relative pretrain paths into its cache dir
+    model = RFDETRLarge(num_classes=1, pretrain_weights=str(Path(a.surgery_ckpt).resolve()),
                         resolution=a.resolution, freeze_encoder=True)
     t0 = time.perf_counter()
     model.train(
@@ -608,7 +609,7 @@ def cmd_export(a):
     norm = Path(a.out_onnx).with_suffix(".norm.pth")
     norm.parent.mkdir(parents=True, exist_ok=True)
     torch.save({"model": state}, norm)
-    model = RFDETRLarge(num_classes=1, pretrain_weights=str(norm),
+    model = RFDETRLarge(num_classes=1, pretrain_weights=str(norm.resolve()),
                         resolution=a.resolution)
     out_dir = Path(a.out_onnx).parent / ("export_" + Path(a.out_onnx).stem)
     exported = model.export(output_dir=str(out_dir), format="onnx",
