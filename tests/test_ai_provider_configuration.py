@@ -68,6 +68,10 @@ def test_model_listing_normalizes_gemini_names(monkeypatch):
         "provider": "gemini",
         "provider_label": "Google Gemini",
         "models": ["gemini-flash", "gemini-pro"],
+        "model_details": [
+            {"id": "gemini-flash", "name": "gemini-flash"},
+            {"id": "gemini-pro", "name": "gemini-pro"},
+        ],
     }
 
 

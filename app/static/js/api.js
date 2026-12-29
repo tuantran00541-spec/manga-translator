@@ -590,9 +590,21 @@ async function flushPreserveRegionSaves(chapterId = currentChapterId, pageIndex)
 window.flushPreserveRegionSaves = flushPreserveRegionSaves;
 
 (() => {
-  const CACHE_PREFIX = "manga_models_cache_v1_";
+  const CACHE_PREFIX = "manga_models_cache_v2_";
   const CACHE_TTL_MS = 5 * 60 * 1000;
   const inflight = new Map();
+  const memDetails = new Map();
+
+  function buildDetailMap(rawDetails) {
+    const map = {};
+    if (!Array.isArray(rawDetails)) return map;
+    for (const item of rawDetails) {
+      if (item && typeof item === "object" && typeof item.id === "string" && item.id) {
+        map[item.id] = item;
+      }
+    }
+    return map;
+  }
 
   function readEntry(provider) {
     if (!provider) return null;
@@ -601,21 +613,44 @@ window.flushPreserveRegionSaves = flushPreserveRegionSaves;
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.models)) return null;
+      const details = parsed.details && typeof parsed.details === "object" ? parsed.details : {};
+      memDetails.set(provider, details);
       const age = Date.now() - Number(parsed.ts || 0);
-      return { models: parsed.models, fresh: age >= 0 && age < CACHE_TTL_MS };
+      return { models: parsed.models, details, fresh: age >= 0 && age < CACHE_TTL_MS };
     } catch (_) {
       return null;
     }
   }
 
-  function writeEntry(provider, models) {
+  function writeEntry(provider, models, details = {}) {
     if (!provider || !Array.isArray(models)) return;
+    memDetails.set(provider, details || {});
     try {
       localStorage.setItem(`${CACHE_PREFIX}${provider}`, JSON.stringify({
         models,
+        details: details || {},
         ts: Date.now(),
       }));
-    } catch (_) {}
+    } catch (_) {
+      try {
+        localStorage.setItem(`${CACHE_PREFIX}${provider}`, JSON.stringify({
+          models,
+          ts: Date.now(),
+        }));
+      } catch (_e) {}
+    }
+  }
+
+  function getModelDetails(provider) {
+    if (!provider) return {};
+    if (memDetails.has(provider)) return memDetails.get(provider) || {};
+    const entry = readEntry(provider);
+    return entry?.details || {};
+  }
+
+  function getModelDetail(provider, modelId) {
+    if (!provider || !modelId) return null;
+    return getModelDetails(provider)[modelId] || null;
   }
 
   function sameList(a, b) {
@@ -642,7 +677,8 @@ window.flushPreserveRegionSaves = flushPreserveRegionSaves;
       const data = await parseApiResponse(resp);
       if (!resp.ok) throw new Error(getErrorMessage(resp.status, data));
       const models = Array.isArray(data.models) ? data.models : [];
-      if (getGeneration(provider) === reqGen) writeEntry(provider, models);
+      const details = buildDetailMap(data.model_details);
+      if (getGeneration(provider) === reqGen) writeEntry(provider, models, details);
       return models;
     })().finally(() => {
       if (inflight.get(key) === job) inflight.delete(key);
@@ -675,6 +711,7 @@ window.flushPreserveRegionSaves = flushPreserveRegionSaves;
     generations.set(provider, getGeneration(provider) + 1);
     inflight.delete(`${provider}:0`);
     inflight.delete(`${provider}:1`);
+    memDetails.delete(provider);
     try {
       localStorage.removeItem(`${CACHE_PREFIX}${provider}`);
     } catch (_) {}
@@ -682,6 +719,8 @@ window.flushPreserveRegionSaves = flushPreserveRegionSaves;
 
   window.aiModelCache = {
     getCached: readEntry,
+    getModelDetails,
+    getModelDetail,
     fetchModels,
     invalidate,
   };

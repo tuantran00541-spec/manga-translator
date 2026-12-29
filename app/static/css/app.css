@@ -720,15 +720,15 @@
   .agent-row-failed:not(:has(.agent-exit-pill)) .agent-verb::after { content: " · lỗi"; color: #f87171; font-weight: var(--fw-semibold); }
   html[data-ui-lang="en"] .agent-row-failed:not(:has(.agent-exit-pill)) .agent-verb::after { content: " · failed"; }
   .agent-exit-pill { flex: 0 0 auto; padding: 1px 8px; border-radius: 999px; background: rgba(248, 113, 113, 0.14); border: 1px solid rgba(248, 113, 113, 0.28); color: #f87171; font: var(--fw-medium) 11px/1.4 var(--font-mono); white-space: nowrap; }
-  .agent-cmd-card { overflow: hidden; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-media); }
-  .agent-cmd-head { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+  .agent-row-body .agent-cmd-card { width: 100%; min-width: 0; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-raised); color: var(--text-primary); box-shadow: none; animation: none; }
+  .agent-cmd-head { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); }
   .agent-cmd-dot { width: 7px; height: 7px; margin-top: 6px; border-radius: 999px; background: var(--text-quiet); flex: 0 0 auto; }
   .agent-cmd-dot.is-ok { background: #22c55e; }
   .agent-cmd-dot.is-fail { background: #f87171; }
-  .agent-cmd-text { flex: 1 1 auto; min-width: 0; color: var(--text-on-media); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .agent-cmd-copy { flex: 0 0 auto; padding: 2px 8px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 6px; background: transparent; color: var(--text-quiet); font: inherit; font-size: 11px; cursor: pointer; transition: color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard); }
-  .agent-cmd-copy:hover { color: var(--text-primary); border-color: rgba(255, 255, 255, 0.26); background: rgba(255, 255, 255, 0.06); }
-  .agent-cmd-out { max-height: 280px; margin: 0; overflow: auto; padding: 10px 12px; background: transparent; color: var(--text-on-media-muted, #d4d4d8); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .agent-cmd-text { flex: 1 1 auto; min-width: 0; color: var(--text-primary); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .agent-cmd-copy { flex: 0 0 auto; padding: 2px 8px; border: 1px solid var(--border-subtle); border-radius: 6px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 11px; cursor: pointer; transition: color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard); }
+  .agent-cmd-copy:hover { color: var(--text-primary); border-color: var(--text-quiet); background: var(--surface-quiet); }
+  .agent-cmd-out { max-height: 280px; margin: 0; overflow: auto; padding: 10px 12px; background: transparent; color: var(--text-secondary); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
   .agent-row-body { display: grid; min-width: 0; gap: var(--space-2); padding: var(--space-1) var(--space-2) var(--space-2) var(--space-7); }
   .agent-row-body .agent-pre { max-height: 280px; border: 1px solid var(--border-on-media); border-radius: var(--radius-element); background: var(--surface-media); color: var(--text-on-media); font-size: var(--fs-small); }
   .agent-old { opacity: .65; text-decoration: line-through; }

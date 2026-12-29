@@ -1169,9 +1169,19 @@
     const providerLabel = providerSelect.selectedOptions[0]?.textContent || "Chưa chọn";
     const currentModel = modelSelect.value.trim();
     const currentEffort = effortSelect.value;
+    const detailsMap = window.aiModelCache?.getModelDetails?.(currentProvider) || {};
     const models = [...modelSelect.options]
       .filter((o) => o.value.trim())
-      .map((o) => ({ value: o.value, ...splitModelId(o.value) }));
+      .map((o) => {
+        const split = splitModelId(o.value);
+        const det = detailsMap[o.value];
+        const apiName = det && typeof det.name === "string" && det.name.trim() ? det.name.trim() : "";
+        return {
+          value: o.value,
+          name: apiName && apiName !== o.value ? apiName : split.name,
+          org: apiName && apiName !== o.value ? o.value : (split.org || det?.owned_by || ""),
+        };
+      });
 
     let featured = models;
     let extra = [];
@@ -1226,7 +1236,9 @@
           const itemsBox = el("div", "agent-subpop-list");
           const renderItems = (query = "") => {
             const q = query.trim().toLowerCase();
-            const filtered = q ? extra.filter((m) => m.value.toLowerCase().includes(q)) : extra;
+            const filtered = q
+              ? extra.filter((m) => m.value.toLowerCase().includes(q) || (m.name || "").toLowerCase().includes(q))
+              : extra;
             itemsBox.replaceChildren(...(filtered.length
               ? filtered.map((m) => buildMenuOption({
                   title: m.name,

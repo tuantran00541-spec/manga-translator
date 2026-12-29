@@ -293,6 +293,7 @@ class Workspace:
         self.browser_images = False
         self.browser_headed = False
         self.browser_profile: Path | None = None
+        self.browser_shots: Path | None = None
 
     def resolve(self, path: str | None, *, write: bool = False) -> Path:
         if path and "\n" in path:
@@ -446,6 +447,7 @@ class Workspace:
         from app.agent.browser import BrowserSession
         if self.browser is None:
             self.browser = BrowserSession(
+                shots_dir=self.browser_shots,
                 profile_dir=self.browser_profile,
                 headed_default=bool(getattr(self, "browser_headed", False)),
             )

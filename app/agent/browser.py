@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import os
 from pathlib import Path
@@ -11,206 +12,418 @@ from typing import Any
 from urllib.parse import urlparse
 
 
-_SNAPSHOT_JS = r"""
-(fullMode) => {
-  const INTERACTIVE = 'a[href],button,input,textarea,select,[role="button"],[role="link"],[role="tab"],[role="checkbox"],[role="radio"],[role="menuitem"],[role="option"],[role="textbox"],[role="combobox"],[role="switch"],[contenteditable="true"],[onclick],[tabindex="0"]';
-  const clearRefs = (root) => {
-    if (!root) return;
-    for (const el of root.querySelectorAll('[data-chaos-ref]')) el.removeAttribute('data-chaos-ref');
-    for (const el of root.querySelectorAll('*')) {
-      if (el.shadowRoot) clearRefs(el.shadowRoot);
-    }
-  };
-  clearRefs(document);
+_SNAPSHOT_CORE_JS = r"""
+function __chaosExtractSpatial(fullMode, preserveRefs) {
+  window.__chaosSnapRunning = true;
+  try {
+    const INTERACTIVE = 'a[href],button,input,textarea,select,[role="button"],[role="link"],[role="tab"],[role="checkbox"],[role="radio"],[role="menuitem"],[role="option"],[role="textbox"],[role="combobox"],[role="switch"],[contenteditable="true"],[onclick],[tabindex="0"]';
+    const vh = window.innerHeight || 840;
+    const sx = window.scrollX || 0;
+    const sy = window.scrollY || 0;
 
-  const vh = window.innerHeight || 840;
-  const isVisible = (el) => {
-    if (!el || el.nodeType !== 1) return false;
-    const style = window.getComputedStyle(el);
-    if (!style || style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity || '1') === 0) return false;
-    const r = el.getBoundingClientRect();
-    return r.width > 0.5 && r.height > 0.5;
-  };
-  const inWindow = (el) => {
-    if (fullMode) return true;
-    const r = el.getBoundingClientRect();
-    return r.bottom >= -150 && r.top <= vh + 450;
-  };
+    const isHidden = (el) => {
+      if (!el || el.nodeType !== 1) return true;
+      if (el.id === '__chaos_ai_cursor__') return true;
+      const style = window.getComputedStyle(el);
+      if (!style || style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity || '1') === 0) return true;
+      return false;
+    };
 
-  const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-  const lines = [];
-  const maxLines = fullMode ? 260 : 120;
-  let refIdx = 0;
-  const seenText = new Set();
+    const hasBox = (el) => {
+      const style = window.getComputedStyle(el);
+      if (style && (style.clip === 'rect(0px, 0px, 0px, 0px)' || style.clipPath === 'inset(50%)')) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 1 && r.height > 1;
+    };
 
-  const labelFor = (el) => {
-    const aria = clean(el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('placeholder'));
-    if (aria) return aria;
-    if (el.id) {
-      const lbl = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
-      if (lbl) {
-        const t = clean(lbl.innerText);
+    const isVisible = (el) => !isHidden(el) && hasBox(el);
+
+    const hasInteractiveOrShadow = (el) => {
+      if (el.shadowRoot) return true;
+      if (el.querySelector && el.querySelector(INTERACTIVE)) return true;
+      if (el.children && el.children.length) {
+        for (const c of el.querySelectorAll('*')) {
+          if (c.shadowRoot) return true;
+        }
+      }
+      return false;
+    };
+
+    const inWindow = (r) => {
+      if (fullMode) return true;
+      return r.bottom >= -120 && r.top <= vh + 400;
+    };
+
+    const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+
+    const labelFor = (el) => {
+      const aria = clean(el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('placeholder'));
+      if (aria) return aria;
+      if (el.id) {
+        try {
+          const lbl = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+          if (lbl) {
+            const t = clean(lbl.innerText);
+            if (t) return t;
+          }
+        } catch (_) {}
+      }
+      const parentLabel = el.closest('label');
+      if (parentLabel) {
+        const t = clean(parentLabel.innerText);
         if (t) return t;
       }
-    }
-    const parentLabel = el.closest('label');
-    if (parentLabel) {
-      const t = clean(parentLabel.innerText);
-      if (t) return t;
-    }
-    return clean(el.innerText || el.value || el.name || '');
-  };
+      return clean(el.innerText || el.value || el.name || '');
+    };
 
-  const describeInteractive = (el, ref) => {
-    const tag = el.tagName.toLowerCase();
-    const role = (el.getAttribute('role') || '').toLowerCase();
-    const type = (el.getAttribute('type') || '').toLowerCase();
-    const lbl = labelFor(el).slice(0, 100);
-    const states = [];
-    if (el.disabled || el.getAttribute('aria-disabled') === 'true') states.push('disabled');
-    if (el.getAttribute('aria-expanded') === 'true') states.push('expanded');
-    else if (el.getAttribute('aria-expanded') === 'false') states.push('collapsed');
-    if (el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current')) states.push('active');
-    if (el.getAttribute('aria-invalid') === 'true') states.push('invalid');
-    if (el.required || el.getAttribute('aria-required') === 'true') states.push('required');
-    const stStr = states.length ? ' ' + states.join(' ') : '';
-    if (tag === 'a') {
-      const href = el.getAttribute('href') || '';
-      const shortHref = href.length > 72 ? href.slice(0, 69) + '…' : href;
-      return `- [link @${ref}${stStr}] ${lbl || shortHref || '(link)'}${shortHref && lbl ? ` (${shortHref})` : ''}`;
-    }
-    if (tag === 'button' || role === 'button' || (tag === 'input' && ['submit', 'button', 'reset'].includes(type))) {
-      return `- [button @${ref}${stStr}] ${lbl || '(button)'}`;
-    }
-    if (tag === 'input' && ['checkbox', 'radio'].includes(type)) {
-      const ck = el.checked ? 'checked' : 'unchecked';
-      return `- [${type} @${ref} ${ck}${stStr}] ${lbl || el.name || '(option)'}`;
-    }
-    if (tag === 'input' || tag === 'textarea' || el.getAttribute('contenteditable') === 'true') {
-      const kind = tag === 'textarea' ? 'textarea' : (type || 'text');
-      const val = type === 'password' ? (el.value ? '***' : '') : clean(el.value || '').slice(0, 60);
-      return `- [input @${ref} ${kind}${stStr}] ${lbl || el.name || '(input)'}${val ? ` (value="${val}")` : ''}`;
-    }
-    if (tag === 'select') {
-      const opts = Array.from(el.options || []).slice(0, 12).map(o => (o.selected ? clean(o.text) + '*' : clean(o.text)));
-      return `- [select @${ref}${stStr}] ${lbl || el.name || '(select)'}: [${opts.join(', ')}]`;
-    }
-    return `- [${role || tag} @${ref}${stStr}] ${lbl || '(element)'}`;
-  };
-
-  const seenLandmarks = new Set();
-  const LANDMARKS = {
-    header: 'HEADER', nav: 'NAV', main: 'MAIN', aside: 'SIDEBAR', footer: 'FOOTER', form: 'FORM',
-  };
-  const modalEls = new Set();
-  for (const m of document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"]')) {
-    if (isVisible(m)) modalEls.add(m);
-  }
-  const visited = new Set();
-
-  const walk = (node) => {
-    if (!node || lines.length >= maxLines || visited.has(node)) return;
-    if (node.nodeType !== 1) return;
-    const tag = node.tagName.toLowerCase();
-    if (['script', 'style', 'noscript', 'svg', 'template', 'head'].includes(tag)) return;
-    if (!isVisible(node)) return;
-    visited.add(node);
-
-    const role = (node.getAttribute('role') || '').toLowerCase();
-    if (role === 'alert' || role === 'status') {
-      const alertTxt = clean(node.innerText).slice(0, 200);
-      if (alertTxt && !seenText.has(alertTxt)) {
-        seenText.add(alertTxt);
-        lines.push(`> [ALERT] ${alertTxt}`);
+    const describeInteractive = (el, ref) => {
+      const tag = el.tagName.toLowerCase();
+      const role = (el.getAttribute('role') || '').toLowerCase();
+      const type = (el.getAttribute('type') || '').toLowerCase();
+      const lbl = labelFor(el).slice(0, 100);
+      const states = [];
+      if (el.disabled || el.getAttribute('aria-disabled') === 'true') states.push('disabled');
+      if (el.getAttribute('aria-expanded') === 'true') states.push('expanded');
+      else if (el.getAttribute('aria-expanded') === 'false') states.push('collapsed');
+      if (el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current')) states.push('active');
+      if (el.getAttribute('aria-invalid') === 'true') states.push('invalid');
+      if (el.required || el.getAttribute('aria-required') === 'true') states.push('required');
+      const stStr = states.length ? ' ' + states.join(' ') : '';
+      if (tag === 'a') {
+        const href = el.getAttribute('href') || '';
+        const shortHref = href.length > 72 ? href.slice(0, 69) + '…' : href;
+        return `[link @${ref}${stStr}] ${lbl || shortHref || '(link)'}${shortHref && lbl ? ` (${shortHref})` : ''}`;
       }
-    } else if (LANDMARKS[tag] && inWindow(node)) {
-      const lm = LANDMARKS[tag];
-      if (!seenLandmarks.has(lm)) {
-        seenLandmarks.add(lm);
-        lines.push(`\n## [${lm}]`);
+      if (tag === 'button' || role === 'button' || (tag === 'input' && ['submit', 'button', 'reset'].includes(type))) {
+        return `[button @${ref}${stStr}] ${lbl || '(button)'}`;
       }
-    }
-
-    if (tag === 'img') {
-      if (!inWindow(node)) return;
-      const alt = clean(node.getAttribute('alt') || '');
-      lines.push(alt ? `[image: ${alt.slice(0, 80)}]` : '[this is image you can skip]');
-      return;
-    }
-
-    if (node.matches && node.matches(INTERACTIVE)) {
-      refIdx += 1;
-      const ref = `e${refIdx}`;
-      node.setAttribute('data-chaos-ref', ref);
-      if (inWindow(node)) lines.push(describeInteractive(node, ref));
-      return;
-    }
-
-    if (/^h[1-6]$/.test(tag)) {
-      if (!inWindow(node)) return;
-      const txt = clean(node.innerText).slice(0, 140);
-      if (txt && !seenText.has(txt)) {
-        seenText.add(txt);
-        const hashes = '#'.repeat(Math.min(4, parseInt(tag[1], 10) + 1));
-        lines.push(`\n${hashes} ${txt}`);
+      if (tag === 'input' && ['checkbox', 'radio'].includes(type)) {
+        const ck = el.checked ? 'checked' : 'unchecked';
+        return `[${type} @${ref} ${ck}${stStr}] ${lbl || el.name || '(option)'}`;
       }
-      return;
-    }
-
-    if (tag === 'pre') {
-      if (!inWindow(node)) return;
-      const rawPre = String(node.innerText || '').trim();
-      if (rawPre) {
-        lines.push('```\n' + rawPre.slice(0, 4000) + (rawPre.length > 4000 ? '\n…' : '') + '\n```');
+      if (tag === 'input' || tag === 'textarea' || el.getAttribute('contenteditable') === 'true') {
+        const kind = tag === 'textarea' ? 'textarea' : (type || 'text');
+        const val = type === 'password' ? (el.value ? '***' : '') : clean(el.value || '').slice(0, 60);
+        return `[input @${ref} ${kind}${stStr}] ${lbl || el.name || '(input)'}${val ? ` (value="${val}")` : ''}`;
       }
-      return;
-    }
-
-    const hasInteractiveChild = node.querySelector && node.querySelector(INTERACTIVE);
-    if (!hasInteractiveChild && ['p', 'li', 'td', 'th', 'blockquote', 'figcaption', 'label', 'span', 'div'].includes(tag)) {
-      if (!inWindow(node)) return;
-      const directText = clean(node.innerText);
-      if (directText && directText.length >= 2 && directText.length <= 320 && !seenText.has(directText)) {
-        seenText.add(directText);
-        lines.push(directText);
+      if (tag === 'select') {
+        const opts = Array.from(el.options || []).slice(0, 12).map(o => (o.selected ? clean(o.text) + '*' : clean(o.text)));
+        return `[select @${ref}${stStr}] ${lbl || el.name || '(select)'}: [${opts.join(', ')}]`;
       }
-      return;
+      return `[${role || tag} @${ref}${stStr}] ${lbl || '(element)'}`;
+    };
+
+    const modalRoots = [];
+    for (const m of document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"]')) {
+      if (isVisible(m)) modalRoots.push(m);
     }
 
-    if (node.shadowRoot) {
-      for (const child of node.shadowRoot.children || []) {
-        walk(child);
+    const visited = new Set();
+    const seenText = new Set();
+    const collect = (root, out) => {
+      const walk = (node) => {
+        if (!node || node.nodeType !== 1 || visited.has(node)) return;
+        const tag = node.tagName.toLowerCase();
+        if (['script', 'style', 'noscript', 'svg', 'template', 'head'].includes(tag)) return;
+        if (isHidden(node)) return;
+        visited.add(node);
+
+        const boxed = hasBox(node);
+        if (boxed) {
+          const r = node.getBoundingClientRect();
+          const itemBase = {
+            el: node,
+            x: r.left + sx,
+            y: r.top + sy,
+            right: r.right + sx,
+            bottom: r.bottom + sy,
+            w: r.width,
+            h: r.height,
+            cy: (r.top + r.bottom) / 2 + sy,
+            inView: inWindow(r),
+          };
+
+          const role = (node.getAttribute('role') || '').toLowerCase();
+          if (role === 'alert' || role === 'status') {
+            const alertTxt = clean(node.innerText).slice(0, 200);
+            if (alertTxt && !seenText.has(alertTxt)) {
+              seenText.add(alertTxt);
+              out.push({ ...itemBase, kind: 'alert', block: true, text: `> [ALERT] ${alertTxt}` });
+            }
+          }
+
+          if (tag === 'img') {
+            const alt = clean(node.getAttribute('alt') || '');
+            out.push({ ...itemBase, kind: 'img', block: false, text: alt ? `[image: ${alt.slice(0, 80)}]` : '[this is image you can skip]' });
+            return;
+          }
+
+          if (node.matches && node.matches(INTERACTIVE)) {
+            out.push({ ...itemBase, kind: 'interactive', block: false, text: '' });
+            return;
+          }
+
+          if (/^h[1-6]$/.test(tag)) {
+            const txt = clean(node.innerText).slice(0, 140);
+            if (txt && !seenText.has(txt)) {
+              seenText.add(txt);
+              const hashes = '#'.repeat(Math.min(4, parseInt(tag[1], 10) + 1));
+              out.push({ ...itemBase, kind: 'heading', block: true, text: `${hashes} ${txt}` });
+            }
+            return;
+          }
+
+          if (tag === 'pre') {
+            const rawPre = String(node.innerText || '').trim();
+            if (rawPre) {
+              out.push({ ...itemBase, kind: 'pre', block: true, text: '```\n' + rawPre.slice(0, 4000) + (rawPre.length > 4000 ? '\n…' : '') + '\n```' });
+            }
+            return;
+          }
+
+          if (['p', 'li', 'td', 'th', 'blockquote', 'figcaption', 'label', 'span', 'div'].includes(tag) && !hasInteractiveOrShadow(node)) {
+            const directText = clean(node.innerText);
+            if (directText && directText.length >= 2 && directText.length <= 320 && !seenText.has(directText)) {
+              seenText.add(directText);
+              out.push({ ...itemBase, kind: 'text', block: false, text: directText });
+            }
+            return;
+          }
+        }
+
+        if (node.shadowRoot) {
+          for (const child of node.shadowRoot.children || []) walk(child);
+        }
+        for (const child of node.children || []) walk(child);
+      };
+      walk(root);
+    };
+
+    const modalBuckets = [];
+    for (const m of modalRoots) {
+      const items = [];
+      collect(m, items);
+      if (items.length) modalBuckets.push(items);
+    }
+    const pageItems = [];
+    if (document.body) collect(document.body, pageItems);
+
+    // Group items into exact 2D visual rows by (y, x) — never reorder away from screen layout
+    const buildRows = (items) => {
+      if (!items.length) return [];
+      const sorted = items.slice().sort((a, b) => (a.y - b.y) || (a.x - b.x));
+      const rows = [];
+      for (const it of sorted) {
+        let placed = false;
+        if (!it.block) {
+          // Check the most recent few rows for a vertical-band match
+          for (let i = rows.length - 1; i >= Math.max(0, rows.length - 4); i--) {
+            const row = rows[i];
+            if (row.block) continue;
+            const overlap = Math.min(row.bottom, it.bottom) - Math.max(row.top, it.y);
+            const minH = Math.max(1, Math.min(row.avgH, it.h));
+            const tol = Math.max(12, minH * 0.55);
+            if (overlap >= minH * 0.35 || Math.abs(it.cy - row.cy) <= tol) {
+              row.items.push(it);
+              row.top = Math.min(row.top, it.y);
+              row.bottom = Math.max(row.bottom, it.bottom);
+              row.cy = (row.cy * (row.items.length - 1) + it.cy) / row.items.length;
+              row.avgH = (row.avgH * (row.items.length - 1) + it.h) / row.items.length;
+              placed = true;
+              break;
+            }
+          }
+        }
+        if (!placed) {
+          rows.push({
+            block: !!it.block,
+            top: it.y,
+            bottom: it.bottom,
+            cy: it.cy,
+            avgH: it.h,
+            items: [it],
+          });
+        }
+      }
+      rows.sort((a, b) => (a.top - b.top) || (a.items[0].x - b.items[0].x));
+      for (const row of rows) {
+        row.items.sort((a, b) => (a.x - b.x) || (a.y - b.y));
+      }
+      return rows;
+    };
+
+    const modalRowGroups = modalBuckets.map(buildRows);
+    const pageRows = buildRows(pageItems);
+
+    // Filter to in-view items FIRST so viewport snapshots always number cleanly from @e1.
+    // During background live pushes (preserveRefs=true), NEVER renumber existing refs so
+    // late SPA hydration cannot shift @eN underneath an in-flight model click/type.
+    const filterVisibleRows = (rows) => {
+      const outRows = [];
+      for (const row of rows) {
+        const vis = row.items.filter(it => it.inView);
+        if (vis.length) outRows.push({ ...row, items: vis });
+      }
+      return outRows;
+    };
+    const visModalGroups = modalRowGroups.map(filterVisibleRows);
+    const visPageRows = filterVisibleRows(pageRows);
+
+    let refCount = 0;
+    let nextRef = preserveRefs ? (Number(window.__chaosNextRef) || 0) : 0;
+    const activeEls = new Set();
+    const assignRefs = (rows) => {
+      for (const row of rows) {
+        for (const it of row.items) {
+          if (it.kind === 'interactive') {
+            refCount += 1;
+            let ref = preserveRefs ? (it.el.getAttribute('data-chaos-ref') || '') : '';
+            if (!ref) {
+              nextRef += 1;
+              ref = `e${nextRef}`;
+              if (it.el.getAttribute('data-chaos-ref') !== ref) {
+                it.el.setAttribute('data-chaos-ref', ref);
+              }
+            }
+            activeEls.add(it.el);
+            it.text = describeInteractive(it.el, ref);
+          }
+        }
+      }
+    };
+    for (const grp of visModalGroups) assignRefs(grp);
+    assignRefs(visPageRows);
+    window.__chaosNextRef = Math.max(Number(window.__chaosNextRef) || 0, nextRef);
+    if (!preserveRefs) {
+      window.__chaosNextRef = nextRef;
+      const pruneRefs = (root) => {
+        if (!root) return;
+        for (const el of root.querySelectorAll('[data-chaos-ref]')) {
+          if (!activeEls.has(el)) el.removeAttribute('data-chaos-ref');
+        }
+        for (const el of root.querySelectorAll('*')) {
+          if (el.shadowRoot) pruneRefs(el.shadowRoot);
+        }
+      };
+      pruneRefs(document);
+    }
+
+    const lines = [];
+    const maxLines = fullMode ? 260 : 120;
+    const renderRows = (rows) => {
+      let prevBottom = null;
+      for (const row of rows) {
         if (lines.length >= maxLines) break;
+        const vis = row.items.filter(it => it.text);
+        if (!vis.length) continue;
+        if (prevBottom !== null && (row.top - prevBottom) >= 28) {
+          lines.push('');
+        }
+        if (vis.length === 1) {
+          lines.push(vis[0].text);
+        } else {
+          let rowStr = vis[0].text;
+          for (let i = 1; i < vis.length; i++) {
+            const gap = vis[i].x - vis[i - 1].right;
+            rowStr += (gap >= 90 ? '   ||   ' : ' | ') + vis[i].text;
+          }
+          lines.push(rowStr);
+        }
+        prevBottom = row.bottom;
       }
-    }
-    for (const child of node.children || []) {
-      walk(child);
+    };
+
+    for (const grp of visModalGroups) {
       if (lines.length >= maxLines) break;
+      lines.push('## [MODAL]');
+      renderRows(grp);
+      lines.push('');
     }
-  };
+    renderRows(visPageRows);
 
-  if (modalEls.size) {
-    for (const m of modalEls) {
-      lines.push('\n## [MODAL]');
-      walk(m);
+    if (!lines.filter(Boolean).length && document.body) {
+      const fallback = String(document.body.innerText || '').trim();
+      if (fallback) lines.push(fallback.slice(0, 6000) + (fallback.length > 6000 ? '\n…' : ''));
     }
-  }
-  if (document.body) walk(document.body);
-  if (!lines.length && document.body) {
-    const fallback = String(document.body.innerText || '').trim();
-    if (fallback) lines.push(fallback.slice(0, 6000) + (fallback.length > 6000 ? '\n…' : ''));
-  }
 
-  return {
-    title: clean(document.title || '(untitled)'),
-    url: location.href,
-    scrollY: Math.round(window.scrollY || 0),
-    viewportH: Math.round(window.innerHeight || 0),
-    scrollH: Math.round((document.documentElement && document.documentElement.scrollHeight) || 0),
-    refs: refIdx,
-    body: lines.join('\n'),
-  };
+    return {
+      title: clean(document.title || '(untitled)'),
+      url: location.href,
+      scrollY: Math.round(sy),
+      viewportH: Math.round(vh),
+      scrollH: Math.round((document.documentElement && document.documentElement.scrollHeight) || 0),
+      refs: refCount,
+      body: lines.join('\n').replace(/\n{3,}/g, '\n\n').trim(),
+    };
+  } finally {
+    window.__chaosSnapRunning = false;
+  }
 }
+"""
+
+
+_SNAPSHOT_JS = "(fullMode) => {\n" + _SNAPSHOT_CORE_JS + "\nreturn __chaosExtractSpatial(fullMode, false);\n}"
+
+
+_LIVE_OBSERVER_JS = _SNAPSHOT_CORE_JS + r"""
+(() => {
+  if (window.__chaosObserverInstalled) return;
+  window.__chaosObserverInstalled = true;
+  let timer = null;
+  const pushNow = () => {
+    timer = null;
+    if (window.__chaosSnapRunning) return;
+    if (!document.body || location.href === 'about:blank') return;
+    if (typeof window.__chaosMdPush !== 'function') return;
+    try {
+      const snap = __chaosExtractSpatial(false, true);
+      window.__chaosMdPush(snap);
+    } catch (_) {}
+  };
+  const schedule = (delay = 160) => {
+    if (window.__chaosSnapRunning) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(pushNow, delay);
+  };
+  const attach = () => {
+    if (!document.documentElement) return;
+    try {
+      const mo = new MutationObserver((muts) => {
+        if (window.__chaosSnapRunning) return;
+        for (const m of muts) {
+          if (m.target && m.target.id === '__chaos_ai_cursor__') continue;
+          if (m.type === 'attributes' && m.attributeName === 'data-chaos-ref') continue;
+          schedule(160);
+          return;
+        }
+      });
+      mo.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: [
+          'class', 'style', 'open', 'hidden', 'disabled', 'checked', 'value',
+          'aria-expanded', 'aria-selected', 'aria-current', 'aria-invalid', 'aria-hidden'
+        ],
+      });
+    } catch (_) {}
+    schedule(120);
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', attach, { once: true });
+  } else {
+    attach();
+  }
+  window.addEventListener('load', () => schedule(100), { passive: true });
+  window.addEventListener('scroll', () => schedule(160), { passive: true });
+  window.addEventListener('resize', () => schedule(200), { passive: true });
+  window.addEventListener('popstate', () => schedule(100));
+  window.addEventListener('hashchange', () => schedule(100));
+  document.addEventListener('input', () => schedule(150), { passive: true, capture: true });
+  document.addEventListener('change', () => schedule(120), { passive: true, capture: true });
+  document.addEventListener('click', () => schedule(160), { passive: true, capture: true });
+})();
 """
 
 
@@ -258,7 +471,7 @@ def _validate_url(url: str) -> str:
 
 
 class BrowserSession:
-    """Thread-safe lazy Playwright controller that renders pages as @e1-tagged Markdown."""
+    """Thread-safe lazy Playwright controller with spatial 2D Markdown & real-time page.md streaming."""
 
     def __init__(self, shots_dir: Path | None = None, profile_dir: Path | None = None, headed_default: bool = False):
         self._shots_dir = shots_dir
@@ -274,6 +487,18 @@ class BrowserSession:
         self._last_url = ""
         self._last_body_lines: list[str] = []
         self._errors: list[str] = []
+        self._md_version = 0
+        self._md_updated_at = 0.0
+        self._last_md_hash = ""
+        self._live_md = ""
+
+    @property
+    def md_path(self) -> Path:
+        return (self._shots_dir or (Path.home() / ".manga-agent" / "browser-shots")) / "page.md"
+
+    @property
+    def md_version(self) -> int:
+        return self._md_version
 
     def _ensure_worker(self, headed: bool | None = None) -> None:
         with self._lock:
@@ -328,6 +553,72 @@ class BrowserSession:
                 continue
         raise RuntimeError("Could not launch Chrome/Edge/Chromium via Playwright.")
 
+    def _format_and_write_md(self, data: dict, note: str = "", *, full: bool = False, consume_errors: bool = False) -> tuple[str, str, str, int, list[str], str]:
+        title = data.get("title") or "(untitled)"
+        url = data.get("url") or ""
+        sy, vh, sh = int(data.get("scrollY") or 0), int(data.get("viewportH") or 0), int(data.get("scrollH") or 0)
+        pct = min(100, round((sy + vh) / max(1, sh) * 100)) if sh > 0 else 100
+        refs = int(data.get("refs") or 0)
+        body = str(data.get("body") or "").strip() or "(empty page)"
+        body_lines = [l for l in body.splitlines() if l.strip()]
+
+        if consume_errors:
+            errors, self._errors = self._errors[-5:], []
+        else:
+            errors = self._errors[-5:]
+        err_line = f"Errors: {' | '.join(errors)}" if errors else ""
+
+        full_head = [f"# {title}", f"URL: {url}", f"Viewport: y={sy}/{sh}px ({pct}%) · {refs} refs" + (" [full]" if full else " [viewport]")]
+        if note:
+            full_head.append(f"Action: {note}")
+        if err_line:
+            full_head.append(err_line)
+        full_md = "\n".join(full_head) + "\n\n" + body
+
+        # Atomic write only when content actually changed
+        sig = hashlib.sha1(f"{title}\n{url}\n{sy}\n{body}".encode("utf-8", errors="ignore")).hexdigest()
+        if sig != self._last_md_hash:
+            self._last_md_hash = sig
+            self._live_md = full_md
+            self._md_version += 1
+            self._md_updated_at = time.time()
+            md_file = self.md_path
+            try:
+                md_file.parent.mkdir(parents=True, exist_ok=True)
+                tmp = md_file.with_suffix(".md.tmp")
+                tmp.write_text(full_md, encoding="utf-8")
+                os.replace(tmp, md_file)
+            except OSError:
+                pass
+        return full_md, title, url, refs, body_lines, err_line
+
+    def _on_live_push(self, source: dict, payload: Any) -> None:
+        try:
+            if not isinstance(payload, dict):
+                return
+            src_page = source.get("page") if isinstance(source, dict) else None
+            if src_page is not None and self._page is not None and src_page != self._page:
+                return
+            self._format_and_write_md(payload, note="live", full=False, consume_errors=False)
+        except Exception:
+            pass
+
+    def _wait_settle(self, page, max_ms: int = 450, settle_ms: int = 160) -> None:
+        start_v = self._md_version
+        t0 = time.monotonic()
+        last_v = start_v
+        last_change = t0
+        while (time.monotonic() - t0) * 1000 < max_ms:
+            try:
+                page.wait_for_timeout(60)
+            except Exception:
+                break
+            if self._md_version != last_v:
+                last_v = self._md_version
+                last_change = time.monotonic()
+            elif last_v != start_v and (time.monotonic() - last_change) * 1000 >= settle_ms:
+                break
+
     def _worker_loop(self) -> None:
         from playwright.sync_api import sync_playwright
 
@@ -336,6 +627,14 @@ class BrowserSession:
             pw = sync_playwright().start()
             browser, context = self._launch_context(pw)
             self._context = context
+
+            # Real-time DOM -> page.md stream binding + init script for every page/frame
+            try:
+                context.expose_binding("__chaosMdPush", self._on_live_push)
+                context.add_init_script(_LIVE_OBSERVER_JS)
+            except Exception:
+                pass
+
             def _attach_listeners(p):
                 p.set_default_timeout(15_000)
                 p.on("console", lambda msg: self._errors.append(f"console.{msg.type}: {msg.text[:140]}") if msg.type == "error" else None)
@@ -353,7 +652,19 @@ class BrowserSession:
             context.on("page", _on_page)
 
             while True:
-                op, args, res_q = self._q.get()
+                try:
+                    op, args, res_q = self._q.get_nowait()
+                except queue.Empty:
+                    # Pump Playwright's event loop while idle so live DOM mutations stream to page.md immediately
+                    if self._page is not None and not self._page.is_closed():
+                        try:
+                            self._page.wait_for_timeout(80)
+                        except Exception:
+                            time.sleep(0.08)
+                    else:
+                        time.sleep(0.08)
+                    continue
+
                 if op == "__close__":
                     res_q.put((True, "Browser closed."))
                     break
@@ -383,30 +694,10 @@ class BrowserSession:
 
     def _snapshot(self, page, note: str = "", *, full: bool = False, diff_ok: bool = False) -> str:
         data = page.evaluate(_SNAPSHOT_JS, bool(full))
-        title = data.get("title") or "(untitled)"
-        url = data.get("url") or ""
-        sy, vh, sh = int(data.get("scrollY") or 0), int(data.get("viewportH") or 0), int(data.get("scrollH") or 0)
-        pct = min(100, round((sy + vh) / max(1, sh) * 100)) if sh > 0 else 100
-        refs = int(data.get("refs") or 0)
-        body = str(data.get("body") or "").strip() or "(empty page)"
-        body_lines = [l for l in body.splitlines() if l.strip()]
-
-        errors, self._errors = self._errors[-5:], []
-        err_line = f"Errors: {' | '.join(errors)}" if errors else ""
-
-        # Always save latest full structured viewport Markdown to page.md
-        md_file = (self._shots_dir or (Path.home() / ".manga-agent" / "browser-shots")) / "page.md"
-        full_head = [f"# {title}", f"URL: {url}", f"Viewport: y={sy}/{sh}px ({pct}%) · {refs} refs" + (" [full]" if full else " [viewport]")]
-        if note:
-            full_head.append(f"Action: {note}")
-        if err_line:
-            full_head.append(err_line)
-        full_md = "\n".join(full_head) + "\n\n" + body
-        try:
-            md_file.parent.mkdir(parents=True, exist_ok=True)
-            md_file.write_text(full_md, encoding="utf-8")
-        except OSError:
-            pass
+        full_md, title, url, refs, body_lines, err_line = self._format_and_write_md(
+            data, note=note, full=full, consume_errors=True
+        )
+        md_file = self.md_path
 
         # Compact diff when staying on the same URL after click/type/hover/select/press
         prev_url, prev_lines = self._last_url, self._last_body_lines
@@ -416,7 +707,7 @@ class BrowserSession:
             added = [l for l in body_lines if l not in prev_set]
             removed = [l for l in prev_lines if l not in cur_set]
             if len(added) + len(removed) <= max(18, len(body_lines) // 2):
-                diff_parts = [f"# {title} (same URL, diff)", f"URL: {url}", f"Action: {note or 'updated'} · {refs} refs · full: {md_file}"]
+                diff_parts = [f"# {title} (same URL, diff)", f"URL: {url}", f"Action: {note or 'updated'} · {refs} refs · live: {md_file}"]
                 if err_line:
                     diff_parts.append(err_line)
                 if added:
@@ -429,7 +720,7 @@ class BrowserSession:
 
         cap = 16_000 if full else 6_000
         if len(full_md) > cap:
-            full_md = full_md[:cap] + f"\n… [truncated; full saved to {md_file}, or use 'scroll down' / 'snap full']"
+            full_md = full_md[:cap] + f"\n… [truncated; live stream saved to {md_file}, or use 'scroll down' / 'snap full']"
         return full_md
 
     @staticmethod
@@ -458,7 +749,7 @@ class BrowserSession:
                 page.wait_for_load_state("networkidle", timeout=2_500)
             except Exception:
                 pass
-            page.wait_for_timeout(300)
+            self._wait_settle(page, max_ms=350, settle_ms=140)
             return self._snapshot(page, f"opened {url}")
 
         if op == "snap":
@@ -477,7 +768,7 @@ class BrowserSession:
                 page.wait_for_load_state("domcontentloaded", timeout=4_000)
             except Exception:
                 pass
-            page.wait_for_timeout(450)
+            self._wait_settle(page, max_ms=450, settle_ms=160)
             return self._snapshot(page, f"clicked @{ref}", diff_ok=True)
 
         if op == "hover":
@@ -488,7 +779,7 @@ class BrowserSession:
             loc.scroll_into_view_if_needed(timeout=5_000)
             self._show_cursor(page, loc, f"hover @{ref}")
             loc.hover(timeout=8_000)
-            page.wait_for_timeout(350)
+            self._wait_settle(page, max_ms=350, settle_ms=140)
             return self._snapshot(page, f"hovered @{ref}", diff_ok=True)
 
         if op == "type":
@@ -506,7 +797,7 @@ class BrowserSession:
                     page.wait_for_load_state("domcontentloaded", timeout=5_000)
                 except Exception:
                     pass
-                page.wait_for_timeout(450)
+                self._wait_settle(page, max_ms=450, settle_ms=160)
             return self._snapshot(page, f"typed into @{ref}" + (" + Enter" if press_enter else ""), diff_ok=True)
 
         if op == "tabs":
@@ -544,13 +835,13 @@ class BrowserSession:
                 loc.select_option(label=value, timeout=5_000)
             except Exception:
                 loc.select_option(value=value, timeout=5_000)
-            page.wait_for_timeout(250)
+            self._wait_settle(page, max_ms=250, settle_ms=120)
             return self._snapshot(page, f"selected {value!r} in @{ref}", diff_ok=True)
 
         if op == "press":
             key = str(args[0]).strip()
             page.keyboard.press(key)
-            page.wait_for_timeout(350)
+            self._wait_settle(page, max_ms=350, settle_ms=140)
             return self._snapshot(page, f"pressed {key}", diff_ok=True)
 
         if op == "scroll":
@@ -568,22 +859,22 @@ class BrowserSession:
                 page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
             else:
                 page.evaluate("window.scrollBy(0, Math.round(window.innerHeight * 0.8))")
-            page.wait_for_timeout(300)
+            self._wait_settle(page, max_ms=300, settle_ms=120)
             return self._snapshot(page, f"scrolled {target}")
 
         if op == "back":
             page.go_back(wait_until="domcontentloaded", timeout=15_000)
-            page.wait_for_timeout(350)
+            self._wait_settle(page, max_ms=350, settle_ms=140)
             return self._snapshot(page, "back")
 
         if op == "forward":
             page.go_forward(wait_until="domcontentloaded", timeout=15_000)
-            page.wait_for_timeout(350)
+            self._wait_settle(page, max_ms=350, settle_ms=140)
             return self._snapshot(page, "forward")
 
         if op == "reload":
             page.reload(wait_until="domcontentloaded", timeout=20_000)
-            page.wait_for_timeout(350)
+            self._wait_settle(page, max_ms=350, settle_ms=140)
             return self._snapshot(page, "reloaded")
 
         if op == "shot":
