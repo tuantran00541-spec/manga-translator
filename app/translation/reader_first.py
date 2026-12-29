@@ -79,6 +79,48 @@ SESSION_MODE_ENV = "MANGA_READER_FIRST_SESSION"
 RESCUE_STRIP_MAX_H = 8192  # bug6: cap rescue strip height (provider-safe)
 
 
+def checkpoint_discard_reason(
+    checkpoint_state: Any,
+    *,
+    state_fresh: bool,
+    pass1_ok: bool,
+    full_fp_match: bool,
+    pass2_route_ok: bool,
+    base_ok: bool,
+    setting_ok: bool,
+) -> dict[str, Any] | None:
+    """Why saved Pass 1 rows are about to be thrown away, or None if kept.
+
+    Discarding pass1_by_seq forces a full re-read (re-prefill) of the
+    chapter, so it must never happen silently: the caller logs this dict
+    at warning level with every fingerprint flag that decided it.
+    """
+    saved = (
+        checkpoint_state.get("pass1_by_seq")
+        if isinstance(checkpoint_state, dict) else None
+    )
+    rows = len(saved) if isinstance(saved, dict) else 0
+    if rows == 0 or (state_fresh and pass1_ok):
+        return None
+    return {
+        "pass1_rows_discarded": rows,
+        "state_fresh": bool(state_fresh),
+        "pass1_ok": bool(pass1_ok),
+        "full_fp_match": bool(full_fp_match),
+        "pass2_route_ok": bool(pass2_route_ok),
+        "base_ok": bool(base_ok),
+        "setting_ok": bool(setting_ok),
+        "completed": bool(
+            isinstance(checkpoint_state, dict)
+            and checkpoint_state.get("completed")
+        ),
+        "version_ok": bool(
+            isinstance(checkpoint_state, dict)
+            and checkpoint_state.get("version") == WATERFALL_CHECKPOINT_VERSION
+        ),
+    }
+
+
 def _encode_png_b64(img: np.ndarray) -> str:
     """Lossless Pass-1 image at original pixels.
 
@@ -1327,13 +1369,28 @@ class ReaderFirstClient(WaterfallSessionClient):
         # Pass 2 translations after a render-stage crash).  A lane swap is
         # not drift: the base fingerprint still matches, and each pass keeps
         # exactly the cache its own lane fingerprint validates.
+        setting_ok = setting_drift_acceptable(checkpoint_state, existing_setting)
         state_fresh = full_fp_match or (
             isinstance(checkpoint_state, dict)
             and checkpoint_state.get("version") == WATERFALL_CHECKPOINT_VERSION
             and not checkpoint_state.get("completed")
             and base_ok
-            and setting_drift_acceptable(checkpoint_state, existing_setting)
+            and setting_ok
         )
+        discard = checkpoint_discard_reason(
+            checkpoint_state,
+            state_fresh=state_fresh,
+            pass1_ok=pass1_ok,
+            full_fp_match=full_fp_match,
+            pass2_route_ok=pass2_route_ok,
+            base_ok=base_ok,
+            setting_ok=setting_ok,
+        )
+        if discard is not None:
+            logger.warning(
+                "Reader-First checkpoint Pass 1 discarded (re-read required): {}",
+                discard,
+            )
         state = copy.deepcopy(checkpoint_state) if state_fresh else {
             "version": WATERFALL_CHECKPOINT_VERSION,
             "fingerprint": fp,
