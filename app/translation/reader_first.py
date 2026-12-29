@@ -675,15 +675,23 @@ class ReaderFirstClient(WaterfallSessionClient):
         routes: dict[int, dict[str, Any]] = {}
         for bstart in range(0, len(missed), 8):
             rows, usage, route_info = self._rescue_batch(missed[bstart : bstart + 8], image_loader)
-            out_all.update(rows)
+            # First real read wins: a later batch must never overwrite a
+            # row an earlier batch already produced.
+            inserted = [seq for seq, row in rows.items()
+                        if out_all.setdefault(seq, row) is row]
             usages.extend(usage)
             if route_info:
-                for seq in rows:
+                for seq in inserted:
                     routes[seq] = route_info
         return out_all, usages, routes
 
     def _rescue_batch(self, missed, image_loader):
-        crops: list[np.ndarray] = []
+        # Keep each crop paired with its item: strip groups must advertise
+        # (and accept) only the ids whose crops are actually in the strip.
+        # Passing the whole batch's ids to every group let a model return
+        # fabricated rows for boxes it never saw, overwriting real reads
+        # from other groups via out_all.update.
+        pairs: list[tuple[Any, np.ndarray]] = []
         for it in missed:
             im = image_loader(it.page_index)
             if im is None:
@@ -702,17 +710,17 @@ class ReaderFirstClient(WaterfallSessionClient):
                 crop = cv2.cvtColor(crop, cv2.COLOR_BGRA2BGR)
             cv2.rectangle(crop, (r["x1"] - x1, r["y1"] - y1), (r["x2"] - x1, r["y2"] - y1), (0, 0, 235), 2)
             cv2.putText(crop, str(it.seq), (4, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 235), 2, cv2.LINE_AA)
-            crops.append(crop)
-        if not crops:
+            pairs.append((it, crop))
+        if not pairs:
             return {}, [], None
         # Bug6: the rescue strip stacked up to 8 crops with no height cap;
         # tall webtoon crops made a >16k-px strip providers reject/downscale
         # into illegibility. Group crops under a strip-height cap (one call
         # per group) and scale a single over-cap crop down to the cap.
-        groups: list[list[np.ndarray]] = []
-        cur: list[np.ndarray] = []
+        groups: list[list[tuple[Any, np.ndarray]]] = []
+        cur: list[tuple[Any, np.ndarray]] = []
         cur_h = 0
-        for c in crops:
+        for it, c in pairs:
             if c.shape[0] > RESCUE_STRIP_MAX_H:
                 scale = RESCUE_STRIP_MAX_H / c.shape[0]
                 c = cv2.resize(c, (max(1, round(c.shape[1] * scale)), RESCUE_STRIP_MAX_H),
@@ -721,25 +729,22 @@ class ReaderFirstClient(WaterfallSessionClient):
             if cur and cur_h + add_h > RESCUE_STRIP_MAX_H:
                 groups.append(cur)
                 cur, cur_h, add_h = [], 0, c.shape[0]
-            cur.append(c)
+            cur.append((it, c))
             cur_h += add_h
         if cur:
             groups.append(cur)
-        if len(groups) > 1:
-            out_all: dict[int, dict[str, Any]] = {}
-            usages_all: list[dict[str, Any]] = []
-            route_all = None
-            # Re-enter per group via crop lists is not possible (crops are
-            # derived from items), so call the strip sender per group here.
-            for group in groups:
-                rows_g, usages_g, route_g = self._rescue_strip_call(group, missed)
-                out_all.update(rows_g)
-                usages_all.extend(usages_g)
-                if route_g:
-                    route_all = route_g
-            return out_all, usages_all, route_all
-        crops = groups[0]
-        return self._rescue_strip_call(crops, missed)
+        out_all: dict[int, dict[str, Any]] = {}
+        usages_all: list[dict[str, Any]] = []
+        route_all = None
+        for group in groups:
+            rows_g, usages_g, route_g = self._rescue_strip_call(
+                [c for _it, c in group], [it for it, _c in group])
+            for seq, row in rows_g.items():
+                out_all.setdefault(seq, row)
+            usages_all.extend(usages_g)
+            if route_g:
+                route_all = route_g
+        return out_all, usages_all, route_all
 
     def _rescue_strip_call(self, crops, missed):
         max_w = max(c.shape[1] for c in crops)
@@ -773,13 +778,19 @@ class ReaderFirstClient(WaterfallSessionClient):
             reasoning_max_tokens=None,
             stage_tag="l1_read",
         )
+        # Defensive: only ids whose crops are in this strip may be
+        # accepted. A fabricated row for another group's (or a
+        # nonexistent) box must never overwrite that box's real read.
+        allowed = {it.seq for it in missed}
         out: dict[int, dict[str, Any]] = {}
         for row in (data.get("items") or []):
-            if isinstance(row, dict) and "id" in row:
+            if isinstance(row, dict) and "id" in row and not isinstance(row["id"], bool):
                 try:
-                    out[int(row["id"])] = row
+                    seq = int(row["id"])
                 except (TypeError, ValueError):
-                    pass
+                    continue
+                if seq in allowed:
+                    out.setdefault(seq, row)
         return out, [usage] if usage else [], self._last_route_info()
 
     def _pass2_static_prompt(self) -> str:
@@ -1601,6 +1612,21 @@ class ReaderFirstClient(WaterfallSessionClient):
                 f"(seq {', '.join(str(seq) for seq in pass1_missing_seqs[:12])})"
             )
 
+        def _merge_bg_ocr() -> None:
+            for it in items:
+                if not (it.ocr_text or "").strip():
+                    txt = ocr_results.get(it.seq)
+                    if txt:
+                        it.ocr_text = txt
+
+        # Merge whatever background OCR already finished BEFORE the
+        # callback: chapter_flow's OCR promotion sync-OCRs any bubble
+        # whose ocr_text is still empty, so merging only after the
+        # callback re-OCR'd boxes the pool had already read. This is a
+        # non-blocking snapshot; the pool keeps running and the final
+        # merge below picks up the rest.
+        _merge_bg_ocr()
+
         if on_pass1_complete is not None:
             try:
                 on_pass1_complete(items)
@@ -1616,9 +1642,7 @@ class ReaderFirstClient(WaterfallSessionClient):
                 ocr_stop.set()
         if ocr_pool is not None:
             ocr_pool.shutdown(wait=False)
-        for it in items:
-            if not (it.ocr_text or "").strip() and it.seq in ocr_results:
-                it.ocr_text = ocr_results[it.seq]
+        _merge_bg_ocr()
 
         # Pass 2: Full-chapter translation in 1+ text calls
         known_characters: dict[str, str] = dict(series_characters or {})

@@ -19,6 +19,28 @@ _UNSPACED = re.compile(r"[\u2e80-\u9fff\uac00-\ud7af]")
 _BREAK_BEFORE = frozenset("、。，；：！？）》」』】〕）…")
 _VI_FORWARD_WORDS = frozenset({"bị", "bởi", "của", "đã", "đang", "để", "được", "ở", "sẽ", "từ", "về", "vì", "với"})
 
+# Anchored placement search around the source-letter anchor: corner
+# candidates offset by a frame fraction, but capped in pixels so a
+# leaked (oversized) frame cannot move the search -- or the drift
+# budget -- into the gutter. Invariant: an anchor corner candidate is
+# always within the drift cap (corner magnitude <= SEARCH_OFFSET_FRACTION
+# * diag <= DRIFT_CAP_FRACTION * diag, and <= sqrt(2)*64px < cap ceiling),
+# so corner candidates are never dead on large bubbles.
+SEARCH_OFFSET_FRACTION = 0.09
+SEARCH_OFFSET_MAX_PX = 64.0
+DRIFT_CAP_MIN_PX = 32.0
+DRIFT_CAP_FRACTION = 0.10
+DRIFT_CAP_MAX_PX = 96.0
+
+
+def _search_offset_px(frame_length: float) -> float:
+    return min(SEARCH_OFFSET_FRACTION * frame_length, SEARCH_OFFSET_MAX_PX)
+
+
+def _drift_cap_px(frame_w: float, frame_h: float) -> float:
+    diag = (frame_w ** 2 + frame_h ** 2) ** 0.5
+    return max(DRIFT_CAP_MIN_PX, min(DRIFT_CAP_FRACTION * diag, DRIFT_CAP_MAX_PX))
+
 
 @dataclass(frozen=True)
 class Composition:
@@ -353,18 +375,22 @@ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke
             # Search around anchor/centroid before shrinking: 7 fixed centres
             # missed placements that fit offset in asymmetric bubbles and
             # binary search then ant-shrank dialogue (gate 693 cap<.75 36).
-            for fx in (-0.09, 0.09):
-                for fy in (-0.09, 0.09):
-                    centres.append((centroid[0] + fx * (x2 - x1), centroid[1] + fy * (y2 - y1)))
-                    centres.append((ax_lim + fx * (x2 - x1), ay_lim + fy * (y2 - y1)))
+            _off_x = _search_offset_px(x2 - x1)
+            _off_y = _search_offset_px(y2 - y1)
+            for fx in (-_off_x, _off_x):
+                for fy in (-_off_y, _off_y):
+                    centres.append((centroid[0] + fx, centroid[1] + fy))
+                    centres.append((ax_lim + fx, ay_lim + fy))
         # Worst-12 trace (murim1 p101): a leaked bubble mask made the frame
         # far larger than the bubble; fits() then accepted the frame centre
         # in the white gutter 193px from the source-letter anchor instead
         # of shrinking/wrapping near the anchor, contained=true. Cap how
         # far a placement centre may drift from the anchor; beyond the
         # budget the size search shrinks instead of relocating dialogue.
-        _diag = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
-        _drift_cap = max(32.0, 0.08 * _diag)
+        # The cap has an absolute ceiling: scaling it with the frame
+        # diagonal let the leak itself grow the budget (and a 0.08-diag
+        # cap made the +-0.09-diag corner candidates unreachable).
+        _drift_cap = _drift_cap_px(x2 - x1, y2 - y1)
         for cx, cy in dict.fromkeys(centres):
             if ((cx - ax_lim) ** 2 + (cy - ay_lim) ** 2) ** 0.5 > _drift_cap:
                 continue

@@ -3,6 +3,7 @@ from __future__ import annotations
 import collections
 import hashlib
 import ipaddress
+import math
 import os
 import socket
 import uuid
@@ -45,8 +46,13 @@ function __chaosExtractSpatial(fullMode, preserveRefs) {
       if (el.shadowRoot) return true;
       if (el.querySelector && el.querySelector(INTERACTIVE)) return true;
       if (el.children && el.children.length) {
-        for (const c of el.querySelectorAll('*')) {
-          if (c.shadowRoot) return true;
+        // Capped descendant scan: querySelectorAll('*') on a huge subtree
+        // materializes every node, per node — quadratic on hostile DOMs.
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT);
+        let scanned = 0;
+        let cur;
+        while ((cur = walker.nextNode()) && scanned++ < 1000) {
+          if (cur.shadowRoot) return true;
         }
       }
       return false;
@@ -127,9 +133,12 @@ function __chaosExtractSpatial(fullMode, preserveRefs) {
 
     const visited = new Set();
     const seenText = new Set();
+    // Anti-huge-DOM budget (merge-lost hardening, ported back): a hostile or
+    // runaway page must not make every snapshot/live-push walk unbounded nodes.
+    let nodeBudget = 20000;
     const collect = (root, out) => {
       const walk = (node) => {
-        if (!node || node.nodeType !== 1 || visited.has(node)) return;
+        if (!node || node.nodeType !== 1 || visited.has(node) || nodeBudget-- <= 0) return;
         const tag = node.tagName.toLowerCase();
         if (['script', 'style', 'noscript', 'svg', 'template', 'head'].includes(tag)) return;
         if (isHidden(node)) return;
@@ -157,6 +166,21 @@ function __chaosExtractSpatial(fullMode, preserveRefs) {
               seenText.add(alertTxt);
               out.push({ ...itemBase, kind: 'alert', block: true, text: `> [ALERT] ${alertTxt}` });
             }
+          }
+
+          if (tag === 'iframe') {
+            // Merge-lost hardening, ported back: surface embedded frames —
+            // especially CAPTCHA challenges the model cannot solve itself.
+            // Display src without query/fragment (may carry tokens).
+            const src = node.getAttribute('src') || '';
+            const ttl = clean(node.getAttribute('title') || '');
+            if (/captcha|recaptcha|hcaptcha|turnstile/i.test(src + ' ' + ttl)) {
+              out.push({ ...itemBase, kind: 'alert', block: true, text: '> [CAPTCHA] challenge iframe present; a human may need to solve it in live mode' });
+            } else if (src) {
+              const safeSrc = src.split(/[?#]/)[0];
+              out.push({ ...itemBase, kind: 'iframe', block: false, text: `[iframe: ${ttl || safeSrc.slice(0, 80)}]` });
+            }
+            return;
           }
 
           if (tag === 'img') {
@@ -199,9 +223,15 @@ function __chaosExtractSpatial(fullMode, preserveRefs) {
         }
 
         if (node.shadowRoot) {
-          for (const child of node.shadowRoot.children || []) walk(child);
+          for (const child of node.shadowRoot.children || []) {
+            if (nodeBudget <= 0) break;
+            walk(child);
+          }
         }
-        for (const child of node.children || []) walk(child);
+        for (const child of node.children || []) {
+          if (nodeBudget <= 0) break;
+          walk(child);
+        }
       };
       walk(root);
     };
@@ -348,6 +378,9 @@ function __chaosExtractSpatial(fullMode, preserveRefs) {
     }
     renderRows(visPageRows);
 
+    if (nodeBudget <= 0) {
+      lines.push('> [truncated: page DOM exceeds 20000-node snapshot budget; scroll or narrow the page]');
+    }
     if (!lines.filter(Boolean).length && document.body) {
       const fallback = String(document.body.innerText || '').trim();
       if (fallback) lines.push(fallback.slice(0, 6000) + (fallback.length > 6000 ? '\n…' : ''));
@@ -374,11 +407,21 @@ _SNAPSHOT_JS = "(fullMode) => {\n" + _SNAPSHOT_CORE_JS + "\nreturn __chaosExtrac
 
 _LIVE_OBSERVER_JS = _SNAPSHOT_CORE_JS + r"""
 (() => {
+  // Main frame only: an iframe snapshot must never overwrite page.md.
+  // (The Python binding handler re-checks frame/origin — page JS can call
+  // __chaosMdPush from anywhere, so this guard is hygiene, not the boundary.)
+  if (window.top !== window) return;
   if (window.__chaosObserverInstalled) return;
   window.__chaosObserverInstalled = true;
+  // Debounce with max-wait throttle: plain 160ms debounce starves forever
+  // under continuous mutations (animations, tickers, streaming SPAs), so a
+  // pending push is forced out at most MAX_WAIT_MS after it was first queued.
+  const MAX_WAIT_MS = 500;
   let timer = null;
+  let firstPendingAt = 0;
   const pushNow = () => {
     timer = null;
+    firstPendingAt = 0;
     if (window.__chaosSnapRunning) return;
     if (!document.body || location.href === 'about:blank') return;
     if (typeof window.__chaosMdPush !== 'function') return;
@@ -389,8 +432,11 @@ _LIVE_OBSERVER_JS = _SNAPSHOT_CORE_JS + r"""
   };
   const schedule = (delay = 160) => {
     if (window.__chaosSnapRunning) return;
+    const now = Date.now();
+    if (!firstPendingAt) firstPendingAt = now;
+    const wait = Math.min(delay, Math.max(0, MAX_WAIT_MS - (now - firstPendingAt)));
     if (timer) clearTimeout(timer);
-    timer = setTimeout(pushNow, delay);
+    timer = setTimeout(pushNow, wait);
   };
   const attach = () => {
     if (!document.documentElement) return;
@@ -572,12 +618,93 @@ def _validate_url(url: str, *, allow_local: bool = False) -> str:
     return raw
 
 
+# Live-push (__chaosMdPush) limits. The binding is callable by any page JS,
+# so payloads are untrusted input: strict schema + size caps + token bucket.
+# Legit pushes come from the observer's 160ms debounce / 500ms max-wait, i.e.
+# at most ~6.25/s sustained — an 8/s refill never throttles real traffic,
+# while a page looping __chaosMdPush(...) is cut to burst+8/s cheap drops.
+_LIVE_PUSH_KEYS = frozenset({"title", "url", "scrollY", "viewportH", "scrollH", "refs", "body"})
+_LIVE_PUSH_MAX_BODY = 131_072
+_LIVE_PUSH_MAX_TITLE = 1_000
+_LIVE_PUSH_MAX_URL = 4_096
+_LIVE_PUSH_BUCKET_CAPACITY = 20.0
+_LIVE_PUSH_REFILL_PER_SEC = 8.0
+
+
+def _validate_live_payload(payload: Any) -> dict | None:
+    """Return a sanitized snapshot dict, or None if schema/size is violated."""
+    if not isinstance(payload, dict) or set(payload) != _LIVE_PUSH_KEYS:
+        return None
+    title, url, body = payload["title"], payload["url"], payload["body"]
+    if not isinstance(title, str) or len(title) > _LIVE_PUSH_MAX_TITLE:
+        return None
+    if not isinstance(url, str) or len(url) > _LIVE_PUSH_MAX_URL:
+        return None
+    if not isinstance(body, str) or len(body) > _LIVE_PUSH_MAX_BODY:
+        return None
+    clean: dict[str, Any] = {"title": title, "url": url, "body": body}
+    for key in ("scrollY", "viewportH", "scrollH", "refs"):
+        value = payload[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        if not math.isfinite(value) or not (0 <= value <= 100_000_000):
+            return None
+        clean[key] = int(value)
+    if clean["refs"] > 100_000:
+        return None
+    return clean
+
+
+def _origin(url: str) -> tuple[str, str] | None:
+    try:
+        parsed = urlparse(str(url or ""))
+    except ValueError:
+        return None
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        return None
+    return (parsed.scheme.lower(), parsed.netloc.lower())
+
+
+def _ensure_private_dir(path: Path) -> None:
+    """mkdir + chmod 0700 (merge-lost hardening). Only tightens dirs we own:
+    ones we just created, or the well-known browser-shots/profile dirs — an
+    arbitrary pre-existing user dir passed as shots_dir keeps its mode."""
+    existed = path.is_dir()
+    path.mkdir(parents=True, exist_ok=True)
+    if existed and path.name not in ("browser-shots", "browser-profile"):
+        return
+    try:
+        path.chmod(0o700)
+    except OSError:
+        pass
+
+
+def _chmod_private_file(path: Path) -> None:
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
+
+
 class BrowserSession:
     """Thread-safe lazy Playwright controller with spatial 2D Markdown & real-time page.md streaming."""
 
     def __init__(self, shots_dir: Path | None = None, profile_dir: Path | None = None, headed_default: bool = False):
-        self._shots_dir = shots_dir
+        # Shots/page.md must follow the same home as the profile (which the
+        # session derives from self.home), not a global Path.home() path that
+        # ignores home isolation and clobbers across concurrent sessions.
+        # Explicit shots_dir is respected verbatim; a derived/default dir gets
+        # a per-instance subdir so two live sessions never share page.md.
+        self._shots_dir_explicit = shots_dir
+        if shots_dir is not None:
+            self._shots_dir = shots_dir
+        else:
+            base = (profile_dir.parent if profile_dir is not None
+                    else Path.home() / ".manga-agent") / "browser-shots"
+            self._shots_dir = base / uuid.uuid4().hex[:12]
         self._profile_dir = profile_dir
+        self._push_tokens = _LIVE_PUSH_BUCKET_CAPACITY
+        self._push_last_refill = time.monotonic()
         self._headed_default = headed_default
         self._q: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
@@ -602,7 +729,7 @@ class BrowserSession:
 
     @property
     def md_path(self) -> Path:
-        return (self._shots_dir or (Path.home() / ".manga-agent" / "browser-shots")) / "page.md"
+        return self._shots_dir / "page.md"
 
     @property
     def md_version(self) -> int:
@@ -649,7 +776,7 @@ class BrowserSession:
         headless = not self._headed
         common_args = ["--disable-blink-features=AutomationControlled"]
         if self._profile_dir is not None:
-            self._profile_dir.mkdir(parents=True, exist_ok=True)
+            _ensure_private_dir(self._profile_dir)  # holds cookies/login state
             for channel in ("chrome", "msedge", None):
                 try:
                     kw: dict[str, Any] = {
@@ -677,12 +804,20 @@ class BrowserSession:
         raise RuntimeError("Could not launch Chrome/Edge/Chromium via Playwright.")
 
     def _format_and_write_md(self, data: dict, note: str = "", *, full: bool = False, consume_errors: bool = False) -> tuple[str, str, str, int, list[str], str]:
-        title = data.get("title") or "(untitled)"
-        url = _redact_url(data.get("url") or "")
-        sy, vh, sh = int(data.get("scrollY") or 0), int(data.get("viewportH") or 0), int(data.get("scrollH") or 0)
+        # Defensive coercion: snapshot data originates in page JS, so never
+        # trust types/ranges even on the evaluate() path.
+        def _num(key: str) -> int:
+            value = data.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                return 0
+            return max(0, min(100_000_000, int(value)))
+
+        title = str(data.get("title") or "(untitled)")[:_LIVE_PUSH_MAX_TITLE]
+        url = _redact_url(str(data.get("url") or "")[:_LIVE_PUSH_MAX_URL])
+        sy, vh, sh = _num("scrollY"), _num("viewportH"), _num("scrollH")
         pct = min(100, round((sy + vh) / max(1, sh) * 100)) if sh > 0 else 100
-        refs = int(data.get("refs") or 0)
-        body = str(data.get("body") or "").strip() or "(empty page)"
+        refs = _num("refs")
+        body = str(data.get("body") or "")[:_LIVE_PUSH_MAX_BODY].strip() or "(empty page)"
         body_lines = [l for l in body.splitlines() if l.strip()]
 
         errors = list(self._errors)[-5:]
@@ -706,22 +841,51 @@ class BrowserSession:
             self._md_updated_at = time.time()
             md_file = self.md_path
             try:
-                md_file.parent.mkdir(parents=True, exist_ok=True)
+                _ensure_private_dir(md_file.parent)
                 tmp = md_file.with_suffix(".md.tmp")
                 tmp.write_text(full_md, encoding="utf-8")
+                _chmod_private_file(tmp)  # 0600 before replace: no loose window
                 os.replace(tmp, md_file)
+                _chmod_private_file(md_file)
             except OSError:
                 pass
         return full_md, title, url, refs, body_lines, err_line
 
+    def _take_push_token(self) -> bool:
+        now = time.monotonic()
+        elapsed = max(0.0, now - self._push_last_refill)
+        self._push_last_refill = now
+        self._push_tokens = min(_LIVE_PUSH_BUCKET_CAPACITY,
+                                 self._push_tokens + elapsed * _LIVE_PUSH_REFILL_PER_SEC)
+        if self._push_tokens < 1.0:
+            return False
+        self._push_tokens -= 1.0
+        return True
+
     def _on_live_push(self, source: dict, payload: Any) -> None:
+        """__chaosMdPush binding handler. Callable by ANY page JS (any frame,
+        any origin the tab visits), so validate before touching page.md:
+        exact current page, its main frame, payload origin == frame origin,
+        strict schema/size, then token-bucket rate limit. Drops are silent
+        and cheap — never raise back into the page."""
         try:
-            if not isinstance(payload, dict):
+            if not isinstance(source, dict):
                 return
-            src_page = source.get("page") if isinstance(source, dict) else None
-            if src_page is not None and self._page is not None and src_page != self._page:
+            src_page = source.get("page")
+            src_frame = source.get("frame")
+            if src_page is None or self._page is None or src_page != self._page:
                 return
-            self._format_and_write_md(payload, note="live", full=False, consume_errors=False)
+            if src_frame is None or src_frame != src_page.main_frame:
+                return
+            clean = _validate_live_payload(payload)
+            if clean is None:
+                return
+            frame_origin = _origin(getattr(src_frame, "url", "") or "")
+            if frame_origin is None or _origin(clean["url"]) != frame_origin:
+                return
+            if not self._take_push_token():
+                return
+            self._format_and_write_md(clean, note="live", full=False, consume_errors=False)
         except Exception:
             pass
 
@@ -795,16 +959,20 @@ class BrowserSession:
 
             while True:
                 try:
-                    op, args, res_q = self._q.get_nowait()
+                    # Blocking get: ops (incl. __close__ shutdown) wake us
+                    # instantly. The timeout only bounds how long Playwright's
+                    # event loop goes unpumped while idle — binding callbacks
+                    # (__chaosMdPush) dispatch only during a Playwright call,
+                    # so on timeout we pump briefly, then block again. This
+                    # replaces the old get_nowait+80ms-sleep 12.5Hz busy pump;
+                    # worst-case live-push latency while idle is ~275ms.
+                    op, args, res_q = self._q.get(timeout=0.25)
                 except queue.Empty:
-                    # Pump Playwright's event loop while idle so live DOM mutations stream to page.md immediately
                     if self._page is not None and not self._page.is_closed():
                         try:
-                            self._page.wait_for_timeout(80)
+                            self._page.wait_for_timeout(25)
                         except Exception:
-                            time.sleep(0.08)
-                    else:
-                        time.sleep(0.08)
+                            pass
                     continue
                 if id(res_q) in self._cancelled:
                     self._cancelled.discard(id(res_q))
@@ -1072,10 +1240,11 @@ class BrowserSession:
             return self._snapshot(page, "reloaded")
 
         if op == "shot":
-            folder = self._shots_dir or (Path.home() / ".manga-agent" / "browser-shots")
-            folder.mkdir(parents=True, exist_ok=True)
+            folder = self._shots_dir
+            _ensure_private_dir(folder)
             path = folder / f"shot-{uuid.uuid4().hex}.png"
             page.screenshot(path=str(path), full_page=False)
+            _chmod_private_file(path)
             return {"path": str(path), "url": page.url, "title": page.title()}
 
         raise ValueError(f"Unknown browser command: {op!r}")
@@ -1196,6 +1365,6 @@ class BrowserSession:
                 pass
             t.join(timeout=3.0)
         try:
-            ((self._shots_dir or (Path.home() / ".manga-agent" / "browser-shots")) / "page.md").unlink(missing_ok=True)
+            (self._shots_dir / "page.md").unlink(missing_ok=True)
         except OSError:
             pass

@@ -42,8 +42,12 @@ def _load() -> dict:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return {"projects": []}
-    except OSError:
-        raise
+    except UnicodeDecodeError:
+        # Corrupt encoding is corruption like bad JSON: quarantine the
+        # original bytes and start empty instead of letting every route
+        # 500 on a file no save can ever repair.
+        _quarantine_corrupt(path)
+        return {"projects": []}
     try:
         data = json.loads(raw)
     except ValueError:

@@ -1303,12 +1303,25 @@ def clear_render_fit_blockers(page: dict, object_ids=None) -> None:
             obj.pop("render_blocker", None)
 
 
+def _is_inactive_object(obj: dict) -> bool:
+    """Objects that render nothing themselves; every completeness loop
+    must skip the same set or a joined/dropped object's stale fields
+    block a page its owner already covers."""
+    return bool(
+        obj.get("source_missing")
+        or obj.get("joined_into")
+        or obj.get("overlap_dropped")
+        or obj.get("seam_owner")
+        or obj.get("removed")
+    )
+
+
 def page_finish_blockers(
     page: dict,
     page_index: int,
     *,
     rendered_current=None,
-    target_lang: str = "vi",
+    target_lang: str | None = None,
 ) -> list[dict]:
     """I-J1 blockers for one page: stale/unrendered render or fit blockers."""
     blockers: list[dict] = []
@@ -1397,18 +1410,10 @@ def page_finish_blockers(
     # clean had already erased, shipping blank bubbles with zero blockers.
     # Re-derive from bubble evidence instead of trusting the stamp: only a
     # human-reviewed disposition exempts a bubble-evidence object.
-    from app.bubble_evidence import has_bubble_evidence
+    from app.bubble_evidence import has_bubble_evidence, has_source_ink
 
     for obj in page.get("text_objects") or []:
-        if not isinstance(obj, dict):
-            continue
-        if (
-            obj.get("source_missing")
-            or obj.get("joined_into")
-            or obj.get("overlap_dropped")
-            or obj.get("seam_owner")
-            or obj.get("removed")
-        ):
+        if not isinstance(obj, dict) or _is_inactive_object(obj):
             continue
         bubble_evidence = has_bubble_evidence(obj)
         disposition = str(obj.get("editorial_disposition") or "").strip().lower()
@@ -1426,16 +1431,9 @@ def page_finish_blockers(
         is_title_untranslated = bool(obj.get("title_untranslated"))
         if not is_bubble and not is_dialogue_or_fragment and not is_title_untranslated:
             continue
-        try:
-            stroke_cov = float(obj.get("source_stroke_cov") or 0.0)
-        except (TypeError, ValueError):
-            stroke_cov = 0.0
         has_source = bool(
             obj.get("verified_balloon")
-            or str(obj.get("ocr_text") or "").strip()
-            or str(obj.get("source_read") or "").strip()
-            or obj.get("source_cap_px") is not None
-            or stroke_cov > 0.02
+            or has_source_ink(obj, str(obj.get("ocr_text") or ""))
             or obj.get("i_t3_skipped_bubble")
             or obj.get("i_t3_skipped_ink")
             or is_title_untranslated
@@ -1455,21 +1453,35 @@ def page_finish_blockers(
     # Worst-12 trace: a non-empty translation is not proof of the target
     # language. Old data carried a Chinese translation for a vi chapter
     # with no translation_language_issue flag, and every gate trusted the
-    # flag. Re-derive with the same leak check used at write time.
+    # flag. Re-derive with the same leak check used at write time -- but
+    # only when the target language is actually known (per-object or
+    # chapter field / explicit caller). Defaulting unknown to "vi"
+    # false-blocked old English chapters created before the chapter
+    # field existed; a stored language-issue flag (written against the
+    # real settings at translation time) still blocks either way.
     from app.translation.vision import is_untranslated_leak
 
     for obj in page.get("text_objects") or []:
-        if not isinstance(obj, dict):
+        if not isinstance(obj, dict) or _is_inactive_object(obj):
             continue
-        if obj.get("source_missing") or obj.get("removed") or obj.get("human_reviewed"):
+        if obj.get("human_reviewed"):
             continue
         translation = str(obj.get("translation") or "").strip()
         if not translation:
             continue
-        if is_untranslated_leak(
-            translation,
-            str(obj.get("source_read") or obj.get("ocr_text") or ""),
-            target_lang=target_lang,
+        effective_lang = str(
+            obj.get("translation_target_lang") or target_lang or ""
+        ).strip().lower() or None
+        stored_issue = bool(obj.get("translation_language_issue")) and (
+            effective_lang is None or effective_lang in {"vi", "vie", "vietnamese"}
+        )
+        if stored_issue or (
+            effective_lang is not None
+            and is_untranslated_leak(
+                translation,
+                str(obj.get("source_read") or obj.get("ocr_text") or ""),
+                target_lang=effective_lang,
+            )
         ):
             blockers.append({
                 "kind": "translation_language",
@@ -1528,7 +1540,9 @@ def finish_blockers(
             "page_index": -1,
             "reason": f"stage_count={int(expected_page_count)} manifest_count={len(pages)} active_count={active_count}",
         })
-    target_lang = str(manifest.get("translation_target_lang") or "vi")
+    # Unknown (pre-field chapter) stays unknown: page_finish_blockers
+    # skips the re-derived language check instead of assuming "vi".
+    target_lang = str(manifest.get("translation_target_lang") or "").strip() or None
     for page_index, page in enumerate(pages):
         blockers.extend(
             page_finish_blockers(

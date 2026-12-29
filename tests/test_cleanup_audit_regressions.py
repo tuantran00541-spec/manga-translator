@@ -166,6 +166,9 @@ def test_leftover_passes_only_rescan_prior_leftovers(monkeypatch, tmp_path):
             return None
 
     monkeypatch.setattr("app.render.balloon_layout.plan_balloon_regions", lambda *_a, **_k: [])
+    # Production LEFTOVER_PASSES=0 (2026-12-28 ablation: reclean damage >>
+    # retained-ink gain); this test covers the rescan mechanism itself.
+    monkeypatch.setattr("app.page_processing.LEFTOVER_PASSES", 2)
     _Dummy()._process_page(img_path, processed_dir)
     assert seen_target_counts == [2, 1], f"expected pass 1 to scan 2 boxes and pass 2 to scan 1 leftover, got {seen_target_counts}"
 

@@ -20,8 +20,8 @@ def _page(objects, **page_kw):
     return page
 
 
-def _kinds(page):
-    return [b["kind"] for b in page_finish_blockers(page, 0)]
+def _kinds(page, target_lang=None):
+    return [b["kind"] for b in page_finish_blockers(page, 0, target_lang=target_lang)]
 
 
 def test_verified_bubble_watermark_stamp_does_not_exempt_empty_dialogue():
@@ -76,7 +76,7 @@ def test_chinese_translation_for_vi_target_blocks_without_flag():
         "translation": "万岁新晋者!",
         "source_read": "LONG LIVE THE NEW ASCENDANT!",
     }
-    assert "translation_language" in _kinds(_page([obj]))
+    assert "translation_language" in _kinds(_page([obj]), target_lang="vi")
 
 
 def test_vietnamese_translation_no_language_blocker():
@@ -87,7 +87,7 @@ def test_vietnamese_translation_no_language_blocker():
         "translation": "Vạn tuế tân tấn giả!",
         "source_read": "LONG LIVE THE NEW ASCENDANT!",
     }
-    assert "translation_language" not in _kinds(_page([obj]))
+    assert "translation_language" not in _kinds(_page([obj]), target_lang="vi")
 
 
 def test_retained_source_ink_under_rendered_translation_blocks():

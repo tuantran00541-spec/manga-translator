@@ -11,6 +11,7 @@ in the next. All gates must go through here.
 from __future__ import annotations
 
 BUBBLE_CONTAINERS = ("bubble", "spiky")
+SOURCE_STROKE_COV_MIN = 0.02
 
 
 def bubble_mask_evidence(mask) -> bool:
@@ -96,7 +97,7 @@ def has_source_ink(obj, raw_text: str = "") -> bool:
     except (TypeError, ValueError):
         stroke_cov = 0.0
     return bool(
-        stroke_cov > 0.02
+        stroke_cov > SOURCE_STROKE_COV_MIN
         or obj.get("source_cap_px") is not None
         or str(obj.get("source_read") or "").strip()
     )

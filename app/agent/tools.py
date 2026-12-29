@@ -470,6 +470,19 @@ class Workspace:
 
     def _tool_browser(self, q: str = "") -> str:
         from app.agent.browser import BrowserSession
+        # Profile/shots are fixed at BrowserSession construction. If /browser
+        # set the profile (from session home) after an ephemeral browser was
+        # already created, recreate instead of silently ignoring the profile
+        # (and its home-derived shots dir) for the rest of the session.
+        if self.browser is not None and (
+            getattr(self.browser, "_profile_dir", None) != self.browser_profile
+            or getattr(self.browser, "_shots_dir_explicit", None) != self.browser_shots
+        ):
+            try:
+                self.browser.close()
+            except Exception:
+                pass
+            self.browser = None
         if self.browser is None:
             self.browser = BrowserSession(
                 shots_dir=self.browser_shots,

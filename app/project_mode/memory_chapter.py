@@ -13,6 +13,8 @@ from __future__ import annotations
 import os
 import re
 import threading
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from app.config import BASE_DIR
@@ -107,10 +109,18 @@ def render(project_name: str, state: dict) -> str:
     return "\n".join(lines)
 
 
+def _quarantine_corrupt(path: Path) -> Path:
+    """Move a corrupt memory file aside instead of overwriting it."""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+    target = path.with_name(f"{path.name}.corrupt-{stamp}-{uuid.uuid4().hex[:8]}")
+    path.replace(target)  # raises if it cannot: caller must not overwrite
+    return target
+
+
 def read(project_id: str, project_name: str = "") -> str:
     try:
         return memory_path(project_id).read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return render(project_name, empty_state())
 
 
@@ -123,25 +133,58 @@ def story_notes_context(project_id: str, base_notes: str = "", limit: int = 1500
     note cannot truncate it away.
     """
     base = str(base_notes or "").strip()
+    limit = max(0, limit)
     try:
         state = parse(memory_path(project_id).read_text(encoding="utf-8"))
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return base[:limit]
-    parts = []
-    rules = [r for r in state.get("rules") or [] if r and r != "(chưa có)"]
-    if rules:
-        parts.append("Nguyên tắc từ bộ nhớ chương: " + "; ".join(rules[-20:]))
+    rules = [r for r in state.get("rules") or [] if r and r != "(chưa có)"][-20:]
+    summary_part = ""
     if state.get("latest_summary"):
         label = state.get("latest_label") or "chapter trước"
-        parts.append(f"Diễn biến {label}: {state['latest_summary']}")
-    if not parts:
+        summary_part = f"Diễn biến {label}: {state['latest_summary']}"
+    if not rules and not summary_part:
         return base[:limit]
-    memory = "\n".join(parts)
+    full_memory = "\n".join(
+        part for part in (
+            "Nguyên tắc từ bộ nhớ chương: " + "; ".join(rules) if rules else "",
+            summary_part,
+        ) if part)
+    if not base:
+        memory_budget = limit
+    else:
+        # Reserve at least half the budget (or all memory needs) for memory.
+        memory_budget = min(len(full_memory),
+                            max(limit // 2, limit - len(base) - 1))
+    # Fit memory newest-first: the latest summary is reserved in full
+    # before any rule, and rules fill what remains newest-to-oldest.
+    # Slicing the joined text head-first truncated the summary (the
+    # tail) and kept only the oldest rules -- the opposite of the
+    # reservation above.
+    summary = summary_part[:memory_budget]
+    rules_budget = memory_budget - len(summary) - (1 if summary and rules else 0)
+    rules_part = ""
+    if rules and rules_budget > 0:
+        prefix = "Nguyên tắc từ bộ nhớ chương: "
+        kept: list[str] = []
+        used = len(prefix)
+        for rule in reversed(rules):
+            add = len(rule) + (2 if kept else 0)
+            if used + add > rules_budget:
+                break
+            kept.append(rule)
+            used += add
+        if kept:
+            rules_part = prefix + "; ".join(reversed(kept))
+        elif rules_budget > len(prefix):
+            # Not even the newest rule fits whole; keep its head rather
+            # than dropping the newest guidance entirely.
+            rules_part = (prefix + rules[-1])[:rules_budget]
+    memory = "\n".join(part for part in (rules_part, summary) if part)
+    if not memory:
+        return base[:limit]
     if not base:
         return memory[:limit]
-    # Reserve at least half the budget (or all memory needs) for memory.
-    memory_budget = min(len(memory), max(limit // 2, limit - len(base) - 1))
-    memory = memory[:memory_budget]
     return (base[: max(0, limit - len(memory) - 1)] + "\n" + memory)[:limit]
 
 
@@ -163,6 +206,12 @@ def update_after_chapter(
         path = memory_path(project_id)
         try:
             state = parse(path.read_text(encoding="utf-8"))
+        except UnicodeDecodeError:
+            # Corrupt encoding: preserve the bytes aside, then rebuild
+            # from empty instead of crashing the chapter finish or
+            # silently erasing the file on the save below.
+            _quarantine_corrupt(path)
+            state = empty_state()
         except OSError:
             state = empty_state()
         for name, count in (character_counts or {}).items():
