@@ -1,0 +1,201 @@
+name: Moji RF-DETR light finetune
+
+# Moji RF-DETR light fine-tune, candidate only (user 2026-12-29: fine-tune
+# Moji a little). 1-class text merged TIGHT labels: base
+# kiuyha-sfx-hard-v4-geo-clean old positives (8309 train / 347 val) +
+# delta v3 added tight boxes (1466 over 1188 touched crops, HN 128,
+# run 52334016600). NOT 5-class added-only, never raw Moji containers.
+# Head surgery 5+bg -> 1+bg on the checkpoint file (text row = mean of 5
+# class rows, bg row preserved); encoder frozen truly
+# (freeze_encoder=True + lr_encoder=0), projector/decoder/heads train.
+# Smoke gate first: strict load, epoch0 parity vs released ONNX, surgery
+# audit, measured train-step timing batch2 @704/576/512, deterministic
+# recipe choice vs a 240m train budget (full@704x1 preferred only if it
+# fits; else touched-subset probe). Then train -> ONNX export parity ->
+# eval candidate vs orig same rig (val234 threshold sweep pre-registered,
+# audit371 whole+sliced, Wudang gate whole+sliced, CPU ms/page).
+# Manual/push dispatch only. No deploy, no main, no production weights.
+# Cleanup-cron allowlist must contain this exact workflow name:
+# "Moji RF-DETR light finetune".
+
+on:
+  # workflow_dispatch only registers from the default branch, and this
+  # experiment must not touch main: pushing this branch is the dispatch.
+  push:
+    branches: [exp/moji-finetune-20261229]
+    paths:
+      - ".github/workflows/moji-finetune.yml"
+      - "tools/moji-finetune/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PYTHONUNBUFFERED: "1"
+  DS_RELEASE: kiuyha-sfx-hard-v4-geo-clean
+  DS_ASSET: sfx-hard-geo-v4-clean.zip
+  DS_MD5: e78ca8f463d80e6e9781cf4d22099ea2
+  DELTA_RUN_ID: "52334016600"
+  EVAL_MD5: 007f8b8383b7ccfb10c1615834dfb617
+  MOJI_ONNX_URL: https://huggingface.co/adambarbato/moji-detect-rfdetr/resolve/main/model.onnx
+  MOJI_ONNX_SHA256: 54f73a1424c4e8a1bc1b31b88fe11f50de1cab87af54f43452e78fa4b48e18f1
+  MOJI_CKPT_URL: https://huggingface.co/adambarbato/moji-detect-rfdetr/resolve/main/pytorch/checkpoint_best_ema.pth
+  MOJI_CKPT_SHA256: 331786c60422e5b0a99b7b5273272fd45f4962f625f261ca3d7551111624f224
+  TRAIN_BUDGET_MIN: "240"
+  LR: "0.0001"
+
+jobs:
+  finetune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-moji-ft-py312-rfdetr1142
+      - name: Install rfdetr[train,onnx] on CPU torch
+        run: |
+          python -m pip install --only-binary :all: torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --only-binary :all: "rfdetr[train,onnx]==1.14.2" opencv-contrib-python-headless==4.10.0.84 pillow numpy
+          python -c "import torch, rfdetr; print('torch', torch.__version__, '| rfdetr', getattr(rfdetr, '__version__', '?'))"
+          python tools/moji-finetune/finetune.py selftest
+          nproc; free -h; df -h / | tail -1
+      - name: Fetch base dataset + delta artifact + eval pack + Moji weights (hash-checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$DS_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$DS_ASSET"
+          echo "$DS_MD5  $DS_ASSET" | md5sum -c -
+          gh release download kiuyha-eval-v1 --repo "$GITHUB_REPOSITORY" --pattern 'kiuyha-eval-v1.zip'
+          echo "$EVAL_MD5  kiuyha-eval-v1.zip" | md5sum -c -
+          gh run download "$DELTA_RUN_ID" --repo "$GITHUB_REPOSITORY" -n "moji-delta-$DELTA_RUN_ID" -D delta-dl
+          test -f delta-dl/delta/delta.json && ls delta-dl/delta/hn | wc -l
+          curl -fL --retry 3 -o moji-rfdetr.onnx "$MOJI_ONNX_URL"
+          echo "$MOJI_ONNX_SHA256  moji-rfdetr.onnx" | sha256sum -c -
+          curl -fL --retry 3 -o moji-checkpoint_best_ema.pth "$MOJI_CKPT_URL"
+          echo "$MOJI_CKPT_SHA256  moji-checkpoint_best_ema.pth" | sha256sum -c -
+          unzip -q -o "$DS_ASSET"
+          unzip -q -o kiuyha-eval-v1.zip
+          DATA_DIR="$(find . -maxdepth 3 -name data.yaml | grep -v kiuyha-eval | head -1 | xargs dirname)"
+          test -d "$DATA_DIR/images/train" && test -d "$DATA_DIR/images/val"
+          echo "DATA_DIR=$DATA_DIR" >> "$GITHUB_ENV"
+          ls "$DATA_DIR/images/train" | wc -l; ls "$DATA_DIR/images/val" | wc -l
+          PARITY_IMAGE="$(ls "$DATA_DIR/images/val" | sort | head -1)"
+          echo "PARITY_IMAGE=$DATA_DIR/images/val/$PARITY_IMAGE" >> "$GITHUB_ENV"
+          python -c "import json; m=json.load(open('kiuyha-eval-v1/MANIFEST.json')); print('eval pack:', m['audit_pages'], 'pages,', m['audit_gt_total'], 'GT,', m['wudang_gate_instances'], 'gate'); assert m['audit_gt_total']==371 and m['wudang_gate_instances']==6"
+      - name: Convert YOLO+delta to COCO (full + touched subset, stats gate, overlay)
+        run: |
+          python tools/moji-finetune/finetune.py convert \
+            --data-dir "$DATA_DIR" --delta delta-dl/delta --out coco \
+            2>&1 | tee convert.log
+      - name: Smoke gate (strict load, parity, surgery, timing, recipe choice)
+        run: |
+          python tools/moji-finetune/finetune.py smoke \
+            --ckpt moji-checkpoint_best_ema.pth --onnx moji-rfdetr.onnx \
+            --parity-image "$PARITY_IMAGE" \
+            --convert-stats coco/convert_stats.json \
+            --surgery-out moji-1class-surgery.pth \
+            --report smoke.json --budget-min "$TRAIN_BUDGET_MIN" --lr "$LR" \
+            2>&1 | tee smoke.log
+          cat smoke.env
+      - name: Swap safety net (8GB, best-effort)
+        run: |
+          free -h
+          if [ "$(free -m | awk '/^Swap:/{print $2}')" -lt 4096 ]; then
+            sudo fallocate -l 8G /swapfile-moji && sudo chmod 600 /swapfile-moji \
+              && sudo mkswap /swapfile-moji && sudo swapon /swapfile-moji \
+              && echo "swapfile on" || echo "WARN: swapfile setup failed, continuing without"
+          fi
+          free -h
+      - name: Train candidate (chosen arm, encoder frozen, checkpoint each epoch)
+        env:
+          MALLOC_ARENA_MAX: "2"
+        run: |
+          source smoke.env
+          echo "CHOSEN dataset=$CHOSEN_DATASET res=$CHOSEN_RES epochs=$CHOSEN_EPOCHS"
+          ( while true; do echo "MEM $(date -u +%H:%M:%S) $(free -m | awk '/^Mem:/{print "used="$3" free="$4" avail="$7} /^Swap:/{print "swap_used="$3}')"; sleep 120; done ) &
+          MEM_MON=$!
+          trap 'kill $MEM_MON 2>/dev/null || true' EXIT
+          python tools/moji-finetune/finetune.py train \
+            --dataset-dir "coco/$CHOSEN_DATASET" \
+            --surgery-ckpt moji-1class-surgery.pth \
+            --output-dir train-out \
+            --resolution "$CHOSEN_RES" --epochs "$CHOSEN_EPOCHS" --lr "$LR" \
+            2>&1 | tee train.log
+      - name: Export ONNX (best + last) with parity
+        run: |
+          source smoke.env
+          ls -la train-out/
+          BEST=""
+          for f in train-out/checkpoint_best_total.pth train-out/checkpoint_best_ema.pth train-out/checkpoint_best_regular.pth; do
+            if [ -f "$f" ]; then BEST="$f"; break; fi
+          done
+          test -n "$BEST" || { echo "no best checkpoint"; ls -R train-out; exit 1; }
+          echo "BEST_CKPT=$BEST" >> "$GITHUB_ENV"
+          python tools/moji-finetune/finetune.py export \
+            --ckpt "$BEST" --out-onnx moji-ft-best.onnx \
+            --resolution "$CHOSEN_RES" --parity-image "$PARITY_IMAGE" \
+            2>&1 | tee export.log
+          LAST=""
+          for f in train-out/last_ema.pth train-out/last.pth; do
+            if [ -f "$f" ]; then LAST="$f"; break; fi
+          done
+          if [ -n "$LAST" ]; then
+            echo "LAST_CKPT=$LAST" >> "$GITHUB_ENV"
+            python tools/moji-finetune/finetune.py export \
+              --ckpt "$LAST" --out-onnx moji-ft-last.onnx \
+              --resolution "$CHOSEN_RES" --parity-image "$PARITY_IMAGE" \
+              2>&1 | tee -a export.log
+          fi
+          md5sum moji-ft-*.onnx "$BEST" ${LAST:-} | tee md5.txt
+      - name: Eval candidate vs orig (val sweep, audit371, Wudang, timing)
+        run: |
+          source smoke.env
+          python tools/moji-finetune/finetune.py eval \
+            --candidate-onnx moji-ft-best.onnx --orig-onnx moji-rfdetr.onnx \
+            --pack kiuyha-eval-v1 --val-coco-dir "coco/$CHOSEN_DATASET/valid" \
+            --report eval-best.json 2>&1 | tee eval-best.log
+          if [ -f moji-ft-last.onnx ]; then
+            python tools/moji-finetune/finetune.py eval \
+              --candidate-onnx moji-ft-last.onnx --orig-onnx moji-rfdetr.onnx \
+              --pack kiuyha-eval-v1 --val-coco-dir "coco/$CHOSEN_DATASET/valid" \
+              --report eval-last.json 2>&1 | tee eval-last.log
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: moji-finetune-${{ github.run_id }}
+          path: |
+            moji-ft-*.onnx
+            moji-1class-surgery.pth
+            train-out/checkpoint_best_total.pth
+            train-out/checkpoint_best_ema.pth
+            train-out/checkpoint_best_regular.pth
+            train-out/last_ema.pth
+            train-out/last.pth
+            train-out/training_config.json
+            train-out/metrics.csv
+            coco/convert_stats.json
+            coco/convert_stats.md
+            coco/overlay_contact.jpg
+            smoke.json
+            smoke.env
+            eval-best.json
+            eval-best.md
+            eval-last.json
+            eval-last.md
+            md5.txt
+            convert.log
+            smoke.log
+            train.log
+            export.log
+            eval-best.log
+            eval-last.log
+          retention-days: 30
+          if-no-files-found: warn
