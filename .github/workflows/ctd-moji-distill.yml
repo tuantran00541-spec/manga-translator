@@ -1,0 +1,282 @@
+name: CTD Moji distill train
+
+# Moji delta -> CTD candidate train (user order 2026-12-29), candidate
+# only: no deploy, no main, no production weight changes.
+# Data: v5-clean base (ctd-sfx-mask-v5-clean, train 6233 / val 332,
+# val untouched gate) + Moji delta from run 52334016600 artifact
+# moji-delta-52334016600 (1466 tight boxes over 1188 Kiuyha train
+# crops). Tight boxes were CTD-ink-derived, so mask GT is built by
+# independent ink segmentation only (tools/moji-ctd/, ink_mask_v2
+# reimplemented from CTD-MASK-LABEL-FIX.md spec; original code lost,
+# repo search 0 hits). No CTD mask / filled box is ever GT.
+# Jobs: build (dataset + stats gate + overlay contact sheets; train
+# cannot start unless gate passes) -> train 1 seed, init production
+# pruned CTD (sha256-pinned), recipe = ctd-sfx-pruned-train (freeze
+# stem+E1 inside train_precision.py, lr 5e-5 cosine, eff batch 8),
+# 3000 steps (v5 recipe length; merged train ~7.2k entries), eval
+# pre-registered checkpoints 1500/2250/3000 on val332 paired vs init,
+# then eval_full downstream (audit/Wudang chapter gate, never train).
+# Reference (different run, same val332): v5clean_s1 microF1 0.7052 /
+# ghost 0.1808 / macro 0.7685; init 0.4942 / ghost 0.1591. Ghost
+# worsened in all v5 arms, so ghost is a headline number here.
+# Cleanup-cron allowlist must contain exactly: CTD Moji distill train
+
+on:
+  # workflow_dispatch only registers from the default branch, and this
+  # experiment must not touch main: pushing this branch is the dispatch.
+  push:
+    branches: [exp/moji-ctd-20261229]
+    paths:
+      - ".github/workflows/ctd-moji-distill.yml"
+      - "tools/moji-ctd/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ctd-moji-distill-20261229
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: "1"
+  OMP_NUM_THREADS: "4"
+  MKL_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "4"
+  INIT_SHA256: "55a99a19dd48eea3b557731229706ce825fcbdd42c75d87059ae8ccfd5ab9562"
+  V5_RELEASE: ctd-sfx-mask-v5-clean
+  V5_ASSET: ctd-sfx-mask-v5-clean.zip
+  V5_MD5: aa05d651e7856376eb4abe2951639b39
+  KIUYHA_RELEASE: kiuyha-sfx-hard-v4-geo-clean
+  KIUYHA_ASSET: sfx-hard-geo-v4-clean.zip
+  KIUYHA_MD5: e78ca8f463d80e6e9781cf4d22099ea2
+  DELTA_RUN_ID: "52334016600"
+  DELTA_ARTIFACT: moji-delta-52334016600
+  EVAL_RELEASE: ctd-eval-v1
+  EVAL_ASSET: ctd-eval-v1.zip
+  EVAL_MD5: c3c26028d8ebadaf8f876e9afa03b029
+  RUN_NAME: moji_ctd_s0
+  STEPS: "3000"
+  SEED: "0"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build deps (CPU)
+        run: |
+          python -m pip install --only-binary :all: opencv-python-headless==4.9.0.80 numpy==1.26.4 pillow
+          python -m py_compile tools/moji-ctd/build_moji_ctd_dataset.py tools/ctd-aft-precision/build_sfx_mask_dataset.py
+          python tools/moji-ctd/build_moji_ctd_dataset.py selftest
+      - name: Fetch v5 base + Kiuyha train crops (md5-checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work
+          gh release download "$V5_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$V5_ASSET" --dir work
+          gh release download "$KIUYHA_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$KIUYHA_ASSET" --dir work
+          echo "$V5_MD5  work/$V5_ASSET" | md5sum -c -
+          echo "$KIUYHA_MD5  work/$KIUYHA_ASSET" | md5sum -c -
+          unzip -q "work/$V5_ASSET" -d work/v5raw
+          unzip -q "work/$KIUYHA_ASSET" -d work/kiuyharaw
+          V5_DIR="$(dirname "$(find work/v5raw -maxdepth 3 -name dataset.json | head -1)")"
+          KIUYHA_DIR="$(dirname "$(find work/kiuyharaw -maxdepth 3 -name data.yaml | head -1)")"
+          test -f "$V5_DIR/dataset.json" && test -d "$KIUYHA_DIR/images/train" && test -d "$KIUYHA_DIR/images/val"
+          echo "V5_DIR=$V5_DIR" >> "$GITHUB_ENV"
+          echo "KIUYHA_DIR=$KIUYHA_DIR" >> "$GITHUB_ENV"
+          ls "$KIUYHA_DIR/images/train" | wc -l; ls "$KIUYHA_DIR/images/val" | wc -l
+      - name: Fetch Moji delta artifact from run 52334016600
+        uses: actions/download-artifact@v4
+        with:
+          name: moji-delta-52334016600
+          run-id: 52334016600
+          github-token: ${{ github.token }}
+          path: work/delta-dl
+      - name: Build merged dataset + stats gate + overlays
+        run: |
+          DELTA_DIR="$(dirname "$(find work/delta-dl -maxdepth 3 -name delta.json | head -1)")"
+          test -f "$DELTA_DIR/delta.json"
+          python tools/moji-ctd/build_moji_ctd_dataset.py \
+            --kiuyha-dir "$KIUYHA_DIR" --v5-dir "$V5_DIR" \
+            --delta-dir "$DELTA_DIR" --out work/data \
+            --stats work/moji_ctd_stats.json \
+            --stats-md work/moji_ctd_stats.md \
+            --overlays work/overlays 2>&1 | tee work/build.log
+          cat work/moji_ctd_stats.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Validate merged dataset (rig validator, chapter-disjoint)
+        run: |
+          python tools/ctd-aft-precision/build_sfx_mask_dataset.py --validate work/data
+      - name: Upload overlays + stats (eye-check before train finishes)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: moji-ctd-build-${{ github.run_id }}
+          path: |
+            work/overlays/
+            work/moji_ctd_stats.json
+            work/moji_ctd_stats.md
+            work/build.log
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Upload merged dataset for train job
+        uses: actions/upload-artifact@v4
+        with:
+          name: moji-ctd-dataset-${{ github.run_id }}
+          path: work/data/
+          retention-days: 14
+          if-no-files-found: error
+
+  train:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-ctd-py312-t251
+      - name: Install deps (torch CPU-only, pinned as ctd-sfx-pruned-train)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install numpy==1.26.4 onnx==1.17.0 onnxruntime==1.19.2 Pillow==11.1.0 opencv-python-headless==4.9.0.80
+          python -c "import torch; print('torch', torch.__version__)"
+          nproc; free -m | head -2
+      - name: Fetch merged dataset artifact + verify pruned init
+        uses: actions/download-artifact@v4
+        with:
+          name: moji-ctd-dataset-${{ github.run_id }}
+          path: work/data
+      - name: Verify init + dataset
+        run: |
+          echo "${INIT_SHA256}  models/ctd_seg.onnx" | sha256sum -c -
+          ls -lh models/ctd_seg.onnx
+          python tools/ctd-aft-precision/build_sfx_mask_dataset.py --validate work/data
+      - name: Parity gate (torch-from-pruned-ONNX vs ORT, init)
+        run: |
+          python tools/ctd-aft-precision/parity_check.py \
+            --onnx models/ctd_seg.onnx --data work/data --n-crops 12 \
+            --out work/parity_init.json
+          cat work/parity_init.json
+      - name: Train candidate (1 seed, freeze stem+E1, lr 5e-5, 3000 steps eff8)
+        run: |
+          python tools/ctd-aft-precision/train_precision.py \
+            --name "$RUN_NAME" \
+            --init models/ctd_seg.onnx --data work/data \
+            --out "work/runs/$RUN_NAME" \
+            --seed "$SEED" --steps "$STEPS" \
+            --batch 4 --grad-accum 2 \
+            --lr 5e-5 --lr-min 5e-6 \
+            --pos-weight 1.5 --neg-weight 2.0 \
+            --far-mult 2.0 --far-px 3 \
+            --tversky-alpha 0.6 --tversky-beta 0.4 \
+            --dice-w 1.0 --tversky-w 0.0 \
+            --focal-gamma 1.0 --ohem-frac 0.6 \
+            --scale-jitter "0.75,1.20" \
+            --photometric-p 0.35 --threads 4 \
+            --log-every 20 --val-every 250 --save-every 250 \
+            2>&1 | tee work/train.log
+      - name: Export pre-registered checkpoints (1500/2250/3000) + CPU timing
+        run: |
+          mkdir -p work/models
+          for STEP in 1500 2250 3000; do
+            CK="work/runs/${RUN_NAME}/${RUN_NAME}_step${STEP}.pt"
+            test -f "$CK" || { echo "missing $CK"; ls -R work/runs; exit 1; }
+            python tools/ctd-aft-precision/export_onnx.py --ckpt "$CK" \
+              --out "work/models/${RUN_NAME}_step${STEP}.onnx"
+          done
+          cp "work/models/${RUN_NAME}_step3000.onnx" "work/models/${RUN_NAME}.onnx"
+          ls -lh work/models/; md5sum work/models/*.onnx | tee work/models/md5.txt
+          python - << 'PY' | tee work/cpu_timing.log
+          import time, numpy as np, onnxruntime as ort
+          for path in ("models/ctd_seg.onnx", "work/models/moji_ctd_s0.onnx"):
+              opts = ort.SessionOptions(); opts.intra_op_num_threads = 4
+              sess = ort.InferenceSession(path, opts, providers=["CPUExecutionProvider"])
+              x = np.random.rand(1, 3, 512, 512).astype(np.float32)
+              for _ in range(3):
+                  sess.run(None, {"images": x})
+              t0 = time.time()
+              for _ in range(20):
+                  sess.run(None, {"images": x})
+              print(path, "512x512 ms/img", round((time.time() - t0) / 20 * 1000, 1))
+          PY
+      - name: Parity gate (exported candidate)
+        run: |
+          python tools/ctd-aft-precision/parity_check.py \
+            --onnx "work/models/${RUN_NAME}.onnx" --data work/data \
+            --n-crops 12 --out "work/models/${RUN_NAME}_parity.json"
+          cat "work/models/${RUN_NAME}_parity.json"
+      # Train artifact goes up BEFORE the gate: a gate failure can never
+      # lose checkpoints (user rule 2026-12-13).
+      - name: Upload train artifacts (before gate)
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: moji-ctd-train-${{ github.run_id }}
+          path: |
+            work/runs/${{ env.RUN_NAME }}/train_log.jsonl
+            work/runs/${{ env.RUN_NAME }}/${{ env.RUN_NAME }}_step3000.pt
+            work/models/
+            work/parity_init.json
+            work/train.log
+            work/cpu_timing.log
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Gate val332 letter F1/ghost/by-type (paired init, ckpt 1500/2250/3000)
+        run: |
+          mkdir -p work/gate
+          for STEP in 1500 2250 3000; do
+            python tools/ctd-aft-precision/eval_mask_gate.py \
+              --init models/ctd_seg.onnx \
+              --candidate "work/models/${RUN_NAME}_step${STEP}.onnx" \
+              --data work/data --split val --threshold 0.3 \
+              --out "work/gate/val_gate_step${STEP}.json"
+          done
+          {
+            echo "## CTD Moji candidate gate (val332 ink-mask @0.3, paired vs init)"
+            echo ""
+            echo "Reference v5clean_s1 (same val332): microF1 0.7052 ghost 0.1808 macro 0.7685; init 0.4942 / ghost 0.1591."
+            echo '```json'
+            cat work/gate/val_gate_step*.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Fetch eval package (audit/Wudang downstream only, never train)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$EVAL_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$EVAL_ASSET" --dir work
+          echo "$EVAL_MD5  work/$EVAL_ASSET" | md5sum -c -
+          unzip -q "work/$EVAL_ASSET" -d work/evalraw
+          PKG="$(dirname "$(find work/evalraw -maxdepth 3 -name manifest.json | head -1)")"
+          test -f "$PKG/manifest.json"
+          echo "EVAL_PKG=$PKG" >> "$GITHUB_ENV"
+      - name: eval_full downstream (final checkpoint, champion paired)
+        run: |
+          python tools/ctd-aft-precision/eval_full.py \
+            --candidate "work/models/${RUN_NAME}.onnx" \
+            --candidate-name "$RUN_NAME" \
+            --pkg "$EVAL_PKG" --out-dir work/eval_full \
+            --train-log "work/runs/${RUN_NAME}/train_log.jsonl" \
+            2>&1 | tee work/eval_full.log
+          cat work/eval_full/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload gate + eval artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: moji-ctd-gate-${{ github.run_id }}
+          path: |
+            work/gate/
+            work/eval_full/
+            work/eval_full.log
+          retention-days: 30
+          if-no-files-found: warn
