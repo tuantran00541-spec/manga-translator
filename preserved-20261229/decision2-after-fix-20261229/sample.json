@@ -1,0 +1,1641 @@
+{
+ "target": 160,
+ "base_per_chapter": 8,
+ "allocation": {
+  "manga-62826b2f": 15,
+  "manga-7e9a22e3": 13,
+  "manga-8c74c0cd": 9,
+  "manga-d04b98ab": 14,
+  "genius1": 13,
+  "genius2": 14,
+  "genius3": 14,
+  "genius4": 13,
+  "murim1": 15,
+  "murim2": 15,
+  "murim3": 13,
+  "murim4": 12
+ },
+ "candidates": {
+  "manga-62826b2f": 75,
+  "manga-7e9a22e3": 48,
+  "manga-8c74c0cd": 9,
+  "manga-d04b98ab": 68,
+  "genius1": 56,
+  "genius2": 68,
+  "genius3": 62,
+  "genius4": 54,
+  "murim1": 77,
+  "murim2": 76,
+  "murim3": 52,
+  "murim4": 48
+ },
+ "method": "base 8/chapter + remaining proportional to candidate count (largest remainder); stride cand[int(i*len/alloc)]",
+ "repo": "/home/hatch/workspace/fix-bugs-wt",
+ "rows": [
+  {
+   "format": "manga",
+   "chapter": "manga-62826b2f",
+   "cid": "62826b2f",
+   "page": 1,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-62826b2f-p1.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/62826b2f/clean_001_page.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-62826b2f",
+   "cid": "62826b2f",
+   "page": 12,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-62826b2f-p12.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/62826b2f/clean_012_page.png",
+   "translated_objects": 11,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-62826b2f",
+   "cid": "62826b2f",
+   "page": 17,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-62826b2f-p17.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/62826b2f/clean_017_page.png",
+   "translated_objects": 7,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-62826b2f",
+   "cid": "62826b2f",
+   "page": 22,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-62826b2f-p22.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/62826b2f/clean_022_page.png",
+   "translated_objects": 8,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-62826b2f",
+   "cid": "62826b2f",
+   "page": 27,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-62826b2f-p27.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/62826b2f/clean_027_page.png",
+   "translated_objects": 10,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-62826b2f",
+   "cid": "62826b2f",
+   "page": 32,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-62826b2f-p32.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/62826b2f/clean_032_page.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-62826b2f",
+   "cid": "62826b2f",
+   "page": 37,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-62826b2f-p37.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/62826b2f/clean_037_page.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-62826b2f",
+   "cid": "62826b2f",
+   "page": 42,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-62826b2f-p42.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/62826b2f/clean_042_page.png",
+   "translated_objects": 14,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-62826b2f",
+   "cid": "62826b2f",
+   "page": 50,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-62826b2f-p50.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/62826b2f/clean_050_page.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-62826b2f",
+   "cid": "62826b2f",
+   "page": 56,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-62826b2f-p56.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/62826b2f/clean_056_page.png",
+   "translated_objects": 5,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-62826b2f",
+   "cid": "62826b2f",
+   "page": 62,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-62826b2f-p62.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/62826b2f/clean_062_page.png",
+   "translated_objects": 5,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-62826b2f",
+   "cid": "62826b2f",
+   "page": 67,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-62826b2f-p67.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/62826b2f/clean_067_page.png",
+   "translated_objects": 6,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-62826b2f",
+   "cid": "62826b2f",
+   "page": 72,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-62826b2f-p72.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/62826b2f/clean_072_page.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-62826b2f",
+   "cid": "62826b2f",
+   "page": 77,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-62826b2f-p77.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/62826b2f/clean_077_page.png",
+   "translated_objects": 6,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-62826b2f",
+   "cid": "62826b2f",
+   "page": 82,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-62826b2f-p82.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/62826b2f/clean_082_page.png",
+   "translated_objects": 6,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-7e9a22e3",
+   "cid": "7e9a22e3",
+   "page": 5,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-7e9a22e3-p5.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/7e9a22e3/clean_005_page.png",
+   "translated_objects": 7,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-7e9a22e3",
+   "cid": "7e9a22e3",
+   "page": 9,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-7e9a22e3-p9.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/7e9a22e3/clean_009_page.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-7e9a22e3",
+   "cid": "7e9a22e3",
+   "page": 13,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-7e9a22e3-p13.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/7e9a22e3/clean_013_page.png",
+   "translated_objects": 9,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-7e9a22e3",
+   "cid": "7e9a22e3",
+   "page": 17,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-7e9a22e3-p17.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/7e9a22e3/clean_017_page.png",
+   "translated_objects": 9,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-7e9a22e3",
+   "cid": "7e9a22e3",
+   "page": 20,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-7e9a22e3-p20.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/7e9a22e3/clean_020_page.png",
+   "translated_objects": 11,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-7e9a22e3",
+   "cid": "7e9a22e3",
+   "page": 24,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-7e9a22e3-p24.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/7e9a22e3/clean_024_page.png",
+   "translated_objects": 7,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-7e9a22e3",
+   "cid": "7e9a22e3",
+   "page": 28,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-7e9a22e3-p28.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/7e9a22e3/clean_028_page.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-7e9a22e3",
+   "cid": "7e9a22e3",
+   "page": 32,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-7e9a22e3-p32.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/7e9a22e3/clean_032_page.png",
+   "translated_objects": 10,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-7e9a22e3",
+   "cid": "7e9a22e3",
+   "page": 36,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-7e9a22e3-p36.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/7e9a22e3/clean_036_page.png",
+   "translated_objects": 13,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-7e9a22e3",
+   "cid": "7e9a22e3",
+   "page": 40,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-7e9a22e3-p40.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/7e9a22e3/clean_040_page.png",
+   "translated_objects": 4,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-7e9a22e3",
+   "cid": "7e9a22e3",
+   "page": 43,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-7e9a22e3-p43.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/7e9a22e3/clean_043_page.png",
+   "translated_objects": 4,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-7e9a22e3",
+   "cid": "7e9a22e3",
+   "page": 47,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-7e9a22e3-p47.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/7e9a22e3/clean_047_page.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-7e9a22e3",
+   "cid": "7e9a22e3",
+   "page": 51,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-7e9a22e3-p51.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/7e9a22e3/clean_051_page.png",
+   "translated_objects": 6,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-8c74c0cd",
+   "cid": "8c74c0cd",
+   "page": 4,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-8c74c0cd-p4.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/8c74c0cd/clean_004_page.png",
+   "translated_objects": 4,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-8c74c0cd",
+   "cid": "8c74c0cd",
+   "page": 6,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-8c74c0cd-p6.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/8c74c0cd/clean_006_page.png",
+   "translated_objects": 5,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-8c74c0cd",
+   "cid": "8c74c0cd",
+   "page": 8,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-8c74c0cd-p8.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/8c74c0cd/clean_008_page.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-8c74c0cd",
+   "cid": "8c74c0cd",
+   "page": 9,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-8c74c0cd-p9.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/8c74c0cd/clean_009_page.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-8c74c0cd",
+   "cid": "8c74c0cd",
+   "page": 10,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-8c74c0cd-p10.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/8c74c0cd/clean_010_page.png",
+   "translated_objects": 4,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-8c74c0cd",
+   "cid": "8c74c0cd",
+   "page": 11,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-8c74c0cd-p11.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/8c74c0cd/clean_011_page.png",
+   "translated_objects": 4,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-8c74c0cd",
+   "cid": "8c74c0cd",
+   "page": 12,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-8c74c0cd-p12.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/8c74c0cd/clean_012_page.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-8c74c0cd",
+   "cid": "8c74c0cd",
+   "page": 13,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-8c74c0cd-p13.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/8c74c0cd/clean_013_page.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-8c74c0cd",
+   "cid": "8c74c0cd",
+   "page": 14,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-8c74c0cd-p14.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/8c74c0cd/clean_014_page.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-d04b98ab",
+   "cid": "d04b98ab",
+   "page": 1,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-d04b98ab-p1.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/d04b98ab/clean_001_page.png",
+   "translated_objects": 6,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-d04b98ab",
+   "cid": "d04b98ab",
+   "page": 6,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-d04b98ab-p6.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/d04b98ab/clean_006_page.png",
+   "translated_objects": 7,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-d04b98ab",
+   "cid": "d04b98ab",
+   "page": 11,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-d04b98ab-p11.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/d04b98ab/clean_011_page.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-d04b98ab",
+   "cid": "d04b98ab",
+   "page": 16,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-d04b98ab-p16.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/d04b98ab/clean_016_page.png",
+   "translated_objects": 7,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-d04b98ab",
+   "cid": "d04b98ab",
+   "page": 21,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-d04b98ab-p21.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/d04b98ab/clean_021_page.png",
+   "translated_objects": 11,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-d04b98ab",
+   "cid": "d04b98ab",
+   "page": 26,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-d04b98ab-p26.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/d04b98ab/clean_026_page.png",
+   "translated_objects": 14,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-d04b98ab",
+   "cid": "d04b98ab",
+   "page": 31,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-d04b98ab-p31.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/d04b98ab/clean_031_page.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-d04b98ab",
+   "cid": "d04b98ab",
+   "page": 36,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-d04b98ab-p36.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/d04b98ab/clean_036_page.png",
+   "translated_objects": 9,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-d04b98ab",
+   "cid": "d04b98ab",
+   "page": 40,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-d04b98ab-p40.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/d04b98ab/clean_040_page.png",
+   "translated_objects": 6,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-d04b98ab",
+   "cid": "d04b98ab",
+   "page": 46,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-d04b98ab-p46.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/d04b98ab/clean_046_page.png",
+   "translated_objects": 11,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-d04b98ab",
+   "cid": "d04b98ab",
+   "page": 51,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-d04b98ab-p51.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/d04b98ab/clean_051_page.png",
+   "translated_objects": 5,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-d04b98ab",
+   "cid": "d04b98ab",
+   "page": 56,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-d04b98ab-p56.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/d04b98ab/clean_056_page.png",
+   "translated_objects": 8,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-d04b98ab",
+   "cid": "d04b98ab",
+   "page": 61,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-d04b98ab-p61.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/d04b98ab/clean_061_page.png",
+   "translated_objects": 14,
+   "resumed": true
+  },
+  {
+   "format": "manga",
+   "chapter": "manga-d04b98ab",
+   "cid": "d04b98ab",
+   "page": 66,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/manga-d04b98ab-p66.jpg",
+   "clean": "/home/hatch/workspace/manga-main/data/processed/d04b98ab/clean_066_page.png",
+   "translated_objects": 8,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius1",
+   "cid": "f21d345b",
+   "page": 1,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius1-p1.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/f21d345b/clean_001_00.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius1",
+   "cid": "f21d345b",
+   "page": 5,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius1-p5.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/f21d345b/clean_001_04.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius1",
+   "cid": "f21d345b",
+   "page": 14,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius1-p14.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/f21d345b/clean_001_13.png",
+   "translated_objects": 4,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius1",
+   "cid": "f21d345b",
+   "page": 18,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius1-p18.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/f21d345b/clean_001_17.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius1",
+   "cid": "f21d345b",
+   "page": 23,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius1-p23.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/f21d345b/clean_001_22.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius1",
+   "cid": "f21d345b",
+   "page": 27,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius1-p27.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/f21d345b/clean_001_26.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius1",
+   "cid": "f21d345b",
+   "page": 33,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius1-p33.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/f21d345b/clean_001_32.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius1",
+   "cid": "f21d345b",
+   "page": 38,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius1-p38.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/f21d345b/clean_001_37.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius1",
+   "cid": "f21d345b",
+   "page": 42,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius1-p42.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/f21d345b/clean_001_41.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius1",
+   "cid": "f21d345b",
+   "page": 47,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius1-p47.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/f21d345b/clean_001_46.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius1",
+   "cid": "f21d345b",
+   "page": 52,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius1-p52.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/f21d345b/clean_001_51.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius1",
+   "cid": "f21d345b",
+   "page": 56,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius1-p56.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/f21d345b/clean_001_55.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius1",
+   "cid": "f21d345b",
+   "page": 60,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius1-p60.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/f21d345b/clean_001_59.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius2",
+   "cid": "ce2e4778",
+   "page": 1,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius2-p1.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/ce2e4778/clean_001_00.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius2",
+   "cid": "ce2e4778",
+   "page": 5,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius2-p5.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/ce2e4778/clean_001_04.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius2",
+   "cid": "ce2e4778",
+   "page": 11,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius2-p11.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/ce2e4778/clean_001_10.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius2",
+   "cid": "ce2e4778",
+   "page": 16,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius2-p16.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/ce2e4778/clean_001_15.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius2",
+   "cid": "ce2e4778",
+   "page": 21,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius2-p21.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/ce2e4778/clean_001_20.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius2",
+   "cid": "ce2e4778",
+   "page": 27,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius2-p27.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/ce2e4778/clean_001_26.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius2",
+   "cid": "ce2e4778",
+   "page": 32,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius2-p32.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/ce2e4778/clean_001_31.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius2",
+   "cid": "ce2e4778",
+   "page": 38,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius2-p38.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/ce2e4778/clean_001_37.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius2",
+   "cid": "ce2e4778",
+   "page": 42,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius2-p42.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/ce2e4778/clean_001_41.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius2",
+   "cid": "ce2e4778",
+   "page": 48,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius2-p48.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/ce2e4778/clean_001_47.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius2",
+   "cid": "ce2e4778",
+   "page": 54,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius2-p54.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/ce2e4778/clean_001_53.png",
+   "translated_objects": 6,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius2",
+   "cid": "ce2e4778",
+   "page": 59,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius2-p59.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/ce2e4778/clean_001_58.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius2",
+   "cid": "ce2e4778",
+   "page": 65,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius2-p65.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/ce2e4778/clean_001_64.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius2",
+   "cid": "ce2e4778",
+   "page": 70,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius2-p70.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/ce2e4778/clean_001_69.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius3",
+   "cid": "7eab24c2",
+   "page": 2,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius3-p2.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/7eab24c2/clean_001_01.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius3",
+   "cid": "7eab24c2",
+   "page": 6,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius3-p6.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/7eab24c2/clean_001_05.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius3",
+   "cid": "7eab24c2",
+   "page": 10,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius3-p10.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/7eab24c2/clean_001_09.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius3",
+   "cid": "7eab24c2",
+   "page": 16,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius3-p16.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/7eab24c2/clean_001_15.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius3",
+   "cid": "7eab24c2",
+   "page": 20,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius3-p20.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/7eab24c2/clean_001_19.png",
+   "translated_objects": 4,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius3",
+   "cid": "7eab24c2",
+   "page": 25,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius3-p25.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/7eab24c2/clean_001_24.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius3",
+   "cid": "7eab24c2",
+   "page": 29,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius3-p29.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/7eab24c2/clean_001_28.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius3",
+   "cid": "7eab24c2",
+   "page": 34,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius3-p34.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/7eab24c2/clean_001_33.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius3",
+   "cid": "7eab24c2",
+   "page": 38,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius3-p38.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/7eab24c2/clean_001_37.png",
+   "translated_objects": 4,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius3",
+   "cid": "7eab24c2",
+   "page": 42,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius3-p42.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/7eab24c2/clean_001_41.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius3",
+   "cid": "7eab24c2",
+   "page": 47,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius3-p47.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/7eab24c2/clean_001_46.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius3",
+   "cid": "7eab24c2",
+   "page": 51,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius3-p51.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/7eab24c2/clean_001_50.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius3",
+   "cid": "7eab24c2",
+   "page": 58,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius3-p58.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/7eab24c2/clean_001_57.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius3",
+   "cid": "7eab24c2",
+   "page": 62,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius3-p62.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/7eab24c2/clean_001_61.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius4",
+   "cid": "b41a284e",
+   "page": 1,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius4-p1.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/b41a284e/clean_001_00.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius4",
+   "cid": "b41a284e",
+   "page": 6,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius4-p6.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/b41a284e/clean_001_05.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius4",
+   "cid": "b41a284e",
+   "page": 10,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius4-p10.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/b41a284e/clean_001_09.png",
+   "translated_objects": 1,
+   "rendered": 1,
+   "size": [
+    900,
+    1236
+   ],
+   "bytes": 104933
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius4",
+   "cid": "b41a284e",
+   "page": 14,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius4-p14.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/b41a284e/clean_001_13.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius4",
+   "cid": "b41a284e",
+   "page": 18,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius4-p18.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/b41a284e/clean_001_17.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius4",
+   "cid": "b41a284e",
+   "page": 22,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius4-p22.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/b41a284e/clean_001_21.png",
+   "translated_objects": 10,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius4",
+   "cid": "b41a284e",
+   "page": 26,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius4-p26.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/b41a284e/clean_001_25.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius4",
+   "cid": "b41a284e",
+   "page": 31,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius4-p31.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/b41a284e/clean_001_30.png",
+   "translated_objects": 4,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius4",
+   "cid": "b41a284e",
+   "page": 35,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius4-p35.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/b41a284e/clean_001_34.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius4",
+   "cid": "b41a284e",
+   "page": 39,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius4-p39.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/b41a284e/clean_001_38.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius4",
+   "cid": "b41a284e",
+   "page": 43,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius4-p43.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/b41a284e/clean_001_42.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius4",
+   "cid": "b41a284e",
+   "page": 47,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius4-p47.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/b41a284e/clean_001_46.png",
+   "translated_objects": 6,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "genius4",
+   "cid": "b41a284e",
+   "page": 51,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/genius4-p51.jpg",
+   "clean": "/home/hatch/workspace/vm-clean-timing-20261221/wt/data/processed/b41a284e/clean_001_50.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim1",
+   "cid": "dec558e9",
+   "page": 3,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim1-p3.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/dec558e9/clean_001_02.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim1",
+   "cid": "dec558e9",
+   "page": 23,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim1-p23.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/dec558e9/clean_001_22.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim1",
+   "cid": "dec558e9",
+   "page": 30,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim1-p30.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/dec558e9/clean_001_29.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim1",
+   "cid": "dec558e9",
+   "page": 35,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim1-p35.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/dec558e9/clean_001_34.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim1",
+   "cid": "dec558e9",
+   "page": 40,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim1-p40.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/dec558e9/clean_001_39.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim1",
+   "cid": "dec558e9",
+   "page": 51,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim1-p51.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/dec558e9/clean_001_50.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim1",
+   "cid": "dec558e9",
+   "page": 60,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim1-p60.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/dec558e9/clean_001_59.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim1",
+   "cid": "dec558e9",
+   "page": 69,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim1-p69.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/dec558e9/clean_001_68.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim1",
+   "cid": "dec558e9",
+   "page": 75,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim1-p75.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/dec558e9/clean_001_74.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim1",
+   "cid": "dec558e9",
+   "page": 81,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim1-p81.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/dec558e9/clean_001_80.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim1",
+   "cid": "dec558e9",
+   "page": 86,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim1-p86.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/dec558e9/clean_001_85.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim1",
+   "cid": "dec558e9",
+   "page": 91,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim1-p91.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/dec558e9/clean_001_90.png",
+   "translated_objects": 4,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim1",
+   "cid": "dec558e9",
+   "page": 96,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim1-p96.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/dec558e9/clean_001_95.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim1",
+   "cid": "dec558e9",
+   "page": 101,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim1-p101.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/dec558e9/clean_001_100.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim1",
+   "cid": "dec558e9",
+   "page": 107,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim1-p107.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/dec558e9/clean_001_106.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim2",
+   "cid": "c84a6abe",
+   "page": 1,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim2-p1.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/c84a6abe/clean_001_00.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim2",
+   "cid": "c84a6abe",
+   "page": 8,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim2-p8.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/c84a6abe/clean_001_07.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim2",
+   "cid": "c84a6abe",
+   "page": 13,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim2-p13.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/c84a6abe/clean_001_12.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim2",
+   "cid": "c84a6abe",
+   "page": 18,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim2-p18.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/c84a6abe/clean_001_17.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim2",
+   "cid": "c84a6abe",
+   "page": 24,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim2-p24.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/c84a6abe/clean_001_23.png",
+   "translated_objects": 4,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim2",
+   "cid": "c84a6abe",
+   "page": 31,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim2-p31.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/c84a6abe/clean_001_30.png",
+   "translated_objects": 6,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim2",
+   "cid": "c84a6abe",
+   "page": 37,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim2-p37.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/c84a6abe/clean_001_36.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim2",
+   "cid": "c84a6abe",
+   "page": 44,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim2-p44.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/c84a6abe/clean_001_43.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim2",
+   "cid": "c84a6abe",
+   "page": 54,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim2-p54.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/c84a6abe/clean_001_53.png",
+   "translated_objects": 5,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim2",
+   "cid": "c84a6abe",
+   "page": 60,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim2-p60.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/c84a6abe/clean_001_59.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim2",
+   "cid": "c84a6abe",
+   "page": 66,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim2-p66.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/c84a6abe/clean_001_65.png",
+   "translated_objects": 7,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim2",
+   "cid": "c84a6abe",
+   "page": 83,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim2-p83.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/c84a6abe/clean_001_82.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim2",
+   "cid": "c84a6abe",
+   "page": 88,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim2-p88.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/c84a6abe/clean_001_87.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim2",
+   "cid": "c84a6abe",
+   "page": 93,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim2-p93.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/c84a6abe/clean_001_92.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim2",
+   "cid": "c84a6abe",
+   "page": 98,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim2-p98.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/c84a6abe/clean_001_97.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim3",
+   "cid": "a5dfed09",
+   "page": 9,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim3-p9.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/a5dfed09/clean_001_08.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim3",
+   "cid": "a5dfed09",
+   "page": 16,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim3-p16.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/a5dfed09/clean_001_15.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim3",
+   "cid": "a5dfed09",
+   "page": 20,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim3-p20.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/a5dfed09/clean_001_19.png",
+   "translated_objects": 4,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim3",
+   "cid": "a5dfed09",
+   "page": 25,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim3-p25.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/a5dfed09/clean_001_24.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim3",
+   "cid": "a5dfed09",
+   "page": 29,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim3-p29.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/a5dfed09/clean_001_28.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim3",
+   "cid": "a5dfed09",
+   "page": 33,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim3-p33.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/a5dfed09/clean_001_32.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim3",
+   "cid": "a5dfed09",
+   "page": 38,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim3-p38.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/a5dfed09/clean_001_37.png",
+   "translated_objects": 4,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim3",
+   "cid": "a5dfed09",
+   "page": 42,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim3-p42.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/a5dfed09/clean_001_41.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim3",
+   "cid": "a5dfed09",
+   "page": 46,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim3-p46.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/a5dfed09/clean_001_45.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim3",
+   "cid": "a5dfed09",
+   "page": 51,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim3-p51.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/a5dfed09/clean_001_50.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim3",
+   "cid": "a5dfed09",
+   "page": 55,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim3-p55.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/a5dfed09/clean_001_54.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim3",
+   "cid": "a5dfed09",
+   "page": 59,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim3-p59.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/a5dfed09/clean_001_58.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim3",
+   "cid": "a5dfed09",
+   "page": 68,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim3-p68.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/a5dfed09/clean_001_67.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim4",
+   "cid": "2b351178",
+   "page": 1,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim4-p1.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/2b351178/clean_001_00.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim4",
+   "cid": "2b351178",
+   "page": 5,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim4-p5.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/2b351178/clean_001_04.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim4",
+   "cid": "2b351178",
+   "page": 9,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim4-p9.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/2b351178/clean_001_08.png",
+   "translated_objects": 4,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim4",
+   "cid": "2b351178",
+   "page": 14,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim4-p14.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/2b351178/clean_001_13.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim4",
+   "cid": "2b351178",
+   "page": 21,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim4-p21.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/2b351178/clean_001_20.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim4",
+   "cid": "2b351178",
+   "page": 28,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim4-p28.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/2b351178/clean_001_27.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim4",
+   "cid": "2b351178",
+   "page": 32,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim4-p32.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/2b351178/clean_001_31.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim4",
+   "cid": "2b351178",
+   "page": 36,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim4-p36.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/2b351178/clean_001_35.png",
+   "translated_objects": 3,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim4",
+   "cid": "2b351178",
+   "page": 40,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim4-p40.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/2b351178/clean_001_39.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim4",
+   "cid": "2b351178",
+   "page": 51,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim4-p51.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/2b351178/clean_001_50.png",
+   "translated_objects": 2,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim4",
+   "cid": "2b351178",
+   "page": 56,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim4-p56.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/2b351178/clean_001_55.png",
+   "translated_objects": 1,
+   "resumed": true
+  },
+  {
+   "format": "webtoon",
+   "chapter": "murim4",
+   "cid": "2b351178",
+   "page": 60,
+   "render": "/home/hatch/workspace/decision2-after-fix-20261229/renders/murim4-p60.jpg",
+   "clean": "/home/hatch/workspace/chaos-review-wt/data/processed/2b351178/clean_001_59.png",
+   "translated_objects": 3,
+   "resumed": true
+  }
+ ]
+}

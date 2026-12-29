@@ -1,0 +1,1846 @@
+{
+ "label": "after180",
+ "code_state": {
+  "repo": "/home/hatch/workspace/fix-bugs-wt",
+  "git_head": "7c1fadac2ab09625424cc16ee7bc5d129e394fa0",
+  "dirty_files": [
+   "M app/inpaint/cleanup_verification.py",
+   " M app/manifest_utils.py",
+   " M app/render/_page_renderer_helpers.py",
+   " M app/render/composition.py",
+   " M app/render/page_renderer.py",
+   " M app/render/placement.py",
+   "?? tests/test_worst12_trace_fixes.py"
+  ]
+ },
+ "wall_s": 364.1,
+ "selection": "stride max 15/chapter",
+ "caveats": [
+  "styles empty dicts: snapshot-font resolution skipped, default font face measured",
+  "ghost_bubble: dark(<100)/light(>180) px in bubble mask eroded 8px, rendered ink dilated 3px excluded; screentone/art inside bubble can count",
+  "ghost_letter (non-bubble): art contamination expected, separate stratum",
+  "cap_ratio = 0.7*size/source_cap_px (legacy scan definition)",
+  "capture assigned once per object (painted guards first, never-painted guards get no ink); trial-attempt captures can still misattribute among same-text objects"
+ ],
+ "pages": {
+  "manga": {
+   "selected": 54,
+   "errors": 0
+  },
+  "webtoon": {
+   "selected": 120,
+   "errors": 0
+  }
+ },
+ "by_format": {
+  "manga": {
+   "objects_translated": 375,
+   "excluded": {},
+   "guards": {
+    "clear": 293,
+    "ant_text": 51,
+    "recomposed": 5,
+    "mask_overflow": 25,
+    "below_readable_floor": 1
+   },
+   "sized": 374,
+   "inked": 374,
+   "missing_verdict": 0,
+   "skipped_guard": 1,
+   "size_median": 30,
+   "size_p10": 19,
+   "size_p90": 45,
+   "ant_size_le38": 289,
+   "cap_ratio_lt075": 1,
+   "cap_ratio_gt133": 4,
+   "phinh_ink_h_gt16_letter_h": 42,
+   "ink_w_lt07_letter_w": 35,
+   "ink_h_lt07_letter_h": 69,
+   "overflow_region_any": 190,
+   "overflow_region_gt20px": 56,
+   "ink_outside_bubble_gt0": 18,
+   "ink_outside_bubble_gt50px": 5,
+   "ink_outside_bubble_frac_gt5pct": 5,
+   "ghost_bubble_gt200px": 6,
+   "ghost_bubble_maxcomp_gt100": 3,
+   "ghost_letter_frac_gt10pct_nonbubble": 2,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 0,
+   "offset_letter_reliable": {
+    "n": 374,
+    "abs_y_median": 0.5,
+    "abs_y_p90": 4.5,
+    "abs_y_max": 35.5,
+    "abs_y_gt50": 0,
+    "abs_x_median": 0.5,
+    "abs_x_p90": 3.0
+   },
+   "offset_region_reliable": {
+    "n": 374,
+    "abs_y_median": 1.0,
+    "abs_y_p90": 4.0,
+    "abs_y_max": 34.5,
+    "abs_y_gt50": 0,
+    "abs_x_median": 0.5,
+    "abs_x_p90": 3.5
+   },
+   "offset_bubble_reliable": {
+    "n": 374,
+    "abs_y_median": 2.0,
+    "abs_y_p90": 7.0,
+    "abs_y_max": 32.0,
+    "abs_y_gt50": 0,
+    "abs_x_median": 1.5,
+    "abs_x_p90": 5.0
+   }
+  },
+  "webtoon": {
+   "objects_translated": 274,
+   "excluded": {
+    "source_missing": 2
+   },
+   "guards": {
+    "clear": 251,
+    "ant_text": 7,
+    "NO_VERDICT": 2,
+    "low_render_contrast": 5,
+    "dedup_frame": 1,
+    "stacked": 3,
+    "mask_overflow": 4,
+    "recomposed": 1
+   },
+   "sized": 271,
+   "inked": 269,
+   "missing_verdict": 0,
+   "skipped_guard": 1,
+   "size_median": 67,
+   "size_p10": 42,
+   "size_p90": 106,
+   "ant_size_le38": 16,
+   "cap_ratio_lt075": 7,
+   "cap_ratio_gt133": 59,
+   "phinh_ink_h_gt16_letter_h": 1,
+   "ink_w_lt07_letter_w": 51,
+   "ink_h_lt07_letter_h": 124,
+   "overflow_region_any": 2,
+   "overflow_region_gt20px": 2,
+   "ink_outside_bubble_gt0": 4,
+   "ink_outside_bubble_gt50px": 0,
+   "ink_outside_bubble_frac_gt5pct": 0,
+   "ghost_bubble_gt200px": 3,
+   "ghost_bubble_maxcomp_gt100": 3,
+   "ghost_letter_frac_gt10pct_nonbubble": 9,
+   "rotated_obj": 1,
+   "rotated_render": 1,
+   "overlap_obj_gt0": 2,
+   "offset_letter_reliable": {
+    "n": 269,
+    "abs_y_median": 0.5,
+    "abs_y_p90": 24.0,
+    "abs_y_max": 557.0,
+    "abs_y_gt50": 9,
+    "abs_x_median": 1.0,
+    "abs_x_p90": 19.5
+   },
+   "offset_region_reliable": {
+    "n": 269,
+    "abs_y_median": 8.0,
+    "abs_y_p90": 63.0,
+    "abs_y_max": 100.0,
+    "abs_y_gt50": 42,
+    "abs_x_median": 6.0,
+    "abs_x_p90": 28.0
+   },
+   "offset_bubble_reliable": {
+    "n": 269,
+    "abs_y_median": 7.5,
+    "abs_y_p90": 58.5,
+    "abs_y_max": 553.5,
+    "abs_y_gt50": 37,
+    "abs_x_median": 6.0,
+    "abs_x_p90": 27.0
+   }
+  }
+ },
+ "by_chapter": {
+  "manga-62826b2f": {
+   "objects_translated": 86,
+   "excluded": {},
+   "guards": {
+    "clear": 66,
+    "ant_text": 11,
+    "recomposed": 3,
+    "mask_overflow": 6
+   },
+   "sized": 86,
+   "inked": 86,
+   "missing_verdict": 0,
+   "skipped_guard": 0,
+   "size_median": 29,
+   "size_p10": 19,
+   "size_p90": 41,
+   "ant_size_le38": 65,
+   "cap_ratio_lt075": 0,
+   "cap_ratio_gt133": 0,
+   "phinh_ink_h_gt16_letter_h": 9,
+   "ink_w_lt07_letter_w": 4,
+   "ink_h_lt07_letter_h": 9,
+   "overflow_region_any": 60,
+   "overflow_region_gt20px": 17,
+   "ink_outside_bubble_gt0": 3,
+   "ink_outside_bubble_gt50px": 0,
+   "ink_outside_bubble_frac_gt5pct": 0,
+   "ghost_bubble_gt200px": 0,
+   "ghost_bubble_maxcomp_gt100": 0,
+   "ghost_letter_frac_gt10pct_nonbubble": 0,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 0,
+   "offset_letter_reliable": {
+    "n": 86,
+    "abs_y_median": 0.5,
+    "abs_y_p90": 2.0,
+    "abs_y_max": 10.5,
+    "abs_y_gt50": 0,
+    "abs_x_median": 0.5,
+    "abs_x_p90": 4.0
+   },
+   "offset_region_reliable": {
+    "n": 86,
+    "abs_y_median": 1.0,
+    "abs_y_p90": 3.5,
+    "abs_y_max": 11.0,
+    "abs_y_gt50": 0,
+    "abs_x_median": 1.0,
+    "abs_x_p90": 4.5
+   },
+   "offset_bubble_reliable": {
+    "n": 86,
+    "abs_y_median": 2.0,
+    "abs_y_p90": 9.0,
+    "abs_y_max": 12.5,
+    "abs_y_gt50": 0,
+    "abs_x_median": 2.0,
+    "abs_x_p90": 5.5
+   }
+  },
+  "manga-7e9a22e3": {
+   "objects_translated": 143,
+   "excluded": {},
+   "guards": {
+    "clear": 103,
+    "mask_overflow": 13,
+    "ant_text": 25,
+    "recomposed": 2
+   },
+   "sized": 143,
+   "inked": 143,
+   "missing_verdict": 0,
+   "skipped_guard": 0,
+   "size_median": 29,
+   "size_p10": 19,
+   "size_p90": 45,
+   "ant_size_le38": 112,
+   "cap_ratio_lt075": 0,
+   "cap_ratio_gt133": 2,
+   "phinh_ink_h_gt16_letter_h": 24,
+   "ink_w_lt07_letter_w": 18,
+   "ink_h_lt07_letter_h": 23,
+   "overflow_region_any": 71,
+   "overflow_region_gt20px": 23,
+   "ink_outside_bubble_gt0": 8,
+   "ink_outside_bubble_gt50px": 3,
+   "ink_outside_bubble_frac_gt5pct": 2,
+   "ghost_bubble_gt200px": 1,
+   "ghost_bubble_maxcomp_gt100": 1,
+   "ghost_letter_frac_gt10pct_nonbubble": 1,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 0,
+   "offset_letter_reliable": {
+    "n": 143,
+    "abs_y_median": 0.5,
+    "abs_y_p90": 5.5,
+    "abs_y_max": 14.5,
+    "abs_y_gt50": 0,
+    "abs_x_median": 0.5,
+    "abs_x_p90": 3.0
+   },
+   "offset_region_reliable": {
+    "n": 143,
+    "abs_y_median": 1.0,
+    "abs_y_p90": 4.5,
+    "abs_y_max": 14.5,
+    "abs_y_gt50": 0,
+    "abs_x_median": 0.5,
+    "abs_x_p90": 3.5
+   },
+   "offset_bubble_reliable": {
+    "n": 143,
+    "abs_y_median": 1.5,
+    "abs_y_p90": 6.0,
+    "abs_y_max": 14.0,
+    "abs_y_gt50": 0,
+    "abs_x_median": 1.5,
+    "abs_x_p90": 5.0
+   }
+  },
+  "manga-8c74c0cd": {
+   "objects_translated": 26,
+   "excluded": {},
+   "guards": {
+    "clear": 21,
+    "ant_text": 3,
+    "mask_overflow": 2
+   },
+   "sized": 26,
+   "inked": 26,
+   "missing_verdict": 0,
+   "skipped_guard": 0,
+   "size_median": 28,
+   "size_p10": 16,
+   "size_p90": 34,
+   "ant_size_le38": 26,
+   "cap_ratio_lt075": 1,
+   "cap_ratio_gt133": 0,
+   "phinh_ink_h_gt16_letter_h": 0,
+   "ink_w_lt07_letter_w": 4,
+   "ink_h_lt07_letter_h": 10,
+   "overflow_region_any": 8,
+   "overflow_region_gt20px": 2,
+   "ink_outside_bubble_gt0": 3,
+   "ink_outside_bubble_gt50px": 1,
+   "ink_outside_bubble_frac_gt5pct": 1,
+   "ghost_bubble_gt200px": 0,
+   "ghost_bubble_maxcomp_gt100": 0,
+   "ghost_letter_frac_gt10pct_nonbubble": 0,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 0,
+   "offset_letter_reliable": {
+    "n": 26,
+    "abs_y_median": 1.0,
+    "abs_y_p90": 18.5,
+    "abs_y_max": 35.5,
+    "abs_y_gt50": 0,
+    "abs_x_median": 1.0,
+    "abs_x_p90": 8.5
+   },
+   "offset_region_reliable": {
+    "n": 26,
+    "abs_y_median": 1.0,
+    "abs_y_p90": 18.5,
+    "abs_y_max": 34.5,
+    "abs_y_gt50": 0,
+    "abs_x_median": 1.0,
+    "abs_x_p90": 8.0
+   },
+   "offset_bubble_reliable": {
+    "n": 26,
+    "abs_y_median": 4.5,
+    "abs_y_p90": 18.0,
+    "abs_y_max": 32.0,
+    "abs_y_gt50": 0,
+    "abs_x_median": 1.5,
+    "abs_x_p90": 5.5
+   }
+  },
+  "manga-d04b98ab": {
+   "objects_translated": 120,
+   "excluded": {},
+   "guards": {
+    "clear": 103,
+    "ant_text": 12,
+    "mask_overflow": 4,
+    "below_readable_floor": 1
+   },
+   "sized": 119,
+   "inked": 119,
+   "missing_verdict": 0,
+   "skipped_guard": 1,
+   "size_median": 35,
+   "size_p10": 20,
+   "size_p90": 48,
+   "ant_size_le38": 86,
+   "cap_ratio_lt075": 0,
+   "cap_ratio_gt133": 2,
+   "phinh_ink_h_gt16_letter_h": 9,
+   "ink_w_lt07_letter_w": 9,
+   "ink_h_lt07_letter_h": 27,
+   "overflow_region_any": 51,
+   "overflow_region_gt20px": 14,
+   "ink_outside_bubble_gt0": 4,
+   "ink_outside_bubble_gt50px": 1,
+   "ink_outside_bubble_frac_gt5pct": 2,
+   "ghost_bubble_gt200px": 5,
+   "ghost_bubble_maxcomp_gt100": 2,
+   "ghost_letter_frac_gt10pct_nonbubble": 1,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 0,
+   "offset_letter_reliable": {
+    "n": 119,
+    "abs_y_median": 0.5,
+    "abs_y_p90": 1.5,
+    "abs_y_max": 23.5,
+    "abs_y_gt50": 0,
+    "abs_x_median": 0.5,
+    "abs_x_p90": 2.5
+   },
+   "offset_region_reliable": {
+    "n": 119,
+    "abs_y_median": 1.0,
+    "abs_y_p90": 3.0,
+    "abs_y_max": 20.0,
+    "abs_y_gt50": 0,
+    "abs_x_median": 0.5,
+    "abs_x_p90": 2.5
+   },
+   "offset_bubble_reliable": {
+    "n": 119,
+    "abs_y_median": 2.0,
+    "abs_y_p90": 7.0,
+    "abs_y_max": 18.0,
+    "abs_y_gt50": 0,
+    "abs_x_median": 1.5,
+    "abs_x_p90": 4.5
+   }
+  },
+  "genius1": {
+   "objects_translated": 35,
+   "excluded": {},
+   "guards": {
+    "clear": 32,
+    "ant_text": 3
+   },
+   "sized": 35,
+   "inked": 35,
+   "missing_verdict": 0,
+   "skipped_guard": 0,
+   "size_median": 55,
+   "size_p10": 32,
+   "size_p90": 85,
+   "ant_size_le38": 6,
+   "cap_ratio_lt075": 0,
+   "cap_ratio_gt133": 2,
+   "phinh_ink_h_gt16_letter_h": 0,
+   "ink_w_lt07_letter_w": 8,
+   "ink_h_lt07_letter_h": 14,
+   "overflow_region_any": 1,
+   "overflow_region_gt20px": 1,
+   "ink_outside_bubble_gt0": 0,
+   "ink_outside_bubble_gt50px": 0,
+   "ink_outside_bubble_frac_gt5pct": 0,
+   "ghost_bubble_gt200px": 0,
+   "ghost_bubble_maxcomp_gt100": 0,
+   "ghost_letter_frac_gt10pct_nonbubble": 1,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 0,
+   "offset_letter_reliable": {
+    "n": 35,
+    "abs_y_median": 0.5,
+    "abs_y_p90": 6.5,
+    "abs_y_max": 61.0,
+    "abs_y_gt50": 1,
+    "abs_x_median": 0.5,
+    "abs_x_p90": 2.5
+   },
+   "offset_region_reliable": {
+    "n": 35,
+    "abs_y_median": 5.5,
+    "abs_y_p90": 34.0,
+    "abs_y_max": 91.0,
+    "abs_y_gt50": 2,
+    "abs_x_median": 4.5,
+    "abs_x_p90": 24.5
+   },
+   "offset_bubble_reliable": {
+    "n": 35,
+    "abs_y_median": 5.0,
+    "abs_y_p90": 33.5,
+    "abs_y_max": 91.5,
+    "abs_y_gt50": 2,
+    "abs_x_median": 5.0,
+    "abs_x_p90": 32.0
+   }
+  },
+  "genius2": {
+   "objects_translated": 34,
+   "excluded": {
+    "source_missing": 2
+   },
+   "guards": {
+    "clear": 25,
+    "ant_text": 3,
+    "NO_VERDICT": 2,
+    "low_render_contrast": 1,
+    "dedup_frame": 1,
+    "stacked": 1,
+    "mask_overflow": 1
+   },
+   "sized": 31,
+   "inked": 31,
+   "missing_verdict": 0,
+   "skipped_guard": 1,
+   "size_median": 55,
+   "size_p10": 22,
+   "size_p90": 86,
+   "ant_size_le38": 5,
+   "cap_ratio_lt075": 1,
+   "cap_ratio_gt133": 3,
+   "phinh_ink_h_gt16_letter_h": 1,
+   "ink_w_lt07_letter_w": 4,
+   "ink_h_lt07_letter_h": 13,
+   "overflow_region_any": 0,
+   "overflow_region_gt20px": 0,
+   "ink_outside_bubble_gt0": 1,
+   "ink_outside_bubble_gt50px": 0,
+   "ink_outside_bubble_frac_gt5pct": 0,
+   "ghost_bubble_gt200px": 0,
+   "ghost_bubble_maxcomp_gt100": 0,
+   "ghost_letter_frac_gt10pct_nonbubble": 3,
+   "rotated_obj": 1,
+   "rotated_render": 1,
+   "overlap_obj_gt0": 0,
+   "offset_letter_reliable": {
+    "n": 31,
+    "abs_y_median": 0.5,
+    "abs_y_p90": 19.5,
+    "abs_y_max": 164.0,
+    "abs_y_gt50": 1,
+    "abs_x_median": 1.5,
+    "abs_x_p90": 16.5
+   },
+   "offset_region_reliable": {
+    "n": 31,
+    "abs_y_median": 8.0,
+    "abs_y_p90": 63.0,
+    "abs_y_max": 92.0,
+    "abs_y_gt50": 5,
+    "abs_x_median": 6.5,
+    "abs_x_p90": 12.0
+   },
+   "offset_bubble_reliable": {
+    "n": 31,
+    "abs_y_median": 12.0,
+    "abs_y_p90": 63.0,
+    "abs_y_max": 137.5,
+    "abs_y_gt50": 6,
+    "abs_x_median": 7.0,
+    "abs_x_p90": 20.0
+   }
+  },
+  "genius3": {
+   "objects_translated": 28,
+   "excluded": {},
+   "guards": {
+    "clear": 28
+   },
+   "sized": 28,
+   "inked": 28,
+   "missing_verdict": 0,
+   "skipped_guard": 0,
+   "size_median": 74,
+   "size_p10": 52,
+   "size_p90": 96,
+   "ant_size_le38": 1,
+   "cap_ratio_lt075": 3,
+   "cap_ratio_gt133": 4,
+   "phinh_ink_h_gt16_letter_h": 0,
+   "ink_w_lt07_letter_w": 3,
+   "ink_h_lt07_letter_h": 13,
+   "overflow_region_any": 0,
+   "overflow_region_gt20px": 0,
+   "ink_outside_bubble_gt0": 0,
+   "ink_outside_bubble_gt50px": 0,
+   "ink_outside_bubble_frac_gt5pct": 0,
+   "ghost_bubble_gt200px": 0,
+   "ghost_bubble_maxcomp_gt100": 0,
+   "ghost_letter_frac_gt10pct_nonbubble": 0,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 0,
+   "offset_letter_reliable": {
+    "n": 28,
+    "abs_y_median": 0.5,
+    "abs_y_p90": 1.0,
+    "abs_y_max": 35.0,
+    "abs_y_gt50": 0,
+    "abs_x_median": 1.0,
+    "abs_x_p90": 13.5
+   },
+   "offset_region_reliable": {
+    "n": 28,
+    "abs_y_median": 12.0,
+    "abs_y_p90": 71.0,
+    "abs_y_max": 87.5,
+    "abs_y_gt50": 8,
+    "abs_x_median": 7.0,
+    "abs_x_p90": 22.5
+   },
+   "offset_bubble_reliable": {
+    "n": 28,
+    "abs_y_median": 10.5,
+    "abs_y_p90": 77.0,
+    "abs_y_max": 87.5,
+    "abs_y_gt50": 8,
+    "abs_x_median": 7.0,
+    "abs_x_p90": 22.0
+   }
+  },
+  "genius4": {
+   "objects_translated": 28,
+   "excluded": {},
+   "guards": {
+    "clear": 26,
+    "low_render_contrast": 1,
+    "mask_overflow": 1
+   },
+   "sized": 28,
+   "inked": 28,
+   "missing_verdict": 0,
+   "skipped_guard": 0,
+   "size_median": 59,
+   "size_p10": 42,
+   "size_p90": 87,
+   "ant_size_le38": 1,
+   "cap_ratio_lt075": 0,
+   "cap_ratio_gt133": 4,
+   "phinh_ink_h_gt16_letter_h": 0,
+   "ink_w_lt07_letter_w": 2,
+   "ink_h_lt07_letter_h": 12,
+   "overflow_region_any": 0,
+   "overflow_region_gt20px": 0,
+   "ink_outside_bubble_gt0": 1,
+   "ink_outside_bubble_gt50px": 0,
+   "ink_outside_bubble_frac_gt5pct": 0,
+   "ghost_bubble_gt200px": 0,
+   "ghost_bubble_maxcomp_gt100": 0,
+   "ghost_letter_frac_gt10pct_nonbubble": 1,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 0,
+   "offset_letter_reliable": {
+    "n": 28,
+    "abs_y_median": 1.0,
+    "abs_y_p90": 6.5,
+    "abs_y_max": 29.5,
+    "abs_y_gt50": 0,
+    "abs_x_median": 1.5,
+    "abs_x_p90": 19.0
+   },
+   "offset_region_reliable": {
+    "n": 28,
+    "abs_y_median": 12.0,
+    "abs_y_p90": 68.0,
+    "abs_y_max": 87.5,
+    "abs_y_gt50": 7,
+    "abs_x_median": 6.5,
+    "abs_x_p90": 30.5
+   },
+   "offset_bubble_reliable": {
+    "n": 28,
+    "abs_y_median": 11.5,
+    "abs_y_p90": 68.0,
+    "abs_y_max": 87.5,
+    "abs_y_gt50": 7,
+    "abs_x_median": 6.0,
+    "abs_x_p90": 31.0
+   }
+  },
+  "murim1": {
+   "objects_translated": 28,
+   "excluded": {},
+   "guards": {
+    "clear": 27,
+    "stacked": 1
+   },
+   "sized": 28,
+   "inked": 28,
+   "missing_verdict": 0,
+   "skipped_guard": 0,
+   "size_median": 90,
+   "size_p10": 41,
+   "size_p90": 153,
+   "ant_size_le38": 0,
+   "cap_ratio_lt075": 0,
+   "cap_ratio_gt133": 12,
+   "phinh_ink_h_gt16_letter_h": 0,
+   "ink_w_lt07_letter_w": 11,
+   "ink_h_lt07_letter_h": 13,
+   "overflow_region_any": 0,
+   "overflow_region_gt20px": 0,
+   "ink_outside_bubble_gt0": 0,
+   "ink_outside_bubble_gt50px": 0,
+   "ink_outside_bubble_frac_gt5pct": 0,
+   "ghost_bubble_gt200px": 1,
+   "ghost_bubble_maxcomp_gt100": 1,
+   "ghost_letter_frac_gt10pct_nonbubble": 0,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 0,
+   "offset_letter_reliable": {
+    "n": 28,
+    "abs_y_median": 1.0,
+    "abs_y_p90": 29.0,
+    "abs_y_max": 111.0,
+    "abs_y_gt50": 1,
+    "abs_x_median": 1.0,
+    "abs_x_p90": 25.0
+   },
+   "offset_region_reliable": {
+    "n": 28,
+    "abs_y_median": 9.0,
+    "abs_y_p90": 91.0,
+    "abs_y_max": 96.5,
+    "abs_y_gt50": 4,
+    "abs_x_median": 8.0,
+    "abs_x_p90": 55.5
+   },
+   "offset_bubble_reliable": {
+    "n": 28,
+    "abs_y_median": 13.0,
+    "abs_y_p90": 49.0,
+    "abs_y_max": 86.0,
+    "abs_y_gt50": 2,
+    "abs_x_median": 8.0,
+    "abs_x_p90": 35.0
+   }
+  },
+  "murim2": {
+   "objects_translated": 43,
+   "excluded": {},
+   "guards": {
+    "clear": 37,
+    "low_render_contrast": 3,
+    "ant_text": 1,
+    "recomposed": 1,
+    "stacked": 1
+   },
+   "sized": 43,
+   "inked": 43,
+   "missing_verdict": 0,
+   "skipped_guard": 0,
+   "size_median": 64,
+   "size_p10": 44,
+   "size_p90": 110,
+   "ant_size_le38": 0,
+   "cap_ratio_lt075": 0,
+   "cap_ratio_gt133": 10,
+   "phinh_ink_h_gt16_letter_h": 0,
+   "ink_w_lt07_letter_w": 9,
+   "ink_h_lt07_letter_h": 15,
+   "overflow_region_any": 1,
+   "overflow_region_gt20px": 1,
+   "ink_outside_bubble_gt0": 0,
+   "ink_outside_bubble_gt50px": 0,
+   "ink_outside_bubble_frac_gt5pct": 0,
+   "ghost_bubble_gt200px": 1,
+   "ghost_bubble_maxcomp_gt100": 1,
+   "ghost_letter_frac_gt10pct_nonbubble": 3,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 2,
+   "offset_letter_reliable": {
+    "n": 43,
+    "abs_y_median": 0.5,
+    "abs_y_p90": 40.0,
+    "abs_y_max": 557.0,
+    "abs_y_gt50": 3,
+    "abs_x_median": 1.0,
+    "abs_x_p90": 18.0
+   },
+   "offset_region_reliable": {
+    "n": 43,
+    "abs_y_median": 10.5,
+    "abs_y_p90": 63.0,
+    "abs_y_max": 100.0,
+    "abs_y_gt50": 9,
+    "abs_x_median": 5.0,
+    "abs_x_p90": 36.5
+   },
+   "offset_bubble_reliable": {
+    "n": 43,
+    "abs_y_median": 7.0,
+    "abs_y_p90": 69.0,
+    "abs_y_max": 553.5,
+    "abs_y_gt50": 9,
+    "abs_x_median": 5.0,
+    "abs_x_p90": 25.5
+   }
+  },
+  "murim3": {
+   "objects_translated": 42,
+   "excluded": {},
+   "guards": {
+    "clear": 40,
+    "mask_overflow": 2
+   },
+   "sized": 42,
+   "inked": 40,
+   "missing_verdict": 0,
+   "skipped_guard": 0,
+   "size_median": 70,
+   "size_p10": 45,
+   "size_p90": 99,
+   "ant_size_le38": 2,
+   "cap_ratio_lt075": 3,
+   "cap_ratio_gt133": 15,
+   "phinh_ink_h_gt16_letter_h": 0,
+   "ink_w_lt07_letter_w": 6,
+   "ink_h_lt07_letter_h": 26,
+   "overflow_region_any": 0,
+   "overflow_region_gt20px": 0,
+   "ink_outside_bubble_gt0": 2,
+   "ink_outside_bubble_gt50px": 0,
+   "ink_outside_bubble_frac_gt5pct": 0,
+   "ghost_bubble_gt200px": 0,
+   "ghost_bubble_maxcomp_gt100": 0,
+   "ghost_letter_frac_gt10pct_nonbubble": 0,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 0,
+   "offset_letter_reliable": {
+    "n": 40,
+    "abs_y_median": 0.5,
+    "abs_y_p90": 43.0,
+    "abs_y_max": 63.0,
+    "abs_y_gt50": 2,
+    "abs_x_median": 1.5,
+    "abs_x_p90": 25.0
+   },
+   "offset_region_reliable": {
+    "n": 40,
+    "abs_y_median": 14.5,
+    "abs_y_p90": 64.5,
+    "abs_y_max": 79.0,
+    "abs_y_gt50": 7,
+    "abs_x_median": 8.0,
+    "abs_x_p90": 29.5
+   },
+   "offset_bubble_reliable": {
+    "n": 40,
+    "abs_y_median": 5.0,
+    "abs_y_p90": 39.0,
+    "abs_y_max": 58.0,
+    "abs_y_gt50": 3,
+    "abs_x_median": 5.0,
+    "abs_x_p90": 18.5
+   }
+  },
+  "murim4": {
+   "objects_translated": 36,
+   "excluded": {},
+   "guards": {
+    "clear": 36
+   },
+   "sized": 36,
+   "inked": 36,
+   "missing_verdict": 0,
+   "skipped_guard": 0,
+   "size_median": 77,
+   "size_p10": 52,
+   "size_p90": 179,
+   "ant_size_le38": 1,
+   "cap_ratio_lt075": 0,
+   "cap_ratio_gt133": 9,
+   "phinh_ink_h_gt16_letter_h": 0,
+   "ink_w_lt07_letter_w": 8,
+   "ink_h_lt07_letter_h": 18,
+   "overflow_region_any": 0,
+   "overflow_region_gt20px": 0,
+   "ink_outside_bubble_gt0": 0,
+   "ink_outside_bubble_gt50px": 0,
+   "ink_outside_bubble_frac_gt5pct": 0,
+   "ghost_bubble_gt200px": 1,
+   "ghost_bubble_maxcomp_gt100": 1,
+   "ghost_letter_frac_gt10pct_nonbubble": 1,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 0,
+   "offset_letter_reliable": {
+    "n": 36,
+    "abs_y_median": 1.0,
+    "abs_y_p90": 27.5,
+    "abs_y_max": 60.5,
+    "abs_y_gt50": 1,
+    "abs_x_median": 2.0,
+    "abs_x_p90": 21.0
+   },
+   "offset_region_reliable": {
+    "n": 36,
+    "abs_y_median": 6.5,
+    "abs_y_p90": 35.0,
+    "abs_y_max": 49.0,
+    "abs_y_gt50": 0,
+    "abs_x_median": 5.5,
+    "abs_x_p90": 31.0
+   },
+   "offset_bubble_reliable": {
+    "n": 36,
+    "abs_y_median": 5.5,
+    "abs_y_p90": 29.5,
+    "abs_y_max": 48.5,
+    "abs_y_gt50": 0,
+    "abs_x_median": 4.0,
+    "abs_x_p90": 30.0
+   }
+  }
+ },
+ "overlap_pairs": {
+  "n": 1,
+  "top": [
+   {
+    "format": "webtoon",
+    "chapter": "murim2",
+    "page": 66,
+    "a": "text_078b33c0178347fa",
+    "b": "text_bad43d2a4f7f4569",
+    "ink_overlap_px": 1034,
+    "text_a": "Thân thể đó đầm đìa vết nứt giữa trời và",
+    "text_b": "Là Thiên Sát Tinh."
+   }
+  ]
+ },
+ "top": {
+  "ghost_bubble_px": [
+   {
+    "chapter": "murim2",
+    "page": 24,
+    "id": "text_887074919015478f",
+    "ghost_bubble_px": 10171,
+    "guard": "clear",
+    "size": 54,
+    "role": "shout",
+    "text": "Aaa!"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 35,
+    "id": "text_fd4b690ec25548cc",
+    "ghost_bubble_px": 2559,
+    "guard": "clear",
+    "size": 28,
+    "role": "dialogue",
+    "text": "Hẹn gặp ở ga cơ mà."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 33,
+    "id": "text_cee22fcc30fb4df3",
+    "ghost_bubble_px": 1379,
+    "guard": "clear",
+    "size": 46,
+    "role": "dialogue",
+    "text": "..."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 33,
+    "id": "text_410d082617034fea",
+    "ghost_bubble_px": 1379,
+    "guard": "clear",
+    "size": 48,
+    "role": "dialogue",
+    "text": "..."
+   },
+   {
+    "chapter": "murim1",
+    "page": 101,
+    "id": "text_ddbf3dcec11543b7",
+    "ghost_bubble_px": 869,
+    "guard": "clear",
+    "size": 86,
+    "role": "dialogue",
+    "text": "E rằng chuyện đó sẽ rất khó."
+   },
+   {
+    "chapter": "murim4",
+    "page": 50,
+    "id": "text_6fbf8faf64c940a9",
+    "ghost_bubble_px": 557,
+    "guard": "clear",
+    "size": 62,
+    "role": "shout",
+    "text": "Có chuyện gì?! Tiếng ồn này là gì đây?!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 11,
+    "id": "text_783fdc49e4da4291",
+    "ghost_bubble_px": 460,
+    "guard": "ant_text",
+    "size": 19,
+    "role": "thought",
+    "text": "Tàu đi Berlint rời ray số năm..."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 61,
+    "id": "text_77d1e89209524ea9",
+    "ghost_bubble_px": 350,
+    "guard": "clear",
+    "size": 56,
+    "role": "dialogue",
+    "text": "Cháu muốn về nhà!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 48,
+    "id": "text_e28bfa54c34740fd",
+    "ghost_bubble_px": 234,
+    "guard": "ant_text",
+    "size": 20,
+    "role": "dialogue",
+    "text": "Hắn ra tay như dân chuyên... tôi nghĩ đúng là hắn thật!"
+   },
+   {
+    "chapter": "manga-8c74c0cd",
+    "page": 4,
+    "id": "text_b39951da1a954115",
+    "ghost_bubble_px": 158,
+    "guard": "ant_text",
+    "size": 31,
+    "role": "dialogue",
+    "text": "......"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 45,
+    "id": "text_9198f87644a14e84",
+    "ghost_bubble_px": 119,
+    "guard": "clear",
+    "size": 25,
+    "role": "dialogue",
+    "text": "Kh..."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 9,
+    "id": "text_0e8b751cf70b434d",
+    "ghost_bubble_px": 66,
+    "guard": "recomposed",
+    "size": 28,
+    "role": "narration",
+    "text": "Ông rèn katana đặc biệt theo cách riêng."
+   }
+  ],
+  "ghost_bubble_max_comp": [
+   {
+    "chapter": "murim2",
+    "page": 24,
+    "id": "text_887074919015478f",
+    "ghost_bubble_max_comp": 3939,
+    "guard": "clear",
+    "size": 54,
+    "role": "shout",
+    "text": "Aaa!"
+   },
+   {
+    "chapter": "murim1",
+    "page": 101,
+    "id": "text_ddbf3dcec11543b7",
+    "ghost_bubble_max_comp": 859,
+    "guard": "clear",
+    "size": 86,
+    "role": "dialogue",
+    "text": "E rằng chuyện đó sẽ rất khó."
+   },
+   {
+    "chapter": "murim4",
+    "page": 50,
+    "id": "text_6fbf8faf64c940a9",
+    "ghost_bubble_max_comp": 557,
+    "guard": "clear",
+    "size": 62,
+    "role": "shout",
+    "text": "Có chuyện gì?! Tiếng ồn này là gì đây?!"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 35,
+    "id": "text_fd4b690ec25548cc",
+    "ghost_bubble_max_comp": 429,
+    "guard": "clear",
+    "size": 28,
+    "role": "dialogue",
+    "text": "Hẹn gặp ở ga cơ mà."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 33,
+    "id": "text_cee22fcc30fb4df3",
+    "ghost_bubble_max_comp": 212,
+    "guard": "clear",
+    "size": 46,
+    "role": "dialogue",
+    "text": "..."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 33,
+    "id": "text_410d082617034fea",
+    "ghost_bubble_max_comp": 212,
+    "guard": "clear",
+    "size": 48,
+    "role": "dialogue",
+    "text": "..."
+   },
+   {
+    "chapter": "manga-8c74c0cd",
+    "page": 4,
+    "id": "text_b39951da1a954115",
+    "ghost_bubble_max_comp": 79,
+    "guard": "ant_text",
+    "size": 31,
+    "role": "dialogue",
+    "text": "......"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 48,
+    "id": "text_e28bfa54c34740fd",
+    "ghost_bubble_max_comp": 65,
+    "guard": "ant_text",
+    "size": 20,
+    "role": "dialogue",
+    "text": "Hắn ra tay như dân chuyên... tôi nghĩ đúng là hắn thật!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 38,
+    "id": "text_e9a854cc67ea4d38",
+    "ghost_bubble_max_comp": 60,
+    "guard": "clear",
+    "size": 37,
+    "role": "shout",
+    "text": "\"Twilight đây\"?!"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 9,
+    "id": "text_0e8b751cf70b434d",
+    "ghost_bubble_max_comp": 49,
+    "guard": "recomposed",
+    "size": 28,
+    "role": "narration",
+    "text": "Ông rèn katana đặc biệt theo cách riêng."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 45,
+    "id": "text_9198f87644a14e84",
+    "ghost_bubble_max_comp": 36,
+    "guard": "clear",
+    "size": 25,
+    "role": "dialogue",
+    "text": "Kh..."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 11,
+    "id": "text_783fdc49e4da4291",
+    "ghost_bubble_max_comp": 35,
+    "guard": "ant_text",
+    "size": 19,
+    "role": "thought",
+    "text": "Tàu đi Berlint rời ray số năm..."
+   }
+  ],
+  "ink_outside_bubble_px": [
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 51,
+    "id": "text_ba4526cb26984452",
+    "ink_outside_bubble_px": 1462,
+    "guard": "mask_overflow",
+    "size": 31,
+    "role": "narration",
+    "text": "Hắn tự cắt đời mình ra từng mảnh—"
+   },
+   {
+    "chapter": "manga-8c74c0cd",
+    "page": 12,
+    "id": "text_06f4c92a3ae548d0",
+    "ink_outside_bubble_px": 1203,
+    "guard": "clear",
+    "size": 34,
+    "role": "shout",
+    "text": "Chính là tiêu diệt từng kẻ một!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 33,
+    "id": "text_35d4b72ea5eb4439",
+    "ink_outside_bubble_px": 272,
+    "guard": "clear",
+    "size": 23,
+    "role": "thought",
+    "text": "Vui quá!"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 51,
+    "id": "text_df7527310b0a425f",
+    "ink_outside_bubble_px": 171,
+    "guard": "mask_overflow",
+    "size": 31,
+    "role": "narration",
+    "text": "Thanh katana hắn cầm—"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 42,
+    "id": "text_c2a7a353b65546e6",
+    "ink_outside_bubble_px": 81,
+    "guard": "recomposed",
+    "size": 25,
+    "role": "dialogue",
+    "text": "Tụi nó cứ im mồm làm theo lệnh là xong!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 38,
+    "id": "text_63d7fb3082e640b3",
+    "ink_outside_bubble_px": 49,
+    "guard": "mask_overflow",
+    "size": 16,
+    "role": "dialogue",
+    "text": "Nó ghi, ờ..."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 39,
+    "id": "text_266ed863b6f646af",
+    "ink_outside_bubble_px": 43,
+    "guard": "mask_overflow",
+    "size": 18,
+    "role": "dialogue",
+    "text": "Đây là cách băng đảng giữ người ta răm rắp."
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 42,
+    "id": "text_3a480f08b27a4220",
+    "ink_outside_bubble_px": 6,
+    "guard": "mask_overflow",
+    "size": 17,
+    "role": "dialogue",
+    "text": "K-KHÔNG, CHÚA CÔNG, NÓ ĐANG ĐẾN GẦN!!"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 32,
+    "id": "text_700700419dd04140",
+    "ink_outside_bubble_px": 5,
+    "guard": "mask_overflow",
+    "size": 34,
+    "role": "dialogue",
+    "text": "Tôi nghĩ lòng dũng cảm thường mọc từ sự ngu dốt."
+   },
+   {
+    "chapter": "manga-8c74c0cd",
+    "page": 6,
+    "id": "text_90608afd7342425e",
+    "ink_outside_bubble_px": 4,
+    "guard": "mask_overflow",
+    "size": 25,
+    "role": "dialogue",
+    "text": "Mẹ ơi!"
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 27,
+    "id": "text_83fc2ff698ca44af",
+    "ink_outside_bubble_px": 3,
+    "guard": "mask_overflow",
+    "size": 27,
+    "role": "dialogue",
+    "text": "MAI CHÚNG SẼ GIỞ TRÒ KHÁC."
+   },
+   {
+    "chapter": "genius2",
+    "page": 65,
+    "id": "text_53afb7564d264fd7",
+    "ink_outside_bubble_px": 3,
+    "guard": "mask_overflow",
+    "size": 55,
+    "role": "dialogue",
+    "text": "Ngươi cứ tự nhiên đọc bất cứ sách phép thuật nào ngươi thích"
+   }
+  ],
+  "ink_h_ratio_letter": [
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 12,
+    "id": "text_a7d4a9d45a7b402d",
+    "ink_h_ratio_letter": 3.87,
+    "guard": "clear",
+    "size": 48,
+    "role": "dialogue",
+    "text": "Đúng rồi."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 45,
+    "id": "text_5cdcd208d69442cb",
+    "ink_h_ratio_letter": 3.727,
+    "guard": "clear",
+    "size": 47,
+    "role": "shout",
+    "text": "Chờ đã?!"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 35,
+    "id": "text_0eaf1cb634a64b1d",
+    "ink_h_ratio_letter": 3.333,
+    "guard": "clear",
+    "size": 43,
+    "role": "dialogue",
+    "text": "Sao ạ?"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 12,
+    "id": "text_7eb6248dba324b95",
+    "ink_h_ratio_letter": 3.217,
+    "guard": "clear",
+    "size": 43,
+    "role": "dialogue",
+    "text": "Học hỏi."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 22,
+    "id": "text_4860d4cd3da84d21",
+    "ink_h_ratio_letter": 2.6,
+    "guard": "clear",
+    "size": 72,
+    "role": "dialogue",
+    "text": "..."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 12,
+    "id": "text_bcceefb4d4d44be0",
+    "ink_h_ratio_letter": 2.511,
+    "guard": "clear",
+    "size": 43,
+    "role": "dialogue",
+    "text": "…việc học hỏi."
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 77,
+    "id": "text_c8694f3a3ba140e7",
+    "ink_h_ratio_letter": 2.35,
+    "guard": "clear",
+    "size": 27,
+    "role": "dialogue",
+    "text": "CẬU CÓ ĐAU KHÔNG?"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 25,
+    "id": "text_e2ff9085e1fe47e9",
+    "ink_h_ratio_letter": 2.323,
+    "guard": "mask_overflow",
+    "size": 33,
+    "role": "dialogue",
+    "text": "...nguyên tắc và trách nhiệm."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 28,
+    "id": "text_e2d3ef4fbf64438d",
+    "ink_h_ratio_letter": 2.279,
+    "guard": "clear",
+    "size": 31,
+    "role": "dialogue",
+    "text": "Đủ rồi. Giết nó đi."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 15,
+    "id": "text_9be190e69bee439a",
+    "ink_h_ratio_letter": 2.278,
+    "guard": "clear",
+    "size": 35,
+    "role": "dialogue",
+    "text": "Bố bớt 'tươi' đi được không?"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 48,
+    "id": "text_bcce2756e95b41d5",
+    "ink_h_ratio_letter": 2.2,
+    "guard": "clear",
+    "size": 38,
+    "role": "dialogue",
+    "text": "Làm tốt lắm."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 18,
+    "id": "text_36041c1a94714de9",
+    "ink_h_ratio_letter": 2.023,
+    "guard": "clear",
+    "size": 45,
+    "role": "dialogue",
+    "text": "Hiểu rồi."
+   }
+  ],
+  "max_overlap_px": [
+   {
+    "chapter": "murim2",
+    "page": 66,
+    "id": "text_078b33c0178347fa",
+    "max_overlap_px": 1034,
+    "guard": "recomposed",
+    "size": 41,
+    "role": "dialogue",
+    "text": "Thân thể đó đầm đìa vết nứt giữa trời và đất."
+   },
+   {
+    "chapter": "murim2",
+    "page": 66,
+    "id": "text_bad43d2a4f7f4569",
+    "max_overlap_px": 1034,
+    "guard": "low_render_contrast",
+    "size": 66,
+    "role": "dialogue",
+    "text": "Là Thiên Sát Tinh."
+   }
+  ],
+  "ant_smallest": [
+   {
+    "chapter": "manga-8c74c0cd",
+    "page": 13,
+    "id": "text_1685ebcf71b24e92",
+    "size": 12,
+    "guard": "clear",
+    "role": "shout",
+    "text": "GÀOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO!"
+   },
+   {
+    "chapter": "manga-8c74c0cd",
+    "page": 14,
+    "id": "text_2cdaefaebea34ca6",
+    "size": 12,
+    "guard": "clear",
+    "role": "shout",
+    "text": "ĐỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆ!"
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 56,
+    "id": "text_2b90103ea8a74537",
+    "size": 13,
+    "guard": "recomposed",
+    "role": "dialogue",
+    "text": "BẮN HẾT SỐ NỎ MANG THEO!"
+   },
+   {
+    "chapter": "genius1",
+    "page": 17,
+    "id": "text_9b58512fb79d4649",
+    "size": 13,
+    "guard": "ant_text",
+    "role": "thought",
+    "text": "Sao mọi nhân vật chính đều sống khổ sở như nhau vậy?"
+   },
+   {
+    "chapter": "manga-8c74c0cd",
+    "page": 8,
+    "id": "text_225f57a6c67646aa",
+    "size": 16,
+    "guard": "ant_text",
+    "role": "narration",
+    "text": "Nhếch mép"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 15,
+    "id": "text_c9b1a21fc83946cf",
+    "size": 16,
+    "guard": "ant_text",
+    "role": "dialogue",
+    "text": "Được. Vậy thì..."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 33,
+    "id": "text_b05af23c776a4aef",
+    "size": 16,
+    "guard": "mask_overflow",
+    "role": "shout",
+    "text": "Bắt được!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 38,
+    "id": "text_a345923a099140c4",
+    "size": 16,
+    "guard": "clear",
+    "role": "dialogue",
+    "text": "T-W-I-L-I-G-H-T-H-E-R-E..."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 38,
+    "id": "text_63d7fb3082e640b3",
+    "size": 16,
+    "guard": "mask_overflow",
+    "role": "dialogue",
+    "text": "Nó ghi, ờ..."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 57,
+    "id": "text_39682ad39bfb425d",
+    "size": 16,
+    "guard": "ant_text",
+    "role": "dialogue",
+    "text": "N-này..."
+   },
+   {
+    "chapter": "genius1",
+    "page": 4,
+    "id": "text_60f2f81c477a41b3",
+    "size": 16,
+    "guard": "ant_text",
+    "role": "dialogue",
+    "text": "DỪNG Ở ĐÓ LÀM GÌ? TRỪNG PHẠT LUÔN CÁI Lũ \"RAN\" ĐÓ CŨNG ĐƯỢC!"
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 42,
+    "id": "text_b23699c7656a466c",
+    "size": 17,
+    "guard": "mask_overflow",
+    "role": "dialogue",
+    "text": "D-DẠ, NHƯNG, CHÚA CÔNG..."
+   }
+  ],
+  "abs_offset_letter_y": [
+   {
+    "chapter": "murim2",
+    "page": 13,
+    "id": "text_e72c5178de0c44cb",
+    "abs_offset_letter_y": 557.0,
+    "guard": "clear",
+    "size": 121,
+    "role": "shout",
+    "text": "AAH...\nAAH...\nAAH!!!"
+   },
+   {
+    "chapter": "genius2",
+    "page": 50,
+    "id": "text_1847a47dbbce47a5",
+    "abs_offset_letter_y": 164.0,
+    "guard": "stacked",
+    "size": 53,
+    "role": "shout",
+    "text": "CHUYỆN NÀY CÒN VƯỢT XA KHỎI VIỆC THIẾU KỸ NĂNG XÃ GIAO!"
+   },
+   {
+    "chapter": "murim1",
+    "page": 51,
+    "id": "text_36718e9cc243404e",
+    "abs_offset_letter_y": 111.0,
+    "guard": "stacked",
+    "size": 85,
+    "role": "narration",
+    "text": "—HOẶC ÍT NHẤT TA CŨNG NGHĨ NHƯ VẬY..."
+   },
+   {
+    "chapter": "murim2",
+    "page": 98,
+    "id": "text_0700be201e1646ae",
+    "abs_offset_letter_y": 84.5,
+    "guard": "stacked",
+    "size": 64,
+    "role": "dialogue",
+    "text": "Ồ, còn một chuyện nữa."
+   },
+   {
+    "chapter": "murim3",
+    "page": 18,
+    "id": "text_6e30e78ee3aa4e7e",
+    "abs_offset_letter_y": 63.0,
+    "guard": "clear",
+    "size": 62,
+    "role": "dialogue",
+    "text": "Ưm.\n\nKẺ CUỐI CÙNG LÀ MỘT ĐIÊN ĐẦN, HẮN NÓI NẾU TA ĐÁNH THẮNG"
+   },
+   {
+    "chapter": "genius1",
+    "page": 57,
+    "id": "text_2c027f7391924f0d",
+    "abs_offset_letter_y": 61.0,
+    "guard": "clear",
+    "size": 46,
+    "role": "dialogue",
+    "text": "Thưa phụ thân, con là con trai của người, đã đến theo lời tr"
+   },
+   {
+    "chapter": "murim4",
+    "page": 4,
+    "id": "text_fde8702ccc1444e5",
+    "abs_offset_letter_y": 60.5,
+    "guard": "clear",
+    "size": 71,
+    "role": "thought",
+    "text": "Nếu không đứng dậy, hắn sẽ lại đánh ta!"
+   },
+   {
+    "chapter": "murim3",
+    "page": 30,
+    "id": "text_ad2c2109ea9348ae",
+    "abs_offset_letter_y": 59.5,
+    "guard": "clear",
+    "size": 53,
+    "role": "dialogue",
+    "text": "TA BẮT ĐẦU THẤY CÁCH Đẽo Gọt VIÊN NGỌC THÔ LÀ NGƯƠI."
+   },
+   {
+    "chapter": "murim2",
+    "page": 24,
+    "id": "text_887074919015478f",
+    "abs_offset_letter_y": 50.5,
+    "guard": "clear",
+    "size": 54,
+    "role": "shout",
+    "text": "Aaa!"
+   },
+   {
+    "chapter": "murim1",
+    "page": 86,
+    "id": "text_6299e4e628374658",
+    "abs_offset_letter_y": 50.0,
+    "guard": "clear",
+    "size": 41,
+    "role": "thought",
+    "text": "nhưng đây là mùi hương dễ chịu đầu tiên ta ngửi được trong b"
+   },
+   {
+    "chapter": "murim2",
+    "page": 54,
+    "id": "text_824af7e5dc82465c",
+    "abs_offset_letter_y": 47.0,
+    "guard": "clear",
+    "size": 96,
+    "role": "dialogue",
+    "text": "*Kỳ quan. Một kỳ quan thực sự."
+   },
+   {
+    "chapter": "murim3",
+    "page": 26,
+    "id": "text_4c0ba59e48464246",
+    "abs_offset_letter_y": 46.0,
+    "guard": "clear",
+    "size": 63,
+    "role": "dialogue",
+    "text": "Trong lòng đã có ý gì chưa?"
+   }
+  ]
+ },
+ "errors": [],
+ "contact_picks": [
+  {
+   "chapter": "murim2",
+   "page": 24,
+   "id": "text_887074919015478f",
+   "why": "ghost_bubble_max_comp",
+   "guard": "clear",
+   "size": 54
+  },
+  {
+   "chapter": "manga-7e9a22e3",
+   "page": 51,
+   "id": "text_ba4526cb26984452",
+   "why": "ink_outside_bubble_px",
+   "guard": "mask_overflow",
+   "size": 31
+  },
+  {
+   "chapter": "manga-8c74c0cd",
+   "page": 12,
+   "id": "text_06f4c92a3ae548d0",
+   "why": "ink_outside_bubble_px",
+   "guard": "clear",
+   "size": 34
+  },
+  {
+   "chapter": "murim2",
+   "page": 66,
+   "id": "text_078b33c0178347fa",
+   "why": "max_overlap_px",
+   "guard": "recomposed",
+   "size": 41
+  },
+  {
+   "chapter": "murim2",
+   "page": 66,
+   "id": "text_bad43d2a4f7f4569",
+   "why": "max_overlap_px",
+   "guard": "low_render_contrast",
+   "size": 66
+  },
+  {
+   "chapter": "murim1",
+   "page": 101,
+   "id": "text_ddbf3dcec11543b7",
+   "why": "ghost_bubble_max_comp",
+   "guard": "clear",
+   "size": 86
+  },
+  {
+   "chapter": "murim4",
+   "page": 50,
+   "id": "text_6fbf8faf64c940a9",
+   "why": "ghost_bubble_max_comp",
+   "guard": "clear",
+   "size": 62
+  },
+  {
+   "chapter": "manga-7e9a22e3",
+   "page": 35,
+   "id": "text_fd4b690ec25548cc",
+   "why": "ghost_bubble_max_comp",
+   "guard": "clear",
+   "size": 28
+  },
+  {
+   "chapter": "manga-d04b98ab",
+   "page": 33,
+   "id": "text_35d4b72ea5eb4439",
+   "why": "ink_outside_bubble_px",
+   "guard": "clear",
+   "size": 23
+  },
+  {
+   "chapter": "manga-d04b98ab",
+   "page": 33,
+   "id": "text_cee22fcc30fb4df3",
+   "why": "ghost_bubble_max_comp",
+   "guard": "clear",
+   "size": 46
+  },
+  {
+   "chapter": "manga-d04b98ab",
+   "page": 33,
+   "id": "text_410d082617034fea",
+   "why": "ghost_bubble_max_comp",
+   "guard": "clear",
+   "size": 48
+  },
+  {
+   "chapter": "manga-8c74c0cd",
+   "page": 13,
+   "id": "text_1685ebcf71b24e92",
+   "why": "ant_size",
+   "guard": "clear",
+   "size": 12
+  },
+  {
+   "chapter": "manga-8c74c0cd",
+   "page": 14,
+   "id": "text_2cdaefaebea34ca6",
+   "why": "ant_size",
+   "guard": "clear",
+   "size": 12
+  },
+  {
+   "chapter": "manga-62826b2f",
+   "page": 56,
+   "id": "text_2b90103ea8a74537",
+   "why": "ant_size",
+   "guard": "recomposed",
+   "size": 13
+  },
+  {
+   "chapter": "genius1",
+   "page": 17,
+   "id": "text_9b58512fb79d4649",
+   "why": "ant_size",
+   "guard": "ant_text",
+   "size": 13
+  },
+  {
+   "chapter": "manga-8c74c0cd",
+   "page": 8,
+   "id": "text_225f57a6c67646aa",
+   "why": "ant_size",
+   "guard": "ant_text",
+   "size": 16
+  },
+  {
+   "chapter": "manga-d04b98ab",
+   "page": 15,
+   "id": "text_c9b1a21fc83946cf",
+   "why": "ant_size",
+   "guard": "ant_text",
+   "size": 16
+  },
+  {
+   "chapter": "manga-7e9a22e3",
+   "page": 51,
+   "id": "text_df7527310b0a425f",
+   "why": "ink_outside_bubble_px",
+   "guard": "mask_overflow",
+   "size": 31
+  },
+  {
+   "chapter": "genius2",
+   "page": 44,
+   "id": "text_e7e27b7e0cc74000",
+   "why": "skipped:dedup_frame",
+   "guard": "dedup_frame",
+   "size": null
+  },
+  {
+   "chapter": "murim2",
+   "page": 13,
+   "id": "text_e72c5178de0c44cb",
+   "why": "abs_offset_letter_y",
+   "guard": "clear",
+   "size": 121
+  },
+  {
+   "chapter": "genius4",
+   "page": 27,
+   "id": "text_20ca438aec144b41",
+   "why": "ghost_bubble_max_comp",
+   "guard": "clear",
+   "size": 120
+  },
+  {
+   "chapter": "genius2",
+   "page": 50,
+   "id": "text_1847a47dbbce47a5",
+   "why": "abs_offset_letter_y",
+   "guard": "stacked",
+   "size": 53
+  },
+  {
+   "chapter": "murim3",
+   "page": 33,
+   "id": "text_a27f4716595a4ad5",
+   "why": "ghost_bubble_max_comp",
+   "guard": "clear",
+   "size": 44
+  },
+  {
+   "chapter": "murim1",
+   "page": 51,
+   "id": "text_36718e9cc243404e",
+   "why": "abs_offset_letter_y",
+   "guard": "stacked",
+   "size": 85
+  }
+ ]
+}

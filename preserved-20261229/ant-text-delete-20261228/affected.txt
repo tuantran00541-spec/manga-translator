@@ -1,0 +1,11 @@
+f21d345b 60 text_4dc4f376ad1f444f manifest 48 mask 16 preferred~ 38 -> 80
+ce2e4778 1 text_bfd928b1bcbb4458 manifest 46 mask 19 preferred~ 38 -> 77
+ce2e4778 20 text_32e683d92bc940b2 manifest 40 mask 18 preferred~ 38 -> 67
+ce2e4778 73 text_8172f5ce407e4e73 manifest 35 mask 16 preferred~ 38 -> 58
+7eab24c2 2 text_5510320f16b448e6 manifest 59 mask 24 preferred~ 40 -> 98
+7eab24c2 35 text_44c12af2b6734d05 manifest 59 mask 16 preferred~ 38 -> 98
+7eab24c2 48 text_5c6ea90adf9f4cdc manifest 39 mask 17 preferred~ 38 -> 64
+7eab24c2 66 text_9c7e6ad1c45747e2 manifest 60 mask 25 preferred~ 42 -> 99
+b41a284e 29 text_39caf66ec63c4a69 manifest 36 mask 16 preferred~ 38 -> 60
+b41a284e 31 text_b4eda1adc2844f85 manifest 43 mask 21 preferred~ 38 -> 71
+total affected 10

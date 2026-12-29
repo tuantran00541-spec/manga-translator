@@ -1,0 +1,41 @@
+{
+ "manga_id": "6670ee28-f26d-4b61-b49c-d71149cd5a6e",
+ "title": "Mieruko-chan",
+ "original_language": "ja",
+ "demographic": "seinen",
+ "chapters": {
+  "1": {
+   "chapter_id": "5ac9a412-c6f0-4461-af0b-6b80f3086c2b",
+   "pages": 16,
+   "title": "",
+   "groups": [
+    "Fairy Knight University"
+   ],
+   "language": "en",
+   "url": "https://mangadex.org/chapter/5ac9a412-c6f0-4461-af0b-6b80f3086c2b",
+   "downloaded": 16
+  },
+  "2": {
+   "chapter_id": "1883dfbf-b89b-4791-b7be-69b1ba89cc8c",
+   "pages": 15,
+   "title": "",
+   "groups": [
+    "Fairy Knight University"
+   ],
+   "language": "en",
+   "url": "https://mangadex.org/chapter/1883dfbf-b89b-4791-b7be-69b1ba89cc8c",
+   "downloaded": 15
+  },
+  "3": {
+   "chapter_id": "de96a2aa-ea70-4f52-8e66-d9376c5e7644",
+   "pages": 17,
+   "title": "",
+   "groups": [
+    "Fairy Knight University"
+   ],
+   "language": "en",
+   "url": "https://mangadex.org/chapter/de96a2aa-ea70-4f52-8e66-d9376c5e7644",
+   "downloaded": 17
+  }
+ }
+}

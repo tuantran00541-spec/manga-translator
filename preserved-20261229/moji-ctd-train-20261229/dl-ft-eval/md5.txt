@@ -1,0 +1,4 @@
+7677c9aa03dfaec29fb34ade485063d3  moji-ft-best.onnx
+7677c9aa03dfaec29fb34ade485063d3  moji-ft-last.onnx
+e62429fcf464af2566ed5d473675da2f  train-out/checkpoint_best_total.pth
+ffed7c9cc21068e9d6abd6014945cc88  train-out/last_ema.pth

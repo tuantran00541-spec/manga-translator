@@ -1,0 +1,14 @@
+manga-62826b2f pages 15 rows 86 elapsed 36
+manga-7e9a22e3 pages 15 rows 229 elapsed 111
+manga-8c74c0cd pages 9 rows 255 elapsed 125
+2026-12-29 10:38:07 | WARNING  | app.render.page_renderer:853 - Chapter d04b98ab page 38 object text_9fc6490b9bc44777 below readable floor, left for review
+manga-d04b98ab pages 15 rows 375 elapsed 181
+genius1 pages 15 rows 410 elapsed 194
+genius2 pages 15 rows 444 elapsed 203
+genius3 pages 15 rows 472 elapsed 211
+genius4 pages 15 rows 500 elapsed 228
+murim1 pages 15 rows 528 elapsed 246
+murim2 pages 15 rows 571 elapsed 275
+murim3 pages 15 rows 613 elapsed 306
+murim4 pages 15 rows 649 elapsed 336
+{"label": "before180", "pages": {"manga": {"selected": 54, "errors": 0}, "webtoon": {"selected": 120, "errors": 0}}, "manga_objects": 375, "webtoon_objects": 274, "wall_s": 336.1}

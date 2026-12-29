@@ -1,0 +1,9 @@
+{
+ "tokens_this_run": 107730,
+ "calls_this_run": 66,
+ "model": "gemini-decision-2",
+ "provider": "custom.gemini (generativelanguage.googleapis.com/v1beta/decisions)",
+ "blocks": [],
+ "complete": true,
+ "updated": "2026-12-29T10:13:03+0000"
+}

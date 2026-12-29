@@ -1,0 +1,112 @@
+== ch2 cid=527bab75 pages=15 regions=98 with_source=97 translated=86 missing=11 output_png=15
+ kinds {'thought': 12, 'narration': 1, 'speech': 70, 'skip': 1, 'sfx': 8, 'shout': 4, 'fragment': 2} blockers {'render_fit': 3, 'dialogue_missing_translation': 3, 'preserve_conflict': 1}
+ source_cap_px min/med/max (10, 13, 29) cap<=38: 67 / 67
+ skipped_pages [] needs_review [1, 3, 4, 5, 6, 8, 12, 14]
+  MISSING p0 kind=skip src='Presented by\nFairy Knight University'
+  MISSING p0 kind=sfx src='ズッ'
+  MISSING p4 kind=sfx src='ee'
+  MISSING p7 kind=sfx src='BPO!'
+  MISSING p8 kind=sfx src='リア'
+  MISSING p8 kind=sfx src='ドキ'
+  MISSING p8 kind=sfx src='ブッ'
+  MISSING p9 kind=speech src='ta-da'
+  MISSING p11 kind=sfx src='スス'
+  MISSING p11 kind=sfx src='スス'
+  MISSING p13 kind=fragment src='NEXT CHAPTER ON FRIDAY 7TH OF DECEMBER!'
+  p0 [thought] 'WHY AM I SUDDENLY ABLE TO SEE ALL OF THEM?' -> 'Sao tự nhiên lại thấy hết tất cả chúng vậy?' cap=14 region={'x1': 757, 'y1': 933, 'x2': 865, 'y2': 1105}
+  p0 [thought] "I HAVEN'T SEEN ANY TODAY..." -> 'Hôm nay chưa thấy con nào...' cap=17 region={'x1': 189, 'y1': 633, 'x2': 312, 'y2': 737}
+  p0 [thought] "MAYBE I CAN'T SEE THEM ANYMO--" -> 'Hay là mình không còn thấy chúng n--' cap=17 region={'x1': 38, 'y1': 643, 'x2': 154, 'y2': 777}
+  p0 [narration] 'WAS GONE BY THE MORNING.' -> 'Đã biến mất từ sáng sớm.' cap=14 region={'x1': 589, 'y1': 1036, 'x2': 691, 'y2': 1116}
+  p0 [thought] 'I SHOULD BE SAFE AT SCHOOL?' -> 'Ở trường thì phải an toàn chứ?' cap=None region={'x1': 484, 'y1': 280, 'x2': 632, 'y2': 435}
+  p0 [speech] 'ha...' -> 'ha...' cap=13 region={'x1': 228, 'y1': 391, 'x2': 271, 'y2': 416}
+  p0 [speech] 'Morning!' -> 'Chào buổi sáng!' cap=None region={'x1': 613, 'y1': 294, 'x2': 669, 'y2': 356}
+  p0 [skip] 'Presented by\nFairy Knight University' -> '' cap=None region={'x1': 705, 'y1': 7, 'x2': 962, 'y2': 59}
+  p0 [sfx] 'ズッ' -> '' cap=None region={'x1': 301, 'y1': 1002, 'x2': 417, 'y2': 1120}
+  p1 [speech] "DON'T SCARE ME LIKE THAT, HANA." -> 'Đừng làm tôi hết hồn như vậy, Hana.' cap=16 region={'x1': 609, 'y1': 831, 'x2': 705, 'y2': 948}
+  p1 [speech] 'HOW DID YOU KNOW IT WAS ME?!' -> 'SAO MÀ CẬU BIẾT LÀ MÌNH?!' cap=19 region={'x1': 473, 'y1': 1045, 'x2': 563, 'y2': 1223}
+  p1 [thought] 'THE SOFTNESS...' -> 'MỀM QUÁ...' cap=12 region={'x1': 138, 'y1': 1138, 'x2': 207, 'y2': 1191}
+  p1 [shout] 'MORNING!' -> 'Chào buổi sáng!' cap=None region={'x1': 711, 'y1': 205, 'x2': 975, 'y2': 333}
+  p1 [speech] '...' -> '...' cap=None region={'x1': 794, 'y1': 847, 'x2': 798, 'y2': 859}
+  p2 [speech] "ANYWAY WHAT'S UP? YOU DON'T NEED TO BE THAT SURPRISED." -> 'THẾ MÀ? CÓ CHUYỆN GÌ KHÔNG? KHÔNG CẦN NGạc NHIÊN vậy đâu.' cap=12 region={'x1': 746, 'y1': 222, 'x2': 856, 'y2': 331}
+  p2 [speech] 'HEY HANA, THIS IS THE THIRD FLOOR, RIGHT?' -> 'NÀY HANA, ĐÂY LÀ TẦNG BA, ĐÚNG KHÔNG?' cap=12 region={'x1': 701, 'y1': 1073, 'x2': 834, 'y2': 1148}
+  p2 [thought] "I'M NOT SEEING ANYTHING..." -> 'MÌNH KHÔNG THẤY GÌ CẢ...' cap=10 region={'x1': 266, 'y1': 204, 'x2': 354, 'y2': 271}
+  p2 [thought] 'MAYBE IT WAS JUST YESTERDAY' -> 'CÓ KHI CHỈ LÀ HÔM QUA THÔI' cap=10 region={'x1': 146, 'y1': 191, 'x2': 212, 'y2': 302}
+  p2 [speech] 'DID YOU HIT YOUR HEAD JUST NOW?' -> 'LÚC NẰM CẬU CÓ Đâm ĐẦU VÀO TƯỜNG À?' cap=12 region={'x1': 168, 'y1': 1098, 'x2': 271, 'y2': 1167}
+  p2 [speech] 'OF COURSE.' -> 'TẤT NHIÊN RỒI.' cap=12 region={'x1': 304, 'y1': 1116, 'x2': 384, 'y2': 1151}
+  p2 [speech] "IT'S NOTHING..." -> 'CHẲNG CÓ GÌ...' cap=12 region={'x1': 373, 'y1': 217, 'x2': 468, 'y2': 255}
+  p2 [speech] 'HUH?' -> 'HẢ?' cap=12 region={'x1': 330, 'y1': 1005, 'x2': 396, 'y2': 1033}
+  p3 [speech] 'MORNING.' -> 'Buổi sáng.' cap=19 region={'x1': 346, 'y1': 799, 'x2': 477, 'y2': 841}
+  p4 [thought] "I'M SCARED. I'M SCARED. I'M SCARED. I'M SCARED." -> 'Sợ quá. Sợ quá. Sợ quá. Sợ quá.' cap=None region={'x1': 34, 'y1': 352, 'x2': 284, 'y2': 652}
+  p4 [speech] "EVEN I'D GET A BIT NERVOUS IF YOU STARE AT ME THAT INTIMATELY." -> 'Ngồi nhìn tôi chằm chằm kiểu đó thì chính tôi cũng hơi run.' cap=11 region={'x1': 522, 'y1': 532, 'x2': 616, 'y2': 676}
+  p4 [thought] "WE'RE TOTALLY MAKING EYE-CONTACT. WE'RE TOTALLY MAKING EYE-CONTACT." -> 'Mình đang giao mắt hẳn hoi đấy. Giao mắt hẳn hoi đấy.' cap=None region={'x1': 315, 'y1': 53, 'x2': 510, 'y2': 381}
+  p4 [speech] 'WHAT IS IT?' -> 'Sao thế?' cap=11 region={'x1': 802, 'y1': 582, 'x2': 847, 'y2': 618}
+  p4 [shout] 'HEY!' -> 'Này!' cap=12 region={'x1': 812, 'y1': 877, 'x2': 856, 'y2': 898}
+  p4 [shout] 'HEEEY!' -> 'Nêyyyy!' cap=13 region={'x1': 654, 'y1': 1140, 'x2': 731, 'y2': 1175}
+  p4 [sfx] 'ee' -> '' cap=None region={'x1': 353, 'y1': 691, 'x2': 394, 'y2': 722}
+  p4 [speech] 'WHAT?' -> 'Hả?' cap=10 region={'x1': 665, 'y1': 182, 'x2': 719, 'y2': 203}
+  p4 [speech] '...' -> '...' cap=None region={'x1': 597, 'y1': 920, 'x2': 621, 'y2': 931}
+  p4 [speech] '...' -> '...' cap=None region={'x1': 165, 'y1': 918, 'x2': 190, 'y2': 929}
+  p5 [speech] 'WERE YOU MAYBE...' -> 'Nhỡ như cậu đang...' cap=18 region={'x1': 795, 'y1': 202, 'x2': 891, 'y2': 281}
+  p5 [speech] 'ABOUT TO CONFESS YOUR LOVE TO ME?' -> 'sắp tỏ tình với tớ thì sao?' cap=18 region={'x1': 303, 'y1': 322, 'x2': 444, 'y2': 432}
+  p5 [speech] 'MAYBE AT DON QUI?' -> 'Chắc là ở Don Qu?' cap=16 region={'x1': 311, 'y1': 1022, 'x2': 399, 'y2': 1092}
+  p5 [speech] 'HEY HANA... WHERE CAN I BUY A ROSARY?' -> 'Này Hana... mua chuỗi hạt ở đâu vậy?' cap=15 region={'x1': 716, 'y1': 842, 'x2': 850, 'y2': 951}
+  p5 [thought] 'I CAN TOTALLY STILL SEE THEM.' -> 'Tớ vẫn còn thấy chúng rõ mồn một.' cap=25 region={'x1': 153, 'y1': 775, 'x2': 274, 'y2': 951}
+  p5 [speech] 'Why do you want a rosary?' -> 'Sao cậu lại cần chuỗi hạt?' cap=None region={'x1': 255, 'y1': 1093, 'x2': 312, 'y2': 1161}
+  p5 [speech] 'A ROSARY?' -> 'Chuỗi hạt sao?' cap=None region={'x1': 336, 'y1': 825, 'x2': 456, 'y2': 886}
+  p5 [speech] 'Just kidding.' -> 'Đùa đấy.' cap=15 region={'x1': 314, 'y1': 555, 'x2': 434, 'y2': 593}
+  p5 [speech] 'MORNING' -> 'Chào buổi sáng' cap=None region={'x1': 530, 'y1': 790, 'x2': 574, 'y2': 904}
+  p6 [speech] "DID YOU SEE YESTERDAY'S TOTALLY FREAKY?" -> 'Cậu thấy cái hôm qua kinh dị chưa?' cap=17 region={'x1': 412, 'y1': 140, 'x2': 521, 'y2': 274}
+  p6 [speech] 'THAT WAS SO SCARY!' -> 'Sợ muốn chết luôn!' cap=29 region={'x1': 410, 'y1': 1072, 'x2': 512, 'y2': 1198}
+  p6 [speech] "IT'S ABOUT SCARY STORIES THAT REALLY HAPPENED!" -> 'Là mấy truyện ma có thật đó!' cap=17 region={'x1': 121, 'y1': 307, 'x2': 244, 'y2': 412}
+  p6 [speech] 'I WATCHED IT BECAUSE YOKOTA-KUN WAS ON IT BUT IT WAS SO SCARY!' -> 'Mình xem vì có Yokota-kun trên đó, mà nó kinh khủng lắm!' cap=24 region={'x1': 715, 'y1': 978, 'x2': 855, 'y2': 1227}
+  p6 [speech] 'AND WHEN THEY OPENED THE LOCKER...' -> 'Và khi họ mở tủ locker ra...' cap=15 region={'x1': 304, 'y1': 677, 'x2': 381, 'y2': 832}
+  p6 [speech] "WHAT'S TOTALLY FREAKY?" -> 'Có gì đáng sợ lắm không?' cap=12 region={'x1': 356, 'y1': 354, 'x2': 435, 'y2': 407}
+  p6 [shout] 'AAHH!' -> 'Aaa!' cap=16 region={'x1': 131, 'y1': 842, 'x2': 216, 'y2': 883}
+  p6 [speech] '...' -> '...' cap=None region={'x1': 165, 'y1': 565, 'x2': 179, 'y2': 577}
+  p6 [speech] 'OH I SAW THAT! THE ONE WITH THE CHOPPED-OFF HEAD!' -> 'Ồ mình biết cái đó! Cái có đầu bị chặt ấy!' cap=15 region={'x1': 576, 'y1': 1018, 'x2': 690, 'y2': 1212}
+  p7 [thought] "I GUESS SHE WON'T BE ABLE TO HELP ME..." -> 'Xem ra cô ấy không giúp được mình rồi...' cap=12 region={'x1': 428, 'y1': 1121, 'x2': 513, 'y2': 1208}
+  p7 [speech] 'I TURNED ON THE TV THE OTHER DAY AND THERE JUST HAPPENED TO BE A SCARY SCENE!' -> 'Hôm kia tôi bật TV tình cờ đúng lúc đang chiếu cảnh ma, sợ muốn chết!' cap=12 region={'x1': 336, 'y1': 746, 'x2': 525, 'y2': 840}
+  p7 [speech] 'IS IT OKAY TO SHOW THAT KIND OF STUFF ON TV?' -> 'Cho chiếu mấy thứ đó lên TV được không vậy?' cap=17 region={'x1': 168, 'y1': 190, 'x2': 294, 'y2': 348}
+  p7 [speech] 'THEY SAID THERE WAS A CHOPPED-OFF HEAD IN THE LOCKER!' -> 'Họ nói trong tủ locker có cái đầu bị chặt ra!' cap=19 region={'x1': 299, 'y1': 122, 'x2': 450, 'y2': 438}
+  p7 [speech] "YOU'RE PRETTY BAD WITH THESE KINDS OF THINGS, HUH?" -> 'Cậu dở chuyện này ghê ha?' cap=12 region={'x1': 702, 'y1': 751, 'x2': 818, 'y2': 855}
+  p7 [speech] "I DON'T GET HOW ANYONE COULDN'T BE BAD WITH THEM!" -> 'Chẳng hiểu sao lại có người không sợ mấy thứ đó!' cap=12 region={'x1': 537, 'y1': 1068, 'x2': 638, 'y2': 1209}
+  p7 [speech] 'WHAT KIND OF MESSED UP SHOW IS THAT?' -> 'Đó là cái chương trình gì mà kinh vậy?' cap=16 region={'x1': 317, 'y1': 523, 'x2': 434, 'y2': 629}
+  p7 [speech] 'I DUNNO WHAT TO TELL YOU...' -> 'Tôi biết nói sao đây...' cap=10 region={'x1': 109, 'y1': 565, 'x2': 179, 'y2': 638}
+  p7 [speech] 'IT MADE ME SPIT OUT THE BORSCHT I WAS EATING FOR DINNER!' -> 'Làm tôi phun cả món súp borscht đang ăn tối ra!' cap=12 region={'x1': 169, 'y1': 750, 'x2': 291, 'y2': 838}
+  p7 [speech] 'Borscht...' -> 'Borscht...' cap=None region={'x1': 109, 'y1': 905, 'x2': 174, 'y2': 939}
+  p7 [speech] 'TH- THEY SAID...' -> 'Họ... họ nói rằng...' cap=28 region={'x1': 764, 'y1': 170, 'x2': 868, 'y2': 299}
+  p7 [sfx] 'BPO!' -> '' cap=None region={'x1': 112, 'y1': 269, 'x2': 150, 'y2': 382}
+  p8 [speech] 'HEY... CAN YOU OPEN THE LOCKER FOR ME?' -> 'Này... mở tủ đồ giúp tớ được không?' cap=12 region={'x1': 772, 'y1': 196, 'x2': 869, 'y2': 304}
+  p8 [speech] "PLEASE! I WON'T BE ABLE TO CHANGE!" -> 'Xin đấy! Tớ không thay đổi được đâu!' cap=18 region={'x1': 135, 'y1': 217, 'x2': 244, 'y2': 330}
+  p8 [speech] 'THERE COULD BE A HEAD INSIDE!' -> 'Bên trong có thể có đầu người!' cap=18 region={'x1': 345, 'y1': 200, 'x2': 449, 'y2': 313}
+  p8 [speech] "THERE ISN'T..." -> 'Không có...' cap=12 region={'x1': 366, 'y1': 428, 'x2': 446, 'y2': 473}
+  p8 [speech] 'ha...' -> 'ha...' cap=12 region={'x1': 331, 'y1': 1070, 'x2': 383, 'y2': 1108}
+  p8 [sfx] 'リア' -> '' cap=None region={'x1': 189, 'y1': 605, 'x2': 232, 'y2': 687}
+  p8 [speech] 'WHY?' -> 'Sao?' cap=None region={'x1': 460, 'y1': 252, 'x2': 510, 'y2': 274}
+  p8 [sfx] 'ドキ' -> '' cap=None region={'x1': 308, 'y1': 755, 'x2': 395, 'y2': 928}
+  p8 [sfx] 'ブッ' -> '' cap=None region={'x1': 636, 'y1': 768, 'x2': 743, 'y2': 841}
+  p9 [speech] "SEE, THERE'S NOTHI--" -> 'NHÌN KIA, KHÔNG CÓ G--' cap=20 region={'x1': 309, 'y1': 1019, 'x2': 436, 'y2': 1106}
+  p9 [speech] 'ta-da' -> '' cap=None region={'x1': 487, 'y1': 1136, 'x2': 543, 'y2': 1180}
+  p10 [speech] 'THANK GOODNESS!' -> 'May quá!' cap=19 region={'x1': 767, 'y1': 1090, 'x2': 851, 'y2': 1173}
+  p11 [speech] "BUT YOU KNOW, SOMETIMES ON TV THEY QUICKLY OPEN IT AND THERE'S NOTHING INSIDE," -> 'Nhưng mà, đôi lúc trên TV họ mở ra nhanh lắm mà chẳng có gì bên trong,' cap=12 region={'x1': 127, 'y1': 187, 'x2': 324, 'y2': 275}
+  p11 [speech] 'YEAH. HURRY UP AND CHANGE.' -> 'Ừa. Nhanh đi thay đồ.' cap=12 region={'x1': 365, 'y1': 426, 'x2': 452, 'y2': 497}
+  p11 [speech] 'DO YOU KNOW WHAT I MEAN?' -> 'Cậu hiểu ý tớ không?' cap=12 region={'x1': 695, 'y1': 611, 'x2': 762, 'y2': 703}
+  p11 [speech] "I'M GLAD I HAVE A FRIEND LIKE YOU." -> 'Tớ rất vui vì có một người bạn như cậu.' cap=19 region={'x1': 373, 'y1': 131, 'x2': 462, 'y2': 317}
+  p11 [speech] "I CAN'T REACH." -> 'TUYỆT VÔNG TỚI.' cap=12 region={'x1': 107, 'y1': 1136, 'x2': 185, 'y2': 1200}
+  p11 [speech] "THEN WHEN THEY RELAX AND TURN AROUND, THERE'S A MONSTER RIGHT BEHIND THEM." -> 'Rồi lúc họ放松 quay lại, sẽ có quái vật ngay sau lưng họ.' cap=12 region={'x1': 116, 'y1': 396, 'x2': 241, 'y2': 537}
+  p11 [speech] 'THANKS!' -> 'Cảm ơn!' cap=19 region={'x1': 737, 'y1': 224, 'x2': 815, 'y2': 253}
+  p11 [speech] 'HUH?' -> 'Hả?' cap=12 region={'x1': 105, 'y1': 996, 'x2': 164, 'y2': 1029}
+  p11 [speech] "I REALLY WISH THEY DIDN'T DO THAT STUFF." -> 'Tớ thật sự ước họ đừng làm mấy trò đó.' cap=12 region={'x1': 117, 'y1': 620, 'x2': 254, 'y2': 673}
+  p11 [speech] 'TOTALLY.' -> 'CHẮC RỒI.' cap=25 region={'x1': 386, 'y1': 1072, 'x2': 506, 'y2': 1119}
+  p11 [sfx] 'スス' -> '' cap=None region={'x1': 331, 'y1': 832, 'x2': 379, 'y2': 919}
+  p11 [sfx] 'スス' -> '' cap=None region={'x1': 761, 'y1': 400, 'x2': 815, 'y2': 494}
+  p12 [thought] "NOTHING WILL HAPPEN IF I JUST PRETEND I CAN'T SE--" -> 'CHỈ CẦN TẢ VỜ NHƯ MÌNH KHÔNG NHÌN THẤY\nLÀ KHÔNG CHUYỆN GÌ ĐÂU--' cap=None region={'x1': 460, 'y1': 953, 'x2': 592, 'y2': 1107}
+  p12 [speech] "Just can't reach it." -> 'Cứ với không tới.' cap=None region={'x1': 575, 'y1': 165, 'x2': 641, 'y2': 269}
+  p12 [speech] 'DO YOU MIND GRABBING MY PHONE FOR ME?' -> 'Cậu lấy điện thoại của tớ giúp tớ nhé? Có sao không?' cap=12 region={'x1': 744, 'y1': 219, 'x2': 838, 'y2': 307}
+  p12 [speech] 'SURE.' -> 'Chắc rồi.' cap=None region={'x1': 784, 'y1': 1082, 'x2': 855, 'y2': 1105}
+  p12 [speech] "It's fine..." -> 'Không sao đâu...' cap=None region={'x1': 487, 'y1': 751, 'x2': 570, 'y2': 842}
+  p12 [speech] 'HUH?' -> 'HẢ?' cap=11 region={'x1': 480, 'y1': 492, 'x2': 532, 'y2': 512}
+  p13 [speech] "I REALLY WISH THEY DIDN'T DO THAT STUFF." -> 'TÔM ƠI, ƯỚC GÌ HỌ ĐỪNG LÀM Mấy chuyện đó.' cap=19 region={'x1': 160, 'y1': 1105, 'x2': 291, 'y2': 1196}
+  p13 [speech] 'feeling anemic?' -> 'Hơi thiếu máu à?' cap=None region={'x1': 314, 'y1': 1013, 'x2': 380, 'y2': 1070}
+  p13 [speech] 'Are you okay?' -> 'Cậu ổn chứ?' cap=10 region={'x1': 416, 'y1': 1007, 'x2': 463, 'y2': 1074}
+  p13 [fragment] 'NEXT CHAPTER ON FRIDAY 7TH OF DECEMBER!' -> '' cap=None region={'x1': 217, 'y1': 1328, 'x2': 835, 'y2': 1375}

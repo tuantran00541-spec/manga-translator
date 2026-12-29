@@ -1,0 +1,11 @@
+id,tier,severity,n_images_or_objects,denominator,chapters,formats,status_at_tip_a23068428,mechanism
+P1,translation-quality,SEVERE>100,110,238,4,manhwa,alive-unmeasured-after-pass1-png,grade p<0.3 on 110 distinct Genius slices; Pass2 no semantic QA
+P2,pass1-compression,SEVERE>100-historical,316,316,7,manhwa+manga,fixed-main-path-unproven,measured runs sent JPEG q75 downscale; tip PNG original a6d957890
+P3,blocker-done,SEVERE>100,316,316,7,manhwa+manga,alive,"7/7 completed_with_blockers -> project done, warning keys only"
+P4,memory-continuity,SEVERE>100,233,316,7,manhwa+manga,alive,memory_chapter.md never fed to next chapter; series learn deferred on blockers
+P5,clean-qc-blocker,SEVERE>100,309,693,12,manhwa+manga,alive-unremeasured,cleanup_verified=false 309/693 gate slices; residue 287 slices
+P6,input-container-cap,SEVERE>100-objects,644,2551,12,manhwa+manga,alive-unremeasured,container None 644/2551 translated objects (slice count not in audit json)
+P7,disk-export,SEVERE>100-historical,268,268,4,manhwa,partially-mitigated,Genius render export 0-1/chapter on quota; seam cache 400-925MB
+P8,lost-dialogue,below-gate,17,268,4,manhwa,alive,"Decision2 missing severe 17/268 Genius slices (flagged subset, lower bound)"
+P9,lost-dialogue,below-gate,27,48,3,manga,alive,Mieruko needs_review 27/48 pages; dialogue_missing blockers 3/3/2
+P10,provider-cache,below-gate,78,78,4,manhwa,config-deviation,Pass2 stateless test config: 78 calls cached_tokens=0

@@ -1,0 +1,51 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+GPU available: False, used: False
+TPU available: False, using: 0 TPU cores
+💡 Tip: For seamless cloud logging and experiment tracking, try installing [litlogger](https://pypi.org/project/litlogger/) to enable LitLogger, which logs metrics and artifacts automatically to the Lightning Experiments platform.
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/lightning_fabric/loggers/csv_logs.py:268: Experiment logs directory /home/runner/work/manga-translator/manga-translator/train-out/ exists and is not empty. Previous log files in this directory will be deleted when the new ones are saved!
+[2026-12-29 00:20:35] [INFO] rf-detr - Building Roboflow train dataset with square resize at resolution 704
+creating index...
+index created!
+[2026-12-29 00:20:35] [INFO] rf-detr - Building Roboflow val dataset with square resize at resolution 704
+creating index...
+index created!
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytorch_lightning/callbacks/model_checkpoint.py:881: Checkpoint directory /home/runner/work/manga-translator/manga-translator/train-out exists and is not empty.
+Loading `train_dataloader` to estimate number of stepping batches.
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytorch_lightning/utilities/_pytree.py:21: `isinstance(treespec, LeafSpec)` is deprecated, use `isinstance(treespec, TreeSpec) and treespec.is_leaf()` instead.
+┏━━━┳━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━┳━━━━━━━┓
+┃   ┃ Name        ┃ Type         ┃ Params ┃ Mode  ┃ FLOPs ┃
+┡━━━╇━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━╇━━━━━━━┩
+│ 0 │ model       │ LWDETR       │ 33.6 M │ train │     0 │
+│ 1 │ criterion   │ SetCriterion │      0 │ train │     0 │
+│ 2 │ postprocess │ PostProcess  │      0 │ train │     0 │
+└───┴─────────────┴──────────────┴────────┴───────┴───────┘
+Trainable params: 11.3 M                                                        
+Non-trainable params: 22.3 M                                                    
+Total params: 33.6 M                                                            
+Total estimated model params size (MB): 134.452                                 
+Modules in train mode: 483                                                      
+Modules in eval mode: 0                                                         
+Total FLOPs: 0                                                                  
+[2026-12-29 02:56:19] [INFO] rf-detr - Skipping validation-loss computation: compute_val_loss='auto' found no scheduler or callback monitoring 'val/loss', so no 'val/loss' metric is logged this run. Set compute_val_loss=True to log it every validation epoch (for example to read the curve from metrics.csv, TensorBoard, or Weights & Biases).
+            Val [1m([0mema[1m)[0m [1m([0mEpoch [1;36m1[0m/[1;36m1[0m[1m)[0m — Overall Metrics             
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃           mAP            ┃  mAR   ┃         F1 sweep         ┃
+┡━━━━━━━━┯━━━━━━━━┯━━━━━━━━╇━━━━━━━━╇━━━━━━━━┯━━━━━━━━┯━━━━━━━━┩
+│ [1;92m50:95[0m  │   [1;36m50[0m   │   [1;36m75[0m   │  @[1;36m500[0m  │   F1   │  Prec  │ Recall │
+├────────┼────────┼────────┼────────┼────────┼────────┼────────┤
+│ [1;36m0.4099[0m │ [1;36m0.6519[0m │ [1;36m0.4215[0m │ [1;36m0.6911[0m │ [1;36m0.6314[0m │ [1;36m0.6261[0m │ [1;36m0.6369[0m │
+└────────┴────────┴────────┴────────┴────────┴────────┴────────┘
+[2026-12-29 02:59:00] [INFO] rf-detr - Best EMA metric improved to 0.4099 (epoch 0)
+`Trainer.fit` stopped: `max_epochs=1` reached.
+[2026-12-29 02:59:03] [INFO] rf-detr - Best total checkpoint saved from EMA (regular=0.0000, ema=0.4099)
+[2026-12-29 02:59:03] [INFO] rf-detr - Loaded best weights from /home/runner/work/manga-translator/manga-translator/train-out/checkpoint_best_total.pth into the model.
+TRAIN DONE in 158.5m; output_dir contents:
+  train-out/checkpoint_0.ckpt 359.7MB
+  train-out/checkpoint_best_ema.pth 134.8MB
+  train-out/checkpoint_best_total.pth 134.8MB
+  train-out/last_ema.pth 134.8MB
+  train-out/metrics.csv 0.0MB
+  train-out/training_config.json 0.0MB

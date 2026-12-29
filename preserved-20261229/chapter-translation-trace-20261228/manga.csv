@@ -1,0 +1,14 @@
+id,layer,mechanism,n_pages,denominator_pages,n_chapters,n_objects,severity,example
+1,detect/container,"container only set on balloon plan success (balloon_layout.py:496,618; text_objects.py:353)",95,200,4,229,suspected,d04b98ab 152 obj/48 pages
+2,container/cap,source_cap missing with balloon plan (text_objects.py:354),104,200,4,250,exposure>100 harm unverified,cap_ratio<0.75 only 4 obj at tip
+3,CTD,letters_mask missing on translated object,3,200,2,4,suspected,d04b98ab 3 obj
+4,Pass1,empty story-kind translation,4,233,3,4,suspected,628 p41 GEEH GYAAA
+5,Pass1.5,dead wiring: pass15_save_filter never assigned (page_processing.py:567; pass15_save.py:47),114,233,4,293,exposure>100 harm unverified,SFX pages; clean eye-true 4 pages
+6,Pass2/title,readable title preserved untranslated; short skip/sfx/title outside bubble terminal (reader_first.py:1584-1593),11,233,4,11,suspected/policy,"KAGURABACHI, SPYxFAMILY"
+7,translation,CJK/URL/EN-heavy leak in translation,0,233,0,0,none found,eq-source 7 pages laugh/names
+8,clean,"residue_regions in manifest; LEFTOVER_PASSES=0 (page_processing.py:214), verify flags only (cleanup_verification.py:349,435)",44,233,4,68,suspected,"d04b98ab 43 regions/25 pages; ghost>200 24 obj/20 pages tip, retained>0.5 7 obj/6 pages"
+9,render,ink outside bubble >5% at tip gate; stored containment limits (_page_renderer_helpers.py:86; page_renderer.py:626; composition.py:443),23,200,4,26,suspected,7e9 p51 1462px/36.5%; 628 p26 87.3%
+10,render guard,below_readable_floor+low_render_contrast,6,200,1,6,suspected,d04b98ab only
+11,render/zero-font,"default.ttf untracked, ZeroFont default (font_metrics.py:36-54); fused glyph not remeasured at tip",,,,,unmeasured at tip,Mieruko ch2p9 old render
+12,export,"finish_blockers present; export gate blocks (routers/export.py:404,631,644); output PNG complete 233/233 dims match",26,233,4,,suspected,"title 11, low_contrast 11"
+13,detect miss,leftover/missing eye-true in Decision2 old render; no GT,9,240,3,,suspected,Mieruko ch1p1 WOW IT'S POURING

@@ -1,0 +1,13 @@
+{
+ "name": "verify_answer",
+ "description": "verify_answer()",
+ "about": "verify_answer()",
+ "parameters": {
+  "type": "object",
+  "properties": {}
+ },
+ "code": "import subprocess\np = subprocess.run(\"cd /home/hatch/workspace/persistent-mode-20261228/live-ws-clean && cat answer.txt && grep -qx 42 answer.txt && echo CONTENT_OK\", shell=True, capture_output=True, text=True)\nprint((p.stdout + p.stderr).strip())",
+ "kind": "exec",
+ "language": "python",
+ "contract": "create/1"
+}

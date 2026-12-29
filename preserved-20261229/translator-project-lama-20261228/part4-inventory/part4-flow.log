@@ -1,0 +1,18 @@
+obj 4 text_24823f3f5fa04e3f Mặt đất rung chuyển, tiếng gầm rú chói t
+update 200
+revert 200
+render chapter force 200 b'{"chapter_id":"8c74c0cd","source_url":null,"comic_format":"manga","requested_comic_format":"manga","comic_format_source":"user","pages":[{"original":"/api/image'
+export zip force 200 4022702 b'PK\x03\x04'
+download page 200 172034
+project create en 201 b'{"project":{"id":"a601ec951018","name":"part4-en-test","provider":"fpt","model":"Qwen4-35B-A3B","target_lang":"en","comic_format":"manga","story_notes":"","series_memory":"","chapters":[],"created_at"'
+project get 200
+project stop idle (200, b'{"project_id":"a601ec951018","stopped":false,"reason":"not running"}')
+project run empty (422, b'{"detail":"project has no pending chapters"}')
+project delete 200
+ai resume bogus 400
+ai queue discover bogus 400
+provider models bogus 400
+ocr cancel bogus 404
+process jobs bogus 400
+chapter bogus 400
+resume-download bogus (400, b'{"detail":"Invalid chapter_id: \'nope123\'"}')

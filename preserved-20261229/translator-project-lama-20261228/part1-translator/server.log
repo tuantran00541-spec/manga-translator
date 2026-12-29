@@ -1,0 +1,25 @@
+INFO:     Started server process [10982]
+INFO:     Waiting for application startup.
+2026-12-28 01:12:43 | WARNING  | app.main:108 - Models missing: lama-winner-a125-opset18.onnx — /api/process_pages will fail until models are placed in models/
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8799 (Press CTRL+C to quit)
+INFO:     127.0.0.1:54526 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54536 - "GET /api/chapters HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54544 - "GET /api/agent/config HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [10982]
+INFO:     Started server process [12845]
+INFO:     Waiting for application startup.
+2026-12-28 01:27:57 | WARNING  | app.main:108 - Models missing: lama-winner-a125-opset18.onnx — /api/process_pages will fail until models are placed in models/
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8799 (Press CTRL+C to quit)
+INFO:     127.0.0.1:57286 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57292 - "GET /api/chapters HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57300 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57312 - "GET /api/image/8c74c0cd/8/rendered HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [12845]

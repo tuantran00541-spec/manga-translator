@@ -1,0 +1,120 @@
+[start] images=160 resume_rows=0
+[1/160] manga-62826b2f p1 -> {'leftover_orig': 0.016, 'ant_or_overlap': 0.023, 'missing_blank': 0.017, 'overflow': 0.075, 'blurry_unreadable': 0.038, 'visible_defect': 0.168} calls=1 tok=1642
+[2/160] manga-62826b2f p12 -> {'leftover_orig': 0.015, 'blurry_unreadable': 0.025, 'missing_blank': 0.02, 'overflow': 0.045, 'ant_or_overlap': 0.086, 'visible_defect': 0.108} calls=2 tok=3284
+[3/160] manga-62826b2f p17 -> {'overflow': 0.039, 'missing_blank': 0.012, 'leftover_orig': 0.012, 'visible_defect': 0.078, 'blurry_unreadable': 0.034, 'ant_or_overlap': 0.06} calls=3 tok=4926
+[4/160] manga-62826b2f p22 -> {'overflow': 0.085, 'leftover_orig': 0.131, 'missing_blank': 0.022, 'visible_defect': 0.177, 'blurry_unreadable': 0.024, 'ant_or_overlap': 0.04} calls=4 tok=6568
+[5/160] manga-62826b2f p27 -> {'blurry_unreadable': 0.023, 'overflow': 0.1, 'leftover_orig': 0.014, 'missing_blank': 0.026, 'ant_or_overlap': 0.041, 'visible_defect': 0.135} calls=5 tok=8210
+[6/160] manga-62826b2f p32 -> {'ant_or_overlap': 0.047, 'blurry_unreadable': 0.04, 'leftover_orig': 0.028, 'visible_defect': 0.195, 'missing_blank': 0.058, 'overflow': 0.055} calls=6 tok=9852
+[7/160] manga-62826b2f p37 -> {'overflow': 0.045, 'ant_or_overlap': 0.024, 'visible_defect': 0.318, 'blurry_unreadable': 0.027, 'missing_blank': 0.018, 'leftover_orig': 0.02} calls=7 tok=11494
+[8/160] manga-62826b2f p42 -> {'ant_or_overlap': 0.237, 'missing_blank': 0.024, 'visible_defect': 0.208, 'leftover_orig': 0.035, 'overflow': 0.618, 'blurry_unreadable': 0.056} calls=8 tok=13136
+[9/160] manga-62826b2f p50 -> {'overflow': 0.049, 'missing_blank': 0.022, 'leftover_orig': 0.043, 'visible_defect': 0.205, 'ant_or_overlap': 0.037, 'blurry_unreadable': 0.034} calls=9 tok=14778
+[10/160] manga-62826b2f p56 -> {'visible_defect': 0.188, 'missing_blank': 0.022, 'blurry_unreadable': 0.058, 'overflow': 0.108, 'leftover_orig': 0.035, 'ant_or_overlap': 0.474} calls=10 tok=16420
+[11/160] manga-62826b2f p62 -> {'blurry_unreadable': 0.029, 'leftover_orig': 0.012, 'overflow': 0.068, 'visible_defect': 0.074, 'ant_or_overlap': 0.028, 'missing_blank': 0.012} calls=11 tok=18062
+[12/160] manga-62826b2f p67 -> {'ant_or_overlap': 0.307, 'blurry_unreadable': 0.04, 'overflow': 0.107, 'missing_blank': 0.019, 'leftover_orig': 0.063, 'visible_defect': 0.413} calls=12 tok=19704
+[13/160] manga-62826b2f p72 -> {'blurry_unreadable': 0.03, 'missing_blank': 0.095, 'overflow': 0.038, 'ant_or_overlap': 0.031, 'leftover_orig': 0.971, 'visible_defect': 0.894} calls=13 tok=21346
+[14/160] manga-62826b2f p77 -> {'overflow': 0.043, 'missing_blank': 0.021, 'leftover_orig': 0.026, 'blurry_unreadable': 0.02, 'ant_or_overlap': 0.068, 'visible_defect': 0.136} calls=14 tok=22988
+[15/160] manga-62826b2f p82 -> {'blurry_unreadable': 0.031, 'visible_defect': 0.129, 'missing_blank': 0.012, 'ant_or_overlap': 0.046, 'leftover_orig': 0.014, 'overflow': 0.062} calls=15 tok=24630
+[16/160] manga-7e9a22e3 p5 -> {'overflow': 0.51, 'missing_blank': 0.088, 'leftover_orig': 0.985, 'visible_defect': 0.952, 'blurry_unreadable': 0.323, 'ant_or_overlap': 0.907} calls=16 tok=26260
+[17/160] manga-7e9a22e3 p9 -> {'blurry_unreadable': 0.033, 'ant_or_overlap': 0.058, 'leftover_orig': 0.02, 'visible_defect': 0.161, 'overflow': 0.034, 'missing_blank': 0.019} calls=17 tok=27890
+[18/160] manga-7e9a22e3 p13 -> {'missing_blank': 0.023, 'leftover_orig': 0.048, 'overflow': 0.263, 'blurry_unreadable': 0.078, 'ant_or_overlap': 0.402, 'visible_defect': 0.355} calls=18 tok=29520
+[19/160] manga-7e9a22e3 p17 -> {'leftover_orig': 0.026, 'blurry_unreadable': 0.033, 'overflow': 0.091, 'ant_or_overlap': 0.056, 'missing_blank': 0.017, 'visible_defect': 0.184} calls=19 tok=31150
+[20/160] manga-7e9a22e3 p20 -> {'missing_blank': 0.018, 'overflow': 0.111, 'visible_defect': 0.241, 'ant_or_overlap': 0.269, 'leftover_orig': 0.024, 'blurry_unreadable': 0.043} calls=20 tok=32780
+[21/160] manga-7e9a22e3 p24 -> {'leftover_orig': 0.017, 'missing_blank': 0.017, 'overflow': 0.113, 'visible_defect': 0.245, 'blurry_unreadable': 0.043, 'ant_or_overlap': 0.436} calls=21 tok=34410
+[22/160] manga-7e9a22e3 p28 -> {'missing_blank': 0.011, 'ant_or_overlap': 0.018, 'blurry_unreadable': 0.017, 'overflow': 0.018, 'leftover_orig': 0.014, 'visible_defect': 0.052} calls=22 tok=36040
+[23/160] manga-7e9a22e3 p32 -> {'overflow': 0.166, 'missing_blank': 0.016, 'ant_or_overlap': 0.242, 'leftover_orig': 0.049, 'blurry_unreadable': 0.04, 'visible_defect': 0.461} calls=23 tok=37670
+[24/160] manga-7e9a22e3 p36 -> {'missing_blank': 0.013, 'leftover_orig': 0.023, 'visible_defect': 0.227, 'overflow': 0.233, 'ant_or_overlap': 0.297, 'blurry_unreadable': 0.055} calls=24 tok=39300
+[25/160] manga-7e9a22e3 p40 -> {'overflow': 0.062, 'missing_blank': 0.015, 'visible_defect': 0.111, 'ant_or_overlap': 0.048, 'leftover_orig': 0.017, 'blurry_unreadable': 0.03} calls=25 tok=40930
+[26/160] manga-7e9a22e3 p43 -> {'leftover_orig': 0.013, 'ant_or_overlap': 0.033, 'overflow': 0.041, 'visible_defect': 0.156, 'missing_blank': 0.019, 'blurry_unreadable': 0.022} calls=26 tok=42560
+[pace] used=42560 sleeping 1s
+[27/160] manga-7e9a22e3 p47 -> {'visible_defect': 0.075, 'missing_blank': 0.011, 'blurry_unreadable': 0.018, 'leftover_orig': 0.013, 'overflow': 0.05, 'ant_or_overlap': 0.03} calls=27 tok=44190
+[28/160] manga-7e9a22e3 p51 -> {'visible_defect': 0.483, 'missing_blank': 0.029, 'blurry_unreadable': 0.061, 'ant_or_overlap': 0.642, 'leftover_orig': 0.026, 'overflow': 0.913} calls=28 tok=45804
+[29/160] manga-8c74c0cd p4 -> {'missing_blank': 0.98, 'ant_or_overlap': 0.041, 'leftover_orig': 0.116, 'blurry_unreadable': 0.092, 'overflow': 0.382, 'visible_defect': 0.943} calls=29 tok=47446
+[30/160] manga-8c74c0cd p6 -> {'ant_or_overlap': 0.06, 'leftover_orig': 0.021, 'missing_blank': 0.031, 'blurry_unreadable': 0.032, 'overflow': 0.062, 'visible_defect': 0.271} calls=30 tok=49088
+[31/160] manga-8c74c0cd p8 -> {'missing_blank': 0.022, 'blurry_unreadable': 0.016, 'ant_or_overlap': 0.036, 'overflow': 0.034, 'visible_defect': 0.144, 'leftover_orig': 0.016} calls=31 tok=50730
+[pace] used=42520 sleeping 1s
+[32/160] manga-8c74c0cd p9 -> {'ant_or_overlap': 0.022, 'missing_blank': 0.115, 'leftover_orig': 0.02, 'overflow': 0.017, 'blurry_unreadable': 0.028, 'visible_defect': 0.34} calls=32 tok=52372
+[33/160] manga-8c74c0cd p10 -> {'leftover_orig': 0.023, 'blurry_unreadable': 0.017, 'missing_blank': 0.039, 'ant_or_overlap': 0.036, 'visible_defect': 0.246, 'overflow': 0.118} calls=33 tok=54014
+[pace] used=42520 sleeping 7s
+[34/160] manga-8c74c0cd p11 -> {'leftover_orig': 0.021, 'visible_defect': 0.261, 'ant_or_overlap': 0.055, 'overflow': 0.28, 'blurry_unreadable': 0.021, 'missing_blank': 0.585} calls=34 tok=55656
+[35/160] manga-8c74c0cd p12 -> {'ant_or_overlap': 0.047, 'missing_blank': 0.043, 'visible_defect': 0.515, 'blurry_unreadable': 0.023, 'leftover_orig': 0.027, 'overflow': 0.241} calls=35 tok=57298
+[pace] used=42520 sleeping 1s
+[36/160] manga-8c74c0cd p13 -> {'leftover_orig': 0.026, 'blurry_unreadable': 0.032, 'ant_or_overlap': 0.08, 'visible_defect': 0.273, 'missing_blank': 0.117, 'overflow': 0.049} calls=36 tok=58940
+[37/160] manga-8c74c0cd p14 -> {'missing_blank': 0.043, 'overflow': 0.089, 'leftover_orig': 0.057, 'ant_or_overlap': 0.357, 'visible_defect': 0.364, 'blurry_unreadable': 0.081} calls=37 tok=60582
+[pace] used=42520 sleeping 1s
+[38/160] manga-d04b98ab p1 -> {'ant_or_overlap': 0.084, 'blurry_unreadable': 0.029, 'visible_defect': 0.19, 'leftover_orig': 0.012, 'overflow': 0.041, 'missing_blank': 0.016} calls=38 tok=62212
+[39/160] manga-d04b98ab p6 -> {'overflow': 0.042, 'blurry_unreadable': 0.018, 'visible_defect': 0.103, 'missing_blank': 0.023, 'leftover_orig': 0.016, 'ant_or_overlap': 0.024} calls=39 tok=63842
+[40/160] manga-d04b98ab p11 -> {'ant_or_overlap': 0.476, 'visible_defect': 0.531, 'overflow': 0.326, 'missing_blank': 0.045, 'blurry_unreadable': 0.139, 'leftover_orig': 0.911} calls=40 tok=65472
+[41/160] manga-d04b98ab p16 -> {'missing_blank': 0.024, 'overflow': 0.231, 'ant_or_overlap': 0.43, 'visible_defect': 0.336, 'blurry_unreadable': 0.035, 'leftover_orig': 0.023} calls=41 tok=67102
+[42/160] manga-d04b98ab p21 -> {'missing_blank': 0.015, 'leftover_orig': 0.026, 'ant_or_overlap': 0.243, 'visible_defect': 0.206, 'blurry_unreadable': 0.033, 'overflow': 0.181} calls=42 tok=68732
+[43/160] manga-d04b98ab p26 -> {'missing_blank': 0.025, 'blurry_unreadable': 0.051, 'visible_defect': 0.206, 'leftover_orig': 0.023, 'overflow': 0.125, 'ant_or_overlap': 0.231} calls=43 tok=70362
+[44/160] manga-d04b98ab p31 -> {'ant_or_overlap': 0.404, 'blurry_unreadable': 0.081, 'overflow': 0.523, 'leftover_orig': 0.425, 'missing_blank': 0.031, 'visible_defect': 0.623} calls=44 tok=71992
+[45/160] manga-d04b98ab p36 -> {'visible_defect': 0.21, 'leftover_orig': 0.033, 'ant_or_overlap': 0.22, 'overflow': 0.64, 'blurry_unreadable': 0.046, 'missing_blank': 0.075} calls=45 tok=73622
+[46/160] manga-d04b98ab p40 -> {'blurry_unreadable': 0.04, 'visible_defect': 0.199, 'ant_or_overlap': 0.104, 'overflow': 0.169, 'missing_blank': 0.011, 'leftover_orig': 0.013} calls=46 tok=75252
+[47/160] manga-d04b98ab p46 -> {'leftover_orig': 0.016, 'missing_blank': 0.024, 'ant_or_overlap': 0.526, 'overflow': 0.248, 'visible_defect': 0.472, 'blurry_unreadable': 0.052} calls=47 tok=76882
+[48/160] manga-d04b98ab p51 -> {'overflow': 0.152, 'missing_blank': 0.066, 'ant_or_overlap': 0.077, 'leftover_orig': 0.023, 'blurry_unreadable': 0.056, 'visible_defect': 0.239} calls=48 tok=78512
+[49/160] manga-d04b98ab p56 -> {'visible_defect': 0.116, 'blurry_unreadable': 0.047, 'overflow': 0.136, 'leftover_orig': 0.043, 'missing_blank': 0.022, 'ant_or_overlap': 0.304} calls=49 tok=80142
+[50/160] manga-d04b98ab p61 -> {'blurry_unreadable': 0.045, 'overflow': 0.675, 'visible_defect': 0.225, 'missing_blank': 0.023, 'ant_or_overlap': 0.495, 'leftover_orig': 0.016} calls=50 tok=81772
+[51/160] manga-d04b98ab p66 -> {'visible_defect': 0.241, 'missing_blank': 0.036, 'ant_or_overlap': 0.055, 'blurry_unreadable': 0.021, 'leftover_orig': 0.046, 'overflow': 0.062} calls=51 tok=83402
+[52/160] genius1 p1 -> {'missing_blank': 0.019, 'ant_or_overlap': 0.024, 'visible_defect': 0.189, 'leftover_orig': 0.015, 'overflow': 0.052, 'blurry_unreadable': 0.019} calls=52 tok=85032
+[53/160] genius1 p5 -> {'ant_or_overlap': 0.149, 'blurry_unreadable': 0.085, 'overflow': 0.882, 'missing_blank': 0.99, 'visible_defect': 0.951, 'leftover_orig': 0.097} calls=53 tok=86622
+[54/160] genius1 p14 -> {'blurry_unreadable': 0.088, 'overflow': 0.037, 'leftover_orig': 0.022, 'ant_or_overlap': 0.837, 'visible_defect': 0.146, 'missing_blank': 0.017} calls=54 tok=88272
+[55/160] genius1 p18 -> {'missing_blank': 0.01, 'visible_defect': 0.039, 'leftover_orig': 0.01, 'blurry_unreadable': 0.015, 'ant_or_overlap': 0.013, 'overflow': 0.014} calls=55 tok=89905
+[56/160] genius1 p23 -> {'overflow': 0.569, 'leftover_orig': 0.01, 'ant_or_overlap': 0.023, 'visible_defect': 0.09, 'missing_blank': 0.008, 'blurry_unreadable': 0.018} calls=56 tok=91557
+[57/160] genius1 p27 -> {'leftover_orig': 0.427, 'overflow': 0.379, 'missing_blank': 0.919, 'blurry_unreadable': 0.5, 'visible_defect': 0.94, 'ant_or_overlap': 0.203} calls=57 tok=93171
+[58/160] genius1 p33 -> {'blurry_unreadable': 0.062, 'missing_blank': 0.021, 'visible_defect': 0.62, 'ant_or_overlap': 0.029, 'overflow': 0.027, 'leftover_orig': 0.025} calls=58 tok=94821
+[59/160] genius1 p38 -> {'ant_or_overlap': 0.663, 'leftover_orig': 0.663, 'overflow': 0.078, 'visible_defect': 0.847, 'blurry_unreadable': 0.228, 'missing_blank': 0.029} calls=59 tok=96425
+[pace] used=42411 sleeping 5s
+[60/160] genius1 p42 -> {'ant_or_overlap': 0.037, 'overflow': 0.296, 'visible_defect': 0.874, 'blurry_unreadable': 0.046, 'leftover_orig': 0.148, 'missing_blank': 0.031} calls=60 tok=98053
+[61/160] genius1 p47 -> {'leftover_orig': 0.012, 'missing_blank': 0.015, 'overflow': 0.033, 'ant_or_overlap': 0.016, 'blurry_unreadable': 0.016, 'visible_defect': 0.056} calls=61 tok=99683
+[62/160] genius1 p52 -> {'leftover_orig': 0.014, 'visible_defect': 0.105, 'overflow': 0.03, 'ant_or_overlap': 0.021, 'missing_blank': 0.016, 'blurry_unreadable': 0.025} calls=62 tok=101304
+[63/160] genius1 p56 -> {'blurry_unreadable': 0.017, 'visible_defect': 0.175, 'overflow': 0.074, 'missing_blank': 0.013, 'leftover_orig': 0.022, 'ant_or_overlap': 0.014} calls=63 tok=102946
+[pace] used=42364 sleeping 2s
+[64/160] genius1 p60 -> {'blurry_unreadable': 0.014, 'ant_or_overlap': 0.013, 'visible_defect': 0.049, 'leftover_orig': 0.01, 'missing_blank': 0.011, 'overflow': 0.013} calls=64 tok=104596
+[65/160] genius2 p1 -> {'leftover_orig': 0.01, 'blurry_unreadable': 0.015, 'overflow': 0.015, 'missing_blank': 0.013, 'ant_or_overlap': 0.013, 'visible_defect': 0.66} calls=65 tok=106217
+[66/160] genius2 p5 -> {'visible_defect': 0.77, 'ant_or_overlap': 0.023, 'blurry_unreadable': 0.026, 'leftover_orig': 0.014, 'overflow': 0.075, 'missing_blank': 0.047} calls=66 tok=107847
+[67/160] genius2 p11 -> {'ant_or_overlap': 0.029, 'overflow': 0.026, 'visible_defect': 0.881, 'missing_blank': 0.974, 'blurry_unreadable': 0.035, 'leftover_orig': 0.047} calls=67 tok=109501
+[pace] used=42399 sleeping 1s
+[68/160] genius2 p16 -> {'missing_blank': 0.015, 'overflow': 0.233, 'ant_or_overlap': 0.016, 'visible_defect': 0.127, 'blurry_unreadable': 0.02, 'leftover_orig': 0.014} calls=68 tok=111153
+[69/160] genius2 p21 -> {'visible_defect': 0.121, 'overflow': 0.027, 'ant_or_overlap': 0.017, 'blurry_unreadable': 0.019, 'leftover_orig': 0.013, 'missing_blank': 0.013} calls=69 tok=112775
+[70/160] genius2 p27 -> {'missing_blank': 0.98, 'leftover_orig': 0.03, 'overflow': 0.143, 'blurry_unreadable': 0.046, 'visible_defect': 0.967, 'ant_or_overlap': 0.034} calls=70 tok=114429
+[71/160] genius2 p32 -> {'ant_or_overlap': 0.04, 'missing_blank': 0.018, 'blurry_unreadable': 0.018, 'overflow': 0.886, 'leftover_orig': 0.018, 'visible_defect': 0.6} calls=71 tok=116079
+[pace] used=42457 sleeping 1s
+[72/160] genius2 p38 -> {'missing_blank': 0.017, 'ant_or_overlap': 0.029, 'overflow': 0.933, 'visible_defect': 0.683, 'leftover_orig': 0.017, 'blurry_unreadable': 0.02} calls=72 tok=117733
+[73/160] genius2 p42 -> {'blurry_unreadable': 0.02, 'ant_or_overlap': 0.025, 'overflow': 0.071, 'visible_defect': 0.125, 'leftover_orig': 0.012, 'missing_blank': 0.014} calls=73 tok=119363
+[74/160] genius2 p48 -> {'blurry_unreadable': 0.017, 'ant_or_overlap': 0.017, 'overflow': 0.014, 'visible_defect': 0.102, 'missing_blank': 0.18, 'leftover_orig': 0.013} calls=74 tok=121001
+[75/160] genius2 p54 -> {'missing_blank': 0.033, 'ant_or_overlap': 0.092, 'blurry_unreadable': 0.048, 'overflow': 0.063, 'visible_defect': 0.824, 'leftover_orig': 0.043} calls=75 tok=122643
+[76/160] genius2 p59 -> {'visible_defect': 0.52, 'ant_or_overlap': 0.015, 'overflow': 0.016, 'missing_blank': 0.011, 'blurry_unreadable': 0.018, 'leftover_orig': 0.013} calls=76 tok=124273
+[77/160] genius2 p65 -> {'overflow': 0.321, 'leftover_orig': 0.012, 'ant_or_overlap': 0.014, 'visible_defect': 0.094, 'blurry_unreadable': 0.016, 'missing_blank': 0.009} calls=77 tok=125894
+[78/160] genius2 p70 -> {'ant_or_overlap': 0.016, 'overflow': 0.023, 'missing_blank': 0.009, 'blurry_unreadable': 0.024, 'visible_defect': 0.151, 'leftover_orig': 0.009} calls=78 tok=127524
+[79/160] genius3 p2 -> {'visible_defect': 0.903, 'overflow': 0.028, 'leftover_orig': 0.029, 'missing_blank': 0.042, 'ant_or_overlap': 0.087, 'blurry_unreadable': 0.038} calls=79 tok=129128
+[80/160] genius3 p6 -> {'leftover_orig': 0.012, 'blurry_unreadable': 0.016, 'missing_blank': 0.009, 'visible_defect': 0.555, 'ant_or_overlap': 0.014, 'overflow': 0.029} calls=80 tok=130758
+[81/160] genius3 p10 -> {'leftover_orig': 0.017, 'visible_defect': 0.087, 'missing_blank': 0.022, 'ant_or_overlap': 0.015, 'overflow': 0.017, 'blurry_unreadable': 0.016} calls=81 tok=132400
+[82/160] genius3 p16 -> {'visible_defect': 0.164, 'missing_blank': 0.024, 'overflow': 0.027, 'leftover_orig': 0.047, 'blurry_unreadable': 0.032, 'ant_or_overlap': 0.025} calls=82 tok=134033
+[83/160] genius3 p20 -> {'leftover_orig': 0.019, 'ant_or_overlap': 0.284, 'blurry_unreadable': 0.027, 'overflow': 0.219, 'missing_blank': 0.018, 'visible_defect': 0.28} calls=83 tok=135663
+[84/160] genius3 p25 -> {'ant_or_overlap': 0.018, 'visible_defect': 0.937, 'missing_blank': 0.009, 'blurry_unreadable': 0.025, 'overflow': 0.041, 'leftover_orig': 0.009} calls=84 tok=137269
+[pace] used=42448 sleeping 1s
+[85/160] genius3 p29 -> {'visible_defect': 0.666, 'ant_or_overlap': 0.028, 'blurry_unreadable': 0.037, 'overflow': 0.015, 'missing_blank': 0.011, 'leftover_orig': 0.01} calls=85 tok=138875
+[pace] used=42450 sleeping 5s
+[86/160] genius3 p34 -> {'ant_or_overlap': 0.013, 'blurry_unreadable': 0.014, 'overflow': 0.04, 'leftover_orig': 0.012, 'visible_defect': 0.073, 'missing_blank': 0.01} calls=86 tok=140496
+[87/160] genius3 p38 -> {'missing_blank': 0.082, 'blurry_unreadable': 0.25, 'leftover_orig': 0.979, 'overflow': 0.934, 'visible_defect': 0.932, 'ant_or_overlap': 0.879} calls=87 tok=142150
+[88/160] genius3 p42 -> {'visible_defect': 0.067, 'overflow': 0.016, 'leftover_orig': 0.016, 'missing_blank': 0.013, 'blurry_unreadable': 0.024, 'ant_or_overlap': 0.03} calls=88 tok=143788
+[89/160] genius3 p47 -> {'visible_defect': 0.11, 'leftover_orig': 0.01, 'missing_blank': 0.038, 'ant_or_overlap': 0.033, 'overflow': 0.016, 'blurry_unreadable': 0.033} calls=89 tok=145433
+[90/160] genius3 p51 -> {'ant_or_overlap': 0.015, 'missing_blank': 0.013, 'visible_defect': 0.512, 'overflow': 0.035, 'blurry_unreadable': 0.016, 'leftover_orig': 0.013} calls=90 tok=147033
+[91/160] genius3 p58 -> {'blurry_unreadable': 0.014, 'ant_or_overlap': 0.012, 'missing_blank': 0.022, 'leftover_orig': 0.01, 'overflow': 0.025, 'visible_defect': 0.072} calls=91 tok=148647
+[92/160] genius3 p62 -> {'visible_defect': 0.197, 'leftover_orig': 0.01, 'missing_blank': 0.01, 'blurry_unreadable': 0.024, 'overflow': 0.438, 'ant_or_overlap': 0.017} calls=92 tok=150272
+[93/160] genius4 p1 -> {'blurry_unreadable': 0.015, 'ant_or_overlap': 0.013, 'visible_defect': 0.089, 'overflow': 0.013, 'leftover_orig': 0.01, 'missing_blank': 0.011} calls=93 tok=151920
+[94/160] genius4 p6 -> {'missing_blank': 0.015, 'visible_defect': 0.111, 'leftover_orig': 0.013, 'overflow': 0.103, 'ant_or_overlap': 0.025, 'blurry_unreadable': 0.025} calls=94 tok=153524
+Traceback (most recent call last):
+  File "/home/hatch/workspace/decision2-after-fix-20261229/score_after_fix.py", line 172, in <module>
+    main()
+  File "/home/hatch/workspace/decision2-after-fix-20261229/score_after_fix.py", line 142, in main
+    ans, toks = ask(r["render"], {qid: QUESTIONS[qid] for qid in missing})
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/decision2-after-fix-20261229/score_after_fix.py", line 87, in ask
+    Image.open(path).convert("RGB").save(buf, format="JPEG", quality=85)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/PIL/Image.py", line 995, in convert
+    self.load()
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/PIL/ImageFile.py", line 290, in load
+    raise OSError(msg)
+OSError: image file is truncated (4 bytes not processed)

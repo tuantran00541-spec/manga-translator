@@ -1,0 +1,72 @@
+[start] images=160 resume_rows=564
+[95/160] genius4 p10 -> {'leftover_orig': 0.013, 'visible_defect': 0.463, 'overflow': 0.761, 'missing_blank': 0.013, 'ant_or_overlap': 0.027, 'blurry_unreadable': 0.02} calls=1 tok=1642
+[96/160] genius4 p14 -> {'missing_blank': 0.062, 'overflow': 0.026, 'leftover_orig': 0.032, 'visible_defect': 0.269, 'blurry_unreadable': 0.018, 'ant_or_overlap': 0.027} calls=2 tok=3284
+[97/160] genius4 p18 -> {'missing_blank': 0.014, 'blurry_unreadable': 0.016, 'visible_defect': 0.045, 'overflow': 0.016, 'ant_or_overlap': 0.021, 'leftover_orig': 0.01} calls=3 tok=4914
+[98/160] genius4 p22 -> {'blurry_unreadable': 0.056, 'visible_defect': 0.286, 'missing_blank': 0.019, 'overflow': 0.198, 'leftover_orig': 0.088, 'ant_or_overlap': 0.312} calls=4 tok=6542
+[99/160] genius4 p26 -> {'blurry_unreadable': 0.028, 'overflow': 0.911, 'leftover_orig': 0.012, 'missing_blank': 0.01, 'visible_defect': 0.596, 'ant_or_overlap': 0.095} calls=5 tok=8142
+[100/160] genius4 p31 -> {'visible_defect': 0.656, 'blurry_unreadable': 0.026, 'overflow': 0.928, 'missing_blank': 0.022, 'ant_or_overlap': 0.475, 'leftover_orig': 0.01} calls=6 tok=9772
+[101/160] genius4 p35 -> {'blurry_unreadable': 0.023, 'visible_defect': 0.091, 'overflow': 0.025, 'leftover_orig': 0.017, 'missing_blank': 0.009, 'ant_or_overlap': 0.055} calls=7 tok=11424
+[102/160] genius4 p39 -> {'leftover_orig': 0.009, 'blurry_unreadable': 0.015, 'ant_or_overlap': 0.017, 'missing_blank': 0.007, 'overflow': 0.08, 'visible_defect': 0.057} calls=8 tok=13055
+[103/160] genius4 p43 -> {'missing_blank': 0.014, 'visible_defect': 0.077, 'overflow': 0.011, 'blurry_unreadable': 0.016, 'leftover_orig': 0.014, 'ant_or_overlap': 0.013} calls=9 tok=14685
+[104/160] genius4 p47 -> {'leftover_orig': 0.018, 'blurry_unreadable': 0.033, 'overflow': 0.363, 'visible_defect': 0.152, 'missing_blank': 0.014, 'ant_or_overlap': 0.137} calls=10 tok=16318
+[105/160] genius4 p51 -> {'leftover_orig': 0.013, 'ant_or_overlap': 0.033, 'blurry_unreadable': 0.029, 'overflow': 0.058, 'visible_defect': 0.123, 'missing_blank': 0.011} calls=11 tok=17922
+[106/160] murim1 p3 -> {'leftover_orig': 0.012, 'ant_or_overlap': 0.014, 'overflow': 0.055, 'missing_blank': 0.028, 'blurry_unreadable': 0.014, 'visible_defect': 0.079} calls=12 tok=19574
+[107/160] murim1 p23 -> {'ant_or_overlap': 0.011, 'missing_blank': 0.007, 'blurry_unreadable': 0.013, 'visible_defect': 0.05, 'overflow': 0.017, 'leftover_orig': 0.011} calls=13 tok=21222
+[108/160] murim1 p30 -> {'ant_or_overlap': 0.066, 'leftover_orig': 0.016, 'overflow': 0.037, 'visible_defect': 0.209, 'missing_blank': 0.024, 'blurry_unreadable': 0.051} calls=14 tok=22864
+[109/160] murim1 p35 -> {'blurry_unreadable': 0.02, 'missing_blank': 0.021, 'visible_defect': 0.205, 'ant_or_overlap': 0.019, 'leftover_orig': 0.02, 'overflow': 0.027} calls=15 tok=24514
+[110/160] murim1 p40 -> {'ant_or_overlap': 0.087, 'blurry_unreadable': 0.099, 'overflow': 0.049, 'visible_defect': 0.587, 'missing_blank': 0.483, 'leftover_orig': 0.024} calls=16 tok=26144
+[111/160] murim1 p51 -> {'leftover_orig': 0.011, 'overflow': 0.022, 'visible_defect': 0.175, 'blurry_unreadable': 0.033, 'missing_blank': 0.021, 'ant_or_overlap': 0.027} calls=17 tok=27796
+[112/160] murim1 p60 -> {'visible_defect': 0.663, 'ant_or_overlap': 0.036, 'leftover_orig': 0.013, 'overflow': 0.038, 'missing_blank': 0.012, 'blurry_unreadable': 0.068} calls=18 tok=29427
+[113/160] murim1 p69 -> {'overflow': 0.031, 'blurry_unreadable': 0.014, 'visible_defect': 0.069, 'ant_or_overlap': 0.016, 'missing_blank': 0.01, 'leftover_orig': 0.009} calls=19 tok=31077
+[114/160] murim1 p75 -> {'ant_or_overlap': 0.572, 'blurry_unreadable': 0.129, 'visible_defect': 0.926, 'leftover_orig': 0.485, 'missing_blank': 0.113, 'overflow': 0.201} calls=20 tok=32712
+[115/160] murim1 p81 -> {'missing_blank': 0.013, 'overflow': 0.014, 'ant_or_overlap': 0.014, 'leftover_orig': 0.01, 'visible_defect': 0.054, 'blurry_unreadable': 0.012} calls=21 tok=34340
+[116/160] murim1 p86 -> {'leftover_orig': 0.009, 'visible_defect': 0.21, 'missing_blank': 0.009, 'blurry_unreadable': 0.021, 'overflow': 0.067, 'ant_or_overlap': 0.043} calls=22 tok=35990
+[117/160] murim1 p91 -> {'visible_defect': 0.112, 'blurry_unreadable': 0.017, 'leftover_orig': 0.012, 'ant_or_overlap': 0.017, 'missing_blank': 0.014, 'overflow': 0.032} calls=23 tok=37604
+[118/160] murim1 p96 -> {'missing_blank': 0.013, 'ant_or_overlap': 0.015, 'visible_defect': 0.718, 'leftover_orig': 0.015, 'blurry_unreadable': 0.03, 'overflow': 0.072} calls=24 tok=39254
+[119/160] murim1 p101 -> {'blurry_unreadable': 0.101, 'visible_defect': 0.974, 'overflow': 0.924, 'missing_blank': 0.989, 'ant_or_overlap': 0.78, 'leftover_orig': 0.041} calls=25 tok=40920
+[120/160] murim1 p107 -> {'blurry_unreadable': 0.015, 'ant_or_overlap': 0.013, 'visible_defect': 0.056, 'leftover_orig': 0.012, 'missing_blank': 0.015, 'overflow': 0.015} calls=26 tok=42550
+[pace] used=42550 sleeping 8s
+[121/160] murim2 p1 -> {'ant_or_overlap': 0.017, 'overflow': 0.057, 'blurry_unreadable': 0.027, 'visible_defect': 0.108, 'missing_blank': 0.019, 'leftover_orig': 0.014} calls=27 tok=44180
+[122/160] murim2 p8 -> {'leftover_orig': 0.198, 'overflow': 0.061, 'visible_defect': 0.899, 'missing_blank': 0.019, 'blurry_unreadable': 0.37, 'ant_or_overlap': 0.071} calls=28 tok=45832
+[123/160] murim2 p13 -> {'missing_blank': 0.783, 'overflow': 0.893, 'visible_defect': 0.895, 'ant_or_overlap': 0.336, 'leftover_orig': 0.022, 'blurry_unreadable': 0.221} calls=29 tok=47446
+[124/160] murim2 p18 -> {'leftover_orig': 0.018, 'ant_or_overlap': 0.023, 'visible_defect': 0.088, 'overflow': 0.038, 'missing_blank': 0.049, 'blurry_unreadable': 0.021} calls=30 tok=49084
+[125/160] murim2 p24 -> {'blurry_unreadable': 0.122, 'leftover_orig': 0.352, 'ant_or_overlap': 0.069, 'missing_blank': 0.034, 'visible_defect': 0.698, 'overflow': 0.088} calls=31 tok=50699
+[126/160] murim2 p31 -> {'visible_defect': 0.51, 'overflow': 0.176, 'ant_or_overlap': 0.075, 'blurry_unreadable': 0.055, 'missing_blank': 0.024, 'leftover_orig': 0.037} calls=32 tok=52344
+[127/160] murim2 p37 -> {'missing_blank': 0.074, 'visible_defect': 0.597, 'ant_or_overlap': 0.025, 'blurry_unreadable': 0.016, 'leftover_orig': 0.02, 'overflow': 0.031} calls=33 tok=54010
+[128/160] murim2 p44 -> {'visible_defect': 0.593, 'leftover_orig': 0.015, 'missing_blank': 0.012, 'blurry_unreadable': 0.034, 'ant_or_overlap': 0.054, 'overflow': 0.077} calls=34 tok=55662
+[129/160] murim2 p54 -> {'overflow': 0.055, 'leftover_orig': 0.027, 'ant_or_overlap': 0.078, 'missing_blank': 0.009, 'blurry_unreadable': 0.024, 'visible_defect': 0.167} calls=35 tok=57300
+[130/160] murim2 p60 -> {'ant_or_overlap': 0.015, 'missing_blank': 0.018, 'visible_defect': 0.329, 'blurry_unreadable': 0.019, 'leftover_orig': 0.012, 'overflow': 0.03} calls=36 tok=58912
+[pace] used=42594 sleeping 1s
+[131/160] murim2 p66 -> {'ant_or_overlap': 0.124, 'leftover_orig': 0.045, 'blurry_unreadable': 0.184, 'missing_blank': 0.044, 'overflow': 0.164, 'visible_defect': 0.548} calls=37 tok=60518
+[132/160] murim2 p83 -> {'leftover_orig': 0.01, 'overflow': 0.02, 'visible_defect': 0.273, 'ant_or_overlap': 0.015, 'missing_blank': 0.037, 'blurry_unreadable': 0.016} calls=38 tok=62124
+[133/160] murim2 p88 -> {'blurry_unreadable': 0.022, 'overflow': 0.349, 'leftover_orig': 0.018, 'visible_defect': 0.146, 'ant_or_overlap': 0.02, 'missing_blank': 0.014} calls=39 tok=63730
+[pace] used=42508 sleeping 1s
+[134/160] murim2 p93 -> {'leftover_orig': 0.012, 'overflow': 0.125, 'visible_defect': 0.073, 'missing_blank': 0.01, 'blurry_unreadable': 0.015, 'ant_or_overlap': 0.016} calls=40 tok=65342
+[135/160] murim2 p98 -> {'missing_blank': 0.015, 'overflow': 0.108, 'ant_or_overlap': 0.025, 'leftover_orig': 0.01, 'visible_defect': 0.275, 'blurry_unreadable': 0.032} calls=41 tok=66972
+[136/160] murim3 p9 -> {'ant_or_overlap': 0.017, 'visible_defect': 0.12, 'blurry_unreadable': 0.019, 'missing_blank': 0.013, 'leftover_orig': 0.012, 'overflow': 0.098} calls=42 tok=68602
+[137/160] murim3 p16 -> {'blurry_unreadable': 0.035, 'ant_or_overlap': 0.026, 'overflow': 0.159, 'leftover_orig': 0.014, 'visible_defect': 0.617, 'missing_blank': 0.009} calls=43 tok=70232
+[138/160] murim3 p20 -> {'missing_blank': 0.01, 'leftover_orig': 0.012, 'blurry_unreadable': 0.014, 'overflow': 0.049, 'visible_defect': 0.175, 'ant_or_overlap': 0.017} calls=44 tok=71865
+[139/160] murim3 p25 -> {'visible_defect': 0.125, 'overflow': 0.077, 'ant_or_overlap': 0.019, 'blurry_unreadable': 0.019, 'leftover_orig': 0.014, 'missing_blank': 0.012} calls=45 tok=73495
+[140/160] murim3 p29 -> {'missing_blank': 0.175, 'ant_or_overlap': 0.787, 'leftover_orig': 0.858, 'overflow': 0.774, 'visible_defect': 0.953, 'blurry_unreadable': 0.074} calls=46 tok=75130
+[141/160] murim3 p33 -> {'blurry_unreadable': 0.034, 'overflow': 0.662, 'leftover_orig': 0.025, 'visible_defect': 0.521, 'missing_blank': 0.016, 'ant_or_overlap': 0.1} calls=47 tok=76751
+[142/160] murim3 p38 -> {'leftover_orig': 0.023, 'blurry_unreadable': 0.024, 'ant_or_overlap': 0.088, 'overflow': 0.088, 'missing_blank': 0.033, 'visible_defect': 0.389} calls=48 tok=78381
+[143/160] murim3 p42 -> {'leftover_orig': 0.014, 'missing_blank': 0.01, 'blurry_unreadable': 0.026, 'visible_defect': 0.668, 'ant_or_overlap': 0.038, 'overflow': 0.131} calls=49 tok=79991
+[144/160] murim3 p46 -> {'visible_defect': 0.123, 'missing_blank': 0.012, 'ant_or_overlap': 0.025, 'overflow': 0.227, 'blurry_unreadable': 0.015, 'leftover_orig': 0.012} calls=50 tok=81621
+[145/160] murim3 p51 -> {'leftover_orig': 0.011, 'ant_or_overlap': 0.017, 'blurry_unreadable': 0.018, 'missing_blank': 0.009, 'overflow': 0.079, 'visible_defect': 0.086} calls=51 tok=83251
+[146/160] murim3 p55 -> {'visible_defect': 0.058, 'missing_blank': 0.008, 'blurry_unreadable': 0.018, 'overflow': 0.067, 'leftover_orig': 0.01, 'ant_or_overlap': 0.017} calls=52 tok=84881
+[pace] used=42331 sleeping 10s
+[147/160] murim3 p59 -> {'ant_or_overlap': 0.022, 'visible_defect': 0.227, 'leftover_orig': 0.012, 'overflow': 0.592, 'blurry_unreadable': 0.018, 'missing_blank': 0.009} calls=53 tok=86514
+[148/160] murim3 p68 -> {'missing_blank': 0.012, 'overflow': 0.05, 'blurry_unreadable': 0.016, 'visible_defect': 0.1, 'ant_or_overlap': 0.015, 'leftover_orig': 0.015} calls=54 tok=88168
+[149/160] murim4 p1 -> {'visible_defect': 0.101, 'leftover_orig': 0.014, 'blurry_unreadable': 0.015, 'overflow': 0.023, 'missing_blank': 0.011, 'ant_or_overlap': 0.015} calls=55 tok=89801
+[150/160] murim4 p5 -> {'overflow': 0.03, 'missing_blank': 0.022, 'leftover_orig': 0.011, 'ant_or_overlap': 0.021, 'blurry_unreadable': 0.026, 'visible_defect': 0.178} calls=56 tok=91449
+[151/160] murim4 p9 -> {'missing_blank': 0.01, 'overflow': 0.054, 'visible_defect': 0.097, 'leftover_orig': 0.012, 'ant_or_overlap': 0.024, 'blurry_unreadable': 0.013} calls=57 tok=93079
+[152/160] murim4 p14 -> {'missing_blank': 0.015, 'visible_defect': 0.053, 'overflow': 0.043, 'blurry_unreadable': 0.013, 'leftover_orig': 0.01, 'ant_or_overlap': 0.012} calls=58 tok=94729
+[153/160] murim4 p21 -> {'blurry_unreadable': 0.017, 'ant_or_overlap': 0.012, 'leftover_orig': 0.01, 'missing_blank': 0.01, 'visible_defect': 0.224, 'overflow': 0.016} calls=59 tok=96359
+[154/160] murim4 p28 -> {'ant_or_overlap': 0.011, 'leftover_orig': 0.011, 'overflow': 0.023, 'visible_defect': 0.649, 'missing_blank': 0.013, 'blurry_unreadable': 0.017} calls=60 tok=97989
+[155/160] murim4 p32 -> {'overflow': 0.023, 'blurry_unreadable': 0.014, 'visible_defect': 0.07, 'ant_or_overlap': 0.012, 'missing_blank': 0.012, 'leftover_orig': 0.012} calls=61 tok=99627
+[156/160] murim4 p36 -> {'blurry_unreadable': 0.031, 'ant_or_overlap': 0.024, 'overflow': 0.135, 'missing_blank': 0.025, 'visible_defect': 0.578, 'leftover_orig': 0.019} calls=62 tok=101269
+[157/160] murim4 p40 -> {'ant_or_overlap': 0.066, 'missing_blank': 0.054, 'blurry_unreadable': 0.098, 'overflow': 0.109, 'visible_defect': 0.562, 'leftover_orig': 0.066} calls=63 tok=102863
+[158/160] murim4 p51 -> {'blurry_unreadable': 0.024, 'overflow': 0.095, 'leftover_orig': 0.024, 'visible_defect': 0.096, 'missing_blank': 0.01, 'ant_or_overlap': 0.018} calls=64 tok=104493
+[159/160] murim4 p56 -> {'leftover_orig': 0.011, 'blurry_unreadable': 0.013, 'ant_or_overlap': 0.013, 'missing_blank': 0.009, 'overflow': 0.018, 'visible_defect': 0.115} calls=65 tok=106109
+[160/160] murim4 p60 -> {'visible_defect': 0.131, 'blurry_unreadable': 0.018, 'missing_blank': 0.009, 'overflow': 0.07, 'leftover_orig': 0.011, 'ant_or_overlap': 0.055} calls=66 tok=107730
+[done] calls=66 tok=107730 blocks=0

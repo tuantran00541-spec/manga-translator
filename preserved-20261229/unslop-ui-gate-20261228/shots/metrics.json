@@ -1,0 +1,152 @@
+{
+  "base": "http://127.0.0.1:8000",
+  "shots": [
+    "desktop-vi-light-home.png",
+    "desktop-vi-light-import.png",
+    "desktop-vi-light-project.png",
+    "desktop-vi-light-agent.png",
+    "desktop-vi-light-slash-browser.png",
+    "desktop-vi-light-command-card.png",
+    "desktop-vi-light-access-pop.png",
+    "desktop-vi-light-settings.png",
+    "desktop-vi-dark-home.png",
+    "desktop-vi-dark-import.png",
+    "desktop-vi-dark-project.png",
+    "desktop-vi-dark-agent.png",
+    "desktop-vi-dark-slash-browser.png",
+    "desktop-vi-dark-command-card.png",
+    "desktop-vi-dark-access-pop.png",
+    "desktop-vi-dark-settings.png",
+    "desktop-en-light-home.png",
+    "desktop-en-light-import.png",
+    "desktop-en-light-project.png",
+    "desktop-en-light-agent.png",
+    "desktop-en-light-slash-browser.png",
+    "desktop-en-light-command-card.png",
+    "desktop-en-light-access-pop.png",
+    "desktop-en-light-settings.png",
+    "desktop-en-dark-home.png",
+    "desktop-en-dark-import.png",
+    "desktop-en-dark-project.png",
+    "desktop-en-dark-agent.png",
+    "desktop-en-dark-slash-browser.png",
+    "desktop-en-dark-command-card.png",
+    "desktop-en-dark-access-pop.png",
+    "desktop-en-dark-settings.png",
+    "mobile-vi-light-home.png",
+    "mobile-vi-light-import.png",
+    "mobile-vi-light-project.png",
+    "mobile-vi-light-agent.png",
+    "mobile-vi-light-slash-browser.png",
+    "mobile-vi-light-command-card.png",
+    "mobile-vi-light-access-pop.png",
+    "mobile-vi-light-settings.png",
+    "mobile-vi-dark-home.png",
+    "mobile-vi-dark-import.png",
+    "mobile-vi-dark-project.png",
+    "mobile-vi-dark-agent.png",
+    "mobile-vi-dark-slash-browser.png",
+    "mobile-vi-dark-command-card.png",
+    "mobile-vi-dark-access-pop.png",
+    "mobile-vi-dark-settings.png",
+    "mobile-en-light-home.png",
+    "mobile-en-light-import.png",
+    "mobile-en-light-project.png",
+    "mobile-en-light-agent.png",
+    "mobile-en-light-slash-browser.png",
+    "mobile-en-light-command-card.png",
+    "mobile-en-light-access-pop.png",
+    "mobile-en-light-settings.png",
+    "mobile-en-dark-home.png",
+    "mobile-en-dark-import.png",
+    "mobile-en-dark-project.png",
+    "mobile-en-dark-agent.png",
+    "mobile-en-dark-slash-browser.png",
+    "mobile-en-dark-command-card.png",
+    "mobile-en-dark-access-pop.png",
+    "mobile-en-dark-settings.png"
+  ],
+  "metrics": {
+    "desktop-vi-light": {
+      "route_latency_ms": {
+        "home": 67.0,
+        "import": 61.3,
+        "project": 46.2,
+        "agent": 65.3
+      },
+      "popover_fps": 60.6,
+      "cls": 0.0002
+    },
+    "desktop-vi-dark": {
+      "route_latency_ms": {
+        "home": 60.9,
+        "import": 56.1,
+        "project": 46.3,
+        "agent": 62.0
+      },
+      "popover_fps": 60.9,
+      "cls": 0.0002
+    },
+    "desktop-en-light": {
+      "route_latency_ms": {
+        "home": 57.0,
+        "import": 55.9,
+        "project": 39.6,
+        "agent": 58.1
+      },
+      "popover_fps": 62.0,
+      "cls": 0.0003
+    },
+    "desktop-en-dark": {
+      "route_latency_ms": {
+        "home": 45.2,
+        "import": 53.4,
+        "project": 39.5,
+        "agent": 59.4
+      },
+      "popover_fps": 62.1,
+      "cls": 0.0003
+    },
+    "mobile-vi-light": {
+      "route_latency_ms": {
+        "home": 71.8,
+        "import": 81.1,
+        "project": 75.6,
+        "agent": 85.2
+      },
+      "popover_fps": 61.3,
+      "cls": 0
+    },
+    "mobile-vi-dark": {
+      "route_latency_ms": {
+        "home": 71.7,
+        "import": 79.8,
+        "project": 73.3,
+        "agent": 86.4
+      },
+      "popover_fps": 61.3,
+      "cls": 0
+    },
+    "mobile-en-light": {
+      "route_latency_ms": {
+        "home": 70.9,
+        "import": 79.7,
+        "project": 73.3,
+        "agent": 92.6
+      },
+      "popover_fps": 61.3,
+      "cls": 0.002
+    },
+    "mobile-en-dark": {
+      "route_latency_ms": {
+        "home": 71.8,
+        "import": 79.7,
+        "project": 73.5,
+        "agent": 85.7
+      },
+      "popover_fps": 61.2,
+      "cls": 0.002
+    }
+  },
+  "failures": []
+}

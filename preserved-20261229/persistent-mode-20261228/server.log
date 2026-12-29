@@ -1,0 +1,488 @@
+2026-12-28 16:30:31 | WARNING  | app.main:108 - Models missing: kiuyha-tuned-nextleg.onnx, ctd_seg.onnx, lama-winner-a125-opset18.onnx — /api/process_pages will fail until models are placed in models/
+2026-12-28 16:30:41 | WARNING  | app.agent.session_loop:249 - Agent session a47f26ec082f471f could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/a47f26ec082f471f.md/segment-0001.md.tmp-22211-135148012062528' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/a47f26ec082f471f.md/segment-0001.md'
+2026-12-28 16:30:41 | WARNING  | app.agent.session_commands:308 - Could not save agent session a47f26ec082f471f
+Traceback (most recent call last):
+  File "/home/hatch/workspace/persistent-mode-20261228/live_server.py", line 120, in <module>
+    uvicorn.run("app.main:app", host="127.0.0.1", port=8897, log_level="warning")
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/uvicorn/main.py", line 577, in run
+    server.run()
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/uvicorn/server.py", line 65, in run
+    return asyncio.run(self.serve(sockets=sockets))
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/uvicorn/protocols/http/httptools_impl.py", line 401, in run_asgi
+    result = await app(  # type: ignore[func-returns-value]
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/uvicorn/middleware/proxy_headers.py", line 70, in __call__
+    return await self.app(scope, receive, send)
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/fastapi/applications.py", line 1054, in __call__
+    await super().__call__(scope, receive, send)
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/starlette/applications.py", line 113, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/starlette/middleware/errors.py", line 165, in __call__
+    await self.app(scope, receive, _send)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/main.py", line 239, in __call__
+    await self.app(scope, receive, send)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/main.py", line 325, in __call__
+    await self.app(scope, receive, send_with_headers)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/main.py", line 206, in __call__
+    await self.app(scope, limited_receive, send)
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/starlette/middleware/gzip.py", line 22, in __call__
+    await self.app(scope, receive, send)
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/starlette/middleware/exceptions.py", line 62, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 51, in wrapped_app
+    await app(scope, receive, sender)
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/starlette/routing.py", line 715, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/starlette/routing.py", line 735, in app
+    await route.handle(scope, receive, send)
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/starlette/routing.py", line 288, in handle
+    await self.app(scope, receive, send)
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/starlette/routing.py", line 76, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/starlette/_exception_handler.py", line 51, in wrapped_app
+    await app(scope, receive, sender)
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/starlette/routing.py", line 73, in app
+    response = await f(request)
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 301, in app
+    raw_response = await run_endpoint_function(
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/fastapi/routing.py", line 212, in run_endpoint_function
+    return await dependant.call(**values)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/routers/agent.py", line 253, in create_session
+    session.set_access_mode(req.access_mode)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 396, in set_access_mode
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 298, in save
+    os.replace(tmp, self.store)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/a47f26ec082f471f.tmp-22211-135148012062528' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/a47f26ec082f471f.json'
+2026-12-28 16:30:41 | WARNING  | app.agent.session_loop:249 - Agent session a47f26ec082f471f could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/a47f26ec082f471f.md/segment-0001.md.tmp-22211-135147505563328' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/a47f26ec082f471f.md/segment-0001.md'
+2026-12-28 16:30:41 | WARNING  | app.agent.session_commands:308 - Could not save agent session a47f26ec082f471f
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py", line 1100, in run
+    result = context.run(func, *args)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/routers/agent.py", line 480, in send_message
+    return session.command(req.text)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 621, in command
+    self.set_persistent(nxt)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 409, in set_persistent
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 298, in save
+    os.replace(tmp, self.store)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/a47f26ec082f471f.tmp-22211-135147505563328' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/a47f26ec082f471f.json'
+2026-12-28 16:30:41 | WARNING  | app.agent.session_loop:249 - Agent session a47f26ec082f471f could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/a47f26ec082f471f.md/segment-0001.md.tmp-22211-135147505563328'
+2026-12-28 16:30:41 | WARNING  | app.agent.session_loop:249 - Agent session a47f26ec082f471f could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/a47f26ec082f471f.md/segment-0001.md.tmp-22211-135147497170624'
+2026-12-28 16:30:42 | WARNING  | app.agent.session_loop:1312 - Agent session a47f26ec082f471f failed
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1168, in _steps
+    size_before = self._make_room()
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 654, in _make_room
+    packet_chars = len(self.session_md.lazy_packet())
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_md.py", line 477, in lazy_packet
+    self._ensure_active()
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_md.py", line 150, in _ensure_active
+    self._write_private(path, header)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_md.py", line 123, in _write_private
+    tmp.write_text(text, encoding="utf-8")
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1047, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/a47f26ec082f471f.md/segment-0001.md.tmp-22211-135147497170624'
+2026-12-28 16:30:42 | WARNING  | app.agent.session_loop:249 - Agent session a47f26ec082f471f could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/a47f26ec082f471f.md/segment-0001.md.tmp-22211-135147497170624'
+2026-12-28 16:30:42 | WARNING  | app.agent.session_commands:308 - Could not save agent session a47f26ec082f471f
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1317, in _loop
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 296, in save
+    tmp.write_text(json.dumps(data, ensure_ascii=False, default=str), encoding="utf-8")
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1047, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/a47f26ec082f471f.tmp-22211-135147497170624'
+QWEN_CALL 1 3600 100 0 ['read'] 
+QWEN_CALL 2 3933 253 2176 ['edit_file'] 
+QWEN_CALL 3 4192 108 2176 ['create'] 
+QWEN_CALL 4 4618 94 2176 ['create'] 
+QWEN_CALL 6 4880 436 0 [] 
+QWEN_CALL 5 269 790 0 [] 
+QWEN_CALL 7 5379 252 2176 ['read'] verify
+QWEN_CALL 8 5607 1401 4352 ['create'] verify
+QWEN_CALL 9 5964 252 2176 [] verify
+2026-12-28 16:32:02 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/workspace/manga-main/.venv/lib/python3.12/site-packages/anyio/_backends/_asyncio.py", line 1100, in run
+    result = context.run(func, *args)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/routers/agent.py", line 480, in send_message
+    return session.command(req.text)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 621, in command
+    self.set_persistent(nxt)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 409, in set_persistent
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 298, in save
+    os.replace(tmp, self.store)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147505563328' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.json'
+2026-12-28 16:32:02 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147505563328' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md'
+QWEN_CALL 10 3576 183 2176 ['read', 'create'] 
+2026-12-28 16:32:05 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md'
+2026-12-28 16:32:05 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 298, in save
+    os.replace(tmp, self.store)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.json'
+QWEN_CALL 12 4026 159 2176 ['create'] 
+2026-12-28 16:32:08 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md'
+2026-12-28 16:32:08 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 298, in save
+    os.replace(tmp, self.store)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.json'
+QWEN_CALL 11 244 690 0 [] 
+QWEN_CALL 13 4408 252 2176 ['create'] 
+2026-12-28 16:32:11 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md'
+2026-12-28 16:32:11 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 298, in save
+    os.replace(tmp, self.store)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.json'
+QWEN_CALL 14 4819 300 4352 ['create'] 
+2026-12-28 16:32:17 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md'
+2026-12-28 16:32:17 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 298, in save
+    os.replace(tmp, self.store)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.json'
+QWEN_CALL 15 5163 206 4352 ['create'] 
+2026-12-28 16:32:19 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md'
+2026-12-28 16:32:19 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 298, in save
+    os.replace(tmp, self.store)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.json'
+QWEN_CALL 16 5506 201 2176 ['create'] 
+2026-12-28 16:32:22 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md'
+2026-12-28 16:32:22 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 298, in save
+    os.replace(tmp, self.store)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.json'
+QWEN_CALL 17 5910 452 4352 ['create'] 
+2026-12-28 16:32:26 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md'
+2026-12-28 16:32:26 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 298, in save
+    os.replace(tmp, self.store)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.json'
+QWEN_CALL 18 6315 273 4352 ['branch'] 
+2026-12-28 16:32:29 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md'
+2026-12-28 16:32:29 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 298, in save
+    os.replace(tmp, self.store)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.json'
+QWEN_CALL 19 6620 535 4352 ['branch'] 
+2026-12-28 16:32:33 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624' -> '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md'
+2026-12-28 16:32:33 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 296, in save
+    tmp.write_text(json.dumps(data, ensure_ascii=False, default=str), encoding="utf-8")
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1047, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624'
+QWEN_CALL 20 7059 440 6528 ['read', 'read'] 
+2026-12-28 16:32:36 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624'
+2026-12-28 16:32:36 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 296, in save
+    tmp.write_text(json.dumps(data, ensure_ascii=False, default=str), encoding="utf-8")
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1047, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624'
+QWEN_CALL 21 9243 336 2176 ['create'] 
+2026-12-28 16:32:40 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624'
+2026-12-28 16:32:40 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 296, in save
+    tmp.write_text(json.dumps(data, ensure_ascii=False, default=str), encoding="utf-8")
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1047, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624'
+QWEN_CALL 22 9556 654 2176 ['read', 'read'] 
+2026-12-28 16:32:50 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624'
+2026-12-28 16:32:50 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 296, in save
+    tmp.write_text(json.dumps(data, ensure_ascii=False, default=str), encoding="utf-8")
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1047, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624'
+QWEN_CALL 23 11812 448 6528 ['read', 'read'] 
+2026-12-28 16:32:53 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624'
+2026-12-28 16:32:53 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 296, in save
+    tmp.write_text(json.dumps(data, ensure_ascii=False, default=str), encoding="utf-8")
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1047, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624'
+QWEN_CALL 24 12407 43 8704 ['read'] 
+2026-12-28 16:32:55 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624'
+2026-12-28 16:32:55 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 296, in save
+    tmp.write_text(json.dumps(data, ensure_ascii=False, default=str), encoding="utf-8")
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1047, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624'
+QWEN_CALL 25 12612 283 10880 ['create'] 
+2026-12-28 16:32:57 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624'
+2026-12-28 16:32:58 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 296, in save
+    tmp.write_text(json.dumps(data, ensure_ascii=False, default=str), encoding="utf-8")
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1047, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624'
+QWEN_CALL 26 12923 239 10880 ['create'] 
+2026-12-28 16:33:00 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624'
+2026-12-28 16:33:00 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 296, in save
+    tmp.write_text(json.dumps(data, ensure_ascii=False, default=str), encoding="utf-8")
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1047, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624'
+QWEN_CALL 27 13448 505 8704 ['create'] 
+2026-12-28 16:33:08 | WARNING  | app.agent.session_loop:249 - Agent session 2845930857094f54 could not sync Markdown session: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.md/index.md.tmp-22211-135147497170624'
+2026-12-28 16:33:08 | WARNING  | app.agent.session_commands:308 - Could not save agent session 2845930857094f54
+Traceback (most recent call last):
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1032, in _bootstrap
+    self._bootstrap_inner()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1305, in _loop
+    (custom or _ses("AgentSession")._steps)(self, max_steps)
+  File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_loop.py", line 1275, in _steps
+    self.save()
+> File "/home/hatch/workspace/persistent-mode-20261228/wt/app/agent/session_commands.py", line 296, in save
+    tmp.write_text(json.dumps(data, ensure_ascii=False, default=str), encoding="utf-8")
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1047, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/persistent-mode-20261228/live-store/sessions/2845930857094f54.tmp-22211-135147497170624'
+QWEN_CALL 28 13727 214 10880 ['create'] 
+QWEN_CALL 29 3574 60 2176 ['read'] 
+QWEN_CALL 30 3796 56 2176 ['read'] 
+QWEN_CALL 31 3987 286 2176 ['read'] 
+QWEN_CALL 32 4375 55 2176 ['read'] 
+QWEN_CALL 33 4562 46 2176 ['read'] 
+QWEN_CALL 34 4759 136 2176 ['create'] 
+QWEN_CALL 36 5230 180 4352 ['create'] 
+QWEN_CALL 35 244 597 0 [] 
+QWEN_CALL 37 5705 119 4352 ['create'] 
+QWEN_CALL 38 6010 94 4352 [] 
+QWEN_CALL 39 6446 135 4352 ['create'] verify
+QWEN_CALL 40 6770 101 4352 [] verify

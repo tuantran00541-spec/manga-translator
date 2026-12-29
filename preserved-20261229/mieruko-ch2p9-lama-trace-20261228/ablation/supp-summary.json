@@ -1,0 +1,139 @@
+{
+ "clamp_off_rim_on": {
+  "boxes": 292,
+  "retained_px": 13636,
+  "retained_pct": 1.324,
+  "damage_px": 1653,
+  "border_damage_px": 2330,
+  "retbad_gt5": 22,
+  "t_per_page": 2.887,
+  "bubble": {
+   "n": 152,
+   "ret": 6481,
+   "dmg": 238
+  },
+  "bubble_small": {
+   "n": 95,
+   "ret": 2514,
+   "dmg": 170
+  },
+  "no_bubble": {
+   "n": 45,
+   "ret": 4641,
+   "dmg": 1245
+  },
+  "art_overlap": {
+   "n": 87,
+   "ret": 10513,
+   "dmg": 1462
+  },
+  "narration_thought": {
+   "n": 75,
+   "ret": 6597,
+   "dmg": 1405
+  }
+ },
+ "clamp_fb85": {
+  "boxes": 292,
+  "retained_px": 13636,
+  "retained_pct": 1.324,
+  "damage_px": 1653,
+  "border_damage_px": 2330,
+  "retbad_gt5": 22,
+  "t_per_page": 2.924,
+  "bubble": {
+   "n": 152,
+   "ret": 6481,
+   "dmg": 238
+  },
+  "bubble_small": {
+   "n": 95,
+   "ret": 2514,
+   "dmg": 170
+  },
+  "no_bubble": {
+   "n": 45,
+   "ret": 4641,
+   "dmg": 1245
+  },
+  "art_overlap": {
+   "n": 87,
+   "ret": 10513,
+   "dmg": 1462
+  },
+  "narration_thought": {
+   "n": 75,
+   "ret": 6597,
+   "dmg": 1405
+  }
+ },
+ "clamp_fb90": {
+  "boxes": 292,
+  "retained_px": 13636,
+  "retained_pct": 1.324,
+  "damage_px": 1653,
+  "border_damage_px": 2330,
+  "retbad_gt5": 22,
+  "t_per_page": 2.863,
+  "bubble": {
+   "n": 152,
+   "ret": 6481,
+   "dmg": 238
+  },
+  "bubble_small": {
+   "n": 95,
+   "ret": 2514,
+   "dmg": 170
+  },
+  "no_bubble": {
+   "n": 45,
+   "ret": 4641,
+   "dmg": 1245
+  },
+  "art_overlap": {
+   "n": 87,
+   "ret": 10513,
+   "dmg": 1462
+  },
+  "narration_thought": {
+   "n": 75,
+   "ret": 6597,
+   "dmg": 1405
+  }
+ },
+ "combo_k1_pad16_noflatrim": {
+  "boxes": 292,
+  "retained_px": 12165,
+  "retained_pct": 1.181,
+  "damage_px": 1311,
+  "border_damage_px": 2048,
+  "retbad_gt5": 22,
+  "t_per_page": 2.156,
+  "bubble": {
+   "n": 152,
+   "ret": 5306,
+   "dmg": 122
+  },
+  "bubble_small": {
+   "n": 95,
+   "ret": 2524,
+   "dmg": 22
+  },
+  "no_bubble": {
+   "n": 45,
+   "ret": 4335,
+   "dmg": 1167
+  },
+  "art_overlap": {
+   "n": 87,
+   "ret": 9403,
+   "dmg": 1145
+  },
+  "narration_thought": {
+   "n": 75,
+   "ret": 5260,
+   "dmg": 1242
+  }
+ },
+ "rss_mb": 981
+}

@@ -1,0 +1,73 @@
+INFO:     Started server process [8143]
+INFO:     Waiting for application startup.
+2026-12-28 03:32:57 | WARNING  | app.main:108 - Models missing: lama-winner-a125-opset18.onnx — /api/process_pages will fail until models are placed in models/
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8798 (Press CTRL+C to quit)
+INFO:     127.0.0.1:49534 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49548 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49564 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49568 - "GET /api/chapters HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49578 - "GET /api/agent/config HTTP/1.1" 403 Forbidden
+INFO:     127.0.0.1:49592 - "GET /api/agent/skills HTTP/1.1" 403 Forbidden
+INFO:     127.0.0.1:49594 - "GET /api/agent/sessions HTTP/1.1" 403 Forbidden
+INFO:     127.0.0.1:49602 - "GET /api/agent/mcp HTTP/1.1" 403 Forbidden
+INFO:     127.0.0.1:49612 - "GET /api/ai_mode/active HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49618 - "GET /api/ai_mode/resumable HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49624 - "GET /api/ai_mode/series HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49640 - "GET /api/proxy/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49646 - "GET /api/style_presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49648 - "GET /api/inpaint/settings HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49652 - "GET /api/fonts HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49654 - "GET /api/visual_qc/settings HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49664 - "GET /api/visual_qc/key-rotation HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49674 - "GET /api/project_mode/config HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49680 - "GET /api/project_mode/projects HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49690 - "GET /api/extension HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49698 - "GET /api/chapter/8c74c0cd HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49702 - "GET /api/export/8c74c0cd/preflight HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49712 - "GET /api/process/chapter/8c74c0cd HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49718 - "GET /api/ocr/chapter/active/8c74c0cd HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49722 - "GET /api/image/8c74c0cd/0/original HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58522 - "GET /api/image/8c74c0cd/0/rendered HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:58526 - "GET /api/download/8c74c0cd/0 HTTP/1.1" 409 Conflict
+2026-12-28 03:33:15 | INFO     | app.routers.render_commit:929 - Chapter 8c74c0cd page 0 rendered 0 object(s) at revision 2
+2026-12-28 03:33:15 | INFO     | app.routers.render_commit:929 - Chapter 8c74c0cd page 1 rendered 0 object(s) at revision 2
+2026-12-28 03:33:16 | INFO     | app.routers.render_commit:929 - Chapter 8c74c0cd page 2 rendered 0 object(s) at revision 2
+2026-12-28 03:33:16 | INFO     | app.routers.render_commit:929 - Chapter 8c74c0cd page 3 rendered 0 object(s) at revision 2
+2026-12-28 03:33:19 | INFO     | app.routers.render_commit:929 - Chapter 8c74c0cd page 4 rendered 4 object(s) at revision 3
+2026-12-28 03:33:19 | INFO     | app.routers.render_commit:929 - Chapter 8c74c0cd page 5 rendered 0 object(s) at revision 2
+2026-12-28 03:33:20 | INFO     | app.routers.render_commit:929 - Chapter 8c74c0cd page 6 rendered 5 object(s) at revision 3
+2026-12-28 03:33:20 | INFO     | app.routers.render_commit:929 - Chapter 8c74c0cd page 7 rendered 0 object(s) at revision 2
+2026-12-28 03:33:22 | INFO     | app.routers.render_commit:929 - Chapter 8c74c0cd page 9 rendered 2 object(s) at revision 2
+2026-12-28 03:33:23 | INFO     | app.routers.render_commit:929 - Chapter 8c74c0cd page 10 rendered 4 object(s) at revision 2
+2026-12-28 03:33:25 | INFO     | app.routers.render_commit:929 - Chapter 8c74c0cd page 11 rendered 4 object(s) at revision 2
+2026-12-28 03:33:29 | INFO     | app.routers.render_commit:929 - Chapter 8c74c0cd page 12 rendered 2 object(s) at revision 3
+2026-12-28 03:33:34 | INFO     | app.routers.render_commit:929 - Chapter 8c74c0cd page 13 rendered 1 object(s) at revision 2
+2026-12-28 03:33:39 | INFO     | app.routers.render_commit:929 - Chapter 8c74c0cd page 14 rendered 2 object(s) at revision 2
+INFO:     127.0.0.1:58530 - "GET /api/export/8c74c0cd.zip HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:44054 - "GET /favicon.ico HTTP/1.1" 200 OK
+--- Logging error ---
+--- Logging error ---
+--- Logging error ---
+--- Logging error ---
+--- Logging error ---
+--- Logging error ---
+--- Logging error ---
+--- Logging error ---
+2026-12-28 03:37:57 | ERROR    | app.routers.editor:484 - Chapter 8c74c0cd page 4 object text_24823f3f5fa04e3f operation 'update_text_object' failed: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/translator-project-lama-20261228/wt/data/processed/8c74c0cd/manifest.lock'
+--- Logging error in Loguru Handler #1 ---
+--- Logging error in Loguru Handler #2 ---
+--- Logging error ---
+2026-12-28 03:37:57 | ERROR    | app.routers.editor:484 - Chapter 8c74c0cd page 4 object text_24823f3f5fa04e3f operation 'update_text_object' failed: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/translator-project-lama-20261228/wt/data/processed/8c74c0cd/manifest.lock'
+--- Logging error in Loguru Handler #1 ---
+--- Logging error in Loguru Handler #2 ---
+--- Logging error ---
+--- Logging error ---
+2026-12-28 03:38:00 | ERROR    | app.routers.editor:484 - Chapter 8c74c0cd page 4 object text_24823f3f5fa04e3f operation 'update_text_object' failed: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/translator-project-lama-20261228/wt/data/processed/8c74c0cd/manifest.lock'
+--- Logging error in Loguru Handler #1 ---
+--- Logging error in Loguru Handler #2 ---
+--- Logging error ---
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [8143]

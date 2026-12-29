@@ -1,0 +1,55 @@
+{
+ "metric": "held-out val ink-mask pixel gate @threshold 0.3 (not the 80-box probe)",
+ "init": {
+  "entries": 332,
+  "micro_f1": 0.4942,
+  "micro_iou": 0.3282,
+  "precision": 0.502,
+  "recall_coverage": 0.4867,
+  "fp_rate_neg": 0.0609,
+  "ghost_fp_share_of_pred": 0.1591,
+  "macro_f1": 0.5631,
+  "macro_iou": 0.4269,
+  "by_type_f1": {
+   "dialogue": 0.5869,
+   "narration": 0.5381,
+   "sfx": 0.4316,
+   "shout": 0.5865,
+   "system_ui": 0.5552,
+   "thought": 0.4279,
+   "title": 0.3584,
+   "unknown": 0.7071
+  }
+ },
+ "candidate": {
+  "entries": 332,
+  "micro_f1": 0.694,
+  "micro_iou": 0.5314,
+  "precision": 0.7137,
+  "recall_coverage": 0.6753,
+  "fp_rate_neg": 0.0341,
+  "ghost_fp_share_of_pred": 0.1682,
+  "macro_f1": 0.7698,
+  "macro_iou": 0.6615,
+  "by_type_f1": {
+   "dialogue": 0.7254,
+   "narration": 0.7622,
+   "sfx": 0.6867,
+   "shout": 0.8563,
+   "system_ui": 0.6764,
+   "thought": 0.5515,
+   "title": 0.6471,
+   "unknown": 0.7712
+  }
+ },
+ "delta_candidate_minus_init": {
+  "micro_f1": 0.1998,
+  "micro_iou": 0.2032,
+  "precision": 0.2117,
+  "recall_coverage": 0.1886,
+  "fp_rate_neg": -0.0268,
+  "ghost_fp_share_of_pred": 0.0091,
+  "macro_f1": 0.2067,
+  "macro_iou": 0.2346
+ }
+}

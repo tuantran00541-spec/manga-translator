@@ -1,0 +1,79 @@
+{
+  "label": "after",
+  "verdict": [
+    {
+      "id": "text_32e683d92bc940b2",
+      "guard": "clear",
+      "bbox_overlap": 0,
+      "attempt": 0,
+      "size": 83,
+      "lines": 2,
+      "frame": [
+        149,
+        376,
+        773,
+        1018
+      ],
+      "frame_source": "mask",
+      "lobe": null,
+      "fallbacks": [],
+      "stages_skipped": [],
+      "band_narrowing": {},
+      "below_share": false,
+      "spills_letter_box": false,
+      "fill_fallback": null,
+      "edge_clearance": 41,
+      "layout_score": 0.0,
+      "preferred_size": 83,
+      "font_faces": [
+        "default"
+      ]
+    }
+  ],
+  "ink_bbox": [
+    176,
+    607,
+    733,
+    763
+  ],
+  "ink_w": 557,
+  "ink_h": 156,
+  "ink_center": [
+    454.5,
+    685.0
+  ],
+  "kiuyha_center": [
+    454.0,
+    685.0
+  ],
+  "letter_center": [
+    461.5,
+    684.0
+  ],
+  "offset_kiuyha": [
+    0.5,
+    0.0
+  ],
+  "offset_letter": [
+    -7.0,
+    1.0
+  ],
+  "region": {
+    "x1": 97,
+    "y1": 342,
+    "x2": 811,
+    "y2": 1028
+  },
+  "letter": {
+    "x1": 177,
+    "y1": 606,
+    "x2": 746,
+    "y2": 762
+  },
+  "bubble_bbox": [
+    139,
+    366,
+    783,
+    1177
+  ]
+}

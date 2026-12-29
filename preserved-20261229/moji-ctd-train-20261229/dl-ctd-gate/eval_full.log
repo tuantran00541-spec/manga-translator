@@ -1,0 +1,38 @@
+candidate moji_ctd_s0 md5=501e79b5ef8791c73b3c75ac7e55282b
+champion phe_hn06v2_s0 md5=b25bb553898796eda0bd43aabf28da1b
+raw candidate control_screentone screentone cov@0.3=None fp@0.3=0.3228
+raw candidate tone_screentone_s20 screentone cov@0.3=None fp@0.3=0.3228
+raw candidate tone_screentone_s80 screentone cov@0.3=None fp@0.3=0.3117
+raw candidate tone_screentone_only screentone cov@0.3=None fp@0.3=0.0359
+raw candidate tone_lattice_only screentone cov@0.3=None fp@0.3=0.1012
+raw candidate cha-006_15_dialogue_x2 dialogue cov@0.3=0.4039205046462728 fp@0.3=0.1436
+raw candidate chc-003_11_dialogue_x2 dialogue cov@0.3=0.5283108876738468 fp@0.3=0.0407
+raw candidate surv-000_0_dialogue_x2 dialogue cov@0.3=0.010180995475113122 fp@0.3=0.0799
+raw candidate surv-000_1_dialogue_x2 dialogue cov@0.3=0.7392433234421365 fp@0.3=0.0034
+raw candidate chc-000_2_glow_x2 glow cov@0.3=0.3795620437956204 fp@0.3=0.1317
+raw candidate surv-002_9_glow_x2 glow cov@0.3=0.3713781274094602 fp@0.3=0.0762
+raw candidate surv-006_30_glow_x2 glow cov@0.3=0.41101320533944646 fp@0.3=0.0988
+raw candidate surv-009_11_glow_x2 glow cov@0.3=0.32358388147391276 fp@0.3=0.3579
+raw candidate surv-010_1_glow_x2 glow cov@0.3=0.1636929432591689 fp@0.3=0.0963
+raw candidate chc-007_2_narration_x2 narration cov@0.3=0.8585875161535148 fp@0.3=0.0482
+raw candidate cha-018_3_sfx_x2 sfx cov@0.3=0.22721376391069845 fp@0.3=0.3797
+raw candidate chc-003_4_sfx_x2 sfx cov@0.3=0.1831910239220944 fp@0.3=0.2050
+raw candidate chc-003_10_sfx_x2 sfx cov@0.3=0.74547547229719 fp@0.3=0.0227
+raw candidate chc-007_7_sfx_x2 sfx cov@0.3=0.22861904622671853 fp@0.3=0.1201
+raw candidate chc-007_8_sfx_x2 sfx cov@0.3=0.35525065561932273 fp@0.3=0.1712
+raw candidate surv-002_3_sfx_x2 sfx cov@0.3=0.1496189229116304 fp@0.3=0.2610
+raw candidate surv-002_32_sfx_x2 sfx cov@0.3=0.2748777553058037 fp@0.3=0.1281
+raw candidate surv-004_24_sfx_x2 sfx cov@0.3=0.3086600075386355 fp@0.3=0.0205
+raw candidate hay_a_mta_ch2_p001_s001_b00 dialogue cov@0.3=0.9999487888564552 fp@0.3=0.0818
+raw candidate hay_a_mta_ch5_p001_s100_b00 dialogue cov@0.3=0.9766285263034091 fp@0.3=0.1389
+raw candidate hay_a_mta_ch4_p001_s048_b00 dialogue cov@0.3=0.9999571862824849 fp@0.3=0.0418
+raw candidate hay_a_sm_ch1_p039_s005_b06 sfx cov@0.3=0.9994204338466633 fp@0.3=0.0937
+Traceback (most recent call last):
+  File "/home/runner/work/manga-translator/manga-translator/tools/ctd-aft-precision/eval_full.py", line 636, in <module>
+    main()
+  File "/home/runner/work/manga-translator/manga-translator/tools/ctd-aft-precision/eval_full.py", line 578, in main
+    ch_rows = run_boxes(path, pkg, ch_sel, arm,
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/manga-translator/manga-translator/tools/ctd-aft-precision/eval_full.py", line 288, in run_boxes
+    import app.config as app_config
+ModuleNotFoundError: No module named 'app'

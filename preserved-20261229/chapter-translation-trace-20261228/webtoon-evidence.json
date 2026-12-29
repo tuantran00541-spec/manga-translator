@@ -1,0 +1,3838 @@
+{
+ "scope": {
+  "chapters": {
+   "genius1": {
+    "cid": "f21d345b",
+    "format": "manhwa",
+    "requested": "manhwa",
+    "source": "user",
+    "genre": "generic-webtoon",
+    "slices": 67,
+    "workflow": {
+     "stage": "review",
+     "page_index": 0
+    },
+    "finish_blockers": {
+     "render_fit": 6,
+     "dialogue_missing_translation": 6
+    },
+    "job_status": "completed_with_blockers",
+    "report_errors": {
+     "qc_errors": 0,
+     "chapter_local_qc_pending": 25,
+     "translate_errors": 4,
+     "render_errors": 0,
+     "clean_errors": 0
+    },
+    "pass1_items": 145,
+    "pass2_items": 115,
+    "pass1_done": true,
+    "mode": "reader_first"
+   },
+   "genius2": {
+    "cid": "ce2e4778",
+    "format": "manhwa",
+    "requested": "manhwa",
+    "source": "user",
+    "genre": "generic-webtoon",
+    "slices": 75,
+    "workflow": {
+     "stage": "review",
+     "page_index": 10
+    },
+    "finish_blockers": {
+     "render_stale": 75,
+     "dialogue_missing_translation": 1,
+     "process_required": 5
+    },
+    "job_status": "completed_with_blockers",
+    "report_errors": {
+     "qc_errors": 6,
+     "chapter_local_qc_pending": 36,
+     "translate_errors": 6,
+     "render_errors": 2,
+     "clean_errors": 1
+    },
+    "pass1_items": 199,
+    "pass2_items": 145,
+    "pass1_done": true,
+    "mode": "reader_first"
+   },
+   "genius3": {
+    "cid": "7eab24c2",
+    "format": "manhwa",
+    "requested": "manhwa",
+    "source": "user",
+    "genre": "generic-webtoon",
+    "slices": 68,
+    "workflow": {
+     "stage": "review",
+     "page_index": 0
+    },
+    "finish_blockers": {
+     "dialogue_missing_translation": 4,
+     "render_stale": 67,
+     "process_required": 1
+    },
+    "job_status": "completed_with_blockers",
+    "report_errors": {
+     "qc_errors": 1,
+     "chapter_local_qc_pending": 33,
+     "translate_errors": 1,
+     "render_errors": 1,
+     "clean_errors": 0
+    },
+    "pass1_items": 126,
+    "pass2_items": 116,
+    "pass1_done": true,
+    "mode": "reader_first"
+   },
+   "genius4": {
+    "cid": "b41a284e",
+    "format": "manhwa",
+    "requested": "manhwa",
+    "source": "user",
+    "genre": "generic-webtoon",
+    "slices": 58,
+    "workflow": {
+     "stage": "review",
+     "page_index": 0
+    },
+    "finish_blockers": {
+     "render_stale": 58,
+     "dialogue_missing_translation": 3,
+     "process_required": 1
+    },
+    "job_status": "completed_with_blockers",
+    "report_errors": {
+     "qc_errors": 1,
+     "chapter_local_qc_pending": 35,
+     "translate_errors": 6,
+     "render_errors": 1,
+     "clean_errors": 0
+    },
+    "pass1_items": 194,
+    "pass2_items": 131,
+    "pass1_done": true,
+    "mode": "reader_first"
+   },
+   "murim1": {
+    "cid": "dec558e9",
+    "format": "manhwa",
+    "requested": "manhwa",
+    "source": "user",
+    "genre": "generic-webtoon",
+    "slices": 114,
+    "workflow": {
+     "stage": "review",
+     "page_index": 0
+    },
+    "finish_blockers": {
+     "render_stale": 113,
+     "dialogue_missing_translation": 1,
+     "process_required": 1
+    },
+    "job_status": "completed_with_blockers",
+    "report_errors": {
+     "qc_errors": 0,
+     "chapter_local_qc_pending": 48,
+     "translate_errors": 0,
+     "render_errors": 1,
+     "clean_errors": 0
+    },
+    "pass1_items": 180,
+    "pass2_items": 157,
+    "pass1_done": true,
+    "mode": "reader_first"
+   },
+   "murim2": {
+    "cid": "c84a6abe",
+    "format": "manhwa",
+    "requested": "manhwa",
+    "source": "user",
+    "genre": "generic-webtoon",
+    "slices": 104,
+    "workflow": {
+     "stage": "review",
+     "page_index": 0
+    },
+    "finish_blockers": {
+     "render_fit": 5,
+     "dialogue_missing_translation": 7
+    },
+    "job_status": "completed_with_blockers",
+    "report_errors": {
+     "qc_errors": 0,
+     "chapter_local_qc_pending": 54,
+     "translate_errors": 2,
+     "render_errors": 0,
+     "clean_errors": 0
+    },
+    "pass1_items": 180,
+    "pass2_items": 154,
+    "pass1_done": true,
+    "mode": "reader_first"
+   },
+   "murim3": {
+    "cid": "a5dfed09",
+    "format": "manhwa",
+    "requested": "manhwa",
+    "source": "user",
+    "genre": "generic-webtoon",
+    "slices": 73,
+    "workflow": {
+     "stage": "review",
+     "page_index": 0
+    },
+    "finish_blockers": {
+     "dialogue_missing_translation": 3
+    },
+    "job_status": "completed_with_blockers",
+    "report_errors": {
+     "qc_errors": 0,
+     "chapter_local_qc_pending": 37,
+     "translate_errors": 1,
+     "render_errors": 0,
+     "clean_errors": 0
+    },
+    "pass1_items": 171,
+    "pass2_items": 116,
+    "pass1_done": true,
+    "mode": "reader_first"
+   },
+   "murim4": {
+    "cid": "2b351178",
+    "format": "manhwa",
+    "requested": "manhwa",
+    "source": "user",
+    "genre": "generic-webtoon",
+    "slices": 65,
+    "workflow": {
+     "stage": "review",
+     "page_index": 60
+    },
+    "finish_blockers": {
+     "render_stale": 65,
+     "process_required": 5
+    },
+    "job_status": "completed_with_blockers",
+    "report_errors": {
+     "qc_errors": 30,
+     "chapter_local_qc_pending": 39,
+     "translate_errors": 1,
+     "render_errors": 2,
+     "clean_errors": 4
+    },
+    "pass1_items": 107,
+    "pass2_items": 97,
+    "pass1_done": true,
+    "mode": "reader_first"
+   }
+  },
+  "slices_all": 624,
+  "slices_gate": 493,
+  "objects_all": 1791,
+  "objects_translated": 1094,
+  "objects_empty": 697,
+  "gate_by_chapter": {
+   "genius1": 56,
+   "genius2": 68,
+   "genius3": 62,
+   "genius4": 54,
+   "murim1": 77,
+   "murim2": 76,
+   "murim3": 52,
+   "murim4": 48
+  },
+  "all_by_chapter": {
+   "genius1": 67,
+   "genius2": 75,
+   "genius3": 68,
+   "genius4": 58,
+   "murim1": 114,
+   "murim2": 104,
+   "murim3": 73,
+   "murim4": 65
+  },
+  "translated_by_chapter": {
+   "genius1": 132,
+   "genius2": 161,
+   "genius3": 127,
+   "genius4": 129,
+   "murim1": 160,
+   "murim2": 165,
+   "murim3": 120,
+   "murim4": 100
+  },
+  "empty_by_vision": {
+   "None": 290,
+   "skip": 173,
+   "speech": 15,
+   "thought": 6,
+   "narration": 3,
+   "sfx": 185,
+   "title": 19,
+   "ui": 1,
+   "shout": 4,
+   "fragment": 1
+  },
+  "empty_by_disposition": {
+   "None": 306,
+   "non_story": 182,
+   "duplicate": 4,
+   "untranslated": 17,
+   "preserve": 188
+  },
+  "container_dist": {
+   "bubble": 549,
+   "None": 415,
+   "box": 130
+  },
+  "detector_source_model": {
+   "kiuyha-tuned-nextleg.onnx": 1785
+  },
+  "detector_mask_source": {
+   "kiuyha_fast": 613,
+   "text_segmenter": 1070,
+   "closed_flat_island": 73,
+   "border_protected_display": 28,
+   "local_ink": 1
+  },
+  "boxes_total": 1785,
+  "boxes_safe_false": 613,
+  "boxes_pass1_skip_clean": 509,
+  "conf_lt04_boxes": 291
+ },
+ "defects": {
+  "container_none_translated": {
+   "objects": 415,
+   "objects_indep": 370,
+   "seam_copies": 45,
+   "slices": 216,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.4381,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_804aceece8814793",
+     "text": "NHìn NHƯ CÓ MỘT TIỀN BỐI MỚI XUẤT HIỆN RỒI."
+    },
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_60f2f81c477a41b3",
+     "text": "DỪNG Ở ĐÓ LÀM GÌ? TRỪNG PHẠT LUÔN CÁI Lũ \"RAN\" ĐÓ CŨNG ĐƯỢC!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_cb4cf03c3d6c45f0",
+     "text": "HAHA!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 5,
+     "id": "text_4e4c3f58300f4a33",
+     "text": "万寿无疆，超绝者！"
+    },
+    {
+     "chapter": "genius1",
+     "page": 11,
+     "id": "text_9f3c8122db834e27",
+     "text": "TRÒ CHƠI MỚI"
+    }
+   ]
+  },
+  "verified_missing_translated": {
+   "objects": 420,
+   "objects_indep": 371,
+   "seam_copies": 49,
+   "slices": 216,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.4381,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_804aceece8814793",
+     "text": "NHìn NHƯ CÓ MỘT TIỀN BỐI MỚI XUẤT HIỆN RỒI."
+    },
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_60f2f81c477a41b3",
+     "text": "DỪNG Ở ĐÓ LÀM GÌ? TRỪNG PHẠT LUÔN CÁI Lũ \"RAN\" ĐÓ CŨNG ĐƯỢC!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_cb4cf03c3d6c45f0",
+     "text": "HAHA!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 5,
+     "id": "text_4e4c3f58300f4a33",
+     "text": "万寿无疆，超绝者！"
+    },
+    {
+     "chapter": "genius1",
+     "page": 11,
+     "id": "text_9f3c8122db834e27",
+     "text": "TRÒ CHƠI MỚI"
+    }
+   ]
+  },
+  "source_cap_missing_translated": {
+   "objects": 417,
+   "objects_indep": 372,
+   "seam_copies": 45,
+   "slices": 217,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.4402,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_804aceece8814793",
+     "text": "NHìn NHƯ CÓ MỘT TIỀN BỐI MỚI XUẤT HIỆN RỒI."
+    },
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_60f2f81c477a41b3",
+     "text": "DỪNG Ở ĐÓ LÀM GÌ? TRỪNG PHẠT LUÔN CÁI Lũ \"RAN\" ĐÓ CŨNG ĐƯỢC!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_cb4cf03c3d6c45f0",
+     "text": "HAHA!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 5,
+     "id": "text_4e4c3f58300f4a33",
+     "text": "万寿无疆，超绝者！"
+    },
+    {
+     "chapter": "genius1",
+     "page": 11,
+     "id": "text_9f3c8122db834e27",
+     "text": "TRÒ CHƠI MỚI"
+    }
+   ]
+  },
+  "region_letter_area_gt2_nonpunct": {
+   "objects": 511,
+   "objects_indep": 499,
+   "seam_copies": 12,
+   "slices": 328,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.6653,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_0eeaa0795b0246a2",
+     "text": "THẬT À?"
+    },
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_272fdfe0205f4dd8",
+     "text": "NGƯỜI TA NÓI MỘT TIỀN BỐI THẦN KỲ ĐÃ CỨU HỌC VIỆN RUBINES!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_c989df6521884e27",
+     "text": "...NGƯƠI CÓ NGHE CHƯA?"
+    },
+    {
+     "chapter": "genius1",
+     "page": 3,
+     "id": "text_c4044bd201944981",
+     "text": "NHƯNG NGHE NÀY! AI CŨNG NÓI ĐÓ LÀ PHÁP THUẬT MÀ HỌ CHƯA TỪNG THẤY."
+    },
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_804aceece8814793",
+     "text": "NHìn NHƯ CÓ MỘT TIỀN BỐI MỚI XUẤT HIỆN RỒI."
+    }
+   ]
+  },
+  "region_letter_area_gt4_nonpunct": {
+   "objects": 154,
+   "objects_indep": 148,
+   "seam_copies": 6,
+   "slices": 121,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.2454,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 14,
+     "id": "text_aeafab1482b54567",
+     "text": "NHƯNG TA CHẲNG THẬT SỰ QUAN TÂM!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 16,
+     "id": "text_452481d2970346bb",
+     "text": "Game khá chất lượng. Nhân vật cũng dễ thương. Nhưng mà..."
+    },
+    {
+     "chapter": "genius1",
+     "page": 18,
+     "id": "text_defbc5baa4564599",
+     "text": "KHÔNG. KHÔNG HẤP DẪN LẮM."
+    },
+    {
+     "chapter": "genius1",
+     "page": 35,
+     "id": "text_0c6a7e5ac7b04009",
+     "text": "HẢ?"
+    },
+    {
+     "chapter": "genius1",
+     "page": 51,
+     "id": "text_3e8468c07460454e",
+     "text": "T-tôi xin lỗi, cậu chủ!"
+    }
+   ]
+  },
+  "letter_centre_offset_y_gt50": {
+   "objects": 136,
+   "objects_indep": 127,
+   "seam_copies": 9,
+   "slices": 120,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.2434,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_c989df6521884e27",
+     "text": "...NGƯƠI CÓ NGHE CHƯA?"
+    },
+    {
+     "chapter": "genius1",
+     "page": 17,
+     "id": "text_91e05a5dc3b441b0",
+     "text": "CATHERINE DEL EL PASO\n...Ta sẽ không bao giờ quên nỗi nhục này."
+    },
+    {
+     "chapter": "genius1",
+     "page": 19,
+     "id": "text_85ea946277804152",
+     "text": "VAN ECCLESIA.\nTEN PHỤ THỤ THAI ĐẠO NHẤT TRONG TRÒ CHƠI"
+    },
+    {
+     "chapter": "genius1",
+     "page": 26,
+     "id": "text_64c38c042d624de4",
+     "text": "Còn nữa sao?"
+    },
+    {
+     "chapter": "genius1",
+     "page": 34,
+     "id": "text_950cf8d0d1cc4850",
+     "text": "Ở bên ta mãi mãi nhé~"
+    }
+   ]
+  },
+  "letter_centre_offset_y_gt20": {
+   "objects": 352,
+   "objects_indep": 341,
+   "seam_copies": 11,
+   "slices": 249,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.5051,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 1,
+     "id": "text_732d2516804d4578",
+     "text": "VỊ GIÁO SƯ THIÊN TÀI MUỐN SỐNG SỐNG ẢO ẢO"
+    },
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_272fdfe0205f4dd8",
+     "text": "NGƯỜI TA NÓI MỘT TIỀN BỐI THẦN KỲ ĐÃ CỨU HỌC VIỆN RUBINES!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_c989df6521884e27",
+     "text": "...NGƯƠI CÓ NGHE CHƯA?"
+    },
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_ff859a68073e4747",
+     "text": "TUYỆT VỜI QUÁ!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 5,
+     "id": "text_4e4c3f58300f4a33",
+     "text": "万寿无疆，超绝者！"
+    }
+   ]
+  },
+  "letter_cut_gt10px": {
+   "objects": 10,
+   "objects_indep": 3,
+   "seam_copies": 7,
+   "slices": 2,
+   "chapters": 2,
+   "chapter_list": [
+    "genius2",
+    "murim2"
+   ],
+   "slice_rate": 0.0041,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius2",
+     "page": 44,
+     "id": "text_a4b16dd18f184225",
+     "text": "https://i.imgur.com/..."
+    },
+    {
+     "chapter": "genius2",
+     "page": 44,
+     "id": "text_21318b54b6124e17",
+     "text": "https://i.imgur.com/..."
+    },
+    {
+     "chapter": "murim2",
+     "page": 13,
+     "id": "text_e72c5178de0c44cb",
+     "text": "AAH...\nAAH...\nAAH!!!"
+    }
+   ]
+  },
+  "seam_owner_translated": {
+   "objects": 49,
+   "objects_indep": 0,
+   "seam_copies": 49,
+   "slices": 0,
+   "chapters": 0,
+   "chapter_list": [],
+   "slice_rate": 0.0,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": []
+  },
+  "seam_owner_all": {
+   "objects": 86,
+   "objects_indep": 0,
+   "seam_copies": 86,
+   "slices": 0,
+   "chapters": 0,
+   "chapter_list": [],
+   "slice_rate": 0.0,
+   "denom_slices": 624,
+   "denom": "all",
+   "examples": []
+  },
+  "empty_translation_all": {
+   "objects": 697,
+   "objects_indep": 660,
+   "seam_copies": 37,
+   "slices": 331,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.5304,
+   "denom_slices": 624,
+   "denom": "all",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 0,
+     "id": "text_2620107bb89b47e3",
+     "text": ""
+    },
+    {
+     "chapter": "genius1",
+     "page": 0,
+     "id": "text_5acd33cf161a4c16",
+     "text": ""
+    },
+    {
+     "chapter": "genius1",
+     "page": 0,
+     "id": "text_11847fa1d4d1472d",
+     "text": ""
+    },
+    {
+     "chapter": "genius1",
+     "page": 0,
+     "id": "text_36e66c1f3b264159",
+     "text": ""
+    },
+    {
+     "chapter": "genius1",
+     "page": 0,
+     "id": "text_cbef630f834945e9",
+     "text": ""
+    }
+   ]
+  },
+  "empty_no_vision_no_source": {
+   "objects": 290,
+   "objects_indep": 253,
+   "seam_copies": 37,
+   "slices": 112,
+   "chapters": 6,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "murim1",
+    "murim2",
+    "murim4"
+   ],
+   "slice_rate": 0.1795,
+   "denom_slices": 624,
+   "denom": "all",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 0,
+     "id": "text_2620107bb89b47e3",
+     "text": ""
+    },
+    {
+     "chapter": "genius1",
+     "page": 0,
+     "id": "text_36e66c1f3b264159",
+     "text": ""
+    },
+    {
+     "chapter": "genius1",
+     "page": 0,
+     "id": "text_f5bbe2fe756c42d5",
+     "text": ""
+    },
+    {
+     "chapter": "genius1",
+     "page": 0,
+     "id": "text_35010e81a0954818",
+     "text": ""
+    },
+    {
+     "chapter": "genius1",
+     "page": 0,
+     "id": "text_7ba92cb8412d4163",
+     "text": ""
+    }
+   ]
+  },
+  "empty_story_kind": {
+   "objects": 30,
+   "objects_indep": 30,
+   "seam_copies": 0,
+   "slices": 21,
+   "chapters": 5,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "murim1",
+    "murim2",
+    "murim3"
+   ],
+   "slice_rate": 0.0337,
+   "denom_slices": 624,
+   "denom": "all",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_a29bd4ca2d744950",
+     "text": ""
+    },
+    {
+     "chapter": "genius1",
+     "page": 5,
+     "id": "text_ec65012fe1114dcf",
+     "text": ""
+    },
+    {
+     "chapter": "genius1",
+     "page": 5,
+     "id": "text_4ad62d809b6d463a",
+     "text": ""
+    },
+    {
+     "chapter": "genius1",
+     "page": 6,
+     "id": "text_55965b24eb394ec3",
+     "text": ""
+    },
+    {
+     "chapter": "genius1",
+     "page": 6,
+     "id": "text_9b78d12f6b384942",
+     "text": ""
+    }
+   ]
+  },
+  "empty_title": {
+   "objects": 17,
+   "objects_indep": 17,
+   "seam_copies": 0,
+   "slices": 16,
+   "chapters": 7,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3"
+   ],
+   "slice_rate": 0.0256,
+   "denom_slices": 624,
+   "denom": "all",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 17,
+     "id": "text_ef0a4f1aac944fcb",
+     "text": ""
+    },
+    {
+     "chapter": "genius2",
+     "page": 0,
+     "id": "text_0f4ad2f9d6c94185",
+     "text": ""
+    },
+    {
+     "chapter": "genius3",
+     "page": 0,
+     "id": "text_65bad14e71294276",
+     "text": ""
+    },
+    {
+     "chapter": "genius3",
+     "page": 12,
+     "id": "text_464941a763cf4e34",
+     "text": ""
+    },
+    {
+     "chapter": "genius3",
+     "page": 16,
+     "id": "text_ef7e5e7c3b1d4c6e",
+     "text": ""
+    }
+   ]
+  },
+  "han_in_translation": {
+   "objects": 6,
+   "objects_indep": 6,
+   "seam_copies": 0,
+   "slices": 5,
+   "chapters": 4,
+   "chapter_list": [
+    "genius1",
+    "genius3",
+    "genius4",
+    "murim1"
+   ],
+   "slice_rate": 0.0101,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 5,
+     "id": "text_60db122ec18b4cd2",
+     "text": "万岁新晋者!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 5,
+     "id": "text_4e4c3f58300f4a33",
+     "text": "万寿无疆，超绝者！"
+    },
+    {
+     "chapter": "genius1",
+     "page": 40,
+     "id": "text_8fef72a5c5ac4d3d",
+     "text": "SAO MỘT TÊN PHỤ LẠI CÓ ĐẶC TÍNH TIỀM NẰNG MẠNH MẼ ĐẾN VÔ LÝ NHIÊU如 VẬY?!"
+    },
+    {
+     "chapter": "genius3",
+     "page": 37,
+     "id": "text_efeb8f4564ac4a9b",
+     "text": "Thầy演示..."
+    },
+    {
+     "chapter": "genius4",
+     "page": 20,
+     "id": "text_109a1687515a4cda",
+     "text": "Ta định tấn công ngay sau khi封印..."
+    }
+   ]
+  },
+  "url_in_translation": {
+   "objects": 15,
+   "objects_indep": 8,
+   "seam_copies": 7,
+   "slices": 3,
+   "chapters": 2,
+   "chapter_list": [
+    "genius2",
+    "murim1"
+   ],
+   "slice_rate": 0.0061,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius2",
+     "page": 44,
+     "id": "text_01711c64078841d4",
+     "text": "https://i.imgur.com/..."
+    },
+    {
+     "chapter": "genius2",
+     "page": 44,
+     "id": "text_a8cecfad774a40c4",
+     "text": "https://i.imgur.com/..."
+    },
+    {
+     "chapter": "genius2",
+     "page": 44,
+     "id": "text_65a954304c07424a",
+     "text": "https://i.imgur.com/..."
+    },
+    {
+     "chapter": "genius2",
+     "page": 44,
+     "id": "text_a4b16dd18f184225",
+     "text": "https://i.imgur.com/..."
+    },
+    {
+     "chapter": "genius2",
+     "page": 44,
+     "id": "text_21318b54b6124e17",
+     "text": "https://i.imgur.com/..."
+    }
+   ]
+  },
+  "render_blocker_translated": {
+   "objects": 15,
+   "objects_indep": 15,
+   "seam_copies": 0,
+   "slices": 15,
+   "chapters": 7,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim4"
+   ],
+   "slice_rate": 0.0304,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 3,
+     "id": "text_c4044bd201944981",
+     "text": "NHƯNG NGHE NÀY! AI CŨNG NÓI ĐÓ LÀ PHÁP THUẬT MÀ HỌ CHƯA TỪNG THẤY."
+    },
+    {
+     "chapter": "genius1",
+     "page": 11,
+     "id": "text_f52d43fcd6bd4fe9",
+     "text": "TIẾP TỤC"
+    },
+    {
+     "chapter": "genius1",
+     "page": 14,
+     "id": "text_5c018a96d3dd4206",
+     "text": "Tuyệt vời~!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 35,
+     "id": "text_9bcbfce6d4ea4bb9",
+     "text": "KỸ NĂNG\nMIỄN CẢM MANA\n??>"
+    },
+    {
+     "chapter": "genius1",
+     "page": 44,
+     "id": "text_eccd12326e7a45a6",
+     "text": "(´_`)"
+    }
+   ]
+  }
+ },
+ "slice_defects": {
+  "cleanup_verified_false_all": {
+   "slices": 303,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.4856,
+   "denom_slices": 624,
+   "denom": "all",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 2
+    },
+    {
+     "chapter": "genius1",
+     "page": 3
+    },
+    {
+     "chapter": "genius1",
+     "page": 4
+    },
+    {
+     "chapter": "genius1",
+     "page": 5
+    },
+    {
+     "chapter": "genius1",
+     "page": 13
+    }
+   ]
+  },
+  "cleanup_verified_false_gate": {
+   "slices": 264,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.5355,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 2
+    },
+    {
+     "chapter": "genius1",
+     "page": 3
+    },
+    {
+     "chapter": "genius1",
+     "page": 4
+    },
+    {
+     "chapter": "genius1",
+     "page": 5
+    },
+    {
+     "chapter": "genius1",
+     "page": 13
+    }
+   ]
+  },
+  "residue_gate": {
+   "slices": 243,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.4929,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 2
+    },
+    {
+     "chapter": "genius1",
+     "page": 4
+    },
+    {
+     "chapter": "genius1",
+     "page": 5
+    },
+    {
+     "chapter": "genius1",
+     "page": 13
+    },
+    {
+     "chapter": "genius1",
+     "page": 15
+    }
+   ]
+  },
+  "unverified_all": {
+   "slices": 47,
+   "chapters": 7,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim4"
+   ],
+   "slice_rate": 0.0753,
+   "denom_slices": 624,
+   "denom": "all",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 3
+    },
+    {
+     "chapter": "genius1",
+     "page": 25
+    },
+    {
+     "chapter": "genius1",
+     "page": 26
+    },
+    {
+     "chapter": "genius1",
+     "page": 27
+    },
+    {
+     "chapter": "genius1",
+     "page": 30
+    }
+   ]
+  },
+  "original_missing_all": {
+   "slices": 210,
+   "chapters": 3,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3"
+   ],
+   "slice_rate": 0.3365,
+   "denom_slices": 624,
+   "denom": "all",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 0
+    },
+    {
+     "chapter": "genius1",
+     "page": 1
+    },
+    {
+     "chapter": "genius1",
+     "page": 2
+    },
+    {
+     "chapter": "genius1",
+     "page": 3
+    },
+    {
+     "chapter": "genius1",
+     "page": 4
+    }
+   ]
+  },
+  "clean_missing_all": {
+   "slices": 0,
+   "chapters": 0,
+   "chapter_list": [],
+   "slice_rate": 0.0,
+   "denom_slices": 624,
+   "denom": "all",
+   "examples": []
+  },
+  "rendered_missing_all": {
+   "slices": 0,
+   "chapters": 0,
+   "chapter_list": [],
+   "slice_rate": 0.0,
+   "denom_slices": 624,
+   "denom": "all",
+   "examples": []
+  },
+  "process_required_all": {
+   "slices": 5,
+   "chapters": 5,
+   "chapter_list": [
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim4"
+   ],
+   "slice_rate": 0.008,
+   "denom_slices": 624,
+   "denom": "all",
+   "examples": [
+    {
+     "chapter": "genius2",
+     "page": 73
+    },
+    {
+     "chapter": "genius3",
+     "page": 44
+    },
+    {
+     "chapter": "genius4",
+     "page": 22
+    },
+    {
+     "chapter": "murim1",
+     "page": 111
+    },
+    {
+     "chapter": "murim4",
+     "page": 28
+    }
+   ]
+  },
+  "needs_review_gate": {
+   "slices": 275,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.5578,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 2
+    },
+    {
+     "chapter": "genius1",
+     "page": 3
+    },
+    {
+     "chapter": "genius1",
+     "page": 4
+    },
+    {
+     "chapter": "genius1",
+     "page": 5
+    },
+    {
+     "chapter": "genius1",
+     "page": 11
+    }
+   ]
+  },
+  "no_translated_object": {
+   "slices": 131,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.2099,
+   "denom_slices": 624,
+   "denom": "all",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 0
+    },
+    {
+     "chapter": "genius1",
+     "page": 6
+    },
+    {
+     "chapter": "genius1",
+     "page": 7
+    },
+    {
+     "chapter": "genius1",
+     "page": 8
+    },
+    {
+     "chapter": "genius1",
+     "page": 9
+    }
+   ]
+  },
+  "stitch_core_present": {
+   "slices": 624,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 1.0,
+   "denom_slices": 624,
+   "denom": "all",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 0
+    },
+    {
+     "chapter": "genius1",
+     "page": 1
+    },
+    {
+     "chapter": "genius1",
+     "page": 2
+    },
+    {
+     "chapter": "genius1",
+     "page": 3
+    },
+    {
+     "chapter": "genius1",
+     "page": 4
+    }
+   ]
+  }
+ },
+ "render_after4": {
+  "ant_size_le38": {
+   "objects": 67,
+   "objects_indep": 60,
+   "seam_copies": 7,
+   "slices": 43,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.0872,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_272fdfe0205f4dd8",
+     "text": "NGƯỜI TA NÓI MỘT TIỀN BỐI THẦN KỲ ĐÃ CỨU HỌC VIỆN RUBINES!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_60f2f81c477a41b3",
+     "text": "DỪNG Ở ĐÓ LÀM GÌ? TRỪNG PHẠT LUÔN CÁI Lũ \"RAN\" ĐÓ CŨNG ĐƯỢC!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_cb4cf03c3d6c45f0",
+     "text": "HAHA!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 11,
+     "id": "text_9f3c8122db834e27",
+     "text": "TRÒ CHƠI MỚI"
+    },
+    {
+     "chapter": "genius1",
+     "page": 11,
+     "id": "text_f52d43fcd6bd4fe9",
+     "text": "TIẾP TỤC"
+    }
+   ]
+  },
+  "cap_ratio_lt075": {
+   "objects": 37,
+   "objects_indep": 36,
+   "seam_copies": 1,
+   "slices": 35,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.071,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 1,
+     "id": "text_732d2516804d4578",
+     "text": "VỊ GIÁO SƯ THIÊN TÀI MUỐN SỐNG SỐNG ẢO ẢO"
+    },
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_272fdfe0205f4dd8",
+     "text": "NGƯỜI TA NÓI MỘT TIỀN BỐI THẦN KỲ ĐÃ CỨU HỌC VIỆN RUBINES!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 3,
+     "id": "text_c4044bd201944981",
+     "text": "NHƯNG NGHE NÀY! AI CŨNG NÓI ĐÓ LÀ PHÁP THUẬT MÀ HỌ CHƯA TỪNG THẤY."
+    },
+    {
+     "chapter": "genius1",
+     "page": 22,
+     "id": "text_2be2115bca7747f6",
+     "text": "CHÚNG TA NGƯỢC NHAU HOÀN TOÀN."
+    },
+    {
+     "chapter": "genius1",
+     "page": 44,
+     "id": "text_4b6441484e284a4f",
+     "text": "NHƯNG LIỆU ĐÓ CÓ PHẢI PHÉP THUẬT THẬT HAY KHÔNG?"
+    }
+   ]
+  },
+  "cap_ratio_gt133": {
+   "objects": 238,
+   "objects_indep": 238,
+   "seam_copies": 0,
+   "slices": 182,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.3692,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_0eeaa0795b0246a2",
+     "text": "THẬT À?"
+    },
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_c989df6521884e27",
+     "text": "...NGƯƠI CÓ NGHE CHƯA?"
+    },
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_ff859a68073e4747",
+     "text": "TUYỆT VỜI QUÁ!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 5,
+     "id": "text_60db122ec18b4cd2",
+     "text": "万岁新晋者!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 35,
+     "id": "text_3a5966ac091648f2",
+     "text": "Ơ, còn có cả đặc tính tiềm ẩn nữa sao?"
+    }
+   ]
+  },
+  "offset_letter_y_gt50": {
+   "objects": 140,
+   "objects_indep": 134,
+   "seam_copies": 6,
+   "slices": 124,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.2515,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_c989df6521884e27",
+     "text": "...NGƯƠI CÓ NGHE CHƯA?"
+    },
+    {
+     "chapter": "genius1",
+     "page": 17,
+     "id": "text_91e05a5dc3b441b0",
+     "text": "CATHERINE DEL EL PASO\n...Ta sẽ không bao giờ quên nỗi nhục này."
+    },
+    {
+     "chapter": "genius1",
+     "page": 19,
+     "id": "text_85ea946277804152",
+     "text": "VAN ECCLESIA.\nTEN PHỤ THỤ THAI ĐẠO NHẤT TRONG TRÒ CHƠI"
+    },
+    {
+     "chapter": "genius1",
+     "page": 26,
+     "id": "text_64c38c042d624de4",
+     "text": "Còn nữa sao?"
+    },
+    {
+     "chapter": "genius1",
+     "page": 34,
+     "id": "text_950cf8d0d1cc4850",
+     "text": "Ở bên ta mãi mãi nhé~"
+    }
+   ]
+  },
+  "mask_overflow": {
+   "objects": 17,
+   "objects_indep": 17,
+   "seam_copies": 0,
+   "slices": 17,
+   "chapters": 7,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.0345,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_272fdfe0205f4dd8",
+     "text": "NGƯỜI TA NÓI MỘT TIỀN BỐI THẦN KỲ ĐÃ CỨU HỌC VIỆN RUBINES!"
+    },
+    {
+     "chapter": "genius2",
+     "page": 12,
+     "id": "text_37c2672b3e124923",
+     "text": "...Ngươi đang nói rằng ngươi đã thay đổi sao?"
+    },
+    {
+     "chapter": "genius2",
+     "page": 65,
+     "id": "text_53afb7564d264fd7",
+     "text": "Ngươi cứ tự nhiên đọc bất cứ sách phép thuật nào ngươi thích."
+    },
+    {
+     "chapter": "genius3",
+     "page": 19,
+     "id": "text_db42ec60d7f54eec",
+     "text": "NHƯNG KẺ CÓ VÔ CẢM VỚI MANA…"
+    },
+    {
+     "chapter": "murim1",
+     "page": 33,
+     "id": "text_ded5efac06c14118",
+     "text": "Cứ thư giãn và làm bài kiểm tra đi, được không?"
+    }
+   ]
+  },
+  "ghost_letter_frac_gt10": {
+   "objects": 36,
+   "objects_indep": 28,
+   "seam_copies": 8,
+   "slices": 20,
+   "chapters": 7,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim4"
+   ],
+   "slice_rate": 0.0406,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 13,
+     "id": "text_0697e16acb7f41aa",
+     "text": "Người ta gọi hắn là \"Vua Sỉa\"."
+    },
+    {
+     "chapter": "genius1",
+     "page": 31,
+     "id": "text_66b61ae42a0b4293",
+     "text": "HAHAHA!"
+    },
+    {
+     "chapter": "genius2",
+     "page": 41,
+     "id": "text_5c79394b36604321",
+     "text": "Hắn cũng từng làm vậy sao...?"
+    },
+    {
+     "chapter": "genius2",
+     "page": 44,
+     "id": "text_a8cecfad774a40c4",
+     "text": "https://i.imgur.com/..."
+    },
+    {
+     "chapter": "genius2",
+     "page": 44,
+     "id": "text_65a954304c07424a",
+     "text": "https://i.imgur.com/..."
+    }
+   ]
+  },
+  "overlap_gt0": {
+   "objects": 1065,
+   "objects_indep": 1023,
+   "seam_copies": 42,
+   "slices": 487,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.9878,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 1,
+     "id": "text_732d2516804d4578",
+     "text": "VỊ GIÁO SƯ THIÊN TÀI MUỐN SỐNG SỐNG ẢO ẢO"
+    },
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_0eeaa0795b0246a2",
+     "text": "THẬT À?"
+    },
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_272fdfe0205f4dd8",
+     "text": "NGƯỜI TA NÓI MỘT TIỀN BỐI THẦN KỲ ĐÃ CỨU HỌC VIỆN RUBINES!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_c989df6521884e27",
+     "text": "...NGƯƠI CÓ NGHE CHƯA?"
+    },
+    {
+     "chapter": "genius1",
+     "page": 3,
+     "id": "text_c4044bd201944981",
+     "text": "NHƯNG NGHE NÀY! AI CŨNG NÓI ĐÓ LÀ PHÁP THUẬT MÀ HỌ CHƯA TỪNG THẤY."
+    }
+   ]
+  },
+  "phinh_ink_h_gt16": {
+   "objects": 6,
+   "objects_indep": 6,
+   "seam_copies": 0,
+   "slices": 6,
+   "chapters": 5,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "murim1",
+    "murim4"
+   ],
+   "slice_rate": 0.0122,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 14,
+     "id": "text_aeafab1482b54567",
+     "text": "NHƯNG TA CHẲNG THẬT SỰ QUAN TÂM!"
+    },
+    {
+     "chapter": "genius2",
+     "page": 1,
+     "id": "text_bfd928b1bcbb4458",
+     "text": "NẾU BỊ ĐUỔI KHỎI LÃNH ĐỊA CÔNG TƯỚC..."
+    },
+    {
+     "chapter": "genius2",
+     "page": 3,
+     "id": "text_87b443a3f8954ceb",
+     "text": "KHÔNG THỂ NÀO."
+    },
+    {
+     "chapter": "genius3",
+     "page": 21,
+     "id": "text_e8e3ccf4e3864cd8",
+     "text": "Là nỗi nhục của gia tộc Ecclesia!"
+    },
+    {
+     "chapter": "murim1",
+     "page": 73,
+     "id": "text_c4f32d268aac4ca0",
+     "text": "Ở cái thế giới điên loạn này, quyền nắm đấm đứng trên luật pháp."
+    }
+   ]
+  },
+  "ink_h_lt07_letter": {
+   "objects": 473,
+   "objects_indep": 440,
+   "seam_copies": 33,
+   "slices": 294,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.5963,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 1,
+     "id": "text_732d2516804d4578",
+     "text": "VỊ GIÁO SƯ THIÊN TÀI MUỐN SỐNG SỐNG ẢO ẢO"
+    },
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_0eeaa0795b0246a2",
+     "text": "THẬT À?"
+    },
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_272fdfe0205f4dd8",
+     "text": "NGƯỜI TA NÓI MỘT TIỀN BỐI THẦN KỲ ĐÃ CỨU HỌC VIỆN RUBINES!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_c989df6521884e27",
+     "text": "...NGƯƠI CÓ NGHE CHƯA?"
+    },
+    {
+     "chapter": "genius1",
+     "page": 3,
+     "id": "text_c4044bd201944981",
+     "text": "NHƯNG NGHE NÀY! AI CŨNG NÓI ĐÓ LÀ PHÁP THUẬT MÀ HỌ CHƯA TỪNG THẤY."
+    }
+   ]
+  },
+  "guard_not_clear": {
+   "objects": 30,
+   "objects_indep": 22,
+   "seam_copies": 8,
+   "slices": 18,
+   "chapters": 6,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim2",
+    "murim4"
+   ],
+   "slice_rate": 0.0365,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 3,
+     "id": "text_c4044bd201944981",
+     "text": "NHƯNG NGHE NÀY! AI CŨNG NÓI ĐÓ LÀ PHÁP THUẬT MÀ HỌ CHƯA TỪNG THẤY."
+    },
+    {
+     "chapter": "genius1",
+     "page": 11,
+     "id": "text_f52d43fcd6bd4fe9",
+     "text": "TIẾP TỤC"
+    },
+    {
+     "chapter": "genius1",
+     "page": 14,
+     "id": "text_5c018a96d3dd4206",
+     "text": "Tuyệt vời~!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 35,
+     "id": "text_9bcbfce6d4ea4bb9",
+     "text": "KỸ NĂNG\nMIỄN CẢM MANA\n??>"
+    },
+    {
+     "chapter": "genius1",
+     "page": 44,
+     "id": "text_eccd12326e7a45a6",
+     "text": "(´_`)"
+    }
+   ]
+  },
+  "frame_region_no_frame": {
+   "objects": 405,
+   "objects_indep": 366,
+   "seam_copies": 39,
+   "slices": 227,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.4604,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_804aceece8814793",
+     "text": "NHìn NHƯ CÓ MỘT TIỀN BỐI MỚI XUẤT HIỆN RỒI."
+    },
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_60f2f81c477a41b3",
+     "text": "DỪNG Ở ĐÓ LÀM GÌ? TRỪNG PHẠT LUÔN CÁI Lũ \"RAN\" ĐÓ CŨNG ĐƯỢC!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_cb4cf03c3d6c45f0",
+     "text": "HAHA!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 5,
+     "id": "text_4e4c3f58300f4a33",
+     "text": "万寿无疆，超绝者！"
+    },
+    {
+     "chapter": "genius1",
+     "page": 11,
+     "id": "text_89b2a3a5a27046a7",
+     "text": "THOÁT"
+    }
+   ]
+  },
+  "guard_None": {
+   "objects": 3,
+   "objects_indep": 3,
+   "seam_copies": 0,
+   "slices": 2,
+   "chapters": 1,
+   "chapter_list": [
+    "genius2"
+   ],
+   "slice_rate": 0.0041,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius2",
+     "page": 18,
+     "id": "text_b599ff95afb64a38",
+     "text": "...đều sẽ buộc ta phải đối đầu trực diện với các thế lực tà ác đang trỗi dậy."
+    },
+    {
+     "chapter": "genius2",
+     "page": 44,
+     "id": "text_ec24e7dd41ce48ea",
+     "text": "???"
+    },
+    {
+     "chapter": "genius2",
+     "page": 44,
+     "id": "text_d9bb2687401343d2",
+     "text": "Này, đầu trọc."
+    }
+   ]
+  },
+  "guard_balloon_overset": {
+   "objects": 1,
+   "objects_indep": 1,
+   "seam_copies": 0,
+   "slices": 1,
+   "chapters": 1,
+   "chapter_list": [
+    "murim4"
+   ],
+   "slice_rate": 0.002,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "murim4",
+     "page": 40,
+     "id": "text_a3123b3ffa614c88",
+     "text": "Một thế giới hoàn toàn là tơ."
+    }
+   ]
+  },
+  "guard_below_readable_floor": {
+   "objects": 3,
+   "objects_indep": 3,
+   "seam_copies": 0,
+   "slices": 3,
+   "chapters": 2,
+   "chapter_list": [
+    "genius1",
+    "genius4"
+   ],
+   "slice_rate": 0.0061,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 35,
+     "id": "text_9bcbfce6d4ea4bb9",
+     "text": "KỸ NĂNG\nMIỄN CẢM MANA\n??>"
+    },
+    {
+     "chapter": "genius1",
+     "page": 44,
+     "id": "text_eccd12326e7a45a6",
+     "text": "(´_`)"
+    },
+    {
+     "chapter": "genius4",
+     "page": 22,
+     "id": "text_3ec6c37a8ab844a8",
+     "text": "★★★★★"
+    }
+   ]
+  },
+  "guard_clear": {
+   "objects": 1061,
+   "objects_indep": 1020,
+   "seam_copies": 41,
+   "slices": 485,
+   "chapters": 8,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "genius4",
+    "murim1",
+    "murim2",
+    "murim3",
+    "murim4"
+   ],
+   "slice_rate": 0.9838,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 1,
+     "id": "text_732d2516804d4578",
+     "text": "VỊ GIÁO SƯ THIÊN TÀI MUỐN SỐNG SỐNG ẢO ẢO"
+    },
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_0eeaa0795b0246a2",
+     "text": "THẬT À?"
+    },
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_272fdfe0205f4dd8",
+     "text": "NGƯỜI TA NÓI MỘT TIỀN BỐI THẦN KỲ ĐÃ CỨU HỌC VIỆN RUBINES!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 2,
+     "id": "text_c989df6521884e27",
+     "text": "...NGƯƠI CÓ NGHE CHƯA?"
+    },
+    {
+     "chapter": "genius1",
+     "page": 4,
+     "id": "text_804aceece8814793",
+     "text": "NHìn NHƯ CÓ MỘT TIỀN BỐI MỚI XUẤT HIỆN RỒI."
+    }
+   ]
+  },
+  "guard_dedup_frame": {
+   "objects": 9,
+   "objects_indep": 6,
+   "seam_copies": 3,
+   "slices": 4,
+   "chapters": 2,
+   "chapter_list": [
+    "genius2",
+    "murim2"
+   ],
+   "slice_rate": 0.0081,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius2",
+     "page": 44,
+     "id": "text_e7e27b7e0cc74000",
+     "text": "https://i.imgur.com/..."
+    },
+    {
+     "chapter": "genius2",
+     "page": 74,
+     "id": "text_90a5e35dda7c48ae",
+     "text": "hình ảnh"
+    },
+    {
+     "chapter": "genius2",
+     "page": 74,
+     "id": "text_3cc2c89e926848b0",
+     "text": "hình ảnh"
+    },
+    {
+     "chapter": "murim2",
+     "page": 28,
+     "id": "text_7e6e19a372d14227",
+     "text": "AAA"
+    },
+    {
+     "chapter": "murim2",
+     "page": 64,
+     "id": "text_8b96eb054e63498a",
+     "text": "AA"
+    }
+   ]
+  },
+  "guard_low_render_contrast": {
+   "objects": 9,
+   "objects_indep": 8,
+   "seam_copies": 1,
+   "slices": 8,
+   "chapters": 4,
+   "chapter_list": [
+    "genius1",
+    "genius2",
+    "genius3",
+    "murim2"
+   ],
+   "slice_rate": 0.0162,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 11,
+     "id": "text_f52d43fcd6bd4fe9",
+     "text": "TIẾP TỤC"
+    },
+    {
+     "chapter": "genius1",
+     "page": 14,
+     "id": "text_5c018a96d3dd4206",
+     "text": "Tuyệt vời~!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 54,
+     "id": "text_d3848abbde1c41ac",
+     "text": "-ĐÃ KHỞI ĐỘNG ĐẶC TÍNH \"SỨC HÚA RỒNG LỬA ĐEN\"!\n\nNGƯƠI SỞ HỮU SỨC HÚA NHƯ NGỌN LỬ"
+    },
+    {
+     "chapter": "genius2",
+     "page": 44,
+     "id": "text_21318b54b6124e17",
+     "text": "https://i.imgur.com/..."
+    },
+    {
+     "chapter": "genius3",
+     "page": 21,
+     "id": "text_65d0f985e1cb4d5a",
+     "text": "Thật đáng thương~"
+    }
+   ]
+  },
+  "guard_no_visible_ink": {
+   "objects": 1,
+   "objects_indep": 0,
+   "seam_copies": 1,
+   "slices": 0,
+   "chapters": 0,
+   "chapter_list": [],
+   "slice_rate": 0.0,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": []
+  },
+  "guard_skipped_collision": {
+   "objects": 2,
+   "objects_indep": 2,
+   "seam_copies": 0,
+   "slices": 2,
+   "chapters": 2,
+   "chapter_list": [
+    "genius1",
+    "genius4"
+   ],
+   "slice_rate": 0.0041,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius1",
+     "page": 3,
+     "id": "text_c4044bd201944981",
+     "text": "NHƯNG NGHE NÀY! AI CŨNG NÓI ĐÓ LÀ PHÁP THUẬT MÀ HỌ CHƯA TỪNG THẤY."
+    },
+    {
+     "chapter": "genius4",
+     "page": 9,
+     "id": "text_7ff1f9fc547f46a0",
+     "text": "«BẢN NĂNG CÁ LƯỠNG ĐANG KHỞI ĐỘNG!»\n- TỈ LỆ TRÚNG ĐÍCH VÀO VUA NƯỚC: 0%"
+    }
+   ]
+  },
+  "guard_uncleaned_source_box": {
+   "objects": 5,
+   "objects_indep": 2,
+   "seam_copies": 3,
+   "slices": 2,
+   "chapters": 2,
+   "chapter_list": [
+    "genius4",
+    "murim4"
+   ],
+   "slice_rate": 0.0041,
+   "denom_slices": 493,
+   "denom": "gate",
+   "examples": [
+    {
+     "chapter": "genius4",
+     "page": 22,
+     "id": "text_6fc69af84df24b1f",
+     "text": "★★★"
+    },
+    {
+     "chapter": "murim4",
+     "page": 28,
+     "id": "text_b285b28b93cd42c3",
+     "text": "..."
+    }
+   ]
+  }
+ },
+ "summaries": {
+  "baseline": {
+   "wall_s": 1579.0,
+   "objects_translated": 1094,
+   "sized": 1073,
+   "inked": 1066,
+   "missing_verdict": 0,
+   "skipped_guard": 21,
+   "size_median": 68,
+   "size_p10": 46,
+   "size_p90": 105,
+   "ant_size_le38": 50,
+   "cap_ratio_lt075": 14,
+   "cap_ratio_gt133": 155,
+   "phinh_ink_h_gt16_letter_h": 18,
+   "ink_w_lt07_letter_w": 142,
+   "ink_h_lt07_letter_h": 470,
+   "overflow_region_any": 13,
+   "overflow_region_gt20px": 7,
+   "ink_outside_bubble_gt0": 306,
+   "ink_outside_bubble_gt50px": 267,
+   "ink_outside_bubble_frac_gt5pct": 129,
+   "ghost_bubble_gt200px": 21,
+   "ghost_bubble_maxcomp_gt100": 20,
+   "ghost_letter_frac_gt10pct_nonbubble": 36,
+   "rotated_obj": 3,
+   "rotated_render": 3,
+   "overlap_obj_gt0": 4,
+   "guards": {
+    "clear": 1053,
+    "skipped_collision": 3,
+    "low_render_contrast": 9,
+    "below_readable_floor": 3,
+    "NO_VERDICT": 3,
+    "dedup_frame": 9,
+    "uncleaned_source_box": 5,
+    "stacked": 4,
+    "balloon_overset": 2,
+    "recomposed": 2,
+    "no_visible_ink": 1
+   },
+   "offset_letter": {
+    "n": 1065,
+    "abs_y_median": 9.0,
+    "abs_y_p90": 55.0,
+    "abs_y_max": 557.0,
+    "abs_y_gt50": 135,
+    "abs_x_median": 7.0,
+    "abs_x_p90": 26.0
+   },
+   "top": {
+    "ghost_bubble_px": [
+     {
+      "chapter": "genius1",
+      "page": 35,
+      "id": "text_c240b17ec75c4a73",
+      "ghost_bubble_px": 13631,
+      "guard": "clear",
+      "size": 47,
+      "role": "system_ui",
+      "text": "QUYỀN LỢI NGƯỜI CHUYỂN SINH (GRAN ED)! BẠN CÓ MUỐN MỞ KHÓA C"
+     },
+     {
+      "chapter": "murim2",
+      "page": 64,
+      "id": "text_8b96eb054e63498a",
+      "ghost_bubble_px": 13161,
+      "guard": "dedup_frame",
+      "size": null,
+      "role": "shout",
+      "text": "AA"
+     },
+     {
+      "chapter": "murim2",
+      "page": 24,
+      "id": "text_887074919015478f",
+      "ghost_bubble_px": 10402,
+      "guard": "clear",
+      "size": 54,
+      "role": "shout",
+      "text": "Aaa!"
+     }
+    ],
+    "ghost_bubble_max_comp": [
+     {
+      "chapter": "murim2",
+      "page": 64,
+      "id": "text_8b96eb054e63498a",
+      "ghost_bubble_max_comp": 13011,
+      "guard": "dedup_frame",
+      "size": null,
+      "role": "shout",
+      "text": "AA"
+     },
+     {
+      "chapter": "genius1",
+      "page": 35,
+      "id": "text_c240b17ec75c4a73",
+      "ghost_bubble_max_comp": 10366,
+      "guard": "clear",
+      "size": 47,
+      "role": "system_ui",
+      "text": "QUYỀN LỢI NGƯỜI CHUYỂN SINH (GRAN ED)! BẠN CÓ MUỐN MỞ KHÓA C"
+     },
+     {
+      "chapter": "murim2",
+      "page": 11,
+      "id": "text_4e91177d1566411f",
+      "ghost_bubble_max_comp": 5306,
+      "guard": "stacked",
+      "size": 56,
+      "role": "shout",
+      "text": "TA CHƯA CHẾT CHƯA CỐ GẮNG MÀ!"
+     }
+    ],
+    "ink_outside_bubble_px": [
+     {
+      "chapter": "genius4",
+      "page": 36,
+      "id": "text_f4914b8c36df4cd2",
+      "ink_outside_bubble_px": 37426,
+      "guard": "clear",
+      "size": 97,
+      "role": "shout",
+      "text": "NGƯƠI ĐANG CHẾ GIễu TA ĐÓ?! NGƯƠI MỚI LÀ..."
+     },
+     {
+      "chapter": "genius1",
+      "page": 3,
+      "id": "text_c4044bd201944981",
+      "ink_outside_bubble_px": 34002,
+      "guard": "skipped_collision",
+      "size": 88,
+      "role": "dialogue",
+      "text": "NHƯNG NGHE NÀY! AI CŨNG NÓI ĐÓ LÀ PHÁP THUẬT MÀ HỌ CHƯA TỪNG"
+     },
+     {
+      "chapter": "murim2",
+      "page": 28,
+      "id": "text_b2b5eb76137242ec",
+      "ink_outside_bubble_px": 26499,
+      "guard": "clear",
+      "size": 200,
+      "role": "shout",
+      "text": "CHẾT ĐI, Lũ Quỷ Bastard!!"
+     }
+    ],
+    "ink_h_ratio_letter": [
+     {
+      "chapter": "murim4",
+      "page": 38,
+      "id": "text_e611e9573b204c5c",
+      "ink_h_ratio_letter": 11.4,
+      "guard": "clear",
+      "size": 67,
+      "role": "narration",
+      "text": "Một con dao găm làm từ tơ."
+     },
+     {
+      "chapter": "manga-62826b2f",
+      "page": 33,
+      "id": "text_3f3506958aa0490b",
+      "ink_h_ratio_letter": 4.389,
+      "guard": "clear",
+      "size": 24,
+      "role": "dialogue",
+      "text": "THÔI BỎ ĐÓ... NHÓC!!"
+     },
+     {
+      "chapter": "manga-7e9a22e3",
+      "page": 12,
+      "id": "text_a7d4a9d45a7b402d",
+      "ink_h_ratio_letter": 4.043,
+      "guard": "clear",
+      "size": 51,
+      "role": "dialogue",
+      "text": "Đúng rồi."
+     }
+    ],
+    "max_overlap_px": [
+     {
+      "chapter": "murim1",
+      "page": 70,
+      "id": "text_0d1a00d231e744c7",
+      "max_overlap_px": 2742,
+      "guard": "stacked",
+      "size": 54,
+      "role": "shout",
+      "text": "Tên khốn!!"
+     },
+     {
+      "chapter": "murim1",
+      "page": 70,
+      "id": "text_522de749edcb474b",
+      "max_overlap_px": 2742,
+      "guard": "clear",
+      "size": 200,
+      "role": "dialogue",
+      "text": "Cười nữa,"
+     },
+     {
+      "chapter": "murim3",
+      "page": 38,
+      "id": "text_21e7ba4ca0c84bb8",
+      "max_overlap_px": 1542,
+      "guard": "stacked",
+      "size": 54,
+      "role": "narration",
+      "text": "CHUYỆN BÀN TAM ĐƯỜNG PHỐ."
+     }
+    ],
+    "ant_smallest": [
+     {
+      "chapter": "manga-8c74c0cd",
+      "page": 13,
+      "id": "text_1685ebcf71b24e92",
+      "size": 12,
+      "guard": "clear",
+      "role": "shout",
+      "text": "GÀOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO!"
+     },
+     {
+      "chapter": "manga-8c74c0cd",
+      "page": 14,
+      "id": "text_2cdaefaebea34ca6",
+      "size": 12,
+      "guard": "clear",
+      "role": "shout",
+      "text": "ĐỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆ!"
+     },
+     {
+      "chapter": "manga-d04b98ab",
+      "page": 44,
+      "id": "text_2ae30d12b9004f0d",
+      "size": 13,
+      "guard": "clear",
+      "role": "thought",
+      "text": "Ngoài kia thiếu gì đứa trẻ khác."
+     }
+    ],
+    "abs_offset_letter_y": [
+     {
+      "chapter": "murim2",
+      "page": 13,
+      "id": "text_e72c5178de0c44cb",
+      "abs_offset_letter_y": 557.0,
+      "guard": "clear",
+      "size": 121,
+      "role": "shout",
+      "text": "AAH...\nAAH...\nAAH!!!"
+     },
+     {
+      "chapter": "genius4",
+      "page": 36,
+      "id": "text_f4914b8c36df4cd2",
+      "abs_offset_letter_y": 237.5,
+      "guard": "clear",
+      "size": 97,
+      "role": "shout",
+      "text": "NGƯƠI ĐANG CHẾ GIễu TA ĐÓ?! NGƯƠI MỚI LÀ..."
+     },
+     {
+      "chapter": "genius2",
+      "page": 9,
+      "id": "text_1b98ca51a2be411e",
+      "abs_offset_letter_y": 121.5,
+      "guard": "clear",
+      "size": 63,
+      "role": "thought",
+      "text": "Ngay cả nói năng lễ độ cũng không đủ để cứu ta...!"
+     }
+    ]
+   }
+  },
+  "after4": {
+   "wall_s": 1052.8,
+   "objects_translated": 1094,
+   "sized": 1073,
+   "inked": 1066,
+   "missing_verdict": 0,
+   "skipped_guard": 20,
+   "size_median": 66,
+   "size_p10": 42,
+   "size_p90": 105,
+   "ant_size_le38": 67,
+   "cap_ratio_lt075": 36,
+   "cap_ratio_gt133": 210,
+   "phinh_ink_h_gt16_letter_h": 6,
+   "ink_w_lt07_letter_w": 147,
+   "ink_h_lt07_letter_h": 473,
+   "overflow_region_any": 8,
+   "overflow_region_gt20px": 6,
+   "ink_outside_bubble_gt0": 45,
+   "ink_outside_bubble_gt50px": 29,
+   "ink_outside_bubble_frac_gt5pct": 24,
+   "ghost_bubble_gt200px": 22,
+   "ghost_bubble_maxcomp_gt100": 21,
+   "ghost_letter_frac_gt10pct_nonbubble": 36,
+   "rotated_obj": 3,
+   "rotated_render": 3,
+   "overlap_obj_gt0": 0,
+   "guards": {
+    "clear": 1061,
+    "skipped_collision": 2,
+    "low_render_contrast": 9,
+    "below_readable_floor": 3,
+    "NO_VERDICT": 3,
+    "dedup_frame": 9,
+    "uncleaned_source_box": 5,
+    "no_visible_ink": 1,
+    "balloon_overset": 1
+   },
+   "offset_letter": {
+    "n": 1064,
+    "abs_y_median": 9.0,
+    "abs_y_p90": 56.0,
+    "abs_y_max": 557.0,
+    "abs_y_gt50": 139,
+    "abs_x_median": 6.5,
+    "abs_x_p90": 26.5
+   },
+   "top": {
+    "ghost_bubble_px": [
+     {
+      "chapter": "genius1",
+      "page": 35,
+      "id": "text_c240b17ec75c4a73",
+      "ghost_bubble_px": 13631,
+      "guard": "clear",
+      "size": 43,
+      "role": "system_ui",
+      "text": "QUYỀN LỢI NGƯỜI CHUYỂN SINH (GRAN ED)! BẠN CÓ MUỐN MỞ KHÓA C"
+     },
+     {
+      "chapter": "murim2",
+      "page": 64,
+      "id": "text_8b96eb054e63498a",
+      "ghost_bubble_px": 13161,
+      "guard": "dedup_frame",
+      "size": null,
+      "role": "shout",
+      "text": "AA"
+     },
+     {
+      "chapter": "murim2",
+      "page": 24,
+      "id": "text_887074919015478f",
+      "ghost_bubble_px": 10402,
+      "guard": "clear",
+      "size": 54,
+      "role": "shout",
+      "text": "Aaa!"
+     }
+    ],
+    "ghost_bubble_max_comp": [
+     {
+      "chapter": "murim2",
+      "page": 64,
+      "id": "text_8b96eb054e63498a",
+      "ghost_bubble_max_comp": 13011,
+      "guard": "dedup_frame",
+      "size": null,
+      "role": "shout",
+      "text": "AA"
+     },
+     {
+      "chapter": "genius1",
+      "page": 35,
+      "id": "text_c240b17ec75c4a73",
+      "ghost_bubble_max_comp": 10366,
+      "guard": "clear",
+      "size": 43,
+      "role": "system_ui",
+      "text": "QUYỀN LỢI NGƯỜI CHUYỂN SINH (GRAN ED)! BẠN CÓ MUỐN MỞ KHÓA C"
+     },
+     {
+      "chapter": "murim2",
+      "page": 11,
+      "id": "text_4e91177d1566411f",
+      "ghost_bubble_max_comp": 5306,
+      "guard": "clear",
+      "size": 90,
+      "role": "shout",
+      "text": "TA CHƯA CHẾT CHƯA CỐ GẮNG MÀ!"
+     }
+    ],
+    "ink_outside_bubble_px": [
+     {
+      "chapter": "genius4",
+      "page": 36,
+      "id": "text_f4914b8c36df4cd2",
+      "ink_outside_bubble_px": 50375,
+      "guard": "clear",
+      "size": 112,
+      "role": "shout",
+      "text": "NGƯƠI ĐANG CHẾ GIễu TA ĐÓ?! NGƯƠI MỚI LÀ..."
+     },
+     {
+      "chapter": "genius2",
+      "page": 73,
+      "id": "text_d08a88f33ad440f7",
+      "ink_outside_bubble_px": 13668,
+      "guard": "clear",
+      "size": 54,
+      "role": "dialogue",
+      "text": "LIẾU MẮT QUA TỪ BÊN LỀ..."
+     },
+     {
+      "chapter": "murim2",
+      "page": 86,
+      "id": "text_02d7d7765a4b4841",
+      "ink_outside_bubble_px": 10597,
+      "guard": "clear",
+      "size": 50,
+      "role": "thought",
+      "text": "Sức mạnh để giết người... họ gọi ta là Thiên Sát Tinh hay gì"
+     }
+    ],
+    "ink_h_ratio_letter": [
+     {
+      "chapter": "murim4",
+      "page": 38,
+      "id": "text_e611e9573b204c5c",
+      "ink_h_ratio_letter": 11.4,
+      "guard": "clear",
+      "size": 67,
+      "role": "narration",
+      "text": "Một con dao găm làm từ tơ."
+     },
+     {
+      "chapter": "manga-62826b2f",
+      "page": 33,
+      "id": "text_3f3506958aa0490b",
+      "ink_h_ratio_letter": 4.389,
+      "guard": "clear",
+      "size": 24,
+      "role": "dialogue",
+      "text": "THÔI BỎ ĐÓ... NHÓC!!"
+     },
+     {
+      "chapter": "manga-7e9a22e3",
+      "page": 45,
+      "id": "text_5cdcd208d69442cb",
+      "ink_h_ratio_letter": 3.727,
+      "guard": "clear",
+      "size": 47,
+      "role": "shout",
+      "text": "Chờ đã?!"
+     }
+    ],
+    "max_overlap_px": [],
+    "ant_smallest": [
+     {
+      "chapter": "manga-8c74c0cd",
+      "page": 13,
+      "id": "text_1685ebcf71b24e92",
+      "size": 12,
+      "guard": "clear",
+      "role": "shout",
+      "text": "GÀOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO!"
+     },
+     {
+      "chapter": "manga-8c74c0cd",
+      "page": 14,
+      "id": "text_2cdaefaebea34ca6",
+      "size": 12,
+      "guard": "clear",
+      "role": "shout",
+      "text": "ĐỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆ!"
+     },
+     {
+      "chapter": "manga-d04b98ab",
+      "page": 27,
+      "id": "text_f7e8795eccff40ae",
+      "size": 12,
+      "guard": "clear",
+      "role": "thought",
+      "text": "...hòa bình thế giới?"
+     }
+    ],
+    "abs_offset_letter_y": [
+     {
+      "chapter": "murim2",
+      "page": 13,
+      "id": "text_e72c5178de0c44cb",
+      "abs_offset_letter_y": 557.0,
+      "guard": "clear",
+      "size": 121,
+      "role": "shout",
+      "text": "AAH...\nAAH...\nAAH!!!"
+     },
+     {
+      "chapter": "genius4",
+      "page": 36,
+      "id": "text_f4914b8c36df4cd2",
+      "abs_offset_letter_y": 237.5,
+      "guard": "clear",
+      "size": 112,
+      "role": "shout",
+      "text": "NGƯƠI ĐANG CHẾ GIễu TA ĐÓ?! NGƯƠI MỚI LÀ..."
+     },
+     {
+      "chapter": "murim1",
+      "page": 79,
+      "id": "text_1b343c624f824bfd",
+      "abs_offset_letter_y": 137.5,
+      "guard": "clear",
+      "size": 115,
+      "role": "thought",
+      "text": "Mùi hương này..."
+     }
+    ]
+   }
+  },
+  "fix5": {
+   "wall_s": 1242.6,
+   "objects_translated": 1094,
+   "sized": 1073,
+   "inked": 1066,
+   "missing_verdict": 0,
+   "skipped_guard": 21,
+   "size_median": 68,
+   "size_p10": 44,
+   "size_p90": 105,
+   "ant_size_le38": 62,
+   "cap_ratio_lt075": 20,
+   "cap_ratio_gt133": 223,
+   "phinh_ink_h_gt16_letter_h": 8,
+   "ink_w_lt07_letter_w": 155,
+   "ink_h_lt07_letter_h": 440,
+   "overflow_region_any": 15,
+   "overflow_region_gt20px": 10,
+   "ink_outside_bubble_gt0": 28,
+   "ink_outside_bubble_gt50px": 11,
+   "ink_outside_bubble_frac_gt5pct": 9,
+   "ghost_bubble_gt200px": 22,
+   "ghost_bubble_maxcomp_gt100": 21,
+   "ghost_letter_frac_gt10pct_nonbubble": 35,
+   "rotated_obj": 3,
+   "rotated_render": 3,
+   "overlap_obj_gt0": 2,
+   "guards": {
+    "clear": 1050,
+    "skipped_collision": 3,
+    "low_render_contrast": 10,
+    "recomposed": 5,
+    "below_readable_floor": 3,
+    "NO_VERDICT": 3,
+    "dedup_frame": 9,
+    "stacked": 4,
+    "uncleaned_source_box": 5,
+    "balloon_overset": 1,
+    "no_visible_ink": 1
+   },
+   "offset_letter": {
+    "n": 1062,
+    "abs_y_median": 0.5,
+    "abs_y_p90": 46.5,
+    "abs_y_max": 557.0,
+    "abs_y_gt50": 89,
+    "abs_x_median": 1.0,
+    "abs_x_p90": 21.0
+   },
+   "top": {
+    "ghost_bubble_px": [
+     {
+      "chapter": "genius1",
+      "page": 35,
+      "id": "text_c240b17ec75c4a73",
+      "ghost_bubble_px": 13631,
+      "guard": "clear",
+      "size": 47,
+      "role": "system_ui",
+      "text": "QUYỀN LỢI NGƯỜI CHUYỂN SINH (GRAN ED)! BẠN CÓ MUỐN MỞ KHÓA C"
+     },
+     {
+      "chapter": "murim2",
+      "page": 64,
+      "id": "text_8b96eb054e63498a",
+      "ghost_bubble_px": 13161,
+      "guard": "dedup_frame",
+      "size": null,
+      "role": "shout",
+      "text": "AA"
+     },
+     {
+      "chapter": "murim2",
+      "page": 24,
+      "id": "text_887074919015478f",
+      "ghost_bubble_px": 10171,
+      "guard": "clear",
+      "size": 54,
+      "role": "shout",
+      "text": "Aaa!"
+     }
+    ],
+    "ghost_bubble_max_comp": [
+     {
+      "chapter": "murim2",
+      "page": 64,
+      "id": "text_8b96eb054e63498a",
+      "ghost_bubble_max_comp": 13011,
+      "guard": "dedup_frame",
+      "size": null,
+      "role": "shout",
+      "text": "AA"
+     },
+     {
+      "chapter": "genius1",
+      "page": 35,
+      "id": "text_c240b17ec75c4a73",
+      "ghost_bubble_max_comp": 10366,
+      "guard": "clear",
+      "size": 47,
+      "role": "system_ui",
+      "text": "QUYỀN LỢI NGƯỜI CHUYỂN SINH (GRAN ED)! BẠN CÓ MUỐN MỞ KHÓA C"
+     },
+     {
+      "chapter": "murim2",
+      "page": 11,
+      "id": "text_4e91177d1566411f",
+      "ghost_bubble_max_comp": 5306,
+      "guard": "clear",
+      "size": 89,
+      "role": "shout",
+      "text": "TA CHƯA CHẾT CHƯA CỐ GẮNG MÀ!"
+     }
+    ],
+    "ink_outside_bubble_px": [
+     {
+      "chapter": "genius2",
+      "page": 73,
+      "id": "text_d08a88f33ad440f7",
+      "ink_outside_bubble_px": 13719,
+      "guard": "skipped_collision",
+      "size": 54,
+      "role": "dialogue",
+      "text": "LIẾU MẮT QUA TỪ BÊN LỀ..."
+     },
+     {
+      "chapter": "genius1",
+      "page": 5,
+      "id": "text_4e4c3f58300f4a33",
+      "ink_outside_bubble_px": 5869,
+      "guard": "clear",
+      "size": 85,
+      "role": "dialogue",
+      "text": "万寿无疆，超绝者！"
+     },
+     {
+      "chapter": "genius2",
+      "page": 73,
+      "id": "text_90156c432e4c4b31",
+      "ink_outside_bubble_px": 4545,
+      "guard": "clear",
+      "size": 19,
+      "role": "dialogue",
+      "text": "...ĐỂ NHẬN ĐẠI PHÚ LỚN NHẤT ĐỜI NGươi."
+     }
+    ],
+    "ink_h_ratio_letter": [
+     {
+      "chapter": "murim4",
+      "page": 38,
+      "id": "text_e611e9573b204c5c",
+      "ink_h_ratio_letter": 4.4,
+      "guard": "clear",
+      "size": 22,
+      "role": "narration",
+      "text": "Một con dao găm làm từ tơ."
+     },
+     {
+      "chapter": "manga-62826b2f",
+      "page": 33,
+      "id": "text_3f3506958aa0490b",
+      "ink_h_ratio_letter": 4.389,
+      "guard": "clear",
+      "size": 24,
+      "role": "dialogue",
+      "text": "THÔI BỎ ĐÓ... NHÓC!!"
+     },
+     {
+      "chapter": "manga-7e9a22e3",
+      "page": 12,
+      "id": "text_a7d4a9d45a7b402d",
+      "ink_h_ratio_letter": 3.87,
+      "guard": "clear",
+      "size": 48,
+      "role": "dialogue",
+      "text": "Đúng rồi."
+     }
+    ],
+    "max_overlap_px": [
+     {
+      "chapter": "murim2",
+      "page": 66,
+      "id": "text_078b33c0178347fa",
+      "max_overlap_px": 1034,
+      "guard": "recomposed",
+      "size": 41,
+      "role": "dialogue",
+      "text": "Thân thể đó đầm đìa vết nứt giữa trời và đất."
+     },
+     {
+      "chapter": "murim2",
+      "page": 66,
+      "id": "text_bad43d2a4f7f4569",
+      "max_overlap_px": 1034,
+      "guard": "low_render_contrast",
+      "size": 66,
+      "role": "dialogue",
+      "text": "Là Thiên Sát Tinh."
+     },
+     {
+      "chapter": "manga-62826b2f",
+      "page": 75,
+      "id": "text_02669162a5374bff",
+      "max_overlap_px": 55,
+      "guard": "clear",
+      "size": 17,
+      "role": "dialogue",
+      "text": "XIN LỖI, TIẾNG FRANK CỦA TA KÉM LẮM."
+     }
+    ],
+    "ant_smallest": [
+     {
+      "chapter": "manga-8c74c0cd",
+      "page": 13,
+      "id": "text_1685ebcf71b24e92",
+      "size": 12,
+      "guard": "clear",
+      "role": "shout",
+      "text": "GÀOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO!"
+     },
+     {
+      "chapter": "manga-8c74c0cd",
+      "page": 14,
+      "id": "text_2cdaefaebea34ca6",
+      "size": 12,
+      "guard": "clear",
+      "role": "shout",
+      "text": "ĐỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆ!"
+     },
+     {
+      "chapter": "manga-d04b98ab",
+      "page": 10,
+      "id": "text_794b2a6550aa4181",
+      "size": 12,
+      "guard": "clear",
+      "role": "dialogue",
+      "text": "Đột ngột quá."
+     }
+    ],
+    "abs_offset_letter_y": [
+     {
+      "chapter": "murim2",
+      "page": 13,
+      "id": "text_e72c5178de0c44cb",
+      "abs_offset_letter_y": 557.0,
+      "guard": "clear",
+      "size": 121,
+      "role": "shout",
+      "text": "AAH...\nAAH...\nAAH!!!"
+     },
+     {
+      "chapter": "genius2",
+      "page": 72,
+      "id": "text_b478e5eb45774d3b",
+      "abs_offset_letter_y": 323.0,
+      "guard": "stacked",
+      "size": 54,
+      "role": "dialogue",
+      "text": "LỚN NHẤT ĐỜI NGươi."
+     },
+     {
+      "chapter": "genius2",
+      "page": 73,
+      "id": "text_d08a88f33ad440f7",
+      "abs_offset_letter_y": 205.5,
+      "guard": "skipped_collision",
+      "size": 54,
+      "role": "dialogue",
+      "text": "LIẾU MẮT QUA TỪ BÊN LỀ..."
+     }
+    ]
+   }
+  }
+ },
+ "adjacent_duplicate_pairs": [
+  {
+   "chapter": "genius1",
+   "page": 3,
+   "next_page": 4,
+   "a": "text_48bd3ea9a727482c",
+   "b": "text_804aceece8814793",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "NHìn NHƯ CÓ MỘT TIỀN BỐI MỚI XUẤT HIỆN RỒI."
+  },
+  {
+   "chapter": "genius1",
+   "page": 25,
+   "next_page": 26,
+   "a": "text_413c1d9831024528",
+   "b": "text_230f399755154306",
+   "a_seam": false,
+   "b_seam": true,
+   "text": "TÌNH TIẾT ẨN \"CỨU VỌNG THẾ GIAN\" ĐÃ MỞ KHÓA!\n- CÓ NHẬN LỜI MỜI SỰ KIỆN KHÔNG?"
+  },
+  {
+   "chapter": "genius1",
+   "page": 25,
+   "next_page": 26,
+   "a": "text_f54ad33b9af446de",
+   "b": "text_64c38c042d624de4",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "Còn nữa sao?"
+  },
+  {
+   "chapter": "genius1",
+   "page": 37,
+   "next_page": 38,
+   "a": "text_a47ad1b5bcb24fb0",
+   "b": "text_7f8c8f73a6c843db",
+   "a_seam": false,
+   "b_seam": true,
+   "text": "-MỞ KHÓA ĐẶC TÍNH \" ĐẠI PHÁP SƯ \"!"
+  },
+  {
+   "chapter": "genius1",
+   "page": 37,
+   "next_page": 38,
+   "a": "text_ba0556994cee4328",
+   "b": "text_6745a5c307044be3",
+   "a_seam": false,
+   "b_seam": true,
+   "text": "CẬU CÓ THỂ NHÌN THẤU BẢN CHẤT CỦA PHÉP THUẬT THEO BẢN NĂNG!"
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_139fd494322442e7",
+   "b": "text_01711c64078841d4",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_139fd494322442e7",
+   "b": "text_a8cecfad774a40c4",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_139fd494322442e7",
+   "b": "text_65a954304c07424a",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_139fd494322442e7",
+   "b": "text_a4b16dd18f184225",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_139fd494322442e7",
+   "b": "text_21318b54b6124e17",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_139fd494322442e7",
+   "b": "text_e7e27b7e0cc74000",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_5f437a45f84c422b",
+   "b": "text_ce0f17fc7347462c",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "Vậy thì, hợp tác nhé, ngài Hans!"
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_ce7d9f0121394e0d",
+   "b": "text_01711c64078841d4",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_ce7d9f0121394e0d",
+   "b": "text_a8cecfad774a40c4",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_ce7d9f0121394e0d",
+   "b": "text_65a954304c07424a",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_ce7d9f0121394e0d",
+   "b": "text_a4b16dd18f184225",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_ce7d9f0121394e0d",
+   "b": "text_21318b54b6124e17",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_ce7d9f0121394e0d",
+   "b": "text_e7e27b7e0cc74000",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_432a0beaed0a476f",
+   "b": "text_01711c64078841d4",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_432a0beaed0a476f",
+   "b": "text_a8cecfad774a40c4",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_432a0beaed0a476f",
+   "b": "text_65a954304c07424a",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_432a0beaed0a476f",
+   "b": "text_a4b16dd18f184225",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_432a0beaed0a476f",
+   "b": "text_21318b54b6124e17",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_432a0beaed0a476f",
+   "b": "text_e7e27b7e0cc74000",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_dfd677e79a484390",
+   "b": "text_01711c64078841d4",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_dfd677e79a484390",
+   "b": "text_a8cecfad774a40c4",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_dfd677e79a484390",
+   "b": "text_65a954304c07424a",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_dfd677e79a484390",
+   "b": "text_a4b16dd18f184225",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_dfd677e79a484390",
+   "b": "text_21318b54b6124e17",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_dfd677e79a484390",
+   "b": "text_e7e27b7e0cc74000",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_d615690ad96f4d2e",
+   "b": "text_d9bb2687401343d2",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "Này, đầu trọc."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_a161ad391c58432f",
+   "b": "text_01711c64078841d4",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_a161ad391c58432f",
+   "b": "text_a8cecfad774a40c4",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_a161ad391c58432f",
+   "b": "text_65a954304c07424a",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_a161ad391c58432f",
+   "b": "text_a4b16dd18f184225",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_a161ad391c58432f",
+   "b": "text_21318b54b6124e17",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_a161ad391c58432f",
+   "b": "text_e7e27b7e0cc74000",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_9243e03c6a8b48b4",
+   "b": "text_01711c64078841d4",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_9243e03c6a8b48b4",
+   "b": "text_a8cecfad774a40c4",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_9243e03c6a8b48b4",
+   "b": "text_65a954304c07424a",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_9243e03c6a8b48b4",
+   "b": "text_a4b16dd18f184225",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_9243e03c6a8b48b4",
+   "b": "text_21318b54b6124e17",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_9243e03c6a8b48b4",
+   "b": "text_e7e27b7e0cc74000",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_bebf43adac064868",
+   "b": "text_01711c64078841d4",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_bebf43adac064868",
+   "b": "text_a8cecfad774a40c4",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_bebf43adac064868",
+   "b": "text_65a954304c07424a",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_bebf43adac064868",
+   "b": "text_a4b16dd18f184225",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_bebf43adac064868",
+   "b": "text_21318b54b6124e17",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 43,
+   "next_page": 44,
+   "a": "text_bebf43adac064868",
+   "b": "text_e7e27b7e0cc74000",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "https://i.imgur.com/..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 71,
+   "next_page": 72,
+   "a": "text_bf0435c64bd040d2",
+   "b": "text_c0af5f82a8b64122",
+   "a_seam": false,
+   "b_seam": true,
+   "text": "NGAY TRƯỚC MẶT NGươi..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 71,
+   "next_page": 72,
+   "a": "text_48cb981159614e39",
+   "b": "text_f97674b21b9d47a6",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "CHỈ CẦN NHÌN TA NGHIÊN CỨU..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 72,
+   "next_page": 73,
+   "a": "text_6419271354934906",
+   "b": "text_d08a88f33ad440f7",
+   "a_seam": false,
+   "b_seam": true,
+   "text": "LIẾU MẮT QUA TỪ BÊN LỀ..."
+  },
+  {
+   "chapter": "genius2",
+   "page": 72,
+   "next_page": 73,
+   "a": "text_c5f137f1c81c44e7",
+   "b": "text_90156c432e4c4b31",
+   "a_seam": false,
+   "b_seam": true,
+   "text": "...ĐỂ NHẬN ĐẠI PHÚ LỚN NHẤT ĐỜI NGươi."
+  },
+  {
+   "chapter": "genius2",
+   "page": 72,
+   "next_page": 73,
+   "a": "text_b478e5eb45774d3b",
+   "b": "text_2b0dec9e930e40f6",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "LỚN NHẤT ĐỜI NGươi."
+  },
+  {
+   "chapter": "genius2",
+   "page": 72,
+   "next_page": 73,
+   "a": "text_5f674113c18a4315",
+   "b": "text_8172f5ce407e4e73",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "...ĐỂ NHẬN ĐẠI PHÚ"
+  },
+  {
+   "chapter": "genius3",
+   "page": 4,
+   "next_page": 5,
+   "a": "text_2722f86f7f1b451d",
+   "b": "text_46ad401fe4754d5b",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "...HOÀN TOÀN PHÙ HỢP VỚI VAI \"HỌC GIẢ PHÁP THUẬT.\""
+  },
+  {
+   "chapter": "genius3",
+   "page": 41,
+   "next_page": 42,
+   "a": "text_cd0df140f3384c5b",
+   "b": "text_2d99f98fb16e4a53",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "PHÉP THUẦN TRẮNG BAO GỒM CÁC THUỘC TÍNH NGUỒN TỐ,"
+  },
+  {
+   "chapter": "genius3",
+   "page": 42,
+   "next_page": 43,
+   "a": "text_1706927869384fb8",
+   "b": "text_21a4b4d973f24f53",
+   "a_seam": false,
+   "b_seam": true,
+   "text": "THUỘC TÍNH TRIỆU HOÀN,"
+  },
+  {
+   "chapter": "genius3",
+   "page": 44,
+   "next_page": 45,
+   "a": "text_e7d9c6e6b21142ce",
+   "b": "text_b149b1e7270544ad",
+   "a_seam": false,
+   "b_seam": true,
+   "text": "KHÔNG, NÓI CHO CHÍNH XÁC HƠN THÌ..."
+  },
+  {
+   "chapter": "genius3",
+   "page": 50,
+   "next_page": 51,
+   "a": "text_2c0220d7e8d24a30",
+   "b": "text_36b90e6bc94c4412",
+   "a_seam": false,
+   "b_seam": true,
+   "text": "A. PHẢI, PHẢI."
+  },
+  {
+   "chapter": "genius4",
+   "page": 18,
+   "next_page": 19,
+   "a": "text_60f361c0cd664f07",
+   "b": "text_f67df18420af4cac",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "Ư... Thiếu gia,"
+  },
+  {
+   "chapter": "murim1",
+   "page": 109,
+   "next_page": 110,
+   "a": "text_5d4924dad7c64fe1",
+   "b": "text_601bb5ea9b5a4159",
+   "a_seam": false,
+   "b_seam": false,
+   "text": "https://example.com/image.jpg"
+  },
+  {
+   "chapter": "murim1",
+   "page": 111,
+   "next_page": 112,
+   "a": "text_5fb5cbf7c5654f2a",
+   "b": "text_3c1d3df28f8d4baf",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "...ĐÃ GIẾT CẢ MỘT CAO THỦ VÕ HỌC ĐƯỢC GỌI LÀ SÁT GIẢ MA..."
+  },
+  {
+   "chapter": "murim2",
+   "page": 11,
+   "next_page": 12,
+   "a": "text_4e91177d1566411f",
+   "b": "text_8ab49eadd4c845aa",
+   "a_seam": false,
+   "b_seam": true,
+   "text": "TA CHƯA CHẾT CHƯA CỐ GẮNG MÀ!"
+  },
+  {
+   "chapter": "murim2",
+   "page": 18,
+   "next_page": 19,
+   "a": "text_0526a09590c64c73",
+   "b": "text_57fcd8d39f294ec9",
+   "a_seam": false,
+   "b_seam": true,
+   "text": "Ánh sao rơi từ trời thủng.\nSố phận kẻ ngoại lai, chẳng thuộc U Minh."
+  },
+  {
+   "chapter": "murim2",
+   "page": 18,
+   "next_page": 19,
+   "a": "text_acb72a2198da4025",
+   "b": "text_ffd4b808ec214c09",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "Tiếng đó là gì?!"
+  },
+  {
+   "chapter": "murim2",
+   "page": 22,
+   "next_page": 23,
+   "a": "text_120b4e7a727041aa",
+   "b": "text_45e405fb09d74605",
+   "a_seam": false,
+   "b_seam": true,
+   "text": "Nếu chúng ta nuốt được Thiên Sát Tinh, chúng ta sẽ thoát khỏi xiềng xích của U M"
+  },
+  {
+   "chapter": "murim2",
+   "page": 22,
+   "next_page": 23,
+   "a": "text_19fdb9bc0a1b4311",
+   "b": "text_55aa6c3af79746f0",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "Thiên Sát Tinh sẽ có mùi vị thế nào chứ?"
+  },
+  {
+   "chapter": "murim2",
+   "page": 23,
+   "next_page": 24,
+   "a": "text_c33d786b97c54013",
+   "b": "text_b22be896e1c441e8",
+   "a_seam": false,
+   "b_seam": true,
+   "text": "Đưa sức mạnh đó cho ta!"
+  },
+  {
+   "chapter": "murim2",
+   "page": 23,
+   "next_page": 24,
+   "a": "text_334159951aa04ccb",
+   "b": "text_b4edb8a06dd44eec",
+   "a_seam": false,
+   "b_seam": true,
+   "text": "Sức mạnh đó!"
+  },
+  {
+   "chapter": "murim4",
+   "page": 37,
+   "next_page": 38,
+   "a": "text_8299fea2dd7049e3",
+   "b": "text_21ea271a1c424c11",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "Mọi thứ trên đời đều trông như những... sợi tơ."
+  },
+  {
+   "chapter": "murim4",
+   "page": 38,
+   "next_page": 39,
+   "a": "text_e611e9573b204c5c",
+   "b": "text_eec1a20d3df440f1",
+   "a_seam": false,
+   "b_seam": true,
+   "text": "Một con dao găm làm từ tơ."
+  },
+  {
+   "chapter": "murim4",
+   "page": 38,
+   "next_page": 39,
+   "a": "text_29177e1966a043cf",
+   "b": "text_eec1a20d3df440f1",
+   "a_seam": false,
+   "b_seam": true,
+   "text": "Một con dao găm làm từ tơ."
+  },
+  {
+   "chapter": "murim4",
+   "page": 39,
+   "next_page": 40,
+   "a": "text_a4a2cdea74be4ff4",
+   "b": "text_36da3722b8924486",
+   "a_seam": true,
+   "b_seam": false,
+   "text": "Trời, trăng, sao, tất cả đều là tơ..."
+  }
+ ]
+}

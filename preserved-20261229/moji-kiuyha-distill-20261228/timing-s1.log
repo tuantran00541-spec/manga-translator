@@ -1,0 +1,2 @@
+CPU timing moji-s1-best.onnx: raw forward 1280x1280, 4 threads, mean 146.6ms median 146.4ms min 145.0 max 149.0 (n=10, dummy input; app sliced timing is in the embedded-eval log)
+CPU timing moji-s1-last.onnx: raw forward 1280x1280, 4 threads, mean 146.7ms median 146.1ms min 144.1 max 152.1 (n=10, dummy input; app sliced timing is in the embedded-eval log)

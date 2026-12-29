@@ -1,0 +1,197 @@
+{
+ "torch": "2.14.1+cpu",
+ "cpus": 4,
+ "rfdetr": "unknown",
+ "ckpt_tensors": 510,
+ "class_embed_shape": [
+  6,
+  256
+ ],
+ "enc_out_groups": 13,
+ "query_rows": 3900,
+ "strict_load_5class": "PASS",
+ "params": 33627388,
+ "onnx_forward_s": 0.351,
+ "torch_forward_s": 0.779,
+ "parity": {
+  "image": "./sfx-hard-geo-v4-clean/images/val/7e9a22e3_005_box_1e12a95224d44bdd_2_1284.jpg",
+  "max_box_diff": 0.0004354715347290039,
+  "max_logit_diff": 0.0004916191101074219,
+  "top10_score_onnx": [
+   0.9458,
+   0.9305,
+   0.8986,
+   0.0641,
+   0.0629,
+   0.0629,
+   0.0576,
+   0.0574,
+   0.0569,
+   0.0558
+  ],
+  "top10_score_torch": [
+   0.9458,
+   0.9305,
+   0.8986,
+   0.0641,
+   0.0629,
+   0.0629,
+   0.0576,
+   0.0574,
+   0.0569,
+   0.0558
+  ]
+ },
+ "surgery_changed_tensors": [
+  "transformer.enc_out_class_embed.0.weight",
+  "transformer.enc_out_class_embed.0.bias",
+  "transformer.enc_out_class_embed.1.weight",
+  "transformer.enc_out_class_embed.1.bias",
+  "transformer.enc_out_class_embed.2.weight",
+  "transformer.enc_out_class_embed.2.bias",
+  "transformer.enc_out_class_embed.3.weight",
+  "transformer.enc_out_class_embed.3.bias",
+  "transformer.enc_out_class_embed.4.weight",
+  "transformer.enc_out_class_embed.4.bias",
+  "transformer.enc_out_class_embed.5.weight",
+  "transformer.enc_out_class_embed.5.bias",
+  "transformer.enc_out_class_embed.6.weight",
+  "transformer.enc_out_class_embed.6.bias",
+  "transformer.enc_out_class_embed.7.weight",
+  "transformer.enc_out_class_embed.7.bias",
+  "transformer.enc_out_class_embed.8.weight",
+  "transformer.enc_out_class_embed.8.bias",
+  "transformer.enc_out_class_embed.9.weight",
+  "transformer.enc_out_class_embed.9.bias",
+  "transformer.enc_out_class_embed.10.weight",
+  "transformer.enc_out_class_embed.10.bias",
+  "transformer.enc_out_class_embed.11.weight",
+  "transformer.enc_out_class_embed.11.bias",
+  "transformer.enc_out_class_embed.12.weight",
+  "transformer.enc_out_class_embed.12.bias",
+  "class_embed.weight",
+  "class_embed.bias"
+ ],
+ "strict_load_1class_surgery": "PASS",
+ "encoder_params": 22343424,
+ "encoder_trainable": 0,
+ "projector_params": 1444864,
+ "projector_trainable": 1444864,
+ "trainable_total": 11269572,
+ "head_semantics": {
+  "num_classes": 1,
+  "class_embed_rows": 2,
+  "row0": "text (mean of bubble/box/diegetic/free/sfx)",
+  "row1": "background (original bg row)",
+  "coco_category_id": 1,
+  "label_index": 0
+ },
+ "aug": {
+  "aug_config": {},
+  "flips": "none (aug_config={} disables default flips + albumentations)",
+  "multi_scale": false,
+  "scale_jitter": false,
+  "resize": "direct square to resolution (Moji inference geometry)"
+ },
+ "timing_batch2": {
+  "704": {
+   "step_s_median": 4.059,
+   "steps_s": [
+    4.145,
+    4.059,
+    3.825
+   ]
+  },
+  "576": {
+   "step_s_median": 3.373,
+   "steps_s": [
+    3.308,
+    3.418,
+    3.373
+   ]
+  },
+  "512": {
+   "step_s_median": 3.116,
+   "steps_s": [
+    3.116,
+    3.083,
+    3.147
+   ]
+  }
+ },
+ "projections": [
+  {
+   "dataset": "full",
+   "resolution": 704,
+   "epochs": 1,
+   "train_images": 4702,
+   "steps_per_epoch": 2351,
+   "projected_train_min": 198.8,
+   "fits_budget": true
+  },
+  {
+   "dataset": "subset",
+   "resolution": 704,
+   "epochs": 2,
+   "train_images": 1316,
+   "steps_per_epoch": 658,
+   "projected_train_min": 111.3,
+   "fits_budget": true
+  },
+  {
+   "dataset": "subset",
+   "resolution": 704,
+   "epochs": 1,
+   "train_images": 1316,
+   "steps_per_epoch": 658,
+   "projected_train_min": 55.6,
+   "fits_budget": true
+  },
+  {
+   "dataset": "full",
+   "resolution": 576,
+   "epochs": 1,
+   "train_images": 4702,
+   "steps_per_epoch": 2351,
+   "projected_train_min": 165.2,
+   "fits_budget": true
+  },
+  {
+   "dataset": "subset",
+   "resolution": 576,
+   "epochs": 2,
+   "train_images": 1316,
+   "steps_per_epoch": 658,
+   "projected_train_min": 92.5,
+   "fits_budget": true
+  },
+  {
+   "dataset": "subset",
+   "resolution": 512,
+   "epochs": 2,
+   "train_images": 1316,
+   "steps_per_epoch": 658,
+   "projected_train_min": 85.4,
+   "fits_budget": true
+  },
+  {
+   "dataset": "subset",
+   "resolution": 512,
+   "epochs": 1,
+   "train_images": 1316,
+   "steps_per_epoch": 658,
+   "projected_train_min": 42.7,
+   "fits_budget": true
+  }
+ ],
+ "budget_min": 240.0,
+ "chosen": {
+  "dataset": "full",
+  "resolution": 704,
+  "epochs": 1,
+  "train_images": 4702,
+  "steps_per_epoch": 2351,
+  "projected_train_min": 198.8,
+  "fits_budget": true
+ }
+}

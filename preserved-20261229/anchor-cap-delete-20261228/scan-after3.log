@@ -1,0 +1,20 @@
+2026-12-28 00:36:23 | WARNING  | app.render.page_renderer:805 - Chapter f21d345b page 35 object text_9bcbfce6d4ea4bb9 below readable floor, left for review
+2026-12-28 00:36:28 | WARNING  | app.render.page_renderer:805 - Chapter f21d345b page 44 object text_eccd12326e7a45a6 below readable floor, left for review
+f21d345b rows 132
+2026-12-28 00:36:43 | WARNING  | app.render.page_renderer:805 - Chapter ce2e4778 page 43 object text_d615690ad96f4d2e below readable floor, left for review
+2026-12-28 00:36:50 | WARNING  | app.render.page_renderer:805 - Chapter ce2e4778 page 73 object text_90156c432e4c4b31 below readable floor, left for review
+ce2e4778 rows 293
+7eab24c2 rows 420
+2026-12-28 00:37:23 | WARNING  | app.render.page_renderer:805 - Chapter b41a284e page 22 object text_6fc69af84df24b1f below readable floor, left for review
+2026-12-28 00:37:23 | WARNING  | app.render.page_renderer:805 - Chapter b41a284e page 22 object text_3ec6c37a8ab844a8 below readable floor, left for review
+b41a284e rows 549
+total 549 sized 537 guards Counter({'clear': 525, 'low_render_contrast': 7, 'below_readable_floor': 6, 'dedup_frame': 6, 'skipped_collision': 2, 'recomposed': 2, 'stacked': 1})
+size median 64 p10 44 p90 90 max 200
+size<=38 35 / 537
+cap_ratio<0.75 8 / 537
+ink_w<0.7letter_w 73 / 537
+ink_h<0.7letter_h 253 / 537
+abs_offset_y_kiuyha>50 16 / 537
+abs_offset_y_letter>50 94 / 537
+abs offset_y kiuyha median 0.5 p90 1.5 max 1425.0
+CH2P20 {'chapter': 'ce2e4778', 'page': 20, 'id': 'text_32e683d92bc940b2', 'guard': 'clear', 'review': False, 'size': 83, 'preferred': 83, 'lines': 2, 'frame': (107, 352, 801, 1018), 'container': 'bubble', 'role': 'thought', 'source_cap': 40, 'region': {'x1': 97, 'y1': 342, 'x2': 811, 'y2': 1028}, 'letter': {'x1': 177, 'y1': 606, 'x2': 746, 'y2': 762}, 'region_w': 714, 'region_h': 686, 'letter_w': 569, 'letter_h': 156, 'ink_bbox': [173, 608, 740, 762], 'ink_w': 567, 'ink_h': 154, 'offset_kiuyha': [2.5, 0.0], 'offset_letter': [-5.0, 1.0], 'text': 'Ta sẽ vào học viện và trở thành giáo sư.'}

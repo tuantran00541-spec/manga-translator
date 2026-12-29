@@ -1,0 +1,534 @@
+### app/api_proxy.py
+@@ -63,7 +63,7 @@
+ )
+ PAYLOAD_LARGE_RE = re.compile(
+     r"(?:request entity too large|payload too large|body too large|content too large|"
+-    r"image(?:s)?\s+(?:is\s+)?too (?:large|big)|size exceeds|maximum.*(?:mb|bytes|size)|exceeds.*mb)",
++    r"image(?:s)?\s+(?:is\s+)?too (?:large|big)|size exceeds|maximum.*(?:mb|bytes|size|dimension|width|height|pixels?)|exceeds.*mb|dimensions?\s+(?:exceed|too)|image\s+dimensions?)",
+     re.I,
+ )
+ CONTEXT_OVERFLOW_RE = re.compile(
+@@ -909,12 +909,22 @@ def _image_parts(payload: dict, is_gemini: bool):
+ 
+ 
+ def downsize_payload_images(payload: dict, attempt: int = 1, *, is_gemini: bool = False,
+-                            original_payload: dict | None = None) -> tuple[dict, bool]:
+-    """Recompress and resize embedded base64 images to recover from 413/size errors."""
+-    sides = (1024, 720, 512)
+-    qualities = (68, 50, 38)
++                            original_payload: dict | None = None,
++                            detail: str = "") -> tuple[dict, bool]:
++    """Shrink embedded images only after a provider size-limit error.
++
++    Images are sent at original pixels/lossless by default; this runs
++    solely on a real provider limit. When the error names a dimension
++    or byte cap, shrink to that number; otherwise step down gently
++    (2048/q90 -> 1536/q82 -> 1024/q72), never the old 1024/q68 cliff.
++    """
++    sides = (2048, 1536, 1024)
++    qualities = (90, 82, 72)
+     idx = min(max(0, attempt - 1), len(sides) - 1)
+     max_side, quality = sides[idx], qualities[idx]
++    dim = re.search(r"(\d{3,5})\s*(?:px|pixels?)", detail or "", re.I)
++    if dim:
++        max_side = min(max_side, int(dim.group(1)))
+     updated = copy.deepcopy(payload)
+     changed = False
+     if original_payload is not None:
+@@ -1570,10 +1580,10 @@ def proxy_post(
+                 )
+                 raise ImageLimitExceeded(split_cap, img_count, detail)
+             new_payload, did = downsize_payload_images(current_payload, attempt=downsize_attempts, is_gemini=is_gemini,
+-                                                      original_payload=payload)
++                                                      original_payload=payload, detail=detail)
+             if did:
+                 current_payload = new_payload
+-                rescued_desc = f"Nén & thu nhỏ ảnh lần {downsize_attempts} (HTTP {status_code})"
++                rescued_desc = f"Provider giới hạn ảnh: thu nhỏ lần {downsize_attempts} (HTTP {status_code}): {detail[:160]}"
+                 rescue_types.append("payload_too_large")
+         elif category == "stream_unsupported" and current_stream:
+             current_stream = False
+
+### app/render/composition.py
+@@ -213,8 +213,16 @@ def _track_tops(reference, minimum, maximum, height, step, lines, window_widths,
+ 
+ 
+ def _compose_anchored(image, text, frame, font_path, *, preferred, floor, stroke, bold,
+-                      glow, anchor_center, wrap_width, verified_balloon):
+-    """Shrink the frame-derived size to fit the Kiuyha frame, returning None when unletterable."""
++                      glow, anchor_center, wrap_width, verified_balloon,
++                      mask=None, ellipse=False):
++    """Shrink the frame-derived size to fit the Kiuyha frame, returning None when unletterable.
++
++    When a bubble mask/ellipse is known the fit test is against the
++    interior shape, not its bounding rectangle: a tall oval's bbox is
++    wide at every height, so rectangle fitting lettered size-40 text
++    across the narrow bottom of the Mieruko ch2 p9 bubble and spilled
++    ink outside the outline while reporting guard=clear.
++    """
+ 
+     x1, y1, x2, y2 = frame
+     floor_size = max(int(floor), 1)
+@@ -290,20 +298,22 @@ def raster_ink(line):
+                 for dx in range(1 + shadow):
+                     tile_draw.text((ox + dx, oy + dy), line, font=font, fill=255,
+                                    stroke_width=edge)
+-            ys, xs = np.nonzero(np.asarray(tile))
++            ink = np.asarray(tile) > 0
++            ys, xs = np.nonzero(ink)
+             if not xs.size:
+-                return left, top, right, bottom
++                return left, top, right, bottom, None
+             return (int(xs.min()) - ox, int(ys.min()) - oy,
+-                    int(xs.max()) + 1 - ox, int(ys.max()) + 1 - oy)
++                    int(xs.max()) + 1 - ox, int(ys.max()) + 1 - oy,
++                    ink[ys.min():ys.max() + 1, xs.min():xs.max() + 1])
+ 
+         rows = []
+         for index, (first, last) in enumerate(line_pairs):
+             line, _left, _top, _right, _bottom = metric(first, last)
+-            left, top, right, bottom = raster_ink(line)
++            left, top, right, bottom, ink = raster_ink(line)
+             rel_x = -(left + right) / 2.0
+             rel_y = index * step
+             rows.append([line, rel_x, rel_y, rel_x + left, rel_y + top,
+-                         rel_x + right, rel_y + bottom])
++                         rel_x + right, rel_y + bottom, ink])
+         return rows
+ 
+     def block(rows):
+@@ -317,15 +327,54 @@ def block(rows):
+     fit_w = fit_w if fit_w > 0 else max(1, x2 - x1)
+     fit_h = fit_h if fit_h > 0 else max(1, y2 - y1)
+ 
++    safe = None
++    centroid = None
++    if mask is not None or ellipse:
++        inside = _interior((x1, y1, x2, y2), mask, ellipse)
++        if inside.any() and not inside.all():
++            # Fit against the outline itself: eroding it shrank webtoon
++            # dialogue below readable size (ant 50 -> 104 on the gate)
++            # for clearance the frame inset already provides.
++            safe = inside
++            ys, xs = np.nonzero(inside)
++            centroid = (x1 + float(xs.mean()), y1 + float(ys.mean()))
++
+     def fits(rows):
++        """Return the (dx, dy) placement when the block fits, else None."""
+         fx1, fx2, fy1, fy2 = block(rows)
+-        return (fx2 - fx1 <= fit_w and fy2 - fy1 <= fit_h
+-                and fx2 - fx1 <= page_w and fy2 - fy1 <= page_h)
++        if not (fx2 - fx1 <= fit_w and fy2 - fy1 <= fit_h
++                and fx2 - fx1 <= page_w and fy2 - fy1 <= page_h):
++            return None
++        centres = [(ax_lim, ay_lim), ((x1 + x2) / 2.0, (y1 + y2) / 2.0),
++                   (ax_lim, (y1 + y2) / 2.0), ((x1 + x2) / 2.0, ay_lim)]
++        if centroid is not None:
++            centres += [centroid, (centroid[0], ay_lim), (ax_lim, centroid[1])]
++        for cx, cy in dict.fromkeys(centres):
++            dx = cx - (fx1 + fx2) / 2.0
++            dy = cy - (fy1 + fy2) / 2.0
++            if safe is None:
++                return dx, dy
++            ok = True
++            for row in rows:
++                ink = row[7]
++                if ink is None:
++                    continue
++                oy = int(round(dy + row[4])) - y1
++                ox = int(round(dx + row[3])) - x1
++                if oy < 0 or ox < 0 or oy + ink.shape[0] > safe.shape[0] \
++                        or ox + ink.shape[1] > safe.shape[1] \
++                        or not safe[oy:oy + ink.shape[0], ox:ox + ink.shape[1]][ink].all():
++                    ok = False
++                    break
++            if ok:
++                return dx, dy
++        return None
+ 
+     rows = layout(top_size)
+     if rows is None:
+         return None
+-    if not fits(rows):
++    placed = fits(rows)
++    if placed is None:
+         # Shrink before spilling past the frame or cutting at the page edge.
+         floor_rows = layout(floor_size) if floor_size != top_size else rows
+         if floor_rows is None:
+@@ -335,14 +384,16 @@ def fits(rows):
+         # the floor loses most lines to clipping (I-R3).
+         if f_max_y - f_min_y > page_h:
+             return None
+-        if fits(floor_rows):
++        floor_placed = fits(floor_rows)
++        if floor_placed is not None:
+             lo, hi = floor_size, top_size - 1
+-            best_size, best_rows = floor_size, floor_rows
++            best_size, best_rows, placed = floor_size, floor_rows, floor_placed
+             while lo <= hi:
+                 mid = (lo + hi) // 2
+                 mid_rows = layout(mid)
+-                if mid_rows is not None and fits(mid_rows):
+-                    best_size, best_rows = mid, mid_rows
++                mid_placed = fits(mid_rows) if mid_rows is not None else None
++                if mid_placed is not None:
++                    best_size, best_rows, placed = mid, mid_rows, mid_placed
+                     lo = mid + 1
+                 else:
+                     hi = mid - 1
+@@ -354,15 +405,15 @@ def fits(rows):
+             if f_max_x - f_min_x > fit_w:
+                 return None
+             size, rows = floor_size, floor_rows
++            placed = None
+     else:
+         size = top_size
+     min_x, max_x, min_y, max_y = block(rows)
+-    if anchor_center is not None:
+-        ax, ay = float(anchor_center[0]), float(anchor_center[1])
++    if placed is not None:
++        dx, dy = placed
+     else:
+-        ax, ay = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+-    dx = ax - (min_x + max_x) / 2.0
+-    dy = ay - (min_y + max_y) / 2.0
++        dx = ax_lim - (min_x + max_x) / 2.0
++        dy = ay_lim - (min_y + max_y) / 2.0
+     if min_x + dx < 0:
+         dx = -min_x
+     elif max_x + dx > page_w:
+@@ -558,7 +609,8 @@ def compose_text(image, text, frame, font_path, *, preferred, floor, stroke, bol
+     if frame_anchored:
+         return _compose_anchored(image, text, frame, font_path, preferred=preferred, floor=floor,
+                                  stroke=stroke, bold=bold, glow=glow, anchor_center=anchor_center,
+-                                 wrap_width=wrap_width, verified_balloon=verified_balloon)
++                                 wrap_width=wrap_width, verified_balloon=verified_balloon,
++                                 mask=mask, ellipse=ellipse)
+     if _split_chambers and mask is not None:
+         chamber_plan = _compose_chambers(
+             image, text, frame, font_path, preferred=preferred, floor=floor,
+
+### app/render/text_renderer.py
+@@ -1903,6 +1903,8 @@ def clamp_growth(bx1, by1, bx2, by2):
+                             bold=bold, glow=glow, frame_anchored=True,
+                             anchor_center=anchored_center,
+                             wrap_width=anchored_wrap,
++                            mask=mask if use_mask else None,
++                            ellipse=curved and not use_mask,
+                             verified_balloon=verified_balloon and use_mask)
+                         if probe is not None and probe.lines:
+                             probe_font = get_font_object(font_path_str, probe.size)
+@@ -1924,15 +1926,22 @@ def clamp_growth(bx1, by1, bx2, by2):
+                                 # murim ch4 p60 size 91 vs letter block
+                                 # 460x344). Clamped both ways so noisy
+                                 # letter boxes cannot balloon or ant-size.
+-                                # Bubble/spiky never shrink preferred
+-                                # toward the letter column: the bubble
+-                                # frame is the fit constraint and compose
+-                                # shrinks to it; shrinking toward a
+-                                # 44-90px manga letter column is the ant
+-                                # mechanism itself.
+-                                growth = min(letter_w / block_w, letter_h / block_h)
+-                                growth_floor = 1.0 if container_key in ("bubble", "spiky") else 0.75
+-                                growth = max(growth_floor, min(1.35, growth))
++                                # Area-ratio scale, not min-axis: a
++                                # narrow manga letter column must not
++                                # shrink dialogue back to ant size, but
++                                # a block already far larger than the
++                                # source letters (Mieruko ch2 p9: ink
++                                # 113x195 vs letter 127x87) must shrink
++                                # even in a tall bubble whose bbox frame
++                                # alone never forces it down.
++                                if container_key in ("bubble", "spiky"):
++                                    growth = ((letter_w * letter_h)
++                                              / (block_w * block_h)) ** 0.5
++                                    growth = max(0.85, min(1.35, growth))
++                                else:
++                                    growth = min(letter_w / block_w,
++                                                 letter_h / block_h)
++                                    growth = max(0.75, min(1.35, growth))
+                                 preferred = min(
+                                     SOURCE_MATCH_MAX_FONT_SIZE,
+                                     MAX_RASTER_FONT_PX,
+@@ -1942,7 +1951,8 @@ def clamp_growth(bx1, by1, bx2, by2):
+             if isinstance(size_ceiling_px, (int, float)) and size_ceiling_px > 0:
+                 preferred = min(preferred, max(floor, int(size_ceiling_px)))
+             options = dict(preferred=preferred, floor=floor, stroke=stroke_w,
+-                           bold=bold, mask=None, ellipse=False,
++                           bold=bold, mask=mask if use_mask else None,
++                           ellipse=curved and not use_mask,
+                            anchor=source_letter_box, reserved_boxes=reserved_boxes,
+                            preserve_paragraph_shape=False,
+                            verified_balloon=verified_balloon and use_mask, safe_surface=safe_surface,
+
+### app/translation/pass15_save.py
+@@ -48,13 +48,6 @@ def enabled() -> bool:
+     return os.getenv("MANGA_PASS15_SAVE", "").strip() in ("1", "true", "yes", "on")
+ 
+ 
+-def jpeg_quality() -> int:
+-    try:
+-        return max(50, min(100, int(os.getenv("MANGA_PASS15_JPEG_QUALITY", "90"))))
+-    except ValueError:
+-        return 90
+-
+-
+ def overlay_numbered(image, boxes):
+     """Draw large high-contrast numbers at each box's top-left, offset above
+     the box so the label does not cover the text inside."""
+@@ -80,11 +73,12 @@ def overlay_numbered(image, boxes):
+     return img
+ 
+ 
+-def encode_jpeg(img, quality: int | None = None) -> bytes:
++def encode_png(img) -> bytes:
++    """Lossless original-pixel Pass 1.5 image (no pre-compression)."""
+     import io
+ 
+     buf = io.BytesIO()
+-    img.save(buf, format="JPEG", quality=quality or jpeg_quality())
++    img.save(buf, format="PNG")
+     return buf.getvalue()
+ 
+ 
+
+### app/translation/reader_first.py
+@@ -72,32 +72,23 @@
+ # the script instead of translating at 30 lines/chunk; 10 works.
+ PASS2_CHUNK_SIZE = max(1, int(os.getenv("MANGA_PASS2_CHUNK_SIZE", "30") or 30))
+ SESSION_PAGES_PER_TURN = 3
+-SESSION_PAGE_MAX_W = 850
+ # Generous cap: covers 120-slice chapters without sliding-window prefix churn,
+ # while bounding context length on 200+ slice mega-chapters.
+ SESSION_MAX_ARCHIVED_TURNS = 40
+ SESSION_MODE_ENV = "MANGA_READER_FIRST_SESSION"
+-TILE_MAX_W = 960
+-TILE_MAX_H = 1360
+-SHEET_RESIZE_ENV = "MANGA_SHEET_RESIZE"
+ 
+ 
+-def _sheet_tile_interpolation() -> int:
+-    """Sheet tile downscale interpolation.
++def _encode_png_b64(img: np.ndarray) -> str:
++    """Lossless Pass-1 image at original pixels.
+ 
+-    INTER_LINEAR is ~6.8x faster than INTER_AREA at tile scale and is the
+-    default; MANGA_SHEET_RESIZE=area restores INTER_AREA (kill switch).
+-    Detector (Kiuyha/CTD) resizes are unaffected.
++    Pass 1 reads the source text; downscaling/JPEG here destroyed small
++    lettering before the model ever saw it. Provider image limits are
++    handled reactively in api_proxy (split batch / shrink to the limit
++    the provider reports), never by pre-compressing every page.
+     """
+-    if os.environ.get(SHEET_RESIZE_ENV, "").strip().lower() == "area":
+-        return cv2.INTER_AREA
+-    return cv2.INTER_LINEAR
+-
+-
+-def _encode_jpeg_b64(img: np.ndarray, quality: int = 88) -> str:
+-    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
++    ok, buf = cv2.imencode(".png", img, [int(cv2.IMWRITE_PNG_COMPRESSION), 6])
+     if not ok:
+-        raise RuntimeError("Failed to encode Reader-First sheet JPEG")
++        raise RuntimeError("Failed to encode Reader-First Pass-1 PNG")
+     return base64.b64encode(buf.tobytes()).decode("ascii")
+ 
+ 
+@@ -107,25 +98,26 @@ def _draw_annotated_tile(
+     page_num: int,
+ ) -> np.ndarray:
+     h, w = im.shape[:2]
+-    scale = min(1.0, TILE_MAX_W / max(1, w), TILE_MAX_H / max(1, h))
+-    tw = max(1, int(round(w * scale)))
+-    th = max(1, int(round(h * scale)))
+-    tile = cv2.resize(im, (tw, th), interpolation=_sheet_tile_interpolation()) if scale < 1.0 else im.copy()
++    tile = im.copy()
+     if tile.ndim == 2:
+         tile = cv2.cvtColor(tile, cv2.COLOR_GRAY2BGR)
+     elif tile.shape[2] == 4:
+         tile = cv2.cvtColor(tile, cv2.COLOR_BGRA2BGR)
+-
+-    # Page header badge
+-    cv2.rectangle(tile, (4, 4), (74, 28), (20, 20, 20), -1)
++    # Header strip is added above the page so it never covers lettering;
++    # box coordinates shift by the strip height.
++    header_h = 30
++    canvas = np.full((h + header_h, w, 3), 20, dtype=np.uint8)
++    canvas[header_h:, :] = tile
++    tile = canvas
++    tw, th = w, h + header_h
+     cv2.putText(tile, f"P{page_num}", (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
+ 
+     for it in page_items:
+         r = it.region
+-        x1 = max(0, min(tw - 1, int(round(r["x1"] * scale))))
+-        y1 = max(0, min(th - 1, int(round(r["y1"] * scale))))
+-        x2 = max(x1 + 2, min(tw, int(round(r["x2"] * scale))))
+-        y2 = max(y1 + 2, min(th, int(round(r["y2"] * scale))))
++        x1 = max(0, min(tw - 1, int(round(r["x1"]))))
++        y1 = max(0, min(th - 1, int(round(r["y1"])) + header_h))
++        x2 = max(x1 + 2, min(tw, int(round(r["x2"]))))
++        y2 = max(y1 + 2, min(th, int(round(r["y2"])) + header_h))
+         cv2.rectangle(tile, (x1, y1), (x2, y2), (0, 0, 235), 2)
+         label = str(it.seq)
+         (lw, lh), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 1)
+@@ -579,7 +571,7 @@ def _call_units(
+             for b64, _items in units:
+                 content.append({
+                     "type": "image_url",
+-                    "image_url": {"url": f"data:image/jpeg;base64,{b64}"},
++                    "image_url": {"url": f"data:image/png;base64,{b64}"},
+                 })
+             messages = [*history, {"role": "user", "content": content}]
+             data, raw_text, usage, _ = self._call_chat_json(
+@@ -656,7 +648,7 @@ def _read_sheet_batch(
+                     "role": "user",
+                     "content": [
+                         {"type": "text", "text": user_text},
+-                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{sheet_b64}"}},
++                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{sheet_b64}"}},
+                     ],
+                 },
+             ],
+@@ -719,7 +711,7 @@ def _rescue_batch(self, missed, image_loader):
+         for c in crops:
+             strip[y_off : y_off + c.shape[0], : c.shape[1]] = c
+             y_off += c.shape[0] + 6
+-        b64 = _encode_jpeg_b64(strip, quality=90)
++        b64 = _encode_png_b64(strip)
+         ids = [it.seq for it in missed]
+         system_prompt = (
+             "Read these missed numbered boxes verbatim.\n"
+@@ -734,7 +726,7 @@ def _rescue_batch(self, missed, image_loader):
+                     "role": "user",
+                     "content": [
+                         {"type": "text", "text": user_text},
+-                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
++                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+                     ],
+                 },
+             ],
+@@ -1372,14 +1364,7 @@ def _run_bg_ocr() -> None:
+                             continue
+                         p_items = pages_map[pi]
+                         tile = _draw_annotated_tile(im, p_items, pi + 1)
+-                        if tile.shape[1] > SESSION_PAGE_MAX_W:
+-                            sc = SESSION_PAGE_MAX_W / float(tile.shape[1])
+-                            tile = cv2.resize(
+-                                tile,
+-                                (SESSION_PAGE_MAX_W, max(1, int(round(tile.shape[0] * sc)))),
+-                                interpolation=_sheet_tile_interpolation(),
+-                            )
+-                        page_units.append((_encode_jpeg_b64(tile, quality=75), p_items))
++                        page_units.append((_encode_png_b64(tile), p_items))
+                     if not page_units:
+                         continue
+                     # Partial-turn resume: drop any stale transcript for a turn about to be re-read.
+@@ -1447,7 +1432,7 @@ def _run_bg_ocr() -> None:
+                         batch_items.extend(p_items)
+                     if tiles and batch_items:
+                         sheet_img = _compose_sheet(tiles, rtl=rtl, z_layout=(self.sheet_layout == "z"))
+-                        sheet_batches.append((_encode_jpeg_b64(sheet_img, quality=88), batch_items))
++                        sheet_batches.append((_encode_png_b64(sheet_img), batch_items))
+ 
+                 if sheet_batches:
+                     max_w = min(3, self.workers, len(sheet_batches))
+
+### tests/test_manga_mechanism_fixes_20261228.py
+@@ -49,6 +49,41 @@ def test_bubble_outline_frame_replaces_letter_column_frame():
+     assert abs((y1 + y2) / 2 - 380) <= 8
+ 
+ 
++def test_tall_oval_bubble_render_stays_inside_outline():
++    # Mieruko ch2 p9: 127x87 letter block inside a 141x267 tall oval.
++    # The outline bbox was adopted as a rectangular compose frame and the
++    # bubble growth floor blocked shrinking toward the letter block, so
++    # size-40 lettering spilled 160px outside the oval (mask_overflow).
++    base = Image.new("RGB", (975, 1400), (180, 180, 180))
++    bbox = (302, 927, 443, 1194)
++    ImageDraw.Draw(base).ellipse(bbox, fill="white", outline="black", width=3)
++    spans = []
++    cx, cy = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
++    rx, ry = (bbox[2] - bbox[0]) / 2, (bbox[3] - bbox[1]) / 2
++    for y in range(bbox[1], bbox[3]):
++        half = rx * max(0.0, 1 - ((y + 0.5 - cy) / ry) ** 2) ** 0.5
++        spans.append([y - bbox[1], y - bbox[1] + 1,
++                      [[int(cx - half) - bbox[0], int(cx + half) - bbox[0]]]])
++    mask = {"kind": "bubble", "bbox": bbox, "cx": int(cx), "cy": int(cy),
++            "rows": [], "pixel_spans": spans}
++    region = (309, 1019, 436, 1106)
++    stats: dict = {}
++    out = render_text_in_box(
++        base.copy(), "NHÌN KIA, KHÔNG CÓ GÌ--", region, fill="#000000",
++        container="bubble", source_cap_px=20, source_letter_box=region,
++        letter_block=region, compose_layout=True, keep_compounds=True,
++        anchor_center=(372.5, 1062.5), bubble_mask=mask,
++        verified_balloon=True, stats=stats,
++    )
++    diff = np.abs(np.asarray(out).astype(int) - np.asarray(base).astype(int)).max(axis=2) > 0
++    inside = np.zeros(diff.shape, dtype=bool)
++    for top, bottom, intervals in spans:
++        for left, right in intervals:
++            inside[bbox[1] + top:bbox[1] + bottom, bbox[0] + left:bbox[0] + right] = True
++    assert int((diff & ~inside).sum()) == 0, stats
++    assert stats["size"] <= 36, stats
++
++
+ def test_derived_bubble_outline_frame_replaces_letter_column_frame():
+     # Same geometry but no mask supplied: the outline is derived from the
+     # cleaned page (white ellipse on art) and must still become the frame.
+
+### tests/test_reader_first.py
+@@ -12,8 +12,8 @@
+     ReaderFirstClient,
+     _compose_sheet,
+     _draw_annotated_tile,
++    _encode_png_b64,
+     _parse_translations,
+-    _sheet_tile_interpolation,
+ )
+ from app.translation.waterfall_session import WaterfallItem
+ 
+@@ -51,30 +51,22 @@ def test_reader_first_compose_sheet_z_layout_places_page0_top_left() -> None:
+     assert z_sheet[108, 0, 0] == 120
+ 
+ 
+-def test_sheet_tile_interpolation_env_switch(monkeypatch: pytest.MonkeyPatch) -> None:
+-    import cv2
+-
+-    monkeypatch.delenv("MANGA_SHEET_RESIZE", raising=False)
+-    assert _sheet_tile_interpolation() == cv2.INTER_LINEAR
+-    monkeypatch.setenv("MANGA_SHEET_RESIZE", "area")
+-    assert _sheet_tile_interpolation() == cv2.INTER_AREA
+-    monkeypatch.setenv("MANGA_SHEET_RESIZE", "AREA")
+-    assert _sheet_tile_interpolation() == cv2.INTER_AREA
+-    monkeypatch.setenv("MANGA_SHEET_RESIZE", "linear")
+-    assert _sheet_tile_interpolation() == cv2.INTER_LINEAR
++def test_pass1_tile_keeps_original_pixels_and_png_is_lossless() -> None:
++    import base64
+ 
++    import cv2
+ 
+-def test_sheet_tile_resize_modes_share_dimensions(monkeypatch: pytest.MonkeyPatch) -> None:
+     rng = np.random.default_rng(7)
+     page = rng.integers(0, 256, size=(2000, 1400, 3), dtype=np.uint8)
+     item = WaterfallItem(seq=1, page_index=0, obj_id="p0_b0", region={"x1": 100, "y1": 100, "x2": 400, "y2": 300}, sig="s1", char_budget=30)
+-    monkeypatch.setenv("MANGA_SHEET_RESIZE", "area")
+-    area_tile = _draw_annotated_tile(page, [item], 1)
+-    monkeypatch.setenv("MANGA_SHEET_RESIZE", "linear")
+-    linear_tile = _draw_annotated_tile(page, [item], 1)
+-    # Same geometry/layout: only resampling differs, annotations identical.
+-    assert area_tile.shape == linear_tile.shape
+-    assert not np.array_equal(area_tile, linear_tile)
++    tile = _draw_annotated_tile(page, [item], 1)
++    # Original width/height preserved (+30px header strip, no downscale).
++    assert tile.shape == (2030, 1400, 3)
++    # Page pixels below the header are untouched outside annotations.
++    assert np.array_equal(tile[30 + 500, 700], page[500, 700])
++    raw = base64.b64decode(_encode_png_b64(tile))
++    decoded = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
++    assert np.array_equal(decoded, tile)
+ 
+ 
+ def test_reader_first_reading_guidance_matches_layout() -> None:
+

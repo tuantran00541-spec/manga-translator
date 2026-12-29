@@ -1,0 +1,20 @@
+2026-12-28 00:44:59 | WARNING  | app.render.page_renderer:800 - Chapter f21d345b page 35 object text_9bcbfce6d4ea4bb9 below readable floor, left for review
+2026-12-28 00:45:04 | WARNING  | app.render.page_renderer:800 - Chapter f21d345b page 44 object text_eccd12326e7a45a6 below readable floor, left for review
+f21d345b rows 132
+2026-12-28 00:45:19 | WARNING  | app.render.page_renderer:800 - Chapter ce2e4778 page 43 object text_d615690ad96f4d2e below readable floor, left for review
+2026-12-28 00:45:26 | WARNING  | app.render.page_renderer:800 - Chapter ce2e4778 page 73 object text_90156c432e4c4b31 below readable floor, left for review
+ce2e4778 rows 293
+7eab24c2 rows 420
+2026-12-28 00:46:02 | WARNING  | app.render.page_renderer:800 - Chapter b41a284e page 22 object text_6fc69af84df24b1f below readable floor, left for review
+2026-12-28 00:46:02 | WARNING  | app.render.page_renderer:800 - Chapter b41a284e page 22 object text_3ec6c37a8ab844a8 below readable floor, left for review
+b41a284e rows 549
+total 549 sized 537 guards Counter({'clear': 525, 'low_render_contrast': 7, 'below_readable_floor': 6, 'dedup_frame': 6, 'skipped_collision': 2, 'recomposed': 2, 'stacked': 1})
+size median 60 p10 42 p90 81 max 200
+size<=38 45 / 537
+cap_ratio<0.75 4 / 537
+ink_w<0.7letter_w 106 / 537
+ink_h<0.7letter_h 268 / 537
+abs_offset_y_kiuyha>50 27 / 537
+abs_offset_y_letter>50 105 / 537
+abs offset_y kiuyha median 2.5 p90 26.0 max 1425.0
+CH2P20 {'chapter': 'ce2e4778', 'page': 20, 'id': 'text_32e683d92bc940b2', 'guard': 'clear', 'review': False, 'size': 67, 'preferred': 67, 'lines': 2, 'frame': (149, 376, 773, 1167), 'container': 'bubble', 'role': 'thought', 'source_cap': 40, 'region': {'x1': 97, 'y1': 342, 'x2': 811, 'y2': 1028}, 'letter': {'x1': 177, 'y1': 606, 'x2': 746, 'y2': 762}, 'region_w': 714, 'region_h': 686, 'letter_w': 569, 'letter_h': 156, 'ink_bbox': [233, 709, 692, 834], 'ink_w': 459, 'ink_h': 125, 'offset_kiuyha': [8.5, 86.5], 'offset_letter': [1.0, 87.5], 'text': 'Ta sẽ vào học viện và trở thành giáo sư.'}

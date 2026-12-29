@@ -1,0 +1,1690 @@
+{
+ "tip": "9ad4fbed9",
+ "opts": {
+  "clamp_compact_bubbles": true,
+  "fill_flat_bubbles": true,
+  "reconstruct_broken_rims": true,
+  "allow_mask_dilation_escalation": false,
+  "prioritize_screentone": true,
+  "mask_dilate_kernel_size": 3,
+  "dm10g_dilation": true
+ },
+ "pages": 36,
+ "boxes": 292,
+ "fb70_cluster_stats": {
+  "clusters": 285,
+  "fallback": 0
+ },
+ "clamp_coverage": {
+  "boxes_cov_lt70": 0,
+  "boxes_cov_lt85": 7,
+  "boxes_cov_lt100": 42,
+  "worst": [
+   {
+    "page": "manga-d04b-p15",
+    "box": "box_c9b1a21fc83946cf",
+    "cov": 0.7142,
+    "tags": [
+     "bubble_small",
+     "art_overlap"
+    ],
+    "app_ret": 575,
+    "fb70_ret": 575,
+    "ink": 2163
+   },
+   {
+    "page": "manga-d04b-p08",
+    "box": "box_4f5c4f53354540d2",
+    "cov": 0.798,
+    "tags": [
+     "bubble_small",
+     "screentone_or_art",
+     "art_overlap"
+    ],
+    "app_ret": 570,
+    "fb70_ret": 570,
+    "ink": 1767
+   },
+   {
+    "page": "manga-d04b-p14",
+    "box": "box_ddffbb7aed1646ba",
+    "cov": 0.8022,
+    "tags": [
+     "bubble",
+     "art_overlap",
+     "narration_thought"
+    ],
+    "app_ret": 2808,
+    "fb70_ret": 2808,
+    "ink": 4939
+   },
+   {
+    "page": "manga-d04b-p22",
+    "box": "box_3afbc6bfec7443da",
+    "cov": 0.8148,
+    "tags": [
+     "bubble",
+     "art_overlap"
+    ],
+    "app_ret": 2040,
+    "fb70_ret": 2040,
+    "ink": 12364
+   },
+   {
+    "page": "manga-d04b-p18",
+    "box": "box_e11d67e53cef47fa",
+    "cov": 0.8179,
+    "tags": [
+     "bubble_small",
+     "art_overlap"
+    ],
+    "app_ret": 104,
+    "fb70_ret": 104,
+    "ink": 369
+   },
+   {
+    "page": "manga-d04b-p18",
+    "box": "box_a5e02ce2ffa84b90",
+    "cov": 0.8338,
+    "tags": [
+     "bubble_small",
+     "art_overlap"
+    ],
+    "app_ret": 113,
+    "fb70_ret": 113,
+    "ink": 630
+   },
+   {
+    "page": "manga-d04b-p21",
+    "box": "box_6a268fe278564403",
+    "cov": 0.8466,
+    "tags": [
+     "bubble_small",
+     "art_overlap"
+    ],
+    "app_ret": 62,
+    "fb70_ret": 62,
+    "ink": 595
+   },
+   {
+    "page": "manga-d04b-p19",
+    "box": "box_9b6fe5d7e65d4d4c",
+    "cov": 0.851,
+    "tags": [
+     "bubble_small",
+     "art_overlap"
+    ],
+    "app_ret": 74,
+    "fb70_ret": 74,
+    "ink": 500
+   },
+   {
+    "page": "manga-6282-p18",
+    "box": "box_d71869ab47484999",
+    "cov": 0.8541,
+    "tags": [
+     "bubble_small",
+     "art_overlap"
+    ],
+    "app_ret": 73,
+    "fb70_ret": 73,
+    "ink": 415
+   },
+   {
+    "page": "manga-d04b-p14",
+    "box": "box_8d643e59995b435d",
+    "cov": 0.8777,
+    "tags": [
+     "bubble",
+     "narration_thought"
+    ],
+    "app_ret": 164,
+    "fb70_ret": 164,
+    "ink": 874
+   },
+   {
+    "page": "manga-d04b-p10",
+    "box": "box_794b2a6550aa4181",
+    "cov": 0.8899,
+    "tags": [
+     "bubble_small"
+    ],
+    "app_ret": 92,
+    "fb70_ret": 92,
+    "ink": 564
+   },
+   {
+    "page": "manga-d04b-p11",
+    "box": "box_85a1f76abfc44445",
+    "cov": 0.9037,
+    "tags": [
+     "bubble_small"
+    ],
+    "app_ret": 45,
+    "fb70_ret": 45,
+    "ink": 403
+   }
+  ]
+ },
+ "timing_s_per_page": {
+  "app": 3.002,
+  "raw": 16.183,
+  "stored": 0.153,
+  "no_clamp": 3.559,
+  "clamp_fb70": 3.083,
+  "reclean_sim": 2.473,
+  "no_smart": 12.366,
+  "no_flat_rim": 3.384,
+  "no_screentone": 2.944,
+  "no_dm10g": 2.997,
+  "kernel1": 3.039,
+  "kernel5": 3.122,
+  "rim_off": 3.383,
+  "crop_pad16": 2.146,
+  "crop_pad96": 5.145,
+  "no_fft_snap": 2.881
+ },
+ "timing_total_s": {
+  "app": 108.1,
+  "raw": 582.6,
+  "stored": 5.5,
+  "no_clamp": 128.1,
+  "clamp_fb70": 111.0,
+  "reclean_sim": 89.0,
+  "no_smart": 445.2,
+  "no_flat_rim": 121.8,
+  "no_screentone": 106.0,
+  "no_dm10g": 107.9,
+  "kernel1": 109.4,
+  "kernel5": 112.4,
+  "rim_off": 121.8,
+  "crop_pad16": 77.3,
+  "crop_pad96": 185.2,
+  "no_fft_snap": 103.7
+ },
+ "rss_mb": 1389,
+ "agg": {
+  "app": {
+   "boxes": 292,
+   "ink_px": 1030073,
+   "retained_px": 13636,
+   "retained_pct": 1.324,
+   "ghost_px": 21008,
+   "damage_px": 1653,
+   "border_damage_px": 2330,
+   "retbad_gt5": 22
+  },
+  "raw": {
+   "boxes": 292,
+   "ink_px": 1030073,
+   "retained_px": 5925,
+   "retained_pct": 0.575,
+   "ghost_px": 15294,
+   "damage_px": 8617,
+   "border_damage_px": 14642,
+   "retbad_gt5": 12
+  },
+  "stored": {
+   "boxes": 292,
+   "ink_px": 1030073,
+   "retained_px": 13267,
+   "retained_pct": 1.288,
+   "ghost_px": 26980,
+   "damage_px": 12014,
+   "border_damage_px": 13321,
+   "retbad_gt5": 18
+  },
+  "no_clamp": {
+   "boxes": 292,
+   "ink_px": 1030073,
+   "retained_px": 6583,
+   "retained_pct": 0.639,
+   "ghost_px": 13372,
+   "damage_px": 12486,
+   "border_damage_px": 22412,
+   "retbad_gt5": 13
+  },
+  "clamp_fb70": {
+   "boxes": 292,
+   "ink_px": 1030073,
+   "retained_px": 13636,
+   "retained_pct": 1.324,
+   "ghost_px": 21008,
+   "damage_px": 1653,
+   "border_damage_px": 2330,
+   "retbad_gt5": 22
+  },
+  "reclean_sim": {
+   "boxes": 292,
+   "ink_px": 1030073,
+   "retained_px": 11924,
+   "retained_pct": 1.158,
+   "ghost_px": 18247,
+   "damage_px": 22715,
+   "border_damage_px": 28591,
+   "retbad_gt5": 21
+  },
+  "no_smart": {
+   "boxes": 292,
+   "ink_px": 1030073,
+   "retained_px": 11442,
+   "retained_pct": 1.111,
+   "ghost_px": 19370,
+   "damage_px": 1473,
+   "border_damage_px": 1761,
+   "retbad_gt5": 20
+  },
+  "no_flat_rim": {
+   "boxes": 292,
+   "ink_px": 1030073,
+   "retained_px": 12379,
+   "retained_pct": 1.202,
+   "ghost_px": 19502,
+   "damage_px": 1457,
+   "border_damage_px": 2024,
+   "retbad_gt5": 21
+  },
+  "no_screentone": {
+   "boxes": 292,
+   "ink_px": 1030073,
+   "retained_px": 13630,
+   "retained_pct": 1.323,
+   "ghost_px": 20975,
+   "damage_px": 1624,
+   "border_damage_px": 2257,
+   "retbad_gt5": 22
+  },
+  "no_dm10g": {
+   "boxes": 292,
+   "ink_px": 1030073,
+   "retained_px": 14142,
+   "retained_pct": 1.373,
+   "ghost_px": 21611,
+   "damage_px": 1548,
+   "border_damage_px": 2395,
+   "retbad_gt5": 23
+  },
+  "kernel1": {
+   "boxes": 292,
+   "ink_px": 1030073,
+   "retained_px": 13690,
+   "retained_pct": 1.329,
+   "ghost_px": 21203,
+   "damage_px": 1446,
+   "border_damage_px": 2255,
+   "retbad_gt5": 23
+  },
+  "kernel5": {
+   "boxes": 292,
+   "ink_px": 1030073,
+   "retained_px": 13617,
+   "retained_pct": 1.322,
+   "ghost_px": 21197,
+   "damage_px": 2016,
+   "border_damage_px": 2664,
+   "retbad_gt5": 21
+  },
+  "rim_off": {
+   "boxes": 292,
+   "ink_px": 1030073,
+   "retained_px": 6583,
+   "retained_pct": 0.639,
+   "ghost_px": 13372,
+   "damage_px": 12486,
+   "border_damage_px": 22412,
+   "retbad_gt5": 13
+  },
+  "crop_pad16": {
+   "boxes": 292,
+   "ink_px": 1030073,
+   "retained_px": 13345,
+   "retained_pct": 1.296,
+   "ghost_px": 20443,
+   "damage_px": 1639,
+   "border_damage_px": 2500,
+   "retbad_gt5": 22
+  },
+  "crop_pad96": {
+   "boxes": 292,
+   "ink_px": 1030073,
+   "retained_px": 14055,
+   "retained_pct": 1.364,
+   "ghost_px": 22446,
+   "damage_px": 2434,
+   "border_damage_px": 2439,
+   "retbad_gt5": 23
+  },
+  "no_fft_snap": {
+   "boxes": 292,
+   "ink_px": 1030073,
+   "retained_px": 13652,
+   "retained_pct": 1.325,
+   "ghost_px": 20982,
+   "damage_px": 1665,
+   "border_damage_px": 2362,
+   "retbad_gt5": 22
+  }
+ },
+ "strata": {
+  "bubble": {
+   "app": {
+    "boxes": 152,
+    "ink_px": 676187,
+    "retained_px": 6481,
+    "retained_pct": 0.958,
+    "ghost_px": 7115,
+    "damage_px": 238,
+    "border_damage_px": 130,
+    "retbad_gt5": 6
+   },
+   "raw": {
+    "boxes": 152,
+    "ink_px": 676187,
+    "retained_px": 1200,
+    "retained_pct": 0.177,
+    "ghost_px": 2842,
+    "damage_px": 435,
+    "border_damage_px": 1657,
+    "retbad_gt5": 2
+   },
+   "stored": {
+    "boxes": 152,
+    "ink_px": 676187,
+    "retained_px": 5328,
+    "retained_pct": 0.788,
+    "ghost_px": 8357,
+    "damage_px": 4025,
+    "border_damage_px": 2416,
+    "retbad_gt5": 5
+   },
+   "no_clamp": {
+    "boxes": 152,
+    "ink_px": 676187,
+    "retained_px": 1242,
+    "retained_pct": 0.184,
+    "ghost_px": 1708,
+    "damage_px": 932,
+    "border_damage_px": 2598,
+    "retbad_gt5": 3
+   },
+   "clamp_fb70": {
+    "boxes": 152,
+    "ink_px": 676187,
+    "retained_px": 6481,
+    "retained_pct": 0.958,
+    "ghost_px": 7115,
+    "damage_px": 238,
+    "border_damage_px": 130,
+    "retbad_gt5": 6
+   },
+   "reclean_sim": {
+    "boxes": 152,
+    "ink_px": 676187,
+    "retained_px": 6357,
+    "retained_pct": 0.94,
+    "ghost_px": 6979,
+    "damage_px": 633,
+    "border_damage_px": 296,
+    "retbad_gt5": 6
+   },
+   "no_smart": {
+    "boxes": 152,
+    "ink_px": 676187,
+    "retained_px": 5007,
+    "retained_pct": 0.74,
+    "ghost_px": 5885,
+    "damage_px": 202,
+    "border_damage_px": 0,
+    "retbad_gt5": 6
+   },
+   "no_flat_rim": {
+    "boxes": 152,
+    "ink_px": 676187,
+    "retained_px": 5246,
+    "retained_pct": 0.776,
+    "ghost_px": 5614,
+    "damage_px": 157,
+    "border_damage_px": 144,
+    "retbad_gt5": 6
+   },
+   "no_screentone": {
+    "boxes": 152,
+    "ink_px": 676187,
+    "retained_px": 6481,
+    "retained_pct": 0.958,
+    "ghost_px": 7115,
+    "damage_px": 238,
+    "border_damage_px": 130,
+    "retbad_gt5": 6
+   },
+   "no_dm10g": {
+    "boxes": 152,
+    "ink_px": 676187,
+    "retained_px": 6406,
+    "retained_pct": 0.947,
+    "ghost_px": 6760,
+    "damage_px": 172,
+    "border_damage_px": 130,
+    "retbad_gt5": 6
+   },
+   "kernel1": {
+    "boxes": 152,
+    "ink_px": 676187,
+    "retained_px": 6415,
+    "retained_pct": 0.949,
+    "ghost_px": 7043,
+    "damage_px": 150,
+    "border_damage_px": 189,
+    "retbad_gt5": 6
+   },
+   "kernel5": {
+    "boxes": 152,
+    "ink_px": 676187,
+    "retained_px": 6412,
+    "retained_pct": 0.948,
+    "ghost_px": 7065,
+    "damage_px": 406,
+    "border_damage_px": 317,
+    "retbad_gt5": 6
+   },
+   "rim_off": {
+    "boxes": 152,
+    "ink_px": 676187,
+    "retained_px": 1242,
+    "retained_pct": 0.184,
+    "ghost_px": 1708,
+    "damage_px": 932,
+    "border_damage_px": 2598,
+    "retbad_gt5": 3
+   },
+   "crop_pad16": {
+    "boxes": 152,
+    "ink_px": 676187,
+    "retained_px": 6474,
+    "retained_pct": 0.957,
+    "ghost_px": 7293,
+    "damage_px": 268,
+    "border_damage_px": 220,
+    "retbad_gt5": 6
+   },
+   "crop_pad96": {
+    "boxes": 152,
+    "ink_px": 676187,
+    "retained_px": 6580,
+    "retained_pct": 0.973,
+    "ghost_px": 7729,
+    "damage_px": 841,
+    "border_damage_px": 65,
+    "retbad_gt5": 5
+   },
+   "no_fft_snap": {
+    "boxes": 152,
+    "ink_px": 676187,
+    "retained_px": 6511,
+    "retained_pct": 0.963,
+    "ghost_px": 7140,
+    "damage_px": 237,
+    "border_damage_px": 130,
+    "retbad_gt5": 6
+   }
+  },
+  "bubble_small": {
+   "app": {
+    "boxes": 95,
+    "ink_px": 150553,
+    "retained_px": 2514,
+    "retained_pct": 1.67,
+    "ghost_px": 2611,
+    "damage_px": 170,
+    "border_damage_px": 427,
+    "retbad_gt5": 11
+   },
+   "raw": {
+    "boxes": 95,
+    "ink_px": 150553,
+    "retained_px": 557,
+    "retained_pct": 0.37,
+    "ghost_px": 1543,
+    "damage_px": 98,
+    "border_damage_px": 1072,
+    "retbad_gt5": 5
+   },
+   "stored": {
+    "boxes": 95,
+    "ink_px": 150553,
+    "retained_px": 1575,
+    "retained_pct": 1.046,
+    "ghost_px": 2525,
+    "damage_px": 2034,
+    "border_damage_px": 2505,
+    "retbad_gt5": 9
+   },
+   "no_clamp": {
+    "boxes": 95,
+    "ink_px": 150553,
+    "retained_px": 1031,
+    "retained_pct": 0.685,
+    "ghost_px": 1499,
+    "damage_px": 820,
+    "border_damage_px": 2994,
+    "retbad_gt5": 5
+   },
+   "clamp_fb70": {
+    "boxes": 95,
+    "ink_px": 150553,
+    "retained_px": 2514,
+    "retained_pct": 1.67,
+    "ghost_px": 2611,
+    "damage_px": 170,
+    "border_damage_px": 427,
+    "retbad_gt5": 11
+   },
+   "reclean_sim": {
+    "boxes": 95,
+    "ink_px": 150553,
+    "retained_px": 2526,
+    "retained_pct": 1.678,
+    "ghost_px": 2647,
+    "damage_px": 727,
+    "border_damage_px": 1297,
+    "retbad_gt5": 11
+   },
+   "no_smart": {
+    "boxes": 95,
+    "ink_px": 150553,
+    "retained_px": 2552,
+    "retained_pct": 1.695,
+    "ghost_px": 2636,
+    "damage_px": 26,
+    "border_damage_px": 3,
+    "retbad_gt5": 11
+   },
+   "no_flat_rim": {
+    "boxes": 95,
+    "ink_px": 150553,
+    "retained_px": 2530,
+    "retained_pct": 1.68,
+    "ghost_px": 2624,
+    "damage_px": 54,
+    "border_damage_px": 110,
+    "retbad_gt5": 11
+   },
+   "no_screentone": {
+    "boxes": 95,
+    "ink_px": 150553,
+    "retained_px": 2508,
+    "retained_pct": 1.666,
+    "ghost_px": 2578,
+    "damage_px": 142,
+    "border_damage_px": 354,
+    "retbad_gt5": 11
+   },
+   "no_dm10g": {
+    "boxes": 95,
+    "ink_px": 150553,
+    "retained_px": 2576,
+    "retained_pct": 1.711,
+    "ghost_px": 2806,
+    "damage_px": 170,
+    "border_damage_px": 429,
+    "retbad_gt5": 11
+   },
+   "kernel1": {
+    "boxes": 95,
+    "ink_px": 150553,
+    "retained_px": 2509,
+    "retained_pct": 1.667,
+    "ghost_px": 2581,
+    "damage_px": 149,
+    "border_damage_px": 405,
+    "retbad_gt5": 11
+   },
+   "kernel5": {
+    "boxes": 95,
+    "ink_px": 150553,
+    "retained_px": 2543,
+    "retained_pct": 1.689,
+    "ghost_px": 2722,
+    "damage_px": 322,
+    "border_damage_px": 578,
+    "retbad_gt5": 11
+   },
+   "rim_off": {
+    "boxes": 95,
+    "ink_px": 150553,
+    "retained_px": 1031,
+    "retained_pct": 0.685,
+    "ghost_px": 1499,
+    "damage_px": 820,
+    "border_damage_px": 2994,
+    "retbad_gt5": 5
+   },
+   "crop_pad16": {
+    "boxes": 95,
+    "ink_px": 150553,
+    "retained_px": 2512,
+    "retained_pct": 1.669,
+    "ghost_px": 2596,
+    "damage_px": 142,
+    "border_damage_px": 426,
+    "retbad_gt5": 11
+   },
+   "crop_pad96": {
+    "boxes": 95,
+    "ink_px": 150553,
+    "retained_px": 2665,
+    "retained_pct": 1.77,
+    "ghost_px": 3304,
+    "damage_px": 279,
+    "border_damage_px": 509,
+    "retbad_gt5": 12
+   },
+   "no_fft_snap": {
+    "boxes": 95,
+    "ink_px": 150553,
+    "retained_px": 2517,
+    "retained_pct": 1.672,
+    "ghost_px": 2602,
+    "damage_px": 170,
+    "border_damage_px": 428,
+    "retbad_gt5": 11
+   }
+  },
+  "no_bubble": {
+   "app": {
+    "boxes": 45,
+    "ink_px": 203333,
+    "retained_px": 4641,
+    "retained_pct": 2.282,
+    "ghost_px": 11282,
+    "damage_px": 1245,
+    "border_damage_px": 1773,
+    "retbad_gt5": 5
+   },
+   "raw": {
+    "boxes": 45,
+    "ink_px": 203333,
+    "retained_px": 4168,
+    "retained_pct": 2.05,
+    "ghost_px": 10909,
+    "damage_px": 8084,
+    "border_damage_px": 11913,
+    "retbad_gt5": 5
+   },
+   "stored": {
+    "boxes": 45,
+    "ink_px": 203333,
+    "retained_px": 6364,
+    "retained_pct": 3.13,
+    "ghost_px": 16098,
+    "damage_px": 5955,
+    "border_damage_px": 8400,
+    "retbad_gt5": 4
+   },
+   "no_clamp": {
+    "boxes": 45,
+    "ink_px": 203333,
+    "retained_px": 4310,
+    "retained_pct": 2.12,
+    "ghost_px": 10165,
+    "damage_px": 10734,
+    "border_damage_px": 16820,
+    "retbad_gt5": 5
+   },
+   "clamp_fb70": {
+    "boxes": 45,
+    "ink_px": 203333,
+    "retained_px": 4641,
+    "retained_pct": 2.282,
+    "ghost_px": 11282,
+    "damage_px": 1245,
+    "border_damage_px": 1773,
+    "retbad_gt5": 5
+   },
+   "reclean_sim": {
+    "boxes": 45,
+    "ink_px": 203333,
+    "retained_px": 3041,
+    "retained_pct": 1.496,
+    "ghost_px": 8621,
+    "damage_px": 21355,
+    "border_damage_px": 26998,
+    "retbad_gt5": 4
+   },
+   "no_smart": {
+    "boxes": 45,
+    "ink_px": 203333,
+    "retained_px": 3883,
+    "retained_pct": 1.91,
+    "ghost_px": 10849,
+    "damage_px": 1245,
+    "border_damage_px": 1758,
+    "retbad_gt5": 3
+   },
+   "no_flat_rim": {
+    "boxes": 45,
+    "ink_px": 203333,
+    "retained_px": 4603,
+    "retained_pct": 2.264,
+    "ghost_px": 11264,
+    "damage_px": 1246,
+    "border_damage_px": 1770,
+    "retbad_gt5": 4
+   },
+   "no_screentone": {
+    "boxes": 45,
+    "ink_px": 203333,
+    "retained_px": 4641,
+    "retained_pct": 2.282,
+    "ghost_px": 11282,
+    "damage_px": 1244,
+    "border_damage_px": 1773,
+    "retbad_gt5": 5
+   },
+   "no_dm10g": {
+    "boxes": 45,
+    "ink_px": 203333,
+    "retained_px": 5160,
+    "retained_pct": 2.538,
+    "ghost_px": 12045,
+    "damage_px": 1206,
+    "border_damage_px": 1836,
+    "retbad_gt5": 6
+   },
+   "kernel1": {
+    "boxes": 45,
+    "ink_px": 203333,
+    "retained_px": 4766,
+    "retained_pct": 2.344,
+    "ghost_px": 11579,
+    "damage_px": 1147,
+    "border_damage_px": 1661,
+    "retbad_gt5": 6
+   },
+   "kernel5": {
+    "boxes": 45,
+    "ink_px": 203333,
+    "retained_px": 4662,
+    "retained_pct": 2.293,
+    "ghost_px": 11410,
+    "damage_px": 1288,
+    "border_damage_px": 1769,
+    "retbad_gt5": 4
+   },
+   "rim_off": {
+    "boxes": 45,
+    "ink_px": 203333,
+    "retained_px": 4310,
+    "retained_pct": 2.12,
+    "ghost_px": 10165,
+    "damage_px": 10734,
+    "border_damage_px": 16820,
+    "retbad_gt5": 5
+   },
+   "crop_pad16": {
+    "boxes": 45,
+    "ink_px": 203333,
+    "retained_px": 4359,
+    "retained_pct": 2.144,
+    "ghost_px": 10554,
+    "damage_px": 1229,
+    "border_damage_px": 1854,
+    "retbad_gt5": 5
+   },
+   "crop_pad96": {
+    "boxes": 45,
+    "ink_px": 203333,
+    "retained_px": 4810,
+    "retained_pct": 2.366,
+    "ghost_px": 11413,
+    "damage_px": 1314,
+    "border_damage_px": 1865,
+    "retbad_gt5": 6
+   },
+   "no_fft_snap": {
+    "boxes": 45,
+    "ink_px": 203333,
+    "retained_px": 4624,
+    "retained_pct": 2.274,
+    "ghost_px": 11240,
+    "damage_px": 1258,
+    "border_damage_px": 1804,
+    "retbad_gt5": 5
+   }
+  },
+  "screentone_or_art": {
+   "app": {
+    "boxes": 8,
+    "ink_px": 35117,
+    "retained_px": 890,
+    "retained_pct": 2.534,
+    "ghost_px": 1961,
+    "damage_px": 867,
+    "border_damage_px": 1700,
+    "retbad_gt5": 1
+   },
+   "raw": {
+    "boxes": 8,
+    "ink_px": 35117,
+    "retained_px": 416,
+    "retained_pct": 1.185,
+    "ghost_px": 1839,
+    "damage_px": 1931,
+    "border_damage_px": 3458,
+    "retbad_gt5": 1
+   },
+   "stored": {
+    "boxes": 8,
+    "ink_px": 35117,
+    "retained_px": 518,
+    "retained_pct": 1.475,
+    "ghost_px": 2293,
+    "damage_px": 2949,
+    "border_damage_px": 4504,
+    "retbad_gt5": 2
+   },
+   "no_clamp": {
+    "boxes": 8,
+    "ink_px": 35117,
+    "retained_px": 442,
+    "retained_pct": 1.259,
+    "ghost_px": 1644,
+    "damage_px": 2293,
+    "border_damage_px": 4232,
+    "retbad_gt5": 1
+   },
+   "clamp_fb70": {
+    "boxes": 8,
+    "ink_px": 35117,
+    "retained_px": 890,
+    "retained_pct": 2.534,
+    "ghost_px": 1961,
+    "damage_px": 867,
+    "border_damage_px": 1700,
+    "retbad_gt5": 1
+   },
+   "reclean_sim": {
+    "boxes": 8,
+    "ink_px": 35117,
+    "retained_px": 965,
+    "retained_pct": 2.748,
+    "ghost_px": 2095,
+    "damage_px": 2411,
+    "border_damage_px": 4020,
+    "retbad_gt5": 2
+   },
+   "no_smart": {
+    "boxes": 8,
+    "ink_px": 35117,
+    "retained_px": 886,
+    "retained_pct": 2.523,
+    "ghost_px": 1927,
+    "damage_px": 838,
+    "border_damage_px": 1626,
+    "retbad_gt5": 1
+   },
+   "no_flat_rim": {
+    "boxes": 8,
+    "ink_px": 35117,
+    "retained_px": 890,
+    "retained_pct": 2.534,
+    "ghost_px": 1961,
+    "damage_px": 867,
+    "border_damage_px": 1700,
+    "retbad_gt5": 1
+   },
+   "no_screentone": {
+    "boxes": 8,
+    "ink_px": 35117,
+    "retained_px": 884,
+    "retained_pct": 2.517,
+    "ghost_px": 1928,
+    "damage_px": 839,
+    "border_damage_px": 1627,
+    "retbad_gt5": 1
+   },
+   "no_dm10g": {
+    "boxes": 8,
+    "ink_px": 35117,
+    "retained_px": 1169,
+    "retained_pct": 3.329,
+    "ghost_px": 2455,
+    "damage_px": 891,
+    "border_damage_px": 1784,
+    "retbad_gt5": 2
+   },
+   "kernel1": {
+    "boxes": 8,
+    "ink_px": 35117,
+    "retained_px": 916,
+    "retained_pct": 2.608,
+    "ghost_px": 1983,
+    "damage_px": 811,
+    "border_damage_px": 1581,
+    "retbad_gt5": 2
+   },
+   "kernel5": {
+    "boxes": 8,
+    "ink_px": 35117,
+    "retained_px": 906,
+    "retained_pct": 2.58,
+    "ghost_px": 2007,
+    "damage_px": 904,
+    "border_damage_px": 1738,
+    "retbad_gt5": 1
+   },
+   "rim_off": {
+    "boxes": 8,
+    "ink_px": 35117,
+    "retained_px": 442,
+    "retained_pct": 1.259,
+    "ghost_px": 1644,
+    "damage_px": 2293,
+    "border_damage_px": 4232,
+    "retbad_gt5": 1
+   },
+   "crop_pad16": {
+    "boxes": 8,
+    "ink_px": 35117,
+    "retained_px": 875,
+    "retained_pct": 2.492,
+    "ghost_px": 1873,
+    "damage_px": 830,
+    "border_damage_px": 1614,
+    "retbad_gt5": 1
+   },
+   "crop_pad96": {
+    "boxes": 8,
+    "ink_px": 35117,
+    "retained_px": 1083,
+    "retained_pct": 3.084,
+    "ghost_px": 2853,
+    "damage_px": 1026,
+    "border_damage_px": 1868,
+    "retbad_gt5": 3
+   },
+   "no_fft_snap": {
+    "boxes": 8,
+    "ink_px": 35117,
+    "retained_px": 898,
+    "retained_pct": 2.557,
+    "ghost_px": 1915,
+    "damage_px": 876,
+    "border_damage_px": 1727,
+    "retbad_gt5": 1
+   }
+  },
+  "art_overlap": {
+   "app": {
+    "boxes": 87,
+    "ink_px": 336943,
+    "retained_px": 10513,
+    "retained_pct": 3.12,
+    "ghost_px": 15938,
+    "damage_px": 1462,
+    "border_damage_px": 2253,
+    "retbad_gt5": 15
+   },
+   "raw": {
+    "boxes": 87,
+    "ink_px": 336943,
+    "retained_px": 3354,
+    "retained_pct": 0.995,
+    "ghost_px": 10510,
+    "damage_px": 7686,
+    "border_damage_px": 13148,
+    "retbad_gt5": 7
+   },
+   "stored": {
+    "boxes": 87,
+    "ink_px": 336943,
+    "retained_px": 9792,
+    "retained_pct": 2.906,
+    "ghost_px": 19491,
+    "damage_px": 7977,
+    "border_damage_px": 11404,
+    "retbad_gt5": 12
+   },
+   "no_clamp": {
+    "boxes": 87,
+    "ink_px": 336943,
+    "retained_px": 4056,
+    "retained_pct": 1.204,
+    "ghost_px": 8634,
+    "damage_px": 11041,
+    "border_damage_px": 19812,
+    "retbad_gt5": 10
+   },
+   "clamp_fb70": {
+    "boxes": 87,
+    "ink_px": 336943,
+    "retained_px": 10513,
+    "retained_pct": 3.12,
+    "ghost_px": 15938,
+    "damage_px": 1462,
+    "border_damage_px": 2253,
+    "retbad_gt5": 15
+   },
+   "reclean_sim": {
+    "boxes": 87,
+    "ink_px": 336943,
+    "retained_px": 8844,
+    "retained_pct": 2.625,
+    "ghost_px": 13325,
+    "damage_px": 21275,
+    "border_damage_px": 27033,
+    "retbad_gt5": 14
+   },
+   "no_smart": {
+    "boxes": 87,
+    "ink_px": 336943,
+    "retained_px": 8347,
+    "retained_pct": 2.477,
+    "ghost_px": 14336,
+    "damage_px": 1296,
+    "border_damage_px": 1702,
+    "retbad_gt5": 14
+   },
+   "no_flat_rim": {
+    "boxes": 87,
+    "ink_px": 336943,
+    "retained_px": 9350,
+    "retained_pct": 2.775,
+    "ghost_px": 14553,
+    "damage_px": 1278,
+    "border_damage_px": 1934,
+    "retbad_gt5": 15
+   },
+   "no_screentone": {
+    "boxes": 87,
+    "ink_px": 336943,
+    "retained_px": 10507,
+    "retained_pct": 3.118,
+    "ghost_px": 15905,
+    "damage_px": 1434,
+    "border_damage_px": 2180,
+    "retbad_gt5": 15
+   },
+   "no_dm10g": {
+    "boxes": 87,
+    "ink_px": 336943,
+    "retained_px": 10935,
+    "retained_pct": 3.245,
+    "ghost_px": 16548,
+    "damage_px": 1389,
+    "border_damage_px": 2332,
+    "retbad_gt5": 16
+   },
+   "kernel1": {
+    "boxes": 87,
+    "ink_px": 336943,
+    "retained_px": 10617,
+    "retained_pct": 3.151,
+    "ghost_px": 16193,
+    "damage_px": 1294,
+    "border_damage_px": 2124,
+    "retbad_gt5": 16
+   },
+   "kernel5": {
+    "boxes": 87,
+    "ink_px": 336943,
+    "retained_px": 10579,
+    "retained_pct": 3.14,
+    "ghost_px": 16117,
+    "damage_px": 1566,
+    "border_damage_px": 2292,
+    "retbad_gt5": 15
+   },
+   "rim_off": {
+    "boxes": 87,
+    "ink_px": 336943,
+    "retained_px": 4056,
+    "retained_pct": 1.204,
+    "ghost_px": 8634,
+    "damage_px": 11041,
+    "border_damage_px": 19812,
+    "retbad_gt5": 10
+   },
+   "crop_pad16": {
+    "boxes": 87,
+    "ink_px": 336943,
+    "retained_px": 10615,
+    "retained_pct": 3.15,
+    "ghost_px": 15845,
+    "damage_px": 1411,
+    "border_damage_px": 2308,
+    "retbad_gt5": 15
+   },
+   "crop_pad96": {
+    "boxes": 87,
+    "ink_px": 336943,
+    "retained_px": 10608,
+    "retained_pct": 3.148,
+    "ghost_px": 16419,
+    "damage_px": 1616,
+    "border_damage_px": 2356,
+    "retbad_gt5": 16
+   },
+   "no_fft_snap": {
+    "boxes": 87,
+    "ink_px": 336943,
+    "retained_px": 10582,
+    "retained_pct": 3.141,
+    "ghost_px": 16010,
+    "damage_px": 1473,
+    "border_damage_px": 2285,
+    "retbad_gt5": 15
+   }
+  },
+  "black_oval": {
+   "app": {
+    "boxes": 0,
+    "ink_px": 0,
+    "retained_px": 0,
+    "retained_pct": 0.0,
+    "ghost_px": 0,
+    "damage_px": 0,
+    "border_damage_px": 0,
+    "retbad_gt5": 0
+   },
+   "raw": {
+    "boxes": 0,
+    "ink_px": 0,
+    "retained_px": 0,
+    "retained_pct": 0.0,
+    "ghost_px": 0,
+    "damage_px": 0,
+    "border_damage_px": 0,
+    "retbad_gt5": 0
+   },
+   "stored": {
+    "boxes": 0,
+    "ink_px": 0,
+    "retained_px": 0,
+    "retained_pct": 0.0,
+    "ghost_px": 0,
+    "damage_px": 0,
+    "border_damage_px": 0,
+    "retbad_gt5": 0
+   },
+   "no_clamp": {
+    "boxes": 0,
+    "ink_px": 0,
+    "retained_px": 0,
+    "retained_pct": 0.0,
+    "ghost_px": 0,
+    "damage_px": 0,
+    "border_damage_px": 0,
+    "retbad_gt5": 0
+   },
+   "clamp_fb70": {
+    "boxes": 0,
+    "ink_px": 0,
+    "retained_px": 0,
+    "retained_pct": 0.0,
+    "ghost_px": 0,
+    "damage_px": 0,
+    "border_damage_px": 0,
+    "retbad_gt5": 0
+   },
+   "reclean_sim": {
+    "boxes": 0,
+    "ink_px": 0,
+    "retained_px": 0,
+    "retained_pct": 0.0,
+    "ghost_px": 0,
+    "damage_px": 0,
+    "border_damage_px": 0,
+    "retbad_gt5": 0
+   },
+   "no_smart": {
+    "boxes": 0,
+    "ink_px": 0,
+    "retained_px": 0,
+    "retained_pct": 0.0,
+    "ghost_px": 0,
+    "damage_px": 0,
+    "border_damage_px": 0,
+    "retbad_gt5": 0
+   },
+   "no_flat_rim": {
+    "boxes": 0,
+    "ink_px": 0,
+    "retained_px": 0,
+    "retained_pct": 0.0,
+    "ghost_px": 0,
+    "damage_px": 0,
+    "border_damage_px": 0,
+    "retbad_gt5": 0
+   },
+   "no_screentone": {
+    "boxes": 0,
+    "ink_px": 0,
+    "retained_px": 0,
+    "retained_pct": 0.0,
+    "ghost_px": 0,
+    "damage_px": 0,
+    "border_damage_px": 0,
+    "retbad_gt5": 0
+   },
+   "no_dm10g": {
+    "boxes": 0,
+    "ink_px": 0,
+    "retained_px": 0,
+    "retained_pct": 0.0,
+    "ghost_px": 0,
+    "damage_px": 0,
+    "border_damage_px": 0,
+    "retbad_gt5": 0
+   },
+   "kernel1": {
+    "boxes": 0,
+    "ink_px": 0,
+    "retained_px": 0,
+    "retained_pct": 0.0,
+    "ghost_px": 0,
+    "damage_px": 0,
+    "border_damage_px": 0,
+    "retbad_gt5": 0
+   },
+   "kernel5": {
+    "boxes": 0,
+    "ink_px": 0,
+    "retained_px": 0,
+    "retained_pct": 0.0,
+    "ghost_px": 0,
+    "damage_px": 0,
+    "border_damage_px": 0,
+    "retbad_gt5": 0
+   },
+   "rim_off": {
+    "boxes": 0,
+    "ink_px": 0,
+    "retained_px": 0,
+    "retained_pct": 0.0,
+    "ghost_px": 0,
+    "damage_px": 0,
+    "border_damage_px": 0,
+    "retbad_gt5": 0
+   },
+   "crop_pad16": {
+    "boxes": 0,
+    "ink_px": 0,
+    "retained_px": 0,
+    "retained_pct": 0.0,
+    "ghost_px": 0,
+    "damage_px": 0,
+    "border_damage_px": 0,
+    "retbad_gt5": 0
+   },
+   "crop_pad96": {
+    "boxes": 0,
+    "ink_px": 0,
+    "retained_px": 0,
+    "retained_pct": 0.0,
+    "ghost_px": 0,
+    "damage_px": 0,
+    "border_damage_px": 0,
+    "retbad_gt5": 0
+   },
+   "no_fft_snap": {
+    "boxes": 0,
+    "ink_px": 0,
+    "retained_px": 0,
+    "retained_pct": 0.0,
+    "ghost_px": 0,
+    "damage_px": 0,
+    "border_damage_px": 0,
+    "retbad_gt5": 0
+   }
+  },
+  "sfx": {
+   "app": {
+    "boxes": 31,
+    "ink_px": 75331,
+    "retained_px": 750,
+    "retained_pct": 0.996,
+    "ghost_px": 1329,
+    "damage_px": 149,
+    "border_damage_px": 136,
+    "retbad_gt5": 2
+   },
+   "raw": {
+    "boxes": 31,
+    "ink_px": 75331,
+    "retained_px": 468,
+    "retained_pct": 0.621,
+    "ghost_px": 1506,
+    "damage_px": 2598,
+    "border_damage_px": 3732,
+    "retbad_gt5": 2
+   },
+   "stored": {
+    "boxes": 31,
+    "ink_px": 75331,
+    "retained_px": 2986,
+    "retained_pct": 3.964,
+    "ghost_px": 3195,
+    "damage_px": 952,
+    "border_damage_px": 1257,
+    "retbad_gt5": 1
+   },
+   "no_clamp": {
+    "boxes": 31,
+    "ink_px": 75331,
+    "retained_px": 605,
+    "retained_pct": 0.803,
+    "ghost_px": 779,
+    "damage_px": 3097,
+    "border_damage_px": 4922,
+    "retbad_gt5": 2
+   },
+   "clamp_fb70": {
+    "boxes": 31,
+    "ink_px": 75331,
+    "retained_px": 750,
+    "retained_pct": 0.996,
+    "ghost_px": 1329,
+    "damage_px": 149,
+    "border_damage_px": 136,
+    "retbad_gt5": 2
+   },
+   "reclean_sim": {
+    "boxes": 31,
+    "ink_px": 75331,
+    "retained_px": 616,
+    "retained_pct": 0.818,
+    "ghost_px": 1101,
+    "damage_px": 5483,
+    "border_damage_px": 6846,
+    "retbad_gt5": 2
+   },
+   "no_smart": {
+    "boxes": 31,
+    "ink_px": 75331,
+    "retained_px": 664,
+    "retained_pct": 0.881,
+    "ghost_px": 1767,
+    "damage_px": 92,
+    "border_damage_px": 17,
+    "retbad_gt5": 2
+   },
+   "no_flat_rim": {
+    "boxes": 31,
+    "ink_px": 75331,
+    "retained_px": 1044,
+    "retained_pct": 1.386,
+    "ghost_px": 1637,
+    "damage_px": 47,
+    "border_damage_px": 89,
+    "retbad_gt5": 2
+   },
+   "no_screentone": {
+    "boxes": 31,
+    "ink_px": 75331,
+    "retained_px": 750,
+    "retained_pct": 0.996,
+    "ghost_px": 1329,
+    "damage_px": 149,
+    "border_damage_px": 136,
+    "retbad_gt5": 2
+   },
+   "no_dm10g": {
+    "boxes": 31,
+    "ink_px": 75331,
+    "retained_px": 680,
+    "retained_pct": 0.903,
+    "ghost_px": 1484,
+    "damage_px": 144,
+    "border_damage_px": 131,
+    "retbad_gt5": 2
+   },
+   "kernel1": {
+    "boxes": 31,
+    "ink_px": 75331,
+    "retained_px": 751,
+    "retained_pct": 0.997,
+    "ghost_px": 1340,
+    "damage_px": 124,
+    "border_damage_px": 129,
+    "retbad_gt5": 2
+   },
+   "kernel5": {
+    "boxes": 31,
+    "ink_px": 75331,
+    "retained_px": 752,
+    "retained_pct": 0.998,
+    "ghost_px": 1322,
+    "damage_px": 167,
+    "border_damage_px": 136,
+    "retbad_gt5": 2
+   },
+   "rim_off": {
+    "boxes": 31,
+    "ink_px": 75331,
+    "retained_px": 605,
+    "retained_pct": 0.803,
+    "ghost_px": 779,
+    "damage_px": 3097,
+    "border_damage_px": 4922,
+    "retbad_gt5": 2
+   },
+   "crop_pad16": {
+    "boxes": 31,
+    "ink_px": 75331,
+    "retained_px": 736,
+    "retained_pct": 0.977,
+    "ghost_px": 1202,
+    "damage_px": 150,
+    "border_damage_px": 212,
+    "retbad_gt5": 2
+   },
+   "crop_pad96": {
+    "boxes": 31,
+    "ink_px": 75331,
+    "retained_px": 588,
+    "retained_pct": 0.781,
+    "ghost_px": 1288,
+    "damage_px": 161,
+    "border_damage_px": 70,
+    "retbad_gt5": 1
+   },
+   "no_fft_snap": {
+    "boxes": 31,
+    "ink_px": 75331,
+    "retained_px": 766,
+    "retained_pct": 1.017,
+    "ghost_px": 1355,
+    "damage_px": 155,
+    "border_damage_px": 138,
+    "retbad_gt5": 2
+   }
+  },
+  "narration_thought": {
+   "app": {
+    "boxes": 75,
+    "ink_px": 388737,
+    "retained_px": 6597,
+    "retained_pct": 1.697,
+    "ghost_px": 11807,
+    "damage_px": 1405,
+    "border_damage_px": 1781,
+    "retbad_gt5": 7
+   },
+   "raw": {
+    "boxes": 75,
+    "ink_px": 388737,
+    "retained_px": 3022,
+    "retained_pct": 0.777,
+    "ghost_px": 8731,
+    "damage_px": 5604,
+    "border_damage_px": 8674,
+    "retbad_gt5": 4
+   },
+   "stored": {
+    "boxes": 75,
+    "ink_px": 388737,
+    "retained_px": 5055,
+    "retained_pct": 1.3,
+    "ghost_px": 16386,
+    "damage_px": 8851,
+    "border_damage_px": 8820,
+    "retbad_gt5": 7
+   },
+   "no_clamp": {
+    "boxes": 75,
+    "ink_px": 388737,
+    "retained_px": 3350,
+    "retained_pct": 0.862,
+    "ghost_px": 7794,
+    "damage_px": 7692,
+    "border_damage_px": 12092,
+    "retbad_gt5": 5
+   },
+   "clamp_fb70": {
+    "boxes": 75,
+    "ink_px": 388737,
+    "retained_px": 6597,
+    "retained_pct": 1.697,
+    "ghost_px": 11807,
+    "damage_px": 1405,
+    "border_damage_px": 1781,
+    "retbad_gt5": 7
+   },
+   "reclean_sim": {
+    "boxes": 75,
+    "ink_px": 388737,
+    "retained_px": 5016,
+    "retained_pct": 1.29,
+    "ghost_px": 9242,
+    "damage_px": 16050,
+    "border_damage_px": 19664,
+    "retbad_gt5": 6
+   },
+   "no_smart": {
+    "boxes": 75,
+    "ink_px": 388737,
+    "retained_px": 4417,
+    "retained_pct": 1.136,
+    "ghost_px": 9662,
+    "damage_px": 1355,
+    "border_damage_px": 1681,
+    "retbad_gt5": 5
+   },
+   "no_flat_rim": {
+    "boxes": 75,
+    "ink_px": 388737,
+    "retained_px": 5143,
+    "retained_pct": 1.323,
+    "ghost_px": 10094,
+    "damage_px": 1383,
+    "border_damage_px": 1766,
+    "retbad_gt5": 6
+   },
+   "no_screentone": {
+    "boxes": 75,
+    "ink_px": 388737,
+    "retained_px": 6591,
+    "retained_pct": 1.695,
+    "ghost_px": 11774,
+    "damage_px": 1376,
+    "border_damage_px": 1708,
+    "retbad_gt5": 7
+   },
+   "no_dm10g": {
+    "boxes": 75,
+    "ink_px": 388737,
+    "retained_px": 7012,
+    "retained_pct": 1.804,
+    "ghost_px": 11844,
+    "damage_px": 1305,
+    "border_damage_px": 1864,
+    "retbad_gt5": 8
+   },
+   "kernel1": {
+    "boxes": 75,
+    "ink_px": 388737,
+    "retained_px": 6715,
+    "retained_pct": 1.727,
+    "ghost_px": 12048,
+    "damage_px": 1227,
+    "border_damage_px": 1661,
+    "retbad_gt5": 8
+   },
+   "kernel5": {
+    "boxes": 75,
+    "ink_px": 388737,
+    "retained_px": 6631,
+    "retained_pct": 1.706,
+    "ghost_px": 11956,
+    "damage_px": 1507,
+    "border_damage_px": 1820,
+    "retbad_gt5": 6
+   },
+   "rim_off": {
+    "boxes": 75,
+    "ink_px": 388737,
+    "retained_px": 3350,
+    "retained_pct": 0.862,
+    "ghost_px": 7794,
+    "damage_px": 7692,
+    "border_damage_px": 12092,
+    "retbad_gt5": 5
+   },
+   "crop_pad16": {
+    "boxes": 75,
+    "ink_px": 388737,
+    "retained_px": 6692,
+    "retained_pct": 1.721,
+    "ghost_px": 11824,
+    "damage_px": 1390,
+    "border_damage_px": 1729,
+    "retbad_gt5": 7
+   },
+   "crop_pad96": {
+    "boxes": 75,
+    "ink_px": 388737,
+    "retained_px": 7083,
+    "retained_pct": 1.822,
+    "ghost_px": 12873,
+    "damage_px": 1904,
+    "border_damage_px": 1960,
+    "retbad_gt5": 9
+   },
+   "no_fft_snap": {
+    "boxes": 75,
+    "ink_px": 388737,
+    "retained_px": 6635,
+    "retained_pct": 1.707,
+    "ghost_px": 11836,
+    "damage_px": 1411,
+    "border_damage_px": 1811,
+    "retbad_gt5": 7
+   }
+  }
+ },
+ "app_metrics_sum": {
+  "boxes": 292,
+  "clusters": 261,
+  "skipped_clusters": 0,
+  "split_clusters": 0,
+  "smart_fill_regions": 245,
+  "telea_fast_regions": 0,
+  "api_inpaint_regions": 0,
+  "lama_regions": 24,
+  "lama_model_runs": 27,
+  "lama_model_ms": 92259,
+  "lama_native_single_regions": 24,
+  "lama_tiled_regions": 0,
+  "session_lock_wait_ms": 0,
+  "ort_global_lock_wait_ms": 0,
+  "mask_components": 0,
+  "screentone_fill_regions": 3,
+  "smart_fill_gradient_regions": 2
+ },
+ "reclean_rounds_total": {
+  "boxes": 48,
+  "mask_px": 120103,
+  "pages_with_reclean": 14
+ }
+}

@@ -1,0 +1,172 @@
+{
+ "base": {
+  "train_images": 4574,
+  "val_images": 234,
+  "train_positives_old": 8309,
+  "val_positives": 347,
+  "train_chapters": 49,
+  "val_chapters": 3
+ },
+ "teacher": {
+  "shards": [
+   {
+    "shard": 0,
+    "num_shards": 8,
+    "counts": {
+     "images": 572,
+     "slices": 726,
+     "rois": 1343,
+     "pos_candidates": 850,
+     "roi_no_new_ink": 914,
+     "hn_candidates": 17,
+     "roi_whole_image": 4
+    },
+    "seconds": 664.5
+   },
+   {
+    "shard": 1,
+    "num_shards": 8,
+    "counts": {
+     "images": 572,
+     "slices": 730,
+     "rois": 1238,
+     "roi_no_new_ink": 811,
+     "pos_candidates": 921,
+     "hn_candidates": 8,
+     "roi_whole_image": 1
+    },
+    "seconds": 379.5
+   },
+   {
+    "shard": 2,
+    "num_shards": 8,
+    "counts": {
+     "images": 572,
+     "slices": 724,
+     "rois": 1339,
+     "pos_candidates": 1017,
+     "roi_no_new_ink": 903,
+     "hn_candidates": 17,
+     "roi_whole_image": 5
+    },
+    "seconds": 766.8
+   },
+   {
+    "shard": 3,
+    "num_shards": 8,
+    "counts": {
+     "images": 572,
+     "slices": 719,
+     "rois": 1321,
+     "roi_no_new_ink": 857,
+     "pos_candidates": 1132,
+     "hn_candidates": 13,
+     "roi_whole_image": 3
+    },
+    "seconds": 601.0
+   },
+   {
+    "shard": 4,
+    "num_shards": 8,
+    "counts": {
+     "images": 572,
+     "slices": 706,
+     "rois": 1283,
+     "pos_candidates": 1146,
+     "roi_no_new_ink": 822,
+     "hn_candidates": 11,
+     "roi_whole_image": 1
+    },
+    "seconds": 590.2
+   },
+   {
+    "shard": 5,
+    "num_shards": 8,
+    "counts": {
+     "images": 572,
+     "slices": 728,
+     "rois": 1263,
+     "roi_no_new_ink": 814,
+     "pos_candidates": 1009,
+     "hn_candidates": 14,
+     "roi_whole_image": 3
+    },
+    "seconds": 609.5
+   },
+   {
+    "shard": 6,
+    "num_shards": 8,
+    "counts": {
+     "images": 571,
+     "slices": 702,
+     "rois": 1304,
+     "roi_no_new_ink": 875,
+     "pos_candidates": 925,
+     "hn_candidates": 15,
+     "roi_whole_image": 2
+    },
+    "seconds": 555.0
+   },
+   {
+    "shard": 7,
+    "num_shards": 8,
+    "counts": {
+     "images": 571,
+     "slices": 729,
+     "rois": 1291,
+     "roi_no_new_ink": 863,
+     "pos_candidates": 848,
+     "hn_candidates": 29,
+     "roi_whole_image": 9
+    },
+    "seconds": 315.1
+   }
+  ],
+  "images_processed": 4574,
+  "rois": 10382,
+  "pos_candidates_raw": 7848,
+  "pos_after_dedup": 7629,
+  "hn_candidates_raw": 124
+ },
+ "added": {
+  "count": 3561,
+  "cap_30pct": 3561,
+  "ratio_of_final_positives": 0.3,
+  "by_moji_class": {
+   "sfx": 596,
+   "free": 386,
+   "bubble": 2383,
+   "box": 164,
+   "diegetic": 32
+  },
+  "sfx": 596,
+  "by_size": {
+   "single_small": 2439,
+   "small": 394,
+   "large": 394,
+   "medium": 334
+  },
+  "single_small": 2439,
+  "images_touched": 1796,
+  "tight_ratio_median": 0.0111,
+  "score_median": 0.9252
+ },
+ "hard_negatives": {
+  "count": 108,
+  "cap": 200,
+  "by_moji_class": {
+   "sfx": 70,
+   "bubble": 35,
+   "diegetic": 2,
+   "free": 1
+  }
+ },
+ "leak": {
+  "chapter_overlap": [],
+  "filename_overlap": [],
+  "content_hash_overlap": 0,
+  "added_images_not_in_train": 0,
+  "val_modified": false
+ },
+ "overlays": 24
+}

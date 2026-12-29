@@ -1,0 +1,25 @@
+f21d345b bands {'dialogue': (24.7, 57.0), 'thought': (22.425, 51.75), 'narration': (21.775000000000002, 50.25)}
+2026-12-27 23:58:50 | WARNING  | app.render.page_renderer:800 - Chapter f21d345b page 35 object text_9bcbfce6d4ea4bb9 below readable floor, left for review
+2026-12-27 23:58:56 | WARNING  | app.render.page_renderer:800 - Chapter f21d345b page 44 object text_eccd12326e7a45a6 below readable floor, left for review
+f21d345b rows so far 132
+ce2e4778 bands {'dialogue': (22.1, 51.0), 'thought': (23.400000000000002, 54.0), 'narration': (26.0, 60.0)}
+2026-12-27 23:59:14 | WARNING  | app.render.page_renderer:800 - Chapter ce2e4778 page 43 object text_d615690ad96f4d2e below readable floor, left for review
+2026-12-27 23:59:23 | WARNING  | app.render.page_renderer:800 - Chapter ce2e4778 page 73 object text_90156c432e4c4b31 below readable floor, left for review
+ce2e4778 rows so far 293
+7eab24c2 bands {'narration': (25.35, 58.5), 'thought': (28.6, 66.0), 'dialogue': (27.3, 63.0)}
+7eab24c2 rows so far 420
+b41a284e bands {'dialogue': (22.75, 52.5), 'thought': (22.425, 51.75), 'narration': (21.45, 49.5)}
+2026-12-28 00:00:03 | WARNING  | app.render.page_renderer:800 - Chapter b41a284e page 22 object text_6fc69af84df24b1f below readable floor, left for review
+2026-12-28 00:00:03 | WARNING  | app.render.page_renderer:800 - Chapter b41a284e page 22 object text_3ec6c37a8ab844a8 below readable floor, left for review
+b41a284e rows so far 549
+total verdicts 549 sized 537
+guards Counter({'clear': 525, 'low_render_contrast': 7, 'below_readable_floor': 6, 'dedup_frame': 6, 'skipped_collision': 2, 'recomposed': 2, 'stacked': 1})
+size<=38 45 / 537 Counter({'ce2e4778': 22, 'b41a284e': 13, 'f21d345b': 8, '7eab24c2': 2})
+size<45 & region_h>=300 17 / 537 Counter({'ce2e4778': 8, 'b41a284e': 7, '7eab24c2': 2})
+cap_ratio<0.75 (source_cap>=30) 4 / 537 Counter({'7eab24c2': 2, 'f21d345b': 1, 'b41a284e': 1})
+occupancy_h<0.25 lines*size/region_h 120 / 537 Counter({'ce2e4778': 41, 'b41a284e': 33, 'f21d345b': 23, '7eab24c2': 23})
+size median 60 p10 42 min 13 max 200
+preferred==size count 433
+preferred dist [(56, 55), (63, 46), (60, 46), (73, 45), (None, 30), (52, 22), (58, 22), (70, 21), (64, 20), (38, 17), (53, 16), (49, 13), (55, 11), (68, 11), (61, 11)]
+CH2P20 {'chapter': 'ce2e4778', 'page': 20, 'id': 'text_32e683d92bc940b2', 'guard': 'clear', 'review': False, 'size': 67, 'preferred': 67, 'lines': 2, 'frame': (149, 376, 773, 1167), 'frame_source': 'mask', 'container': 'bubble', 'role': 'thought', 'source_cap': 40, 'region_w': 714, 'region_h': 686, 'letter_w': 569, 'letter_h': 156, 'text': 'Ta sẽ vào học viện và trở thành giáo sư.', 'page_w': 900}
+CH4P20 {'chapter': 'b41a284e', 'page': 20, 'id': 'text_109a1687515a4cda', 'guard': 'clear', 'review': False, 'size': 45, 'preferred': 45, 'lines': 2, 'frame': (121, 356, 573, 633), 'frame_source': 'region_no_frame', 'container': None, 'role': 'thought', 'source_cap': None, 'region_w': 503, 'region_h': 491, 'letter_w': 424, 'letter_h': 229, 'text': 'Ta định tấn công ngay sau khi封印...', 'page_w': 900}

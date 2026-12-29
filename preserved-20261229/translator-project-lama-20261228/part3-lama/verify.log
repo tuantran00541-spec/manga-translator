@@ -1,0 +1,71 @@
+2026-12-28 03:23:16 | INFO     | app.inpaint.lama_inpainter:364 - Preparing inpaint model /home/hatch/workspace/vm-clean-timing-20261221/wt/models/lama-winner-a125-opset18.onnx
+2026-12-28 03:23:18 | INFO     | app.ort_utils:760 - ORT auto hardware profile: backend=cpu cpu=4 ram_gb=7.8 low_mem=False -> workers=2 intra_threads=2 cpu_mem_arena=True mem_pattern=True
+2026-12-28 03:23:30 | INFO     | app.ort_utils:805 - ORT session model=lama-winner-a125-opset18.onnx backend=cpu providers=['CPUExecutionProvider'] ov_load_config=
+2026-12-28 03:23:30 | INFO     | app.inpaint.lama_inpainter:416 - Inpaint model /home/hatch/workspace/vm-clean-timing-20261221/wt/models/lama-winner-a125-opset18.onnx ready in 13283.0 ms (dynamic=True)
+manga-d04b-p01 manga 6 2.11
+manga-d04b-p02 manga 1 0.01
+manga-d04b-p04 manga 6 0.16
+manga-d04b-p05 manga 8 0.33
+manga-d04b-p06 manga 7 0.23
+manga-d04b-p07 manga 7 0.16
+manga-d04b-p08 manga 4 2.0
+manga-d04b-p09 manga 8 0.23
+manga-d04b-p10 manga 12 18.69
+manga-d04b-p11 manga 3 0.27
+manga-d04b-p12 manga 6 0.03
+manga-d04b-p13 manga 8 0.21
+manga-d04b-p14 manga 15 12.82
+manga-d04b-p15 manga 6 9.28
+manga-d04b-p16 manga 7 0.35
+manga-d04b-p17 manga 11 6.15
+manga-d04b-p18 manga 10 3.39
+manga-d04b-p19 manga 11 7.01
+manga-d04b-p20 manga 7 0.19
+manga-d04b-p21 manga 11 0.32
+manga-d04b-p22 manga 16 15.66
+manga-d04b-p23 manga 9 0.36
+manga-d04b-p24 manga 14 2.59
+manga-d04b-p25 manga 22 11.59
+manga-6282-p01 manga 3 2.8
+manga-6282-p03 manga 1 0.05
+manga-6282-p08 manga 4 0.19
+manga-6282-p09 manga 5 0.11
+manga-6282-p11 manga 6 0.13
+manga-6282-p12 manga 11 1.88
+manga-6282-p13 manga 6 0.2
+manga-6282-p14 manga 10 0.46
+manga-6282-p15 manga 3 0.07
+manga-6282-p16 manga 13 0.69
+manga-6282-p17 manga 7 0.19
+manga-6282-p18 manga 8 0.51
+manhwa-c3d5-p01 manhwa 2 0.1
+manhwa-c3d5-p02 manhwa 2 0.15
+manhwa-c3d5-p03 manhwa 5 0.38
+manhwa-c3d5-p04 manhwa 1 0.09
+manhwa-c3d5-p05 manhwa 7 0.42
+manhwa-c3d5-p06 manhwa 4 0.21
+manhwa-c3d5-p07 manhwa 5 0.3
+manhwa-c3d5-p08 manhwa 5 0.34
+manhwa-c3d5-p09 manhwa 4 0.27
+manhwa-c3d5-p10 manhwa 4 0.19
+manhwa-c3d5-p11 manhwa 5 0.36
+manhwa-c3d5-p12 manhwa 4 0.17
+manhwa-c3d5-p13 manhwa 4 0.32
+manhwa-c3d5-p14 manhwa 5 0.28
+manga BEFORE n=292 retained%=1.797 retpx=18508 dmg=1853 borderdmg=6514 retbad=24
+manga AFTER  n=292 retained%=1.324 retpx=13636 dmg=1653 borderdmg=2330 retbad=22
+manga raw    n=292 retained%=0.575 retpx=5925 dmg=8617 borderdmg=33687 retbad=12
+manga stored n=292 retained%=1.288 retpx=13267 dmg=12014 borderdmg=27767 retbad=18
+manhwa BEFORE n=57 retained%=2.684 retpx=7743 dmg=0 borderdmg=421 retbad=8
+manhwa AFTER  n=57 retained%=2.499 retpx=7211 dmg=0 borderdmg=353 retbad=7
+manhwa raw    n=57 retained%=1.163 retpx=3356 dmg=414 borderdmg=7519 retbad=4
+manhwa stored n=57 retained%=1.662 retpx=4794 dmg=707 borderdmg=4842 retbad=6
+app total s 105.0
+worst manga-d04b-p14 box_ddffbb7aed1646ba 2808 / 4939 dmg 34
+worst manga-d04b-p22 box_3afbc6bfec7443da 2040 / 12364 dmg 0
+worst manga-d04b-p10 box_74c2e881c9f64259 1725 / 3555 dmg 0
+worst manga-d04b-p15 box_4987d00155b842e6 874 / 11988 dmg 243
+worst manga-d04b-p19 box_3fb9e83da9454357 772 / 10677 dmg 0
+worst manga-d04b-p21 box_9dbdbdedc4f34857 576 / 4072 dmg 0
+worst manga-d04b-p15 box_c9b1a21fc83946cf 575 / 2163 dmg 14
+worst manga-d04b-p08 box_4f5c4f53354540d2 570 / 1767 dmg 0

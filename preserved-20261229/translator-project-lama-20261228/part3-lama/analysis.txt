@@ -1,0 +1,299 @@
+{
+ "boxes": 349,
+ "timing": {
+  "raw": {
+   "pages": 50,
+   "total_s": 745.6,
+   "mean_s": 14.91
+  },
+  "app": {
+   "pages": 50,
+   "total_s": 123.1,
+   "mean_s": 2.46
+  },
+  "no_dm10g": {
+   "pages": 36,
+   "total_s": 110.1,
+   "mean_s": 3.06
+  },
+  "kernel3": {
+   "pages": 36,
+   "total_s": 112.7,
+   "mean_s": 3.13
+  },
+  "no_screentone": {
+   "pages": 36,
+   "total_s": 112.6,
+   "mean_s": 3.13
+  },
+  "no_flat_rim": {
+   "pages": 36,
+   "total_s": 143.7,
+   "mean_s": 3.99
+  },
+  "no_clamp": {
+   "pages": 36,
+   "total_s": 128.4,
+   "mean_s": 3.57
+  },
+  "stored_clean": {
+   "pages": 50,
+   "total_s": 7.6,
+   "mean_s": 0.15
+  }
+ },
+ "agg": {
+  "app": {
+   "boxes": 349,
+   "ghost_px": 33413,
+   "retained_px": 26251,
+   "ink_px": 1318573,
+   "ghost_pct": 2.534,
+   "retained_pct": 1.991,
+   "damage_px": 1853,
+   "border_damage_px": 6935,
+   "boxes_retained_gt5pct": 32
+  },
+  "kernel3": {
+   "boxes": 292,
+   "ghost_px": 25408,
+   "retained_px": 18550,
+   "ink_px": 1030073,
+   "ghost_pct": 2.467,
+   "retained_pct": 1.801,
+   "damage_px": 1591,
+   "border_damage_px": 6224,
+   "boxes_retained_gt5pct": 25
+  },
+  "no_clamp": {
+   "boxes": 292,
+   "ghost_px": 13614,
+   "retained_px": 6528,
+   "ink_px": 1030073,
+   "ghost_pct": 1.322,
+   "retained_pct": 0.634,
+   "damage_px": 15195,
+   "border_damage_px": 45693,
+   "boxes_retained_gt5pct": 12
+  },
+  "no_dm10g": {
+   "boxes": 292,
+   "ghost_px": 26647,
+   "retained_px": 19173,
+   "ink_px": 1030073,
+   "ghost_pct": 2.587,
+   "retained_pct": 1.861,
+   "damage_px": 1712,
+   "border_damage_px": 6603,
+   "boxes_retained_gt5pct": 26
+  },
+  "no_flat_rim": {
+   "boxes": 292,
+   "ghost_px": 25787,
+   "retained_px": 18812,
+   "ink_px": 1030073,
+   "ghost_pct": 2.503,
+   "retained_pct": 1.826,
+   "damage_px": 1517,
+   "border_damage_px": 5659,
+   "boxes_retained_gt5pct": 24
+  },
+  "no_screentone": {
+   "boxes": 292,
+   "ghost_px": 25510,
+   "retained_px": 18486,
+   "ink_px": 1030073,
+   "ghost_pct": 2.477,
+   "retained_pct": 1.795,
+   "damage_px": 1786,
+   "border_damage_px": 6401,
+   "boxes_retained_gt5pct": 24
+  },
+  "raw": {
+   "boxes": 349,
+   "ghost_px": 20458,
+   "retained_px": 9281,
+   "ink_px": 1318573,
+   "ghost_pct": 1.552,
+   "retained_pct": 0.704,
+   "damage_px": 9031,
+   "border_damage_px": 41206,
+   "boxes_retained_gt5pct": 16
+  },
+  "stored_clean": {
+   "boxes": 349,
+   "ghost_px": 32898,
+   "retained_px": 18061,
+   "ink_px": 1318573,
+   "ghost_pct": 2.495,
+   "retained_pct": 1.37,
+   "damage_px": 12721,
+   "border_damage_px": 32609,
+   "boxes_retained_gt5pct": 24
+  }
+ },
+ "app_metrics_sum": {
+  "boxes": 349,
+  "clusters": 311,
+  "skipped_clusters": 0,
+  "split_clusters": 0,
+  "smart_fill_regions": 294,
+  "telea_fast_regions": 0,
+  "api_inpaint_regions": 0,
+  "lama_regions": 25,
+  "lama_model_runs": 29,
+  "lama_model_ms": 98525,
+  "lama_native_single_regions": 25,
+  "lama_tiled_regions": 0,
+  "session_lock_wait_ms": 0,
+  "ort_global_lock_wait_ms": 0,
+  "mask_components": 0,
+  "screentone_fill_regions": 3,
+  "smart_fill_gradient_regions": 2
+ },
+ "rss_mb": 1256
+}
+manga boxes 292 manhwa boxes 57
+mask_source Counter({'text_segmenter': 210, 'closed_flat_island': 136, 'local_ink': 2, 'border_protected_display': 1})
+vision Counter({'speech': 241, 'narration': 46, 'shout': 31, 'thought': 30, 'title': 1})
+tags Counter({'bubble': 197, 'bubble_small': 107, 'art_overlap': 89, 'narration_thought': 76, 'no_bubble': 45, 'sfx': 32, 'screentone_or_art': 15, 'black_oval': 3})
+manga letters 1721133 rawmask/letters 1.482 appmask_near/letters 1.793
+manhwa letters 551722 rawmask/letters 1.51 appmask_near/letters 1.835
+
+== ALL
+  raw            n=349 ghost%=1.552 retained%=0.704 retpx=9281 dmg=9031 borderdmg=41206 retbad=16
+  app            n=349 ghost%=2.534 retained%=1.991 retpx=26251 dmg=1853 borderdmg=6935 retbad=32
+  no_dm10g       n=292 ghost%=2.587 retained%=1.861 retpx=19173 dmg=1712 borderdmg=6603 retbad=26
+  kernel3        n=292 ghost%=2.467 retained%=1.801 retpx=18550 dmg=1591 borderdmg=6224 retbad=25
+  no_screentone  n=292 ghost%=2.477 retained%=1.795 retpx=18486 dmg=1786 borderdmg=6401 retbad=24
+  no_flat_rim    n=292 ghost%=2.503 retained%=1.826 retpx=18812 dmg=1517 borderdmg=5659 retbad=24
+  no_clamp       n=292 ghost%=1.322 retained%=0.634 retpx=6528 dmg=15195 borderdmg=45693 retbad=12
+  stored_clean   n=349 ghost%=2.495 retained%=1.370 retpx=18061 dmg=12721 borderdmg=32609 retbad=24
+
+== MANGA
+  raw            n=292 ghost%=1.485 retained%=0.575 retpx=5925 dmg=8617 borderdmg=33687 retbad=12
+  app            n=292 ghost%=2.484 retained%=1.797 retpx=18508 dmg=1853 borderdmg=6514 retbad=24
+  no_dm10g       n=292 ghost%=2.587 retained%=1.861 retpx=19173 dmg=1712 borderdmg=6603 retbad=26
+  kernel3        n=292 ghost%=2.467 retained%=1.801 retpx=18550 dmg=1591 borderdmg=6224 retbad=25
+  no_screentone  n=292 ghost%=2.477 retained%=1.795 retpx=18486 dmg=1786 borderdmg=6401 retbad=24
+  no_flat_rim    n=292 ghost%=2.503 retained%=1.826 retpx=18812 dmg=1517 borderdmg=5659 retbad=24
+  no_clamp       n=292 ghost%=1.322 retained%=0.634 retpx=6528 dmg=15195 borderdmg=45693 retbad=12
+  stored_clean   n=292 ghost%=2.619 retained%=1.288 retpx=13267 dmg=12014 borderdmg=27767 retbad=18
+
+== MANHWA
+  raw            n=57 ghost%=1.790 retained%=1.163 retpx=3356 dmg=414 borderdmg=7519 retbad=4
+  app            n=57 ghost%=2.711 retained%=2.684 retpx=7743 dmg=0 borderdmg=421 retbad=8
+  stored_clean   n=57 ghost%=2.051 retained%=1.662 retpx=4794 dmg=707 borderdmg=4842 retbad=6
+
+== manga tag bubble_small
+  raw            n=95 ghost%=1.025 retained%=0.370 retpx=557 dmg=98 borderdmg=3529 retbad=5
+  app            n=95 ghost%=1.809 retained%=1.673 retpx=2519 dmg=212 borderdmg=726 retbad=11
+  no_dm10g       n=95 ghost%=1.895 retained%=1.706 retpx=2569 dmg=212 borderdmg=731 retbad=11
+  kernel3        n=95 ghost%=1.734 retained%=1.654 retpx=2490 dmg=170 borderdmg=680 retbad=11
+  no_screentone  n=95 ghost%=1.754 retained%=1.659 retpx=2497 dmg=146 borderdmg=613 retbad=11
+  no_flat_rim    n=95 ghost%=1.817 retained%=1.704 retpx=2565 dmg=96 borderdmg=267 retbad=11
+  no_clamp       n=95 ghost%=0.883 retained%=0.654 retpx=985 dmg=1107 borderdmg=5688 retbad=4
+  stored_clean   n=95 ghost%=1.677 retained%=1.046 retpx=1575 dmg=2034 borderdmg=3873 retbad=9
+
+== manga tag bubble
+  raw            n=152 ghost%=0.420 retained%=0.177 retpx=1200 dmg=435 borderdmg=15284 retbad=2
+  app            n=152 ghost%=1.492 retained%=1.429 retpx=9665 dmg=333 borderdmg=2975 retbad=8
+  no_dm10g       n=152 ghost%=1.516 retained%=1.436 retpx=9710 dmg=282 borderdmg=2984 retbad=8
+  kernel3        n=152 ghost%=1.496 retained%=1.438 retpx=9725 dmg=176 borderdmg=2736 retbad=8
+  no_screentone  n=152 ghost%=1.492 retained%=1.429 retpx=9665 dmg=333 borderdmg=2975 retbad=8
+  no_flat_rim    n=152 ghost%=1.526 retained%=1.472 retpx=9956 dmg=124 borderdmg=2580 retbad=8
+  no_clamp       n=152 ghost%=0.347 retained%=0.220 retpx=1488 dmg=2175 borderdmg=17825 retbad=3
+  stored_clean   n=152 ghost%=1.236 retained%=0.788 retpx=5328 dmg=4025 borderdmg=13111 retbad=5
+
+== manga tag no_bubble
+  raw            n=45 ghost%=5.365 retained%=2.050 retpx=4168 dmg=8084 borderdmg=14874 retbad=5
+  app            n=45 ghost%=6.285 retained%=3.110 retpx=6324 dmg=1308 borderdmg=2813 retbad=5
+  no_dm10g       n=45 ghost%=6.661 retained%=3.390 retpx=6894 dmg=1218 borderdmg=2888 retbad=7
+  kernel3        n=45 ghost%=6.237 retained%=3.116 retpx=6335 dmg=1245 borderdmg=2808 retbad=6
+  no_screentone  n=45 ghost%=6.285 retained%=3.110 retpx=6324 dmg=1307 borderdmg=2813 retbad=5
+  no_flat_rim    n=45 ghost%=6.262 retained%=3.094 retpx=6291 dmg=1297 borderdmg=2812 retbad=5
+  no_clamp       n=45 ghost%=4.888 retained%=1.994 retpx=4055 dmg=11913 borderdmg=22180 retbad=5
+  stored_clean   n=45 ghost%=7.917 retained%=3.130 retpx=6364 dmg=5955 borderdmg=10783 retbad=4
+
+== manga tag screentone_or_art
+  raw            n=8 ghost%=5.237 retained%=1.185 retpx=416 dmg=1931 borderdmg=4061 retbad=1
+  app            n=8 ghost%=5.715 retained%=2.580 retpx=906 dmg=904 borderdmg=1738 retbad=1
+  no_dm10g       n=8 ghost%=7.133 retained%=3.363 retpx=1181 dmg=930 borderdmg=1824 retbad=2
+  kernel3        n=8 ghost%=5.584 retained%=2.534 retpx=890 dmg=867 borderdmg=1700 retbad=1
+  no_screentone  n=8 ghost%=5.482 retained%=2.517 retpx=884 dmg=838 borderdmg=1625 retbad=1
+  no_flat_rim    n=8 ghost%=5.715 retained%=2.580 retpx=906 dmg=904 borderdmg=1738 retbad=1
+  no_clamp       n=8 ghost%=4.679 retained%=1.253 retpx=440 dmg=2291 borderdmg=4860 retbad=1
+  stored_clean   n=8 ghost%=6.530 retained%=1.475 retpx=518 dmg=2949 borderdmg=4979 retbad=2
+
+== manga tag art_overlap
+  raw            n=87 ghost%=3.119 retained%=0.995 retpx=3354 dmg=7686 borderdmg=25862 retbad=7
+  app            n=87 ghost%=5.858 retained%=4.360 retpx=14692 dmg=1582 borderdmg=2890 retbad=18
+  no_dm10g       n=87 ghost%=6.187 retained%=4.532 retpx=15271 dmg=1463 borderdmg=2974 retbad=19
+  kernel3        n=87 ghost%=5.812 retained%=4.350 retpx=14657 dmg=1458 borderdmg=2846 retbad=18
+  no_screentone  n=87 ghost%=5.834 retained%=4.354 retpx=14670 dmg=1516 borderdmg=2777 retbad=18
+  no_flat_rim    n=87 ghost%=5.955 retained%=4.451 retpx=14999 dmg=1373 borderdmg=2320 retbad=18
+  no_clamp       n=87 ghost%=2.529 retained%=1.187 retpx=4001 dmg=12783 borderdmg=35561 retbad=8
+  stored_clean   n=87 ghost%=5.785 retained%=2.906 retpx=9792 dmg=7977 borderdmg=19821 retbad=12
+
+== manga tag sfx
+  raw            n=31 ghost%=1.999 retained%=0.621 retpx=468 dmg=2598 borderdmg=4372 retbad=2
+  app            n=31 ghost%=2.233 retained%=1.569 retpx=1182 dmg=174 borderdmg=177 retbad=2
+  no_dm10g       n=31 ghost%=2.259 retained%=1.605 retpx=1209 dmg=165 borderdmg=172 retbad=2
+  kernel3        n=31 ghost%=2.250 retained%=1.581 retpx=1191 dmg=153 borderdmg=177 retbad=2
+  no_screentone  n=31 ghost%=2.233 retained%=1.569 retpx=1182 dmg=174 borderdmg=177 retbad=2
+  no_flat_rim    n=31 ghost%=2.716 retained%=1.981 retpx=1492 dmg=45 borderdmg=130 retbad=2
+  no_clamp       n=31 ghost%=0.873 retained%=0.625 retpx=471 dmg=3664 borderdmg=6378 retbad=1
+  stored_clean   n=31 ghost%=4.241 retained%=3.964 retpx=2986 dmg=952 borderdmg=1298 retbad=1
+
+== manga tag narration_thought
+  raw            n=75 ghost%=2.246 retained%=0.777 retpx=3022 dmg=5604 borderdmg=20365 retbad=4
+  app            n=75 ghost%=3.829 retained%=2.573 retpx=10003 dmg=1447 borderdmg=3965 retbad=7
+  no_dm10g       n=75 ghost%=4.008 retained%=2.701 retpx=10501 dmg=1315 borderdmg=4059 retbad=9
+  kernel3        n=75 ghost%=3.790 retained%=2.569 retpx=9985 dmg=1339 borderdmg=3923 retbad=8
+  no_screentone  n=75 ghost%=3.808 retained%=2.568 retpx=9981 dmg=1380 borderdmg=3852 retbad=7
+  no_flat_rim    n=75 ghost%=3.809 retained%=2.571 retpx=9995 dmg=1440 borderdmg=3819 retbad=7
+  no_clamp       n=75 ghost%=2.131 retained%=0.876 retpx=3404 dmg=9199 borderdmg=26373 retbad=6
+  stored_clean   n=75 ghost%=4.215 retained%=1.300 retpx=5055 dmg=8851 borderdmg=19333 retbad=7
+
+== manga mask_source closed_flat_island
+  raw            n=135 ghost%=0.002 retained%=0.000 retpx=1 dmg=0 borderdmg=157 retbad=0
+  app            n=135 ghost%=0.000 retained%=0.000 retpx=0 dmg=0 borderdmg=119 retbad=0
+  stored_clean   n=135 ghost%=0.000 retained%=0.000 retpx=0 dmg=86 borderdmg=193 retbad=0
+
+== manga mask_source local_ink
+  raw            n=2 ghost%=0.000 retained%=0.000 retpx=0 dmg=0 borderdmg=0 retbad=0
+  app            n=2 ghost%=0.000 retained%=0.000 retpx=0 dmg=0 borderdmg=0 retbad=0
+  stored_clean   n=2 ghost%=0.000 retained%=0.000 retpx=0 dmg=0 borderdmg=0 retbad=0
+
+== manga mask_source text_segmenter
+  raw            n=155 ghost%=2.490 retained%=0.965 retpx=5924 dmg=8617 borderdmg=33530 retbad=12
+  app            n=155 ghost%=4.168 retained%=3.015 retpx=18508 dmg=1853 borderdmg=6395 retbad=24
+  stored_clean   n=155 ghost%=4.394 retained%=2.161 retpx=13267 dmg=11928 borderdmg=27574 retbad=18
+
+WORST retained app (manga):
+manga-d04b-p14 box_ddffbb7aed1646ba narration text_segmenter ['bubble', 'art_overlap', 'narration_thought'] ret 4482 / 4939 raw_ret 193 stored 1073 dmg app/raw 29 114 rect 632 437 776 610
+manga-d04b-p22 box_3afbc6bfec7443da speech text_segmenter ['bubble', 'art_overlap'] ret 2040 / 12364 raw_ret 65 stored 2080 dmg app/raw 0 25 rect 586 51 746 443
+manga-d04b-p10 box_74c2e881c9f64259 speech text_segmenter ['no_bubble'] ret 1723 / 3555 raw_ret 1673 stored 1593 dmg app/raw 0 46 rect 370 351 472 469
+manga-d04b-p15 box_79173246d6974ebf narration text_segmenter ['no_bubble', 'art_overlap', 'narration_thought'] ret 1389 / 7419 raw_ret 201 stored 143 dmg app/raw 29 13 rect 683 1024 913 1197
+manga-d04b-p15 box_4987d00155b842e6 narration text_segmenter ['no_bubble', 'art_overlap', 'narration_thought'] ret 927 / 11988 raw_ret 1072 stored 812 dmg app/raw 292 1 rect 599 1183 783 1492
+manga-d04b-p25 box_c6b0e5f00f294e78 title text_segmenter ['no_bubble', 'art_overlap', 'sfx'] ret 779 / 2758 raw_ret 223 stored 2758 dmg app/raw 8 948 rect 269 439 398 531
+manga-d04b-p19 box_3fb9e83da9454357 thought text_segmenter ['no_bubble', 'art_overlap', 'narration_thought'] ret 772 / 10677 raw_ret 78 stored 73 dmg app/raw 0 3 rect 878 41 1040 316
+manga-d04b-p14 box_8d643e59995b435d narration text_segmenter ['bubble', 'narration_thought'] ret 635 / 874 raw_ret 137 stored 151 dmg app/raw 29 45 rect 717 550 978 607
+manga-d04b-p15 box_c9b1a21fc83946cf speech text_segmenter ['bubble_small', 'art_overlap'] ret 576 / 2163 raw_ret 63 stored 46 dmg app/raw 18 6 rect 927 1032 1015 1139
+manga-d04b-p21 box_9dbdbdedc4f34857 thought text_segmenter ['bubble_small', 'art_overlap', 'narration_thought'] ret 576 / 4072 raw_ret 125 stored 576 dmg app/raw 0 3 rect 884 746 996 956
+manga-d04b-p08 box_4f5c4f53354540d2 speech text_segmenter ['bubble_small', 'screentone_or_art', 'art_overlap'] ret 570 / 1767 raw_ret 40 stored 108 dmg app/raw 0 0 rect 850 112 928 280
+manga-d04b-p20 box_d6e6f96582084ce4 speech text_segmenter ['bubble'] ret 417 / 2899 raw_ret 78 stored 100 dmg app/raw 0 2 rect 878 824 979 1015
+
+WORST damage app (manga):
+manga-d04b-p17 box_7ef65dc4bfbe4f0c thought text_segmenter ['no_bubble', 'screentone_or_art', 'art_overlap', 'narration_thought'] dmg 838 raw 1786 no_clamp 2077 kernel3 839 no_screentone 838 border 1622 rect 335 466 508 665
+manga-d04b-p15 box_4987d00155b842e6 narration text_segmenter ['no_bubble', 'art_overlap', 'narration_thought'] dmg 292 raw 1 no_clamp 459 kernel3 240 no_screentone 292 border 0 rect 599 1183 783 1492
+manga-d04b-p22 box_2d790de4a4704f2c speech text_segmenter ['bubble'] dmg 128 raw 5 no_clamp 16 kernel3 0 no_screentone 128 border 128 rect 680 1051 824 1259
+manga-6282-p08 box_d1dc2ad89e034f33 shout text_segmenter ['bubble', 'art_overlap', 'sfx'] dmg 83 raw 39 no_clamp 83 kernel3 62 no_screentone 83 border 115 rect 688 521 814 616
+manga-d04b-p14 box_5fbfb7e643114b8f narration text_segmenter ['no_bubble', 'art_overlap', 'narration_thought'] dmg 73 raw 1341 no_clamp 1664 kernel3 73 no_screentone 73 border 38 rect 733 646 964 852
+manga-d04b-p11 box_783fdc49e4da4291 thought text_segmenter ['bubble_small', 'screentone_or_art', 'art_overlap', 'narration_thought'] dmg 66 raw 0 no_clamp 0 kernel3 28 no_screentone 0 border 113 rect 90 1260 193 1379
+manga-d04b-p18 box_5f778b9d6ee14c79 thought text_segmenter ['bubble', 'narration_thought'] dmg 63 raw 176 no_clamp 317 kernel3 55 no_screentone 63 border 64 rect 31 1291 154 1370
+manga-d04b-p24 box_7e08cf58a1a348ae speech text_segmenter ['bubble_small', 'art_overlap'] dmg 46 raw 0 no_clamp 269 kernel3 46 no_screentone 46 border 48 rect 72 1387 149 1522
+manga-d04b-p24 box_1aaf7c4a7479426d shout text_segmenter ['bubble_small', 'art_overlap', 'sfx'] dmg 44 raw 0 no_clamp 82 kernel3 44 no_screentone 44 border 45 rect 113 1248 219 1372
+manga-d04b-p22 box_3dfadb36c56341e6 shout text_segmenter ['no_bubble', 'sfx'] dmg 35 raw 78 no_clamp 0 kernel3 35 no_screentone 35 border 0 rect 318 0 485 135
+manga-d04b-p14 box_8d643e59995b435d narration text_segmenter ['bubble', 'narration_thought'] dmg 29 raw 45 no_clamp 213 kernel3 29 no_screentone 29 border 0 rect 717 550 978 607
+manga-d04b-p14 box_ddffbb7aed1646ba narration text_segmenter ['bubble', 'art_overlap', 'narration_thought'] dmg 29 raw 114 no_clamp 274 kernel3 29 no_screentone 29 border 0 rect 632 437 776 610

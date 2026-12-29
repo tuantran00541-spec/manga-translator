@@ -1,0 +1,23 @@
+manga-62826b2f cand 75 alloc 15 picks [1, 12, 17, 22, 27, 32, 37, 42, 50, 56, 62, 67, 72, 77, 82]
+manga-7e9a22e3 cand 48 alloc 13 picks [5, 9, 13, 17, 20, 24, 28, 32, 36, 40, 43, 47, 51]
+manga-8c74c0cd cand 9 alloc 9 picks [4, 6, 8, 9, 10, 11, 12, 13, 14]
+manga-d04b98ab cand 68 alloc 14 picks [1, 6, 11, 16, 21, 26, 31, 36, 40, 46, 51, 56, 61, 66]
+genius1 cand 56 alloc 13 picks [1, 5, 14, 18, 23, 27, 33, 38, 42, 47, 52, 56, 60]
+genius2 cand 68 alloc 14 picks [1, 5, 11, 16, 21, 27, 32, 38, 42, 48, 54, 59, 65, 70]
+genius3 cand 62 alloc 14 picks [2, 6, 10, 16, 20, 25, 29, 34, 38, 42, 47, 51, 58, 62]
+genius4 cand 54 alloc 13 picks [1, 6, 10, 14, 18, 22, 26, 31, 35, 39, 43, 47, 51]
+murim1 cand 77 alloc 15 picks [3, 23, 30, 35, 40, 51, 60, 69, 75, 81, 86, 91, 96, 101, 107]
+murim2 cand 76 alloc 15 picks [1, 8, 13, 18, 24, 31, 37, 44, 54, 60, 66, 83, 88, 93, 98]
+murim3 cand 52 alloc 13 picks [9, 16, 20, 25, 29, 33, 38, 42, 46, 51, 55, 59, 68]
+murim4 cand 48 alloc 12 picks [1, 5, 9, 14, 21, 28, 32, 36, 40, 51, 56, 60]
+20 / 160 elapsed 47
+40 / 160 elapsed 91
+60 / 160 elapsed 136
+80 / 160 elapsed 146
+ERROR genius3 42 OSError(122, 'Disk quota exceeded')
+ERROR genius3 47 OSError(122, 'Disk quota exceeded')
+ERROR genius3 51 OSError(122, 'Disk quota exceeded')
+ERROR genius3 58 OSError(122, 'Disk quota exceeded')
+ERROR genius3 62 OSError(122, 'Disk quota exceeded')
+ERROR genius4 1 OSError(122, 'Disk quota exceeded')
+ERROR genius4 6 OSError(122, 'Disk quota exceeded')

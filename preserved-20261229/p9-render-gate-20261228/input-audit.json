@@ -1,0 +1,2334 @@
+{
+ "scope": {
+  "definition": "Gate slices = measure_gate100.py selection: clean exists + >=1 translated object. Primary denom 2551 translated objects (=baseline rows); all-object denom 3289 on same 693 slices for empty-translation/duplicate counts.",
+  "slices": 693,
+  "slices_manga": 200,
+  "slices_webtoon": 493,
+  "objects_all": 3289,
+  "objects_translated": 2551,
+  "objects_untranslated": 738,
+  "translated_manga": 1457,
+  "translated_webtoon": 1094,
+  "baseline_rows": 2551,
+  "row_join_missing": 0,
+  "murim_location_note": "murim1-4 are in ~/workspace/chaos-review-wt/data/processed/{dec558e9,c84a6abe,a5dfed09,2b351178} per measure_gate100.py CHAPTERS, not vm-clean-timing dir",
+  "thresholds": "letter cut >0/>2/>10px; region/letter area >2/>4 (punct-only split out); conf <0.4/<0.5 per-model (scales differ); mask coverage = mean row run width/bbox width; outside-bubble frac>5% & px>50; ant size<=38 (baseline def); ghost bubble>200px, ghost letter frac>10%; offset |y|>50 (and >20)."
+ },
+ "format_profile": {
+  "chapters": [
+   {
+    "label": "manga-62826b2f",
+    "cid": "62826b2f",
+    "gate_format": "manga",
+    "comic_format": "manga",
+    "requested": "manga",
+    "source": "user",
+    "genre": "manga",
+    "expected": "manga",
+    "wrong": false,
+    "requested_mismatch": false,
+    "default_or_missing": false
+   },
+   {
+    "label": "manga-7e9a22e3",
+    "cid": "7e9a22e3",
+    "gate_format": "manga",
+    "comic_format": "manga",
+    "requested": "manga",
+    "source": "user",
+    "genre": "manga",
+    "expected": "manga",
+    "wrong": false,
+    "requested_mismatch": false,
+    "default_or_missing": false
+   },
+   {
+    "label": "manga-8c74c0cd",
+    "cid": "8c74c0cd",
+    "gate_format": "manga",
+    "comic_format": "manga",
+    "requested": "manga",
+    "source": "user",
+    "genre": "manga",
+    "expected": "manga",
+    "wrong": false,
+    "requested_mismatch": false,
+    "default_or_missing": false
+   },
+   {
+    "label": "manga-d04b98ab",
+    "cid": "d04b98ab",
+    "gate_format": "manga",
+    "comic_format": "manga",
+    "requested": "manga",
+    "source": "user",
+    "genre": "manga",
+    "expected": "manga",
+    "wrong": false,
+    "requested_mismatch": false,
+    "default_or_missing": false
+   },
+   {
+    "label": "genius1",
+    "cid": "f21d345b",
+    "gate_format": "webtoon",
+    "comic_format": "manhwa",
+    "requested": "manhwa",
+    "source": "user",
+    "genre": "generic-webtoon",
+    "expected": "manhwa",
+    "wrong": false,
+    "requested_mismatch": false,
+    "default_or_missing": false
+   },
+   {
+    "label": "genius2",
+    "cid": "ce2e4778",
+    "gate_format": "webtoon",
+    "comic_format": "manhwa",
+    "requested": "manhwa",
+    "source": "user",
+    "genre": "generic-webtoon",
+    "expected": "manhwa",
+    "wrong": false,
+    "requested_mismatch": false,
+    "default_or_missing": false
+   },
+   {
+    "label": "genius3",
+    "cid": "7eab24c2",
+    "gate_format": "webtoon",
+    "comic_format": "manhwa",
+    "requested": "manhwa",
+    "source": "user",
+    "genre": "generic-webtoon",
+    "expected": "manhwa",
+    "wrong": false,
+    "requested_mismatch": false,
+    "default_or_missing": false
+   },
+   {
+    "label": "genius4",
+    "cid": "b41a284e",
+    "gate_format": "webtoon",
+    "comic_format": "manhwa",
+    "requested": "manhwa",
+    "source": "user",
+    "genre": "generic-webtoon",
+    "expected": "manhwa",
+    "wrong": false,
+    "requested_mismatch": false,
+    "default_or_missing": false
+   },
+   {
+    "label": "murim1",
+    "cid": "dec558e9",
+    "gate_format": "webtoon",
+    "comic_format": "manhwa",
+    "requested": "manhwa",
+    "source": "user",
+    "genre": "generic-webtoon",
+    "expected": "manhwa",
+    "wrong": false,
+    "requested_mismatch": false,
+    "default_or_missing": false
+   },
+   {
+    "label": "murim2",
+    "cid": "c84a6abe",
+    "gate_format": "webtoon",
+    "comic_format": "manhwa",
+    "requested": "manhwa",
+    "source": "user",
+    "genre": "generic-webtoon",
+    "expected": "manhwa",
+    "wrong": false,
+    "requested_mismatch": false,
+    "default_or_missing": false
+   },
+   {
+    "label": "murim3",
+    "cid": "a5dfed09",
+    "gate_format": "webtoon",
+    "comic_format": "manhwa",
+    "requested": "manhwa",
+    "source": "user",
+    "genre": "generic-webtoon",
+    "expected": "manhwa",
+    "wrong": false,
+    "requested_mismatch": false,
+    "default_or_missing": false
+   },
+   {
+    "label": "murim4",
+    "cid": "2b351178",
+    "gate_format": "webtoon",
+    "comic_format": "manhwa",
+    "requested": "manhwa",
+    "source": "user",
+    "genre": "generic-webtoon",
+    "expected": "manhwa",
+    "wrong": false,
+    "requested_mismatch": false,
+    "default_or_missing": false
+   }
+  ],
+  "wrong": 0,
+  "requested_mismatch": 0,
+  "default_or_missing": 0,
+  "note": "resolve_pipeline_profile falls back to MANHWA if comic_format missing/unregistered; no gate chapter hits fallback. measure script labels manhwa as webtoon."
+ },
+ "kiuyha_region_translated": {
+  "detector_models": {
+   "kiuyha-manga-yolo26s.onnx": 1457,
+   "kiuyha-tuned-nextleg.onnx": 1091
+  },
+  "source_box_missing": {
+   "n": 3,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 3
+  },
+  "region_ne_detector_box": {
+   "n": 43,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 43
+  },
+  "region_ne_auto_geometry": {
+   "n": 38,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 38
+  },
+  "conf_missing": {
+   "n": 3,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 3
+  },
+  "conf_lt04": {
+   "n": 79,
+   "denom": 2551,
+   "manga": 24,
+   "webtoon": 55
+  },
+  "conf_lt05": {
+   "n": 368,
+   "denom": 2551,
+   "manga": 41,
+   "webtoon": 327
+  },
+  "conf_dist_manga": {
+   "0": 0.252,
+   "0.1": 0.801,
+   "0.5": 0.945,
+   "0.9": 0.961,
+   "0.99": 0.971,
+   "1": 0.979
+  },
+  "conf_dist_webtoon": {
+   "0": 0.301,
+   "0.1": 0.441,
+   "0.5": 0.527,
+   "0.9": 0.588,
+   "0.99": 0.653,
+   "1": 0.892
+  },
+  "region_invalid": {
+   "n": 0,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 0
+  },
+  "region_outside_page": {
+   "n": 12,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 12
+  },
+  "region_tiny_w_lt20_or_h_lt14": {
+   "n": 11,
+   "denom": 2551,
+   "manga": 11,
+   "webtoon": 0
+  },
+  "region_area_gt50pct_page": {
+   "n": 0,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 0
+  },
+  "letter_cut_by_region_any": {
+   "n": 13,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 13
+  },
+  "letter_cut_by_region_gt2px": {
+   "n": 13,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 13
+  },
+  "letter_cut_by_region_gt10px": {
+   "n": 10,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 10
+  },
+  "region_w_lt_letter_w": {
+   "n": 3,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 3
+  },
+  "region_h_lt_letter_h": {
+   "n": 3,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 3
+  },
+  "region_letter_area_gt2": {
+   "n": 589,
+   "denom": 2551,
+   "manga": 52,
+   "webtoon": 537
+  },
+  "region_letter_area_gt2_nonpunct": {
+   "n": 514,
+   "denom": 2551,
+   "manga": 4,
+   "webtoon": 510
+  },
+  "region_letter_area_gt4_nonpunct": {
+   "n": 154,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 154
+  },
+  "region_w_letter_w_gt15_nonpunct": {
+   "n": 127,
+   "denom": 2551,
+   "manga": 1,
+   "webtoon": 126
+  },
+  "region_h_letter_h_gt2_nonpunct": {
+   "n": 357,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 357
+  },
+  "region_letter_area_dist_manga": {
+   "0": 1.0,
+   "0.1": 1.076,
+   "0.5": 1.17,
+   "0.9": 1.488,
+   "0.99": 3.145,
+   "1": 6.98
+  },
+  "region_letter_area_dist_webtoon": {
+   "0": 0.967,
+   "0.1": 1.173,
+   "0.5": 1.96,
+   "0.9": 4.596,
+   "0.99": 56.998,
+   "1": 27554.0
+  },
+  "letter_center_offset_region_y_gt20": {
+   "n": 352,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 352
+  },
+  "letter_center_offset_region_y_gt50": {
+   "n": 136,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 136
+  }
+ },
+ "detector_boxes_all": {
+  "n": 3284,
+  "orphan_no_object": 0,
+  "mask_source": {
+   "text_segmenter": 1781,
+   "closed_flat_island": 778,
+   "kiuyha_fast": 688,
+   "local_ink": 9,
+   "border_protected_display": 28
+  },
+  "safe_to_inpaint_false": 685,
+  "ocr_eligible_false": 81,
+  "pass1_skip_clean": 596,
+  "class_name": {
+   "text": 3284
+  },
+  "semantic_type": {
+   "free_text": 3284
+  }
+ },
+ "container_mask_translated": {
+  "container_dist": {
+   "None": 644,
+   "box": 177,
+   "bubble": 1730
+  },
+  "container_dist_manga": {
+   "None": 229,
+   "box": 47,
+   "bubble": 1181
+  },
+  "container_dist_webtoon": {
+   "bubble": 549,
+   "None": 415,
+   "box": 130
+  },
+  "verified_true": {
+   "n": 1899,
+   "denom": 2551,
+   "manga": 1225,
+   "webtoon": 674
+  },
+  "verified_missing": {
+   "n": 652,
+   "denom": 2551,
+   "manga": 232,
+   "webtoon": 420
+  },
+  "container_none": {
+   "n": 644,
+   "denom": 2551,
+   "manga": 229,
+   "webtoon": 415
+  },
+  "container_none_mask_bubble": {
+   "n": 137,
+   "denom": 2551,
+   "manga": 87,
+   "webtoon": 50
+  },
+  "container_none_mask_rect": {
+   "n": 507,
+   "denom": 2551,
+   "manga": 142,
+   "webtoon": 365
+  },
+  "container_bubble_mask_not_bubble": {
+   "n": 0,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 0
+  },
+  "container_present_verified_missing": {
+   "n": 8,
+   "denom": 2551,
+   "manga": 3,
+   "webtoon": 5
+  },
+  "verified_true_container_none": {
+   "n": 0,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 0
+  },
+  "mask_kind_dist": {
+   "rect": 508,
+   "bubble": 2043
+  },
+  "mask_missing_bbox": {
+   "n": 0,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 0
+  },
+  "mask_rows_empty_or_missing": {
+   "n": 0,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 0
+  },
+  "mask_rows_all_runs_empty": {
+   "n": 0,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 0
+  },
+  "mask_rows_len_ne24": {
+   "n": 0,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 0
+  },
+  "mask_pixel_spans_present": {
+   "n": 1468,
+   "denom": 2551,
+   "manga": 952,
+   "webtoon": 516
+  },
+  "mask_coverage_lt04": {
+   "n": 43,
+   "denom": 2551,
+   "manga": 30,
+   "webtoon": 13
+  },
+  "mask_coverage_lt06": {
+   "n": 235,
+   "denom": 2551,
+   "manga": 132,
+   "webtoon": 103
+  },
+  "mask_coverage_dist": {
+   "0": 0.185,
+   "0.1": 0.609,
+   "0.5": 0.727,
+   "0.9": 0.982,
+   "0.99": 0.991,
+   "1": 1.0
+  },
+  "mask_bbox_iou_region_lt02": {
+   "n": 237,
+   "denom": 2551,
+   "manga": 229,
+   "webtoon": 8
+  },
+  "mask_bbox_area_gt4x_region": {
+   "n": 331,
+   "denom": 2551,
+   "manga": 322,
+   "webtoon": 9
+  },
+  "mask_bbox_area_gt10x_region": {
+   "n": 66,
+   "denom": 2551,
+   "manga": 65,
+   "webtoon": 1
+  },
+  "mask_bbox_center_offset_region_gt50px": {
+   "n": 114,
+   "denom": 2551,
+   "manga": 57,
+   "webtoon": 57
+  },
+  "letter_outside_mask_bbox": {
+   "n": 105,
+   "denom": 2551,
+   "manga": 75,
+   "webtoon": 30
+  },
+  "region_outside_mask_bbox": {
+   "n": 935,
+   "denom": 2551,
+   "manga": 221,
+   "webtoon": 714
+  },
+  "mask_bbox_outside_page": {
+   "n": 7,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 7
+  },
+  "mask_cxcy_outside_bbox": {
+   "n": 2,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 2
+  },
+  "shared_identical_mask_bbox_groups": [
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 33,
+    "bbox": [
+     97,
+     1005,
+     251,
+     1336
+    ],
+    "ids": [
+     "text_cee22fcc30fb4df3",
+     "text_410d082617034fea"
+    ]
+   },
+   {
+    "chapter": "genius2",
+    "page": 72,
+    "bbox": [
+     151,
+     3472,
+     844,
+     4152
+    ],
+    "ids": [
+     "text_b478e5eb45774d3b",
+     "text_5f674113c18a4315"
+    ]
+   }
+  ],
+  "shared_identical_mask_bbox_objects": 4
+ },
+ "balloons_linkage_all_objects": {
+  "balloon_entries": 1934,
+  "objects_in_balloon": 1934,
+  "container_but_no_balloon_entry": 6,
+  "in_balloon_but_container_none": 1,
+  "object_vs_balloon_cap_mismatch": 1,
+  "letter_mismatch": 1,
+  "mask_bbox_mismatch": 2
+ },
+ "letter_cap_translated": {
+  "letter_missing": {
+   "n": 1,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 1
+  },
+  "letter_missing_all_objects": {
+   "n": 3,
+   "denom": 3289,
+   "manga": 0,
+   "webtoon": 3
+  },
+  "letter_invalid": {
+   "n": 0,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 0
+  },
+  "letter_outside_page": {
+   "n": 5,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 5
+  },
+  "letter_w_lt10": {
+   "n": 3,
+   "denom": 2551,
+   "manga": 2,
+   "webtoon": 1
+  },
+  "letter_h_lt8": {
+   "n": 23,
+   "denom": 2551,
+   "manga": 22,
+   "webtoon": 1
+  },
+  "letter_tiny_nonpunct_w_lt20_or_h_lt12": {
+   "n": 2,
+   "denom": 2551,
+   "manga": 1,
+   "webtoon": 1
+  },
+  "letter_eq_region": {
+   "n": 21,
+   "denom": 2551,
+   "manga": 4,
+   "webtoon": 17
+  },
+  "source_cap_missing": {
+   "n": 667,
+   "denom": 2551,
+   "manga": 250,
+   "webtoon": 417
+  },
+  "source_cap_missing_container_present": {
+   "n": 23,
+   "denom": 2551,
+   "manga": 21,
+   "webtoon": 2
+  },
+  "source_cap_present_container_none": {
+   "n": 0,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 0
+  },
+  "source_cap_lt10": {
+   "n": 35,
+   "denom": 2551,
+   "manga": 21,
+   "webtoon": 14
+  },
+  "source_cap_lt10_nonpunct": {
+   "n": 7,
+   "denom": 2551,
+   "manga": 6,
+   "webtoon": 1
+  },
+  "source_cap_gt100": {
+   "n": 13,
+   "denom": 2551,
+   "manga": 1,
+   "webtoon": 12
+  },
+  "source_cap_gt_letter_h": {
+   "n": 0,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 0
+  },
+  "source_cap_dist_manga": {
+   "0": 5,
+   "0.1": 14,
+   "0.5": 16,
+   "0.9": 22,
+   "0.99": 37,
+   "1": 153
+  },
+  "source_cap_dist_webtoon": {
+   "0": 5,
+   "0.1": 31,
+   "0.5": 40,
+   "0.9": 59,
+   "0.99": 120,
+   "1": 231
+  },
+  "punct_only_translation": {
+   "n": 140,
+   "denom": 2551,
+   "manga": 92,
+   "webtoon": 48
+  }
+ },
+ "duplicates": {
+  "dup_id_page": [
+   0,
+   0
+  ],
+  "dup_id_chapter": [
+   0,
+   0
+  ],
+  "dup_id_global": [
+   0,
+   0
+  ],
+  "same_page_region_iou_gt05": {
+   "pairs": 6,
+   "both_translated": 4
+  },
+  "same_page_region_iou_gt03": {
+   "pairs": 13,
+   "both_translated": 5
+  },
+  "same_page_region_iou_gt0": {
+   "pairs": 290,
+   "both_translated": 186
+  },
+  "same_page_same_translation_iou_gt03": {
+   "pairs": 3,
+   "both_translated": 3
+  },
+  "same_page_same_translation_any": {
+   "pairs": 86,
+   "both_translated": 86
+  },
+  "same_page_exact_region": {
+   "pairs": 3,
+   "both_translated": 3
+  },
+  "seam_owner_objects_all": {
+   "n": 81,
+   "denom": 3289,
+   "manga": 0,
+   "webtoon": 81
+  },
+  "seam_owner_translated": {
+   "n": 49,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 49
+  },
+  "seam_owner_translated_guard": {
+   "clear": 41,
+   "dedup_frame": 3,
+   "low_render_contrast": 1,
+   "uncleaned_source_box": 3,
+   "no_visible_ink": 1
+  },
+  "seam_owner_translated_inked": 42,
+  "adjacent_same_translation_pairs_all": 136,
+  "adjacent_same_translation_len_ge12": 75,
+  "adjacent_same_translation_len_ge12_xoverlap_ge05": 50,
+  "adjacent_geo_without_any_seam_owner_flag": 1,
+  "adjacent_geo_examples_no_flag": [
+   {
+    "label": "murim1",
+    "page": 109,
+    "a": "text_5d4924dad7c64fe1",
+    "b": "text_601bb5ea9b5a4159",
+    "len": 29,
+    "x_overlap_frac": 1.0,
+    "a_seam_owner": false,
+    "b_seam_owner": false,
+    "text": "https://example.com/image.jpg"
+   }
+  ]
+ },
+ "translation": {
+  "empty_all": 738,
+  "empty_by_class": {
+   "preserve_nonstory": 531,
+   "story_kind_missing_translation": 15,
+   "title_untranslated": 10,
+   "unclassified_no_vision_no_source": 177,
+   "editorial_duplicate": 4,
+   "sfx_no_preserve_flag": 1
+  },
+  "empty_by_class_manga": {
+   "preserve_nonstory": 293,
+   "story_kind_missing_translation": 4,
+   "title_untranslated": 3
+  },
+  "empty_by_class_webtoon": {
+   "unclassified_no_vision_no_source": 177,
+   "editorial_duplicate": 4,
+   "preserve_nonstory": 238,
+   "story_kind_missing_translation": 11,
+   "title_untranslated": 7,
+   "sfx_no_preserve_flag": 1
+  },
+  "empty_story_examples": [
+   {
+    "chapter": "manga-62826b2f",
+    "page": 41,
+    "id": "text_7d3df239fbf940fe",
+    "vision": "speech",
+    "source": "GEEH GYAAA AAAHH"
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 56,
+    "id": "text_1ac474e890c243fe",
+    "vision": "speech",
+    "source": "BAM BABA-BAM"
+   },
+   {
+    "chapter": "manga-8c74c0cd",
+    "page": 4,
+    "id": "text_dd02bfab802f4d19",
+    "vision": "speech",
+    "source": "KOOM ksshhh ksshhh"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 12,
+    "id": "text_857b100b0ac94004",
+    "vision": "narration",
+    "source": "KIN HEYWOOD"
+   },
+   {
+    "chapter": "genius1",
+    "page": 5,
+    "id": "text_ec65012fe1114dcf",
+    "vision": "speech",
+    "source": "......"
+   },
+   {
+    "chapter": "genius1",
+    "page": 5,
+    "id": "text_4ad62d809b6d463a",
+    "vision": "thought",
+    "source": "HOW DID IT COME TO THIS?"
+   },
+   {
+    "chapter": "genius1",
+    "page": 11,
+    "id": "text_a24b51a3671444cb",
+    "vision": "thought",
+    "source": "\"HERO ACADEMY.\""
+   },
+   {
+    "chapter": "genius1",
+    "page": 11,
+    "id": "text_33e34071dd684e64",
+    "vision": "thought",
+    "source": "THE GAME I'M PLAYING IS CALLED..."
+   },
+   {
+    "chapter": "genius1",
+    "page": 42,
+    "id": "text_945e47813f5d46e8",
+    "vision": "ui",
+    "source": "PLEASE REVIEW THE QUEST DETAILS!"
+   },
+   {
+    "chapter": "genius2",
+    "page": 44,
+    "id": "text_2728b25108964034",
+    "vision": "speech",
+    "source": "https://i.imgur.com/..."
+   },
+   {
+    "chapter": "genius2",
+    "page": 44,
+    "id": "text_dfd932b485af418c",
+    "vision": "speech",
+    "source": "https://i.imgur.com/..."
+   },
+   {
+    "chapter": "genius2",
+    "page": 74,
+    "id": "text_2da26d3292054ece",
+    "vision": "speech",
+    "source": "image"
+   },
+   {
+    "chapter": "murim2",
+    "page": 13,
+    "id": "text_0c3ca10f70974d3f",
+    "vision": "shout",
+    "source": "AAH..."
+   },
+   {
+    "chapter": "murim2",
+    "page": 86,
+    "id": "text_2d05921c9ef14d4e",
+    "vision": "thought",
+    "source": "thought"
+   },
+   {
+    "chapter": "murim3",
+    "page": 40,
+    "id": "text_7cd4a5c6d3ed48f1",
+    "vision": "speech",
+    "source": "Hrrk ptoo!"
+   }
+  ],
+  "han_in_translation": {
+   "n": 6,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 6
+  },
+  "kana_in_translation": {
+   "n": 0,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 0
+  },
+  "hangul_in_translation": {
+   "n": 0,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 0
+  },
+  "han_examples": [
+   {
+    "chapter": "genius1",
+    "page": 5,
+    "id": "text_60db122ec18b4cd2",
+    "text": "万岁新晋者!"
+   },
+   {
+    "chapter": "genius1",
+    "page": 5,
+    "id": "text_4e4c3f58300f4a33",
+    "text": "万寿无疆，超绝者！"
+   },
+   {
+    "chapter": "genius1",
+    "page": 40,
+    "id": "text_8fef72a5c5ac4d3d",
+    "text": "SAO MỘT TÊN PHỤ LẠI CÓ ĐẶC TÍNH TIỀM NẰNG MẠNH MẼ ĐẾN VÔ LÝ NHIÊU如 VẬY"
+   },
+   {
+    "chapter": "genius3",
+    "page": 37,
+    "id": "text_efeb8f4564ac4a9b",
+    "text": "Thầy演示..."
+   },
+   {
+    "chapter": "genius4",
+    "page": 20,
+    "id": "text_109a1687515a4cda",
+    "text": "Ta định tấn công ngay sau khi封印..."
+   },
+   {
+    "chapter": "murim1",
+    "page": 90,
+    "id": "text_090dabe9fb4143a9",
+    "text": "Hương này là trộn một phần nhũ hương, một phần quế bì và một phần tùng"
+   }
+  ],
+  "en_leftover_heuristic": {
+   "n": 0,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 0
+  },
+  "translation_eq_source_read_norm": {
+   "n": 187,
+   "denom": 2551,
+   "manga": 112,
+   "webtoon": 75
+  },
+  "url_translation": {
+   "n": 15,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 15
+  },
+  "punct_only": {
+   "n": 140,
+   "denom": 2551,
+   "manga": 92,
+   "webtoon": 48
+  },
+  "language_issue_flag": {
+   "n": 16,
+   "denom": 2551,
+   "manga": 6,
+   "webtoon": 10
+  },
+  "source_read_missing_translated": {
+   "n": 49,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 49
+  },
+  "vision_kind_missing_translated": {
+   "n": 49,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 49
+  },
+  "translated_but_preserve_nonstory": {
+   "n": 3,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 3
+  },
+  "translated_sfx": {
+   "n": 1,
+   "denom": 2551,
+   "manga": 1,
+   "webtoon": 0
+  },
+  "auto_translation_differs": {
+   "n": 0,
+   "denom": 2551,
+   "manga": 0,
+   "webtoon": 0
+  },
+  "eq_source_nonpunct": {
+   "n": 61,
+   "denom": 2551,
+   "manga": 23,
+   "webtoon": 38
+  },
+  "eq_source_nonpunct_len_ge12": {
+   "n": 19,
+   "denom": 2551,
+   "manga": 6,
+   "webtoon": 13
+  }
+ },
+ "clean_page": {
+  "manga": {
+   "slices": 200,
+   "cleanup_verified_false": 45,
+   "page_needs_review": 51,
+   "detection_needs_review": 3,
+   "residue_regions_total": 68,
+   "pages_with_residue": 44,
+   "unverified_regions_total": 4,
+   "preserve_regions_total": 297,
+   "original_file_missing": 0,
+   "clean_rev_ne_rendered_clean_rev": 0,
+   "process_required": 0
+  },
+  "webtoon": {
+   "slices": 493,
+   "cleanup_verified_false": 264,
+   "page_needs_review": 275,
+   "detection_needs_review": 42,
+   "residue_regions_total": 382,
+   "pages_with_residue": 243,
+   "unverified_regions_total": 85,
+   "preserve_regions_total": 313,
+   "original_file_missing": 186,
+   "clean_rev_ne_rendered_clean_rev": 0,
+   "process_required": 5
+  },
+  "clean_dims_mismatch": 0,
+  "clean_dims_note": "verified via PIL header earlier in audit: 693/693 clean size == page width/height, no duplicate clean paths"
+ },
+ "baseline_trace": {
+  "outside_frac_gt5pct": {
+   "n": 238,
+   "denom_measured": 2031,
+   "by_format": {
+    "manga": 109,
+    "webtoon": 129
+   },
+   "classification_exclusive": {
+    "input_container_none_unverified_mask": 44,
+    "mechanism_rect_frame_vs_mask_shape_frame_inside_bbox": 58,
+    "input_letter_outside_mask_bbox": 11,
+    "input_mask_low_coverage_shape": 49,
+    "mechanism_frame_outside_mask_bbox": 76
+   },
+   "classification_by_format": {
+    "manga": {
+     "input_container_none_unverified_mask": 29,
+     "mechanism_rect_frame_vs_mask_shape_frame_inside_bbox": 54,
+     "input_letter_outside_mask_bbox": 11,
+     "input_mask_low_coverage_shape": 15
+    },
+    "webtoon": {
+     "mechanism_frame_outside_mask_bbox": 76,
+     "input_container_none_unverified_mask": 15,
+     "input_mask_low_coverage_shape": 34,
+     "mechanism_rect_frame_vs_mask_shape_frame_inside_bbox": 4
+    }
+   },
+   "flags": {
+    "container_none": 44,
+    "verified": 192,
+    "frame_source_mask": 192,
+    "frame_source_region_no_frame": 45,
+    "mask_overflow_flag": 192,
+    "guard_clear": 224,
+    "ink_outside_region_px_gt0": 66,
+    "region_outside_mask_bbox": 177,
+    "letter_outside_mask_bbox": 42,
+    "cap_ratio_gt133_cap_ge30": 28,
+    "mask_coverage_lt06": 82
+   },
+   "top": [
+    {
+     "chapter": "genius4",
+     "page": 36,
+     "id": "text_f4914b8c36df4cd2",
+     "outside_px": 37426,
+     "frac": 0.7377,
+     "class": "input_mask_low_coverage_shape",
+     "text": "NGƯƠI ĐANG CHẾ GIễu TA ĐÓ?! NGƯƠI MỚI LÀ..."
+    },
+    {
+     "chapter": "genius1",
+     "page": 3,
+     "id": "text_c4044bd201944981",
+     "outside_px": 34002,
+     "frac": 0.1796,
+     "class": "mechanism_frame_outside_mask_bbox",
+     "text": "NHƯNG NGHE NÀY! AI CŨNG NÓI ĐÓ LÀ PHÁP THUẬT MÀ HỌ"
+    },
+    {
+     "chapter": "murim2",
+     "page": 28,
+     "id": "text_b2b5eb76137242ec",
+     "outside_px": 26499,
+     "frac": 0.2462,
+     "class": "input_mask_low_coverage_shape",
+     "text": "CHẾT ĐI, Lũ Quỷ Bastard!!"
+    },
+    {
+     "chapter": "murim3",
+     "page": 38,
+     "id": "text_5ef7c0a6e5204c66",
+     "outside_px": 16026,
+     "frac": 0.4634,
+     "class": "mechanism_frame_outside_mask_bbox",
+     "text": "CHUYỆN TAM GIAO ĐƯỜNG PHỐ. TRUYỆN KỂ TRONG NGÕ HẺM"
+    },
+    {
+     "chapter": "genius2",
+     "page": 73,
+     "id": "text_d08a88f33ad440f7",
+     "outside_px": 13668,
+     "frac": 0.9976,
+     "class": "input_container_none_unverified_mask",
+     "text": "LIẾU MẮT QUA TỪ BÊN LỀ..."
+    },
+    {
+     "chapter": "murim2",
+     "page": 6,
+     "id": "text_8c021b0abcaf4d99",
+     "outside_px": 13087,
+     "frac": 0.3365,
+     "class": "mechanism_frame_outside_mask_bbox",
+     "text": "TÔI ĐANG Ở GIỮA TRỜI?! TÔI ĐANG RƠI, TÔI ĐANG RƠI,"
+    },
+    {
+     "chapter": "murim2",
+     "page": 86,
+     "id": "text_02d7d7765a4b4841",
+     "outside_px": 10597,
+     "frac": 0.7638,
+     "class": "input_container_none_unverified_mask",
+     "text": "Sức mạnh để giết người... họ gọi ta là Thiên Sát T"
+    },
+    {
+     "chapter": "genius4",
+     "page": 51,
+     "id": "text_b2fe13b814d5407e",
+     "outside_px": 10497,
+     "frac": 0.1927,
+     "class": "mechanism_frame_outside_mask_bbox",
+     "text": "Từ giờ về sau, thầy sẽ nói những gì cậu muốn nghe,"
+    }
+   ],
+   "classification_alt_mechanism_first": {
+    "input_container_none_unverified_mask": 44,
+    "mechanism_rect_frame_vs_mask_shape_frame_inside_bbox": 58,
+    "mechanism_frame_outside_mask_bbox": 111,
+    "input_mask_low_coverage_shape_frame_inside": 21,
+    "input_letter_outside_mask_bbox_frame_inside": 4
+   },
+   "classification_alt_by_format": {
+    "manga": {
+     "input_container_none_unverified_mask": 29,
+     "mechanism_rect_frame_vs_mask_shape_frame_inside_bbox": 54,
+     "mechanism_frame_outside_mask_bbox": 7,
+     "input_mask_low_coverage_shape_frame_inside": 15,
+     "input_letter_outside_mask_bbox_frame_inside": 4
+    },
+    "webtoon": {
+     "mechanism_frame_outside_mask_bbox": 104,
+     "input_container_none_unverified_mask": 15,
+     "mechanism_rect_frame_vs_mask_shape_frame_inside_bbox": 4,
+     "input_mask_low_coverage_shape_frame_inside": 6
+    }
+   }
+  },
+  "outside_px_gt50": {
+   "n": 532,
+   "denom_measured": 2031,
+   "by_format": {
+    "manga": 265,
+    "webtoon": 267
+   },
+   "classification_exclusive": {
+    "mechanism_rect_frame_vs_mask_shape_frame_inside_bbox": 212,
+    "input_container_none_unverified_mask": 54,
+    "input_letter_outside_mask_bbox": 15,
+    "input_mask_low_coverage_shape": 66,
+    "mechanism_frame_outside_mask_bbox": 185
+   },
+   "classification_by_format": {
+    "manga": {
+     "mechanism_rect_frame_vs_mask_shape_frame_inside_bbox": 202,
+     "input_container_none_unverified_mask": 34,
+     "input_letter_outside_mask_bbox": 15,
+     "input_mask_low_coverage_shape": 14
+    },
+    "webtoon": {
+     "mechanism_frame_outside_mask_bbox": 185,
+     "input_container_none_unverified_mask": 20,
+     "input_mask_low_coverage_shape": 52,
+     "mechanism_rect_frame_vs_mask_shape_frame_inside_bbox": 10
+    }
+   },
+   "flags": {
+    "container_none": 54,
+    "verified": 476,
+    "frame_source_mask": 483,
+    "frame_source_region_no_frame": 48,
+    "mask_overflow_flag": 482,
+    "guard_clear": 505,
+    "ink_outside_region_px_gt0": 204,
+    "region_outside_mask_bbox": 314,
+    "letter_outside_mask_bbox": 48,
+    "cap_ratio_gt133_cap_ge30": 62,
+    "mask_coverage_lt06": 103
+   },
+   "top": [
+    {
+     "chapter": "genius4",
+     "page": 36,
+     "id": "text_f4914b8c36df4cd2",
+     "outside_px": 37426,
+     "frac": 0.7377,
+     "class": "input_mask_low_coverage_shape",
+     "text": "NGƯƠI ĐANG CHẾ GIễu TA ĐÓ?! NGƯƠI MỚI LÀ..."
+    },
+    {
+     "chapter": "genius1",
+     "page": 3,
+     "id": "text_c4044bd201944981",
+     "outside_px": 34002,
+     "frac": 0.1796,
+     "class": "mechanism_frame_outside_mask_bbox",
+     "text": "NHƯNG NGHE NÀY! AI CŨNG NÓI ĐÓ LÀ PHÁP THUẬT MÀ HỌ"
+    },
+    {
+     "chapter": "murim2",
+     "page": 28,
+     "id": "text_b2b5eb76137242ec",
+     "outside_px": 26499,
+     "frac": 0.2462,
+     "class": "input_mask_low_coverage_shape",
+     "text": "CHẾT ĐI, Lũ Quỷ Bastard!!"
+    },
+    {
+     "chapter": "murim3",
+     "page": 38,
+     "id": "text_5ef7c0a6e5204c66",
+     "outside_px": 16026,
+     "frac": 0.4634,
+     "class": "mechanism_frame_outside_mask_bbox",
+     "text": "CHUYỆN TAM GIAO ĐƯỜNG PHỐ. TRUYỆN KỂ TRONG NGÕ HẺM"
+    },
+    {
+     "chapter": "genius2",
+     "page": 73,
+     "id": "text_d08a88f33ad440f7",
+     "outside_px": 13668,
+     "frac": 0.9976,
+     "class": "input_container_none_unverified_mask",
+     "text": "LIẾU MẮT QUA TỪ BÊN LỀ..."
+    },
+    {
+     "chapter": "murim2",
+     "page": 6,
+     "id": "text_8c021b0abcaf4d99",
+     "outside_px": 13087,
+     "frac": 0.3365,
+     "class": "mechanism_frame_outside_mask_bbox",
+     "text": "TÔI ĐANG Ở GIỮA TRỜI?! TÔI ĐANG RƠI, TÔI ĐANG RƠI,"
+    },
+    {
+     "chapter": "murim2",
+     "page": 86,
+     "id": "text_02d7d7765a4b4841",
+     "outside_px": 10597,
+     "frac": 0.7638,
+     "class": "input_container_none_unverified_mask",
+     "text": "Sức mạnh để giết người... họ gọi ta là Thiên Sát T"
+    },
+    {
+     "chapter": "genius4",
+     "page": 51,
+     "id": "text_b2fe13b814d5407e",
+     "outside_px": 10497,
+     "frac": 0.1927,
+     "class": "mechanism_frame_outside_mask_bbox",
+     "text": "Từ giờ về sau, thầy sẽ nói những gì cậu muốn nghe,"
+    }
+   ],
+   "classification_alt_mechanism_first": {
+    "mechanism_rect_frame_vs_mask_shape_frame_inside_bbox": 212,
+    "input_container_none_unverified_mask": 54,
+    "mechanism_frame_outside_mask_bbox": 235,
+    "input_mask_low_coverage_shape_frame_inside": 25,
+    "input_letter_outside_mask_bbox_frame_inside": 6
+   },
+   "classification_alt_by_format": {
+    "manga": {
+     "mechanism_rect_frame_vs_mask_shape_frame_inside_bbox": 202,
+     "input_container_none_unverified_mask": 34,
+     "mechanism_frame_outside_mask_bbox": 9,
+     "input_mask_low_coverage_shape_frame_inside": 14,
+     "input_letter_outside_mask_bbox_frame_inside": 6
+    },
+    "webtoon": {
+     "mechanism_frame_outside_mask_bbox": 226,
+     "input_container_none_unverified_mask": 20,
+     "mechanism_rect_frame_vs_mask_shape_frame_inside_bbox": 10,
+     "input_mask_low_coverage_shape_frame_inside": 11
+    }
+   }
+  },
+  "ant_size_le38": {
+   "n": 1030,
+   "by_format": {
+    "manga": 980,
+    "webtoon": 50
+   },
+   "classification_exclusive": {
+    "input_source_cap_missing": 208,
+    "size_consistent_with_source_cap": 511,
+    "render_above_source_cap_absolute_threshold": 253,
+    "render_below_source_cap": 37,
+    "punct_only_source": 21
+   },
+   "classification_by_format": {
+    "manga": {
+     "input_source_cap_missing": 172,
+     "size_consistent_with_source_cap": 502,
+     "render_above_source_cap_absolute_threshold": 253,
+     "render_below_source_cap": 34,
+     "punct_only_source": 19
+    },
+    "webtoon": {
+     "input_source_cap_missing": 36,
+     "size_consistent_with_source_cap": 9,
+     "render_below_source_cap": 3,
+     "punct_only_source": 2
+    }
+   },
+   "flags": {
+    "container_none": 224,
+    "container_none_webtoon": 38,
+    "frame_region_no_frame": 202,
+    "guard_clear": 998,
+    "size_le20": 191,
+    "size_le20_manga": 178,
+    "size_le20_webtoon": 13
+   },
+   "size_dist_manga": {
+    "0": 12,
+    "0.1": 18,
+    "0.5": 27,
+    "0.9": 36,
+    "0.99": 38,
+    "1": 38
+   },
+   "cap_dist_manga": {
+    "0": 5,
+    "0.1": 13,
+    "0.5": 16,
+    "0.9": 19,
+    "0.99": 25,
+    "1": 153
+   },
+   "note": "manga cap median ~16px, render size median 27 in ant set: absolute <=38 threshold is mostly manga scale, cap_ratio median >1. Webtoon ant is the real small-text stratum."
+  },
+  "ghost_bubble_gt200": {
+   "n": 45,
+   "denom_measured": 2043,
+   "by_format": {
+    "manga": 24,
+    "webtoon": 21
+   },
+   "classification_exclusive": {
+    "clean_retained_source_ink_strong": 6,
+    "clean_partial_retained_or_art": 13,
+    "verified_container_low_retained_screentone_art_or_residue": 11,
+    "input_container_none_unverified_mask": 10,
+    "input_shared_mask_bbox_duplicate_assignment": 2,
+    "input_unverified_mask_huge_vs_region_art_included": 3
+   },
+   "flags": {
+    "container_none": 31,
+    "cleanup_verified_false_page": 30,
+    "residue_region_hit": 12,
+    "retained_present": 38,
+    "retained_gt05": 8,
+    "retained_01_05": 13,
+    "retained_le01": 17,
+    "mask_bbox_area_gt3x_region": 20,
+    "guard_clear": 40
+   },
+   "top": [
+    {
+     "chapter": "genius1",
+     "page": 35,
+     "id": "text_c240b17ec75c4a73",
+     "ghost_px": 13631,
+     "max_comp": 10366,
+     "retained": null,
+     "class": "input_unverified_mask_huge_vs_region_art_included",
+     "container": null,
+     "text": "QUYỀN LỢI NGƯỜI CHUYỂN SINH (GRAN ED)! BẠN CÓ MUỐN"
+    },
+    {
+     "chapter": "murim2",
+     "page": 64,
+     "id": "text_8b96eb054e63498a",
+     "ghost_px": 13161,
+     "max_comp": 13011,
+     "retained": 0.7121,
+     "class": "clean_retained_source_ink_strong",
+     "container": null,
+     "text": "AA"
+    },
+    {
+     "chapter": "murim2",
+     "page": 24,
+     "id": "text_887074919015478f",
+     "ghost_px": 10402,
+     "max_comp": 3939,
+     "retained": 0.4487,
+     "class": "clean_partial_retained_or_art",
+     "container": null,
+     "text": "Aaa!"
+    },
+    {
+     "chapter": "genius1",
+     "page": 19,
+     "id": "text_85ea946277804152",
+     "ghost_px": 7824,
+     "max_comp": 1113,
+     "retained": null,
+     "class": "input_container_none_unverified_mask",
+     "container": null,
+     "text": "VAN ECCLESIA.\nTEN PHỤ THỤ THAI ĐẠO NHẤT TRONG TRÒ "
+    },
+    {
+     "chapter": "murim2",
+     "page": 11,
+     "id": "text_4e91177d1566411f",
+     "ghost_px": 7064,
+     "max_comp": 5306,
+     "retained": 0.2872,
+     "class": "clean_partial_retained_or_art",
+     "container": null,
+     "text": "TA CHƯA CHẾT CHƯA CỐ GẮNG MÀ!"
+    },
+    {
+     "chapter": "manga-d04b98ab",
+     "page": 53,
+     "id": "text_7012aed4457040db",
+     "ghost_px": 6610,
+     "max_comp": 768,
+     "retained": 0.3925,
+     "class": "clean_partial_retained_or_art",
+     "container": null,
+     "text": "Tạo ra một thế giới nơi trẻ con không phải khóc..."
+    },
+    {
+     "chapter": "manga-7e9a22e3",
+     "page": 31,
+     "id": "text_9b4035c847be4277",
+     "ghost_px": 5950,
+     "max_comp": 1109,
+     "retained": 0.2386,
+     "class": "clean_partial_retained_or_art",
+     "container": null,
+     "text": "Người lớn ai cũng sợ, nhưng tao mặc kệ… Không có l"
+    },
+    {
+     "chapter": "genius4",
+     "page": 31,
+     "id": "text_0d07398ca1fa49fa",
+     "ghost_px": 5633,
+     "max_comp": 3998,
+     "retained": 0.2278,
+     "class": "clean_partial_retained_or_art",
+     "container": "bubble",
+     "text": "Khi nào anh mới chịu trưởng thành đây?!"
+    },
+    {
+     "chapter": "manga-d04b98ab",
+     "page": 67,
+     "id": "text_6e50ad4a7ee944dd",
+     "ghost_px": 5132,
+     "max_comp": 3087,
+     "retained": 0.4071,
+     "class": "clean_partial_retained_or_art",
+     "container": null,
+     "text": "Mình lơi lỏng một giây, thế là kiệt sức ập tới."
+    },
+    {
+     "chapter": "manga-d04b98ab",
+     "page": 36,
+     "id": "text_18b8b2eb31664e89",
+     "ghost_px": 4897,
+     "max_comp": 1823,
+     "retained": 0.4459,
+     "class": "clean_partial_retained_or_art",
+     "container": null,
+     "text": "Chááán quáàà!"
+    }
+   ]
+  },
+  "ghost_letter_frac_gt10pct": {
+   "n": 46,
+   "denom_measured": 502,
+   "by_format": {
+    "manga": 10,
+    "webtoon": 36
+   },
+   "flags": {
+    "container_none": 46,
+    "cleanup_verified_false_page": 44,
+    "residue_region_hit": 35,
+    "guard": {
+     "clear": 35,
+     "low_render_contrast": 1,
+     "dedup_frame": 6,
+     "below_readable_floor": 1,
+     "uncleaned_source_box": 3
+    }
+   },
+   "note": "all container-None rect-mask objects; letter-box ghost includes art/sfx background, separate stratum per summary caveat"
+  },
+  "overlap_obj": {
+   "n_objects": 16,
+   "pairs_unique": 8,
+   "by_format": {
+    "manga": 12,
+    "webtoon": 4
+   },
+   "classification_exclusive": {
+    "input_region_overlap_gt005": 8,
+    "render_ink_expansion_regions_disjoint_or_tiny_overlap": 8
+   },
+   "guard": {
+    "recomposed": 6,
+    "clear": 8,
+    "stacked": 2
+   },
+   "partner_region_iou_dist": {
+    "0": 0.0,
+    "0.1": 0.0,
+    "0.5": 0.083,
+    "0.9": 0.275,
+    "0.99": 0.275,
+    "1": 0.275
+   },
+   "top": [
+    {
+     "chapter": "murim1",
+     "page": 70,
+     "id": "text_0d1a00d231e744c7",
+     "overlap_px": 2742,
+     "partner": "text_522de749edcb474b",
+     "class": "input_region_overlap_gt005",
+     "guard": "stacked"
+    },
+    {
+     "chapter": "murim1",
+     "page": 70,
+     "id": "text_522de749edcb474b",
+     "overlap_px": 2742,
+     "partner": "text_0d1a00d231e744c7",
+     "class": "input_region_overlap_gt005",
+     "guard": "clear"
+    },
+    {
+     "chapter": "murim3",
+     "page": 38,
+     "id": "text_21e7ba4ca0c84bb8",
+     "overlap_px": 1542,
+     "partner": "text_5ef7c0a6e5204c66",
+     "class": "input_region_overlap_gt005",
+     "guard": "stacked"
+    },
+    {
+     "chapter": "murim3",
+     "page": 38,
+     "id": "text_5ef7c0a6e5204c66",
+     "overlap_px": 1542,
+     "partner": "text_21e7ba4ca0c84bb8",
+     "class": "input_region_overlap_gt005",
+     "guard": "clear"
+    },
+    {
+     "chapter": "manga-7e9a22e3",
+     "page": 25,
+     "id": "text_90b8505d68334dd9",
+     "overlap_px": 156,
+     "partner": "text_2fd2c32ad454401e",
+     "class": "render_ink_expansion_regions_disjoint_or_tiny_overlap",
+     "guard": "recomposed"
+    },
+    {
+     "chapter": "manga-7e9a22e3",
+     "page": 25,
+     "id": "text_2fd2c32ad454401e",
+     "overlap_px": 156,
+     "partner": "text_90b8505d68334dd9",
+     "class": "render_ink_expansion_regions_disjoint_or_tiny_overlap",
+     "guard": "clear"
+    },
+    {
+     "chapter": "manga-62826b2f",
+     "page": 16,
+     "id": "text_0105f0e1f5a54c98",
+     "overlap_px": 74,
+     "partner": "text_dd5d76df718f4845",
+     "class": "input_region_overlap_gt005",
+     "guard": "recomposed"
+    },
+    {
+     "chapter": "manga-62826b2f",
+     "page": 16,
+     "id": "text_dd5d76df718f4845",
+     "overlap_px": 74,
+     "partner": "text_0105f0e1f5a54c98",
+     "class": "input_region_overlap_gt005",
+     "guard": "clear"
+    }
+   ]
+  },
+  "offset_letter_y_gt50": {
+   "n": 135,
+   "by_format": {
+    "webtoon": 135
+   },
+   "classification_exclusive": {
+    "source_offcenter_in_bubble_anchor_policy": 99,
+    "input_letter_subbox_vs_tall_region": 22,
+    "input_region_center_off_letter_bubble_center_ok": 6,
+    "mechanism_ink_vs_frame": 6,
+    "mechanism_frame_vs_region": 2
+   },
+   "flags": {
+    "container_none": 47,
+    "frame_region_no_frame": 52,
+    "guard_clear": 130
+   },
+   "top": [
+    {
+     "chapter": "murim2",
+     "page": 13,
+     "id": "text_e72c5178de0c44cb",
+     "offset_y": 557.0,
+     "class": "input_region_center_off_letter_bubble_center_ok",
+     "text": "AAH...\nAAH...\nAAH!!!"
+    },
+    {
+     "chapter": "genius4",
+     "page": 36,
+     "id": "text_f4914b8c36df4cd2",
+     "offset_y": -237.5,
+     "class": "input_letter_subbox_vs_tall_region",
+     "text": "NGƯƠI ĐANG CHẾ GIễu TA ĐÓ?! NGƯƠI MỚI LÀ..."
+    },
+    {
+     "chapter": "genius2",
+     "page": 9,
+     "id": "text_1b98ca51a2be411e",
+     "offset_y": -121.5,
+     "class": "source_offcenter_in_bubble_anchor_policy",
+     "text": "Ngay cả nói năng lễ độ cũng không đủ để cứu ta...!"
+    },
+    {
+     "chapter": "genius2",
+     "page": 73,
+     "id": "text_d08a88f33ad440f7",
+     "offset_y": 116.0,
+     "class": "mechanism_ink_vs_frame",
+     "text": "LIẾU MẮT QUA TỪ BÊN LỀ..."
+    },
+    {
+     "chapter": "murim2",
+     "page": 6,
+     "id": "text_8c021b0abcaf4d99",
+     "offset_y": -103.5,
+     "class": "input_region_center_off_letter_bubble_center_ok",
+     "text": "TÔI ĐANG Ở GIỮA TRỜI?! TÔI ĐANG RƠI, TÔI ĐANG RƠI,"
+    },
+    {
+     "chapter": "genius1",
+     "page": 49,
+     "id": "text_4e87c6f866594e7b",
+     "offset_y": -101.5,
+     "class": "source_offcenter_in_bubble_anchor_policy",
+     "text": "XIN ĐÓ, CỨ ĐỂ TA MỘT MÌNH!!"
+    },
+    {
+     "chapter": "murim2",
+     "page": 66,
+     "id": "text_bad43d2a4f7f4569",
+     "offset_y": -101.0,
+     "class": "source_offcenter_in_bubble_anchor_policy",
+     "text": "Là Thiên Sát Tinh."
+    },
+    {
+     "chapter": "murim2",
+     "page": 86,
+     "id": "text_02d7d7765a4b4841",
+     "offset_y": 95.0,
+     "class": "input_letter_subbox_vs_tall_region",
+     "text": "Sức mạnh để giết người... họ gọi ta là Thiên Sát T"
+    }
+   ]
+  },
+  "offset_letter_y_gt20": {
+   "n": 349,
+   "by_format": {
+    "manga": 2,
+    "webtoon": 347
+   },
+   "classification_exclusive": {
+    "mechanism_ink_vs_frame": 19,
+    "input_region_center_off_letter_bubble_center_ok": 69,
+    "input_letter_subbox_vs_tall_region": 49,
+    "source_offcenter_in_bubble_anchor_policy": 208,
+    "mechanism_frame_vs_region": 4
+   },
+   "flags": {
+    "container_none": 100,
+    "frame_region_no_frame": 110,
+    "guard_clear": 341
+   },
+   "top": [
+    {
+     "chapter": "murim2",
+     "page": 13,
+     "id": "text_e72c5178de0c44cb",
+     "offset_y": 557.0,
+     "class": "input_region_center_off_letter_bubble_center_ok",
+     "text": "AAH...\nAAH...\nAAH!!!"
+    },
+    {
+     "chapter": "genius4",
+     "page": 36,
+     "id": "text_f4914b8c36df4cd2",
+     "offset_y": -237.5,
+     "class": "input_letter_subbox_vs_tall_region",
+     "text": "NGƯƠI ĐANG CHẾ GIễu TA ĐÓ?! NGƯƠI MỚI LÀ..."
+    },
+    {
+     "chapter": "genius2",
+     "page": 9,
+     "id": "text_1b98ca51a2be411e",
+     "offset_y": -121.5,
+     "class": "source_offcenter_in_bubble_anchor_policy",
+     "text": "Ngay cả nói năng lễ độ cũng không đủ để cứu ta...!"
+    },
+    {
+     "chapter": "genius2",
+     "page": 73,
+     "id": "text_d08a88f33ad440f7",
+     "offset_y": 116.0,
+     "class": "mechanism_ink_vs_frame",
+     "text": "LIẾU MẮT QUA TỪ BÊN LỀ..."
+    },
+    {
+     "chapter": "murim2",
+     "page": 6,
+     "id": "text_8c021b0abcaf4d99",
+     "offset_y": -103.5,
+     "class": "input_region_center_off_letter_bubble_center_ok",
+     "text": "TÔI ĐANG Ở GIỮA TRỜI?! TÔI ĐANG RƠI, TÔI ĐANG RƠI,"
+    },
+    {
+     "chapter": "genius1",
+     "page": 49,
+     "id": "text_4e87c6f866594e7b",
+     "offset_y": -101.5,
+     "class": "source_offcenter_in_bubble_anchor_policy",
+     "text": "XIN ĐÓ, CỨ ĐỂ TA MỘT MÌNH!!"
+    },
+    {
+     "chapter": "murim2",
+     "page": 66,
+     "id": "text_bad43d2a4f7f4569",
+     "offset_y": -101.0,
+     "class": "source_offcenter_in_bubble_anchor_policy",
+     "text": "Là Thiên Sát Tinh."
+    },
+    {
+     "chapter": "murim2",
+     "page": 86,
+     "id": "text_02d7d7765a4b4841",
+     "offset_y": 95.0,
+     "class": "input_letter_subbox_vs_tall_region",
+     "text": "Sức mạnh để giết người... họ gọi ta là Thiên Sát T"
+    }
+   ]
+  },
+  "overflow_region_gt20_secondary": {
+   "n": 323,
+   "by_format": {
+    "manga": 316,
+    "webtoon": 7
+   },
+   "frame_source": {
+    "mask": 320,
+    "region_no_frame": 2,
+    "None": 1
+   },
+   "mask_bbox_bigger_than_region": 320,
+   "note": "manga region=Kiuyha text box, frame from bubble mask is larger by design; overflow vs region alone is not a defect, outside-bubble is"
+  }
+ },
+ "worst_input_examples": {
+  "region_letter_area_nonpunct": [
+   {
+    "chapter": "murim4",
+    "page": 38,
+    "id": "text_e611e9573b204c5c",
+    "ratio": 27554.0,
+    "region": [
+     22.0,
+     1819.0,
+     621.0,
+     2739.0
+    ],
+    "letter": [
+     521.0,
+     2190.0,
+     525.0,
+     2195.0
+    ],
+    "container": null,
+    "text": "Một con dao găm làm từ tơ."
+   },
+   {
+    "chapter": "murim2",
+    "page": 17,
+    "id": "text_2480ac824a69494d",
+    "ratio": 23.2,
+    "region": [
+     97.0,
+     1826.0,
+     497.0,
+     2151.0
+    ],
+    "letter": [
+     271.0,
+     1938.0,
+     326.0,
+     2040.0
+    ],
+    "container": "bubble",
+    "text": "SÁT TINH CHI TỌA."
+   },
+   {
+    "chapter": "murim2",
+    "page": 55,
+    "id": "text_2c096536403443ef",
+    "ratio": 15.3,
+    "region": [
+     86.0,
+     1682.0,
+     428.0,
+     2000.0
+    ],
+    "letter": [
+     189.0,
+     1819.0,
+     331.0,
+     1869.0
+    ],
+    "container": "bubble",
+    "text": "HẢ?"
+   },
+   {
+    "chapter": "genius3",
+    "page": 66,
+    "id": "text_9c7e6ad1c45747e2",
+    "ratio": 14.2,
+    "region": [
+     140.0,
+     214.0,
+     760.0,
+     825.0
+    ],
+    "letter": [
+     280.0,
+     488.0,
+     650.0,
+     560.0
+    ],
+    "container": "bubble",
+    "text": "CÓ THỂ..."
+   },
+   {
+    "chapter": "genius2",
+    "page": 21,
+    "id": "text_d5f0208b321e4974",
+    "ratio": 13.8,
+    "region": [
+     209.0,
+     963.0,
+     689.0,
+     1445.0
+    ],
+    "letter": [
+     279.0,
+     1192.0,
+     629.0,
+     1240.0
+    ],
+    "container": "bubble",
+    "text": "HỌC VIỆN ƠI..."
+   },
+   {
+    "chapter": "genius2",
+    "page": 55,
+    "id": "text_811bb6cbd430421a",
+    "ratio": 12.6,
+    "region": [
+     79.0,
+     820.0,
+     663.0,
+     1406.0
+    ],
+    "letter": [
+     165.0,
+     1088.0,
+     589.0,
+     1152.0
+    ],
+    "container": null,
+    "text": "NGAY BÂY GIỜ..."
+   },
+   {
+    "chapter": "genius4",
+    "page": 30,
+    "id": "text_42144c7825ab48af",
+    "ratio": 11.2,
+    "region": [
+     512.0,
+     1239.0,
+     751.0,
+     1471.0
+    ],
+    "letter": [
+     578.0,
+     1335.0,
+     688.0,
+     1380.0
+    ],
+    "container": "bubble",
+    "text": "Hả?"
+   },
+   {
+    "chapter": "genius2",
+    "page": 8,
+    "id": "text_cc05f9bc96be4625",
+    "ratio": 10.6,
+    "region": [
+     50.0,
+     454.0,
+     412.0,
+     801.0
+    ],
+    "letter": [
+     117.0,
+     599.0,
+     354.0,
+     649.0
+    ],
+    "container": null,
+    "text": "...Hả?"
+   }
+  ],
+  "mask_bbox_area_vs_region": [
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 52,
+    "id": "text_4faa65e0e8414438",
+    "ratio": 28.5,
+    "container": "bubble",
+    "mask_kind": "bubble",
+    "text": "..."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 19,
+    "id": "text_c3c4d4f837704b64",
+    "ratio": 28.1,
+    "container": "bubble",
+    "mask_kind": "bubble",
+    "text": "Tôi ghét trẻ con."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 68,
+    "id": "text_f6ab7588adff401f",
+    "ratio": 26.7,
+    "container": "bubble",
+    "mask_kind": "bubble",
+    "text": "..."
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 30,
+    "id": "text_45744bf26bb14649",
+    "ratio": 26.7,
+    "container": "bubble",
+    "mask_kind": "bubble",
+    "text": "..."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 30,
+    "id": "text_c494122af49841b1",
+    "ratio": 24.8,
+    "container": "bubble",
+    "mask_kind": "bubble",
+    "text": "..."
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 77,
+    "id": "text_b713d9c83dc44366",
+    "ratio": 22.3,
+    "container": "bubble",
+    "mask_kind": "bubble",
+    "text": "..."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 61,
+    "id": "text_47827b66afe543ed",
+    "ratio": 22.1,
+    "container": "bubble",
+    "mask_kind": "bubble",
+    "text": "..."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 15,
+    "id": "text_45092ab3aaeb4ad5",
+    "ratio": 21.9,
+    "container": "bubble",
+    "mask_kind": "bubble",
+    "text": "..."
+   }
+  ],
+  "letter_cut": [
+   {
+    "chapter": "murim2",
+    "page": 11,
+    "id": "text_3cd5082943c84e7e",
+    "cut_px": 58.0,
+    "region": [
+     19.0,
+     2350.0,
+     506.0,
+     2976.0
+    ],
+    "letter": [
+     25.0,
+     2446.0,
+     564.0,
+     2991.0
+    ]
+   },
+   {
+    "chapter": "murim2",
+    "page": 13,
+    "id": "text_e72c5178de0c44cb",
+    "cut_px": 32.0,
+    "region": [
+     279.0,
+     1555.0,
+     900.0,
+     2932.0
+    ],
+    "letter": [
+     280.0,
+     1523.0,
+     562.0,
+     1850.0
+    ]
+   },
+   {
+    "chapter": "genius2",
+    "page": 73,
+    "id": "text_90156c432e4c4b31",
+    "cut_px": 27.0,
+    "region": [
+     34.0,
+     -24.0,
+     305.0,
+     29.0
+    ],
+    "letter": [
+     7.0,
+     0.0,
+     316.0,
+     26.0
+    ]
+   },
+   {
+    "chapter": "murim4",
+    "page": 39,
+    "id": "text_eec1a20d3df440f1",
+    "cut_px": 23.0,
+    "region": [
+     8.0,
+     336.0,
+     869.0,
+     629.0
+    ],
+    "letter": [
+     39.0,
+     340.0,
+     892.0,
+     622.0
+    ]
+   },
+   {
+    "chapter": "murim4",
+    "page": 37,
+    "id": "text_8299fea2dd7049e3",
+    "cut_px": 17.0,
+    "region": [
+     17.0,
+     2518.0,
+     886.0,
+     2899.0
+    ],
+    "letter": [
+     27.0,
+     2501.0,
+     887.0,
+     2899.0
+    ]
+   },
+   {
+    "chapter": "genius2",
+    "page": 73,
+    "id": "text_d08a88f33ad440f7",
+    "cut_px": 16.0,
+    "region": [
+     356.0,
+     -249.0,
+     899.0,
+     233.0
+    ],
+    "letter": [
+     396.0,
+     0.0,
+     900.0,
+     249.0
+    ]
+   },
+   {
+    "chapter": "genius2",
+    "page": 44,
+    "id": "text_a4b16dd18f184225",
+    "cut_px": 14.0,
+    "region": [
+     449.0,
+     1225.0,
+     722.0,
+     1323.0
+    ],
+    "letter": [
+     484.0,
+     1211.0,
+     649.0,
+     1283.0
+    ]
+   },
+   {
+    "chapter": "genius2",
+    "page": 71,
+    "id": "text_48cb981159614e39",
+    "cut_px": 12.0,
+    "region": [
+     62.0,
+     2599.0,
+     495.0,
+     3006.0
+    ],
+    "letter": [
+     64.0,
+     2587.0,
+     490.0,
+     3000.0
+    ]
+   }
+  ]
+ },
+ "verdict_layers": [
+  "format/profile: clean (0/12 wrong/default)",
+  "biggest input layer: container/verified missing 644/2551 translated (25.2%) + source_cap missing 667 (26.1%), concentrated webtoon (415/1094 container-None) and manga-d04b98ab (152/581); render falls back to region_no_frame",
+  "webtoon geometry: region tall vs letter (letter center offset region >50px in 136 input objects, all webtoon) drives offset_letter; manga geometry tight (region=detector box, letter inset, cut=0)",
+  "mask layer: bubble-kind mask without verified container 137 + shared identical mask bbox 4 objects/2 groups; mask rows never empty",
+  "clean layer: cleanup_verified false 309/693 slices, residue 450 regions/287 slices; ghost_bubble>200 retained>0.5 only 8/45, rest mask/art/measurement",
+  "mechanism layer: outside-bubble frac>5% 238 = input container-None 44 + mechanism frame-outside-bbox 111 + rect-frame-vs-mask-shape 58 + input mask-shape 25 (alt ordering); guard clear 224/238",
+  "translation layer small: Han 6, EN-leftover heuristic 0, URL 15, story-kind empty 15, unclassified empty 177; duplicate id 0, exact-region duplicate 3 pairs (imgur)"
+ ],
+ "by_chapter": {
+  "manga-62826b2f": {
+   "fmt": "manga",
+   "slices": 75,
+   "translated": 451,
+   "container_none": 31,
+   "cap_missing": 33,
+   "cleanup_verified_false_slices": 6,
+   "conf_median": 0.942
+  },
+  "manga-7e9a22e3": {
+   "fmt": "manga",
+   "slices": 48,
+   "translated": 399,
+   "container_none": 42,
+   "cap_missing": 57,
+   "cleanup_verified_false_slices": 11,
+   "conf_median": 0.945
+  },
+  "manga-8c74c0cd": {
+   "fmt": "manga",
+   "slices": 9,
+   "translated": 26,
+   "container_none": 4,
+   "cap_missing": 5,
+   "cleanup_verified_false_slices": 3,
+   "conf_median": 0.95
+  },
+  "manga-d04b98ab": {
+   "fmt": "manga",
+   "slices": 68,
+   "translated": 581,
+   "container_none": 152,
+   "cap_missing": 155,
+   "cleanup_verified_false_slices": 25,
+   "conf_median": 0.949
+  },
+  "genius1": {
+   "fmt": "webtoon",
+   "slices": 56,
+   "translated": 132,
+   "container_none": 72,
+   "cap_missing": 72,
+   "cleanup_verified_false_slices": 24,
+   "conf_median": 0.538
+  },
+  "genius2": {
+   "fmt": "webtoon",
+   "slices": 68,
+   "translated": 161,
+   "container_none": 75,
+   "cap_missing": 75,
+   "cleanup_verified_false_slices": 32,
+   "conf_median": 0.526
+  },
+  "genius3": {
+   "fmt": "webtoon",
+   "slices": 62,
+   "translated": 127,
+   "container_none": 55,
+   "cap_missing": 55,
+   "cleanup_verified_false_slices": 31,
+   "conf_median": 0.541
+  },
+  "genius4": {
+   "fmt": "webtoon",
+   "slices": 54,
+   "translated": 129,
+   "container_none": 58,
+   "cap_missing": 59,
+   "cleanup_verified_false_slices": 35,
+   "conf_median": 0.52
+  },
+  "murim1": {
+   "fmt": "webtoon",
+   "slices": 77,
+   "translated": 160,
+   "container_none": 41,
+   "cap_missing": 41,
+   "cleanup_verified_false_slices": 33,
+   "conf_median": 0.521
+  },
+  "murim2": {
+   "fmt": "webtoon",
+   "slices": 76,
+   "translated": 165,
+   "container_none": 74,
+   "cap_missing": 74,
+   "cleanup_verified_false_slices": 45,
+   "conf_median": 0.524
+  },
+  "murim3": {
+   "fmt": "webtoon",
+   "slices": 52,
+   "translated": 120,
+   "container_none": 8,
+   "cap_missing": 9,
+   "cleanup_verified_false_slices": 34,
+   "conf_median": 0.527
+  },
+  "murim4": {
+   "fmt": "webtoon",
+   "slices": 48,
+   "translated": 100,
+   "container_none": 32,
+   "cap_missing": 32,
+   "cleanup_verified_false_slices": 30,
+   "conf_median": 0.518
+  }
+ }
+}

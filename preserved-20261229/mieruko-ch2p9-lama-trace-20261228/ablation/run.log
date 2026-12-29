@@ -1,0 +1,17 @@
+2026-12-28 05:15:03 | INFO     | app.inpaint.lama_inpainter:364 - Preparing inpaint model /home/hatch/workspace/vm-clean-timing-20261221/wt/models/lama-winner-a125-opset18.onnx
+2026-12-28 05:15:05 | INFO     | app.ort_utils:760 - ORT auto hardware profile: backend=cpu cpu=4 ram_gb=7.8 low_mem=False -> workers=2 intra_threads=2 cpu_mem_arena=True mem_pattern=True
+2026-12-28 05:15:28 | INFO     | app.ort_utils:805 - ORT session model=lama-winner-a125-opset18.onnx backend=cpu providers=['CPUExecutionProvider'] ov_load_config=
+2026-12-28 05:15:28 | INFO     | app.inpaint.lama_inpainter:416 - Inpaint model /home/hatch/workspace/vm-clean-timing-20261221/wt/models/lama-winner-a125-opset18.onnx ready in 25075.8 ms (dynamic=True)
+tip opts {'clamp_compact_bubbles': True, 'fill_flat_bubbles': True, 'reconstruct_broken_rims': True, 'allow_mask_dilation_escalation': False, 'prioritize_screentone': True, 'mask_dilate_kernel_size': 3, 'dm10g_dilation': True} crop_pad 48 dynamic True
+pages 36
+manga-d04b-p01 boxes 6 cum 6 {'app': 2.99, 'raw': 18.99, 'stored': 0.21, 'no_clamp': 3.31, 'clamp_fb70': 2.98, 'reclean_sim': 0.93, 'no_smart': 11.0, 'no_flat_rim': 1.69, 'no_screentone': 2.01, 'no_dm10g': 1.7, 'kernel1': 1.6, 'kernel5': 2.02, 'rim_off': 1.6, 'crop_pad16': 1.47, 'crop_pad96': 3.39, 'no_fft_snap': 1.6} rssMB 799
+Traceback (most recent call last):
+  File "/home/hatch/workspace/mieruko-ch2p9-lama-trace-20261228/ablation/ablation.py", line 159, in <module>
+    (OUT / "rows.json").write_text(json.dumps(rows))
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1047, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/.local/share/manga-translator/python/cpython-3.12.14-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OSError: [Errno 122] Disk quota exceeded: '/home/hatch/workspace/mieruko-ch2p9-lama-trace-20261228/ablation/rows.json'

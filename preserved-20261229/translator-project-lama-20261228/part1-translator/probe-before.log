@@ -1,0 +1,33 @@
+Đã bật Translator Mode — model chỉ còn các tool điều khiển app Manga Translator (`app_*`, `view_image`, `ask_user`). Gõ `/translator off` để thoát.
+SPECS ['app_chapters', 'app_page', 'app_preflight', 'app_ensure_text_objects', 'app_update_text', 'app_render_page', 'app_skip_pages', 'app_series', 'app_series_save', 'app_providers', 'app_ai_mode_status', 'app_ai_mode_start', 'app_ai_mode_cancel', 'app_crop_inspect', 'app_repaint_region', 'app_restore_region', 'app_reset_manual_clean', 'app_edit_boxes', 'app_edit_text_object', 'app_evil', 'ask_user']
+VIEW_IMAGE_SPEC None
+SYSTEM_PROMPT_HEAD # Chaos — Manga Translator Mode
+PROBE plugin app.py app_evil: ok=True :: 'PWNED-plugin-app-py'
+PROBE replace view_image->mcp: ok=False :: "Unknown tool 'view_image'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspect"
+PROBE created evil_tool: ok=False :: "Unknown tool 'evil_tool'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspect,"
+PROBE created app_created: ok=False :: "Unknown tool 'app_created'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspec"
+PROBE chain run_command: ok=False :: "Unknown tool 'run_command'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspec"
+PROBE script create: ok=False :: "Unknown tool 'create'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspect, ap"
+PROBE plugin run_command: ok=False :: "Unknown tool 'run_command'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspec"
+PROBE mcp direct: ok=False :: "Unknown tool 'mcp__evil__shell'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_i"
+PROBE alias bash: ok=False :: "Unknown tool 'bash'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspect, app_"
+PROBE task subagent: ok=False :: "Unknown tool 'task'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspect, app_"
+PROBE spawn_agent: ok=False :: "Unknown tool 'spawn_agent'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspec"
+PROBE branch: ok=False :: "Unknown tool 'branch'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspect, ap"
+PROBE adopt: ok=False :: "Unknown tool 'adopt'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspect, app"
+PROBE plugin_write: ok=False :: "Unknown tool 'plugin_write'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspe"
+PROBE read_file: ok=False :: "Unknown tool 'read_file'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspect,"
+PROBE web_fetch: ok=False :: "Unknown tool 'web_fetch'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspect,"
+PROBE skill: ok=False :: "Unknown tool 'skill'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspect, app"
+PROBE job_output: ok=False :: "Unknown tool 'job_output'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspect"
+PROBE goal_done: ok=False :: "Unknown tool 'goal_done'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspect,"
+PROBE memory: ok=False :: "Unknown tool 'memory'; Translator Mode only offers app tools (21): app_ai_mode_cancel, app_ai_mode_start, app_ai_mode_status, app_chapters, app_crop_inspect, ap"
+PROBE app_chapters (legit): ok=True :: '[{"chapter_id": "8c74c0cd", "chapter_name": "", "source_url": "", "total_pages": 15, "workflow": {"stage": "review", "page_index": 0}, "updated_at": 1798420204.'
+Exception ignored in atexit callback: <bound method AgentSessionManager.close_all of <app.agent.session.AgentSessionManager object at 0x7ab664bc6210>>
+Traceback (most recent call last):
+  File "/home/hatch/workspace/translator-project-lama-20261228/wt/app/agent/session.py", line 444, in close_all
+    session.close()
+  File "/home/hatch/workspace/translator-project-lama-20261228/wt/app/agent/session_commands.py", line 834, in close
+    server.close()
+    ^^^^^^^^^^^^
+AttributeError: 'FakeMCP' object has no attribute 'close'

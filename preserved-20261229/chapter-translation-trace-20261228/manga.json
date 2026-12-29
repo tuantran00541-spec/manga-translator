@@ -1,0 +1,229 @@
+{
+ "tip": "a23068428ba95712f6ca766f51923a319eb31e4b",
+ "gate": {
+  "pages": 200,
+  "chapters": 4,
+  "translated_objects": 1457,
+  "wall_s": 707.9,
+  "outside_frac_gt5_obj": 26,
+  "outside_frac_gt5_pages": 23,
+  "outside_gt50_obj": 27,
+  "outside_gt50_pages": 24,
+  "ghost_gt200_obj": 24,
+  "ghost_gt200_pages": 20,
+  "ghost_retained_gt05_obj": 7,
+  "ghost_retained_gt05_pages": 6,
+  "ant_le38_obj": 1106,
+  "ant_le38_pages": 189,
+  "cap_ratio_lt075_obj": 4,
+  "size_median": 31,
+  "rotated_render": 0,
+  "mask_overflow_obj": 90,
+  "mask_overflow_pages": 64,
+  "review_obj": 96,
+  "review_pages": 65,
+  "region_no_frame_obj": 189,
+  "region_no_frame_pages": 83,
+  "guards": {
+   "clear": 1441,
+   "recomposed": 10,
+   "low_render_contrast": 4,
+   "below_readable_floor": 2
+  }
+ },
+ "manifest": {
+  "pages": 233,
+  "chapters": 4,
+  "objects": 1789,
+  "translated": 1457,
+  "container_none_translated_obj": 229,
+  "container_none_pages": 95,
+  "cap_missing_obj": 250,
+  "cap_missing_pages": 104,
+  "cleanup_verified_false_pages": 62,
+  "residue_pages": 44,
+  "residue_regions": 68,
+  "sfx_obj": 293,
+  "sfx_pages": 114,
+  "title_empty_pages": 11,
+  "cjk_pages": 0,
+  "url_pages": 0,
+  "en_heavy_pages": 0,
+  "output_png_complete": 233,
+  "dim_mismatch": 0
+ },
+ "decision2": {
+  "images": 473,
+  "severe": 67,
+  "eye_true_images": 40,
+  "eye_true_distinct_pages": 38,
+  "mild": 6,
+  "fp": 21
+ },
+ "mieruko": {
+  "pages": 48,
+  "chapters": 3,
+  "regions": 321,
+  "translated": [
+   65,
+   86,
+   115
+  ],
+  "residue": [
+   16,
+   11,
+   12
+  ],
+  "dialogue_missing": [
+   3,
+   3,
+   2
+  ]
+ },
+ "defects": [
+  {
+   "id": 1,
+   "layer": "detect/container",
+   "mechanism": "container only set on balloon plan success (balloon_layout.py:496,618; text_objects.py:353)",
+   "n_pages": 95,
+   "denominator_pages": 200,
+   "n_chapters": 4,
+   "n_objects": 229,
+   "severity": "suspected",
+   "example": "d04b98ab 152 obj/48 pages"
+  },
+  {
+   "id": 2,
+   "layer": "container/cap",
+   "mechanism": "source_cap missing with balloon plan (text_objects.py:354)",
+   "n_pages": 104,
+   "denominator_pages": 200,
+   "n_chapters": 4,
+   "n_objects": 250,
+   "severity": "exposure>100 harm unverified",
+   "example": "cap_ratio<0.75 only 4 obj at tip"
+  },
+  {
+   "id": 3,
+   "layer": "CTD",
+   "mechanism": "letters_mask missing on translated object",
+   "n_pages": 3,
+   "denominator_pages": 200,
+   "n_chapters": 2,
+   "n_objects": 4,
+   "severity": "suspected",
+   "example": "d04b98ab 3 obj"
+  },
+  {
+   "id": 4,
+   "layer": "Pass1",
+   "mechanism": "empty story-kind translation",
+   "n_pages": 4,
+   "denominator_pages": 233,
+   "n_chapters": 3,
+   "n_objects": 4,
+   "severity": "suspected",
+   "example": "628 p41 GEEH GYAAA"
+  },
+  {
+   "id": 5,
+   "layer": "Pass1.5",
+   "mechanism": "dead wiring: pass15_save_filter never assigned (page_processing.py:567; pass15_save.py:47)",
+   "n_pages": 114,
+   "denominator_pages": 233,
+   "n_chapters": 4,
+   "n_objects": 293,
+   "severity": "exposure>100 harm unverified",
+   "example": "SFX pages; clean eye-true 4 pages"
+  },
+  {
+   "id": 6,
+   "layer": "Pass2/title",
+   "mechanism": "readable title preserved untranslated; short skip/sfx/title outside bubble terminal (reader_first.py:1584-1593)",
+   "n_pages": 11,
+   "denominator_pages": 233,
+   "n_chapters": 4,
+   "n_objects": 11,
+   "severity": "suspected/policy",
+   "example": "KAGURABACHI, SPYxFAMILY"
+  },
+  {
+   "id": 7,
+   "layer": "translation",
+   "mechanism": "CJK/URL/EN-heavy leak in translation",
+   "n_pages": 0,
+   "denominator_pages": 233,
+   "n_chapters": 0,
+   "n_objects": 0,
+   "severity": "none found",
+   "example": "eq-source 7 pages laugh/names"
+  },
+  {
+   "id": 8,
+   "layer": "clean",
+   "mechanism": "residue_regions in manifest; LEFTOVER_PASSES=0 (page_processing.py:214), verify flags only (cleanup_verification.py:349,435)",
+   "n_pages": 44,
+   "denominator_pages": 233,
+   "n_chapters": 4,
+   "n_objects": 68,
+   "severity": "suspected",
+   "example": "d04b98ab 43 regions/25 pages; ghost>200 24 obj/20 pages tip, retained>0.5 7 obj/6 pages"
+  },
+  {
+   "id": 9,
+   "layer": "render",
+   "mechanism": "ink outside bubble >5% at tip gate; stored containment limits (_page_renderer_helpers.py:86; page_renderer.py:626; composition.py:443)",
+   "n_pages": 23,
+   "denominator_pages": 200,
+   "n_chapters": 4,
+   "n_objects": 26,
+   "severity": "suspected",
+   "example": "7e9 p51 1462px/36.5%; 628 p26 87.3%"
+  },
+  {
+   "id": 10,
+   "layer": "render guard",
+   "mechanism": "below_readable_floor+low_render_contrast",
+   "n_pages": 6,
+   "denominator_pages": 200,
+   "n_chapters": 1,
+   "n_objects": 6,
+   "severity": "suspected",
+   "example": "d04b98ab only"
+  },
+  {
+   "id": 11,
+   "layer": "render/zero-font",
+   "mechanism": "default.ttf untracked, ZeroFont default (font_metrics.py:36-54); fused glyph not remeasured at tip",
+   "n_pages": null,
+   "denominator_pages": null,
+   "n_chapters": null,
+   "n_objects": null,
+   "severity": "unmeasured at tip",
+   "example": "Mieruko ch2p9 old render"
+  },
+  {
+   "id": 12,
+   "layer": "export",
+   "mechanism": "finish_blockers present; export gate blocks (routers/export.py:404,631,644); output PNG complete 233/233 dims match",
+   "n_pages": 26,
+   "denominator_pages": 233,
+   "n_chapters": 4,
+   "n_objects": null,
+   "severity": "suspected",
+   "example": "title 11, low_contrast 11"
+  },
+  {
+   "id": 13,
+   "layer": "detect miss",
+   "mechanism": "leftover/missing eye-true in Decision2 old render; no GT",
+   "n_pages": 9,
+   "denominator_pages": 240,
+   "n_chapters": 3,
+   "n_objects": null,
+   "severity": "suspected",
+   "example": "Mieruko ch1p1 WOW IT'S POURING"
+  }
+ ],
+ "serious_gt100_harm_verified": []
+}

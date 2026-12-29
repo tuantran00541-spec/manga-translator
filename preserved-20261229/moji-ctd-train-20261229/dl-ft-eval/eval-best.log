@@ -1,0 +1,21 @@
+[0;93m2026-12-29 02:59:26.692950947 [W:onnxruntime:Default, device_discovery.cc:95 GetPciBusId] Skipping pci_bus_id for PCI path at "/sys/devices/LNXSYSTM:00/LNXSYBUS:00/ACPI0004:00/MSFT1000:00/5620e0c7-8062-4dce-aeb7-520c7ef76171" because filename "5620e0c7-8062-4dce-aeb7-520c7ef76171" did not match expected pattern of [0-9a-f]+:[0-9a-f]+:[0-9a-f]+[.][0-9a-f]+[m
+EVAL val candidate: thresh=0.45 F1=0.631 AP50~0.6526 AP50:95~0.4085
+EVAL val orig: thresh=0.4 F1=0.314 AP50~0.1501 AP50:95~0.0647
+EVAL audit whole candidate: matched 9/371 covered 67 precision 0.1552 sfx [3, 8]/89 dialogue [4, 42]/130 single_small 0/13 area_med 1.564 unseen_fp 49 338.4ms/page
+EVAL audit sliced candidate: matched 120/371 covered 220 precision 0.3582 sfx [32, 62]/89 dialogue [56, 100]/130 single_small 0/13 area_med 1.214 unseen_fp 215 3828.7ms/page
+EVAL audit whole orig: matched 16/371 covered 111 precision 0.1333 sfx [5, 10]/89 dialogue [3, 66]/130 single_small 0/13 area_med 1.197 unseen_fp 104 330.1ms/page
+EVAL audit sliced orig: matched 88/371 covered 261 precision 0.1905 sfx [38, 63]/89 dialogue [5, 124]/130 single_small 1/13 area_med 1.023 unseen_fp 374 3800.9ms/page
+EVAL wudang whole candidate: matched 5/6 covered 5/6 preds 8 precision 0.625
+EVAL wudang sliced candidate: matched 6/6 covered 6/6 preds 14 precision 0.4286
+EVAL wudang whole orig: matched 2/6 covered 6/6 preds 13 precision 0.1538
+EVAL wudang sliced orig: matched 4/6 covered 6/6 preds 22 precision 0.1818
+## Moji finetune eval (candidate vs orig, same rig)
+
+- thresholds from val234 sweep (pre-registered): {'candidate': 0.45, 'orig': 0.4}; val AP50~ cand 0.6526 vs orig 0.1501; AP50:95~ cand 0.4085 vs orig 0.0647
+- audit371 sliced cand: matched 120 covered 220 precision 0.3582 sfx [32, 62]/89 dialogue [56, 100]/130 single/small 0/13 area_med 1.214 unseen_fp 215 3828.7ms/page
+- audit371 sliced orig: matched 88 covered 261 precision 0.1905 sfx [38, 63]/89 dialogue [5, 124]/130 single/small 1/13 area_med 1.023 unseen_fp 374 3800.9ms/page
+- audit371 whole cand matched 9 precision 0.1552; orig matched 16 precision 0.1333
+- Wudang gate cand sliced 6/6 (covered 6/6) whole 5/6; orig sliced 4/6 whole 2/6
+- bars: {'wudang_sliced_ge_4of6': True, 'wudang_whole_ge_4of6': True, 'single_small_gt_0': False, 'precision_gt_0.174': True, 'matched_ge_orig_sliced': True, 'area_median_near_1_0.7_1.4': True, 'all': False}
+
+EVAL DONE (bars are diagnostic, candidate only)

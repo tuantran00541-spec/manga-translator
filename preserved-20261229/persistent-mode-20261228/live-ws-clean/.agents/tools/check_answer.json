@@ -1,0 +1,13 @@
+{
+ "name": "check_answer",
+ "description": "check_answer()",
+ "about": "",
+ "parameters": {
+  "type": "object",
+  "properties": {}
+ },
+ "code": "def check_answer():\n    import subprocess\n    p = subprocess.run(\"cd /home/hatch/workspace/persistent-mode-20261228/live-ws-clean && cat answer.txt && grep -qx 42 answer.txt && echo CONTENT_OK\", shell=True, capture_output=True, text=True)\n    return (p.stdout + p.stderr).strip()",
+ "kind": "read",
+ "language": "python",
+ "contract": "create/1"
+}

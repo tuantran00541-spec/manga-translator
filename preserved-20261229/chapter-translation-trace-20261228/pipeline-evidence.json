@@ -1,0 +1,536 @@
+{
+ "genius_decision_rows": 1644,
+ "genius_tier1_slices": {
+  "clean": 268,
+  "render": 268
+ },
+ "genius_tier2": {
+  "art_damage": {
+   "flagged_slices": 95,
+   "severe_p_ge_0.5_slices": 20
+  },
+  "bubble_harm": {
+   "flagged_slices": 48,
+   "severe_p_ge_0.5_slices": 35
+  },
+  "glyph": {
+   "flagged_slices": 48,
+   "severe_p_ge_0.5_slices": 7
+  },
+  "leftover": {
+   "flagged_slices": 48,
+   "severe_p_ge_0.5_slices": 12
+  },
+  "leftover_orig": {
+   "flagged_slices": 64,
+   "severe_p_ge_0.5_slices": 34
+  },
+  "missing": {
+   "flagged_slices": 64,
+   "severe_p_ge_0.5_slices": 17
+  },
+  "overflow": {
+   "flagged_slices": 64,
+   "severe_p_ge_0.5_slices": 24
+  },
+  "severity_covers": {
+   "flagged_slices": 95,
+   "severe_p_ge_0.5_slices": 14
+  },
+  "severity_visible": {
+   "flagged_slices": 95,
+   "severe_p_ge_0.5_slices": 64
+  },
+  "smear": {
+   "flagged_slices": 48,
+   "severe_p_ge_0.5_slices": 6
+  },
+  "unreadable": {
+   "flagged_slices": 64,
+   "severe_p_ge_0.5_slices": 26
+  }
+ },
+ "genius_pairs": {
+  "ch1": {
+   "pairs": 125,
+   "distinct_slices": 56,
+   "cjk_lines": 3,
+   "cjk_slices": 2,
+   "vi_chars": 4800
+  },
+  "ch2": {
+   "pairs": 143,
+   "distinct_slices": 67,
+   "cjk_lines": 0,
+   "cjk_slices": 0,
+   "vi_chars": 5397
+  },
+  "ch3": {
+   "pairs": 125,
+   "distinct_slices": 62,
+   "cjk_lines": 1,
+   "cjk_slices": 1,
+   "vi_chars": 4641
+  },
+  "ch4": {
+   "pairs": 114,
+   "distinct_slices": 53,
+   "cjk_lines": 1,
+   "cjk_slices": 1,
+   "vi_chars": 4359
+  }
+ },
+ "genius_grade": {
+  "lines": 507,
+  "distinct_slices": 238,
+  "mean": 0.5381,
+  "p_lt_0.3_lines": 152,
+  "p_lt_0.3_slices": 110,
+  "p_lt_0.5_lines": 213,
+  "p_lt_0.5_slices": 141,
+  "per_chapter": {
+   "prof-ch1": {
+    "n": 125,
+    "mean": 0.54
+   },
+   "prof-ch2": {
+    "n": 143,
+    "mean": 0.509
+   },
+   "prof-ch3": {
+    "n": 125,
+    "mean": 0.571
+   },
+   "prof-ch4": {
+    "n": 114,
+    "mean": 0.537
+   }
+  }
+ },
+ "genius_cache_epoch": {
+  "ch1": {
+   "l1_read": {
+    "calls": 20,
+    "cached_tokens": 52224,
+    "hit_calls": 12
+   },
+   "l4_translate": {
+    "calls": 17,
+    "cached_tokens": 0,
+    "hit_calls": 0
+   }
+  },
+  "ch2": {
+   "l1_read": {
+    "calls": 29,
+    "cached_tokens": 63104,
+    "hit_calls": 15
+   },
+   "l4_translate": {
+    "calls": 22,
+    "cached_tokens": 0,
+    "hit_calls": 0
+   },
+   "scan": {
+    "calls": 1,
+    "cached_tokens": 0,
+    "hit_calls": 0
+   }
+  },
+  "ch3": {
+   "l1_read": {
+    "calls": 21,
+    "cached_tokens": 45696,
+    "hit_calls": 11
+   },
+   "l4_translate": {
+    "calls": 16,
+    "cached_tokens": 0,
+    "hit_calls": 0
+   }
+  },
+  "ch4": {
+   "l1_read": {
+    "calls": 22,
+    "cached_tokens": 50048,
+    "hit_calls": 12
+   },
+   "l4_translate": {
+    "calls": 23,
+    "cached_tokens": 0,
+    "hit_calls": 0
+   },
+   "scan": {
+    "calls": 1,
+    "cached_tokens": 0,
+    "hit_calls": 0
+   }
+  }
+ },
+ "genius_errno122_lines": {
+  "ch1": 0,
+  "ch2": 76,
+  "ch3": 58,
+  "ch4": 62
+ },
+ "mieruko": {
+  "ch1": {
+   "header": "== ch1 cid=174f6b41 pages=16 regions=89 with_source=89 translated=65 missing=24 output_png=16",
+   "kinds_blockers": "kinds {'sfx': 18, 'speech': 55, 'skip': 3, 'shout': 1, 'narration': 2, 'ui': 8, 'fragment': 2} blockers {'render_fit': 3, 'dialogue_missing_translation': 3, 'preserve_conflict': 2}",
+   "needs_review": "skipped_pages [] needs_review [0, 3, 4, 6, 7, 9, 10, 11, 13, 14, 15]",
+   "missing_lines": 24,
+   "missing_by_kind": {
+    "sfx": 18,
+    "skip": 3,
+    "speech": 1,
+    "fragment": 2
+   },
+   "missing_pages": [
+    1,
+    3,
+    4,
+    5,
+    7,
+    9,
+    10,
+    11,
+    13,
+    14
+   ]
+  },
+  "ch2": {
+   "header": "== ch2 cid=527bab75 pages=15 regions=98 with_source=97 translated=86 missing=11 output_png=15",
+   "kinds_blockers": "kinds {'thought': 12, 'narration': 1, 'speech': 70, 'skip': 1, 'sfx': 8, 'shout': 4, 'fragment': 2} blockers {'render_fit': 3, 'dialogue_missing_translation': 3, 'preserve_conflict': 1}",
+   "needs_review": "skipped_pages [] needs_review [1, 3, 4, 5, 6, 8, 12, 14]",
+   "missing_lines": 11,
+   "missing_by_kind": {
+    "skip": 1,
+    "sfx": 8,
+    "speech": 1,
+    "fragment": 1
+   },
+   "missing_pages": [
+    0,
+    4,
+    7,
+    8,
+    9,
+    11,
+    13
+   ]
+  },
+  "ch3": {
+   "header": "== ch3 cid=5106e559 pages=17 regions=134 with_source=134 translated=115 missing=19 output_png=17",
+   "kinds_blockers": "kinds {'speech': 102, 'thought': 7, 'skip': 2, 'ui': 2, 'sfx': 15, 'narration': 4, 'fragment': 2} blockers {'render_fit': 3, 'preserve_conflict': 2, 'dialogue_missing_translation': 2}",
+   "needs_review": "skipped_pages [] needs_review [0, 1, 7, 8, 9, 12, 13, 16]",
+   "missing_lines": 19,
+   "missing_by_kind": {
+    "skip": 2,
+    "sfx": 15,
+    "fragment": 2
+   },
+   "missing_pages": [
+    0,
+    2,
+    5,
+    7,
+    9,
+    13,
+    14,
+    15
+   ]
+  }
+ },
+ "anchor_gate": {
+  "slices": 624,
+  "rendered_slices": 493,
+  "objects": 1791,
+  "translated_objects": 1094,
+  "verdict_objects": 1094,
+  "guard": {
+   "clear": 1052,
+   "skipped_collision": 2,
+   "low_render_contrast": 12,
+   "below_readable_floor": 7,
+   "dedup_frame": 9,
+   "stacked": 2,
+   "recomposed": 10
+  },
+  "guard_slices": {
+   "below_readable_floor": 6,
+   "clear": 492,
+   "dedup_frame": 5,
+   "low_render_contrast": 10,
+   "recomposed": 10,
+   "skipped_collision": 2,
+   "stacked": 2
+  },
+  "per_chapter": {
+   "genius1": {
+    "slices": 67,
+    "translated_slices": 56
+   },
+   "genius2": {
+    "slices": 75,
+    "translated_slices": 68
+   },
+   "genius3": {
+    "slices": 68,
+    "translated_slices": 62
+   },
+   "genius4": {
+    "slices": 58,
+    "translated_slices": 54
+   },
+   "murim1": {
+    "slices": 114,
+    "translated_slices": 77
+   },
+   "murim2": {
+    "slices": 104,
+    "translated_slices": 76
+   },
+   "murim3": {
+    "slices": 73,
+    "translated_slices": 52
+   },
+   "murim4": {
+    "slices": 65,
+    "translated_slices": 48
+   }
+  }
+ },
+ "input_audit": {
+  "scope": {
+   "definition": "Gate slices = measure_gate100.py selection: clean exists + >=1 translated object. Primary denom 2551 translated objects (=baseline rows); all-object denom 3289 on same 693 slices for empty-translation/duplicate counts.",
+   "slices": 693,
+   "slices_manga": 200,
+   "slices_webtoon": 493,
+   "objects_all": 3289,
+   "objects_translated": 2551,
+   "objects_untranslated": 738,
+   "translated_manga": 1457,
+   "translated_webtoon": 1094,
+   "baseline_rows": 2551,
+   "row_join_missing": 0,
+   "murim_location_note": "murim1-4 are in ~/workspace/chaos-review-wt/data/processed/{dec558e9,c84a6abe,a5dfed09,2b351178} per measure_gate100.py CHAPTERS, not vm-clean-timing dir",
+   "thresholds": "letter cut >0/>2/>10px; region/letter area >2/>4 (punct-only split out); conf <0.4/<0.5 per-model (scales differ); mask coverage = mean row run width/bbox width; outside-bubble frac>5% & px>50; ant size<=38 (baseline def); ghost bubble>200px, ghost letter frac>10%; offset |y|>50 (and >20)."
+  },
+  "translation": {
+   "empty_all": 738,
+   "empty_by_class": {
+    "preserve_nonstory": 531,
+    "story_kind_missing_translation": 15,
+    "title_untranslated": 10,
+    "unclassified_no_vision_no_source": 177,
+    "editorial_duplicate": 4,
+    "sfx_no_preserve_flag": 1
+   },
+   "empty_by_class_manga": {
+    "preserve_nonstory": 293,
+    "story_kind_missing_translation": 4,
+    "title_untranslated": 3
+   },
+   "empty_by_class_webtoon": {
+    "unclassified_no_vision_no_source": 177,
+    "editorial_duplicate": 4,
+    "preserve_nonstory": 238,
+    "story_kind_missing_translation": 11,
+    "title_untranslated": 7,
+    "sfx_no_preserve_flag": 1
+   },
+   "han_in_translation": {
+    "n": 6,
+    "denom": 2551,
+    "manga": 0,
+    "webtoon": 6
+   },
+   "kana_in_translation": {
+    "n": 0,
+    "denom": 2551,
+    "manga": 0,
+    "webtoon": 0
+   },
+   "hangul_in_translation": {
+    "n": 0,
+    "denom": 2551,
+    "manga": 0,
+    "webtoon": 0
+   },
+   "en_leftover_heuristic": {
+    "n": 0,
+    "denom": 2551,
+    "manga": 0,
+    "webtoon": 0
+   },
+   "translation_eq_source_read_norm": {
+    "n": 187,
+    "denom": 2551,
+    "manga": 112,
+    "webtoon": 75
+   },
+   "url_translation": {
+    "n": 15,
+    "denom": 2551,
+    "manga": 0,
+    "webtoon": 15
+   },
+   "punct_only": {
+    "n": 140,
+    "denom": 2551,
+    "manga": 92,
+    "webtoon": 48
+   },
+   "language_issue_flag": {
+    "n": 16,
+    "denom": 2551,
+    "manga": 6,
+    "webtoon": 10
+   },
+   "source_read_missing_translated": {
+    "n": 49,
+    "denom": 2551,
+    "manga": 0,
+    "webtoon": 49
+   },
+   "vision_kind_missing_translated": {
+    "n": 49,
+    "denom": 2551,
+    "manga": 0,
+    "webtoon": 49
+   },
+   "translated_but_preserve_nonstory": {
+    "n": 3,
+    "denom": 2551,
+    "manga": 0,
+    "webtoon": 3
+   },
+   "translated_sfx": {
+    "n": 1,
+    "denom": 2551,
+    "manga": 1,
+    "webtoon": 0
+   },
+   "auto_translation_differs": {
+    "n": 0,
+    "denom": 2551,
+    "manga": 0,
+    "webtoon": 0
+   },
+   "eq_source_nonpunct": {
+    "n": 61,
+    "denom": 2551,
+    "manga": 23,
+    "webtoon": 38
+   },
+   "eq_source_nonpunct_len_ge12": {
+    "n": 19,
+    "denom": 2551,
+    "manga": 6,
+    "webtoon": 13
+   }
+  },
+  "clean_page": {
+   "manga": {
+    "slices": 200,
+    "cleanup_verified_false": 45,
+    "page_needs_review": 51,
+    "detection_needs_review": 3,
+    "residue_regions_total": 68,
+    "pages_with_residue": 44,
+    "unverified_regions_total": 4,
+    "preserve_regions_total": 297,
+    "original_file_missing": 0,
+    "clean_rev_ne_rendered_clean_rev": 0,
+    "process_required": 0
+   },
+   "webtoon": {
+    "slices": 493,
+    "cleanup_verified_false": 264,
+    "page_needs_review": 275,
+    "detection_needs_review": 42,
+    "residue_regions_total": 382,
+    "pages_with_residue": 243,
+    "unverified_regions_total": 85,
+    "preserve_regions_total": 313,
+    "original_file_missing": 186,
+    "clean_rev_ne_rendered_clean_rev": 0,
+    "process_required": 5
+   },
+   "clean_dims_mismatch": 0,
+   "clean_dims_note": "verified via PIL header earlier in audit: 693/693 clean size == page width/height, no duplicate clean paths"
+  },
+  "container_none": {
+   "n": 644,
+   "denom": 2551,
+   "manga": 229,
+   "webtoon": 415
+  },
+  "source_cap_missing": {
+   "n": 667,
+   "denom": 2551,
+   "manga": 250,
+   "webtoon": 417
+  }
+ },
+ "decision2_old_manga": {
+  "calls": 664,
+  "images": 473,
+  "flagged": 124,
+  "severe": 67,
+  "severe_defect_class_counts": {
+   "render/ant_text": 26,
+   "render/unreadable": 24,
+   "render/overlap": 13,
+   "clean/bubble_harm": 9,
+   "render/missing": 7,
+   "render/overflow": 7,
+   "clean/art_damage": 6,
+   "render/leftover_orig": 5,
+   "clean/glyph": 4,
+   "clean/leftover": 2,
+   "render/art_damage": 2,
+   "clean/smear": 1,
+   "render/rotated_text": 1
+  },
+  "eye_check": {
+   "severe_viewed": 67,
+   "counts": {
+    "true": 40,
+    "fp": 21,
+    "mild": 6
+   },
+   "by_kind": {
+    "clean/fp": 17,
+    "clean/mild": 1,
+    "clean/true": 4,
+    "render/fp": 4,
+    "render/mild": 5,
+    "render/true": 36
+   },
+   "false_positives": [
+    "7e9a22e3 render p7",
+    "d04b98ab clean p68",
+    "62826b2f clean p41",
+    "d04b98ab clean p61",
+    "62826b2f clean p1",
+    "d04b98ab clean p50",
+    "62826b2f clean p42",
+    "62826b2f clean p56",
+    "8c74c0cd clean p13",
+    "d04b98ab clean p65",
+    "7e9a22e3 render p54",
+    "d04b98ab clean p19",
+    "d04b98ab clean p18",
+    "d04b98ab clean p27",
+    "d04b98ab clean p48",
+    "7e9a22e3 clean p35",
+    "d04b98ab clean p34",
+    "d04b98ab clean p70",
+    "8c74c0cd clean p6",
+    "8c74c0cd render p4",
+    "8c74c0cd render p8"
+   ]
+  }
+ }
+}

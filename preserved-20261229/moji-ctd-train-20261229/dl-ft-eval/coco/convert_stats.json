@@ -1,0 +1,95 @@
+{
+ "base": {
+  "train_images": 4574,
+  "val_images": 234,
+  "old_positives_train": 8309,
+  "old_positives_val": 347,
+  "train_chapters": 49,
+  "val_chapters": 3
+ },
+ "delta": {
+  "added": 1466,
+  "touched_images": 1188,
+  "hn": 128,
+  "added_by_moji_class": {
+   "sfx": 221,
+   "free": 258,
+   "box": 101,
+   "bubble": 850,
+   "diegetic": 36
+  },
+  "hn_by_moji_class": {
+   "sfx": 83,
+   "bubble": 42,
+   "diegetic": 2,
+   "free": 1
+  }
+ },
+ "coco": {
+  "full": {
+   "train_images": 4702,
+   "train_anns": 9775,
+   "valid_images": 234,
+   "valid_anns": 347
+  },
+  "subset": {
+   "train_images": 1316,
+   "train_anns": 3686,
+   "valid_images": 234,
+   "valid_anns": 347
+  }
+ },
+ "boxes_old_train": {
+  "n": 8309,
+  "w_med": 229.0,
+  "h_med": 141.0,
+  "aspect_med": 1.555,
+  "by_size": {
+   "medium": 2113,
+   "large": 4068,
+   "small": 1466,
+   "single_small": 662
+  },
+  "single_small": 662
+ },
+ "boxes_added": {
+  "n": 1466,
+  "w_med": 161.0,
+  "h_med": 90.0,
+  "aspect_med": 1.934,
+  "by_size": {
+   "small": 375,
+   "medium": 423,
+   "single_small": 163,
+   "large": 505
+  },
+  "single_small": 163
+ },
+ "boxes_subset_old_on_touched": {
+  "n": 2220,
+  "w_med": 223.0,
+  "h_med": 123.0,
+  "aspect_med": 1.547,
+  "by_size": {
+   "medium": 577,
+   "large": 1043,
+   "small": 444,
+   "single_small": 156
+  },
+  "single_small": 156
+ },
+ "train_image_h_over_w_median": 1.0,
+ "leak": {
+  "chapter_overlap": [],
+  "filename_overlap": 0,
+  "content_hash_overlap": 0,
+  "val_modified": false,
+  "banned_token_images": 0
+ },
+ "category": {
+  "id": 1,
+  "name": "text",
+  "label_index_expected": 0
+ },
+ "overlay_tiles": 16
+}

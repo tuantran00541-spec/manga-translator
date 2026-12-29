@@ -1,0 +1,9 @@
+2026-12-28 01:14:46 | INFO     | app.routers.render_commit:929 - Chapter 8c74c0cd page 8 rendered 2 object(s) at revision 2
+Đã bật Translator Mode — model chỉ còn các tool điều khiển app Manga Translator (`app_*`, `view_image`, `ask_user`). Gõ `/translator off` để thoát.
+RENDER ok= True {"chapter_id": "8c74c0cd", "results": [{"page_index": 8, "skipped_objects": [], "rendered_path": ""}]}
+shapes (849, 600, 3) (849, 600, 3)
+changed_pixels 2476 bbox x 135 496 y 581 677
+changed_in_object_region 1674 of 7194
+manifest rendered: True render_skipped: None
+manifest translation: Ngươi là ai vậy hả?
+DONE

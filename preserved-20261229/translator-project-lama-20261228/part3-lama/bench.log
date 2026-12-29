@@ -1,0 +1,210 @@
+2026-12-28 02:47:53 | INFO     | app.inpaint.lama_inpainter:364 - Preparing inpaint model /home/hatch/workspace/vm-clean-timing-20261221/wt/models/lama-winner-a125-opset18.onnx
+2026-12-28 02:47:54 | INFO     | app.ort_utils:760 - ORT auto hardware profile: backend=cpu cpu=4 ram_gb=7.8 low_mem=False -> workers=2 intra_threads=2 cpu_mem_arena=True mem_pattern=True
+2026-12-28 02:48:08 | INFO     | app.ort_utils:805 - ORT session model=lama-winner-a125-opset18.onnx backend=cpu providers=['CPUExecutionProvider'] ov_load_config=
+2026-12-28 02:48:08 | INFO     | app.inpaint.lama_inpainter:416 - Inpaint model /home/hatch/workspace/vm-clean-timing-20261221/wt/models/lama-winner-a125-opset18.onnx ready in 15066.1 ms (dynamic=True)
+lama dynamic True /home/hatch/workspace/vm-clean-timing-20261221/wt/models/lama-winner-a125-opset18.onnx
+manga-d04b-p01 manga boxes 6 {'raw': 10.71, 'app': 1.85, 'no_dm10g': 1.56, 'kernel3': 1.66, 'no_screentone': 1.53, 'no_flat_rim': 1.52, 'no_clamp': 1.55, 'stored_clean': 0.14} rssMB 795
+manga-d04b-p02 manga boxes 1 {'raw': 3.69, 'app': 0.01, 'no_dm10g': 0.02, 'kernel3': 0.02, 'no_screentone': 0.05, 'no_flat_rim': 0.06, 'no_clamp': 0.01, 'stored_clean': 0.3} rssMB 988
+manga-d04b-p04 manga boxes 6 {'raw': 8.97, 'app': 0.23, 'no_dm10g': 0.16, 'kernel3': 0.16, 'no_screentone': 0.09, 'no_flat_rim': 0.17, 'no_clamp': 0.14, 'stored_clean': 0.13} rssMB 988
+manga-d04b-p05 manga boxes 8 {'raw': 14.46, 'app': 0.39, 'no_dm10g': 0.53, 'kernel3': 0.41, 'no_screentone': 0.18, 'no_flat_rim': 0.32, 'no_clamp': 2.58, 'stored_clean': 0.14} rssMB 988
+manga-d04b-p06 manga boxes 7 {'raw': 12.44, 'app': 0.29, 'no_dm10g': 0.25, 'kernel3': 0.24, 'no_screentone': 0.13, 'no_flat_rim': 0.24, 'no_clamp': 0.16, 'stored_clean': 0.08} rssMB 988
+manga-d04b-p07 manga boxes 7 {'raw': 10.36, 'app': 0.33, 'no_dm10g': 0.17, 'kernel3': 0.18, 'no_screentone': 0.11, 'no_flat_rim': 0.15, 'no_clamp': 0.14, 'stored_clean': 0.11} rssMB 988
+manga-d04b-p08 manga boxes 4 {'raw': 12.18, 'app': 1.86, 'no_dm10g': 1.83, 'kernel3': 1.92, 'no_screentone': 1.79, 'no_flat_rim': 1.86, 'no_clamp': 2.14, 'stored_clean': 0.11} rssMB 988
+manga-d04b-p09 manga boxes 8 {'raw': 14.02, 'app': 0.29, 'no_dm10g': 0.23, 'kernel3': 0.28, 'no_screentone': 0.16, 'no_flat_rim': 2.62, 'no_clamp': 0.21, 'stored_clean': 0.13} rssMB 988
+manga-d04b-p10 manga boxes 12 {'raw': 24.22, 'app': 18.86, 'no_dm10g': 19.1, 'kernel3': 18.52, 'no_screentone': 18.37, 'no_flat_rim': 28.92, 'no_clamp': 24.82, 'stored_clean': 0.23} rssMB 1002
+manga-d04b-p11 manga boxes 3 {'raw': 3.82, 'app': 0.26, 'no_dm10g': 0.21, 'kernel3': 0.22, 'no_screentone': 0.12, 'no_flat_rim': 0.21, 'no_clamp': 2.22, 'stored_clean': 0.11} rssMB 1002
+manga-d04b-p12 manga boxes 6 {'raw': 11.48, 'app': 0.03, 'no_dm10g': 0.08, 'kernel3': 0.03, 'no_screentone': 0.06, 'no_flat_rim': 0.03, 'no_clamp': 0.01, 'stored_clean': 0.13} rssMB 1002
+manga-d04b-p13 manga boxes 8 {'raw': 17.51, 'app': 0.23, 'no_dm10g': 0.2, 'kernel3': 0.19, 'no_screentone': 0.17, 'no_flat_rim': 0.19, 'no_clamp': 0.11, 'stored_clean': 0.1} rssMB 1002
+manga-d04b-p14 manga boxes 15 {'raw': 29.32, 'app': 12.67, 'no_dm10g': 13.18, 'kernel3': 13.33, 'no_screentone': 12.97, 'no_flat_rim': 13.11, 'no_clamp': 12.74, 'stored_clean': 0.1} rssMB 1002
+manga-d04b-p15 manga boxes 6 {'raw': 17.7, 'app': 9.13, 'no_dm10g': 9.38, 'kernel3': 9.14, 'no_screentone': 8.88, 'no_flat_rim': 9.54, 'no_clamp': 8.87, 'stored_clean': 0.16} rssMB 1024
+manga-d04b-p16 manga boxes 7 {'raw': 10.47, 'app': 0.32, 'no_dm10g': 0.29, 'kernel3': 0.27, 'no_screentone': 0.16, 'no_flat_rim': 0.29, 'no_clamp': 1.99, 'stored_clean': 0.11} rssMB 1024
+manga-d04b-p17 manga boxes 11 {'raw': 18.59, 'app': 5.99, 'no_dm10g': 3.11, 'kernel3': 5.79, 'no_screentone': 5.64, 'no_flat_rim': 5.75, 'no_clamp': 4.6, 'stored_clean': 0.1} rssMB 1024
+manga-d04b-p18 manga boxes 10 {'raw': 14.24, 'app': 2.79, 'no_dm10g': 2.63, 'kernel3': 2.88, 'no_screentone': 2.79, 'no_flat_rim': 2.71, 'no_clamp': 2.61, 'stored_clean': 0.11} rssMB 1024
+manga-d04b-p19 manga boxes 11 {'raw': 21.12, 'app': 5.78, 'no_dm10g': 5.86, 'kernel3': 5.67, 'no_screentone': 6.23, 'no_flat_rim': 5.94, 'no_clamp': 6.47, 'stored_clean': 0.1} rssMB 1024
+manga-d04b-p20 manga boxes 7 {'raw': 10.87, 'app': 0.3, 'no_dm10g': 0.18, 'kernel3': 0.19, 'no_screentone': 0.13, 'no_flat_rim': 6.67, 'no_clamp': 0.12, 'stored_clean': 0.15} rssMB 1024
+manga-d04b-p21 manga boxes 11 {'raw': 17.49, 'app': 0.56, 'no_dm10g': 0.28, 'kernel3': 0.25, 'no_screentone': 0.23, 'no_flat_rim': 0.32, 'no_clamp': 0.29, 'stored_clean': 0.18} rssMB 1024
+manga-d04b-p22 manga boxes 16 {'raw': 32.89, 'app': 15.53, 'no_dm10g': 15.02, 'kernel3': 15.19, 'no_screentone': 17.18, 'no_flat_rim': 18.47, 'no_clamp': 17.74, 'stored_clean': 0.18} rssMB 1046
+manga-d04b-p23 manga boxes 9 {'raw': 16.98, 'app': 0.42, 'no_dm10g': 0.36, 'kernel3': 0.35, 'no_screentone': 0.26, 'no_flat_rim': 0.42, 'no_clamp': 2.82, 'stored_clean': 0.13} rssMB 1046
+manga-d04b-p24 manga boxes 14 {'raw': 19.89, 'app': 0.55, 'no_dm10g': 0.76, 'kernel3': 0.57, 'no_screentone': 0.36, 'no_flat_rim': 3.57, 'no_clamp': 5.82, 'stored_clean': 0.11} rssMB 1046
+manga-d04b-p25 manga boxes 22 {'raw': 25.88, 'app': 11.75, 'no_dm10g': 12.08, 'kernel3': 11.77, 'no_screentone': 12.8, 'no_flat_rim': 13.54, 'no_clamp': 13.69, 'stored_clean': 0.38} rssMB 1046
+manga-6282-p01 manga boxes 3 {'raw': 8.79, 'app': 2.98, 'no_dm10g': 2.45, 'kernel3': 2.46, 'no_screentone': 2.34, 'no_flat_rim': 2.68, 'no_clamp': 2.51, 'stored_clean': 0.3} rssMB 1058
+manga-6282-p03 manga boxes 1 {'raw': 2.24, 'app': 0.13, 'no_dm10g': 0.06, 'kernel3': 0.09, 'no_screentone': 0.04, 'no_flat_rim': 0.05, 'no_clamp': 0.05, 'stored_clean': 0.2} rssMB 1059
+manga-6282-p08 manga boxes 4 {'raw': 5.52, 'app': 0.36, 'no_dm10g': 0.15, 'kernel3': 0.19, 'no_screentone': 0.15, 'no_flat_rim': 0.13, 'no_clamp': 0.17, 'stored_clean': 0.22} rssMB 1066
+manga-6282-p09 manga boxes 5 {'raw': 6.62, 'app': 0.22, 'no_dm10g': 0.11, 'kernel3': 0.12, 'no_screentone': 0.08, 'no_flat_rim': 0.11, 'no_clamp': 0.1, 'stored_clean': 0.23} rssMB 1066
+manga-6282-p11 manga boxes 6 {'raw': 8.5, 'app': 0.27, 'no_dm10g': 0.1, 'kernel3': 0.12, 'no_screentone': 0.06, 'no_flat_rim': 0.13, 'no_clamp': 1.81, 'stored_clean': 0.21} rssMB 1066
+manga-6282-p12 manga boxes 11 {'raw': 15.35, 'app': 2.19, 'no_dm10g': 1.71, 'kernel3': 1.89, 'no_screentone': 1.84, 'no_flat_rim': 1.78, 'no_clamp': 1.69, 'stored_clean': 0.22} rssMB 1066
+manga-6282-p13 manga boxes 6 {'raw': 10.73, 'app': 0.76, 'no_dm10g': 0.21, 'kernel3': 0.23, 'no_screentone': 0.12, 'no_flat_rim': 0.2, 'no_clamp': 0.18, 'stored_clean': 0.26} rssMB 1066
+manga-6282-p14 manga boxes 10 {'raw': 16.56, 'app': 0.95, 'no_dm10g': 0.44, 'kernel3': 0.46, 'no_screentone': 0.24, 'no_flat_rim': 0.42, 'no_clamp': 0.36, 'stored_clean': 0.24} rssMB 1066
+manga-6282-p15 manga boxes 3 {'raw': 4.84, 'app': 0.35, 'no_dm10g': 0.06, 'kernel3': 0.08, 'no_screentone': 0.04, 'no_flat_rim': 0.08, 'no_clamp': 0.09, 'stored_clean': 0.19} rssMB 1066
+manga-6282-p16 manga boxes 13 {'raw': 24.5, 'app': 11.0, 'no_dm10g': 9.97, 'kernel3': 10.45, 'no_screentone': 10.24, 'no_flat_rim': 9.94, 'no_clamp': 2.47, 'stored_clean': 0.18} rssMB 1066
+manga-6282-p17 manga boxes 7 {'raw': 10.57, 'app': 0.23, 'no_dm10g': 0.23, 'kernel3': 0.23, 'no_screentone': 0.13, 'no_flat_rim': 4.58, 'no_clamp': 0.18, 'stored_clean': 0.09} rssMB 1078
+manga-6282-p18 manga boxes 8 {'raw': 15.84, 'app': 7.22, 'no_dm10g': 7.18, 'kernel3': 7.13, 'no_screentone': 6.88, 'no_flat_rim': 6.98, 'no_clamp': 6.96, 'stored_clean': 0.17} rssMB 1078
+manhwa-c3d5-p01 manhwa boxes 2 {'raw': 8.42, 'app': 0.23, 'no_dm10g': 7.18, 'kernel3': 7.13, 'no_screentone': 6.88, 'no_flat_rim': 6.98, 'no_clamp': 6.96, 'stored_clean': 0.1} rssMB 1078
+manhwa-c3d5-p02 manhwa boxes 2 {'raw': 10.19, 'app': 0.21, 'no_dm10g': 7.18, 'kernel3': 7.13, 'no_screentone': 6.88, 'no_flat_rim': 6.98, 'no_clamp': 6.96, 'stored_clean': 0.05} rssMB 1078
+manhwa-c3d5-p03 manhwa boxes 5 {'raw': 24.56, 'app': 0.79, 'no_dm10g': 7.18, 'kernel3': 7.13, 'no_screentone': 6.88, 'no_flat_rim': 6.98, 'no_clamp': 6.96, 'stored_clean': 0.15} rssMB 1223
+manhwa-c3d5-p04 manhwa boxes 1 {'raw': 3.82, 'app': 0.1, 'no_dm10g': 7.18, 'kernel3': 7.13, 'no_screentone': 6.88, 'no_flat_rim': 6.98, 'no_clamp': 6.96, 'stored_clean': 0.09} rssMB 1226
+manhwa-c3d5-p05 manhwa boxes 7 {'raw': 29.23, 'app': 0.7, 'no_dm10g': 7.18, 'kernel3': 7.13, 'no_screentone': 6.88, 'no_flat_rim': 6.98, 'no_clamp': 6.96, 'stored_clean': 0.11} rssMB 1226
+manhwa-c3d5-p06 manhwa boxes 4 {'raw': 14.32, 'app': 0.3, 'no_dm10g': 7.18, 'kernel3': 7.13, 'no_screentone': 6.88, 'no_flat_rim': 6.98, 'no_clamp': 6.96, 'stored_clean': 0.07} rssMB 1226
+manhwa-c3d5-p07 manhwa boxes 5 {'raw': 20.4, 'app': 0.38, 'no_dm10g': 7.18, 'kernel3': 7.13, 'no_screentone': 6.88, 'no_flat_rim': 6.98, 'no_clamp': 6.96, 'stored_clean': 0.09} rssMB 1226
+manhwa-c3d5-p08 manhwa boxes 5 {'raw': 23.36, 'app': 0.52, 'no_dm10g': 7.18, 'kernel3': 7.13, 'no_screentone': 6.88, 'no_flat_rim': 6.98, 'no_clamp': 6.96, 'stored_clean': 0.17} rssMB 1234
+manhwa-c3d5-p09 manhwa boxes 4 {'raw': 16.72, 'app': 0.78, 'no_dm10g': 7.18, 'kernel3': 7.13, 'no_screentone': 6.88, 'no_flat_rim': 6.98, 'no_clamp': 6.96, 'stored_clean': 0.18} rssMB 1246
+manhwa-c3d5-p10 manhwa boxes 4 {'raw': 11.0, 'app': 0.27, 'no_dm10g': 7.18, 'kernel3': 7.13, 'no_screentone': 6.88, 'no_flat_rim': 6.98, 'no_clamp': 6.96, 'stored_clean': 0.14} rssMB 1256
+manhwa-c3d5-p11 manhwa boxes 5 {'raw': 27.19, 'app': 0.53, 'no_dm10g': 7.18, 'kernel3': 7.13, 'no_screentone': 6.88, 'no_flat_rim': 6.98, 'no_clamp': 6.96, 'stored_clean': 0.07} rssMB 1256
+manhwa-c3d5-p12 manhwa boxes 4 {'raw': 11.5, 'app': 0.26, 'no_dm10g': 7.18, 'kernel3': 7.13, 'no_screentone': 6.88, 'no_flat_rim': 6.98, 'no_clamp': 6.96, 'stored_clean': 0.11} rssMB 1256
+manhwa-c3d5-p13 manhwa boxes 4 {'raw': 17.48, 'app': 0.42, 'no_dm10g': 7.18, 'kernel3': 7.13, 'no_screentone': 6.88, 'no_flat_rim': 6.98, 'no_clamp': 6.96, 'stored_clean': 0.07} rssMB 1256
+manhwa-c3d5-p14 manhwa boxes 5 {'raw': 18.15, 'app': 0.57, 'no_dm10g': 7.18, 'kernel3': 7.13, 'no_screentone': 6.88, 'no_flat_rim': 6.98, 'no_clamp': 6.96, 'stored_clean': 0.12} rssMB 1256
+{
+ "boxes": 349,
+ "timing": {
+  "raw": {
+   "pages": 50,
+   "total_s": 745.6,
+   "mean_s": 14.91
+  },
+  "app": {
+   "pages": 50,
+   "total_s": 123.1,
+   "mean_s": 2.46
+  },
+  "no_dm10g": {
+   "pages": 36,
+   "total_s": 110.1,
+   "mean_s": 3.06
+  },
+  "kernel3": {
+   "pages": 36,
+   "total_s": 112.7,
+   "mean_s": 3.13
+  },
+  "no_screentone": {
+   "pages": 36,
+   "total_s": 112.6,
+   "mean_s": 3.13
+  },
+  "no_flat_rim": {
+   "pages": 36,
+   "total_s": 143.7,
+   "mean_s": 3.99
+  },
+  "no_clamp": {
+   "pages": 36,
+   "total_s": 128.4,
+   "mean_s": 3.57
+  },
+  "stored_clean": {
+   "pages": 50,
+   "total_s": 7.6,
+   "mean_s": 0.15
+  }
+ },
+ "agg": {
+  "app": {
+   "boxes": 349,
+   "ghost_px": 33413,
+   "retained_px": 26251,
+   "ink_px": 1318573,
+   "ghost_pct": 2.534,
+   "retained_pct": 1.991,
+   "damage_px": 1853,
+   "border_damage_px": 6935,
+   "boxes_retained_gt5pct": 32
+  },
+  "kernel3": {
+   "boxes": 292,
+   "ghost_px": 25408,
+   "retained_px": 18550,
+   "ink_px": 1030073,
+   "ghost_pct": 2.467,
+   "retained_pct": 1.801,
+   "damage_px": 1591,
+   "border_damage_px": 6224,
+   "boxes_retained_gt5pct": 25
+  },
+  "no_clamp": {
+   "boxes": 292,
+   "ghost_px": 13614,
+   "retained_px": 6528,
+   "ink_px": 1030073,
+   "ghost_pct": 1.322,
+   "retained_pct": 0.634,
+   "damage_px": 15195,
+   "border_damage_px": 45693,
+   "boxes_retained_gt5pct": 12
+  },
+  "no_dm10g": {
+   "boxes": 292,
+   "ghost_px": 26647,
+   "retained_px": 19173,
+   "ink_px": 1030073,
+   "ghost_pct": 2.587,
+   "retained_pct": 1.861,
+   "damage_px": 1712,
+   "border_damage_px": 6603,
+   "boxes_retained_gt5pct": 26
+  },
+  "no_flat_rim": {
+   "boxes": 292,
+   "ghost_px": 25787,
+   "retained_px": 18812,
+   "ink_px": 1030073,
+   "ghost_pct": 2.503,
+   "retained_pct": 1.826,
+   "damage_px": 1517,
+   "border_damage_px": 5659,
+   "boxes_retained_gt5pct": 24
+  },
+  "no_screentone": {
+   "boxes": 292,
+   "ghost_px": 25510,
+   "retained_px": 18486,
+   "ink_px": 1030073,
+   "ghost_pct": 2.477,
+   "retained_pct": 1.795,
+   "damage_px": 1786,
+   "border_damage_px": 6401,
+   "boxes_retained_gt5pct": 24
+  },
+  "raw": {
+   "boxes": 349,
+   "ghost_px": 20458,
+   "retained_px": 9281,
+   "ink_px": 1318573,
+   "ghost_pct": 1.552,
+   "retained_pct": 0.704,
+   "damage_px": 9031,
+   "border_damage_px": 41206,
+   "boxes_retained_gt5pct": 16
+  },
+  "stored_clean": {
+   "boxes": 349,
+   "ghost_px": 32898,
+   "retained_px": 18061,
+   "ink_px": 1318573,
+   "ghost_pct": 2.495,
+   "retained_pct": 1.37,
+   "damage_px": 12721,
+   "border_damage_px": 32609,
+   "boxes_retained_gt5pct": 24
+  }
+ },
+ "app_metrics_sum": {
+  "boxes": 349,
+  "clusters": 311,
+  "skipped_clusters": 0,
+  "split_clusters": 0,
+  "smart_fill_regions": 294,
+  "telea_fast_regions": 0,
+  "api_inpaint_regions": 0,
+  "lama_regions": 25,
+  "lama_model_runs": 29,
+  "lama_model_ms": 98525,
+  "lama_native_single_regions": 25,
+  "lama_tiled_regions": 0,
+  "session_lock_wait_ms": 0,
+  "ort_global_lock_wait_ms": 0,
+  "mask_components": 0,
+  "screentone_fill_regions": 3,
+  "smart_fill_gradient_regions": 2
+ },
+ "rss_mb": 1256
+}

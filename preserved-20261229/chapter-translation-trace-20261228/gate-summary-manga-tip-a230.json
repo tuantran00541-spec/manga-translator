@@ -1,0 +1,1211 @@
+{
+ "label": "manga-tip-a230",
+ "code_state": {
+  "repo": "/tmp/manga-tip-a230",
+  "git_head": null,
+  "note": "not a git checkout (e.g. git-archive extract)"
+ },
+ "wall_s": 707.9,
+ "selection": "all pages with >=1 translated object",
+ "caveats": [
+  "styles empty dicts: snapshot-font resolution skipped, default font face measured",
+  "ghost_bubble: dark(<100)/light(>180) px in bubble mask eroded 8px, rendered ink dilated 3px excluded; screentone/art inside bubble can count",
+  "ghost_letter (non-bubble): art contamination expected, separate stratum",
+  "cap_ratio = 0.7*size/source_cap_px (legacy scan definition)",
+  "capture assigned once per object (painted guards first, never-painted guards get no ink); trial-attempt captures can still misattribute among same-text objects"
+ ],
+ "pages": {
+  "manga": {
+   "selected": 200,
+   "errors": 0
+  },
+  "webtoon": {
+   "selected": 0,
+   "errors": 0
+  }
+ },
+ "by_format": {
+  "manga": {
+   "objects_translated": 1457,
+   "excluded": {},
+   "guards": {
+    "clear": 1441,
+    "recomposed": 10,
+    "low_render_contrast": 4,
+    "below_readable_floor": 2
+   },
+   "sized": 1456,
+   "inked": 1456,
+   "missing_verdict": 0,
+   "skipped_guard": 2,
+   "size_median": 31,
+   "size_p10": 19,
+   "size_p90": 45,
+   "ant_size_le38": 1106,
+   "cap_ratio_lt075": 4,
+   "cap_ratio_gt133": 12,
+   "phinh_ink_h_gt16_letter_h": 190,
+   "ink_w_lt07_letter_w": 130,
+   "ink_h_lt07_letter_h": 248,
+   "overflow_region_any": 798,
+   "overflow_region_gt20px": 225,
+   "ink_outside_bubble_gt0": 74,
+   "ink_outside_bubble_gt50px": 27,
+   "ink_outside_bubble_frac_gt5pct": 26,
+   "ghost_bubble_gt200px": 24,
+   "ghost_bubble_maxcomp_gt100": 18,
+   "ghost_letter_frac_gt10pct_nonbubble": 10,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 2,
+   "offset_letter_reliable": {
+    "n": 1455,
+    "abs_y_median": 0.5,
+    "abs_y_p90": 3.0,
+    "abs_y_max": 183.0,
+    "abs_y_gt50": 3,
+    "abs_x_median": 0.5,
+    "abs_x_p90": 2.5
+   },
+   "offset_region_reliable": {
+    "n": 1455,
+    "abs_y_median": 1.0,
+    "abs_y_p90": 3.5,
+    "abs_y_max": 187.5,
+    "abs_y_gt50": 3,
+    "abs_x_median": 0.5,
+    "abs_x_p90": 3.0
+   },
+   "offset_bubble_reliable": {
+    "n": 1455,
+    "abs_y_median": 2.0,
+    "abs_y_p90": 7.5,
+    "abs_y_max": 204.5,
+    "abs_y_gt50": 3,
+    "abs_x_median": 1.5,
+    "abs_x_p90": 5.0
+   }
+  },
+  "webtoon": {
+   "objects_translated": 0,
+   "excluded": {},
+   "guards": {},
+   "sized": 0,
+   "inked": 0,
+   "missing_verdict": 0,
+   "skipped_guard": 0,
+   "size_median": null,
+   "size_p10": null,
+   "size_p90": null,
+   "ant_size_le38": 0,
+   "cap_ratio_lt075": 0,
+   "cap_ratio_gt133": 0,
+   "phinh_ink_h_gt16_letter_h": 0,
+   "ink_w_lt07_letter_w": 0,
+   "ink_h_lt07_letter_h": 0,
+   "overflow_region_any": 0,
+   "overflow_region_gt20px": 0,
+   "ink_outside_bubble_gt0": 0,
+   "ink_outside_bubble_gt50px": 0,
+   "ink_outside_bubble_frac_gt5pct": 0,
+   "ghost_bubble_gt200px": 0,
+   "ghost_bubble_maxcomp_gt100": 0,
+   "ghost_letter_frac_gt10pct_nonbubble": 0,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 0,
+   "offset_letter_reliable": {
+    "n": 0,
+    "abs_y_median": null,
+    "abs_y_p90": null,
+    "abs_y_max": null,
+    "abs_y_gt50": 0,
+    "abs_x_median": null,
+    "abs_x_p90": null
+   },
+   "offset_region_reliable": {
+    "n": 0,
+    "abs_y_median": null,
+    "abs_y_p90": null,
+    "abs_y_max": null,
+    "abs_y_gt50": 0,
+    "abs_x_median": null,
+    "abs_x_p90": null
+   },
+   "offset_bubble_reliable": {
+    "n": 0,
+    "abs_y_median": null,
+    "abs_y_p90": null,
+    "abs_y_max": null,
+    "abs_y_gt50": 0,
+    "abs_x_median": null,
+    "abs_x_p90": null
+   }
+  }
+ },
+ "by_chapter": {
+  "manga-62826b2f": {
+   "objects_translated": 451,
+   "excluded": {},
+   "guards": {
+    "clear": 447,
+    "recomposed": 4
+   },
+   "sized": 451,
+   "inked": 451,
+   "missing_verdict": 0,
+   "skipped_guard": 0,
+   "size_median": 30,
+   "size_p10": 20,
+   "size_p90": 42,
+   "ant_size_le38": 335,
+   "cap_ratio_lt075": 2,
+   "cap_ratio_gt133": 2,
+   "phinh_ink_h_gt16_letter_h": 73,
+   "ink_w_lt07_letter_w": 33,
+   "ink_h_lt07_letter_h": 39,
+   "overflow_region_any": 300,
+   "overflow_region_gt20px": 81,
+   "ink_outside_bubble_gt0": 20,
+   "ink_outside_bubble_gt50px": 6,
+   "ink_outside_bubble_frac_gt5pct": 5,
+   "ghost_bubble_gt200px": 0,
+   "ghost_bubble_maxcomp_gt100": 0,
+   "ghost_letter_frac_gt10pct_nonbubble": 3,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 2,
+   "offset_letter_reliable": {
+    "n": 450,
+    "abs_y_median": 0.5,
+    "abs_y_p90": 1.5,
+    "abs_y_max": 22.0,
+    "abs_y_gt50": 0,
+    "abs_x_median": 0.5,
+    "abs_x_p90": 2.5
+   },
+   "offset_region_reliable": {
+    "n": 450,
+    "abs_y_median": 1.0,
+    "abs_y_p90": 3.0,
+    "abs_y_max": 23.0,
+    "abs_y_gt50": 0,
+    "abs_x_median": 1.0,
+    "abs_x_p90": 3.5
+   },
+   "offset_bubble_reliable": {
+    "n": 450,
+    "abs_y_median": 2.0,
+    "abs_y_p90": 7.0,
+    "abs_y_max": 22.5,
+    "abs_y_gt50": 0,
+    "abs_x_median": 2.0,
+    "abs_x_p90": 5.5
+   }
+  },
+  "manga-7e9a22e3": {
+   "objects_translated": 399,
+   "excluded": {},
+   "guards": {
+    "clear": 395,
+    "recomposed": 4
+   },
+   "sized": 399,
+   "inked": 399,
+   "missing_verdict": 0,
+   "skipped_guard": 0,
+   "size_median": 31,
+   "size_p10": 20,
+   "size_p90": 46,
+   "ant_size_le38": 288,
+   "cap_ratio_lt075": 0,
+   "cap_ratio_gt133": 2,
+   "phinh_ink_h_gt16_letter_h": 83,
+   "ink_w_lt07_letter_w": 47,
+   "ink_h_lt07_letter_h": 64,
+   "overflow_region_any": 233,
+   "overflow_region_gt20px": 76,
+   "ink_outside_bubble_gt0": 17,
+   "ink_outside_bubble_gt50px": 7,
+   "ink_outside_bubble_frac_gt5pct": 4,
+   "ghost_bubble_gt200px": 4,
+   "ghost_bubble_maxcomp_gt100": 3,
+   "ghost_letter_frac_gt10pct_nonbubble": 2,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 0,
+   "offset_letter_reliable": {
+    "n": 399,
+    "abs_y_median": 0.5,
+    "abs_y_p90": 5.0,
+    "abs_y_max": 33.5,
+    "abs_y_gt50": 0,
+    "abs_x_median": 0.5,
+    "abs_x_p90": 3.5
+   },
+   "offset_region_reliable": {
+    "n": 399,
+    "abs_y_median": 1.0,
+    "abs_y_p90": 4.5,
+    "abs_y_max": 33.5,
+    "abs_y_gt50": 0,
+    "abs_x_median": 1.0,
+    "abs_x_p90": 3.5
+   },
+   "offset_bubble_reliable": {
+    "n": 399,
+    "abs_y_median": 2.0,
+    "abs_y_p90": 6.5,
+    "abs_y_max": 20.0,
+    "abs_y_gt50": 0,
+    "abs_x_median": 1.5,
+    "abs_x_p90": 5.0
+   }
+  },
+  "manga-8c74c0cd": {
+   "objects_translated": 26,
+   "excluded": {},
+   "guards": {
+    "clear": 26
+   },
+   "sized": 26,
+   "inked": 26,
+   "missing_verdict": 0,
+   "skipped_guard": 0,
+   "size_median": 28,
+   "size_p10": 16,
+   "size_p90": 34,
+   "ant_size_le38": 26,
+   "cap_ratio_lt075": 1,
+   "cap_ratio_gt133": 0,
+   "phinh_ink_h_gt16_letter_h": 0,
+   "ink_w_lt07_letter_w": 4,
+   "ink_h_lt07_letter_h": 10,
+   "overflow_region_any": 8,
+   "overflow_region_gt20px": 2,
+   "ink_outside_bubble_gt0": 3,
+   "ink_outside_bubble_gt50px": 1,
+   "ink_outside_bubble_frac_gt5pct": 1,
+   "ghost_bubble_gt200px": 0,
+   "ghost_bubble_maxcomp_gt100": 0,
+   "ghost_letter_frac_gt10pct_nonbubble": 0,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 0,
+   "offset_letter_reliable": {
+    "n": 26,
+    "abs_y_median": 1.0,
+    "abs_y_p90": 18.5,
+    "abs_y_max": 35.5,
+    "abs_y_gt50": 0,
+    "abs_x_median": 1.0,
+    "abs_x_p90": 8.5
+   },
+   "offset_region_reliable": {
+    "n": 26,
+    "abs_y_median": 1.0,
+    "abs_y_p90": 18.5,
+    "abs_y_max": 34.5,
+    "abs_y_gt50": 0,
+    "abs_x_median": 1.0,
+    "abs_x_p90": 8.0
+   },
+   "offset_bubble_reliable": {
+    "n": 26,
+    "abs_y_median": 4.5,
+    "abs_y_p90": 18.0,
+    "abs_y_max": 32.0,
+    "abs_y_gt50": 0,
+    "abs_x_median": 1.5,
+    "abs_x_p90": 5.5
+   }
+  },
+  "manga-d04b98ab": {
+   "objects_translated": 581,
+   "excluded": {},
+   "guards": {
+    "clear": 573,
+    "low_render_contrast": 4,
+    "recomposed": 2,
+    "below_readable_floor": 2
+   },
+   "sized": 580,
+   "inked": 580,
+   "missing_verdict": 0,
+   "skipped_guard": 2,
+   "size_median": 33,
+   "size_p10": 18,
+   "size_p90": 45,
+   "ant_size_le38": 457,
+   "cap_ratio_lt075": 1,
+   "cap_ratio_gt133": 8,
+   "phinh_ink_h_gt16_letter_h": 34,
+   "ink_w_lt07_letter_w": 46,
+   "ink_h_lt07_letter_h": 135,
+   "overflow_region_any": 257,
+   "overflow_region_gt20px": 66,
+   "ink_outside_bubble_gt0": 34,
+   "ink_outside_bubble_gt50px": 13,
+   "ink_outside_bubble_frac_gt5pct": 16,
+   "ghost_bubble_gt200px": 20,
+   "ghost_bubble_maxcomp_gt100": 15,
+   "ghost_letter_frac_gt10pct_nonbubble": 5,
+   "rotated_obj": 0,
+   "rotated_render": 0,
+   "overlap_obj_gt0": 0,
+   "offset_letter_reliable": {
+    "n": 580,
+    "abs_y_median": 0.5,
+    "abs_y_p90": 2.5,
+    "abs_y_max": 183.0,
+    "abs_y_gt50": 3,
+    "abs_x_median": 0.5,
+    "abs_x_p90": 2.5
+   },
+   "offset_region_reliable": {
+    "n": 580,
+    "abs_y_median": 1.0,
+    "abs_y_p90": 3.5,
+    "abs_y_max": 187.5,
+    "abs_y_gt50": 3,
+    "abs_x_median": 0.5,
+    "abs_x_p90": 2.5
+   },
+   "offset_bubble_reliable": {
+    "n": 580,
+    "abs_y_median": 2.0,
+    "abs_y_p90": 8.5,
+    "abs_y_max": 204.5,
+    "abs_y_gt50": 3,
+    "abs_x_median": 1.5,
+    "abs_x_p90": 5.0
+   }
+  }
+ },
+ "overlap_pairs": {
+  "n": 1,
+  "top": [
+   {
+    "format": "manga",
+    "chapter": "manga-62826b2f",
+    "page": 75,
+    "a": "text_02669162a5374bff",
+    "b": "text_c61a38a9122c4ceb",
+    "ink_overlap_px": 55,
+    "text_a": "XIN LỖI, TIẾNG FRANK CỦA TA KÉM LẮM.",
+    "text_b": "GÌ ĐÓ?"
+   }
+  ]
+ },
+ "top": {
+  "ghost_bubble_px": [
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 53,
+    "id": "text_7012aed4457040db",
+    "ghost_bubble_px": 6610,
+    "guard": "clear",
+    "size": 45,
+    "role": "narration",
+    "text": "Tạo ra một thế giới nơi trẻ con không phải khóc..."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 31,
+    "id": "text_9b4035c847be4277",
+    "ghost_bubble_px": 5950,
+    "guard": "clear",
+    "size": 22,
+    "role": "dialogue",
+    "text": "Người lớn ai cũng sợ, nhưng tao mặc kệ… Không có lý gì để cú"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 67,
+    "id": "text_6e50ad4a7ee944dd",
+    "ghost_bubble_px": 5132,
+    "guard": "clear",
+    "size": 34,
+    "role": "thought",
+    "text": "Mình lơi lỏng một giây, thế là kiệt sức ập tới."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 36,
+    "id": "text_18b8b2eb31664e89",
+    "ghost_bubble_px": 4897,
+    "guard": "clear",
+    "size": 71,
+    "role": "shout",
+    "text": "Chááán quáàà!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 10,
+    "id": "text_79d2bb729d3a465f",
+    "ghost_bubble_px": 3597,
+    "guard": "low_render_contrast",
+    "size": 22,
+    "role": "narration",
+    "text": "Đã đến lúc từ biệt luôn lớp hóa trang “Robert” này."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 12,
+    "id": "text_217dae1e5f464137",
+    "ghost_bubble_px": 2575,
+    "guard": "clear",
+    "size": 16,
+    "role": "dialogue",
+    "text": "Hắn là mối đe dọa lớn cho hiệp ước Đông–Tây."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 35,
+    "id": "text_fd4b690ec25548cc",
+    "ghost_bubble_px": 2559,
+    "guard": "clear",
+    "size": 28,
+    "role": "dialogue",
+    "text": "Hẹn gặp ở ga cơ mà."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 47,
+    "id": "text_bfee5ecbbd2f487f",
+    "ghost_bubble_px": 2463,
+    "guard": "clear",
+    "size": 28,
+    "role": "dialogue",
+    "text": "Thẩm vấn..."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 64,
+    "id": "text_0a55e52dcfa840d7",
+    "ghost_bubble_px": 1897,
+    "guard": "clear",
+    "size": 18,
+    "role": "thought",
+    "text": "Bố tin cháu làm được!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 33,
+    "id": "text_cee22fcc30fb4df3",
+    "ghost_bubble_px": 1379,
+    "guard": "clear",
+    "size": 46,
+    "role": "dialogue",
+    "text": "..."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 33,
+    "id": "text_410d082617034fea",
+    "ghost_bubble_px": 1379,
+    "guard": "clear",
+    "size": 48,
+    "role": "dialogue",
+    "text": "..."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 30,
+    "id": "text_43a07b9afcca4526",
+    "ghost_bubble_px": 1043,
+    "guard": "clear",
+    "size": 27,
+    "role": "thought",
+    "text": "Nghĩ mà xem, cha mẹ khắp thế giới đang đảm nhận sứ mệnh khó "
+   }
+  ],
+  "ghost_bubble_max_comp": [
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 67,
+    "id": "text_6e50ad4a7ee944dd",
+    "ghost_bubble_max_comp": 3087,
+    "guard": "clear",
+    "size": 34,
+    "role": "thought",
+    "text": "Mình lơi lỏng một giây, thế là kiệt sức ập tới."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 36,
+    "id": "text_18b8b2eb31664e89",
+    "ghost_bubble_max_comp": 1823,
+    "guard": "clear",
+    "size": 71,
+    "role": "shout",
+    "text": "Chááán quáàà!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 10,
+    "id": "text_79d2bb729d3a465f",
+    "ghost_bubble_max_comp": 1155,
+    "guard": "low_render_contrast",
+    "size": 22,
+    "role": "narration",
+    "text": "Đã đến lúc từ biệt luôn lớp hóa trang “Robert” này."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 31,
+    "id": "text_9b4035c847be4277",
+    "ghost_bubble_max_comp": 1109,
+    "guard": "clear",
+    "size": 22,
+    "role": "dialogue",
+    "text": "Người lớn ai cũng sợ, nhưng tao mặc kệ… Không có lý gì để cú"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 26,
+    "id": "text_9c44cf57bb704691",
+    "ghost_bubble_max_comp": 1023,
+    "guard": "clear",
+    "size": 24,
+    "role": "dialogue",
+    "text": "Muốn súng giảm thanh cơ!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 10,
+    "id": "text_efdd7d6499584a07",
+    "ghost_bubble_max_comp": 933,
+    "guard": "clear",
+    "size": 19,
+    "role": "dialogue",
+    "text": "Nhưng anh không còn cần em nữa... à không, cần bố em nữa."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 53,
+    "id": "text_7012aed4457040db",
+    "ghost_bubble_max_comp": 768,
+    "guard": "clear",
+    "size": 45,
+    "role": "narration",
+    "text": "Tạo ra một thế giới nơi trẻ con không phải khóc..."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 47,
+    "id": "text_bfee5ecbbd2f487f",
+    "ghost_bubble_max_comp": 556,
+    "guard": "clear",
+    "size": 28,
+    "role": "dialogue",
+    "text": "Thẩm vấn..."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 35,
+    "id": "text_fd4b690ec25548cc",
+    "ghost_bubble_max_comp": 429,
+    "guard": "clear",
+    "size": 28,
+    "role": "dialogue",
+    "text": "Hẹn gặp ở ga cơ mà."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 30,
+    "id": "text_43a07b9afcca4526",
+    "ghost_bubble_max_comp": 357,
+    "guard": "clear",
+    "size": 27,
+    "role": "thought",
+    "text": "Nghĩ mà xem, cha mẹ khắp thế giới đang đảm nhận sứ mệnh khó "
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 22,
+    "id": "text_d2385e56ef59426e",
+    "ghost_bubble_max_comp": 303,
+    "guard": "clear",
+    "size": 29,
+    "role": "thought",
+    "text": "Trình độ trí tuệ này thật đáng kinh ngạc!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 33,
+    "id": "text_cee22fcc30fb4df3",
+    "ghost_bubble_max_comp": 212,
+    "guard": "clear",
+    "size": 46,
+    "role": "dialogue",
+    "text": "..."
+   }
+  ],
+  "ink_outside_bubble_px": [
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 51,
+    "id": "text_ba4526cb26984452",
+    "ink_outside_bubble_px": 1462,
+    "guard": "clear",
+    "size": 31,
+    "role": "narration",
+    "text": "Hắn tự cắt đời mình ra từng mảnh—"
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 26,
+    "id": "text_04f52af7e97e4939",
+    "ink_outside_bubble_px": 1231,
+    "guard": "clear",
+    "size": 17,
+    "role": "dialogue",
+    "text": "DỄ! XONG THÌ GIẾT CHÚNG!"
+   },
+   {
+    "chapter": "manga-8c74c0cd",
+    "page": 12,
+    "id": "text_06f4c92a3ae548d0",
+    "ink_outside_bubble_px": 1203,
+    "guard": "clear",
+    "size": 34,
+    "role": "shout",
+    "text": "Chính là tiêu diệt từng kẻ một!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 53,
+    "id": "text_31a2b80bf4e748d2",
+    "ink_outside_bubble_px": 1152,
+    "guard": "clear",
+    "size": 32,
+    "role": "narration",
+    "text": "Không xứng làm điệp viên? Không!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 47,
+    "id": "text_bfee5ecbbd2f487f",
+    "ink_outside_bubble_px": 978,
+    "guard": "clear",
+    "size": 28,
+    "role": "dialogue",
+    "text": "Thẩm vấn..."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 41,
+    "id": "text_e666c4da389d47df",
+    "ink_outside_bubble_px": 698,
+    "guard": "clear",
+    "size": 18,
+    "role": "dialogue",
+    "text": "Bác biết sào huyệt chúng ở đâu không?"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 25,
+    "id": "text_991766b2a8674c81",
+    "ink_outside_bubble_px": 438,
+    "guard": "clear",
+    "size": 16,
+    "role": "dialogue",
+    "text": "Ngoan ngoãn xem chương trình của con đi."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 19,
+    "id": "text_9b6fe5d7e65d4d4c",
+    "ink_outside_bubble_px": 394,
+    "guard": "clear",
+    "size": 16,
+    "role": "dialogue",
+    "text": "Tao bắn trúng nó rồi!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 14,
+    "id": "text_8d643e59995b435d",
+    "ink_outside_bubble_px": 290,
+    "guard": "clear",
+    "size": 25,
+    "role": "narration",
+    "text": "Học viện Eden"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 44,
+    "id": "text_ae72d11cd96d413d",
+    "ink_outside_bubble_px": 281,
+    "guard": "clear",
+    "size": 34,
+    "role": "thought",
+    "text": "Xem tình hình thì mình đã bị lộ. Phải lập tức rút về nơi an "
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 33,
+    "id": "text_35d4b72ea5eb4439",
+    "ink_outside_bubble_px": 272,
+    "guard": "clear",
+    "size": 23,
+    "role": "thought",
+    "text": "Vui quá!"
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 66,
+    "id": "text_61a119dde4d94f4e",
+    "ink_outside_bubble_px": 270,
+    "guard": "clear",
+    "size": 17,
+    "role": "dialogue",
+    "text": "VÀ CHÚNG BỎ LUÔN CỔNG TRƯỚC SAO?"
+   }
+  ],
+  "ink_h_ratio_letter": [
+   {
+    "chapter": "manga-62826b2f",
+    "page": 33,
+    "id": "text_3f3506958aa0490b",
+    "ink_h_ratio_letter": 4.389,
+    "guard": "clear",
+    "size": 24,
+    "role": "dialogue",
+    "text": "THÔI BỎ ĐÓ... NHÓC!!"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 12,
+    "id": "text_a7d4a9d45a7b402d",
+    "ink_h_ratio_letter": 3.87,
+    "guard": "clear",
+    "size": 48,
+    "role": "dialogue",
+    "text": "Đúng rồi."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 45,
+    "id": "text_5cdcd208d69442cb",
+    "ink_h_ratio_letter": 3.727,
+    "guard": "clear",
+    "size": 47,
+    "role": "shout",
+    "text": "Chờ đã?!"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 13,
+    "id": "text_c0d82135587344aa",
+    "ink_h_ratio_letter": 3.5,
+    "guard": "clear",
+    "size": 41,
+    "role": "dialogue",
+    "text": "Gì cơ?"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 31,
+    "id": "text_49b60f56b6124840",
+    "ink_h_ratio_letter": 3.475,
+    "guard": "clear",
+    "size": 43,
+    "role": "dialogue",
+    "text": "Gan lắm đấy…"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 35,
+    "id": "text_0eaf1cb634a64b1d",
+    "ink_h_ratio_letter": 3.333,
+    "guard": "clear",
+    "size": 43,
+    "role": "dialogue",
+    "text": "Sao ạ?"
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 26,
+    "id": "text_04f52af7e97e4939",
+    "ink_h_ratio_letter": 3.326,
+    "guard": "clear",
+    "size": 17,
+    "role": "dialogue",
+    "text": "DỄ! XONG THÌ GIẾT CHÚNG!"
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 23,
+    "id": "text_111ed112a0494271",
+    "ink_h_ratio_letter": 3.302,
+    "guard": "clear",
+    "size": 41,
+    "role": "dialogue",
+    "text": "...NÓ NÓI VẬY."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 12,
+    "id": "text_7eb6248dba324b95",
+    "ink_h_ratio_letter": 3.217,
+    "guard": "clear",
+    "size": 43,
+    "role": "dialogue",
+    "text": "Học hỏi."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 25,
+    "id": "text_eac03120a5214433",
+    "ink_h_ratio_letter": 3.091,
+    "guard": "below_readable_floor",
+    "size": 16,
+    "role": "dialogue",
+    "text": "Trong mọi show"
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 55,
+    "id": "text_41a950761ed8422b",
+    "ink_h_ratio_letter": 3.048,
+    "guard": "clear",
+    "size": 41,
+    "role": "shout",
+    "text": "OLOV NGÃ RỒI!!"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 38,
+    "id": "text_3dc43921ee1d44e6",
+    "ink_h_ratio_letter": 2.95,
+    "guard": "clear",
+    "size": 35,
+    "role": "dialogue",
+    "text": "Chú chắc không?"
+   }
+  ],
+  "max_overlap_px": [
+   {
+    "chapter": "manga-62826b2f",
+    "page": 75,
+    "id": "text_02669162a5374bff",
+    "max_overlap_px": 55,
+    "guard": "clear",
+    "size": 17,
+    "role": "dialogue",
+    "text": "XIN LỖI, TIẾNG FRANK CỦA TA KÉM LẮM."
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 75,
+    "id": "text_c61a38a9122c4ceb",
+    "max_overlap_px": 55,
+    "guard": "recomposed",
+    "size": 24,
+    "role": "dialogue",
+    "text": "GÌ ĐÓ?"
+   }
+  ],
+  "ant_smallest": [
+   {
+    "chapter": "manga-8c74c0cd",
+    "page": 13,
+    "id": "text_1685ebcf71b24e92",
+    "size": 12,
+    "guard": "clear",
+    "role": "shout",
+    "text": "GÀOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO!"
+   },
+   {
+    "chapter": "manga-8c74c0cd",
+    "page": 14,
+    "id": "text_2cdaefaebea34ca6",
+    "size": 12,
+    "guard": "clear",
+    "role": "shout",
+    "text": "ĐỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆỆ!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 10,
+    "id": "text_794b2a6550aa4181",
+    "size": 12,
+    "guard": "clear",
+    "role": "dialogue",
+    "text": "Đột ngột quá."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 14,
+    "id": "text_ddffbb7aed1646ba",
+    "size": 12,
+    "guard": "clear",
+    "role": "narration",
+    "text": "Ân điển của ... vương quốc, ... cao ... danh giá ..."
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 56,
+    "id": "text_2b90103ea8a74537",
+    "size": 13,
+    "guard": "recomposed",
+    "role": "dialogue",
+    "text": "BẮN HẾT SỐ NỎ MANG THEO!"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 13,
+    "id": "text_1ff921fbef254c8b",
+    "size": 13,
+    "guard": "clear",
+    "role": "shout",
+    "text": "CHIHIROOO!!"
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 26,
+    "id": "text_04e50a29d96b4919",
+    "size": 14,
+    "guard": "clear",
+    "role": "dialogue",
+    "text": "TA CHẲNG CẢM THẤY GÌ. MẠNH TAY LÊN, CÔ GÁI."
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 11,
+    "id": "text_6ef68f6a49b14111",
+    "size": 14,
+    "guard": "clear",
+    "role": "dialogue",
+    "text": "?"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 44,
+    "id": "text_b34dda47b7b44a27",
+    "size": 14,
+    "guard": "clear",
+    "role": "thought",
+    "text": "Bởi kẻ đã cử bọn côn đồ này? Nhưng vì sao?"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 22,
+    "id": "text_f98f4bc638e143c6",
+    "size": 15,
+    "guard": "clear",
+    "role": "thought",
+    "text": "\"Nhiệm-vụ\"..."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 26,
+    "id": "text_0132f3b893384562",
+    "size": 15,
+    "guard": "clear",
+    "role": "shout",
+    "text": "Cứu cháu với!"
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 84,
+    "id": "text_117f5c1d5d604b68",
+    "size": 16,
+    "guard": "clear",
+    "role": "narration",
+    "text": "...MỘT DÂN TỘC BẮC ÂU ĐÃ KHIẾN THẾ GIỚI VĂN MINH KHIẾP ĐẢM T"
+   }
+  ],
+  "abs_offset_letter_y": [
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 22,
+    "id": "text_3afbc6bfec7443da",
+    "abs_offset_letter_y": 183.0,
+    "guard": "clear",
+    "size": 19,
+    "role": "dialogue",
+    "text": "Dọc là \"cân bằng nội môi\", ngang là \"khép nhân quả\", dưới nữ"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 53,
+    "id": "text_26952d0b1ffc40b0",
+    "abs_offset_letter_y": 73.5,
+    "guard": "clear",
+    "size": 22,
+    "role": "narration",
+    "text": "Sai lầm là đã đẩy đứa trẻ đó vào nguy hiểm ngay từ đầu."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 32,
+    "id": "text_2b300d1e22084a37",
+    "abs_offset_letter_y": 58.0,
+    "guard": "clear",
+    "size": 35,
+    "role": "dialogue",
+    "text": "...đầu bọn trẻ khác."
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 78,
+    "id": "text_b9a6451c75304548",
+    "abs_offset_letter_y": 51.5,
+    "guard": "clear",
+    "size": 173,
+    "role": "dialogue",
+    "text": "..."
+   },
+   {
+    "chapter": "manga-8c74c0cd",
+    "page": 8,
+    "id": "text_225f57a6c67646aa",
+    "abs_offset_letter_y": 35.5,
+    "guard": "clear",
+    "size": 16,
+    "role": "narration",
+    "text": "Nhếch mép"
+   },
+   {
+    "chapter": "manga-7e9a22e3",
+    "page": 25,
+    "id": "text_90b8505d68334dd9",
+    "abs_offset_letter_y": 33.5,
+    "guard": "clear",
+    "size": 33,
+    "role": "dialogue",
+    "text": "...bởi kẻ diệt ác, bảo vệ kẻ yếu."
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 44,
+    "id": "text_b34dda47b7b44a27",
+    "abs_offset_letter_y": 27.0,
+    "guard": "clear",
+    "size": 14,
+    "role": "thought",
+    "text": "Bởi kẻ đã cử bọn côn đồ này? Nhưng vì sao?"
+   },
+   {
+    "chapter": "manga-8c74c0cd",
+    "page": 13,
+    "id": "text_1685ebcf71b24e92",
+    "abs_offset_letter_y": 24.5,
+    "guard": "clear",
+    "size": 12,
+    "role": "shout",
+    "text": "GÀOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 61,
+    "id": "text_77d1e89209524ea9",
+    "abs_offset_letter_y": 23.5,
+    "guard": "clear",
+    "size": 56,
+    "role": "dialogue",
+    "text": "Cháu muốn về nhà!"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 44,
+    "id": "text_2ae30d12b9004f0d",
+    "abs_offset_letter_y": 23.0,
+    "guard": "clear",
+    "size": 25,
+    "role": "thought",
+    "text": "Ngoài kia thiếu gì đứa trẻ khác."
+   },
+   {
+    "chapter": "manga-62826b2f",
+    "page": 74,
+    "id": "text_48f688c0e83348d1",
+    "abs_offset_letter_y": 22.0,
+    "guard": "clear",
+    "size": 40,
+    "role": "dialogue",
+    "text": "...CÒN TA NHÃ NHẶN NHẬN KHO BÁU! NGƯƠI KHÔNG Ý KIẾN CHỨ?"
+   },
+   {
+    "chapter": "manga-d04b98ab",
+    "page": 14,
+    "id": "text_ddffbb7aed1646ba",
+    "abs_offset_letter_y": 19.0,
+    "guard": "clear",
+    "size": 12,
+    "role": "narration",
+    "text": "Ân điển của ... vương quốc, ... cao ... danh giá ..."
+   }
+  ]
+ },
+ "errors": [],
+ "contact_picks": [
+  {
+   "chapter": "manga-d04b98ab",
+   "page": 67,
+   "id": "text_6e50ad4a7ee944dd",
+   "why": "ghost_bubble_max_comp",
+   "guard": "clear",
+   "size": 34
+  },
+  {
+   "chapter": "manga-d04b98ab",
+   "page": 36,
+   "id": "text_18b8b2eb31664e89",
+   "why": "ghost_bubble_max_comp",
+   "guard": "clear",
+   "size": 71
+  },
+  {
+   "chapter": "manga-7e9a22e3",
+   "page": 51,
+   "id": "text_ba4526cb26984452",
+   "why": "ink_outside_bubble_px",
+   "guard": "clear",
+   "size": 31
+  },
+  {
+   "chapter": "manga-62826b2f",
+   "page": 26,
+   "id": "text_04f52af7e97e4939",
+   "why": "ink_outside_bubble_px",
+   "guard": "clear",
+   "size": 17
+  },
+  {
+   "chapter": "manga-8c74c0cd",
+   "page": 12,
+   "id": "text_06f4c92a3ae548d0",
+   "why": "ink_outside_bubble_px",
+   "guard": "clear",
+   "size": 34
+  },
+  {
+   "chapter": "manga-d04b98ab",
+   "page": 10,
+   "id": "text_79d2bb729d3a465f",
+   "why": "ghost_bubble_max_comp",
+   "guard": "low_render_contrast",
+   "size": 22
+  },
+  {
+   "chapter": "manga-d04b98ab",
+   "page": 53,
+   "id": "text_31a2b80bf4e748d2",
+   "why": "ink_outside_bubble_px",
+   "guard": "clear",
+   "size": 32
+  },
+  {
+   "chapter": "manga-7e9a22e3",
+   "page": 31,
+   "id": "text_9b4035c847be4277",
+   "why": "ghost_bubble_max_comp",
+   "guard": "clear",
+   "size": 22
+  }
+ ]
+}

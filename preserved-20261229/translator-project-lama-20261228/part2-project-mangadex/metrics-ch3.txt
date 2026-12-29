@@ -1,0 +1,157 @@
+== ch3 cid=5106e559 pages=17 regions=134 with_source=134 translated=115 missing=19 output_png=17
+ kinds {'speech': 102, 'thought': 7, 'skip': 2, 'ui': 2, 'sfx': 15, 'narration': 4, 'fragment': 2} blockers {'render_fit': 3, 'preserve_conflict': 2, 'dialogue_missing_translation': 2}
+ source_cap_px min/med/max (6, 13, 29) cap<=38: 87 / 87
+ skipped_pages [] needs_review [0, 1, 7, 8, 9, 12, 13, 16]
+  MISSING p0 kind=skip src='Presented by\nFairy Knight University'
+  MISSING p2 kind=sfx src='ズッ'
+  MISSING p5 kind=sfx src='patter'
+  MISSING p5 kind=sfx src='ソソソ'
+  MISSING p5 kind=sfx src='ソソソ'
+  MISSING p5 kind=sfx src='ソソ'
+  MISSING p7 kind=skip src='Sanitizer'
+  MISSING p9 kind=sfx src='SQUIRT'
+  MISSING p9 kind=sfx src='SQUIRT'
+  MISSING p9 kind=sfx src='ちょちゃ'
+  MISSING p9 kind=sfx src='ちょちゃ'
+  MISSING p9 kind=sfx src='ちょちゃ'
+  MISSING p13 kind=sfx src='ズッ'
+  MISSING p13 kind=sfx src='ドスッ'
+  MISSING p14 kind=sfx src='ムッ'
+  MISSING p14 kind=sfx src='ムッ'
+  MISSING p15 kind=fragment src='Results may vary'
+  MISSING p15 kind=fragment src='NEXT CHAPTER ON FRIDAY 21ST OF DECEMBER!'
+  MISSING p15 kind=sfx src='BOING'
+  p0 [speech] "I THINK I MIGHT'VE ACCIDENTALLY TAKEN MY PANTIES OFF WHEN I CHANGED." -> 'Hình như lúc thay đồ, tớ đã vô tình tuột luôn cả quần lót rồi.' cap=17 region={'x1': 69, 'y1': 418, 'x2': 243, 'y2': 589}
+  p0 [speech] 'OH NO, THEY MIGHT STILL BE IN THE LOCKER ROOM.' -> 'Không xong, có khi họ vẫn còn trong phòng thay đồ.' cap=15 region={'x1': 143, 'y1': 793, 'x2': 283, 'y2': 902}
+  p0 [speech] "YOU'RE SO MEAN! THAT'S BULLYING!" -> 'Cậu xấu quá! Đó là bắt nạt đấy!' cap=16 region={'x1': 531, 'y1': 819, 'x2': 642, 'y2': 924}
+  p0 [thought] 'BEING WITH HANA REALLY HELPS KEEP MY MIND OFF THINGS.' -> 'Ở cạnh Hana thật sự giúp tớ quên đi mọi chuyện.' cap=13 region={'x1': 244, 'y1': 1146, 'x2': 414, 'y2': 1246}
+  p0 [speech] 'ARE YOU STUPID?' -> 'Cậu bị ngốc à?' cap=12 region={'x1': 820, 'y1': 880, 'x2': 897, 'y2': 933}
+  p0 [speech] 'IT FEELS A LITTLE BREEZY...' -> 'Giờ thấy hơi lùa gió một chút...' cap=18 region={'x1': 629, 'y1': 225, 'x2': 748, 'y2': 323}
+  p0 [speech] "HANA'S BIG BLUNDER!" -> 'SƠ SAI LẦM CỦA HANA!' cap=None region={'x1': 494, 'y1': 557, 'x2': 649, 'y2': 677}
+  p0 [speech] 'Not here...' -> 'Không phải chỗ này...' cap=12 region={'x1': 41, 'y1': 837, 'x2': 106, 'y2': 894}
+  p0 [skip] 'Presented by\nFairy Knight University' -> '' cap=None region={'x1': 774, 'y1': 6, 'x2': 969, 'y2': 47}
+  p0 [speech] '......' -> '......' cap=None region={'x1': 41, 'y1': 1189, 'x2': 76, 'y2': 1254}
+  p0 [speech] '......' -> '......' cap=None region={'x1': 171, 'y1': 1120, 'x2': 186, 'y2': 1132}
+  p1 [speech] "I'M GONNA GO BACK AND LOOK FOR THEM, WANNA COME WITH?" -> 'Tớ định quay lại tìm chúng, cậu đi cùng chứ?' cap=15 region={'x1': 761, 'y1': 618, 'x2': 955, 'y2': 707}
+  p1 [speech] 'WHY NOT JUST CHANGE INTO YOUR GYM UNIFORM?' -> 'Sao cậu không đổi sang đồ thể dục đi?' cap=12 region={'x1': 74, 'y1': 918, 'x2': 208, 'y2': 988}
+  p1 [speech] 'I JUST NEED TO BE CAREFUL NOT TO REACT.' -> 'Cậu chỉ cần cẩn thận đừng để lộ ra là được.' cap=11 region={'x1': 318, 'y1': 176, 'x2': 401, 'y2': 283}
+  p1 [speech] 'WELL, WHATEVS.' -> 'Ừ thì, tùy cậu.' cap=12 region={'x1': 753, 'y1': 926, 'x2': 840, 'y2': 961}
+  p1 [speech] 'DEFINITELY NOT.' -> 'Tuyệt không.' cap=18 region={'x1': 83, 'y1': 643, 'x2': 182, 'y2': 698}
+  p1 [speech] "IT'LL BE FINE..." -> 'Sẽ ổn thôi...' cap=10 region={'x1': 79, 'y1': 206, 'x2': 144, 'y2': 248}
+  p1 [speech] "I'M SURE I'LL BE FINE WITHOUT THEM." -> 'Chắc tớ vẫn ổn thôi mà.' cap=12 region={'x1': 455, 'y1': 905, 'x2': 562, 'y2': 975}
+  p1 [speech] 'I STILL SEE THEM AROUND SCHOOL SOMETIMES.' -> 'Thỉnh thoảng tớ vẫn thấy chúng quanh trường.' cap=None region={'x1': 740, 'y1': 121, 'x2': 945, 'y2': 233}
+  p1 [speech] 'I CAN JUST LAY A HANDKERCHIEF ON MY SEAT!' -> 'Tớ có thể đặt chiếc khăn tay lên ghế mà!' cap=16 region={'x1': 260, 'y1': 919, 'x2': 416, 'y2': 1037}
+  p1 [speech] "THEY AREN'T REALLY DOING ANYTHING TO ME THOUGH..." -> 'Nhưng chúng chẳng làm gì tớ cả...' cap=None region={'x1': 453, 'y1': 118, 'x2': 625, 'y2': 267}
+  p1 [speech] 'Will you!' -> 'Được chứ!' cap=10 region={'x1': 554, 'y1': 1094, 'x2': 631, 'y2': 1133}
+  p1 [speech] '......' -> '......' cap=None region={'x1': 219, 'y1': 1072, 'x2': 261, 'y2': 1122}
+  p2 [speech] "HEY, DID YOU KNOW MD'S IS HAVING A HALF-PRICE SALE?" -> 'NÀY, MÀY BIẾT CHƯA, CỬA MD ĐANG GIẢM GIÁ MỘT Nửa?' cap=12 region={'x1': 759, 'y1': 181, 'x2': 896, 'y2': 269}
+  p2 [speech] 'I LOVE THEIR DONUTS.' -> 'Tớ thích bánh donut của họ lắm.' cap=12 region={'x1': 91, 'y1': 573, 'x2': 171, 'y2': 626}
+  p2 [speech] "LET'S STOP BY ON THE WAY HOME." -> 'Trên đường về ghé mua nhé.' cap=15 region={'x1': 725, 'y1': 1066, 'x2': 856, 'y2': 1154}
+  p2 [speech] 'YOU KNOW THAT CHEWY ONE?' -> 'Cái loại dai dai đó đúng không?' cap=12 region={'x1': 334, 'y1': 1053, 'x2': 396, 'y2': 1139}
+  p2 [speech] 'WHAT WAS IT CALLED AGAIN?' -> 'Tên nó là gì again?' cap=12 region={'x1': 86, 'y1': 1136, 'x2': 156, 'y2': 1207}
+  p2 [speech] 'YEAH.' -> 'Ừa.' cap=12 region={'x1': 365, 'y1': 387, 'x2': 417, 'y2': 408}
+  p2 [ui] 'Mathematics 1' -> 'Toán 1' cap=None region={'x1': 711, 'y1': 644, 'x2': 748, 'y2': 818}
+  p2 [sfx] 'ズッ' -> '' cap=None region={'x1': 426, 'y1': 500, 'x2': 621, 'y2': 659}
+  p3 [speech] 'MON DE RING!' -> 'MON DE RING!' cap=21 region={'x1': 771, 'y1': 200, 'x2': 908, 'y2': 259}
+  p3 [speech] 'Ugh.' -> 'Ưm.' cap=None region={'x1': 819, 'y1': 1092, 'x2': 919, 'y2': 1158}
+  p3 [speech] 'Uugh...' -> 'Ưm...' cap=None region={'x1': 72, 'y1': 1175, 'x2': 233, 'y2': 1246}
+  p4 [speech] 'ANYWAY, WE GOTTA GET OUT OF HERE.' -> 'THÔI THẾ, MÌNH PHẢI ĐI KHỎI ĐÂY.' cap=10 region={'x1': 409, 'y1': 1156, 'x2': 495, 'y2': 1249}
+  p4 [speech] 'COME TO THE INFIRMARY WITH ME, HANA.' -> 'ĐI PHÒNG Y TẾ VỚI TỚ ĐI, HANA.' cap=21 region={'x1': 73, 'y1': 1136, 'x2': 223, 'y2': 1280}
+  p4 [speech] "YOU CAN'T GO WRONG WITH A FRENCH DEVIL EITHER." -> 'CHẮC KHÔNG SAI ĐƯỢC KHI CHỌN Á QUẸ PHÁP.' cap=12 region={'x1': 796, 'y1': 139, 'x2': 896, 'y2': 260}
+  p4 [speech] 'HUH? ANEMIA AGAIN?' -> 'HẢ? LẠI THIẾU MÁT À?' cap=12 region={'x1': 378, 'y1': 783, 'x2': 447, 'y2': 837}
+  p4 [speech] "WHOA, I'M KINDA DIZZY." -> 'ỐI, TÔI CHOÁNG QUÁ.' cap=12 region={'x1': 776, 'y1': 1170, 'x2': 867, 'y2': 1223}
+  p4 [speech] 'Are you okay?' -> 'Cậu ổn chứ?' cap=None region={'x1': 274, 'y1': 760, 'x2': 335, 'y2': 836}
+  p4 [speech] 'YEAH. ANEMIA. YEAH.' -> 'Ừ. THIẾU MÁT. Ừ.' cap=15 region={'x1': 142, 'y1': 777, 'x2': 231, 'y2': 843}
+  p4 [speech] '...' -> '...' cap=None region={'x1': 294, 'y1': 393, 'x2': 318, 'y2': 404}
+  p4 [speech] '...' -> '...' cap=None region={'x1': 397, 'y1': 154, 'x2': 421, 'y2': 165}
+  p5 [speech] 'YOU CAN LEAN ON MY SHOULDER UNTIL WE GET TO THE INFIRMARY.' -> 'CẬU CÓ THỂ TỰA VÀO VAI TỚ ĐẾN KHI VÀO PHÒNG Y TẾ.' cap=15 region={'x1': 788, 'y1': 988, 'x2': 920, 'y2': 1141}
+  p5 [narration] "I COULDN'T GET HER AWAY." -> 'Không kéo cô ấy đi được.' cap=19 region={'x1': 116, 'y1': 1107, 'x2': 232, 'y2': 1178}
+  p5 [sfx] 'patter' -> '' cap=None region={'x1': 168, 'y1': 690, 'x2': 288, 'y2': 755}
+  p5 [speech] "Uh... I'm good..." -> 'Ờ... tớ không sao...' cap=None region={'x1': 398, 'y1': 963, 'x2': 440, 'y2': 1011}
+  p5 [sfx] 'ソソソ' -> '' cap=None region={'x1': 801, 'y1': 1260, 'x2': 910, 'y2': 1397}
+  p5 [sfx] 'ソソソ' -> '' cap=None region={'x1': 460, 'y1': 957, 'x2': 577, 'y2': 1085}
+  p5 [sfx] 'ソソ' -> '' cap=None region={'x1': 488, 'y1': 1160, 'x2': 587, 'y2': 1400}
+  p6 [speech] "YOU COULD GET REALLY SICK IF YOU DON'T DO SOMETHING ABOUT IT!" -> 'Cậu có thể sẽ bệnh nặng lắm nếu không làm gì đó!' cap=14 region={'x1': 368, 'y1': 663, 'x2': 480, 'y2': 836}
+  p6 [thought] "WHAT SHOULD I DO? CAN'T LET THAT THING KEEP MOLESTING HANA." -> 'Giờ nên làm gì? Không thể để thứ đó tiếp tục sàm sỡ Hana được.' cap=11 region={'x1': 220, 'y1': 1034, 'x2': 332, 'y2': 1162}
+  p6 [speech] "DON'T WORRY, I'M FINE NOW..." -> 'Đừng lo, tớ khỏe rồi mà...' cap=12 region={'x1': 36, 'y1': 198, 'x2': 113, 'y2': 269}
+  p6 [speech] "WEIRD, THE NURSE ISN'T HERE." -> 'Kỳ thật, chị y tá không có ở đây.' cap=12 region={'x1': 575, 'y1': 165, 'x2': 679, 'y2': 218}
+  p6 [speech] 'HEY, I FOUND A STETHOSCOPE.' -> 'Này, tớ tìm thấy cái ống nghe rồi.' cap=10 region={'x1': 79, 'y1': 1032, 'x2': 202, 'y2': 1088}
+  p6 [speech] 'RIGHT...' -> 'Ừ...' cap=14 region={'x1': 273, 'y1': 677, 'x2': 329, 'y2': 699}
+  p6 [speech] 'ANEMIA IS SERIOUS STUFF!' -> 'Thiếu máu là chuyện nghiêm trọng!' cap=18 region={'x1': 749, 'y1': 702, 'x2': 888, 'y2': 785}
+  p6 [ui] 'Infirmary' -> 'Phòng y tế' cap=None region={'x1': 711, 'y1': 293, 'x2': 801, 'y2': 351}
+  p7 [thought] "NOW'S NOT THE TIME TO BE MESSING AROUND..." -> 'Giờ không phải lúc để làm chuyện vô nghĩa...' cap=10 region={'x1': 299, 'y1': 732, 'x2': 390, 'y2': 844}
+  p7 [speech] "MAYBE IT'S ALL THIS FAT IN THE WAY." -> 'Hay là vì lớp mỡ này quá dày nên mới vậy.' cap=16 region={'x1': 422, 'y1': 160, 'x2': 521, 'y2': 271}
+  p7 [speech] 'WHAT ARE YOU IMPLYING?' -> 'Cậu đang ám chỉ gì đó?' cap=13 region={'x1': 91, 'y1': 166, 'x2': 182, 'y2': 232}
+  p7 [speech] 'HEY, LET ME LOOK FOR YOUR HEART-BEAT.' -> 'Này, cho tớ nghe nhịp tim của cậu với.' cap=12 region={'x1': 274, 'y1': 175, 'x2': 387, 'y2': 263}
+  p7 [speech] "HMM, I CAN'T REALLY HEAR MY HEART-BEAT." -> 'Hừm, tớ không nghe được nhịp tim mình.' cap=16 region={'x1': 777, 'y1': 195, 'x2': 921, 'y2': 306}
+  p7 [speech] "I bet I'll be able to hear it loud and clear!" -> 'Nhất định tớ sẽ nghe rõ mồn một thôi!' cap=10 region={'x1': 203, 'y1': 249, 'x2': 277, 'y2': 344}
+  p7 [narration] 'The flu is on the loose. Make sure to always keep your hands clean.' -> 'Cúm đang lan rộng. Hãy luôn giữ tay sạch sẽ.' cap=6 region={'x1': 703, 'y1': 1264, 'x2': 833, 'y2': 1318}
+  p7 [skip] 'Sanitizer' -> '' cap=None region={'x1': 748, 'y1': 1184, 'x2': 796, 'y2': 1206}
+  p8 [speech] 'WAIT REALLY?!' -> 'Thật á?!' cap=19 region={'x1': 447, 'y1': 150, 'x2': 566, 'y2': 216}
+  p8 [speech] 'TELL ME THAT SOONER!' -> 'Sao không nói sớm cho tôi!' cap=15 region={'x1': 83, 'y1': 247, 'x2': 166, 'y2': 338}
+  p8 [thought] 'MAYBE THE ALCOHOL IN IT WILL HAVE SOME EFFECT.' -> 'Biết đâu cồn trong này sẽ có chút tác dụng.' cap=10 region={'x1': 515, 'y1': 888, 'x2': 610, 'y2': 1003}
+  p8 [speech] 'THEY GET USED ON STUDENTS WITH COLDS AND STUFF ALL THE TIME.' -> 'Cái đó dùng cho học sinh bị cảm gì đó suốt luôn.' cap=15 region={'x1': 221, 'y1': 162, 'x2': 394, 'y2': 295}
+  p8 [speech] "I DON'T KNOW IF THIS WILL DO ANYTHING." -> 'Không biết có tác dụng gì không nữa.' cap=None region={'x1': 798, 'y1': 855, 'x2': 910, 'y2': 957}
+  p8 [speech] "I'M DOING THIS FOR YOUR SAKE, HANA." -> 'TÔI LÀM VẬY VÌ MÀY ĐÓ, HANA.' cap=None region={'x1': 17, 'y1': 1106, 'x2': 241, 'y2': 1284}
+  p8 [speech] "HANA, DID YOU KNOW THERE'S ALWAYS HEAPS OF GERMS ON STETHOSCOPES?" -> 'Hana, cậu có biết trên ống nghe luôn đầy vi khuẩn không?' cap=16 region={'x1': 639, 'y1': 151, 'x2': 873, 'y2': 262}
+  p8 [speech] 'GIVE ME YOUR HANDS.' -> 'ĐƯA TAY RA ĐI.' cap=12 region={'x1': 527, 'y1': 1188, 'x2': 601, 'y2': 1241}
+  p8 [speech] 'WANNA USE THIS HAND SANITIZER?' -> 'Dùng nước rửa tay này đi?' cap=10 region={'x1': 826, 'y1': 511, 'x2': 914, 'y2': 575}
+  p8 [speech] 'HERE.' -> 'Này.' cap=12 region={'x1': 428, 'y1': 505, 'x2': 483, 'y2': 524}
+  p8 [speech] 'DEFINITELY!' -> 'Chắc rồi!' cap=11 region={'x1': 617, 'y1': 499, 'x2': 714, 'y2': 535}
+  p8 [speech] '......' -> '......' cap=None region={'x1': 786, 'y1': 823, 'x2': 867, 'y2': 845}
+  p9 [speech] "STAND STILL, YOU'RE MAKING ME MISS..." -> 'ĐỨNG YÊN, MÀY LÀM TÔI TRƯỢT MẤT...' cap=12 region={'x1': 159, 'y1': 999, 'x2': 261, 'y2': 1092}
+  p9 [speech] 'STOP IT!' -> 'DỪNG LẠI!' cap=24 region={'x1': 73, 'y1': 1159, 'x2': 157, 'y2': 1238}
+  p9 [speech] "THIS IS ALSO FOR HANA'S SAKE." -> 'Cái này cũng vì Hana thôi.' cap=11 region={'x1': 278, 'y1': 1197, 'x2': 348, 'y2': 1280}
+  p9 [speech] '...your hands' -> '...tay của cậu' cap=9 region={'x1': 76, 'y1': 964, 'x2': 143, 'y2': 1017}
+  p9 [speech] 'AAH!' -> 'AAA!' cap=29 region={'x1': 78, 'y1': 147, 'x2': 160, 'y2': 185}
+  p9 [speech] "It's so cold!" -> 'Lạnh quá!' cap=None region={'x1': 713, 'y1': 993, 'x2': 774, 'y2': 1080}
+  p9 [sfx] 'SQUIRT' -> '' cap=None region={'x1': 601, 'y1': 245, 'x2': 730, 'y2': 301}
+  p9 [sfx] 'SQUIRT' -> '' cap=None region={'x1': 729, 'y1': 36, 'x2': 888, 'y2': 162}
+  p9 [speech] "HEY! WATCH WHERE YOU'RE SPRAYING THAT!" -> 'NÀY! NHÌN ĐƯỜNG XEM MÀY XỊT VÀO ĐÂU THẾ!' cap=24 region={'x1': 801, 'y1': 962, 'x2': 936, 'y2': 1173}
+  p9 [sfx] 'ちょちゃ' -> '' cap=None region={'x1': 549, 'y1': 375, 'x2': 662, 'y2': 507}
+  p9 [sfx] 'ちょちゃ' -> '' cap=None region={'x1': 100, 'y1': 628, 'x2': 217, 'y2': 855}
+  p9 [sfx] 'ちょちゃ' -> '' cap=None region={'x1': 502, 'y1': 1029, 'x2': 552, 'y2': 1091}
+  p10 [thought] 'IF I CAN JUST MAKE HIM LEAVE WITH THIS...' -> 'Chỉ cần khiến cậu ấy rời đi là được...' cap=17 region={'x1': 133, 'y1': 1017, 'x2': 269, 'y2': 1157}
+  p10 [speech] "GEEZ, I'M ALL WET NOW." -> 'Chết thật, ướt hết rồi.' cap=20 region={'x1': 782, 'y1': 178, 'x2': 863, 'y2': 293}
+  p10 [speech] 'MAYBE ONE OF THE CHEMICALS HURTS THEM!' -> 'Hay là hóa chất nào làm chúng đau!' cap=None region={'x1': 126, 'y1': 561, 'x2': 294, 'y2': 822}
+  p10 [speech] "IT'S WORKING?!" -> '生效了?!' cap=None region={'x1': 136, 'y1': 164, 'x2': 292, 'y2': 249}
+  p11 [speech] "WHERE'S MY SORRY?" -> 'LỜI XIN LỖI CỦA TÔI ĐÂU?' cap=15 region={'x1': 809, 'y1': 1133, 'x2': 910, 'y2': 1200}
+  p11 [narration] 'SOME-THING CAME OUT.' -> 'CÓ THỨ GÌ ĐÓ BẮT RA.' cap=19 region={'x1': 109, 'y1': 1148, 'x2': 183, 'y2': 1240}
+  p11 [speech] 'Sorry.' -> 'Xin lỗi.' cap=None region={'x1': 202, 'y1': 1074, 'x2': 265, 'y2': 1104}
+  p12 [speech] "NOW THAT IT'S ALL CLEAN..." -> 'Giờ thì sạch rồi...' cap=12 region={'x1': 806, 'y1': 692, 'x2': 892, 'y2': 745}
+  p12 [speech] "LET'S DISINFECT THE STETHOSCOPE TOO." -> 'Khử trùng cả ống nghe luôn nhé.' cap=11 region={'x1': 351, 'y1': 449, 'x2': 469, 'y2': 516}
+  p12 [speech] 'WELL, I DID GET DISINFECTED.' -> 'Ừ, TAO ĐÃ KHỬ TRÙNG MÀ.' cap=19 region={'x1': 786, 'y1': 122, 'x2': 900, 'y2': 208}
+  p12 [speech] 'COME ON, JUST FOR A BIT!' -> 'Thôi mà, một chút thôi!' cap=15 region={'x1': 84, 'y1': 1029, 'x2': 173, 'y2': 1095}
+  p12 [speech] 'I FORGIVE YOU!' -> 'TAO THA THỨ CHO CẬU!' cap=18 region={'x1': 494, 'y1': 445, 'x2': 582, 'y2': 502}
+  p12 [speech] 'LET ME EXAMINE YOU!♡' -> 'Cho tớ khám nhé!♡' cap=24 region={'x1': 463, 'y1': 1150, 'x2': 563, 'y2': 1256}
+  p12 [speech] "I MIGHT'VE MADE THINGS WORSE." -> 'LIệu mình làm mọi thứ tệ hơn rồi.' cap=10 region={'x1': 369, 'y1': 138, 'x2': 468, 'y2': 206}
+  p12 [speech] "UH... PLEASE DON'T..." -> 'Ư... đừng có...' cap=12 region={'x1': 353, 'y1': 899, 'x2': 424, 'y2': 952}
+  p12 [speech] 'SORRY, HANA...' -> 'XIN LỖI, HANA...' cap=13 region={'x1': 105, 'y1': 156, 'x2': 161, 'y2': 197}
+  p13 [thought] "I'M SCARED... BUT HE GOT EVEN CREEPIER BECAUSE OF ME..." -> 'Sợ quá... mà vì mình nên cậu ta còn đáng sợ hơn...' cap=None region={'x1': 346, 'y1': 786, 'x2': 568, 'y2': 1071}
+  p13 [speech] 'WOW! YOUR HEART IS BEATING REALLY FAST!' -> 'Oa! Tim cậu đập nhanh quá đấy!' cap=17 region={'x1': 253, 'y1': 806, 'x2': 330, 'y2': 963}
+  p13 [thought] 'IS HE GOING TO MOLEST ME NEXT?' -> 'Cậu ta định sàm sỡ mình tiếp sao?' cap=None region={'x1': 746, 'y1': 810, 'x2': 925, 'y2': 1029}
+  p13 [speech] 'COMING IN FROM BELOW!' -> 'Đang đi lên từ bên dưới!' cap=None region={'x1': 810, 'y1': 1185, 'x2': 904, 'y2': 1252}
+  p13 [speech] 'THE LEAST I COULD DO IS TAKE HER PLACE!' -> 'Chuyện tôi có thể làm ít nhất là thế thân cho cô ấy!' cap=None region={'x1': 330, 'y1': 1108, 'x2': 611, 'y2': 1290}
+  p13 [speech] 'EEEek!' -> 'Eek!' cap=None region={'x1': 81, 'y1': 203, 'x2': 265, 'y2': 287}
+  p13 [speech] 'Huh?' -> 'Hả?' cap=13 region={'x1': 60, 'y1': 1224, 'x2': 133, 'y2': 1263}
+  p13 [speech] 'Ngh...' -> 'Ngh...' cap=13 region={'x1': 667, 'y1': 1175, 'x2': 722, 'y2': 1199}
+  p13 [sfx] 'ズッ' -> '' cap=None region={'x1': 324, 'y1': 76, 'x2': 413, 'y2': 104}
+  p13 [sfx] 'ドスッ' -> '' cap=None region={'x1': 701, 'y1': 1292, 'x2': 839, 'y2': 1400}
+  p14 [speech] "YOU TWO LOOK LIKE YOU'RE HAVING FUN." -> 'Hai đứa trông đang vui lắm nhỉ.' cap=15 region={'x1': 761, 'y1': 637, 'x2': 879, 'y2': 747}
+  p14 [speech] 'CLASS HAS ALREADY STARTED, YOU KNOW.' -> 'Tiết học đã bắt đầu rồi đấy nhé.' cap=16 region={'x1': 563, 'y1': 169, 'x2': 713, 'y2': 257}
+  p14 [speech] "I DON'T WANT TO HEAR ANY EXCUSES." -> 'Tôi không muốn nghe bất kỳ lý do nào.' cap=12 region={'x1': 462, 'y1': 866, 'x2': 552, 'y2': 936}
+  p14 [speech] 'HURRY BACK TO CLASS.' -> 'mau về lớp đi.' cap=12 region={'x1': 129, 'y1': 895, 'x2': 209, 'y2': 948}
+  p14 [speech] "WE WEREN'T SKIPPING CLASS!" -> 'Bọn em không trốn tiết mà!' cap=10 region={'x1': 590, 'y1': 904, 'x2': 667, 'y2': 969}
+  p14 [speech] 'OH, MISS KIDO!' -> 'Ơ, cô Kido!' cap=25 region={'x1': 80, 'y1': 614, 'x2': 258, 'y2': 711}
+  p14 [speech] 'HUH?' -> 'HẢ?' cap=13 region={'x1': 521, 'y1': 1121, 'x2': 568, 'y2': 1142}
+  p14 [sfx] 'ムッ' -> '' cap=None region={'x1': 421, 'y1': 120, 'x2': 453, 'y2': 140}
+  p14 [sfx] 'ムッ' -> '' cap=None region={'x1': 855, 'y1': 392, 'x2': 890, 'y2': 421}
+  p15 [speech] 'I HEAR SHE USES PERFUME AND STUFF!' -> 'NGHE NÓI CHỊ DÙNG NƯỚC HOA GÌ ĐÓ!' cap=19 region={'x1': 578, 'y1': 968, 'x2': 750, 'y2': 1053}
+  p15 [speech] 'MISS KIDO WAS AS SEXY AS EVER!' -> 'CHỊ KIDO VẪN GỢI CẢM NHƯ XƯA!' cap=19 region={'x1': 776, 'y1': 976, 'x2': 927, 'y2': 1061}
+  p15 [narration] 'WAS EXORCISED BY THE PERFUME.' -> 'BỊ NƯỚC HOA TRỪ ĂN.' cap=None region={'x1': 123, 'y1': 944, 'x2': 228, 'y2': 1025}
+  p15 [speech] 'HUH? WHY ARE YOU SO UPSET?' -> 'HẢ? SAO CẬU GIẬN VẬY?' cap=12 region={'x1': 336, 'y1': 982, 'x2': 412, 'y2': 1051}
+  p15 [speech] 'COOL.' -> 'NGA GÁ.' cap=11 region={'x1': 477, 'y1': 1002, 'x2': 534, 'y2': 1022}
+  p15 [fragment] 'Results may vary' -> '' cap=None region={'x1': 61, 'y1': 987, 'x2': 107, 'y2': 1036}
+  p15 [fragment] 'NEXT CHAPTER ON FRIDAY 21ST OF DECEMBER!' -> '' cap=None region={'x1': 314, 'y1': 1327, 'x2': 949, 'y2': 1376}
+  p15 [speech] 'NO REASON...' -> 'CHƯA CÓ GÌ...' cap=None region={'x1': 333, 'y1': 1237, 'x2': 425, 'y2': 1271}
+  p15 [sfx] 'BOING' -> '' cap=None region={'x1': 366, 'y1': 445, 'x2': 526, 'y2': 554}

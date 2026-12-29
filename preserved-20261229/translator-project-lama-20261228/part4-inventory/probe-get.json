@@ -1,0 +1,142 @@
+{
+ "/health": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "{'status': 'degraded', 'models_missing': ['lama-winner-a125-opset18.onnx'], 'version': '0.3.2', 'runtime': {'rss_bytes': 143888384, 'models': {'detector': {'resident': False, 'session_loaded': False}, 'inpaint': {'object"
+ },
+ "/": {
+  "status": 200,
+  "ct": "text/html",
+  "note": "40227 bytes"
+ },
+ "/api/chapters": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "[{'chapter_id': '8c74c0cd', 'chapter_name': '', 'source_url': None, 'comic_format': 'manga', 'total_pages': 15, 'cover': '/api/image/8c74c0cd/0/original', 'workflow': {'stage': 'review', 'page_index': 0}, 'updated_at': 1"
+ },
+ "/api/agent/config": {
+  "status": 403,
+  "ct": "application/json",
+  "note": "{'detail': 'Agent requests need the X-Manga-Agent header'}"
+ },
+ "/api/agent/skills": {
+  "status": 403,
+  "ct": "application/json",
+  "note": "{'detail': 'Agent requests need the X-Manga-Agent header'}"
+ },
+ "/api/agent/sessions": {
+  "status": 403,
+  "ct": "application/json",
+  "note": "{'detail': 'Agent requests need the X-Manga-Agent header'}"
+ },
+ "/api/agent/mcp": {
+  "status": 403,
+  "ct": "application/json",
+  "note": "{'detail': 'Agent requests need the X-Manga-Agent header'}"
+ },
+ "/api/ai_mode/active": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "{'job': None, 'queue': None}"
+ },
+ "/api/ai_mode/resumable": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "{'items': []}"
+ },
+ "/api/ai_mode/series": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "[]"
+ },
+ "/api/proxy/status": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "{'enabled': True, 'mode': 'auto', 'stats': {'total_calls': 0, 'ok_calls': 0, 'rescued_calls': 0, 'skipped_quota_calls': 0, 'failed_calls': 0}, 'rescue_counts': {}, 'learned_refused_fields': 0, 'learned_endpoints': 0, 'wr"
+ },
+ "/api/style_presets": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "{'presets': []}"
+ },
+ "/api/inpaint/settings": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "{'enabled': False, 'provider_id': '', 'model': 'openai/gpt-image-2.5-flare', 'quality': 'low', 'hybrid_auto': False, 'rescue_only': True, 'max_api_calls_per_chapter': 3, 'pack_atlas': True, 'providers': [{'id': 'tokenrou"
+ },
+ "/api/fonts": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "[{'id': 'default', 'name': 'Zero-Font (Mặc định — Thuần code)', 'category': 'default', 'tags': ['zero-font']}, {'id': 'zero-font.auto', 'name': 'Zero-Font (Thuần code — Tự khớp nét gốc)', 'category': 'special', 'tags': ["
+ },
+ "/api/visual_qc/settings": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "{'configured': False, 'source': 'none', 'count': 0, 'id': 'gemini', 'label': 'Google Gemini', 'protocol': 'gemini', 'api_base': 'https://generativelanguage.googleapis.com/v1beta', 'model': 'gemini-3.7-flash', 'translatio"
+ },
+ "/api/visual_qc/key-rotation": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "{'pools': [{'id': 'custom-lab', 'label': 'Custom Lab', 'api_base': 'https://ai.example.com/v1', 'protocol': 'openai', 'builtin': False, 'configured': False, 'source': 'none', 'count': 0, 'key_hints': []}, {'id': 'tokenro"
+ },
+ "/api/project_mode/config": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "{'provider': 'fpt', 'model': 'Qwen4-35B-A3B', 'target_lang': 'vi', 'comic_formats': ['auto', 'manhwa', 'manga'], 'task_states': ['todo', 'running', 'done', 'error'], 'separate_from_ai_mode': True, 'series_memory_scope': "
+ },
+ "/api/project_mode/projects": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "{'projects': []}"
+ },
+ "/api/extension": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "{'path': '/home/hatch/workspace/translator-project-lama-20261228/wt/extension', 'seen': False, 'outdated': False}"
+ },
+ "/api/chapter/8c74c0cd": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "{'chapter_id': '8c74c0cd', 'source_url': None, 'comic_format': 'manga', 'requested_comic_format': 'manga', 'comic_format_source': 'user', 'pages': [{'original': '/api/image/8c74c0cd/0/original', 'clean': '/api/image/8c74"
+ },
+ "/api/export/8c74c0cd/preflight": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "{'status': 'BLOCKED', 'ok': False, 'story_candidate_count': 21, 'resolved_story_candidate_count': 21, 'blocker_count': 14, 'untranslated_count': 1, 'high_risk_region_count': 5, 'high_risk_regions': [{'page_index': 4, 'bo"
+ },
+ "/api/process/chapter/8c74c0cd": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "{'job_id': None, 'chapter_id': '8c74c0cd', 'status': 'idle', 'active': False, 'reused': False, 'workers': None, 'total': 0, 'completed': 0, 'remaining': 0, 'done_indices': [], 'failed_indices': [], 'current_batch': [], '"
+ },
+ "/api/ocr/chapter/active/8c74c0cd": {
+  "status": 200,
+  "ct": "application/json",
+  "note": "{'active': False, 'job': None}"
+ },
+ "/api/image/8c74c0cd/0/original": {
+  "status": 200,
+  "ct": "image/png",
+  "note": "205406 bytes"
+ },
+ "/api/image/8c74c0cd/0/rendered": {
+  "status": 409,
+  "ct": "application/json",
+  "note": "{'detail': 'Rendered output is stale or unavailable. Kết xuất lại trang trước khi xem.'}"
+ },
+ "/api/download/8c74c0cd/0": {
+  "status": 409,
+  "ct": "application/json",
+  "note": "{'detail': 'Rendered output is stale or unavailable. Kết xuất lại trang trước khi tải.'}"
+ },
+ "/api/export/8c74c0cd.zip": {
+  "status": 409,
+  "ct": "application/json",
+  "note": "{'detail': {'code': 'editorial_preflight', 'blocker_count': 14, 'counts': {'chưa rà chữ sót': 6, 'không phát hiện được vùng chữ': 3, 'cần xem lại': 5}, 'message': 'Chương còn 6 vùng chưa rà chữ sót, 3 vùng không phát hiệ"
+ },
+ "/favicon.ico": {
+  "status": 200,
+  "ct": "image/x-icon",
+  "note": "13778 bytes"
+ }
+}

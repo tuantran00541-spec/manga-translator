@@ -1,0 +1,28 @@
+2026-12-28 01:00:38 | WARNING  | app.render.page_renderer:800 - Chapter f21d345b page 35 object text_9bcbfce6d4ea4bb9 below readable floor, left for review
+2026-12-28 01:00:43 | WARNING  | app.render.page_renderer:800 - Chapter f21d345b page 44 object text_eccd12326e7a45a6 below readable floor, left for review
+genius1 rows 132 elapsed 21
+2026-12-28 01:00:58 | WARNING  | app.render.page_renderer:800 - Chapter ce2e4778 page 43 object text_d615690ad96f4d2e below readable floor, left for review
+2026-12-28 01:01:05 | WARNING  | app.render.page_renderer:800 - Chapter ce2e4778 page 73 object text_90156c432e4c4b31 below readable floor, left for review
+genius2 rows 293 elapsed 39
+genius3 rows 420 elapsed 59
+2026-12-28 01:01:41 | WARNING  | app.render.page_renderer:800 - Chapter b41a284e page 22 object text_6fc69af84df24b1f below readable floor, left for review
+2026-12-28 01:01:41 | WARNING  | app.render.page_renderer:800 - Chapter b41a284e page 22 object text_3ec6c37a8ab844a8 below readable floor, left for review
+genius4 rows 549 elapsed 100
+2026-12-28 01:02:53 | WARNING  | app.render.page_renderer:800 - Chapter dec558e9 page 112 object text_cde7d43968414126 below readable floor, left for review
+murim1 rows 709 elapsed 147
+murim2 rows 874 elapsed 201
+murim3 rows 994 elapsed 238
+murim4 rows 1094 elapsed 270
+label baseaa0 verdicts 1094 sized 1078 pages rendered 493 / 624 errors 0 wall 270
+guards Counter({'clear': 1056, 'low_render_contrast': 11, 'dedup_frame': 9, 'below_readable_floor': 7, 'recomposed': 7, 'skipped_collision': 2, 'stacked': 2})
+size median 66.0 p10 49 p90 99 max 200 min 13
+size<=38 58 / 1078
+cap_ratio<0.75 7 / 1078
+ink_w<0.7letter_w 199 / 1078
+ink_h<0.7letter_h 503 / 1078
+ink_w>region_w 62 / 1078
+ink_h>region_h 14 / 1078
+abs_off_y_k>50 34 / 1078
+abs_off_y_l>50 152 / 1078
+mask_overflow 0 / 1078
+abs offset_y kiuyha median 4.0 p90 28.0 max 2046.5

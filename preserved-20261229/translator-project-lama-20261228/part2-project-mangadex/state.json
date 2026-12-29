@@ -1,0 +1,36 @@
+{
+ "project_id": "aeb88e821d0b",
+ "ch1": {
+  "source_chapter_id": "174f6b41",
+  "project_chapter_id": "adbbde49ef52",
+  "source_images": 16,
+  "slices": 16,
+  "state": "done",
+  "chapter_id": "174f6b41",
+  "error": "",
+  "warning": "Ho\u00e0n t\u1ea5t v\u1edbi c\u1ea3nh b\u00e1o QC: editorial_blockers, finish_blockers, render_layout_blockers, chapter_unchecked_slices, chapter_local_qc_pending",
+  "wall_s": 481
+ },
+ "ch2": {
+  "source_chapter_id": "527bab75",
+  "project_chapter_id": "b685395b0499",
+  "source_images": 15,
+  "slices": 15,
+  "state": "done",
+  "chapter_id": "527bab75",
+  "error": "",
+  "warning": "Ho\u00e0n t\u1ea5t v\u1edbi c\u1ea3nh b\u00e1o QC: editorial_blockers, finish_blockers, render_layout_blockers, chapter_unchecked_slices, chapter_local_qc_pending",
+  "wall_s": 681
+ },
+ "ch3": {
+  "source_chapter_id": "5106e559",
+  "project_chapter_id": "7bcf0cf2a42b",
+  "source_images": 17,
+  "slices": 17,
+  "state": "done",
+  "chapter_id": "5106e559",
+  "error": "",
+  "warning": "Ho\u00e0n t\u1ea5t v\u1edbi c\u1ea3nh b\u00e1o QC: editorial_blockers, finish_blockers, render_layout_blockers, chapter_local_qc_pending",
+  "wall_s": 441
+ }
+}
