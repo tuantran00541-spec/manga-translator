@@ -458,8 +458,11 @@ def cmd_smoke(a):
     from rfdetr.models.lwdetr import build_criterion_from_config
     timings = {}
     for res in (704, 576, 512):
+        # positional_encoding_size pinned to Moji's 44 so strict load works
+        # at every timing resolution (train() itself interpolates PE when
+        # resolution<704 via load_pretrain_weights; step cost is the same).
         m = RFDETRLarge(num_classes=1, pretrain_weights=None, resolution=res,
-                        freeze_encoder=True)
+                        positional_encoding_size=44, freeze_encoder=True)
         inner = m.model.model
         inner.load_state_dict(new_state, strict=True)
         inner.train()
