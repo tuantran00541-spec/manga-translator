@@ -266,6 +266,7 @@ class AgentCommandsMixin:
         return {"model_seconds": round(self.stats["model_s"], 1), "tool_seconds": round(self.stats["tool_s"], 1),
                 "cache_pct": round(100 * cached / prompt) if prompt else 0, "cost": cost,
                 "sys_tokens": sys_tok, "tool_tokens": tool_tok,
+                "last_prompt_tokens": int(rows[-1].get("prompt_tokens") or 0) if rows else 0,
                 "cache_requests": len(rows),
                 "cache_min_pct": pcts[0] if pcts else None,
                 "cache_median_pct": pct_at(0.5), "cache_p95_pct": pct_at(0.95),

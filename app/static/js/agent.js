@@ -810,15 +810,20 @@
       ? `${limit / 1_000_000}M`
       : formatTokens(limit);
     const lastEst = (() => {
+      const sysTok = Number(snap.stats?.sys_tokens ?? 1400);
+      const toolTok = Number(snap.stats?.tool_tokens ?? 1000);
+      const realPrompt = Number(snap.stats?.last_prompt_tokens || 0);
+      if (realPrompt > 0) {
+        const msgTok = Math.max(0, realPrompt - sysTok - toolTok);
+        return { sysTok, toolTok, msgTok, sum: realPrompt, exact: true };
+      }
       // textContent serializes the whole log; only redo it when new events landed.
       if (metricsCache.seq !== lastSeq || metricsCache.sid !== sid) {
         metricsCache = { seq: lastSeq, sid, textLen: logEl ? (logEl.textContent || "").length : JSON.stringify(snap.events || []).length };
       }
       const textLen = metricsCache.textLen;
       const msgTok = Number(snap.session_md?.packet_tokens || Math.round(textLen / 3.5));
-      const sysTok = Number(snap.stats?.sys_tokens ?? 1400);
-      const toolTok = Number(snap.stats?.tool_tokens ?? 1000);
-      return { sysTok, toolTok, msgTok, sum: sysTok + toolTok + msgTok };
+      return { sysTok, toolTok, msgTok, sum: sysTok + toolTok + msgTok, exact: false };
     })();
     const ctxPct = Math.min(100, Math.round((100 * lastEst.sum) / Math.max(1, limit)));
 
@@ -886,7 +891,7 @@
       "is-right",
       [ctxRingSvg(ctxPct), document.createTextNode(`${ctxPct}%`)],
       [
-        (() => { const h = el("div", "agent-metric-head"); h.append(el("span", "", `${ctxPct}% of context used`), el("span", "", `~${formatTokens(lastEst.sum)} / ${limitLabel}`)); return h; })(),
+        (() => { const h = el("div", "agent-metric-head"); h.append(el("span", "", `${ctxPct}% of context used`), el("span", "", `${lastEst.exact ? "" : "~"}${formatTokens(lastEst.sum)} / ${limitLabel}`)); return h; })(),
         stack,
         metricRow("System prompt", `~${formatTokens(lastEst.sysTok)}`, "is-sys"),
         metricRow("Tool definitions", `~${formatTokens(lastEst.toolTok)}`, "is-tools"),
@@ -904,7 +909,7 @@
 
     const mdSig = snap.session_md ? [snap.session_md.active_segment, snap.session_md.active_words, snap.session_md.segments, snap.session_md.compact,
       (snap.session_md.files || []).map((f) => `${f.file}:${f.words}:${f.compacted ? 1 : 0}`).join(",")].join(":") : "";
-    const sig = [turns, steps, total, cachePct, ctxPct, tps, Math.round(modelS), Math.round(toolS), compactAt, mdSig].join("|");
+    const sig = [turns, steps, total, cachePct, ctxPct, lastEst.sum, tps, Math.round(modelS), Math.round(toolS), compactAt, mdSig].join("|");
     if (host.dataset.sig === sig && host.childElementCount === 3) return;
     host.dataset.sig = sig;
     // Update existing <details> nodes in-place so open popovers never flicker or close on poll.
