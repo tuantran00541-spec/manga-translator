@@ -17,7 +17,7 @@ _ALLOWED_PROTOCOLS = frozenset({"openai", "gemini"})
 
 _VALID_REASONING_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high"})
 _REASONING_MODEL_RE = re.compile(
-    r"(?:^|/)(?:deepseek-(?:v4|r1)|qwen-?[34]|gpt-[56]|o[134](?:[-.]|$)|gemini-(?:2\.5|3)|gemma-4|agnes-|muse-ember\b)",
+    r"(?:^|/)(?:deepseek-(?:v4|r1)|qwen-?[34]|gpt-[56]|o[134](?:[-.]|$)|gemini-(?:2\.5|3)|gemma-4|agnes-|kimi-k\d|muse-ember\b)",
     re.I,
 )
 _QWEN3_MODEL_RE = re.compile(r"(?:^|/)(?:qwen-?[34](?:\b|[-.])|muse-ember\b)", re.I)

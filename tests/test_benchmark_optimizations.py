@@ -27,6 +27,11 @@ def test_reasoning_effort_bounds_qwen3_deepseek_gpt6_and_supports_env_override(m
         "deepseek/deepseek-v4.1-flash-1017",
         "gpt-6-luna",
         "openai/o3-mini",
+        # Kimi K3.x is a reasoning model: without this, Reader-First's
+        # medium/low effort policy was silently dropped and the gateway
+        # default burned ~75% of completion tokens on reasoning
+        # (live TokenRouter kimi-k3.2-flash, 2026-12-29).
+        "moonshotai/kimi-k3.2-flash",
     ):
         assert is_reasoning_model(model)
         assert default_reasoning_effort(model, stage="translate") == "low"
